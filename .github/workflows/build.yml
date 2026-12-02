@@ -14,6 +14,16 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Every job only reads: the checkout reads the repository, issue-claims
+# reads issue and pull request state, and the install checks read the
+# release-please runs. Releases and their assets are written by
+# release-please.yml, not here.
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+
 jobs:
   # Type-checks the whole app and runs every pure module's expects on every OS,
   # Windows included. `roc check` and `roc test` stop before native code
@@ -237,6 +247,8 @@ jobs:
         run: xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/package-viz.sh linux start
 
       - name: Install this checkout's command and app over the latest release with install.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -293,10 +305,14 @@ jobs:
       - name: Install them over the latest release with install.ps1 (Windows PowerShell)
         shell: powershell
         run: ./tools/install-check.ps1 local dist powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Install them over the latest release with install.ps1 (PowerShell 7)
         shell: pwsh
         run: ./tools/install-check.ps1 local dist pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # The macOS app as the release builds it, on every pull request: the
   # bundle with the command built beside it, verified and proved by the
@@ -326,6 +342,8 @@ jobs:
           bash tools/package-viz.sh macos prove stage/Stride.app
 
       - name: Install this checkout's command and app over the latest release with install.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -356,7 +374,11 @@ jobs:
   # every byte and runs its functions on local files, under both shells. They
   # read the releases, not this branch's build, so they also catch a release
   # whose asset names or SHA256SUMS.txt drifted from what the installers
-  # expect; the viz jobs install this branch's packages.
+  # expect; the viz jobs install this branch's packages. A release is
+  # published minutes before its assets are attached, and this workflow
+  # runs on the release's own commit in between, so the latest release they
+  # install is the newest one with its assets attached; GH_TOKEN reads the
+  # release runs that tell those minutes from a release that lost an asset.
   install-script:
     strategy:
       fail-fast: false
@@ -370,6 +392,8 @@ jobs:
       - name: install.sh installs, updates in place, and installs nothing when cut off
         if: runner.os != 'Windows'
         run: bash tools/install-check.sh release v0.22.0
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: install.ps1 runs nothing when cut off, and its functions refuse a bad download (Windows PowerShell)
         if: runner.os == 'Windows'
@@ -385,8 +409,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./tools/install-check.ps1 release v0.22.0 powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: install.ps1 installs, updates in place, and installs nothing when cut off (PowerShell 7)
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tools/install-check.ps1 release v0.22.0 pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}

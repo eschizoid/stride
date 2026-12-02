@@ -47,8 +47,13 @@
 # survives each update, and that no installed file carries the Mark of the
 # Web.
 #
-# Run from the repository root. `release` and `local` read the latest
-# release from GitHub, so both need the network.
+# The latest release is the newest one with every asset this check
+# downloads attached, and Resolve-Latest says when that is not GitHub's
+# latest release.
+#
+# Run from the repository root. `release` and `local` read the releases
+# from GitHub, and release runs from its API with GH_TOKEN when it is set,
+# so both need the network.
 param(
   [Parameter(Mandatory = $true, Position = 0)][string]$Mode,
   [Parameter(Position = 1)][string]$Arg,
@@ -332,10 +337,112 @@ function Get-Version([string]$Exe) { ((& $Exe --version) -join ' ').Trim() }
 
 function Get-Sha([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
 
+$repoUrl = 'https://github.com/eschizoid/stride'
+
+# the assets of a release this check downloads
+$need = @('SHA256SUMS.txt', 'stride-cli-windows-x86_64.exe', 'stride-app-windows-x86_64.zip')
+
+# the latest release's tag, as GitHub's redirect for releases/latest names it
 function Get-LatestTag {
-  $u = & curl.exe -fsSIL -o NUL -w '%{url_effective}' 'https://github.com/eschizoid/stride/releases/latest'
+  $u = & curl.exe -fsSIL -o NUL -w '%{url_effective}' "$repoUrl/releases/latest"
   if ($LASTEXITCODE -ne 0) { Fail 'could not read the latest release from GitHub' }
   ($u -replace '.*/tag/', '').Trim()
+}
+
+# whether a release has every asset in $need attached
+function Test-Assets([string]$Tag) {
+  foreach ($f in $need) {
+    & curl.exe -fsIL -o NUL "$repoUrl/releases/download/$Tag/$f"
+    if ($LASTEXITCODE -ne 0) { return $false }
+  }
+  $true
+}
+
+# a GitHub API response, read with GH_TOKEN when it is set
+function Invoke-Api([string]$Url) {
+  $auth = @()
+  if ($env:GH_TOKEN) { $auth = @('-H', "Authorization: Bearer $env:GH_TOKEN") }
+  $out = & curl.exe -fsSL @auth $Url
+  if ($LASTEXITCODE -ne 0) { Fail "could not read $Url from the GitHub API" }
+  ($out -join "`n") | ConvertFrom-Json
+}
+
+# the release-please runs a query counts, as the API's total_count; a
+# failed request or a response with no count stops the check
+function Get-RunCount([string]$Url) {
+  $n = (Invoke-Api $Url).total_count
+  if (-not ($n -is [int] -or $n -is [long])) { Fail "the GitHub API gave no run count for $Url" }
+  $n
+}
+
+# whether a release-please run for a commit is queued or running. The API
+# ignores a head_sha it cannot use and counts every run, so anything but a
+# full commit id stops the check rather than reading as an answer
+function Test-ReleaseRunPending([string]$Sha) {
+  if ($Sha -cnotmatch '^[0-9a-f]{40}$') { Fail "'$Sha' is not a commit id, so its release runs cannot be read" }
+  $q = "https://api.github.com/repos/eschizoid/stride/actions/workflows/release-please.yml/runs?head_sha=$Sha&per_page=1"
+  (Get-RunCount $q) -gt (Get-RunCount "$q&status=completed")
+}
+
+# the commit a tag names; a failed lookup stops the check
+function Get-TagSha([string]$Tag) {
+  $lines = @(& git ls-remote --tags $repoUrl "refs/tags/$Tag")
+  if ($LASTEXITCODE -ne 0) { Fail "could not read the tag $Tag from $repoUrl" }
+  if ($lines.Count -eq 0) { return '' }
+  ($lines[-1] -split "`t")[0]
+}
+
+# a copy of an install's variables with the STRIDE_VERSION a resolution pins
+function Add-Pin([hashtable]$Vars, $Res) {
+  $v = $Vars.Clone()
+  foreach ($k in $Res.Pin.Keys) { $v[$k] = $Res.Pin[$k] }
+  $v
+}
+
+# The newest release with every asset in $need attached, as Tag, and as
+# Pin the STRIDE_VERSION every install of the latest release passes, which
+# Add-Pin adds: empty, so each takes install.ps1's default, unless the
+# check must name Tag, which a warning then says why. A release is
+# published as soon as its commit's release-please run starts it, and that
+# run attaches the assets minutes later, so for those minutes GitHub's
+# latest release has no files. A release lacking an asset is passed over
+# only while its commit's release run is queued or running; once that run
+# has finished, the missing asset fails the check, as does any lookup that
+# cannot say which. install.ps1's default is taken only when GitHub's
+# latest release is that newest one and cannot change during the check,
+# which it can while a release run for this very commit is publishing a
+# newer version.
+function Resolve-Latest {
+  $redirect = Get-LatestTag
+  if (-not $redirect) { Fail "could not read GitHub's latest release" }
+  if ([IO.File]::ReadAllText((Join-Path $here '.release-please-manifest.json')) -notmatch '"\."\s*:\s*"([^"]+)"') { Fail '.release-please-manifest.json names no version' }
+  $version = [version]$Matches[1]
+  $refs = @(& git ls-remote --tags --refs $repoUrl 'v*')
+  if ($LASTEXITCODE -ne 0) { Fail "could not list the release tags of $repoUrl" }
+  $tags = @($refs | ForEach-Object { ($_ -split 'refs/tags/')[1] } | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } |
+      Sort-Object { [version]$_.TrimStart('v') } -Descending | Select-Object -First 5)
+  $latest = $null
+  foreach ($t in $tags) {
+    if (Test-Assets $t) { $latest = $t; break }
+    if (-not (Test-ReleaseRunPending (Get-TagSha $t))) { Fail "release $t lacks one of $($need -join ' '), and the release run for its commit has finished" }
+  }
+  if (-not $latest) { Fail "none of the five newest release tags carries $($need -join ' ')" }
+  $why = $null
+  if ($redirect -ne $latest) {
+    $why = "GitHub's latest release, $redirect, is still having its assets attached"
+  } elseif ($version -gt [version]$latest.TrimStart('v')) {
+    $head = (& git -C $here rev-parse HEAD) -join ''
+    if ($LASTEXITCODE -ne 0) { Fail "could not read this checkout's commit" }
+    if (Test-ReleaseRunPending $head) {
+      $why = "this checkout is v$version, which its release run is publishing, so GitHub's latest release can move to it, with no assets yet, during the check"
+    }
+  }
+  $pin = @{}
+  if ($why) {
+    $pin = @{ STRIDE_VERSION = $latest }
+    Write-Host "::warning::install-check: $why; every install of the latest release names $latest by STRIDE_VERSION, so this run does not check install.ps1's default"
+  }
+  @{ Tag = $latest; Pin = $pin }
 }
 
 # starts a copy of ping.exe at $Path, the name of an installed program, so
@@ -346,8 +453,9 @@ function Start-Holder([string]$Path) {
 }
 
 function Test-Release([string]$Older) {
-  $latest = Get-LatestTag
-  if (-not $latest -or $latest -eq $Older) { Fail "the latest release is '$latest', which is no update over $Older" }
+  $res = Resolve-Latest
+  $latest = $res.Tag
+  if ($latest -eq $Older) { Fail "the latest release is '$latest', which is no update over $Older" }
   $before = Get-UserPathRaw
 
   # a download cut off at any line installs nothing and leaves the PATH
@@ -357,23 +465,33 @@ function Test-Release([string]$Older) {
   $prof = New-Profile 'cut'
   for ($i = 1; $i -lt $lines.Count; $i++) {
     [IO.File]::WriteAllText($cut, (($lines[0..($i - 1)]) -join "`r`n") + "`r`n")
-    Invoke-Installer $cut $prof @{ STRIDE_INSTALL_APP = '0' } | Out-Null
+    Invoke-Installer $cut $prof (Add-Pin @{ STRIDE_INSTALL_APP = '0' } $res) | Out-Null
     $w = Get-Installed $prof
     if ($w.Count -gt 0) { Fail "install.ps1 cut after $i lines wrote $($w -join ', ')" }
     $now = Get-UserPathRaw
     if ("$($now.Value)" -ne "$($before.Value)") { Fail "install.ps1 cut after $i lines changed the user's PATH" }
   }
-  $r = Invoke-Installer $installer $prof @{ STRIDE_INSTALL_APP = '0' }
+  $r = Invoke-Installer $installer $prof (Add-Pin @{ STRIDE_INSTALL_APP = '0' } $res)
   if ($r.Code -ne 0 -or (Get-Installed $prof).Count -eq 0) { Fail "the whole install.ps1, run as each cut was, installed nothing: $($r.Out)" }
   Set-UserPathRaw $before
   Write-Host "install-check: install.ps1 cut at each of its $($lines.Count) lines installs nothing, and whole it installs"
 
   # the latest release, STRIDE_INSTALL_APP unset and no console: the
-  # command alone, in its per-user folder, on the user's PATH
-  $prof = New-Profile 'fresh'
-  $r = Invoke-Installer $installer $prof @{}
+  # command alone, in its per-user folder, on the user's PATH. GitHub's
+  # latest release can move, while the check runs, to a release still
+  # having its assets attached, so a failed install that took
+  # install.ps1's default while the latest release moved is resolved again
+  # and run once more
+  foreach ($try in 1, 2) {
+    $prof = New-Profile "fresh-$try"
+    $r = Invoke-Installer $installer $prof (Add-Pin @{} $res)
+    if ($r.Code -eq 0) { break }
+    Set-UserPathRaw $before
+    if ($try -eq 1 -and $res.Pin.Count -eq 0 -and (Get-LatestTag) -ne $latest) { $res = Resolve-Latest; $latest = $res.Tag; continue }
+    Write-Host $r.Out
+    Fail "install.ps1 failed (exit $($r.Code))"
+  }
   Write-Host $r.Out
-  if ($r.Code -ne 0) { Fail "install.ps1 failed (exit $($r.Code))" }
   # a child PowerShell whose output is redirected writes its progress
   # stream as serialized CLIXML records; the last line the athlete reads is
   # the last line that is not one
@@ -398,7 +516,7 @@ function Test-Release([string]$Older) {
   $bin = Join-Path $prof.Env.LOCALAPPDATA 'Programs\stride\bin'
   New-Item -ItemType Directory -Force -Path (Join-Path $bin 'stride.exe') | Out-Null
   [IO.File]::WriteAllText((Join-Path $bin 'stride.exe\kept'), 'x')
-  $r = Invoke-Installer $installer $prof @{ STRIDE_INSTALL_APP = '1' }
+  $r = Invoke-Installer $installer $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1' } $res)
   if ($r.Code -eq 0) { Fail 'install.ps1 installed over the folder stride.exe' }
   if ($r.Out -notlike '*is a folder*') { Fail "install.ps1 did not say why it refused the folder stride.exe: $($r.Out)" }
   if (-not (Test-Path -LiteralPath (Join-Path $bin 'stride.exe\kept'))) { Fail 'install.ps1 changed the folder stride.exe it refused' }
@@ -424,14 +542,10 @@ function Test-Release([string]$Older) {
   $mirror = Join-Path $scratch 'mirror'
   New-Item -ItemType Directory -Path $mirror | Out-Null
   $cliName = 'stride-cli-windows-x86_64.exe'
-  & curl.exe -fsSL -o (Join-Path $mirror $cliName) "https://github.com/eschizoid/stride/releases/latest/download/$cliName"
-  if ($LASTEXITCODE -ne 0) {
-    $cliName = 'stride-cli-windows-x86_64'
-    & curl.exe -fsSL -o (Join-Path $mirror $cliName) "https://github.com/eschizoid/stride/releases/latest/download/$cliName"
-    if ($LASTEXITCODE -ne 0) { Fail 'could not download the latest windows command' }
-  }
-  & curl.exe -fsSL -o (Join-Path $mirror 'stride-app-windows-x86_64.zip') 'https://github.com/eschizoid/stride/releases/latest/download/stride-app-windows-x86_64.zip'
-  if ($LASTEXITCODE -ne 0) { Fail 'could not download the latest windows app' }
+  & curl.exe -fsSL -o (Join-Path $mirror $cliName) "$repoUrl/releases/download/$latest/$cliName"
+  if ($LASTEXITCODE -ne 0) { Fail "could not download $latest's windows command" }
+  & curl.exe -fsSL -o (Join-Path $mirror 'stride-app-windows-x86_64.zip') "$repoUrl/releases/download/$latest/stride-app-windows-x86_64.zip"
+  if ($LASTEXITCODE -ne 0) { Fail "could not download $latest's windows app" }
   [IO.File]::WriteAllText((Join-Path $mirror 'SHA256SUMS.txt'), "$(Get-Sha (Join-Path $mirror $cliName))  $cliName`n$('0' * 64)  stride-app-windows-x86_64.zip`n")
   $r = Invoke-Installer $installer $prof @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools; STRIDE_DOWNLOAD_BASE = [Uri]::new((Join-Path $mirror '')).AbsoluteUri.TrimEnd('/') }
   if ($r.Code -eq 0) { Fail 'install.ps1 installed an app that failed its checksum' }
@@ -442,7 +556,7 @@ function Test-Release([string]$Older) {
   Write-Host 'install-check: an app failing its checksum leaves the older command and app in place'
   $holders = @((Start-Holder $exe), (Start-Holder (Join-Path $app 'stride-viz.exe')))
   try {
-    Install-Ok $prof @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools }
+    Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
     $v = Get-Version $exe
     if ($v -ne "stride $($latest.TrimStart('v'))") { Fail "the update left a command saying '$v', not stride $($latest.TrimStart('v'))" }
     if ((Get-Item -LiteralPath (Join-Path $app 'stride-viz.exe')).Length -eq (Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE')).Length) { Fail 'the update did not replace the running stride-viz.exe' }
@@ -455,7 +569,7 @@ function Test-Release([string]$Older) {
   Assert-AthleteDir $prof
   Assert-PathOnce $tools
   # the next install clears what the last one moved aside, once nothing holds it
-  Install-Ok $prof @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools }
+  Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
   $held = @(Get-ChildItem -LiteralPath $tools, $app -Recurse -Force -File -Filter '*.stride-old')
   if ($held.Count -ne 0) { Fail "a later install left $($held.Name -join ', ')" }
   Assert-AthleteDir $prof
@@ -475,9 +589,10 @@ function Test-Local([string]$Folder) {
   $wantV = Get-Version $cli
   $base = [Uri]::new((Join-Path $src '')).AbsoluteUri.TrimEnd('/')
 
+  $res = Resolve-Latest
   $prof = New-Profile 'local'
   Set-AthleteDir $prof
-  Install-Ok $prof @{ STRIDE_INSTALL_APP = '1' }
+  Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1' } $res)
   $bin = Join-Path $prof.Env.LOCALAPPDATA 'Programs\stride\bin'
   $app = Join-Path $prof.Env.LOCALAPPDATA 'Programs\stride\stride-app'
   [IO.File]::WriteAllText((Join-Path $app 'from-the-older-install'), 'x')
