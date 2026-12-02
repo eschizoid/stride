@@ -186,6 +186,18 @@ Load :: [].{
 
 	expect reading(54.0796) == "54.1" and reading(-3.8967) == "-3.9" and reading(-0.04) == "0.0" and reading(57.97) == "58.0"
 
+	# A change in fitness, fatigue or form as a person reads it: the
+	# difference of the two values as they print to the tenth, the value now
+	# and the value the change started from (now less the change), so a
+	# change never reads differently from the subtraction of the readings
+	# it sits beside, and a change stated alone reads as it would beside
+	# them. 54.08 after 55.14 prints 54.1 and 55.1, a change of -1.0, where
+	# the raw -1.06 would round to -1.1.
+	change_tenths : F64, F64 -> I64
+	change_tenths = |now, change| Fmt.tenths_of(now) - Fmt.tenths_of(now - change)
+
+	expect change_tenths(54.0796, -1.0604) == -10 and change_tenths(-1.2, 0.3) == 3 and change_tenths(43.1381585500629, 0.865744085332011) == 8 and change_tenths(5.0, 0.0) == 0
+
 	# The bands a form (TSB) value falls in, inclusive at the fatigued edges:
 	# -15 is already high fatigue, -5 still building, 5 already fresh, 15
 	# already very fresh. The band reads the value at the tenth it prints

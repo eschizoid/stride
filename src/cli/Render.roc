@@ -328,21 +328,24 @@ Render :: [].{
 	# compare is NOT "level with a week ago", and saying so would be the same fabrication
 	# `form_delta_7d` returns a tag to avoid.
 	#
-	# Rounding is what decides "level", not the raw value: the line prints form to the
-	# tenth (core Load.reading), so a 0.04 swing that displays as 0.0 must not read
-	# "up 0.0 from a week ago".
-	form_trend_phrase : [Known(F64), Unknown] -> Str
-	form_trend_phrase = |delta|
+	# Rounding is what decides "level", not the raw value: the change reads as the
+	# difference of today's printed form and the form a week ago as it would print (core
+	# Load.change_tenths), so a 0.04 swing that displays as 0.0 never reads "up 0.0",
+	# and a 0.3 swing never reads level.
+	form_trend_phrase : F64, [Known(F64), Unknown] -> Str
+	form_trend_phrase = |now, delta|
 		match delta {
 			Unknown => ""
-			Known(d) =>
-				if Fmt.tenths_of((d).abs()) == 0 {
+			Known(d) => {
+				t = Load.change_tenths(now, d)
+				if t == 0 {
 					", level with a week ago"
-				} else if d > 0.0 {
-					", up ${Load.reading(d)} from a week ago"
+				} else if t > 0 {
+					", up ${Fmt.tenths(t)} from a week ago"
 				} else {
-					", down ${Load.reading((d).abs())} from a week ago"
+					", down ${Fmt.tenths(0 - t)} from a week ago"
 				}
+			}
 		}
 
 	pad_left : Str, U64 -> Str
@@ -1215,7 +1218,7 @@ Render :: [].{
 	today_verdict : [Some(F64), None], [Known(F64), Unknown] -> Str
 	today_verdict = |tsb, delta|
 		match tsb {
-			Some(t) => "→ today: form ${Load.reading(t)}${form_trend_phrase(delta)} — ${Metrics.form_label(t)}"
+			Some(t) => "→ today: form ${Load.reading(t)}${form_trend_phrase(t, delta)} — ${Metrics.form_label(t)}"
 			None => ""
 		}
 
@@ -1256,7 +1259,7 @@ Render :: [].{
 								Err(_) => Err({})
 							},
 					)
-					trend = form_trend_phrase(Metrics.form_delta_7d(tsb_series, anchor))
+					trend = form_trend_phrase(today.tsb, Metrics.form_delta_7d(tsb_series, anchor))
 					# the streak can only count as far back as the window `load` was asked
 					# for — and now it SAYS so: a streak filling the window renders "N+"
 					# rather than a bare N that reads as a measurement
@@ -1509,13 +1512,17 @@ Render :: [].{
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
-					"  → form ${Load.reading(s.form_tsb)}${form_trend_phrase(if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Metrics.form_label(s.form_tsb)}${band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					"  → form ${Load.reading(s.form_tsb)}${form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Metrics.form_label(s.form_tsb)}${band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
 					# Numbers, no verdict: the usual sustainable band is the coach's
 					# knowledge, not the engine's. Signed, because a taper reads negative
 					# and clamping that to 0 would hide a deliberate unload. Each number
 					# names its span (core Load.last_days): a rolling week is not the
-					# calendar week the window's ramp card reads, and both read to a tenth.
-					"  fitness ramp: ${Fmt.tenths_signed((s.ramp_7d * 10.0).round_to_i64_try().ok_or(0))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}",
+					# calendar week the window's ramp card reads. The 7-day change is the
+					# difference of today's printed fitness and the printed fitness 7 days
+					# ago (core Load.change_tenths), so it reads as `compare week`'s
+					# fitness row does. The 28-day figure is an average of four weekly
+					# changes, a quantity no other surface prints, rounded to a tenth.
+					"  fitness ramp: ${Fmt.tenths_signed(Load.change_tenths(s.fitness_ctl, s.ramp_7d))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}",
 					# CTL starts at zero, so a short history reads LOW rather than unknown and the
 					# form verdict above is drawn from absolute bands that do not apply yet. Say so
 					# here, not only in the JSON — a human reading a confident-looking number has no
@@ -3043,10 +3050,10 @@ expect {
 
 expect {
 	trend_phrases = [
-		Render.form_trend_phrase(Known(4.2)),
-		Render.form_trend_phrase(Known(-8.0)),
-		Render.form_trend_phrase(Known(0.0)),
-		Render.form_trend_phrase(Unknown),
+		Render.form_trend_phrase(5.0, Known(4.2)),
+		Render.form_trend_phrase(5.0, Known(-8.0)),
+		Render.form_trend_phrase(5.0, Known(0.0)),
+		Render.form_trend_phrase(5.0, Unknown),
 	]
 	band_phrases = [
 		Render.band_days_phrase(Known(3)),
@@ -3295,6 +3302,11 @@ expect Render.unprojected_tally([{ date: "2026-09-02", target_literal: "", reaso
 
 # the verdict line analyze and sync both print, and none before there is form
 expect Render.today_verdict(Some(-1.2), Known(-4.0)) == "→ today: form -1.2, down 4.0 from a week ago — balanced"
+# a change of 0.3 is a change: form -1.2 after -1.5 reads up 0.3, never level, and the
+# change is the difference of the two printed forms (-1.24 after -1.56 prints -1.2 and
+# -1.6, up 0.4), not the raw 0.32
+expect Render.today_verdict(Some(-1.2), Known(0.3)) == "→ today: form -1.2, up 0.3 from a week ago — balanced"
+	and Render.today_verdict(Some(-1.24), Known(0.32)) == "→ today: form -1.2, up 0.4 from a week ago — balanced"
 expect Render.today_verdict(None, Known(-4.0)) == ""
 expect Str.contains(Render.unsettled_note(8064), "8064 scores without settling")
 

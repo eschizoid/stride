@@ -1002,14 +1002,13 @@ Db :: [].{
 	week_start_ctl : Bool, F64, F64 -> F64
 	week_start_ctl = |before_history, ctl_end, ramp| if (before_history) 0.0 else ctl_end - ramp
 
-	# A week's fitness change in tenths: the difference of the two fitness
-	# values the engine prints to the tenth, the week's end and the end of
-	# the week before (`stride load`'s "fitness at end", `stride review`'s
-	# start and end), so the change the window states is the subtraction a
-	# reader makes of the CLI's columns. A week before the first day of
-	# history keeps the view's own zero.
+	# A week's fitness change in tenths, by the rule every surface prints a
+	# change with (core Load.change_tenths): the difference of the week's end
+	# and the end of the week before as they print, `stride load`'s "fitness
+	# at end" and `stride review`'s start and end. A week before the first
+	# day of history keeps the view's own zero.
 	ramp_tenths : Bool, F64, F64 -> I64
-	ramp_tenths = |before_history, ctl_end, ramp| if (before_history) Fmt.tenths_of(ramp) else Fmt.tenths_of(ctl_end) - Fmt.tenths_of(ctl_end - ramp)
+	ramp_tenths = |before_history, ctl_end, ramp| if (before_history) Fmt.tenths_of(ramp) else Load.change_tenths(ctl_end, ramp)
 
 	# 43.14 less 42.27 prints 43.1 less 42.3, a change of +0.8, where the
 	# raw 0.87 would read +0.9; 48.42 less 48.95 is -0.6, not -0.5
@@ -1328,10 +1327,24 @@ Db :: [].{
 		Ok({ title: ascii_safe("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
 	}
 
+	# one day's sessions as the detail panel reads them: the average heart rate
+	# is the scored one every CLI session screen shows (the activity_hr view),
+	# and the recorded one rides beside it for the note core Fmt.recorded_note
+	# writes
+	day_detail_q : Str
+	day_detail_q = "SELECT CAST(a.name AS TEXT) AS name, CAST(a.sport_type AS TEXT) AS sport, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS secs, CAST(COALESCE(a.distance, 0) AS REAL) AS dist_m, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS tss, CAST(ROUND(COALESCE(m.normalized_power, 0)) AS INTEGER) AS np, CAST(ROUND(COALESCE(m.intensity_factor, 0) * 100) AS INTEGER) AS if100, CAST(ROUND(COALESCE(ah.avg_hr_scored, 0)) AS INTEGER) AS hr, CAST(ROUND(COALESCE(a.avg_hr, 0)) AS INTEGER) AS hr_rec, CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known, CAST(ROUND(COALESCE(r.rpe, 0), 1) AS TEXT) AS rpe, CAST(COALESCE(m.z1_s, 0) AS INTEGER) AS z1, CAST(COALESCE(m.z2_s, 0) AS INTEGER) AS z2, CAST(COALESCE(m.z3_s, 0) AS INTEGER) AS z3, CAST(COALESCE(m.z4_s, 0) AS INTEGER) AS z4, CAST(COALESCE(m.z5_s, 0) AS INTEGER) AS z5 FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id LEFT JOIN ratings r ON r.activity_id = a.id WHERE a.start_local >= :d AND a.start_local < date(:d, '+1 day') ORDER BY a.start_local"
+
+	expect Str.contains(day_detail_q, "CAST(ROUND(COALESCE(ah.avg_hr_scored, 0)) AS INTEGER) AS hr,") and Str.contains(day_detail_q, "LEFT JOIN activity_hr ah ON ah.activity_id = a.id") and Str.contains(day_detail_q, "CAST(ROUND(COALESCE(a.avg_hr, 0)) AS INTEGER) AS hr_rec,")
+
+	# what the detail panel says when the day cannot be read: the engine's
+	# next command brings the database up to date, so it names one
+	detail_error_text : Str
+	detail_error_text = "could not read this day - run stride analyze in a terminal, then pick the day again"
+
 	load_day_detail! : Sqlite.Db, [Metric, Imperial], Str => List(DayLine)
 	load_day_detail! = |db, units, day|
-		match db.query!("SELECT CAST(a.name AS TEXT) AS name, CAST(a.sport_type AS TEXT) AS sport, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS secs, CAST(COALESCE(a.distance, 0) AS REAL) AS dist_m, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS tss, CAST(ROUND(COALESCE(m.normalized_power, 0)) AS INTEGER) AS np, CAST(ROUND(COALESCE(m.intensity_factor, 0) * 100) AS INTEGER) AS if100, CAST(ROUND(COALESCE(ah.avg_hr_scored, 0)) AS INTEGER) AS hr, CAST(ROUND(COALESCE(a.avg_hr, 0)) AS INTEGER) AS hr_rec, CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known, CAST(ROUND(COALESCE(r.rpe, 0), 1) AS TEXT) AS rpe, CAST(COALESCE(m.z1_s, 0) AS INTEGER) AS z1, CAST(COALESCE(m.z2_s, 0) AS INTEGER) AS z2, CAST(COALESCE(m.z3_s, 0) AS INTEGER) AS z3, CAST(COALESCE(m.z4_s, 0) AS INTEGER) AS z4, CAST(COALESCE(m.z5_s, 0) AS INTEGER) AS z5 FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id LEFT JOIN ratings r ON r.activity_id = a.id WHERE a.start_local >= :d AND a.start_local < date(:d, '+1 day') ORDER BY a.start_local", [{ name: ":d", value: String(day) }]) {
-			Err(_) => [{ title: "detail query failed", stats: "", extra: "", zones: [] }]
+		match db.query!(day_detail_q, [{ name: ":d", value: String(day) }]) {
+			Err(_) => [{ title: detail_error_text, stats: "", extra: "", zones: [] }]
 			Ok(rows) =>
 				if (List.is_empty(rows)) [{ title: "rest day - no activities", stats: "", extra: "", zones: [] }]
 				else

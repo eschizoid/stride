@@ -417,7 +417,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1628)?
+	checks_ran_exactly!(1629)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -7224,11 +7224,13 @@ b_load_stats! = |ctx| {
 	# as Board's expect headed `the stored day the engine's e2e fixture writes`
 	# does, and `load` and `summary` must print the same text for it - fitness,
 	# fatigue and form to the tenth, the day's load whole or rest, and the band
-	# of the form as printed (-4.96 prints -5.0, which is building).
+	# of the form as printed (-4.96 prints -5.0, which is building). A row a
+	# week back gives the week a fitness change.
 	dl_rows_wmd = Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;"))
-	_ = sql!(ctx.db, "CREATE TABLE dl_bak_wmd AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (date('${ctx.today}', '-1 day'), 209.84, 55.38, 66.88, -11.4968), (date('${ctx.today}'), 0.0, 54.0796, 57.9763, -4.96);")
+	_ = sql!(ctx.db, "CREATE TABLE dl_bak_wmd AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (date('${ctx.today}', '-7 day'), 50.0, 55.14, 50.0, 5.14), (date('${ctx.today}', '-1 day'), 209.84, 55.38, 66.88, -11.4968), (date('${ctx.today}'), 0.0, 54.0796, 57.9763, -4.96);")
 	wmd_load = stride_human!(ctx.bin, ctx.home, ["load", "2"])
 	wmd_sum = stride_human!(ctx.bin, ctx.home, ["summary"])
+	wmd_cmp = stride_human!(ctx.bin, ctx.home, ["compare", "week"])
 	_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak_wmd; DROP TABLE dl_bak_wmd;")
 	check!("daily_load is restored after the shared-reading probe", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;")) == dl_rows_wmd)?
 	check!(
@@ -7236,6 +7238,13 @@ b_load_stats! = |ctx| {
 		Str.contains(wmd_load, "│ 210 ") and Str.contains(wmd_load, "│ rest ") and Str.contains(wmd_load, "│ 54.1 ") and Str.contains(wmd_load, "│ 58.0 ") and Str.contains(wmd_load, "│ -11.5 ")
 			and Str.contains(wmd_load, "→ today: form -5.0") and Str.contains(wmd_load, "modeled fatigue building")
 			and Str.contains(wmd_sum, "fitness (CTL): 54.1   fatigue (ATL): 58.0   form (TSB): -5.0") and Str.contains(wmd_sum, "→ form -5.0"),
+	)?
+	# fitness fell from 55.14 to 54.0796 over the week: the raw change of -1.06 would
+	# round to -1.1, and both screens print the difference of the printed fitness
+	# instead (core Load.change_tenths), which compare shows beside its two cells
+	check!(
+		"summary's 7-day fitness ramp and compare's week fitness row print one change, the difference of 55.1 and 54.1",
+		Str.contains(wmd_sum, "fitness ramp: -1.0 in the last 7 days") and Str.contains(wmd_cmp, "│ 55.1 ") and Str.contains(wmd_cmp, "│ 54.1 ") and Str.contains(wmd_cmp, "│ -1.0 "),
 	)?
 	Ok({})
 }
