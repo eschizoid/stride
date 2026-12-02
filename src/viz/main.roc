@@ -3365,11 +3365,8 @@ scene! = |model, frame| {
 			nav_icon!(frame, x.nv.v, pill.x + 7.0, 36.0, if (on2) Color.white else Theme.ink_muted)
 		},
 	)
-	# the legend belongs to the form board only: it sits on the row the
-	# other views put their titles in. A 14x3 rounded swatch before each name.
-	if Chrome.legend_shown(model) {
-		List.for_each!(Chrome.legend, |sw| frame.rounded_rectangle!({ x: sw.x, y: 77.0, width: 14.0, height: 3.0, radius: 1.5, segments: 4, style: Draw.filled(sw.c) }))
-	}
+	# the legend belongs to the form board only (Chrome.legend_marks)
+	Marks.draw!(frame, Chrome.legend_marks(model))
 	# the chrome's text, over the shapes above, from the same definitions
 	# every view registers as fixed text
 	Scene.draw!(frame, model, Chrome.placed(model, Scene.measure_of(model)))
