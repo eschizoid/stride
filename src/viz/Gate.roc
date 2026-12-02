@@ -1588,13 +1588,13 @@ Gate :: [].{
 
 	# ── the lifts tab's fixtures ────────────────────────────────────────────
 	# lifts, more rows than the widest window holds, each trained on several
-	# days, rising, flat or falling, some named past the column's cut
+	# days, rising, flat or falling, some named wider than the name column
 	lifts : List(Db.Lift)
 	lifts =
 		List.map(
 			seq(50),
 			|n| {
-				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Bench Press"]
+				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Single Arm Half Kneeling Landmine Press With Rotation"]
 				name = (List.get(names, I64.to_u64_wrap(n % 7))) ?? "Curl"
 				step = I64.to_f64(n % 3) - 1.0
 				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
@@ -1728,7 +1728,7 @@ Gate :: [].{
 		else if (m.view == 5) Heat.marks(m)
 		else if (m.view == 6) Zones.marks(m, face)
 		else if (m.view == 7) Ramp.marks(m, face)
-		else Strength.marks(m)
+		else Strength.marks(m, face)
 
 	empty_judge : Scene.Measure -> (Ui.Model -> List(Str))
 	empty_judge = |face| |m| judge(view_owned(m, face), view_marks(m, face))
@@ -2361,7 +2361,36 @@ expect {
 # with the lifts list and the session card both asked to scroll, each
 # clamped to what its size lets it scroll; and every athlete who does not;
 # all at every size
-expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.measure), Strength.marks(m)), Gate.lifts_models) == []
+expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.measure), Strength.marks(m, Gate.measure)), Gate.lifts_models) == []
+expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.builtin_measure), Strength.marks(m, Gate.builtin_measure)), Gate.lifts_models) == []
+
+# No lift name is ever cut. In both faces at every size, every shown row's
+# lines rejoin into its name word for word, every line fits the name
+# column, and the column is the longest name's width up to its cap. Rows
+# stack by their own heights, a name on two lines growing its row by one
+# line pitch, and some fixture wraps a name in each face.
+expect {
+	whole = |face|
+		List.all(
+			Gate.lifts_models,
+			|f| {
+				s = Strength.shown_lifts(f.model, face)
+				lifts = f.model.strength.lifts
+				w = Strength.name_w(face, lifts)
+				longest = List.fold(lifts, 0.0, |a, l| F32.max(a, face(l.exercise, Strength.name_size, Data)))
+				stacked = List.map2(List.drop_last(s.rows, 1), List.drop_first(s.rows, 1), |a, b| (b.y - a.y - Strength.row_height(List.len(a.lines))).abs() < 0.01)
+				(w - F32.min(longest, Strength.name_cap)).abs() < 0.01
+					and List.all(stacked, |ok| ok)
+					and List.all(
+						s.rows,
+						|r| Str.join_with(r.lines, " ") == Str.join_with(List.keep_if(Str.split_on(r.l.exercise, " "), |x| x != ""), " ")
+							and List.all(r.lines, |l| face(l, Strength.name_size, Data) <= w + 0.01),
+					)
+			},
+		)
+	wraps = |face| List.any(Gate.lifts_models, |f| List.any((Strength.shown_lifts(f.model, face)).rows, |r| List.len(r.lines) > 1))
+	whole(Gate.measure) and whole(Gate.builtin_measure) and wraps(Gate.measure) and wraps(Gate.builtin_measure)
+}
 
 # the default window at the default scale lays out at the minimum size,
 # and its session card shows every exercise of an eight- or eleven-exercise
@@ -2699,7 +2728,7 @@ expect {
 		and List.all(Gate.empty_models, |e| state_of(e) != "")
 		and List.all(Gate.empty_models, right)
 		and List.all(List.keep_if(Gate.empty_models, |e| state_of(e) != "a scored ride"), |e| !(List.any(keys(e), banned)))
-		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model)) == List.len(Chrome.marks(e.model)))
+		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model, Gate.measure)) == List.len(Chrome.marks(e.model)))
 		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 0 and state_of(e) != "a scored ride"), |e| !(List.any(Board.marks(e.model), |mk| Str.starts_with(mk.key, "tile 1"))))
 }
 

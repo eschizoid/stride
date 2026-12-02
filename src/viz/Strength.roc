@@ -99,7 +99,7 @@ Strength :: [].{
 	lift_values : [Metric, Imperial], List(Db.LiftPt) -> Str
 	lift_values = |units, pts|
 		match (List.first(pts), List.last(pts)) {
-			(Ok(a), Ok(b)) => "${weight_label(units, a.kg)} > ${weight_label(units, b.kg)}"
+			(Ok(a), Ok(b)) => "${weight_label(units, a.kg)} to ${weight_label(units, b.kg)}"
 			_ => ""
 		}
 
@@ -127,7 +127,7 @@ Strength :: [].{
 
 	# the last offset the lifts list may scroll to
 	lifts_last : Ui.Model -> U64
-	lifts_last = |model| Scroll.last_offset(List.repeat(row_h, List.len(model.strength.lifts)), lift_room(model.win.h))
+	lifts_last = |model| Scroll.last_offset(row_heights(Scene.measure_of(model), model.strength.lifts), lift_room(model.win.h))
 
 	# the left column holds the lifts; its width is a share of the window so
 	# the right column keeps room for a set line at the minimum width
@@ -165,28 +165,130 @@ Strength :: [].{
 	hint_text = "wheel or up/down  scroll      TAB  weeks      R  reload      S  screenshot      V  record      ESC quit"
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
+	# Each lift row: its name in a column at the left, then its sparkline,
+	# its direction mark and its first and latest weights, all centred on
+	# the row's midline, the middle of its name. The name column is as wide
+	# as the longest name, up to name_cap, so the sparkline gives up only
+	# the room the names need; a name wider than the cap wraps onto more
+	# lines and its row grows to hold them. No name is ever cut.
+	name_left : F32
+	name_left = 36.0
+
+	name_size : F32
+	name_size = 12.0
+
+	name_pitch : F32
+	name_pitch = 15.0
+
+	# the sparkline's last point, and the narrowest the sparkline may be
+	spark_right : F32
+	spark_right = 326.0
+
+	spark_least : F32
+	spark_least = 48.0
+
+	# the room between the names and the sparkline
+	name_gap : F32
+	name_gap = 12.0
+
+	name_cap : F32
+	name_cap = spark_right - spark_least - name_gap - name_left
+
+	# the sparkline's height: its lightest point this far below the
+	# midline's band top, its heaviest at the top
+	spark_h : F32
+	spark_h = 14.0
+
+	name_w : Scene.Measure, List(Db.Lift) -> F32
+	name_w = |measure, lifts| F32.min(name_cap, List.fold(lifts, 0.0, |a, l| F32.max(a, measure(l.exercise, name_size, Data))))
+
+	# a name's lines in a column `w` wide: the whole name when it fits,
+	# else wrapped at the widest byte count whose every line fits; words
+	# are only split when one alone is wider than the column
+	name_lines : Scene.Measure, Str, F32 -> List(Str)
+	name_lines = |measure, name, w| fit_lines(measure, name, w, Str.count_utf8_bytes(name))
+
+	fit_lines : Scene.Measure, Str, F32, U64 -> List(Str)
+	fit_lines = |measure, name, w, n| {
+		lines = Wrap.wrap(name, n)
+		if (n <= 1 or List.all(lines, |l| measure(l, name_size, Data) <= w)) lines else fit_lines(measure, name, w, n - 1)
+	}
+
+	# a row's height for a name on `lines` lines
+	row_height : U64 -> F32
+	row_height = |lines| row_h + U64.to_f32(lines - (if (lines == 0) 0 else 1)) * name_pitch
+
+	# a row's midline below its top, for a name on `lines` lines
+	midline : U64 -> F32
+	midline = |lines| (name_size + U64.to_f32(lines - (if (lines == 0) 0 else 1)) * name_pitch) / 2.0
+
+	# The sparkline's heights for a lift's weights on a row whose midline
+	# is at `mid`: the series' own range centred on the midline, so a flat
+	# series runs along it and a full range spans spark_h around it.
+	spark_ys : List(F64), F32 -> List(F32)
+	spark_ys = |kgs, mid| {
+		lo = List.fold(kgs, 1000000.0, |a, k| F64.min(a, k))
+		hi = List.fold(kgs, 0.0, |a, k| F64.max(a, k))
+		span = spark_span(lo, hi)
+		top = f32((hi - lo) / span)
+		List.map(kgs, |k| mid - (f32((k - lo) / span) - top / 2.0) * spark_h)
+	}
+
+	# every lift's row height, in order
+	row_heights : Scene.Measure, List(Db.Lift) -> List(F32)
+	row_heights = |measure, lifts| {
+		w = name_w(measure, lifts)
+		List.map(lifts, |l| row_height(List.len(name_lines(measure, l.exercise, w))))
+	}
+
+	Row : { l : Db.Lift, y : F32, lines : List(Str), mid : F32 }
+
 	# the lifts on screen from the scroll offset, each with its row's top,
-	# and where the scrollbar and its hints sit
-	shown_lifts : Ui.Model -> { rows : List({ l : Db.Lift, y : F32 }), off : U64, n_shown : U64, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
-	shown_lifts = |model| {
-		heights = List.repeat(row_h, List.len(model.strength.lifts))
+	# its name's lines and its midline; the name column and the
+	# sparkline's left end; and where the scrollbar and its hints sit
+	shown_lifts : Ui.Model, Scene.Measure -> { rows : List(Row), off : U64, n_shown : U64, spark_x : F32, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+	shown_lifts = |model, measure| {
+		lifts = model.strength.lifts
+		w = name_w(measure, lifts)
+		hs = row_heights(measure, lifts)
 		room = lift_room(model.win.h)
-		off = model.lifts_off.min(Scroll.last_offset(heights, room))
-		n_shown = Scroll.shown(heights, off, room)
+		off = model.lifts_off.min(Scroll.last_offset(hs, room))
+		n_shown = Scroll.shown(hs, off, room)
+		rows = List.fold(
+			List.take_first(List.drop_first(lifts, off), n_shown),
+			{ y: lift_top, out: [] },
+			|acc, l| {
+				lines = name_lines(measure, l.exercise, w)
+				{ y: acc.y + row_height(List.len(lines)), out: List.append(acc.out, { l, y: acc.y, lines, mid: acc.y + midline(List.len(lines)) }) }
+			},
+		)
 		{
-			rows: List.map_with_index(List.take_first(List.drop_first(model.strength.lifts, off), n_shown), |l, i| { l, y: lift_top + U64.to_f32(i) * row_h }),
+			rows: rows.out,
 			off,
 			n_shown,
+			spark_x: name_left + w + name_gap,
 			at: { x: 36.0 + left_w(model.win.w) - 6.0, top: lift_top, bottom: lift_top + room, hint_x: 36.0 },
 		}
 	}
 
-	# a lift row's sparkline, last dot included, and its direction mark
-	spark_box : F32 -> Labels.Rect
-	spark_box = |y| { x: 205.0, y: y - 3.0, w: 125.0, h: 22.0 }
+	# a lift row's sparkline, last dot included, and its direction mark,
+	# around the row's midline
+	spark_box : F32, F32 -> Labels.Rect
+	spark_box = |spark_x, mid| {
+		reach = spark_h / 2.0 + Theme.dot_r
+		{ x: spark_x - Theme.line_w, y: mid - reach, w: spark_right + Theme.dot_r - (spark_x - Theme.line_w), h: 2.0 * reach }
+	}
+
+	# the direction mark's left edge; the mark is 10 wide and 7 tall
+	arrow_x : F32
+	arrow_x = 336.0
 
 	arrow_box : F32 -> Labels.Rect
-	arrow_box = |y| { x: 335.0, y: y + 2.0, w: 12.0, h: 11.0 }
+	arrow_box = |mid| { x: arrow_x - 1.0, y: mid - 5.5, w: 12.0, h: 11.0 }
+
+	# the weights' left edge
+	values_x : F32
+	values_x = 354.0
 
 	# the right column: the latest session, then the weeks, then tonnage
 	right_x : F32 -> F32
@@ -350,13 +452,13 @@ Strength :: [].{
 		ink_faint = Theme.ink_faint
 		txt = |s, sz, x, y, c| Scene.fixed(measure, Scene.data(s, sz, c), { x, y, align: Left }, panel)
 		# ── lifts, the headline
-		s = shown_lifts(model)
+		s = shown_lifts(model, measure)
 		lifts =
 			if List.is_empty(sv.lifts) {
 				[txt("no lift trained on two days with its weight logged yet", 13.0, 36.0, lift_top, ink_muted)]
 			} else {
 				List.concat(
-					List.join(List.map(s.rows, |r| [txt((List.first(Wrap.fit(r.l.exercise, 22, 1))).ok_or(r.l.exercise), 12.0, 36.0, r.y, Theme.ink), txt(lift_values(units, r.l.points), 12.0, 354.0, r.y, ink_muted)])),
+					List.join(List.map(s.rows, |r| List.append(List.map_with_index(r.lines, |line, i| txt(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), txt(lift_values(units, r.l.points), name_size, values_x, r.mid - name_size / 2.0, ink_muted)))),
 					Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(sv.lifts), panel),
 				)
 			}
@@ -403,9 +505,9 @@ Strength :: [].{
 
 	# the shapes no text may cover: the pills, each lift's sparkline and
 	# direction mark, both scrollbars, the weeks chart and the tonnage chart
-	marks : Ui.Model -> List(Labels.Mark)
-	marks = |model| {
-		s = shown_lifts(model)
+	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	marks = |model, measure| {
+		s = shown_lifts(model, measure)
 		h = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
 		sl = shown_last(model)
 		hl = Scroll.hidden(sl.off, sl.n_shown, sl.total)
@@ -414,7 +516,7 @@ Strength :: [].{
 		ton = ton_span(model.win.h, sl.weeks_top)
 		if (bare(model)) Chrome.marks(model) else List.join([
 			Chrome.marks(model),
-			List.join(List.map(s.rows, |r| [{ key: "the ${r.l.exercise} sparkline", box: spark_box(r.y) }, { key: "the ${r.l.exercise} direction", box: arrow_box(r.y) }])),
+			List.join(List.map(s.rows, |r| [{ key: "the ${r.l.exercise} sparkline", box: spark_box(s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(r.mid) }])),
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
 			if (List.is_empty(model.strength.weeks)) [] else [{ key: "the weeks chart", box: { x: rx, y: bars_top(sl.weeks_top), w: rw, h: bars_h + 1.0 } }],
@@ -424,15 +526,16 @@ Strength :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
+		measure = Scene.measure_of(model)
 		sv = model.strength
-		s = shown_lifts(model)
+		s = shown_lifts(model, measure)
 		sl = shown_last(model)
-		Marks.draw!(frame, shapes(model))
+		Marks.draw!(frame, shapes(model, measure))
 		if !(List.is_empty(sv.lifts)) {
 			Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(sv.lifts))
 		}
 		Scroll.draw!(frame, sl.at, sl.off, sl.n_shown, sl.total)
-		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
+		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
 
@@ -441,30 +544,29 @@ Strength :: [].{
 	# the base, the running week faded; and the tonnage, measured months
 	# joined by a line, a thin month a hollow point, the month in progress
 	# joined dashed
-	shapes : Ui.Model -> List(Marks.Shape)
-	shapes = |model| {
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure| {
 		win_w = model.win.w
 		sv = model.strength
-		s = shown_lifts(model)
+		s = shown_lifts(model, measure)
 		lifts = List.join(
 			List.map(
 				s.rows,
 				|r| {
-					y = r.y
-					sx = 206.0
-					sw = 120.0
 					kgs = List.map(r.l.points, |p| p.kg)
-					lo = List.fold(kgs, 1000000.0, |a, k| F64.min(a, k))
-					hi = List.fold(kgs, 0.0, |a, k| F64.max(a, k))
 					n = List.len(kgs)
-					px = |i| sx + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
-					py = |k| y + 15.0 - f32((k - lo) / spark_span(lo, hi)) * 14.0
+					sw = spark_right - s.spark_x
+					px = |i| s.spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
+					pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
 					List.join([
-						Marks.line(List.map_with_index(kgs, |k, i| { x: px(i), y: py(k) }), Theme.ctl_c),
-						Marks.dot({ x: px(n - 1), y: py((List.last(kgs)).ok_or(0.0)) }, Data, Theme.ctl_c),
+						Marks.line(pts, Theme.ctl_c),
+						match List.last(pts) {
+							Ok(p) => Marks.dot(p, Data, Theme.ctl_c)
+							Err(_) => []
+						},
 						Marks.trend(
-							336.0,
-							y,
+							arrow_x,
+							r.mid - 7.5,
 							direction(r.l.points),
 							match direction(r.l.points) {
 								Up => Theme.tsb_c
@@ -543,7 +645,7 @@ expect Strength.month_name("2026-11") == "nov" and Strength.month_name("bad") ==
 # with its coverage, on one fixed row
 expect Strength.tonnage_caption(Metric, [{ month: "2026-10", kg: 18400.0, covered: 6, total: 10, partial: Bool.False }, { month: "2026-11", kg: 3300.0, covered: 1, total: 3, partial: Bool.True }]) == ["oct 18.4 t, 6/10 logged", "nov 3.3 t so far, 1/3 logged"]
 expect Strength.tonnage_caption(Imperial, [{ month: "2026-10", kg: 8346.0, covered: 6, total: 10, partial: Bool.False }]) == ["oct 18.4k lb, 6/10 logged"]
-expect Strength.lift_values(Imperial, [{ day: "a", kg: 22.6796185 }, { day: "b", kg: 27.2155422 }]) == "50 lb > 60 lb"
+expect Strength.lift_values(Imperial, [{ day: "a", kg: 22.6796185 }, { day: "b", kg: 27.2155422 }]) == "50 lb to 60 lb"
 # pounds round to whole pounds; kilograms keep one decimal
 expect Strength.weight_label(Imperial, 11.3398) == "25 lb" and Strength.weight_label(Metric, 11.3398) == "11.3 kg"
 expect Strength.ton_label(Imperial, 8346.0) == "18.4k lb" and Strength.ton_label(Metric, 18400.0) == "18.4 t"
@@ -597,8 +699,34 @@ expect Strength.spark_span(11.3, 11.3398) > 1.6 and Strength.spark_span(9.0, 13.
 expect {
 	kgs = [13.6077711, 15.8757329, 5.669904625, 5.669904625]
 	units = Db.mass_units("", kgs)
-	Strength.lift_values(units, [{ day: "a", kg: 13.6077711 }, { day: "b", kg: 15.8757329 }]) == "30 lb > 35 lb"
-		and Strength.lift_values(units, [{ day: "a", kg: 5.669904625 }, { day: "b", kg: 5.669904625 }]) == "12.5 lb > 12.5 lb"
+	Strength.lift_values(units, [{ day: "a", kg: 13.6077711 }, { day: "b", kg: 15.8757329 }]) == "30 lb to 35 lb"
+		and Strength.lift_values(units, [{ day: "a", kg: 5.669904625 }, { day: "b", kg: 5.669904625 }]) == "12.5 lb to 12.5 lb"
 }
 # a kilogram lifter on 5 and 10 kg reads kilograms, never "22 lb"
-expect Strength.lift_values(Db.mass_units("", [5.0, 10.0]), [{ day: "a", kg: 5.0 }, { day: "b", kg: 10.0 }]) == "5 kg > 10 kg"
+expect Strength.lift_values(Db.mass_units("", [5.0, 10.0]), [{ day: "a", kg: 5.0 }, { day: "b", kg: 10.0 }]) == "5 kg to 10 kg"
+
+# a row's height grows by one line pitch per extra line of its name, and
+# its midline is the middle of the name's lines
+expect Strength.row_height(1) == Strength.row_h and Strength.row_height(2) == Strength.row_h + Strength.name_pitch
+expect Strength.midline(1) == Strength.name_size / 2.0 and Strength.midline(2) == (Strength.name_size + Strength.name_pitch) / 2.0
+
+# a flat series runs along the row's midline, and a ranged one spans
+# spark_h centred on it, heaviest on top
+expect {
+	flat = Strength.spark_ys([25.0, 25.0, 25.0], 100.0)
+	ranged = Strength.spark_ys([20.0, 30.0, 25.0], 100.0)
+	List.all(flat, |y| (y - 100.0).abs() < 0.001)
+		and ranged == [100.0 + Strength.spark_h / 2.0, 100.0 - Strength.spark_h / 2.0, 100.0]
+}
+
+# the name column is the longest name's width, up to its cap, and a name
+# wider than the column wraps whole words onto more lines
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	short = [{ exercise: "Curl", points: [] }, { exercise: "Back Squat", points: [] }]
+	long = List.append(short, { exercise: "Single Arm Half Kneeling Landmine Press With Rotation", points: [] })
+	Strength.name_w(m, short) == 60.0
+		and Strength.name_w(m, long) == Strength.name_cap
+		and Strength.name_lines(m, "Back Squat", 60.0) == ["Back Squat"]
+		and Strength.name_lines(m, "Single Arm Half Kneeling Landmine Press With Rotation", Strength.name_cap) == ["Single Arm Half Kneeling Landmine", "Press With Rotation"]
+}
