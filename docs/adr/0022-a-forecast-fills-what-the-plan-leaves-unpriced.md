@@ -93,16 +93,25 @@ most likely future.
    from the engine's projection to that date, with how many of its days were
    estimated, however far past the plot the event lies.
 
-7. **The forecast states how close it has been.** For each of the last 8 weeks the
-   engine rebuilds what it knew at the end of that week's Sunday and projects from
-   there with the same walk, and compares fitness, fatigue and form 7, 14 and 28
-   days out with what `daily_load` recorded on those days. The errors are forecast
-   minus recorded: their mean size, their mean, and the largest. They are
-   arithmetic and carry no verdict (ADR 0012). `project` and `doctor` carry them as
-   `forecast_check`, and `project`, `doctor` and the board's key print one line
-   from them, for example "last 8 weeks: fitness forecast within 1.5 at 2 weeks out". A
-   distance the record cannot check for all 8 weeks says there is too little
-   history and gives no number.
+7. **The forecast states how close it has been.** For each of the last 8 weeks,
+   counted back from the last recorded day, the engine rebuilds what it knew at the
+   end of that week's Sunday and projects from there with the same walk, and
+   compares fitness, fatigue and form 7, 14 and 28 days out with what `daily_load`
+   recorded on those days. The errors are forecast minus recorded: their mean size,
+   their mean, and the largest of the 8. Beside them stands the error of the
+   forecast that changes nothing, the baseline day's recorded value held to the day
+   checked, so a reader can see whether the forecast did better than assuming no
+   change. The check also counts the checked days by where their loads came from,
+   so it is visible how much of it measures the plan and how much the recent
+   average. All of it is arithmetic and carries no verdict (ADR 0012). `project` and
+   `doctor` carry it as `forecast_check`, and `project`, `doctor` and the board's
+   key print one line from it, for example "8 weeks to 11-08, 2 weeks out: fitness
+   forecast off by 2.1 on average, 2.1 if fitness stayed put". The line names the
+   newest checked week, because on a database not analyzed lately those weeks are
+   old, and it speaks for fitness only: form's errors are larger, and `project`
+   prints them in its rows. A distance the record cannot check for all 8 weeks says
+   there is too little history and gives no number. A check that cannot read its
+   rows says so and why, and the projection it accompanies is unaffected.
 
    What the engine knew on a past day is rebuilt from what is stored:
    - the recorded days and the scored sessions up to that day;
@@ -114,11 +123,18 @@ most likely future.
 
    The rebuilt plan has limits it cannot see past. A session skipped before the
    day it was rebuilt for still counts as planned, because no skip time is
-   stored. Changing a planned session rewrites it and its creation time, so the
-   older version is lost and the session joins the plan only from the day it was
-   changed. Creation times are UTC, and a session with no readable creation time
-   is left out. Targets are priced with today's thresholds and zones, and past
-   sessions with today's scores, because neither is stored as it stood.
+   stored. Changing a planned session with `week add` rewrites it and its creation
+   time, so the older version is lost and the session joins the plan only from
+   the day it was changed. `relabel` changes a session's type and detail and keeps
+   its creation time, so a later relabel shows through to the past: the session is
+   estimated from the group of its new type, and a past session that completed it
+   joins that group. A session written on or after its own day is never part of a
+   past plan; on the copy measured below that is 24 of 154 sessions, and 86 of
+   the 154 were written before some Sunday that precedes them. Creation times are
+   UTC, and a session with no readable creation time is left out. Targets are
+   priced with today's thresholds and zones, and past sessions keep today's
+   scores, because neither is stored as it stood; whether the period FTP that
+   scored a past session read data from after the rebuilt day was not checked.
 
 ## Consequences
 
@@ -145,30 +161,56 @@ mix shown beside them says how much of the plan that is.
 
 Measured 2026-11-27 on a copy of one athlete's database: 1,807 recorded days, 812
 scored sessions and 154 planned sessions written from 2026-07-26 on. The check was
-run at every week's end from the 43rd recorded day on, about 250 weeks, over each
+run at every week's end from the 43rd recorded day on, 252 weeks, over each
 candidate setting: an estimate window of 28, 56 or 90 days, a median or a mean, and
 a habit window of 14, 28 or 56 days. Errors are fitness (CTL) forecast minus
-recorded. "Change" is the mean change in each week's error size against the
-chosen settings, with two standard errors.
+recorded.
 
-| setting (estimate, average, habit) | 7 days: mean size | 14 days: mean size | 14 days: change | 28 days: mean size |
+Consecutive weeks share most of their forecast days, so their errors are not
+independent: the lag-1 autocorrelation of the weekly differences between two
+settings runs from 0.3 to 0.7. Every interval below is two Newey-West standard
+errors with Bartlett weights and a lag of two weeks for each week ahead (2, 4 and
+8 weeks at 7, 14 and 28 days). "Change" is the mean change in each week's error
+size against the chosen settings.
+
+| setting (estimate, average, habit) | 7 days: mean size | 14 days: mean size | 14 days: change | 28 days: change |
 |---|---|---|---|---|
-| 90, median, 28 (chosen) | 1.68 | 2.88 | 0 | 5.04 |
-| 28, median, 14 | 1.57 | 2.80 | -0.08 ± 0.22 | 4.97 |
-| 90, mean, 28 | 1.67 | 2.88 | 0.00 ± 0.02 | 5.02 |
-| 28, mean, 28 | 1.66 | 2.87 | 0.00 ± 0.02 | 5.02 |
-| 90, median, 56 | 1.93 | 3.27 | +0.39 ± 0.22 | 5.69 |
+| 90, median, 28 (chosen) | 1.68 | 2.88 | 0 | 0 |
+| 28, median, 14 | 1.57 | 2.80 | -0.08 ± 0.28 | -0.07 ± 0.49 |
+| 90, mean, 28 | 1.67 | 2.88 | 0.00 ± 0.02 | -0.01 ± 0.02 |
+| 28, mean, 28 | 1.66 | 2.87 | 0.00 ± 0.02 | -0.02 ± 0.02 |
+| 90, median, 56 | 1.93 | 3.27 | +0.39 ± 0.31 | +0.65 ± 0.61 |
 
-The 17 weeks since the plan began are the only ones a planned session's estimate
-can affect. Over them the chosen settings measure 1.60, 2.09 and 2.91 at 7, 14 and
-28 days. The best candidate there, a 28-day mean with the 28-day habit, measures
-1.38, 2.04 and 2.62. Its change at 28 days is -0.29 ± 0.26 over 14 weeks whose
-windows overlap, and at 14 days it is -0.05 ± 0.36.
+No candidate is better than the chosen settings beyond its noise, so the settings
+stay as decisions 2 and 3 state them. That is an absence of evidence to change
+them, not evidence that they are best. Over the whole history the 56-day habit's
+error is larger beyond its noise, but that lies in the first half of the history
+(bases before 2024-07-01: +0.70 ± 0.48 at 14 days, +1.23 ± 0.88 at 28 days) and
+not in the second (+0.07 ± 0.34, +0.05 ± 0.72), and the 14-day habit's change
+flips sign between the halves (-0.31 then +0.16 at 14 days). Over the whole
+history taken every 8th week, where forecasts do not overlap, no change is beyond
+two standard errors.
 
-No candidate is better by more than its noise over the whole history, and the one
-that edges past two standard errors in the planned weeks does so on 14
-overlapping weeks and not at 14 days. The settings stay as decision 2 and 3 state
-them. A 56-day habit is worse beyond noise at every distance, so a longer habit
-window is ruled out. On the same copy the 8-week check reads, at 14 days, a mean
-fitness error size of 2.1, a mean of -0.7 and a largest of 6.2. The check costs
-the `project` command about 20 ms.
+The sweep cannot settle the estimate's window or its average. At 14 days 98.2% of
+the forecast days it checks are habit days, 1.2% estimated sessions and 0.2%
+targets. Since the plan began the share of estimated days is larger (42 of 224 at
+14 days, against 162 habit days), but those 42 days lie in 16 overlapping weeks.
+The one comparison there that passes two standard errors, a 28-day mean at 28
+days (-0.25 ± 0.15 over 14 weeks), does not hold at 14 days (+0.05 ± 0.26) or on
+non-overlapping weeks.
+
+The forecast against no change: over all weeks the forecast's mean fitness error
+is 2.88 at 14 days against 3.31 for holding fitness where it was, a difference of
+-0.43 ± 0.33. Over the second half it is 3.02 against 3.17 (-0.15 ± 0.35), and
+over the 8 weeks the check reported on this copy it was 2.14 against 2.08: there
+the forecast did no better than assuming no change.
+
+Since the plan began the forecast reads fitness low: a mean error of -1.36 ± 0.88
+at 14 days and -2.05 ± 1.94 at 28 days. The rebuilt plan is not the cause. With
+every planned session treated as known from the start the mean is -1.31 ± 0.76 at
+14 days, and with no plan at all it is -1.02 ± 1.16. Over the same weeks holding
+fitness unchanged reads it low by -2.55 at 14 days, so fitness was rising, and a
+forecast that fills most days with the mean load of the 28 days before it trails
+a rising load. The under-read belongs to the forecast itself.
+
+On the same copy the check costs the `project` command about 20 ms.
