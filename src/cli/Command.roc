@@ -158,10 +158,10 @@ Command := [
 			["sync", "--all"] => Ok(Sync(True))
 			["weather"] => Ok(WeatherShow(Bool.False))
 			["weather", "--refresh"] => Ok(WeatherShow(Bool.True))
-			# `--pick` reads the same before the name as after it
-			["weather", "place", "--pick", n, name] => count(n, |c| WeatherPlace(name, c))
-			["weather", "place", name, "--pick", n] => count(n, |c| WeatherPlace(name, c))
-			["weather", "place", name] => Ok(WeatherPlace(name, 1))
+			# `--pick N` reads the same before the name as after it, and the words
+			# left join into the name, so `weather place New York` needs no quotes
+			["weather", "place", "--pick", .. as rest] => place_args(List.prepend(rest, "--pick"))
+			["weather", "place", .. as rest] => place_args(rest)
 			["weather", ..] => Err(Usage("weather [--refresh]  |  weather place <name> [--pick N]"))
 
 			## `backfill` and `basemap` are retired verbs: each answers with a pointer to
@@ -627,6 +627,31 @@ Command := [
 		reads("-h", [], "commands.json"),
 		reads("help", [], "commands.json"),
 	]
+
+	## `weather place`'s words: one `--pick N` anywhere, the rest the place's
+	## name, joined by spaces. No name, a `--pick` with no number after it, or
+	## another flag is a usage error naming the shape.
+	place_args : List(Str) -> Try(Command, ParseErr)
+	place_args = |words| place_walk(words, [], "")
+
+	place_usage : Str
+	place_usage = "weather place <name> [--pick N] — the place's name, e.g. `stride weather place New York` or `stride weather place Springfield --pick 2`"
+
+	place_walk : List(Str), List(Str), Str -> Try(Command, ParseErr)
+	place_walk = |words, name, pick|
+		match words {
+			[] =>
+				if List.is_empty(name) {
+					Err(Usage(place_usage))
+				} else if pick == "" {
+					Ok(WeatherPlace(Str.join_with(name, " "), 1))
+				} else {
+					count(pick, |c| WeatherPlace(Str.join_with(name, " "), c))
+				}
+			["--pick", n, .. as rest] if pick == "" and !(Str.starts_with(n, "--")) => place_walk(rest, name, n)
+			[w, .. as rest] if !(Str.starts_with(w, "--")) and w != "" => place_walk(rest, List.append(name, w), pick)
+			_ => Err(Usage(place_usage))
+		}
 
 	count : Str, (U64 -> Command) -> Try(Command, ParseErr)
 	count = |s, f|
@@ -1327,6 +1352,36 @@ expect match Command.parse(["weather", "place"]) {
 	_ => False
 }
 expect match Command.parse(["weather", "--all"]) {
+	Err(Usage(_)) => True
+	_ => False
+}
+# the words after `place` join into the name, unquoted; a `--pick` with no name,
+# or no number, or a second one, is the usage error naming the shape
+expect match Command.parse(["weather", "place", "New", "York"]) {
+	Ok(WeatherPlace("New York", 1)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "New", "York", "--pick", "2"]) {
+	Ok(WeatherPlace("New York", 2)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "--pick"]) {
+	Err(Usage(u)) => Str.contains(u, "weather place <name> [--pick N]")
+	_ => False
+}
+expect match Command.parse(["weather", "place", "--pick", "2"]) {
+	Err(Usage(u)) => Str.contains(u, "weather place <name> [--pick N]")
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--pick"]) {
+	Err(Usage(_)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--pick", "1", "--pick", "2"]) {
+	Err(Usage(_)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--all"]) {
 	Err(Usage(_)) => True
 	_ => False
 }
