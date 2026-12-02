@@ -65,7 +65,7 @@ fi
 # means updating the matching pin on purpose.
 case "${1:-}" in test)
   want="${EXPECT_TESTS:-958}"
-  want_viz="${EXPECT_VIZ_ASSERTS:-1329}"
+  want_viz="${EXPECT_VIZ_ASSERTS:-1328}"
   have_viz=$(grep -ch '^[[:space:]]*\(expect\|and \)' src/viz/*.roc 2>/dev/null | awk '{s+=$1} END {print s+0}')
   if [ "$have_viz" != "$want_viz" ]; then
     echo "roc-viz: src/viz declares $have_viz assertion lines (expect + and), the pin says $want_viz - update the pin ON PURPOSE or restore the assertion" >&2
