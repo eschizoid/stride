@@ -367,23 +367,51 @@ function Invoke-Api([string]$Url) {
   ($out -join "`n") | ConvertFrom-Json
 }
 
-# whether a release-please run for a commit is queued or running
-function Test-ReleaseRunPending([string]$Sha) {
-  $q = "https://api.github.com/repos/eschizoid/stride/actions/workflows/release-please.yml/runs?head_sha=$Sha&per_page=1"
-  [int](Invoke-Api $q).total_count -gt [int](Invoke-Api "$q&status=completed").total_count
+# the release-please runs a query counts, as the API's total_count; a
+# failed request or a response with no count stops the check
+function Get-RunCount([string]$Url) {
+  $n = (Invoke-Api $Url).total_count
+  if (-not ($n -is [int] -or $n -is [long])) { Fail "the GitHub API gave no run count for $Url" }
+  $n
 }
 
-# The newest release with every asset in $need attached, as Tag, and
-# Pinned when the installs must name it by STRIDE_VERSION rather than take
-# install.ps1's default, with a warning saying why. A release is published
-# as soon as its commit's release-please run starts it, and that run
-# attaches the assets minutes later, so for those minutes GitHub's latest
-# release has no files. A release lacking an asset is passed over only
-# while its commit's release run is still going; once that run has
-# finished, the missing asset fails the check. install.ps1's default is
-# taken only when GitHub's latest release is that newest one and cannot
-# change during the check, which it can while a release run for this very
-# commit is publishing a newer version.
+# whether a release-please run for a commit is queued or running. The API
+# ignores a head_sha it cannot use and counts every run, so anything but a
+# full commit id stops the check rather than reading as an answer
+function Test-ReleaseRunPending([string]$Sha) {
+  if ($Sha -cnotmatch '^[0-9a-f]{40}$') { Fail "'$Sha' is not a commit id, so its release runs cannot be read" }
+  $q = "https://api.github.com/repos/eschizoid/stride/actions/workflows/release-please.yml/runs?head_sha=$Sha&per_page=1"
+  (Get-RunCount $q) -gt (Get-RunCount "$q&status=completed")
+}
+
+# the commit a tag names; a failed lookup stops the check
+function Get-TagSha([string]$Tag) {
+  $lines = @(& git ls-remote --tags $repoUrl "refs/tags/$Tag")
+  if ($LASTEXITCODE -ne 0) { Fail "could not read the tag $Tag from $repoUrl" }
+  if ($lines.Count -eq 0) { return '' }
+  ($lines[-1] -split "`t")[0]
+}
+
+# a copy of an install's variables with the STRIDE_VERSION a resolution pins
+function Add-Pin([hashtable]$Vars, $Res) {
+  $v = $Vars.Clone()
+  foreach ($k in $Res.Pin.Keys) { $v[$k] = $Res.Pin[$k] }
+  $v
+}
+
+# The newest release with every asset in $need attached, as Tag, and as
+# Pin the STRIDE_VERSION every install of the latest release passes, which
+# Add-Pin adds: empty, so each takes install.ps1's default, unless the
+# check must name Tag, which a warning then says why. A release is
+# published as soon as its commit's release-please run starts it, and that
+# run attaches the assets minutes later, so for those minutes GitHub's
+# latest release has no files. A release lacking an asset is passed over
+# only while its commit's release run is queued or running; once that run
+# has finished, the missing asset fails the check, as does any lookup that
+# cannot say which. install.ps1's default is taken only when GitHub's
+# latest release is that newest one and cannot change during the check,
+# which it can while a release run for this very commit is publishing a
+# newer version.
 function Resolve-Latest {
   $redirect = Get-LatestTag
   if (-not $redirect) { Fail "could not read GitHub's latest release" }
@@ -396,18 +424,25 @@ function Resolve-Latest {
   $latest = $null
   foreach ($t in $tags) {
     if (Test-Assets $t) { $latest = $t; break }
-    $line = @(& git ls-remote --tags $repoUrl "refs/tags/$t")[-1]
-    if (-not (Test-ReleaseRunPending ($line -split "`t")[0])) { Fail "release $t lacks one of $($need -join ' '), and the release run for its commit has finished" }
+    if (-not (Test-ReleaseRunPending (Get-TagSha $t))) { Fail "release $t lacks one of $($need -join ' '), and the release run for its commit has finished" }
   }
   if (-not $latest) { Fail "none of the five newest release tags carries $($need -join ' ')" }
   $why = $null
   if ($redirect -ne $latest) {
     $why = "GitHub's latest release, $redirect, is still having its assets attached"
-  } elseif ($version -gt [version]$latest.TrimStart('v') -and (Test-ReleaseRunPending (& git -C $here rev-parse HEAD))) {
-    $why = "this checkout is v$version, which its release run is publishing, so GitHub's latest release can move to it, with no assets yet, during the check"
+  } elseif ($version -gt [version]$latest.TrimStart('v')) {
+    $head = (& git -C $here rev-parse HEAD) -join ''
+    if ($LASTEXITCODE -ne 0) { Fail "could not read this checkout's commit" }
+    if (Test-ReleaseRunPending $head) {
+      $why = "this checkout is v$version, which its release run is publishing, so GitHub's latest release can move to it, with no assets yet, during the check"
+    }
   }
-  if ($why) { Write-Host "::warning::install-check: $why; every install of the latest release names $latest by STRIDE_VERSION, so this run does not check install.ps1's default" }
-  @{ Tag = $latest; Pinned = [bool]$why }
+  $pin = @{}
+  if ($why) {
+    $pin = @{ STRIDE_VERSION = $latest }
+    Write-Host "::warning::install-check: $why; every install of the latest release names $latest by STRIDE_VERSION, so this run does not check install.ps1's default"
+  }
+  @{ Tag = $latest; Pin = $pin }
 }
 
 # starts a copy of ping.exe at $Path, the name of an installed program, so
@@ -430,31 +465,29 @@ function Test-Release([string]$Older) {
   $prof = New-Profile 'cut'
   for ($i = 1; $i -lt $lines.Count; $i++) {
     [IO.File]::WriteAllText($cut, (($lines[0..($i - 1)]) -join "`r`n") + "`r`n")
-    Invoke-Installer $cut $prof @{ STRIDE_VERSION = $latest; STRIDE_INSTALL_APP = '0' } | Out-Null
+    Invoke-Installer $cut $prof (Add-Pin @{ STRIDE_INSTALL_APP = '0' } $res) | Out-Null
     $w = Get-Installed $prof
     if ($w.Count -gt 0) { Fail "install.ps1 cut after $i lines wrote $($w -join ', ')" }
     $now = Get-UserPathRaw
     if ("$($now.Value)" -ne "$($before.Value)") { Fail "install.ps1 cut after $i lines changed the user's PATH" }
   }
-  $r = Invoke-Installer $installer $prof @{ STRIDE_VERSION = $latest; STRIDE_INSTALL_APP = '0' }
+  $r = Invoke-Installer $installer $prof (Add-Pin @{ STRIDE_INSTALL_APP = '0' } $res)
   if ($r.Code -ne 0 -or (Get-Installed $prof).Count -eq 0) { Fail "the whole install.ps1, run as each cut was, installed nothing: $($r.Out)" }
   Set-UserPathRaw $before
   Write-Host "install-check: install.ps1 cut at each of its $($lines.Count) lines installs nothing, and whole it installs"
 
   # the latest release, STRIDE_INSTALL_APP unset and no console: the
-  # command alone, in its per-user folder, on the user's PATH. This is the
-  # install that takes install.ps1's default, and GitHub's latest release
-  # can move to a release still having its assets attached while it runs,
-  # so a failed default install whose latest release has moved is resolved
-  # again and run once more
+  # command alone, in its per-user folder, on the user's PATH. GitHub's
+  # latest release can move, while the check runs, to a release still
+  # having its assets attached, so a failed install that took
+  # install.ps1's default while the latest release moved is resolved again
+  # and run once more
   foreach ($try in 1, 2) {
     $prof = New-Profile "fresh-$try"
-    $vars = @{}
-    if ($res.Pinned) { $vars = @{ STRIDE_VERSION = $latest } }
-    $r = Invoke-Installer $installer $prof $vars
+    $r = Invoke-Installer $installer $prof (Add-Pin @{} $res)
     if ($r.Code -eq 0) { break }
     Set-UserPathRaw $before
-    if ($try -eq 1 -and -not $res.Pinned -and (Get-LatestTag) -ne $latest) { $res = Resolve-Latest; $latest = $res.Tag; continue }
+    if ($try -eq 1 -and $res.Pin.Count -eq 0 -and (Get-LatestTag) -ne $latest) { $res = Resolve-Latest; $latest = $res.Tag; continue }
     Write-Host $r.Out
     Fail "install.ps1 failed (exit $($r.Code))"
   }
@@ -483,7 +516,7 @@ function Test-Release([string]$Older) {
   $bin = Join-Path $prof.Env.LOCALAPPDATA 'Programs\stride\bin'
   New-Item -ItemType Directory -Force -Path (Join-Path $bin 'stride.exe') | Out-Null
   [IO.File]::WriteAllText((Join-Path $bin 'stride.exe\kept'), 'x')
-  $r = Invoke-Installer $installer $prof @{ STRIDE_VERSION = $latest; STRIDE_INSTALL_APP = '1' }
+  $r = Invoke-Installer $installer $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1' } $res)
   if ($r.Code -eq 0) { Fail 'install.ps1 installed over the folder stride.exe' }
   if ($r.Out -notlike '*is a folder*') { Fail "install.ps1 did not say why it refused the folder stride.exe: $($r.Out)" }
   if (-not (Test-Path -LiteralPath (Join-Path $bin 'stride.exe\kept'))) { Fail 'install.ps1 changed the folder stride.exe it refused' }
@@ -523,7 +556,7 @@ function Test-Release([string]$Older) {
   Write-Host 'install-check: an app failing its checksum leaves the older command and app in place'
   $holders = @((Start-Holder $exe), (Start-Holder (Join-Path $app 'stride-viz.exe')))
   try {
-    Install-Ok $prof @{ STRIDE_VERSION = $latest; STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools }
+    Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
     $v = Get-Version $exe
     if ($v -ne "stride $($latest.TrimStart('v'))") { Fail "the update left a command saying '$v', not stride $($latest.TrimStart('v'))" }
     if ((Get-Item -LiteralPath (Join-Path $app 'stride-viz.exe')).Length -eq (Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE')).Length) { Fail 'the update did not replace the running stride-viz.exe' }
@@ -536,7 +569,7 @@ function Test-Release([string]$Older) {
   Assert-AthleteDir $prof
   Assert-PathOnce $tools
   # the next install clears what the last one moved aside, once nothing holds it
-  Install-Ok $prof @{ STRIDE_VERSION = $latest; STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools }
+  Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
   $held = @(Get-ChildItem -LiteralPath $tools, $app -Recurse -Force -File -Filter '*.stride-old')
   if ($held.Count -ne 0) { Fail "a later install left $($held.Name -join ', ')" }
   Assert-AthleteDir $prof
@@ -556,10 +589,10 @@ function Test-Local([string]$Folder) {
   $wantV = Get-Version $cli
   $base = [Uri]::new((Join-Path $src '')).AbsoluteUri.TrimEnd('/')
 
-  $latest = (Resolve-Latest).Tag
+  $res = Resolve-Latest
   $prof = New-Profile 'local'
   Set-AthleteDir $prof
-  Install-Ok $prof @{ STRIDE_VERSION = $latest; STRIDE_INSTALL_APP = '1' }
+  Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1' } $res)
   $bin = Join-Path $prof.Env.LOCALAPPDATA 'Programs\stride\bin'
   $app = Join-Path $prof.Env.LOCALAPPDATA 'Programs\stride\stride-app'
   [IO.File]::WriteAllText((Join-Path $app 'from-the-older-install'), 'x')

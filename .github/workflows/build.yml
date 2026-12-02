@@ -14,6 +14,16 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Every job only reads: the checkout reads the repository, issue-claims
+# reads issue and pull request state, and the install checks read the
+# release-please runs. Releases and their assets are written by
+# release-please.yml, not here.
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+
 jobs:
   # Type-checks the whole app and runs every pure module's expects on every OS,
   # Windows included. `roc check` and `roc test` stop before native code
