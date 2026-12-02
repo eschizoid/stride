@@ -763,7 +763,9 @@ Marks :: [].{
 	#   by hand;
 	# - every effect it calls on a window module (`Module.name!`) is Marks',
 	#   Scene's, which draws text, or one of a module that also draws
-	#   through Marks.
+	#   through Marks;
+	# - it imports nothing under another name and exposes nothing from an
+	#   import, so every colour, draw and Marks name is written in full.
 	# The findings name the module and the breach.
 	shape_methods : List(Str)
 	shape_methods = [
@@ -816,7 +818,8 @@ Marks :: [].{
 			effect_calls(code),
 			|m| if (List.contains(window, m) and !(List.contains(marked, m)) and m != "Marks" and m != "Scene") Ok("${name} calls an effect of ${m}, which does not draw through Marks") else Err(Clean),
 		)
-		List.join([shapes, hidden, draws, colours, effects])
+		renamed = List.keep_oks(Str.split_on(code, "\n"), |l| if (Str.starts_with(Str.trim(l), "import ") and (Str.contains(l, " as ") or Str.contains(l, "exposing"))) Ok("${name} imports under another name: ${Str.trim(l)}") else Err(Clean))
+		List.join([shapes, hidden, draws, colours, effects, renamed])
 	}
 
 	head : Str -> Str
@@ -1162,6 +1165,9 @@ expect {
 			"s = Tris({ points: [], color: c })",
 			"s = Draw.filled(Theme.card)",
 			"Plan.draw!(model, frame)",
+			"import rr.Color as C\nc = C.white",
+			"import rr.Draw as D\ns = D.filled(Theme.card)",
+			"import rr.Color exposing [white]",
 		],
 		|bad| f(bad) != [],
 	)
