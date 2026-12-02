@@ -84,14 +84,32 @@ most likely future.
    its inputs cannot price is `none`. Nothing in a hypothetical plan is estimated,
    so a caller comparing two tapers compares only what the caller wrote.
 
-6. **The board draws no more of the projection than the range it shows.** The
-   window walks the projection to the later of the plan's last day and the next
-   event. The plot draws the first 30, 60 or 90 projected days, as many as the
-   range being viewed counts, or the whole walk when it is shorter. A forecast
-   longer than the history it continues would leave no room for that history.
-   The event tile always states fitness and form on the next event's own date,
-   from the engine's projection to that date, with how many of its days were
-   estimated, however far past the plot the event lies.
+6. **The board draws the projection over the written plan only.** The window
+   walks the projection to the later of the plan's last day and the next
+   event. The plot draws that walk from its first day through the plan's
+   last open session, rest sessions included, and never past it. A day
+   inside that span with no session carries the recent daily average, as
+   the engine walks it. Past the plan every day carries that same average,
+   so the lines settle into flat lines that say nothing the event tile does
+   not; `stride project` keeps those days, where they answer what happens if
+   the athlete keeps training as before. The plot also draws no more than 7
+   projected days for every 30 the range shows (7 on 30 days, 14 on 60, 21
+   on 90), whichever ends first. Days share the width evenly, so the
+   forecast never takes more than its cap in days, and a series that fills
+   its range keeps at least four fifths of the plot's width; a shorter
+   series keeps less. With no session planned ahead the plot draws no
+   forecast, and its key says that the chart draws none without a plan,
+   which stays true beside an event tile projecting from recent training.
+   When a plan exists but its projection cannot be read, the key says the
+   forecast could not be worked out rather than that no plan exists. A
+   projected day gets a hollow load bar only when a planned session carries
+   its load, from a target or an estimate: a day with no session has no
+   planned session to draw. The key counts the days the plot draws, and
+   the check line under it (7) keeps its own distance, the same on every
+   range, whatever the plot draws. The event tile always states fitness and
+   form on the next event's own date, from the engine's projection to that
+   date with the recent daily average included, and how many of its days
+   were estimated, however far past the plot the event lies.
 
 7. **The forecast states how close it has been.** For each of the last 8 weeks,
    counted back from the last recorded day, the engine rebuilds what it knew at the

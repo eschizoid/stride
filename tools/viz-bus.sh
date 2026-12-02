@@ -15,7 +15,8 @@
 #   and no result;
 # - a view that draws no projection holds the latest measured day in place
 #   of a projected one, refuses a projected cursor_day by name, and a day
-#   past the projection is refused with the projection's last day.
+#   past the projection is refused with the projection's last day, which
+#   is the plan's last session although the engine walks on to an event.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -58,7 +59,8 @@ fail() {
   exit 1
 }
 
-# forty measured days ending today, and four planned sessions after it
+# forty measured days ending today, four planned sessions after it, and an
+# event past them that the engine walks to and the board does not draw
 q "WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < 39)
    INSERT INTO daily_load (day, tss, ctl, atl, tsb)
    SELECT date('now', 'localtime', '-' || n || ' day'), 50.0, 40.0, 45.0, -5.0 FROM d;"
@@ -69,7 +71,8 @@ for n in 1 2 3 4; do
 done
 proj_day="$(day 3)"
 plan_end="$(day 4)"
-beyond="$(day 30)"
+beyond="$(day 10)"
+HOME="$home" PATH="$bin:$PATH" stride event add "$(day 20)" "a race past the plan" >/dev/null
 
 # the window creates the bus tables on its first poll; a coach writing before
 # that creates them the same way

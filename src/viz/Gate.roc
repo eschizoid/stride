@@ -771,14 +771,15 @@ Gate :: [].{
 
 	# the projection a board continues into, walked by the engine's step
 	# from the series' last point over a weekly pattern holding every load
-	# source - a target, a rest session, an estimate, a day nothing could
-	# estimate, a day of recent training and a heavy day - so the dashed
+	# source - a target, a day of recent training, an estimate, a day
+	# nothing could estimate, a rest session and a heavy day - so the dashed
 	# lines rise and fall, the hollow bars run to the rug's top, and the key
-	# names all five sources at its longest. The short one is twenty days,
-	# under every range; the long one is 120, past every range, so each
-	# range draws only its own share of it.
+	# names all five sources at its longest. The short walk is a week, the
+	# plan ending on its last day, under every range's cap. The long walk
+	# is 120 days, on to an event past the plan, whose last session is its
+	# eighteenth day: past the 30d and 60d caps, short of the 90d one.
 	proj_days : List(Str)
-	proj_days = List.concat(List.map(seq(18), |d| "2026-11-${two(d + 12)}"), List.map(seq(2), |d| "2026-12-${two(d)}"))
+	proj_days = List.map(seq(7), |d| "2026-11-${two(d + 12)}")
 
 	long_proj_days : List(Str)
 	long_proj_days = List.join([
@@ -789,8 +790,12 @@ Gate :: [].{
 		List.map(seq(12), |d| "2027-03-${two(d)}"),
 	])
 
+	# the long walk's plan ends on its eighteenth day
+	long_plan_end : Str
+	long_plan_end = "2026-11-30"
+
 	# the day the long projection's event falls on: inside the walk, past
-	# the days any range draws
+	# the plan's last session
 	long_event_at : U64
 	long_event_at = 100
 
@@ -805,8 +810,8 @@ Gate :: [].{
 	board_proj : U64, List(Db.Point), List(Str) -> List(Db.ProjDay)
 	board_proj = |k, data, days| {
 		scale = 0.6 + 0.15 * U64.to_f32(k % 7)
-		plan = [70.0, 0.0, 40.0, 95.0, 0.0, 210.0, 55.0]
-		day_sources = ["target", "rest", "estimate", "target", "none", "target", "habit"]
+		plan = [70.0, 55.0, 40.0, 95.0, 0.0, 0.0, 210.0]
+		day_sources = ["target", "habit", "estimate", "target", "none", "rest", "target"]
 		last = (List.last(data)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
 		walk = List.fold(
 			List.map_with_index(days, |d, i| { d, i }),
@@ -823,11 +828,12 @@ Gate :: [].{
 	}
 
 	# One board per athlete, range and event state. `ev` picks the event
-	# tile's story: 0 an event inside the long projection but past the days
-	# any range draws, whose date the tile reads; 1 an event today marked on
-	# the plot, a recent ridden event and an event record the database could
-	# not read; 2 an event the short projection reaches, marked on its last
-	# day.
+	# tile's story: 0 an event inside the long walk but past the plan's last
+	# session, which no range draws, whose date the tile reads; 1 an event
+	# today marked on the plot, a recent ridden event, an event record the
+	# database could not read and no plan ahead; 2 an event on the short
+	# plan's last day, marked there. The board holds the walk through the
+	# plan's last session, as the window does (Board.plan_span).
 	# The event name is fitted in `face`, as the window fits it in the face
 	# it draws with. Each measured day carries the athlete's session note,
 	# so a day card opened on it is as tall as its note makes it.
@@ -837,13 +843,15 @@ Gate :: [].{
 	board_model_in : Text.Font, Ui.Model, Athlete, U64, U64, U64 -> Ui.Model
 	board_model_in = |face, base, a, k, range, ev| {
 		data = board_series(k)
-		proj = if (ev == 1) [] else if (ev == 0) board_proj(k, data, long_proj_days) else board_proj(k, data, proj_days)
+		walk = if (ev == 1) [] else if (ev == 0) board_proj(k, data, long_proj_days) else board_proj(k, data, proj_days)
+		plan_end = if (ev == 0) long_plan_end else if (ev == 2) "2026-11-19" else ""
+		proj = Board.plan_span(walk, plan_end)
 		event = "${(List.first(athlete_heads(a))) ?? "Ride"} championship, the long course with every hill"
 		name = Board.ev_name(face, event)
 		p = Text.Prepared.stub
 		projection = { ok: Bool.True, ctl: 54.2, tsb: -9.8, considered: 20, projected: 14, days: proj, check: NoCheck }
 		long_day = (List.get(long_proj_days, long_event_at - 1)) ?? ""
-		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(proj, long_event_at), check: NoCheck }
+		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(walk, long_event_at), check: NoCheck }
 		{
 			..base,
 			view: 0,
@@ -855,10 +863,10 @@ Gate :: [].{
 			ends: List.join(List.map([30.U64, 60, 90], |r| List.map([0.U8, 1, 2], |sel| { p, sel, r }))),
 			kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
 			ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
-			ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 20d, 2026-12-02" else "today, 2026-11-12", 11.0),
-			ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-12-02", "2026-12-02", projection, projection), |l| txt(l, 10.0)) else [],
+			ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
+			ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
 			proj,
-			proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.proj_key_text(List.take_first(proj, r)), 11.0) }),
+			proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.key_text(plan_end, Board.drawn(proj, r)), 11.0) }),
 			proj_check: if (ev == 1) [] else List.map(Board.check_key_text(if (ev == 0) board_check else short_check), |l| txt(l, 11.0)),
 			ridden_found: ev == 1,
 			ridden_note: txt(Board.ev_line(face, event, " done, 3d ago", 10.0), 10.0),
@@ -909,22 +917,23 @@ Gate :: [].{
 		List.concat(per_athlete, bare)
 	}
 
-	# the day card the cursor opens over every day a board with a projection
-	# draws: each measured day counted back from the latest, and each
+	# the day card the cursor opens over every day a plotted board with a
+	# key draws: each measured day counted back from the latest, and each
 	# projected day counted on past it. Its lines clear one another and stay
 	# inside the card, and the card stays inside the plot and clear of the
-	# projection key along the plot's top. A measured day's header is the
-	# day and its note is on the card; a projected day's header says
-	# projected and no line says what was done.
+	# key along the plot's top and of the forecast check's line under it. A
+	# measured day's header is the day and its note is on the card; a
+	# projected day's header says projected and no line says what was done.
 	card_failures : List({ name : Str, model : Ui.Model }), Scene.Measure -> List(Str)
 	card_failures = |boards, face_measure|
 		List.join(
 			List.map(
-				List.keep_if(boards, |f| !(List.is_empty(Board.shown_proj(f.model)))),
+				List.keep_if(boards, |f| Board.plotted(f.model) and !(List.is_empty(f.model.proj_keys))),
 				|f| {
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
-					key = List.keep_if(Board.owned(f.model, face_measure), |o| Str.starts_with(o.key, "'dashed: projected"))
+					key_heads = List.concat(List.keep_oks(f.model.proj_keys, |k| if (k.r == f.model.range) Ok(k.t.s) else Err(Other)), List.map(f.model.proj_check, |t| t.s))
+					key = List.keep_if(Board.owned(f.model, face_measure), |o| List.any(key_heads, |h| Str.starts_with(o.key, "'${h}")))
 					cursors = List.concat(
 						List.map_with_index(List.repeat({}, g.meas), |_u, b| { back: U64.to_i64_wrap(b), ahead: 0, at: "day -${U64.to_str(b)}" }),
 						List.map_with_index(List.repeat({}, List.len(Board.shown_proj(f.model))), |_u, k| { back: 0, ahead: k + 1, at: "day +${U64.to_str(k + 1)}" }),
@@ -965,7 +974,7 @@ Gate :: [].{
 												List.join([
 													Labels.check(owned),
 													if (inside) [] else ["the card leaves the plot"],
-													if (List.any(key, |o| Labels.intersects(o.box, b))) ["the card covers the projection key"] else [],
+													if (List.any(key, |o| Labels.intersects(o.box, b))) ["the card covers the key or the forecast check"] else [],
 													says,
 												]),
 												|e| "${at}: ${e}",
@@ -1915,32 +1924,137 @@ expect {
 	shows(Gate.board_models, Gate.measure) and shows(Gate.board_models_in(Gate.builtin_font), Gate.builtin_measure)
 }
 
-# the projection fixtures draw what the gate claims: a board whose event the
-# short projection reaches carries twenty projected days and draws them all,
-# and a board with the long projection carries 120 and draws exactly as many
-# as its range counts, ending on that day; each draws hollow bars among its
-# load bars and the projection's key on the plot, the key naming only the
-# days its range draws
+# the projection fixtures draw what the gate claims: a board whose event
+# ends the short plan carries its week and draws all of it, and a board
+# with the long walk holds the plan's eighteen days and draws as many as
+# its range's cap allows, ending on the cap's day or the plan's last and
+# never past it; each draws hollow bars among its load bars and the
+# projection's key on the plot, the key naming only the days its range
+# draws. A board with no plan ahead draws no projection, no hollow bar,
+# and a key that says so
 expect List.all(
-	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=0") or Str.contains(f.name, "event=2")),
+	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=")),
 	|f| {
 		keys = List.map(Board.marks(f.model), |m| m.key)
 		texts = List.map(Board.owned(f.model, Gate.measure), |o| o.key)
 		r = f.model.range
 		drawn = Board.shown_proj(f.model)
-		reach =
-			if Str.contains(f.name, "event=2") {
-				List.len(f.model.proj) == 20 and List.len(drawn) == 20
-			} else {
-				List.len(f.model.proj) == 120 and List.len(drawn) == r and (List.last(drawn) ?? { day: "", ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0, known: Bool.False, source: "" }).day == (List.get(Gate.long_proj_days, r - 1) ?? "?") and Board.geom(f.model).n == r + r
-			}
-		reach
-			and List.any(keys, |k| Str.starts_with(k, "the planned load bar on 2026-1"))
-			and List.any(texts, |t| Str.starts_with(t, "'${Board.proj_key_text(drawn)}"))
+		cap = U64.min(Board.reach_cap(r), 18)
+		if Str.contains(f.name, "event=1") {
+			List.is_empty(drawn)
+				and List.any(texts, |t| Str.starts_with(t, "'${Board.no_plan_text}"))
+				and !(List.any(keys, |k| Str.starts_with(k, "the planned load bar")))
+		} else {
+			reach =
+				if Str.contains(f.name, "event=2") {
+					List.len(f.model.proj) == 7 and List.len(drawn) == 7
+				} else {
+					List.len(f.model.proj) == 18 and List.len(drawn) == cap and (List.last(List.map(drawn, |d| d.day)) ?? "") == (List.get(Gate.long_proj_days, cap - 1) ?? "?") and Board.geom(f.model).n == r + cap
+				}
+			reach
+				and List.any(keys, |k| Str.starts_with(k, "the planned load bar on 2026-11-1"))
+				and List.any(texts, |t| Str.starts_with(t, "'${Board.proj_key_text(drawn)}"))
+		}
 	},
 )
 
-# an event inside the projection's walk but past the days the range draws
+# the drawn forecast takes no more of the plot's width than its range's
+# cap in day steps, so on every board drawing one over a series that fills
+# its range the latest measured day stands at least four fifths of the way
+# across
+expect List.all(
+	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=0") or Str.contains(f.name, "event=2")),
+	|f| {
+		g = Board.geom(f.model)
+		cap = Board.reach_cap(f.model.range)
+		step = g.pw / U64.to_f32(g.n - 1)
+		g.n > g.meas
+			and g.n - g.meas <= cap
+			and g.left + g.pw - Board.x_at(g, g.meas - 1) <= step * U64.to_f32(cap) + 0.01
+			and Board.x_at(g, g.meas - 1) - g.left >= 0.8 * g.pw
+	},
+)
+
+# a series shorter than its range keeps less of the width: twenty measured
+# days on 30d still draw the 7-day cap, so the latest measured day stands
+# 19 steps of 26 across
+expect {
+	a = Gate.first_athlete
+	m = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 0)
+	g = Board.geom({ ..m, data: List.take_last(m.data, 20), days: List.take_last(m.days, 20) })
+	share = (Board.x_at(g, g.meas - 1) - g.left) / g.pw
+	g.meas == 20 and g.n == 27 and (share - 19.0 / 26.0).abs() < 0.001
+}
+
+# a board whose plan exists but whose projection could not be read draws
+# no forecast, and its key says the forecast could not be worked out, never
+# that no plan lies ahead; at every size, in the brand faces and in the
+# built-in face, no text lands on a mark and the day card clears the key
+expect {
+	a = Gate.first_athlete
+	failed = |face|
+		List.map(
+			Gate.sizes,
+			|sz| {
+				m = Gate.board_model_in(face, Gate.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with a failed projection at ${Gate.size_name(sz)}", model: { ..m, proj: [], proj_check: [], ev_tile_proj: [], proj_keys: List.map([30.U64, 60, 90], |r| { r, t: Gate.txt(Board.key_text("2026-11-19", []), 11.0) }) } }
+			},
+		)
+	says = |boards, measure|
+		List.all(
+			boards,
+			|f| {
+				texts = List.map(Board.owned(f.model, measure), |o| o.key)
+				List.is_empty(Board.shown_proj(f.model))
+					and List.any(texts, |t| Str.starts_with(t, "'${Board.no_forecast_text}"))
+					and !(List.any(texts, |t| Str.starts_with(t, "'${Board.no_plan_text}")))
+			},
+		)
+	brand = failed(Gate.prose_font)
+	builtin = failed(Gate.builtin_font)
+	says(brand, Gate.measure)
+		and says(builtin, Gate.builtin_measure)
+		and Gate.failures(|m| Gate.judge(Board.owned(m, Gate.measure), Board.marks(m)), brand) == []
+		and Gate.failures(|m| Gate.judge(Board.owned(m, Gate.builtin_measure), Board.marks(m)), builtin) == []
+		and Gate.card_failures(brand, Gate.measure) == []
+		and Gate.card_failures(builtin, Gate.builtin_measure) == []
+}
+
+# a warning across the plot's top row pushes the key to its second row and
+# the forecast check to its lowest; at every size, in the brand faces and
+# in the built-in face, no text lands on a mark, and the day card over
+# every drawn day stays clear of both
+expect {
+	a = Gate.first_athlete
+	warn = "event record unreadable - the events table holds a row the window could not read, so no event is marked"
+	low = |face|
+		List.map(
+			Gate.sizes,
+			|sz| {
+				m = Gate.board_model_in(face, Gate.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with its check on the lowest row at ${Gate.size_name(sz)}", model: { ..m, ev_warn_found: Bool.True, ev_warn: Gate.txt(warn, 13.0) } }
+			},
+		)
+	lowest = |boards, measure|
+		List.all(
+			boards,
+			|f| {
+				g = Board.geom(f.model)
+				checks = List.keep_if(Board.owned(f.model, measure), |o| List.any(f.model.proj_check, |t| Str.starts_with(o.key, "'${t.s}")))
+				!(List.is_empty(checks)) and List.all(checks, |o| o.box.y >= g.top + 39.0)
+			},
+		)
+	brand = low(Gate.prose_font)
+	builtin = low(Gate.builtin_font)
+	lowest(brand, Gate.measure)
+		and lowest(builtin, Gate.builtin_measure)
+		and Gate.failures(|m| Gate.judge(Board.owned(m, Gate.measure), Board.marks(m)), brand) == []
+		and Gate.failures(|m| Gate.judge(Board.owned(m, Gate.builtin_measure), Board.marks(m)), builtin) == []
+		and Gate.card_failures(brand, Gate.measure) == []
+		and Gate.card_failures(builtin, Gate.builtin_measure) == []
+}
+
+# an event inside the projection's walk but past the plan's last session
 # gets no marker on the plot, and one the drawn days reach does
 expect List.all(
 	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=0") or Str.contains(f.name, "event=2")),
@@ -1950,8 +2064,9 @@ expect List.all(
 # a board with a projection plots the range's measured days and then the
 # projected ones, its lines ending on the plan's last day at the plot's
 # right edge and the line-end values reading that day; a hollow bar marks
-# each projected day the plan priced a load onto, no bar lies past the
-# plan's last day, and a day priced nothing draws none
+# each projected day a planned session carries a load on, from its target
+# or an estimate, and none marks a day of recent training, though it
+# carries a load, a rest day or a day with no estimate
 expect {
 	m = Gate.board_model(Gate.athlete_model(Gate.first_athlete, Gate.default_size), Gate.first_athlete, 0, 30, 2)
 	g = Board.geom(m)
@@ -1959,12 +2074,13 @@ expect {
 	planned = List.keep_if(bs, |b| b.planned)
 	last = (List.last(m.proj)) ?? { day: "", ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0, known: Bool.False, source: "" }
 	g.meas == 30
-		and g.n == 50
-		and List.last(g.days) == Ok("2026-12-02")
+		and g.n == 37
+		and List.last(g.days) == Ok("2026-11-19")
 		and (Board.x_at(g, g.n - 1) - (g.left + g.pw)).abs() < 0.01
 		and Board.end_text(g.data, 0) == Db.fmt_f(last.ctl)
-		and List.map(planned, |b| b.day) == List.keep_oks(m.proj, |d| if (d.tss > 0.0) Ok(d.day) else Err(Rest))
-		and List.len(planned) == 14
+		and List.map(planned, |b| b.day) == List.keep_oks(m.proj, |d| if ((d.source == "target" or d.source == "estimate") and d.tss > 0.0) Ok(d.day) else Err(NoBar))
+		and List.len(planned) == 4
+		and List.any(m.proj, |d| d.source == "habit" and d.tss > 0.0)
 		and List.all(bs, |b| b.box.x + b.box.w <= g.left + g.pw + 0.01)
 		and List.all(List.keep_if(bs, |b| !(b.planned)), |b| !(List.contains(Gate.proj_days, b.day)))
 }
@@ -1981,8 +2097,8 @@ expect {
 	texts = List.map(Scene.owned(Labels.place(card.lines, { boxes: [], segs: [] })), |o| o.key)
 	Board.hovered({ ..m, cursor: 0 }, g) == Ok(29)
 		and Board.hovered({ ..m, cursor: 3 }, g) == Ok(26)
-		and Board.hovered(at_right, g) == Ok(49)
-		and List.contains(texts, "'2026-12-02 projected'")
+		and Board.hovered(at_right, g) == Ok(36)
+		and List.contains(texts, "'2026-11-19 projected'")
 		and List.contains(texts, "'Planned load'")
 }
 
@@ -1999,24 +2115,26 @@ expect {
 	a = Gate.first_athlete
 	m = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 2)
 	g = Board.geom(m)
-	walk = List.fold(List.repeat({}, 20), [{ back: 0, ahead: 0 }], |acc, _u| List.append(acc, Board.step((List.last(acc)) ?? { back: -1, ahead: 0 }, Newer, 20)))
+	walk = List.fold(List.repeat({}, 7), [{ back: 0, ahead: 0 }], |acc, _u| List.append(acc, Board.step((List.last(acc)) ?? { back: -1, ahead: 0 }, Newer, 7)))
 	at = |c| Board.hovered({ ..m, cursor: c.back, cursor_ahead: c.ahead }, g)
 	short = { ..m, data: List.take_first(m.data, 1), days: List.take_first(m.days, 1) }
 	unplanned = { ..m, proj: [] }
-	List.len(Board.shown_proj(m)) == 20
-		and List.map(walk, at) == List.map_with_index(List.repeat({}, 21), |_u, i| Ok(29 + i))
-		and Board.step({ back: 0, ahead: 20 }, Newer, 20) == { back: -1, ahead: 0 }
-		and Board.step({ back: 0, ahead: 1 }, Older, 20) == { back: 0, ahead: 0 }
-		and at({ back: 0, ahead: 25 }) == Ok(49)
+	long = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 90, 0)
+	List.len(Board.shown_proj(m)) == 7
+		and List.map(walk, at) == List.map_with_index(List.repeat({}, 8), |_u, i| Ok(29 + i))
+		and Board.step({ back: 0, ahead: 7 }, Newer, 7) == { back: -1, ahead: 0 }
+		and Board.step({ back: 0, ahead: 1 }, Older, 7) == { back: 0, ahead: 0 }
+		and at({ back: 0, ahead: 25 }) == Ok(36)
 		and Board.hovered({ ..m, cursor: 0, cursor_ahead: 5, mouse_in: Bool.True, mouse_x: g.left, mouse_y: g.top + 10.0 }, g) == Ok(34)
 		and Board.hovered({ ..m, mouse_in: Bool.True, mouse_x: g.left, mouse_y: g.top + 10.0 }, g) == Ok(0)
 		and Board.cursor_at(m, "2026-11-12", 0) == Ok({ back: 0, ahead: 0 })
 		and Board.cursor_at(m, "2026-11-09", 0) == Ok({ back: 3, ahead: 0 })
 		and Board.cursor_at(m, "2026-11-09", 3) == Ok({ back: 3, ahead: 0 })
 		and Board.cursor_at(m, "2026-11-13", 0) == Ok({ back: 0, ahead: 1 })
-		and Board.cursor_at(m, "2026-12-02", 0) == Ok({ back: 0, ahead: 20 })
+		and Board.cursor_at(m, "2026-11-19", 0) == Ok({ back: 0, ahead: 7 })
 		and Board.cursor_at(m, "2026-11-13", 3) == Err("a projected day, and this view draws no projection")
-		and Board.cursor_at(m, "2026-12-03", 0) == Err("past the projection's last day, 2026-12-02")
+		and Board.cursor_at(m, "2026-11-20", 0) == Err("past the projection's last day, 2026-11-19")
+		and Board.cursor_at(long, "2026-12-05", 0) == Err("past the projection's last day, 2026-11-30")
 		and Board.cursor_at(m, "2026-08-01", 0) == Err("before the series, which starts 2026-08-15")
 		and Board.cursor_at(unplanned, "2026-11-13", 0) == Err("after the last measured day, 2026-11-12, and no plan is projected")
 		and Board.cursor_at(short, "2026-11-13", 0) == Err("after the last measured day, 2026-08-15, and no plan is projected")
@@ -2026,7 +2144,7 @@ expect {
 		and Board.held({ back: 4, ahead: 0 }, 3) == { back: 4, ahead: 0 }
 		and Board.held({ back: -1, ahead: 0 }, 3) == { back: -1, ahead: 0 }
 		and Board.ahead_day(m, 1) == "2026-11-13"
-		and Board.ahead_day(m, 99) == "2026-12-02"
+		and Board.ahead_day(m, 99) == "2026-11-19"
 		and Board.ahead_day(m, 0) == ""
 		and Board.ahead_day(short, 1) == ""
 }
