@@ -1373,6 +1373,20 @@ run_weather! = || {
 	n1 = requests!({})
 	check!("--refresh fetches regardless of age", wx!(base, "weather --refresh") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\trefresh" and requests!({}) != n1)?
 
+	# ── a deleted forecast costs one fetch ──
+	_ = sql!(db, "DELETE FROM weather_days;")
+	check!("a fresh forecast whose days were deleted is owed a fetch, and reads not_stored while it fails", wx!(dead, "weather") == "0" and wq!("[.data.fetch_reason, .data.fetched_known, .data.days[0].absent_reason] | @tsv") == "failed\ttrue\tnot_stored")?
+	check!("...saying so on the human screen", Str.contains(human!(dead, "weather"), "no forecast stored for this day"))?
+	check!("...and the next weather fetches it again, inside three hours", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\tstale" and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
+	_ = sql!(db, "DELETE FROM weather_days WHERE date = (SELECT MAX(date) FROM weather_days);")
+	check!("...as is one missing a single day", wx!(base, "weather") == "0" and wq!(".data.fetch_reason") == "stale" and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
+
+	# ── a forecast whose days start after stride's today ──
+	_ = sql!(db, "UPDATE weather_days SET date = date(date, '+2 days', '+1000 years'); UPDATE weather_days SET date = date(date, '-1000 years');")
+	check!("days before the stored forecast's first day read before_forecast, not beyond it", wx!(dead, "weather") == "0" and wq!("[.data.fetch_reason, .data.days[0].absent_reason, .data.days[1].absent_reason, .data.days[2].forecast_known] | @tsv") == "fresh\tbefore_forecast\tbefore_forecast\ttrue")?
+	check!("...in words on the human screen, below the table", Str.contains(human!(dead, "weather"), ": before the forecast's first day\n"))?
+	_ = wx!(base, "weather --refresh")
+
 	# ── a failed fetch keeps the stored forecast ──
 	fail! = |label, b, extra, want|
 		{
@@ -1421,6 +1435,10 @@ run_weather! = || {
 	check!("the plan payload with weather conforms to its schema", conforms!("plan"))?
 	plan_human = human!(dead, "plan")
 	check!("the human plan reads the planned day's weather in words, with the credit", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and Str.contains(plan_human, "Weather data by Open-Meteo.com"))?
+	_ = age!("20000")
+	_ = wx!(dead, "weather")
+	check!("a failed fetch is named on the human plan too", Str.contains(human!(dead, "plan"), "the last fetch failed: could not reach Open-Meteo"))?
+	_ = wx!(base, "weather")
 
 	# ── sync runs the step after its Strava work ──
 	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999');")
@@ -1461,7 +1479,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(86)?
+	checks_ran_exactly!(93)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

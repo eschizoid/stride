@@ -141,9 +141,11 @@
               "",
               "no_place",
               "not_fetched",
+              "not_stored",
+              "before_forecast",
               "beyond_horizon"
             ],
-            "description": "Why the day has no forecast: no_place (no weather place is set), not_fetched (a place is set and no forecast is stored), beyond_horizon (the stored forecast does not reach this day). \"\" when forecast_known is true."
+            "description": "Why the day has no forecast: no_place (no weather place is set), not_fetched (a place is set and no fetch has succeeded), not_stored (a fetch succeeded and this day of it is not stored: its rows were deleted or it left a gap; the next `stride weather` or `stride sync` fetches again), before_forecast (the day falls before the stored forecast's first day, as when its days were counted in a zone ahead of stride's today), beyond_horizon (after the stored forecast's last day). \"\" when forecast_known is true."
           },
           "temp_known": {
             "type": "boolean",

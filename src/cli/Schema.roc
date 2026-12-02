@@ -158,7 +158,9 @@ Schema :: [].{
 	# text the fetch was made for, which `weather_forecast` compares against
 	# the config now; `req_timezone` is the zone the request named (a name, or
 	# `auto`) and `timezone` the one the answer used; `grid_*` and `elevation_m`
-	# are the grid cell the answer came from; `last_error` is "" after a success.
+	# are the grid cell the answer came from; `last_error` is "" after a success;
+	# `days_fetched` is how many days that fetch stored, so a forecast whose rows
+	# were deleted since reads as owed a fetch.
 	weather_fetch =
 		\\CREATE TABLE IF NOT EXISTS weather_fetch (
 		\\  id                 INTEGER PRIMARY KEY CHECK (id = 1),
@@ -175,7 +177,8 @@ Schema :: [].{
 		\\  elevation_m        REAL,
 		\\  place              TEXT,
 		\\  attempted_at       INTEGER,
-		\\  last_error         TEXT
+		\\  last_error         TEXT,
+		\\  days_fetched       INTEGER
 		\\)
 
 	# mirror tier, the streams pattern: one row per strength-family activity
@@ -306,7 +309,7 @@ Schema :: [].{
 		\\       d.rain_chance_pct AS rain_chance_pct, d.wind_max_ms AS wind_max_ms, d.gust_max_ms AS gust_max_ms,
 		\\       d.weather_code AS weather_code,
 		\\       f.fetched_at AS fetched_at, f.attempted_at AS attempted_at, f.place AS place,
-		\\       f.timezone AS timezone, f.tz_source AS tz_source, f.last_error AS last_error,
+		\\       f.timezone AS timezone, f.tz_source AS tz_source, f.last_error AS last_error, f.days_fetched AS days_fetched,
 		\\       CASE WHEN f.fetched_at IS NOT NULL
 		\\             AND COALESCE(CAST(f.req_lat AS TEXT), '') = COALESCE((SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = 'weather_lat'), '')
 		\\             AND COALESCE(CAST(f.req_lon AS TEXT), '') = COALESCE((SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = 'weather_lon'), '')

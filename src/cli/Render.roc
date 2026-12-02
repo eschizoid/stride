@@ -2162,6 +2162,10 @@ Render :: [].{
 			"no weather place set"
 		} else if reason == "not_fetched" {
 			"no forecast fetched yet"
+		} else if reason == "not_stored" {
+			"no forecast stored for this day"
+		} else if reason == "before_forecast" {
+			"before the forecast's first day"
 		} else {
 			"no forecast this far ahead"
 		}
@@ -2189,8 +2193,12 @@ Render :: [].{
 				} else {
 					"no forecast stored yet — `stride weather` fetches one"
 				}
+			# a failed fetch is named wherever the forecast is shown: this run's,
+			# or the last one, which the stored row keeps until a fetch succeeds
 			if fetch_reason == "failed" {
 				"no new forecast: ${b.last_error}\n${stored}"
+			} else if b.last_error != "" {
+				"${stored}; the last fetch failed: ${b.last_error}"
 			} else {
 				stored
 			}
@@ -2204,35 +2212,50 @@ Render :: [].{
 		status = weather_status(p, p.fetch_reason, fetched_local)
 		any_known = List.any(p.days, |d| d.forecast_known)
 		if !any_known {
-			"${head}\n${status}"
+			why = match List.first(p.days) {
+				Ok(d) if p.place_known and p.fetched_known => "\n${weather_absent(d.absent_reason)}"
+				_ => ""
+			}
+			"${head}\n${status}${why}"
 		} else {
 			tu = Units.temp_unit(units)
 			wu = Units.wind_unit(units)
 			dash = |known, s| if (known) s else "-"
 			deg = |c| Weather.whole(Units.temp_value(units, c))
 			rows = List.map(
-				p.days,
+				List.keep_if(p.days, |d| d.forecast_known),
 				|d|
-					if d.forecast_known {
-						[
-							d.date,
-							if (d.code_known) d.conditions else "-",
-							dash(d.temp_known, deg(d.temp_max_c)),
-							dash(d.temp_known, deg(d.temp_min_c)),
-							dash(d.feels_known, deg(d.feels_max_c)),
-							dash(d.rain_chance_known, "${Weather.whole(d.rain_chance_pct)}%"),
-							dash(d.precip_known, Weather.precip(units, d.precip_mm)),
-							dash(d.wind_known, Weather.wind(units, d.wind_max_ms)),
-							dash(d.wind_known, Weather.wind(units, d.gust_max_ms)),
-						]
-					} else {
-						[d.date, weather_absent(d.absent_reason), "-", "-", "-", "-", "-", "-", "-"]
-					},
+					[
+						d.date,
+						if (d.code_known) d.conditions else "-",
+						dash(d.temp_known, deg(d.temp_max_c)),
+						dash(d.temp_known, deg(d.temp_min_c)),
+						dash(d.feels_known, deg(d.feels_max_c)),
+						dash(d.rain_chance_known, "${Weather.whole(d.rain_chance_pct)}%"),
+						dash(d.precip_known, Weather.precip(units, d.precip_mm)),
+						dash(d.wind_known, Weather.wind(units, d.wind_max_ms)),
+						dash(d.wind_known, Weather.wind(units, d.gust_max_ms)),
+					],
 			)
 			table = render_table(["date", "conditions", "high ${tu}", "low ${tu}", "feels ${tu}", "rain", "precip", "wind ${wu}", "gust ${wu}"], rows)
-			"${head}\n${status}\n\n${table}\n${weather_credit}"
+			gaps = List.map(weather_gaps(p.days), |g| if (g.from == g.to) "${g.from}: ${weather_absent(g.reason)}" else "${g.from} to ${g.to}: ${weather_absent(g.reason)}")
+			"${head}\n${status}\n\n${table}\n${Str.join_with(List.append(gaps, weather_credit), "\n")}"
 		}
 	}
+
+	# the days with no forecast, as runs of consecutive days sharing a reason
+	weather_gaps = |days|
+		reverse_list(
+			List.fold(
+				List.keep_if(days, |d| !(d.forecast_known)),
+				[],
+				|acc, d|
+					match acc {
+						[last, .. as rest] if last.reason == d.absent_reason and Metrics.date_str_to_days(d.date) == Metrics.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
+						_ => List.prepend(acc, { from: d.date, to: d.date, reason: d.absent_reason })
+					},
+			),
+		)
 
 	# `plan`'s weather lines: the reading for today and for each day an open
 	# session is planned on, while the forecast reaches it
@@ -3625,3 +3648,10 @@ expect Render.check_line(check_some) == "8 weeks to 11-08, 2 weeks out: fitness 
 expect
 	Render.project_screen({ target_date: "2026-12-27", days_away: 31, projected_from: "2026-11-26", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 37.1, atl: 39.0, tsb: -1.9, sessions_considered: 32, sessions_projected: 0, unprojected: [{ date: "2026-11-27", target_literal: "", reason: "no_target" }, { date: "2026-11-28", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }], hypothetical: [], load_sources: { target: 0, estimate: 30, habit: 0, rest: 1, none: 0 }, forecast_check: check_none })
 		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0)\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check the forecast at 2 weeks out"
+
+# days without a forecast print as runs of one reason, below the table
+expect {
+	d = |date, known, reason| { date, forecast_known: known, absent_reason: reason }
+	gaps = Render.weather_gaps([d("2026-12-02", Bool.False, "before_forecast"), d("2026-12-03", Bool.False, "before_forecast"), d("2026-12-04", Bool.True, ""), d("2026-12-05", Bool.False, "not_stored"), d("2026-12-20", Bool.False, "beyond_horizon"), d("2026-12-21", Bool.False, "beyond_horizon")])
+	gaps == [{ from: "2026-12-02", to: "2026-12-03", reason: "before_forecast" }, { from: "2026-12-05", to: "2026-12-05", reason: "not_stored" }, { from: "2026-12-20", to: "2026-12-21", reason: "beyond_horizon" }]
+}

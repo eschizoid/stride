@@ -272,16 +272,17 @@ OpenMeteo :: [].{
 	# ── the rule ─────────────────────────────────────────────────────────
 
 	# Whether a run fetches. No place, nothing to fetch. A forced refresh
-	# fetches. Otherwise a run fetches when no forecast is stored, when the
-	# stored one was fetched for another place or timezone than the config
-	# names now, or when it is older than `refetch_secs`.
-	due : { place : Bool, forced : Bool, fetched_known : Bool, fetched_at : I64, matches : Bool, now : I64 } -> [NoPlace, Refresh, Stale, Fresh]
+	# fetches. Otherwise a run fetches when no forecast is stored, when fewer
+	# days are stored than the last fetch stored (a deleted forecast costs one
+	# fetch), when the stored one was fetched for another place or timezone than
+	# the config names now, or when it is older than `refetch_secs`.
+	due : { place : Bool, forced : Bool, fetched_known : Bool, fetched_at : I64, days_stored : I64, days_fetched : I64, matches : Bool, now : I64 } -> [NoPlace, Refresh, Stale, Fresh]
 	due = |s|
 		if !(s.place) {
 			NoPlace
 		} else if s.forced {
 			Refresh
-		} else if !(s.fetched_known) or !(s.matches) or s.now - s.fetched_at > refetch_secs {
+		} else if !(s.fetched_known) or s.days_stored == 0 or s.days_stored < s.days_fetched or !(s.matches) or s.now - s.fetched_at > refetch_secs {
 			Stale
 		} else {
 			Fresh
@@ -320,10 +321,13 @@ OpenMeteo :: [].{
 		}
 	}
 
-	Status : { fetched_known : Bool, fetched_at : I64, matches_config : Bool, last_error : Str, timezone : Str, tz_source : Str, place : Str, days_stored : I64 }
+	# The fetch row: `days_stored` is how many days the tables hold now and
+	# `days_fetched` how many the last fetch stored; `first_day` and `last_day`
+	# are the day numbers of the first and last stored day, 0 when none is.
+	Status : { fetched_known : Bool, fetched_at : I64, matches_config : Bool, last_error : Str, timezone : Str, tz_source : Str, place : Str, days_stored : I64, days_fetched : I64, first_day : I64, last_day : I64 }
 
 	no_status : Status
-	no_status = { fetched_known: Bool.False, fetched_at: 0, matches_config: Bool.False, last_error: "", timezone: "", tz_source: "", place: "", days_stored: 0 }
+	no_status = { fetched_known: Bool.False, fetched_at: 0, matches_config: Bool.False, last_error: "", timezone: "", tz_source: "", place: "", days_stored: 0, days_fetched: 0, first_day: 0, last_day: 0 }
 
 	# A stored day as the view gives it: each group known only when every value
 	# in it is stored, and an unknown group's magnitudes 0.
@@ -412,16 +416,24 @@ OpenMeteo :: [].{
 		conditions: if (d.code_known) Weather.conditions(d.weather_code) else "",
 	}
 
-	# Why a day has no forecast: no place is set, a place is set and no
-	# forecast is stored, or the stored forecast does not reach that day.
-	absence : Bool, Bool -> Str
-	absence = |place_known, fetched_known|
+	# Why a day (a day number) has no forecast: no place is set; a place is set
+	# and no fetch has succeeded; a fetch succeeded and its days are not stored
+	# (deleted, or a gap); the day falls before the stored forecast's first day
+	# (its days counted in a zone ahead of stride's today); or after its last.
+	absence : Bool, Status, I64 -> Str
+	absence = |place_known, st, day|
 		if !place_known {
 			"no_place"
-		} else if !fetched_known {
+		} else if !(st.fetched_known) {
 			"not_fetched"
-		} else {
+		} else if st.days_stored == 0 {
+			"not_stored"
+		} else if day < st.first_day {
+			"before_forecast"
+		} else if day > st.last_day {
 			"beyond_horizon"
+		} else {
+			"not_stored"
 		}
 
 	# The block `plan` and `weather` publish: one row per date from `today`
@@ -432,14 +444,16 @@ OpenMeteo :: [].{
 	block = |pl, st, stored, today, last_session, now| {
 		last_stored = List.fold(stored, today, |m, s| m.max((Metrics.date_str_to_days(s.date)) ?? m))
 		last = today.max(last_stored.max(last_session))
-		dates = List.map(List.map_with_index(List.repeat(0, (last - today + 1).to_u64_wrap()), |_, i| today + i.to_i64_wrap()), Metrics.days_to_date_str)
+		day_ns = List.map_with_index(List.repeat(0, (last - today + 1).to_u64_wrap()), |_, i| today + i.to_i64_wrap())
 		days = List.map(
-			dates,
-			|ds|
+			day_ns,
+			|n| {
+				ds = Metrics.days_to_date_str(n)
 				match List.find_first(stored, |s| s.date == ds) {
 					Ok(s) => block_day(ds, Bool.True, "", s.day)
-					Err(_) => block_day(ds, Bool.False, absence(pl.known, st.fetched_known), empty_day)
-				},
+					Err(_) => block_day(ds, Bool.False, absence(pl.known, st, n), empty_day)
+				}
+			},
 		)
 		stale : Bool
 		stale = st.fetched_known and Weather.stale(st.fetched_at, now)
@@ -481,9 +495,10 @@ OpenMeteo :: [].{
 			query: \\SELECT CASE WHEN fetched_at IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(fetched_at, 0) AS INTEGER) AS fa,
 				\\       CAST(COALESCE(MAX(matches_config), 0) AS INTEGER) AS mc, COALESCE(CAST(last_error AS TEXT), '') AS err,
 				\\       COALESCE(CAST(timezone AS TEXT), '') AS tz, COALESCE(CAST(tz_source AS TEXT), '') AS tzs,
-				\\       COALESCE(CAST(place AS TEXT), '') AS fplace, COUNT(date) AS n
+				\\       COALESCE(CAST(place AS TEXT), '') AS fplace, COUNT(date) AS n,
+				\\       CAST(COALESCE(days_fetched, 0) AS INTEGER) AS nf, COALESCE(MIN(CAST(date AS TEXT)), '') AS first, COALESCE(MAX(CAST(date AS TEXT)), '') AS last
 				\\FROM weather_forecast
-				\\GROUP BY fetched_at, last_error, timezone, tz_source, place
+				\\GROUP BY fetched_at, last_error, timezone, tz_source, place, days_fetched
 			,
 			bindings: [],
 			rows: |cols| |stmt| {
@@ -495,11 +510,14 @@ OpenMeteo :: [].{
 				tzs = Sql.str("tzs")(cols)(stmt)?
 				fplace = Sql.str("fplace")(cols)(stmt)?
 				n = Sql.i64("n")(cols)(stmt)?
+				nf = Sql.i64("nf")(cols)(stmt)?
+				first = Sql.str("first")(cols)(stmt)?
+				last = Sql.str("last")(cols)(stmt)?
 				fetched_known : Bool
 				fetched_known = fk != 0
 				matches_config : Bool
 				matches_config = mc != 0
-				Ok({ fetched_known, fetched_at: fa, matches_config, last_error: err, timezone: tz, tz_source: tzs, place: fplace, days_stored: n })
+				Ok({ fetched_known, fetched_at: fa, matches_config, last_error: err, timezone: tz, tz_source: tzs, place: fplace, days_stored: n, days_fetched: nf, first_day: (Metrics.date_str_to_days(first)) ?? 0, last_day: (Metrics.date_str_to_days(last)) ?? 0 })
 			},
 		})?
 		Ok(List.first(rows) ?? no_status)
@@ -663,7 +681,7 @@ OpenMeteo :: [].{
 		pl = place!(path)?
 		st = status!(path)?
 		now = Db.now_secs!({})
-		d = due({ place: pl.known, forced, fetched_known: st.fetched_known, fetched_at: st.fetched_at, matches: st.matches_config, now })
+		d = due({ place: pl.known, forced, fetched_known: st.fetched_known, fetched_at: st.fetched_at, days_stored: st.days_stored, days_fetched: st.days_fetched, matches: st.matches_config, now })
 		match d {
 			NoPlace => Ok({ attempted: Bool.False, ok: Bool.False, reason: "no_place", days: 0, error: "" })
 			Fresh => Ok({ attempted: Bool.False, ok: Bool.False, reason: "fresh", days: 0, error: "" })
@@ -741,7 +759,7 @@ OpenMeteo :: [].{
 						),
 				)?
 				run!(
-					"INSERT OR REPLACE INTO weather_fetch (id, fetched_at, req_lat, req_lon, req_timezone, config_tz, timezone, tz_source, utc_offset_seconds, grid_lat, grid_lon, elevation_m, place, attempted_at, last_error) VALUES (1, :at, :rlat, :rlon, :rtz, :ctz, :tz, :src, :off, :glat, :glon, :elev, :place, :at, '')",
+					"INSERT OR REPLACE INTO weather_fetch (id, fetched_at, req_lat, req_lon, req_timezone, config_tz, timezone, tz_source, utc_offset_seconds, grid_lat, grid_lon, elevation_m, place, attempted_at, last_error, days_fetched) VALUES (1, :at, :rlat, :rlon, :rtz, :ctz, :tz, :src, :off, :glat, :glon, :elev, :place, :at, '', :nf)",
 					[
 						{ name: ":at", value: Integer(s.now) },
 						{ name: ":rlat", value: String(s.pl.lat_text) },
@@ -755,6 +773,7 @@ OpenMeteo :: [].{
 						{ name: ":glon", value: Real(s.forecast.grid_lon) },
 						{ name: ":elev", value: bind_cell(s.forecast.elevation_m) },
 						{ name: ":place", value: String(s.pl.name) },
+						{ name: ":nf", value: Integer(List.len(s.kept).to_i64_wrap()) },
 					],
 				)
 			},
@@ -1002,13 +1021,24 @@ expect OpenMeteo.match_label({ name: "Berlin", region: "Berlin", country: "Germa
 
 # ── the rule ─────────────────────────────────────────────────────────
 expect {
-	base = { place: Bool.True, forced: Bool.False, fetched_known: Bool.True, fetched_at: 1000000, matches: Bool.True, now: 1000000 + OpenMeteo.refetch_secs }
+	base = { place: Bool.True, forced: Bool.False, fetched_known: Bool.True, fetched_at: 1000000, days_stored: 16, days_fetched: 16, matches: Bool.True, now: 1000000 + OpenMeteo.refetch_secs }
 	OpenMeteo.due(base) == Fresh
 		and OpenMeteo.due({ ..base, now: base.now + 1 }) == Stale
 		and OpenMeteo.due({ ..base, fetched_known: Bool.False }) == Stale
 		and OpenMeteo.due({ ..base, matches: Bool.False }) == Stale
 		and OpenMeteo.due({ ..base, forced: Bool.True }) == Refresh
 		and OpenMeteo.due({ ..base, place: Bool.False, forced: Bool.True }) == NoPlace
+}
+
+# a fresh fetch whose days are gone, all or some, is owed a fetch, and so is a
+# fetch that stored none
+expect {
+	base = { place: Bool.True, forced: Bool.False, fetched_known: Bool.True, fetched_at: 1000000, days_stored: 16, days_fetched: 16, matches: Bool.True, now: 1000060 }
+	OpenMeteo.due(base) == Fresh
+		and OpenMeteo.due({ ..base, days_stored: 0 }) == Stale
+		and OpenMeteo.due({ ..base, days_stored: 15 }) == Stale
+		and OpenMeteo.due({ ..base, days_stored: 0, days_fetched: 0 }) == Stale
+		and OpenMeteo.due({ ..base, days_stored: 17 }) == Fresh
 }
 expect OpenMeteo.refetch_secs == 3 * 3600
 
@@ -1019,11 +1049,11 @@ expect !(OpenMeteo.place_of("", "-87.63", "Chicago").known) and !(OpenMeteo.plac
 expect {
 	today = (Metrics.date_str_to_days("2026-12-02")) ?? 0
 	pl = OpenMeteo.place_of("41.88", "-87.63", "Chicago")
-	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, matches_config: Bool.True, timezone: "America/Chicago", tz_source: "config", days_stored: 1 }
+	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, matches_config: Bool.True, timezone: "America/Chicago", tz_source: "config", days_stored: 1, days_fetched: 1, first_day: today + 1, last_day: today + 1 }
 	stored = [{ date: "2026-12-03", day: { ..OpenMeteo.empty_day, code_known: Bool.True, weather_code: 95, temp_known: Bool.True, temp_max_c: 34.0, temp_min_c: 22.0 } }]
 	b = OpenMeteo.block(pl, st, stored, today, today + 3, 1000 + 86400)
 	reasons = List.map(b.days, |d| "${d.date}:${if (d.forecast_known) "known" else d.absent_reason}")
-	reasons == ["2026-12-02:beyond_horizon", "2026-12-03:known", "2026-12-04:beyond_horizon", "2026-12-05:beyond_horizon"]
+	reasons == ["2026-12-02:before_forecast", "2026-12-03:known", "2026-12-04:beyond_horizon", "2026-12-05:beyond_horizon"]
 		and !(b.stale)
 		and (
 			match List.get(b.days, 1) {
@@ -1052,6 +1082,17 @@ expect {
 	List.map(a.days, |d| d.absent_reason) == ["no_place", "no_place", "no_place"]
 		and List.map(b.days, |d| d.absent_reason) == ["not_fetched"]
 		and !(a.place_known) and a.fetched_at == "" and !(a.stale) and !(a.fetched_known)
+}
+
+# a fetch whose days are all gone says so on every day, and a gap inside the
+# stored span reads the same, apart from the days before and after it
+expect {
+	pl = OpenMeteo.place_of("41.88", "-87.63", "")
+	gone = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, days_fetched: 16 }
+	gap = { ..gone, days_stored: 2, first_day: 101, last_day: 103 }
+	stored = [{ date: Metrics.days_to_date_str(101), day: OpenMeteo.empty_day }, { date: Metrics.days_to_date_str(103), day: OpenMeteo.empty_day }]
+	List.map(OpenMeteo.block(pl, gone, [], 100, 101, 0).days, |d| d.absent_reason) == ["not_stored", "not_stored"]
+		and List.map(OpenMeteo.block(pl, gap, stored, 100, 104, 0).days, |d| d.absent_reason) == ["before_forecast", "", "not_stored", "", "beyond_horizon"]
 }
 
 # the timeout seam only shortens: a longer, zero or unreadable value is the default
