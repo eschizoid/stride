@@ -312,22 +312,29 @@ Ramp :: [].{
 		if charted(model) {
 			focus = Weeks.focus_week(model)
 			l = line_box(model.win, scale_of(model.ramp_weeks))
-			per_bar = |b| {
-				vc = (look(b)).color
-				hovered = b.w.wk == focus
-				a = if (hovered) Theme.a_focus else if (b.running) Theme.a_running else Theme.a_mark
-				body = if (b.box.h > 3.0) Marks.bar(b.box, Color.with_alpha(vc, a), if (down(b)) Down else Up) else Marks.stub(b.box)
-				List.concat(body, Marks.chip(chip_box(b, measure), vc, hovered))
-			}
 			List.join([
 				Marks.card(Weeks.card_box(model.win.w)),
 				List.join(List.map(key_row(measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
-				List.join(List.map(drawn_bars(model), per_bar)),
+				bar_shapes(model.ramp_weeks, model.win, focus),
+				List.join(List.map(drawn_bars(model), |b| Marks.chip(chip_box(b, measure), (look(b)).color, b.w.wk == focus))),
 				Marks.baseline(l.x, l.x + l.w, l.y + (l.h - Theme.hair_w) / 2.0),
 			])
 		} else {
 			[]
 		}
+
+	# Every drawn week's bar (a stub for no change), batched: the bars never
+	# overlap, so each colour draws once for all of them.
+	bar_shapes : List(Db.RampWeek), { w : F32, h : F32 }, Str -> List(Marks.Shape)
+	bar_shapes = |weeks, win, focus|
+		Marks.batched(
+			List.join(
+				List.map(
+					List.keep_if(bars_of(weeks, win), |b| b.drawn),
+					|b| if (b.box.h > 3.0) Marks.bar(b.box, Color.with_alpha((look(b)).color, if (b.w.wk == focus) Theme.a_focus else if (b.running) Theme.a_running else Theme.a_mark), if (down(b)) Down else Up) else Marks.stub(b.box),
+				),
+			),
+		)
 
 	# twelve Monday weeks of a real athlete's weekly_ramp rows, the newest
 	# three days into its week
@@ -460,4 +467,20 @@ expect {
 	running = { wk: "2026-11-23", days: 3, tss: 210, ctl10: 559, ramp10: 39, ctl_start: 52.0 }
 	done = { ..running, wk: "2026-11-16", days: 7 }
 	Ramp.change_text(running) == "+3.9" and Ramp.card_span(running) == "fitness since Monday 11-23" and Ramp.card_span(done) == "fitness in the week of 11-16"
+}
+
+# Every bar is at most bar_bands bands, and batching draws each colour once,
+# so twelve real weeks draw their bars in at most bar_bands calls per
+# colour they wear, however tall the window; the union of the bars is
+# unchanged by the batching.
+expect {
+	win = { w: 1707.0, h: 960.0 }
+	plain = List.join(List.map(List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn), |b| if (b.box.h > 3.0) Marks.bar(b.box, Color.with_alpha((Ramp.look(b)).color, Theme.a_mark), if (Ramp.down(b)) Down else Up) else Marks.stub(b.box)))
+	batched = Ramp.bar_shapes(Ramp.real_weeks, win, "")
+	looks = List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn and b.box.h > 3.0)
+	colours = List.len(List.fold(looks, [], |acc, b| if (List.contains(acc, { c: Ramp.verdict(Ramp.delta10(b.w)), r: b.running })) acc else List.append(acc, { c: Ramp.verdict(Ramp.delta10(b.w)), r: b.running })))
+	area = |shapes| List.fold(shapes, 0.0, |a, s| a + Marks.area_of(s))
+	List.len(batched) <= Theme.bar_bands * colours + 1
+		and (area(batched) - area(plain)).abs() < 0.01 * area(plain)
+		and List.all(Ramp.bars_of(Ramp.real_weeks, win), |b| Marks.band_count(b.box.h) <= Theme.bar_bands)
 }

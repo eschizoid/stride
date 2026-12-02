@@ -235,42 +235,48 @@ Strength :: [].{
 	}
 
 	# every lift's row height, in order
-	row_heights : Scene.Measure, List(Db.Lift) -> List(F32)
-	row_heights = |measure, lifts| {
+	# every lift's name on its lines, wrapped once for the column they share
+	Layout : { w : F32, lines : List(List(Str)) }
+
+	layout : Scene.Measure, List(Db.Lift) -> Layout
+	layout = |measure, lifts| {
 		w = name_w(measure, lifts)
-		List.map(lifts, |l| row_height(List.len(name_lines(measure, l.exercise, w))))
+		{ w, lines: List.map(lifts, |l| name_lines(measure, l.exercise, w)) }
 	}
+
+	row_heights : Scene.Measure, List(Db.Lift) -> List(F32)
+	row_heights = |measure, lifts| List.map((layout(measure, lifts)).lines, |ls| row_height(List.len(ls)))
 
 	Row : { l : Db.Lift, y : F32, lines : List(Str), mid : F32 }
 
+	Shown : { rows : List(Row), off : U64, n_shown : U64, spark_x : F32, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+
 	# the lifts on screen from the scroll offset, each with its row's top,
 	# its name's lines and its midline; the name column and the
-	# sparkline's left end; and where the scrollbar and its hints sit
-	shown_lifts : Ui.Model, Scene.Measure -> { rows : List(Row), off : U64, n_shown : U64, spark_x : F32, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+	# sparkline's left end; and where the scrollbar and its hints sit. Every
+	# name is wrapped once here, and a frame computes this once and hands
+	# it to the drawing and the text.
+	shown_lifts : Ui.Model, Scene.Measure -> Shown
 	shown_lifts = |model, measure| {
 		lifts = model.strength.lifts
-		w = name_w(measure, lifts)
-		hs = row_heights(measure, lifts)
+		lay = layout(measure, lifts)
+		hs = List.map(lay.lines, |ls| row_height(List.len(ls)))
 		room = lift_room(model.win.h)
 		off = model.lifts_off.min(Scroll.last_offset(hs, room))
 		n_shown = Scroll.shown(hs, off, room)
 		rows = List.fold(
-			List.take_first(List.drop_first(lifts, off), n_shown),
+			List.map2(List.take_first(List.drop_first(lifts, off), n_shown), List.take_first(List.drop_first(lay.lines, off), n_shown), |l, lines| { l, lines }),
 			{ y: lift_top, out: [] },
-			|acc, l| {
-				lines = name_lines(measure, l.exercise, w)
-				{ y: acc.y + row_height(List.len(lines)), out: List.append(acc.out, { l, y: acc.y, lines, mid: acc.y + midline(List.len(lines)) }) }
-			},
+			|acc, e| { y: acc.y + row_height(List.len(e.lines)), out: List.append(acc.out, { l: e.l, y: acc.y, lines: e.lines, mid: acc.y + midline(List.len(e.lines)) }) },
 		)
 		{
 			rows: rows.out,
 			off,
 			n_shown,
-			spark_x: name_left + w + name_gap,
+			spark_x: name_left + lay.w + name_gap,
 			at: { x: 36.0 + left_w(model.win.w) - 6.0, top: lift_top, bottom: lift_top + room, hint_x: 36.0 },
 		}
 	}
-
 	# a lift row's sparkline, last dot included, and its direction mark,
 	# around the row's midline
 	spark_box : F32, F32 -> Labels.Rect
@@ -420,7 +426,11 @@ Strength :: [].{
 	# hints, the latest session, the weeks chart's captions, the tonnage
 	# captions and the footer.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	scene = |model, measure| Labels.place(texts(model, measure), { boxes: Chrome.boxes(model, measure), segs: [] })
+	scene = |model, measure| scene_with(model, measure, shown_lifts(model, measure))
+
+	# the scene from a layout the frame already computed
+	scene_with : Ui.Model, Scene.Measure, Shown -> List(Labels.Placed(Scene.Item))
+	scene_with = |model, measure, s| Labels.place(texts(model, measure, s), { boxes: Chrome.boxes(model, measure), segs: [] })
 
 	# the view's text and the chrome's, as the gate judges them
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
@@ -439,8 +449,8 @@ Strength :: [].{
 	no_lifts_text : Str
 	no_lifts_text = "no strength session yet - a weight training session synced from Strava fills this tab, then press R"
 
-	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	texts = |model, measure| {
+	texts : Ui.Model, Scene.Measure, Shown -> List(Labels.Label(Scene.Item))
+	texts = |model, measure, s| {
 		win_w = model.win.w
 		win_h = model.win.h
 		panel = Labels.panel(model.win)
@@ -450,9 +460,8 @@ Strength :: [].{
 		sv = model.strength
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
-		txt = |s, sz, x, y, c| Scene.fixed(measure, Scene.data(s, sz, c), { x, y, align: Left }, panel)
+		txt = |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, panel)
 		# ── lifts, the headline
-		s = shown_lifts(model, measure)
 		lifts =
 			if List.is_empty(sv.lifts) {
 				[txt("no lift trained on two days with its weight logged yet", 13.0, 36.0, lift_top, ink_muted)]
@@ -530,12 +539,12 @@ Strength :: [].{
 		sv = model.strength
 		s = shown_lifts(model, measure)
 		sl = shown_last(model)
-		Marks.draw!(frame, shapes(model, measure))
+		Marks.draw!(frame, shapes(model, s))
 		if !(List.is_empty(sv.lifts)) {
 			Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(sv.lifts))
 		}
 		Scroll.draw!(frame, sl.at, sl.off, sl.n_shown, sl.total)
-		Scene.draw!(frame, model, scene(model, measure))
+		Scene.draw!(frame, model, scene_with(model, measure, s))
 		Ok({})
 	}
 
@@ -544,11 +553,10 @@ Strength :: [].{
 	# the base, the running week faded; and the tonnage, measured months
 	# joined by a line, a thin month a hollow point, the month in progress
 	# joined dashed
-	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure| {
+	shapes : Ui.Model, Shown -> List(Marks.Shape)
+	shapes = |model, s| {
 		win_w = model.win.w
 		sv = model.strength
-		s = shown_lifts(model, measure)
 		lifts = List.join(
 			List.map(
 				s.rows,
@@ -594,10 +602,10 @@ Strength :: [].{
 						List.map_with_index(
 							sv.weeks,
 							|w, i| {
-								a = if (i == n_w - 1) Theme.a_running else Theme.a_mark
+								running = i + 1 == n_w
 								with_h = I64.to_f32(w.with_sets) * unit_h
 								without_h = I64.to_f32(w.total - w.with_sets) * unit_h
-								Marks.stack({ x: rx + U64.to_f32(i) * (bw + gap), y: base - with_h - without_h, w: bw, h: with_h + without_h }, [{ len: with_h, color: Color.with_alpha(strength_c, a) }, { len: without_h, color: Color.with_alpha(Theme.ink_faint, a) }], Up)
+								Marks.stack({ x: rx + U64.to_f32(i) * (bw + gap), y: base - with_h - without_h, w: bw, h: with_h + without_h }, [{ len: with_h, color: Color.with_alpha(strength_c, if (running) Theme.a_running else Theme.a_mark) }, { len: without_h, color: Color.with_alpha(Theme.ink_faint, if (running) Theme.a_running else Theme.a_mark) }], Up)
 							},
 						),
 					),
@@ -618,13 +626,13 @@ Strength :: [].{
 						join_runs(ms, at),
 						|run|
 							match run.kind {
-								Solid => Marks.line(run.pts, strength_c)
-								Running => Marks.dashed(run.pts, Theme.ink_muted)
-								Thin => Marks.dashed(run.pts, Theme.ink_faint)
+								Solid => Marks.line(run.pts, Color.with_alpha(strength_c, Theme.a_mark))
+								Running => Marks.dashed(run.pts, Color.with_alpha(Theme.ink_muted, Theme.a_dim))
+								Thin => Marks.dashed(run.pts, Color.with_alpha(Theme.ink_faint, Theme.a_dim))
 							},
 					),
 				)
-				points = List.join(List.map_with_index(ms, |m, i| if (m.partial or !(measured(m))) Marks.hollow(at(i, m.kg), Theme.ink_faint) else Marks.dot(at(i, m.kg), Data, strength_c)))
+				points = List.join(List.map_with_index(ms, |m, i| if (m.partial or !(measured(m))) Marks.hollow(at(i, m.kg), Color.with_alpha(Theme.ink_faint, Theme.a_mark)) else Marks.dot(at(i, m.kg), Data, strength_c)))
 				List.concat(joins, points)
 			} else {
 				[]
