@@ -159,58 +159,63 @@ mix shown beside them says how much of the plan that is.
 
 ## Evidence for the settings
 
-Measured 2026-11-27 on a copy of one athlete's database: 1,807 recorded days, 812
+Measured 2026-12-02 on a copy of one athlete's database: 1,814 recorded days, 817
 scored sessions and 154 planned sessions written from 2026-07-26 on. The check was
-run at every week's end from the 43rd recorded day on, 252 weeks, over each
+run at every week's end from the 43rd recorded day on, 253 weeks, over each
 candidate setting: an estimate window of 28, 56 or 90 days, a median or a mean, and
 a habit window of 14, 28 or 56 days. Errors are fitness (CTL) forecast minus
 recorded.
 
 Consecutive weeks share most of their forecast days, so their errors are not
 independent: the lag-1 autocorrelation of the weekly differences between two
-settings runs from 0.3 to 0.7. Every interval below is two Newey-West standard
-errors with Bartlett weights and a lag of two weeks for each week ahead (2, 4 and
-8 weeks at 7, 14 and 28 days). "Change" is the mean change in each week's error
-size against the chosen settings.
+settings reaches 0.7. Each interval below is two standard errors, the wider of a
+Newey-West estimate (Bartlett weights, a lag of two weeks for each week ahead: 2,
+4 and 8 weeks at 7, 14 and 28 days) and the naive one that treats the weeks as
+independent. On few weeks the Newey-West estimate can come out narrower than the
+naive one, which is why the wider is quoted. "Change" is the mean change in each
+week's error size against the chosen settings.
 
 | setting (estimate, average, habit) | 7 days: mean size | 14 days: mean size | 14 days: change | 28 days: change |
 |---|---|---|---|---|
-| 90, median, 28 (chosen) | 1.68 | 2.88 | 0 | 0 |
-| 28, median, 14 | 1.57 | 2.80 | -0.08 ± 0.28 | -0.07 ± 0.49 |
-| 90, mean, 28 | 1.67 | 2.88 | 0.00 ± 0.02 | -0.01 ± 0.02 |
-| 28, mean, 28 | 1.66 | 2.87 | 0.00 ± 0.02 | -0.02 ± 0.02 |
-| 90, median, 56 | 1.93 | 3.27 | +0.39 ± 0.31 | +0.65 ± 0.61 |
+| 90, median, 28 (chosen) | 1.69 | 2.87 | 0 | 0 |
+| 28, median, 14 | 1.59 | 2.80 | -0.07 ± 0.28 | -0.07 ± 0.49 |
+| 90, mean, 28 | 1.68 | 2.87 | 0.00 ± 0.02 | -0.02 ± 0.02 |
+| 28, mean, 28 | 1.68 | 2.86 | 0.00 ± 0.02 | -0.02 ± 0.02 |
+| 90, median, 56 | 1.94 | 3.26 | +0.39 ± 0.31 | +0.64 ± 0.61 |
 
-No candidate is better than the chosen settings beyond its noise, so the settings
-stay as decisions 2 and 3 state them. That is an absence of evidence to change
-them, not evidence that they are best. Over the whole history the 56-day habit's
-error is larger beyond its noise, but that lies in the first half of the history
-(bases before 2024-07-01: +0.70 ± 0.48 at 14 days, +1.23 ± 0.88 at 28 days) and
-not in the second (+0.07 ± 0.34, +0.05 ± 0.72), and the 14-day habit's change
-flips sign between the halves (-0.31 then +0.16 at 14 days). Over the whole
-history taken every 8th week, where forecasts do not overlap, no change is beyond
-two standard errors.
+No candidate is better than the chosen settings beyond its noise over the whole
+history, so the settings stay as decisions 2 and 3 state them. That is an absence
+of evidence to change them, not evidence that they are best. Over the whole
+history a 56-day habit's error is larger beyond its noise, but that lies in the
+first half of the history (bases before 2024-07-01: +0.70 ± 0.48 at 14 days, +1.23
+± 0.88 at 28 days) and not in the second (+0.07 ± 0.34, +0.04 ± 0.72), and the
+14-day habit's change flips sign between the halves (-0.31 then +0.17 at 14 days).
+Over the whole history taken every 8th week, where forecasts do not overlap, no
+change is beyond two standard errors.
 
-The sweep cannot settle the estimate's window or its average. At 14 days 98.2% of
-the forecast days it checks are habit days, 1.2% estimated sessions and 0.2%
-targets. Since the plan began the share of estimated days is larger (42 of 224 at
-14 days, against 162 habit days), but those 42 days lie in 16 overlapping weeks.
-The one comparison there that passes two standard errors, a 28-day mean at 28
-days (-0.25 ± 0.15 over 14 weeks), does not hold at 14 days (+0.05 ± 0.26) or on
-non-overlapping weeks.
+The sweep cannot settle the estimate's window or its average. At 14 days 98.1% of
+the forecast days it checks are habit days, 1.2% estimated sessions and 0.3%
+targets. Since the plan began the share of estimated days is larger (42 of 238 at
+14 days, against 171 habit days), but those 42 days lie in 17 overlapping weeks.
+There a mean average with the 28-day habit reads lower errors at 28 days, beyond
+two standard errors (-0.28 ± 0.24, -0.30 ± 0.26 and -0.25 ± 0.24 with a 28-, 56-
+and 90-day estimate window, over 15 weeks), but not at 14 days (-0.04 ± 0.37,
++0.05 ± 0.32 and +0.05 ± 0.28) nor on non-overlapping weeks (-0.21 ± 0.42, -0.18 ±
+0.35 and -0.18 ± 0.35 at 28 days).
 
 The forecast against no change: over all weeks the forecast's mean fitness error
-is 2.88 at 14 days against 3.31 for holding fitness where it was, a difference of
--0.43 ± 0.33. Over the second half it is 3.02 against 3.17 (-0.15 ± 0.35), and
-over the 8 weeks the check reported on this copy it was 2.14 against 2.08: there
-the forecast did no better than assuming no change.
+is 2.87 at 14 days against 3.30 for holding fitness where it was, a difference of
+-0.43 ± 0.32. Over the second half it is 3.00 against 3.16 (-0.16 ± 0.35), and
+over the 8 weeks the check reports on this copy it is 1.8 against 1.7: there the
+forecast did no better than assuming no change.
 
-Since the plan began the forecast reads fitness low: a mean error of -1.36 ± 0.88
-at 14 days and -2.05 ± 1.94 at 28 days. The rebuilt plan is not the cause. With
-every planned session treated as known from the start the mean is -1.31 ± 0.76 at
-14 days, and with no plan at all it is -1.02 ± 1.16. Over the same weeks holding
-fitness unchanged reads it low by -2.55 at 14 days, so fitness was rising, and a
-forecast that fills most days with the mean load of the 28 days before it trails
-a rising load. The under-read belongs to the forecast itself.
+Since the plan began the forecast reads fitness low: a mean error of -1.24 ± 1.13
+at 14 days and -2.43 ± 1.64 at 28 days. The rebuilt plan is not the cause. With
+every planned session treated as known from the start the mean is -1.24 ± 0.78 at
+14 days, and with no plan at all it is -0.99 ± 1.14, within noise of the forecast
+with the plan. Over the same weeks holding fitness unchanged reads it low by -2.51
+at 14 days, so fitness was rising. The likely mechanism, which this measurement
+does not test, is that a forecast filling most days with the mean load of the 28
+days before it trails a rising load.
 
 On the same copy the check costs the `project` command about 20 ms.
