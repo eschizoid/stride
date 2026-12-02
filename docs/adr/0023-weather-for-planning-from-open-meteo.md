@@ -1,6 +1,6 @@
 # 0023. weather for planning: the engine fetches a forecast, every surface reads it from the database
 
-Proposed 2026-12-02 (#781). Amends ADR 0000 §10 for one source of context that is not
+Accepted 2026-12-02 (#781). Amends ADR 0000 §10 for one source of context that is not
 training evidence. Changes no training math.
 
 ## Context
@@ -248,20 +248,16 @@ The engine's own shape constrains the rest:
   direction.
 - More than one place (travel, a race venue). The tables key on date alone.
 
-## Open decisions for the athlete
+## Decisions taken with the athlete
 
-1. **How the place is set.** Recommended: both `config set weather_lat/weather_lon`
-   and `weather place <name>`, and `stride setup` offers the place step after the
-   timezone, skippable with Enter. The alternative is coordinates only, which saves the
-   geocoding path and its test arm.
-2. **Whether sync fetches.** Recommended: yes, when the stored forecast is older than
-   3 hours. The alternative is the `weather` command only, which keeps sync to Strava
-   but leaves the window showing an old forecast unless someone runs it.
-3. **Units.** Recommended: follow `units`, no new key. The alternative is a separate
-   `temperature_unit` key for an athlete who wants kilometres and degrees Fahrenheit.
-4. **The week's past days.** Recommended: leave them blank now and take `past_days` up
-   in the historical follow-up, where its label is designed once. The alternative fills
-   the plan view's earlier days this week from the same request.
+1. **How the place is set:** both `config set weather_lat/weather_lon` and
+   `weather place <name>`, and `stride setup` offers the place step after the timezone,
+   skippable with Enter.
+2. **Whether sync fetches:** yes, when the stored forecast is older than 3 hours; the
+   `weather` command fetches on the same rule.
+3. **Units:** follow `units`, with no new key.
+4. **The week's past days:** left blank; `past_days` belongs to the historical
+   follow-up, where its label is designed once.
 
 ## Implementation sequence
 
