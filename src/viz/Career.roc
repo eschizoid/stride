@@ -171,7 +171,7 @@ Career :: [].{
 	# disagree between the axis and the peak label.
 	spine_label : [Metric, Imperial], I64, Str, Str -> Str
 	spine_label = |units, v, kind, fam|
-		if (kind == "power") "${I64.to_str(v // Db.spine_scale(kind))}w"
+		if (kind == "power") "${I64.to_str(v // Db.spine_scale(kind))}W"
 		else if kind == "tonnage" {
 			kg = v // Db.spine_scale(kind)
 			if (kg < 1000) "${I64.to_str(kg)}kg"
@@ -1304,7 +1304,7 @@ expect Career.spine_label(Metric, 8500, "tonnage", "WeightTraining") == "850kg"
 # two months a few seconds per 100 m apart label apart; power keeps its watts
 expect {
 	swim = |mps| Career.spine_label(Metric, Db.spine_value("pace", mps), "pace", "Swim")
-	swim(0.88) == "1:54" and swim(0.742) == "2:15" and swim(0.819) != swim(0.848) and Career.spine_label(Metric, Db.spine_value("power", 243.4), "power", "Ride") == "243w"
+	swim(0.88) == "1:54" and swim(0.742) == "2:15" and swim(0.819) != swim(0.848) and Career.spine_label(Metric, Db.spine_value("power", 243.4), "power", "Ride") == "243W"
 }
 
 # the flame sits wholly inside the streak chip and ends before the streak

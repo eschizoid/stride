@@ -318,6 +318,19 @@ Schema :: [].{
 		\\FROM activities a
 		\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 
+	# a session's average heart rate as every surface scores and shows it:
+	# the in-band mean of its HR stream when analyze could take one
+	# (activity_metrics.avg_hr_stream), else the average Strava recorded,
+	# NULL when neither exists. The recorded average stays on activities.
+	activity_hr_drop =
+		\\DROP VIEW IF EXISTS activity_hr
+	activity_hr =
+		\\CREATE VIEW activity_hr AS
+		\\SELECT a.id AS activity_id,
+		\\       COALESCE(m.avg_hr_stream, a.avg_hr) AS avg_hr_scored
+		\\FROM activities a
+		\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
+
 	# one row per activity per recorded ladder rung: WHICH columns are the
 	# power ladder and which family words they carry live here and nowhere
 	# else. 0 and NULL in a raw best_* column both mean unrecorded, and

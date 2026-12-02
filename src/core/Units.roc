@@ -119,6 +119,30 @@ Units :: [].{
 	expect pace_from_speed(Imperial, 2.2352) == "12:00"
 	expect pace_from_speed(Metric, 0.0) == "-"
 
+	# The distance a sport's pace is read over, and how it reads aloud:
+	# rowing per 500 m and swimming per 100 m in every unit culture, the
+	# foot sports per kilometre or per mile as the athlete's units say.
+	pace_basis : [Metric, Imperial], Str -> { m : F64, label : Str }
+	pace_basis = |units, sport| {
+		fam = Sports.canonical(sport)
+		label = Sports.pace_label_for(units, fam)
+		if (fam == "Rowing" or fam == "Swim") ({ m: Sports.pace_unit(fam).dist_m.to_f64(), label }) else { m: split_len(units), label }
+	}
+
+	# a speed in m/s as m:ss over a sport's pace basis, "-" for no speed
+	sport_pace : [Metric, Imperial], Str, F64 -> Str
+	sport_pace = |units, sport, mps|
+		if mps <= 0.0 {
+			"-"
+		} else {
+			Fmt.mmss(((pace_basis(units, sport)).m / mps).round_to_i64_try().ok_or(0))
+		}
+
+	expect sport_pace(Metric, "Rowing", 3.7117) == "2:15" and (pace_basis(Imperial, "Rowing")).label == "/500m"
+	expect sport_pace(Metric, "Swim", 1.0) == "1:40" and (pace_basis(Metric, "Swim")).m == 100.0
+	# the foot sports read as pace_from_speed does
+	expect sport_pace(Metric, "Run", 2.5) == pace_from_speed(Metric, 2.5) and sport_pace(Imperial, "TrailRun", 2.2352) == pace_from_speed(Imperial, 2.2352)
+
 	# 0.45359237 is the international avoirdupois pound in kilograms, exact
 	# by definition. Storage stays kg (strength_sets.weight_kg); this is the
 	# display conversion, like every neighbour above.

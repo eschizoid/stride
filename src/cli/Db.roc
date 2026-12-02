@@ -335,7 +335,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 52
+	schema_version = 53
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -598,6 +598,10 @@ Db :: [].{
 		# v40 added its `polarized` column, which every share reader selects
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity, bindings: [] })?
+		# v53: the scored average heart rate, read by the CLI's session screens
+		# and the window's day detail alike
+		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_hr_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_hr, bindings: [] })?
 		# v31: the power-ladder unpivot and the Monday-week ramp - one
 		# definition each, aggregated differently by every consumer.
 		# weekly_ramp reads week_bounds, so it stays after it. v36 put the

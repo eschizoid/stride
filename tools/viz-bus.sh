@@ -16,7 +16,10 @@
 # - a view that draws no projection holds the latest measured day in place
 #   of a projected one, refuses a projected cursor_day by name, and a day
 #   past the projection is refused with the projection's last day, which
-#   is the plan's last session although the engine walks on to an event.
+#   is the plan's last session although the engine walks on to an event;
+# - a database a newer window meets before any `stride` command has migrated
+#   it is migrated by the boot load itself, which runs `stride`: the
+#   activity_hr view the day detail reads is back once the boot has landed.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -104,6 +107,9 @@ await() {
 closed() { await "directive $1 to close" "SELECT status || '|' || COALESCE(error, '') || '|' || COALESCE(result, '') FROM viz_directives WHERE id = $1 AND status <> 'pending'"; }
 expect() { [ "$answer" = "$2" ] || fail "$1: got '$answer', want '$2'"; }
 
+# the database as a release before the activity_hr view left it: the window
+# starts on it before any `stride` command has run
+q "DROP VIEW IF EXISTS activity_hr; PRAGMA user_version = 52;"
 first="$(direct "view, cursor_day, capture" "0, '$proj_day', 'png'")"
 cd "$launch"
 HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
@@ -111,6 +117,8 @@ pid=$!
 
 closed "$first"
 expect "a capture written at launch, of a projected day on the board" "applied_partial|capture png failed: the host answered but wrote no file|"
+await "the boot load to migrate the database it started on" "SELECT name FROM sqlite_master WHERE type = 'view' AND name = 'activity_hr'"
+expect "the view the day detail reads, after the boot load" "activity_hr"
 await "focus on the projected day" "SELECT view || '|' || cursor_day FROM viz_focus WHERE cursor_day = '$proj_day'"
 expect "focus after the launch directive" "0|$proj_day"
 
