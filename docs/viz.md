@@ -75,9 +75,11 @@ along the plot's top says the dashed part is projected and where its days'
 loads came from, in the words `stride project` prints ("12 from targets, 20
 estimated from your history"). Under the key a line says how close the
 forecast has been, the line `stride project` and `stride doctor` print: the
-largest fitness error two weeks out over the last 8 weeks ("last 8 weeks:
-fitness forecast within 1.5 at 2 weeks out"), or that there is too little
-history yet to check it. The pointer and the arrow cursor read
+mean fitness error two weeks out over the 8 weeks to the day it names, beside
+the error of assuming fitness stays put ("8 weeks to 11-08, 2 weeks out:
+fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"), or that
+there is too little history yet to check it. It speaks for fitness only, and
+a check that could not run draws no line. The pointer and the arrow cursor read
 projected days too: → walks on past the last measured day into them, one day
 a press, and past the last drawn one turns the cursor off; the table, which
 shows measured days only, holds the latest of them instead. On a board

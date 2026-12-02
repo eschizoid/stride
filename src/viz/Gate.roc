@@ -797,10 +797,10 @@ Gate :: [].{
 	# the forecast checks the boards carry: one measured over every week,
 	# one with too little history to check
 	board_check : Db.ProjCheck
-	board_check = Check({ known: Bool.True, weeks: 8, days_out: Load.check_line_days, max: 1.43 })
+	board_check = Check({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: Load.check_line_days, mae: 2.14, unchanged: 2.08 })
 
 	short_check : Db.ProjCheck
-	short_check = Check({ known: Bool.False, weeks: 8, days_out: Load.check_line_days, max: 0.0 })
+	short_check = Check({ known: Bool.False, weeks: 8, through: "", days_out: Load.check_line_days, mae: 0.0, unchanged: 0.0 })
 
 	board_proj : U64, List(Db.Point), List(Str) -> List(Db.ProjDay)
 	board_proj = |k, data, days| {
@@ -1905,7 +1905,7 @@ expect {
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
 				drawn = |s| List.any(texts, |t| Str.starts_with(t, "'${s}"))
-				measured = drawn("last 8 weeks: fitness forecast within 1.5 at 2 weeks out")
+				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
 				short = drawn("too little history yet to check the forecast at 2 weeks out")
 				if (Str.contains(f.name, "event=0")) measured and !short
 				else if (Str.contains(f.name, "event=2")) short and !measured

@@ -1085,8 +1085,8 @@ expect Board.proj_key_text(prose_plan) == "dashed: projected - 30 estimated from
 expect Board.proj_key_text([proj_day_of("2026-12-01", 80.0, Bool.True, "target"), proj_day_of("2026-12-02", 0.0, Bool.False, "none")]) == "dashed: projected - 1 from a target, 1 with nothing to estimate from"
 expect Board.proj_key_text([]) == "dashed: projected"
 # the forecast check's line is the line the CLI prints, and no check is no line
-expect Board.check_key_text(Check({ known: Bool.True, weeks: 8, days_out: 14, max: 1.43 })) == ["last 8 weeks: fitness forecast within 1.5 at 2 weeks out"]
-expect Board.check_key_text(Check({ known: Bool.False, weeks: 8, days_out: 14, max: 0.0 })) == ["too little history yet to check the forecast at 2 weeks out"]
+expect Board.check_key_text(Check({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: 14, mae: 2.14, unchanged: 2.08 })) == ["8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"]
+expect Board.check_key_text(Check({ known: Bool.False, weeks: 8, through: "", days_out: 14, mae: 0.0, unchanged: 0.0 })) == ["too little history yet to check the forecast at 2 weeks out"]
 expect List.is_empty(Board.check_key_text(NoCheck))
 expect Board.planned_load_row(proj_day_of("2026-12-01", 45.0, Bool.True, "target")) == { lbl: "Planned load", v: "45.0" }
 expect Board.planned_load_row(proj_day_of("2026-12-01", 62.5, Bool.True, "estimate")) == { lbl: "Estimated load", v: "62.5" }
