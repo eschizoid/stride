@@ -154,11 +154,12 @@ jobs:
       # because that recipe rebuilds the binary the step above already built.
       - name: Check the commands the docs name against the command table
         run: sh tools/command-claims.sh
-      # Every job takes the setup-roc action's roc-release default, so no workflow
-      # holds a copy of the compiler release. This fails if a workflow overrides it
-      # or calls setup-roc itself, if the action names a nightly, if the viz app
-      # header names a compiler, or if the justfile's viz_pin, the one other copy a
-      # build reads, differs.
+      # Every job takes the setup-roc action's default release and runs the bare
+      # roc it installs, so no workflow holds a copy of the compiler release. The
+      # script's header lists what it refuses: any other way a workflow or action
+      # could pick, fetch or run a compiler, a compiler named in the viz app
+      # header, and a justfile viz_pin, the one other copy a build reads, that
+      # differs.
       - name: Check the viz roc pin agrees across every workflow site
         run: sh tools/pin-check.sh
       # Fails when a comment or doc says an issue is still open and the tracker says

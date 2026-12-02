@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   roc-release:
-    description: The roc-lang/roc release tag to install. Defaults to the repo-wide pin.
+    description: The tag of the Roc compiler release to install. Defaults to the repo-wide pin.
     required: false
     default: 0.1.0
 
@@ -16,8 +16,9 @@ runs:
     # A release download can fail transiently, so the next step retries once.
     # setup-roc's v0.4.0 tag installs nightlies only; the commit pinned here is
     # the first that installs a roc-lang/roc release tag, Windows included.
-    # Its cache stays off: a restored cache makes `roc test` report expects as
-    # `(cached)`, which hides whether they ran.
+    # Its cache stays off. A restored cache answers `roc test` for unchanged
+    # code with the same summary line a fresh run prints, so a job's log could
+    # not show whether that job ran the expects on its own compiler.
     - name: Install Roc
       id: roc
       uses: roc-lang/setup-roc@19c9da4f0158ca74c4ac27d8999c17b5c2739cbf

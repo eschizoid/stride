@@ -100,8 +100,9 @@ and refuses a per-job override.
 - Toolchain: the new (Zig) compiler, pinned by release tag (see the compiler-pin
   rule under Code conventions) · basic-cli **0.28** · builtin JSON. A bare `roc` in
   the justfile is whatever `roc` the PATH finds (`~/.local/bin/roc` is a symlink to
-  an installed compiler); `ROC=` and `ROC_VIZ=` name an explicit one, and anything
-  that must not depend on that link pins the path.
+  an installed compiler); `ROC=` and `ROC_VIZ=` name an explicit one. Every recipe
+  that runs roc first runs `tools/roc-version-check.sh`, which fails unless that roc
+  reports the pinned release and names the install and relink that fix it.
 - **Build with `--opt=dev`** — build time (seconds vs minutes), not correctness:
   `--opt=speed` is sound on the current pin (#32 is fixed) but too slow for the
   loop. `just build`, CI, and the release workflow all pin dev.
@@ -219,11 +220,16 @@ and refuses a per-job override.
   payload. Annotate the field `: Bool`; that is why `Report.roc` carries the
   annotations it does.
 - **The compiler pin has one definition, and a gate holds the copies.** The pin is
-  the `setup-roc` action's `roc-release` default, a roc-lang/roc release tag;
-  `tools/pin-check.sh` (in CI) fails on a workflow that passes its own `roc-release:`
-  or `nightly-tag:` or calls `roc-lang/setup-roc` itself, on a nightly named in the
-  action, on a `roc:` field in the viz app header, and on a justfile `viz_pin` that
-  names another release.
+  the `setup-roc` action's `roc-release` default, a roc-lang/roc release tag, read
+  by `tools/roc-release.sh`. `tools/pin-check.sh` (in CI) fails on a nightly named
+  anywhere under `.github`, on a setup-roc step whose version is not that input or
+  whose cache is on, on a workflow or other action that reaches roc-lang, uses
+  another roc action, passes its own `roc-release` or `nightly-tag`, names a roc
+  binary or archive by path, or sets `ROC`/`ROC_VIZ` to anything but the bare `roc`,
+  on a `roc:` field in the viz app header, and on a justfile `viz_pin` line other
+  than the one naming the pinned release. Its header names the one shape it cannot
+  see: an archive fetched from a URL naming neither roc nor roc-lang and run as `roc`
+  from the PATH.
 - **Mermaid diagrams in the README**: `<br>` and commas only; other punctuation breaks
   the render.
 
@@ -290,12 +296,15 @@ These are measured toolchain behaviors, not style opinions.
   with `Metrics.date_str_to_days` and compare `I64`. Note SQL does NOT share this
   restriction — SQLite happily compares `target_date` as text, which is exactly why a
   stored date must be canonical `YYYY-MM-DD` (`Metrics.is_canonical_date`).
-- **Float `==` compiles and compares exactly**, so `0.1 * 3.0 == 0.3` is false. An
-  expect on a computed float uses a tolerance: `(x - y).abs() < 0.001`. `abs` is a
-  method; there is no `Num.abs`, and reaching for it fails the build with DOES NOT EXIST.
-- **A float literal whose type nothing fixes has no methods.** In `(4.0 / 3.0).pow(3.0)`
-  no annotation or argument decides the literal's type, so `.pow` fails with MISSING
-  METHOD ("this number's type never resolved"). A suffix on one literal, `4.0.F64`, fixes it.
+- **`==` on floats compiles and compares exactly.** A fractional literal that only
+  arithmetic and `==` constrain defaults to `Dec`, a decimal, so `0.1 * 3.0 == 0.3`
+  holds; in `F64` it does not, and `0.1.F64 * 3.0 == 0.3` is false. An expect on a
+  computed `F64` uses a tolerance: `(x - y).abs() < 0.001`. `abs` is a method; there
+  is no `Num.abs`, and reaching for it fails the build with DOES NOT EXIST.
+- **A float literal whose type nothing fixes has no methods.** A method call does not
+  wait for the `Dec` default: in `(4.0 / 3.0).pow(3.0)` no annotation or argument
+  decides the literal's type, so `.pow` fails with MISSING METHOD ("this number's type
+  never resolved"). A suffix on one literal, `4.0.F64`, fixes it.
 - **A plain record type is never a nominal type with the same fields.** A record
   literal written where `Draw.Vector2` (roc-ray's `Math.Vec2`) or `Draw.Rect` is
   expected becomes one, but a value whose annotation says `{ x : F32, y : F32 }` stays

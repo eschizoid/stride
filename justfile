@@ -38,27 +38,36 @@ slow_list_port := env("SLOW_LIST_PORT", "8782")
 
 default: test
 
+# The recipes that run roc first check that it reports the pinned release
+# (tools/roc-version-check.sh), so a local run cannot go green on a compiler
+# CI does not use; the message names the install and the relink that fix it.
+_roc-pin:
+    sh tools/roc-version-check.sh "{{roc}}"
+
+_roc-viz-pin:
+    sh tools/roc-version-check.sh "{{roc_viz}}"
+
 # type-check without building
-check:
+check: _roc-pin
     {{roc}} check src/cli/main.roc
 
 # rewrite every .roc file into `roc fmt` form; CI fails a PR that skips this
-fmt:
+fmt: _roc-pin
     {{roc}} fmt src tests
 
 # what CI runs: exits non-zero if any .roc file is not in `roc fmt` form
-fmt-check:
+fmt-check: _roc-pin
     {{roc}} fmt --check src tests
 
 # build the binary. --opt=dev on purpose, but for BUILD TIME (~14s against ~2min), not
 # correctness: the optimized backend's miscompile (#32) was fixed by the 2026-08-17 pin.
 # CI and the release workflow both pin dev, so match them here or `just test` tests a
 # binary nobody ships.
-build:
+build: _roc-pin
     {{roc}} build src/cli/main.roc --output=stride --opt=dev {{linker}}
 
 # full suite: pure expects -> fresh build (must succeed!) -> effectful e2e
-test:
+test: _roc-pin
     # core first: both binaries depend on it, and its modules are
     # self-contained so they need no app context
     {{roc}} test src/core/Fmt.roc
@@ -483,7 +492,7 @@ summary: build
 up: sync analyze summary
 
 # ── e2e test suite (native Roc: tests/e2e.roc — sandboxed HOME, no network) ──
-e2e:
+e2e: _roc-pin
     # --no-cache for the reason the e2e-sync recipe gives
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
     test -x ./stride || {  echo "e2e needs a ./stride binary — run \`just build\` first"; exit 1; }
@@ -505,13 +514,13 @@ roc_viz := env("ROC_VIZ", viz_pin)
 # so no `--` separates them: one would arrive as the first argument and be
 # taken for the athlete's directory.
 # open the app window (ESC quits)
-viz:
+viz: _roc-viz-pin
     {{roc_viz}} src/viz/main.roc "$HOME/.stride" "$PWD"
 
 # The wrapper is the one place the assertion-count pins live; otherwise `check`
 # passes roc's own exit code straight through, so a warning fails it.
 # type-check the viz without opening a window
-viz-check:
+viz-check: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh check src/viz/main.roc
 
 # Run the viz's pure expects (picker filters, ghost rules, axis steps): the
@@ -520,13 +529,13 @@ viz-check:
 # them, so they run only through this wrapper invocation - here and in the
 # viz-check CI job. The wrapper carries the count pins both invocations
 # share, and its own comment holds the rationale.
-viz-test:
+viz-test: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh test src/viz/main.roc
 
 # Drive the window headless through its own bus against a fake home and read
 # back what it wrote (tools/viz-bus.sh); needs ./stride from `just build`.
 # the window's bus contract, proven headless
-viz-bus:
+viz-bus: _roc-viz-pin
     #!/usr/bin/env sh
     set -eu
     out="$(mktemp -d)"
@@ -543,5 +552,5 @@ pin-check:
     sh tools/pin-check.sh
 
 # build the viz window as a macOS app in ~/Applications (Launchpad/Dock/Spotlight)
-viz-app:
+viz-app: _roc-viz-pin
     ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh
