@@ -132,7 +132,8 @@ and refuses a per-job override.
 
 - **Effects live in modules, by concern** — the new compiler lifted the alpha4
   monomorphic-module-param wall, so I/O is split out of main.roc: `Db.roc` (SQLite +
-  schema/migrations), `Strava.roc` (OAuth + sync HTTP), `Analyze/Plan/Import` and the
+  schema/migrations), `Strava.roc` (OAuth + sync HTTP), `OpenMeteo.roc` (the weather
+  forecast and place search, ADR 0023), `Analyze/Plan/Import` and the
   report family — `Report.roc` (summary/load/compare + the helpers the others share),
   `ReportSessions.roc`, `ReportHealth.roc`, `ReportSeason.roc` — each owning its commands;
   `Output.roc` (the envelope boundary — `emit_ok!`/`emit_err!`, `json_schema_version`);
@@ -172,8 +173,13 @@ and refuses a per-job override.
 - `tests/e2e.roc` is ONE binary in several roles, picked by `E2E_MODE`: the offline suite
   (default, no mode set), a mock Strava server (`mock`), and drivers that run against it
   — among them `sync` (real sync + token refresh), `skips` (the undecodable-body skip
-  path), `stops` (the stop reasons and their remedies) and `pace` (the waiting first
-  sync, Ctrl-C and resume, and the rate-limit headers setting the pace). `just e2e-sync`
+  path), `stops` (the stop reasons and their remedies), `pace` (the waiting first
+  sync, Ctrl-C and resume, and the rate-limit headers setting the pace) and `weather`
+  (the forecast fetch and the place search against mocked Open-Meteo instances, one per
+  answer shape, with `STRIDE_WEATHER_BASE` pointing at them and
+  `STRIDE_WEATHER_TIMEOUT_MS` shortening the 10-second timeout; the offline suite points
+  `STRIDE_WEATHER_BASE` at a loopback port nothing listens on, and asserts it does, so no
+  run reaches the real API). `just e2e-sync`
   starts several mock instances, each on its own port — one serves the happy path and the
   budget/daily-cap arms, the rest each stand for a failure shape or send Strava's
   `X-ReadRateLimit-Usage` header — and runs every driver arm; behaviour is varied by
@@ -431,8 +437,8 @@ These are measured toolchain behaviors, not style opinions.
   delete). Rest days complete WITHOUT an activity id; every other type requires
   one — done means evidence.
 - **Four data tiers, four recovery stories**: mirror tables (`activities`,
-  `streams`, `routes`, `map_tiles`) are re-pullable: sync rewrites an activity each time it is
-  listed, a deleted stream or route row is fetched again, and the window fetches a deleted `map_tiles` tile again when its view next needs it — design freely (`stream_retries`,
+  `streams`, `routes`, `map_tiles`, `weather_days`, `weather_fetch`) are re-pullable: sync rewrites an activity each time it is
+  listed, a deleted stream or route row is fetched again, the window fetches a deleted `map_tiles` tile again when its view next needs it, and a deleted forecast costs one fetch — design freely (`stream_retries`,
   sync's count of stream fetches that would not decode, is deletable too: deleting
   it costs at most three more reads per id); computed tables
   (`activity_metrics`, `activity_segments`, `daily_load`) rebuild from `analyze`; judgment tables

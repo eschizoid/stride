@@ -29,7 +29,7 @@ holding a value, which is what `just schema-check` selects on.
 
 ### `stride config set <key> <value>` / `stride config get <key>`
 
-Your numbers: HR zone bounds `hr_z1_max`…`hr_z4_max`, `units` (metric or imperial), `strength_log_weight` (`per_hand`, the default, or `total` when you enter a dumbbell pair's combined weight in Strava's strength log), and either `timezone` (IANA, DST-aware) or `utc_offset_minutes` (fixed) to anchor "today". FTP is **not** configured — each sport derives its own from your power history.
+Your numbers: HR zone bounds `hr_z1_max`…`hr_z4_max`, `units` (metric or imperial), `strength_log_weight` (`per_hand`, the default, or `total` when you enter a dumbbell pair's combined weight in Strava's strength log), and either `timezone` (IANA, DST-aware) or `utc_offset_minutes` (fixed) to anchor "today". `weather_lat` and `weather_lon` (refused outside -90..90 and -180..180, stored rounded to two decimals, and the write echoes the stored value) and `weather_place`, the name the forecast is shown by, set the weather place; `stride weather place <name>` sets all three by name. FTP is **not** configured — each sport derives its own from your power history.
 
 ### `stride config unset <key>`
 
@@ -46,6 +46,14 @@ out for a row the engine no longer reads — `config set <key> ""` does NOT remo
 Lists new and changed activities, then fetches the streams, strength descriptions and GPS routes still missing, and analyzes as they land, so it ends with everything analyzed and prints the form verdict. Re-lists a rolling 30-day window so edits made on Strava self-heal; a first sync lists the whole history first and analyzes it before any stream. Paced to the limits Strava reports in `X-ReadRateLimit-Limit` (documented as 100 a quarter-hour and 1,000 a day; Strava raises them per app on request; a report past ten times those is held to it), less a margin of five percent and never fewer than five reads, with its own count of every read, kept in the database across runs and checked before each read so no run passes them, raised to the usage Strava reports in `X-ReadRateLimit-Usage`: when the 15-minute read window is spent it waits for the next one, which opens at :00, :15, :30 or :45 past the hour, showing the local time the next batch starts; when the day is spent it waits for the daily allowance at midnight UTC the same way, with the hours and minutes left. It waits only while activities it already holds owe streams, descriptions or routes; when nothing but the activity list is owed and the window or the day is spent, it ends at once and names the local time it opens. Ctrl-C stops it, and the next sync resumes where it stopped. A period still spent when its wait ends (another app on the token spending it) ends the run after that one wait, naming the situation and the local time the allowance returns. With `--json` it never waits: it does what the window allows and answers with what is still owed and `resume_at`, the time the next call can continue. A routine sync owes less than a window and takes seconds.
 
 `--all` re-reads the whole Strava history from scratch rather than the last 30 days — rarely needed, and not part of the daily loop.
+
+### `stride weather [--refresh]`
+
+The 16-day daily forecast for your weather place from [Open-Meteo](https://open-meteo.com/) (ADR 0023): high and low, feels-like, precipitation and its chance, wind and gusts, and the conditions in words. It fetches when the stored forecast is more than three hours old or was fetched for another place or timezone, `--refresh` fetches regardless, and then it shows what is stored, in your `units`. The days are counted in your configured timezone, or in the place's own when none is set. A fetch that fails (offline, a timeout, an error answer) keeps the stored forecast and its fetch time and says why; the command still exits 0. `stride sync` runs the same fetch after its Strava work and never fails because of it; `stride plan` and `stride doctor` read the stored forecast and never fetch. One request carries the place's rounded coordinates and nothing else about you. Weather data by Open-Meteo.com, under CC BY 4.0.
+
+### `stride weather place <name> [--pick N]`
+
+Looks a town up by name through Open-Meteo's geocoding, lists up to five matches with their region and country, and stores the first (or the one `--pick N` names) as `weather_lat`, `weather_lon` and `weather_place`, the coordinates rounded to two decimals, about 1.1 km. Nothing is fetched until the next `stride sync` or `stride weather`. A name with no match, a pick past the matches or a failed search stores nothing and exits 1. Location data based on GeoNames.
 
 ### `stride rate <activity_id|latest> <1-10>`
 
@@ -92,7 +100,7 @@ _What were my best sessions?_ Ranks activities (default top 10) by a metric — 
 
 ### `stride doctor`
 
-_Can I trust my data?_ Coverage (HR/power/streams/ratings), how each activity was scored and the **measured-vs-estimated confidence split**, config gaps (HR zones), streams and GPS routes still pending, strength sessions of the last 30 days with no sets yet (by id, so they can be imported), the active time anchor, and how close the projection's forecast has been (the check `stride project` reports). Every gap says what, why, and the fix.
+_Can I trust my data?_ Coverage (HR/power/streams/ratings), how each activity was scored and the **measured-vs-estimated confidence split**, config gaps (HR zones), streams and GPS routes still pending, strength sessions of the last 30 days with no sets yet (by id, so they can be imported), the active time anchor, and how close the projection's forecast has been (the check `stride project` reports). A weather line names the place, how many forecast days are stored and when they were fetched, or what is missing and the command that sets it. Every gap says what, why, and the fix.
 
 ### `stride zones` (alias `stride pz`)
 
@@ -175,7 +183,7 @@ The adaptation loop.
 
 ### `stride plan`
 
-_What should I do next?_ One call bundling `summary` + every open session + the last 14 days of activities — the complete planning context — plus what is still owed: activities awaiting metrics or streams, and recent strength sessions with no sets yet.
+_What should I do next?_ One call bundling `summary` + every open session + the last 14 days of activities — the complete planning context — plus what is still owed: activities awaiting metrics or streams, and recent strength sessions with no sets yet. The stored weather forecast rides along (`weather`), one row per day from today through the last open session, so the plan and the weather are read together; the human screen prints the reading for today and each planned day the forecast reaches.
 
 ### `stride week` / `stride week all`
 

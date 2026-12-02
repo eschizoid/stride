@@ -135,6 +135,49 @@ Schema :: [].{
 		\\  attempts    INTEGER NOT NULL DEFAULT 0
 		\\)
 
+	# mirror tier (ADR 0023): the daily forecast Open-Meteo last returned, one
+	# row per local date from today on. Every value is nullable: a value the
+	# answer did not carry is NULL, never 0. Deleting the rows costs one fetch.
+	weather_days =
+		\\CREATE TABLE IF NOT EXISTS weather_days (
+		\\  date            TEXT PRIMARY KEY,
+		\\  temp_max_c      REAL,
+		\\  temp_min_c      REAL,
+		\\  feels_max_c     REAL,
+		\\  feels_min_c     REAL,
+		\\  precip_mm       REAL,
+		\\  rain_chance_pct REAL,
+		\\  wind_max_ms     REAL,
+		\\  gust_max_ms     REAL,
+		\\  weather_code    INTEGER
+		\\)
+
+	# mirror tier: the one row describing the stored forecast and the last
+	# attempt. `fetched_at` is the UTC epoch of the last successful fetch (NULL
+	# when none succeeded); `req_lat`, `req_lon` and `config_tz` are the config
+	# text the fetch was made for, which `weather_forecast` compares against
+	# the config now; `req_timezone` is the zone the request named (a name, or
+	# `auto`) and `timezone` the one the answer used; `grid_*` and `elevation_m`
+	# are the grid cell the answer came from; `last_error` is "" after a success.
+	weather_fetch =
+		\\CREATE TABLE IF NOT EXISTS weather_fetch (
+		\\  id                 INTEGER PRIMARY KEY CHECK (id = 1),
+		\\  fetched_at         INTEGER,
+		\\  req_lat            TEXT,
+		\\  req_lon            TEXT,
+		\\  req_timezone       TEXT,
+		\\  config_tz          TEXT,
+		\\  timezone           TEXT,
+		\\  tz_source          TEXT,
+		\\  utc_offset_seconds INTEGER,
+		\\  grid_lat           REAL,
+		\\  grid_lon           REAL,
+		\\  elevation_m        REAL,
+		\\  place              TEXT,
+		\\  attempted_at       INTEGER,
+		\\  last_error         TEXT
+		\\)
+
 	# mirror tier, the streams pattern: one row per strength-family activity
 	# whose DESCRIPTION sync has fetched. Row presence retires the id from the
 	# notes drain queue, so an activity with no description stores '' the way
@@ -246,6 +289,30 @@ Schema :: [].{
 		\\                   OR NOT EXISTS (SELECT 1 FROM planned_sessions p3
 		\\                                  WHERE p3.target_date = ps.target_date
 		\\                                    AND (COALESCE(p3.status,'open') <> 'skipped' OR p3.id > ps.id)))))
+
+	# The stored forecast as every surface reads it (ADR 0023): one row per
+	# stored day beside the fetch that stored it, or one row with a NULL date
+	# when the fetch row exists and no day is stored (only failed attempts, or
+	# every stored day deleted). No fetch row, no rows. `matches_config` is 1
+	# when a forecast is stored and was fetched for the coordinates and the
+	# timezone the config names now, so the CLI and the window agree on which
+	# stored forecast counts. Each reader filters the days to its own today.
+	weather_forecast_drop =
+		\\DROP VIEW IF EXISTS weather_forecast
+	weather_forecast =
+		\\CREATE VIEW weather_forecast AS
+		\\SELECT d.date AS date, d.temp_max_c AS temp_max_c, d.temp_min_c AS temp_min_c,
+		\\       d.feels_max_c AS feels_max_c, d.feels_min_c AS feels_min_c, d.precip_mm AS precip_mm,
+		\\       d.rain_chance_pct AS rain_chance_pct, d.wind_max_ms AS wind_max_ms, d.gust_max_ms AS gust_max_ms,
+		\\       d.weather_code AS weather_code,
+		\\       f.fetched_at AS fetched_at, f.attempted_at AS attempted_at, f.place AS place,
+		\\       f.timezone AS timezone, f.tz_source AS tz_source, f.last_error AS last_error,
+		\\       CASE WHEN f.fetched_at IS NOT NULL
+		\\             AND COALESCE(CAST(f.req_lat AS TEXT), '') = COALESCE((SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = 'weather_lat'), '')
+		\\             AND COALESCE(CAST(f.req_lon AS TEXT), '') = COALESCE((SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = 'weather_lon'), '')
+		\\             AND COALESCE(CAST(f.config_tz AS TEXT), '') = COALESCE((SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = 'timezone'), '')
+		\\            THEN 1 ELSE 0 END AS matches_config
+		\\FROM weather_fetch f LEFT JOIN weather_days d ON 1 = 1
 
 	# the series' own clock: `today` is the last analyzed day, so every
 	# surface that says "as of" or counts days back agrees with the plot,

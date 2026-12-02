@@ -66,6 +66,9 @@ Config :: [].{
 		"strava_limit_window",
 		"strava_limit_day",
 		"strava_limit_app",
+		"weather_lat",
+		"weather_lon",
+		"weather_place",
 	]
 
 	known_key : Str -> Bool
@@ -83,7 +86,11 @@ Config :: [].{
 	# scanning it could not tell which four were theirs — the `unknown_key` refusal drew the
 	# distinction and the listing beside it did not.
 	user_settable : Str -> Bool
-	user_settable = |k| k == "timezone" or k == "units" or k == "strength_log_weight" or k == "utc_offset_minutes" or is_zone_key(k)
+	user_settable = |k| k == "timezone" or k == "units" or k == "strength_log_weight" or k == "utc_offset_minutes" or is_weather_key(k) or is_zone_key(k)
+
+	# the forecast's place: its coordinates and the name it is shown by (ADR 0023)
+	is_weather_key : Str -> Bool
+	is_weather_key = |k| k == "weather_lat" or k == "weather_lon" or k == "weather_place"
 
 	# What the `unknown_key` refusal tells the reader, in one place beside the predicate it
 	# describes. Naming a subset (four keys, while `config set` accepted twelve) is the
@@ -95,7 +102,7 @@ Config :: [].{
 	# Pinned against `known_key` below: every literal that predicate accepts has an expect
 	# asserting it appears here, so the two cannot drift.
 	known_key_summary : Str
-	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret. FTP is derived, never set."
+	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret. FTP is derived, never set."
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would fall
@@ -211,10 +218,44 @@ Config :: [].{
 	numeric_key = |k|
 		if (k == "utc_offset_minutes" or k == "last_sync_epoch" or Str.starts_with(k, "strava_reads_") or k == "strava_limit_window" or k == "strava_limit_day" or Str.ends_with(k, "_expires_at"))
 			Int
-		else if (Str.starts_with(k, "hr_z"))
+		else if (Str.starts_with(k, "hr_z") or k == "weather_lat" or k == "weather_lon")
 			Decimal
 		else
 			Free
+
+	# A weather coordinate outside its range is refused at the write: "" when
+	# the value is in range, else the refusal. The value has already parsed as
+	# a number (numeric_key).
+	coord_refusal : Str, F64 -> Str
+	coord_refusal = |key, v| {
+		bound : I64
+		bound = if (key == "weather_lat") 90 else 180
+		if (v < (0 - bound).to_f64() or v > bound.to_f64()) "${key} takes a value from -${bound.to_str()} to ${bound.to_str()}" else ""
+	}
+
+	# A coordinate as stored: rounded to two decimals, about 1.1 km north to
+	# south. A forecast grid cell is a kilometre or more across, so nothing a
+	# forecast resolves is lost, and the request never carries the athlete's
+	# exact address.
+	coord_stored : F64 -> Str
+	coord_stored = |v| {
+		h = (v * 100.0).round_to_i64_try().ok_or(0)
+		whole = h // 100
+		frac = (h % 100).abs()
+		sign = if (h < 0 and whole == 0) "-" else ""
+		"${sign}${whole.to_str()}.${if (frac < 10) "0" else ""}${frac.to_str()}"
+	}
+
+	# STRIDE_WEATHER_BASE points both Open-Meteo paths, the forecast and the
+	# place search, at one base. It is honoured only for Open-Meteo's own two
+	# hosts or loopback, so a typo or a copied command line cannot send the
+	# athlete's place anywhere else.
+	weather_base_allowed : Str -> Bool
+	weather_base_allowed = |b|
+		host_ok(b, "https://api.open-meteo.com")
+			or host_ok(b, "https://geocoding-api.open-meteo.com")
+			or host_ok(b, "http://localhost")
+			or host_ok(b, "http://127.0.0.1")
 
 	# STRIDE_API_BASE is a test seam that points sync at a local mock. The token
 	# exchange/refresh POST carries the client_secret + rotating refresh token, so an
@@ -739,6 +780,26 @@ expect Config.is_secret("some_api_token") == True
 expect Config.is_secret("strava_client_id") == False
 expect Config.is_secret("strava_expires_at") == False
 expect Config.is_secret("ftp_ride") == False
+
+# the weather place: three keys a person sets, the coordinates parsed as numbers
+expect Config.known_key("weather_lat") and Config.known_key("weather_lon") and Config.known_key("weather_place")
+expect Config.user_settable("weather_lat") and Config.user_settable("weather_lon") and Config.user_settable("weather_place")
+expect Config.numeric_key("weather_lat") == Decimal and Config.numeric_key("weather_lon") == Decimal and Config.numeric_key("weather_place") == Free
+expect Str.contains(Config.known_key_summary, "weather_lat") and Str.contains(Config.known_key_summary, "weather_lon") and Str.contains(Config.known_key_summary, "weather_place")
+expect Config.user_settable("weather_lat_x") == False and Config.known_key("weather") == False
+
+# a coordinate outside its range is refused, its edges accepted
+expect Config.coord_refusal("weather_lat", 90.0) == "" and Config.coord_refusal("weather_lat", -90.0) == ""
+expect Config.coord_refusal("weather_lat", 90.01) == "weather_lat takes a value from -90 to 90" and Config.coord_refusal("weather_lat", -91.0) != ""
+expect Config.coord_refusal("weather_lon", 180.0) == "" and Config.coord_refusal("weather_lon", 100.0) == "" and Config.coord_refusal("weather_lon", -180.5) == "weather_lon takes a value from -180 to 180"
+
+# stored to two decimals, whatever was typed
+expect Config.coord_stored(41.8781) == "41.88" and Config.coord_stored(-87.6298) == "-87.63"
+expect Config.coord_stored(-0.004) == "0.00" and Config.coord_stored(-0.05) == "-0.05" and Config.coord_stored(7.0) == "7.00" and Config.coord_stored(-180.0) == "-180.00"
+
+# the weather base: Open-Meteo's two hosts or loopback, the same exact-host test
+expect Config.weather_base_allowed("https://api.open-meteo.com") and Config.weather_base_allowed("https://geocoding-api.open-meteo.com") and Config.weather_base_allowed("http://127.0.0.1:8781")
+expect !(Config.weather_base_allowed("https://api.open-meteo.com.attacker.tld")) and !(Config.weather_base_allowed("http://127.0.0.1:8781@attacker.tld")) and !(Config.weather_base_allowed("https://www.strava.com")) and !(Config.weather_base_allowed("http://api.open-meteo.com"))
 
 # api-base allow-list: EXACT hosts only — real Strava (https) or loopback (http, e2e mock)
 expect Config.api_base_allowed("https://www.strava.com") == True

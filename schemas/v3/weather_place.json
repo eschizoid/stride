@@ -1,0 +1,89 @@
+{
+  "title": "weather_place",
+  "description": "The place `stride weather place <name>` looked up through Open-Meteo's geocoding API and stored as weather_lat, weather_lon and weather_place. The coordinates are stored rounded to two decimals, about 1.1 km north to south. Location data based on GeoNames.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": [
+    "query",
+    "matches",
+    "picked",
+    "place",
+    "lat",
+    "lon",
+    "timezone",
+    "attribution"
+  ],
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "The name searched for, as given."
+    },
+    "matches": {
+      "type": "array",
+      "description": "Up to five places matching the name, in the API's order (most relevant first).",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": [
+          "name",
+          "region",
+          "country",
+          "lat",
+          "lon",
+          "timezone"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string",
+            "description": "The first-level administrative area (a state or province); \"\" when the place has none."
+          },
+          "country": {
+            "type": "string",
+            "description": "\"\" when the answer names none."
+          },
+          "lat": {
+            "type": "number",
+            "description": "As the API answered it, unrounded."
+          },
+          "lon": {
+            "type": "number",
+            "description": "As the API answered it, unrounded."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The place's IANA timezone; \"\" when the answer names none."
+          }
+        }
+      }
+    },
+    "picked": {
+      "type": "integer",
+      "description": "Which match was stored, 1-based: the first, or the one `--pick N` named."
+    },
+    "place": {
+      "type": "string",
+      "description": "The stored name: the match's name, region and country."
+    },
+    "lat": {
+      "type": "number",
+      "description": "The stored latitude, rounded to two decimals."
+    },
+    "lon": {
+      "type": "number",
+      "description": "The stored longitude, rounded to two decimals."
+    },
+    "timezone": {
+      "type": "string",
+      "description": "The picked place's timezone; stride does not set its own `timezone` from it."
+    },
+    "attribution": {
+      "type": "string",
+      "enum": [
+        "Location data based on GeoNames"
+      ]
+    }
+  }
+}

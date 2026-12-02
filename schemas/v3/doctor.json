@@ -42,7 +42,8 @@
     "zero_load",
     "zones_set",
     "timezone_known",
-    "forecast_check"
+    "forecast_check",
+    "weather"
   ],
   "additionalKeys": false,
   "properties": {
@@ -332,6 +333,62 @@
         "problem": {
           "type": "string",
           "description": "Why the check could not run, in plain words; empty when it ran."
+        }
+      }
+    },
+    "weather": {
+      "type": "object",
+      "description": "The stored weather forecast (ADR 0023): whether a place is set, how many days are stored, when and for which timezone they were fetched, and why the last fetch failed when it did.",
+      "additionalKeys": false,
+      "required": [
+        "place_known",
+        "place",
+        "fetched_known",
+        "fetched_at",
+        "stale",
+        "matches_config",
+        "last_error",
+        "timezone_source",
+        "days_stored"
+      ],
+      "properties": {
+        "place_known": {
+          "type": "boolean"
+        },
+        "place": {
+          "type": "string",
+          "description": "The configured place's name, or its coordinates; \"\" when none is set."
+        },
+        "fetched_known": {
+          "type": "boolean"
+        },
+        "fetched_at": {
+          "type": "string",
+          "description": "UTC ISO timestamp of the stored forecast's fetch; \"\" when none is stored."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "Fetched more than 24 hours ago."
+        },
+        "matches_config": {
+          "type": "boolean",
+          "description": "Fetched for the coordinates and timezone the config names now."
+        },
+        "last_error": {
+          "type": "string",
+          "description": "Why the last attempt failed; \"\" after a success."
+        },
+        "timezone_source": {
+          "type": "string",
+          "enum": [
+            "",
+            "config",
+            "location"
+          ]
+        },
+        "days_stored": {
+          "type": "integer",
+          "description": "Stored forecast days, past days included until the next fetch replaces them."
         }
       }
     }

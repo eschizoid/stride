@@ -21,7 +21,8 @@
     "resumable",
     "resume_at",
     "analyzed",
-    "computed"
+    "computed",
+    "weather"
   ],
   "properties": {
     "synced": {
@@ -99,6 +100,41 @@
     "computed": {
       "type": "integer",
       "description": "Activities the last analyze of this run scored."
+    },
+    "weather": {
+      "type": "object",
+      "description": "The weather step sync runs after its Strava work (ADR 0023): one Open-Meteo request when a place is set and the stored forecast is older than three hours or was fetched for another place or timezone. Its outcome never decides the exit status; `stride weather --json` shows the forecast and why a failed fetch failed.",
+      "additionalKeys": false,
+      "required": [
+        "attempted",
+        "ok",
+        "reason",
+        "days"
+      ],
+      "properties": {
+        "attempted": {
+          "type": "boolean",
+          "description": "Whether a request was made."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the request succeeded and its forecast was stored; false when none was attempted."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "fresh",
+            "stale",
+            "no_place",
+            "failed"
+          ],
+          "description": "fresh (the stored forecast is current, nothing fetched), stale (one was fetched and stored), no_place (no place set), failed (the request failed and the stored forecast was kept)."
+        },
+        "days": {
+          "type": "integer",
+          "description": "Days stored by this run, today on; 0 when nothing was stored."
+        }
+      }
     }
   }
 }

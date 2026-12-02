@@ -16,6 +16,14 @@ Command := [
 	## re-listed and old deletions propagate. Mostly a dev-mode start-from-scratch;
 	## normal use never needs it, because a plain `sync` converges on its own (#232).
 	Sync(Bool),
+
+	## the forecast for the configured place (ADR 0023): fetched when the stored one
+	## is older than three hours, or always with `--refresh`, then shown
+	WeatherShow(Bool),
+
+	## the place the forecast is for, looked up by name; the U64 picks one of the
+	## matches, 1-based
+	WeatherPlace(Str, U64),
 	Analyze,
 	Summary,
 	Stats,
@@ -148,6 +156,13 @@ Command := [
 			["setup", ..] => Err(Usage("setup [key=value] — one value per call"))
 			["sync"] => Ok(Sync(False))
 			["sync", "--all"] => Ok(Sync(True))
+			["weather"] => Ok(WeatherShow(Bool.False))
+			["weather", "--refresh"] => Ok(WeatherShow(Bool.True))
+			# `--pick` reads the same before the name as after it
+			["weather", "place", "--pick", n, name] => count(n, |c| WeatherPlace(name, c))
+			["weather", "place", name, "--pick", n] => count(n, |c| WeatherPlace(name, c))
+			["weather", "place", name] => Ok(WeatherPlace(name, 1))
+			["weather", ..] => Err(Usage("weather [--refresh]  |  weather place <name> [--pick N]"))
 
 			## `backfill` and `basemap` are retired verbs: each answers with a pointer to
 			## what does its work now rather than a bare unknown_command. `sync` does
@@ -499,6 +514,11 @@ Command := [
 		## tokens, and the bare walk runs the first sync.
 		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_value", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "stdin_closed", "strava_error", "unknown_key", "unreadable_config"]),
 		errs({ ..writes("sync", [opt("--all")], "sync.json"), network: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "strava_error", "unreadable_config"]),
+
+		## both fetch from Open-Meteo, and both write: the forecast tables, or the
+		## place's three config keys. A fetch that fails is an answer, not an error.
+		{ ..writes("weather", [opt("--refresh")], "weather.json"), network: True },
+		errs({ ..writes("weather place", [req_ex("<name>", "Chicago"), opt("--pick"), opt_ex("<n>", "1")], "weather_place.json"), network: True }, ["bad_count", "bad_pick", "no_place_match", "weather_unreachable"]),
 		errs(writes("analyze", [], "analyze.json"), ["missing_config", "unreadable_activity_date", "unreadable_config"]),
 		errs(writes("import", [req_ex("<export.zip|dir>", "")], "import.json"), ["empty_csv", "no_activities_csv", "unzip_failed"]),
 		errs(writes("rate", [req("<activity_id|latest>"), req("<1-10>")], "rate.json"), ["activity_not_found", "bad_id", "bad_rpe", "no_activities", "unreadable_activity_date"]),
@@ -1273,5 +1293,40 @@ expect match Command.parse(["cs"]) {
 }
 expect match Command.parse(["pace-curve", "60", "Run"]) {
 	Ok(PaceCurve(60, "Run")) => True
+	_ => False
+}
+
+# the weather forms: bare, forced, and the place by name with an optional pick
+# before or after it
+expect match Command.parse(["weather"]) {
+	Ok(WeatherShow(False)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "--refresh"]) {
+	Ok(WeatherShow(True)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago"]) {
+	Ok(WeatherPlace("Chicago", 1)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago Heights", "--pick", "2"]) {
+	Ok(WeatherPlace("Chicago Heights", 2)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "--pick", "3", "Chicago"]) {
+	Ok(WeatherPlace("Chicago", 3)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--pick", "two"]) {
+	Err(BadCount("two")) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place"]) {
+	Err(Usage(u)) => Str.contains(u, "weather place <name>")
+	_ => False
+}
+expect match Command.parse(["weather", "--all"]) {
+	Err(Usage(_)) => True
 	_ => False
 }

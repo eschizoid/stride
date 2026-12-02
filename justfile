@@ -35,6 +35,16 @@ slow_port := env("SLOW_PORT", "8784")
 # list read late
 day429_port := env("DAY429_PORT", "8783")
 slow_list_port := env("SLOW_LIST_PORT", "8782")
+# the weather mocks (ADR 0023): Open-Meteo's forecast and place search, a good
+# answer and one instance per failure shape, plus a loopback port nothing
+# listens on, which the offline suite points STRIDE_WEATHER_BASE at so a fetch
+# that should not happen fails rather than reaching the internet
+wx_port := env("WX_PORT", "8781")
+wx400_port := env("WX400_PORT", "8780")
+wx500_port := env("WX500_PORT", "8779")
+wxbad_port := env("WXBAD_PORT", "8778")
+wxslow_port := env("WXSLOW_PORT", "8777")
+wx_dead_port := env("WX_DEAD_PORT", "9")
 
 default: test
 
@@ -90,6 +100,7 @@ test: _roc-pin
     {{roc}} test --main=src/cli/main.roc src/cli/Config.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Streams.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/OpenMeteo.roc
     # Strength carries the src/strength package's expects too: a package
     # module that imports core resolves only through an app declaring both,
     # so a bare run of src/strength/Peloton.roc cannot find Units, and
@@ -464,6 +475,23 @@ e2e-sync: build
     SLOWLISTMOCK=$!
     trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}}' EXIT
     E2E_MODE=pace STRIDE_API_BASE=http://127.0.0.1:{{pace_port}} E2E_HEADER_BASE=http://127.0.0.1:{{paced_port}} E2E_PLAIN_BASE=http://127.0.0.1:{{mock_port}} E2E_STRENGTH_BASE=http://127.0.0.1:{{strength_port}} E2E_HIGH_LIMIT_BASE=http://127.0.0.1:{{pace_hi_port}} E2E_LOW_LIMIT_BASE=http://127.0.0.1:{{pace_lo_port}} E2E_SLOW_BASE=http://127.0.0.1:{{slow_port}} E2E_DAY_429_BASE=http://127.0.0.1:{{day429_port}} E2E_SLOW_LIST_BASE=http://127.0.0.1:{{slow_list_port}} ./e2e || exit 1
+    # the weather driver (ADR 0023): one mock per Open-Meteo answer shape, the
+    # good one also serving Strava's endpoints so sync and setup run against it,
+    # and a loopback port nothing listens on for the unreachable case. Its
+    # request log is keyed by port and cleared first.
+    rm -f .e2e-wx-requests.{{wx_port}}
+    E2E_MODE=mock MOCK_PORT={{wx_port}} ./e2e &
+    WXMOCK=$!
+    E2E_MODE=mock E2E_WEATHER=400 MOCK_PORT={{wx400_port}} ./e2e &
+    WX400MOCK=$!
+    E2E_MODE=mock E2E_WEATHER=500 MOCK_PORT={{wx500_port}} ./e2e &
+    WX500MOCK=$!
+    E2E_MODE=mock E2E_WEATHER=bad MOCK_PORT={{wxbad_port}} ./e2e &
+    WXBADMOCK=$!
+    E2E_MODE=mock E2E_WEATHER=slow MOCK_PORT={{wxslow_port}} ./e2e &
+    WXSLOWMOCK=$!
+    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK $WXMOCK $WX400MOCK $WX500MOCK $WXBADMOCK $WXSLOWMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}} .e2e-wx-requests.{{wx_port}} .e2e-wx-requests.{{wx400_port}} .e2e-wx-requests.{{wx500_port}} .e2e-wx-requests.{{wxbad_port}} .e2e-wx-requests.{{wxslow_port}}' EXIT
+    E2E_MODE=weather STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_port}} E2E_WX_PORT={{wx_port}} E2E_WX_400_BASE=http://127.0.0.1:{{wx400_port}} E2E_WX_500_BASE=http://127.0.0.1:{{wx500_port}} E2E_WX_BAD_BASE=http://127.0.0.1:{{wxbad_port}} E2E_WX_SLOW_BASE=http://127.0.0.1:{{wxslow_port}} E2E_WX_DEAD_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e || exit 1
 
 # build + refresh the ~/.local/bin symlink
 install: build
@@ -497,7 +525,7 @@ e2e: _roc-pin
     # --no-cache for the reason the e2e-sync recipe gives
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
     test -x ./stride || {  echo "e2e needs a ./stride binary — run \`just build\` first"; exit 1; }
-    ./e2e
+    STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e
 
 # ── the app (src/viz/main.roc — the roc-ray window, ADR 0015) ─────────────────
 # The viz builds on the same compiler as the engine: the `setup-roc` action's

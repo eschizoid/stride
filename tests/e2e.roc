@@ -11,9 +11,12 @@ app [Context, program] {
 #   • "skips"           drive the undecodable-stream skip path against a mock serving one
 #   • "stops"           drive the stop reasons and the remedies each one names
 #   • "notes"           drive the strength-description drain
+#   • "weather"         drive the forecast fetch and the place search against
+#                       mocked Open-Meteo instances, one per answer shape
 #   • "pace"            drive the waiting first sync against mocks sending Strava's
 #                       read-limit headers
-#   • "mock"            serve the Strava endpoints the drivers hit, and listen
+#   • "mock"            serve the Strava endpoints the drivers hit, and Open-Meteo's
+#                       two, and listen
 # One binary — `just e2e` runs the offline suite; `just e2e-sync` starts the mock
 # instances and points each driver at the one it needs.
 #
@@ -98,6 +101,13 @@ init! = ||
 				Ok(_) => Err(Exit(0))
 				Err(_) => Err(Exit(1))
 			}
+		# drive the weather fetch, the place search and their failure shapes
+		# against the mocked Open-Meteo instances
+		"weather" =>
+			match run_weather!() {
+				Ok(_) => Err(Exit(0))
+				Err(_) => Err(Exit(1))
+			}
 		# default: run the offline suite, then exit (never listens)
 		_ =>
 			match run_all!() {
@@ -156,7 +166,9 @@ with_rate_headers! = |uri, resp|
 
 mock_response! : Str => Try(Response.Response, [ServerErr(Str)])
 mock_response! = |uri| {
-	if Str.contains(uri, "/oauth/token") {
+	if Str.contains(uri, "/v1/forecast") or Str.contains(uri, "/v1/search") {
+		Ok(weather_response!(uri))
+	} else if Str.contains(uri, "/oauth/token") {
 		if env_or!("E2E_ROTATING_TOKEN", "") == "1" {
 			# A NEW access token every call, already expired — a provider that rotates on
 			# every refresh, which real Strava does. Without it the refresh arm exits on
@@ -312,6 +324,49 @@ mock_response! = |uri| {
 	}
 }
 
+# ── Open-Meteo, mocked (ADR 0023) ─────────────────────────────────────
+# The forecast and the place search, on whichever instance the driver points
+# STRIDE_WEATHER_BASE at. E2E_WEATHER picks the instance's answer: unset, a
+# good forecast whose days run from today in the requested zone (`auto`
+# answers the coordinates' zone, America/Chicago), with a `null` where a
+# model had no value; `400`, Open-Meteo's error shape with a reason; `500`, a
+# bare server error; `bad`, a 200 whose body is not JSON; `slow`, the good
+# answer 1.5 s late. Every request is appended to a file keyed by the port,
+# so a driver can read what stride asked for.
+weather_response! : Str => Response.Response
+weather_response! = |uri| {
+	_ = sh!("printf '%s\\n' '${uri}' >> .e2e-wx-requests.${env_or!("MOCK_PORT", "8781")}")
+	mode = env_or!("E2E_WEATHER", "")
+	if mode == "400" {
+		Response.from_status(400).add_header("Content-Type", "application/json").with_body(Str.to_utf8("{\"error\":true,\"reason\":\"Cannot initialize WeatherVariable from invalid String value tempeture_2m_max for key daily\"}"))
+	} else if mode == "500" {
+		Response.from_status(500).with_body(Str.to_utf8("upstream down"))
+	} else if mode == "bad" {
+		mock_json("{\"daily\": not json")
+	} else if Str.contains(uri, "/v1/search") {
+		if Str.contains(uri, "name=Nowhere") {
+			mock_json("{\"generationtime_ms\":0.5}")
+		} else {
+			mock_json("{\"results\":[{\"id\":4887398,\"name\":\"Chicago\",\"latitude\":41.85003,\"longitude\":-87.65005,\"elevation\":179.0,\"feature_code\":\"PPLA2\",\"country_code\":\"US\",\"admin2\":null,\"timezone\":\"America/Chicago\",\"population\":2720546,\"country\":\"United States\",\"admin1\":\"Illinois\"},{\"id\":4887463,\"name\":\"Chicago Heights\",\"latitude\":41.50615,\"longitude\":-87.6356,\"timezone\":\"America/Chicago\",\"country\":\"United States\",\"admin1\":\"Illinois\"}],\"generationtime_ms\":1.0}")
+		}
+	} else {
+		if mode == "slow" {
+			Sleep.millis!(1500)
+		}
+		mock_json(mock_forecast!(uri))
+	}
+}
+
+# Sixteen days from today in the requested zone: day 0 slight rain, day 1 a
+# thunderstorm, the rest overcast; day 2 has no maximum temperature (`null`).
+mock_forecast! : Str => Str
+mock_forecast! = |uri| {
+	zone = if (Str.contains(uri, "timezone=auto")) "America/Chicago" else Str.replace_each((List.last(Str.split_on(uri, "timezone="))) ?? "UTC", "%2F", "/")
+	dates = Str.trim(sh!("i=0; out=''; sep=''; while [ $i -lt 16 ]; do d=$(TZ='${zone}' date -v+\"$i\"d +%F 2>/dev/null || TZ='${zone}' date -d \"+$i days\" +%F); out=\"$out$sep\\\"$d\\\"\"; sep=','; i=$((i + 1)); done; printf '%s' \"$out\""))
+	series = |f| Str.join_with(List.map(int_seq(16), f), ",")
+	"{\"latitude\":41.875,\"longitude\":-87.625,\"generationtime_ms\":0.2,\"utc_offset_seconds\":-21600,\"timezone\":\"${zone}\",\"timezone_abbreviation\":\"GMT-6\",\"elevation\":181.0,\"daily_units\":{\"time\":\"iso8601\"},\"daily\":{\"time\":[${dates}],\"temperature_2m_max\":[${series(|i| if (i == 2) "null" else "${(10 + i).to_str()}.5")}],\"temperature_2m_min\":[${series(|i| "${(i.to_i64_wrap() - 2).to_str()}.0")}],\"apparent_temperature_max\":[${series(|i| "${(8 + i).to_str()}.0")}],\"apparent_temperature_min\":[${series(|i| "${(i.to_i64_wrap() - 5).to_str()}.0")}],\"precipitation_sum\":[${series(|i| if (i == 0) "6.0" else "0.0")}],\"precipitation_probability_max\":[${series(|i| if (i < 2) "60" else "0")}],\"wind_speed_10m_max\":[${series(|_| "6.9")}],\"wind_gusts_10m_max\":[${series(|_| "13.9")}],\"weather_code\":[${series(|i| if (i == 0) "61" else if (i == 1) "95" else "3")}]}}"
+}
+
 mock_json : Str -> Response.Response
 mock_json = |body|
 	Response.from_status(200)
@@ -368,6 +423,8 @@ run_all! = || {
 	# the defect `tally_is_scoped!` exists to catch.
 	check!("...and skips a suffix that is not a pid at all", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.notapid' ] && echo kept || echo swept")) == "kept")?
 	_ = sh!("rm -f '.e2e-checks.${probe_mode}.'*")
+	# every fetch this suite could make goes to loopback, so none reaches Open-Meteo
+	check!("the suite points STRIDE_WEATHER_BASE at loopback", Str.starts_with(env_or!("STRIDE_WEATHER_BASE", ""), "http://127.0.0.1:"))?
 	reset_sqlite_errors!({})
 	# ── the tally the guard at the end of this driver counts must belong to
 	# THIS process — asserted rather than trusted, because the property was
@@ -417,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1629)?
+	checks_ran_exactly!(1638)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -453,6 +510,7 @@ run_scenarios! = |ctx| {
 	# Reversed, that check silently stopped covering the avg_watts rung.
 	b_device_watts!(ctx)?
 	b_doctor!(ctx)?
+	b_weather_offline!(ctx)?
 	b_viz_caps!(ctx)?
 	b_viz_tick!(ctx)?
 	b_cross_surface!(ctx)?
@@ -1219,6 +1277,177 @@ run_notes! = || {
 	tally_is_scoped!({})?
 	checks_ran_at_least!(12)?
 	Stdout.line!("NOTES E2E CHECKS PASS")
+}
+
+# ── weather (ADR 0023) ─────────────────────────────────────────────────
+# The forecast fetch, the place search and every failure shape, against the
+# mocked Open-Meteo instances `just e2e-sync` starts: STRIDE_WEATHER_BASE is the
+# good one (which also serves Strava's endpoints, so sync and setup run against
+# it), and E2E_WX_*_BASE name the instance per failure shape and a loopback
+# port nothing listens on. No request leaves loopback.
+run_weather! : () => Try({}, _)
+run_weather! = || {
+	reset_checks!({})?
+	reset_sqlite_errors!({})
+	bin = env_or!("STRIDE_BIN", "./stride")
+	base = env_or!("STRIDE_WEATHER_BASE", "http://127.0.0.1:8781")
+	b400 = env_or!("E2E_WX_400_BASE", "http://127.0.0.1:8780")
+	b500 = env_or!("E2E_WX_500_BASE", "http://127.0.0.1:8779")
+	bbad = env_or!("E2E_WX_BAD_BASE", "http://127.0.0.1:8778")
+	bslow = env_or!("E2E_WX_SLOW_BASE", "http://127.0.0.1:8777")
+	dead = env_or!("E2E_WX_DEAD_BASE", "http://127.0.0.1:9")
+	reqlog = ".e2e-wx-requests.${env_or!("E2E_WX_PORT", "8781")}"
+	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	db = "${home}/.stride/db.sqlite"
+	_ = wait_ready!(base, 50)
+	check!("weather mock came up on ${base}", mock_up!(base))?
+	_ = sh!("rm -f '${reqlog}'")
+	requests! = |{}| Str.trim(sh!("if [ -f '${reqlog}' ]; then wc -l < '${reqlog}' | tr -d ' '; else echo 0; fi"))
+	last_request! = |{}| Str.trim(sh!("tail -1 '${reqlog}' 2>/dev/null"))
+	_ = sync_stride!(bin, home, base, ["init"])
+	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('timezone','America/Chicago');")
+	out = "${home}/wx.out"
+	err = "${home}/wx.err"
+	# one invocation against a weather base: its exit status, with stdout and
+	# stderr kept for the checks after it
+	wx! = |b, args| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${b}' '${bin}' ${args} >'${out}' 2>'${err}'; echo $?"))
+	wq! = |filter| Str.trim(sh!("jq -r '${filter}' '${out}' 2>&1"))
+	human! = |b, args| sh!("HOME='${home}' STRIDE_FORMAT=human STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${b}' '${bin}' ${args} 2>&1")
+	conforms! = |schema| Str.trim(sh!("jq '.data' '${out}' 2>&1 | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	# moves the stored forecast's fetch time `secs` into the past
+	age! = |secs| sql!(db, "UPDATE weather_fetch SET fetched_at = CAST(strftime('%s','now') AS INTEGER) - ${secs};")
+
+	# ── no place: nothing is fetched and every day says why ──
+	check!("weather with no place set answers and exits 0", wx!(base, "weather") == "0")?
+	check!("...fetching nothing, and saying so", wq!("[.data.fetched, .data.fetch_reason, .data.place_known] | @tsv") == "false\tno_place\tfalse" and requests!({}) == "0")?
+	check!("...with today's row absent for want of a place", wq!("[(.data.days | length), .data.days[0].forecast_known, .data.days[0].absent_reason] | @tsv") == "1\tfalse\tno_place")?
+	check!("...recording no attempt", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_fetch;")) == "0")?
+	check!("the no-place payload conforms to its schema", conforms!("weather"))?
+
+	# ── the place, by name ──
+	check!("a name that matches nothing is refused and exits 1", wx!(base, "weather place Nowhere") == "1" and wq!(".error.code") == "no_place_match")?
+	check!("...storing nothing", Str.trim(sql!(db, "SELECT COUNT(*) FROM config WHERE key LIKE 'weather_%';")) == "0")?
+	check!("a pick past the matches is refused", wx!(base, "weather place Chicago --pick 3") == "1" and wq!(".error.code") == "bad_pick" and Str.contains(wq!(".error.message"), "from 1 to 2"))?
+	check!("a place search Open-Meteo refuses is an error naming the reason", wx!(b400, "weather place Chicago") == "1" and wq!(".error.code") == "weather_unreachable" and Str.contains(wq!(".error.message"), "HTTP 400"))?
+	check!("the first match is stored, rounded to two decimals", wx!(base, "weather place Chicago") == "0" and Str.trim(sql!(db, "SELECT group_concat(value, '|') FROM (SELECT value FROM config WHERE key IN ('weather_lat','weather_lon','weather_place') ORDER BY key);")) == "41.85|-87.65|Chicago, Illinois, United States")?
+	check!("...the payload listing every match and the one picked", wq!("[(.data.matches | length), .data.picked, .data.place, .data.lat, .data.lon, .data.attribution] | @tsv") == "2\t1\tChicago, Illinois, United States\t41.85\t-87.65\tLocation data based on GeoNames")?
+	check!("...asking the search API for at most five places", Str.contains(last_request!({}), "/v1/search?name=Chicago&count=5"))?
+	check!("the place payload conforms to its schema", conforms!("weather_place"))?
+	check!("--pick before the name stores that match", wx!(base, "weather place --pick 2 Chicago") == "0" and Str.trim(sql!(db, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago Heights, Illinois, United States")?
+	place_human = human!(base, "weather place Chicago")
+	check!("the human answer credits GeoNames and marks the stored match", Str.contains(place_human, "Location data based on GeoNames") and Str.contains(place_human, "1. Chicago, Illinois, United States  41.85, -87.65  (stored)"))?
+
+	# ── coordinates set directly ──
+	check!("a latitude outside -90..90 is refused", wx!(base, "config set weather_lat 91") == "1" and wq!(".error.code") == "bad_value")?
+	check!("a longitude outside -180..180 is refused", wx!(base, "config set weather_lon -180.5") == "1" and wq!(".error.code") == "bad_value")?
+	check!("a latitude is stored to two decimals, and the write echoes it", wx!(base, "config set weather_lat 41.8781") == "0" and wq!(".data.value") == "41.88")?
+	check!("...a longitude the same", wx!(base, "config set weather_lon -87.6298") == "0" and wq!(".data.value") == "-87.63")?
+	before_fetch = requests!({})
+
+	# ── the fetch ──
+	check!("weather with a place and nothing stored fetches", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\tstale")?
+	check!("...one request", Str.trim(sh!("echo $(( $(wc -l < '${reqlog}') - ${before_fetch} ))")) == "1")?
+	req = last_request!({})
+	check!("...for the stored coordinates, 16 days, SI units and the configured zone", Str.contains(req, "/v1/forecast?latitude=41.88&longitude=-87.63&") and Str.contains(req, "&forecast_days=16&temperature_unit=celsius&wind_speed_unit=ms&precipitation_unit=mm&timeformat=iso8601&timezone=America%2FChicago"))?
+	check!("...naming the nine daily variables", Str.contains(req, "daily=temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&"))?
+	check!("...storing all sixteen days", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
+	check!("...a null in the answer stored as NULL, never 0", Str.trim(sql!(db, "SELECT COUNT(*) || '/' || COALESCE(MIN(CASE WHEN temp_max_c IS NULL THEN date END), '') FROM weather_days WHERE temp_max_c IS NULL;")) == "1/${Str.trim(sh!("TZ=America/Chicago date -v+2d +%F 2>/dev/null || TZ=America/Chicago date -d '+2 days' +%F"))}")?
+	check!("...and published behind its flag", wq!("[.data.days[2].temp_known, .data.days[2].temp_max_c, .data.days[2].feels_known] | @tsv") == "false\t0\ttrue")?
+	check!("...each day in plain words, SI", wq!("[.data.days[0].conditions, .data.days[1].conditions, .data.days[0].precip_mm, .data.days[0].rain_chance_pct, .data.days[0].wind_max_ms] | @tsv") == "slight rain\tthunderstorm\t6\t60\t6.9")?
+	check!("...the payload naming the zone, where it came from, and a current forecast", wq!("[.data.timezone, .data.timezone_source, .data.matches_config, .data.stale, .data.fetched_known, (.data.last_error == \"\")] | @tsv") == "America/Chicago\tconfig\ttrue\tfalse\ttrue\ttrue")?
+	check!("the fetched payload conforms to its schema", conforms!("weather"))?
+	wx_human = human!(base, "weather")
+	check!("the human table reads in the athlete's units with the credit under it", Str.contains(wx_human, "thunderstorm") and Str.contains(wx_human, "high °C") and Str.contains(wx_human, "wind km/h") and Str.contains(wx_human, "Weather data by Open-Meteo.com (https://open-meteo.com/)"))?
+	_ = wx!(base, "config set units imperial")
+	wx_imperial = human!(base, "weather")
+	check!("...and in imperial under `units imperial`, while the JSON stays SI", Str.contains(wx_imperial, "high °F") and Str.contains(wx_imperial, "wind mph") and Str.contains(wx_imperial, "0.24 in") and wx!(base, "weather") == "0" and wq!(".data.days[0].precip_mm") == "6")?
+	_ = wx!(base, "config set units metric")
+
+	# ── the three-hour rule ──
+	n0 = requests!({})
+	check!("a second weather within three hours fetches nothing", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "false\tfresh" and requests!({}) == n0)?
+	_ = age!("10790")
+	check!("...nor just under three hours old", wx!(base, "weather") == "0" and wq!(".data.fetch_reason") == "fresh" and requests!({}) == n0)?
+	_ = age!("10810")
+	check!("...and fetches once it is older", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\tstale")?
+	n1 = requests!({})
+	check!("--refresh fetches regardless of age", wx!(base, "weather --refresh") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\trefresh" and requests!({}) != n1)?
+
+	# ── a failed fetch keeps the stored forecast ──
+	fail! = |label, b, extra, want|
+		{
+			_ = age!("20000")
+			kept_at = Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;"))
+			status = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE='${b}' ${extra} '${bin}' weather >'${out}' 2>'${err}'; echo $?"))
+			check!("a ${label} answers with the failure and exits 0", status == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "false\tfailed")?
+			check!("...naming it (${wq!(".data.last_error")})", Str.contains(wq!(".data.last_error"), want))?
+			check!("...keeping all sixteen stored days and their fetch time", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16" and Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;")) == kept_at and wq!("[(.data.days | map(select(.forecast_known)) | length), .data.fetched_known] | @tsv") == "16\ttrue")?
+			check!("...recording when it tried", Str.trim(sql!(db, "SELECT attempted_at > fetched_at FROM weather_fetch;")) == "1")?
+			check!("...and the failed payload conforms to its schema", conforms!("weather"))
+		}
+	fail!("400 with a reason", b400, "", "Open-Meteo refused the request (HTTP 400): Cannot initialize WeatherVariable")?
+	fail!("server error", b500, "", "Open-Meteo answered HTTP 500")?
+	fail!("body that is not JSON", bbad, "", "Open-Meteo's answer could not be read")?
+	fail!("timeout", bslow, "STRIDE_WEATHER_TIMEOUT_MS=300", "Open-Meteo did not answer within 0.3 seconds")?
+	fail!("port nothing listens on", dead, "", "could not reach Open-Meteo")?
+	failed_human = human!(dead, "weather")
+	check!("the human answer says no new forecast came, and shows the stored one", Str.contains(failed_human, "no new forecast: could not reach Open-Meteo") and Str.contains(failed_human, "forecast fetched") and Str.contains(failed_human, "thunderstorm"))?
+	_ = age!("90000")
+	check!("a forecast more than a day old is flagged stale", wx!(dead, "weather") == "0" and wq!(".data.stale") == "true" and Str.contains(human!(dead, "weather"), "more than a day old"))?
+
+	# ── the stored forecast against the config ──
+	_ = wx!(base, "config set weather_lat 40.71")
+	check!("a changed place leaves the stored forecast for another place", wx!(dead, "weather") == "0" and wq!("[.data.matches_config, (.data.days | map(select(.forecast_known)) | length)] | @tsv") == "false\t16")?
+	_ = wx!(base, "config set weather_lat 41.88")
+	_ = wx!(base, "config set timezone Europe/Madrid")
+	check!("...and so does a changed timezone", wx!(dead, "weather") == "0" and wq!(".data.matches_config") == "false")?
+	_ = wx!(base, "config set timezone America/Chicago")
+	check!("...which matches again when the config names it again", wx!(dead, "weather") == "0" and wq!(".data.matches_config") == "true")?
+	_ = wx!(base, "config unset timezone")
+	check!("with no timezone configured the request names `auto`", wx!(base, "weather --refresh") == "0" and Str.contains(last_request!({}), "&timezone=auto") and wq!("[.data.timezone_source, .data.timezone] | @tsv") == "location\tAmerica/Chicago")?
+	_ = wx!(base, "config set timezone America/Chicago")
+	_ = wx!(base, "weather --refresh")
+
+	# ── plan carries the block, through the last open session ──
+	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175'); INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (8801,'wx ride','Ride','${Str.trim(sh!("TZ=America/Chicago date -v-1d +%F 2>/dev/null || TZ=America/Chicago date -d '1 day ago' +%F"))}T10:00:00Z',3600,30000,140);")
+	_ = wx!(base, "analyze")
+	far = Str.trim(sh!("TZ=America/Chicago date -v+20d +%F 2>/dev/null || TZ=America/Chicago date -d '+20 days' +%F"))
+	soon = Str.trim(sh!("TZ=America/Chicago date -v+1d +%F 2>/dev/null || TZ=America/Chicago date -d '+1 day' +%F"))
+	_ = wx!(base, "week add ${far} endurance 'long ride' 'base'")
+	_ = wx!(base, "week add ${soon} endurance 'long ride' 'base'")
+	n2 = requests!({})
+	check!("plan carries the weather block and fetches nothing", wx!(dead, "plan") == "0" and wq!(".data.weather.place_known") == "true" and requests!({}) == n2)?
+	check!("...its days running through the last open session, past the forecast", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason, .data.weather.days[15].forecast_known] | @tsv") == "21\t${far}\tbeyond_horizon\ttrue")?
+	check!("the plan payload with weather conforms to its schema", conforms!("plan"))?
+	plan_human = human!(dead, "plan")
+	check!("the human plan reads the planned day's weather in words, with the credit", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and Str.contains(plan_human, "Weather data by Open-Meteo.com"))?
+
+	# ── sync runs the step after its Strava work ──
+	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999');")
+	_ = age!("20000")
+	check!("sync fetches a stale forecast after its Strava work", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.weather.days, .data.synced] | @tsv") == "true\ttrue\tstale\t16\t2")?
+	check!("...narrating it as one step line", Str.contains(Str.trim(sh!("cat '${err}'")), "16 days for Chicago, Illinois, United States"))?
+	check!("the sync payload with weather conforms to its schema", conforms!("sync"))?
+	check!("a sync within three hours leaves the forecast alone", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason] | @tsv") == "false\tfresh")?
+	_ = age!("20000")
+	check!("a sync whose fetch fails exits as its Strava work decides", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "true\tfalse\tfailed\t2")?
+	check!("...and narrates the forecast it kept", Str.contains(Str.trim(sh!("cat '${err}'")), "kept the stored forecast: could not reach Open-Meteo") and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
+	_ = wx!(base, "config unset weather_lon")
+	check!("a sync with no place makes no request", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason] | @tsv") == "false\tno_place")?
+	_ = wx!(base, "config set weather_lon -87.63")
+
+	# ── doctor ──
+	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
+	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
+	check!("...and in one line for a human", Str.contains(human!(dead, "doctor"), "  weather: Chicago, Illinois, United States, 16 days stored, fetched"))?
+
+	_ = sh!("rm -rf '${home}'")
+	_ = sh!("rm -f '${reqlog}'")
+	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
+	reset_sqlite_errors!({})
+	tally_is_scoped!({})?
+	checks_ran_exactly!(84)?
+	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 
 # ── the two non-complete stop reasons ─────────────────────────────────
@@ -2307,7 +2536,7 @@ b_init_config! = |ctx| {
 	# The size of the command set: adding a described command changes a number a
 	# reader sees. The value pin on `undescribed` already fails on an empty or broken `comm`.
 	overlap = Str.trim(sh!("LC_ALL=C comm -12 '${verbs_dir}/parser' '${verbs_dir}/spec' | wc -l | tr -d ' '"))
-	check!("...and the two lists genuinely overlap on all 38 verbs (got ${overlap})", overlap == "38")?
+	check!("...and the two lists genuinely overlap on all 39 verbs (got ${overlap})", overlap == "39")?
 	_ = sh!("rm -rf '${verbs_dir}'")
 
 	# ...and the HUMAN help names every command the table declares. `help_text`
@@ -2325,7 +2554,7 @@ b_init_config! = |ctx| {
 	_ = sh!("rm -rf '${help_dir}' && mkdir -p '${help_dir}' && ${spec_names} > '${help_dir}/spec' && ${human_help} > '${help_dir}/human'")
 	# Fail-closed: an empty extraction on either side would make the loop below vacuous.
 	help_sizes = Str.trim(sh!("wc -l < '${help_dir}/spec' | tr -d ' '"))
-	check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "48")?
+	check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "50")?
 	missing_from_help = Str.trim(sh!("while IFS= read -r c; do grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
 	check!("every command in the table is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
 	_ = sh!("rm -rf '${help_dir}'")
@@ -2436,12 +2665,15 @@ b_init_config! = |ctx| {
 	# COMMENTS STRIPPED FIRST: these grep the source, and a doc comment naming
 	# `Http.send!` would make a module read as one that reaches the network.
 	# `network` against the SOURCE, not against itself: Http.send! is the only way
-	# out of the machine. It lives in exactly two functions, both in Strava.roc
-	# (token exchange, bearer GET), reachable from auth, setup (a code exchange,
-	# and the bare walk's first sync) and sync — so that is what the table must say.
-	check!("the network set is exactly auth, setup and sync", cmdq!("[.data.commands[] | select(.network) | .name] | sort") == "[\n  \"auth\",\n  \"setup\",\n  \"sync\"\n]")?
+	# out of the machine. It lives in three functions: two in Strava.roc (token
+	# exchange, bearer GET), reachable from auth, setup (a code exchange, and the
+	# bare walk's first sync) and sync, and one in OpenMeteo.roc (the forecast and
+	# the place search), reachable from sync, setup's place step, `weather` and
+	# `weather place` — so that is what the table must say.
+	check!("the network set is exactly auth, setup, sync and the two weather forms", cmdq!("[.data.commands[] | select(.network) | .name] | sort") == "[\n  \"auth\",\n  \"setup\",\n  \"sync\",\n  \"weather\",\n  \"weather place\"\n]")?
 	check!("...and Strava is still reachable from exactly two call sites", Str.trim(sh!("sed 's/#.*//' src/cli/Strava.roc | grep -c 'Http.send!'")) == "2")?
-	check!("...with no other module able to reach one", Str.trim(sh!("for f in src/cli/*.roc; do sed 's/#.*//' $f | grep -q 'Http.send!' && printf '%s ' $f; done")) == "src/cli/Strava.roc")?
+	check!("...and Open-Meteo from exactly one", Str.trim(sh!("sed 's/#.*//' src/cli/OpenMeteo.roc | grep -c 'Http.send!'")) == "1")?
+	check!("...with no other module able to reach one", Str.trim(sh!("for f in src/cli/*.roc; do sed 's/#.*//' $f | grep -q 'Http.send!' && printf '%s ' $f; done")) == "src/cli/OpenMeteo.roc src/cli/Strava.roc")?
 	# `interactive` the same way: Stdin is what blocking on a human looks like. It is
 	# read in three places. The auth flow reads a pasted code from whoever is at the
 	# terminal, and bare `setup` reads its prompts the same way. `strength import -`
@@ -2886,7 +3118,7 @@ b_config_ftp! = |ctx| {
 	# asserted at 0: the probe must prove it could speak before its silence
 	# counts.
 	unset_sweep = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; { awk '/plain_keys = \\[/,/\\]/' src/cli/Config.roc; awk '/secret_keys = \\[/,/\\]/' src/cli/Config.roc; } | grep -o '\"[^\"]*\"' | tr -d '\"' > $h/keys; n=0; u=0; z=0; while read -r k; do n=$((n+1)); case \"$k\" in units) v=metric;; strength_log_weight) v=total;; *) v=7;; esac; HOME=$h '${ctx.bin}' config set \"$k\" \"$v\" >/dev/null 2>&1; m=$(HOME=$h '${ctx.bin}' config unset \"$k\" 2>&1 | head -1); case \"$m\" in *'starts refusing'*) u=$((u+1));; esac; case \"$m\" in *'was not stored'*) z=$((z+1));; esac; done < $h/keys; echo \"probed=$n unrouted=$u unseeded=$z\""))
-	check!("every LISTED config key reaches a routed `config unset` branch, enumerated from Config.roc", unset_sweep == "probed=21 unrouted=0 unseeded=0")?
+	check!("every LISTED config key reaches a routed `config unset` branch, enumerated from Config.roc", unset_sweep == "probed=24 unrouted=0 unseeded=0")?
 	_ = stride!(ctx.bin, ctx.home, ["config", "set", "hr_z2_max_ride", "155"])
 	# ── bare `config` lists what is set. Its first job is answering "which config do I
 	# have?", which nothing did; its second is being the source `just schema-check` fills
@@ -5644,11 +5876,13 @@ b_command_schemas! = |ctx| {
 	check!("...with forms on both sides of that, so neither swept nothing", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '[.data.commands[] | select([.args[] | select(.required)] | length > 0) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0)] | length'")) != "0")?
 	# The NETWORK forms, which both probes skip, are pinned as a value rather than probed:
 	# reaching them couples this check to the mock and loses the purely-offline property.
-	# `sync --all` is a parser path the literal-argument check above verifies, `auth` takes
-	# nothing, and `setup`'s one placeholder (`<key=value>`) is walked against the mock by
-	# the sync driver. A new placeholder on any of them changes this string.
+	# `sync --all` and `weather --refresh` are parser paths the literal-argument check
+	# above verifies, `auth` takes nothing, `setup`'s one placeholder (`<key=value>`) is
+	# walked against the mock by the sync driver, and `weather place`'s name and pick
+	# against the weather mocks by the weather driver. A new placeholder on any of them
+	# changes this string.
 	netargs = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '[.data.commands[] | select(.network) | \"\\(.name)[\\([.args[].name] | join(\",\"))]\"] | sort | join(\"|\")'"))
-	check!("the networked forms declare exactly their pinned arguments (got: ${netargs})", netargs == "auth[]|setup[<key=value>]|sync[--all]")?
+	check!("the networked forms declare exactly their pinned arguments (got: ${netargs})", netargs == "auth[]|setup[<key=value>]|sync[--all]|weather place[<name>,--pick,<n>]|weather[--refresh]")?
 	# ORDERING: required arguments must form a PREFIX. Both probes verify the
 	# required COUNT, neither its position, so swapping a required and an optional
 	# preserves both counts and passes. Not only a contract lie:
@@ -9444,6 +9678,22 @@ b_doctor! = |ctx| {
 # Twin rides on ctx.d1 (ride 101's derived FTP 190 is in force): identical watts/HR,
 # only the device_watts flag differs. NULL (legacy rows, CSV imports) = measured;
 # 0 = Strava's estimate, which must fall through to the HR rung.
+# ── weather, offline (ADR 0023): the fixture sets no place, so nothing is
+# fetched and every surface that carries the forecast says why it has none.
+# The suite runs with STRIDE_WEATHER_BASE at a loopback port nothing listens
+# on (asserted in run_all!), so a fetch that should not happen fails rather
+# than reaching the internet.
+b_weather_offline! : Ctx => Try({}, _)
+b_weather_offline! = |ctx| {
+	check!("weather with no place set exits 0 and fetches nothing", stride_status!(ctx.bin, ctx.home, ["weather"]) == 0 and strjq!(ctx, ["weather"], "[.data.fetched, .data.fetch_reason, .data.place_known] | @tsv") == "false\tno_place\tfalse")?
+	check!("...and records no attempt", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM weather_fetch;")) == "0")?
+	check!("plan carries the weather block with every day absent for want of a place", strjq!(ctx, ["plan"], "[.data.weather.place_known, ([.data.weather.days[] | select(.forecast_known or .absent_reason != \"no_place\")] | length), (.data.weather.days[0].date == \"${ctx.today}\")] | @tsv") == "false\t0\ttrue")?
+	check!("...and says so on the human screen", Str.contains(stride_human!(ctx.bin, ctx.home, ["plan"]), "WEATHER: no weather place set — `stride weather place <name>` sets one"))?
+	check!("doctor reports no place, in its payload and its line", strjq!(ctx, ["doctor"], "[.data.weather.place_known, .data.weather.fetched_known, .data.weather.days_stored] | @tsv") == "false\tfalse\t0" and Str.contains(stride_human!(ctx.bin, ctx.home, ["doctor"]), "  weather: no weather place set"))?
+	check!("the view every surface reads the forecast through exists, empty", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM weather_forecast;")) == "0")?
+	Ok({})
+}
+
 b_device_watts! : Ctx => Try({}, _)
 b_device_watts! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_watts,avg_hr,device_watts) VALUES (401,'estimated ride','Ride','${ctx.d1}T12:00:00Z',3600,200,150,0);")
@@ -9833,7 +10083,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "53")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "54")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -9843,8 +10093,17 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/53")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/54")?
 	_ = sh!("rm -rf '${v50home}'")
+	# v54 adds the weather forecast's two mirror tables and the view every surface
+	# reads them through; a v53 database gains them, empty, and keeps its config
+	v53home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	v53db = "${v53home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v53home, ["init"])
+	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
+	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/54")?
+	_ = sh!("rm -rf '${v53home}'")
 	Ok({})
 }
 
