@@ -35,6 +35,7 @@
             "bad_metric",
             "bad_pace",
             "bad_period",
+            "bad_pick",
             "bad_rpe",
             "bad_target",
             "bad_test_kind",
@@ -59,6 +60,7 @@
             "no_detected_intervals",
             "no_intervals_on_date",
             "no_open_session",
+            "no_place_match",
             "no_power_data",
             "no_scorable_workouts",
             "no_viz_capabilities",
@@ -66,6 +68,7 @@
             "not_authenticated",
             "not_set",
             "rate_limited",
+            "refused_api_base",
             "session_done",
             "session_not_found",
             "stdin_closed",
@@ -86,6 +89,7 @@
             "unscorable",
             "unzip_failed",
             "usage",
+            "weather_unreachable",
             "zones_need_lthr"
           ],
           "description": "why the command failed. NOTE rate_limited also appears as sync's `stopped` value inside a SUCCESS payload at exit 0, where it means the drain did real work and then hit Strava's cap; as an error code here it means the command made no progress and exits 1. Discriminate on the envelope shape, not on the token (#227)."

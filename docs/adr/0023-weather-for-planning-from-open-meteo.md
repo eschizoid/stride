@@ -121,8 +121,9 @@ The engine's own shape constrains the rest:
 5. **The place is set once, by the athlete, and coarsely.** Three user-settable config
    keys: `weather_lat`, `weather_lon` and `weather_place` (a display name). Two ways
    to set them:
-   - `config set weather_lat=41.88` and `weather_lon=-87.63` directly, refused
-     outside -90..90 and -180..180;
+   - `config set weather_lat 41.88` and `config set weather_lon -87.63` directly, the
+     key and the value as two arguments like every `config set`, refused outside
+     -90..90 and -180..180;
    - `weather place <name>`, which asks the geocoding API for up to five matches,
      prints each with its region and country, stores the first (or the one picked with
      `--pick N`), and prints the stored coordinates.

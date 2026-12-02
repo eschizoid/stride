@@ -397,6 +397,7 @@ test=1,2
 top=1
 tte pace=1,2
 tte=1
+weather place=1
 week add=1,2,3,4'
 # The three signature diffs accumulate into `sigfail` and exit once — exit-on-first
 # costs a rebuild cycle per finding. The emptiness branches still exit immediately:
@@ -462,6 +463,7 @@ test=1,2
 top=1,2,3
 tte pace=1,2
 tte=1,2
+weather place=1,3
 week add=1,2,3,4,5'
 phsig=$(awk -F'\t' '{ n = split($2, a, " "); s = ""; for (i = 1; i <= n; i++) { t = a[i]; sub(/^!/, "", t); if (t ~ /</) s = (s == "" ? i : s "," i) } if (s != "") printf "%s=%s\n", $1, s }' "$ARGS" | LC_ALL=C sort)
 if [ "$phsig" != "$EXPECTED_PLACEHOLDER_SIG" ]; then
@@ -482,6 +484,8 @@ fi
 EXPECTED_LITERALS='sync=--all
 test=--apply-zones
 viz tick=--no-ack
+weather place=--pick
+weather=--refresh
 week=all'
 littext=$(awk -F'\t' '{ n = split($2, a, " "); for (i = 1; i <= n; i++) { t = a[i]; sub(/^!/, "", t); if (t !~ /</) printf "%s=%s\n", $1, t } }' "$ARGS" | LC_ALL=C sort)
 if [ "$littext" != "$EXPECTED_LITERALS" ]; then

@@ -1,6 +1,7 @@
 import Db
 import Output
 import Strava
+import OpenMeteo
 import Analyze
 import Plan
 import ReportHealth
@@ -471,7 +472,8 @@ Setup :: [].{
 			typed = ask!(prompt)?
 			zone = if (typed == "") found else typed
 			if zone_known!(zone) {
-				Db.config_set!(path, "timezone", zone)
+				Db.config_set!(path, "timezone", zone)?
+				place_step!(path)
 			} else {
 				Output.human_line!("'${zone}' is not a zone this system knows; run `stride setup` again with a name like America/Chicago.")
 			}
@@ -512,6 +514,29 @@ Setup :: [].{
 		} else {
 			Ok({})
 		}
+
+	# The weather place, offered once the timezone is set: a town name looked
+	# up through Open-Meteo's geocoding, the first match stored. Enter skips it,
+	# and a failed search or no match leaves it for `stride weather place`.
+	place_step! : Str => Try({}, _)
+	place_step! = |path| {
+		place = OpenMeteo.place!(path)?
+		if place.known {
+			Ok({})
+		} else {
+			typed = ask!("Weather place for the forecast beside your plan (a town name; Enter skips): ")?
+			later = "`stride weather place <name>` sets one any time."
+			if typed == "" {
+				Output.human_line!("No weather place set; ${later}")
+			} else {
+				match OpenMeteo.set_place!(path, typed, 1)? {
+					Stored(p) => Output.human_line!("Weather place: ${p.place} (${Render.coord(p.lat)}, ${Render.coord(p.lon)}). ${p.attribution}.")
+					Unreachable(why) => Output.human_line!("The place search failed (${why}); ${later}")
+					_ => Output.human_line!("No place matches '${typed}'; ${later}")
+				}
+			}
+		}
+	}
 
 	# an epoch second on the athlete's clock
 	local! : Str, I64 => Str

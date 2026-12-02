@@ -1,6 +1,7 @@
 import Db
 import Output
 import Strava
+import OpenMeteo
 import Report
 import Sql
 import Streams
@@ -2092,6 +2093,9 @@ Plan :: [].{
 										Err(_) => ""
 									}
 							}
+						# the forecast beside the plan (ADR 0023): read from the database only,
+						# so `plan` stays offline
+						wx = OpenMeteo.block!(path)?
 						if Output.json_mode!({}) {
 							Output.emit_ok!({
 								summary: s,
@@ -2125,6 +2129,7 @@ Plan :: [].{
 									# the ids to hand `stride strength import`
 									strength_without_sets_ids: missing_sets,
 								},
+								weather: wx,
 							})
 						} else {
 							Stdout.line!(Render.summary_screen(units, s))?
@@ -2158,6 +2163,8 @@ Plan :: [].{
 									)
 								},
 							)?
+							Stdout.line!("")?
+							Stdout.line!(Str.join_with(Render.weather_plan_lines(units, wx, open_p, OpenMeteo.fetched_local!(path)?), "\n"))?
 							Stdout.line!("")?
 							Stdout.line!("RECENT 14 DAYS")?
 							# This table is a DATE RANGE, so a day with nothing on it is information: a rest

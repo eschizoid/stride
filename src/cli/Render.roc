@@ -3,6 +3,7 @@ import core.Units
 import core.Sports
 import core.Load
 import core.Words
+import core.Weather
 import Metrics
 import Drain
 import "Analyze.roc" as analyze_src : Str
@@ -13,6 +14,7 @@ import "Db.roc" as db_src : Str
 import "Drain.roc" as drain_src : Str
 import "Import.roc" as import_src : Str
 import "Metrics.roc" as metrics_src : Str
+import "OpenMeteo.roc" as open_meteo_src : Str
 import "Output.roc" as output_src : Str
 import "Plan.roc" as plan_src : Str
 import "Render.roc" as render_src : Str
@@ -37,6 +39,7 @@ import "../core/Route.roc" as core_route_src : Str
 import "../core/Series.roc" as core_series_src : Str
 import "../core/Sports.roc" as core_sports_src : Str
 import "../core/Units.roc" as core_units_src : Str
+import "../core/Weather.roc" as core_weather_src : Str
 import "../strength/Adapter.roc" as strength_adapter_src : Str
 import "../strength/Peloton.roc" as strength_peloton_src : Str
 import "../strength/StravaLog.roc" as strength_strava_log_src : Str
@@ -1151,7 +1154,7 @@ Render :: [].{
 	# derives `stopped:` from that binding.
 	SyncNote : { resume : Str, analysis : [Settled, NoZones, Unsettled], verdict : Str, requested : Bool, again : Bool }
 
-	sync_screen : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64 }, Drain.SyncStop, SyncNote -> Str
+	sync_screen : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str } }, Drain.SyncStop, SyncNote -> Str
 	sync_screen = |p, stop, note| {
 		n64 = |n| (n).to_i64_wrap()
 		# what landed, in the singular or plural each count needs. New and updated
@@ -1229,8 +1232,8 @@ Render :: [].{
 
 	# a sync payload of a complete run that did nothing, and the note of one that
 	# analyzed everything with no verdict; the expects widen them field by field
-	sync_fixture : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64 }
-	sync_fixture = { synced: 0, new_activities: 0, updated_activities: 0, pruned: 0, streams_fetched: 0, streams_skipped: 0, pending_streams: 0, notes_fetched: 0, notes_skipped: 0, pending_notes: 0, routes_fetched: 0, routes_skipped: 0, pending_routes: 0, stopped: "complete", resumable: False, resume_at: "", analyzed: True, computed: 0 }
+	sync_fixture : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str } }
+	sync_fixture = { synced: 0, new_activities: 0, updated_activities: 0, pruned: 0, streams_fetched: 0, streams_skipped: 0, pending_streams: 0, notes_fetched: 0, notes_skipped: 0, pending_notes: 0, routes_fetched: 0, routes_skipped: 0, pending_routes: 0, stopped: "complete", resumable: False, resume_at: "", analyzed: True, computed: 0, weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0, error: "" } }
 
 	sync_note_fixture : SyncNote
 	sync_note_fixture = { resume: "10:45", analysis: Settled, verdict: "", requested: True, again: False }
@@ -2129,6 +2132,195 @@ Render :: [].{
 		# and a caller passing raw deltas could print a verdict the table
 		# beside it does not show.
 		"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}"
+	}
+
+	# ── weather (ADR 0023) ──────────────────────────────────────────────
+
+	# a published forecast day as core.Weather reads it
+	weather_day = |d| {
+		temp_known: d.temp_known,
+		temp_max_c: d.temp_max_c,
+		temp_min_c: d.temp_min_c,
+		feels_known: d.feels_known,
+		feels_max_c: d.feels_max_c,
+		feels_min_c: d.feels_min_c,
+		precip_known: d.precip_known,
+		precip_mm: d.precip_mm,
+		rain_chance_known: d.rain_chance_known,
+		rain_chance_pct: d.rain_chance_pct,
+		wind_known: d.wind_known,
+		wind_max_ms: d.wind_max_ms,
+		gust_max_ms: d.gust_max_ms,
+		code_known: d.code_known,
+		weather_code: d.weather_code,
+	}
+
+	# why a day has no forecast, in the words both surfaces use
+	weather_absent : Str -> Str
+	weather_absent = |reason|
+		if reason == "no_place" {
+			"no weather place set"
+		} else if reason == "not_fetched" {
+			"no forecast fetched yet"
+		} else if reason == "not_stored" {
+			"no forecast stored for this day"
+		} else if reason == "before_forecast" {
+			"before the forecast's first day"
+		} else {
+			"no forecast this far ahead"
+		}
+
+	coord : F64 -> Str
+	coord = |x| Fmt.hundredths((x * 100.0).round_to_i64_try().ok_or(0))
+
+	weather_credit : Str
+	weather_credit = "${Weather.attribution} (${Weather.attribution_url})"
+
+	no_place_line : Str
+	no_place_line = "no weather place set — `stride weather place <name>` sets one"
+
+	# What the stored forecast is and whether it can be trusted as current:
+	# when it was fetched, whether that is more than a day ago, whether it is
+	# for the place and timezone the config names now, and why this run's
+	# fetch failed when it did.
+	weather_status = |b, fetch_reason, fetched_local|
+		if !(b.place_known) {
+			no_place_line
+		} else {
+			stored =
+				if b.fetched_known {
+					"forecast fetched ${fetched_local}${if (b.timezone != "") ", days in ${b.timezone}" else ""}${if (b.stale) " — more than a day old" else ""}${if (b.matches_config) "" else " — for another place or timezone than the config names now"}"
+				} else {
+					"no forecast stored yet — `stride weather` fetches one"
+				}
+			# a failed fetch is named wherever the forecast is shown: this run's,
+			# or the last one, which the stored row keeps until a fetch succeeds
+			if fetch_reason == "failed" {
+				"no new forecast: ${b.last_error}\n${stored}"
+			} else if b.last_error != "" {
+				"${stored}; the last fetch failed: ${b.last_error}"
+			} else {
+				stored
+			}
+		}
+
+	# `stride weather`: the place, the forecast's state, one row per day in
+	# the athlete's units, and the credit the data's licence asks for
+	weather_screen = |units, p, fetched_local| {
+		coords = "${coord(p.lat)}, ${coord(p.lon)}"
+		head = if (!(p.place_known)) "WEATHER" else if (p.place == coords) "WEATHER  ${coords}" else "WEATHER  ${p.place} (${coords})"
+		status = weather_status(p, p.fetch_reason, fetched_local)
+		any_known = List.any(p.days, |d| d.forecast_known)
+		if !any_known {
+			why = match List.first(p.days) {
+				Ok(d) if p.place_known and p.fetched_known => "\n${weather_absent(d.absent_reason)}"
+				_ => ""
+			}
+			"${head}\n${status}${why}"
+		} else {
+			tu = Units.temp_unit(units)
+			wu = Units.wind_unit(units)
+			dash = |known, s| if (known) s else "-"
+			deg = |c| Weather.whole(Units.temp_value(units, c))
+			rows = List.map(
+				List.keep_if(p.days, |d| d.forecast_known),
+				|d|
+					[
+						d.date,
+						if (d.code_known) d.conditions else "-",
+						dash(d.temp_known, deg(d.temp_max_c)),
+						dash(d.temp_known, deg(d.temp_min_c)),
+						dash(d.feels_known, deg(d.feels_max_c)),
+						dash(d.rain_chance_known, "${Weather.whole(d.rain_chance_pct)}%"),
+						dash(d.precip_known, Weather.precip(units, d.precip_mm)),
+						dash(d.wind_known, Weather.wind(units, d.wind_max_ms)),
+						dash(d.wind_known, Weather.wind(units, d.gust_max_ms)),
+					],
+			)
+			table = render_table(["date", "conditions", "high ${tu}", "low ${tu}", "feels ${tu}", "rain", "precip", "wind ${wu}", "gust ${wu}"], rows)
+			gaps = List.map(weather_gaps(p.days), |g| if (g.from == g.to) "${g.from}: ${weather_absent(g.reason)}" else "${g.from} to ${g.to}: ${weather_absent(g.reason)}")
+			"${head}\n${status}\n\n${table}\n${Str.join_with(List.append(gaps, weather_credit), "\n")}"
+		}
+	}
+
+	# the days with no forecast, as runs of consecutive days sharing a reason
+	weather_gaps = |days|
+		reverse_list(
+			List.fold(
+				List.keep_if(days, |d| !(d.forecast_known)),
+				[],
+				|acc, d|
+					match acc {
+						[last, .. as rest] if last.reason == d.absent_reason and Metrics.date_str_to_days(d.date) == Metrics.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
+						_ => List.prepend(acc, { from: d.date, to: d.date, reason: d.absent_reason })
+					},
+			),
+		)
+
+	# `plan`'s weather lines: the reading for today and for each day an open
+	# session is planned on, while the forecast reaches it
+	weather_plan_lines = |units, b, sessions, fetched_local|
+		if !(b.place_known) {
+			["WEATHER: ${no_place_line}"]
+		} else {
+			today_date =
+				match List.first(b.days) {
+					Ok(first) => first.date
+					Err(_) => ""
+				}
+			wanted = |d| d.date == today_date or List.any(sessions, |s| s.target_date == d.date)
+			lines = List.join(
+				List.map(
+					List.keep_if(b.days, |d| d.forecast_known and wanted(d)),
+					|d| {
+						on = List.keep_if(sessions, |s| s.target_date == d.date)
+						label = if (List.is_empty(on)) "" else " ${Str.join_with(List.map(on, |s| s.session_type), ", ")}:"
+						["  ${d.date}${label} ${Weather.reading(units, weather_day(d))}"]
+					},
+				),
+			)
+			status = weather_status(b, "", fetched_local)
+			if List.is_empty(lines) {
+				["WEATHER  ${b.place}", "  ${status}"]
+			} else {
+				List.join([["WEATHER  ${b.place}", "  ${status}"], lines, ["  ${weather_credit}"]])
+			}
+		}
+
+	# `doctor`'s weather line: the place, how many days are stored and when
+	# they were fetched, or what is missing and the command that sets it
+	weather_doctor_line = |w, fetched_local| {
+		failed = if (w.last_error == "") "" else "; the last fetch failed: ${w.last_error}"
+		if !(w.place_known) {
+			no_place_line
+		} else if !(w.fetched_known) {
+			"${w.place}, no forecast stored yet — `stride weather` fetches one${failed}"
+		} else {
+			zone = if (w.timezone_source == "config") "the configured timezone" else "the place's own timezone"
+			age = if (w.stale) " (more than a day old)" else ""
+			other = if (w.matches_config) "" else ", for another place or timezone than the config names now — `stride weather` fetches one for it"
+			"${w.place}, ${count_noun(w.days_stored, "day", "days")} stored, fetched ${fetched_local}${age}, days in ${zone}${other}${failed}"
+		}
+	}
+
+	# `stride weather place`: every match, which one was stored, and the credit
+	# the place data asks for
+	weather_place_screen = |p| {
+		rows = List.map_with_index(
+			p.matches,
+			|m, i| {
+				label = Str.join_with(List.keep_if([m.name, m.region, m.country], |s| s != ""), ", ")
+				"  ${(i + 1).to_str()}. ${label}  ${coord(m.lat)}, ${coord(m.lon)}${if (i + 1 == p.picked) "  (stored)" else ""}"
+			},
+		)
+		Str.join_with(
+			List.join([
+				["places matching '${p.query}':"],
+				rows,
+				["", "stored: ${p.place} at ${coord(p.lat)}, ${coord(p.lon)} — the next `stride sync` or `stride weather` fetches its forecast", Weather.place_attribution],
+			]),
+			"\n",
+		)
 	}
 }
 
@@ -3371,6 +3563,7 @@ expect {
 		{ name: "Drain", src: drain_src },
 		{ name: "Import", src: import_src },
 		{ name: "Metrics", src: metrics_src },
+		{ name: "OpenMeteo", src: open_meteo_src },
 		{ name: "Output", src: output_src },
 		{ name: "Plan", src: plan_src },
 		{ name: "Render", src: render_src },
@@ -3395,11 +3588,12 @@ expect {
 		{ name: "core/Series", src: core_series_src },
 		{ name: "core/Sports", src: core_sports_src },
 		{ name: "core/Units", src: core_units_src },
+		{ name: "core/Weather", src: core_weather_src },
 		{ name: "strength/Adapter", src: strength_adapter_src },
 		{ name: "strength/Peloton", src: strength_peloton_src },
 		{ name: "strength/StravaLog", src: strength_strava_log_src },
 	]
-	List.len(sources) == 35 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
+	List.len(sources) == 37 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
 }
 
 # the config listing names who owns each key and never shows a value, a
@@ -3454,3 +3648,10 @@ expect Render.check_line(check_some) == "8 weeks to 11-08, 2 weeks out: fitness 
 expect
 	Render.project_screen({ target_date: "2026-12-27", days_away: 31, projected_from: "2026-11-26", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 37.1, atl: 39.0, tsb: -1.9, sessions_considered: 32, sessions_projected: 0, unprojected: [{ date: "2026-11-27", target_literal: "", reason: "no_target" }, { date: "2026-11-28", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }], hypothetical: [], load_sources: { target: 0, estimate: 30, habit: 0, rest: 1, none: 0 }, forecast_check: check_none })
 		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0)\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check the forecast at 2 weeks out"
+
+# days without a forecast print as runs of one reason, below the table
+expect {
+	d = |date, known, reason| { date, forecast_known: known, absent_reason: reason }
+	gaps = Render.weather_gaps([d("2026-12-02", Bool.False, "before_forecast"), d("2026-12-03", Bool.False, "before_forecast"), d("2026-12-04", Bool.True, ""), d("2026-12-05", Bool.False, "not_stored"), d("2026-12-20", Bool.False, "beyond_horizon"), d("2026-12-21", Bool.False, "beyond_horizon")])
+	gaps == [{ from: "2026-12-02", to: "2026-12-03", reason: "before_forecast" }, { from: "2026-12-05", to: "2026-12-05", reason: "not_stored" }, { from: "2026-12-20", to: "2026-12-21", reason: "beyond_horizon" }]
+}
