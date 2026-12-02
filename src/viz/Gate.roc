@@ -1966,6 +1966,23 @@ expect List.all(
 	},
 )
 
+# The pointer picks the day whose slot it is over: just inside either edge
+# of a slot and at its centre, for the first day, the last measured day,
+# the first projected day and the last day, at every range.
+expect List.all(
+	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=2") and Str.contains(f.name, "at ${Gate.size_name(Gate.default_size)}")),
+	|f| {
+		g = Board.geom(f.model)
+		s = Board.slot(g)
+		at = |x| Board.hovered({ ..f.model, cursor: -1, cursor_ahead: 0, mouse_in: Bool.True, mouse_x: x }, g)
+		picks = |i| {
+			x0 = g.left + s * U64.to_f32(i)
+			at(x0 + 0.1) == Ok(i) and at(Board.x_at(g, i)) == Ok(i) and at(x0 + s - 0.1) == Ok(i)
+		}
+		g.n > g.meas and List.all([0, g.meas - 1, g.meas, g.n - 1], picks)
+	},
+)
+
 # Every bar on the board is one width, a measured day's and a planned
 # day's alike, across the boundary between them, and lies whole inside the
 # plot, the first and the last included, at every range, event state and
