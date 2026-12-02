@@ -219,7 +219,7 @@ Board :: [].{
 	# a KPI tile's number and caption, and a line's end label: the number
 	# alone, in the line's color, which the legend above names
 	kpi_value : List(Db.Point), U8 -> Str
-	kpi_value = |data, sel| Db.fmt_f(value_of(last_point(data), sel))
+	kpi_value = |data, sel| Db.reading(value_of(last_point(data), sel))
 
 	kpi_caption : U8 -> Str
 	kpi_caption = |sel| if (sel == 0) "fitness - 42-day load avg" else if (sel == 1) "fatigue - 7-day load avg" else "form - fitness minus fatigue"
@@ -643,16 +643,16 @@ Board :: [].{
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, box)
 		load_row = match planned {
 			Ok(pd) => planned_load_row(pd)
-			Err(_) => { lbl: "Load", v: Db.fmt_f(hp.tss) }
+			Err(_) => { lbl: "Load", v: Db.load_text(hp.tss) }
 		}
 		head = match planned {
 			Ok(_) => "${day} projected"
 			Err(_) => day
 		}
 		rows = [
-			{ lbl: "Fitness", v: Db.fmt_f(hp.ctl), c: Theme.ctl_c },
-			{ lbl: "Fatigue", v: Db.fmt_f(hp.atl), c: Theme.atl_c },
-			{ lbl: "Form", v: Db.fmt_f(hp.tsb), c: Theme.tsb_c },
+			{ lbl: "Fitness", v: Db.reading(hp.ctl), c: Theme.ctl_c },
+			{ lbl: "Fatigue", v: Db.reading(hp.atl), c: Theme.atl_c },
+			{ lbl: "Form", v: Db.reading(hp.tsb), c: Theme.tsb_c },
 			{ lbl: load_row.lbl, v: load_row.v, c: Theme.ink_muted },
 		]
 		row_lines = List.join(
@@ -1210,3 +1210,18 @@ expect (Board.bar_load(proj_day_of("2026-12-01", 62.5, Bool.True, "estimate")) -
 expect Board.bar_load(proj_day_of("2026-12-01", 41.2, Bool.True, "habit")).abs() < 0.001
 expect Board.bar_load(proj_day_of("2026-12-01", 0.0, Bool.True, "rest")).abs() < 0.001 and Board.bar_load(proj_day_of("2026-12-01", 0.0, Bool.False, "none")).abs() < 0.001
 expect Board.proj_point(proj_day_of("2026-12-01", 41.2, Bool.True, "habit")).tss.abs() < 0.001
+# the stored day the engine's e2e fixture writes, read as the board reads
+# it: the tiles, the line ends and a day's card print fitness, fatigue and
+# form to the tenth and the day's load whole, as `stride load` and `stride
+# summary` print the same row, and the form chip names the band of the
+# -5.0 it prints, as the CLI's verdict does
+expect {
+	yday = Db.point_of(55.38, 66.88, -11.4968, 209.84)
+	today = Db.point_of(54.0796, 57.9763, -4.96, 0.0)
+	data = [yday, today]
+	Board.kpi_value(data, 0) == "54.1" and Board.kpi_value(data, 1) == "58.0" and Board.kpi_value(data, 2) == "-5.0"
+		and Board.end_text(data, 2) == "-5.0"
+		and (Hud.form_band(today.tsb)).label == "modeled fatigue building"
+		and Db.load_text(yday.tss) == "210" and Db.load_text(today.tss) == "rest"
+		and Db.reading(yday.tsb) == "-11.5"
+}

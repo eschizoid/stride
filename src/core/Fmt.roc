@@ -141,4 +141,30 @@ Fmt :: [].{
 	expect minutes(30) == 1
 	expect minutes(0) == 0
 	expect minutes(-90) == 0
+
+	# a real value counted in tenths, to the nearest tenth: the one rounding
+	# every tenth printed through `tenths` starts from, so two surfaces that
+	# read the same stored value print the same digit
+	tenths_of : F64 -> I64
+	tenths_of = |x| (x * 10.0).round_to_i64_try().ok_or(0)
+
+	expect tenths_of(54.0796) == 541 and tenths_of(-3.8967) == -39 and tenths_of(0.04) == 0 and tenths_of(-4.96) == -50
+
+	# seconds as whole minutes with the minute's short unit: 16,470 s reads
+	# "275m", the way a session's time reads on every surface
+	mins : I64 -> Str
+	mins = |secs| "${I64.to_str(minutes(secs))}m"
+
+	expect mins(16470) == "275m" and mins(59) == "1m" and mins(0) == "0m"
+
+	# A session's average heart rate is scored from its stream when one is
+	# usable, and that can differ from the average Strava recorded, which is
+	# the number the athlete compares against Strava. Beside the scored
+	# whole bpm this names the recorded one, only when one was recorded and
+	# only when the two differ as printed.
+	recorded_note : I64, I64, Bool -> Str
+	recorded_note = |scored, recorded, recorded_known|
+		if (!recorded_known or scored == recorded) "" else " (recorded ${I64.to_str(recorded)})"
+
+	expect recorded_note(125, 126, Bool.True) == " (recorded 126)" and recorded_note(126, 126, Bool.True) == "" and recorded_note(125, 0, Bool.False) == ""
 }

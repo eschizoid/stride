@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import core.Load
 import Chrome
 import Days
 import Db
@@ -93,10 +94,11 @@ Heat :: [].{
 
 	# a day told on one line: its date, its load, and its session note when
 	# it has one. The day's load blends TSS with session-RPE load, so it is
-	# named load.
+	# named load; a day with none reads rest, as the engine's load table
+	# says it.
 	tip_text : Db.HeatDay, Str -> Str
 	tip_text = |h, note| {
-		head = "${h.day}   ${Db.num_unit(h.tss, "load")}"
+		head = "${h.day}   ${if (h.tss == 0) Load.day_load_text(0.0) else Db.num_unit(h.tss, "load")}"
 		if (note == "rest day") head else "${head}   ${note}"
 	}
 
@@ -220,3 +222,7 @@ expect Heat.first_monday("2026-11-02") and Heat.first_monday("2026-09-07") and !
 # only when it has one
 expect Heat.tip_text({ day: "2026-11-10", tss: 74, dow: 2 }, "rest day") == "2026-11-10   74 load"
 expect Heat.tip_text({ day: "2026-11-10", tss: 1250, dow: 2 }, "Morning Ride") == "2026-11-10   1,250 load   Morning Ride"
+# a day's load in the heat card is the whole number `stride load` prints
+# for the same stored value, and a day under one point reads rest
+expect Heat.tip_text({ day: "2026-11-24", tss: Load.day_load_whole(209.84), dow: 2 }, "Morning Ride") == "2026-11-24   210 load   Morning Ride"
+	and Heat.tip_text({ day: "2026-11-27", tss: Load.day_load_whole(0.4), dow: 5 }, "rest day") == "2026-11-27   rest"

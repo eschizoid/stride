@@ -178,24 +178,68 @@ Load :: [].{
 	}
 
 	# ── reading form aloud ────────────────────────────────────────────────
+	# A fitness, fatigue or form value as a person reads it: to the tenth,
+	# the way a projected day and the window's tiles print it. Every surface
+	# that prints one of the three goes through here.
+	reading : F64 -> Str
+	reading = |x| Fmt.tenths(Fmt.tenths_of(x))
+
+	expect reading(54.0796) == "54.1" and reading(-3.8967) == "-3.9" and reading(-0.04) == "0.0" and reading(57.97) == "58.0"
+
+	# A change in fitness, fatigue or form as a person reads it: the
+	# difference of the two values as they print to the tenth, the value now
+	# and the value the change started from (now less the change), so a
+	# change never reads differently from the subtraction of the readings
+	# it sits beside, and a change stated alone reads as it would beside
+	# them. 54.08 after 55.14 prints 54.1 and 55.1, a change of -1.0, where
+	# the raw -1.06 would round to -1.1.
+	change_tenths : F64, F64 -> I64
+	change_tenths = |now, change| Fmt.tenths_of(now) - Fmt.tenths_of(now - change)
+
+	expect change_tenths(54.0796, -1.0604) == -10 and change_tenths(-1.2, 0.3) == 3 and change_tenths(43.1381585500629, 0.865744085332011) == 8 and change_tenths(5.0, 0.0) == 0
+
 	# The bands a form (TSB) value falls in, inclusive at the fatigued edges:
 	# -15 is already high fatigue, -5 still building, 5 already fresh, 15
-	# already very fresh.
+	# already very fresh. The band reads the value at the tenth it prints
+	# at (reading), so a form printed as -5.0 is always building, whether
+	# the surface holds the stored value or its printed tenth.
 	FormBand : [HighFatigue, FatigueBuilding, Balanced, Fresh, VeryFresh]
 
 	form_band : F64 -> FormBand
-	form_band = |tsb|
-		if tsb <= -15.0 {
+	form_band = |tsb| {
+		t = Fmt.tenths_of(tsb)
+		if t <= -150 {
 			HighFatigue
-		} else if tsb <= -5.0 {
+		} else if t <= -50 {
 			FatigueBuilding
-		} else if tsb < 5.0 {
+		} else if t < 50 {
 			Balanced
-		} else if tsb < 15.0 {
+		} else if t < 150 {
 			Fresh
 		} else {
 			VeryFresh
 		}
+	}
+
+	# a stored -4.96 prints -5.0 and is banded as the -5.0 it prints
+	expect form_band(-4.96) == FatigueBuilding and form_band(-4.94) == Balanced and form_band(4.96) == Fresh and form_band(-14.96) == HighFatigue
+
+	# ── a day's load as a person reads it ───────────────────────────────
+	# A day's load is a whole number, rounded; a day under one point of
+	# load reads as rest, the line the plan's rest days are judged by (a
+	# rest day stays rested below 1.0). The engine reads the stored value
+	# and the window the same value it loads, so both print one number.
+	day_load_whole : F64 -> I64
+	day_load_whole = |tss| if (tss < 1.0) 0 else tss.round_to_i64_try().ok_or(0)
+
+	day_load_text : F64 -> Str
+	day_load_text = |tss| {
+		w = day_load_whole(tss)
+		if (w == 0) "rest" else w.to_str()
+	}
+
+	expect day_load_text(48.2287) == "48" and day_load_text(209.84) == "210" and day_load_text(0.0) == "rest" and day_load_text(0.99) == "rest" and day_load_text(1.0) == "1"
+	expect day_load_whole(48.5) == 49 and day_load_whole(48.49) == 48 and day_load_whole(0.6) == 0
 
 	# the band said in words: one set, read by the CLI's verdict line and
 	# the window's form chip alike
@@ -226,7 +270,7 @@ Load :: [].{
 	# A projected day's fitness and form, named by the date they are for, so
 	# two surfaces showing the same date show the same text.
 	projected_on : Str, F64, F64 -> Str
-	projected_on = |date, ctl, tsb| "${date}: fitness ${Fmt.tenths((ctl * 10.0).round_to_i64_try().ok_or(0))}, form ${Fmt.tenths((tsb * 10.0).round_to_i64_try().ok_or(0))}"
+	projected_on = |date, ctl, tsb| "${date}: fitness ${reading(ctl)}, form ${reading(tsb)}"
 
 	# ── how close the forecast has been (ADR 0022) ─────────────────────────
 	# The forecast check measures, for each of the last weeks, how far the

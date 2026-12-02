@@ -324,7 +324,7 @@ Table :: [].{
 				|row| {
 					day = (List.get(model.days, row.i)) ?? ""
 					r = (List.get(model.data, row.i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
-					cells = [day, Db.fmt_f(r.ctl), Db.fmt_f(r.atl), Db.fmt_f(r.tsb), Db.fmt_f(r.tss)]
+					cells = [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss)]
 					List.concat(
 						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Color.white), e.cx, row.top, Left, panel)) else Err(Hidden)),
 						# the session column: the day's names, wrapped through the

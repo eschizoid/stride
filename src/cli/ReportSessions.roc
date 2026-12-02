@@ -14,6 +14,7 @@ import Db
 import Output
 import Metrics
 import Render
+import core.Fmt
 import core.Sports
 import core.Units
 import Streams
@@ -48,7 +49,7 @@ ReportSessions :: [].{
 				\\       COALESCE(m.z1_s,0) AS z1_s, COALESCE(m.z2_s,0) AS z2_s, COALESCE(m.z3_s,0) AS z3_s,
 				\\       COALESCE(m.z4_s,0) AS z4_s, COALESCE(m.z5_s,0) AS z5_s,
 				\\       CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
-				\\       CAST(COALESCE(m.avg_hr_stream, a.avg_hr, 0) AS REAL) AS avg_hr_scored,
+				\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known,
 				\\       COALESCE(CAST(m.decoupling_signal AS TEXT), '') AS decoupling_signal,
@@ -57,7 +58,7 @@ ReportSessions :: [].{
 				\\       CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known,
 				\\       CASE WHEN COALESCE(m.hr_samples_total, 0) > 0 THEN 1 ELSE 0 END AS zones_known,
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model
-				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\WHERE a.id = :id LIMIT 1
 			,
 			bindings: [{ name: ":id", value: Integer(aid) }],
@@ -250,10 +251,10 @@ ReportSessions :: [].{
 					path: Path.utf8(path),
 					query: \\SELECT CAST(COALESCE(m.normalized_power, 0) AS REAL) AS np,
 						\\       CASE WHEN m.normalized_power IS NULL THEN 0 ELSE 1 END AS np_known,
-						\\       CAST(COALESCE(m.avg_hr_stream, a2.avg_hr, 0) AS REAL) AS hr,
+						\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS hr,
 						\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS dec_pct,
 						\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS dec_known
-						\\FROM activities a2 JOIN activity_metrics m ON m.activity_id = a2.id
+						\\FROM activities a2 JOIN activity_metrics m ON m.activity_id = a2.id LEFT JOIN activity_hr ah ON ah.activity_id = a2.id
 						\\JOIN activities self ON self.id = :id
 						\\WHERE a2.sport_family = self.sport_family
 						\\  AND a2.moving_time >= :blo AND a2.moving_time < :bhi
@@ -441,21 +442,14 @@ ReportSessions :: [].{
 						Stdout.line!("power  1min ${Render.fmt0(detail.best_60)}W · 3min ${Render.fmt0(detail.best_180)}W · 5min ${Render.fmt0(detail.best_300)}W · 20min ${Render.fmt0(detail.best_1200)}W")?
 					else
 						Ok({})?
-					# the SCORED average, for the reason `progress`'s hr column shows it: this line
-					# shares a screen with an EF verdict, and the two disagreeing with nothing to say
-					# which is which is the gap #311 opened. When they differ, the recorded value is
-					# named beside it — that number is what the athlete compares against Strava.
-					# Compared as RENDERED, not as floats: 161.461 vs 161.2 differs by 0.26 and would
-					# print "avg 161 (recorded 161)" (measured on most firing rows). And only
-					# when a reading was RECORDED: a stream-only session stores no average, COALESCE
-					# makes it 0.0, and "(recorded 0)" states a measurement where `avg 0` merely read
-					# as absent (numeric-0 invariant, ADR 0009).
-					recorded_note =
-						if !(a.hr_known) or Render.fmt0(a.avg_hr_scored) == Render.fmt0(a.avg_hr) {
-							""
-						} else {
-							" (recorded ${Render.fmt0(a.avg_hr)})"
-						}
+					# the SCORED average (the activity_hr view), for the reason `progress`'s hr
+					# column shows it: this line shares a screen with an EF verdict, which reads
+					# the scored value. When the two differ as printed, the recorded value is
+					# named beside it (core Fmt.recorded_note, which the window's day detail
+					# shares), and only when one was recorded: a stream-only session stores no
+					# average, and "(recorded 0)" would state a measurement nobody took (ADR 0009).
+					whole = |x| x.round_to_i64_try().ok_or(0)
+					recorded_note = Fmt.recorded_note(whole(a.avg_hr_scored), whole(a.avg_hr), a.hr_known)
 					(if (detail.max_hr > 0)
 						Stdout.line!("hr     max ${Render.fmt0(detail.max_hr)} · avg ${Render.fmt0(a.avg_hr_scored)}${recorded_note}")
 					else
@@ -575,13 +569,13 @@ ReportSessions :: [].{
 			\\       COALESCE(ai.hard_s, 0) AS hard_s,
 			\\       CAST(COALESCE(a.relative_effort,0) AS REAL) AS relative_effort,
 			\\       CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
-			\\       CAST(COALESCE(m.avg_hr_stream, a.avg_hr, 0) AS REAL) AS avg_hr_scored,
+			\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 			\\       CASE WHEN m.normalized_power IS NULL THEN 0 ELSE 1 END AS power_known,
 			\\       CASE WHEN m.intensity_factor IS NULL THEN 0 ELSE 1 END AS intensity_known,
 			\\       CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known,
 			\\       CASE WHEN COALESCE(m.hr_samples_total, 0) > 0 THEN 1 ELSE 0 END AS zones_known,
 			\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model
-			\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+			\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 			\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 			\\WHERE (1=1${sf.frag})
 			\\-- undateable rows FIRST, and that is the whole reason `activities` is
@@ -1289,7 +1283,7 @@ ReportSessions :: [].{
 			query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 				\\       CAST(COALESCE(a.distance,0) AS REAL) AS distance_m, a.moving_time AS moving_time,
 				\\       CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w, CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
-				\\       CAST(COALESCE(m.avg_hr_stream, a.avg_hr, 0) AS REAL) AS avg_hr_scored,
+				\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 				\\       CAST(COALESCE(rt.rpe,0) AS REAL) AS rpe,
 				\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss,
@@ -1297,7 +1291,7 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
 				\\FROM activities a
-				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\LEFT JOIN ratings rt ON rt.activity_id = a.id
 				\\WHERE a.name IN (SELECT name FROM activities WHERE substr(start_local, 1, 10) = :date)
 				\\ORDER BY a.name, a.start_local, a.id
@@ -1343,7 +1337,7 @@ ReportSessions :: [].{
 				query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 					\\       CAST(COALESCE(a.distance,0) AS REAL) AS distance_m, a.moving_time AS moving_time,
 					\\       CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w, CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
-					\\       CAST(COALESCE(m.avg_hr_stream, a.avg_hr, 0) AS REAL) AS avg_hr_scored,
+					\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 					\\       CAST(COALESCE(rt.rpe,0) AS REAL) AS rpe,
 					\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
 					\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss,
@@ -1351,7 +1345,7 @@ ReportSessions :: [].{
 					\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 					\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
 					\\FROM activities a
-					\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
+					\\LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 					\\LEFT JOIN ratings rt ON rt.activity_id = a.id
 					\\WHERE a.id IN (
 					\\    SELECT s.activity_id FROM activity_segments s

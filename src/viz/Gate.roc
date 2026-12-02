@@ -1217,7 +1217,7 @@ Gate :: [].{
 	detail_lines : Athlete -> List(Db.DayLine)
 	detail_lines = |a| {
 		du = Str.drop_prefix((Curve.pace_unit_for(a.units, "Run")).label, "/")
-		List.map([0, 1, 2], |i| { title: "Evening ${sport_at(a, i)} along the lakefront path and back through the park [${sport_at(a, i)}]", stats: Db.stats_line({ mins: 62, dist: "42.1${du}", load: 85, np: 230 }), extra: "IF 0.84   142 bpm avg   rpe 6.0", zones: [600, 1500, 900, 420, 60] })
+		List.map([0, 1, 2], |i| { title: "Evening ${sport_at(a, i)} along the lakefront path and back through the park [${sport_at(a, i)}]", stats: Db.stats_line({ secs: 3720, dist: "42.1 ${du}", load: 85, np: 230 }), extra: "IF 0.84   142 bpm avg   rpe 6.0", zones: [600, 1500, 900, 420, 60] })
 	}
 
 	table_models : List({ name : Str, model : Ui.Model })
