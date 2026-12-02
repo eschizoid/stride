@@ -94,15 +94,22 @@ most likely future.
    not; `stride project` keeps those days, where they answer what happens if
    the athlete keeps training as before. The plot also draws no more than 7
    projected days for every 30 the range shows (7 on 30 days, 14 on 60, 21
-   on 90), whichever ends first, so the measured days keep at least four
-   fifths of the plot's width. With no plan ahead the plot draws no
-   projection, and its key says so. A projected day gets a hollow load bar
-   only when a planned session carries its load, from a target or an
-   estimate: a day with no session has no planned session to draw. The
-   key counts the days the plot draws. The event tile always states fitness
-   and form on the next event's own date, from the engine's projection to
-   that date with the recent daily average included, and how many of its
-   days were estimated, however far past the plot the event lies.
+   on 90), whichever ends first. Days share the width evenly, so the
+   forecast never takes more than its cap in days, and a series that fills
+   its range keeps at least four fifths of the plot's width; a shorter
+   series keeps less. With no session planned ahead the plot draws no
+   forecast, and its key says that the chart draws none without a plan,
+   which stays true beside an event tile projecting from recent training.
+   When a plan exists but its projection cannot be read, the key says the
+   forecast could not be worked out rather than that no plan exists. A
+   projected day gets a hollow load bar only when a planned session carries
+   its load, from a target or an estimate: a day with no session has no
+   planned session to draw. The key counts the days the plot draws, and
+   the check line under it (7) keeps its own distance, the same on every
+   range, whatever the plot draws. The event tile always states fitness and
+   form on the next event's own date, from the engine's projection to that
+   date with the recent daily average included, and how many of its days
+   were estimated, however far past the plot the event lies.
 
 7. **The forecast states how close it has been.** For each of the last 8 weeks,
    counted back from the last recorded day, the engine rebuilds what it knew at the

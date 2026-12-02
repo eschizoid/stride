@@ -67,33 +67,40 @@ too thin. The plot draws the walk from its first day through the plan's
 last open session, rest sessions included, and never past it: a day inside
 that span with no session carries the recent daily average, and the days
 after it, which carry only that average, are left to `stride project`'s
-answer. It also draws no more than 7 projected days for every 30 the range
-shows (7 on 30d, 14 on 60d, 21 on 90d), whichever ends first. The days
-share the plot's width evenly, so the measured days keep at least four
-fifths of it. With no plan ahead the plot draws no projection, and the key
-says "no plan ahead, so nothing is projected". After the last measured day
-the fitness, fatigue and form lines continue dashed over the drawn days.
-Each line's dashes are spaced evenly along its whole projected length. A
-drawn day gets a hollow bar on the load rug's scale only when a planned
-session carries its load, from a target or an estimate; a day of recent
-training, a rest day and a day with no estimate get none. The range chips
-still count measured days, and the projected days follow them. The
+answer and the event tile. It also draws no more than 7 projected days for
+every 30 the range shows (7 on 30d, 14 on 60d, 21 on 90d), whichever ends
+first. The days share the plot's width evenly, so the forecast never takes
+more than its cap in days: a series that fills its range keeps at least
+four fifths of the width, and a shorter one keeps less. With no session
+planned ahead the plot draws no forecast and the key says "no sessions
+planned ahead, so the chart draws no forecast"; the event tile still states
+the event day's projection from recent training. When a plan exists but
+the window could not read its projection, the key says the forecast could
+not be worked out and points to `stride project` to see why. After the
+last measured day the fitness, fatigue and form lines continue dashed over
+the drawn days. Each line's dashes are spaced evenly along its whole
+projected length.
+A drawn day gets a hollow bar on the load rug's scale only when a
+planned session carries its load, from a target or an estimate; a day of
+recent training, a rest day and a day with no estimate get none. The range
+chips still count measured days, and the projected days follow them. The
 line-end values read the last drawn day, an event among the drawn days is
 marked where it falls, and a key along the plot's top says the dashed part
 is projected and where the drawn days' loads came from, in the words
 `stride project` prints ("5 from targets, 2 from your recent training").
 Under the key a line says how close the forecast has been, the line
-`stride project` and `stride doctor` print: the mean fitness error two
-weeks out over the 8 weeks to the day it names, beside the error of
-assuming fitness stays put ("8 weeks to 11-08, 2 weeks out: fitness
-forecast off by 2.1 on average, 2.1 if fitness stayed put"), or that there
-is too little history yet to check it. It speaks for fitness only, and a
-check that could not run draws no line.
+`stride project` and `stride doctor` print: the mean fitness error of
+forecasts made two weeks ahead, over the 8 weeks to the day it names,
+beside the error of assuming fitness stays put ("8 weeks to 11-08, 2 weeks
+out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"),
+or that there is too little history yet to check it. Its distance is the
+check's, the same on every range, and not how far the dashed lines reach.
+It speaks for fitness only, and a check that could not run draws no line.
 The pointer and the arrow cursor read projected days too: → walks on past
 the last measured day into them, one day a press, and past the last drawn
 one turns the cursor off; the table, which shows measured days only, holds
-the latest of them instead. On a board drawing a projection the day card
-opens below the key, and over a projected day it says "projected", names
+the latest of them instead. The day card opens below the band the key and
+the check line take, and over a projected day it says "projected", names
 its load by its source ("Planned load", "Estimated load", "Recent daily
 avg", "rest" or "no estimate"), and carries no line of what was done.
 
@@ -869,8 +876,9 @@ sport no family holds. The fixtures per view:
   (the event marked on the plot, a ridden event, an unreadable event record
   and no plan ahead) and with an event on the plan's last day, over a
   steady series whose zero rule runs into the load rug and a building one,
-  and the boards with a load error and with no data, in the brand faces and
-  in the built-in face;
+  then a plan whose projection could not be read, a warning wide enough to
+  push the forecast check to its lowest row, and the boards with a load
+  error and with no data, in the brand faces and in the built-in face;
 - session trace: every session in the athlete's picker, in its own channel
   (power, pace in the family's unit with its splits, heart rate with a
   lifting session's sets), at home and zoomed and panned with a ghost, and

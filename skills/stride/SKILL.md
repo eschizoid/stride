@@ -264,7 +264,7 @@ reason `--json` and still answers in JSON).
   the day after `projected_from` through `target_date`; `load_source` is `target`,
   `estimate`, `habit`, `rest` or `none` by the rules above, and `load_known: false`
   marks a day holding a session with nothing to estimate from (its `load` then counts
-  only the sessions that carried one; with none it reads `none`). The form board draws it through the written plan's last session.
+  only the sessions that carried one; with none it reads `none`). The form board draws it through the written plan's last session, and no more than 7 days for every 30 its range shows.
   Bare, it walks the recorded plan; with pairs (any target kind) it walks your
   hypothetical plan instead, taken as written (a day it does not name is `rest`, and
   nothing is estimated), echoed in `hypothetical` as

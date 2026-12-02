@@ -402,13 +402,21 @@ Board :: [].{
 		}
 	}
 
-	# the key along the plot's top: what the dashed part is, and where the
-	# drawn days' loads came from, in the words `stride project` prints
-	# (core Load.mix_text); with no day drawn, that no plan lies ahead
+	# the key along the plot's top, for the days a range draws: what the
+	# dashed part is and where their loads came from, in the words `stride
+	# project` prints (core Load.mix_text). With no day drawn it says why:
+	# no open session lies ahead (`plan_end` is ""), or a plan exists and
+	# the engine's projection of it could not be read
+	key_text : Str, List(Db.ProjDay) -> Str
+	key_text = |plan_end, days|
+		if (!(List.is_empty(days))) proj_key_text(days)
+		else if (plan_end == "") no_plan_text
+		else no_forecast_text
+
 	proj_key_text : List(Db.ProjDay) -> Str
 	proj_key_text = |days| {
 		mix = Load.mix_text(proj_mix(days))
-		if (List.is_empty(days)) no_plan_text else if (mix == "") "dashed: projected" else "dashed: projected - ${mix}"
+		if (mix == "") "dashed: projected" else "dashed: projected - ${mix}"
 	}
 
 	# the forecast check's line under the key (ADR 0022), in the words
@@ -421,8 +429,13 @@ Board :: [].{
 			Check(x) => [Load.check_text(x)]
 		}
 
+	# the chart draws a forecast over planned sessions only; the event
+	# tile's projection, which reads recent training, stands without one
 	no_plan_text : Str
-	no_plan_text = "no plan ahead, so nothing is projected"
+	no_plan_text = "no sessions planned ahead, so the chart draws no forecast"
+
+	no_forecast_text : Str
+	no_forecast_text = "the forecast could not be worked out - run stride project to see why"
 
 	# a line through `pts` cut into dashes `on` long with `off` between,
 	# measured by distance along the whole line from its first point, so the
@@ -483,10 +496,11 @@ Board :: [].{
 			)
 		}
 
-	# the height the projection key's two candidate rows take at the top of
-	# the plot, the first at 4 px below its top and the second 18 px lower
+	# the band at the plot's top the projection key and the forecast check
+	# may take: their candidate rows start 4, 22 and 40 px below the top, and
+	# each is 11 px tall, so the lowest ends 51 px down
 	key_rows_h : F32
-	key_rows_h = 36.0
+	key_rows_h = 52.0
 
 	# the plot draws once the series holds two days and no error stands
 	plotted : Ui.Model -> Bool
@@ -620,9 +634,10 @@ Board :: [].{
 			}
 		tip_h = 107.0 + U64.to_f32(List.len(note_lines)) * 14.0 + 9.0
 		tip_x = if (hx + 14.0 + tip_w > g.left + g.pw) (hx - 14.0 - tip_w) else hx + 14.0
-		# under the projection key's two rows, which every plotted board
-		# carries, for a measured day as for a projected one: a card beside a
-		# measured day near the projection spans the column the key starts in
+		# under the band the key and the forecast check take (key_rows_h),
+		# which every plotted board carries, for a measured day as for a
+		# projected one: a card beside a measured day near the projection
+		# spans the column the key starts in
 		tip_y = g.top + key_rows_h + 8.0
 		box = { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, box)
@@ -1115,7 +1130,7 @@ expect {
 # estimate
 expect Board.proj_key_text(prose_plan) == "dashed: projected - 30 estimated from your history, 1 from your recent training, 1 rest"
 expect Board.proj_key_text([proj_day_of("2026-12-01", 80.0, Bool.True, "target"), proj_day_of("2026-12-02", 0.0, Bool.False, "none")]) == "dashed: projected - 1 from a target, 1 with nothing to estimate from"
-expect Board.proj_key_text([]) == "no plan ahead, so nothing is projected"
+expect Board.proj_key_text([]) == "dashed: projected"
 # the forecast check's line is the line the CLI prints, and no check is no line
 expect Board.check_key_text(Check({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: 14, mae: 2.14, unchanged: 2.08 })) == ["8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"]
 expect Board.check_key_text(Check({ known: Bool.False, weeks: 8, through: "", days_out: 14, mae: 0.0, unchanged: 0.0 })) == ["too little history yet to check the forecast at 2 weeks out"]
@@ -1162,7 +1177,13 @@ expect {
 # no plan ahead, or a plan that ended before the walk began, draws no
 # projection, and the key says so
 expect List.is_empty(Board.plan_span(month, "")) and List.is_empty(Board.plan_span(month, "2026-12-01")) and List.is_empty(Board.drawn([], 90))
-expect Board.proj_key_text(Board.drawn(Board.plan_span(month, ""), 90)) == Board.no_plan_text
+expect Board.key_text("", Board.drawn(Board.plan_span(month, ""), 90)) == "no sessions planned ahead, so the chart draws no forecast"
+
+# a plan whose projection could not be read draws no forecast either, and
+# the key says the forecast failed rather than that no plan exists; a plan
+# drawn names its days
+expect Board.key_text("2026-12-31", []) == "the forecast could not be worked out - run stride project to see why"
+expect Board.key_text("2026-12-31", Board.drawn(Board.plan_span(month, "2026-12-31"), 30)) == "dashed: projected - 3 from targets, 4 from your recent training"
 
 # a plan that starts later is drawn from the walk's first day, the days
 # before its first session carrying the recent daily average
