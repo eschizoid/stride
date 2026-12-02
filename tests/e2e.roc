@@ -1148,7 +1148,7 @@ run_notes! = || {
 	check!("analyze parses the note into two set rows", Str.trim(sql!(db, "SELECT COUNT(*) FROM strength_sets WHERE activity_id = 503;")) == "2")?
 	# ordinal 1 is the reps/side • lbs/side line: 8 reps/side -> 16 total, at
 	# the per-hand 25 lbs = 11.33980925 kg (asserted at gram precision through
-	# an integer, floats having no Eq in SQL any more than in Roc)
+	# an integer, since float equality is exact in SQL as in Roc)
 	check!("...with the /side semantics resolved at parse time", Str.trim(sql!(db, "SELECT sets || '/' || reps || '/' || CAST(ROUND(weight_kg * 1000) AS INTEGER) FROM strength_sets WHERE activity_id = 503 AND ordinal = 1;")) == "3/16/11340")?
 	check!("...each row naming its provenance", Str.trim(sql!(db, "SELECT COUNT(DISTINCT source) || ':' || MIN(source) FROM strength_sets WHERE activity_id = 503;")) == "1:peloton")?
 	check!("...while the null-description session contributes no rows — the honest gap", Str.trim(sql!(db, "SELECT COUNT(*) FROM strength_sets WHERE activity_id = 505;")) == "0")?
@@ -10495,7 +10495,7 @@ check! = |name, cond|
 		Err(CheckFailed(name))
 	}
 
-# float check with tolerance (floats have no Eq)
+# float check with tolerance: float equality is exact, so rounding fails it
 check_near! : Str, F64, F64, F64 => Try({}, _)
 check_near! = |name, got, want, tol|
 	check!(name, (got - want).abs() < tol)

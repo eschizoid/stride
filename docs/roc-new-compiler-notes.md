@@ -4,28 +4,78 @@ Working reference for the new (Zig) compiler + basic-cli, learned empirically
 against the compiler and roc-lang/roc source during the migration (completed
 2026-08-02). The migration's progress log is gone — this is the part worth keeping.
 
+## Toolchain pin: Roc `0.1.0`
+
+**Bumped 2026-12-02**, from `nightly-2026-11-15-f25da45` to the first Roc
+release, alongside roc-ray 0.13.1 (from 0.12.2). basic-cli 0.28.1,
+basic-webserver 0.22.0 and the http package 1.0.0 build on 0.1.0 unchanged.
+roc-ray 0.12.2 does not: its own source fails to check on 0.1.0. 0.13.1 checks
+clean with no warnings, so `tools/roc-viz.sh` forgives none, and a warning
+anywhere in a viz build fails it as one fails the engine's.
+
+The pin is a roc-lang/roc release tag, the `roc-release` default in
+`.github/actions/setup-roc/action.yml`. setup-roc's v0.4.0 tag installs from
+roc-lang/nightlies only, so the action pins the setup-roc commit that installs a
+roc-lang/roc release by its tag, Windows included, with setup-roc's cache off: a
+restored cache answers `roc test` from the cache. Locally the release unpacks
+under `~/.local/share/roc/<release>/`, which is where the justfile's `viz_pin`
+looks, and `ROC=` / `ROC_VIZ=` name any other copy.
+
+Two source changes, both in the type checker:
+
+**A float literal whose type nothing fixes has no methods.** In a Metrics expect,
+`(4.0 / 3.0).pow(3.0)` fails with `missing method` ("this number's type never
+resolved to a concrete type"), because no annotation or argument decides the
+literal's type before `.pow` is looked up. A suffix on one literal, `4.0.F64`,
+fixes it.
+
+**A plain record type is never a nominal type with the same fields.** roc-ray's
+`Math.Vec2` and `Math.Rect`, also named `Draw.Vector2` and `Draw.Rect`, are
+nominal. A record literal written where one is expected becomes one, but a value
+whose annotation says `{ x : F32, y : F32 }` stays a plain record and fails with
+`type mismatch` when it reaches a draw call. `Geo.Pt` and `Labels.Pt` are
+`Math.Vec2`, and the window's helpers that hand points or rectangles to roc-ray
+(the board's `dashes_along` and `proj_line`, the map's `cut` and `clip_px`) are
+annotated with roc-ray's types.
+
+The toolchain traps AGENTS.md lists were measured again on 0.1.0: float `==`
+compiles and compares exactly; `if False` raises a warning, which still fails
+every gate because roc exits 2 on any warning; `roc test` counts an expect that
+does not compile as a compiler error, beside passes and failures, and exits 1;
+`Num.abs` does not exist; `Str` has no `<`; an `if` without `else` has type `{}`.
+
+roc-ray 0.13 gives HTTP sends per-request options with the defaults 0.12.2 had
+(a thirty-second deadline and an 8 MiB body), adds error variants for capture
+readback and clipboard writes, and ships a Wayland bundle beside the default one.
+The window names the default bundle. Its tile and TileJSON fetches match every
+failure with `Err(_)`, and its screenshot match names every variant of
+`Capture.ScreenshotError`, which 0.13.1 left unchanged. Its targets are the
+ones 0.12.2 had (x64mac, arm64mac, x64v1glibc, x64win), so linux arm64 still
+ships the command alone.
+
+The previous pin's notes follow.
+
 ## Toolchain pin: `nightly-2026-11-15-f25da45`
 
 **Bumped 2026-11-18**, from `nightly-2026-10-26-3c0fffe`, alongside basic-cli
-0.28.1, roc-ray 0.12.2 and basic-webserver 0.22.0. They move together because
-none of the platforms crosses the old pin: roc-ray 0.12.2 does not type-check
+0.28.1, roc-ray 0.12.2 and basic-webserver 0.22.0. They moved together because
+none of the platforms crossed the old pin: roc-ray 0.12.2 does not type-check
 on `nightly-2026-10-26-3c0fffe`, and basic-cli 0.26.0 does not type-check on
 this one (its streams pass `Unknown` where `Stream.custom` now takes
 `Err(Unknown)`, after `size_hint` was renamed `len_if_known`).
 
-The Windows build sets the floor. On Windows, nightlies from
+The Windows build set the floor. On Windows, nightlies from
 `nightly-2026-11-11-7679cc5` until `nightly-2026-11-13-03dce41` report a
 compile-time stack overflow on plain literals such as `locale = "en-US"`
 (basic-cli#555; roc#12996 fixes it), and basic-cli 0.28.1 sets its floor at
-11-13. The pin sits at 11-15 because basic-webserver 0.22.0, which the e2e
+11-13. The pin sat at 11-15 because basic-webserver 0.22.0, which the e2e
 suite rides, is built for `nightly-2026-11-15-f25da45`. From
 `nightly-2026-11-12-ce942d6` on, a local or parameter that shadows a
 definition in an enclosing scope is a `duplicate definition` warning.
-Stride's source has none. roc-ray 0.12.2's own source has many, and
-`tools/roc-viz.sh` forgives any warning located inside that package, under the
-rule its header states; another roc-ray release gets no such pass until the
-wrapper names it. roc-ray names no compiler at all, so the viz app header
-carries no `roc:` field and the `setup-roc` default is the only pin.
+Stride's source has none. roc-ray 0.12.2's own source has many, and on that
+pin `tools/roc-viz.sh` forgave a warning located inside that package and no
+other. roc-ray names no compiler at all, so the viz app header carries no
+`roc:` field and the `setup-roc` default is the only pin.
 
 The previous pin's notes follow; every SQLite call the engine makes is unchanged
 in basic-cli 0.28.
@@ -226,11 +276,11 @@ Filed upstream as [roc-lang/roc#10693](https://github.com/roc-lang/roc/issues/10
 which is **still open** — the 2026-08-17 nightly no longer reproduces it, but nobody has
 closed it, so "fixed upstream" is an observation and not a provenance.
 
-**Checklist for the next bump** (this part is live, not history): the tag is pinned
-**once**, as the `nightly-tag` input default in `.github/actions/setup-roc/action.yml`.
-Every workflow installs Roc through that composite action, which also owns the
-download retry. A bump is one line in one file; `grep -rn nightly-tag .github/workflows`
-should return nothing.
+**Checklist for the next bump** (this part is live, not history): the compiler is
+pinned **once**, as the `roc-release` input default in
+`.github/actions/setup-roc/action.yml`. Every workflow installs Roc through that
+composite action, which also owns the download retry. A bump is that line plus the
+justfile's `viz_pin` path, and `just pin-check` fails until the two agree.
 
 **Bumping past `nightly-2026-08-27-8fa1a34` requires a source migration.** roc#10975
 (merged 2026-08-28) replaced the ordering API: `compare` became `order_relative_to` and
@@ -336,8 +386,9 @@ MISCOMPILED this codebase (issue #32's intermittent SIGABRT; it also silently dr
 - Number literals carry a typed suffix: `0.I64`, `0.0.F64`, `0.U64`, `3.5.F64`.
 - Tag-union + `Try` equality IS auto-derived here, so `== Ok(x)` / `== SomeTag` often
   compiles — keep `==` when it does; fall back to match-based only when it errors.
-- **Floats have no `Eq`** — never `x == 0.0` in an expect; use `(x).abs() < 0.001`.
-  (NOT `Num.abs` — see the method-style line above; it fails the build with DOES NOT EXIST.)
+- **Float `==` compiles and compares exactly**, so an expect on a computed float uses a
+  tolerance: `(x - y).abs() < 0.001` (NOT `Num.abs` — see the method-style line above; it
+  fails the build with DOES NOT EXIST).
 - Unchanged: `List.sum/all/any/is_empty/len/append/concat/repeat/first/last/get/map/map2/
   contains/find_first/keep_if/take_first/take_last`, `Str.trim/split_on/with_ascii_lowercased`,
   `${}` interpolation.

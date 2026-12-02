@@ -46,7 +46,7 @@ just fmt       # roc fmt over src/ and tests/; CI fails any .roc file not in thi
 ```
 
 `tests/e2e.roc` rides basic-webserver 0.22.0, which builds at zero warnings on the
-pinned nightly, so `just e2e`, `just test` and `just e2e-sync` pass;
+pinned release, so `just e2e`, `just test` and `just e2e-sync` pass;
 docs/roc-new-compiler-notes.md says why the pin sits where it does.
 
 CI runs more than `just test`, and a green `just test` is not a green build. These are the
@@ -63,8 +63,8 @@ sh tools/adapter-fixtures.sh # every strength-set adapter is registered, in pinn
 sh tools/command-claims.sh # commands the docs name vs the binary's own table (needs ./stride)
 just layer-check           # every engine import points down the layer table (ADR 0016)
 just pin-check             # one compiler pin: no workflow override, the justfile agrees, the viz header names none
-just viz-check             # type-check the window on the viz nightly, through the count-pinning wrapper
-just viz-test              # the window's expects + assertion-count pins, on the viz nightly
+just viz-check             # type-check the window on the pinned release, through the count-pinning wrapper
+just viz-test              # the window's expects + assertion-count pins, on the pinned release
 just viz-bus               # the window run headless through its bus against a fake home (needs ./stride)
 just issue-claims          # issue-state claims in comments (needs `gh` auth)
 ```
@@ -88,19 +88,20 @@ refuses a row whose `parse` and `unread` come from different modules (ADR
 the package names it by path, so nothing about that name is compiler-imposed.
 
 Prerequisites for everything above: `just`, `jq`, `sqlite3`, `gh`, and the Roc
-nightly: the one pin is the default in `.github/actions/setup-roc/action.yml`, both
-binaries build on it, and `tools/pin-check.sh` holds the justfile's local viz default
-to it and refuses a per-job override.
+release: the one pin is the `roc-release` default in
+`.github/actions/setup-roc/action.yml`, a roc-lang/roc release tag, both binaries
+build on it, and `tools/pin-check.sh` holds the justfile's local viz default to it
+and refuses a per-job override.
 
 - **Always `just test` in one command, read the result, commit in a separate command.**
   Never chain `test && commit` — a mid-chain failure commits red.
 - A failed build leaves a stale binary that e2e would happily "pass" against; `just
   test` orders steps to prevent this. Don't run `just e2e` after a failed build.
-- Toolchain: the new (Zig) compiler, pinned by exact nightly tag (engine and viz
-  pins: see the compiler-pin rule under Code conventions) · basic-cli **0.28** · builtin
-  JSON. `~/.local/bin/roc` is a SYMLINK to the engine nightly; a bare `roc` in the
-  justfile rides it — pin the explicit path in anything that must not depend on that
-  link.
+- Toolchain: the new (Zig) compiler, pinned by release tag (see the compiler-pin
+  rule under Code conventions) · basic-cli **0.28** · builtin JSON. A bare `roc` in
+  the justfile is whatever `roc` the PATH finds (`~/.local/bin/roc` is a symlink to
+  an installed compiler); `ROC=` and `ROC_VIZ=` name an explicit one, and anything
+  that must not depend on that link pins the path.
 - **Build with `--opt=dev`** — build time (seconds vs minutes), not correctness:
   `--opt=speed` is sound on the current pin (#32 is fixed) but too slow for the
   loop. `just build`, CI, and the release workflow all pin dev.
@@ -218,9 +219,11 @@ to it and refuses a per-job override.
   payload. Annotate the field `: Bool`; that is why `Report.roc` carries the
   annotations it does.
 - **The compiler pin has one definition, and a gate holds the copies.** The pin is
-  the `setup-roc` action's default; `tools/pin-check.sh` (in CI) fails on any
-  workflow `nightly-tag:` override, on a `roc:` field in the viz app header, and on a
-  justfile `viz_pin` that names another tag.
+  the `setup-roc` action's `roc-release` default, a roc-lang/roc release tag;
+  `tools/pin-check.sh` (in CI) fails on a workflow that passes its own `roc-release:`
+  or `nightly-tag:` or calls `roc-lang/setup-roc` itself, on a nightly named in the
+  action, on a `roc:` field in the viz app header, and on a justfile `viz_pin` that
+  names another release.
 - **Mermaid diagrams in the README**: `<br>` and commas only; other punctuation breaks
   the render.
 
@@ -228,7 +231,7 @@ to it and refuses a per-job override.
 
 A second Roc app shares the database: the roc-ray window (`src/viz/main.roc`;
 `just viz` opens it). It builds on the repo's one compiler pin, since roc-ray
-names no compiler of its own; set `ROC_VIZ` to that nightly locally. **The window declares what it may
+names no compiler of its own; set `ROC_VIZ` to that release locally. **The window declares what it may
 touch, in its own source.** roc-ray decides a filesystem grant from the TEXT
 of a path, and `~/.stride` sits under a home known only at run time, so the
 launcher resolves it and passes it as the first argument and the startup
@@ -279,15 +282,25 @@ These are measured toolchain behaviors, not style opinions.
 
 ### Shaping data
 
-- **Records are immutable and `&` only UPDATES fields — it cannot ADD one.** To widen a
-  record, construct it explicitly field by field (see the `enriched` build in `Plan.roc`).
-- **`Str` has no ordering operator.** Compare numbers, not strings: parse to a day number
+- **Records are immutable and `{ ..r, f: v }` only UPDATES fields — it cannot ADD one.**
+  To widen a record, construct it explicitly field by field (see the `enriched` build in
+  `Plan.roc`).
+- **`Str` has no ordering operator.** `a < b` on two `Str`s fails with MISSING METHOD.
+  Compare numbers, not strings: parse to a day number
   with `Metrics.date_str_to_days` and compare `I64`. Note SQL does NOT share this
   restriction — SQLite happily compares `target_date` as text, which is exactly why a
   stored date must be canonical `YYYY-MM-DD` (`Metrics.is_canonical_date`).
-- **Floats have no `Eq`** — never `x == 0.0` in an expect; use `(x).abs() < 0.001`.
-  Method-style: there is no `Num.abs` in this compiler, and reaching for it fails the
-  build with DOES NOT EXIST.
+- **Float `==` compiles and compares exactly**, so `0.1 * 3.0 == 0.3` is false. An
+  expect on a computed float uses a tolerance: `(x - y).abs() < 0.001`. `abs` is a
+  method; there is no `Num.abs`, and reaching for it fails the build with DOES NOT EXIST.
+- **A float literal whose type nothing fixes has no methods.** In `(4.0 / 3.0).pow(3.0)`
+  no annotation or argument decides the literal's type, so `.pow` fails with MISSING
+  METHOD ("this number's type never resolved"). A suffix on one literal, `4.0.F64`, fixes it.
+- **A plain record type is never a nominal type with the same fields.** A record
+  literal written where `Draw.Vector2` (roc-ray's `Math.Vec2`) or `Draw.Rect` is
+  expected becomes one, but a value whose annotation says `{ x : F32, y : F32 }` stays
+  a plain record and fails with TYPE MISMATCH when handed to a draw call. Annotate
+  points and rectangles that reach roc-ray with its types (`Geo.Pt` is `Math.Vec2`).
 
 ### Performance
 
@@ -303,15 +316,16 @@ These are measured toolchain behaviors, not style opinions.
 ### Compiler behavior that reads like a bug
 
 - **`if` without `else` is legal as a STATEMENT, required as an EXPRESSION.**
-  The compiler says so itself: "You can only use if without else when it's a
-  statement." So a guard with more code after it drops the `} else {}`, and one
+  Without an `else` the `if` has type `{}`, so one used as a value fails with TYPE
+  MISMATCH. So a guard with more code after it drops the `} else {}`, and one
   that IS the block's value keeps it — which is why the draw loops are full of
   them, each being the lambda's tail. Adding a bare `{}` after such an if turns
   it into a statement, trading one noise for another; leave those alone.
 
-- **A compile-time-known condition is an ERROR, not a warning.** `if False { … }` fails
-  with UNCONDITIONAL CONDITION, so you cannot stub a guard off that way to run a negative
-  control. Delete the guard instead — that is the truer pre-fix state anyway.
+- **A compile-time-known condition is a warning, and a warning fails every gate.**
+  `if False { … }` raises UNCONDITIONAL CONDITION, and roc exits 2 on any warning, so
+  a guard stubbed off that way fails `just test` and CI rather than running as a
+  negative control. Delete the guard instead — that is the truer pre-fix state anyway.
 - **Interpolating a compile-time-constant `""` can crash the backend** in `str_concat`
   (heap-corruption SIGABRT, same class as #32). Bind values rather than splicing optional
   fragments into SQL; a bound `:flag = 0/1` in the WHERE beats a conditional string.
@@ -320,11 +334,13 @@ These are measured toolchain behaviors, not style opinions.
 
 - **Effectful `expect`s don't run under the test runner** — pure expects cover the pure
   modules; everything effectful goes through the e2e harness.
-- **`roc test` caches.** A run can report `(cached)` while your new expects never
-  executed. Prove they run by breaking one and watching the count drop.
-- **`roc test`'s summary line can lie about the outcome.** When an expect fails to
-  COMPILE, it prints `All (N) tests passed` with a silently smaller N and exits **1**. The
-  exit code is the truth; the text is not. Read the code, and watch the count.
+- **`roc test` caches.** A rerun of unchanged code is answered from the cache with the
+  same summary line a fresh run prints; `--no-cache` forces every expect to run. Prove
+  new expects run by breaking one and watching it fail.
+- **`roc test` counts an expect that does not compile apart from passes and failures.**
+  The summary reads `N passed / M failed / K compiler errors` and the run exits 1, while
+  every expect that did compile still runs and is counted. The exit code is the verdict;
+  a pinned count, as the viz wrapper keeps, catches expects that quietly stop existing.
 - **`roc test --main=src/cli/main.roc <module>` runs every expect reachable from the app**, not
   just that module's — so the number it prints is not that file's test count.
 - **The e2e harness aborts at the first failing `check!`.** A negative control that

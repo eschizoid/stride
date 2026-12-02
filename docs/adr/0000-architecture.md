@@ -467,3 +467,7 @@ window reads the same database and the coach still reads JSON rather than pixels
 ## Update, 2026-11-18
 
 The platforms are now basic-cli 0.28, basic-webserver 0.22 and roc-ray 0.12, on `nightly-2026-11-15-f25da45`. None of them crosses the previous pin in either direction, so they move with the compiler as one change; the compiler notes record why. `src/cli/Sql.roc` needed no change: the SQLite calls it makes kept their signatures.
+
+## Update, 2026-12-02
+
+The compiler is now the Roc 0.1.0 release rather than a nightly, and the window's platform is roc-ray 0.13.1; basic-cli 0.28 and basic-webserver 0.22 move unchanged. The pin is still one definition, now the `roc-release` default of `.github/actions/setup-roc`, a roc-lang/roc release tag. The compiler notes record the two source changes the release required.
