@@ -23,7 +23,6 @@ Marks :: [].{
 
 	Shape : [
 		Tris({ points : List(Pt), color : Color.Rgba }),
-		FadeV({ box : Rect, top : Color.Rgba, bottom : Color.Rgba }),
 	]
 
 	draw! : Draw.Frame, List(Shape) => {}
@@ -33,7 +32,6 @@ Marks :: [].{
 			|s|
 				match s {
 					Tris(t) => frame.triangles!({ points: t.points, color: t.color })
-					FadeV(f) => frame.rectangle_gradient_v!({ x: f.box.x, y: f.box.y, width: f.box.w, height: f.box.h, color_top: f.top, color_bottom: f.bottom })
 				},
 		)
 
@@ -128,7 +126,6 @@ Marks :: [].{
 	bounds : Shape -> Rect
 	bounds = |s|
 		match s {
-			FadeV(f) => f.box
 			Tris(t) => {
 				first = (List.first(t.points)) ?? { x: 0.0, y: 0.0 }
 				e = List.fold(t.points, { x0: first.x, y0: first.y, x1: first.x, y1: first.y }, |a, p| { x0: F32.min(a.x0, p.x), y0: F32.min(a.y0, p.y), x1: F32.max(a.x1, p.x), y1: F32.max(a.y1, p.y) })
@@ -140,7 +137,6 @@ Marks :: [].{
 	wound : Shape -> Bool
 	wound = |s|
 		match s {
-			FadeV(_) => Bool.True
 			Tris(t) => List.all(
 				List.chunks_of(t.points, 3),
 				|c| match c {
@@ -149,6 +145,33 @@ Marks :: [].{
 				},
 			)
 		}
+
+	# the area a shape's triangles cover, for the expects
+	area_of : Shape -> F32
+	area_of = |s|
+		match s {
+			Tris(t) => List.fold(
+				List.chunks_of(t.points, 3),
+				0.0,
+				|acc, c|
+					match c {
+						[a, b, d] => acc + area2(a, b, d).abs() / 2.0
+						_ => acc
+					},
+			)
+		}
+
+	# a closed outline's area
+	poly_area : List(Pt) -> F32
+	poly_area = |poly| {
+		n = List.len(poly)
+		twice = List.fold(
+			List.map_with_index(poly, |p, i| { p, q: (List.get(poly, (i + 1) % n)) ?? p }),
+			0.0,
+			|acc, e| acc + e.p.x * e.q.y - e.q.x * e.p.y,
+		)
+		twice.abs() / 2.0
+	}
 
 	# ── surfaces ─────────────────────────────────────────────────────────
 	block : Rect, Color.Rgba -> List(Shape)
@@ -193,31 +216,68 @@ Marks :: [].{
 	}
 
 	# ── bars ─────────────────────────────────────────────────────────────
-	# A bar from its baseline to its value: rounded by bar_r at the value
-	# end and square at the baseline, its colour full at the value end and
-	# mixed base_mix percent with the panel at the baseline. A bar that
-	# grows Down from its baseline mirrors one that grows Up.
+	# A bar from its baseline to its value: one outline, rounded by bar_r
+	# at the value end and square at the baseline, cut into bands across
+	# its length. Each band is the outline between two band edges, an edge
+	# shared exactly by the bands on either side of it, so no band overlaps
+	# or leaves a gap beside the next, and each wears the colour of its
+	# middle on one gradient: full at the value end, mixed base_mix percent
+	# with the panel at the baseline. A bar that grows Down from its
+	# baseline mirrors one that grows Up.
 	bar : Rect, Color.Rgba, [Up, Down] -> List(Shape)
 	bar = |b, color, dir|
 		if empty(b) {
 			[]
 		} else {
 			r = F32.min(Theme.bar_r, F32.min(b.w / 2.0, b.h))
+			poly = outline(b, if (dir == Up) { tl: r, tr: r, br: 0.0, bl: 0.0 } else { tl: 0.0, tr: 0.0, br: r, bl: r })
 			low = mix(color, Theme.panel, Theme.base_mix)
-			body = b.h - r
-			match dir {
-				Up =>
-					List.concat(
-						shaped({ x: b.x, y: b.y, w: b.w, h: r }, { tl: r, tr: r, br: 0.0, bl: 0.0 }, color),
-						if (body > 0.0) [FadeV({ box: { x: b.x, y: b.y + r, w: b.w, h: body }, top: color, bottom: low })] else [],
-					)
-				Down =>
-					List.concat(
-						if (body > 0.0) [FadeV({ box: { x: b.x, y: b.y, w: b.w, h: body }, top: low, bottom: color })] else [],
-						shaped({ x: b.x, y: b.y + body, w: b.w, h: r }, { tl: 0.0, tr: 0.0, br: r, bl: r }, color),
-					)
-			}
+			n = band_count(b.h)
+			edge = |i| if (i >= n) (b.y + b.h) else b.y + b.h * U64.to_f32(i) / U64.to_f32(n)
+			List.keep_oks(
+				upto(n),
+				|i| {
+					pts = slab(poly, edge(i), edge(i + 1))
+					mid = (U64.to_f32(i) + 0.5) / U64.to_f32(n)
+					from_value = if (dir == Up) mid else 1.0 - mid
+					if (List.len(pts) < 3) Err(Empty) else Ok(Tris({ points: fan(pts), color: blend(color, low, from_value) }))
+				},
+			)
 		}
+
+	# a bar's bands: one per three pixels of its length, from one to 48
+	band_count : F32 -> U64
+	band_count = |h| U64.max(1, U64.min(48, (F32.round_to_u64_try(h / 3.0)) ?? 1))
+
+	# a colour moved `t` of the way to another, keeping the first's opacity
+	blend : Color.Rgba, Color.Rgba, F32 -> Color.Rgba
+	blend = |a, b, t| {
+		ch = |x, y| U64.to_u8_wrap((F32.round_to_u64_try(U8.to_f32(x) + (U8.to_f32(y) - U8.to_f32(x)) * t)) ?? 0)
+		Color.rgba(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), a.a)
+	}
+
+	# a convex outline cut to the band between heights ya and yb; a point
+	# made where an edge crosses a cut lies exactly on the cut
+	slab : List(Pt), F32, F32 -> List(Pt)
+	slab = |poly, ya, yb| clip_y(clip_y(poly, ya, Below), yb, Above)
+
+	clip_y : List(Pt), F32, [Above, Below] -> List(Pt)
+	clip_y = |poly, at, keep| {
+		n = List.len(poly)
+		kept = |p| if (keep == Below) (p.y >= at) else p.y <= at
+		cross = |a, b| { x: a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y), y: at }
+		List.join(
+			List.map_with_index(
+				poly,
+				|cur, i| {
+					prev = (List.get(poly, (i + n - 1) % n)) ?? cur
+					if (kept(cur)) (if (kept(prev)) [cur] else [cross(prev, cur), cur])
+					else if (kept(prev)) [cross(prev, cur)]
+					else []
+				},
+			),
+		)
+	}
 
 	# the stub a slot with nothing to show keeps at its baseline
 	stub : Rect -> List(Shape)
@@ -250,20 +310,25 @@ Marks :: [].{
 		}
 	}
 
-	# A stack of parts in one box, base first: every part rounded by seg_r,
-	# the far end of the last by bar_r, stack_gap of ground between parts.
-	# Up stacks from the box's bottom, Right from its left edge.
+	# a stack part's corner radii: its near end square where it stands on
+	# the baseline and seg_r above a gap, its far end bar_r on the last part
+	# and seg_r on any other
+	ends : { start : F32, last : Bool } -> { near : F32, far : F32 }
+	ends = |p| { near: if (p.start <= 0.0) 0.0 else Theme.seg_r, far: if (p.last) Theme.bar_r else Theme.seg_r }
+
+	# A stack of parts in one box, base first, stack_gap of ground between
+	# parts, each part's corners by `ends`. Up stacks from the box's bottom,
+	# Right from its left edge.
 	stack : Rect, List(Part), [Up, Right] -> List(Shape)
 	stack = |b, parts, dir|
 		List.join(
 			List.map(
 				pieces(parts),
 				|p| {
-					far = if (p.last) Theme.bar_r else Theme.seg_r
-					near = Theme.seg_r
+					e = ends({ start: p.start, last: p.last })
 					match dir {
-						Up => shaped({ x: b.x, y: b.y + b.h - p.start - p.len, w: b.w, h: p.len }, { tl: far, tr: far, br: near, bl: near }, p.color)
-						Right => shaped({ x: b.x + p.start, y: b.y, w: p.len, h: b.h }, { tl: near, tr: far, br: far, bl: near }, p.color)
+						Up => shaped({ x: b.x, y: b.y + b.h - p.start - p.len, w: b.w, h: p.len }, { tl: e.far, tr: e.far, br: e.near, bl: e.near }, p.color)
+						Right => shaped({ x: b.x + p.start, y: b.y, w: p.len, h: b.h }, { tl: e.near, tr: e.far, br: e.far, bl: e.near }, p.color)
 					}
 				},
 			),
@@ -615,7 +680,6 @@ Marks :: [].{
 		"Draw.filled",
 		"Draw.stroke",
 		"Tris(",
-		"FadeV(",
 	]
 
 	# the source with every comment line dropped
@@ -677,25 +741,44 @@ same = |a, b| near(a.x, b.x) and near(a.y, b.y) and near(a.w, b.w) and near(a.h,
 holds : List(Labels.Pt), Labels.Pt -> Bool
 holds = |pts, p| List.any(pts, |q| near(q.x, p.x) and near(q.y, p.y))
 
-# a bar growing up is a cap bar_r tall at its value end, rounded, over a
-# body fading from its colour to the colour mixed with the panel at the
-# baseline; one growing down is the same, mirrored; every triangle is
-# wound the way the window fills
+# A bar is one outline cut into bands: every edge two bands share is at
+# exactly one height, the first band starts at the bar's top and the last
+# ends at its bottom, and the bands' area is the outline's, so nothing
+# between the body and the rounded end overlaps or leaves a gap. The
+# value end is rounded and the baseline square, and the colour runs from
+# full at the value end to mixed with the panel at the baseline. Held for
+# both directions, at whole and fractional positions and heights, and for
+# a bar shorter than its radius.
 expect {
 	c = Theme.ctl_c
 	low = Marks.mix(c, Theme.panel, Theme.base_mix)
-	up = Marks.bar({ x: 10.0, y: 20.0, w: 20.0, h: 50.0 }, c, Up)
-	down = Marks.bar({ x: 10.0, y: 20.0, w: 20.0, h: 50.0 }, c, Down)
-	match (up, down) {
-		([Tris(cap), FadeV(body)], [FadeV(body2), Tris(cap2)]) =>
-			same(Marks.bounds(Tris(cap)), { x: 10.0, y: 20.0, w: 20.0, h: 4.0 })
-				and same(body.box, { x: 10.0, y: 24.0, w: 20.0, h: 46.0 }) and body.top == c and body.bottom == low
-				and same(body2.box, { x: 10.0, y: 20.0, w: 20.0, h: 46.0 }) and body2.top == low and body2.bottom == c
-				and same(Marks.bounds(Tris(cap2)), { x: 10.0, y: 66.0, w: 20.0, h: 4.0 })
-				and holds(cap.points, { x: 10.0, y: 24.0 }) and holds(cap.points, { x: 14.0, y: 20.0 }) and holds(cap.points, { x: 30.0, y: 24.0 })
-				and List.all(List.concat(up, down), Marks.wound)
-		_ => Bool.False
+	tiles = |b, dir| {
+		bands = Marks.bar(b, c, dir)
+		spans = List.map(
+			bands,
+			|s|
+				match s {
+					Tris(t) => { lo: List.fold(t.points, 1000000.0, |a, p| F32.min(a, p.y)), hi: List.fold(t.points, -1000000.0, |a, p| F32.max(a, p.y)), color: t.color }
+				},
+		)
+		r = F32.min(Theme.bar_r, F32.min(b.w / 2.0, b.h))
+		corners = if (dir == Up) { tl: r, tr: r, br: 0.0, bl: 0.0 } else { tl: 0.0, tr: 0.0, br: r, bl: r }
+		shape = Marks.outline(b, corners)
+		area = List.fold(bands, 0.0, |a, s| a + Marks.area_of(s))
+		first = (List.first(spans)) ?? { lo: 0.0, hi: 0.0, color: c }
+		last = (List.last(spans)) ?? { lo: 0.0, hi: 0.0, color: c }
+		value_end = if (dir == Up) first else last
+		base_end = if (dir == Up) last else first
+		List.len(bands) == Marks.band_count(b.h)
+			and List.all(List.map2(List.drop_last(spans, 1), List.drop_first(spans, 1), |a, n| a.hi == n.lo), |x| x)
+			and near(first.lo, b.y) and near(last.hi, b.y + b.h)
+			and (area - Marks.poly_area(shape)).abs() < 0.0001 * Marks.poly_area(shape)
+			and List.all(bands, Marks.wound)
+			and value_end.color == Marks.blend(c, low, 0.5 / U64.to_f32(List.len(bands))) and base_end.color == Marks.blend(c, low, 1.0 - 0.5 / U64.to_f32(List.len(bands)))
+			and (if (dir == Up) holds(shape, { x: b.x, y: b.y + r }) and holds(shape, { x: b.x + r, y: b.y }) and holds(shape, { x: b.x, y: b.y + b.h }) else holds(shape, { x: b.x, y: b.y + b.h - r }) and holds(shape, { x: b.x + r, y: b.y + b.h }) and holds(shape, { x: b.x, y: b.y }))
 	}
+	boxes = [{ x: 10.0, y: 20.0, w: 20.0, h: 50.0 }, { x: 10.25, y: 20.3, w: 20.5, h: 47.37 }, { x: 3.5, y: 101.7, w: 31.3, h: 13.9 }, { x: 0.0, y: 0.0, w: 20.0, h: 2.6 }]
+	List.all(boxes, |b| tiles(b, Up) and tiles(b, Down))
 }
 
 # a bar shorter than its radius is all cap, rounded to its height, and an
@@ -724,12 +807,11 @@ expect {
 	b = { x: 0.0, y: 0.0, w: 10.0, h: 60.0 }
 	parts = [{ len: 30.0, color: Theme.ctl_c }, { len: 20.0, color: Theme.tsb_c }, { len: 10.0, color: Theme.alarm_c }, { len: 0.0, color: Theme.gold_c }]
 	shapes = Marks.stack(b, parts, Up)
-	top = (List.last(shapes)) ?? FadeV({ box: b, top: Theme.ink, bottom: Theme.ink })
+	top = (List.last(shapes)) ?? Tris({ points: [], color: Theme.ink })
 	List.map(shapes, Marks.bounds) == [{ x: 0.0, y: 32.0, w: 10.0, h: 28.0 }, { x: 0.0, y: 12.0, w: 10.0, h: 18.0 }, { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }]
 		and (
 			match top {
 				Tris(t) => holds(t.points, { x: 0.0, y: 4.0 }) and holds(t.points, { x: 4.0, y: 0.0 }) and holds(t.points, { x: 0.0, y: 8.0 }) and holds(t.points, { x: 2.0, y: 10.0 })
-				_ => Bool.False
 			}
 		)
 		and List.map(Marks.pieces([{ len: 2.5, color: Theme.ink }, { len: 5.0, color: Theme.ink }]), |p| p.start) == [2.5]
@@ -841,3 +923,24 @@ expect Marks.findings("V", "c : Color.Rgba\nd = Color.with_alpha(Theme.sport_col
 
 # segments sharing their ends chain into one line; a gap starts another
 expect Marks.chain([{ x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 }, { x0: 1.0, y0: 1.0, x1: 2.0, y1: 0.0 }, { x0: 5.0, y0: 0.0, x1: 6.0, y1: 1.0 }]) == [[{ x: 0.0, y: 0.0 }, { x: 1.0, y: 1.0 }, { x: 2.0, y: 0.0 }], [{ x: 5.0, y: 0.0 }, { x: 6.0, y: 1.0 }]]
+
+# A stack's parts by position: the part on the baseline is square at its
+# near end, a part above a gap is seg_r there, the last part is bar_r at
+# its far end and every other part seg_r, with stack_gap of ground between
+# parts. These are logical units, the units every view lays out in; the
+# window's camera scales all of them by the one UI scale, so at every
+# scale the gap and the radii keep their proportion to the bar.
+expect {
+	parts = [{ len: 30.0, color: Theme.ctl_c }, { len: 20.0, color: Theme.tsb_c }, { len: 10.0, color: Theme.alarm_c }]
+	ps = Marks.pieces(parts)
+	gaps = List.map2(List.drop_last(ps, 1), List.drop_first(ps, 1), |a, b| b.start - (a.start + a.len))
+	bottom = (List.first(Marks.stack({ x: 0.0, y: 0.0, w: 10.0, h: 60.0 }, parts, Up))) ?? Tris({ points: [], color: Theme.ink })
+	List.map(ps, |p| Marks.ends({ start: p.start, last: p.last })) == [{ near: 0.0, far: 2.0 }, { near: 2.0, far: 2.0 }, { near: 2.0, far: 4.0 }]
+		and List.map(Marks.pieces([{ len: 10.0, color: Theme.ctl_c }]), |p| Marks.ends({ start: p.start, last: p.last })) == [{ near: 0.0, far: 4.0 }]
+		and gaps == [Theme.stack_gap, Theme.stack_gap] and Theme.stack_gap == 2.0 and Theme.seg_r == 2.0 and Theme.bar_r == 4.0
+		and (
+			match bottom {
+				Tris(t) => holds(t.points, { x: 0.0, y: 60.0 }) and holds(t.points, { x: 10.0, y: 60.0 })
+			}
+		)
+}
