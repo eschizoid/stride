@@ -746,6 +746,10 @@ app failing its checksum leaves the older command and app in place, install
 the latest over it and check that the command and the app are the
 latest's, replaced in place, that the athlete's directory is kept and that
 nothing installed carries the quarantine attribute or the Mark of the Web.
+The latest release they install is the newest one with its assets
+attached: a release is published minutes before its assets are, and CI
+runs on the release's own commit in between. A release whose run has
+finished without attaching an asset still fails the check.
 `install.sh` must also end with status 143 and leave nothing when a TERM
 arrives during a download. On windows they also check that a new terminal
 runs the command by name, that the update replaces the command and the

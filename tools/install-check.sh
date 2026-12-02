@@ -4,6 +4,7 @@
 #
 #   install-check.sh release <older tag>   the GitHub releases
 #   install-check.sh local <folder>        packages built from this checkout
+#   install-check.sh latest                which release the modes install as the latest
 #
 # `release` runs install.sh, under sh and under dash where it is installed,
 # cut off at every line and short of its last bytes, and checks that no cut
@@ -28,12 +29,17 @@
 # menu entry names the installed app, and that the athlete's directory and
 # the menu entry survive each update.
 #
+# The latest release is the newest one with every asset this check
+# downloads attached, and resolve_latest says when that is not GitHub's
+# latest release; `latest` prints it and stops.
+#
 # Every mode first runs the function install.sh reads the app question's
 # answer with, and checks that n and no in any case decline and anything
 # else accepts.
 #
-# Run from the repository root. The latest release and the older tag are
-# read from GitHub, so both modes need the network.
+# Run from the repository root. The releases are read from GitHub, and
+# release runs from its API with GH_TOKEN when it is set, so every mode
+# needs the network.
 set -euo pipefail
 
 [ -f install.sh ] || { echo "install-check: run from the repository root" >&2; exit 2; }
@@ -79,9 +85,84 @@ app_home() {
   if [ "$os" = macos ]; then echo "$1/Applications/Stride.app"; else echo "$1/.local/share/stride-app"; fi
 }
 
+repo_url="https://github.com/eschizoid/stride"
+
+# the assets of a release this check downloads
+cli="stride-cli-$os-$arch"
+need="SHA256SUMS.txt $cli"
+if [ "$has_app" = 1 ]; then
+  case "$os" in macos) need="$need stride-app-macos-$arch.zip" ;; linux) need="$need stride-app-linux-x86_64.tar.gz" ;; esac
+fi
+
 # the latest release's tag, as GitHub's redirect for releases/latest names it
 latest_tag() {
-  curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/eschizoid/stride/releases/latest | sed 's|.*/tag/||'
+  curl -fsSIL -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest" | sed 's|.*/tag/||'
+}
+
+# whether release $1 has every asset in $need attached
+has_assets() {
+  local f
+  for f in $need; do
+    curl -fsIL -o /dev/null "$repo_url/releases/download/$1/$f" 2>/dev/null || return 1
+  done
+}
+
+# a GitHub API response, read with GH_TOKEN when it is set
+api() {
+  if [ -n "${GH_TOKEN:-}" ]; then
+    curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$1"
+  else
+    curl -fsSL "$1"
+  fi
+}
+
+# whether a release-please run for commit $1 is queued or running
+release_run_pending() {
+  local q="https://api.github.com/repos/eschizoid/stride/actions/workflows/release-please.yml/runs?head_sha=$1&per_page=1" all finished
+  all="$(api "$q" | sed -n 's/^ *"total_count": *\([0-9]*\),*$/\1/p')"
+  finished="$(api "$q&status=completed" | sed -n 's/^ *"total_count": *\([0-9]*\),*$/\1/p')"
+  [ -n "$all" ] && [ -n "$finished" ] || { echo "::error::could not read the release runs for $1 from the GitHub API" >&2; exit 1; }
+  [ "$all" -gt "$finished" ]
+}
+
+# whether version $1 is newer than version $2
+newer() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# Sets $latest to the newest release with every asset in $need attached,
+# and $pinned to 1, with $why saying why, when the installs must name it
+# by STRIDE_VERSION rather than take install.sh's default. A release is
+# published as soon as its commit's release-please run starts it, and that
+# run attaches the assets minutes later, so for those minutes GitHub's
+# latest release has no files. A release lacking an asset is passed over
+# only while its commit's release run is still going; once that run has
+# finished, the missing asset fails the check. install.sh's default is
+# taken only when GitHub's latest release is $latest and cannot change
+# during the check, which it can while a release run for this very commit
+# is publishing a newer version.
+resolve_latest() {
+  local redirect version t
+  redirect="$(latest_tag)"
+  [ -n "$redirect" ] || { echo "::error::could not read GitHub's latest release" >&2; exit 1; }
+  version="v$(sed -n 's/^ *"\." *: *"\([^"]*\)".*$/\1/p' "$here/.release-please-manifest.json")"
+  [ "$version" != v ] || { echo "::error::.release-please-manifest.json names no version" >&2; exit 1; }
+  latest=""
+  for t in $(git ls-remote --tags --refs "$repo_url" 'v*' | sed 's|.*refs/tags/||' | sort -V -r | head -n 5); do
+    if has_assets "$t"; then latest="$t"; break; fi
+    release_run_pending "$(git ls-remote --tags "$repo_url" "refs/tags/$t" | tail -n 1 | cut -f1)" ||
+      { echo "::error::release $t lacks one of $need, and the release run for its commit has finished" >&2; exit 1; }
+  done
+  [ -n "$latest" ] || { echo "::error::none of the five newest release tags carries $need" >&2; exit 1; }
+  pinned=0; why=""
+  if [ "$redirect" != "$latest" ]; then
+    pinned=1; why="GitHub's latest release, $redirect, is still having its assets attached"
+  elif newer "$version" "$latest" && release_run_pending "$(git -C "$here" rev-parse HEAD)"; then
+    pinned=1; why="this checkout is $version, which its release run is publishing, so GitHub's latest release can move to it, with no assets yet, during the check"
+  fi
+  if [ "$pinned" = 1 ]; then
+    echo "::warning::install-check: $why; every install of the latest release names $latest by STRIDE_VERSION, so this run does not check install.sh's default"
+  fi
 }
 
 # every file under the paths given that carries macOS's quarantine
@@ -169,8 +250,8 @@ echo "install-check: install.sh reads n and no in any case as no, and any other 
 case "$mode" in
   release)
     older="${2:?an older release tag to update from}"
-    latest="$(latest_tag)"
-    [ -n "$latest" ] && [ "$latest" != "$older" ] || { echo "::error::the latest release is '$latest', which is no update over $older"; exit 1; }
+    resolve_latest
+    [ "$latest" != "$older" ] || { echo "::error::the latest release is '$latest', which is no update over $older"; exit 1; }
 
     # a download cut off anywhere installs nothing, while the whole file,
     # run the same way, installs, under each shell
@@ -184,7 +265,7 @@ case "$mode" in
           whole) cp install.sh "$work/cut.sh" ;;
           *) head -n "$cut" install.sh > "$work/cut.sh" ;;
         esac
-        (cd "$home" && env -u STRIDE_VERSION -u STRIDE_DOWNLOAD_BASE HOME="$home" XDG_DATA_HOME="" STRIDE_INSTALL_DIR="$home/bin" STRIDE_INSTALL_APP=0 "$s" "$work/cut.sh" </dev/null >/dev/null 2>&1) || true
+        (cd "$home" && env -u STRIDE_DOWNLOAD_BASE STRIDE_VERSION="$latest" HOME="$home" XDG_DATA_HOME="" STRIDE_INSTALL_DIR="$home/bin" STRIDE_INSTALL_APP=0 "$s" "$work/cut.sh" </dev/null >/dev/null 2>&1) || true
         if [ "$cut" = whole ]; then
           [ -x "$home/bin/stride" ] || { echo "::error::the whole install.sh, run under $s as each cut was, installed nothing"; exit 1; }
         else
@@ -195,10 +276,21 @@ case "$mode" in
     echo "install-check: install.sh cut at each of its $n lines, and short of its last bytes, installs nothing, and whole it installs, under $shells"
 
     # the latest release, STRIDE_INSTALL_APP unset and no terminal, under
-    # each shell: the command alone, and the install ends with its last line
+    # each shell: the command alone, and the install ends with its last
+    # line. These are the installs that take install.sh's default, and
+    # GitHub's latest release can move to a release still having its assets
+    # attached while they run, so a failed default install whose latest
+    # release has moved is resolved again and run once more
     for s in $shells; do
-      home="$work/fresh-$s"; mkdir -p "$home"
-      out="$(inst_sh="$s" run_install "$home" 2>&1)" || { printf '%s\n' "$out"; echo "::error::install.sh under $s failed with no terminal"; exit 1; }
+      home="$work/fresh-$s"
+      for try in 1 2; do
+        rm -rf "$home"; mkdir -p "$home"
+        pin=()
+        if [ "$pinned" = 1 ]; then pin=(STRIDE_VERSION="$latest"); fi
+        if out="$(inst_sh="$s" run_install "$home" ${pin[@]+"${pin[@]}"} 2>&1)"; then break; fi
+        if [ "$try" = 1 ] && [ "$pinned" = 0 ] && [ "$(latest_tag)" != "$latest" ]; then resolve_latest; continue; fi
+        printf '%s\n' "$out"; echo "::error::install.sh under $s failed with no terminal"; exit 1
+      done
       # its last line names `stride setup` by the path that runs it, since
       # the fake home's bin is not on this PATH, and it prints the line that
       # puts that folder there
@@ -217,7 +309,7 @@ case "$mode" in
     # installed
     home="$work/folder"; mkdir -p "$home/bin/stride"
     : > "$home/bin/stride/kept"
-    if out="$(run_install "$home" STRIDE_INSTALL_APP=1 2>&1)"; then
+    if out="$(run_install "$home" STRIDE_VERSION="$latest" STRIDE_INSTALL_APP=1 2>&1)"; then
       echo "::error::install.sh installed over the folder $home/bin/stride"; exit 1
     fi
     grep -q 'is not a file' <<<"$out" || { printf '%s\n' "$out"; echo "::error::install.sh did not say why it refused the folder"; exit 1; }
@@ -259,9 +351,8 @@ case "$mode" in
       # an app that fails its checksum stops the update before the command
       # is replaced, so the command and the app stay one release's
       mirror="$work/mirror"; mkdir -p "$mirror"
-      cli="stride-cli-$os-$arch"
       case "$os" in macos) pkg="stride-app-macos-$arch.zip" ;; linux) pkg="stride-app-linux-x86_64.tar.gz" ;; esac
-      for f in "$cli" "$pkg"; do curl -fsSL -o "$mirror/$f" "https://github.com/eschizoid/stride/releases/latest/download/$f"; done
+      for f in "$cli" "$pkg"; do curl -fsSL -o "$mirror/$f" "$repo_url/releases/download/$latest/$f"; done
       printf '%s  %s\n%s  %s\n' "$(hash_of "$mirror/$cli")" "$cli" "$(printf '0%.0s' $(seq 64))" "$pkg" > "$mirror/SHA256SUMS.txt"
       if out="$(run_install "$home" STRIDE_INSTALL_APP=1 STRIDE_DOWNLOAD_BASE="file://$mirror" 2>&1)"; then
         echo "::error::install.sh installed an app that failed its checksum"; exit 1
@@ -272,7 +363,7 @@ case "$mode" in
       [ -e "$(app_home "$home")/.from-the-older-install" ] || { echo "::error::an app that failed its checksum still replaced the older app"; exit 1; }
       echo "install-check: an app failing its checksum leaves the older command and app in place"
     fi
-    run_install "$home" STRIDE_INSTALL_APP=1
+    run_install "$home" STRIDE_VERSION="$latest" STRIDE_INSTALL_APP=1
     out="$("$home/bin/stride" --version)"
     [ "$out" = "stride ${latest#v}" ] || { echo "::error::the update left a command saying '$out', not stride ${latest#v}"; exit 1; }
     check_athlete_dir "$home"
@@ -289,7 +380,6 @@ case "$mode" in
   local)
     src="${2:?the folder holding the command and app package built from this checkout}"
     src="$(cd "$src" && pwd)"
-    cli="stride-cli-$os-$arch"
     [ -s "$src/$cli" ] || { echo "::error::$src holds no $cli"; exit 1; }
     case "$os" in
       macos) pkg="stride-app-macos-$arch.zip" ;;
@@ -300,9 +390,10 @@ case "$mode" in
     (cd "$src" && $sum "$cli" "$pkg" > SHA256SUMS.txt)
     want="$(hash_of "$src/$cli")"
 
+    resolve_latest
     home="$work/local"; mkdir -p "$home"
     plant_athlete_dir "$home"
-    run_install "$home" STRIDE_INSTALL_APP=1
+    run_install "$home" STRIDE_VERSION="$latest" STRIDE_INSTALL_APP=1
     : > "$(app_home "$home")/.from-the-older-install"
     for round in 1 2; do
       run_install "$home" STRIDE_INSTALL_APP=1 STRIDE_DOWNLOAD_BASE="file://$src"
@@ -322,8 +413,13 @@ case "$mode" in
     echo "install-check: this checkout's packages install over the latest release, and over themselves, in place"
     ;;
 
+  latest)
+    resolve_latest
+    if [ "$pinned" = 1 ]; then echo "install-check: the latest release is $latest, named by STRIDE_VERSION"; else echo "install-check: the latest release is $latest, install.sh's default"; fi
+    ;;
+
   *)
-    echo "usage: install-check.sh release <older tag> | local <folder>" >&2
+    echo "usage: install-check.sh release <older tag> | local <folder> | latest" >&2
     exit 2
     ;;
 esac
