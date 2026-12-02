@@ -294,7 +294,7 @@ reason `--json` and still answers in JSON).
 ### Weather
 
 Stride keeps a 16-day daily forecast from Open-Meteo for one place the athlete set (by
-name; see the last bullet). `stride plan --json` carries it as
+name, or in setup's place step; see the last bullet). `stride plan --json` carries it as
 `weather`, read from the database, so planning stays offline; `stride sync` refreshes it
 when it is over three hours old, and `stride weather --json` refreshes on the same rule
 and answers with it (`--refresh` fetches regardless). In both, the block is
@@ -639,7 +639,9 @@ and a rerun resumes at the first one not done (`steps` rows are `{step, done}`):
   Authorize; the browser lands on a localhost address that fails to load. Pass that whole
   address as `code=` (quote it for the shell); setup extracts the code and stores the
   tokens.
-- `timezone`: confirm `timezone_detected` with the athlete, then pass `timezone=<Area/City>`.
+- `timezone`: confirm `timezone_detected` with the athlete, then pass `timezone=<Area/City>`. Bare
+  `stride setup` then offers the weather place; under `--json` set it with
+  `stride weather place <name> --json` once the athlete names their town.
 - `activities`: call `stride setup --json` with no value; it fetches the activity list,
   a few reads, so the zones can be proposed from it.
 - `zones`: `max_hr_proposed` is the maximum heart rate the list supports, the second-highest

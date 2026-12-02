@@ -1441,12 +1441,27 @@ run_weather! = || {
 	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
 	check!("...and in one line for a human", Str.contains(human!(dead, "doctor"), "  weather: Chicago, Illinois, United States, 16 days stored, fetched"))?
 
+	# ── setup offers the place after the timezone ──
+	shome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	sdb = "${shome}/.stride/db.sqlite"
+	_ = sync_stride!(bin, shome, base, ["init"])
+	_ = sql!(sdb, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','134'),('hr_z2_max','141'),('hr_z3_max','149'),('hr_z4_max','156');")
+	walked = sh!("printf 'America/Chicago\\nChicago\\n' | HOME='${shome}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
+	check!("human setup asks for the weather place after the timezone and stores the first match", Str.contains(walked, "Weather place: Chicago, Illinois, United States (41.85, -87.65). Location data based on GeoNames.") and Str.trim(sql!(sdb, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago, Illinois, United States")?
+	_ = sh!("rm -rf '${shome}'")
+	shome2 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	_ = sync_stride!(bin, shome2, base, ["init"])
+	_ = sql!("${shome2}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','134'),('hr_z2_max','141'),('hr_z3_max','149'),('hr_z4_max','156');")
+	skipped = sh!("printf 'America/Chicago\\n\\n' | HOME='${shome2}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
+	check!("...and Enter skips it, the walk carrying on", Str.contains(skipped, "No weather place set; `stride weather place <name>` sets one any time.") and Str.trim(sql!("${shome2}/.stride/db.sqlite", "SELECT COUNT(*) FROM config WHERE key LIKE 'weather_%';")) == "0" and Str.contains(skipped, "everything analyzed"))?
+	_ = sh!("rm -rf '${shome2}'")
+
 	_ = sh!("rm -rf '${home}'")
 	_ = sh!("rm -f '${reqlog}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(84)?
+	checks_ran_exactly!(86)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

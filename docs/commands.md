@@ -53,7 +53,7 @@ The 16-day daily forecast for your weather place from [Open-Meteo](https://open-
 
 ### `stride weather place <name> [--pick N]`
 
-Looks a town up by name through Open-Meteo's geocoding, lists up to five matches with their region and country, and stores the first (or the one `--pick N` names) as `weather_lat`, `weather_lon` and `weather_place`, the coordinates rounded to two decimals, about 1.1 km. Nothing is fetched until the next `stride sync` or `stride weather`. A name with no match, a pick past the matches or a failed search stores nothing and exits 1. Location data based on GeoNames.
+Looks a town up by name through Open-Meteo's geocoding, lists up to five matches with their region and country, and stores the first (or the one `--pick N` names) as `weather_lat`, `weather_lon` and `weather_place`, the coordinates rounded to two decimals, about 1.1 km. Nothing is fetched until the next `stride sync` or `stride weather`. A name with no match, a pick past the matches or a failed search stores nothing and exits 1. Location data based on GeoNames. `stride setup` offers this step after the timezone, and Enter skips it.
 
 ### `stride rate <activity_id|latest> <1-10>`
 
