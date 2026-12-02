@@ -309,7 +309,9 @@ These are measured toolchain behaviors, not style opinions.
   literal written where `Draw.Vector2` (roc-ray's `Math.Vec2`) or `Draw.Rect` is
   expected becomes one, but a value whose annotation says `{ x : F32, y : F32 }` stays
   a plain record and fails with TYPE MISMATCH when handed to a draw call. Annotate
-  points and rectangles that reach roc-ray with its types (`Geo.Pt` is `Math.Vec2`).
+  points and rectangles that reach roc-ray with its types (`Geo.Pt`, `Labels.Pt` and
+  `Marks.Pt` are `Math.Vec2`); a module that draws through Marks uses `Marks.Pt`,
+  since the marks guard refuses any `Draw` type there but `Draw.Frame`.
 
 ### Performance
 

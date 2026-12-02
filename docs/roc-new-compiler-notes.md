@@ -34,9 +34,10 @@ fixes it.
 nominal. A record literal written where one is expected becomes one, but a value
 whose annotation says `{ x : F32, y : F32 }` stays a plain record and fails with
 `type mismatch` when it reaches a draw call. `Geo.Pt` and `Labels.Pt` are
-`Math.Vec2`, so the shared marks' `Marks.Pt` is too, and the window's helpers
-that hand points or rectangles to roc-ray (the board's `proj_line`, the map's
-`cut` and `clip_px`) are annotated with roc-ray's types.
+`Math.Vec2`, so the shared marks' `Marks.Pt` is too. The window's helpers that
+hand points or rectangles on are annotated with those types: the board's
+`proj_line` with `Marks.Pt`, since a module that draws through Marks names no
+`Draw` type but `Draw.Frame`, and the map's `cut` and `clip_px` with `Draw.Rect`.
 
 The toolchain traps AGENTS.md lists were measured again on 0.1.0: float `==`
 compiles and compares exactly; `if False` raises a warning, which still fails
