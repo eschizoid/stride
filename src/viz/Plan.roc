@@ -22,7 +22,7 @@ Plan :: [].{
 		if (typ == "threshold") Theme.tsb_c
 		else if (typ == "vo2") Theme.atl_c
 		else if (typ == "endurance") Theme.ctl_c
-		else if (typ == "strength") (Color.from_hex_rgb(0xd8c27a))
+		else if (typ == "strength") (Theme.strength_c)
 		else Theme.ink_faint
 
 	# What became of one planned day. A skipped session that names a

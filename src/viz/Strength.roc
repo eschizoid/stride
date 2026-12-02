@@ -5,6 +5,7 @@ import Career
 import Chrome
 import Db
 import Labels
+import Marks
 import Scene
 import Scroll
 import Theme
@@ -134,14 +135,27 @@ Strength :: [].{
 	left_w = |win_w| win_w * 0.55
 
 	strength_c : Color.Rgba
-	strength_c = Color.from_hex_rgb(0xd8c27a)
+	strength_c = Theme.strength_c
 
-	dashed! : Draw.Frame, { x : F32, y : F32 }, { x : F32, y : F32 }, Color.Rgba => {}
-	dashed! = |frame, a, b, c|
-		List.for_each!(
-			[0.0, 0.2, 0.4, 0.6, 0.8],
-			|t|
-				frame.line!({ start: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, end: { x: a.x + (b.x - a.x) * (t + 0.1), y: a.y + (b.y - a.y) * (t + 0.1) }, stroke: Draw.stroke(c, 2) }),
+	# The tonnage joins, as runs of one kind each: a join between two
+	# measured months is Solid, one into the month in progress is Running,
+	# any other is Thin. A run shares its end point with the next.
+	Join : [Solid, Running, Thin]
+
+	join_runs : List(Db.TonMonth), (U64, F64 -> Labels.Pt) -> List({ kind : Join, pts : List(Labels.Pt) })
+	join_runs = |ms, at|
+		List.fold(
+			List.map_with_index(List.drop_first(ms, 1), |m, i| { m, i }),
+			[],
+			|runs, e| {
+				prev = (List.get(ms, e.i)) ?? e.m
+				kind = if (e.m.partial) Running else if (measured(prev) and measured(e.m)) Solid else Thin
+				b = at(e.i + 1, e.m.kg)
+				match List.last(runs) {
+					Ok(r) => if (r.kind == kind) List.append(List.drop_last(runs, 1), { kind, pts: List.append(r.pts, b) }) else List.append(runs, { kind, pts: [at(e.i, prev.kg), b] })
+					Err(_) => [{ kind, pts: [at(e.i, prev.kg), b] }]
+				}
+			},
 		)
 
 	title_text : Str
@@ -169,10 +183,10 @@ Strength :: [].{
 
 	# a lift row's sparkline, last dot included, and its direction mark
 	spark_box : F32 -> Labels.Rect
-	spark_box = |y| { x: 206.0, y: y - 1.5, w: 122.5, h: 19.0 }
+	spark_box = |y| { x: 205.0, y: y - 3.0, w: 125.0, h: 22.0 }
 
 	arrow_box : F32 -> Labels.Rect
-	arrow_box = |y| { x: 335.0, y: y + 3.0, w: 12.0, h: 9.0 }
+	arrow_box = |y| { x: 335.0, y: y + 2.0, w: 12.0, h: 11.0 }
 
 	# the right column: the latest session, then the weeks, then tonnage
 	right_x : F32 -> F32
@@ -342,7 +356,7 @@ Strength :: [].{
 				[txt("no lift trained on two days with its weight logged yet", 13.0, 36.0, lift_top, ink_muted)]
 			} else {
 				List.concat(
-					List.join(List.map(s.rows, |r| [txt((List.first(Wrap.fit(r.l.exercise, 22, 1))).ok_or(r.l.exercise), 12.0, 36.0, r.y, Color.white), txt(lift_values(units, r.l.points), 12.0, 354.0, r.y, ink_muted)])),
+					List.join(List.map(s.rows, |r| [txt((List.first(Wrap.fit(r.l.exercise, 22, 1))).ok_or(r.l.exercise), 12.0, 36.0, r.y, Theme.ink), txt(lift_values(units, r.l.points), 12.0, 354.0, r.y, ink_muted)])),
 					Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(sv.lifts), panel),
 				)
 			}
@@ -357,7 +371,7 @@ Strength :: [].{
 				head = if (List.is_empty(sv.last.log.rows)) "last session - ${sv.last.day}" else "last logged session - ${sv.last.day}"
 				note = unlogged_note(sv.unlogged)
 				List.join([
-					[txt(head, 13.0, rx, lift_top, Color.white), txt((List.first(Wrap.fit(sv.last.name, 46, 1))).ok_or(""), 12.0, rx, lift_top + 18.0, ink_faint)],
+					[txt(head, 13.0, rx, lift_top, Theme.ink), txt((List.first(Wrap.fit(sv.last.name, 46, 1))).ok_or(""), 12.0, rx, lift_top + 18.0, ink_faint)],
 					if (note == "") [] else [txt((List.first(Wrap.fit(note, 46, 1))).ok_or(""), 11.0, rx, lift_top + 34.0, ink_faint)],
 					List.map(sl.rows, |r| txt(r.s, 12.0, rx, r.y, ink_muted)),
 					if (sl.hint == "") [] else [Scene.fixed(measure, Scene.data(sl.hint, 10.0, ink_faint), { x: rx, y: sl.at.bottom + 2.0, align: Left }, panel)],
@@ -404,119 +418,116 @@ Strength :: [].{
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
 			if (List.is_empty(model.strength.weeks)) [] else [{ key: "the weeks chart", box: { x: rx, y: bars_top(sl.weeks_top), w: rw, h: bars_h + 1.0 } }],
-			if (List.is_empty(model.strength.tonnage) or !(ton.drawn)) [] else [{ key: "the tonnage chart", box: { x: rx - 3.5, y: ton.top - 3.5, w: rw + 7.0, h: ton.bottom - ton.top + 7.0 } }],
+			if (List.is_empty(model.strength.tonnage) or !(ton.drawn)) [] else [{ key: "the tonnage chart", box: { x: rx - Theme.dot_r, y: ton.top - Theme.dot_r, w: rw + 2.0 * Theme.dot_r, h: ton.bottom - ton.top + 2.0 * Theme.dot_r } }],
 		])
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		win_w = model.win.w
 		sv = model.strength
-		ink_muted = Theme.ink_muted
-		ink_faint = Theme.ink_faint
 		s = shown_lifts(model)
-		List.for_each!(
-			s.rows,
-			|r| {
-				y = r.y
-				# sparkline
-				sx = 206.0
-				sw = 120.0
-				kgs = List.map(r.l.points, |p| p.kg)
-				lo = List.fold(kgs, 1000000.0, |a, k| F64.min(a, k))
-				hi = List.fold(kgs, 0.0, |a, k| F64.max(a, k))
-				n = List.len(kgs)
-				px = |i| sx + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
-				py = |k| y + 15.0 - f32((k - lo) / spark_span(lo, hi)) * 14.0
-				List.for_each!(
-					List.map_with_index(List.drop_first(kgs, 1), |k, i| { k, i }),
-					|e| {
-						prev = (List.get(kgs, e.i)).ok_or(e.k)
-						frame.line!({ start: { x: px(e.i), y: py(prev) }, end: { x: px(e.i + 1), y: py(e.k) }, stroke: Draw.stroke(Color.with_alpha(Theme.ctl_c, 200), 1.5) })
-					},
-				)
-				frame.circle!({ center: { x: px(n - 1), y: py((List.last(kgs)).ok_or(0.0)) }, radius: 2.5, style: Draw.filled(Theme.ctl_c) })
-				# direction mark
-				ax = 336.0
-				match direction(r.l.points) {
-					Up => {
-						frame.line!({ start: { x: ax, y: y + 11.0 }, end: { x: ax + 5.0, y: y + 4.0 }, stroke: Draw.stroke(Theme.tsb_c, 2) })
-						frame.line!({ start: { x: ax + 5.0, y: y + 4.0 }, end: { x: ax + 10.0, y: y + 11.0 }, stroke: Draw.stroke(Theme.tsb_c, 2) })
-					}
-					Down => {
-						frame.line!({ start: { x: ax, y: y + 4.0 }, end: { x: ax + 5.0, y: y + 11.0 }, stroke: Draw.stroke(Theme.alarm_c, 2) })
-						frame.line!({ start: { x: ax + 5.0, y: y + 11.0 }, end: { x: ax + 10.0, y: y + 4.0 }, stroke: Draw.stroke(Theme.alarm_c, 2) })
-					}
-					Flat => frame.line!({ start: { x: ax, y: y + 8.0 }, end: { x: ax + 10.0, y: y + 8.0 }, stroke: Draw.stroke(ink_muted, 2) })
-				}
-			},
-		)
+		sl = shown_last(model)
+		Marks.draw!(frame, shapes(model))
 		if !(List.is_empty(sv.lifts)) {
 			Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(sv.lifts))
 		}
+		Scroll.draw!(frame, sl.at, sl.off, sl.n_shown, sl.total)
+		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
+		Ok({})
+	}
+
+	# the marks under the text: each shown lift's sparkline, its newest
+	# point and its direction; the weeks as stacks, sessions with sets at
+	# the base, the running week faded; and the tonnage, measured months
+	# joined by a line, a thin month a hollow point, the month in progress
+	# joined dashed
+	shapes : Ui.Model -> List(Marks.Shape)
+	shapes = |model| {
+		win_w = model.win.w
+		sv = model.strength
+		s = shown_lifts(model)
+		lifts = List.join(
+			List.map(
+				s.rows,
+				|r| {
+					y = r.y
+					sx = 206.0
+					sw = 120.0
+					kgs = List.map(r.l.points, |p| p.kg)
+					lo = List.fold(kgs, 1000000.0, |a, k| F64.min(a, k))
+					hi = List.fold(kgs, 0.0, |a, k| F64.max(a, k))
+					n = List.len(kgs)
+					px = |i| sx + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
+					py = |k| y + 15.0 - f32((k - lo) / spark_span(lo, hi)) * 14.0
+					List.join([
+						Marks.line(List.map_with_index(kgs, |k, i| { x: px(i), y: py(k) }), Theme.ctl_c),
+						Marks.dot({ x: px(n - 1), y: py((List.last(kgs)).ok_or(0.0)) }, Data, Theme.ctl_c),
+						Marks.trend(
+							336.0,
+							y,
+							direction(r.l.points),
+							match direction(r.l.points) {
+								Up => Theme.tsb_c
+								Down => Theme.alarm_c
+								Flat => Theme.ink_muted
+							},
+						),
+					])
+				},
+			),
+		)
 		rx = right_x(win_w)
 		rw = right_w(win_w)
 		sl = shown_last(model)
-		Scroll.draw!(frame, sl.at, sl.off, sl.n_shown, sl.total)
 		n_w = List.len(sv.weeks)
-		if n_w > 0 and !(bare(model)) {
-			gap = 4.0
-			bw = (rw - gap * U64.to_f32(n_w - 1)) / U64.to_f32(n_w)
-			top_n = List.fold(sv.weeks, 3, |a, w| I64.max(a, w.total))
-			unit_h = bars_h / I64.to_f32(top_n)
-			List.for_each!(
-				List.map_with_index(sv.weeks, |w, i| { w, i }),
-				|x| {
-					bx = rx + U64.to_f32(x.i) * (bw + gap)
-					a = if (x.i == n_w - 1) 110 else 255
-					with_h = I64.to_f32(x.w.with_sets) * unit_h
-					without_h = I64.to_f32(x.w.total - x.w.with_sets) * unit_h
-					base = bars_top(sl.weeks_top) + bars_h
-					frame.rectangle!({ x: bx, y: base - with_h, width: bw, height: with_h, style: Draw.filled(Color.with_alpha(strength_c, a)) })
-					frame.rectangle!({ x: bx, y: base - with_h - without_h, width: bw, height: without_h, style: Draw.filled(Color.with_alpha(ink_faint, a)) })
-					frame.rectangle!({ x: bx, y: base, width: bw, height: 1.0, style: Draw.filled(Color.with_alpha(ink_faint, 120)) })
-				},
-			)
-		}
-		# tonnage: complete measured months joined by a line, a thin month as a
-		# hollow point, the month in progress joined dashed and muted
+		weeks =
+			if n_w > 0 and !(bare(model)) {
+				gap = 4.0
+				bw = (rw - gap * U64.to_f32(n_w - 1)) / U64.to_f32(n_w)
+				top_n = List.fold(sv.weeks, 3, |a, w| I64.max(a, w.total))
+				unit_h = bars_h / I64.to_f32(top_n)
+				base = bars_top(sl.weeks_top) + bars_h
+				List.concat(
+					List.join(
+						List.map_with_index(
+							sv.weeks,
+							|w, i| {
+								a = if (i == n_w - 1) Theme.a_running else Theme.a_mark
+								with_h = I64.to_f32(w.with_sets) * unit_h
+								without_h = I64.to_f32(w.total - w.with_sets) * unit_h
+								Marks.stack({ x: rx + U64.to_f32(i) * (bw + gap), y: base - with_h - without_h, w: bw, h: with_h + without_h }, [{ len: with_h, color: Color.with_alpha(strength_c, a) }, { len: without_h, color: Color.with_alpha(Theme.ink_faint, a) }], Up)
+							},
+						),
+					),
+					Marks.baseline(rx, rx + rw, base),
+				)
+			} else {
+				[]
+			}
 		ms = sv.tonnage
 		n_m = List.len(ms)
 		ton = ton_span(model.win.h, sl.weeks_top)
-		if n_m > 0 and ton.drawn and !(bare(model)) {
-			hi = List.fold(ms, 1.0, |a, m| F64.max(a, m.kg))
-			mx = |i| rx + (if (n_m <= 1) (rw / 2.0) else U64.to_f32(i) * rw / U64.to_f32(n_m - 1))
-			my = |kg| ton.bottom - f32(kg / hi) * (ton.bottom - ton.top)
-			List.for_each!(
-				List.map_with_index(List.drop_first(ms, 1), |m, i| { m, i }),
-				|e| {
-					prev = (List.get(ms, e.i)).ok_or(e.m)
-					a = { x: mx(e.i), y: my(prev.kg) }
-					b = { x: mx(e.i + 1), y: my(e.m.kg) }
-					if e.m.partial {
-						dashed!(frame, a, b, Color.with_alpha(ink_muted, 160))
-					} else if measured(prev) and measured(e.m) {
-						frame.line!({ start: a, end: b, stroke: Draw.stroke(Color.with_alpha(strength_c, 220), 2) })
-					} else {
-						dashed!(frame, a, b, Color.with_alpha(ink_faint, 140))
-					}
-				},
-			)
-			List.for_each!(
-				List.map_with_index(ms, |m, i| { m, i }),
-				|x| {
-					c = { x: mx(x.i), y: my(x.m.kg) }
-					if x.m.partial or !(measured(x.m)) {
-						frame.circle!({ center: c, radius: 3.5, style: Draw.filled(Color.with_alpha(ink_faint, 200)) })
-						frame.circle!({ center: c, radius: 2.0, style: Draw.filled(Theme.panel) })
-					} else {
-						frame.circle!({ center: c, radius: 3.0, style: Draw.filled(strength_c) })
-					}
-				},
-			)
-		}
-		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
-		Ok({})
+		tonnage =
+			if n_m > 0 and ton.drawn and !(bare(model)) {
+				hi = List.fold(ms, 1.0, |a, m| F64.max(a, m.kg))
+				at = |i, kg| { x: rx + (if (n_m <= 1) (rw / 2.0) else U64.to_f32(i) * rw / U64.to_f32(n_m - 1)), y: ton.bottom - f32(kg / hi) * (ton.bottom - ton.top) }
+				joins = List.join(
+					List.map(
+						join_runs(ms, at),
+						|run|
+							match run.kind {
+								Solid => Marks.line(run.pts, strength_c)
+								Running => Marks.dashed(run.pts, Theme.ink_muted)
+								Thin => Marks.dashed(run.pts, Theme.ink_faint)
+							},
+					),
+				)
+				points = List.join(List.map_with_index(ms, |m, i| if (m.partial or !(measured(m))) Marks.hollow(at(i, m.kg), Theme.ink_faint) else Marks.dot(at(i, m.kg), Data, strength_c)))
+				List.concat(joins, points)
+			} else {
+				[]
+			}
+		List.join([lifts, weeks, tonnage])
 	}
 }
 
