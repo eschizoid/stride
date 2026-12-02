@@ -7,6 +7,7 @@ import core.Units
 import Chrome
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -359,7 +360,7 @@ Trace :: [].{
 					}
 				List.concat(
 					[
-						fix(Scene.data(sel.name, 13.0, Color.white), right, 70.0, Right),
+						fix(Scene.data(sel.name, 13.0, Theme.ink), right, 70.0, Right),
 						fix(Scene.data("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted), right, 90.0, Right),
 					],
 					ghost,
@@ -464,9 +465,18 @@ Trace :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		measure = Scene.measure_of(model)
-		ink_faint = Theme.ink_faint
-		if !(List.is_empty(model.trace)) {
+		Marks.draw!(frame, shapes(model))
+		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
+		Ok({})
+	}
+
+	# the marks under the text: the session's blocks, the grid, the ghost
+	# and the live trace, each line clipped to the plot
+	shapes : Ui.Model -> List(Marks.Shape)
+	shapes = |model|
+		if List.is_empty(model.trace) {
+			[]
+		} else {
 			g = geom(model)
 			x_min = g.left
 			x_max = g.left + g.pw
@@ -478,49 +488,37 @@ Trace :: [].{
 			sx = |sec| cam(model, g, sec / total_s)
 			tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
 			ty = |w| y_at(g, w)
-			# clip a segment to the plot: fully outside skips, a straddler keeps
-			# its interpolated portion - ends clamp instead of vanishing
-			clip_seg! = |x0, y0, x1, y1, stk| {
-				if (x1 <= x_min or x0 >= x_max or x1 <= x0) {} else {
-					t0 = if (x0 < x_min) ((x_min - x0) / (x1 - x0)) else 0.0
-					t1 = if (x1 > x_max) ((x_max - x0) / (x1 - x0)) else 1.0
-					frame.line!({ start: { x: x0 + (x1 - x0) * t0, y: y0 + (y1 - y0) * t0 }, end: { x: x0 + (x1 - x0) * t1, y: y0 + (y1 - y0) * t1 }, stroke: stk })
-				}
-			}
-			List.for_each!(
-				model.segs,
-				|sg| {
-					col = if (sg.kind == "work") (Color.with_alpha(Theme.tsb_c, 52)) else if (sg.kind == "recovery") (Color.with_alpha(ink_faint, 36)) else Color.with_alpha(ink_faint, 18)
-					# blocks clamp to the plot edges; one fully outside draws nothing
-					x0 = F32.max(x_min, sx(I64.to_f32(sg.start_s)))
-					x1 = F32.min(x_max, sx(I64.to_f32(sg.start_s + sg.dur_s)))
-					if x1 > x0 {
-						frame.rectangle!({ x: x0, y: g.top, width: F32.max(x1 - x0, 1.0), height: g.ph, style: Draw.filled(col) })
-					}
-				},
+			blocks = List.join(
+				List.map(
+					model.segs,
+					|sg| {
+						col = if (sg.kind == "work") (Color.with_alpha(Theme.tsb_c, Theme.a_work)) else if (sg.kind == "recovery") (Color.with_alpha(Theme.ink_faint, Theme.a_rest)) else Color.with_alpha(Theme.ink_faint, Theme.a_block)
+						# blocks clamp to the plot edges; one fully outside draws nothing
+						x0 = F32.max(x_min, sx(I64.to_f32(sg.start_s)))
+						x1 = F32.min(x_max, sx(I64.to_f32(sg.start_s + sg.dur_s)))
+						if (x1 > x0) Marks.shade({ x: x0, y: g.top, w: F32.max(x1 - x0, 1.0), h: g.ph }, col) else []
+					},
+				),
 			)
-			List.for_each!(y_grid(model, g), |gr| frame.line!({ start: { x: x_min, y: ty(gr.v) }, end: { x: x_max, y: ty(gr.v) }, stroke: Draw.stroke(Color.with_alpha(ink_faint, 36), 1) }))
-			List.for_each!(x_grid(model, g), |gx| frame.line!({ start: { x: gx.x, y: g.top }, end: { x: gx.x, y: g.top + g.ph }, stroke: Draw.stroke(Color.with_alpha(ink_faint, 28), 1) }))
-			# pairing the samples with their own tail expresses "each sample
-			# and its successor" without index arithmetic. The ghost rides the
-			# SAME seconds-per-pixel as the live trace, so a shorter session
-			# honestly ends early instead of stretching to fit, and a longer
-			# one stops at the edge: segments starting past the live duration
-			# are skipped, the one straddling it keeps its clamped end.
-			_ = if List.len(model.ghost) > 1 {
-				gn = List.len(model.ghost) - 1
-				gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
-				gsegs = List.map2(model.ghost, List.take_last(model.ghost, gn), |a, b| { a, b })
-				List.for_each!(List.map_with_index(gsegs, |pr, i| { pr, i }), |x|
-					clip_seg!(gx(x.i), ty(x.pr.a), gx(x.i + 1), ty(x.pr.b), Draw.stroke(Color.with_alpha(Theme.atl_c, 120), 1.0)))
-			}
-			segs2 = List.map2(model.trace, List.take_last(model.trace, List.len(model.trace) - 1), |a, b| { a, b })
-			List.for_each!(List.map_with_index(segs2, |pr, i| { pr, i }), |x|
-				clip_seg!(tx(x.i), ty(x.pr.a), tx(x.i + 1), ty(x.pr.b), Draw.stroke(Theme.ctl_c, 1.0)))
+			grid = List.concat(
+				List.join(List.map(y_grid(model, g), |gr| Marks.grid_h(x_min, x_max, ty(gr.v)))),
+				List.join(List.map(x_grid(model, g), |gx| Marks.grid_v(gx.x, g.top, g.top + g.ph))),
+			)
+			# The ghost rides the SAME seconds-per-pixel as the live trace, so
+			# a shorter session honestly ends early instead of stretching to
+			# fit, and a longer one stops at the edge: the part past the plot
+			# is clipped away.
+			ghost =
+				if List.len(model.ghost) > 1 {
+					gn = List.len(model.ghost) - 1
+					gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
+					Marks.line(Marks.clip_x(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max), Color.with_alpha(Theme.atl_c, Theme.a_ghost))
+				} else {
+					[]
+				}
+			live = Marks.line(Marks.clip_x(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), Theme.ctl_c)
+			List.join([blocks, grid, ghost, live])
 		}
-		Scene.draw!(frame, model, scene(model, measure))
-		Ok({})
-	}
 }
 
 # the family gate matches the engine's: WeightTraining and Workout hold sets;

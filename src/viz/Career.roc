@@ -8,6 +8,7 @@ import Chrome
 import Db
 import Hud
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -614,9 +615,9 @@ Career :: [].{
 	legend_keys = |g| {
 		fam = g.cur.fam
 		List.join([
-			[{ label: "monthly load, every sport", fill: Color.with_alpha(Theme.ctl_c, 90), base: Color.with_alpha(Theme.ctl_c, 90), split: Bool.False }],
-			if (fam == "") [] else [{ label: page_word(g.cur), fill: Color.with_alpha(Theme.sport_color(fam), 210), base: Color.with_alpha(Theme.sport_color(fam), 210), split: Bool.False }],
-			if (List.any(g.months, |m| m.partial)) [{ label: "month in progress", fill: Color.with_alpha(Theme.ctl_c, 50), base: if (fam == "") Color.with_alpha(Theme.ctl_c, 50) else Color.with_alpha(Theme.sport_color(fam), 120), split: Bool.True }] else [],
+			[{ label: "monthly load, every sport", fill: Color.with_alpha(Theme.ctl_c, Theme.a_ground), base: Color.with_alpha(Theme.ctl_c, Theme.a_ground), split: Bool.False }],
+			if (fam == "") [] else [{ label: page_word(g.cur), fill: Color.with_alpha(Theme.sport_color(fam), Theme.a_mark), base: Color.with_alpha(Theme.sport_color(fam), Theme.a_mark), split: Bool.False }],
+			if (List.any(g.months, |m| m.partial)) [{ label: "month in progress", fill: Color.with_alpha(Theme.ctl_c, Theme.a_ground_running), base: if (fam == "") Color.with_alpha(Theme.ctl_c, Theme.a_ground_running) else Color.with_alpha(Theme.sport_color(fam), Theme.a_running), split: Bool.True }] else [],
 		])
 	}
 
@@ -636,198 +637,21 @@ Career :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		win_w = model.win.w
-		ink_faint = Theme.ink_faint
 		measure = Scene.measure_of(model)
-		List.for_each!(
-			kind_chips(model),
-			|kc| {
-				hov = model.mouse_x >= kc.x and model.mouse_x <= kc.x + kind_chip_w and model.mouse_y >= kind_chip_top and model.mouse_y <= kind_chip_bottom
-				style = if (kc.on) (Draw.filled(Color.with_alpha(Theme.tsb_c, 60))) else if (hov) (Draw.filled(Color.with_alpha(Color.white, 18))) else Draw.filled(Theme.card)
-				frame.rounded_rectangle!({ x: kc.x, y: kind_chip_top, width: kind_chip_w, height: kind_chip_bottom - kind_chip_top, radius: 6.0, segments: 6, style })
-			},
-		)
-		# ── the character sheet: level and streak, earned by the same
-		# career the chart below tells. The XP bar eases in with the sweep.
-		hours = Hud.total_hours(model.career_sports)
+		Marks.draw!(frame, sheet_shapes(model, measure))
 		shown = sheet(model, measure)
-		if shown.level {
-			lb = level_box(win_w)
-			frame.rounded_rectangle!({ x: lb.x, y: lb.y, width: lb.w, height: lb.h, radius: 7.0, segments: 6, style: Draw.filled(Theme.card) })
-			bar_x = lb.x + 118.0
-			frame.rounded_rectangle!({ x: bar_x, y: 72.0, width: 66.0, height: 6.0, radius: 3.0, segments: 4, style: Draw.filled(Color.with_alpha(Theme.ink_faint, 70)) })
-			bw9 = 66.0 * Hud.xp_frac(hours) * progress(model)
-			if bw9 > 2.0 {
-				frame.rounded_rectangle!({ x: bar_x, y: 72.0, width: bw9, height: 6.0, radius: 3.0, segments: 4, style: Draw.filled(Theme.gold_c) })
-			}
-			if shown.streak {
-				sb = streak_box(win_w)
-				frame.rounded_rectangle!({ x: sb.x, y: sb.y, width: sb.w, height: sb.h, radius: 7.0, segments: 6, style: Draw.filled(Theme.card) })
-				match model.flame {
-					Flame(ft) => {
-						fb = flame_box(win_w)
-						frame.texture!({ texture: ft, source: { x: 0.0, y: 0.0, width: ft.width, height: ft.height }, dest: { x: fb.x, y: fb.y, width: fb.w, height: fb.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Color.white })
-					}
-					NoFlame => {}
+		if shown.level and shown.streak {
+			match model.flame {
+				Flame(ft) => {
+					fb = flame_box(model.win.w)
+					frame.texture!({ texture: ft, source: { x: 0.0, y: 0.0, width: ft.width, height: ft.height }, dest: { x: fb.x, y: fb.y, width: fb.w, height: fb.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Theme.ink })
 				}
+				NoFlame => {}
 			}
 		}
 		g = geom(model)
 		if g.n >= 2 {
-			List.for_each!(
-				[0, 1, 2, 3],
-				|i| {
-					b = card_box(win_w, i)
-					frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 8.0, segments: 6, style: Draw.filled(Theme.card) })
-				},
-			)
-			p = g.p
-			nf = U64.to_f32(g.n)
-			sp = { fam: g.cur.fam, kind: g.cur.kind }
-			# faint gridlines at the quarter marks, labelled in the scene; a
-			# page without a trend has no scale to rule, and its empty state
-			# stands there instead
-			if g.cur.kind != no_trend {
-				List.for_each!(
-					grid_qs,
-					|q| {
-						gy = g.line_bot - q * (g.line_bot - g.line_top)
-						frame.line!({ start: { x: g.plot_l, y: gy }, end: { x: g.plot_r, y: gy }, stroke: Draw.stroke(Color.with_alpha(ink_faint, 40), 1) })
-					},
-				)
-			}
-			# the withheld spine withholds the STROKE, not the measurements: a
-			# line through two points claims a direction two points cannot
-			# support, but the points are measured, and hiding them reads as
-			# "no data" when the truth is "not enough for a trend yet". Each
-			# measured month draws as its own dot on a zero-based scale so the
-			# heights compare honestly, labelled in the scene.
-			if !g.ready {
-				List.for_each!(withheld_dots(g), |d| frame.circle!({ center: { x: d.x, y: d.y }, radius: 4.0, style: Draw.filled(Theme.sport_color(sp.fam)) }))
-			}
-			# ── year bands rise from the baseline as the head crosses into them
-			List.for_each!(
-				year_ticks(g),
-				|t| frame.line!({ start: { x: t.x, y: g.bars_bot + 4.0 }, end: { x: t.x, y: g.bars_bot + 4.0 - 10.0 * t.rise }, stroke: Draw.stroke(Color.with_alpha(ink_faint, 120), 1) }),
-			)
-			# ── monthly load: the recessive ground. A month in progress is the
-			# same stack from the baseline in dimmer tints, so it reads as
-			# unfinished rather than as a collapse, and the legend names the
-			# tint. It carries no outline or top edge: a stroke rasterises
-			# offset from the fill and reads as a second shape on the bar.
-			bw = (g.plot_w / nf - 1.5).max(1.0)
-			List.for_each!(
-				List.map_with_index(g.months, |m, i| { m, i }),
-				|x| {
-					bx = xf(g, x.i) - bw / 2.0
-					rise = bar_rise(g, bx)
-					bh = (I64.to_f32(x.m.load) / I64.to_f32(g.lmax)) * (g.bars_bot - g.bars_top) * rise
-					if bh > 0.5 {
-						frame.rectangle!({ x: bx, y: g.bars_bot - bh, width: bw, height: bh, style: Draw.filled(Color.with_alpha(Theme.ctl_c, (if (x.m.partial) 50 else 90))) })
-						# the SELECTED family's share of that month, filled from the
-						# baseline in the family's own identity colour. The ground bar
-						# pools every sport, so without this a family whose threshold
-						# history is thin puts nothing of its own on the chart. Scaled
-						# on the same lmax as the bar it sits inside, so the two
-						# compare rather than each being normalised to itself.
-						if sp.fam != "" {
-							fl = List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == sp.fam and fm.month == x.m.month) (fm.load) else a)
-							fh = (I64.to_f32(fl) / I64.to_f32(g.lmax)) * (g.bars_bot - g.bars_top) * rise
-							if fh > 0.5 {
-								frame.rectangle!({ x: bx, y: g.bars_bot - fh, width: bw, height: fh, style: Draw.filled(Color.with_alpha(Theme.sport_color(sp.fam), (if (x.m.partial) 120 else 210))) })
-							}
-						}
-					}
-				},
-			)
-			# ── the bars' legend swatches, in the gutter: each a small bar, the
-			# in-progress key the same dimmed ground over its dimmed share the
-			# bar draws
-			ky = legend_y(g)
-			List.for_each!(
-				legend_rows(g, measure),
-				|e| {
-					frame.rectangle!({ x: e.x, y: ky + 1.0, width: 10.0, height: 10.0, style: Draw.filled(e.k.fill) })
-					if e.k.split {
-						frame.rectangle!({ x: e.x, y: ky + 6.0, width: 10.0, height: 5.0, style: Draw.filled(e.k.base) })
-					}
-				},
-			)
-			# ── the spine: month-close threshold, drawn only between measured
-			# neighbours - a gap is the engine saying "not measured", and a
-			# line across it would invent the value. A dashed bridge joins the
-			# last measured month to the next one so the career reads as
-			# continuous while staying visibly NOT the curve: dashes carry no
-			# value. Drawn first, so the solid spine covers it wherever both
-			# would fall.
-			List.for_each!(
-				bridge_dashes(g),
-				|d|
-					if d.x1 <= g.head_x {
-						frame.line!({ start: { x: d.x0, y: d.y0 }, end: { x: d.x1, y: d.y1 }, stroke: Draw.stroke(Color.with_alpha(Theme.ctl_c, 60), 1) })
-					},
-			)
-			List.for_each!(
-				spine_segs(g),
-				|s|
-					if s.x1 <= g.head_x {
-						frame.line!({ start: { x: s.x0, y: s.y0 }, end: { x: s.x1, y: s.y1 }, stroke: Draw.stroke(Theme.ctl_c, 2) })
-					},
-			)
-			# ── milestones: the valley, the peak and the last measured month,
-			# each punching in as the head passes. The ring and the late
-			# arrival are staging; the positions and the values are data.
-			ms = milestones(g)
-			mark! = |mi, mf, col| {
-				mx = xf(g, mi)
-				if mx <= g.head_x and mf > 0 {
-					# the ring is a one-shot pulse that reaches 1.0, fully faded, on
-					# settle, so a milestone near the right edge, which the head
-					# never travels far past, keeps no permanent halo
-					age_past = ((g.head_x - mx) / g.plot_w) * dur
-					ring = if (p >= 1.0) (1.0) else (age_past / 14.0).min(1.0)
-					frame.circle!({ center: { x: mx, y: yf(g, mf) }, radius: 3.0 + 9.0 * ring, style: Draw.filled(Color.with_alpha(col, F32.to_u8_try(90.0 * (1.0 - ring)) ?? 0)) })
-					frame.circle!({ center: { x: mx, y: yf(g, mf) }, radius: 3.5, style: Draw.filled(col) })
-				}
-			}
-			mark!(ms.valley.i, ms.valley.f, Theme.alarm_c)
-			mark!(ms.peak.i, ms.peak.f, if (peak_is_now(ms)) (Theme.gold_c) else Theme.tsb_c)
-			# a peak that IS the current month celebrates in gold with a
-			# breathing halo, for every family; past peaks stay teal
-			if peak_is_now(ms) and p >= 1.0 {
-				gt = model.tick % 40
-				gtri = (if (gt < 20) (U64.to_f32(gt)) else U64.to_f32(40 - gt)) / 20.0
-				frame.circle!({ center: { x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, radius: 8.0 + gtri * 3.0, style: Draw.filled(Color.with_alpha(Theme.gold_c, F32.to_u8_try(40.0 + gtri * 50.0) ?? 40)) })
-			}
-			if ms.last.i != ms.peak.i and ms.last.i != ms.valley.i {
-				mark!(ms.last.i, ms.last.f, Theme.ctl_c)
-			}
-			# ── tests: a marked threshold test sets the spine from its own month
-			# (ADR 0020), so that month wears a gold dot once the head passes it
-			List.for_each!(test_marks(model, g), |t| frame.circle!({ center: { x: t.x, y: t.y }, radius: 4.5, style: Draw.filled(Theme.gold_c) }))
-			# ── the comet: a bright head riding the spine, halo fading behind
-			# it. Gone when settled - the finished view is a chart, not a show.
-			if p < 1.0 {
-				head_f = List.fold(List.map_with_index(g.months, |m, i| { m, i }), 0.I64, |a, x| if (x.m.spine_v > 0 and xf(g, x.i) <= g.head_x) x.m.spine_v else a)
-				if head_f > 0 {
-					hy = yf(g, head_f)
-					frame.circle!({ center: { x: g.head_x, y: hy }, radius: 10.0, style: Draw.filled(Color.with_alpha(Color.white, 26)) })
-					frame.circle!({ center: { x: g.head_x, y: hy }, radius: 6.0, style: Draw.filled(Color.with_alpha(Theme.ctl_c, 120)) })
-					frame.circle!({ center: { x: g.head_x, y: hy }, radius: 3.0, style: Draw.filled(Color.white) })
-				}
-			}
-			# ── composition: one stacked bar of every family by session count,
-			# widest first, filling as the sweep runs, each segment in its
-			# family's identity colour (Theme.sport_color). Never a pie: an
-			# angle is harder to compare than a length.
-			cy = comp_y(model.win.h)
-			List.for_each!(
-				strip(model, g),
-				|s|
-					if s.seg > 1.0 {
-						frame.rounded_rectangle!({ x: s.x0, y: cy, width: (s.seg - 1.5).max(1.0), height: 12.0, radius: 3.0, segments: 3, style: Draw.filled(Color.with_alpha(Theme.sport_color(s.sport), 190)) })
-					},
-			)
+			Marks.draw!(frame, chart_shapes(model, g))
 		}
 		Scene.draw!(frame, model, scene(model, measure))
 		# the tooltip for the strip segment under the pointer, drawn ABOVE the
@@ -835,14 +659,136 @@ Career :: [].{
 		if g.n >= 2 {
 			match strip_tip(model, g, measure) {
 				Ok(tip) => {
-					frame.rounded_rectangle!({ x: tip.box.x, y: tip.box.y, width: tip.box.w, height: tip.box.h, radius: 6.0, segments: 5, style: Draw.filled(Theme.card) })
-					frame.rounded_rectangle!({ x: tip.box.x + 10.0, y: tip.box.y + 7.0, width: 8.0, height: 8.0, radius: 2.0, segments: 3, style: Draw.filled(Theme.sport_color(tip.sport)) })
+					Marks.draw!(frame, List.concat(Marks.card(tip.box), Marks.swatch_bar(tip.box.x + 10.0, tip.box.y + (tip.box.h - Theme.swatch) / 2.0, Theme.sport_color(tip.sport))))
 					Scene.draw!(frame, model, Labels.place([tip.text], { boxes: [], segs: [] }))
 				}
 				Err(_) => {}
 			}
 		}
 		Ok({})
+	}
+
+	# the header's marks: the kind chips, and the character sheet's level
+	# card with its XP gauge, easing in with the sweep, and its streak card
+	sheet_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	sheet_shapes = |model, measure| {
+		win_w = model.win.w
+		chips = List.join(
+			List.map(
+				kind_chips(model),
+				|kc| {
+					b = { x: kc.x, y: kind_chip_top, w: kind_chip_w, h: kind_chip_bottom - kind_chip_top }
+					Marks.toggle(b, if (kc.on) On(Theme.tsb_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
+				},
+			),
+		)
+		shown = sheet(model, measure)
+		lb = level_box(win_w)
+		level = if (shown.level) List.concat(Marks.card(lb), Marks.gauge({ x: lb.x + 118.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
+		streak = if (shown.level and shown.streak) Marks.card(streak_box(win_w)) else []
+		List.join([chips, level, streak])
+	}
+
+	# the chart's marks, in the order they stack
+	chart_shapes : Ui.Model, Geom -> List(Marks.Shape)
+	chart_shapes = |model, g| {
+		p = g.p
+		sp = { fam: g.cur.fam, kind: g.cur.kind }
+		cards = List.join(List.map([0, 1, 2, 3], |i| Marks.card(card_box(model.win.w, i))))
+		# faint rules at the quarter marks, labelled in the scene; a page
+		# without a trend has no scale to rule, and its empty state stands
+		# there instead
+		grid = if (g.cur.kind != no_trend) List.join(List.map(grid_qs, |q| Marks.grid_h(g.plot_l, g.plot_r, g.line_bot - q * (g.line_bot - g.line_top)))) else []
+		# the withheld spine withholds the LINE, not the measurements: a line
+		# through two points claims a direction two points cannot support,
+		# while each measured month still draws as its own dot on a
+		# zero-based scale, labelled in the scene
+		withheld = if (g.ready) [] else List.join(List.map(withheld_dots(g), |d| Marks.dot({ x: d.x, y: d.y }, Data, Theme.sport_color(sp.fam))))
+		# year bands rise from the baseline as the head crosses into them
+		years = List.join(List.map(year_ticks(g), |t| Marks.axis_v(t.x, g.bars_bot + 4.0, g.bars_bot + 4.0 - 10.0 * t.rise)))
+		# Monthly load, the recessive ground: each month a stack from the
+		# baseline, the SELECTED family's share at its base in the family's
+		# identity colour and the rest of the month's load over it, both on
+		# the same lmax so they compare. A month in progress is the same
+		# stack fainter, so it reads as unfinished rather than a collapse.
+		bw = (g.plot_w / U64.to_f32(g.n) - 1.5).max(1.0)
+		bars = List.join(
+			List.map_with_index(
+				g.months,
+				|m, i| {
+					bx = xf(g, i) - bw / 2.0
+					rise = bar_rise(g, bx)
+					scale = |load| (I64.to_f32(load) / I64.to_f32(g.lmax)) * (g.bars_bot - g.bars_top) * rise
+					bh = scale(m.load)
+					fl = if (sp.fam == "") 0 else List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == sp.fam and fm.month == m.month) (fm.load) else a)
+					fh = F32.min(scale(fl), bh)
+					ground = Color.with_alpha(Theme.ctl_c, if (m.partial) Theme.a_ground_running else Theme.a_ground)
+					share = Color.with_alpha(Theme.sport_color(sp.fam), if (m.partial) Theme.a_running else Theme.a_mark)
+					if (bh > 0.5) Marks.stack({ x: bx, y: g.bars_bot - bh, w: bw, h: bh }, [{ len: fh, color: share }, { len: bh - fh, color: ground }], Up) else []
+				},
+			),
+		)
+		ky = legend_y(g)
+		swatches = List.join(List.map(legend_rows(g, Scene.measure_of(model)), |e| if (e.k.split) Marks.swatch_split(e.x, ky + 1.0, e.k.fill, e.k.base) else Marks.swatch_bar(e.x, ky + 1.0, e.k.fill)))
+		# the spine: month-close threshold, drawn only between measured
+		# neighbours, since a gap is the engine saying "not measured". A
+		# dashed bridge joins the last measured month to the next measured
+		# one, visibly NOT the curve: dashes carry no value. Drawn first,
+		# so the solid spine covers it wherever both would fall.
+		bridges = List.join(List.map(List.keep_if(bridges_of(g), |b| List.all(b, |pt| pt.x <= g.head_x)), |b| Marks.dashed(b, Color.with_alpha(Theme.ctl_c, Theme.a_dash))))
+		spine = List.join(List.map(Marks.chain(List.keep_if(spine_segs(g), |s| s.x1 <= g.head_x)), |run| Marks.line(run, Theme.ctl_c)))
+		# milestones: the valley, the peak and the last measured month, each
+		# punching in as the head passes. The ring is a one-shot pulse that
+		# reaches 1.0, fully faded, on settle, so a milestone near the right
+		# edge keeps no permanent halo; the positions and values are data.
+		ms = milestones(g)
+		mark = |mi, mf, col| {
+			mx = xf(g, mi)
+			if mx <= g.head_x and mf > 0 {
+				age_past = ((g.head_x - mx) / g.plot_w) * dur
+				ring = if (p >= 1.0) (1.0) else (age_past / 14.0).min(1.0)
+				c = { x: mx, y: yf(g, mf) }
+				Marks.pulse(c, ring, col)
+			} else {
+				[]
+			}
+		}
+		# a peak that IS the current month celebrates in gold with a
+		# breathing halo, for every family; past peaks stay teal
+		breathing =
+			if peak_is_now(ms) and p >= 1.0 {
+				gt = model.tick % 40
+				gtri = (if (gt < 20) (U64.to_f32(gt)) else U64.to_f32(40 - gt)) / 20.0
+				Marks.breathe({ x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, gtri, Theme.gold_c)
+			} else {
+				[]
+			}
+		milestone_marks = List.join([
+			mark(ms.valley.i, ms.valley.f, Theme.alarm_c),
+			breathing,
+			mark(ms.peak.i, ms.peak.f, if (peak_is_now(ms)) (Theme.gold_c) else Theme.tsb_c),
+			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, Theme.ctl_c) else [],
+		])
+		# a marked threshold test sets the spine from its own month (ADR
+		# 0020), so that month wears a gold dot once the head passes it
+		tests = List.join(List.map(test_marks(model, g), |t| Marks.dot({ x: t.x, y: t.y }, Data, Theme.gold_c)))
+		# the comet: a bright head riding the spine, halo fading behind it,
+		# gone when settled - the finished view is a chart, not a show
+		head_f = List.fold(List.map_with_index(g.months, |m, i| { m, i }), 0.I64, |a, x| if (x.m.spine_v > 0 and xf(g, x.i) <= g.head_x) x.m.spine_v else a)
+		comet =
+			if p < 1.0 and head_f > 0 {
+				hc = { x: g.head_x, y: yf(g, head_f) }
+				List.join([Marks.halo(hc, 10.0, Color.with_alpha(Theme.ink, Theme.a_halo)), Marks.halo(hc, Marks.dot_r(Mid), Color.with_alpha(Theme.ctl_c, Theme.a_base)), Marks.dot(hc, Data, Theme.ink)])
+			} else {
+				[]
+			}
+		# composition: one stack of every family by session count, widest
+		# first, filling as the sweep runs, each part in its family's
+		# identity colour. Never a pie: an angle is harder to compare than a
+		# length.
+		parts = strip(model, g)
+		comp = Marks.stack({ x: (List.first(List.map(parts, |s| s.x0))) ?? 36.0, y: comp_y(model.win.h), w: List.fold(parts, 0.0, |a, s| a + s.seg), h: 12.0 }, List.map(parts, |s| { len: s.seg, color: Color.with_alpha(Theme.sport_color(s.sport), Theme.a_mark) }), Right)
+		List.join([cards, grid, withheld, years, bars, swatches, bridges, spine, milestone_marks, tests, comet, comp])
 	}
 
 	grid_qs : List(F32)
@@ -899,10 +845,11 @@ Career :: [].{
 		).out
 	}
 
-	# the dashes of the bridges across unmeasured months: only a real gap,
-	# wider than one and a half month steps, bridges
-	bridge_dashes : Geom -> List(Labels.Seg)
-	bridge_dashes = |g| {
+	# the bridges across unmeasured months, each from the last measured
+	# month to the next: only a real gap, wider than one and a half month
+	# steps, bridges
+	bridges_of : Geom -> List(List(Labels.Pt))
+	bridges_of = |g| {
 		step = g.plot_w / U64.to_f32(g.n)
 		(
 			List.fold(
@@ -911,26 +858,7 @@ Career :: [].{
 				|acc, pt|
 					if (!pt.ok) acc
 					else if (acc.lx < 0.0) { lx: pt.x, ly: pt.y, out: acc.out }
-					else {
-						span = pt.x - acc.lx
-						dashes =
-							if span > step * 1.5 {
-								List.keep_oks(
-									List.map_with_index(List.repeat({}, 14), |_u, k| k),
-									|k|
-										if k % 2 == 0 {
-											t0 = U64.to_f32(k) / 14.0
-											t1 = (U64.to_f32(k) + 0.8) / 14.0
-											Ok({ x0: acc.lx + span * t0, y0: acc.ly + (pt.y - acc.ly) * t0, x1: acc.lx + span * t1, y1: acc.ly + (pt.y - acc.ly) * t1 })
-										} else {
-											Err(Gap)
-										},
-								)
-							} else {
-								[]
-							}
-						{ lx: pt.x, ly: pt.y, out: List.concat(acc.out, dashes) }
-					},
+					else { lx: pt.x, ly: pt.y, out: if (pt.x - acc.lx > step * 1.5) List.append(acc.out, [{ x: acc.lx, y: acc.ly }, { x: pt.x, y: pt.y }]) else acc.out },
 			)
 		).out
 	}
@@ -971,7 +899,7 @@ Career :: [].{
 				tw = 8.0 * U64.to_f32(Str.count_utf8_bytes(label)) + 20.0
 				tx = F32.max(36.0, F32.min(s.x0 + s.seg / 2.0 - tw / 2.0, g.plot_r - tw))
 				box = { x: tx, y: cy - 30.0, w: tw, h: 22.0 }
-				Ok({ box, sport: s.sport, text: Scene.fixed(measure, Scene.data(label, 11.0, Color.white), { x: tx + 24.0, y: cy - 25.0, align: Left }, box) })
+				Ok({ box, sport: s.sport, text: Scene.fixed(measure, Scene.data(label, 11.0, Theme.ink), { x: tx + 24.0, y: cy - 25.0, align: Left }, box) })
 			}
 			_ => Err(None)
 		}
@@ -1025,7 +953,7 @@ Career :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		chips = List.map(
 			kind_chips(model),
-			|kc| fix(Scene.data(kc.label, 12.0, if (kc.on) Color.white else ink_muted), kc.x + kind_chip_w / 2.0, 68.0, Center, { x: kc.x, y: kind_chip_top, w: kind_chip_w, h: kind_chip_bottom - kind_chip_top }),
+			|kc| fix(Scene.data(kc.label, 12.0, if (kc.on) Theme.ink else ink_muted), kc.x + kind_chip_w / 2.0, 68.0, Center, { x: kc.x, y: kind_chip_top, w: kind_chip_w, h: kind_chip_bottom - kind_chip_top }),
 		)
 		shown = sheet(model, measure)
 		sheet_texts =
@@ -1102,7 +1030,7 @@ Career :: [].{
 				|c, i| {
 					b = card_box(win_w, U64.to_i64_wrap(i))
 					cap = card_caption(c.c, word, b.w - 32.0, |t| measure(t, 11.0, Data))
-					[fix(Scene.data(c.v, 22.0, Color.white), b.x + 16.0, b.y + 10.0, Left, b), fix(Scene.data(cap, 11.0, ink_faint), b.x + 16.0, b.y + 42.0, Left, b)]
+					[fix(Scene.data(c.v, 22.0, Theme.ink), b.x + 16.0, b.y + 10.0, Left, b), fix(Scene.data(cap, 11.0, ink_faint), b.x + 16.0, b.y + 42.0, Left, b)]
 				},
 			),
 		)
@@ -1145,7 +1073,7 @@ Career :: [].{
 				y0 = g.line_top + 8.0
 				lines = List.map_with_index(es.lines, |l, i| fix(Scene.prose(l, 13.0, ink_muted), cx, y0 + 36.0 + U64.to_f32(i) * 20.0, Center, panel))
 				cmd = if (es.cmd == "") [] else [fix(Scene.data(es.cmd, 13.0, Theme.tsb_c), cx, y0 + 40.0 + U64.to_f32(List.len(es.lines)) * 20.0, Center, panel)]
-				List.join([[fix(Scene.prose(es.head, 18.0, Color.white), cx, y0, Center, panel)], lines, cmd])
+				List.join([[fix(Scene.prose(es.head, 18.0, Theme.ink), cx, y0, Center, panel)], lines, cmd])
 			} else {
 				[]
 			}
@@ -1198,8 +1126,7 @@ Career :: [].{
 			year_ticks(g),
 			|t|
 				if t.named {
-					a = F32.to_u8_try(200.0 * t.rise) ?? 200
-					Ok(Scene.free(measure, Scene.data(t.year, 10.0, Color.with_alpha(ink_muted, a)), [{ x: t.x + 4.0, y: g.bars_bot + 8.0, align: Left }], prio_year, panel))
+					Ok(Scene.free(measure, Scene.data(t.year, 10.0, Marks.fade_in(ink_muted, Theme.a_year, t.rise)), [{ x: t.x + 4.0, y: g.bars_bot + 8.0, align: Left }], prio_year, panel))
 				} else {
 					Err(Unnamed)
 				},
@@ -1216,8 +1143,8 @@ Career :: [].{
 					lbl = "${sport_word(s.sport)} ${Db.grouped(s.sessions)}"
 					lw = measure(lbl, 10.0, Data)
 					match strip_label_at({ x0: s.x0, seg: s.seg, lw, last: s.last }) {
-						Under(lx) => Ok(Scene.free(measure, Scene.data(lbl, 10.0, Color.with_alpha(col, 235)), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, panel))
-						Beside(lx) => Ok(Scene.free(measure, Scene.data(lbl, 10.0, Color.with_alpha(col, 235)), [{ x: lx, y: cy + 1.0, align: Left }], prio_strip, panel))
+						Under(lx) => Ok(Scene.free(measure, Scene.data(lbl, 10.0, Color.with_alpha(col, Theme.a_mark)), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, panel))
+						Beside(lx) => Ok(Scene.free(measure, Scene.data(lbl, 10.0, Color.with_alpha(col, Theme.a_mark)), [{ x: lx, y: cy + 1.0, align: Left }], prio_strip, panel))
 						Unlabeled => Err(Unlabeled)
 					}
 				} else {
@@ -1258,12 +1185,12 @@ Career :: [].{
 			shapes
 		} else {
 			ms = milestones(g)
-			at = |key, mi, mf| if (xf(g, mi) <= g.head_x and mf > 0) [dot(key, xf(g, mi), yf(g, mf), 4.0)] else []
+			at = |key, mi, mf| if (xf(g, mi) <= g.head_x and mf > 0) [dot(key, xf(g, mi), yf(g, mf), Marks.dot_r(Mid))] else []
 			spine_dots = List.join([at("the valley dot", ms.valley.i, ms.valley.f), at("the peak dot", ms.peak.i, ms.peak.f), if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) at("the last month's dot", ms.last.i, ms.last.f) else []])
-			tests = List.map(test_marks(model, g), |t| dot("the ${t.kind} test dot", t.x, t.y, 4.5))
-			withheld = if (g.ready) [] else List.map(withheld_dots(g), |d| dot("the withheld dot at ${Db.fmt_i(d.x)}", d.x, d.y, 4.0))
+			tests = List.map(test_marks(model, g), |t| dot("the ${t.kind} test dot", t.x, t.y, Marks.dot_r(Data)))
+			withheld = if (g.ready) [] else List.map(withheld_dots(g), |d| dot("the withheld dot at ${Db.fmt_i(d.x)}", d.x, d.y, Marks.dot_r(Data)))
 			ky = legend_y(g)
-			swatches = List.map(legend_rows(g, measure), |e| { key: "the ${e.k.label} swatch", box: { x: e.x, y: ky + 1.0, w: 10.0, h: 10.0 } })
+			swatches = List.map(legend_rows(g, measure), |e| { key: "the ${e.k.label} swatch", box: Marks.swatch_box(e.x, ky + 1.0) })
 			cards = List.map([0, 1, 2, 3], |i| { key: "card ${I64.to_str(i + 1)}", box: card_box(model.win.w, i) })
 			cy = comp_y(model.win.h)
 			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
