@@ -8,6 +8,7 @@ import Metrics
 import Render
 import core.Sports
 import core.Fmt
+import core.Load
 
 # ── the weekly review (#640) ────────────────────────────────────────────
 #
@@ -292,7 +293,7 @@ ReportReview :: [].{
 				"  ${s.target_date} ${Str.with_ascii_lowercased(s.session_type)} — ${s.status}${tgt}${load}"
 			},
 		)
-		unplanned_lines = List.map(p.unplanned, |u| "  ${u.date} ${u.sport} — unlinked, ${Render.fmt0(u.load)} load")
+		unplanned_lines = List.map(p.unplanned, |u| "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, ${Render.fmt0(u.load)} load")
 		sport_lines = List.map(Render.by_plain_name(p.sports, |s| s.family, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, load: a.load + b.load }), |e| "  ${e.name}: ${(e.row.sessions).to_str()} sessions, ${Render.mins(e.row.moving_time)}, ${Render.fmt0(e.row.load)} load")
 		intensity =
 			if p.intensity.polarization_known {
@@ -300,7 +301,7 @@ ReportReview :: [].{
 			} else {
 				"intensity  - (no zone data in the week)"
 			}
-		fit = |f| if (f.known) "fitness ${Render.fmt0(f.ctl)} fatigue ${Render.fmt0(f.atl)} form ${Render.fmt0(f.tsb)} (${f.day})" else "not on record"
+		fit = |f| if (f.known) "fitness ${Load.reading(f.ctl)} fatigue ${Load.reading(f.atl)} form ${Load.reading(f.tsb)} (${f.day})" else "not on record"
 		lines = List.join([
 			[head, "", "sessions"],
 			if (List.is_empty(session_lines)) ["  none planned"] else session_lines,

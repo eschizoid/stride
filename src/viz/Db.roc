@@ -39,6 +39,13 @@ Db :: [].{
 	CurveInfo : FitRead
 
 	Point : { ctl : F32, atl : F32, tsb : F32, tss : F32 }
+
+	# a stored daily_load row as the series holds it: fitness, fatigue and
+	# form at their tenth (core Fmt.tenths_of, the rounding the engine
+	# prints them with), and the day's load as stored, which core
+	# Load.day_load_text reads as the engine's load table does
+	point_of : F64, F64, F64, F64 -> Point
+	point_of = |ctl, atl, tsb, tss| { ctl: I64.to_f32(Fmt.tenths_of(ctl)) / 10.0, atl: I64.to_f32(Fmt.tenths_of(atl)) / 10.0, tsb: I64.to_f32(Fmt.tenths_of(tsb)) / 10.0, tss: F64.to_f32_wrap(tss) }
 	# integer tenths -> "41.9" / "-8.9"; the rule lives in core.Fmt so the CLI
 	# and the window cannot drift on the zero-crossing sign
 	fmt1 : I64 -> Str
@@ -77,6 +84,18 @@ Db :: [].{
 		Err(_) => "?"
 	}
 
+	# a fitness, fatigue or form value held at its tenth, read the way the
+	# engine prints it (core Load.reading)
+	reading : F32 -> Str
+	reading = |v| Load.reading(F32.to_f64(v))
+
+	# a day's load, read the way the engine's load table prints it: a
+	# whole number, or rest (core Load.day_load_text)
+	load_text : F32 -> Str
+	load_text = |v| Load.day_load_text(F32.to_f64(v))
+
+	expect reading(54.1) == "54.1" and reading(-3.9) == "-3.9" and reading(-5.0) == "-5.0" and load_text(48.2) == "48" and load_text(209.8) == "210" and load_text(0.0) == "rest"
+
 	Loaded : { data : List(Point), days : List(Str), last : { c : I64, a : I64, t : I64 }, err : Str }
 
 	# the tables the database holds
@@ -111,7 +130,9 @@ Db :: [].{
 		# The numeric columns are never NULL on the engine's write path (analyze
 		# binds all five on every INSERT OR REPLACE), so a NULL is corruption:
 		# the decode fails into the visible error state rather than plotting 0s.
-		q = "SELECT CAST(day AS TEXT) AS day, CAST(ROUND(ctl*10) AS INTEGER) AS c10, CAST(ROUND(atl*10) AS INTEGER) AS a10, CAST(ROUND(tsb*10) AS INTEGER) AS t10, CAST(ROUND(tss*10) AS INTEGER) AS s10 FROM (SELECT day, ctl, atl, tsb, tss FROM daily_load ORDER BY day DESC LIMIT 90) ORDER BY day ASC"
+		# The stored values arrive whole, and point_of holds them as the
+		# engine prints them.
+		q = "SELECT CAST(day AS TEXT) AS day, CAST(ctl AS REAL) AS c, CAST(atl AS REAL) AS a, CAST(tsb AS REAL) AS t, CAST(tss AS REAL) AS s FROM (SELECT day, ctl, atl, tsb, tss FROM daily_load ORDER BY day DESC LIMIT 90) ORDER BY day ASC"
 		match db.query!(q, []) {
 			Err(_) => { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err: load_error_text }
 			Ok(rows) => {
@@ -119,17 +140,17 @@ Db :: [].{
 					rows,
 					|r| {
 						d = r.str("day") ? |_| "a daily load row with an unreadable day"
-						c = r.i64("c10") ? |_| "a daily load row with an unreadable fitness"
-						a = r.i64("a10") ? |_| "a daily load row with an unreadable fatigue"
-						t = r.i64("t10") ? |_| "a daily load row with an unreadable form"
-						s = r.i64("s10") ? |_| "a daily load row with an unreadable load"
-						Ok({ d, c, a, t, s })
+						c = r.f64("c") ? |_| "a daily load row with an unreadable fitness"
+						a = r.f64("a") ? |_| "a daily load row with an unreadable fatigue"
+						t = r.f64("t") ? |_| "a daily load row with an unreadable form"
+						s = r.f64("s") ? |_| "a daily load row with an unreadable load"
+						Ok({ d, p: point_of(c, a, t, s), c: Fmt.tenths_of(c), a: Fmt.tenths_of(a), t: Fmt.tenths_of(t) })
 					},
 				)
 				match decoded {
 					Err(why) => { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err: why }
 					Ok(raw) => {
-						data = List.map(raw, |r| { ctl: I64.to_f32(r.c) / 10.0, atl: I64.to_f32(r.a) / 10.0, tsb: I64.to_f32(r.t) / 10.0, tss: I64.to_f32(r.s) / 10.0 })
+						data = List.map(raw, |r| r.p)
 						days = List.map(raw, |r| r.d)
 						last = match List.last(raw) {
 							Ok(l) => { c: l.c, a: l.a, t: l.t }
@@ -781,7 +802,7 @@ Db :: [].{
 	# ASCII, since the brand atlases carry no em dash.
 	unlinked_detail : Str, I64, I64 -> Str
 	unlinked_detail = |name, secs, load| {
-		mins = "${I64.to_str(Fmt.minutes(secs))}m"
+		mins = Fmt.mins(secs)
 		if (load >= 1) "${name} - ${mins}, ${I64.to_str(load)} load" else "${name} - ${mins}"
 	}
 
@@ -912,18 +933,20 @@ Db :: [].{
 
 	# a year of (day, load, weekday) for the heatmap grid, oldest first, plus
 	# up to six spare days the view may shed aligning its first column to Monday;
-	# %w is 0=Sunday..6=Saturday, the view maps it to Monday-first rows
+	# %w is 0=Sunday..6=Saturday, the view maps it to Monday-first rows. The
+	# load is the whole number the engine's load table prints for the day
+	# (core Load.day_load_whole), 0 for a rest day
 	HeatDay : { day : Str, tss : I64, dow : I64 }
 	load_heat! : Sqlite.Db => List(HeatDay)
 	load_heat! = |db|
-		match db.query!("SELECT CAST(day AS TEXT) AS d, CAST(ROUND(COALESCE(tss, 0)) AS INTEGER) AS t, CAST(strftime('%w', day) AS INTEGER) AS w FROM (SELECT day, tss FROM daily_load ORDER BY day DESC LIMIT 372) ORDER BY day ASC", []) {
+		match db.query!("SELECT CAST(day AS TEXT) AS d, CAST(COALESCE(tss, 0) AS REAL) AS t, CAST(strftime('%w', day) AS INTEGER) AS w FROM (SELECT day, tss FROM daily_load ORDER BY day DESC LIMIT 372) ORDER BY day ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
 					rows,
 					|r| {
 						dy = r.str("d") ? |_| "bad"
-						ts = r.i64("t") ? |_| "bad"
+						ts = Load.day_load_whole(r.f64("t") ? |_| "bad")
 						w = r.i64("w") ? |_| "bad"
 						Ok({ day: dy, tss: ts, dow: w })
 					},
@@ -963,7 +986,8 @@ Db :: [].{
 		}
 
 	# twelve Monday weeks off the weekly_ramp view - the ONE definition of
-	# weekly ramp - in tenths (F64 has no narrowing; SQL rounds to integers).
+	# weekly ramp - with fitness and its ramp in tenths, rounded by core
+	# Fmt.tenths_of as the engine rounds what it prints.
 	# `days` counts the week's days the series covers, the way ZoneWeek does.
 	# `ctl_start` is the CTL the week started from, unrounded: the load mode
 	# draws each week's change from it, and the focus line reads the hold
@@ -978,9 +1002,22 @@ Db :: [].{
 	week_start_ctl : Bool, F64, F64 -> F64
 	week_start_ctl = |before_history, ctl_end, ramp| if (before_history) 0.0 else ctl_end - ramp
 
+	# A week's fitness change in tenths: the difference of the two fitness
+	# values the engine prints to the tenth, the week's end and the end of
+	# the week before (`stride load`'s "fitness at end", `stride review`'s
+	# start and end), so the change the window states is the subtraction a
+	# reader makes of the CLI's columns. A week before the first day of
+	# history keeps the view's own zero.
+	ramp_tenths : Bool, F64, F64 -> I64
+	ramp_tenths = |before_history, ctl_end, ramp| if (before_history) Fmt.tenths_of(ramp) else Fmt.tenths_of(ctl_end) - Fmt.tenths_of(ctl_end - ramp)
+
+	# 43.14 less 42.27 prints 43.1 less 42.3, a change of +0.8, where the
+	# raw 0.87 would read +0.9; 48.42 less 48.95 is -0.6, not -0.5
+	expect ramp_tenths(Bool.False, 43.1381585500629, 0.865744085332011) == 8 and ramp_tenths(Bool.False, 48.4228282382876, -0.529257869338991) == -6 and ramp_tenths(Bool.True, 12.0, 0.0) == 0
+
 	load_ramp_weeks! : Sqlite.Db => List(RampWeek)
 	load_ramp_weeks! = |db|
-		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ROUND(ctl_end * 10) AS INTEGER) AS ctl10, CAST(ROUND(ramp * 10) AS INTEGER) AS ramp10, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre FROM weekly_ramp ORDER BY wk ASC", []) {
+		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre FROM weekly_ramp ORDER BY wk ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -988,13 +1025,11 @@ Db :: [].{
 					|r| {
 						wk = r.str("wk") ? |_| "bad"
 						ts = r.i64("tss") ? |_| "bad"
-						c10 = r.i64("ctl10") ? |_| "bad"
-						r10 = r.i64("ramp10") ? |_| "bad"
 						dy = r.i64("dys") ? |_| "bad"
 						ce = r.f64("ce") ? |_| "bad"
 						rp = r.f64("rp") ? |_| "bad"
 						pre = r.i64("pre") ? |_| "bad"
-						Ok({ wk, days: dy, tss: ts, ctl10: c10, ramp10: r10, ctl_start: week_start_ctl(pre != 0, ce, rp) })
+						Ok({ wk, days: dy, tss: ts, ctl10: Fmt.tenths_of(ce), ramp10: ramp_tenths(pre != 0, ce, rp), ctl_start: week_start_ctl(pre != 0, ce, rp) })
 					},
 				)
 		}
@@ -1255,9 +1290,9 @@ Db :: [].{
 	# load, and normalized power when a meter measured it. The load is the
 	# session's under whichever model scored it (power or HR TSS, session-RPE
 	# for a rated lift), so the line names it load, never TSS.
-	stats_line : { mins : I64, dist : Str, load : I64, np : I64 } -> Str
+	stats_line : { secs : I64, dist : Str, load : I64, np : I64 } -> Str
 	stats_line = |s| {
-		head = "${num_unit(s.mins, "min")}  ${s.dist}  ${num_unit(s.load, "load")}"
+		head = "${Fmt.mins(s.secs)}  ${s.dist}  ${num_unit(s.load, "load")}"
 		if (s.np > 0) "${head}  ${num_unit(s.np, "W")} normalized" else head
 	}
 
@@ -1274,19 +1309,20 @@ Db :: [].{
 		np = r.i64("np") ? |_| BadRow
 		if100 = r.i64("if100") ? |_| BadRow
 		hr = r.i64("hr") ? |_| BadRow
+		hr_rec = r.i64("hr_rec") ? |_| BadRow
+		hr_known = r.i64("hr_known") ? |_| BadRow
 		rpe = r.str("rpe") ? |_| BadRow
 		z1 = r.i64("z1") ? |_| BadRow
 		z2 = r.i64("z2") ? |_| BadRow
 		z3 = r.i64("z3") ? |_| BadRow
 		z4 = r.i64("z4") ? |_| BadRow
 		z5 = r.i64("z5") ? |_| BadRow
-		mins = Fmt.minutes(secs)
 		dk = Fmt.tenths((Units.dist_value(units, dist_m) * 10.0).round_to_i64_try().ok_or(0))
 		du = Units.dist_unit(units)
-		stats = stats_line({ mins, dist: "${dk}${du}", load: tss, np })
+		stats = stats_line({ secs, dist: "${dk} ${du}", load: tss, np })
 		# if100 is intensity_factor * 100 rounded: 98 -> "intensity 0.98", 105 -> "intensity 1.05"
 		p1 = if (if100 > 0) "intensity ${Fmt.hundredths(if100)}" else ""
-		p2 = if (hr > 0) "${I64.to_str(hr)} bpm avg" else ""
+		p2 = if (hr > 0) "${I64.to_str(hr)} bpm avg${Fmt.recorded_note(hr, hr_rec, hr_known == 1)}" else ""
 		p3 = if (rpe != "0.0" and rpe != "0") "rpe ${rpe}" else "unrated"
 		extra = Str.join_with(List.keep_if([p1, p2, p3], |s| s != ""), "   ")
 		Ok({ title: ascii_safe("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
@@ -1294,7 +1330,7 @@ Db :: [].{
 
 	load_day_detail! : Sqlite.Db, [Metric, Imperial], Str => List(DayLine)
 	load_day_detail! = |db, units, day|
-		match db.query!("SELECT CAST(a.name AS TEXT) AS name, CAST(a.sport_type AS TEXT) AS sport, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS secs, CAST(COALESCE(a.distance, 0) AS REAL) AS dist_m, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS tss, CAST(ROUND(COALESCE(m.normalized_power, 0)) AS INTEGER) AS np, CAST(ROUND(COALESCE(m.intensity_factor, 0) * 100) AS INTEGER) AS if100, CAST(ROUND(COALESCE(a.avg_hr, 0)) AS INTEGER) AS hr, CAST(ROUND(COALESCE(r.rpe, 0), 1) AS TEXT) AS rpe, CAST(COALESCE(m.z1_s, 0) AS INTEGER) AS z1, CAST(COALESCE(m.z2_s, 0) AS INTEGER) AS z2, CAST(COALESCE(m.z3_s, 0) AS INTEGER) AS z3, CAST(COALESCE(m.z4_s, 0) AS INTEGER) AS z4, CAST(COALESCE(m.z5_s, 0) AS INTEGER) AS z5 FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN ratings r ON r.activity_id = a.id WHERE a.start_local >= :d AND a.start_local < date(:d, '+1 day') ORDER BY a.start_local", [{ name: ":d", value: String(day) }]) {
+		match db.query!("SELECT CAST(a.name AS TEXT) AS name, CAST(a.sport_type AS TEXT) AS sport, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS secs, CAST(COALESCE(a.distance, 0) AS REAL) AS dist_m, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS tss, CAST(ROUND(COALESCE(m.normalized_power, 0)) AS INTEGER) AS np, CAST(ROUND(COALESCE(m.intensity_factor, 0) * 100) AS INTEGER) AS if100, CAST(ROUND(COALESCE(ah.avg_hr_scored, 0)) AS INTEGER) AS hr, CAST(ROUND(COALESCE(a.avg_hr, 0)) AS INTEGER) AS hr_rec, CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known, CAST(ROUND(COALESCE(r.rpe, 0), 1) AS TEXT) AS rpe, CAST(COALESCE(m.z1_s, 0) AS INTEGER) AS z1, CAST(COALESCE(m.z2_s, 0) AS INTEGER) AS z2, CAST(COALESCE(m.z3_s, 0) AS INTEGER) AS z3, CAST(COALESCE(m.z4_s, 0) AS INTEGER) AS z4, CAST(COALESCE(m.z5_s, 0) AS INTEGER) AS z5 FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id LEFT JOIN ratings r ON r.activity_id = a.id WHERE a.start_local >= :d AND a.start_local < date(:d, '+1 day') ORDER BY a.start_local", [{ name: ":d", value: String(day) }]) {
 			Err(_) => [{ title: "detail query failed", stats: "", extra: "", zones: [] }]
 			Ok(rows) =>
 				if (List.is_empty(rows)) [{ title: "rest day - no activities", stats: "", extra: "", zones: [] }]
@@ -2596,8 +2632,8 @@ expect Db.directive_text({ at: "11-12 08:14", view: -1, range: -1, cursor_day: "
 
 # a session's numbers line names its load as load, and adds normalized
 # power only when a meter measured it
-expect Db.stats_line({ mins: 62, dist: "42.1km", load: 85, np: 230 }) == "62 min  42.1km  85 load  230 W normalized"
-expect Db.stats_line({ mins: 45, dist: "0.0km", load: 1250, np: 0 }) == "45 min  0.0km  1,250 load"
+expect Db.stats_line({ secs: 3720, dist: "42.1 km", load: 85, np: 230 }) == "62m  42.1 km  85 load  230 W normalized"
+expect Db.stats_line({ secs: 2700, dist: "0.0 km", load: 1250, np: 0 }) == "45m  0.0 km  1,250 load"
 
 # a database only the window has opened holds its bus tables and no series;
 # one the engine wrote holds daily_load, whatever else it holds

@@ -713,15 +713,10 @@ Curve :: [].{
 			Power(_) => Bool.False
 		}
 
-	# the metres a pace curve reads its pace over, and how that reads aloud:
-	# rowing per 500m, swimming per 100m, the foot sports per kilometre or
-	# per mile as the athlete's units say
+	# the metres a pace curve reads its pace over, and how that reads aloud,
+	# as the engine's pace-curve reads it (core Units.pace_basis)
 	pace_unit_for : [Metric, Imperial], Str -> { m : F64, label : Str }
-	pace_unit_for = |units, sport| {
-		fam = Sports.canonical(sport)
-		label = Sports.pace_label_for(units, fam)
-		if (fam == "Rowing" or fam == "Swim") ({ m: I64.to_f64(Sports.pace_unit(fam).dist_m), label }) else { m: Units.split_len(units), label }
-	}
+	pace_unit_for = Units.pace_basis
 
 	# a speed in millimetres per second as the pace it is, in seconds per
 	# unit; 0 for no speed
@@ -1166,3 +1161,6 @@ expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.95, poi
 # implausible swim one, and an open-water swim takes the pool's band
 expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Swim", { cp: 1.2, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and Curve.fit_usable_for("pace:OpenWaterSwim", { cp: 1.2, w_prime: 30.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect Curve.d_prime_band("Rowing") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("VirtualRow") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("TrailRun") == { lo: 10.0, hi: 600.0 }
+# a row's best reads per 500 m in either unit system, the text `stride
+# pace-curve Rowing` prints for the same speed (core Units.pace_basis)
+expect Curve.v_text("pace:Rowing", Imperial, 3712) == "2:15/500m" and Curve.v_text("pace:Rowing", Metric, 3712) == "2:15/500m"

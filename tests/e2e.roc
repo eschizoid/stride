@@ -417,7 +417,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1624)?
+	checks_ran_exactly!(1628)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -3297,12 +3297,12 @@ b_seed_analyze! = |ctx| {
 	# legend and `top`'s header name a unit and render no number. The rate column renders
 	# one, a pace or a ride's speed, through core `Units.split_rate`, which converts inside
 	# and which the filters name: `split_rate_head(` is a unit-naming site, `split_rate(`
-	# formats, `split_rate(units` converts. `pace-curve`
-	# adds two more of the same kind: its table header names a unit and renders no
-	# number, and its Critical Speed line converts via `pace_from_speed`, which the fmt
-	# filter does not match. Both are pinned by Render expects (metric AND imperial
-	# arms) instead — and so is D′, whose line writes the literal "m"/"yd" rather than
-	# calling a unit helper, so this check cannot see it at all.
+	# formats, `split_rate(units` converts. `pace-curve` names its unit through core
+	# `Units.pace_basis` and converts through `Units.sport_pace`, the sport's own distance
+	# (a row per 500 m, a swim per 100 m), neither of which these filters match; both are
+	# pinned by Render expects (metric, imperial and rowing arms) instead — and so is D′,
+	# whose line writes the literal "m"/"yd" rather than calling a unit helper, so this
+	# check cannot see it at all.
 	#
 	# `expect*` skips top-level expects, which is every unit expect that exists. It does
 	# NOT skip a block-expect BODY (`expect {` on one line, `Render.dist_unit(...)` on the
@@ -3316,16 +3316,16 @@ b_seed_analyze! = |ctx| {
 	# line; do not lower the number. A comment containing `dist_unit(` would also count
 	# toward `examined`. Both are loud false positives, which is the safe direction.
 	units_static = Str.trim(sh!("n=0; fmt=0; bad=0; for f in src/cli/*.roc; do while IFS= read -r l; do case \"$l\" in expect*) continue;; esac; case \"$l\" in *'dist_unit('*|*'pace_unit('*|*'seg_unit('*|*'elev_unit('*|*'split_rate_head('*) ;; *) continue;; esac; n=$((n+1)); case \"$l\" in *'fmt0('*|*'fmt1('*|*'fmt2('*|*'seg_value('*|*'signed('*|*'pace_per_dist('*|*'split_rate('*) fmt=$((fmt+1));; *) continue;; esac; case \"$l\" in *'dist_value(units'*|*'pace_per_dist(units'*|*'seg_value(units'*|*'elev_value(units'*|*'split_rate(units'*) ;; *) bad=$((bad+1));; esac; done < $f; done; echo \"examined=$n formatted=$fmt unconverted=$bad\""))
-	check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=19 formatted=13 unconverted=0")?
+	check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=17 formatted=13 unconverted=0")?
 	# The window's own half of the same rule. `src/cli/*.roc` above is non-recursive
 	# on purpose, so src/viz never enters that sweep; since the window converts
 	# (career card, pace spine, day-detail line, the map's route card) it needs
 	# its own pins. Two counters: `sites` is the exact count of lines calling a
-	# core.Units conversion or the pace label helper - a deleted call while the
-	# number beside it survives drops the count and fails loud - and `literals`
-	# is zero lines carrying a hardcoded metric unit string. Comment lines are
-	# skipped the same way as above.
-	viz_units_static = Str.trim(sh!("s=0; l=0; for f in src/viz/*.roc; do while read -r ln; do case \"$ln\" in \\#*) continue;; esac; case \"$ln\" in expect*) continue;; esac; case \"$ln\" in *'Units.dist_value('*|*'Units.dist_unit('*|*'Units.pace_from_speed('*|*'Units.pace_per_dist('*|*'pace_label_for('*) s=$((s+1));; esac; case \"$ln\" in *'km\"'*|*'\" km'*|*'/km'*|*'min/km'*) l=$((l+1));; esac; done < $f; done; echo \"sites=$s literals=$l\""))
+	# core.Units conversion, the pace label helper or core's pace basis - a
+	# deleted call while the number beside it survives drops the count and fails
+	# loud - and `literals` is zero lines carrying a hardcoded metric unit string.
+	# Comment lines are skipped the same way as above.
+	viz_units_static = Str.trim(sh!("s=0; l=0; for f in src/viz/*.roc; do while read -r ln; do case \"$ln\" in \\#*) continue;; esac; case \"$ln\" in expect*) continue;; esac; case \"$ln\" in *'Units.dist_value('*|*'Units.dist_unit('*|*'Units.pace_from_speed('*|*'Units.pace_per_dist('*|*'pace_label_for('*|*'Units.pace_basis'*) s=$((s+1));; esac; case \"$ln\" in *'km\"'*|*'\" km'*|*'/km'*|*'min/km'*) l=$((l+1));; esac; done < $f; done; echo \"sites=$s literals=$l\""))
 	check!("the window names distance and pace units through core.Units, never a literal", viz_units_static == "sites=13 literals=0")?
 	check!("coverage tiers discriminate (high and medium both live)", strjq!(ctx, ["summary"], ".data.last_28d.load_coverage | (.high_pct > 0) and (.medium_pct > 0)") == "true")?
 	check!("form coverage carries the 90d window", strjq!(ctx, ["summary"], ".data.form_coverage_90d | (.high_pct + .medium_pct + .low_pct == 100) and ((.known | type) == \"boolean\")") == "true")?
@@ -3598,6 +3598,9 @@ b_seed_analyze! = |ctx| {
 	# two numbers disagreeing with nothing to distinguish them is the gap this change opened.
 	# `progress` and `activity` printed 148 and 86 for one session with no label on either.
 	check!("...and the human line shows the scored average with the recorded one named", Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "614"]), "avg 150 (recorded 18)"))?
+	# ...and the window's day detail reads the same scored average from the activity_hr
+	# view the CLI's session screens read, so its "bpm avg" is this line's number
+	check!("...and the activity_hr view the window reads holds the CLI's scored 150 and the recorded 18 stays on the mirror", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(h.avg_hr_scored) AS INTEGER) || '/' || CAST(ROUND(a.avg_hr) AS INTEGER) FROM activity_hr h JOIN activities a ON a.id = h.activity_id WHERE h.activity_id = 614;")) == "150/18")?
 	# ...and the LISTING carries it too, which is the only surface that answers the
 	# question in one call. `activity` needs one invocation per id, and `progress` reports a
 	# count with no ids at all. Applying the bound to `avg_hr` instead does not identify the
@@ -7217,6 +7220,23 @@ b_load_stats! = |ctx| {
 	check_near!("Ride ~40km (30 plus the companion's 10)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .km")), 40.0, 0.1)?
 	check!("Rowing 1 session", strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .sessions") == "1")?
 	check_near!("Rowing ~9km", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .km")), 9.0, 0.1)?
+	# One stored day read by both surfaces: the window's board reads this row
+	# as Board's expect headed `the stored day the engine's e2e fixture writes`
+	# does, and `load` and `summary` must print the same text for it - fitness,
+	# fatigue and form to the tenth, the day's load whole or rest, and the band
+	# of the form as printed (-4.96 prints -5.0, which is building).
+	dl_rows_wmd = Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;"))
+	_ = sql!(ctx.db, "CREATE TABLE dl_bak_wmd AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (date('${ctx.today}', '-1 day'), 209.84, 55.38, 66.88, -11.4968), (date('${ctx.today}'), 0.0, 54.0796, 57.9763, -4.96);")
+	wmd_load = stride_human!(ctx.bin, ctx.home, ["load", "2"])
+	wmd_sum = stride_human!(ctx.bin, ctx.home, ["summary"])
+	_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak_wmd; DROP TABLE dl_bak_wmd;")
+	check!("daily_load is restored after the shared-reading probe", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;")) == dl_rows_wmd)?
+	check!(
+		"load and summary print one stored day as the window's board does: 54.1, 58.0, -5.0, -11.5, a whole 210 and rest, and the printed form's band",
+		Str.contains(wmd_load, "│ 210 ") and Str.contains(wmd_load, "│ rest ") and Str.contains(wmd_load, "│ 54.1 ") and Str.contains(wmd_load, "│ 58.0 ") and Str.contains(wmd_load, "│ -11.5 ")
+			and Str.contains(wmd_load, "→ today: form -5.0") and Str.contains(wmd_load, "modeled fatigue building")
+			and Str.contains(wmd_sum, "fitness (CTL): 54.1   fatigue (ATL): 58.0   form (TSB): -5.0") and Str.contains(wmd_sum, "→ form -5.0"),
+	)?
 	Ok({})
 }
 
@@ -8736,6 +8756,7 @@ b_window_agrees! = |ctx| {
 	week = human!(["review", "2001-03-05"])
 	check!("review floors the easy share and the three sum to 100, the split the weeks tile reads as 81/19", Str.contains(week, "intensity  easy 81%  moderate 17%  hard 2%"))?
 	check!("...and names the week's ride by its plain word", Str.contains(week, "  cycling: 1 sessions"))?
+	check!("...and names an unlinked ride by the plain word the window's week list uses", Str.contains(week, "2001-03-06 cycling — unlinked, ") and !(Str.contains(week, "Ride — unlinked")))?
 	check!("...and counts the planned sessions whose load comes from a target in words", Str.contains(week, " from targets)  actual ") and !(Str.contains(week, "priced")))?
 	# form and ramp: today's form -18.3 and a 3.9 rise over the last 7 days
 	_ = sql!(wctx.db, "INSERT OR REPLACE INTO daily_load (day,tss,ctl,atl,tsb) VALUES ('${ago28}',0.0,30.0,30.0,0.0),('${ago7}',0.0,36.1,40.0,-3.9),('${today}',0.0,40.0,58.3,-18.3);")
@@ -9803,7 +9824,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "52")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "53")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -9813,7 +9834,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/52")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/53")?
 	_ = sh!("rm -rf '${v50home}'")
 	Ok({})
 }

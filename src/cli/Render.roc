@@ -328,19 +328,20 @@ Render :: [].{
 	# compare is NOT "level with a week ago", and saying so would be the same fabrication
 	# `form_delta_7d` returns a tag to avoid.
 	#
-	# Rounding is what decides "level", not the raw value: the line prints whole points, so
-	# a 0.4 swing that displays as 0 must not read "up 0 from a week ago".
+	# Rounding is what decides "level", not the raw value: the line prints form to the
+	# tenth (core Load.reading), so a 0.04 swing that displays as 0.0 must not read
+	# "up 0.0 from a week ago".
 	form_trend_phrase : [Known(F64), Unknown] -> Str
 	form_trend_phrase = |delta|
 		match delta {
 			Unknown => ""
 			Known(d) =>
-				if fmt0((d).abs()) == "0" {
+				if Fmt.tenths_of((d).abs()) == 0 {
 					", level with a week ago"
 				} else if d > 0.0 {
-					", up ${fmt0(d)} from a week ago"
+					", up ${Load.reading(d)} from a week ago"
 				} else {
-					", down ${fmt0((d).abs())} from a week ago"
+					", down ${Load.reading((d).abs())} from a week ago"
 				}
 		}
 
@@ -588,8 +589,7 @@ Render :: [].{
 	# seconds -> "62m", rounded to the nearest minute by core Fmt.minutes,
 	# the rule the window's minutes share
 	mins : I64 -> Str
-	mins = |secs|
-		Str.concat(I64.to_str(Fmt.minutes(secs)), "m")
+	mins = Fmt.mins
 
 	# m:ss for interval durations — 181 -> "3:01"; whole minutes keep :00 so
 	# columns align ("12:00", not "12m")
@@ -1215,7 +1215,7 @@ Render :: [].{
 	today_verdict : [Some(F64), None], [Known(F64), Unknown] -> Str
 	today_verdict = |tsb, delta|
 		match tsb {
-			Some(t) => "→ today: form ${fmt0(t)}${form_trend_phrase(delta)} — ${Metrics.form_label(t)}"
+			Some(t) => "→ today: form ${Load.reading(t)}${form_trend_phrase(delta)} — ${Metrics.form_label(t)}"
 			None => ""
 		}
 
@@ -1261,7 +1261,7 @@ Render :: [].{
 					# for — and now it SAYS so: a streak filling the window renders "N+"
 					# rather than a bare N that reads as a measurement
 					band = band_days_phrase(Metrics.days_in_band(tsb_series, anchor))
-					"→ today: form ${fmt0(today.tsb)}${trend} — ${Metrics.form_label(today.tsb)}${band}"
+					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Metrics.form_label(today.tsb)}${band}"
 				}
 				Err(_) => ""
 			}
@@ -1286,8 +1286,8 @@ Render :: [].{
 						Metrics.days_to_date_str(w.week_start),
 						I64.to_str(w.sessions),
 						fmt0(w.tss),
-						fmt0(w.ctl_end),
-						fmt0(w.tsb_end),
+						Load.reading(w.ctl_end),
+						Load.reading(w.tsb_end),
 					],
 				),
 			)
@@ -1302,10 +1302,10 @@ Render :: [].{
 					ordered,
 					|d| [
 						d.day,
-						(if (d.tss >= 1.0) fmt0(d.tss) else "rest"),
-						fmt0(d.ctl),
-						fmt0(d.atl),
-						fmt0(d.tsb),
+						Load.day_load_text(d.tss),
+						Load.reading(d.ctl),
+						Load.reading(d.atl),
+						Load.reading(d.tsb),
 					],
 				),
 			)
@@ -1326,7 +1326,7 @@ Render :: [].{
 			if (s < 60) "${U64.to_str(s)}s"
 			else if (s % 60 == 0) "${U64.to_str(s // 60)}m"
 			else "${U64.to_str(s // 60)}m${U64.to_str(s % 60)}s"
-		sport_lbl = if (pc.sport == "") "all power sports" else pc.sport
+		sport_lbl = if (pc.sport == "") "all power sports" else Sports.plain_name(pc.sport)
 		header = "power-duration curve — ${sport_lbl}, last ${U64.to_str(pc.window_days)} days"
 		if List.is_empty(pc.points) {
 			(if (pc.estimated_sessions > 0) "${header}\n\n${Sports.estimated_power_only} in this window: ${pc.estimated_sessions.to_str()} ${if (pc.estimated_sessions == 1) "session carries" else "sessions carry"} only Strava's estimated watts." else "${header}\n\nno power data in this window.")
@@ -1373,7 +1373,10 @@ Render :: [].{
 			if (s < 60) "${U64.to_str(s)}s"
 			else if (s % 60 == 0) "${U64.to_str(s // 60)}m"
 			else "${U64.to_str(s // 60)}m${U64.to_str(s % 60)}s"
-		sport_lbl = pc.sport
+		# a sport reads its pace over its own distance (core Units.pace_basis):
+		# a row per 500 m, a swim per 100 m, the foot sports per km or mile
+		basis = Units.pace_basis(units, pc.sport)
+		sport_lbl = Sports.plain_name(pc.sport)
 		header = "speed-duration curve — ${sport_lbl}, last ${U64.to_str(pc.window_days)} days"
 		# No sport named means no fit, deliberately. Pooling every sport that stores a speed
 		# would fit ONE curve through unrelated populations — and because analyze writes the
@@ -1390,8 +1393,8 @@ Render :: [].{
 			"${header}\n\nno pace data in this window."
 		} else {
 			table = render_table(
-				["duration", "best pace (${pace_unit(units)})"],
-				List.map(pc.points, |p| [dur_label(p.dur_s), pace_from_speed(units, p.speed)]),
+				["duration", "best pace (min${basis.label})"],
+				List.map(pc.points, |p| [dur_label(p.dur_s), Units.sport_pace(units, pc.sport, p.speed)]),
 			)
 			# suppressed below 3 points, for the reason power_curve_screen gives.
 			quality =
@@ -1411,7 +1414,7 @@ Render :: [].{
 				# both must be positive: pace_curve! already zeroes a non-positive fit, but
 				# gate here too so a stray negative D′ can never print as a real fit
 				if (pc.cs > 0.0 and pc.d_prime > 0.0)
-					"→ Critical Speed ${pace_from_speed(units, pc.cs)} ${pace_unit(units)} · D′ ${dprime}${quality}"
+					"→ Critical Speed ${Units.sport_pace(units, pc.sport, pc.cs)} min${basis.label} · D′ ${dprime}${quality}"
 				else
 					{
 						# THREE causes, and they are not interchangeable. Too few rungs is a DATA
@@ -1502,11 +1505,11 @@ Render :: [].{
 					"",
 					"── stride report (as of ${s.as_of}) ──────────────────",
 					"",
-					"  fitness (CTL): ${fmt0(s.fitness_ctl)}   fatigue (ATL): ${fmt0(s.fatigue_atl)}   form (TSB): ${fmt0(s.form_tsb)}",
+					"  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}",
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
-					"  → form ${fmt0(s.form_tsb)}${form_trend_phrase(if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Metrics.form_label(s.form_tsb)}${band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					"  → form ${Load.reading(s.form_tsb)}${form_trend_phrase(if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Metrics.form_label(s.form_tsb)}${band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
 					# Numbers, no verdict: the usual sustainable band is the coach's
 					# knowledge, not the engine's. Signed, because a taper reads negative
 					# and clamping that to 0 would hide a deliberate unload. Each number
@@ -2081,6 +2084,10 @@ Render :: [].{
 		rf = |x| x.round_to_i64_try().ok_or(0)
 		df = |cur, prev| signed((rf(cur) - rf(prev)).to_f64())
 		di = |cur, prev| signed(cur.to_f64() - prev.to_f64())
+		# fitness reads to the tenth (core Load.reading), and its delta is the
+		# difference of the two printed tenths
+		ctl_d = (Fmt.tenths_of(c.ctl) - Fmt.tenths_of(pr.ctl)).to_f64() / 10.0
+		dt = Fmt.tenths_signed(Fmt.tenths_of(c.ctl) - Fmt.tenths_of(pr.ctl))
 		# hard (min) and easy % are measurements only when the window holds
 		# zone data at all: an athlete with no HR zones would otherwise read
 		# "easy % 0" as zero easy training, when no measurement exists - the
@@ -2095,7 +2102,7 @@ Render :: [].{
 				["sessions", I64.to_str(pr.sessions), I64.to_str(c.sessions), di(c.sessions, pr.sessions)],
 				["hard (min)", zc(pr.polarization_known, I64.to_str(pr.hard_min)), zc(c.polarization_known, I64.to_str(c.hard_min)), zd(di(c.hard_min, pr.hard_min))],
 				["easy %", zc(pr.polarization_known, I64.to_str(pr.easy_pct)), zc(c.polarization_known, I64.to_str(c.easy_pct)), zd(di(c.easy_pct, pr.easy_pct))],
-				["fitness (ctl)", fmt0(pr.ctl), fmt0(c.ctl), df(c.ctl, pr.ctl)],
+				["fitness (ctl)", Load.reading(pr.ctl), Load.reading(c.ctl), dt],
 			],
 		)
 		# Match on the baseline rather than defaulting it: with no prior load there is no
@@ -2104,19 +2111,17 @@ Render :: [].{
 		# Defaulting to 0.0 here reports the second case as "load steady (0%)", which
 		# claims a measurement that was never taken.
 		# The verdict reads DISPLAYED values on both halves, the same rule as
-		# the table's deltas. The ctl half: a raw 23.6 -> 24.4 rounds both
-		# cells to 24 and the row's delta to +0, and "fitness building" one
-		# line below that row is the self-contradiction the rounded deltas
-		# removed, moved down a row. The load half: a prior in (0, 0.5)
-		# displays as 0, and a percentage computed against it bypasses the
-		# NoBaseline branch whose whole job is to speak when the table shows
-		# none - rounding first sends that case to "vs none", agreeing with
-		# the column. compare_verdict itself still takes raw F64s; THIS, its
-		# only caller, rounds first, so its ±0.5 thresholds see integer-valued
-		# deltas here and mean "any nonzero displayed change" - a second
-		# caller passing raw deltas would reopen the contradiction this line
-		# closes.
-		"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), (rf(c.ctl) - rf(pr.ctl)).to_f64(), lab)}"
+		# the table's deltas. The ctl half reads the difference of the two
+		# printed tenths, so a row reading +0.0 never sits above "fitness
+		# building", and a change is called one only past ±0.5 as printed.
+		# The load half: a prior in (0, 0.5) displays as 0, and a percentage
+		# computed against it bypasses the NoBaseline branch whose whole job
+		# is to speak when the table shows none - rounding first sends that
+		# case to "vs none", agreeing with the column. compare_verdict itself
+		# takes whatever it is given; this caller hands it displayed values,
+		# and a caller passing raw deltas could print a verdict the table
+		# beside it does not show.
+		"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}"
 	}
 }
 
@@ -2450,7 +2455,7 @@ expect {
 		fit_points: 2.I64,
 		estimated_sessions: 0.I64,
 	})
-	Str.contains(s, "5s") and Str.contains(s, "20m") and Str.contains(s, "Critical Power 250") and Str.contains(s, "Ride")
+	Str.contains(s, "5s") and Str.contains(s, "20m") and Str.contains(s, "Critical Power 250") and Str.contains(s, "power-duration curve — cycling,")
 		and Str.contains(s, "fit quality 0.72 of 1")
 		# ...and is suppressed at two points, where it would be false reassurance —
 		# power_curve_screen states why.
@@ -2474,7 +2479,15 @@ expect {
 	# 1000/4.0 = 250 s -> 4:10/km; 1609.344/4.0 = 402.3 s -> 6:42/mi; 200 m -> 219 yd
 	Str.contains(m, "Critical Speed 4:10 min/km") and Str.contains(m, "D′ 200 m")
 		and Str.contains(i, "Critical Speed 6:42 min/mi") and Str.contains(i, "D′ 219 yd")
-		and Str.contains(m, "fit quality 0.91 of 1") and Str.contains(m, "Run")
+		and Str.contains(m, "fit quality 0.91 of 1") and Str.contains(m, "speed-duration curve — running,")
+}
+# a row reads its pace per 500 m in either unit system, as the window's
+# rowing pace curve does (core Units.pace_basis): 3.7117 m/s is 2:15/500m,
+# never the 4:29/km a running pace would print
+expect {
+	row = Render.pace_curve_screen(Imperial, { available_sports: ["Rowing"], window_days: 90, sport: "Rowing", points: [{ dur_s: 300, speed: 3.7117 }], cs: 3.53, d_prime: 53.0, fit_r2: 0.97, fit_points: 3.I64 })
+	Str.contains(row, "best pace (min/500m)") and Str.contains(row, "2:15") and Str.contains(row, "Critical Speed 2:22 min/500m")
+		and !(Str.contains(row, "min/km")) and !(Str.contains(row, "min/mi")) and Str.contains(row, "speed-duration curve — rowing,")
 }
 # a fit refused (cs 0) must not print as a real fit, and two points is not a quality signal
 expect {
@@ -2535,7 +2548,7 @@ expect {
 		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
 		and Str.contains(out, "-1.0 a week averaged in the last 28 days")
 		# the verdict carries the trend, not just the band
-		and Str.contains(out, "form 10, up 5 from a week ago")
+		and Str.contains(out, "form 10.0, up 5.0 from a week ago")
 		# the label NAMES the state and no longer prescribes, and the streak says
 		# how long it has held — the thing a band label cannot express
 		and Str.contains(out, "fresh, 16 days in this band")
@@ -2568,7 +2581,7 @@ expect {
 		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
 	}
 	out = Render.summary_screen(Metric, s)
-	Str.contains(out, "form 10 —") and !(Str.contains(out, "week ago"))
+	Str.contains(out, "form 10.0 —") and !(Str.contains(out, "week ago"))
 }
 
 # Missing detailed data is unavailable, never a false zero or a bogus Z5 warning.
@@ -2693,13 +2706,16 @@ expect {
 	Str.contains(s, "-") and Str.contains(s, "37") and Str.contains(s, "12") and !(Str.contains(s, "88")) and !(Str.contains(s, "99")) and !(Str.contains(s, "+76")) and !(Str.contains(s, "+62"))
 }
 
-# the verdict agrees with the row above it: 23.6 -> 24.4 prints both ctl cells
-# as 24 and the delta as +0, so the verdict must say holding — the raw delta
-# 0.8 crosses the ±0.5 threshold and would say building under a +0
+# the verdict agrees with the row above it: 23.66 -> 24.20 prints the ctl
+# cells as 23.7 and 24.2 and the delta as +0.5, so the verdict says
+# holding, though the raw change of 0.54 is over the ±0.5 line; and a
+# printed +0.6 says building
 expect {
 	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True }
-	s = Render.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.4), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
-	Str.contains(s, "+0") and Str.contains(s, "fitness holding") and !(Str.contains(s, "building"))
+	h = Render.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
+	b = Render.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
+	Str.contains(h, "23.7") and Str.contains(h, "24.2") and Str.contains(h, "+0.5") and Str.contains(h, "fitness holding") and !(Str.contains(h, "building"))
+		and Str.contains(b, "+0.6") and Str.contains(b, "fitness building")
 }
 
 # ...and the LOAD half follows the same rule: a prior of 0.4 TSS displays as
@@ -3278,7 +3294,7 @@ expect Render.unprojected_tally([]) == ""
 expect Render.unprojected_tally([{ date: "2026-09-02", target_literal: "", reason: "no_target" }]) == ""
 
 # the verdict line analyze and sync both print, and none before there is form
-expect Render.today_verdict(Some(-1.2), Known(-4.0)) == "→ today: form -1, down 4 from a week ago — balanced"
+expect Render.today_verdict(Some(-1.2), Known(-4.0)) == "→ today: form -1.2, down 4.0 from a week ago — balanced"
 expect Render.today_verdict(None, Known(-4.0)) == ""
 expect Str.contains(Render.unsettled_note(8064), "8064 scores without settling")
 
