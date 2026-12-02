@@ -335,7 +335,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 53
+	schema_version = 54
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -363,6 +363,12 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.strength_sets, bindings: [] })?
 		# v47: GPS routes (mirror), drained after the notes
 		Sql.execute!({ path: Path.utf8(path), query: Schema.routes, bindings: [] })?
+		# v54: the weather forecast (ADR 0023), mirror tier, and the view every
+		# surface reads it through
+		Sql.execute!({ path: Path.utf8(path), query: Schema.weather_days, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.weather_fetch, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.weather_forecast_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.weather_forecast, bindings: [] })?
 		# v50: the base map's ways and the blocks they were fetched for, from the
 		# retired `basemap`, are gone; the window draws its street map from the
 		# tiles it caches itself. Both were mirror tier, so no judgment goes with

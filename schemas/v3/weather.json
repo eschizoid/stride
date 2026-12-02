@@ -1,0 +1,214 @@
+{
+  "title": "weather",
+  "description": "The daily forecast for the configured place from Open-Meteo, and what this run did to get it. `stride weather` fetches when the stored forecast is older than three hours or was fetched for another place or timezone (`--refresh` fetches regardless), then answers with what is stored. A failed fetch is an answer, not an error: fetched false, fetch_reason failed, last_error why, the stored forecast kept. All values are SI (degrees Celsius, millimetres, metres per second, percent); the changes made to Open-Meteo data are the unit conversion human screens apply and the rounding of the place to two decimals. Weather data by Open-Meteo.com, CC BY 4.0.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": [
+    "fetched",
+    "fetch_reason",
+    "place_known",
+    "place",
+    "lat",
+    "lon",
+    "timezone",
+    "timezone_source",
+    "fetched_known",
+    "fetched_at",
+    "stale",
+    "matches_config",
+    "last_error",
+    "attribution",
+    "attribution_url",
+    "days"
+  ],
+  "properties": {
+    "fetched": {
+      "type": "boolean",
+      "description": "Whether this run stored a new forecast."
+    },
+    "fetch_reason": {
+      "type": "string",
+      "enum": [
+        "fresh",
+        "stale",
+        "refresh",
+        "no_place",
+        "failed"
+      ],
+      "description": "What this run did: fresh (the stored forecast is under three hours old and for the configured place, so nothing was fetched), stale (none stored, older than three hours, or for another place or timezone, so one was fetched), refresh (--refresh fetched regardless), no_place (no place is set, nothing fetched), failed (a fetch was attempted and failed; last_error says why)."
+    },
+    "place_known": {
+      "type": "boolean",
+      "description": "Whether a weather place is configured (weather_lat and weather_lon). When false nothing is fetched and every day's absent_reason is no_place."
+    },
+    "place": {
+      "type": "string",
+      "description": "The configured place's name (weather_place), or its coordinates when it has none; \"\" when place_known is false."
+    },
+    "lat": {
+      "type": "number",
+      "description": "The configured latitude, as stored to two decimals; 0 when place_known is false."
+    },
+    "lon": {
+      "type": "number",
+      "description": "The configured longitude, as stored to two decimals; 0 when place_known is false."
+    },
+    "timezone": {
+      "type": "string",
+      "description": "The timezone the stored forecast's days are counted in, as Open-Meteo answered it; \"\" when none is stored."
+    },
+    "timezone_source": {
+      "type": "string",
+      "enum": [
+        "",
+        "config",
+        "location"
+      ],
+      "description": "Where the request's timezone came from: config (the athlete's `timezone`, so a forecast day is the same calendar day as `week`'s) or location (`auto`, the zone of the coordinates, used when no recognised timezone is configured). \"\" when no forecast is stored."
+    },
+    "fetched_known": {
+      "type": "boolean",
+      "description": "Whether a forecast is stored. When false, fetched_at is \"\"."
+    },
+    "fetched_at": {
+      "type": "string",
+      "description": "When the stored forecast was fetched, a UTC ISO timestamp; \"\" when none is stored. A failed fetch leaves it as it was."
+    },
+    "stale": {
+      "type": "boolean",
+      "description": "The stored forecast was fetched more than 24 hours ago. False when none is stored."
+    },
+    "matches_config": {
+      "type": "boolean",
+      "description": "The stored forecast was fetched for the coordinates and the timezone the config names now. False when the place or the timezone changed since, or when none is stored."
+    },
+    "last_error": {
+      "type": "string",
+      "description": "Why the last fetch attempt failed, in words; \"\" after a success or when no attempt has been made."
+    },
+    "attribution": {
+      "type": "string",
+      "enum": [
+        "Weather data by Open-Meteo.com"
+      ],
+      "description": "The credit the data's CC BY 4.0 licence asks for, to be shown wherever its numbers are."
+    },
+    "attribution_url": {
+      "type": "string",
+      "enum": [
+        "https://open-meteo.com/"
+      ]
+    },
+    "days": {
+      "type": "array",
+      "description": "One row per local date from today through the later of the stored forecast's last day and the plan's last open session.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": [
+          "date",
+          "forecast_known",
+          "absent_reason",
+          "temp_known",
+          "temp_max_c",
+          "temp_min_c",
+          "feels_known",
+          "feels_max_c",
+          "feels_min_c",
+          "precip_known",
+          "precip_mm",
+          "rain_chance_known",
+          "rain_chance_pct",
+          "wind_known",
+          "wind_max_ms",
+          "gust_max_ms",
+          "code_known",
+          "weather_code",
+          "conditions"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The local calendar day, YYYY-MM-DD, counted in `timezone`."
+          },
+          "forecast_known": {
+            "type": "boolean",
+            "description": "Whether a stored forecast covers this day. When false every value below is 0 with its flag false, and absent_reason says why."
+          },
+          "absent_reason": {
+            "type": "string",
+            "enum": [
+              "",
+              "no_place",
+              "not_fetched",
+              "not_stored",
+              "before_forecast",
+              "beyond_horizon"
+            ],
+            "description": "Why the day has no forecast: no_place (no weather place is set), not_fetched (a place is set and no fetch has succeeded), not_stored (a fetch succeeded and this day of it is not stored: its rows were deleted or it left a gap; the next `stride weather` or `stride sync` fetches again), before_forecast (the day falls before the stored forecast's first day, as when its days were counted in a zone ahead of stride's today), beyond_horizon (after the stored forecast's last day). \"\" when forecast_known is true."
+          },
+          "temp_known": {
+            "type": "boolean",
+            "description": "Both temperatures were supplied. Every value can be a real zero, so each group carries its own flag, read from the stored NULL; a value whose flag is false is 0, not a reading."
+          },
+          "temp_max_c": {
+            "type": "number",
+            "description": "The day's highest air temperature at 2 m, degrees Celsius."
+          },
+          "temp_min_c": {
+            "type": "number",
+            "description": "The day's lowest air temperature at 2 m, degrees Celsius."
+          },
+          "feels_known": {
+            "type": "boolean"
+          },
+          "feels_max_c": {
+            "type": "number",
+            "description": "The highest apparent (feels-like) temperature, combining wind chill, humidity and sun, degrees Celsius."
+          },
+          "feels_min_c": {
+            "type": "number",
+            "description": "The lowest apparent temperature, degrees Celsius."
+          },
+          "precip_known": {
+            "type": "boolean"
+          },
+          "precip_mm": {
+            "type": "number",
+            "description": "The day's total precipitation (rain, showers and snow), millimetres."
+          },
+          "rain_chance_known": {
+            "type": "boolean"
+          },
+          "rain_chance_pct": {
+            "type": "number",
+            "description": "The highest probability of precipitation in any hour of the day, percent. It comes from ensemble models at about 27 km."
+          },
+          "wind_known": {
+            "type": "boolean",
+            "description": "Both the wind and the gust maxima were supplied."
+          },
+          "wind_max_ms": {
+            "type": "number",
+            "description": "The day's highest wind speed at 10 m, metres per second."
+          },
+          "gust_max_ms": {
+            "type": "number",
+            "description": "The day's highest wind gust at 10 m, metres per second."
+          },
+          "code_known": {
+            "type": "boolean"
+          },
+          "weather_code": {
+            "type": "integer",
+            "description": "The WMO weather interpretation code for the day."
+          },
+          "conditions": {
+            "type": "string",
+            "description": "weather_code in plain words (61 is \"slight rain\", 95 \"thunderstorm\"); \"\" when code_known is false."
+          }
+        }
+      }
+    }
+  }
+}

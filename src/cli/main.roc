@@ -48,6 +48,7 @@ import Drain
 import Db
 import Output
 import Strava
+import OpenMeteo
 import Analyze
 import Report
 import ReportHealth
@@ -84,7 +85,8 @@ help_text =
 	\\    config                      list which keys are set (secrets marked);
 	\\                                `config get` reads a value
 	\\    config get <key>            read one key's value
-	\\    config set <key> <value>    write one key (hr zone bounds, timezone, units)
+	\\    config set <key> <value>    write one key (hr zone bounds, timezone, units,
+	\\                                weather_lat, weather_lon, weather_place)
 	\\    config unset <key>          remove a key outright
 	\\                                — FTP is derived, never set
 	\\
@@ -92,6 +94,11 @@ help_text =
 	\\    sync                        pull new activities + streams, and re-check the
 	\\                                last 30 days for edits
 	\\    sync --all                  re-read your whole Strava history from scratch (rarely needed)
+	\\    weather [--refresh]         the 16-day forecast for your place, from Open-Meteo;
+	\\                                fetched when the stored one is over three hours old
+	\\    weather place <name> [--pick N]
+	\\                                set the forecast's place by name; --pick chooses
+	\\                                among the matches it lists
 	\\    import <zip|dir>            load a Strava account export — no API creds needed
 	\\    strength import <file|->    store strength sets from the JSON Strava's connector
 	\\                                returned (`-` reads stdin)
@@ -343,6 +350,8 @@ run_command! = |cmd|
 		# value this arm sees fits the remedy. Raise `MissingEnv` for some other
 		# variable and this arm will hand out Strava setup instructions for it.
 		Err(MissingEnv(name)) => Output.missing_client_creds!(name)
+		# a test seam naming a host it may not: nothing was sent
+		Err(RefusedApiBase) => Output.err_out!("refused_api_base", Config.seam_refused("STRIDE_API_BASE", "Strava"))
 		# A stored date the engine refuses to guess at. Converted HERE, at the one
 		# boundary, because four commands can RAISE these tags and the remedy depends on
 		# the TABLE rather than the command. One other reader still absorbs: `load`
@@ -418,6 +427,8 @@ dispatch! = |cmd|
 		Command.Setup => Setup.setup!(None)
 		Command.SetupWith(key, val) => Setup.setup!(Pair(key, val))
 		Command.Sync(all) => Strava.sync!(all, |p| Analyze.settle!(p, Plan.refresh_all_target_results!))
+		Command.WeatherShow(forced) => OpenMeteo.weather!(forced)
+		Command.WeatherPlace(name, pick) => OpenMeteo.place_cmd!(name, pick)
 		Command.Analyze => Analyze.analyze!(Plan.refresh_all_target_results!)
 		Command.Summary => Report.summary!({})
 		Command.Stats => ReportHealth.stats!({})
@@ -624,6 +635,10 @@ config_unset! = |key| {
 				# cannot break a command, it only changes how numbers are printed, and the
 				# message says exactly that.
 				"${p.key} removed — distances and pace render in metric again"
+			} else if p.key == "weather_lat" or p.key == "weather_lon" {
+				"${p.key} removed — sync and `stride weather` fetch no forecast until a place is set again (`stride weather place <name>`)"
+			} else if p.key == "weather_place" {
+				"${p.key} removed — the forecast is shown by its coordinates"
 			} else if p.key == "strength_log_weight" {
 				"${p.key} removed — Strava-log weights read as per hand again from the next analyze"
 			} else if Config.is_bookkeeping(p.key) {
@@ -703,7 +718,16 @@ config_store! = |key, val|
 	# called twice rather than bound, because the body is an if-expression and
 	# a binding would need a block around the whole thing for no real gain.
 		Output.err_out!("bad_value", numeric_refusal(key, val))
-	else {
+	# a weather coordinate: in range, and stored to two decimals, which the
+	# write echoes so the athlete sees what the forecast will be asked for
+	else if ((key == "weather_lat" or key == "weather_lon") and Config.coord_refusal(key, (Metrics.arg_f64(val)) ?? 0.0) != "")
+		Output.err_out!("bad_value", "${Config.coord_refusal(key, (Metrics.arg_f64(val)) ?? 0.0)} — got '${val}'")
+	else if key == "weather_lat" or key == "weather_lon" {
+		path = Db.open_db!({})?
+		stored = Config.coord_stored((Metrics.arg_f64(val)) ?? 0.0)
+		Db.config_set!(path, key, stored)?
+		Output.out!({ key, value: stored }, |p| "${p.key} = ${p.value}")
+	} else {
 		path = Db.open_db!({})?
 		Db.config_set!(path, key, val)?
 		# same contract as every query command: JSON envelope for tools, plain line for

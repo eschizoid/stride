@@ -17,6 +17,7 @@
 # to a SQL predicate — and splitting one across two files would be worse than the
 # rule they break.
 import Strava
+import OpenMeteo
 import Report
 import Analyze
 import Db
@@ -356,6 +357,9 @@ ReportHealth :: [].{
 		# how close the projection's forecast has been (ADR 0022); a check
 		# that cannot run says why rather than stopping the diagnosis
 		forecast_check = Plan.forecast_check_today!(path)
+		# the stored weather forecast and the place it is for (ADR 0023)
+		wx = OpenMeteo.doctor!(path)?
+		wx_local = OpenMeteo.fetched_local!(path)?
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
@@ -408,6 +412,7 @@ ReportHealth :: [].{
 			junk_filtered_pct_30d: junk.pooled,
 			junk_worst_session_pct_30d: junk.worst,
 			forecast_check,
+			weather: wx,
 		}
 		Output.out!(
 			payload,
@@ -512,6 +517,7 @@ ReportHealth :: [].{
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							"  time: ${p.time}",
 							"  forecast check: ${Render.check_line(p.forecast_check)}",
+							"  weather: ${Render.weather_doctor_line(p.weather, wx_local)}",
 						],
 						hint,
 						missing_sets_hint,

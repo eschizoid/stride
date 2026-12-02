@@ -16,6 +16,14 @@ Command := [
 	## re-listed and old deletions propagate. Mostly a dev-mode start-from-scratch;
 	## normal use never needs it, because a plain `sync` converges on its own (#232).
 	Sync(Bool),
+
+	## the forecast for the configured place (ADR 0023): fetched when the stored one
+	## is older than three hours, or always with `--refresh`, then shown
+	WeatherShow(Bool),
+
+	## the place the forecast is for, looked up by name; the U64 picks one of the
+	## matches, 1-based
+	WeatherPlace(Str, U64),
 	Analyze,
 	Summary,
 	Stats,
@@ -148,6 +156,13 @@ Command := [
 			["setup", ..] => Err(Usage("setup [key=value] — one value per call"))
 			["sync"] => Ok(Sync(False))
 			["sync", "--all"] => Ok(Sync(True))
+			["weather"] => Ok(WeatherShow(Bool.False))
+			["weather", "--refresh"] => Ok(WeatherShow(Bool.True))
+			# `--pick N` reads the same before the name as after it, and the words
+			# left join into the name, so `weather place New York` needs no quotes
+			["weather", "place", "--pick", .. as rest] => place_args(List.prepend(rest, "--pick"))
+			["weather", "place", .. as rest] => place_args(rest)
+			["weather", ..] => Err(Usage("weather [--refresh]  |  weather place <name> [--pick N]"))
 
 			## `backfill` and `basemap` are retired verbs: each answers with a pointer to
 			## what does its work now rather than a bare unknown_command. `sync` does
@@ -492,13 +507,18 @@ Command := [
 	specs : List(Spec)
 	specs = [
 		writes("init", [], "init.json"),
-		errs({ ..writes("auth", [], "auth.json"), network: True, interactive: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "stdin_closed", "strava_error"]),
+		errs({ ..writes("auth", [], "auth.json"), network: True, interactive: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "stdin_closed", "strava_error"]),
 
 		## bare, it prompts at the terminal, so it is interactive; with `key=value` it
 		## reads nothing from stdin. Both can reach Strava: a `code=` exchanges it for
 		## tokens, and the bare walk runs the first sync.
-		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_value", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "stdin_closed", "strava_error", "unknown_key", "unreadable_config"]),
-		errs({ ..writes("sync", [opt("--all")], "sync.json"), network: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "strava_error", "unreadable_config"]),
+		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_value", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "stdin_closed", "strava_error", "unknown_key", "unreadable_config"]),
+		errs({ ..writes("sync", [opt("--all")], "sync.json"), network: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "strava_error", "unreadable_config"]),
+
+		## both fetch from Open-Meteo, and both write: the forecast tables, or the
+		## place's three config keys. A fetch that fails is an answer, not an error.
+		{ ..writes("weather", [opt("--refresh")], "weather.json"), network: True },
+		errs({ ..writes("weather place", [req_ex("<name>", "Chicago"), opt("--pick"), opt_ex("<n>", "1")], "weather_place.json"), network: True }, ["bad_count", "bad_pick", "no_place_match", "weather_unreachable"]),
 		errs(writes("analyze", [], "analyze.json"), ["missing_config", "unreadable_activity_date", "unreadable_config"]),
 		errs(writes("import", [req_ex("<export.zip|dir>", "")], "import.json"), ["empty_csv", "no_activities_csv", "unzip_failed"]),
 		errs(writes("rate", [req("<activity_id|latest>"), req("<1-10>")], "rate.json"), ["activity_not_found", "bad_id", "bad_rpe", "no_activities", "unreadable_activity_date"]),
@@ -607,6 +627,31 @@ Command := [
 		reads("-h", [], "commands.json"),
 		reads("help", [], "commands.json"),
 	]
+
+	## `weather place`'s words: one `--pick N` anywhere, the rest the place's
+	## name, joined by spaces. No name, a `--pick` with no number after it, or
+	## another flag is a usage error naming the shape.
+	place_args : List(Str) -> Try(Command, ParseErr)
+	place_args = |words| place_walk(words, [], "")
+
+	place_usage : Str
+	place_usage = "weather place <name> [--pick N] — the place's name, e.g. `stride weather place New York` or `stride weather place Springfield --pick 2`"
+
+	place_walk : List(Str), List(Str), Str -> Try(Command, ParseErr)
+	place_walk = |words, name, pick|
+		match words {
+			[] =>
+				if List.is_empty(name) {
+					Err(Usage(place_usage))
+				} else if pick == "" {
+					Ok(WeatherPlace(Str.join_with(name, " "), 1))
+				} else {
+					count(pick, |c| WeatherPlace(Str.join_with(name, " "), c))
+				}
+			["--pick", n, .. as rest] if pick == "" and !(Str.starts_with(n, "--")) => place_walk(rest, name, n)
+			[w, .. as rest] if !(Str.starts_with(w, "--")) and w != "" => place_walk(rest, List.append(name, w), pick)
+			_ => Err(Usage(place_usage))
+		}
 
 	count : Str, (U64 -> Command) -> Try(Command, ParseErr)
 	count = |s, f|
@@ -1273,5 +1318,70 @@ expect match Command.parse(["cs"]) {
 }
 expect match Command.parse(["pace-curve", "60", "Run"]) {
 	Ok(PaceCurve(60, "Run")) => True
+	_ => False
+}
+
+# the weather forms: bare, forced, and the place by name with an optional pick
+# before or after it
+expect match Command.parse(["weather"]) {
+	Ok(WeatherShow(False)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "--refresh"]) {
+	Ok(WeatherShow(True)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago"]) {
+	Ok(WeatherPlace("Chicago", 1)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago Heights", "--pick", "2"]) {
+	Ok(WeatherPlace("Chicago Heights", 2)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "--pick", "3", "Chicago"]) {
+	Ok(WeatherPlace("Chicago", 3)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--pick", "two"]) {
+	Err(BadCount("two")) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place"]) {
+	Err(Usage(u)) => Str.contains(u, "weather place <name>")
+	_ => False
+}
+expect match Command.parse(["weather", "--all"]) {
+	Err(Usage(_)) => True
+	_ => False
+}
+# the words after `place` join into the name, unquoted; a `--pick` with no name,
+# or no number, or a second one, is the usage error naming the shape
+expect match Command.parse(["weather", "place", "New", "York"]) {
+	Ok(WeatherPlace("New York", 1)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "New", "York", "--pick", "2"]) {
+	Ok(WeatherPlace("New York", 2)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "--pick"]) {
+	Err(Usage(u)) => Str.contains(u, "weather place <name> [--pick N]")
+	_ => False
+}
+expect match Command.parse(["weather", "place", "--pick", "2"]) {
+	Err(Usage(u)) => Str.contains(u, "weather place <name> [--pick N]")
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--pick"]) {
+	Err(Usage(_)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--pick", "1", "--pick", "2"]) {
+	Err(Usage(_)) => True
+	_ => False
+}
+expect match Command.parse(["weather", "place", "Chicago", "--all"]) {
+	Err(Usage(_)) => True
 	_ => False
 }

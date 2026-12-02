@@ -1,4 +1,5 @@
 import Db
+import OpenMeteo
 import Output
 import pf.Http
 import Sql
@@ -27,15 +28,28 @@ Strava :: [].{
 
 	# API base override (STRIDE_API_BASE) — lets the e2e point stride at a local
 	# mock Strava; humans never set it. The browser authorize URL stays real always.
+	# Only an allowed base is honoured (exact hosts: real Strava, or http to
+	# loopback), so a disallowed one cannot receive the client secret or a token.
+	# A set but disallowed base is refused rather than replaced by real Strava:
+	# the URL it yields is a loopback port nothing listens on, and the two
+	# request helpers refuse before sending (seam_guard!), so a misconfigured test
+	# fails loudly and never reaches the real API.
+	api_seam! : {} => [Unset, Allowed(Str), Refused]
+	api_seam! = |{}| Config.seam((Env.var_str!(OsStr.from_str("STRIDE_API_BASE"))) ?? "", Config.api_base_allowed)
+
 	api_base! : {} => Str
 	api_base! = |{}|
-		match Env.var_str!(OsStr.from_str("STRIDE_API_BASE")) {
-			# only honor an allowed override (exact hosts only — real Strava, or
-			# http to loopback) — a disallowed
-			# base can't exfiltrate the client_secret/refresh token; fall back to real Strava
-			Ok(b) if !(Str.is_empty(b)) and Config.api_base_allowed(b) => b
-			_ => "https://www.strava.com"
+		match api_seam!({}) {
+			Unset => "https://www.strava.com"
+			Allowed(b) => b
+			Refused => Config.refused_base
+		}
 
+	seam_guard! : {} => Try({}, [RefusedApiBase])
+	seam_guard! = |{}|
+		match api_seam!({}) {
+			Refused => Err(RefusedApiBase)
+			_ => Ok({})
 		}
 	token_url! : {} => Str
 	token_url! = |{}| "${api_base!({})}/oauth/token"
@@ -204,6 +218,7 @@ Strava :: [].{
 
 	post_form! : Str, Str => Try(List(U8), _)
 	post_form! = |uri, form| {
+		seam_guard!({})?
 		resp = Http.send!(
 			Request.from_method(Method.POST)
 				.with_uri(uri)
@@ -259,7 +274,7 @@ Strava :: [].{
 	# owed, re-measured from the database; `resume_at` is when a caller can
 	# continue (ISO-8601 UTC, "" when nothing is owed or nothing waits on a time);
 	# `analyzed` is whether analyze reached its fixed point after the last batch.
-	SyncPayload : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64 }
+	SyncPayload : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : OpenMeteo.SyncWeather }
 
 	# what analyze reported after the last batch, as Analyze.settle! returns it
 	Settled : { analysis : [Settled, NoZones, Unsettled], computed : U64, verdict : Str }
@@ -310,8 +325,11 @@ Strava :: [].{
 					Err(other) => Err(other)
 					Ok(token) => {
 						r = sync_run!(path, token, { all, relist: True }, settle!, waits)?
+						# the forecast after the Strava work, one request on the 3-hour rule;
+						# its outcome is narrated and reported, and never decides the exit
+						weather = OpenMeteo.sync_step!(path)?
 						note = sync_note!(path, r)
-						Output.out!(r.payload, |p| Render.sync_screen(p, r.stop, note))
+						Output.out!({ ..r.payload, weather }, |p| Render.sync_screen(p, r.stop, note))
 					}
 				},
 		)
@@ -540,6 +558,9 @@ Strava :: [].{
 			resume_at: if (resume_epoch == 0) "" else Metrics.epoch_to_iso(resume_epoch),
 			analyzed,
 			computed: f.settled.computed,
+			# `sync!` replaces this with the forecast step it runs after the Strava
+			# work; setup's sync step runs none
+			weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0, error: "" },
 		}
 		Ok({ payload, stop: f.stop, resume_epoch, settled: f.settled, requested: f.requested, again: f.again })
 	}
@@ -1440,7 +1461,8 @@ Strava :: [].{
 	periods! : {} => Drain.Periods
 	periods! = |{}| { window: window_secs!({}), day: env_i64!("STRIDE_DAY_SECONDS", Drain.day_secs_default) }
 
-	send_bearer! = |uri, token|
+	send_bearer! = |uri, token| {
+		seam_guard!({})?
 		Http.send!(
 			Request.from_method(Method.GET)
 				.with_uri(uri)
@@ -1449,6 +1471,7 @@ Strava :: [].{
 				.with_timeout(TimeoutMilliseconds(60000)),
 			{},
 		)
+	}
 
 	# THE stream-response policy. 404 => the "{}" marker (no streams recorded;
 	# don't refetch). 2xx with a body that decodes => store it. 2xx with a body
