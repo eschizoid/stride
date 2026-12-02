@@ -442,7 +442,7 @@ Board :: [].{
 	# from the latest measured day through each projected day whose segment
 	# starts before `limit`, the index the sweep has drawn up to; none when
 	# the board draws no projection
-	proj_line : Geom, U8, F32 -> List({ x : F32, y : F32 })
+	proj_line : Geom, U8, F32 -> List(Draw.Vector2)
 	proj_line = |g, sel, limit|
 		if g.n <= g.meas or g.meas == 0 {
 			[]

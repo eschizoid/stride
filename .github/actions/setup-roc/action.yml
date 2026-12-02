@@ -1,32 +1,34 @@
 name: Set up Roc
 description: >-
-  Installs the Roc nightly this repo is pinned to, retrying the download once.
+  Installs the Roc release this repo is pinned to, retrying the download once.
   Every workflow calls this instead of setup-roc directly, so the default below
-  is the only place a nightly bump has to be edited.
+  is the only place a compiler bump has to be edited.
 
 inputs:
-  nightly-tag:
-    description: The roc-lang/nightlies tag to install. Defaults to the repo-wide pin.
+  roc-release:
+    description: The roc-lang/roc release tag to install. Defaults to the repo-wide pin.
     required: false
-    default: nightly-2026-11-15-f25da45
+    default: 0.1.0
 
 runs:
   using: composite
   steps:
-    # The nightlies host intermittently serves a bad cert chain, which fails the
-    # download with `curl: (60)`. The failure is transient, so the next step retries
-    # once. nightly-new-compiler is the only channel that ships a Windows roc binary.
-    - name: Install Roc (new compiler)
+    # A release download can fail transiently, so the next step retries once.
+    # setup-roc's v0.4.0 tag installs nightlies only; the commit pinned here is
+    # the first that installs a roc-lang/roc release tag, Windows included.
+    # Its cache stays off: a restored cache makes `roc test` report expects as
+    # `(cached)`, which hides whether they ran.
+    - name: Install Roc
       id: roc
-      uses: roc-lang/setup-roc@v0.3.0
+      uses: roc-lang/setup-roc@19c9da4f0158ca74c4ac27d8999c17b5c2739cbf
       continue-on-error: true
       with:
-        version: nightly-new-compiler
-        nightly-tag: ${{ inputs.nightly-tag }}
+        version: ${{ inputs.roc-release }}
+        cache: false
 
     - name: Install Roc (retry — the first attempt hit a transient download failure)
       if: ${{ steps.roc.outcome == 'failure' }}
-      uses: roc-lang/setup-roc@v0.3.0
+      uses: roc-lang/setup-roc@19c9da4f0158ca74c4ac27d8999c17b5c2739cbf
       with:
-        version: nightly-new-compiler
-        nightly-tag: ${{ inputs.nightly-tag }}
+        version: ${{ inputs.roc-release }}
+        cache: false
