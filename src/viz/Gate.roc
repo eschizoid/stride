@@ -1966,32 +1966,73 @@ expect List.all(
 	},
 )
 
+# The pointer picks the day whose slot it is over: just inside either edge
+# of a slot and at its centre, for the first day, the last measured day,
+# the first projected day and the last day, at every range.
+expect List.all(
+	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=2") and Str.contains(f.name, "at ${Gate.size_name(Gate.default_size)}")),
+	|f| {
+		g = Board.geom(f.model)
+		s = Board.slot(g)
+		at = |x| Board.hovered({ ..f.model, cursor: -1, cursor_ahead: 0, mouse_in: Bool.True, mouse_x: x }, g)
+		picks = |i| {
+			x0 = g.left + s * U64.to_f32(i)
+			at(x0 + 0.1) == Ok(i) and at(Board.x_at(g, i)) == Ok(i) and at(x0 + s - 0.1) == Ok(i)
+		}
+		g.n > g.meas and List.all([0, g.meas - 1, g.meas, g.n - 1], picks)
+	},
+)
+
+# Every bar on the board is one width, a measured day's and a planned
+# day's alike, across the boundary between them, and lies whole inside the
+# plot, the first and the last included, at every range, event state and
+# size; and the boards hold both kinds of bar, the last day's among them.
+expect {
+	plotted = List.keep_if(Gate.board_models, |f| Board.plotted(f.model))
+	List.all(
+		plotted,
+		|f| {
+			g = Board.geom(f.model)
+			w = Board.bar_w(g)
+			List.all(Board.bars(g), |b| (b.box.w - w).abs() < 0.001 and b.box.x >= g.left - 0.001 and b.box.x + b.box.w <= g.left + g.pw + 0.001)
+		},
+	)
+		and List.any(plotted, |f| List.any(Board.bars(Board.geom(f.model)), |b| b.planned))
+		and List.any(plotted, |f| List.any(Board.bars(Board.geom(f.model)), |b| !(b.planned)))
+		and List.any(
+			plotted,
+			|f| {
+				g = Board.geom(f.model)
+				List.any(Board.bars(g), |b| (b.box.x + b.box.w - (g.left + g.pw - (Board.slot(g) - Board.bar_w(g)) / 2.0)).abs() < 0.01)
+			},
+		)
+}
 # the drawn forecast takes no more of the plot's width than its range's
-# cap in day steps, so on every board drawing one over a series that fills
-# its range the latest measured day stands at least four fifths of the way
-# across
+# cap in day slots, so on every board drawing one over a series that fills
+# its range the latest measured day's slot ends at least four fifths of
+# the way across
 expect List.all(
 	List.keep_if(Gate.board_models, |f| Str.contains(f.name, "event=0") or Str.contains(f.name, "event=2")),
 	|f| {
 		g = Board.geom(f.model)
 		cap = Board.reach_cap(f.model.range)
-		step = g.pw / U64.to_f32(g.n - 1)
+		step = Board.slot(g)
 		g.n > g.meas
 			and g.n - g.meas <= cap
-			and g.left + g.pw - Board.x_at(g, g.meas - 1) <= step * U64.to_f32(cap) + 0.01
-			and Board.x_at(g, g.meas - 1) - g.left >= 0.8 * g.pw
+			and g.left + g.pw - Board.x_at(g, g.meas - 1) <= step * (U64.to_f32(cap) + 0.5) + 0.01
+			and Board.x_at(g, g.meas - 1) + step / 2.0 - g.left >= 0.8 * g.pw
 	},
 )
 
 # a series shorter than its range keeps less of the width: twenty measured
 # days on 30d still draw the 7-day cap, so the latest measured day stands
-# 19 steps of 26 across
+# 19 slots and a half of 27 across, each day at its slot's centre
 expect {
 	a = Gate.first_athlete
 	m = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 0)
 	g = Board.geom({ ..m, data: List.take_last(m.data, 20), days: List.take_last(m.days, 20) })
 	share = (Board.x_at(g, g.meas - 1) - g.left) / g.pw
-	g.meas == 20 and g.n == 27 and (share - 19.0 / 26.0).abs() < 0.001
+	g.meas == 20 and g.n == 27 and (share - 19.5 / 27.0).abs() < 0.001
 }
 
 # a board whose plan exists but whose projection could not be read draws
@@ -2084,7 +2125,7 @@ expect {
 	g.meas == 30
 		and g.n == 37
 		and List.last(g.days) == Ok("2026-11-19")
-		and (Board.x_at(g, g.n - 1) - (g.left + g.pw)).abs() < 0.01
+		and (Board.x_at(g, g.n - 1) + Board.slot(g) / 2.0 - (g.left + g.pw)).abs() < 0.01
 		and Board.end_text(g.data, 0) == Db.fmt_f(last.ctl)
 		and List.map(planned, |b| b.day) == List.keep_oks(m.proj, |d| if ((d.source == "target" or d.source == "estimate") and d.tss > 0.0) Ok(d.day) else Err(NoBar))
 		and List.len(planned) == 4
@@ -2184,7 +2225,7 @@ expect {
 	a = Gate.first_athlete
 	m = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 60, 2)
 	g = Board.geom(m)
-	m.ev_found and (Board.x_at(g, m.ev_idx - g.off) - (g.left + g.pw)).abs() < 0.01
+	m.ev_found and (Board.x_at(g, m.ev_idx - g.off) + Board.slot(g) / 2.0 - (g.left + g.pw)).abs() < 0.01
 }
 
 # a series too short to plot draws no projection after it
@@ -2253,7 +2294,7 @@ expect {
 }
 expect {
 	marked = List.map(Gate.marked, |f| f.name)
-	List.all(["Career", "Chrome", "Curve", "Days", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
 }
 
 # the map's gate, over every map fixture

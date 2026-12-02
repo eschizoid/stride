@@ -6,6 +6,7 @@ import core.Load
 import Db
 import Hud
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -437,50 +438,6 @@ Board :: [].{
 	no_forecast_text : Str
 	no_forecast_text = "the forecast could not be worked out - run stride project to see why"
 
-	# a line through `pts` cut into dashes `on` long with `off` between,
-	# measured by distance along the whole line from its first point, so the
-	# rhythm runs on through every corner; a dash a corner splits is drawn
-	# as one piece on each side, and the last dash stops at the line's end
-	dashes_along : List({ x : F32, y : F32 }), F32, F32 -> List({ a : { x : F32, y : F32 }, b : { x : F32, y : F32 } })
-	dashes_along = |pts, on, off| {
-		period = on + off
-		spans = List.fold(
-			List.drop_first(pts, 1),
-			{ prev: List.first(pts), dist: 0.0, out: [] },
-			|acc, p1|
-				match acc.prev {
-					Ok(p0) => {
-						dx = p1.x - p0.x
-						dy = p1.y - p0.y
-						len = F32.sqrt(dx * dx + dy * dy)
-						{ prev: Ok(p1), dist: acc.dist + len, out: List.append(acc.out, { p0, dx, dy, len, start: acc.dist }) }
-					}
-					Err(_) => { prev: Ok(p1), dist: acc.dist, out: acc.out }
-				},
-		)
-		List.join(
-			List.map(
-				spans.out,
-				|s|
-					if s.len <= 0.0 {
-						[]
-					} else {
-						at = |d| { x: s.p0.x + s.dx * (d - s.start) / s.len, y: s.p0.y + s.dy * (d - s.start) / s.len }
-						k0 = F32.round_to_u64_try(F32.div_floor_by(s.start, period)) ?? 0
-						k1 = F32.round_to_u64_try(F32.div_floor_by(s.start + s.len, period)) ?? 0
-						List.keep_oks(
-							List.map_with_index(List.repeat({}, k1 - k0 + 1), |_u, j| U64.to_f32(k0 + j) * period),
-							|d0| {
-								a = F32.max(d0, s.start)
-								b = F32.min(d0 + on, s.start + s.len)
-								if (b > a) Ok({ a: at(a), b: at(b) }) else Err(Gap)
-							},
-						)
-					},
-			),
-		)
-	}
-
 	# the projected stretch of one series as the draw-in has reached it:
 	# from the latest measured day through each projected day whose segment
 	# starts before `limit`, the index the sweep has drawn up to; none when
@@ -506,26 +463,34 @@ Board :: [].{
 	plotted : Ui.Model -> Bool
 	plotted = |model| !(model.has_error) and List.len(model.data) >= 2
 
+	# The day axis: the plot's width cut into one slot per day, each day at
+	# its slot's centre, so the first and last days stand half a slot in
+	# from the plot's edges and a bar a slot wide fits whole at either end.
+	slot : Geom -> F32
+	slot = |g| if (g.n == 0) g.pw else g.pw / U64.to_f32(g.n)
+
 	x_at : Geom, U64 -> F32
-	x_at = |g, i| if (g.n <= 1) g.left else g.left + g.pw * U64.to_f32(i) / U64.to_f32(g.n - 1)
+	x_at = |g, i| g.left + slot(g) * (U64.to_f32(i) + 0.5)
 
 	y_at : Geom, F32 -> F32
 	y_at = |g, v| g.top + g.ph * (1.0 - (v - g.lo) / (g.hi - g.lo))
 
 	plot_box : Geom -> Labels.Rect
 	plot_box = |g| { x: g.left, y: g.top, w: g.pw, h: g.ph }
-
 	# daily load as a rug in its OWN scale along the bottom band, never on
 	# the fitness/form axis: load peaks well above 50 and would rocket off
 	# the top if it shared the axis. One bar per day with load, centred on
-	# its day and clipped to the plot, so the first and last days draw half
-	# a bar rather than reach under the axis labels and the line-end values.
-	# A projected day's bar is `planned`, on the same scale, and only a day
-	# a planned session carries a load on has one (bar_load); a day of no
-	# load draws none.
+	# its day and as wide as every other bar, measured and planned alike, a
+	# little narrower than its slot so every bar, the first and last
+	# included, lies whole inside the plot. A projected day's bar is
+	# `planned`, on the same scale, and only a day a planned session carries
+	# a load on has one (bar_load); a day of no load draws none.
+	bar_w : Geom -> F32
+	bar_w = |g| F32.max(1.5, slot(g) - 1.4)
+
 	bars : Geom -> List({ day : Str, box : Labels.Rect, planned : Bool })
 	bars = |g| {
-		bw = F32.max(1.5, g.pw / U64.to_f32(g.n) - 1.4)
+		bw = bar_w(g)
 		tss_max = F32.max(1.0, List.fold(g.data, 1.0, |acc, p| F32.max(acc, p.tss)))
 		base = g.top + g.ph
 		band = g.ph * rug_share
@@ -534,9 +499,8 @@ Board :: [].{
 			|e|
 				if e.p.tss > 0.0 {
 					bh = (e.p.tss / tss_max) * band
-					x0 = F32.max(g.left, x_at(g, e.i) - bw / 2.0)
-					x1 = F32.min(g.left + g.pw, x_at(g, e.i) + bw / 2.0)
-					Ok({ day: (List.get(g.days, e.i)) ?? "", box: { x: x0, y: base - bh, w: x1 - x0, h: bh }, planned: e.i >= g.meas })
+					x0 = x_at(g, e.i) - bw / 2.0
+					Ok({ day: (List.get(g.days, e.i)) ?? "", box: { x: x0, y: base - bh, w: bw, h: bh }, planned: e.i >= g.meas })
 				} else {
 					Err(Rest)
 				},
@@ -609,7 +573,7 @@ Board :: [].{
 		if model.cursor >= 0 {
 			if (model.cursor_ahead > 0) Ok(U64.min(last_meas + model.cursor_ahead, hi_idx)) else Ok(last_meas - cur_back)
 		} else if mouse_sel {
-			Ok(clamp_idx((model.mouse_x - g.left) / g.pw * U64.to_f32(hi_idx), hi_idx))
+			Ok(clamp_idx((model.mouse_x - g.left) / slot(g) - 0.5, hi_idx))
 		} else {
 			Err(NoHover)
 		}
@@ -660,12 +624,12 @@ Board :: [].{
 				rows,
 				|r, ri| {
 					ry = tip_y + 28.0 + U64.to_f32(ri) * 19.0
-					[fix(Scene.data(r.lbl, 12.0, r.c), tip_x + 10.0, ry, Left), fix(Scene.data(r.v, 12.0, Color.white), tip_x + tip_w - 10.0, ry, Right)]
+					[fix(Scene.data(r.lbl, 12.0, r.c), tip_x + 10.0, ry, Left), fix(Scene.data(r.v, 12.0, Theme.ink), tip_x + tip_w - 10.0, ry, Right)]
 				},
 			),
 		)
 		notes = List.map_with_index(note_lines, |ln, li| fix(Scene.data(ln, 11.0, Theme.ink_faint), tip_x + 10.0, tip_y + 107.0 + U64.to_f32(li) * 14.0, Left))
-		{ box, lines: List.join([[fix(Scene.data(head, 12.0, Color.white), tip_x + 10.0, tip_y + 8.0, Left)], row_lines, notes]) }
+		{ box, lines: List.join([[fix(Scene.data(head, 12.0, Theme.ink), tip_x + 10.0, tip_y + 8.0, Left)], row_lines, notes]) }
 	}
 
 	# a projected day's load row as the card reads it, named by where the
@@ -755,7 +719,7 @@ Board :: [].{
 			List.map_with_index(model.ev_tile_proj, |t, i| fix(Scene.txt(t, Prose, ink_faint), ev_x, 140.0 + U64.to_f32(i) * 13.0, Left, ev_box)),
 			if (model.ridden_found and List.is_empty(model.ev_tile_proj)) [fix(Scene.txt(model.ridden_note, Prose, ink_faint), ev_x, 140.0, Left, ev_box)] else [],
 		])
-		chips = List.map(range_chips(model), |c| fix(Scene.prepared(c.p, "${U64.to_str(c.r)}d", 12.0, Data, if (c.on) Color.white else ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box))
+		chips = List.map(range_chips(model), |c| fix(Scene.prepared(c.p, "${U64.to_str(c.r)}d", 12.0, Data, if (c.on) Theme.ink else ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box))
 		# the subtitle clears the legend's third label, "form", and names the
 		# series' last day, so a board with no day carries none
 		sub = List.keep_oks(model.subs, |s| if (s.r == model.range and !(List.is_empty(model.days))) Ok(fix(Scene.prepared(s.p, sub_text(s.r, as_of(model.days)), 15.0, Prose, ink_muted), 330.0, 70.0, Left, panel)) else Err(Other))
@@ -895,133 +859,84 @@ Board :: [].{
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		ink_muted = Theme.ink_muted
-		ctl_c = Theme.ctl_c
-		atl_c = Theme.atl_c
-		tsb_c = Theme.tsb_c
-		_ = match List.last(model.data) {
-			Ok(lp) => {
-				band = Hud.form_band(lp.tsb)
-				vb = verdict_box(model.win.w)
-				frame.rounded_rectangle!({ x: vb.x, y: vb.y, width: vb.w, height: vb.h, radius: 7.0, segments: 6, style: Draw.filled(Theme.card) })
-				frame.circle!({ center: { x: vb.x + 14.0, y: vb.y + 11.0 }, radius: 4.0, style: Draw.filled(band.c) })
-			}
-			Err(_) => {}
-		}
-		# the artifact's tile cards: a lifted rounded panel behind each number
-		List.for_each!(
-			tiles_shown(model),
-			|i| {
-				b = tile_box(i)
-				frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 8.0, segments: 6, style: Draw.filled(Theme.card) })
-			},
-		)
-		List.for_each!(
-			range_chips(model),
-			|c| {
-				# hovered chips lift a shade, matching the pointer's promise
-				hov = model.mouse_x >= c.box.x and model.mouse_x <= c.box.x + c.box.w and model.mouse_y >= c.box.y and model.mouse_y <= c.box.y + c.box.h
-				style = if (c.on) (Draw.filled(Color.with_alpha(ctl_c, 60))) else if (hov) (Draw.filled(Color.with_alpha(Color.white, 18))) else Draw.filled(Theme.card)
-				frame.rounded_rectangle!({ x: c.box.x, y: c.box.y, width: c.box.w, height: c.box.h, radius: 6.0, segments: 6, style })
-			},
-		)
-		if plotted(model) {
-			g = geom(model)
-			n = g.n
-			x_max = g.left + g.pw
-			List.for_each!(
-				model.ylabels,
-				|yl|
-					if yl.v >= g.lo and yl.v <= g.hi {
-						gy = y_at(g, yl.v)
-						frame.line!({ start: { x: g.left, y: gy }, end: { x: x_max, y: gy }, stroke: Draw.stroke(Color.with_alpha(Color.white, 18), 1) })
-					},
-			)
-			# dotted, as the artifact draws it: 4px dash, 6px gap
-			zy = y_at(g, 0.0)
-			List.for_each!(
-				List.map_with_index(List.repeat({}, 84), |_u, k| k),
-				|k| {
-					dx = g.left + U64.to_f32(k) * 10.0
-					if dx + 4.0 <= x_max {
-						frame.line!({ start: { x: dx, y: zy }, end: { x: dx + 4.0, y: zy }, stroke: Draw.stroke(Color.with_alpha(Color.white, 55), 1) })
-					}
-				},
-			)
-			# a measured day's load fills its bar; a planned session's is hollow
-			List.for_each!(bars(g), |b| frame.rectangle!({ x: b.box.x, y: b.box.y, width: b.box.w, height: b.box.h, style: if (b.planned) Draw.outlined(Color.with_alpha(ink_muted, 140), 1.0) else Draw.filled(Color.with_alpha(ink_muted, 55)) }))
-			# soft fill under fitness, over the measured days only
-			List.for_each!(
-				List.map_with_index(g.data, |p, i| { i, v: p.ctl }),
-				|cur|
-					if cur.i + 1 < g.meas {
-						frame.rectangle!({ x: x_at(g, cur.i), y: y_at(g, cur.v), width: (g.pw / U64.to_f32(n - 1)) + 1.0, height: zy - y_at(g, cur.v), style: Draw.filled(Color.with_alpha(ctl_c, 12)) })
-					},
-			)
-			# the event marker: a dashed vertical, its name in the scene
-			if marks_event(model, g) {
-				ex = x_at(g, model.ev_idx - g.off)
-				List.for_each!(
-					List.map_with_index(List.repeat({}, 40), |_u, k| k),
-					|k| {
-						y0 = g.top + U64.to_f32(k) * 12.0
-						if y0 + 6.0 <= g.top + g.ph {
-							frame.line!({ start: { x: ex, y: y0 }, end: { x: ex, y: y0 + 6.0 }, stroke: Draw.stroke(Color.with_alpha(Color.white, 70), 1) })
-						}
-					},
-				)
-			}
-			# the draw-in: for half a second after arriving on this view, each
-			# series sweeps left to right - segments beyond the eased progress
-			# fraction simply wait their turn
-			age_in = model.tick - model.view_anim
-			sweep = if (model.view_anim == 0 or age_in >= 30) (1.0) else {
-				p = U64.to_f32(age_in) / 30.0
-				1.0 - (1.0 - p) * (1.0 - p)
-			}
-			draw_line! = |sel, col| {
-				limit = sweep * U64.to_f32(n - 1)
-				List.for_each!(
-					List.map_with_index(g.data, |p, i| { i, v: value_of(p, sel) }),
-					|cur|
-						if U64.to_f32(cur.i) < limit and cur.i + 1 < g.meas {
-							match List.get(g.data, cur.i + 1) {
-								Ok(nxt) => frame.line!({ start: { x: x_at(g, cur.i), y: y_at(g, cur.v) }, end: { x: x_at(g, cur.i + 1), y: y_at(g, value_of(nxt, sel)) }, stroke: Draw.stroke(col, 2) })
-								Err(_) => {}
-							}
-						},
-				)
-				List.for_each!(dashes_along(proj_line(g, sel, limit), 5.0, 4.0), |d| frame.line!({ start: d.a, end: d.b, stroke: Draw.stroke(col, 2) }))
-			}
-			draw_line!(2, tsb_c)
-			draw_line!(1, atl_c)
-			draw_line!(0, ctl_c)
-		}
+		Marks.draw!(frame, board_shapes(model))
 		Scene.draw!(frame, model, scene(model, measure))
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
 		if plotted(model) {
 			g = geom(model)
 			match hovered(model, g) {
-				Ok(i) => {
-					hx = x_at(g, i)
-					frame.line!({ start: { x: hx, y: g.top }, end: { x: hx, y: g.top + g.ph }, stroke: Draw.stroke(Color.with_alpha(Color.white, 60), 1) })
+				Ok(i) =>
 					match List.get(g.data, i) {
 						Ok(hp) => {
-							frame.circle!({ center: { x: hx, y: y_at(g, hp.ctl) }, radius: 3.5, style: Draw.filled(ctl_c) })
-							frame.circle!({ center: { x: hx, y: y_at(g, hp.atl) }, radius: 3.5, style: Draw.filled(atl_c) })
-							frame.circle!({ center: { x: hx, y: y_at(g, hp.tsb) }, radius: 3.5, style: Draw.filled(tsb_c) })
 							card = tip_card(model, g, i, hp, measure)
-							frame.rounded_rectangle!({ x: card.box.x, y: card.box.y, width: card.box.w, height: card.box.h, radius: 6.0, segments: 6, style: Draw.filled(Theme.card) })
+							Marks.draw!(frame, List.concat(focus_shapes(g, i, hp), Marks.card(card.box)))
 							Scene.draw!(frame, model, Labels.place(card.lines, { boxes: [], segs: [] }))
 						}
 						Err(_) => {}
 					}
-				}
 				Err(_) => {}
 			}
 		}
 		Ok({})
+	}
+
+	# the crosshair on the day in focus and a dot on each line there
+	focus_shapes : Geom, U64, Db.Point -> List(Marks.Shape)
+	focus_shapes = |g, i, hp| {
+		hx = x_at(g, i)
+		List.join([
+			Marks.cursor_v(hx, g.top, g.top + g.ph),
+			Marks.dot({ x: hx, y: y_at(g, hp.ctl) }, Data, Theme.ctl_c),
+			Marks.dot({ x: hx, y: y_at(g, hp.atl) }, Data, Theme.atl_c),
+			Marks.dot({ x: hx, y: y_at(g, hp.tsb) }, Data, Theme.tsb_c),
+		])
+	}
+
+	# the board's marks under its text: the verdict card and its band's
+	# dot, the tile cards, the range chips, and with a plot its grid, the
+	# zero line, the load rug (a measured day's bar filled, a planned one's
+	# hollow), the area under fitness over the measured days, the event
+	# marker and the three lines, each solid over the measured days and
+	# dashed over the projection
+	board_shapes : Ui.Model -> List(Marks.Shape)
+	board_shapes = |model| {
+		verdict = match List.last(model.data) {
+			Ok(lp) => {
+				vb = verdict_box(model.win.w)
+				List.concat(Marks.card(vb), Marks.dot({ x: vb.x + 14.0, y: vb.y + 11.0 }, Data, (Hud.form_band(lp.tsb)).c))
+			}
+			Err(_) => []
+		}
+		tiles = List.join(List.map(tiles_shown(model), |i| Marks.card(tile_box(i))))
+		chips = List.join(List.map(range_chips(model), |c| Marks.toggle(c.box, if (c.on) On(Theme.ctl_c) else if (Marks.inside(model.mouse_x, model.mouse_y, c.box)) Hot else Off)))
+		List.join([verdict, tiles, chips, if (plotted(model)) plot_shapes(model, geom(model)) else []])
+	}
+
+	plot_shapes : Ui.Model, Geom -> List(Marks.Shape)
+	plot_shapes = |model, g| {
+		x_max = g.left + g.pw
+		zy = y_at(g, 0.0)
+		grid = List.join(List.map(List.keep_if(model.ylabels, |yl| yl.v >= g.lo and yl.v <= g.hi), |yl| Marks.grid_h(g.left, x_max, y_at(g, yl.v))))
+		rug = Marks.batched(List.join(List.map(bars(g), |b| if (b.planned) Marks.bar_outline(b.box, Color.with_alpha(Theme.ink_muted, Theme.a_dim)) else Marks.bar(b.box, Color.with_alpha(Theme.ink_muted, Theme.a_rug), Up))))
+		measured = List.take_first(g.data, g.meas)
+		area = Marks.area(List.map_with_index(measured, |p, i| { x: x_at(g, i), y: y_at(g, p.ctl) }), zy, Color.with_alpha(Theme.ctl_c, Theme.a_area))
+		event = if (marks_event(model, g)) Marks.marker_v(x_at(g, model.ev_idx - g.off), g.top, g.top + g.ph) else []
+		# the draw-in: for half a second after arriving on this view, each
+		# series sweeps left to right, a segment drawn once the eased sweep
+		# reaches its start
+		age_in = model.tick - model.view_anim
+		sweep = if (model.view_anim == 0 or age_in >= 30) (1.0) else {
+			p = U64.to_f32(age_in) / 30.0
+			1.0 - (1.0 - p) * (1.0 - p)
+		}
+		limit = sweep * U64.to_f32(g.n - 1)
+		series = |sel, col|
+			List.concat(
+				Marks.line(List.keep_oks(List.map_with_index(measured, |p, i| { p, i }), |e| if (e.i == 0 or U64.to_f32(e.i) - 1.0 < limit) Ok({ x: x_at(g, e.i), y: y_at(g, value_of(e.p, sel)) }) else Err(Unswept)), col),
+				Marks.dashed(proj_line(g, sel, limit), col),
+			)
+		List.join([grid, Marks.ref(zy, g.left, x_max, []), rug, area, event, series(2, Theme.tsb_c), series(1, Theme.atl_c), series(0, Theme.ctl_c)])
 	}
 }
 
@@ -1107,21 +1022,6 @@ expect {
 		and at({ boxes: [], segs: [{ x0: 64.0, y0: zy - 10.0, x1: 894.0, y1: zy - 10.0 }] }) == [902.0]
 		and at({ boxes: [bar(870.0)], segs: [] }) == [70.0]
 		and at({ boxes: [bar(870.0), bar(80.0)], segs: [] }) == [64.0 + 830.0 - 6.0 - 830.0 / 6.0 - 55.0]
-}
-
-# a dashed line: dashes of `on` from its start with `off` between, the
-# last cut at the line's end, none for a line of no length; the rhythm is
-# measured along the whole line, so a corner splits the dash it falls in
-# and the next segment takes up the pattern where the last left it
-expect {
-	near = |a, b| (a - b).abs() < 0.001
-	flat = |ds| List.map(ds, |d| [d.a.x, d.a.y, d.b.x, d.b.y])
-	same = |ds, want| List.len(ds) == List.len(want) and List.all(List.map2(flat(ds), want, |got, w| List.len(got) == 4 and List.all(List.map2(got, w, near), |ok| ok)), |ok| ok)
-	same(Board.dashes_along([{ x: 10.0, y: 50.0 }, { x: 30.0, y: 50.0 }], 5.0, 4.0), [[10.0, 50.0, 15.0, 50.0], [19.0, 50.0, 24.0, 50.0], [28.0, 50.0, 30.0, 50.0]])
-		and List.is_empty(Board.dashes_along([{ x: 10.0, y: 50.0 }, { x: 10.0, y: 50.0 }], 5.0, 4.0))
-		and List.is_empty(Board.dashes_along([{ x: 10.0, y: 50.0 }], 5.0, 4.0))
-		and same(Board.dashes_along([{ x: 0.0, y: 0.0 }, { x: 3.0, y: 0.0 }, { x: 3.0, y: 10.0 }], 5.0, 4.0), [[0.0, 0.0, 3.0, 0.0], [3.0, 0.0, 3.0, 2.0], [3.0, 6.0, 3.0, 10.0]])
-		and same(Board.dashes_along([{ x: 0.0, y: 0.0 }, { x: 7.0, y: 0.0 }, { x: 7.0, y: 10.0 }], 5.0, 4.0), [[0.0, 0.0, 5.0, 0.0], [7.0, 2.0, 7.0, 7.0]])
 }
 
 # the key names the dashed part and where its days' loads came from, in

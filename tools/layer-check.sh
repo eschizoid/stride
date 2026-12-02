@@ -101,5 +101,24 @@ for f in src/viz/*.roc; do
   done
 done
 
-[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database"
+# ── the window's source guards read every module ──
+# Gate.roc's words gate and marks guard read the src/viz sources listed in
+# Gate.sources, each imported as text and named in an entry. Every module
+# of src/viz but Gate itself must be both, and nothing else may be, so a
+# new module cannot slip past either guard and a removed one leaves no
+# stale entry.
+gate=src/viz/Gate.roc
+want=$(printf '%s\n' $viz_members | grep -vx Gate | sort)
+imported=$( (grep -oE '^import "[A-Za-z]+\.roc" as [a-z_]+ : Str' "$gate" || true) | sed -E 's/^import "([A-Za-z]+)\.roc".*/\1/' | sort)
+listed=$( (grep -oE '\{ name: "[A-Za-z]+", src: [a-z_]+ \}' "$gate" || true) | sed -E 's/^\{ name: "([A-Za-z]+)".*/\1/' | sort)
+if [ "$want" != "$imported" ] || [ "$want" != "$listed" ]; then
+  echo "layer-check: Gate.sources does not match src/viz — every module but Gate must be imported as text and listed, and nothing else:" >&2
+  echo "  missing an import: $(comm -23 <(echo "$want") <(echo "$imported") | tr '\n' ' ')" >&2
+  echo "  imported, no module: $(comm -13 <(echo "$want") <(echo "$imported") | tr '\n' ' ')" >&2
+  echo "  missing an entry: $(comm -23 <(echo "$want") <(echo "$listed") | tr '\n' ' ')" >&2
+  echo "  listed, no module: $(comm -13 <(echo "$want") <(echo "$listed") | tr '\n' ' ')" >&2
+  fail=1
+fi
+
+[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; Gate reads every window module"
 exit "$fail"
