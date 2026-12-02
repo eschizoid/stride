@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1638)?
+	checks_ran_exactly!(1639)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -2723,10 +2723,13 @@ b_init_config! = |ctx| {
 	# exchange, bearer GET), reachable from auth, setup (a code exchange, and the
 	# bare walk's first sync) and sync, and one in OpenMeteo.roc (the forecast and
 	# the place search), reachable from sync, setup's place step, `weather` and
-	# `weather place` — so that is what the table must say.
+	# `weather place` — so that is what the table must say. Each is handed to
+	# src/net's Client.at! rather than called, so every request passes the seam
+	# check that refuses a non-loopback test base before anything is sent.
 	check!("the network set is exactly auth, setup, sync and the two weather forms", cmdq!("[.data.commands[] | select(.network) | .name] | sort") == "[\n  \"auth\",\n  \"setup\",\n  \"sync\",\n  \"weather\",\n  \"weather place\"\n]")?
 	check!("...and Strava is still reachable from exactly two call sites", Str.trim(sh!("sed 's/#.*//' src/cli/Strava.roc | grep -c 'Http.send!'")) == "2")?
 	check!("...and Open-Meteo from exactly one", Str.trim(sh!("sed 's/#.*//' src/cli/OpenMeteo.roc | grep -c 'Http.send!'")) == "1")?
+	check!("...each handed to Client.at!, the seam check, rather than called", Str.trim(sh!("for f in src/cli/Strava.roc src/cli/OpenMeteo.roc; do printf '%s/%s/%s ' $(sed 's/#.*//' $f | grep -c 'Http.send!') $(sed 's/#.*//' $f | grep -cF '|req| Http.send!(req, {})') $(sed 's/#.*//' $f | grep -c 'Client.at!('); done")) == "2/2/2 1/1/1")?
 	check!("...with no other module able to reach one", Str.trim(sh!("for f in src/cli/*.roc; do sed 's/#.*//' $f | grep -q 'Http.send!' && printf '%s ' $f; done")) == "src/cli/OpenMeteo.roc src/cli/Strava.roc")?
 	# `interactive` the same way: Stdin is what blocking on a human looks like. It is
 	# read in three places. The auth flow reads a pasted code from whoever is at the

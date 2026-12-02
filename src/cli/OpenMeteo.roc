@@ -5,13 +5,14 @@ import Config
 import Metrics
 import Render
 import core.Weather
+import net.Body
+import net.Client
 import net.Seam
+import net.Status as Reply
 import pf.Http
 import pf.Env
 import pf.OsStr
 import pf.Path
-import http.Request
-import http.Method
 import http.Response
 
 # ── weather for planning, from Open-Meteo (ADR 0023) ─────────────────────
@@ -218,7 +219,7 @@ OpenMeteo :: [].{
 	api_reason : Str -> Str
 	api_reason = |text| {
 		decoded : Try({ reason : Str }, _)
-		decoded = Json.parse(text)
+		decoded = Body.parse(text)
 		match decoded {
 			Ok(r) => r.reason
 			Err(_) => ""
@@ -605,15 +606,23 @@ OpenMeteo :: [].{
 
 	# One GET at the base both paths are asked at: the real host for the path
 	# when STRIDE_WEATHER_BASE is unset, the base it names when that is Open-Meteo
-	# or loopback. A base it names that is neither is refused and nothing is
-	# sent, so a misconfigured test fails rather than reaching the real API.
+	# or loopback. A base it names that is neither is refused by Client.at! and
+	# nothing is sent, so a misconfigured test fails rather than reaching the
+	# real API. Answered(status, body) when Open-Meteo answered at all;
+	# Failed(words) when it never did. Ctrl-C propagates, so a waiting sync
+	# stops as it does on any other request.
 	ask! : Str, (Str -> Str) => Try([Answered(U16, Str), Failed(Str)], _)
 	ask! = |default, url_of| {
-		raw = (Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE"))) ?? ""
-		match Seam.judge(raw, Config.weather_base_allowed) {
-			Unset => get!(url_of(default))
-			Allowed(b) => get!(url_of(b))
-			Refused => Ok(Failed(Seam.refusal("STRIDE_WEATHER_BASE", "Open-Meteo")))
+		judged = Seam.judge((Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE"))) ?? "", Config.weather_base_allowed)
+		ms = timeout!({})
+		sent = Client.at!(|req| Http.send!(req, {}), judged, default, |b| Client.get(url_of(b)).with_timeout(TimeoutMilliseconds(ms)))
+		match sent {
+			Ok(resp) => Ok(Answered(Response.status(resp), Str.from_utf8_lossy(Response.body(resp))))
+			Err(Refused) => Ok(Failed(Seam.refusal("STRIDE_WEATHER_BASE", "Open-Meteo")))
+			Err(Send(Interrupted)) => Err(Interrupted)
+			Err(Send(HttpErr(Timeout))) => Ok(Failed("Open-Meteo did not answer within ${(ms // 1000).to_str()}.${((ms % 1000) // 100).to_str()} seconds"))
+			Err(Send(HttpErr(e))) => Ok(Failed("could not reach Open-Meteo (${clip(Client.detail(e))})"))
+			Err(Send(InvalidUrl(_))) => Ok(Failed("the request address was not a valid URL"))
 		}
 	}
 
@@ -626,42 +635,14 @@ OpenMeteo :: [].{
 			Err(_) => timeout_ms
 		}
 
-	# the timeout a STRIDE_WEATHER_TIMEOUT_MS value asks for: shorter than the
-	# default is taken, anything else is the default
+	# the timeout a STRIDE_WEATHER_TIMEOUT_MS value asks for (Client.shortened)
 	timeout_for : Str -> U64
-	timeout_for = |v|
-		match U64.from_str(Str.trim(v)) {
-			Ok(ms) if ms > 0 and ms < timeout_ms => ms
-			_ => timeout_ms
-		}
+	timeout_for = |v| Client.shortened(v, timeout_ms)
 
 	clip : Str -> Str
 	clip = |s| {
 		bytes = Str.to_utf8(s)
 		if (List.len(bytes) <= 200) s else "${Str.from_utf8_lossy(List.take_first(bytes, 200))}..."
-	}
-
-	# One GET. Answered(status, body) when Open-Meteo answered at all;
-	# Failed(words) when it never did. Ctrl-C propagates, so a waiting sync
-	# stops as it does on any other request.
-	get! : Str => Try([Answered(U16, Str), Failed(Str)], _)
-	get! = |uri| {
-		ms = timeout!({})
-		sent = Http.send!(
-			Request.from_method(Method.GET)
-				.with_uri(uri)
-				.with_body([])
-				.with_timeout(TimeoutMilliseconds(ms)),
-			{},
-		)
-		match sent {
-			Ok(resp) => Ok(Answered(Response.status(resp), Str.from_utf8_lossy(Response.body(resp))))
-			Err(Interrupted) => Err(Interrupted)
-			Err(HttpErr(Timeout)) => Ok(Failed("Open-Meteo did not answer within ${(ms // 1000).to_str()}.${((ms % 1000) // 100).to_str()} seconds"))
-			Err(HttpErr(Other(bytes))) => Ok(Failed("could not reach Open-Meteo (${clip(Str.from_utf8_lossy(bytes))})"))
-			Err(HttpErr(e)) => Ok(Failed("could not reach Open-Meteo (${clip(Str.inspect(e))})"))
-			Err(InvalidUrl(_)) => Ok(Failed("the request address was not a valid URL"))
-		}
 	}
 
 	# an answer that is not a success, in words
@@ -700,7 +681,7 @@ OpenMeteo :: [].{
 					match answer {
 						Failed(why) => Err(why)
 						Answered(status, body) =>
-							if status >= 200 and status < 300 {
+							if Reply.success(status) {
 								decode_forecast(body).map_err(|why| "Open-Meteo's answer could not be read: ${why}")
 							} else {
 								Err(refused(status, body))
@@ -873,7 +854,7 @@ OpenMeteo :: [].{
 			match answer {
 				Failed(why) => Err(why)
 				Answered(status, body) =>
-					if status >= 200 and status < 300 {
+					if Reply.success(status) {
 						decode_search(body).map_err(|why| "Open-Meteo's answer could not be read: ${why}")
 					} else {
 						Err(refused(status, body))
