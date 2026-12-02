@@ -1879,14 +1879,27 @@ Db :: [].{
 	# latest open session after series_clock's today and the next event on
 	# or after it, or "" when neither exists. Days the plan leaves empty are
 	# filled from the athlete's recent training, so an event past the
-	# plan's end is reached; the board draws only as much of the walk as
-	# its range counts (Board.shown_proj).
+	# plan's end is reached and the event tile reads it; the board draws
+	# only the plan's span of the walk (load_plan_end!, Board.plan_span).
 	load_plan_horizon! : Sqlite.Db => Str
 	load_plan_horizon! = |db|
 		match db.query!("SELECT CAST(MAX(COALESCE((SELECT MAX(target_date) FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date > (SELECT today FROM series_clock)), ''), COALESCE((SELECT MIN(event_date) FROM events WHERE event_date >= (SELECT today FROM series_clock)), '')) AS TEXT) AS hz", []) {
 			Err(_) => ""
 			Ok(rows) => match List.first(rows) {
 				Ok(r) => r.str("hz") ?? ""
+				Err(_) => ""
+			}
+		}
+
+	# The written plan's last day: the latest open session after
+	# series_clock's today, a rest session included, or "" with none. The
+	# board draws the projection through this day and no further.
+	load_plan_end! : Sqlite.Db => Str
+	load_plan_end! = |db|
+		match db.query!("SELECT CAST(COALESCE((SELECT MAX(target_date) FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date > (SELECT today FROM series_clock)), '') AS TEXT) AS pe", []) {
+			Err(_) => ""
+			Ok(rows) => match List.first(rows) {
+				Ok(r) => r.str("pe") ?? ""
 				Err(_) => ""
 			}
 		}
