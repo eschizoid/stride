@@ -14,6 +14,7 @@ import Hud
 import Geo
 import Labels
 import Map
+import Marks
 import MapNames
 import Mvt
 import Plan
@@ -40,6 +41,7 @@ import "Heat.roc" as heat_src : Str
 import "Hud.roc" as hud_src : Str
 import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
+import "Marks.roc" as marks_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "Motion.roc" as motion_src : Str
 import "Mvt.roc" as mvt_src : Str
@@ -696,6 +698,7 @@ Gate :: [].{
 		{ name: "Hud", src: hud_src },
 		{ name: "Labels", src: labels_src },
 		{ name: "Map", src: map_src },
+		{ name: "Marks", src: marks_src },
 		{ name: "MapNames", src: map_names_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
@@ -715,6 +718,10 @@ Gate :: [].{
 		{ name: "Zones", src: zones_src },
 		{ name: "main", src: main_src },
 	]
+
+	# the views that draw every mark through Marks, from the sources above
+	marked : List({ name : Str, src : Str })
+	marked = List.keep_if(sources, |f| List.contains(["Career", "Chrome", "Curve", "Ramp", "Strength", "Table", "Trace", "Weeks", "Zones"], f.name))
 
 	# a prepared copy the gate stands in for: the string and size it was
 	# prepared from, which is all the scene measures
@@ -2230,7 +2237,13 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 31
+expect List.len(Gate.sources) == 32
+
+# the marks guard: a view that draws through Marks writes no colour, no
+# numbered opacity and no shape of its own (Marks.findings), so every
+# chart in these views wears the one style Marks and Theme define
+expect List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src))) == []
+expect List.map(Gate.marked, |f| f.name) == ["Career", "Chrome", "Curve", "Ramp", "Strength", "Table", "Trace", "Weeks", "Zones"]
 
 # the map's gate, over every map fixture
 expect Gate.failures(|m| Gate.judge(Map.owned(m, Gate.measure), Map.marks(m, Gate.measure)), Gate.map_models) == []
