@@ -190,6 +190,9 @@ and refuses a per-job override.
   reachable in milliseconds, and `STRIDE_WINDOW_SECONDS` shortens the read window, and
   with it the wait a human sync makes for the next one, so a sync across several windows
   takes seconds. Same species of seam as `STRIDE_API_BASE`; humans never set any of them.
+  A base seam set to a host its allow-list refuses fails the request loudly
+  (`refused_api_base`, or a weather fetch failed with the reason) and never falls
+  back to the real host.
   They can only LOWER a limit or SHORTEN the window — an override able to RAISE one would
   let a typo or a copied command line hammer Strava and get the athlete's own API app
   suspended, and lowering is all a test needs. This recipe DOES run in CI — it needs

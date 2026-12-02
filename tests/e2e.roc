@@ -609,6 +609,12 @@ run_sync! = || {
 	# tail -1 | jq` while this driver still reports its exact count.
 	auth_flag = Str.trim(sh!("echo fakecode | env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret HOME='${ahome}' STRIDE_API_BASE='${base}' '${bin}' auth --json 2>/dev/null | tail -1 | jq -r '.data.authorized'"))
 	check!("...and --json, the flag the bug report names, survives its re-exec with stdin", auth_flag == "true")?
+	# a STRIDE_API_BASE naming another host is refused before anything is sent:
+	# never replaced by real Strava, so a misconfigured test cannot reach it
+	refused_sync = Str.trim(sh!("HOME='${ahome}' STRIDE_API_BASE='http://strava.invalid' STRIDE_FORMAT=json '${bin}' sync 2>/dev/null; echo \" $?\""))
+	check!("a disallowed STRIDE_API_BASE refuses sync loudly (${refused_sync})", Str.contains(refused_sync, "\"code\":\"refused_api_base\"") and Str.ends_with(refused_sync, " 1"))?
+	refused_auth = Str.trim(sh!("echo fakecode | env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret HOME='${ahome}' STRIDE_API_BASE='http://strava.invalid' STRIDE_FORMAT=json '${bin}' auth 2>/dev/null"))
+	check!("...and the token exchange the same way", Str.contains(refused_auth, "\"code\":\"refused_api_base\""))?
 	_ = sh!("rm -rf '${ahome}'")
 
 	# ── setup (#644), end to end against the mock from an EMPTY home: no init, no

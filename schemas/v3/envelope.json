@@ -68,6 +68,7 @@
             "not_authenticated",
             "not_set",
             "rate_limited",
+            "refused_api_base",
             "session_done",
             "session_not_found",
             "stdin_closed",

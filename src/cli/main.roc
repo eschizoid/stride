@@ -350,6 +350,8 @@ run_command! = |cmd|
 		# value this arm sees fits the remedy. Raise `MissingEnv` for some other
 		# variable and this arm will hand out Strava setup instructions for it.
 		Err(MissingEnv(name)) => Output.missing_client_creds!(name)
+		# a test seam naming a host it may not: nothing was sent
+		Err(RefusedApiBase) => Output.err_out!("refused_api_base", Config.seam_refused("STRIDE_API_BASE", "Strava"))
 		# A stored date the engine refuses to guess at. Converted HERE, at the one
 		# boundary, because four commands can RAISE these tags and the remedy depends on
 		# the TABLE rather than the command. One other reader still absorbs: `load`

@@ -28,15 +28,28 @@ Strava :: [].{
 
 	# API base override (STRIDE_API_BASE) — lets the e2e point stride at a local
 	# mock Strava; humans never set it. The browser authorize URL stays real always.
+	# Only an allowed base is honoured (exact hosts: real Strava, or http to
+	# loopback), so a disallowed one cannot receive the client secret or a token.
+	# A set but disallowed base is refused rather than replaced by real Strava:
+	# the URL it yields is a loopback port nothing listens on, and the two
+	# request helpers refuse before sending (seam_guard!), so a misconfigured test
+	# fails loudly and never reaches the real API.
+	api_seam! : {} => [Unset, Allowed(Str), Refused]
+	api_seam! = |{}| Config.seam((Env.var_str!(OsStr.from_str("STRIDE_API_BASE"))) ?? "", Config.api_base_allowed)
+
 	api_base! : {} => Str
 	api_base! = |{}|
-		match Env.var_str!(OsStr.from_str("STRIDE_API_BASE")) {
-			# only honor an allowed override (exact hosts only — real Strava, or
-			# http to loopback) — a disallowed
-			# base can't exfiltrate the client_secret/refresh token; fall back to real Strava
-			Ok(b) if !(Str.is_empty(b)) and Config.api_base_allowed(b) => b
-			_ => "https://www.strava.com"
+		match api_seam!({}) {
+			Unset => "https://www.strava.com"
+			Allowed(b) => b
+			Refused => Config.refused_base
+		}
 
+	seam_guard! : {} => Try({}, [RefusedApiBase])
+	seam_guard! = |{}|
+		match api_seam!({}) {
+			Refused => Err(RefusedApiBase)
+			_ => Ok({})
 		}
 	token_url! : {} => Str
 	token_url! = |{}| "${api_base!({})}/oauth/token"
@@ -205,6 +218,7 @@ Strava :: [].{
 
 	post_form! : Str, Str => Try(List(U8), _)
 	post_form! = |uri, form| {
+		seam_guard!({})?
 		resp = Http.send!(
 			Request.from_method(Method.POST)
 				.with_uri(uri)
@@ -1447,7 +1461,8 @@ Strava :: [].{
 	periods! : {} => Drain.Periods
 	periods! = |{}| { window: window_secs!({}), day: env_i64!("STRIDE_DAY_SECONDS", Drain.day_secs_default) }
 
-	send_bearer! = |uri, token|
+	send_bearer! = |uri, token| {
+		seam_guard!({})?
 		Http.send!(
 			Request.from_method(Method.GET)
 				.with_uri(uri)
@@ -1456,6 +1471,7 @@ Strava :: [].{
 				.with_timeout(TimeoutMilliseconds(60000)),
 			{},
 		)
+	}
 
 	# THE stream-response policy. 404 => the "{}" marker (no streams recorded;
 	# don't refetch). 2xx with a body that decodes => store it. 2xx with a body

@@ -260,6 +260,11 @@ Config :: [].{
 			Refused
 		}
 
+	# the base a refused seam yields: a loopback port nothing listens on, so a
+	# request built from it before the refusal is seen can reach nothing
+	refused_base : Str
+	refused_base = "http://127.0.0.1:9"
+
 	# what a refused seam says, naming the variable and whose hosts it admits
 	seam_refused : Str, Str -> Str
 	seam_refused = |name, service| "${name} names a host other than ${service} or loopback, so nothing was sent; unset it (it is a test seam)"
@@ -945,3 +950,4 @@ expect Config.seam("", Config.weather_base_allowed) == Unset and Config.seam("  
 expect Config.seam("http://127.0.0.1:8781", Config.weather_base_allowed) == Allowed("http://127.0.0.1:8781")
 expect Config.seam("http://evil.example", Config.weather_base_allowed) == Refused and Config.seam("https://api.open-meteo.com.evil.example", Config.weather_base_allowed) == Refused
 expect Config.seam("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Config.seam("https://evil.example", Config.api_base_allowed) == Refused
+expect Str.starts_with(Config.refused_base, "http://127.0.0.1:") and Config.api_base_allowed(Config.refused_base)
