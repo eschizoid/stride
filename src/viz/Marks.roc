@@ -205,15 +205,29 @@ Marks :: [].{
 			},
 		)
 
-	# a gauge: a track and the share of it filled, both fully rounded
+	# A gauge: a track and the share of it filled, both fully rounded; a
+	# fill too short to round both ends is a sliver rounded only at its
+	# start, so any share of at least half a pixel shows.
 	gauge : Rect, F32, Color.Rgba -> List(Shape)
 	gauge = |b, frac, color| {
 		fw = b.w * F32.max(0.0, F32.min(frac, 1.0))
+		r = b.h / 2.0
 		List.concat(
-			round(b, b.h / 2.0, Color.with_alpha(Theme.ink_faint, Theme.a_track)),
-			if (fw > b.h) round({ ..b, w: fw }, b.h / 2.0, color) else [],
+			round(b, r, Color.with_alpha(Theme.ink_faint, Theme.a_track)),
+			if (fw >= b.h) round({ ..b, w: fw }, r, color)
+			else if (fw >= 0.5) shaped({ ..b, w: fw }, { tl: r, tr: 0.0, br: 0.0, bl: r }, color)
+			else [],
 		)
 	}
+
+	# A scrollbar: a track scroll_w wide and its thumb, `thumb_y` down the
+	# track and `thumb_h` tall, both fully rounded.
+	scrollbar : Rect, F32, F32 -> List(Shape)
+	scrollbar = |track, thumb_y, thumb_h|
+		List.concat(
+			round(track, track.w / 2.0, Color.with_alpha(Theme.ink_faint, Theme.a_dash)),
+			round({ ..track, y: track.y + thumb_y, h: thumb_h }, track.w / 2.0, Theme.ink_muted),
+		)
 
 	# ── bars ─────────────────────────────────────────────────────────────
 	# A bar from its baseline to its value: one outline, rounded by bar_r
@@ -245,9 +259,42 @@ Marks :: [].{
 			)
 		}
 
-	# a bar's bands: one per three pixels of its length, from one to 48
+	# A bar's bands: bar_bands of them, at the same fractions of every
+	# bar's length, so bars of one colour share their band colours and
+	# `batched` draws each colour once for all of them; a bar under a pixel
+	# long is one band.
 	band_count : F32 -> U64
-	band_count = |h| U64.max(1, U64.min(48, (F32.round_to_u64_try(h / 3.0)) ?? 1))
+	band_count = |h| if (h < 1.0) 1 else Theme.bar_bands
+
+	# Shapes merged by colour, each colour drawn once, in the order its
+	# first shape came: for marks that never overlap one another, such as
+	# the bars of one chart, where draw order between them cannot show.
+	batched : List(Shape) -> List(Shape)
+	batched = |shapes|
+		List.fold(
+			shapes,
+			[],
+			|acc, s|
+				match s {
+					Tris(t) =>
+						match List.find_first_index(
+							acc,
+							|a| match a {
+								Tris(u) => u.color == t.color
+							},
+						) {
+							Ok(i) => List.map_with_index(
+								acc,
+								|a, k| if (k == i) (
+									match a {
+										Tris(u) => Tris({ ..u, points: List.concat(u.points, t.points) })
+									}
+								) else a,
+							)
+							Err(_) => List.append(acc, s)
+						}
+				},
+		)
 
 	# a colour moved `t` of the way to another, keeping the first's opacity
 	blend : Color.Rgba, Color.Rgba, F32 -> Color.Rgba
@@ -287,9 +334,9 @@ Marks :: [].{
 
 	# A stack's parts along its axis from the base: each starts where the
 	# one before it ended and gives up stack_gap at its far end, but the
-	# last, which ends at the stack's full length. Parts past the last one a
-	# pixel long are not drawn, and a part the gap leaves under a pixel is
-	# dropped.
+	# last, which ends at the stack's full length, and a part too short to
+	# keep a pixel after the gap, which keeps its whole length instead, so
+	# every part a pixel long shows. Parts under a pixel are not drawn.
 	pieces : List(Part) -> List({ start : F32, len : F32, color : Color.Rgba, last : Bool })
 	pieces = |parts| {
 		top = List.fold(List.map_with_index(parts, |p, i| { p, i }), Err(None), |acc, e| if (e.p.len >= 1.0) Ok(e.i) else acc)
@@ -301,7 +348,7 @@ Marks :: [].{
 					{ at: 0.0, i: 0, out: [] },
 					|acc, p| {
 						last = acc.i == ti
-						len = if (last) p.len else p.len - Theme.stack_gap
+						len = if (last or p.len - Theme.stack_gap < 1.0) p.len else p.len - Theme.stack_gap
 						{ at: acc.at + p.len, i: acc.i + 1, out: if (len >= 1.0) List.append(acc.out, { start: acc.at, len, color: p.color, last }) else acc.out }
 					},
 				)
@@ -591,6 +638,32 @@ Marks :: [].{
 	halo : Pt, F32, Color.Rgba -> List(Shape)
 	halo = disc
 
+	# a colour faded in `t` of the way to an opacity token, for a mark or a
+	# name that rises into view
+	fade_in : Color.Rgba, U8, F32 -> Color.Rgba
+	fade_in = |color, peak, t| Color.with_alpha(color, opacity(U8.to_f32(peak) * F32.max(0.0, F32.min(t, 1.0))))
+
+	# an opacity out of 255 from a number of them, held to 0..255
+	opacity : F32 -> U8
+	opacity = |a| U64.to_u8_wrap((F32.round_to_u64_try(F32.max(0.0, F32.min(a, 255.0)))) ?? 0)
+
+	# A milestone's dot and its one-shot pulse, `ring` of the way from
+	# starting to settled: the halo grows pulse_reach past the dot and fades
+	# from a_pulse to nothing as ring runs from 0 to 1.
+	pulse : Pt, F32, Color.Rgba -> List(Shape)
+	pulse = |c, ring, color| {
+		t = F32.max(0.0, F32.min(ring, 1.0))
+		List.concat(disc(c, Theme.dot_mid_r + Theme.pulse_reach * t, Color.with_alpha(color, opacity(Theme.a_pulse * (1.0 - t)))), dot(c, Mid, color))
+	}
+
+	# a peak's breathing halo, `phase` of the way from its smallest and
+	# faintest (0) to its largest and brightest (1)
+	breathe : Pt, F32, Color.Rgba -> List(Shape)
+	breathe = |c, phase, color| {
+		t = F32.max(0.0, F32.min(phase, 1.0))
+		disc(c, Theme.breathe_r + Theme.breathe_grow * t, Color.with_alpha(color, opacity(Theme.a_breathe_lo + (Theme.a_breathe_hi - Theme.a_breathe_lo) * t)))
+	}
+
 	# The connector of a range between two dots on one row: range_w tall,
 	# fully rounded, from the nearer edge of one dot to the nearer edge of
 	# the other; none when the dots touch.
@@ -654,80 +727,181 @@ Marks :: [].{
 	swatch_dot = |c, color| disc(c, Theme.key_dot_r, color)
 
 	# ── the source guard ─────────────────────────────────────────────────
-	# A view that draws through Marks writes no colour of its own and no
-	# shape of its own: outside comments, every `Color.` it names is the
-	# Rgba type or with_alpha with an alpha that is not a number, it calls
-	# no frame drawing function for a shape, styles none, and builds no
-	# Marks shape by hand. The findings name the module and the breach.
-	raw_calls : List(Str)
-	raw_calls = [
-		".rectangle!(",
-		".rounded_rectangle!(",
-		".rectangle_gradient_v!(",
-		".rectangle_gradient_h!(",
-		".circle!(",
-		".circle_gradient!(",
-		".circle_sector!(",
-		".ring!(",
-		".ellipse!(",
-		".line!(",
-		".line_strip!(",
-		".triangle!(",
-		".triangles!(",
-		".triangle_fan!(",
-		".triangle_strip!(",
-		".convex_polygon!(",
-		"Draw.filled",
-		"Draw.stroke",
-		"Tris(",
+	# A module that draws through Marks reaches colour, opacity and shape
+	# only through Theme and Marks. Outside comment lines:
+	# - every `Color.` it names is the Rgba type or with_alpha, and every
+	#   with_alpha's opacity is written in place as a Theme token, or as an
+	#   if whose every branch is one: no number, and no other name that
+	#   could stand for one;
+	# - every `Draw.` it names is the Frame type, and it names no frame
+	#   method that draws a shape, called or not, so no such method can be
+	#   held under another name;
+	# - it calls none of Marks' colour arithmetic and builds no Marks shape
+	#   by hand;
+	# - every effect it calls on a window module (`Module.name!`) is Marks',
+	#   Scene's, which draws text, or one of a module that also draws
+	#   through Marks.
+	# The findings name the module and the breach.
+	shape_methods : List(Str)
+	shape_methods = [
+		"rectangle!",
+		"rectangle_gradient",
+		"circle!",
+		"circle_gradient!",
+		"circle_sector!",
+		"ring!",
+		"ellipse!",
+		"line!",
+		"line_strip!",
+		"triangle!",
+		"triangles!",
+		"triangle_fan!",
+		"triangle_strip!",
+		"convex_polygon!",
 	]
+
+	internals : List(Str)
+	internals = ["Marks.mix(", "Marks.blend(", "Tris("]
 
 	# the source with every comment line dropped
 	code_of : Str -> Str
 	code_of = |src| Str.join_with(List.keep_if(Str.split_on(src, "\n"), |l| !(Str.starts_with(Str.trim(l), "#"))), "\n")
 
-	findings : Str, Str -> List(Str)
-	findings = |name, src| {
+	# `window` names every module of the window, `marked` those that draw
+	# through Marks
+	findings : Str, Str, List(Str), List(Str) -> List(Str)
+	findings = |name, src, window, marked| {
 		code = code_of(src)
-		raw = List.keep_oks(raw_calls, |c| if (Str.contains(code, c)) Ok("${name} draws a shape of its own: ${c}") else Err(Clean))
+		shapes = List.keep_oks(shape_methods, |m| if (Str.contains(code, m)) Ok("${name} names a frame method that draws a shape: ${m}") else Err(Clean))
+		hidden = List.keep_oks(internals, |m| if (Str.contains(code, m)) Ok("${name} reaches inside Marks: ${m}") else Err(Clean))
+		draws = List.keep_oks(List.drop_first(Str.split_on(code, "Draw."), 1), |rest| if (Str.starts_with(rest, "Frame")) Err(Clean) else Ok("${name} uses Draw.${head(rest)}"))
 		colours = List.keep_oks(
 			List.drop_first(Str.split_on(code, "Color."), 1),
 			|rest|
 				if Str.starts_with(rest, "Rgba") {
 					Err(Clean)
 				} else if Str.starts_with(rest, "with_alpha(") {
-					if (alpha_is_number(Str.drop_prefix(rest, "with_alpha("))) Ok("${name} writes an opacity as a number") else Err(Clean)
+					match second_arg(Str.drop_prefix(rest, "with_alpha(")) {
+						Ok(a) => if (token_expr(a)) Err(Clean) else Ok("${name} writes an opacity that is not a Theme token: ${a}")
+						Err(_) => Ok("${name} calls with_alpha without an opacity")
+					}
 				} else {
-					Ok("${name} writes a colour of its own: Color.${Str.from_utf8_lossy(List.take_first(Str.to_utf8(rest), 16))}")
+					Ok("${name} writes a colour of its own: Color.${head(rest)}")
 				},
 		)
-		List.concat(raw, colours)
+		effects = List.keep_oks(
+			effect_calls(code),
+			|m| if (List.contains(window, m) and !(List.contains(marked, m)) and m != "Marks" and m != "Scene") Ok("${name} calls an effect of ${m}, which does not draw through Marks") else Err(Clean),
+		)
+		List.join([shapes, hidden, draws, colours, effects])
 	}
 
-	# whether the second argument of a call, its text starting just inside
-	# the call's parenthesis, begins with a digit
-	alpha_is_number : Str -> Bool
-	alpha_is_number = |args| {
-		bytes = Str.to_utf8(args)
-		st = List.fold(
-			bytes,
-			{ depth: 0.I64, comma: Err(None), i: 0.U64 },
-			|s, c| {
-				next = { ..s, i: s.i + 1 }
-				if (s.comma != Err(None)) s
-				else if (c == '(' or c == '[' or c == '{') { ..next, depth: s.depth + 1 }
-				else if (c == ')' or c == ']' or c == '}') { ..next, depth: s.depth - 1 }
-				else if (c == ',' and s.depth == 0) { ..next, comma: Ok(s.i) }
-				else next
-			},
-		)
-		match st.comma {
-			Ok(i) =>
-				match List.find_first(List.drop_first(bytes, i + 1), |c| c != ' ' and c != '\n' and c != '\t') {
-					Ok(c) => c >= '0' and c <= '9'
-					Err(_) => Bool.False
+	head : Str -> Str
+	head = |s| Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), 16))
+
+	ident_char : U8 -> Bool
+	ident_char = |c| (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_'
+
+	# the modules whose effects the code calls: every `Module.name!`
+	effect_calls : Str -> List(Str)
+	effect_calls = |code|
+		List.fold(
+			Str.to_utf8(code),
+			{ word: [], out: [] },
+			|st, c|
+				if ident_char(c) or c == '.' {
+					{ ..st, word: List.append(st.word, c) }
+				} else if c == '!' {
+					parts = Str.split_on(Str.from_utf8_lossy(st.word), ".")
+					n = List.len(parts)
+					fname = (List.last(parts)) ?? ""
+					modname = (List.get(parts, if (n >= 2) n - 2 else 0)) ?? ""
+					upper = match Str.to_utf8(modname) {
+						[m, ..] => m >= 'A' and m <= 'Z'
+						[] => Bool.False
+					}
+					{ word: [], out: if (n >= 2 and fname != "" and upper) List.append(st.out, modname) else st.out }
+				} else {
+					{ ..st, word: [] }
+				},
+		).out
+
+	# the text of a call's second argument, the call's text starting just
+	# inside its parenthesis; an argument is read from the call's first
+	# 400 bytes
+	second_arg : Str -> Try(Str, [Missing])
+	second_arg = |args| {
+		bytes = List.take_first(Str.to_utf8(args), 400)
+		match top_index(bytes, [',']) {
+			Ok(i) => {
+				rest = List.drop_first(bytes, i + 1)
+				match top_index(rest, [')']) {
+					Ok(j) => Ok(Str.trim(Str.from_utf8_lossy(List.take_first(rest, j))))
+					Err(_) => Err(Missing)
 				}
-			Err(_) => Bool.False
+			}
+			Err(_) => Err(Missing)
+		}
+	}
+
+	# whether `pat` starts at index i
+	at_index : List(U8), U64, List(U8) -> Bool
+	at_index = |bytes, i, pat| List.all(List.map_with_index(pat, |p, k| { p, k }), |e| List.get(bytes, i + e.k) == Ok(e.p))
+
+	# the index of the first place `pat` starts outside every bracket
+	top_index : List(U8), List(U8) -> Try(U64, [Absent])
+	top_index = |bytes, pat|
+		(
+			List.fold(
+				bytes,
+				{ depth: 0.I64, i: 0.U64, at: Err(Absent) },
+				|s, c|
+					if (s.at != Err(Absent)) s
+					else if (s.depth == 0 and at_index(bytes, s.i, pat)) { ..s, at: Ok(s.i) }
+					else if (c == '(' or c == '[' or c == '{') { ..s, depth: s.depth + 1, i: s.i + 1 }
+					else if (c == ')' or c == ']' or c == '}') { ..s, depth: s.depth - 1, i: s.i + 1 }
+					else { ..s, i: s.i + 1 },
+			)
+		).at
+
+	# an opacity written as a Theme token, or as an if whose every branch
+	# is an opacity written so, with any parentheses around either
+	token_expr : Str -> Bool
+	token_expr = |s0| {
+		s = unwrap(Str.trim(s0))
+		if Str.starts_with(s, "if ") or Str.starts_with(s, "if(") {
+			after = Str.to_utf8(Str.trim(Str.drop_prefix(s, "if")))
+			match after {
+				['(', ..] =>
+					match top_index(List.drop_first(after, 1), [')']) {
+						Ok(c) => {
+							branches = List.drop_first(after, c + 2)
+							match top_index(branches, Str.to_utf8(" else ")) {
+								Ok(e) => token_expr(Str.from_utf8_lossy(List.take_first(branches, e))) and token_expr(Str.from_utf8_lossy(List.drop_first(branches, e + 6)))
+								Err(_) => Bool.False
+							}
+						}
+						Err(_) => Bool.False
+					}
+				_ => Bool.False
+			}
+		} else {
+			name = Str.to_utf8(Str.drop_prefix(s, "Theme."))
+			Str.starts_with(s, "Theme.") and !(List.is_empty(name)) and List.all(name, |c| (c >= 'a' and c <= 'z') or (c >= '0' and c <= '9') or c == '_')
+		}
+	}
+
+	# the text without the parentheses that wrap all of it
+	unwrap : Str -> Str
+	unwrap = |s| {
+		bytes = Str.to_utf8(s)
+		match bytes {
+			['(', ..] =>
+				match top_index(List.drop_first(bytes, 1), [')']) {
+					Ok(c) => if (c + 2 == List.len(bytes)) unwrap(Str.trim(Str.from_utf8_lossy(List.drop_last(List.drop_first(bytes, 1), 1)))) else s
+					Err(_) => s
+				}
+			_ => s
 		}
 	}
 }
@@ -781,11 +955,19 @@ expect {
 	List.all(boxes, |b| tiles(b, Up) and tiles(b, Down))
 }
 
-# a bar shorter than its radius is all cap, rounded to its height, and an
-# empty box draws nothing
+# a bar shorter than its radius is rounded to its height, its bands
+# covering it, and an empty box draws nothing
 expect {
 	short = Marks.bar({ x: 0.0, y: 0.0, w: 20.0, h: 2.0 }, Theme.ctl_c, Up)
-	List.len(short) == 1 and List.all(List.map(short, Marks.bounds), |r| same(r, { x: 0.0, y: 0.0, w: 20.0, h: 2.0 })) and Marks.bar({ x: 0.0, y: 0.0, w: 0.0, h: 9.0 }, Theme.ctl_c, Up) == []
+	all_pts = List.join(
+		List.map(
+			short,
+			|s| match s {
+				Tris(t) => t.points
+			},
+		),
+	)
+	List.len(short) == Theme.bar_bands and same(Marks.bounds(Tris({ points: all_pts, color: Theme.ink })), { x: 0.0, y: 0.0, w: 20.0, h: 2.0 }) and Marks.bar({ x: 0.0, y: 0.0, w: 0.0, h: 9.0 }, Theme.ctl_c, Up) == []
 }
 
 # mixing keeps the first colour's opacity and rounds each channel
@@ -801,8 +983,9 @@ expect {
 
 # a stack's parts sit base first with stack_gap between them, the last
 # reaching the full height, each part rounded by seg_r and the last's far
-# end by bar_r; a part the gap leaves under a pixel and a trailing empty
-# part draw nothing
+# end by bar_r; a part too short to keep a pixel after the gap keeps its
+# whole length with no gap, a part under a pixel and a trailing empty part
+# draw nothing
 expect {
 	b = { x: 0.0, y: 0.0, w: 10.0, h: 60.0 }
 	parts = [{ len: 30.0, color: Theme.ctl_c }, { len: 20.0, color: Theme.tsb_c }, { len: 10.0, color: Theme.alarm_c }, { len: 0.0, color: Theme.gold_c }]
@@ -814,7 +997,8 @@ expect {
 				Tris(t) => holds(t.points, { x: 0.0, y: 4.0 }) and holds(t.points, { x: 4.0, y: 0.0 }) and holds(t.points, { x: 0.0, y: 8.0 }) and holds(t.points, { x: 2.0, y: 10.0 })
 			}
 		)
-		and List.map(Marks.pieces([{ len: 2.5, color: Theme.ink }, { len: 5.0, color: Theme.ink }]), |p| p.start) == [2.5]
+		and List.map(Marks.pieces([{ len: 2.5, color: Theme.ink }, { len: 5.0, color: Theme.ink }]), |p| { start: p.start, len: p.len }) == [{ start: 0.0, len: 2.5 }, { start: 2.5, len: 5.0 }]
+		and List.map(Marks.pieces([{ len: 1.2, color: Theme.ink }, { len: 0.4, color: Theme.ink }, { len: 5.0, color: Theme.ink }]), |p| p.len) == [1.2, 5.0]
 		and Marks.pieces([]) == []
 		and List.all(shapes, Marks.wound)
 }
@@ -905,21 +1089,61 @@ expect {
 		and List.all(dt, |r| same(r, { x: 5.0, y: 5.0, w: 10.0, h: 10.0 }))
 }
 
-# a gauge fills its share of the track and no less than a rounded end
-expect List.map(Marks.gauge({ x: 0.0, y: 0.0, w: 60.0, h: 6.0 }, 0.5, Theme.gold_c), Marks.bounds) == [{ x: 0.0, y: 0.0, w: 60.0, h: 6.0 }, { x: 0.0, y: 0.0, w: 30.0, h: 6.0 }] and List.len(Marks.gauge({ x: 0.0, y: 0.0, w: 60.0, h: 6.0 }, 0.05, Theme.gold_c)) == 1
+# a gauge fills its share of the track: rounded at both ends when the fill
+# is as long as the track is tall, a sliver rounded at its start when it is
+# shorter, so 5% of a 60 px gauge shows 3 px, and nothing under half a pixel
+expect {
+	g = |frac| List.map(Marks.gauge({ x: 0.0, y: 0.0, w: 60.0, h: 6.0 }, frac, Theme.gold_c), Marks.bounds)
+	sliver = (List.get(g(0.05), 1)) ?? { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+	g(0.5) == [{ x: 0.0, y: 0.0, w: 60.0, h: 6.0 }, { x: 0.0, y: 0.0, w: 30.0, h: 6.0 }]
+		and List.len(g(0.05)) == 2 and same(sliver, { x: 0.0, y: 0.0, w: 3.0, h: 6.0 })
+		and List.len(g(0.005)) == 1
+}
 
-# the source guard finds a colour of a view's own, a numbered opacity, a
-# raw draw call and a hand-built shape, and passes the type, a token
-# opacity, a nested call and a comment
-expect Marks.findings("V", "c = Color.white") != []
-expect Marks.findings("V", "c = Color.from_hex_rgb(0x112233)") != []
-expect Marks.findings("V", "c = Color.with_alpha(Theme.ink, 60)") != []
-expect Marks.findings("V", "c = Color.with_alpha(Theme.sport_color(f), 210)") != []
-expect Marks.findings("V", "frame.rectangle!({ x: 0.0 })") != []
-expect Marks.findings("V", "frame.line!({ start: a })") != []
-expect Marks.findings("V", "s = Tris({ points: [], color: c })") != []
-expect Marks.findings("V", "s = Draw.filled(Theme.card)") != []
-expect Marks.findings("V", "c : Color.Rgba\nd = Color.with_alpha(Theme.sport_color(f), Theme.a_mark)\n# Color.white and frame.circle!( in a comment\nMarks.draw!(frame, Marks.card(b))") == []
+# a scrollbar is its track and its thumb, the thumb inside the track
+expect List.map(Marks.scrollbar({ x: 10.0, y: 20.0, w: 3.0, h: 100.0 }, 30.0, 40.0), Marks.bounds) == [{ x: 10.0, y: 20.0, w: 3.0, h: 100.0 }, { x: 10.0, y: 50.0, w: 3.0, h: 40.0 }]
+
+# batching draws each colour once, holding every triangle it was given
+expect {
+	a = Marks.block({ x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, Theme.ctl_c)
+	b = Marks.block({ x: 5.0, y: 0.0, w: 1.0, h: 1.0 }, Theme.tsb_c)
+	c = Marks.block({ x: 9.0, y: 0.0, w: 1.0, h: 1.0 }, Theme.ctl_c)
+	merged = Marks.batched(List.join([a, b, c]))
+	List.len(merged) == 2 and List.fold(merged, 0.0, |s, x| s + Marks.area_of(x)) == 3.0
+}
+
+# The source guard: it finds a colour of a module's own, an opacity that
+# is a number, a name standing for one, a branch that is one, a frame
+# method named to be called later, Marks' colour arithmetic, a shape
+# built by hand, a style, and an effect of a module that does not draw
+# through Marks; it passes the Rgba type, token opacities written in
+# place, an if of tokens, nested calls, a comment, Scene's effects and
+# those of a module that draws through Marks.
+expect {
+	window = ["Marks", "Scene", "Scroll", "Plan", "Zones"]
+	f = |src| Marks.findings("V", src, window, ["Scroll", "Zones"])
+	List.all(
+		[
+			"c = Color.white",
+			"c = Color.from_hex_rgb(0x112233)",
+			"c = Color.with_alpha(Theme.ink, 60)",
+			"c = Color.with_alpha(Theme.sport_color(f), 210)",
+			"a = 60\nc = Color.with_alpha(x, a)",
+			"c = Color.with_alpha(vc, if (hovered) (70.U8) else 42)",
+			"c = Color.with_alpha(vc, if (hovered) Theme.a_focus else a)",
+			"c = Color.with_alpha(x, (60))",
+			"c = Color.with_alpha(col, F32.to_u8_try(90.0 * (1.0 - ring)) ?? 0)",
+			"r! = frame.rectangle!",
+			"frame.line!({ start: a })",
+			"c = Marks.mix(Theme.ink, Theme.panel, 30)",
+			"s = Tris({ points: [], color: c })",
+			"s = Draw.filled(Theme.card)",
+			"Plan.draw!(model, frame)",
+		],
+		|bad| f(bad) != [],
+	)
+		and f("c : Color.Rgba\nd = Color.with_alpha(Theme.sport_color(f), Theme.a_mark)\ne = Color.with_alpha(c, if (hot) Theme.a_focus else if (run) (Theme.a_running) else Theme.a_mark)\n# Color.white and frame.circle!( in a comment\nMarks.draw!(frame, Marks.card(b))\nScroll.draw!(frame, at)\nScene.draw!(frame, model, s)\nList.for_each!(xs, f)\ndraw! : Ui.Model, Draw.Frame => {}") == []
+}
 
 # segments sharing their ends chain into one line; a gap starts another
 expect Marks.chain([{ x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 }, { x0: 1.0, y0: 1.0, x1: 2.0, y1: 0.0 }, { x0: 5.0, y0: 0.0, x1: 6.0, y1: 1.0 }]) == [[{ x: 0.0, y: 0.0 }, { x: 1.0, y: 1.0 }, { x: 2.0, y: 0.0 }], [{ x: 5.0, y: 0.0 }, { x: 6.0, y: 1.0 }]]

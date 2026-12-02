@@ -719,9 +719,10 @@ Gate :: [].{
 		{ name: "main", src: main_src },
 	]
 
-	# the views that draw every mark through Marks, from the sources above
+	# the modules that draw through Marks: every source above that imports
+	# it, Marks itself aside
 	marked : List({ name : Str, src : Str })
-	marked = List.keep_if(sources, |f| List.contains(["Career", "Chrome", "Curve", "Ramp", "Strength", "Table", "Trace", "Weeks", "Zones"], f.name))
+	marked = List.keep_if(sources, |f| f.name != "Marks" and Str.contains(f.src, "\nimport Marks\n"))
 
 	# a prepared copy the gate stands in for: the string and size it was
 	# prepared from, which is all the scene measures
@@ -2239,11 +2240,21 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
 expect List.len(Gate.sources) == 32
 
-# the marks guard: a view that draws through Marks writes no colour, no
-# numbered opacity and no shape of its own (Marks.findings), so every
-# chart in these views wears the one style Marks and Theme define
-expect List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src))) == []
-expect List.map(Gate.marked, |f| f.name) == ["Career", "Chrome", "Curve", "Ramp", "Strength", "Table", "Trace", "Weeks", "Zones"]
+# The marks guard: every module that draws through Marks reaches colour,
+# opacity and shape only through Theme and Marks (Marks.findings), so every
+# chart in them wears the one style Marks and Theme define. The modules
+# are found by their imports, and the charted views are pinned among them,
+# so a view that stops importing Marks fails here rather than leaving the
+# guard.
+expect {
+	window = List.map(Gate.sources, |f| f.name)
+	marked = List.map(Gate.marked, |f| f.name)
+	List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src, window, marked))) == []
+}
+expect {
+	marked = List.map(Gate.marked, |f| f.name)
+	List.all(["Career", "Chrome", "Curve", "Days", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+}
 
 # the map's gate, over every map fixture
 expect Gate.failures(|m| Gate.judge(Map.owned(m, Gate.measure), Map.marks(m, Gate.measure)), Gate.map_models) == []
@@ -2391,6 +2402,10 @@ expect {
 	wraps = |face| List.any(Gate.lifts_models, |f| List.any((Strength.shown_lifts(f.model, face)).rows, |r| List.len(r.lines) > 1))
 	whole(Gate.measure) and whole(Gate.builtin_measure) and wraps(Gate.measure) and wraps(Gate.builtin_measure)
 }
+
+# the frame's one-pass layout wraps each shown name exactly as wrapping it
+# alone in the shared column does, in both faces
+expect List.all([Gate.measure, Gate.builtin_measure], |face| List.all(Gate.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.strength.lifts)))))
 
 # the default window at the default scale lays out at the minimum size,
 # and its session card shows every exercise of an eight- or eleven-exercise

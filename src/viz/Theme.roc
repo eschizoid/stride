@@ -102,6 +102,13 @@ Theme :: [].{
 	# the faint glow around a moving head
 	a_halo : U8
 	a_halo = 26
+	# a year's name under the career chart, fully risen
+	a_year : U8
+	a_year = 200
+	# a line that is not the measured one: a running month's or a thin
+	# month's join, a ring around a point with no measured value
+	a_dim : U8
+	a_dim = 150
 	# the comparison trace drawn behind the live one
 	a_ghost : U8
 	a_ghost = 120
@@ -163,6 +170,26 @@ Theme :: [].{
 	stub_h = 3
 	gauge_h : F32
 	gauge_h = 6
+	scroll_w : F32
+	scroll_w = 3
+	# a bar's gradient bands at most, the count every tall bar shares
+	bar_bands : U64
+	bar_bands = 12
+	# a milestone's one-shot pulse: its halo grows this far past the dot as
+	# it fades from a_pulse; a peak breathes between the two radii and the
+	# two opacities
+	pulse_reach : F32
+	pulse_reach = 9
+	a_pulse : F32
+	a_pulse = 90
+	breathe_r : F32
+	breathe_r = 8
+	breathe_grow : F32
+	breathe_grow = 3
+	a_breathe_lo : F32
+	a_breathe_lo = 40
+	a_breathe_hi : F32
+	a_breathe_hi = 90
 
 	# the intensity ramp for time-in-zone bars: easy cool to hard hot
 	zone_ramp : List(Color.Rgba)
