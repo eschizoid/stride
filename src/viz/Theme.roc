@@ -45,6 +45,125 @@ Theme :: [].{
 	gold_c = Color.from_hex_rgb(0xffc857)
 	ember_c : Color.Rgba
 	ember_c = Color.from_hex_rgb(0xff6b35)
+	# the brightest ink: headline text, a lit chip's label, the comet's head
+	ink : Color.Rgba
+	ink = Color.from_hex_rgb(0xffffff)
+	# lifting's own colour: the lifts view's sets and tonnage, the plan's
+	# lifting sessions
+	strength_c : Color.Rgba
+	strength_c = Color.from_hex_rgb(0xd8c27a)
+	# the faint violet the window's backdrop glows with at its top
+	glow_c : Color.Rgba
+	glow_c = Color.from_hex_rgb(0x232332)
+
+	# ── the marks' one style: every chart draws through Marks, and Marks
+	# reads every size and opacity here ─────────────────────────────────
+	# opacities, out of 255
+	a_grid : U8
+	a_grid = 36
+	a_dash : U8
+	a_dash = 60
+	a_base : U8
+	a_base = 120
+	a_chip : U8
+	a_chip = 42
+	a_chip_hot : U8
+	a_chip_hot = 70
+	a_mark : U8
+	a_mark = 235
+	a_focus : U8
+	a_focus = 255
+	# a week or month still running: the same mark, faded
+	a_running : U8
+	a_running = 110
+	a_stub : U8
+	a_stub = 90
+	a_track : U8
+	a_track = 70
+	a_toggle_on : U8
+	a_toggle_on = 60
+	a_toggle_hot : U8
+	a_toggle_hot = 18
+	a_row_hot : U8
+	a_row_hot = 10
+	# the trace's blocks: a work interval, a recovery, anything else
+	a_work : U8
+	a_work = 52
+	a_rest : U8
+	a_rest = 36
+	a_block : U8
+	a_block = 18
+	# the career's monthly load: a recessive ground under the family's
+	# share, fainter for the month in progress
+	a_ground : U8
+	a_ground = 90
+	a_ground_running : U8
+	a_ground_running = 50
+	# the faint glow around a moving head
+	a_halo : U8
+	a_halo = 26
+	# the comparison trace drawn behind the live one
+	a_ghost : U8
+	a_ghost = 120
+	# the share of the panel a bar's colour is mixed with at its baseline,
+	# in percent
+	base_mix : U32
+	base_mix = 25
+
+	# sizes, in logical pixels
+	bar_r : F32
+	bar_r = 4
+	stack_gap : F32
+	stack_gap = 2
+	seg_r : F32
+	seg_r = 2
+	line_w : F32
+	line_w = 2
+	hair_w : F32
+	hair_w = 1
+	ref_w : F32
+	ref_w = 2
+	ref_over : F32
+	ref_over = 4
+	dash_on : F32
+	dash_on = 4
+	dash_off : F32
+	dash_off = 4
+	proj_on : F32
+	proj_on = 5
+	proj_off : F32
+	proj_off = 4
+	dot_r : F32
+	dot_r = 4
+	dot_mid_r : F32
+	dot_mid_r = 6
+	dot_big_r : F32
+	dot_big_r = 8
+	range_w : F32
+	range_w = 4
+	chip_r : F32
+	chip_r = 6
+	chip_px : F32
+	chip_px = 8
+	chip_py : F32
+	chip_py = 3
+	swatch : F32
+	swatch = 10
+	swatch_r : F32
+	swatch_r = 2
+	key_line_w : F32
+	key_line_w = 14
+	key_line_h : F32
+	key_line_h = 3
+	key_dot_r : F32
+	key_dot_r = 5
+	card_r : F32
+	card_r = 8
+	stub_h : F32
+	stub_h = 3
+	gauge_h : F32
+	gauge_h = 6
+
 	# the intensity ramp for time-in-zone bars: easy cool to hard hot
 	zone_ramp : List(Color.Rgba)
 	zone_ramp = [Color.from_hex_rgb(0x4d5a68), Color.from_hex_rgb(0x4f8ef7), Color.from_hex_rgb(0x2dd4bf), Color.from_hex_rgb(0xd8c27a), Color.from_hex_rgb(0xe0645b)]
