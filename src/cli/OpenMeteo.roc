@@ -5,6 +5,7 @@ import Config
 import Metrics
 import Render
 import core.Weather
+import net.Seam
 import pf.Http
 import pf.Env
 import pf.OsStr
@@ -609,10 +610,10 @@ OpenMeteo :: [].{
 	ask! : Str, (Str -> Str) => Try([Answered(U16, Str), Failed(Str)], _)
 	ask! = |default, url_of| {
 		raw = (Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE"))) ?? ""
-		match Config.seam(raw, Config.weather_base_allowed) {
+		match Seam.judge(raw, Config.weather_base_allowed) {
 			Unset => get!(url_of(default))
 			Allowed(b) => get!(url_of(b))
-			Refused => Ok(Failed(Config.seam_refused("STRIDE_WEATHER_BASE", "Open-Meteo")))
+			Refused => Ok(Failed(Seam.refusal("STRIDE_WEATHER_BASE", "Open-Meteo")))
 		}
 	}
 
