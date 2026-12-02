@@ -4,6 +4,7 @@ import core.Fmt
 import core.Load
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -175,20 +176,22 @@ Weeks :: [].{
 	# the chips' shapes; their labels are fixed text in each mode's scene
 	draw_chips! : Ui.Model, Draw.Frame => {}
 	draw_chips! = |model, frame|
-		List.for_each!(
-			List.map_with_index(modes, |m, i| { m, i }),
-			|e| {
-				b = chip_box(e.i)
-				on = e.m.v == model.view
-				hov = model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y and model.mouse_y <= b.y + b.h
-				style = if (on) (Draw.filled(Color.with_alpha(Theme.ctl_c, 60))) else if (hov) (Draw.filled(Color.with_alpha(Color.white, 18))) else Draw.filled(Theme.card)
-				frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 6.0, segments: 6, style })
-			},
+		Marks.draw!(
+			frame,
+			List.join(
+				List.map_with_index(
+					modes,
+					|m, i| {
+						b = chip_box(i)
+						Marks.toggle(b, if (m.v == model.view) On(Theme.ctl_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
+					},
+				),
+			),
 		)
 
 	# each chip's label inside its chip, the one on screen lit
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Color.white else Theme.ink_muted), { x: chip_x(i) + chip_w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: chip_x(i) + chip_w / 2.0, y: 68.0, align: Center }, chip_box(i)))
 
 	chip_marks : List(Labels.Mark)
 	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
@@ -198,7 +201,7 @@ Weeks :: [].{
 	focus_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	focus_texts = |model, measure| {
 		wk = focus_week(model)
-		if (wk == "") [] else [Scene.fixed(measure, Scene.data(week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, Color.white), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
+		if (wk == "") [] else [Scene.fixed(measure, Scene.data(week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
 	}
 
 	# the headline card at the header's right: where the newest week stands,

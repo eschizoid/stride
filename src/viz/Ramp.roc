@@ -5,6 +5,7 @@ import core.Load
 import Chrome
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -19,7 +20,7 @@ Ramp :: [].{
 	# that held or lost fitness, blue for one that gained, red for one that
 	# gained more than ramp_limit. The chip sits at the bar's end and reads
 	# the change; the week's load sits under its date. The running week is
-	# an outline, still filling in, with "so far" over it. A week before the
+	# faded, still filling in, with "so far" over it. A week before the
 	# athlete's history, with no load and no CTL yet, draws nothing.
 
 	pad : F32
@@ -35,10 +36,6 @@ Ramp :: [].{
 	# weeks that lost fitness
 	verdict : I64 -> Color.Rgba
 	verdict = |d10| if (d10 > ramp_limit * 10) (Theme.alarm_c) else if (d10 > 0) (Theme.ctl_c) else Theme.ink_muted
-
-	# the bar's opacity: the focused week brightest, every other the same
-	bar_alpha : Bool -> U8
-	bar_alpha = |focused| if (focused) (250.U8) else 220
 
 	# the CTL a week gained, in tenths, rounded once from the unrounded
 	# difference: the view's ramp, the number the card and the CLI print;
@@ -102,7 +99,7 @@ Ramp :: [].{
 			{ x: pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
-				{ x: acc.x + 13.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: c.color, swatch: { x: acc.x, y: 120.0, w: 9.0, h: 9.0 }, text_x: acc.x + 13.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: c.color, swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
@@ -149,8 +146,8 @@ Ramp :: [].{
 
 	# a week's bar with what it draws: nothing for a week before history,
 	# else its body from the zero line (a 3px stub across it for no change),
-	# drawn as an outline while the week runs
-	Bar : { w : Db.RampWeek, i : U64, cx : F32, box : Labels.Rect, drawn : Bool, outlined : Bool }
+	# drawn faded while the week runs
+	Bar : { w : Db.RampWeek, i : U64, cx : F32, box : Labels.Rect, drawn : Bool, running : Bool }
 
 	bars_of : List(Db.RampWeek), { w : F32, h : F32 } -> List(Bar)
 	bars_of = |weeks, win| {
@@ -165,7 +162,7 @@ Ramp :: [].{
 				d = delta10(w)
 				bh = I64.to_f32(if (d < 0) 0 - d else d) / 10.0 * unit(win.h, s)
 				box = if (bh <= 3.0) { x: cx - bw / 2.0, y: zero - 1.5, w: bw, h: 3.0 } else if (d > 0) { x: cx - bw / 2.0, y: zero - bh, w: bw, h: bh } else { x: cx - bw / 2.0, y: zero, w: bw, h: bh }
-				{ w, i, cx, box, drawn: !(before_history(w)), outlined: Weeks.partial(w.days) }
+				{ w, i, cx, box, drawn: !(before_history(w)), running: Weeks.partial(w.days) }
 			},
 		)
 	}
@@ -184,15 +181,22 @@ Ramp :: [].{
 	look : Bar -> { text : Str, color : Color.Rgba }
 	look = |b| { text: change_text(b.w), color: verdict(delta10(b.w)) }
 
-	# a bar's chip, 54 wide over its slot's centre, at the bar's end: over
-	# a gain or no change, under a loss
-	chip_box : Bar -> Labels.Rect
-	chip_box = |b| if (down(b)) { x: b.cx - 27.0, y: b.box.y + b.box.h + 4.0, w: 54.0, h: 20.0 } else { x: b.cx - 27.0, y: b.box.y - 24.0, w: 54.0, h: 20.0 }
+	# the size the chip's change is written at
+	chip_size : F32
+	chip_size = 11.0
+
+	# a bar's chip around its change, centred over its slot, 4px past the
+	# bar's end: over a gain or no change, under a loss
+	chip_box : Bar, Scene.Measure -> Labels.Rect
+	chip_box = |b, measure| {
+		tw = measure((look(b)).text, chip_size, Data)
+		if (down(b)) Marks.chip_box(b.cx, tw, chip_size, b.box.y + b.box.h + 4.0, Below) else Marks.chip_box(b.cx, tw, chip_size, b.box.y - 4.0, Above)
+	}
 
 	# where "so far" sits over the running week: over its chip on a gain,
 	# over the bar's top at the line on a loss
-	so_far_y : Bar -> F32
-	so_far_y = |b| if (down(b)) (b.box.y - 14.0) else (chip_box(b)).y - 14.0
+	so_far_y : Bar, Scene.Measure -> F32
+	so_far_y = |b, measure| if (down(b)) (b.box.y - 14.0) else (chip_box(b, measure)).y - 14.0
 
 	newest : Ui.Model -> Db.RampWeek
 	newest = |model| (List.last(model.ramp_weeks)) ?? blank
@@ -233,15 +237,15 @@ Ramp :: [].{
 					List.map(
 						bars(model),
 						|b| {
-							cb = chip_box(b)
+							cb = chip_box(b, measure)
 							l = look(b)
 							List.join([
 								[
 									fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel),
 									fix(Scene.data(Db.grouped(b.w.tss), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel),
 								],
-								if (b.drawn) [fix(Scene.data(l.text, 11.0, l.color), b.cx, cb.y + 4.0, Center, cb)] else [],
-								if (b.drawn and b.outlined) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b), Center, panel)] else [],
+								if (b.drawn) [fix(Scene.data(l.text, chip_size, l.color), b.cx, cb.y + Theme.chip_py, Center, cb)] else [],
+								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, panel)] else [],
 							])
 						},
 					),
@@ -259,8 +263,8 @@ Ramp :: [].{
 						fix(Scene.data("fitness now", 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
 						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), win_w - pad - 16.0, 68.0, Right, card),
 						fix(Scene.data(card_span(last), 11.0, ink_faint), win_w - pad - 16.0, 102.0, Right, card),
-						Scene.kept(measure, Scene.data(line_label, 10.0, Color.white), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 1, panel),
-						fix(Scene.data("0", 10.0, Color.white), axis, ly - 5.0, Right, panel),
+						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 1, panel),
+						fix(Scene.data("0", 10.0, ink_muted), axis, ly - 5.0, Right, panel),
 					],
 					ends,
 					Weeks.focus_texts(model, measure),
@@ -285,7 +289,7 @@ Ramp :: [].{
 				Weeks.chip_marks,
 				[{ key: "the fitness card", box: Weeks.card_box(model.win.w) }, { key: "the holds-fitness line", box: line_box(model.win, scale_of(model.ramp_weeks)) }],
 				List.map(key_row(measure), |k| { key: "the ${k.name} swatch", box: k.swatch }),
-				List.join(List.map(drawn_bars(model), |b| [{ key: "the ${b.w.wk} bar", box: b.box }, { key: "the ${b.w.wk} chip", box: chip_box(b) }])),
+				List.join(List.map(drawn_bars(model), |b| [{ key: "the ${b.w.wk} bar", box: b.box }, { key: "the ${b.w.wk} chip", box: chip_box(b, measure) }])),
 			])
 		} else {
 			List.concat(Chrome.marks(model), Weeks.chip_marks)
@@ -293,43 +297,37 @@ Ramp :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		ink_faint = Theme.ink_faint
 		measure = Scene.measure_of(model)
-		if charted(model) {
-			card = Weeks.card_box(model.win.w)
-			frame.rounded_rectangle!({ x: card.x, y: card.y, width: card.w, height: card.h, radius: 8.0, segments: 6, style: Draw.filled(Theme.card) })
-			List.for_each!(key_row(measure), |k| frame.rounded_rectangle!({ x: k.swatch.x, y: k.swatch.y, width: k.swatch.w, height: k.swatch.h, radius: 2.0, segments: 3, style: Draw.filled(k.color) }))
-			focus = Weeks.focus_week(model)
-			List.for_each!(
-				drawn_bars(model),
-				|b| {
-					vc = (look(b)).color
-					hovered = b.w.wk == focus
-					if b.outlined {
-						# the running week is still filling in: an outline, lightly filled
-						frame.rounded_rectangle!({ x: b.box.x, y: b.box.y, width: b.box.w, height: b.box.h, radius: 4.0, segments: 4, style: Draw.filled_and_outlined(Color.with_alpha(vc, if (hovered) (80.U8) else 36), Color.with_alpha(vc, 230), 2.0) })
-					} else if b.box.h > 3.0 {
-						frame.rounded_rectangle!({ x: b.box.x, y: b.box.y, width: b.box.w, height: b.box.h, radius: 4.0, segments: 4, style: Draw.filled(Color.with_alpha(vc, bar_alpha(hovered))) })
-						# depth: the bar darkens toward the zero line it grows from
-						if down(b) {
-							frame.rectangle_gradient_v!({ x: b.box.x, y: b.box.y, width: b.box.w, height: b.box.h - 4.0, color_top: Color.with_alpha(Theme.bg, 110), color_bottom: Color.with_alpha(Theme.bg, 0) })
-						} else {
-							frame.rectangle_gradient_v!({ x: b.box.x, y: b.box.y + 4.0, width: b.box.w, height: b.box.h - 4.0, color_top: Color.with_alpha(Theme.bg, 0), color_bottom: Color.with_alpha(Theme.bg, 110) })
-						}
-					} else {
-						frame.rounded_rectangle!({ x: b.box.x, y: b.box.y, width: b.box.w, height: b.box.h, radius: 1.5, segments: 3, style: Draw.filled(Color.with_alpha(ink_faint, 90)) })
-					}
-					cb = chip_box(b)
-					frame.rounded_rectangle!({ x: cb.x, y: cb.y, width: cb.w, height: cb.h, radius: 6.0, segments: 5, style: Draw.filled(Color.with_alpha(vc, if (hovered) (70.U8) else 42)) })
-				},
-			)
-			# the holds-fitness line over every bar
-			l = line_box(model.win, scale_of(model.ramp_weeks))
-			frame.rectangle!({ x: l.x, y: l.y, width: l.w, height: l.h, style: Draw.filled(Color.with_alpha(Color.white, 220)) })
-		}
+		Marks.draw!(frame, shapes(model, measure))
 		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
+
+	# the marks under the text: the card, the key's swatches, each drawn
+	# week's bar (a stub for no change) and its chip, and the zero line the
+	# bars grow from, over them. The week in focus is brightest; the running
+	# week is faded.
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure|
+		if charted(model) {
+			focus = Weeks.focus_week(model)
+			l = line_box(model.win, scale_of(model.ramp_weeks))
+			per_bar = |b| {
+				vc = (look(b)).color
+				hovered = b.w.wk == focus
+				a = if (hovered) Theme.a_focus else if (b.running) Theme.a_running else Theme.a_mark
+				body = if (b.box.h > 3.0) Marks.bar(b.box, Color.with_alpha(vc, a), if (down(b)) Down else Up) else Marks.stub(b.box)
+				List.concat(body, Marks.chip(chip_box(b, measure), vc, hovered))
+			}
+			List.join([
+				Marks.card(Weeks.card_box(model.win.w)),
+				List.join(List.map(key_row(measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
+				List.join(List.map(drawn_bars(model), per_bar)),
+				Marks.baseline(l.x, l.x + l.w, l.y + (l.h - Theme.hair_w) / 2.0),
+			])
+		} else {
+			[]
+		}
 
 	# twelve Monday weeks of a real athlete's weekly_ramp rows, the newest
 	# three days into its week
@@ -407,7 +405,7 @@ expect {
 			Ramp.bars_of(weeks, win),
 			|b| {
 				l = Ramp.look(b)
-				c = Ramp.chip_box(b)
+				c = Ramp.chip_box(b, |t, size, _f| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6)
 				d = Ramp.delta10(b.w)
 				grows = if (d > 0) ((b.box.y + b.box.h - zero).abs() < 0.01) else if (d < 0) ((b.box.y - zero).abs() < 0.01) else (b.box.y + 1.5 - zero).abs() < 0.01
 				ends = if (Ramp.down(b)) (c.y >= b.box.y + b.box.h) else c.y + c.h <= b.box.y
@@ -443,14 +441,14 @@ expect {
 
 # a week before the athlete's history, with no load and no CTL yet, draws
 # nothing and leaves the scale alone; the first week of history counts
-# its whole CTL as its change; the running week, and only it, is an
-# outline
+# its whole CTL as its change; the running week, and only it, is
+# marked running
 expect {
 	pre = { wk: "2026-09-07", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 }
 	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: 0.0 }
 	run = { wk: "2026-09-28", days: 3, tss: 200, ctl10: 150, ramp10: 37, ctl_start: 11.3 }
 	match Ramp.bars_of([pre, pre, first, run], { w: 980.0, h: 600.0 }) {
-		[a, b, c, d] => !(a.drawn) and !(b.drawn) and c.drawn and d.drawn and !(c.outlined) and d.outlined and !(a.outlined) and Ramp.scale_of([pre, first, run]) == Ramp.scale_of([first, run])
+		[a, b, c, d] => !(a.drawn) and !(b.drawn) and c.drawn and d.drawn and !(c.running) and d.running and !(a.running) and Ramp.scale_of([pre, first, run]) == Ramp.scale_of([first, run])
 		_ => Bool.False
 	}
 }
