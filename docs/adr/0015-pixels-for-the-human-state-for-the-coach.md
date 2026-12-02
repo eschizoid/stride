@@ -195,3 +195,7 @@ The window fetches, rather than the CLI, because what is needed is decided by wh
 The database stays the bus. Every tile the window fetches is stored raw in `map_tiles`, a mirror-tier table the window creates and is the only reader and writer of, keyed by zoom, column and row; nothing the engine computes reads it, and deleting any row only costs fetching that tile again. The coach's surface is unchanged: Decision 1 holds, since a street map is pixels for the human and carries nothing the engine's JSON should.
 
 The engine's own base map goes with this. A CLI command used to fetch roads and water for the area the routes cover into two mirror tables, and the window drew those lines; the tiles draw everything those lines did, at every place the view goes rather than only near the routes, so the command is retired (it answers with a pointer to the map tab) and schema version 50 drops both tables. The window reads no base-map table, and its map load reads only the routes.
+
+## Update, 2026-12-02. No warning is forgiven
+
+roc-ray 0.13.1 checks clean on the Roc 0.1.0 release, the repo's pin, so `tools/roc-viz.sh` no longer forgives the warnings inside the roc-ray package that the 2026-11-18 update describes. A warning anywhere in a viz build, the platform's own source included, fails it, as it does the engine's. The assertion-count pins are unchanged, and so is every grant the window declares.

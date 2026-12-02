@@ -1,6 +1,6 @@
 # GitHub Actions only. Dependabot has no Roc ecosystem, so it cannot see the package
 # URLs in src/cli/main.roc or the compiler pin, which is an input to setup-roc and not
-# an action version. The nightly is bumped by hand, after a test run on the new tag.
+# an action version. The compiler is bumped by hand, after a test run on the new release.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -21,7 +21,7 @@ updates:
           - actions/*
           - github/*
     ignore:
-      # setup-roc decides how the compiler is resolved, so a bump could change the
-      # default channel or the meaning of the nightly-tag input and move the build off
-      # the pinned nightly. It is updated by hand, with the pin checked again.
+      # setup-roc decides how the compiler is resolved, so a bump could change which
+      # repository a version names or what its inputs mean and move the build off the
+      # pinned release. It is updated by hand, with the pin checked again.
       - dependency-name: roc-lang/setup-roc

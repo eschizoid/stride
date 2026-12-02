@@ -1,3 +1,5 @@
+import rr.Math
+
 Labels :: [].{
 	# ── the label placer every view routes its text through ───────────────
 	# A label is a measured box, the spots it may take in order of
@@ -22,7 +24,7 @@ Labels :: [].{
 	# a drawn line segment, in the same units
 	Seg : { x0 : F32, y0 : F32, x1 : F32, y1 : F32 }
 
-	Pt : { x : F32, y : F32 }
+	Pt : Math.Vec2
 
 	Obstacles : { boxes : List(Rect), segs : List(Seg) }
 

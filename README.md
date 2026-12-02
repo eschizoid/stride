@@ -139,7 +139,7 @@ The installer also offers to install the desktop app, and running it again updat
 
 ## Build from source
 
-You need `just` and the pinned Roc nightly, whose tag is the `nightly-tag` default in `.github/actions/setup-roc/action.yml`, downloadable from [`roc-lang/nightlies`](https://github.com/roc-lang/nightlies). `just install` builds the command and links it into `~/.local/bin`, and `just viz-app` builds the desktop app.
+You need `just` and the pinned Roc release, whose tag is the `roc-release` default in `.github/actions/setup-roc/action.yml`, downloadable from [`roc-lang/roc`'s releases](https://github.com/roc-lang/roc/releases). `just install` builds the command and links it into `~/.local/bin`, and `just viz-app` builds the desktop app.
 
 ```bash
 git clone https://github.com/eschizoid/stride.git && cd stride

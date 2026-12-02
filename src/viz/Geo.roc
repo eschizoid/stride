@@ -1,3 +1,5 @@
+import rr.Math
+
 Geo :: [].{
 	# ── the map view's geometry (pure) ─────────────────────────────────────
 	# Web Mercator (EPSG:3857), the projection web street maps use: metres
@@ -7,7 +9,7 @@ Geo :: [].{
 	# those metres onto a rectangle of the screen.
 
 	# a point in metres east and north of the map's origin, or on screen
-	Pt : { x : F32, y : F32 }
+	Pt : Math.Vec2
 
 	# an axis-aligned extent in the same metres
 	Bounds : { x0 : F32, y0 : F32, x1 : F32, y1 : F32 }

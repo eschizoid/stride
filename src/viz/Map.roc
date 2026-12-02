@@ -281,7 +281,7 @@ Map :: [].{
 	# a cell's square in the picture's pixels, cut to the map's rectangle,
 	# its edges pushed out to whole pixels so that neighbouring squares meet
 	# with no gap between them
-	cut : Tiles.Place, Geo.Rect, F32 -> Try({ x : F32, y : F32, width : F32, height : F32 }, [Outside])
+	cut : Tiles.Place, Geo.Rect, F32 -> Try(Draw.Rect, [Outside])
 	cut = |p, r, sc| {
 		side = p.k * Mvt.extent_units
 		x0 = F32.max(p.x, r.x) * sc
@@ -401,7 +401,7 @@ Map :: [].{
 	# unit: what the picture and heat's texture are cut to as they are
 	# painted, so the map's clip rests on the targets' own scissor, which is
 	# measured in the target's pixels, and not on the screen's alone.
-	clip_px : Geo.Rect, F32 -> { x : F32, y : F32, width : F32, height : F32 }
+	clip_px : Geo.Rect, F32 -> Draw.Rect
 	clip_px = |r, k| { x: r.x * k, y: r.y * k, width: r.w * k, height: r.h * k }
 
 	# the picture's pixels to a logical unit: its width over the window's

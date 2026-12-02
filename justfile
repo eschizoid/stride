@@ -1,7 +1,7 @@
 # stride — common actions. `just` alone runs the full test suite.
 
 # overridable: ROC=/path/to/roc STRIDE_LINKER="--linker=legacy" just test
-# The exact compiler version is pinned as the `setup-roc` action's nightly-tag default, which
+# The exact compiler version is pinned as the `setup-roc` action's roc-release default, which
 # is what CI installs and what a contributor should match. This resolves whatever `roc` is
 # on PATH rather than pinning a path, so set ROC= if you keep several versions around.
 roc := env("ROC", "roc")
@@ -38,27 +38,36 @@ slow_list_port := env("SLOW_LIST_PORT", "8782")
 
 default: test
 
+# The recipes that run roc first check that it reports the pinned release
+# (tools/roc-version-check.sh), so a local run cannot go green on a compiler
+# CI does not use; the message names the install and the relink that fix it.
+_roc-pin:
+    sh tools/roc-version-check.sh "{{roc}}"
+
+_roc-viz-pin:
+    sh tools/roc-version-check.sh "{{roc_viz}}"
+
 # type-check without building
-check:
+check: _roc-pin
     {{roc}} check src/cli/main.roc
 
 # rewrite every .roc file into `roc fmt` form; CI fails a PR that skips this
-fmt:
+fmt: _roc-pin
     {{roc}} fmt src tests
 
 # what CI runs: exits non-zero if any .roc file is not in `roc fmt` form
-fmt-check:
+fmt-check: _roc-pin
     {{roc}} fmt --check src tests
 
 # build the binary. --opt=dev on purpose, but for BUILD TIME (~14s against ~2min), not
 # correctness: the optimized backend's miscompile (#32) was fixed by the 2026-08-17 pin.
 # CI and the release workflow both pin dev, so match them here or `just test` tests a
 # binary nobody ships.
-build:
+build: _roc-pin
     {{roc}} build src/cli/main.roc --output=stride --opt=dev {{linker}}
 
 # full suite: pure expects -> fresh build (must succeed!) -> effectful e2e
-test:
+test: _roc-pin
     # core first: both binaries depend on it, and its modules are
     # self-contained so they need no app context
     {{roc}} test src/core/Fmt.roc
@@ -374,8 +383,8 @@ schema-check: build
 e2e-sync: build
     #!/usr/bin/env bash
     set -uo pipefail
-    # --no-cache: on the pinned nightly a harness built from a cache that
-    # `roc check`/`roc test` warmed segfaults as the mock server starts
+    # --no-cache: a harness built from a cache that `roc check`/`roc test`
+    # warmed can segfault as the mock server starts
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache || exit 1
     E2E_MODE=mock MOCK_PORT={{mock_port}} ./e2e &
     MOCK=$!
@@ -483,19 +492,18 @@ summary: build
 up: sync analyze summary
 
 # ── e2e test suite (native Roc: tests/e2e.roc — sandboxed HOME, no network) ──
-e2e:
+e2e: _roc-pin
     # --no-cache for the reason the e2e-sync recipe gives
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
     test -x ./stride || {  echo "e2e needs a ./stride binary — run \`just build\` first"; exit 1; }
     ./e2e
 
 # ── the app (src/viz/main.roc — the roc-ray window, ADR 0015) ─────────────────
-# The viz builds on the same nightly as the engine: the `setup-roc` action's
-# default is the one pin, and roc-ray names no compiler of its own. Point
-# ROC_VIZ at that nightly, or leave it and hope the PATH roc is close enough.
-# defaults to the pinned viz nightly when installed (tools/make-viz-app.sh and
-# the docs both point there); ROC_VIZ still overrides, PATH roc is the last resort
-viz_pin := `sh -c 'P="$HOME/.local/share/roc/nightly-2026-11-15-f25da45/roc"; [ -x "$P" ] && echo "$P" || echo roc'`
+# The viz builds on the same compiler as the engine: the `setup-roc` action's
+# roc-release default is the one pin, and roc-ray names no compiler of its own.
+# viz_pin is that release unpacked under ~/.local/share/roc/<release>/, when it
+# is there; ROC_VIZ overrides it, and the PATH roc is the last resort.
+viz_pin := `sh -c 'P="$HOME/.local/share/roc/0.1.0/roc"; [ -x "$P" ] && echo "$P" || echo roc'`
 roc_viz := env("ROC_VIZ", viz_pin)
 
 # The two arguments are the athlete's directory, the window's read-write grant
@@ -506,14 +514,13 @@ roc_viz := env("ROC_VIZ", viz_pin)
 # so no `--` separates them: one would arrive as the first argument and be
 # taken for the athlete's directory.
 # open the app window (ESC quits)
-viz:
+viz: _roc-viz-pin
     {{roc_viz}} src/viz/main.roc "$HOME/.stride" "$PWD"
 
-# The wrapper is the one place the assertion-count pins live, and it forgives
-# only the warnings its header names, those inside the pinned roc-ray package;
-# otherwise `check` passes roc's own exit code straight through.
+# The wrapper is the one place the assertion-count pins live; otherwise `check`
+# passes roc's own exit code straight through, so a warning fails it.
 # type-check the viz without opening a window
-viz-check:
+viz-check: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh check src/viz/main.roc
 
 # Run the viz's pure expects (picker filters, ghost rules, axis steps): the
@@ -522,13 +529,13 @@ viz-check:
 # them, so they run only through this wrapper invocation - here and in the
 # viz-check CI job. The wrapper carries the count pins both invocations
 # share, and its own comment holds the rationale.
-viz-test:
+viz-test: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh test src/viz/main.roc
 
 # Drive the window headless through its own bus against a fake home and read
 # back what it wrote (tools/viz-bus.sh); needs ./stride from `just build`.
 # the window's bus contract, proven headless
-viz-bus:
+viz-bus: _roc-viz-pin
     #!/usr/bin/env sh
     set -eu
     out="$(mktemp -d)"
@@ -540,10 +547,10 @@ viz-bus:
 layer-check:
     bash tools/layer-check.sh
 
-# every workflow nightly-tag site agrees with the two compiler pins (engine + viz)
+# no workflow chooses its own compiler, and the justfile's viz_pin names the one pin
 pin-check:
     sh tools/pin-check.sh
 
 # build the viz window as a macOS app in ~/Applications (Launchpad/Dock/Spotlight)
-viz-app:
+viz-app: _roc-viz-pin
     ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh

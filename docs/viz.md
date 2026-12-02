@@ -786,14 +786,13 @@ copy is repaired on the next launch. Every launcher logs a failed copy to
 its default font; if the images cannot, the splash shows its words alone and
 the streak chip its text.
 
-Both binaries build on **one compiler** — the tag is the `setup-roc` action's
-default, and `tools/pin-check.sh` holds the justfile's local viz default to it,
-refuses any per-job override, and refuses a compiler named in the app header.
-roc-ray names no compiler, so a viz build carries no mismatch warning.
-`tools/roc-viz.sh` runs roc and holds a test run to its two assertion counts;
-it forgives warnings located inside the pinned roc-ray package, which stride
-cannot edit, and passes every other exit code through. Its header states the
-rule.
+Both binaries build on **one compiler** — the Roc release named by the
+`setup-roc` action's `roc-release` default — and `tools/pin-check.sh` holds the
+justfile's local viz default to it, refuses any per-job override, and refuses a
+compiler named in the app header. roc-ray names no compiler, so a viz build
+carries no mismatch warning. `tools/roc-viz.sh` runs roc and holds a test run to
+its two assertion counts, and passes roc's exit code through otherwise, so a
+warning anywhere in a viz build, roc-ray's own source included, fails it.
 
 ## Typography
 
@@ -1130,7 +1129,7 @@ never landed, which is not. Telling the two apart needs a sequence number
 the window would carry from read to ack, and this app does not need one:
 a reader who cares looks at focus, not at the losing row.
 
-## Boundaries this nightly imposes
+## Boundaries this compiler imposes
 
 - No F64→F32 narrowing exists, so the SQL query CASTs to integer tenths and
   the app divides by 10 — the numeric boundary belongs to SQL.

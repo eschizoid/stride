@@ -2333,7 +2333,7 @@ Metrics :: [].{
 			{ high_pct: 0, medium_pct: 0, low_pct: 0 }
 		} else {
 			exact = [hi / total * 100.0, med / total * 100.0, lo / total * 100.0]
-			# F64 has no floor method on this nightly, and round(x - 0.5) mis-floors
+			# F64 has no floor method in this compiler, and round(x - 0.5) mis-floors
 			# exact integers under half-to-even — correct the rounded value instead,
 			# which is exact floor under ANY rounding mode
 			floors = List.map(
@@ -6869,23 +6869,23 @@ expect {
 		# a distance rep's time comes from the target pace: 10 x 100 m at 1.0 m/s is 1000 s
 		and near(load_of("10x100m@1:40/100m", inp), 1000.0 / 36.0)
 		# swim takes its own exponent: 1:15/100m against 1.0 m/s is intensity 4/3, cubed
-		and near(load_of("1x1:00:00@1:15/100m", inp), (4.0 / 3.0).pow(3.0) * 100.0)
+		and near(load_of("1x1:00:00@1:15/100m", inp), (4.0.F64 / 3.0).pow(3.0) * 100.0)
 		# a /km target reads any family the unit names: a walker's threshold prices it
 		and near(load_of("1x1:00:00@10:00/km", { ..inp, pace_thresholds: [{ family: "Walk", speed: 1000.0 / 600.0 }] }), 100.0)
 		# a pace too slow to be a run at that threshold falls to walk: a hike pace
 		# (12:00/km, 1.39 m/s) is 0.37 of run's 3.8 m/s, so walk (1.45 m/s) prices it
-		and near(load_of("1x2:00:00@12:00/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 3.8 }, { family: "Walk", speed: 1.45 }] }), (1000.0 / 720.0 / 1.45).pow(2.0) * 200.0)
+		and near(load_of("1x2:00:00@12:00/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 3.8 }, { family: "Walk", speed: 1.45 }] }), (1000.0.F64 / 720.0 / 1.45).pow(2.0) * 200.0)
 		# and a run pace to run, whichever family is listed first
 		and near(load_of("1x1:00:00@4:10/km", { ..inp, pace_thresholds: [{ family: "Walk", speed: 1.45 }, { family: "Run", speed: 4.0 }] }), 100.0)
 		# an easy run pace prices against run even when walk's threshold is nearer:
 		# 7:00/km is 2.38 m/s, 0.64 of run's 3.70, so about 41 for the hour
-		and near(load_of("1x1:00:00@7:00/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 3.70 }, { family: "Walk", speed: 1.60 }] }), (1000.0 / 420.0 / 3.70).pow(2.0) * 100.0)
-		and near(load_of("1x1:00:00@6:30/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 3.70 }, { family: "Walk", speed: 1.60 }] }), (1000.0 / 390.0 / 3.70).pow(2.0) * 100.0)
+		and near(load_of("1x1:00:00@7:00/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 3.70 }, { family: "Walk", speed: 1.60 }] }), (1000.0.F64 / 420.0 / 3.70).pow(2.0) * 100.0)
+		and near(load_of("1x1:00:00@6:30/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 3.70 }, { family: "Walk", speed: 1.60 }] }), (1000.0.F64 / 390.0 / 3.70).pow(2.0) * 100.0)
 		# an intensity beyond max_plausible_if is refused, as analyze refuses it: a
 		# run pace against a walker's only threshold is not a projection
 		and reason_of(tgt("1x1:00:00@4:30/km"), { ..inp, pace_thresholds: [{ family: "Run", speed: 0.0 }, { family: "Walk", speed: 1.52 }] }) == "no_threshold_pace"
 		# just inside the bound still prices (4.0 / 2.68 = 1.49); just past it does not
-		and near(load_of("1x1:00:00@4:10/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 2.68 }] }), (4.0 / 2.68).pow(2.0) * 100.0)
+		and near(load_of("1x1:00:00@4:10/km", { ..inp, pace_thresholds: [{ family: "Run", speed: 2.68 }] }), (4.0.F64 / 2.68).pow(2.0) * 100.0)
 		and reason_of(tgt("1x1:00:00@4:10/km"), { ..inp, pace_thresholds: [{ family: "Run", speed: 2.66 }] }) == "no_threshold_pace"
 		# the zone a target names, not the bounds, sets its rate
 		and near(load_of("1x1:00:00@Z4", { ..inp, zones: NoZones }), 80.0)
