@@ -602,14 +602,19 @@ OpenMeteo :: [].{
 		Ok(block(place!(path)?, status!(path)?, stored_days!(path, today)?, today_n, last_n, Db.now_secs!({})))
 	}
 
-	# the base both paths are asked at: STRIDE_WEATHER_BASE when it names
-	# Open-Meteo or loopback, else the real host for the path
-	base! : Str => Str
-	base! = |default|
-		match Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE")) {
-			Ok(b) if !(Str.is_empty(b)) and Config.weather_base_allowed(b) => b
-			_ => default
+	# One GET at the base both paths are asked at: the real host for the path
+	# when STRIDE_WEATHER_BASE is unset, the base it names when that is Open-Meteo
+	# or loopback. A base it names that is neither is refused and nothing is
+	# sent, so a misconfigured test fails rather than reaching the real API.
+	ask! : Str, (Str -> Str) => Try([Answered(U16, Str), Failed(Str)], _)
+	ask! = |default, url_of| {
+		raw = (Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE"))) ?? ""
+		match Config.seam(raw, Config.weather_base_allowed) {
+			Unset => get!(url_of(default))
+			Allowed(b) => get!(url_of(b))
+			Refused => Ok(Failed(Config.seam_refused("STRIDE_WEATHER_BASE", "Open-Meteo")))
 		}
+	}
 
 	# STRIDE_WEATHER_TIMEOUT_MS can only shorten the timeout, so a test can
 	# reach the timeout arm in a fraction of a second; it never lengthens one
@@ -689,7 +694,7 @@ OpenMeteo :: [].{
 				mode = Db.resolve_time_mode!(path)
 				zone = request_zone(mode)
 				config_tz = cfg!(path, "timezone")?
-				answer = get!(forecast_url(base!(forecast_base), pl.lat_text, pl.lon_text, zone.tz))?
+				answer = ask!(forecast_base, |b| forecast_url(b, pl.lat_text, pl.lon_text, zone.tz))?
 				parsed =
 					match answer {
 						Failed(why) => Err(why)
@@ -862,7 +867,7 @@ OpenMeteo :: [].{
 	# (1-based). The coordinates are stored to two decimals.
 	set_place! : Str, Str, U64 => Try([Stored(PlacePayload), NoMatch, BadPick(U64), Unreachable(Str)], _)
 	set_place! = |path, name, pick| {
-		answer = get!(search_url(base!(geocoding_base), name))?
+		answer = ask!(geocoding_base, |b| search_url(b, name))?
 		found =
 			match answer {
 				Failed(why) => Err(why)
@@ -930,11 +935,34 @@ OpenMeteo :: [].{
 		Ok({ place_known: pl.known, place: pl.name, fetched_known: st.fetched_known, fetched_at: if (st.fetched_known) Metrics.epoch_to_iso(st.fetched_at) else "", stale, matches_config: st.matches_config, last_error: st.last_error, timezone_source: st.tz_source, days_stored: st.days_stored })
 	}
 
-	# sync's step: fetch on the rule and narrate it as one step line
-	SyncWeather : { attempted : Bool, ok : Bool, reason : Str, days : I64 }
+	# sync's step: fetch on the rule and narrate it as one step line. Nothing in
+	# it decides sync's exit: a fault reading or writing the weather tables is
+	# named in the step line and the payload (`reason` error, `error` why), and
+	# only an interrupt propagates, so Ctrl-C still stops the run.
+	SyncWeather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str }
 
 	sync_step! : Str => Try(SyncWeather, _)
-	sync_step! = |path| {
+	sync_step! = |path|
+		match sync_fetch!(path) {
+			Ok(w) => Ok(w)
+			Err(Interrupted) => Err(Interrupted)
+			Err(SqliteErr(Interrupt, msg)) => Err(SqliteErr(Interrupt, msg))
+			Err(e) => {
+				why = "the weather step could not run: ${clip(fault_words(e))}"
+				_ = Output.step_done!("weather", why)
+				Ok({ attempted: Bool.False, ok: Bool.False, reason: "error", days: 0, error: why })
+			}
+		}
+
+	# a fault in words: SQLite's own message when it refused, else the tag
+	fault_words = |e|
+		match e {
+			SqliteErr(code, msg) => "the database refused it (${Str.inspect(code)}): ${msg}"
+			other => Str.inspect(other)
+		}
+
+	sync_fetch! : Str => Try(SyncWeather, _)
+	sync_fetch! = |path| {
 		o = refresh!(path, Bool.False)?
 		pl = place!(path)?
 		line =
@@ -946,7 +974,7 @@ OpenMeteo :: [].{
 				""
 			}
 		if (line != "") Output.step_done!("weather", line)?
-		Ok({ attempted: o.attempted, ok: o.ok, reason: o.reason, days: o.days })
+		Ok({ attempted: o.attempted, ok: o.ok, reason: o.reason, days: o.days, error: o.error })
 	}
 }
 

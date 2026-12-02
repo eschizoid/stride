@@ -329,7 +329,8 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
   `fetch_reason` is `fresh` (nothing fetched, the stored one is current), `stale` or
   `refresh` (fetched), `no_place`, or `failed`: the fetch failed, `last_error` says why,
   and the stored forecast is kept; it exits 0 either way. `stride sync --json` reports its
-  step as `weather` `{attempted, ok, reason, days}` and never fails because of it.
+  step as `weather` `{attempted, ok, reason, days, error}` and never fails because of it: a
+  database fault in the weather tables is `reason: "error"` with `error` saying why.
 - `stride weather place <name> --json` stores the first of up to five matches (or
   `--pick N`) as `weather_lat`, `weather_lon` and `weather_place`, rounded to two
   decimals, and answers

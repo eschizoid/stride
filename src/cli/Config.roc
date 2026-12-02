@@ -246,6 +246,24 @@ Config :: [].{
 		"${sign}${whole.to_str()}.${if (frac < 10) "0" else ""}${frac.to_str()}"
 	}
 
+	# A test seam's value, judged: Unset when the variable is absent or empty,
+	# Allowed when the allow-list admits the base it names, Refused when it names
+	# any other host. A refused seam sends nothing: falling back to the real
+	# host would let a misconfigured test reach the real API.
+	seam : Str, (Str -> Bool) -> [Unset, Allowed(Str), Refused]
+	seam = |raw, allowed|
+		if Str.is_empty(Str.trim(raw)) {
+			Unset
+		} else if allowed(raw) {
+			Allowed(raw)
+		} else {
+			Refused
+		}
+
+	# what a refused seam says, naming the variable and whose hosts it admits
+	seam_refused : Str, Str -> Str
+	seam_refused = |name, service| "${name} names a host other than ${service} or loopback, so nothing was sent; unset it (it is a test seam)"
+
 	# STRIDE_WEATHER_BASE points both Open-Meteo paths, the forecast and the
 	# place search, at one base. It is honoured only for Open-Meteo's own two
 	# hosts or loopback, so a typo or a copied command line cannot send the
@@ -921,3 +939,9 @@ expect {
 		and Str.contains(Config.setup_human("authorize", "", 0, []), "Run `stride setup` in a terminal")
 		and Str.contains(Config.setup_human("zones", "", 175, [134, 141, 149, 156]), "134 / 141 / 149 / 156 bpm")
 }
+
+# a seam is unset, admitted or refused, and a refused one is never the real host
+expect Config.seam("", Config.weather_base_allowed) == Unset and Config.seam("  ", Config.weather_base_allowed) == Unset
+expect Config.seam("http://127.0.0.1:8781", Config.weather_base_allowed) == Allowed("http://127.0.0.1:8781")
+expect Config.seam("http://evil.example", Config.weather_base_allowed) == Refused and Config.seam("https://api.open-meteo.com.evil.example", Config.weather_base_allowed) == Refused
+expect Config.seam("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Config.seam("https://evil.example", Config.api_base_allowed) == Refused

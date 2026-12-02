@@ -1387,6 +1387,13 @@ run_weather! = || {
 	check!("...in words on the human screen, below the table", Str.contains(human!(dead, "weather"), ": before the forecast's first day\n"))?
 	_ = wx!(base, "weather --refresh")
 
+	# ── a refused seam sends nothing ──
+	n_seam = requests!({})
+	_ = age!("20000")
+	check!("a STRIDE_WEATHER_BASE naming another host is refused, nothing sent", wx!("http://weather.invalid", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "STRIDE_WEATHER_BASE names a host other than Open-Meteo or loopback, so nothing was sent") and requests!({}) == n_seam)?
+	check!("...and the place search refuses it the same way", wx!("http://weather.invalid", "weather place Chicago") == "1" and wq!(".error.code") == "weather_unreachable" and Str.contains(wq!(".error.message"), "nothing was sent"))?
+	_ = wx!(base, "weather")
+
 	# ── a failed fetch keeps the stored forecast ──
 	fail! = |label, b, extra, want|
 		{
@@ -1453,6 +1460,14 @@ run_weather! = || {
 	_ = wx!(base, "config unset weather_lon")
 	check!("a sync with no place makes no request", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason] | @tsv") == "false\tno_place")?
 	_ = wx!(base, "config set weather_lon -87.63")
+	# a fault in the weather tables is the step's, never sync's exit
+	_ = sql!(db, "DROP VIEW weather_forecast; CREATE VIEW weather_forecast AS SELECT 1 AS nope;")
+	check!("a sync whose weather tables fail exits as its Strava work decides", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "false\tfalse\terror\t2")?
+	check!("...naming the fault in the payload and the step line", Str.contains(wq!(".data.weather.error"), "the weather step could not run: the database refused it") and Str.contains(Str.trim(sh!("cat '${err}'")), "the weather step could not run"))?
+	check!("...in a payload that conforms to its schema", conforms!("sync"))?
+	_ = sql!(db, "PRAGMA user_version = 53;")
+	_ = wx!(base, "config get timezone")
+	check!("...and a migration puts the view back", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_forecast WHERE date IS NOT NULL;")) == "16")?
 
 	# ── doctor ──
 	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
@@ -1479,7 +1494,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(93)?
+	checks_ran_exactly!(99)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

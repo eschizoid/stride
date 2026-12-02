@@ -546,7 +546,7 @@ Strava :: [].{
 			computed: f.settled.computed,
 			# `sync!` replaces this with the forecast step it runs after the Strava
 			# work; setup's sync step runs none
-			weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0 },
+			weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0, error: "" },
 		}
 		Ok({ payload, stop: f.stop, resume_epoch, settled: f.settled, requested: f.requested, again: f.again })
 	}

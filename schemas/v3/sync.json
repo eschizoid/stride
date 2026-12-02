@@ -109,12 +109,13 @@
         "attempted",
         "ok",
         "reason",
-        "days"
+        "days",
+        "error"
       ],
       "properties": {
         "attempted": {
           "type": "boolean",
-          "description": "Whether a request was made."
+          "description": "Whether a request was made; false when reason is error, the step having stopped on a database fault."
         },
         "ok": {
           "type": "boolean",
@@ -126,13 +127,18 @@
             "fresh",
             "stale",
             "no_place",
-            "failed"
+            "failed",
+            "error"
           ],
-          "description": "fresh (the stored forecast is current, nothing fetched), stale (one was fetched and stored), no_place (no place set), failed (the request failed and the stored forecast was kept)."
+          "description": "fresh (the stored forecast is current, nothing fetched), stale (one was fetched and stored), no_place (no place set), failed (the request failed and the stored forecast was kept), error (the step could not read or write the weather tables; `error` says why, and sync carried on)."
         },
         "days": {
           "type": "integer",
           "description": "Days stored by this run, today on; 0 when nothing was stored."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the request failed (reason failed) or the step could not run (reason error), in words; \"\" otherwise."
         }
       }
     }

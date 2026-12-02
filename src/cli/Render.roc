@@ -1154,7 +1154,7 @@ Render :: [].{
 	# derives `stopped:` from that binding.
 	SyncNote : { resume : Str, analysis : [Settled, NoZones, Unsettled], verdict : Str, requested : Bool, again : Bool }
 
-	sync_screen : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : { attempted : Bool, ok : Bool, reason : Str, days : I64 } }, Drain.SyncStop, SyncNote -> Str
+	sync_screen : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str } }, Drain.SyncStop, SyncNote -> Str
 	sync_screen = |p, stop, note| {
 		n64 = |n| (n).to_i64_wrap()
 		# what landed, in the singular or plural each count needs. New and updated
@@ -1232,8 +1232,8 @@ Render :: [].{
 
 	# a sync payload of a complete run that did nothing, and the note of one that
 	# analyzed everything with no verdict; the expects widen them field by field
-	sync_fixture : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : { attempted : Bool, ok : Bool, reason : Str, days : I64 } }
-	sync_fixture = { synced: 0, new_activities: 0, updated_activities: 0, pruned: 0, streams_fetched: 0, streams_skipped: 0, pending_streams: 0, notes_fetched: 0, notes_skipped: 0, pending_notes: 0, routes_fetched: 0, routes_skipped: 0, pending_routes: 0, stopped: "complete", resumable: False, resume_at: "", analyzed: True, computed: 0, weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0 } }
+	sync_fixture : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str } }
+	sync_fixture = { synced: 0, new_activities: 0, updated_activities: 0, pruned: 0, streams_fetched: 0, streams_skipped: 0, pending_streams: 0, notes_fetched: 0, notes_skipped: 0, pending_notes: 0, routes_fetched: 0, routes_skipped: 0, pending_routes: 0, stopped: "complete", resumable: False, resume_at: "", analyzed: True, computed: 0, weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0, error: "" } }
 
 	sync_note_fixture : SyncNote
 	sync_note_fixture = { resume: "10:45", analysis: Settled, verdict: "", requested: True, again: False }
