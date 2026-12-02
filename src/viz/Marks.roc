@@ -330,6 +330,20 @@ Marks :: [].{
 	stub : Rect -> List(Shape)
 	stub = |b| round(b, Theme.stub_h / 2.0, Color.with_alpha(Theme.ink_faint, Theme.a_stub))
 
+	# A planned bar: the bar's outline, rounded at its value end and square
+	# at its baseline, drawn hair_w wide just inside its box, unfilled.
+	bar_outline : Rect, Color.Rgba -> List(Shape)
+	bar_outline = |b, color|
+		if b.w <= Theme.hair_w or b.h <= Theme.hair_w {
+			[]
+		} else {
+			hw = Theme.hair_w / 2.0
+			inner = { x: b.x + hw, y: b.y + hw, w: b.w - Theme.hair_w, h: b.h - Theme.hair_w }
+			r = F32.min(Theme.bar_r, F32.min(inner.w / 2.0, inner.h))
+			ring = outline(inner, { tl: r, tr: r, br: 0.0, bl: 0.0 })
+			stroke(List.concat(ring, List.take_first(ring, 1)), Theme.hair_w, color)
+		}
+
 	Part : { len : F32, color : Color.Rgba }
 
 	# A stack's parts along its axis from the base: each starts where the
@@ -438,6 +452,15 @@ Marks :: [].{
 
 	grid_v : F32, F32, F32 -> List(Shape)
 	grid_v = |x, y0, y1| block({ x: x - Theme.hair_w / 2.0, y: y0, w: Theme.hair_w, h: y1 - y0 }, Color.with_alpha(Theme.ink_faint, Theme.a_grid))
+
+	# the crosshair on a day in focus: hair_w of ink, upright from y0 to y1
+	cursor_v : F32, F32, F32 -> List(Shape)
+	cursor_v = |x, y0, y1| block({ x: x - Theme.hair_w / 2.0, y: y0, w: Theme.hair_w, h: y1 - y0 }, Color.with_alpha(Theme.ink, Theme.a_cursor))
+
+	# a marker upright at x from y0 to y1: ref_w wide, dashed dash_on on and
+	# dash_off off from the top, in faint ink
+	marker_v : F32, F32, F32 -> List(Shape)
+	marker_v = |x, y0, y1| List.join(List.map(dash_starts(y0, y1, []), |a| block({ x: x - Theme.ref_w / 2.0, y: a, w: Theme.ref_w, h: F32.min(a + Theme.dash_on, y1) - a }, Theme.ink_faint)))
 
 	# ── lines ────────────────────────────────────────────────────────────
 	unit_normal : Pt, Pt -> Pt
@@ -740,7 +763,9 @@ Marks :: [].{
 	#   by hand;
 	# - every effect it calls on a window module (`Module.name!`) is Marks',
 	#   Scene's, which draws text, or one of a module that also draws
-	#   through Marks.
+	#   through Marks;
+	# - it imports nothing under another name and exposes nothing from an
+	#   import, so every colour, draw and Marks name is written in full.
 	# The findings name the module and the breach.
 	shape_methods : List(Str)
 	shape_methods = [
@@ -793,7 +818,8 @@ Marks :: [].{
 			effect_calls(code),
 			|m| if (List.contains(window, m) and !(List.contains(marked, m)) and m != "Marks" and m != "Scene") Ok("${name} calls an effect of ${m}, which does not draw through Marks") else Err(Clean),
 		)
-		List.join([shapes, hidden, draws, colours, effects])
+		renamed = List.keep_oks(Str.split_on(code, "\n"), |l| if (Str.starts_with(Str.trim(l), "import ") and (Str.contains(l, " as ") or Str.contains(l, "exposing"))) Ok("${name} imports under another name: ${Str.trim(l)}") else Err(Clean))
+		List.join([shapes, hidden, draws, colours, effects, renamed])
 	}
 
 	head : Str -> Str
@@ -1139,6 +1165,9 @@ expect {
 			"s = Tris({ points: [], color: c })",
 			"s = Draw.filled(Theme.card)",
 			"Plan.draw!(model, frame)",
+			"import rr.Color as C\nc = C.white",
+			"import rr.Draw as D\ns = D.filled(Theme.card)",
+			"import rr.Color exposing [white]",
 		],
 		|bad| f(bad) != [],
 	)

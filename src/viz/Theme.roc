@@ -109,6 +109,14 @@ Theme :: [].{
 	# month's join, a ring around a point with no measured value
 	a_dim : U8
 	a_dim = 150
+	# the board's daily load under its lines, the fitness area under
+	# fitness, and the crosshair on the day in focus
+	a_rug : U8
+	a_rug = 55
+	a_area : U8
+	a_area = 12
+	a_cursor : U8
+	a_cursor = 60
 	# the comparison trace drawn behind the live one
 	a_ghost : U8
 	a_ghost = 120
