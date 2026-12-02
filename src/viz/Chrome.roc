@@ -1,4 +1,5 @@
 import rr.Color
+import rr.Draw
 import Days
 import Db
 import DisplayScale
@@ -81,6 +82,9 @@ Chrome :: [].{
 	# the row the names are written on
 	legend_marks : Ui.Model -> List(Marks.Shape)
 	legend_marks = |model| if (legend_shown(model)) List.join(List.map(legend, |l| Marks.swatch_line(l.x, 77.0, l.c))) else []
+
+	draw_legend! : Ui.Model, Draw.Frame => {}
+	draw_legend! = |model, frame| Marks.draw!(frame, legend_marks(model))
 
 	# The line a view writes where it would draw while the database holds no
 	# activity at all: the first run is what fills every view, and R loads

@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import Labels
+import Marks
 import Scene
 import Theme
 
@@ -51,16 +52,20 @@ Scroll :: [].{
 			{ y, h }
 		}
 
-	# the scrollbar on the list's right edge; nothing at all when the list
-	# fits
+	# the scrollbar on the list's right edge: a track and its thumb, both
+	# Marks' scrollbar; nothing at all when the list fits
 	draw! : Draw.Frame, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, U64 => {}
-	draw! = |frame, at, off, n_shown, total| {
+	draw! = |frame, at, off, n_shown, total| Marks.draw!(frame, shapes(at, off, n_shown, total))
+
+	shapes : { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, U64 -> List(Marks.Shape)
+	shapes = |at, off, n_shown, total| {
 		h = hidden(off, n_shown, total)
-		if (h.above == 0 and h.below == 0) {} else {
+		if h.above == 0 and h.below == 0 {
+			[]
+		} else {
 			track = at.bottom - at.top
 			t = thumb(track, off, n_shown, total)
-			frame.rounded_rectangle!({ x: at.x, y: at.top, width: 3.0, height: track, radius: 1.5, segments: 4, style: Draw.filled(Color.with_alpha(Theme.ink_faint, 60)) })
-			frame.rounded_rectangle!({ x: at.x, y: at.top + t.y, width: 3.0, height: t.h, radius: 1.5, segments: 4, style: Draw.filled(Theme.ink_muted) })
+			Marks.scrollbar({ x: at.x, y: at.top, w: Theme.scroll_w, h: track }, t.y, t.h)
 		}
 	}
 

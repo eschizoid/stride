@@ -51,7 +51,6 @@ import Strength
 import DisplayScale
 import Hud
 import Labels
-import Marks
 import Gate
 import Scene
 import Theme
@@ -3366,7 +3365,7 @@ scene! = |model, frame| {
 		},
 	)
 	# the legend belongs to the form board only (Chrome.legend_marks)
-	Marks.draw!(frame, Chrome.legend_marks(model))
+	Chrome.draw_legend!(model, frame)
 	# the chrome's text, over the shapes above, from the same definitions
 	# every view registers as fixed text
 	Scene.draw!(frame, model, Chrome.placed(model, Scene.measure_of(model)))

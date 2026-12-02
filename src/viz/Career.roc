@@ -748,7 +748,7 @@ Career :: [].{
 				age_past = ((g.head_x - mx) / g.plot_w) * dur
 				ring = if (p >= 1.0) (1.0) else (age_past / 14.0).min(1.0)
 				c = { x: mx, y: yf(g, mf) }
-				List.concat(Marks.halo(c, Marks.dot_r(Mid) + 9.0 * ring, Color.with_alpha(col, F32.to_u8_try(90.0 * (1.0 - ring)) ?? 0)), Marks.dot(c, Mid, col))
+				Marks.pulse(c, ring, col)
 			} else {
 				[]
 			}
@@ -759,7 +759,7 @@ Career :: [].{
 			if peak_is_now(ms) and p >= 1.0 {
 				gt = model.tick % 40
 				gtri = (if (gt < 20) (U64.to_f32(gt)) else U64.to_f32(40 - gt)) / 20.0
-				Marks.halo({ x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, 8.0 + gtri * 3.0, Color.with_alpha(Theme.gold_c, F32.to_u8_try(40.0 + gtri * 50.0) ?? 40))
+				Marks.breathe({ x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, gtri, Theme.gold_c)
 			} else {
 				[]
 			}
@@ -1126,8 +1126,7 @@ Career :: [].{
 			year_ticks(g),
 			|t|
 				if t.named {
-					a = F32.to_u8_try(200.0 * t.rise) ?? 200
-					Ok(Scene.free(measure, Scene.data(t.year, 10.0, Color.with_alpha(ink_muted, a)), [{ x: t.x + 4.0, y: g.bars_bot + 8.0, align: Left }], prio_year, panel))
+					Ok(Scene.free(measure, Scene.data(t.year, 10.0, Marks.fade_in(ink_muted, Theme.a_year, t.rise)), [{ x: t.x + 4.0, y: g.bars_bot + 8.0, align: Left }], prio_year, panel))
 				} else {
 					Err(Unnamed)
 				},

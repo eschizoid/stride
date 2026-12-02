@@ -281,8 +281,7 @@ Zones :: [].{
 			focus = Weeks.focus_week(model)
 			bs = bars(model)
 			stacked = |b| {
-				a = if (b.w.wk == focus) Theme.a_focus else if (Weeks.partial(b.w.days)) Theme.a_running else Theme.a_mark
-				Marks.stack(b.box, List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, color: Color.with_alpha(c.color, a) }), Up)
+				Marks.stack(b.box, List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, color: Color.with_alpha(c.color, if (b.w.wk == focus) Theme.a_focus else if (Weeks.partial(b.w.days)) Theme.a_running else Theme.a_mark) }), Up)
 			}
 			List.join([
 				Marks.card(Weeks.card_box(win_w)),
