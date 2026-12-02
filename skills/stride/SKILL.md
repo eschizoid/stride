@@ -259,7 +259,7 @@ reason `--json` and still answers in JSON).
   session dated on the baseline day is excluded because the baseline already contains
   today. Negative `days_away` echoes the current baseline, not a projection.
 - `stride project <YYYY-MM-DD> ["<date>=<target>,..."] --json` returns
-  `{target_date, days_away, projected_from, baseline_known, ftp_known, plan_source, ctl, atl, tsb, sessions_considered, sessions_projected, unprojected, hypothetical, series, load_sources}`.
+  `{target_date, days_away, projected_from, baseline_known, ftp_known, plan_source, ctl, atl, tsb, sessions_considered, sessions_projected, unprojected, hypothetical, series, load_sources, forecast_check}`.
   `series` is the same walk day by day, `{date, load, load_known, load_source, ctl, atl, tsb}`, from
   the day after `projected_from` through `target_date`; `load_source` is `target`,
   `estimate`, `habit`, `rest` or `none` by the rules above, and `load_known: false`
@@ -273,6 +273,23 @@ reason `--json` and still answers in JSON).
   `{date, target_literal, reason}`, reason `no_target`, `no_ftp`, `no_hr_zones` or
   `no_threshold_pace`. Compare tapers by calling once per candidate. Stride never
   solves for the plan that reaches a TSB; that is your call.
+  `forecast_check` is `{weeks, ran, problem, horizons}`: how close this forecast of the
+  recorded plan has been. For each of the last `weeks` (8) weeks, counted back from the
+  last recorded day, stride rebuilt what it knew at the end of that week's Sunday (the
+  recorded days, the sessions, and the plan as it then stood, done and skipped sessions
+  included) and projected it the same way. Each entry of `horizons` is
+  `{days_out, weeks_checked, known, fitness_mae, fitness_bias, fitness_max, fatigue_mae, fatigue_bias, fatigue_max, form_mae, form_bias, form_max, fitness_unchanged_mae, fatigue_unchanged_mae, form_unchanged_mae, load_sources, last_base}`
+  for 7, 14 and 28 days out, errors as forecast minus recorded (`_mae` the mean size,
+  `_bias` the mean, `_max` the largest of the 8, not a bound on the next).
+  `_unchanged_mae` is the error of holding the baseline day's value unchanged: when
+  `fitness_mae` is not below `fitness_unchanged_mae`, the forecast did no better than
+  assuming no change. `load_sources` counts the checked days by source; mostly `habit`
+  means the check measured the recent-average fill, not the plan's estimates.
+  `last_base` is the newest checked week's Sunday, old on a stale database.
+  `known: false` means too little history at that distance, and its errors are 0;
+  `ran: false` means the check could not read its rows and `problem` says why, while
+  the projection itself stands. Read a forecast's numbers with that error beside them;
+  `stride doctor` carries the same `forecast_check`.
 
 ## Threshold tests
 
@@ -424,7 +441,7 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
 | `stride tte pace <pace> <sport>` | the critical-speed twin for one exact sport, at a pace like `4:10/km`, `6:45/mi`, `1:40/100m` or `1:55/500m`: `{pace_s, pace_unit, speed, seconds, known, status, cs, d_prime, cs_pace_s, fit_points, fit_r2, window_days, sport, demonstrated_s, demonstrated_speed, demonstrated_known, contradicts_model}`. The fit is the one `stride pace-curve 90 <sport>` prints (today included); `cs_pace_s` is CS as seconds per `pace_unit`, `speed`/`cs`/`demonstrated_speed` are m/s, `d_prime` metres. `status` and `contradicts_model` read as on the power form, with `below_cs` for a pace at or slower than CS. Errors: `bad_pace`, `no_cs_fit` |
 | `stride reps [date]` | the anchor session's work reps beside same-shaped reps of earlier sessions: `{anchor_date, anchor_activity_id, shape, sport_family, matched_total, sessions}`. `shape` `{rep_count, mean_dur_s, band_lo_s, band_hi_s, signal}` is the comparability rule: same sport family, same rep count, mean rep duration inside the band, same signal (watts never beside m/s), never later than the anchor. Sessions (at most 12; `matched_total` counts every match) carry per-rep `avg_signal`/`avg_hr`, `mean_signal`, `fade_signal` (last minus first), `hr_rise_bpm` + `hr_rise_known`, and `min_dur_s`/`max_dur_s`/`uniformity` so you can judge uneven sessions. Errors: `no_detected_intervals`, `no_intervals_on_date`, `irregular_anchor` (the anchor's own reps vary too much in duration to be one repeated shape) |
 | `stride progress [date] [asc\|desc]` | `{anchor_date, anchor_scored, groups}`, each group `{name, grouped_by, lens, sessions, hidden, hidden_lens, hidden_scope}`. `lens` is `ef`, `speed_hr` or `rpe`; each session has a `score`. `grouped_by: structure` (same detected workout shape, names ignored) beats `name` when both could answer. `anchor_scored: false` = the asked-about session is not in the trend. `sessions` is the whole history only when `hidden` is 0. `hidden_scope` rows belong to another distance bucket (more than 10% away) and are not fixable. `hidden_lens` rows lacked what the lens needs (EF: normalized power and HR; speed/HR: distance and HR; RPE: a rating), usually fixable with a power meter, a strap or a rating, except when the stored reading itself is broken (see the heart-rate rule below). The counts carry no ids: find the rows with `stride activities --json`. Errors: `no_workout_on_date`, `unscorable`, `no_scorable_workouts` |
-| `stride doctor` | dataset health: coverage counts, `timezone_known` (as in `summary`), `scored_by` per load model, `strength_unrated`, `strength_without_sets` and its `strength_without_sets_ids` (strength sessions of the last 30 days with no stored sets), `strength_unread_lines` and its `strength_unread_ids` (pieces of recent strength sessions' text that stride could not read, so their sets are missing from tonnage; a fixed pasted line comes in with the next `stride sync`, a logged set after `stride strength import` runs again with a corrected log), the time anchor in use, `undateable_activities` (`date_known: false` rows) and `unrankable_activities` (`rankable: false`, a superset), each repaired by `stride sync --all` when Strava still lists the activity; `pending_streams` and `pending_routes` (what a plain sync still owes) and `streams_retry_capped` and `routes_retry_capped` (streams and routes that failed 3 or more fetches, which only `stride sync --all` asks for again). `unanalyzed` = never scored; `awaiting_metrics` = what `analyze` would recompute now (the one to act on); `awaiting_metrics_known: false` means it could not be computed and `config_error` says why |
+| `stride doctor` | dataset health: coverage counts, `timezone_known` (as in `summary`), `scored_by` per load model, `strength_unrated`, `strength_without_sets` and its `strength_without_sets_ids` (strength sessions of the last 30 days with no stored sets), `strength_unread_lines` and its `strength_unread_ids` (pieces of recent strength sessions' text that stride could not read, so their sets are missing from tonnage; a fixed pasted line comes in with the next `stride sync`, a logged set after `stride strength import` runs again with a corrected log), the time anchor in use, `forecast_check` (as in `project`), `undateable_activities` (`date_known: false` rows) and `unrankable_activities` (`rankable: false`, a superset), each repaired by `stride sync --all` when Strava still lists the activity; `pending_streams` and `pending_routes` (what a plain sync still owes) and `streams_retry_capped` and `routes_retry_capped` (streams and routes that failed 3 or more fetches, which only `stride sync --all` asks for again). `unanalyzed` = never scored; `awaiting_metrics` = what `analyze` would recompute now (the one to act on); `awaiting_metrics_known: false` means it could not be computed and `config_error` says why |
 | `stride viz` | the desktop window's published capabilities and focus: `{ protocol, published_at, staleness_seconds, focus_staleness_seconds, focus, views, fields, history, captures }`; see the next section |
 
 ## Reading the numbers
