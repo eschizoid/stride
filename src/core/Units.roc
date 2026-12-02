@@ -274,6 +274,55 @@ Units :: [].{
 	expect split_rate(Metric, "Run", 1000.0, 300) == "5:00" and split_rate_head(Imperial, "Run") == "pace (min/mi)"
 	expect split_rate(Metric, "EBikeRide", 1000.0, 162) == "22.2" and split_rate_head(Metric, "EBikeRide") == "speed (km/h)"
 
+	# Weather, stored and published in degrees Celsius, millimetres and metres
+	# per second, converted here for a human surface: imperial reads degrees
+	# Fahrenheit, inches and mph, metric degrees Celsius, millimetres and
+	# km/h. 25.4 mm to the inch and 0.44704 m/s to the mph are exact by
+	# definition, as 3.6 km/h to the m/s is.
+	temp_value : [Metric, Imperial], F64 -> F64
+	temp_value = |units, c|
+		match units {
+			Metric => c
+			Imperial => c * 9.0 / 5.0 + 32.0
+		}
+
+	temp_unit : [Metric, Imperial] -> Str
+	temp_unit = |units|
+		match units {
+			Metric => "°C"
+			Imperial => "°F"
+		}
+
+	precip_value : [Metric, Imperial], F64 -> F64
+	precip_value = |units, mm|
+		match units {
+			Metric => mm
+			Imperial => mm / 25.4
+		}
+
+	precip_unit : [Metric, Imperial] -> Str
+	precip_unit = |units|
+		match units {
+			Metric => "mm"
+			Imperial => "in"
+		}
+
+	wind_value : [Metric, Imperial], F64 -> F64
+	wind_value = |units, ms|
+		match units {
+			Metric => ms * 3.6
+			Imperial => ms / 0.44704
+		}
+
+	# a wind speed reads in the unit a ride's speed does
+	wind_unit : [Metric, Imperial] -> Str
+	wind_unit = |units| speed_unit(units)
+
+	expect temp_value(Metric, 12.5) == 12.5 and (temp_value(Imperial, 100.0) - 212.0).abs() < 0.0001 and (temp_value(Imperial, -40.0) + 40.0).abs() < 0.0001
+	expect (precip_value(Imperial, 25.4) - 1.0).abs() < 0.0001 and precip_value(Metric, 6.0) == 6.0
+	expect (wind_value(Metric, 10.0) - 36.0).abs() < 0.0001 and (wind_value(Imperial, 0.44704) - 1.0).abs() < 0.0001
+	expect temp_unit(Imperial) == "°F" and precip_unit(Imperial) == "in" and wind_unit(Imperial) == "mph" and wind_unit(Metric) == "km/h"
+
 	# Power zones, Coggan's 7-zone model, as watt ranges from an FTP. lo_w 0
 	# opens Z1 at 0 W and hi_w 0 leaves Z7 open above. `stride zones` reads
 	# this table through Metrics.power_zones.
