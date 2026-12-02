@@ -168,13 +168,13 @@ Plan :: [].{
 		{ today, head, dlines, rlines, h }
 	}
 
-	# a ladder row's prescription lines: one for a past or current day, up to
-	# three for a day ahead
+	# a ladder row's prescription lines: the whole prescription, wrapped
+	# to the column and never cut
 	row_lines : Db.PlanRow, U64 -> List(Str)
-	row_lines = |p, cols| if (p.past or p.today) Wrap.fit(p.detail, cols, 1) else Wrap.fit(p.detail, cols, 3)
+	row_lines = |p, cols| Wrap.wrap(p.detail, cols)
 
 	row_height : Db.PlanRow, U64 -> F32
-	row_height = |p, cols| (U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(Wrap.fit(result_text(p), cols, 1))) * 16.0 + 12.0).max(30.0)
+	row_height = |p, cols| (U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(Wrap.wrap(result_text(p), cols))) * 16.0 + 12.0).max(30.0)
 
 	# the ladder's geometry, shared by the drawing and by the scroll clamp in
 	# update: every row's height, where it starts, and the room above the
@@ -332,7 +332,7 @@ Plan :: [].{
 							fix(Scene.data(r.p.typ, 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
 						],
 						List.map_with_index(lines, |ln, i| fix(Scene.data(ln, 12.0, ink), 260.0, r.top + U64.to_f32(i) * 18.0, Left, panel)),
-						List.map_with_index(Wrap.fit(result_text(r.p), s.cols, 1), |ln, i| fix(Scene.data(ln, 11.0, rcol), 260.0, r.top + nl * 18.0 + U64.to_f32(i) * 16.0, Left, panel)),
+						List.map_with_index(Wrap.wrap(result_text(r.p), s.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), 260.0, r.top + nl * 18.0 + U64.to_f32(i) * 16.0, Left, panel)),
 						[fix(Scene.data(status_text(r.p), 12.0, scol), win_w - 44.0, r.top, Right, panel)],
 					])
 				},
@@ -476,4 +476,12 @@ expect {
 	List.map(merged, |p| "${I64.to_str(p.wi)}${p.status}") == ["0done", "1unlinked", "2open", "2unlinked"]
 		and Plan.week_kinds(merged) == [Done, NoSession, Open, NoSession, NoSession, NoSession, NoSession]
 		and Plan.status_text({ ..b, status: "unlinked" }) == "unlinked"
+}
+
+# a ladder row shows its whole prescription, past, today or ahead: its
+# lines rejoin into the prescription word for word, none cut
+expect {
+	detail = "3x15min @ 235W (230-240), 5min easy between, 10min warmup. Goal: rep 3 within 5W of rep 1"
+	whole = |p| Str.join_with(Plan.row_lines(p, 40), " ") == detail and !(List.any(Plan.row_lines(p, 40), |l| Str.ends_with(l, "...")))
+	whole({ ..Plan.blank_row, detail, today: Bool.True }) and whole({ ..Plan.blank_row, detail, past: Bool.True }) and whole({ ..Plan.blank_row, detail })
 }
