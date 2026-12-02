@@ -1,9 +1,11 @@
 import rr.Color
+import rr.Draw
 import Days
 import Db
 import DisplayScale
 import Hud
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -76,6 +78,14 @@ Chrome :: [].{
 	legend_shown : Ui.Model -> Bool
 	legend_shown = |model| model.view == 0 and !(List.is_empty(model.data))
 
+	# the legend's swatches: a line's swatch before each name, its top on
+	# the row the names are written on
+	legend_marks : Ui.Model -> List(Marks.Shape)
+	legend_marks = |model| if (legend_shown(model)) List.join(List.map(legend, |l| Marks.swatch_line(l.x, 77.0, l.c))) else []
+
+	draw_legend! : Ui.Model, Draw.Frame => {}
+	draw_legend! = |model, frame| Marks.draw!(frame, legend_marks(model))
+
 	# The line a view writes where it would draw while the database holds no
 	# activity at all: the first run is what fills every view, and R loads
 	# what it wrote. A view whose own kind of session is missing names that
@@ -138,14 +148,14 @@ Chrome :: [].{
 		win = model.win
 		panel = Labels.panel(win)
 		n = List.len(model.nav)
-		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Color.white), { x: 34.0, y: 30.0, align: Left }, panel)
+		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Theme.ink), { x: 34.0, y: 30.0, align: Left }, panel)
 		scale = Scene.fixed(measure, Scene.data(scale_label(model), 11.0, Theme.ink_muted), { x: 152.0, y: 40.0, align: Left }, panel)
 		on_view = Weeks.group(Days.group(model.view))
 		pills = List.map_with_index(
 			model.nav,
 			|nv, i| {
 				pill = nav_pill(win.w, n, i)
-				color = if (nv.v == on_view) Color.white else Theme.ink_muted
+				color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
 				# the label centres in the span right of the mark, not on the pill,
 				# which would put it under the mark
 				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), 13.0, Prose, color), { x: pill.x + 44.0, y: 35.0, align: Center }, pill)
@@ -180,7 +190,7 @@ Chrome :: [].{
 		line = |it, y| Scene.fixed(measure, it, { x: cx, y, align: Center }, panel)
 		Labels.place(
 			List.concat(
-				[line(Scene.data(wordmark, 30.0, Color.white), cy + 124.0), line(Scene.data("loading your training story${dots}", 13.0, Theme.ink_muted), cy + 164.0)],
+				[line(Scene.data(wordmark, 30.0, Theme.ink), cy + 124.0), line(Scene.data("loading your training story${dots}", 13.0, Theme.ink_muted), cy + 164.0)],
 				if (slow == "") [] else [line(Scene.data(slow, 12.0, Theme.ink_muted), cy + 188.0)],
 			),
 			{ boxes: [], segs: [] },

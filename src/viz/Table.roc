@@ -4,6 +4,7 @@ import Chrome
 import Days
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -326,7 +327,7 @@ Table :: [].{
 					r = (List.get(model.data, row.i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
 					cells = [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss)]
 					List.concat(
-						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Color.white), e.cx, row.top, Left, panel)) else Err(Hidden)),
+						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), e.cx, row.top, Left, panel)) else Err(Hidden)),
 						# the session column: the day's names, wrapped through the
 						# shared rule, cut to the lines the row was sized for
 						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, panel)),
@@ -340,14 +341,14 @@ Table :: [].{
 				x = d.box.x + 18.0
 				in_card = |it, y| fix(it, x, y, Left, d.box)
 				List.join([
-					[in_card(Scene.data(model.detail_day, 15.0, Color.white), 116.0)],
+					[in_card(Scene.data(model.detail_day, 15.0, Theme.ink), 116.0)],
 					if (List.is_empty(model.detail)) [in_card(Scene.data("loading...", 12.0, ink_muted), 148.0)] else [],
 					List.join(
 						List.map(
 							d.blocks,
 							|b| List.concat(
 								List.map_with_index(b.lines, |tl, ti| in_card(Scene.data(tl, 13.0, Theme.ctl_c), b.top + U64.to_f32(ti) * 16.0)),
-								[in_card(Scene.data(b.ln.stats, 12.0, Color.white), body_y(b) + 19.0), in_card(Scene.data(b.ln.extra, 11.0, ink_muted), body_y(b) + 37.0)],
+								[in_card(Scene.data(b.ln.stats, 12.0, Theme.ink), body_y(b) + 19.0), in_card(Scene.data(b.ln.extra, 11.0, ink_muted), body_y(b) + 37.0)],
 							),
 						),
 					),
@@ -376,48 +377,47 @@ Table :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		edge = table_edge(model.win.w, model.detail_day)
-		List.for_each!(
-			(page_for(model, model.cursor)).rows,
-			|row| {
-				ry = row.top
-				# the row under the mouse lifts - hover feedback to match the pointer
-				if model.mouse_y >= ry and model.mouse_y < ry + row.h and model.mouse_x >= 36.0 and model.mouse_x < edge {
-					frame.rectangle!({ x: 34.0, y: ry - 2.0, width: edge - 34.0, height: row.h - 1.0, style: Draw.filled(Color.with_alpha(Color.white, 10)) })
-				}
-				# the artifact's row separators, under the row's last line
-				frame.line!({ start: { x: 36.0, y: ry + row.h - 5.0 }, end: { x: edge, y: ry + row.h - 5.0 }, stroke: Draw.stroke(Color.with_alpha(Color.white, 14), 1) })
-			},
-		)
-		if model.detail_day != "" {
-			d = detail_geom(model)
-			frame.rounded_rectangle!({ x: d.box.x, y: d.box.y, width: d.box.w, height: d.box.h, radius: 10.0, segments: 8, style: Draw.filled(Theme.card) })
-			List.for_each!(
-				d.blocks,
-				|b| {
-					ztot = List.fold(b.ln.zones, 0, |a2, z| a2 + z)
-					if ztot > 0 {
-						bar = zone_bar(d, b)
-						_ = List.fold_try!(
-							List.map_with_index(b.ln.zones, |z, zi| { z, zi }),
-							0.0,
-							|xacc, zz| {
-								seg = bar.w * I64.to_f32(zz.z) / I64.to_f32(ztot)
-								zc = (List.get(Theme.zone_ramp, zz.zi)) ?? Theme.ink_faint
-								if seg > 1.5 {
-									# -1 leaves a hairline gap between segments; the guard
-									# keeps the drawn width strictly positive
-									frame.rectangle!({ x: bar.x + xacc, y: bar.y, width: seg - 1.0, height: bar.h, style: Draw.filled(zc) })
-								}
-								Ok(xacc + seg)
-							},
-						)
-					}
-				},
-			)
-		}
+		Marks.draw!(frame, shapes(model))
 		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
 		Ok({})
+	}
+
+	# the marks under the text: the row under the pointer lifted, a rule
+	# under every row, and the detail card with each block's zone time as
+	# a stack, easy on the left
+	shapes : Ui.Model -> List(Marks.Shape)
+	shapes = |model| {
+		edge = table_edge(model.win.w, model.detail_day)
+		rows = List.join(
+			List.map(
+				(page_for(model, model.cursor)).rows,
+				|row| {
+					ry = row.top
+					hot = model.mouse_y >= ry and model.mouse_y < ry + row.h and model.mouse_x >= 36.0 and model.mouse_x < edge
+					List.concat(
+						if (hot) Marks.shade({ x: 34.0, y: ry - 2.0, w: edge - 34.0, h: row.h - 1.0 }, Color.with_alpha(Theme.ink, Theme.a_row_hot)) else [],
+						Marks.grid_h(36.0, edge, ry + row.h - 5.0),
+					)
+				},
+			),
+		)
+		card =
+			if model.detail_day != "" {
+				d = detail_geom(model)
+				zones = |b| {
+					ztot = List.fold(b.ln.zones, 0, |a2, z| a2 + z)
+					bar = zone_bar(d, b)
+					if ztot > 0 {
+						Marks.stack(bar, List.map_with_index(b.ln.zones, |z, zi| { len: bar.w * I64.to_f32(z) / I64.to_f32(ztot), color: (List.get(Theme.zone_ramp, zi)) ?? Theme.ink_faint }), Right)
+					} else {
+						[]
+					}
+				}
+				List.concat(Marks.card(d.box), List.join(List.map(d.blocks, zones)))
+			} else {
+				[]
+			}
+		List.concat(rows, card)
 	}
 }
 

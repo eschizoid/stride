@@ -14,6 +14,7 @@ import Hud
 import Geo
 import Labels
 import Map
+import Marks
 import MapNames
 import Mvt
 import Plan
@@ -40,6 +41,7 @@ import "Heat.roc" as heat_src : Str
 import "Hud.roc" as hud_src : Str
 import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
+import "Marks.roc" as marks_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "Motion.roc" as motion_src : Str
 import "Mvt.roc" as mvt_src : Str
@@ -696,6 +698,7 @@ Gate :: [].{
 		{ name: "Hud", src: hud_src },
 		{ name: "Labels", src: labels_src },
 		{ name: "Map", src: map_src },
+		{ name: "Marks", src: marks_src },
 		{ name: "MapNames", src: map_names_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
@@ -715,6 +718,11 @@ Gate :: [].{
 		{ name: "Zones", src: zones_src },
 		{ name: "main", src: main_src },
 	]
+
+	# the modules that draw through Marks: every source above that imports
+	# it, Marks itself aside
+	marked : List({ name : Str, src : Str })
+	marked = List.keep_if(sources, |f| f.name != "Marks" and Str.contains(f.src, "\nimport Marks\n"))
 
 	# a prepared copy the gate stands in for: the string and size it was
 	# prepared from, which is all the scene measures
@@ -1581,13 +1589,13 @@ Gate :: [].{
 
 	# ── the lifts tab's fixtures ────────────────────────────────────────────
 	# lifts, more rows than the widest window holds, each trained on several
-	# days, rising, flat or falling, some named past the column's cut
+	# days, rising, flat or falling, some named wider than the name column
 	lifts : List(Db.Lift)
 	lifts =
 		List.map(
 			seq(50),
 			|n| {
-				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Bench Press"]
+				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Single Arm Half Kneeling Landmine Press With Rotation"]
 				name = (List.get(names, I64.to_u64_wrap(n % 7))) ?? "Curl"
 				step = I64.to_f64(n % 3) - 1.0
 				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
@@ -1721,7 +1729,7 @@ Gate :: [].{
 		else if (m.view == 5) Heat.marks(m)
 		else if (m.view == 6) Zones.marks(m, face)
 		else if (m.view == 7) Ramp.marks(m, face)
-		else Strength.marks(m)
+		else Strength.marks(m, face)
 
 	empty_judge : Scene.Measure -> (Ui.Model -> List(Str))
 	empty_judge = |face| |m| judge(view_owned(m, face), view_marks(m, face))
@@ -2230,7 +2238,23 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 31
+expect List.len(Gate.sources) == 32
+
+# The marks guard: every module that draws through Marks reaches colour,
+# opacity and shape only through Theme and Marks (Marks.findings), so every
+# chart in them wears the one style Marks and Theme define. The modules
+# are found by their imports, and the charted views are pinned among them,
+# so a view that stops importing Marks fails here rather than leaving the
+# guard.
+expect {
+	window = List.map(Gate.sources, |f| f.name)
+	marked = List.map(Gate.marked, |f| f.name)
+	List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src, window, marked))) == []
+}
+expect {
+	marked = List.map(Gate.marked, |f| f.name)
+	List.all(["Career", "Chrome", "Curve", "Days", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+}
 
 # the map's gate, over every map fixture
 expect Gate.failures(|m| Gate.judge(Map.owned(m, Gate.measure), Map.marks(m, Gate.measure)), Gate.map_models) == []
@@ -2267,7 +2291,7 @@ expect List.all(
 )
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
-	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b)).y, running: b.drawn and b.outlined }), e.model.win.h),
+	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running }), e.model.win.h),
 )
 
 # wherever the load chart draws, one zero line crosses it and no chip
@@ -2292,7 +2316,7 @@ expect List.all(
 				and List.all(names, |n| in_gutter(n) and List.all(zeros, |v| (n.box.y + n.box.h <= v.box.y and n.box.y + n.box.h >= v.box.y - 6.0) or (n.box.y >= v.box.y + v.box.h and n.box.y <= v.box.y + v.box.h + 6.0)))
 		}
 		List.count_if(ks, |k| k == "the holds-fitness line") == 1
-			and List.all(Ramp.drawn_bars(e.model), |b| !(Labels.intersects(Ramp.chip_box(b), line)))
+			and List.all(Ramp.drawn_bars(e.model), |b| !(Labels.intersects(Ramp.chip_box(b, Gate.measure), line)))
 			and named(Gate.measure)
 			and named(Gate.builtin_measure)
 	},
@@ -2335,7 +2359,7 @@ expect {
 				List.all(pre, |b| !(b.drawn) and !(List.contains(ks, "the ${b.w.wk} bar")) and !(List.contains(ks, "the ${b.w.wk} chip")))
 					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == 2)
 					and List.any(bs, |b| b.w.wk == "2026-09-07" and b.drawn and (ly - b.box.y - Ramp.unit(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) * 11.3).abs() < 0.01)
-					and List.all(List.take_last(bs, 1), |b| b.drawn and b.outlined and Ramp.down(b) and ((b.box.y - ly).abs() < 0.01 or (b.box.y + 1.5 - ly).abs() < 0.01))
+					and List.all(List.take_last(bs, 1), |b| b.drawn and b.running and Ramp.down(b) and ((b.box.y - ly).abs() < 0.01 or (b.box.y + 1.5 - ly).abs() < 0.01))
 			},
 		)
 		and List.len(pick("gains alone")) > 0
@@ -2348,7 +2372,40 @@ expect {
 # with the lifts list and the session card both asked to scroll, each
 # clamped to what its size lets it scroll; and every athlete who does not;
 # all at every size
-expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.measure), Strength.marks(m)), Gate.lifts_models) == []
+expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.measure), Strength.marks(m, Gate.measure)), Gate.lifts_models) == []
+expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.builtin_measure), Strength.marks(m, Gate.builtin_measure)), Gate.lifts_models) == []
+
+# No lift name is ever cut. In both faces at every size, every shown row's
+# lines rejoin into its name word for word, every line fits the name
+# column, and the column is the longest name's width up to its cap. Rows
+# stack by their own heights, a name on two lines growing its row by one
+# line pitch, and some fixture wraps a name in each face.
+expect {
+	whole = |face|
+		List.all(
+			Gate.lifts_models,
+			|f| {
+				s = Strength.shown_lifts(f.model, face)
+				lifts = f.model.strength.lifts
+				w = Strength.name_w(face, lifts)
+				longest = List.fold(lifts, 0.0, |a, l| F32.max(a, face(l.exercise, Strength.name_size, Data)))
+				stacked = List.map2(List.drop_last(s.rows, 1), List.drop_first(s.rows, 1), |a, b| (b.y - a.y - Strength.row_height(List.len(a.lines))).abs() < 0.01)
+				(w - F32.min(longest, Strength.name_cap)).abs() < 0.01
+					and List.all(stacked, |ok| ok)
+					and List.all(
+						s.rows,
+						|r| Str.join_with(r.lines, " ") == Str.join_with(List.keep_if(Str.split_on(r.l.exercise, " "), |x| x != ""), " ")
+							and List.all(r.lines, |l| face(l, Strength.name_size, Data) <= w + 0.01),
+					)
+			},
+		)
+	wraps = |face| List.any(Gate.lifts_models, |f| List.any((Strength.shown_lifts(f.model, face)).rows, |r| List.len(r.lines) > 1))
+	whole(Gate.measure) and whole(Gate.builtin_measure) and wraps(Gate.measure) and wraps(Gate.builtin_measure)
+}
+
+# the frame's one-pass layout wraps each shown name exactly as wrapping it
+# alone in the shared column does, in both faces
+expect List.all([Gate.measure, Gate.builtin_measure], |face| List.all(Gate.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.strength.lifts)))))
 
 # the default window at the default scale lays out at the minimum size,
 # and its session card shows every exercise of an eight- or eleven-exercise
@@ -2686,7 +2743,7 @@ expect {
 		and List.all(Gate.empty_models, |e| state_of(e) != "")
 		and List.all(Gate.empty_models, right)
 		and List.all(List.keep_if(Gate.empty_models, |e| state_of(e) != "a scored ride"), |e| !(List.any(keys(e), banned)))
-		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model)) == List.len(Chrome.marks(e.model)))
+		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model, Gate.measure)) == List.len(Chrome.marks(e.model)))
 		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 0 and state_of(e) != "a scored ride"), |e| !(List.any(Board.marks(e.model), |mk| Str.starts_with(mk.key, "tile 1"))))
 }
 

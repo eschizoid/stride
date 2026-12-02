@@ -9,6 +9,7 @@ import Career
 import Chrome
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -28,47 +29,57 @@ Curve :: [].{
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		List.for_each!(range_chips(model), |c| chip!(frame, model, c.box, c.on, Theme.ctl_c))
-		List.for_each!(curve_chip_boxes(model), |c| chip!(frame, model, c.box, c.on, Theme.tsb_c))
-		if has_records(model) {
-			s = story(model, measure)
-			g = s.g
-			frame.rounded_rectangle!({ x: s.card.x, y: s.card.y, width: s.card.w, height: s.card.h, radius: 8.0, segments: 6, style: Draw.filled(Theme.card) })
-			frame.rectangle!({ x: s.card.x, y: s.card.y + 6.0, width: 4.0, height: s.card.h - 12.0, style: Draw.filled(if (s.note.due) Theme.gold_c else Theme.ink_faint) })
-			List.for_each!(
-				grid_vals(model.curve_family, model.units, g.lo, g.hi),
-				|v| {
-					x = c_xf(g, v)
-					List.for_each!(
-						rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(empty_boxes(model, g, measure), |b| x >= b.x0 and x <= b.x1)),
-						|seg| frame.line!({ start: { x, y: seg.a }, end: { x, y: seg.b }, stroke: Draw.stroke(Color.with_alpha(Theme.ink_faint, 30), 1) }),
-					)
-				},
-			)
-			List.for_each!(
-				s.pairs,
-				|p| {
-					y = c_y(g, p.i)
-					if p.now > 0 and p.prev > 0 {
-						frame.line!({ start: { x: c_x(g, p.prev), y }, end: { x: c_x(g, p.now), y }, stroke: Draw.stroke(Color.with_alpha(change_col(model.curve_family, model.units, p.now, p.prev), 140), 4) })
-					}
-					List.for_each!(row_dots(g, p), |d| frame.circle!({ center: { x: d.x, y: d.y }, radius: d.r, style: Draw.filled(if (d.now) Theme.ctl_c else Theme.ink_muted) }))
-				},
-			)
-			List.for_each!(
-				s.legend,
-				|e| if (e.dot) (frame.circle!({ center: { x: e.x + 8.0, y: s.legend_y + 9.0 }, radius: legend_r(e.now), style: Draw.filled(if (e.now) Theme.ctl_c else Theme.ink_muted) })) else {},
-			)
-		}
+		Marks.draw!(frame, shapes(model, measure))
 		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
 
-	chip! : Draw.Frame, Ui.Model, Labels.Rect, Bool, Color.Rgba => {}
-	chip! = |frame, model, b, on, lit| {
-		hov = model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y and model.mouse_y <= b.y + b.h
-		style = if (on) (Draw.filled(Color.with_alpha(lit, 60))) else if (hov) (Draw.filled(Color.with_alpha(Color.white, 18))) else Draw.filled(Theme.card)
-		frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 6.0, segments: 6, style })
+	# the marks under the text: the chips, the test card and its accent,
+	# the scale's rules, and each row's range from the window before's dot
+	# to this window's, in the colour its change is written in; the
+	# legend's dots are the rows' own
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure| {
+		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
+		chips = List.concat(
+			List.join(List.map(range_chips(model), |c| toggle(c.box, c.on, Theme.ctl_c))),
+			List.join(List.map(curve_chip_boxes(model), |c| toggle(c.box, c.on, Theme.tsb_c))),
+		)
+		if has_records(model) {
+			s = story(model, measure)
+			g = s.g
+			dot_col = |now| if (now) Theme.ctl_c else Theme.ink_muted
+			rules = List.join(
+				List.map(
+					grid_vals(model.curve_family, model.units, g.lo, g.hi),
+					|v| {
+						x = c_xf(g, v)
+						List.join(List.map(rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(empty_boxes(model, g, measure), |b| x >= b.x0 and x <= b.x1)), |seg| Marks.grid_v(x, seg.a, seg.b)))
+					},
+				),
+			)
+			rows = List.join(
+				List.map(
+					s.pairs,
+					|p| {
+						y = c_y(g, p.i)
+						link = if (p.now > 0 and p.prev > 0) Marks.range(y, { x: c_x(g, p.prev), r: prev_r }, { x: c_x(g, p.now), r: now_r }, change_col(model.curve_family, model.units, p.now, p.prev)) else []
+						List.concat(link, List.join(List.map(row_dots(g, p), |d| Marks.disc({ x: d.x, y: d.y }, d.r, dot_col(d.now)))))
+					},
+				),
+			)
+			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| Marks.disc({ x: e.x + 8.0, y: s.legend_y + 9.0 }, legend_r(e.now), dot_col(e.now))))
+			List.join([
+				chips,
+				Marks.card(s.card),
+				Marks.block({ x: s.card.x, y: s.card.y + 6.0, w: 4.0, h: s.card.h - 12.0 }, if (s.note.due) Theme.gold_c else Theme.ink_faint),
+				rules,
+				rows,
+				legend,
+			])
+		} else {
+			chips
+		}
 	}
 
 	# ── the rows: one per duration the curve has ─────────────────────────────
@@ -152,13 +163,13 @@ Curve :: [].{
 	}
 
 	prev_r : F32
-	prev_r = 6.5
+	prev_r = Marks.dot_r(Mid)
 
 	now_r : F32
-	now_r = 8.5
+	now_r = Marks.dot_r(Big)
 
 	legend_r : Bool -> F32
-	legend_r = |now| if (now) 7.0 else 5.5
+	legend_r = |now| if (now) now_r else prev_r
 
 	# ── what each row prints ────────────────────────────────────────────────
 	# a value as it prints: watts, or the pace in the sport's own unit
@@ -492,8 +503,8 @@ Curve :: [].{
 			fix(Scene.prepared(model.curve_hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0, model.win.h - 30.0, Left, panel),
 		]
 		chips = List.concat(
-			List.map(range_chips(model), |c| fix(Scene.prepared(c.p, c.label, 12.0, Data, if (c.on) Color.white else Theme.ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box)),
-			List.map(curve_chip_boxes(model), |c| fix(Scene.data(c.label, 12.0, if (c.on) Color.white else Theme.ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box)),
+			List.map(range_chips(model), |c| fix(Scene.prepared(c.p, c.label, 12.0, Data, if (c.on) Theme.ink else Theme.ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box)),
+			List.map(curve_chip_boxes(model), |c| fix(Scene.data(c.label, 12.0, if (c.on) Theme.ink else Theme.ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box)),
 		)
 		body = if (has_records(model)) story_texts(model, measure) else [fix(Scene.data(none_text(model), 14.0, Theme.ink_muted), 36.0, 110.0, Left, panel)]
 		# a chip click re-fetches the curve in the background; while that is
@@ -557,15 +568,15 @@ Curve :: [].{
 			List.map(range_chips(model), |c| { key: "the ${c.label} chip", box: c.box }),
 			List.map(curve_chip_boxes(model), |c| { key: "the ${c.label} chip", box: c.box }),
 		)
-		shapes = List.concat(Chrome.marks(model), chips)
+		chrome_chips = List.concat(Chrome.marks(model), chips)
 		if has_records(model) {
 			s = story(model, measure)
 			dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 			dots = List.join(List.map(s.pairs, |p| List.map(row_dots(s.g, p), |d| dot("the ${rung_name(p)} ${if (d.now) "this-window" else "window-before"} dot", d.x, d.y, d.r))))
 			swatches = List.keep_oks(s.legend, |e| if (e.dot) (Ok(dot("the ${e.label} swatch", e.x + 8.0, s.legend_y + 9.0, legend_r(e.now)))) else Err(NoDot))
-			List.join([shapes, [{ key: "the test card", box: s.card }], dots, swatches])
+			List.join([chrome_chips, [{ key: "the test card", box: s.card }], dots, swatches])
 		} else {
-			shapes
+			chrome_chips
 		}
 	}
 

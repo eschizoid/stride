@@ -3341,7 +3341,7 @@ scene! = |model, frame| {
 	frame.rounded_rectangle!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: model.win.h - 32.0, radius: 14.0, segments: 10, style: Draw.filled(Theme.panel) })
 	# depth without shaders: a whisper of vertical gradient over the panel,
 	# then bottom-edge falloff - two gradient strips standing in for a vignette
-	frame.rectangle_gradient_v!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: (model.win.h - 32.0) * 0.4, color_top: Color.with_alpha(Color.from_hex_rgb(0x232332), 40), color_bottom: Color.with_alpha(Theme.panel, 0) })
+	frame.rectangle_gradient_v!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: (model.win.h - 32.0) * 0.4, color_top: Color.with_alpha(Theme.glow_c, 40), color_bottom: Color.with_alpha(Theme.panel, 0) })
 	frame.rectangle_gradient_v!({ x: 16.0, y: model.win.h - 96.0, width: model.win.w - 32.0, height: 80.0, color_top: Color.with_alpha(Theme.bg, 0), color_bottom: Color.with_alpha(Theme.bg, 90) })
 	# the recording badge lives below the pills on every view: a red dot
 	# while filming, a quiet confirmation once the file is written
@@ -3364,11 +3364,8 @@ scene! = |model, frame| {
 			nav_icon!(frame, x.nv.v, pill.x + 7.0, 36.0, if (on2) Color.white else Theme.ink_muted)
 		},
 	)
-	# the legend belongs to the form board only: it sits on the row the
-	# other views put their titles in. A 14x3 rounded swatch before each name.
-	if Chrome.legend_shown(model) {
-		List.for_each!(Chrome.legend, |sw| frame.rounded_rectangle!({ x: sw.x, y: 77.0, width: 14.0, height: 3.0, radius: 1.5, segments: 4, style: Draw.filled(sw.c) }))
-	}
+	# the legend belongs to the form board only (Chrome.legend_marks)
+	Chrome.draw_legend!(model, frame)
 	# the chrome's text, over the shapes above, from the same definitions
 	# every view registers as fixed text
 	Scene.draw!(frame, model, Chrome.placed(model, Scene.measure_of(model)))

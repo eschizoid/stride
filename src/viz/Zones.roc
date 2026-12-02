@@ -4,6 +4,7 @@ import Chrome
 import core.Fmt
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -16,7 +17,7 @@ Zones :: [].{
 	# easy at the base, then moderate, then hard. The split counts the
 	# sessions the activity_intensity view marks `polarized`, classified by
 	# power or pace when a session has it and by heart rate otherwise, so a
-	# lifting session adds nothing. One white line crosses the plot at 80%:
+	# lifting session adds nothing. A reference line crosses the plot at 80%:
 	# an easy segment that reaches it holds the 80/20 split. Under each bar
 	# its date, then its hours of polarized time; a week with none keeps an
 	# empty stub. The card reads the newest week with polarized time as easy
@@ -126,7 +127,7 @@ Zones :: [].{
 	mark_h : F32 -> F32
 	mark_h = |bh| bh * I64.to_f32(easy_floor) / 100.0
 
-	# the 80/20 line: one white line across every slot at 80% of the plot
+	# the 80/20 line: a reference line across every slot at 80% of the plot
 	line_y : F32 -> F32
 	line_y = |win_h| Weeks.bars_bot(win_h) - mark_h(plot_h(win_h))
 
@@ -160,7 +161,7 @@ Zones :: [].{
 	newest = |model| List.fold(model.zone_weeks, { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0 }, |acc, w| if (split_s(w) > 0) (w) else acc)
 
 	# the class key on its own row over the plot: each swatch, and its name
-	# 13px right of it, the next swatch 14px past the name's end
+	# 4px right of it, the next swatch 14px past the name's end
 	key_row : Scene.Measure -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
 	key_row = |measure|
 		List.fold(
@@ -168,7 +169,7 @@ Zones :: [].{
 			{ x: pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
-				{ x: acc.x + 13.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: c.color, swatch: { x: acc.x, y: 120.0, w: 9.0, h: 9.0 }, text_x: acc.x + 13.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: c.color, swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
@@ -226,7 +227,7 @@ Zones :: [].{
 						# week's whole split, and the line is labelled
 						# where it crosses
 						fix(Scene.data("100 %", 10.0, ink_faint), axis, Weeks.bars_top - 5.0, Right, panel),
-						fix(Scene.data("${I64.to_str(easy_floor)} %", 10.0, Color.white), axis, line_y(win_h) - 5.0, Right, panel),
+						fix(Scene.data("${I64.to_str(easy_floor)} %", 10.0, ink_muted), axis, line_y(win_h) - 5.0, Right, panel),
 						fix(Scene.data("0", 10.0, ink_faint), axis, bot - 10.0, Right, panel),
 					],
 					# the focused week's heart-rate zone hours, beside the key
@@ -263,48 +264,35 @@ Zones :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		ink_faint = Theme.ink_faint
 		measure = Scene.measure_of(model)
-		if charted(model) {
-			win_w = model.win.w
-			bot = Weeks.bars_bot(model.win.h)
-			card = Weeks.card_box(win_w)
-			frame.rounded_rectangle!({ x: card.x, y: card.y, width: card.w, height: card.h, radius: 8.0, segments: 6, style: Draw.filled(Theme.card) })
-			frame.line!({ start: { x: Weeks.plot_left, y: bot }, end: { x: win_w - pad, y: bot }, stroke: Draw.stroke(Color.with_alpha(ink_faint, 70), 1) })
-			List.for_each!(key_row(measure), |k| frame.rounded_rectangle!({ x: k.swatch.x, y: k.swatch.y, width: k.swatch.w, height: k.swatch.h, radius: 2.0, segments: 3, style: Draw.filled(k.color) }))
-			focus = Weeks.focus_week(model)
-			List.for_each!(
-				bars(model),
-				|b| {
-					x0 = b.box.x
-					bw = b.box.w
-					hovered = b.w.wk == focus
-					if split_s(b.w) > 0 {
-						# easy at the base, hard on top, a hairline of ground between each
-						_ = List.fold_try!(
-							List.map2(segments(b.w, b.box.h), classes, |seg, c| { seg, c }),
-							0.0,
-							|yacc, s| {
-								if s.seg > 1.5 {
-									frame.rectangle!({ x: x0, y: bot - yacc - s.seg, width: bw, height: s.seg - 1.0, style: Draw.filled(Color.with_alpha(s.c.color, if (hovered) (255.U8) else if (Weeks.partial(b.w.days)) 120 else 235)) })
-								}
-								Ok(yacc + s.seg)
-							},
-						)
-						# depth over the whole stack, so the bars sit in the panel
-						frame.rectangle_gradient_v!({ x: x0, y: b.box.y, width: bw, height: b.box.h, color_top: Color.with_alpha(Theme.bg, 0), color_bottom: Color.with_alpha(Theme.bg, 90) })
-					} else {
-						frame.rounded_rectangle!({ x: x0, y: b.box.y, width: bw, height: b.box.h, radius: 1.5, segments: 3, style: Draw.filled(Color.with_alpha(ink_faint, 90)) })
-					}
-				},
-			)
-			# the 80/20 line over every bar
-			l = line_box(model.win)
-			frame.rectangle!({ x: l.x, y: l.y, width: l.w, height: l.h, style: Draw.filled(Color.with_alpha(Color.white, 220)) })
-		}
+		Marks.draw!(frame, shapes(model, measure))
 		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
+
+	# the marks under the text: the card, the baseline, the key's swatches,
+	# each week's stack (its stub with no polarized time), and the 80/20
+	# line over them, ticked across every stack it crosses. The week in
+	# focus is brightest; the running week is faded.
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure|
+		if charted(model) {
+			win_w = model.win.w
+			focus = Weeks.focus_week(model)
+			bs = bars(model)
+			stacked = |b| {
+				Marks.stack(b.box, List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, color: Color.with_alpha(c.color, if (b.w.wk == focus) Theme.a_focus else if (Weeks.partial(b.w.days)) Theme.a_running else Theme.a_mark) }), Up)
+			}
+			List.join([
+				Marks.card(Weeks.card_box(win_w)),
+				Marks.baseline(Weeks.plot_left, win_w - pad, Weeks.bars_bot(model.win.h)),
+				List.join(List.map(key_row(measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
+				List.join(List.map(bs, |b| if (split_s(b.w) > 0) stacked(b) else Marks.stub(b.box))),
+				Marks.ref(line_y(model.win.h), Weeks.plot_left, win_w - pad, List.keep_oks(bs, |b| if (split_s(b.w) > 0) Ok({ x0: b.box.x, x1: b.box.x + b.box.w }) else Err(NoSplit))),
+			])
+		} else {
+			[]
+		}
 
 	# twelve Monday weeks of a real athlete's zone and polarized seconds, the
 	# newest three days into its week. In the first, a ride and a Power Zone
