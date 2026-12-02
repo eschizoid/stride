@@ -236,9 +236,37 @@ Board :: [].{
 	# front of the series, the value span over both, and the plot on screen
 	Geom : { data : List(Db.Point), days : List(Str), n : U64, meas : U64, off : U64, lo : F32, hi : F32, left : F32, top : F32, pw : F32, ph : F32 }
 
-	# a projected day as a plotted point, its load the plan's priced load
+	# a projected day as a plotted point, its load the bar the rug draws
+	# for it (bar_load)
 	proj_point : Db.ProjDay -> Db.Point
-	proj_point = |d| { ctl: d.ctl, atl: d.atl, tsb: d.tsb, tss: d.tss }
+	proj_point = |d| { ctl: d.ctl, atl: d.atl, tsb: d.tsb, tss: bar_load(d) }
+
+	# a projected day's bar on the load rug: the load of the session planned
+	# on it, from its target or an estimate. A day with no session, carrying
+	# the recent daily average, has no planned session to draw, and a rest
+	# day or a day with no estimate has no load
+	bar_load : Db.ProjDay -> F32
+	bar_load = |d| if (d.source == "target" or d.source == "estimate") d.tss else 0.0
+
+	# the part of the engine's walk the board may draw: from its first day
+	# through the last open session of the written plan, `plan_end`, rest
+	# sessions included. A day inside that span with no session carries the
+	# recent daily average, as the engine walks it; the walk past the plan
+	# is recent training alone, flat lines that `stride project` answers in
+	# numbers, and is never drawn. With no plan ahead the span is empty
+	plan_span : List(Db.ProjDay), Str -> List(Db.ProjDay)
+	plan_span = |days, plan_end| if (is_date(plan_end)) List.keep_if(days, |d| !(earlier(plan_end, d.day))) else []
+
+	# the most projected days a range draws: 7 for every 30 days it shows,
+	# so 7 on 30d, 14 on 60d and 21 on 90d, and the measured days keep at
+	# least four fifths of the plot's width
+	reach_cap : U64 -> U64
+	reach_cap = |range| range * 7 / 30
+
+	# the projected days a range draws out of the plan's span: the span up
+	# to the range's cap, whichever ends first
+	drawn : List(Db.ProjDay), U64 -> List(Db.ProjDay)
+	drawn = |span, range| List.take_first(span, reach_cap(range))
 
 	geom : Ui.Model -> Geom
 	geom = |model| {
@@ -251,13 +279,11 @@ Board :: [].{
 		{ data, days, n: List.len(data), meas: take, off: List.len(model.data) - take, lo: lo_of(data), hi: hi_of(data), left: Theme.pad_l, top, pw: model.win.w - Theme.pad_l - Theme.pad_r, ph: model.win.h - top - Theme.pad_b }
 	}
 
-	# the projected days the plot draws after the measured ones: as many as
-	# the range being viewed counts, or the whole projection when it is
-	# shorter, so the forecast never takes more of the plot than the history
-	# it continues. A projection continues a plotted series, so a board too
-	# short to plot draws none
+	# the projected days the plot draws after the measured ones: the range's
+	# share of the plan's span the model holds (drawn). A projection
+	# continues a plotted series, so a board too short to plot draws none
 	shown_proj : Ui.Model -> List(Db.ProjDay)
-	shown_proj = |model| if (U64.min(model.range, List.len(model.data)) >= 2) List.take_first(model.proj, model.range) else []
+	shown_proj = |model| if (U64.min(model.range, List.len(model.data)) >= 2) drawn(model.proj, model.range) else []
 
 	# whether the plot marks the event: its day is among the days the range
 	# draws. ev_idx indexes the full series, measured and projected, so the
@@ -376,13 +402,13 @@ Board :: [].{
 		}
 	}
 
-	# the key under the legend: what the dashed part is, and where its days'
-	# loads came from, in the words `stride project` prints (core
-	# Load.mix_text)
+	# the key along the plot's top: what the dashed part is, and where the
+	# drawn days' loads came from, in the words `stride project` prints
+	# (core Load.mix_text); with no day drawn, that no plan lies ahead
 	proj_key_text : List(Db.ProjDay) -> Str
 	proj_key_text = |days| {
 		mix = Load.mix_text(proj_mix(days))
-		if (mix == "") "dashed: projected" else "dashed: projected - ${mix}"
+		if (List.is_empty(days)) no_plan_text else if (mix == "") "dashed: projected" else "dashed: projected - ${mix}"
 	}
 
 	# the forecast check's line under the key (ADR 0022), in the words
@@ -394,6 +420,9 @@ Board :: [].{
 			NoCheck => []
 			Check(x) => [Load.check_text(x)]
 		}
+
+	no_plan_text : Str
+	no_plan_text = "no plan ahead, so nothing is projected"
 
 	# a line through `pts` cut into dashes `on` long with `off` between,
 	# measured by distance along the whole line from its first point, so the
@@ -477,8 +506,9 @@ Board :: [].{
 	# the top if it shared the axis. One bar per day with load, centred on
 	# its day and clipped to the plot, so the first and last days draw half
 	# a bar rather than reach under the axis labels and the line-end values.
-	# A projected day's bar is its projected load on the same scale,
-	# `planned`, whatever its source, and a day of no load draws none.
+	# A projected day's bar is `planned`, on the same scale, and only a day
+	# a planned session carries a load on has one (bar_load); a day of no
+	# load draws none.
 	bars : Geom -> List({ day : Str, box : Labels.Rect, planned : Bool })
 	bars = |g| {
 		bw = F32.max(1.5, g.pw / U64.to_f32(g.n) - 1.4)
@@ -590,10 +620,10 @@ Board :: [].{
 			}
 		tip_h = 107.0 + U64.to_f32(List.len(note_lines)) * 14.0 + 9.0
 		tip_x = if (hx + 14.0 + tip_w > g.left + g.pw) (hx - 14.0 - tip_w) else hx + 14.0
-		# under the projection key's two rows whenever the board draws one, for
-		# a measured day as for a projected one: a card beside a measured day
-		# near the projection spans the column the key starts in
-		tip_y = if (g.n > g.meas) g.top + key_rows_h + 8.0 else g.top + 8.0
+		# under the projection key's two rows, which every plotted board
+		# carries, for a measured day as for a projected one: a card beside a
+		# measured day near the projection spans the column the key starts in
+		tip_y = g.top + key_rows_h + 8.0
 		box = { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, box)
 		load_row = match planned {
@@ -783,15 +813,17 @@ Board :: [].{
 		ex2 = g.left + g.pw + 8.0
 		ends = List.map2(range_ends, tops, |e, top| Scene.kept(measure, Scene.prepared(e.p, end_text(g.data, e.sel), 13.0, Data, sel_color(e.sel)), [{ x: ex2, y: top, align: Left }, { x: panel.x + panel.w, y: top, align: Right }], prio_end, panel))
 		zero = Scene.kept(measure, Scene.prepared(model.zero_note, zero_text, 11.0, Prose, ink_faint), zero_spots(g), prio_zero, panel)
-		# the projection's key along the plot's top: just past the last
-		# measured day, then the plot's right end, then the same two a row
-		# lower, naming the days the range being viewed draws
+		# the projection's key along the plot's top, naming the days the range
+		# being viewed draws: just past the last measured day, then the plot's
+		# right end, then the same two a row lower. A board drawing no
+		# projection says so at the plot's right end, or a row lower
 		key =
 			match List.first(List.keep_if(model.proj_keys, |k| k.r == model.range)) {
-				Ok(k) if g.n > g.meas => {
+				Ok(k) => {
 					kx = x_at(g, g.meas - 1) + 8.0
 					rx = g.left + g.pw - 6.0
-					[Scene.kept(measure, Scene.txt(k.t, Prose, ink_faint), [{ x: kx, y: g.top + 4.0, align: Left }, { x: rx, y: g.top + 4.0, align: Right }, { x: kx, y: g.top + 22.0, align: Left }, { x: rx, y: g.top + 22.0, align: Right }], prio_key, plot_box(g))]
+					spots = if (g.n > g.meas) [{ x: kx, y: g.top + 4.0, align: Left }, { x: rx, y: g.top + 4.0, align: Right }, { x: kx, y: g.top + 22.0, align: Left }, { x: rx, y: g.top + 22.0, align: Right }] else [{ x: rx, y: g.top + 4.0, align: Right }, { x: rx, y: g.top + 22.0, align: Right }]
+					[Scene.kept(measure, Scene.txt(k.t, Prose, ink_faint), spots, prio_key, plot_box(g))]
 				}
 				_ => []
 			}
@@ -901,7 +933,7 @@ Board :: [].{
 					}
 				},
 			)
-			# a measured day's load fills its bar; a planned day's is hollow
+			# a measured day's load fills its bar; a planned session's is hollow
 			List.for_each!(bars(g), |b| frame.rectangle!({ x: b.box.x, y: b.box.y, width: b.box.w, height: b.box.h, style: if (b.planned) Draw.outlined(Color.with_alpha(ink_muted, 140), 1.0) else Draw.filled(Color.with_alpha(ink_muted, 55)) }))
 			# soft fill under fitness, over the measured days only
 			List.for_each!(
@@ -1083,7 +1115,7 @@ expect {
 # estimate
 expect Board.proj_key_text(prose_plan) == "dashed: projected - 30 estimated from your history, 1 from your recent training, 1 rest"
 expect Board.proj_key_text([proj_day_of("2026-12-01", 80.0, Bool.True, "target"), proj_day_of("2026-12-02", 0.0, Bool.False, "none")]) == "dashed: projected - 1 from a target, 1 with nothing to estimate from"
-expect Board.proj_key_text([]) == "dashed: projected"
+expect Board.proj_key_text([]) == "no plan ahead, so nothing is projected"
 # the forecast check's line is the line the CLI prints, and no check is no line
 expect Board.check_key_text(Check({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: 14, mae: 2.14, unchanged: 2.08 })) == ["8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"]
 expect Board.check_key_text(Check({ known: Bool.False, weeks: 8, through: "", days_out: 14, mae: 0.0, unchanged: 0.0 })) == ["too little history yet to check the forecast at 2 weeks out"]
@@ -1093,3 +1125,67 @@ expect Board.planned_load_row(proj_day_of("2026-12-01", 62.5, Bool.True, "estima
 expect Board.planned_load_row(proj_day_of("2026-12-01", 41.2, Bool.True, "habit")) == { lbl: "Recent daily avg", v: "41.2" }
 expect Board.planned_load_row(proj_day_of("2026-12-01", 0.0, Bool.True, "rest")) == { lbl: "Planned load", v: "rest" }
 expect Board.planned_load_row(proj_day_of("2026-12-01", 0.0, Bool.False, "none")) == { lbl: "Planned load", v: "no estimate" }
+
+# a walk from 2026-12-02 as the engine returns it, one day per source
+walk_of : List(Str) -> List(Db.ProjDay)
+walk_of = |sources| List.map_with_index(sources, |s, i| proj_day_of(if (i < 30) "2026-12-${if (i < 8) "0" else ""}${U64.to_str(i + 2)}" else "2027-01-${if (i < 39) "0" else ""}${U64.to_str(i - 29)}", if (s == "rest" or s == "none") 0.0 else 50.0, s != "none", s))
+
+# a month of the engine's walk: a planned session every other day from
+# 12-03, the days between carrying the recent daily average, and past the
+# plan's last session on 12-31 the recent daily average alone
+month : List(Db.ProjDay)
+month = walk_of(List.concat(List.map_with_index(List.repeat("", 30), |_s, i| if (i % 2 == 1) "target" else "habit"), List.repeat("habit", 20)))
+
+# each range draws at most a week for every 30 days it shows
+expect List.map([30.U64, 60, 90], Board.reach_cap) == [7, 14, 21]
+
+# the plan ends before the cap: a range draws through the plan's last
+# session and stops there, however far the engine walked
+expect {
+	span = Board.plan_span(month, "2026-12-11")
+	days = |r| List.map(Board.drawn(span, r), |d| d.day)
+	List.len(span) == 10
+		and List.len(month) == 50
+		and List.last(days(30)) == Ok("2026-12-08")
+		and List.len(days(30)) == 7
+		and List.last(days(60)) == Ok("2026-12-11")
+		and days(90) == days(60)
+}
+
+# the plan ends after the cap: each range stops at its cap
+expect {
+	span = Board.plan_span(month, "2026-12-31")
+	ends = List.map([30.U64, 60, 90], |r| List.last(List.map(Board.drawn(span, r), |d| d.day)))
+	List.len(span) == 30 and ends == [Ok("2026-12-08"), Ok("2026-12-15"), Ok("2026-12-22")]
+}
+
+# no plan ahead, or a plan that ended before the walk began, draws no
+# projection, and the key says so
+expect List.is_empty(Board.plan_span(month, "")) and List.is_empty(Board.plan_span(month, "2026-12-01")) and List.is_empty(Board.drawn([], 90))
+expect Board.proj_key_text(Board.drawn(Board.plan_span(month, ""), 90)) == Board.no_plan_text
+
+# a plan that starts later is drawn from the walk's first day, the days
+# before its first session carrying the recent daily average
+expect {
+	later = walk_of(["habit", "habit", "habit", "habit", "habit", "target", "estimate", "habit", "habit"])
+	span = Board.plan_span(later, "2026-12-08")
+	List.map(span, |d| d.source) == ["habit", "habit", "habit", "habit", "habit", "target", "estimate"]
+		and Board.proj_key_text(Board.drawn(span, 30)) == "dashed: projected - 1 from a target, 1 estimated from your history, 5 from your recent training"
+}
+
+# a plan of rest sessions alone is drawn to its last rest day, and draws no
+# load bar
+expect {
+	rested = walk_of(["habit", "rest", "habit", "rest", "habit", "habit"])
+	span = Board.plan_span(rested, "2026-12-05")
+	List.len(span) == 4 and List.all(span, |d| Board.bar_load(d).abs() < 0.001)
+}
+
+# a projected day's bar is the load of the session planned on it; a day
+# of recent training has no session and draws none, though it carries a
+# load, and a rest day or a day with no estimate has none to draw
+expect (Board.bar_load(proj_day_of("2026-12-01", 45.0, Bool.True, "target")) - 45.0).abs() < 0.001
+expect (Board.bar_load(proj_day_of("2026-12-01", 62.5, Bool.True, "estimate")) - 62.5).abs() < 0.001
+expect Board.bar_load(proj_day_of("2026-12-01", 41.2, Bool.True, "habit")).abs() < 0.001
+expect Board.bar_load(proj_day_of("2026-12-01", 0.0, Bool.True, "rest")).abs() < 0.001 and Board.bar_load(proj_day_of("2026-12-01", 0.0, Bool.False, "none")).abs() < 0.001
+expect Board.proj_point(proj_day_of("2026-12-01", 41.2, Bool.True, "habit")).tss.abs() < 0.001

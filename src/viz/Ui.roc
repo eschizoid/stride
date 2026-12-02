@@ -63,9 +63,10 @@ Ui :: [].{
 		kpis : List({ v : Text.Prepared, cap : Text.Prepared, sel : U8 }),
 		ev_tile_name : List(Txt),
 		ev_tile_proj : List(Txt),
-		# the engine's projected series past the plot's last day, empty when
-		# nothing is planned ahead, and the board's key for each range,
-		# naming the days that range draws
+		# the engine's projected series past the plot's last day through the
+		# written plan's last session (Board.plan_span), empty when nothing
+		# is planned ahead, and the board's key for each range, naming the
+		# days that range draws
 		proj : List(Db.ProjDay),
 		proj_keys : List({ r : U64, t : Txt }),
 		# the forecast check's line under the key, none or one

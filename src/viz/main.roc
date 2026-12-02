@@ -249,7 +249,7 @@ load_flame! = |acc, boot|
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: { this: 0, last: 0, scored: Bool.True }, pw: { done: 0, total: 0 }, bn: NoDirective, ht: [], hev: [], zw: [], ph: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: { this: 0, last: 0, scored: Bool.True }, pw: { done: 0, total: 0 }, bn: NoDirective, ht: [], hev: [], zw: [], ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -310,6 +310,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			hev = Db.load_event_days!(db)
 			zw = Db.load_zone_weeks!(db)
 			ph = Db.load_plan_horizon!(db)
+			pe = Db.load_plan_end!(db)
 			cs = Db.load_career_sports!(db)
 			sfs = Career.cycle_fams(Db.load_spine_fams!(db), cs)
 			csp = Db.load_career_spines!(db, sfs, tm)
@@ -321,7 +322,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			cpv = Db.load_curve_prev!(db, curve_days, tm, cf)
 			sv = Db.load_strength_view!(db, tm)
 			ep = Db.load_estimated_power!(db)
-			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, bn, ht, hev, zw, ph, rw, csp, ctm, cs, cfm, prs, tcache, un, cf, keys, ep, sv }
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, bn, ht, hev, zw, ph, pe, rw, csp, ctm, cs, cfm, prs, tcache, un, cf, keys, ep, sv }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -333,10 +334,11 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
 	# the projection runs to the day load_plan_horizon! names, the later of
 	# the written plan's last day and the next event, and the numbers and
-	# the day-by-day series are the engine's own walk; each range draws its
-	# own share of it (Board.shown_proj)
+	# the day-by-day series are the engine's own walk. The board holds the
+	# walk through the plan's last session (Board.plan_span), and each range
+	# draws its own share of that (Board.drawn)
 	proj = if (boot or loaded.ph == "") Db.no_projection else Db.load_projection!(acc.io.commands(), loaded.ph)
-	proj_days = if (proj.ok) proj.days else []
+	proj_days = if (proj.ok) Board.plan_span(proj.days, loaded.pe) else []
 	# the event tile reads the engine's projection to the next event's own
 	# date, the same walk when the horizon is that date and its own call
 	# when the plan runs past it
@@ -349,7 +351,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	# projected ones, so an event the plan reaches is marked where it falls
 	ev = Db.find_idx(List.concat(loaded.s.days, List.map(proj_days, |d| d.day)), loaded.e.day)
 	# the lines end on the last projected day each range draws, when there is one
-	line_data = |r| List.concat(loaded.s.data, List.map(List.take_first(proj_days, r), Board.proj_point))
+	line_data = |r| List.concat(loaded.s.data, List.map(Board.drawn(proj_days, r), Board.proj_point))
 	# Quicksand carries prose; JetBrains Mono carries data. Small labels
 	# use an atlas close to their displayed size: shrinking title-sized
 	# glyphs to captions loses thin strokes between samples. Titles and
@@ -456,7 +458,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		ev_tile_name: List.map_try!(ev_name.lines, |l| mkt!(l, ev_name.size))?,
 		ev_tile_proj: List.map_try!(Board.tile_lines(loaded.e.day, loaded.ph, proj, ev_proj), |l| mkt!(l, 10))?,
 		proj: proj_days,
-		proj_keys: List.map_try!(ranges, |r| mkt!(Board.proj_key_text(List.take_first(proj_days, r)), 11).map_ok(|t| { r, t }))?,
+		proj_keys: List.map_try!(ranges, |r| mkt!(Board.proj_key_text(Board.drawn(proj_days, r)), 11).map_ok(|t| { r, t }))?,
 		proj_check: List.map_try!(Board.check_key_text(proj.check), |l| mkt!(l, 11))?,
 		ev_tile_sub: mkt!(ev_tile.sub, 11)?,
 		zero_note: mk!(Board.zero_text, 11)?,
