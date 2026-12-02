@@ -208,6 +208,8 @@
       "additionalKeys": false,
       "required": [
         "weeks",
+        "ran",
+        "problem",
         "horizons"
       ],
       "properties": {
@@ -233,7 +235,12 @@
               "fatigue_max",
               "form_mae",
               "form_bias",
-              "form_max"
+              "form_max",
+              "fitness_unchanged_mae",
+              "fatigue_unchanged_mae",
+              "form_unchanged_mae",
+              "load_sources",
+              "last_base"
             ],
             "properties": {
               "days_out": {
@@ -271,9 +278,60 @@
               },
               "form_max": {
                 "type": "number"
+              },
+              "fitness_unchanged_mae": {
+                "type": "number",
+                "description": "The mean error size of the forecast that changes nothing: the baseline day's recorded fitness held to the day checked. A forecast is no better than no change when its own fitness_mae is not below this."
+              },
+              "fatigue_unchanged_mae": {
+                "type": "number"
+              },
+              "form_unchanged_mae": {
+                "type": "number"
+              },
+              "last_base": {
+                "type": "string",
+                "description": "The Sunday the newest checked week ends on (YYYY-MM-DD), empty when no week was checked. The weeks count back from the last recorded day, so on a database not analyzed lately they are old weeks."
+              },
+              "load_sources": {
+                "type": "object",
+                "description": "The projected days of the checked weeks counted by where their loads came from, as the projection's own load_sources counts them. Mostly habit days means the check measures the recent-average fill far more than the plan's estimates or targets.",
+                "additionalKeys": false,
+                "required": [
+                  "target",
+                  "estimate",
+                  "habit",
+                  "rest",
+                  "none"
+                ],
+                "properties": {
+                  "target": {
+                    "type": "integer"
+                  },
+                  "estimate": {
+                    "type": "integer"
+                  },
+                  "habit": {
+                    "type": "integer"
+                  },
+                  "rest": {
+                    "type": "integer"
+                  },
+                  "none": {
+                    "type": "integer"
+                  }
+                }
               }
             }
           }
+        },
+        "ran": {
+          "type": "boolean",
+          "description": "Whether the check ran. False when a stored row it reads could not be read; the projection itself is unaffected, and every distance is known: false."
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why the check could not run, in plain words; empty when it ran."
         }
       }
     }

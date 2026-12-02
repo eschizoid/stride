@@ -1589,18 +1589,41 @@ Plan :: [].{
 		})
 	}
 
-	# the fill of the recorded plan at the baseline day, by the settings
-	# ADR 0022 records
+	# The fill of the recorded plan at the baseline day, by the settings
+	# ADR 0022 records: the estimate's sessions as fill_at windows them,
+	# and the habit as SQLite's AVG over the habit's window, the mean the
+	# recorded days' own arithmetic gives. The forecast check's pure mean
+	# over the same rows can differ from it in the last digit.
 	projection_history! : Str, I64 => Try(Metrics.Fill, _)
 	projection_history! = |path, base_days| {
 		set = Metrics.estimate_settings
-		h = history_since!(path, base_days - Metrics.history_days(set) + 1)?
-		Ok(Metrics.fill_at(h.hist, h.days, base_days, set))
+		h = history_since!(path, base_days - set.window_days + 1)?
+		habit_rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n, CAST(COALESCE(AVG(COALESCE(tss, 0)), 0) AS REAL) AS mean FROM daily_load WHERE day >= :habit_from AND day <= :base_day",
+			bindings: [{ name: ":habit_from", value: String(Metrics.days_to_date_str(base_days - set.habit_days + 1)) }, { name: ":base_day", value: String(Metrics.days_to_date_str(base_days)) }],
+			rows: |cols| |stmt| {
+				n = Sql.i64("n")(cols)(stmt)?
+				mean = Sql.f64("mean")(cols)(stmt)?
+				Ok({ n, mean })
+			},
+		})?
+		habit =
+			match List.first(habit_rows) {
+				Ok(r) if r.n > 0 => Habit(r.mean)
+				_ => NoHabit
+			}
+		match Metrics.fill_at(h.hist, [], base_days, set) {
+			FromHistory(f) => Ok(FromHistory({ ..f, habit }))
+			AsWritten => Ok(AsWritten)
+		}
 	}
 
 	# Every planned session, open, done or skipped, with the day it was
 	# written: created_at is an ISO timestamp, or on older rows a count of
-	# seconds since 1970; anything else reads as no day.
+	# seconds since 1970; anything else reads as no day. The target counts
+	# are CAST to INTEGER, which reads text, bytes or a fraction stored in
+	# them as a number, so one malformed old row cannot stop the check.
 	plan_rows! : Str => Try(List(Metrics.PlanRow), _)
 	plan_rows! = |path| {
 		rows = Sql.query_many!({
@@ -1610,7 +1633,7 @@ Plan :: [].{
 				\\                          WHEN CAST(created_at AS TEXT) GLOB '[0-9]*' AND NOT CAST(created_at AS TEXT) GLOB '*[^0-9]*' THEN date(CAST(created_at AS INTEGER), 'unixepoch')
 				\\                          ELSE '' END AS TEXT), '') AS created_day,
 				\\       COALESCE(CAST(target_date AS TEXT), '') AS target_date,
-				\\       COALESCE(target_reps, 0) AS treps, COALESCE(target_dur_s, 0) AS tdur,
+				\\       CAST(COALESCE(target_reps, 0) AS INTEGER) AS treps, CAST(COALESCE(target_dur_s, 0) AS INTEGER) AS tdur,
 				\\       CAST(COALESCE(target_watts, 0) AS REAL) AS twatts,
 				\\       COALESCE(CAST(target_literal AS TEXT), '') AS tlit,
 				\\       COALESCE(CAST(session_type AS TEXT), '') AS kind,
@@ -1660,14 +1683,26 @@ Plan :: [].{
 		Ok(Metrics.forecast_check({ days: h.days, hist: h.hist, plan, inp, settings: set }, last))
 	}
 
+	# The forecast check, or why it could not run: a stored row it cannot
+	# read ends the check, never the command that reports it, so a forecast
+	# is never lost to its own check.
+	forecast_check_soft! : Str, I64, Metrics.ProjectionInputs => Metrics.ForecastCheck
+	forecast_check_soft! = |path, last, inp|
+		match forecast_check!(path, last, inp) {
+			Ok(c) => c
+			Err(e) => Metrics.check_failed("a stored planned session or recorded day could not be read (${Str.inspect(e)})")
+		}
+
 	# the forecast check from the last recorded day, with targets priced
-	# against today's inputs, the check `project` reports
-	forecast_check_today! : Str => Try(Metrics.ForecastCheck, _)
-	forecast_check_today! = |path| {
-		base = projection_base!(path, Db.local_today_days!(path))?
-		inp = projection_inputs!(path)?
-		forecast_check!(path, (Metrics.date_str_to_days(base.day)).ok_or(0), inp)
-	}
+	# against today's inputs, the check `project` reports; the inputs
+	# failing is a check that could not run, as a row failing is
+	forecast_check_today! : Str => Metrics.ForecastCheck
+	forecast_check_today! = |path|
+		match (projection_base!(path, Db.local_today_days!(path)), projection_inputs!(path)) {
+			(Ok(base), Ok(inp)) => forecast_check_soft!(path, (Metrics.date_str_to_days(base.day)).ok_or(0), inp)
+			(Err(e), _) => Metrics.check_failed("the last recorded day could not be read (${Str.inspect(e)})")
+			(_, Err(e)) => Metrics.check_failed("the heart-rate zones or thresholds could not be read (${Str.inspect(e)})")
+		}
 
 	events! : {} => Try({}, _)
 	events! = |{}| {
@@ -1763,7 +1798,7 @@ Plan :: [].{
 								}
 							}
 							proj = Metrics.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, horizon, source.sessions, inp, source.fill)
-							check = forecast_check!(path, base_days, inp)?
+							check = forecast_check_soft!(path, base_days, inp)
 							Output.out!(
 								{
 									target_date: date_str,

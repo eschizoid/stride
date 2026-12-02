@@ -1276,8 +1276,10 @@ Metrics :: [].{
 	## the settings the plan is filled by
 	CheckSource : { days : List(RecordedDay), hist : List(HistoryRow), plan : List(PlanRow), inp : ProjectionInputs, settings : EstimateSettings }
 
-	## one forecast and what was recorded on the day it was made for
-	Checked : { base : I64, forecast : { ctl : F64, atl : F64, tsb : F64 }, recorded : { ctl : F64, atl : F64, tsb : F64 } }
+	## one forecast, the state recorded on its baseline day, what was
+	## recorded on the day it was made for, and where the loads of its
+	## projected days came from
+	Checked : { base : I64, start : { ctl : F64, atl : F64, tsb : F64 }, forecast : { ctl : F64, atl : F64, tsb : F64 }, recorded : { ctl : F64, atl : F64, tsb : F64 }, sources : Load.Mix }
 
 	## The forecast each baseline day would have made for the day
 	## `days_out` after it, beside what the record holds for that day. The
@@ -1292,7 +1294,7 @@ Metrics :: [].{
 				match (List.find_first(src.days, |x| x.d == b), List.find_first(src.days, |x| x.d == b + days_out)) {
 					(Ok(at), Ok(then)) => {
 						p = project_plan({ ctl: at.ctl, atl: at.atl }, b, b + days_out, plan_at(src.plan, b), src.inp, fill_at(src.hist, src.days, b, src.settings))
-						Ok({ base: b, forecast: { ctl: p.ctl, atl: p.atl, tsb: p.tsb }, recorded: { ctl: then.ctl, atl: then.atl, tsb: then.tsb } })
+						Ok({ base: b, start: { ctl: at.ctl, atl: at.atl, tsb: at.tsb }, forecast: { ctl: p.ctl, atl: p.atl, tsb: p.tsb }, recorded: { ctl: then.ctl, atl: then.atl, tsb: then.tsb }, sources: p.sources })
 					}
 					_ => Err(NotRecorded)
 				},
@@ -1324,12 +1326,19 @@ Metrics :: [].{
 		Iter.fold((0.U64..<weeks).iter(), List.with_capacity(weeks), |acc, i| List.append(acc, sunday - 7 * (weeks - 1 - i).to_i64_wrap()))
 	}
 
-	## one distance ahead of a forecast check: how many weeks the record
-	## could check, whether that is every week the check reads, and the
-	## errors of fitness, fatigue and form, 0.0 when it is not
-	CheckRow : { days_out : I64, weeks_checked : U64, known : Bool, fitness_mae : F64, fitness_bias : F64, fitness_max : F64, fatigue_mae : F64, fatigue_bias : F64, fatigue_max : F64, form_mae : F64, form_bias : F64, form_max : F64 }
+	## One distance ahead of a forecast check: how many weeks the record
+	## could check, whether that is every week the check reads, the errors
+	## of fitness, fatigue and form, and the mean error size of the state
+	## the baseline day recorded, held unchanged, as the forecast that
+	## changes nothing; every error 0.0 when the distance is not known. The
+	## sources count the projected days of the weeks it could check by
+	## where their loads came from, and the last baseline is the day the
+	## newest of those weeks ends, "" for none.
+	CheckRow : { days_out : I64, weeks_checked : U64, known : Bool, fitness_mae : F64, fitness_bias : F64, fitness_max : F64, fatigue_mae : F64, fatigue_bias : F64, fatigue_max : F64, form_mae : F64, form_bias : F64, form_max : F64, fitness_unchanged_mae : F64, fatigue_unchanged_mae : F64, form_unchanged_mae : F64, load_sources : Load.Mix, last_base : Str }
 
-	ForecastCheck : { weeks : U64, horizons : List(CheckRow) }
+	## the check at every distance, and whether it ran: a check whose
+	## stored rows could not be read says why in `problem`, "" when it ran
+	ForecastCheck : { weeks : U64, ran : Bool, problem : Str, horizons : List(CheckRow) }
 
 	## The forecast check at each of check_days_out over the last
 	## check_weeks weeks before `last`, the last recorded day. A distance
@@ -1346,14 +1355,19 @@ Metrics :: [].{
 			fit = e(|c| c.forecast.ctl - c.recorded.ctl)
 			fat = e(|c| c.forecast.atl - c.recorded.atl)
 			frm = e(|c| c.forecast.tsb - c.recorded.tsb)
-			{ days_out, weeks_checked: n, known, fitness_mae: fit.mae, fitness_bias: fit.bias, fitness_max: fit.max, fatigue_mae: fat.mae, fatigue_bias: fat.bias, fatigue_max: fat.max, form_mae: frm.mae, form_bias: frm.bias, form_max: frm.max }
+			still = |f| (e(f)).mae
+			{ days_out, weeks_checked: n, known, fitness_mae: fit.mae, fitness_bias: fit.bias, fitness_max: fit.max, fatigue_mae: fat.mae, fatigue_bias: fat.bias, fatigue_max: fat.max, form_mae: frm.mae, form_bias: frm.bias, form_max: frm.max, fitness_unchanged_mae: still(|c| c.start.ctl - c.recorded.ctl), fatigue_unchanged_mae: still(|c| c.start.atl - c.recorded.atl), form_unchanged_mae: still(|c| c.start.tsb - c.recorded.tsb), load_sources: mix_sum(List.map(got, |c| c.sources)), last_base: List.last(got).map_ok(|c| days_to_date_str(c.base)) ?? "" }
 		}
-		{ weeks: check_weeks, horizons: List.map(check_days_out, row) }
+		{ weeks: check_weeks, ran: Bool.True, problem: "", horizons: List.map(check_days_out, row) }
 	}
 
-	## a forecast check that could check no week at any distance
-	check_unknown : ForecastCheck
-	check_unknown = { weeks: check_weeks, horizons: List.map(check_days_out, |days_out| { days_out, weeks_checked: 0, known: Bool.False, fitness_mae: 0.0, fitness_bias: 0.0, fitness_max: 0.0, fatigue_mae: 0.0, fatigue_bias: 0.0, fatigue_max: 0.0, form_mae: 0.0, form_bias: 0.0, form_max: 0.0 }) }
+	## a forecast check that could not run, and why
+	check_failed : Str -> ForecastCheck
+	check_failed = |problem| { weeks: check_weeks, ran: Bool.False, problem, horizons: List.map(check_days_out, |days_out| { days_out, weeks_checked: 0, known: Bool.False, fitness_mae: 0.0, fitness_bias: 0.0, fitness_max: 0.0, fatigue_mae: 0.0, fatigue_bias: 0.0, fatigue_max: 0.0, form_mae: 0.0, form_bias: 0.0, form_max: 0.0, fitness_unchanged_mae: 0.0, fatigue_unchanged_mae: 0.0, form_unchanged_mae: 0.0, load_sources: mix_sum([]), last_base: "" }) }
+
+	## day counts by source, added
+	mix_sum : List(Load.Mix) -> Load.Mix
+	mix_sum = |ms| List.fold(ms, { target: 0, estimate: 0, habit: 0, rest: 0, none: 0 }, |a, m| { target: a.target + m.target, estimate: a.estimate + m.estimate, habit: a.habit + m.habit, rest: a.rest + m.rest, none: a.none + m.none })
 
 	## the earliest day a forecast check reads history from: the estimate's
 	## or the habit's window, whichever is longer, before the oldest
@@ -7275,4 +7289,36 @@ expect {
 	last = proj_base
 	oldest = List.fold(Metrics.check_bases(last, 28, 8), last, |m, b| if (b < m) b else m)
 	Metrics.check_history_from(last, Metrics.estimate_settings) == oldest - 89
+}
+
+# against a steady record the forecast that changes nothing has no error,
+# while a rest session written early for the day after the newest
+# fortnight's baseline pulls the two fortnights that cover it below the
+# record; the check counts that rest day once per fortnight that projected
+# it and names the newest baseline
+expect {
+	long = bt_record(proj_base - 119, bt_loads(120, 60.0))
+	bases = Metrics.check_bases(proj_base, 14, 8)
+	newest = (List.last(bases)) ?? 0
+	rest = [bt_row(1, On(proj_base - 100), newest + 1 - proj_base, "rest", "")]
+	fc = Metrics.forecast_check(bt_source(long, rest), proj_base)
+	match List.find_first(fc.horizons, |h| h.days_out == 14) {
+		Ok(h) =>
+			fc.ran
+				and h.known
+				and h.fitness_unchanged_mae.abs() < 0.000001
+				and h.form_unchanged_mae.abs() < 0.000001
+				and h.fitness_mae > 0.1
+				and h.fitness_bias < 0.0
+				and h.load_sources.rest == 2
+				and h.load_sources.habit == 8 * 14 - 2
+				and h.last_base == Metrics.days_to_date_str(newest)
+		Err(_) => Bool.False
+	}
+}
+
+# a check that could not run says why, knows no distance and names no week
+expect {
+	f = Metrics.check_failed("why")
+	!(f.ran) and f.problem == "why" and List.all(f.horizons, |h| !(h.known) and h.weeks_checked == 0 and h.last_base == "")
 }

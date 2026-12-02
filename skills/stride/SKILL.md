@@ -273,17 +273,23 @@ reason `--json` and still answers in JSON).
   `{date, target_literal, reason}`, reason `no_target`, `no_ftp`, `no_hr_zones` or
   `no_threshold_pace`. Compare tapers by calling once per candidate. Stride never
   solves for the plan that reaches a TSB; that is your call.
-  `forecast_check` is `{weeks, horizons}`: how close this forecast of the recorded plan
-  has been. For each of the last `weeks` (8) weeks stride rebuilt what it knew at the end of
-  that week's Sunday (the recorded days, the sessions, and the plan as it then stood,
-  done and skipped sessions included) and projected it the same way. Each entry of
-  `horizons` is
-  `{days_out, weeks_checked, known, fitness_mae, fitness_bias, fitness_max, fatigue_mae, fatigue_bias, fatigue_max, form_mae, form_bias, form_max}`
+  `forecast_check` is `{weeks, ran, problem, horizons}`: how close this forecast of the
+  recorded plan has been. For each of the last `weeks` (8) weeks, counted back from the
+  last recorded day, stride rebuilt what it knew at the end of that week's Sunday (the
+  recorded days, the sessions, and the plan as it then stood, done and skipped sessions
+  included) and projected it the same way. Each entry of `horizons` is
+  `{days_out, weeks_checked, known, fitness_mae, fitness_bias, fitness_max, fatigue_mae, fatigue_bias, fatigue_max, form_mae, form_bias, form_max, fitness_unchanged_mae, fatigue_unchanged_mae, form_unchanged_mae, load_sources, last_base}`
   for 7, 14 and 28 days out, errors as forecast minus recorded (`_mae` the mean size,
-  `_bias` the mean, `_max` the largest). `known: false` means too little history to
-  check every week at that distance, and its errors are 0, not a measurement. Read a
-  forecast's numbers with that error beside them; `stride doctor` carries the same
-  `forecast_check`.
+  `_bias` the mean, `_max` the largest of the 8, not a bound on the next).
+  `_unchanged_mae` is the error of holding the baseline day's value unchanged: when
+  `fitness_mae` is not below `fitness_unchanged_mae`, the forecast did no better than
+  assuming no change. `load_sources` counts the checked days by source; mostly `habit`
+  means the check measured the recent-average fill, not the plan's estimates.
+  `last_base` is the newest checked week's Sunday, old on a stale database.
+  `known: false` means too little history at that distance, and its errors are 0;
+  `ran: false` means the check could not read its rows and `problem` says why, while
+  the projection itself stands. Read a forecast's numbers with that error beside them;
+  `stride doctor` carries the same `forecast_check`.
 
 ## Threshold tests
 

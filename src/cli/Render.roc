@@ -1695,30 +1695,35 @@ Render :: [].{
 	}
 
 	## the forecast check in the one line every surface prints (core
-	## Load.check_text), for Load.check_line_days ahead
+	## Load.check_text), for Load.check_line_days ahead, or why it could
+	## not run
 	check_line : Metrics.ForecastCheck -> Str
-	check_line = |fc| {
-		row = List.find_first(fc.horizons, |h| h.days_out == Load.check_line_days)
-		match row {
-			Ok(h) => Load.check_text({ known: h.known, weeks: fc.weeks, days_out: h.days_out, max: h.fitness_max })
-			Err(_) => Load.check_text({ known: Bool.False, weeks: fc.weeks, days_out: Load.check_line_days, max: 0.0 })
+	check_line = |fc|
+		if !(fc.ran) {
+			"the forecast could not be checked: ${fc.problem}"
+		} else {
+			match List.find_first(fc.horizons, |h| h.days_out == Load.check_line_days) {
+				Ok(h) => Load.check_text({ known: h.known, weeks: fc.weeks, through: h.last_base, days_out: h.days_out, mae: h.fitness_mae, unchanged: h.fitness_unchanged_mae })
+				Err(_) => Load.check_text({ known: Bool.False, weeks: fc.weeks, through: "", days_out: Load.check_line_days, mae: 0.0, unchanged: 0.0 })
+			}
 		}
-	}
 
 	## the forecast check after `lead`: the shared line, then, when any
 	## distance could be checked, one row per distance with the fitness and
-	## form errors, each a forecast minus what was recorded (ADR 0022)
+	## form errors, each a forecast minus what was recorded, beside the
+	## error of no change, and the sources of the days the line's distance
+	## checked (ADR 0022)
 	check_lines : Str, Metrics.ForecastCheck -> Str
 	check_lines = |lead, fc| {
 		signed1 = |x| Fmt.tenths_signed((x * 10.0).round_to_i64_try().ok_or(0))
-		errs = |what, mae, max, bias| "${what} off by ${fmt1(mae)} on average, ${fmt1(max)} at most, mean ${signed1(bias)}"
+		errs = |what, mae, still, max, bias| "${what} off by ${fmt1(mae)} on average (${fmt1(still)} if it stayed put), ${fmt1(max)} at most, mean ${signed1(bias)}"
 		rows =
 			if List.any(fc.horizons, |h| h.known) {
 				Str.join_with(
 					List.map(
 						fc.horizons,
 						|h|
-							if (h.known) "${lead}  ${Load.ahead_text(h.days_out)}, forecast minus recorded: ${errs("fitness", h.fitness_mae, h.fitness_max, h.fitness_bias)}; ${errs("form", h.form_mae, h.form_max, h.form_bias)}"
+							if (h.known) "${lead}  ${Load.ahead_text(h.days_out)}, forecast minus recorded: ${errs("fitness", h.fitness_mae, h.fitness_unchanged_mae, h.fitness_max, h.fitness_bias)}; ${errs("form", h.form_mae, h.form_unchanged_mae, h.form_max, h.form_bias)}"
 							else "${lead}  ${Load.ahead_text(h.days_out)}: too little history yet",
 					),
 					"",
@@ -1726,7 +1731,12 @@ Render :: [].{
 			} else {
 				""
 			}
-		"${lead}${check_line(fc)}${rows}"
+		mix =
+			match List.find_first(fc.horizons, |h| h.days_out == Load.check_line_days and h.known) {
+				Ok(h) => "${lead}  days checked ${Load.ahead_text(h.days_out)}: ${Load.mix_text(h.load_sources)}"
+				Err(_) => ""
+			}
+		"${lead}${check_line(fc)}${rows}${mix}"
 	}
 
 	# the projected days counted by where their load came from, on a line of
@@ -3155,7 +3165,7 @@ expect {
 		Render.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: True, events: [{ id: 2, event_date: "2026-08-01", name: "Past Race", days_away: -29, ctl: 40.0, atl: 50.0, tsb: -10.0, planned_in_window: 0, sessions_projected: 0, unprojected: [], plan_end: no_end, load_sources: mix }] }),
 		# project_screen joins on arrival: recorded, hypothetical, and both notes
 		Render.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 30.0, atl: 20.0, tsb: 10.0, sessions_considered: 3, sessions_projected: 2, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_some }),
-		Render.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "hypothetical", ctl: 30.0, atl: 20.0, tsb: 10.0, sessions_considered: 1, sessions_projected: 1, unprojected: [{ date: "2026-09-20", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }, { date: "2026-09-21", target_literal: "", reason: "no_target" }], hypothetical: [{ date: "2026-09-15", target_kind: "power", target_literal: "3x12:00@230W", reps: 3, dur_s: 720, watts: 230.0 }], load_sources: mix, forecast_check: check_none }),
+		Render.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "hypothetical", ctl: 30.0, atl: 20.0, tsb: 10.0, sessions_considered: 1, sessions_projected: 1, unprojected: [{ date: "2026-09-20", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }, { date: "2026-09-21", target_literal: "", reason: "no_target" }], hypothetical: [{ date: "2026-09-15", target_kind: "power", target_literal: "3x12:00@230W", reps: 3, dur_s: 720, watts: 230.0 }], load_sources: mix, forecast_check: check_broken }),
 		Render.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: False, ftp_known: False, plan_source: "recorded", ctl: 0.0, atl: 0.0, tsb: 0.0, sessions_considered: 0, sessions_projected: 0, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_none }),
 		Render.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: False, plan_source: "recorded", ctl: 12.0, atl: 3.0, tsb: 9.0, sessions_considered: 2, sessions_projected: 0, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_none }),
 		Render.project_screen({ target_date: "2020-01-01", days_away: -2433, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 40.9, atl: 50.0, tsb: -9.1, sessions_considered: 0, sessions_projected: 0, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_none }),
@@ -3384,24 +3394,31 @@ expect Render.tick_line({ id: 7, status: "applied", view: 2, range: -1, trace_da
 expect Render.tick_line({ id: 8, status: "superseded", view: -1, range: -1, trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 8 superseded"
 expect Render.viz_head({ protocol: 1, published: "2026-11-26 19:45:05", staleness: 600, fstale: 90 }) == "window protocol 1, published 2026-11-26 19:45:05; a request expires after 600s, the focus after 90s"
 
-# forecast checks for the screens: one with nothing checked, and one whose
-# two nearer distances are checked and whose farthest is not
+# forecast checks for the screens: one with nothing checked, one whose two
+# nearer distances are checked and whose farthest is not, and one that
+# could not run
 check_row : I64, Bool, F64 -> Metrics.CheckRow
-check_row = |days_out, known, x| { days_out, weeks_checked: if (known) 8 else 3, known, fitness_mae: x, fitness_bias: x - 1.0, fitness_max: 2.0 * x, fatigue_mae: x, fatigue_bias: 0.0, fatigue_max: x, form_mae: x + 0.5, form_bias: -0.4, form_max: 3.0 * x }
+check_row = |days_out, known, x| { days_out, weeks_checked: if (known) 8 else 3, known, fitness_mae: x, fitness_bias: x - 1.0, fitness_max: 2.0 * x, fatigue_mae: x, fatigue_bias: 0.0, fatigue_max: x, form_mae: x + 0.5, form_bias: -0.4, form_max: 3.0 * x, fitness_unchanged_mae: x + 0.3, fatigue_unchanged_mae: x, form_unchanged_mae: x + 1.0, load_sources: { target: 1, estimate: 2, habit: 109, rest: 0, none: 0 }, last_base: if (known) "2026-11-08" else "" }
 
 check_none : Metrics.ForecastCheck
-check_none = { weeks: 8, horizons: [check_row(7, Bool.False, 0.0), check_row(14, Bool.False, 0.0), check_row(28, Bool.False, 0.0)] }
+check_none = { weeks: 8, ran: Bool.True, problem: "", horizons: [check_row(7, Bool.False, 0.0), check_row(14, Bool.False, 0.0), check_row(28, Bool.False, 0.0)] }
 
 check_some : Metrics.ForecastCheck
-check_some = { weeks: 8, horizons: [check_row(7, Bool.True, 0.6), check_row(14, Bool.True, 0.71), check_row(28, Bool.False, 0.0)] }
+check_some = { weeks: 8, ran: Bool.True, problem: "", horizons: [check_row(7, Bool.True, 0.6), check_row(14, Bool.True, 0.71), check_row(28, Bool.False, 0.0)] }
 
-# the forecast check reads as its shared line and then one row per
-# distance; with nothing checked it is the one line saying so
+check_broken : Metrics.ForecastCheck
+check_broken = Metrics.check_failed("a stored planned session or recorded day could not be read (UnexpectedType(String))")
+
+# the forecast check reads as its shared line, one row per distance with
+# the error of no change beside each, and the sources of the days the
+# line's distance checked; with nothing checked it is the one line saying
+# so, and a check that could not run says why and nothing more
 expect Render.check_lines("\n  ", check_none) == "\n  too little history yet to check the forecast at 2 weeks out"
 expect
 	Render.check_lines("\n  ", check_some)
-		== "\n  last 8 weeks: fitness forecast within 1.5 at 2 weeks out\n    1 week out, forecast minus recorded: fitness off by 0.6 on average, 1.2 at most, mean -0.4; form off by 1.1 on average, 1.8 at most, mean -0.4\n    2 weeks out, forecast minus recorded: fitness off by 0.7 on average, 1.4 at most, mean -0.3; form off by 1.2 on average, 2.1 at most, mean -0.4\n    4 weeks out: too little history yet"
-expect Render.check_line(check_some) == "last 8 weeks: fitness forecast within 1.5 at 2 weeks out" and Render.check_line({ weeks: 8, horizons: [] }) == "too little history yet to check the forecast at 2 weeks out"
+		== "\n  8 weeks to 11-08, 2 weeks out: fitness forecast off by 0.7 on average, 1.0 if fitness stayed put\n    1 week out, forecast minus recorded: fitness off by 0.6 on average (0.9 if it stayed put), 1.2 at most, mean -0.4; form off by 1.1 on average (1.6 if it stayed put), 1.8 at most, mean -0.4\n    2 weeks out, forecast minus recorded: fitness off by 0.7 on average (1.0 if it stayed put), 1.4 at most, mean -0.3; form off by 1.2 on average (1.7 if it stayed put), 2.1 at most, mean -0.4\n    4 weeks out: too little history yet\n    days checked 2 weeks out: 1 from a target, 2 estimated from your history, 109 from your recent training"
+expect Render.check_lines("\n  ", check_broken) == "\n  the forecast could not be checked: a stored planned session or recorded day could not be read (UnexpectedType(String))"
+expect Render.check_line(check_some) == "8 weeks to 11-08, 2 weeks out: fitness forecast off by 0.7 on average, 1.0 if fitness stayed put" and Render.check_line({ ..check_none, horizons: [] }) == "too little history yet to check the forecast at 2 weeks out"
 
 # a plan written without targets: the projection's days say they were
 # estimated from the athlete's history, and the untargeted sessions are not

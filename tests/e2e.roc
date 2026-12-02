@@ -417,7 +417,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1619)?
+	checks_ran_exactly!(1624)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8674,8 +8674,11 @@ b_forecast_check! = |ctx| {
 	rows = ".data.forecast_check.horizons | map(\"\\(.days_out):\\(.known):\\(.weeks_checked):\\(.fitness_max * 1000 | round)\") | join(\";\")"
 	check!("a steady record checks every distance over all 8 weeks with no error", strjq!(cctx, ["project", ahead], rows) == "7:true:8:0;14:true:8:0;28:true:8:0")?
 	ph = stride_human!(cctx.bin, cctx.home, ["project", ahead])
-	check!("...and project prints the check, its line and one row per distance", Str.contains(ph, "\n  last 8 weeks: fitness forecast within 0.0 at 2 weeks out\n    1 week out, forecast minus recorded: fitness off by 0.0 on average, 0.0 at most, mean +0.0; form off by 0.0 on average, 0.0 at most, mean +0.0\n"))?
-	check!("...and doctor prints its line", Str.contains(stride_human!(cctx.bin, cctx.home, ["doctor"]), "\n  forecast check: last 8 weeks: fitness forecast within 0.0 at 2 weeks out\n"))?
+	through = Str.trim(strjq!(cctx, ["project", ahead], ".data.forecast_check.horizons[1].last_base | .[5:]"))
+	line = "8 weeks to ${through}, 2 weeks out: fitness forecast off by 0.0 on average, 0.0 if fitness stayed put"
+	check!("...the newest checked fortnight ends on a Sunday (got ${through})", Str.trim(strjq!(cctx, ["project", ahead], ".data.forecast_check.horizons[1].last_base | strptime(\"%Y-%m-%d\") | mktime | strftime(\"%a\")")) == "Sun")?
+	check!("...and project prints the check, its line, one row per distance with no change beside it, and the days checked", Str.contains(ph, "\n  ${line}\n    1 week out, forecast minus recorded: fitness off by 0.0 on average (0.0 if it stayed put), 0.0 at most, mean +0.0; form off by 0.0 on average (0.0 if it stayed put), 0.0 at most, mean +0.0\n") and Str.contains(ph, "\n    days checked 2 weeks out: 112 from your recent training"))?
+	check!("...and doctor prints its line", Str.contains(stride_human!(cctx.bin, cctx.home, ["doctor"]), "\n  forecast check: ${line}\n"))?
 	_ = sql!(cctx.db, "INSERT INTO planned_sessions (created_at,target_date,session_type,detail,rationale,status) VALUES ('2000-01-01T00:00:00Z', date('${today}', '-20 day'), 'rest', 'Off', 'recover', 'done');")
 	early = strjq!(cctx, ["project", ahead], ".data.forecast_check.horizons[1] | [.known, .fitness_max > 0.5, .fitness_bias < 0, .fitness_bias == -.fitness_mae] | map(tostring) | join(\",\")")
 	check!("a rest session written before the weeks it falls in pulls their forecasts below the record (got ${early})", early == "true,true,true,true")?
@@ -8684,6 +8687,20 @@ b_forecast_check! = |ctx| {
 	_ = sql!(cctx.db, "UPDATE planned_sessions SET created_at = '${today}T00:00:00Z';")
 	check!("...and written after those weeks it is not part of their plan", strjq!(cctx, ["project", ahead], rows) == "7:true:8:0;14:true:8:0;28:true:8:0")?
 	check!("the project payload conforms to its schema with a known check", validate_schema!(cctx, "project ${ahead}", "project") == "")?
+	# an old planned row whose target counts hold text, bytes or a fraction
+	# reads as numbers, so the check still runs and the forecast stands
+	bad! = |v| {
+		_ = sql!(cctx.db, "UPDATE planned_sessions SET target_reps = ${v}, target_dur_s = ${v};")
+		strjq!(cctx, ["project", ahead], "[.data.forecast_check.ran, (.data.forecast_check.horizons | map(.known) | all), (.data.series | length > 0)] | map(tostring) | join(\",\")")
+	}
+	bads = [bad!("'abc'"), bad!("X'01'"), bad!("1.5")]
+	check!("a malformed old planned row neither stops project nor its check (got ${Str.join_with(bads, " ")})", bads == ["true,true,true", "true,true,true", "true,true,true"])?
+	# a check that cannot run says why, and the forecast and the diagnosis
+	# carry on without it
+	_ = sql!(cctx.db, "INSERT OR REPLACE INTO config (key,value) VALUES ('hr_z1_max','120'),('hr_z2_max','1.6e2'),('hr_z3_max','160'),('hr_z4_max','175');")
+	check!("doctor says the check could not run and why, rather than too little history", Str.contains(stride_human!(cctx.bin, cctx.home, ["doctor"]), "\n  forecast check: the forecast could not be checked: the heart-rate zones or thresholds could not be read ("))?
+	check!("...and its payload says it did not run", strjq!(cctx, ["doctor"], "[.data.forecast_check.ran, (.data.forecast_check.problem | length > 0)] | map(tostring) | join(\",\")") == "false,true")?
+	check!("the doctor payload conforms to its schema with a check that did not run", validate_schema!(cctx, "doctor", "doctor") == "")?
 	_ = sh!("rm -rf '${h}'")
 	Ok({})
 }

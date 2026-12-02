@@ -354,13 +354,8 @@ ReportHealth :: [].{
 					}
 			}
 		# how close the projection's forecast has been (ADR 0022); a check
-		# that cannot be read reports no week checked rather than stopping
-		# the diagnosis
-		forecast_check =
-			match Plan.forecast_check_today!(path) {
-				Ok(c) => c
-				Err(_) => Metrics.check_unknown
-			}
+		# that cannot run says why rather than stopping the diagnosis
+		forecast_check = Plan.forecast_check_today!(path)
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
