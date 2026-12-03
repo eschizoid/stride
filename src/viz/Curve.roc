@@ -49,15 +49,7 @@ Curve :: [].{
 			s = story(model, measure)
 			g = s.g
 			dot_col = |now| if (now) Theme.ctl_c else Theme.ink_muted
-			rules = List.join(
-				List.map(
-					grid_vals(model.curve_family, model.units, g.lo, g.hi),
-					|v| {
-						x = c_xf(g, v)
-						List.join(List.map(rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(empty_boxes(model, g, measure), |b| x >= b.x0 and x <= b.x1)), |seg| Marks.grid_v(x, seg.a, seg.b)))
-					},
-				),
-			)
+			rules = List.join(List.map(rule_segments(model, measure, g), |seg| Marks.grid_v(seg.x, seg.a, seg.b)))
 			rows = List.join(
 				List.map(
 					s.pairs,
@@ -206,6 +198,23 @@ Curve :: [].{
 
 	# the change in pace in seconds per unit, negative when the window got
 	# faster; "" when the printed paces match
+	# the right edge of a row's right-hand value label
+	right_end : Str, [Metric, Imperial], Scene.Measure, CGeom, Pair -> F32
+	right_end = |curve, units, measure, g, p|
+		if (p.now > 0 and p.now >= p.prev) (c_x(g, p.now) + 16.0 + measure(v_text(curve, units, p.now), 16.0, Data))
+		else c_x(g, p.prev) + 14.0 + measure(v_text(curve, units, p.prev), 14.0, Data)
+
+	# The change column's right edge: past the farthest right-hand value
+	# label of any row that shows a change, by the gap and the widest
+	# change, so every row's change right-aligns in one column.
+	change_col_x : Ui.Model, Scene.Measure, CGeom, List(Pair) -> F32
+	change_col_x = |model, measure, g, ps| {
+		shows = List.keep_if(ps, |p| p.now > 0 and p.prev > 0)
+		far = List.fold(shows, 0.0, |acc, p| acc.max(right_end(model.curve_family, model.units, measure, g, p)))
+		wide = List.fold(shows, 0.0, |acc, p| acc.max(measure(change_text(model.curve_family, model.units, p.now, p.prev), 17.0, Data)))
+		far + 28.0 + wide
+	}
+
 	pace_delta : Str, [Metric, Imperial], I64, I64 -> Str
 	pace_delta = |curve, units, now, prev|
 		match Bus.curve_key(curve) {
@@ -257,6 +266,31 @@ Curve :: [].{
 					Ok({ x0: g.xl - 8.0, x1: g.xl + measure(empty_text(model.curve_family, model.curve_days, p), empty_size, Prose) + 8.0, y0: y - 14.0, y1: y + 14.0 })
 				},
 		)
+
+	# the scale's rules as drawn: each value's vertical rule, in the pieces
+	# left between the texts it would cross
+	rule_segments : Ui.Model, Scene.Measure, CGeom -> List({ x : F32, a : F32, b : F32 })
+	rule_segments = |model, measure, g| {
+		boxes = label_boxes(model, measure)
+		List.join(
+			List.map(
+				grid_vals(model.curve_family, model.units, g.lo, g.hi),
+				|v| {
+					x = c_xf(g, v)
+					List.map(rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(boxes, |b| x >= b.x0 and x <= b.x1)), |p| { x, a: p.a, b: p.b })
+				},
+			),
+		)
+	}
+
+	# Every placed text's box, a little wider and taller than its ink, taken
+	# top to bottom: a scale's rule stops short of each it would cross, so no
+	# value, change or sentence on a row sits on a rule.
+	label_boxes : Ui.Model, Scene.Measure -> List(EmptyBox)
+	label_boxes = |model, measure| {
+		boxes = List.map(scene(model, measure), |p| { x0: p.box.x - 4.0, x1: p.box.x + p.box.w + 4.0, y0: p.box.y - 3.0, y1: p.box.y + p.box.h + 3.0 })
+		List.sort_with(boxes, |a, b| if (a.y0 < b.y0) Before else if (a.y0 > b.y0) After else Same)
+	}
 
 	# a vertical rule from top to bot as the pieces left between the boxes
 	# it must not cross, the boxes taken top to bottom
@@ -529,6 +563,7 @@ Curve :: [].{
 			|v| fix(Scene.data(axis_text(curve, units, F32.round_to_i64_try(v) ?? 0), 11.0, Theme.ink_faint), c_xf(g, v), c_bot(g) + 36.0, Center),
 		)
 		any_prev = List.any(s.pairs, |p| p.prev > 0)
+		col = change_col_x(model, measure, g, s.pairs)
 		rows = List.join(
 			List.map(
 				s.pairs,
@@ -541,17 +576,15 @@ Curve :: [].{
 					now_lbl = if (p.now > 0) [fix(Scene.data(now_txt, 16.0, Theme.ctl_c), if (now_right) (c_x(g, p.now) + 16.0) else c_x(g, p.now) - 16.0, y - 8.0, if (now_right) Left else Right)] else []
 					prev_left = now_right and p.now > 0
 					prev_lbl = if (p.prev > 0) [fix(Scene.data(prev_txt, 14.0, Theme.ink_muted), if (prev_left) (c_x(g, p.prev) - 14.0) else c_x(g, p.prev) + 14.0, y - 7.0, if (prev_left) Right else Left)] else []
-					# the row's change sits just past its right-hand value
-					right_end =
-						if (p.now > 0 and now_right) (c_x(g, p.now) + 16.0 + measure(now_txt, 16.0, Data))
-						else c_x(g, p.prev) + 14.0 + measure(prev_txt, 14.0, Data)
-					end_x = right_end + 28.0
+					# a row's sentence sits just past its right-hand value; its change
+					# right-aligned in the one column every row's change shares
+					end_x = right_end(curve, units, measure, g, p) + 28.0
 					tail =
 						if (p.now <= 0 and p.prev <= 0) [fix(Scene.prose(empty_text(curve, model.curve_days, p), empty_size, Theme.ink_faint), g.xl, y - 8.0, Left)]
 						else if (p.now <= 0) [fix(Scene.prose(gone_text(model.curve_days), 15.0, Theme.ink_faint), end_x, y - 8.0, Left)]
 						else if (p.prev <= 0 and any_prev) [fix(Scene.prose(new_text, 15.0, Theme.ink_faint), end_x, y - 8.0, Left)]
 						else if (p.prev <= 0) []
-						else [fix(Scene.data(change_text(curve, units, p.now, p.prev), 17.0, change_col(curve, units, p.now, p.prev)), end_x, y - 9.0, Left)]
+						else [fix(Scene.data(change_text(curve, units, p.now, p.prev), 17.0, change_col(curve, units, p.now, p.prev)), col, y - 9.0, Right)]
 					List.join([name, now_lbl, prev_lbl, tail])
 				},
 			),

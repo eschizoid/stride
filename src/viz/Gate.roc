@@ -2472,6 +2472,30 @@ expect {
 		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
 }
 
+# On the power view no text sits on a rule: in both faces, every rule
+# piece the scale draws keeps clear of every placed text's box; and every
+# row's change right-aligns in one column, past every row's right-hand
+# value label.
+expect {
+	models = List.keep_if(List.join([Gate.curve_models, Gate.long_models, Gate.story_models]), |f| Curve.has_records(f.model))
+	ok = |measure|
+		List.all(
+			models,
+			|f| {
+				g = (Curve.story(f.model, measure)).g
+				placed = Curve.scene(f.model, measure)
+				clear = List.all(Curve.rule_segments(f.model, measure, g), |r| List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
+				changes = List.keep_if(placed, |p| p.item.size == 17.0)
+				ps = (Curve.story(f.model, measure)).pairs
+				col = Curve.change_col_x(f.model, measure, g, ps)
+				one_col = List.all(changes, |p| (p.box.x + p.box.w - col).abs() < 0.6)
+				past = List.all(ps, |pr| pr.now <= 0 or pr.prev <= 0 or Curve.right_end(f.model.curve_family, f.model.units, measure, g, pr) + 28.0 <= col - List.fold(changes, 0.0, |a, p| a.max(p.box.w)) + 0.6)
+				clear and one_col and past
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
