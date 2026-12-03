@@ -132,11 +132,14 @@ Ui :: [].{
 		ghost_day : Str,
 		# the trace camera: zoom >= 1 windows [pan, pan + 1/zoom] of the session
 		trace_zoom : F32,
-		# the first row drawn in the lifts list, in the lifts view's session card
-		# and in the plan's week ladder (Scroll)
+		# the first row drawn in the lifts list and in the lifts view's session
+		# card (Scroll)
 		lifts_off : U64,
 		last_off : U64,
-		week_off : U64,
+		# the plan ladder's offset in pixels (Scroll.px_step): its rows wrap to
+		# different heights, so it moves by pixels where the lifts list moves by
+		# rows
+		week_off : F32,
 		trace_pan : F32,
 		# the sessions whose samples are in memory, by picker index: the load
 		# caches the newest and a picker re-read empties it; a switch or ghost

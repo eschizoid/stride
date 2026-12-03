@@ -498,7 +498,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		trace_zoom: 1.0,
 		lifts_off: 0,
 		last_off: 0,
-		week_off: 0,
+		week_off: 0.0,
 		week_cursor: "",
 		trace_pan: 0.0,
 		trace_cache: loaded.tcache,
@@ -2613,21 +2613,22 @@ update! = |model0, program_input, io| {
 				else { back: model.cursor, ahead: model.cursor_ahead }
 			}
 		cursor = walked.back
-		# a wheel notch or an up/down arrow scrolls the lifts list or the plan's
-		# week ladder one row, clamped to the list's ends (Scroll). On the lifts
-		# view a wheel over a session card that has lines to scroll moves the
-		# card instead (Strength.wheels_card); anywhere else it moves the list.
-		# A resize or reload that shortens a list pulls its offset back in
+		# a wheel notch or an up/down arrow scrolls the lifts list one row and
+		# the plan's week ladder one lift row's height of pixels, or to the next
+		# row's top for a key, each clamped to the list's ends (Scroll). On the
+		# lifts view a wheel over a session card that has lines to scroll moves
+		# the card instead (Strength.wheels_card); anywhere else it moves the
+		# list. A resize or reload that shortens a list pulls its offset back in
 		notch = Mouse.wheel_delta(d.mouse)
-		wheel_by = if (notch.y < -0.1) 1 else if (notch.y > 0.1) (-1) else 0
+		wheel_by = Scroll.notch(notch.y)
 		scroll_by = if (wheel_by != 0) wheel_by else if (d.key_pressed(KeyDown)) 1 else if (d.key_pressed(KeyUp)) (-1) else 0
 		on_card = model.view == 9 and wheel_by != 0 and Strength.wheels_card({ ..model, win }, m0.x, m0.y)
 		lifts_last = Strength.lifts_last(model)
 		last_last = Strength.last_last(model)
-		week_last = Plan.week_last(model)
+		lad = Plan.ladder(model)
 		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(model.lifts_off, scroll_by, lifts_last) else model.lifts_off.min(lifts_last)
 		last_off2 = if (on_card) Scroll.step(model.last_off, wheel_by, last_last) else model.last_off.min(last_last)
-		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.step(model.week_off, scroll_by, week_last) else model.week_off.min(week_last)
+		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
 		# a click on a week's bar in either weeks mode picks it for both
 		week_cursor2 = if (Weeks.is_week(model.view) and Mouse.button_pressed(d.mouse, Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
 		m = m0

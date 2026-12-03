@@ -196,6 +196,10 @@ Theme :: [].{
 	gauge_h = 6
 	scroll_w : F32
 	scroll_w = 3
+	# how far a wheel notch moves a list kept in pixels: a lift row's height,
+	# the step the lifts list moves a row at a time
+	scroll_step : F32
+	scroll_step = 26
 	# a bar's gradient bands at most, the count every tall bar shares
 	bar_bands : U64
 	bar_bands = 12

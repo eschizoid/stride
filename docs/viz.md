@@ -160,28 +160,34 @@ it (config `timezone`, then `utc_offset_minutes`, then UTC), not the machine
 clock, so the window and `stride week` name the same Monday wherever the
 machine is set.
 
-The ladder carries the weather beside the plan (ADR 0023). Each day from
-today on shows its forecast to the right of its first session, in a column
-of its own left of the status: an icon for the sky, the high and low, the
-chance of rain and the wind, in the athlete's `units` (degrees Fahrenheit
-and mph under imperial, degrees Celsius and km/h under metric), for
-example `44° / 36°  80% rain  12 mph`. Today's card carries the same
-column on its head line. Past days of the week stay blank: a forecast for
-a day gone by is not what happened. A day the forecast does not cover says
-why in words: `no weather place set`, `no forecast fetched yet`, `could
-not fetch the forecast` (a place is set and no fetch has succeeded),
-`before the forecast starts`, `beyond the forecast`, `no forecast stored
-for this day`, `forecast is for another place` (fetched for other
-coordinates or another timezone than config names now); and when the
-forecast view or the clock does not answer, as on a database no engine has
-migrated, each day says it could not read the forecast and names `stride
-sync`. The focus row's `weather` names what today's column says while the
-plan view shows it. Under the ladder,
-whenever a forecast's values show, `Weather data by Open-Meteo.com` credits
-the data as its licence asks, followed by `forecast from MM-DD HH:MM` once
-the stored forecast is more than a day old. The window reads the forecast
-from the `weather_forecast` view alone and never fetches it: `stride sync`
-and `stride weather` do. The icons are Lucide's (ISC licence, its notice
+The ladder carries the weather beside the plan (ADR 0023). Each row is
+the day, the type chip, the session's prescription taking all the width
+there is, a weather block of fixed width, and the status at the right
+margin. From today on, each day's first row carries its forecast in that
+block: an icon for the sky, the high and low on the first line, and the
+chance of rain and the wind, smaller and fainter, on the second, in the
+athlete's `units` (degrees Fahrenheit and mph under imperial, degrees
+Celsius and km/h under metric), for example `12° / 9°` over `20% rain ·
+15 km/h`. Today's card carries the same block at its right, with the
+fetch time under it once the stored forecast is more than a day old.
+Rows are top-aligned to their first line. A day gone by has no block, so
+its words run to the status column: a forecast for a day gone by is not
+what happened. A day the forecast does not cover says why in words, in
+the block's place: `no weather place set`, `no forecast fetched yet`,
+`could not fetch the forecast` (a place is set and no fetch has
+succeeded), `before the forecast starts`, `beyond the forecast`, `no
+forecast stored for this day`, `forecast is for another place` (fetched
+for other coordinates or another timezone than config names now); and
+when the forecast view or the clock does not answer, as on a database no
+engine has migrated, each day says it could not read the forecast and
+names `stride sync`. The focus row's `weather` names what today's block
+says while the plan view shows it. The window shows no credit line for
+the data. The window's font atlases carry printable ASCII alone, so the
+degree sign and the middle dot are drawn as marks in a space the text
+leaves for them, and the label gate fails any placed text holding a
+character outside that range. The window reads the forecast from the
+`weather_forecast` view alone and never fetches it: `stride sync` and
+`stride weather` do. The icons are Lucide's (ISC licence, its notice
 shipped as `ISC-Lucide.txt` beside the fonts' licences), one per group of
 WMO codes: clear (0) a sun, mainly clear and partly cloudy (1, 2) a sun
 behind a cloud, overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57),
@@ -191,6 +197,15 @@ white PNG under `img/weather/`, which every launcher seeds into
 `~/.stride/img/weather/`, and is tinted as it draws: the sun and the
 partly cloudy sky gold, drizzle and rain the fitness blue, a storm the
 alarm red, overcast the muted ink, fog the faint ink and snow the
+brightest. A code outside the table draws no icon; its numbers still show.
+
+The ladder fills the window's height, from under today's card down to
+the `more below` line over the load strip. Its rows wrap to different
+heights, so it scrolls in pixels: a wheel notch moves it a lift row's
+height, the step the lifts list moves a row at a time, and the up and
+down keys move it to the next or the previous row's top, clamped at both
+ends. The rows its edges cut draw clipped to the list, never over the
+card or the footer.
 brightest. A code outside the table draws no icon; its numbers still show.
 
 ## The heat view

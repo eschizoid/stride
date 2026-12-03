@@ -660,6 +660,22 @@ Marks :: [].{
 	dot : Pt, [Data, Mid, Big], Color.Rgba -> List(Shape)
 	dot = |c, size, color| disc(c, dot_r(size), color)
 
+	# The degree sign the window's font atlases lack: a small ring centred on
+	# c, its stroke a twelfth of the text size it sits in, the arc carried
+	# past its start so the ring closes.
+	degree : Pt, F32, Color.Rgba -> List(Shape)
+	degree = |c, size, color| {
+		r = size * 0.13
+		pts = List.map(
+			upto(15),
+			|i| {
+				a = 2.0 * pi * U64.to_f32(i) / 12.0
+				{ x: c.x + r * F32.cos(a), y: c.y + r * F32.sin(a) }
+			},
+		)
+		stroke(pts, (size / 12.0).max(1.0), color)
+	}
+
 	# a data point with no measured value under it: a ring on the panel
 	hollow : Pt, Color.Rgba -> List(Shape)
 	hollow = |c, color| List.concat(disc(c, Theme.dot_r, color), disc(c, Theme.dot_r - Theme.line_w, Theme.panel))
