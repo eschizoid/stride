@@ -172,7 +172,7 @@ expect "a capture of the plan view, its weather column over the stored forecast"
 await "focus on the plan view" "SELECT view FROM viz_focus WHERE view = 4"
 expect "focus on the plan view" "4"
 await "the plan's weather in focus" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
-expect "today's weather as the plan view draws it" "rain, 12° / 4°, 60% rain, 25 km/h"
+expect "today's weather as the plan view draws it" "rain, 12° / 4° C, 60% rain, 25 km/h"
 
 # the window on a database an older engine left (schema 54: no
 # units_evidence view) with a `stride` that cannot run, so nothing migrates
@@ -190,7 +190,7 @@ printf '#!/bin/sh\nexit 1\n' > "$stub/stride"; chmod +x "$stub/stride"
 q "DROP VIEW IF EXISTS units_evidence; INSERT OR REPLACE INTO config (key, value) VALUES ('units', 'imperial'); PRAGMA user_version = 54;"
 launch
 await "the plan's weather on an unmigrated database" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
-expect "today's weather on schema 54, in the configured units" "rain, 54° / 39°, 60% rain, 16 mph"
+expect "today's weather on schema 54, in the configured units" "rain, 54° / 39° F, 60% rain, 16 mph"
 [ "$(q "PRAGMA user_version")" = 54 ] || fail "the database migrated, so this run proved nothing about an unmigrated one"
 
 # a database whose forecast view does not answer: the column says so
