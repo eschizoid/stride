@@ -105,8 +105,8 @@ Map :: [].{
 
 	hint_text : U8 -> Str
 	hint_text = |v|
-		if (v == 12) "P  pause      click  session      drag  pan      wheel  zoom      0  home      TAB  form      S  screenshot      ESC quit"
-		else "click  session      drag  pan      wheel  zoom      0  home      TAB  form      R  reload      S  screenshot      ESC quit"
+		if (v == 12) "P pause   click session   drag pan   wheel zoom   0 home   TAB form   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   wheel zoom   0 home   TAB form   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
@@ -1242,7 +1242,7 @@ expect Map.mode_at(Map.chip_x(1) + 10.0, 70.0) == 11 and Map.mode_at(Map.chip_x(
 expect Map.clock_text(0.0) == "0:00 into each session" and Map.clock_text(3725.0) == "1:02 into each session" and Map.clock_text(599.0) == "0:09 into each session"
 
 # each mode titles itself, and only playback offers P
-expect Map.title_text(11) != Map.title_text(10) and Map.title_text(12) != Map.title_text(10) and Str.starts_with(Map.hint_text(12), "P  pause") and !(Str.contains(Map.hint_text(10), "P  pause"))
+expect Map.title_text(11) != Map.title_text(10) and Map.title_text(12) != Map.title_text(10) and Str.starts_with(Map.hint_text(12), "P pause") and !(Str.contains(Map.hint_text(10), "P pause"))
 
 # playback's title states the speed-up the clock runs at
 expect Str.contains(Map.title_text(12), "an hour in ${U64.to_str((F32.round_to_u64_try(3600.0 / Motion.speedup)) ?? 0)} seconds") and Str.contains(Map.title_text(12), "an hour in 30 seconds")

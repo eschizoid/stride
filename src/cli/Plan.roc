@@ -2067,32 +2067,12 @@ Plan :: [].{
 							bindings: [],
 							row: Sql.str("d"),
 						})?
-						# UTC ISO rather than the raw epoch it is stored as. Note this is the
-						# payload's only full timestamp and its only UTC value — every other date
-						# here is a bare local YYYY-MM-DD. Deliberately not claiming they all come
-						# from start_local: as_of is written by the day-walk from the clock, and
-						# target_date is typed by the user through `week add`.
-						#
-						# "" when sync has never run, which is itself the answer on a fresh install.
-						last_sync =
-							match Db.config_opt!(path, "last_sync_epoch")? {
-								NotFound => ""
-								Found(raw) =>
-									match Metrics.arg_i64(raw) {
-										# Negatives are rejected rather than formatted: arg_i64 accepts them, and
-										# epoch_to_iso's `% 86400` then yields "1970-01-01T00:00:0-1Z" — a confident fake
-										# timestamp, worse than saying nothing (pinned by an expect on epoch_to_iso).
-										# Clamping the stamp itself would assert "synced at the epoch"; unknown is the
-										# honest bucket.
-										Ok(e) => if (e >= 0) Metrics.epoch_to_iso(e) else ""
-										# A corrupt value is not a freshness signal, and a planning
-										# read should not die on a key it only wants for display.
-										# `sync` is the command that DOES fail on it
-										# (UnreadableConfig, Strava.roc) — that divergence is
-										# deliberate. `doctor` does not report it at all.
-										Err(_) => ""
-									}
-							}
+						# UTC ISO rather than the raw epoch it is stored as (Db.last_sync_iso!).
+						# This is the payload's only full timestamp and its only UTC value; every
+						# other date here is a bare local YYYY-MM-DD. as_of is written by the
+						# day-walk from the clock, and target_date is typed by the user through
+						# `week add`, so not every date comes from start_local.
+						last_sync = Db.last_sync_iso!(path)?
 						# the forecast beside the plan (ADR 0023): read from the database only,
 						# so `plan` stays offline
 						wx = OpenMeteo.block!(path)?

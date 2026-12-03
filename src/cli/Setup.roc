@@ -368,7 +368,7 @@ Setup :: [].{
 	list_step! : Str, Bool => Try([Listed, Stopped(I64)], _)
 	list_step! = |path, waits| {
 		token = Strava.get_valid_token!(path)?
-		match Strava.list_phase!(path, token, False, waits)? {
+		match Strava.list_phase!(path, token, "", False, waits)? {
 			Listed(_) => Ok(Listed)
 			DaySpent(_) => Ok(Stopped(Strava.resume_for!(path, FromDrain(DailyCapReached), True, Db.now_secs!({}))?))
 			Refused(r) => Ok(Stopped(Strava.resume_for!(path, r.stop, True, Db.now_secs!({}))?))
@@ -380,8 +380,9 @@ Setup :: [].{
 	sync_step! = |path, waits| {
 		token = Strava.get_valid_token!(path)?
 		# the activities step listed them, so the sync step only fetches: one list
-		# a setup
-		Strava.sync_run!(path, token, { all: False, relist: False }, settle!, waits)
+		# a setup. It is a sync like any other, so it runs only as the one sync
+		# on this database (Strava.one_sync!)
+		Strava.one_sync!(path, |claim| Strava.sync_run!(path, token, claim, { all: False, relist: False }, settle!, waits))
 	}
 
 	# ── the human walk ─────────────────────────────────────────────────
