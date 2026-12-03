@@ -2472,26 +2472,35 @@ expect {
 		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
 }
 
-# On the power view no text sits on a rule and no rule runs past the
-# scale: in both faces, every rule piece the scale draws keeps clear of
-# every placed text's box and ends within the rows' span; and every
-# row's change right-aligns in one column, past every row's right-hand
-# value label.
+# On the power view, in both faces at every size: every row's numbers sit
+# right-aligned in the columns every row shares, each centred on its row;
+# no text enters the track; every scale rule is one piece spanning the
+# rows; and every dot on the track, either window's, is the same size.
 expect {
 	models = List.keep_if(List.join([Gate.curve_models, Gate.long_models, Gate.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure|
 		List.all(
 			models,
 			|f| {
-				g = (Curve.story(f.model, measure)).g
+				s = Curve.story(f.model, measure)
+				g = s.g
+				c = s.cols
 				placed = Curve.scene(f.model, measure)
-				clear = List.all(Curve.rule_segments(f.model, g, placed), |r| r.a >= g.top - 30.01 and r.b <= Curve.c_bot(g) + 30.01 and List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
-				changes = List.keep_if(placed, |p| p.item.size == 17.0)
-				ps = (Curve.story(f.model, measure)).pairs
-				col = Curve.change_col_x(f.model, measure, g, ps)
-				one_col = List.all(changes, |p| (p.box.x + p.box.w - col).abs() < 0.6)
-				past = List.all(ps, |pr| pr.now <= 0 or pr.prev <= 0 or Curve.right_end(f.model.curve_family, f.model.units, measure, g, pr) + 28.0 <= col - List.fold(changes, 0.0, |a, p| a.max(p.box.w)) + 0.6)
-				clear and one_col and past
+				any_prev = List.any(s.pairs, |p| p.prev > 0)
+				at = |t, x, y| t == "" or List.any(placed, |q| q.item.text == t and (q.box.x + q.box.w - x).abs() < 0.6 and (q.box.y + q.box.h / 2.0 - y).abs() < 0.6)
+				cols = List.all(
+					s.pairs,
+					|p| {
+						y = Curve.c_y(g, p.i)
+						r = Curve.row_cells(f.model.curve_family, f.model.units, f.model.curve_days, any_prev, p)
+						at(r.now, c.now_x, y) and at(r.prev, c.prev_x, y) and at(r.change, c.chg_x, y) and at(r.sentence, c.chg_x, y)
+					},
+				)
+				t = Curve.track_box(g)
+				off_track = List.all(placed, |q| q.box.x + q.box.w <= t.x or q.box.x >= t.x + t.w or q.box.y + q.box.h <= t.y or q.box.y >= t.y + t.h)
+				rules = List.all(Curve.rules_of(f.model.curve_family, f.model.units, g), |r| (r.a - t.y).abs() < 0.01 and (r.b - (t.y + t.h)).abs() < 0.01)
+				dots = List.all(s.pairs, |p| List.all(Curve.row_dots(g, p), |d| d.r == Curve.track_r))
+				cols and off_track and rules and dots and g.xr > g.xl
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure)
