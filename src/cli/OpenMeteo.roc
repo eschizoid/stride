@@ -371,8 +371,6 @@ OpenMeteo :: [].{
 		stale : Bool,
 		matches_config : Bool,
 		last_error : Str,
-		attribution : Str,
-		attribution_url : Str,
 		days : List(BlockDay),
 	}
 
@@ -418,25 +416,10 @@ OpenMeteo :: [].{
 		conditions: if (d.code_known) Weather.conditions(d.weather_code) else "",
 	}
 
-	# Why a day (a day number) has no forecast: no place is set; a place is set
-	# and no fetch has succeeded; a fetch succeeded and its days are not stored
-	# (deleted, or a gap); the day falls before the stored forecast's first day
-	# (its days counted in a zone ahead of stride's today); or after its last.
+	# Why a day (a day number) has no forecast, by core.Weather's rule, which
+	# the window reads too.
 	absence : Bool, Status, I64 -> Str
-	absence = |place_known, st, day|
-		if !place_known {
-			"no_place"
-		} else if !(st.fetched_known) {
-			"not_fetched"
-		} else if st.days_stored == 0 {
-			"not_stored"
-		} else if day < st.first_day {
-			"before_forecast"
-		} else if day > st.last_day {
-			"beyond_horizon"
-		} else {
-			"not_stored"
-		}
+	absence = |place_known, st, day| Weather.absence({ place_known, fetched_known: st.fetched_known, days_stored: st.days_stored, first: st.first_day, last: st.last_day }, day)
 
 	# The block `plan` and `weather` publish: one row per date from `today`
 	# through the later of the last stored day and `last_session` (both day
@@ -471,8 +454,6 @@ OpenMeteo :: [].{
 			stale,
 			matches_config: st.matches_config,
 			last_error: st.last_error,
-			attribution: Weather.attribution,
-			attribution_url: Weather.attribution_url,
 			days,
 		}
 	}
@@ -827,8 +808,6 @@ OpenMeteo :: [].{
 		stale : Bool,
 		matches_config : Bool,
 		last_error : Str,
-		attribution : Str,
-		attribution_url : Str,
 		days : List(BlockDay),
 	}
 
@@ -856,8 +835,6 @@ OpenMeteo :: [].{
 			stale: b.stale,
 			matches_config: b.matches_config,
 			last_error: b.last_error,
-			attribution: b.attribution,
-			attribution_url: b.attribution_url,
 			days: b.days,
 		}
 		fetched_local = fetched_local!(path)?
@@ -878,7 +855,7 @@ OpenMeteo :: [].{
 
 	# ── `stride weather place <name>` ────────────────────────────────────
 
-	PlacePayload : { query : Str, matches : List(Match), picked : U64, place : Str, lat : F64, lon : F64, timezone : Str, attribution : Str }
+	PlacePayload : { query : Str, matches : List(Match), picked : U64, place : Str, lat : F64, lon : F64, timezone : Str }
 
 	# Ask the geocoding API for up to five matches and store the picked one
 	# (1-based). The coordinates are stored to two decimals.
@@ -919,7 +896,6 @@ OpenMeteo :: [].{
 							lat: (Metrics.arg_f64(lat_text)) ?? 0.0,
 							lon: (Metrics.arg_f64(lon_text)) ?? 0.0,
 							timezone: m.timezone,
-							attribution: Weather.place_attribution,
 						}),
 					)
 				}
@@ -1121,7 +1097,6 @@ expect {
 			}
 		)
 		and b.fetched_at == Metrics.epoch_to_iso(1000)
-		and b.attribution == "Weather data by Open-Meteo.com"
 }
 
 # one second past a day old the stored forecast is stale

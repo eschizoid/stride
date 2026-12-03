@@ -77,6 +77,153 @@ Scroll :: [].{
 		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", 10.0, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
 		List.concat(line(h.above, "above", at.top - 14.0), line(h.below, "below", at.bottom + 2.0))
 	}
+
+	# ── the pixel offset, for a list whose rows differ in height ───────────
+	# The lifts list's rows are near one height, so a row a notch reads as a
+	# steady glide; a list of tall wrapped rows stepped a row a notch jumps.
+	# Such a list keeps its offset in pixels instead and takes the lifts
+	# list's feel: a wheel notch (`notch`, as the lifts list reads one) moves
+	# it `Theme.scroll_step` pixels, a lift row's height, and an up or down
+	# key to the next or the previous row's top. The offset stays in [0,
+	# px_last]: how far the content outruns its room. The list draws every
+	# row its room shows, the rows its edges cut clipped there (clipped!).
+
+	# a wheel's vertical delta as rows, the way every list reads it: down a
+	# row for a notch toward the user, up a row for one away, none for less
+	# than a tenth of a notch
+	notch : F32 -> I64
+	notch = |wheel_y| if (wheel_y < -0.1) 1 else if (wheel_y > 0.1) (-1) else 0
+
+	# the content's total height
+	px_total : List(F32) -> F32
+	px_total = |heights| List.fold(heights, 0.0, |acc, h| acc + h)
+
+	# the furthest offset: how far the content outruns its room, 0 when it fits
+	px_last : List(F32), F32 -> F32
+	px_last = |heights, room| (px_total(heights) - room).max(0.0)
+
+	px_clamp : F32, F32 -> F32
+	px_clamp = |x, hi| x.max(0.0).min(hi.max(0.0))
+
+	# every row's top within the content
+	tops : List(F32) -> List(F32)
+	tops = |heights| (List.fold(heights, { y: 0.0, out: [] }, |acc, h| { y: acc.y + h, out: List.append(acc.out, acc.y) })).out
+
+	# The offset after one frame's input: `notches` wheel notches (positive
+	# down) of `Theme.scroll_step` pixels each, or `rows` key steps landing on
+	# the first row top past the offset or the last one before it, clamped.
+	px_step : F32, { notches : I64, rows : I64 }, List(F32), F32 -> F32
+	px_step = |pos, i, heights, room| {
+		hi = px_last(heights, room)
+		ts = tops(heights)
+		next =
+			if i.rows > 0 {
+				(List.find_first(ts, |t| t > pos + 0.5)) ?? hi
+			} else if i.rows < 0 {
+				List.fold(ts, 0.0, |acc, t| if (t < pos - 0.5) t else acc)
+			} else {
+				pos + I64.to_f32(i.notches) * Theme.scroll_step
+			}
+		px_clamp(next, hi)
+	}
+
+	# the offset of a row's top, clamped, as a fixture asks for it
+	px_at_row : List(F32), U64, F32 -> F32
+	px_at_row = |heights, i, room| px_clamp((List.get(tops(heights), i)) ?? 0.0, px_last(heights, room))
+
+	# The rows an offset shows in `room`: the first that reaches into the
+	# room, how many reach into it, and `shift`, the first's top relative to
+	# the room's top (0 or negative: a row cut at the top edge starts above
+	# it). Rows cut at either edge count as shown; the drawing clips them.
+	Window : { first : U64, n : U64, shift : F32 }
+
+	window : List(F32), F32, F32 -> Window
+	window = |heights, pos, room| {
+		walk = List.fold(
+			heights,
+			{ y: 0.0, i: 0, first: 0, n: 0, shift: 0.0, seen: Bool.False },
+			|acc, h| {
+				inside = acc.y + h > pos + 0.01 and acc.y < pos + room - 0.01
+				next = { ..acc, y: acc.y + h, i: acc.i + 1 }
+				if inside and !(acc.seen) {
+					{ ..next, first: acc.i, n: 1, shift: acc.y - pos, seen: Bool.True }
+				} else if inside {
+					{ ..next, n: acc.n + 1 }
+				} else {
+					next
+				}
+			},
+		)
+		{ first: walk.first, n: walk.n, shift: walk.shift }
+	}
+
+	# whether a row `top` below the room's top and `h` tall shows whole:
+	# neither edge cuts it
+	is_whole : F32, F32, F32 -> Bool
+	is_whole = |top, h, room| top >= -0.5 and top + h <= room + 0.5
+
+	# the row under a point `y` pixels below the room's top, at the offset
+	# drawn now
+	row_at : List(F32), F32, F32, F32 -> Try(U64, [Outside])
+	row_at = |heights, pos, room, y|
+		if y < 0.0 or y >= room {
+			Err(Outside)
+		} else {
+			at = pos + y
+			(List.find_first_index(List.map2(tops(heights), heights, |t, h| { t, h }), |r| at >= r.t and at < r.t + r.h)).map_err(|_| Outside)
+		}
+
+	# the edge hints at an offset: rows wholly hidden above and below
+	px_hidden : List(F32), F32, F32 -> { above : U64, below : U64 }
+	px_hidden = |heights, pos, room| {
+		w = window(heights, pos, room)
+		n = List.len(heights)
+		{ above: w.first, below: n - (w.first + w.n).min(n) }
+	}
+
+	# the thumb of a scrollbar `room` tall at an offset: its top and height
+	# in the proportion of the room to the content, never shorter than 12
+	px_thumb : List(F32), F32, F32 -> { y : F32, h : F32 }
+	px_thumb = |heights, pos, room| {
+		t = px_total(heights)
+		hi = px_last(heights, room)
+		if t <= 0.0 or hi <= 0.0 {
+			{ y: 0.0, h: room }
+		} else {
+			h = (room * room / t).max(12.0).min(room)
+			{ y: (room - h) * px_clamp(pos, hi) / hi, h }
+		}
+	}
+
+	px_shapes : { x : F32, top : F32, bottom : F32, hint_x : F32 }, List(F32), F32 -> List(Marks.Shape)
+	px_shapes = |at, heights, pos| {
+		room = at.bottom - at.top
+		if px_last(heights, room) <= 0.0 {
+			[]
+		} else {
+			t = px_thumb(heights, pos, room)
+			Marks.scrollbar({ x: at.x, y: at.top, w: Theme.scroll_w, h: room }, t.y, t.h)
+		}
+	}
+
+	px_hints : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, List(F32), F32, Labels.Rect -> List(Labels.Label(Scene.Item))
+	px_hints = |measure, at, heights, pos, region| {
+		h = px_hidden(heights, pos, at.bottom - at.top)
+		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", 10.0, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
+		List.concat(line(h.above, "above", at.top - 14.0), line(h.below, "below", at.bottom + 2.0))
+	}
+
+	# Draws `body` clipped to `r`, a rectangle in the window's logical units,
+	# scaled to the screen, so a row the list's edge cuts never draws over
+	# the header or the footer.
+	clipped! : Draw.Frame, Labels.Rect, F32, (Draw.Frame => {}) => {}
+	clipped! = |frame, r, scale, body| {
+		bounds = { x: r.x * scale, y: r.y * scale, width: r.w * scale, height: r.h * scale }
+		match frame.with_scissor!(bounds, |f| Ok(body(f))) {
+			Ok(_) => {}
+			Err(_) => {}
+		}
+	}
 }
 
 # a step never leaves [0, last]
@@ -94,4 +241,56 @@ expect {
 	top = Scroll.thumb(140.0, 0, 7, 20)
 	bot = Scroll.thumb(140.0, 13, 7, 20)
 	top.y == 0.0 and top.h == 49.0 and bot.y == 91.0
+}
+
+eq : F32, F32 -> Bool
+eq = |a, b| (a - b).abs() < 0.01
+
+rows20 : List(F32)
+rows20 = List.repeat(26.0, 20)
+
+# a wheel reads as one row a notch, the way the lifts list has always read
+# it: down for a delta toward the user, up for one away, none under a tenth
+expect Scroll.notch(-1.0) == 1 and Scroll.notch(-0.3) == 1 and Scroll.notch(2.0) == -1 and Scroll.notch(0.05) == 0 and Scroll.notch(-0.05) == 0
+
+# a notch moves a pixel list one lift row's height, and never past either
+# end: 20 rows of 26 in a room of 182 run 338 past it
+expect {
+	d = Scroll.px_step(0.0, { notches: 1, rows: 0 }, rows20, 182.0)
+	u = Scroll.px_step(0.0, { notches: -1, rows: 0 }, rows20, 182.0)
+	far = Scroll.px_step(330.0, { notches: 1, rows: 0 }, rows20, 182.0)
+	eq(d, Theme.scroll_step) and eq(u, 0.0) and eq(far, 338.0) and eq(Scroll.px_last(List.repeat(26.0, 5), 182.0), 0.0)
+}
+
+# a notch over tall wrapped rows moves the same few pixels, not a whole row
+expect eq(Scroll.px_step(0.0, { notches: 1, rows: 0 }, [120.0, 90.0, 140.0, 60.0], 200.0), Theme.scroll_step)
+
+# a key step lands on the next or the previous row's top, never past the end
+expect {
+	hs = [50.0, 20.0, 30.0, 40.0]
+	d1 = Scroll.px_step(0.0, { notches: 0, rows: 1 }, hs, 75.0)
+	d2 = Scroll.px_step(d1, { notches: 0, rows: 1 }, hs, 75.0)
+	d3 = Scroll.px_step(d2, { notches: 0, rows: 1 }, hs, 75.0)
+	u1 = Scroll.px_step(d3, { notches: 0, rows: -1 }, hs, 75.0)
+	eq(d1, 50.0) and eq(d2, 65.0) and eq(d3, 65.0) and eq(u1, 50.0)
+}
+
+# the window: at offset 13 of rows of 26, row 0 is cut at the top by 13 and
+# rows 0 to 7 reach into a room of 182, row 7 cut at the bottom
+expect {
+	w = Scroll.window(rows20, 13.0, 182.0)
+	w.first == 0 and w.n == 8 and eq(w.shift, -13.0) and !(Scroll.is_whole(w.shift, 26.0, 182.0)) and Scroll.is_whole(w.shift + 26.0, 26.0, 182.0)
+}
+
+# the hints count rows wholly hidden, and vanish when every row shows
+expect Scroll.px_hidden(rows20, 78.0, 182.0) == { above: 3, below: 10 } and Scroll.px_hidden(List.repeat(26.0, 5), 0.0, 182.0) == { above: 0, below: 0 }
+
+# a click lands on the row drawn under the pointer at the offset drawn
+expect Scroll.row_at(rows20, 39.0, 182.0, 10.0) == Ok(1) and Scroll.row_at(rows20, 0.0, 182.0, 200.0) == Err(Outside)
+
+# the thumb sits at the top at offset 0 and at the bottom at the last offset
+expect {
+	top = Scroll.px_thumb(rows20, 0.0, 182.0)
+	bot = Scroll.px_thumb(rows20, 338.0, 182.0)
+	eq(top.y, 0.0) and eq(top.h, 182.0 * 182.0 / 520.0) and eq(bot.y, 182.0 - top.h)
 }

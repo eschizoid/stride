@@ -148,8 +148,10 @@ reason `--json` and still answers in JSON).
    `converged: false` means it did not settle, a bug in Stride to report, not to re-run.
 3. **Read the bundle** with `stride plan --json` before proposing anything: its
    `plan_history_28d` and `adherence_28d` record what was targeted and what happened, so
-   a plan is never a fresh guess. Check `data_freshness.last_sync` against today first.
-   `stride summary --json` alone suits quick check-ins.
+   a plan is never a fresh guess, and its `weather` holds the forecast for every day you
+   are about to plan (### Weather). Check `data_freshness.last_sync` against today first.
+   When `weather.place_known` is false, offer once to set the athlete's town with
+   `stride weather place <town>`. `stride summary --json` alone suits quick check-ins.
 4. **Reason**: polarization, zone gaps, form (TSB), FTP trajectory, sport balance. Every
    easy/moderate/hard share leaves out weight training, yoga, pilates and workouts with
    recorded sets; a workout with no sets counts. Then reconcile open sessions against
@@ -186,9 +188,21 @@ reason `--json` and still answers in JSON).
      `target_pace_s`, `target_pace_unit` and `target_rpe`; a magnitude another kind
      carries stays 0 or "". `week` rows carry `target_kind` and `target_literal`. Every
      kind counts in the projections (`project`, `events`, the form board).
+   - Before every `stride week add` for a date the forecast covers, read that day's
+     `weather.days[]` entry and plan around it. An outdoor endurance or long ride avoids
+     a thunderstorm, strong gusts and heavy rain: move it to a calmer day the forecast
+     covers, or take it indoors, and say which in `detail`. Intervals in heavy rain go
+     indoors or move. Heat (a high `feels_max_c`) makes the session shorter or easier,
+     in the cooler morning, with a reminder to drink; cold means layers and a shorter
+     warm-up outdoors, or indoors. Write the reason in `rationale`, naming the day's
+     numbers ("Sat 90% rain, 31 km/h gusts: moved to Sun"). A day the forecast does not
+     cover (`forecast_known: false`) is unknown weather, never assumed good. Weather
+     never changes the load, a target's numbers, or any training math.
    - Adding a session on a date that already has an open one REVISES it in place (same
      id) and replaces the whole prescription, so re-planning without the target clears
-     it. Never `skip` to re-plan.
+     it. Never `skip` to re-plan. When revising later days, read the forecast again
+     first: sync refreshes it every 3 hours, so the day you planned around may have
+     changed.
 
 ### Closing sessions
 
@@ -302,7 +316,7 @@ name, or in setup's place step; see the last bullet). `stride plan --json` carri
 `weather`, read from the database, so planning stays offline; `stride sync` refreshes it
 when it is over three hours old, and `stride weather --json` refreshes on the same rule
 and answers with it (`--refresh` fetches regardless). In both, the block is
-`{place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, attribution, attribution_url, days}`.
+`{place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, days}`.
 
 - Read the flags before the numbers. `place_known: false` means no place is set: say so
   once and offer to set their town as the weather place; never guess the weather. `stale: true`
@@ -319,7 +333,7 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
   reading.
 - Values are SI: degrees Celsius, millimetres, metres per second (multiply by 3.6 for
   km/h), percent. Convert to the athlete's `units` when you speak. `conditions` is the
-  WMO code in plain words (`thunderstorm`, `heavy rain`, `slight snow fall`).
+  WMO code in plain words (`thunderstorm`, `heavy rain`, `slight snow`).
 - Stride states the forecast and no verdict, and no load, projection or form number
   changes with it. What a day's weather changes is your judgment: move a long ride off a
   thunderstorm or a day of strong gusts to a calmer day the forecast covers, put an
@@ -327,8 +341,6 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
   `feels_max_c`) shorten or ease the session, plan it for the cooler morning, and remind
   the athlete to drink. Say which day's numbers moved the session, and revise it with
   `stride week add` on the new date.
-- When you show the athlete forecast numbers, credit the source in the same message:
-  "Weather data by Open-Meteo.com" (`attribution`). A place lookup credits GeoNames.
 - `stride weather --json` answers `{fetched, fetch_reason, ...}` plus the block.
   `fetch_reason` is `fresh` (nothing fetched, the stored one is current), `stale` or
   `refresh` (fetched), `no_place`, or `failed`: the fetch failed, `last_error` says why,
@@ -339,7 +351,7 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
 - `stride weather place <name> --json` stores the first of up to five matches (or
   `--pick N`) as `weather_lat`, `weather_lon` and `weather_place`, rounded to two
   decimals, and answers
-  `{query, matches, picked, place, lat, lon, timezone, attribution}`; each match is
+  `{query, matches, picked, place, lat, lon, timezone}`; each match is
   `{name, region, country, lat, lon, timezone}`. Show the matches when the first is not
   the athlete's town and re-run with `--pick`. Errors: `no_place_match`, `bad_pick`,
   `weather_unreachable` (the search failed; nothing stored). The athlete can also set
@@ -616,11 +628,12 @@ polls about once a second and every row reaches a status you can read back.
    row won; `stale` = nothing read it within the freshness window. A refused field is a
    fact about the data or the picker, not a reason to retry.
 4. **Observe with freshness.** `stride viz --json` serves `focus`
-   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id}`
+   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather}`
    (`family` is the career view's family, `curve_family` the power view's,
-   `curve_short` always -1, since the power view folds nothing, and `map_id` the
+   `curve_short` always -1, since the power view folds nothing, `map_id` the
    activity id of the session whose route card is up on the map, named while a map
-   mode shows it, -1 otherwise).
+   mode shows it, -1 otherwise, and `weather` what the plan view's weather column
+   says for today as the athlete sees it, named while the plan view shows it).
    Read `live`, never the timestamp: a window closed by the OS leaves a row that is
    present but not live; `present: false` is a clean quit (ESC) or a window that never ran.
 5. **Focus is context, not evidence.** It tells you what the athlete is asking about,

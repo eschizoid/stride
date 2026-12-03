@@ -2,6 +2,7 @@ import rr.Text
 import core.Load
 import core.Series
 import core.Words
+import core.Weather
 import core.Sports
 import Board
 import Career
@@ -20,6 +21,7 @@ import Mvt
 import Plan
 import Ramp
 import Scene
+import Scroll
 import Strength
 import Table
 import Theme
@@ -65,15 +67,17 @@ Gate :: [].{
 	# ── the label gate ──────────────────────────────────────────────────────
 	# A headless layout pass of every view over fixture athletes at the
 	# minimum, default and wide window sizes. Every scene's placed text, the
-	# chrome's included, must hold no two overlapping boxes and no box
-	# outside its region (Labels.check); on every view no text may cover a
-	# shape but the one it is written inside (Labels.covers), and no text may
-	# call a load TSS (wording); the boot splash and the XP rail's sheet run
-	# the first check alone. The athletes come from the sport families in
-	# core.Sports, one per family plus a mixed one carrying a single session
-	# of a sport no family holds, and every pace family is also drawn in
-	# imperial units. Text is measured with headless fonts carrying the
-	# shipped faces' advances, so the gate needs no font file.
+	# chrome's, the splash's, the XP sheet's and every hover card's included,
+	# must hold no two overlapping boxes, no box outside its region and no
+	# character outside the font atlases' printable ASCII (Labels.check); on
+	# every view no text may cover a shape but the one it is written inside
+	# (Labels.covers), and no text may call a load TSS (wording); the boot
+	# splash and the XP rail's sheet run the first check and the wording
+	# rule. The athletes come from the sport families in core.Sports, one
+	# per family plus a mixed one carrying a single session of a sport no
+	# family holds, and every pace family is also drawn in imperial units.
+	# Text is measured with headless fonts carrying the shipped faces'
+	# advances, so the gate needs no font file.
 
 	# the data face's metrics as the window loads them: JetBrains Mono's
 	# advance is 600 of 1320 units of line height, and the 24 px atlas
@@ -542,7 +546,7 @@ Gate :: [].{
 			trace_zoom: 1.0,
 			lifts_off: 0,
 			last_off: 0,
-			week_off: 0,
+			week_off: 0.0,
 			trace_pan: 0.0,
 			trace_cache: [],
 			curve_days: 90,
@@ -558,7 +562,7 @@ Gate :: [].{
 			tick: 0,
 			last_active: 0,
 			view_anim: 0,
-			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1 },
+			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" },
 			quitting: Bool.False,
 			quit_tick: 0,
 			focus_cleared: Bool.False,
@@ -569,6 +573,7 @@ Gate :: [].{
 			reloading: Bool.False,
 			logo: NoLogo,
 			flame: NoFlame,
+			wx_icons: [],
 			font: data_font,
 			prose: prose_font,
 			hint: p,
@@ -584,6 +589,7 @@ Gate :: [].{
 			plan: [],
 			week_tss: { this: 0, last: 0, scored: Bool.True },
 			plan_week: { done: 0, total: 0 },
+			plan_wx: Db.no_forecast,
 			bus_note: NoDirective,
 			plan_title: p,
 			plan_hint: p,
@@ -646,8 +652,9 @@ Gate :: [].{
 	failures = |rule, fixtures| List.join(List.map(fixtures, |f| List.map(rule(f.model), |e| "${f.name}: ${e}")))
 
 	# one scene's failures: two texts that overlap, a text outside its
-	# region, a text over a shape it must keep off, and a text whose words
-	# break the wording rule
+	# region or holding a character no font atlas carries (Labels.check), a
+	# text over a shape it must keep off, and a text whose words break the
+	# wording rule
 	judge : List(Labels.Owned), List(Labels.Mark) -> List(Str)
 	judge = |texts, marks| List.join([Labels.check(texts), Labels.covers(texts, marks), wording(texts)])
 
@@ -1202,18 +1209,72 @@ Gate :: [].{
 					List.map(
 						sizes,
 						|sz| {
-							base = { ..athlete_model(a, sz), view: 4, plan: plan_rows(a), week_tss: { this: 412, last: 1385, scored: Bool.True }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
+							base = { ..athlete_model(a, sz), view: 4, plan: plan_rows(a), plan_wx: plan_forecast, week_tss: { this: 412, last: 1385, scored: Bool.True }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
 							[
 								{ name: "${a.name} week at ${size_name(sz)}", model: base },
-								{ name: "${a.name} week scrolled with the quest complete at ${size_name(sz)}", model: { ..base, week_off: 4, plan_week: { done: 6, total: 6 } } },
+								{ name: "${a.name} week scrolled with the quest complete at ${size_name(sz)}", model: { ..Plan.at_row(base, 4), plan_week: { done: 6, total: 6 } } },
 								{ name: "${a.name} week no coach has steered at ${size_name(sz)}", model: { ..base, bus_note: NoDirective } },
 								{ name: "${a.name} week with the bus unreadable at ${size_name(sz)}", model: { ..base, bus_note: Unreadable } },
+								{ name: "${a.name} week scrolled to today at ${size_name(sz)}", model: Plan.at_row(base, List.count_if(base.plan, |p| p.past)) },
+								{ name: "${a.name} week with no weather place set at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12" } } },
+								{ name: "${a.name} week whose forecast could not be fetched at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "HTTP 400: the place is outside every model" } } },
+								{ name: "${a.name} week whose forecast is for another place at ${size_name(sz)}", model: { ..base, plan_wx: { ..plan_forecast, matches_config: Bool.False } } },
+								{ name: "${a.name} week whose forecast could not be read at ${size_name(sz)}", model: Plan.at_row({ ..base, plan_wx: { ..plan_forecast, readable: Bool.False } }, List.count_if(base.plan, |p| p.past)) },
 							]
 						},
 					),
 				),
 			),
 		)
+
+	# A stored forecast over the plan's week, fetched two days before the
+	# as-of Thursday, so its credit carries the fetch time: today rain, then
+	# a storm at the widest values each part takes (a high and a low below
+	# zero, a certain rain, a gale), a partly cloudy day, a code no icon
+	# draws, and snow with no wind; the days after it lie beyond the forecast.
+	plan_forecast_day : Weather.Day
+	plan_forecast_day = {
+		temp_known: Bool.True,
+		temp_max_c: 12.0,
+		temp_min_c: 4.0,
+		feels_known: Bool.True,
+		feels_max_c: 9.0,
+		feels_min_c: 1.0,
+		precip_known: Bool.True,
+		precip_mm: 6.0,
+		rain_chance_known: Bool.True,
+		rain_chance_pct: 60.0,
+		wind_known: Bool.True,
+		wind_max_ms: 7.0,
+		gust_max_ms: 14.0,
+		code_known: Bool.True,
+		weather_code: 61,
+	}
+
+	plan_forecast : Db.Forecast
+	plan_forecast = {
+		known = plan_forecast_day
+		{
+			today: "2026-11-12",
+			readable: Bool.True,
+			place_known: Bool.True,
+			fetched_known: Bool.True,
+			matches_config: Bool.True,
+			stale: Bool.True,
+			fetched_local: "11-10 09:14",
+			last_error: "",
+			days_stored: 5,
+			first: "2026-11-12",
+			last: "2026-11-16",
+			days: [
+				{ date: "2026-11-12", day: known },
+				{ date: "2026-11-13", day: { ..known, temp_max_c: -12.4, temp_min_c: -20.4, rain_chance_pct: 100.0, wind_max_ms: 33.4, weather_code: 95 } },
+				{ date: "2026-11-14", day: { ..known, rain_chance_pct: 0.0, weather_code: 2 } },
+				{ date: "2026-11-15", day: { ..known, rain_chance_known: Bool.False, weather_code: 42 } },
+				{ date: "2026-11-16", day: { ..known, wind_known: Bool.False, weather_code: 73 } },
+			],
+		}
+	}
 
 	# a day's sessions, named as the activity list names them, two on some
 	# days and long enough to wrap the session column
@@ -2257,6 +2318,139 @@ expect Gate.failures(|m| Gate.judge(Heat.owned(m, Gate.builtin_measure), Heat.ma
 expect Gate.failures(|m| Gate.tip_judge(m, Gate.measure), Gate.heat_models) == []
 expect Gate.failures(|m| Gate.tip_judge(m, Gate.builtin_measure), Gate.heat_models) == []
 
+# the weather column's cells: a day gone by is blank; a covered day reads
+# its parts in the athlete's units, a part the forecast did not supply left
+# empty and a code no icon draws left without one
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-11") == Blank
+expect Plan.cell(Db.no_forecast, Metric, "2026-11-12") == Blank
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-12") == Shown({ sky: Ok(Rain), temp: "12° / 4°", rain: "60% rain", wind: "25 km/h" })
+expect Plan.cell(Gate.plan_forecast, Imperial, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "10° / -5°", rain: "100% rain", wind: "75 mph" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "-12° / -20°", rain: "100% rain", wind: "120 km/h" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-15") == Shown({ sky: Err(NoIcon), temp: "12° / 4°", rain: "", wind: "25 km/h" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-16") == Shown({ sky: Ok(Snow), temp: "12° / 4°", rain: "60% rain", wind: "" })
+
+# every day the forecast does not cover says why in words
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-17") == Absent("beyond the forecast")
+expect Plan.cell({ ..Gate.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent("no weather place set")
+expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True }, Metric, "2026-11-12") == Absent("no forecast fetched yet")
+expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "timeout after 10 s" }, Metric, "2026-11-12") == Absent("could not fetch the forecast")
+expect Plan.cell({ ..Gate.plan_forecast, matches_config: Bool.False }, Metric, "2026-11-13") == Absent("forecast is for another place")
+expect Plan.cell({ ..Gate.plan_forecast, days: List.drop_first(Gate.plan_forecast.days, 1), first: "2026-11-13" }, Metric, "2026-11-12") == Absent("before the forecast starts")
+expect Plan.cell({ ..Gate.plan_forecast, days: List.drop_at(Gate.plan_forecast.days, 2) }, Metric, "2026-11-14") == Absent("no forecast stored for this day")
+expect Plan.cell({ ..Gate.plan_forecast, days: [], days_stored: 0 }, Metric, "2026-11-13") == Absent("no forecast stored for this day")
+expect Plan.cell({ ..Gate.plan_forecast, days: [{ date: "2026-11-13", day: { ..Gate.plan_forecast_day, temp_known: Bool.False, rain_chance_known: Bool.False, wind_known: Bool.False, code_known: Bool.False } }] }, Metric, "2026-11-13") == Absent("no forecast values for this day")
+
+# a forecast the window could not read says so on every day from today on,
+# even before it knows today, and a day gone by stays blank
+expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-11-11") == Blank
+
+# the focus row names what today's card shows: the sky in a word and the
+# parts as drawn, or the words of a day without a forecast
+expect {
+	m = { ..Gate.athlete_model(Gate.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: Gate.plan_rows(Gate.first_athlete), plan_wx: Gate.plan_forecast }
+	Plan.weather_focus(m) == "rain, 12° / 4°, 60% rain, 25 km/h"
+		and Plan.weather_focus({ ..m, plan_wx: { ..Gate.plan_forecast, readable: Bool.False } }) == "could not read the forecast - run stride sync"
+		and Plan.weather_focus({ ..m, plan_wx: { ..Gate.plan_forecast, place_known: Bool.False } }) == "no weather place set"
+		and Plan.weather_focus({ ..m, plan_wx: Db.no_forecast }) == ""
+}
+
+# Today's card carries today's weather block on its head line, its icon
+# inside the card and its fetch time under it while the forecast is over a
+# day old; on the ladder each day from today on carries its block on its
+# first row alone, past days none; in both faces at every size. The degree
+# signs and middle dots are spaces in the placed text, drawn as marks.
+expect List.all(
+	List.keep_if(Gate.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	|e| {
+		card = Plan.card_box(e.model.win.w, (Plan.today_card(e.model)).h)
+		shown = Plan.whole_rows(e.model)
+		skies = Plan.sky_marks(e.model, shown)
+		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
+		reads = |measure| {
+			placed = Plan.scene(e.model, measure)
+			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.card_wx_x(e.model.win.w)), |p| p.item.text)
+			in_card == ["12  / 4 ", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39 ", "60% rain   16 mph", "forecast from 11-10 09:14"]
+		}
+		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
+			and List.len(ahead) > 0
+			and List.map(Plan.wx_rows(e.model, shown), |w| w.day) == ahead
+			and List.all(ahead, |d| List.any(skies, |m| m.key == "the ${d} weather icon") or d == "2026-11-15" or d == "2026-11-17" or d == "2026-11-18")
+			and reads(Gate.measure)
+			and reads(Gate.builtin_measure)
+	},
+)
+
+# The prescription never reaches the weather block: in both faces at every
+# size, every line of a row from today on ends short of the block's left
+# edge, and a day gone by, which has no block, runs no further than the
+# status column.
+expect List.all(
+	Gate.plan_models,
+	|e| {
+		m = e.model
+		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_x + measure(ln, 12.0, Data)))
+		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
+		fits(Gate.measure) and fits(Gate.builtin_measure)
+	},
+)
+
+# A sign's mark sits in the middle of the space it stands in: the space
+# starts after its prefix and the text's glyph spacing, which a measure of
+# the prefix with the space after it reads, in both faces, and at the
+# line's left edge for a sign that opens the line.
+expect {
+	l = { text: "12° / 4°", dx: 0.0, dy: 0.0, size: 12.0, color: Theme.ink }
+	mid = |measure, g| measure(Str.concat(g.prefix, " "), 12.0, Data) - measure(" ", 12.0, Data) / 2.0
+	ok = |measure| List.all(Plan.glyphs_of(l.text), |g| (Plan.glyph_x(measure, l, g) - mid(measure, g)).abs() < 0.01)
+	ok(Gate.measure) and ok(Gate.builtin_measure) and (Plan.glyph_x(Gate.measure, l, { prefix: "", kind: Dot }) - Gate.measure(" ", 12.0, Data) / 2.0).abs() < 0.01
+}
+
+# a line's degree signs and middle dots: each is a space in the placed
+# text, found with the text before it, so its mark sits in that space
+expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
+expect Plan.glyphs_of("12° / 4°") == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }] and Plan.glyphs_of("60% rain · 25 km/h") == [{ prefix: "60% rain ", kind: Dot }] and Plan.glyphs_of("no forecast") == []
+
+# The ladder fills the window's height: its room runs from under today's
+# card to the `more below` line over the load strip at every size, and
+# when the rows outrun it the rows it shows reach its bottom edge, the
+# last cut there rather than leaving the room empty.
+expect List.all(
+	Gate.plan_models,
+	|e| {
+		l = Plan.ladder(e.model)
+		s = Plan.shown_rows(e.model)
+		reach = List.fold(s.rows, 0.0, |acc, r| acc.max(r.top + r.h))
+		(l.top + l.room - (e.model.win.h - Plan.list_foot)).abs() < 0.01
+			and (Scroll.px_last(l.heights, l.room) <= 0.0 or reach >= l.top + l.room - 0.01)
+			and List.all(s.rows, |r| r.top < l.top + l.room and r.top + r.h > l.top)
+	},
+)
+
+# every row is clipped to the list: the clip holds the room and the row
+# highlight's lead above it, and ends where the room does, over the hints
+# and the load strip
+expect List.all(
+	Gate.plan_models,
+	|e| {
+		s = Plan.shown_rows(e.model)
+		(s.clip.y - (s.at.top - 4.0)).abs() < 0.01 and (s.clip.y + s.clip.h - s.at.bottom).abs() < 0.01 and s.clip.y + s.clip.h <= e.model.win.h - Plan.list_foot + 0.01
+	},
+)
+
+# a ladder a few pixels into its rows draws the row the offset cuts at the
+# top, and the gate judges only the rows shown whole
+expect {
+	e = (List.first(List.keep_if(Gate.plan_models, |x| Str.contains(x.name, "week at")))) ?? { name: "", model: Gate.empty_model({ w: 1280.0, h: 800.0 }) }
+	m = { ..e.model, week_off: 9.0 }
+	s = Plan.shown_rows(m)
+	match List.first(s.rows) {
+		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows)
+		Err(_) => Bool.False
+	}
+}
+
 # the coach corner draws nothing until a directive exists, the directive
 # once one does, and says so when the bus cannot be read
 expect {
@@ -2264,6 +2458,15 @@ expect {
 	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, Gate.measure), |t| t.key), |k| Str.starts_with(k, "'coach:"))
 	coach(NoDirective) == [] and coach(Note("11-12 08:14  ->  plan / 30d")) == ["'coach: 11-12 08:14  ->  plan / 30d'"] and coach(Unreadable) == ["'coach: last request unreadable'"]
 }
+
+# a notch moves the plan's pixel ladder by one lift row's height, the
+# step the lifts list moves a row at a time, so both lists read the wheel
+# alike
+expect Theme.scroll_step == Strength.row_h
+
+# the glyph rule: a degree sign or a middle dot in a placed text fails,
+# and printable ASCII passes
+expect Labels.glyphs([{ key: "'12° / 4°'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'60% rain · 25 km/h'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'12  / 4 '", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) == []
 
 # the wording rule: "tss" as a word fails in any case and beside any
 # punctuation; a word holding those letters, and the word load, pass
@@ -2294,7 +2497,7 @@ expect {
 }
 expect {
 	marked = List.map(Gate.marked, |f| f.name)
-	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
 }
 
 # the map's gate, over every map fixture

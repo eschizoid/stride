@@ -114,7 +114,8 @@ jobs:
       - uses: actions/checkout@v7
       # sips is macOS's: every icon and the splash's mark must be the master's
       # (img/stride-icon.png) by its transform in img/make-icons.sh, with no
-      # light fringe at its edge
+      # light fringe at its edge, and every weather icon white on transparent
+      # at its size
       - name: The committed icons and splash mark are their master's by their transforms
         run: sh img/make-icons.sh --check
       - name: Install Roc (new compiler)

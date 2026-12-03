@@ -146,9 +146,9 @@ jobs:
           # the checks build.yml's viz-app-macos runs on every pull request:
           # the launcher, the window and its signature, the command from this
           # release's build with its signature on arm64, the graphics-switching
-          # key, exactly assets/fonts byte for byte, the splash's mark and the
-          # streak flame, and a launcher with the steps the linux and windows
-          # ones share
+          # key, exactly assets/fonts byte for byte, the splash's mark, the
+          # streak flame and the weather icons, and a launcher with the steps
+          # the linux and windows ones share
           bash tools/package-viz.sh macos verify "$app" "cli/stride-cli-${{ matrix.target }}"
           # the script falls back to 0.0.0-dev if the version marker moves;
           # the CLI gates its --version against the tag, so the app gates too

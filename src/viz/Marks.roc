@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import rr.Texture
 import Labels
 import Theme
 
@@ -34,6 +35,12 @@ Marks :: [].{
 					Tris(t) => frame.triangles!({ points: t.points, color: t.color })
 				},
 		)
+
+	# An authored image, white on transparent, drawn into a box and tinted
+	# in the colour given: the one way a marked view draws a texture, so an
+	# icon's colour is a Theme colour like every other mark's.
+	icon! : Draw.Frame, Texture.Texture, Rect, Color.Rgba => {}
+	icon! = |frame, tex, b, tint| frame.texture!({ texture: tex, source: { x: 0.0, y: 0.0, width: tex.width, height: tex.height }, dest: { x: b.x, y: b.y, width: b.w, height: b.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint })
 
 	# ── tessellation ─────────────────────────────────────────────────────
 	pi : F32
@@ -653,6 +660,22 @@ Marks :: [].{
 	dot : Pt, [Data, Mid, Big], Color.Rgba -> List(Shape)
 	dot = |c, size, color| disc(c, dot_r(size), color)
 
+	# The degree sign the window's font atlases lack: a small ring centred on
+	# c, its stroke a twelfth of the text size it sits in, the arc carried
+	# past its start so the ring closes.
+	degree : Pt, F32, Color.Rgba -> List(Shape)
+	degree = |c, size, color| {
+		r = size * 0.13
+		pts = List.map(
+			upto(15),
+			|i| {
+				a = 2.0 * pi * U64.to_f32(i) / 12.0
+				{ x: c.x + r * F32.cos(a), y: c.y + r * F32.sin(a) }
+			},
+		)
+		stroke(pts, (size / 12.0).max(1.0), color)
+	}
+
 	# a data point with no measured value under it: a ring on the panel
 	hollow : Pt, Color.Rgba -> List(Shape)
 	hollow = |c, color| List.concat(disc(c, Theme.dot_r, color), disc(c, Theme.dot_r - Theme.line_w, Theme.panel))
@@ -757,8 +780,8 @@ Marks :: [].{
 	#   if whose every branch is one: no number, and no other name that
 	#   could stand for one;
 	# - every `Draw.` it names is the Frame type, and it names no frame
-	#   method that draws a shape, called or not, so no such method can be
-	#   held under another name;
+	#   method that draws a shape or a texture, called or not, so no such
+	#   method can be held under another name (Marks.icon! draws a texture);
 	# - it calls none of Marks' colour arithmetic and builds no Marks shape
 	#   by hand;
 	# - every effect it calls on a window module (`Module.name!`) is Marks',
@@ -783,6 +806,7 @@ Marks :: [].{
 		"triangle_fan!",
 		"triangle_strip!",
 		"convex_polygon!",
+		"texture!",
 	]
 
 	internals : List(Str)
@@ -1161,6 +1185,7 @@ expect {
 			"c = Color.with_alpha(col, F32.to_u8_try(90.0 * (1.0 - ring)) ?? 0)",
 			"r! = frame.rectangle!",
 			"frame.line!({ start: a })",
+			"frame.texture!({ texture: t, tint: Theme.ink })",
 			"c = Marks.mix(Theme.ink, Theme.panel, 30)",
 			"s = Tris({ points: [], color: c })",
 			"s = Draw.filled(Theme.card)",

@@ -82,19 +82,19 @@ if [ -d "$assets/fonts" ]; then
   fi
 fi
 # step: seed-img
-# the splash's mark and the streak flame render from ~/.stride/img,
-# seeded the same way
+# the splash's mark, the streak flame and the plan's weather icons render
+# from ~/.stride/img, seeded the same way, the icons into its weather folder
 if [ -d "$assets/img" ]; then
-  if mkdir -p "$HOME/.stride/img" 2>/dev/null; then
-    for f in "$assets"/img/*.png; do
+  if mkdir -p "$HOME/.stride/img/weather" 2>/dev/null; then
+    for f in "$assets"/img/*.png "$assets"/img/weather/*.png; do
       [ -e "$f" ] || continue
-      dst="$HOME/.stride/img/$(basename "$f")"
+      dst="$HOME/.stride/img/${f#"$assets"/img/}"
       if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then
         cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"
       fi
     done
   else
-    echo "$(date): could not create $HOME/.stride/img - the splash and the streak chip will show text alone" >> "$log" 2>/dev/null || true
+    echo "$(date): could not create $HOME/.stride/img - the splash, the streak chip and the plan's weather will show text alone" >> "$log" 2>/dev/null || true
   fi
 fi
 # step: home
@@ -142,17 +142,20 @@ sh img/make-icons.sh --iconset "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$C/Resources/stride.icns"
 
 # the window reads assets/fonts (cwd) or ~/.stride/fonts; the bundle carries
-# copies for the launcher to seed, and this machine gets them for a repo-less
-# launch. Missing files mean the default font.
+# copies for the launcher to seed, beside the fonts' licences and the weather
+# icons' (assets/fonts holds all of them), and this machine gets the fonts
+# for a repo-less launch. Missing files mean the default font.
 mkdir -p "$C/Resources/fonts"
-cp assets/fonts/*.ttf assets/fonts/OFL-*.txt "$C/Resources/fonts/" 2>/dev/null || true
+cp assets/fonts/*.ttf assets/fonts/*.txt "$C/Resources/fonts/" 2>/dev/null || true
 mkdir -p "$HOME/.stride/fonts"
 cp assets/fonts/*.ttf "$HOME/.stride/fonts/" 2>/dev/null || true
-# the splash's mark and the streak flame, carried and seeded exactly like
-# the fonts
-mkdir -p "$C/Resources/img" "$HOME/.stride/img"
+# the splash's mark, the streak flame and the plan's weather icons, carried
+# and seeded exactly like the fonts, the icons in img's weather folder
+mkdir -p "$C/Resources/img/weather" "$HOME/.stride/img/weather"
 cp img/splash-mark.png img/flame.png "$C/Resources/img/" 2>/dev/null || true
+cp img/weather/*.png "$C/Resources/img/weather/" 2>/dev/null || true
 cp img/splash-mark.png img/flame.png "$HOME/.stride/img/" 2>/dev/null || true
+cp img/weather/*.png "$HOME/.stride/img/weather/" 2>/dev/null || true
 
 # Apple Silicon refuses to exec an unsigned arm64 Mach-O, quarantine cleared
 # or not. Ad-hoc needs no Developer ID; the launcher is a script and needs

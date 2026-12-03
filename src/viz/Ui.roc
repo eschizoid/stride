@@ -132,11 +132,14 @@ Ui :: [].{
 		ghost_day : Str,
 		# the trace camera: zoom >= 1 windows [pan, pan + 1/zoom] of the session
 		trace_zoom : F32,
-		# the first row drawn in the lifts list, in the lifts view's session card
-		# and in the plan's week ladder (Scroll)
+		# the first row drawn in the lifts list and in the lifts view's session
+		# card (Scroll)
 		lifts_off : U64,
 		last_off : U64,
-		week_off : U64,
+		# the plan ladder's offset in pixels (Scroll.px_step): its rows wrap to
+		# different heights, so it moves by pixels where the lifts list moves by
+		# rows
+		week_off : F32,
 		trace_pan : F32,
 		# the sessions whose samples are in memory, by picker index: the load
 		# caches the newest and a picker re-read empties it; a switch or ghost
@@ -170,7 +173,7 @@ Ui :: [].{
 		# the coach: the window keeps its full frame rate for a moment after it
 		last_active : U64,
 		view_anim : U64,
-		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64 },
+		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str },
 		# quitting is raised by the ESC frame, which spawns the focus-row clear;
 		# the frame that sees the clear land - or sees quit_tick fall half a
 		# second behind, so a stuck database can never trap the athlete in a
@@ -197,6 +200,10 @@ Ui :: [].{
 		# the streak chip's flame as an authored PNG, loaded with the logo at
 		# boot and carried across reloads; NoFlame leaves the chip text-only
 		flame : [NoFlame, Flame(Texture.Texture)],
+		# the plan view's weather icons, each an authored white PNG by its file
+		# under img/ (weather/sun.png), loaded at boot and carried across
+		# reloads; an icon that did not load leaves its day's words alone
+		wx_icons : List({ name : Str, tex : Texture.Texture }),
 		# the data face (JetBrains Mono) every fresh view text draws in, and the
 		# prose face (Quicksand) the prepared titles, legends and hints use
 		font : Text.Font,
@@ -214,6 +221,8 @@ Ui :: [].{
 		plan : List(Db.PlanRow),
 		week_tss : { this : I64, last : I64, scored : Bool },
 		plan_week : { done : I64, total : I64 },
+		# the stored forecast beside the plan (Db.load_forecast!)
+		plan_wx : Db.Forecast,
 		bus_note : Db.BusNote,
 		plan_title : Text.Prepared,
 		plan_hint : Text.Prepared,

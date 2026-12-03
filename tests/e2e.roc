@@ -1332,17 +1332,18 @@ run_weather! = || {
 	check!("the no-place payload conforms to its schema", conforms!("weather"))?
 
 	# ── the place, by name ──
+	check!("a stray word after weather is a usage error naming the command it meant", wx!(base, "weather Chicago") == "1" and wq!(".error.code") == "usage" and wq!(".error.message") == "did you mean `stride weather place Chicago`?" and requests!({}) == "0")?
 	check!("a name that matches nothing is refused and exits 1", wx!(base, "weather place Nowhere") == "1" and wq!(".error.code") == "no_place_match")?
 	check!("...storing nothing", Str.trim(sql!(db, "SELECT COUNT(*) FROM config WHERE key LIKE 'weather_%';")) == "0")?
 	check!("a pick past the matches is refused", wx!(base, "weather place Chicago --pick 3") == "1" and wq!(".error.code") == "bad_pick" and Str.contains(wq!(".error.message"), "from 1 to 2"))?
 	check!("a place search Open-Meteo refuses is an error naming the reason", wx!(b400, "weather place Chicago") == "1" and wq!(".error.code") == "weather_unreachable" and Str.contains(wq!(".error.message"), "HTTP 400"))?
 	check!("the first match is stored, rounded to two decimals", wx!(base, "weather place Chicago") == "0" and Str.trim(sql!(db, "SELECT group_concat(value, '|') FROM (SELECT value FROM config WHERE key IN ('weather_lat','weather_lon','weather_place') ORDER BY key);")) == "41.85|-87.65|Chicago, Illinois, United States")?
-	check!("...the payload listing every match and the one picked", wq!("[(.data.matches | length), .data.picked, .data.place, .data.lat, .data.lon, .data.attribution] | @tsv") == "2\t1\tChicago, Illinois, United States\t41.85\t-87.65\tLocation data based on GeoNames")?
+	check!("...the payload listing every match and the one picked", wq!("[(.data.matches | length), .data.picked, .data.place, .data.lat, .data.lon, (.data | has(\"attribution\"))] | @tsv") == "2\t1\tChicago, Illinois, United States\t41.85\t-87.65\tfalse")?
 	check!("...asking the search API for at most five places", Str.contains(last_request!({}), "/v1/search?name=Chicago&count=5"))?
 	check!("the place payload conforms to its schema", conforms!("weather_place"))?
 	check!("--pick before the name stores that match", wx!(base, "weather place --pick 2 Chicago") == "0" and Str.trim(sql!(db, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago Heights, Illinois, United States")?
 	place_human = human!(base, "weather place Chicago")
-	check!("the human answer credits GeoNames and marks the stored match", Str.contains(place_human, "Location data based on GeoNames") and Str.contains(place_human, "1. Chicago, Illinois, United States  41.85, -87.65  (stored)"))?
+	check!("the human answer marks the stored match and prints no credit line", !(Str.contains(place_human, "GeoNames")) and Str.contains(place_human, "1. Chicago, Illinois, United States  41.85, -87.65  (stored)"))?
 
 	# ── coordinates set directly ──
 	check!("a latitude outside -90..90 is refused", wx!(base, "config set weather_lat 91") == "1" and wq!(".error.code") == "bad_value")?
@@ -1364,7 +1365,7 @@ run_weather! = || {
 	check!("...the payload naming the zone, where it came from, and a current forecast", wq!("[.data.timezone, .data.timezone_source, .data.matches_config, .data.stale, .data.fetched_known, (.data.last_error == \"\")] | @tsv") == "America/Chicago\tconfig\ttrue\tfalse\ttrue\ttrue")?
 	check!("the fetched payload conforms to its schema", conforms!("weather"))?
 	wx_human = human!(base, "weather")
-	check!("the human table reads in the athlete's units with the credit under it", Str.contains(wx_human, "thunderstorm") and Str.contains(wx_human, "high °C") and Str.contains(wx_human, "wind km/h") and Str.contains(wx_human, "Weather data by Open-Meteo.com (https://open-meteo.com/)"))?
+	check!("the human table reads in the athlete's units with no credit line", Str.contains(wx_human, "thunderstorm") and Str.contains(wx_human, "high °C") and Str.contains(wx_human, "wind km/h") and !(Str.contains(wx_human, "Open-Meteo")))?
 	_ = wx!(base, "config set units imperial")
 	wx_imperial = human!(base, "weather")
 	check!("...and in imperial under `units imperial`, while the JSON stays SI", Str.contains(wx_imperial, "high °F") and Str.contains(wx_imperial, "wind mph") and Str.contains(wx_imperial, "0.24 in") and wx!(base, "weather") == "0" and wq!(".data.days[0].precip_mm") == "6")?
@@ -1449,7 +1450,7 @@ run_weather! = || {
 	check!("...its days running through the last open session, past the forecast", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason, .data.weather.days[15].forecast_known] | @tsv") == "21\t${far}\tbeyond_horizon\ttrue")?
 	check!("the plan payload with weather conforms to its schema", conforms!("plan"))?
 	plan_human = human!(dead, "plan")
-	check!("the human plan reads the planned day's weather in words, with the credit", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and Str.contains(plan_human, "Weather data by Open-Meteo.com"))?
+	check!("the human plan reads the planned day's weather in words, with no credit line", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and !(Str.contains(plan_human, "Open-Meteo")))?
 
 	# ── units unset: one rule for every screen, the stored lifting weights deciding ──
 	_ = wx!(base, "config unset units")
@@ -1546,7 +1547,7 @@ run_weather! = || {
 	walked = sh!("printf 'America/Chicago\\n\\nChicago\\n' | HOME='${shome}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
 	check!("human setup asks for units after the timezone, offering what the pound weights infer", Str.contains(walked, "metric or imperial [imperial, from your logged lifting weights]: "))?
 	check!("...and Enter stores the offered value as the setting", Str.contains(walked, "Units: imperial.") and Str.trim(sql!(sdb, "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
-	check!("...then asks for the weather place and stores the first match", Str.contains(walked, "Weather place: Chicago, Illinois, United States (41.85, -87.65). Location data based on GeoNames.") and Str.trim(sql!(sdb, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago, Illinois, United States")?
+	check!("...then asks for the weather place and stores the first match", Str.contains(walked, "Weather place: Chicago, Illinois, United States (41.85, -87.65).") and Str.trim(sql!(sdb, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago, Illinois, United States")?
 	_ = sh!("rm -rf '${shome}'")
 	# a first run, before any set is stored: Enter must not pin metric for good
 	shome3 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
@@ -1569,7 +1570,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(128)?
+	checks_ran_exactly!(129)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

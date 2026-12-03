@@ -596,8 +596,9 @@ on `main`. You never tag or edit the version by hand.
   artifacts ship beside them: macOS `.app` zips (both arches), a linux tarball and a
   windows zip, each carrying the viz binary, the `stride` command (the same target's
   CLI asset, byte for byte: the app jobs package the build job's artifact), brand
-  fonts, the splash's mark and the streak flame (`img/splash-mark.png`,
-  `img/flame.png`), and a launcher that puts the package's command first on the
+  fonts with their licences and Lucide's, the splash's mark, the streak flame and the
+  plan's weather icons (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`),
+  and a launcher that puts the package's command first on the
   window's PATH, so the window's `Command("stride")` grant runs its own release's
   command, and seeds `~/.stride/fonts` and `~/.stride/img`. The linux and windows
   packages also carry an install step the athlete runs once, which puts the app in
