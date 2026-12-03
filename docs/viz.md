@@ -447,7 +447,11 @@ nothing between repaints, slide with the picture mid-drag, and sit under
 the routes, heat and play's markers. A route's card, drawn over the
 picture, is held clear of them too: the picture is repainted when the room
 a card takes changes, as it opens, moves, grows or closes, and the names
-make room for it and take the room back.
+make room for it and take the room back. The text the view writes over the
+picture sits on a backing chip no name enters: the note or the playback
+clock in the map's top-left corner, sized for the clock at the longest it
+reads, and in heat mode a key in the bottom-left corner, from "less"
+through the heat ramp's colours to "more".
 
 The map opens fitted to the routes. When they span more than the widest zoom
 shows, as a single trip abroad

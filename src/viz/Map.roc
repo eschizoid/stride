@@ -439,6 +439,84 @@ Map :: [].{
 		}
 	}
 
+	# ── the map's overlays ─────────────────────────────────────────────────
+	# Text the view writes over the picture sits on a backing chip, and no
+	# place name is drawn under one: the note or the playback clock in the
+	# map's top-left corner, and in heat mode a key in its bottom-left
+	# corner, from "less" through the heat ramp to "more".
+
+	chip_pad : F32
+	chip_pad = 6.0
+
+	# the playback clock's chip, sized for the clock at the longest it reads,
+	# since the clock ticks while the picture holds still
+	clock_chip : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoClock])
+	clock_chip = |model, measure| {
+		r = rect(model.win)
+		if (model.view == 12) Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: measure(clock_text(longest(model)), 12.0, Data) + 2.0 * chip_pad, h: 14.0 + 2.0 * chip_pad }) else Err(NoClock)
+	}
+
+	# the heat key: "less", heat_key_n swatches along the ramp, "more"
+	heat_key_n : U64
+	heat_key_n = 8
+
+	heat_key : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, less_x : F32, swatch_x : F32, more_x : F32, y : F32 }, [NoKey])
+	heat_key = |model, measure|
+		if model.view == 11 {
+			r = rect(model.win)
+			y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
+			x = r.x + 8.0
+			less_w = measure("less", 11.0, Data)
+			swatch_x = x + chip_pad + less_w + 8.0
+			more_x = swatch_x + U64.to_f32(heat_key_n) * 12.0 + 6.0
+			w = more_x + measure("more", 11.0, Data) + chip_pad - x
+			Ok({ box: { x, y, w, h: 14.0 + 2.0 * chip_pad }, less_x: x + chip_pad, swatch_x, more_x, y: y + chip_pad })
+		} else {
+			Err(NoKey)
+		}
+
+	# a heat key swatch's square and its colour, the ramp at its share
+	heat_swatch : Labels.Rect, F32, U64 -> { box : Labels.Rect, c : Color.Rgba }
+	heat_swatch = |key_box, sx, i| {
+		v = U64.to_f32(i) / U64.to_f32(heat_key_n - 1)
+		hc = Motion.heat_colour(v)
+		ch = |x| (F32.round_to_u64_try(x * 255.0) ?? 0).to_u8_try() ?? 255
+		{ box: { x: sx + U64.to_f32(i) * 12.0, y: key_box.y + chip_pad + 2.0, w: 10.0, h: 10.0 }, c: Color.rgba(ch(hc.r), ch(hc.g), ch(hc.b), 255) }
+	}
+
+	# every overlay chip the view draws over the picture
+	overlay_chips : Ui.Model, Scene.Measure -> List(Labels.Rect)
+	overlay_chips = |model, measure|
+		List.join([
+			match clock_chip(model, measure) {
+				Ok(b) => [b]
+				Err(_) => []
+			},
+			match heat_key(model, measure) {
+				Ok(k) => [k.box]
+				Err(_) => []
+			},
+		])
+
+	draw_overlays! : Ui.Model, Scene.Measure, Draw.Frame => {}
+	draw_overlays! = |model, measure, frame| {
+		List.for_each!(
+			overlay_chips(model, measure),
+			|b| frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 6.0, segments: 6, style: Draw.filled(Color.with_alpha(Theme.panel, 225)) }),
+		)
+		match heat_key(model, measure) {
+			Ok(k) =>
+				List.for_each!(
+					List.map_with_index(List.repeat(0, heat_key_n), |_z, i| i),
+					|i| {
+						s = heat_swatch(k.box, k.swatch_x, i)
+						frame.rounded_rectangle!({ x: s.box.x, y: s.box.y, width: s.box.w, height: s.box.h, radius: 2.0, segments: 3, style: Draw.filled(s.c) })
+					},
+				)
+			Err(_) => {}
+		}
+	}
+
 	# ── the street map's names ─────────────────────────────────────────────
 	# Every name of the tiles the view shows (each tile once, a coarse
 	# stand-in included) that its zoom shows, on screen, placed by
@@ -457,14 +535,19 @@ Map :: [].{
 		} else {
 			r = rect(model.win)
 			g = MapNames.grid(r, route_lines(model, c), |p| Geo.to_screen(c, r, p))
-			clock = if (model.view == 12) [{ x: r.x + 14.0, y: r.y + 14.0, w: measure(clock_text(longest(model)), 12.0, Data), h: 12.0 }] else []
-			on_card = match card(model, measure) {
-				Ok(cd) => [cd.box]
-				Err(_) => []
-			}
-			held = List.join([Chrome.boxes(model, measure), List.map(scene(model, measure), |p| p.box), clock, on_card])
-			MapNames.place(runs, c.mpp, measure, r, g, { boxes: held, segs: [] })
+			MapNames.place(runs, c.mpp, measure, r, g, { boxes: held(model, measure), segs: [] })
 		}
+	}
+
+	# the boxes the names keep off: the chrome, every text the view writes,
+	# the overlay chips and the route card while one is up
+	held : Ui.Model, Scene.Measure -> List(Labels.Rect)
+	held = |model, measure| {
+		on_card = match card(model, measure) {
+			Ok(cd) => [cd.box]
+			Err(_) => []
+		}
+		List.join([Chrome.boxes(model, measure), List.map(scene(model, measure), |p| p.box), overlay_chips(model, measure), on_card])
 	}
 
 	# Every name the view shows, on screen, from each tile shown once (a
@@ -1043,6 +1126,10 @@ Map :: [].{
 			],
 			note,
 			if (model.view == 12 and List.is_empty(note)) [fix(Scene.data(clock_text(Motion.play_time(model.map_play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else [],
+			match heat_key(model, measure) {
+				Ok(k) => [fix(Scene.data("less", 11.0, Theme.ink_muted), k.less_x, k.y, Left, r), fix(Scene.data("more", 11.0, Theme.ink_muted), k.more_x, k.y, Left, r)]
+				Err(_) => []
+			},
 			chip_texts(model, measure),
 		])
 	}
@@ -1104,6 +1191,7 @@ Map :: [].{
 				Ok({})
 			},
 		)
+		draw_overlays!(model, measure, frame)
 		Scene.draw!(frame, model, scene(model, measure))
 		draw_card!(model, frame)
 		Ok({})

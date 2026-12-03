@@ -2625,6 +2625,30 @@ expect List.all(
 	},
 )
 
+# The map's overlays sit on chips no place name enters: in both faces, the
+# playback clock's chip and the heat key's chip lie inside the map, hold
+# their own words, and share no area with any place name the view draws;
+# and heat mode always draws its key.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.map_models,
+			|e| {
+				m = e.model
+				r = Map.rect(m.win)
+				chips = Map.overlay_chips(m, measure)
+				names = MapNames.owned(Map.names(m, Map.cam(m), measure))
+				words = List.keep_if(Map.scene(m, measure), |p| List.contains(["less", "more"], p.item.text) or Str.ends_with(p.item.text, "into each session"))
+				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
+				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
+				held = List.all(words, |w| List.any(chips, |c| Labels.inside(w.box, c)))
+				keyed = m.view != 11 or (List.len(words) == 2 and List.len(chips) == 1)
+				inside and clear and held and keyed
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.map_models, |e| e.model.view == 11) and List.any(Gate.map_models, |e| e.model.view == 12)
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
