@@ -12,13 +12,33 @@ import Ui
 Heat :: [].{
 	# The contributions-style load calendar: one cell per day, columns are
 	# Monday-started weeks, intensity is the day's load against the shown
-	# window's max.
-	# As many weeks as the width holds, newest at the right edge.
+	# window's max. The cells are square and as large as the height under the
+	# grid's top leaves for seven rows, the hover card and the key, between
+	# min_cell and max_cell; then as many weeks as the width holds, newest at
+	# the right edge.
 
-	cell : F32
-	cell = 16.0
-	gap : F32
-	gap = 3.0
+	min_cell : F32
+	min_cell = 16.0
+
+	max_cell : F32
+	max_cell = 44.0
+
+	# the room kept under the grid: the hover card, its gap, the key row and
+	# the hint row
+	under_grid : F32
+	under_grid = 104.0
+
+	# a cell's side, the gap between cells, and the pitch from one cell to the
+	# next, at a window size
+	Sizing : { cell : F32, gap : F32, step : F32 }
+
+	sizing : { w : F32, h : F32 } -> Sizing
+	sizing = |win| {
+		room = win.h - grid_y - under_grid
+		cell = (room / 7.0 * 0.84).max(min_cell).min(max_cell)
+		gap = (cell * 0.19).max(3.0)
+		{ cell, gap, step: cell + gap }
+	}
 
 	# the row axis, Monday first: row r of the grid is day_labels[r]
 	day_labels : List(Str)
@@ -41,15 +61,14 @@ Heat :: [].{
 	grid_y : F32
 	grid_y = 130.0
 
-	step : F32
-	step = cell + gap
-
 	# the cells on screen: the newest weeks the width holds, from the first
 	# Monday inside the kept span so columns align, each with its corner and
 	# row; the week advances when the row wraps past Sunday. `peak` is the
 	# shown window's largest load.
-	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }), peak : I64 }
+	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }), peak : I64, sz : Sizing }
 	layout = |model| {
+		sz = sizing(model.win)
+		step = sz.step
 		weeks_fit = match F32.round_to_u64_try(F32.div_floor_by(model.win.w - 120.0, step)) {
 			Ok(wk) => if (wk < 4) (4.U64) else if (wk > 53) (53.U64) else wk
 			# sizing failure clamps to the same floor a cramped window gets
@@ -68,19 +87,62 @@ Heat :: [].{
 				{ col, prev_row: r, out: List.append(acc.out, { h, x: grid_x + U64.to_f32(col) * step, y: grid_y + I64.to_f32(r) * step, r }) }
 			},
 		)
-		{ cells: walk.out, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a) }
+		{ cells: walk.out, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a), sz }
 	}
 
 	# the grid's extent with the gold rings around event days
-	grid_box : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }) -> Labels.Rect
-	grid_box = |cells| {
-		right = List.fold(cells, grid_x, |a, c| F32.max(a, c.x + cell))
-		{ x: grid_x - 2.0, y: grid_y - 2.0, w: right - grid_x + 4.0, h: 7.0 * step - gap + 4.0 }
+	grid_box : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }), Sizing -> Labels.Rect
+	grid_box = |cells, sz| {
+		right = List.fold(cells, grid_x, |a, c| F32.max(a, c.x + sz.cell))
+		{ x: grid_x - 2.0, y: grid_y - 2.0, w: right - grid_x + 4.0, h: 7.0 * sz.step - sz.gap + 4.0 }
 	}
 
 	# the gold-ring legend's swatch, on the hint row left of the keys
 	swatch : F32 -> Labels.Rect
 	swatch = |win_h| { x: 36.0, y: win_h - 27.0, w: 10.0, h: 10.0 }
+
+	# The load key on the hint row, after the event day's legend when there
+	# is one: "less", a swatch for a rest day and one per intensity the grid
+	# draws, then "more".
+	levels : List(U8)
+	levels = [60, 108, 156, 204, 255]
+
+	key_x : Ui.Model -> F32
+	key_x = |model| if (List.is_empty(model.heat_events)) 36.0 else 128.0
+
+	key_swatch : F32, F32, U64 -> Labels.Rect
+	key_swatch = |x, win_h, i| { x: x + 34.0 + U64.to_f32(i) * 13.0, y: win_h - 27.0, w: 10.0, h: 10.0 }
+
+	# the key's swatches together, the mark no text may cover
+	key_box : Ui.Model -> Labels.Rect
+	key_box = |model| { x: key_x(model) + 34.0, y: model.win.h - 27.0, w: 6.0 * 13.0 - 3.0, h: 10.0 }
+
+	# where the hint starts, after the key's "more"
+	hint_x : Ui.Model -> F32
+	hint_x = |model| key_x(model) + 160.0
+
+	# the colour of a day's cell: a socket for a day with no load, else the
+	# brand blue at the intensity its share of the shown window's peak picks
+	shade : I64, I64 -> Color.Rgba
+	shade = |tss, peak|
+		if tss <= 0 {
+			Theme.card
+		} else {
+			q = (tss * 4 // peak).min(4)
+			Color.with_alpha(Theme.ctl_c, (List.get(levels, I64.to_u64_try(q) ?? 4)) ?? 255)
+		}
+
+	# A month's name as a tick says it: its three letters, with the year
+	# beside it on a January and on the first tick the grid shows.
+	month_names : List(Str)
+	month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+	month_tick : Str, Bool -> Str
+	month_tick = |day, first| {
+		m = I64.from_str(Str.from_utf8_lossy(List.take_first(List.drop_first(Str.to_utf8(day), 5), 2))) ?? 1
+		name = (List.get(month_names, I64.to_u64_try(m - 1) ?? 0)) ?? ""
+		if (m == 1 or first) "${name} ${Str.from_utf8_lossy(List.take_first(Str.to_utf8(day), 4))}" else name
+	}
 
 	# a month's first Monday: day of month 01..07, so every month's column
 	# band gets exactly one tick
@@ -104,16 +166,19 @@ Heat :: [].{
 
 	# the hovered cell's day, told on one line in a card under the grid
 	tip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lines : List(Labels.Label(Scene.Item)) }, [NoHover])
-	tip = |model, measure|
-		match List.find_first((layout(model)).cells, |c| model.mouse_x >= c.x and model.mouse_x < c.x + cell and model.mouse_y >= c.y and model.mouse_y < c.y + cell) {
+	tip = |model, measure| {
+		lay = layout(model)
+		side = lay.sz.cell
+		match List.find_first(lay.cells, |c| model.mouse_x >= c.x and model.mouse_x < c.x + side and model.mouse_y >= c.y and model.mouse_y < c.y + side) {
 			Ok(c) => {
 				line = tip_text(c.h, Db.note_for(model.day_notes, c.h.day))
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
-				box = { x: grid_x, y: grid_y + 7.0 * step + 18.0, w: model.win.w - 132.0, h: 26.0 }
+				box = { x: grid_x, y: grid_y + 7.0 * lay.sz.step + 18.0, w: model.win.w - 132.0, h: 26.0 }
 				Ok({ box, lines: [Scene.fixed(measure, Scene.data(short, 12.0, Color.white), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
 			}
 			Err(_) => Err(NoHover)
 		}
+	}
 
 	# ── every string the view writes, placed ───────────────────────────────
 	# All of it is fixed: the title, the weekday names, the month ticks,
@@ -138,6 +203,8 @@ Heat :: [].{
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
 		head = [fix(Scene.prepared(model.heat_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left)]
+		lay = layout(model)
+		sz = lay.sz
 		grid =
 			if List.is_empty(model.heat) {
 				[fix(Scene.data(empty_text(model), 14.0, ink_muted), 36.0, 130.0, Left)]
@@ -145,19 +212,25 @@ Heat :: [].{
 				# every weekday row named, each label centred on its row, and a
 				# month tick above each month's first Monday
 				List.concat(
-					List.map_with_index(day_labels, |t, r| fix(Scene.data(t, 10.0, ink_faint), grid_x - 10.0, grid_y + U64.to_f32(r) * step + cell / 2.0 - 5.0, Right)),
-					List.keep_oks((layout(model)).cells, |c| if (c.r == 0 and first_monday(c.h.day)) Ok(fix(Scene.data(Str.from_utf8_lossy(List.take_first(List.drop_first(Str.to_utf8(c.h.day), 5), 2)), 10.0, ink_faint), c.x, grid_y - 16.0, Left)) else Err(NoTick)),
+					List.map_with_index(day_labels, |t, r| fix(Scene.data(t, 10.0, ink_faint), grid_x - 10.0, grid_y + U64.to_f32(r) * sz.step + sz.cell / 2.0 - 5.0, Right)),
+					(List.fold(lay.cells, { first: Bool.True, out: [] }, |acc, c| if (c.r == 0 and first_monday(c.h.day)) { first: Bool.False, out: List.append(acc.out, fix(Scene.data(month_tick(c.h.day, acc.first), 10.0, ink_faint), c.x, grid_y - 16.0, Left)) } else acc)).out,
 				)
 			}
 		# the gold-ring legend, shown only when a marked day is on screen: a
 		# swatch and its word, so the ring in the grid is never a mystery.
 		# Placed on the hint row, left of the keys, in the ring's own colour.
-		foot =
-			if List.is_empty(model.heat_events) {
-				[fix(Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left)]
+		kx = key_x(model)
+		key =
+			if List.is_empty(model.heat) {
+				[]
 			} else {
-				[fix(Scene.data("event day", 11.0, ink_faint), 52.0, win_h - 28.0, Left), fix(Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), 150.0, win_h - 30.0, Left)]
+				[fix(Scene.data("less", 11.0, ink_faint), kx, win_h - 28.0, Left), fix(Scene.data("more", 11.0, ink_faint), kx + 115.0, win_h - 28.0, Left)]
 			}
+		foot = List.join([
+			if (List.is_empty(model.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), 52.0, win_h - 28.0, Left)],
+			key,
+			[fix(Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), if (List.is_empty(model.heat)) 36.0 else hint_x(model), win_h - 30.0, Left)],
+		])
 		List.join([head, grid, foot, Days.chip_texts(model, measure)])
 	}
 
@@ -165,11 +238,12 @@ Heat :: [].{
 	# the grid and the legend's swatch
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
-		cells = (layout(model)).cells
+		lay = layout(model)
+		cells = lay.cells
 		List.join([
 			Chrome.marks(model),
 			Days.chip_marks,
-			if (List.is_empty(cells)) [] else [{ key: "the heat grid", box: grid_box(cells) }],
+			if (List.is_empty(cells)) [] else [{ key: "the heat grid", box: grid_box(cells, lay.sz) }, { key: "the load key", box: key_box(model) }],
 			if (List.is_empty(model.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model.win.h) }],
 		])
 	}
@@ -181,21 +255,27 @@ Heat :: [].{
 			lay.cells,
 			|c| {
 				h = c.h
+				side = lay.sz.cell
 				# five intensity buckets on the brand blue; zero stays a socket
-				a = if (h.tss <= 0) (0) else {
-					q = h.tss * 4 // lay.peak
-					if (q >= 4) (255) else 60 + q * 48
-				}
-				sty = if (a == 0) (Draw.filled(Theme.card)) else Draw.filled(Color.with_alpha(Theme.ctl_c, (I64.to_u8_try(a)) ?? 255))
+				sty = Draw.filled(shade(h.tss, lay.peak))
 				# event days ringed in GOLD, the app's colour for earned/marked
 				# things (levels, records): it reads as "this day is marked",
 				# and the legend names it so the meaning is not left to guess
 				if List.contains(model.heat_events, h.day) {
-					frame.rounded_rectangle!({ x: c.x - 2.0, y: c.y - 2.0, width: cell + 4.0, height: cell + 4.0, radius: 4.0, segments: 3, style: Draw.filled(Color.with_alpha(Theme.gold_c, 200)) })
+					frame.rounded_rectangle!({ x: c.x - 2.0, y: c.y - 2.0, width: side + 4.0, height: side + 4.0, radius: 4.0, segments: 3, style: Draw.filled(Color.with_alpha(Theme.gold_c, 200)) })
 				}
-				frame.rounded_rectangle!({ x: c.x, y: c.y, width: cell, height: cell, radius: 3.0, segments: 3, style: sty })
+				frame.rounded_rectangle!({ x: c.x, y: c.y, width: side, height: side, radius: 3.0, segments: 3, style: sty })
 			},
 		)
+		if !(List.is_empty(lay.cells)) {
+			List.for_each!(
+				List.map_with_index(List.prepend(List.map(levels, |a| Color.with_alpha(Theme.ctl_c, a)), Theme.card), |c, i| { c, i }),
+				|k| {
+					b = key_swatch(key_x(model), model.win.h, k.i)
+					frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 3.0, segments: 3, style: Draw.filled(k.c) })
+				},
+			)
+		}
 		if !(List.is_empty(model.heat_events)) {
 			s = swatch(model.win.h)
 			frame.rounded_rectangle!({ x: s.x, y: s.y, width: s.w, height: s.h, radius: 3.0, segments: 3, style: Draw.filled(Color.with_alpha(Theme.gold_c, 200)) })
@@ -226,3 +306,18 @@ expect Heat.tip_text({ day: "2026-11-10", tss: 1250, dow: 2 }, "Morning Ride") =
 # for the same stored value, and a day under one point reads rest
 expect Heat.tip_text({ day: "2026-11-24", tss: Load.day_load_whole(209.84), dow: 2 }, "Morning Ride") == "2026-11-24   210 load   Morning Ride"
 	and Heat.tip_text({ day: "2026-11-27", tss: Load.day_load_whole(0.4), dow: 5 }, "rest day") == "2026-11-27   rest"
+
+# a month tick names its month in words, with the year on a January and on
+# the grid's first tick
+expect Heat.month_tick("2026-01-05", Bool.False) == "Jan 2026" and Heat.month_tick("2026-03-02", Bool.False) == "Mar" and Heat.month_tick("2026-03-02", Bool.True) == "Mar 2026" and Heat.month_tick("2025-12-01", Bool.False) == "Dec"
+
+# a rest day is a socket, and a day's intensity climbs the key's levels to
+# the full blue at the window's peak
+expect Heat.shade(0, 100) == Theme.card and Heat.shade(100, 100) == Color.with_alpha(Theme.ctl_c, 255) and Heat.shade(1, 100) == Color.with_alpha(Theme.ctl_c, 60)
+
+# the cells grow with the window's height, square, between their bounds
+expect {
+	small = Heat.sizing({ w: 980.0, h: 400.0 })
+	big = Heat.sizing({ w: 2560.0, h: 1440.0 })
+	small.cell >= Heat.min_cell and big.cell == Heat.max_cell and (small.step - small.cell - small.gap).abs() < 0.01
+}

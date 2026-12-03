@@ -2512,6 +2512,29 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.career_models, |f| List.any(Career.scene(f.model, Gate.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
 }
 
+# The heat grid uses the view's height: at every size its square cells are
+# as large as the room under the grid's top leaves for seven rows, the
+# hover card and the key, up to their cap; its month ticks name months in
+# words, the first with its year; and with any day on record the hint row
+# carries the load key, "less" to "more", whose swatches no text covers.
+expect List.all(
+	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
+	|e| {
+		lay = Heat.layout(e.model)
+		bottom = Heat.grid_y + 7.0 * lay.sz.step
+		fills = lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step
+		owned = Heat.owned(e.model, Gate.measure)
+		keys = List.map(owned, |o| o.key)
+		ticks = List.keep_if(Heat.scene(e.model, Gate.measure), |p| (p.box.y - (Heat.grid_y - 16.0)).abs() < 1.0)
+		named = List.all(ticks, |p| List.any(Heat.month_names, |n| Str.starts_with(p.item.text, n)))
+		first_year = match List.first(ticks) {
+			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
+			Err(_) => Bool.True
+		}
+		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model), |m| m.key == "the load key")
+	},
+)
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
