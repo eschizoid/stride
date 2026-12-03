@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.28.0](https://github.com/eschizoid/stride/compare/v0.27.0...v0.28.0) (2026-12-03)
+
+
+### Features
+
+* **viz:** the window syncs and analyzes on open when stale, and on U ([6749a21](https://github.com/eschizoid/stride/commit/6749a211fc3b861f512c152133f5ef3291b8686c))
+
+
+### Bug Fixes
+
+* **viz:** ten layout fixes across the window's views, from a pass over real captures ([6e63be5](https://github.com/eschizoid/stride/commit/6e63be53a9560136ff7528a81529f4d88289c239))
+* **viz:** the plan's weather names its temperature unit ([3eaf8b3](https://github.com/eschizoid/stride/commit/3eaf8b38c21ec7fab75ac61ce79aab9c81096644))
+* **viz:** the power comparison reads in columns and the lift sparklines draw quieter ([c8ecc79](https://github.com/eschizoid/stride/commit/c8ecc793fd63319acd22211a953bc2d4d2507e69))
+
 ## [0.27.0](https://github.com/eschizoid/stride/compare/v0.26.0...v0.27.0) (2026-12-03)
 
 
