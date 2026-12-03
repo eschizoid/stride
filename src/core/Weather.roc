@@ -105,6 +105,39 @@ Weather :: [].{
 	# `moderate snow` beside `moderate rain`
 	expect conditions(71) == "slight snow" and conditions(73) == "moderate snow" and conditions(75) == "heavy snow" and conditions(77) == "snow grains"
 
+	# Why a day has no forecast, the one rule both surfaces read: no place is
+	# set; a place is set and no fetch has succeeded; a fetch succeeded and
+	# none of its days is stored, or this day is a gap among them; the day
+	# falls before the stored forecast's first day (its days counted in a
+	# zone ahead of the athlete's today); or after its last. Days are any
+	# keys that order as the calendar does (day numbers, or YYYYMMDD), and
+	# `first` and `last` are the stored forecast's first and last.
+	absence : { place_known : Bool, fetched_known : Bool, days_stored : I64, first : I64, last : I64 }, I64 -> Str
+	absence = |s, day|
+		if !(s.place_known) {
+			"no_place"
+		} else if !(s.fetched_known) {
+			"not_fetched"
+		} else if s.days_stored == 0 {
+			"not_stored"
+		} else if day < s.first {
+			"before_forecast"
+		} else if day > s.last {
+			"beyond_horizon"
+		} else {
+			"not_stored"
+		}
+
+	expect {
+		held = { place_known: Bool.True, fetched_known: Bool.True, days_stored: 3, first: 20261203, last: 20261205 }
+		absence({ ..held, place_known: Bool.False }, 20261204) == "no_place"
+			and absence({ ..held, fetched_known: Bool.False }, 20261204) == "not_fetched"
+			and absence({ ..held, days_stored: 0 }, 20261204) == "not_stored"
+			and absence(held, 20261202) == "before_forecast"
+			and absence(held, 20261206) == "beyond_horizon"
+			and absence(held, 20261204) == "not_stored"
+	}
+
 	# a whole number of the unit
 	whole : F64 -> Str
 	whole = |x| x.round_to_i64_try().ok_or(0).to_str()

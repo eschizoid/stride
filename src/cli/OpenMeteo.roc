@@ -418,25 +418,10 @@ OpenMeteo :: [].{
 		conditions: if (d.code_known) Weather.conditions(d.weather_code) else "",
 	}
 
-	# Why a day (a day number) has no forecast: no place is set; a place is set
-	# and no fetch has succeeded; a fetch succeeded and its days are not stored
-	# (deleted, or a gap); the day falls before the stored forecast's first day
-	# (its days counted in a zone ahead of stride's today); or after its last.
+	# Why a day (a day number) has no forecast, by core.Weather's rule, which
+	# the window reads too.
 	absence : Bool, Status, I64 -> Str
-	absence = |place_known, st, day|
-		if !place_known {
-			"no_place"
-		} else if !(st.fetched_known) {
-			"not_fetched"
-		} else if st.days_stored == 0 {
-			"not_stored"
-		} else if day < st.first_day {
-			"before_forecast"
-		} else if day > st.last_day {
-			"beyond_horizon"
-		} else {
-			"not_stored"
-		}
+	absence = |place_known, st, day| Weather.absence({ place_known, fetched_known: st.fetched_known, days_stored: st.days_stored, first: st.first_day, last: st.last_day }, day)
 
 	# The block `plan` and `weather` publish: one row per date from `today`
 	# through the later of the last stored day and `last_session` (both day
