@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1639)?
+	checks_ran_exactly!(1640)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
