@@ -43,9 +43,9 @@ Setup :: [].{
 
 	setup! : SetupInput => Try({}, _)
 	setup! = |input| {
-		home = Db.home_dir!({})?
-		db_existed = ((Path.is_file!(Path.utf8("${home}/.stride/db.sqlite"))) ?? False)
-		_ = Path.create_dir!(Path.utf8("${home}/.stride"))
+		dir = Db.stride_dir!({})?
+		db_existed = ((Path.is_file!(Path.utf8(Db.db_path!({})?))) ?? False)
+		_ = Path.create_dir!(Path.utf8(dir))
 		path = Db.open_db!({})?
 		# credentials supplied through the environment are stored like `key=`
 		# ones, so the next call (with or without them) sees the same app

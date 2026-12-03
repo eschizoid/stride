@@ -454,6 +454,67 @@ Config :: [].{
 		(List.first(List.keep_if(windows_zones, |z| z.windows == n))).map_ok(|z| z.iana).map_err(|_| NoZone)
 	}
 
+	# The directory `.stride` sits under, the variable that named it, and the
+	# separator its paths join with. The window's Windows launcher opens
+	# `%USERPROFILE%\.stride`, so on Windows USERPROFILE decides and HOME is read
+	# only when USERPROFILE is unset. MSYS2 and Git for Windows shells export HOME
+	# as `/c/Users/x`, which no native Windows program can open; `windows_path`
+	# turns it into `C:\Users\x`. Elsewhere HOME decides alone. An empty variable
+	# reads as an unset one.
+	home_rule : { windows : Bool, home : Str, userprofile : Str } -> Try({ dir : Str, variable : Str, sep : Str }, [NoHome])
+	home_rule = |env|
+		if env.windows {
+			if !(Str.is_empty(env.userprofile)) {
+				Ok({ dir: env.userprofile, variable: "USERPROFILE", sep: "\\" })
+			} else {
+				match windows_path(env.home) {
+					Ok(dir) => Ok({ dir, variable: "HOME", sep: "\\" })
+					Err(_) => Err(NoHome)
+				}
+			}
+		} else if Str.is_empty(env.home) {
+			Err(NoHome)
+		} else {
+			Ok({ dir: env.home, variable: "HOME", sep: "/" })
+		}
+
+	# A HOME value as a native Windows path. `/c/Users/x` and
+	# `/cygdrive/c/Users/x` become `C:\Users\x`; a drive path (`C:\Users\x`,
+	# `C:/Users/x`) or a UNC path (`\\host\share`) keeps its text with every
+	# slash a backslash. Any other value, an MSYS root path like `/home/x`
+	# among them, names no directory a native program can open: NotNative.
+	windows_path : Str -> Try(Str, [NotNative])
+	windows_path = |raw| {
+		fwd = Str.replace_each(raw, "\\", "/")
+		p = if (Str.starts_with(fwd, "/cygdrive/")) Str.drop_prefix(fwd, "/cygdrive") else fwd
+		back = |s| Str.replace_each(s, "/", "\\")
+		letter = |b| (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+		bytes = Str.to_utf8(p)
+		b0 = List.get(bytes, 0) ?? 0
+		b1 = List.get(bytes, 1) ?? 0
+		b2 = List.get(bytes, 2) ?? 47
+		if Str.starts_with(p, "//") {
+			Ok(back(p))
+		} else if b0 == 47 {
+			# `/x` or `/x/...`, where x must be a single drive letter
+			if letter(b1) and b2 == 47 {
+				drive = (Str.from_utf8([if (b1 >= 97) b1 - 32 else b1, 58])) ?? ""
+				rest = (Str.drop_first_bytes(p, 2)) ?? ""
+				Ok(if (Str.is_empty(rest)) "${drive}\\" else "${drive}${back(rest)}")
+			} else {
+				Err(NotNative)
+			}
+		} else if letter(b0) and b1 == 58 and b2 == 47 {
+			Ok(back(p))
+		} else {
+			Err(NotNative)
+		}
+	}
+
+	# what the CLI answers when `home_rule` finds no home
+	home_refusal : Str
+	home_refusal = "no home directory to keep .stride under: on Windows set USERPROFILE (or HOME to a Windows path such as C:\\Users\\you or /c/Users/you); elsewhere set HOME"
+
 	# HR zone upper bounds (hr_z1_max..hr_z4_max, bpm) from one number. Zone 5 is
 	# everything above hr_z4_max. From the threshold heart rate (the average HR
 	# of an all-out 30 to 60 minute effort, in any sport): 85, 89, 94 and 99
@@ -877,3 +938,27 @@ expect Seam.judge("http://evil.example", Config.weather_base_allowed) == Refused
 expect Seam.judge("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Seam.judge("https://evil.example", Config.api_base_allowed) == Refused
 expect Config.api_base_allowed("http://[::1]:8799") and Config.weather_base_allowed("http://[::1]:8781")
 expect Str.starts_with(Seam.refused_base, "http://127.0.0.1:") and Config.api_base_allowed(Seam.refused_base)
+
+# the home rule: on Windows USERPROFILE wins over any HOME, the window's launcher
+# opening `%USERPROFILE%\.stride`
+expect Config.home_rule({ windows: True, home: "/c/Users/msys", userprofile: "C:\\Users\\ath" }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\" })
+expect Config.home_rule({ windows: True, home: "D:\\elsewhere", userprofile: "C:\\Users\\ath" }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\" })
+expect Config.home_rule({ windows: True, home: "", userprofile: "C:\\Users\\ath" }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\" })
+# ...with USERPROFILE unset, an MSYS HOME is read as the Windows path it names
+expect Config.home_rule({ windows: True, home: "/c/Users/ath", userprofile: "" }) == Ok({ dir: "C:\\Users\\ath", variable: "HOME", sep: "\\" })
+expect Config.home_rule({ windows: True, home: "C:/Users/ath", userprofile: "" }) == Ok({ dir: "C:\\Users\\ath", variable: "HOME", sep: "\\" })
+# ...and neither variable, or a HOME no native program can open, is a refusal
+expect Config.home_rule({ windows: True, home: "", userprofile: "" }) == Err(NoHome)
+expect Config.home_rule({ windows: True, home: "/home/ath", userprofile: "" }) == Err(NoHome)
+# elsewhere HOME decides alone, kept exactly as given
+expect Config.home_rule({ windows: False, home: "/Users/ath", userprofile: "C:\\Users\\ath" }) == Ok({ dir: "/Users/ath", variable: "HOME", sep: "/" })
+expect Config.home_rule({ windows: False, home: "/c/Users/ath", userprofile: "" }) == Ok({ dir: "/c/Users/ath", variable: "HOME", sep: "/" })
+expect Config.home_rule({ windows: False, home: "", userprofile: "C:\\Users\\ath" }) == Err(NoHome)
+# the MSYS, Cygwin, drive, UNC and refused shapes of a Windows HOME
+expect Config.windows_path("/c/Users/ath") == Ok("C:\\Users\\ath")
+expect Config.windows_path("/d") == Ok("D:\\") and Config.windows_path("/d/") == Ok("D:\\")
+expect Config.windows_path("/cygdrive/e/home/ath") == Ok("E:\\home\\ath")
+expect Config.windows_path("C:\\Users\\ath") == Ok("C:\\Users\\ath")
+expect Config.windows_path("\\\\host\\share\\ath") == Ok("\\\\host\\share\\ath")
+expect Config.windows_path("/home/ath") == Err(NotNative) and Config.windows_path("/") == Err(NotNative)
+expect Config.windows_path("ath") == Err(NotNative) and Config.windows_path("") == Err(NotNative)

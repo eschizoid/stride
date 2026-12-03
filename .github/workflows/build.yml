@@ -293,6 +293,50 @@ jobs:
         shell: bash
         run: roc build src/cli/main.roc --output=stride-cli-windows-x86_64.exe --opt=dev
 
+      # The launcher opens %USERPROFILE%\.stride, so the command must too, whatever
+      # HOME the shell sets. PowerShell sets each variable verbatim; a Git Bash step
+      # would turn an MSYS HOME into a Windows path before the command saw it.
+      - name: The command keeps its home where the window does
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path ./stride-cli-windows-x86_64.exe).Path
+          $root = Join-Path $env:RUNNER_TEMP 'home-rule'
+          $prof = Join-Path $root 'profile'
+          $other = Join-Path $root 'msys'
+          New-Item -ItemType Directory -Force -Path $prof, $other | Out-Null
+          # D:\a\_temp\home-rule\msys as an MSYS shell writes it: /d/a/_temp/home-rule/msys
+          $msys = '/' + $other.Substring(0, 1).ToLower() + ($other.Substring(2) -replace '\\', '/')
+          function Fail($why) { Write-Output "::error::$why"; exit 1 }
+
+          # both set, to different directories: USERPROFILE wins
+          $env:USERPROFILE = $prof
+          $env:HOME = $msys
+          & $exe init --json | Out-Null
+          $d = (& $exe doctor --json | ConvertFrom-Json).data
+          if ($d.database_path -ne "$prof\.stride\db.sqlite") { Fail "with USERPROFILE and an MSYS HOME set, doctor used $($d.database_path)" }
+          if ($d.home_variable -ne 'USERPROFILE') { Fail "doctor said its home came from $($d.home_variable)" }
+          if (Test-Path (Join-Path $other '.stride')) { Fail 'the command wrote under HOME while USERPROFILE was set' }
+
+          # USERPROFILE unset: the MSYS HOME is read as the Windows path it names
+          Remove-Item Env:USERPROFILE
+          $i = (& $exe init --json | ConvertFrom-Json).data.initialized
+          if ($i -ne "$other\.stride\db.sqlite") { Fail "with only an MSYS HOME, init used $i" }
+          if (-not (Test-Path "$other\.stride\db.sqlite")) { Fail 'init did not create the database the MSYS HOME names' }
+          if ((& $exe doctor --json | ConvertFrom-Json).data.home_variable -ne 'HOME') { Fail 'doctor did not say its home came from HOME' }
+
+          # a HOME no native program can open, then neither variable: a refusal
+          $env:HOME = '/home/athlete'
+          $o = & $exe summary --json
+          if ($LASTEXITCODE -ne 1 -or ($o | ConvertFrom-Json).error.code -ne 'no_home') { Fail "an MSYS root HOME answered: $o" }
+          Remove-Item Env:HOME
+          $o = & $exe summary --json
+          if ($LASTEXITCODE -ne 1 -or ($o | ConvertFrom-Json).error.code -ne 'no_home') { Fail "no home answered: $o" }
+          Write-Output 'the command keeps its home under USERPROFILE, reads an MSYS HOME only without it, and refuses without either'
+          # the refusals above leave LASTEXITCODE at 1, which the runner would
+          # otherwise report as the step's own status
+          exit 0
+
       - name: Package it as the release does
         shell: bash
         run: bash tools/package-viz.sh windows package stride-viz.exe stride-cli-windows-x86_64.exe
