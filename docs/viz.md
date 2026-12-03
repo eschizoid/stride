@@ -88,8 +88,8 @@ planned session carries its load, from a target or an estimate; a day of
 recent training, a rest day and a day with no estimate get none. The range
 chips still count measured days, and the projected days follow them. The
 line-end values read the last drawn day, an event among the drawn days is
-marked where it falls, and a key along the plot's top says the dashed part
-is projected and where the drawn days' loads came from, in the words
+marked where it falls, and a key in a band of its own over the plot (no
+line the plot draws crosses it) says the dashed part is projected and where the drawn days' loads came from, in the words
 `stride project` prints ("5 from targets, 2 from your recent training").
 Under the key a line says how close the forecast has been, the line
 `stride project` and `stride doctor` print: the mean fitness error of
@@ -949,8 +949,9 @@ sport no family holds. The fixtures per view:
   (the event marked on the plot, a ridden event, an unreadable event record
   and no plan ahead) and with an event on the plan's last day, over a
   steady series whose zero rule runs into the load rug and a building one,
-  then a plan whose projection could not be read, a warning wide enough to
-  push the forecast check to its lowest row, and the boards with a load
+  then a plan whose projection could not be read, a warning that takes the
+  key band's first row and pushes the key and the forecast check under it,
+  and the boards with a load
   error and with no data, in the brand faces and in the built-in face;
 - session trace: every session in the athlete's picker, in its own channel
   (power, pace in the family's unit with its splits, heart rate with a
@@ -1279,7 +1280,8 @@ at 20 minutes. Each row draws the window before's best as a grey dot and
 this window's as a larger blue one on one scale shared by every row, prints
 each value beside its own dot (the higher one on its right, the lower on its
 left), joins the two with a bar coloured by the change, and prints the change
-just past the pair: green with a plus for a gain, red with a minus for a
+right-aligned in one column past every row's values, the scale's rules
+stopping short of every label they would cross: green with a plus for a gain, red with a minus for a
 drop, and grey `level` when the two are within a watt (on a pace curve, the
 same printed pace). A row with a best only in the window before says `none
 in the last 90 days`; one with a best only in this window, while other rows
