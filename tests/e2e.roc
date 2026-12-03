@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1640)?
+	checks_ran_exactly!(1646)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -2529,6 +2529,22 @@ b_init_config! = |ctx| {
 	corrupt = "${ctx.home}/corrupt-probe"
 	_ = sh!("rm -rf '${corrupt}' && mkdir -p '${corrupt}/.stride' && printf 'definitely not sqlite' > '${corrupt}/.stride/db.sqlite'")
 	check!("a corrupt database is an envelope too", Str.contains(sh!("HOME='${corrupt}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null"), "\"code\":\"corrupt_database\""))?
+	check!("...naming the database it could not read", Str.contains(sh!("HOME='${corrupt}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null"), "${corrupt}/.stride/db.sqlite is not"))?
+	# the home rule off Windows: HOME decides alone, and doctor names the
+	# database it opened and the variable that placed it. Windows, where
+	# USERPROFILE decides, is proven by the viz-link-windows step headed
+	# "The command keeps its home where the window does" in build.yml.
+	check!("doctor names the database it opened", strjq!(ctx, ["doctor"], ".data.database_path") == ctx.db)?
+	check!("...and the variable its home came from", strjq!(ctx, ["doctor"], ".data.home_variable") == "HOME")?
+	check!("...and off Windows names no other database", strjq!(ctx, ["doctor"], ".data.other_database_path") == "")?
+	check!(
+		"off Windows a USERPROFILE does not move the home",
+		Str.trim(sh!("HOME='${ctx.home}' USERPROFILE='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' doctor | jq -r '.data.database_path' 2>/dev/null")) == ctx.db,
+	)?
+	check!(
+		"no HOME is the no_home envelope naming the variable, exiting 1",
+		Str.trim(sh!("env -u HOME USERPROFILE='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null | jq -r '.error.code + \" \" + .error.message'; env -u HOME '${ctx.bin}' summary >/dev/null 2>&1; echo \"exit=$?\"")) == "no_home HOME is not set; set HOME to your home directory\nexit=1",
+	)?
 	# the boundary must not swallow stride's OWN in-band errors, which have
 	# already printed their envelope and raised Exit
 	# Err(Exit(_)) MUST pass through the boundary untouched: err_out! already

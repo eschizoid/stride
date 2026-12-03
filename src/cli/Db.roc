@@ -4,6 +4,8 @@ import pf.Env
 import pf.Utc
 import pf.OsStr
 import pf.Path
+import pf.System
+import Config
 import Schema
 import Metrics
 import core.Sports
@@ -12,20 +14,64 @@ import core.Units
 Db :: [].{
 	# ── paths ────────────────────────────────────────────────────────────
 
-	# home directory, cross-platform: HOME on unix, USERPROFILE on Windows
-	# (where HOME is usually unset). Without the fallback every command fails on
-	# Windows before opening the db.
-	home_dir! : {} => Try(Str, _)
-	home_dir! = |{}|
-		match Env.var_str!(OsStr.from_str("HOME")) {
-			Ok(h) if !(Str.is_empty(h)) => Ok(h)
-			_ => Env.var_str!(OsStr.from_str("USERPROFILE"))
-		}
+	# The home every path below hangs from, by `Config.home_rule`. The platform
+	# comes from the host's target, not from the environment, so a Unix-style
+	# shell on Windows cannot make the CLI read its HOME first. A variable the
+	# host reports as absent is unset; one it cannot read as text is reported to
+	# the rule as unreadable, never as unset, so it cannot hand the decision to
+	# the other variable unseen.
+	home! : {} => Try({ dir : Str, variable : Str, sep : Str, other : Str }, [NoHome(Str)])
+	home! = |{}| {
+		read! = |name|
+			match Env.var_str!(OsStr.from_str(name)) {
+				Ok(v) => Set(v)
+				Err(VarNotFound(_)) => Unset
+				Err(_) => Unreadable
+			}
+		windows : Bool
+		windows =
+			match System.target!().os() {
+				Windows(_) => True
+				_ => False
+			}
+		Config.home_rule({ windows, home: read!("HOME"), userprofile: read!("USERPROFILE") })
+	}
 
-	db_path! : {} => Try(Str, _)
+	stride_dir! : {} => Try(Str, [NoHome(Str)])
+	stride_dir! = |{}| {
+		h = home!({})?
+		Ok(Config.join_path(h.dir, h.sep, ".stride"))
+	}
+
+	db_path! : {} => Try(Str, [NoHome(Str)])
 	db_path! = |{}| {
-		home = home_dir!({})?
-		Ok("${home}/.stride/db.sqlite")
+		h = home!({})?
+		Ok("${Config.join_path(h.dir, h.sep, ".stride")}${h.sep}db.sqlite")
+	}
+
+	# The database under the folder HOME names when USERPROFILE decided over a
+	# different one: its path when that file exists ("" otherwise), and the
+	# note `Config.elsewhere_note` writes when it is the only one of the two.
+	elsewhere! : {} => Try({ other_db : Str, note : Str }, [NoHome(Str)])
+	elsewhere! = |{}| {
+		h = home!({})?
+		if Str.is_empty(h.other) {
+			Ok({ other_db: "", note: "" })
+		} else {
+			mine = "${Config.join_path(h.dir, h.sep, ".stride")}${h.sep}db.sqlite"
+			theirs = "${Config.join_path(h.other, h.sep, ".stride")}${h.sep}db.sqlite"
+			other_exists = (Path.is_file!(Path.utf8(theirs))) ?? False
+			db_exists = (Path.is_file!(Path.utf8(mine))) ?? False
+			Ok({ other_db: if (other_exists) theirs else "", note: Config.elsewhere_note({ dir: h.dir, other: h.other, db_exists, other_exists }) })
+		}
+	}
+
+	# For the commands that create a database: refuse while the only one sits
+	# under the folder HOME names, so a fresh empty one never hides it.
+	refuse_if_elsewhere! : {} => Try({}, [NoHome(Str), DatabaseElsewhere(Str)])
+	refuse_if_elsewhere! = |{}| {
+		w = elsewhere!({})?
+		if (Str.is_empty(w.note)) Ok({}) else Err(DatabaseElsewhere(w.note))
 	}
 	# owner-only permissions on the credential store. basic-cli has no file-mode
 	# API, so shell out; best-effort (never fails the command — a platform
@@ -772,7 +818,7 @@ Db :: [].{
 	open_db! : {} => Try(Str, _)
 	open_db! = |{}| {
 		p = db_path!({})?
-		home = home_dir!({})?
+		dir = stride_dir!({})?
 		# Harden BEFORE opening, not only after. Enabling WAL creates db.sqlite-wal and
 		# -shm, and the WAL file holds recently written pages — including config rows, which
 		# is where the Strava client secret and tokens live. Created under the default umask
@@ -781,10 +827,10 @@ Db :: [].{
 		# traverse into it, so a sidecar cannot be read even in the instant before it is
 		# chmodded. Best-effort by design (see secure_perms!), so a platform without chmod
 		# is no worse off than before.
-		secure_perms!("${home}/.stride")?
+		secure_perms!(dir)?
 		ensure_schema!(p)?
 		# and again after, to set the modes on files this open just created
-		secure_perms!("${home}/.stride")?
+		secure_perms!(dir)?
 		Ok(p)
 	}
 	# (schema DDL lives in Schema.roc — pure strings, the one kind of SQL that
