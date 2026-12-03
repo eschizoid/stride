@@ -100,14 +100,16 @@ Sync :: [].{
 		else if (token == "daily_cap_reached" or token == "list_daily_cap_reached") Ended(DailyLimit)
 		else Ended(Other("sync stopped: ${plain(token)}"))
 
-	# An error envelope's code and message, as the chip says them. A busy or
-	# locked database is another sync holding it; the engine reports that as
-	# a database_error naming SQLite's code. A failure with no fixed words is
-	# said in the message's opening clause.
+	# An error envelope's code and message, as the chip says them. Another
+	# sync running on the database answers sync_running; one that held a
+	# write past SQLite's busy wait answers a database_error naming SQLite's
+	# Busy or Locked, and both read as already syncing. A failure with no
+	# fixed words is said in the message's opening clause.
 	failure : Str, Str -> Why
 	failure = |code, message|
 		if (code == "not_authenticated") NoAuth
 		else if (code == "rate_limited") Limit
+		else if (code == "sync_running") Busy
 		else if (code == "database_error" and (Str.contains(message, "(Busy)") or Str.contains(message, "(Locked)") or Str.contains(message, "locked"))) Busy
 		else if (code == "network_unreachable") Other("no network, try later")
 		else if (code == "missing_client_creds") Other("run stride setup in Terminal")
@@ -135,17 +137,19 @@ Sync :: [].{
 		Str.trim(Str.from_utf8_lossy(kept))
 	}
 
-	# the answer a run that produced no exit status gets: past the deadline,
-	# no `stride` to run, or the host refusing to start one
-	no_run : [Timeout, NotFound, Refused] -> Outcome
-	no_run = |why| {
-		words = match why {
-			Timeout => "sync took over 30 min"
-			NotFound => "stride is not installed"
-			Refused => "could not start stride"
+	# The answer a run that produced no exit status gets: past the deadline,
+	# no `stride` to run, the host already running as many programs as it
+	# allows, or the host refusing to start one. A run killed at its deadline
+	# may have stored activities before it was killed, so it reloads the
+	# views as a run that changed them does.
+	no_run : [Timeout, NotFound, HostBusy, Refused] -> Outcome
+	no_run = |why|
+		match why {
+			Timeout => { new: 0, changed: Bool.True, end: Ended(Other("update timed out")) }
+			NotFound => { new: 0, changed: Bool.False, end: Ended(Other("stride is not installed")) }
+			HostBusy => { new: 0, changed: Bool.False, end: Ended(Other("busy, try again")) }
+			Refused => { new: 0, changed: Bool.False, end: Ended(Other("could not start stride")) }
 		}
-		{ new: 0, changed: Bool.False, end: Ended(Other(words)) }
-	}
 
 	# ── the chip ────────────────────────────────────────────────────────────
 	# Quiet is the grey of a fact at rest, Busy the blue of a run in flight,
@@ -233,10 +237,11 @@ expect !(Sync.starts(Running({ since: 3 }), Bool.True, Bool.True)) and !(Sync.st
 expect Sync.stop("complete") == Done and Sync.stop("rate_limited") == Ended(Limit) and Sync.stop("budget_reached") == Ended(Limit) and Sync.stop("list_rate_limited") == Ended(Limit)
 expect Sync.stop("daily_cap_reached") == Ended(DailyLimit) and Sync.stop("list_daily_cap_reached") == Ended(DailyLimit) and Sync.stop("someday_new") == Ended(Other("sync stopped: someday_new"))
 
-# the error codes: a login, a rate limit, a database another sync holds,
-# the codes with fixed words, and the rest by their message's first clause
+# the error codes: a login, a rate limit, a database another sync holds
+# (by the engine's own guard or by SQLite's lock), the codes with fixed
+# words, and the rest by their message's first clause
 expect Sync.failure("not_authenticated", "not connected to Strava yet — run `stride setup`") == NoAuth and Sync.failure("rate_limited", "Strava rate limit reached (HTTP 429)") == Limit
-expect Sync.failure("database_error", "the database refused this operation (Busy): database is locked") == Busy and Sync.failure("database_error", "the database refused this operation (Locked): database table is locked") == Busy
+expect Sync.failure("database_error", "the database refused this operation (Busy): database is locked") == Busy and Sync.failure("sync_running", "another stride sync is running on this database - wait for it to finish") == Busy and Sync.failure("database_error", "the database refused this operation (Locked): database table is locked") == Busy
 expect Sync.failure("database_error", "the database refused this operation (Full): disk full") == Other("the database refused this operation")
 expect Sync.failure("network_unreachable", "x") == Other("no network, try later") and Sync.failure("missing_client_creds", "x") == Other("run stride setup in Terminal") and Sync.failure("strava_error", "x") == Other("Strava error, try later")
 expect Sync.failure("internal_error", "unexpected \\\"thing\\\" happened — file an issue") == Other("unexpected")
@@ -257,6 +262,7 @@ expect {
 		and Sync.envelope(err("not_authenticated", "not connected")).end == Ended(NoAuth)
 		and Sync.envelope(err("rate_limited", "Strava rate limit reached")).end == Ended(Limit)
 		and Sync.envelope(err("database_error", "the database refused this operation (Busy): database is locked")).end == Ended(Busy)
+		and Sync.envelope(err("sync_running", "another stride sync is running on this database")).end == Ended(Busy)
 		and Sync.envelope(err("network_unreachable", "could not reach Strava")).end == Ended(Other("no network, try later"))
 		and Sync.envelope("") == { new: 0, changed: Bool.False, end: Ended(Other("stride gave no answer")) }
 		and Sync.envelope("Segmentation fault").end == Ended(Other("stride gave no answer"))
@@ -293,7 +299,7 @@ expect {
 expect Sync.finish({ new: 2, changed: Bool.True, end: Done }, 7) == Synced({ at: 7, new: 2 }) and Sync.finish({ new: 0, changed: Bool.False, end: Ended(Busy) }, 7) == Stopped({ at: 7, why: Busy })
 
 # a run with no exit status says why in words
-expect (Sync.no_run(Timeout)).end == Ended(Other("sync took over 30 min")) and (Sync.no_run(NotFound)).end == Ended(Other("stride is not installed")) and (Sync.no_run(Refused)).end == Ended(Other("could not start stride"))
+expect Sync.no_run(Timeout) == { new: 0, changed: Bool.True, end: Ended(Other("update timed out")) } and (Sync.no_run(HostBusy)) == { new: 0, changed: Bool.False, end: Ended(Other("busy, try again")) } and (Sync.no_run(NotFound)).end == Ended(Other("stride is not installed")) and (Sync.no_run(Refused)).end == Ended(Other("could not start stride"))
 
 # the focus row's words are the bus vocabulary, one per state
 expect {

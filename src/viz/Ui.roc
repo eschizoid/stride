@@ -202,6 +202,9 @@ Ui :: [].{
 		sync : Sync.State,
 		last_sync : I64,
 		now_secs : I64,
+		# the tick a Ctrl +/- or Ctrl 0 press last changed the UI scale at, 0
+		# before any; the chip names the scale for a few seconds after it
+		scale_at : U64,
 		# the brand mark as img/splash-mark.png, loaded for the splash only;
 		# NoLogo leaves the splash its words alone
 		logo : [NoLogo, Logo(Texture.Texture)],

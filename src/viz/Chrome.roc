@@ -62,17 +62,36 @@ Chrome :: [].{
 	sync_text_x : F32
 	sync_text_x = sync_x + Theme.chip_px + 2.0 * Theme.dot_end_r + sync_dot_gap
 
+	# The UI scale, said beside the chip for a few seconds after Ctrl +/- or
+	# Ctrl 0 changes it: the scale the window draws at, which the window's
+	# size may hold below the one asked for. The footer names the keys; this
+	# is the feedback on the athlete's own press.
+	scale_ticks : U64
+	scale_ticks = 3 * 60
+
+	scale_text : Ui.Model -> Try(Str, [Hidden])
+	scale_text = |model| if (model.scale_at > 0 and model.tick - model.scale_at < scale_ticks) Ok("${Db.fmt_i(model.ui_scale * 100.0)}%") else Err(Hidden)
+
+	# the gap between the chip and the scale beside it
+	scale_gap : F32
+	scale_gap = 6.0
+
 	# The chip as drawn: its box inside the slot, the words as placed, the
 	# dot's centre, the drawn middle dot's centre when the words carry one,
-	# and the tone. The words may take the slot less the chip's padding, the
-	# dot and its gap.
-	SyncChip : { box : Labels.Rect, slot : Labels.Rect, text : Str, dot : Labels.Pt, mid : Try(Labels.Pt, [NoMid]), tone : Sync.Tone }
+	# the tone, and the scale beside the chip while it shows. The words may
+	# take the slot less the chip's padding, the dot and its gap, and less
+	# the scale and its gap while the scale shows.
+	SyncChip : { box : Labels.Rect, slot : Labels.Rect, text : Str, dot : Labels.Pt, mid : Try(Labels.Pt, [NoMid]), tone : Sync.Tone, scale : Try({ text : Str, x : F32 }, [Hidden]) }
 
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
 		c = Sync.chip(model.sync, model.last_sync, model.now_secs, model.tick)
 		slot = sync_slot(model.win)
-		room = slot.x + slot.w - Theme.chip_px - sync_text_x
+		scale_w = match scale_text(model) {
+			Ok(t) => measure(t, sync_size, Data) + scale_gap
+			Err(_) => 0.0
+		}
+		room = slot.x + slot.w - Theme.chip_px - sync_text_x - scale_w
 		# the middle dot stands in the middle of three spaces
 		full = if (c.extra == "") c.text else "${c.text}   ${c.extra}"
 		text = fit_words(measure, full, room)
@@ -80,7 +99,9 @@ Chrome :: [].{
 		cy = slot.y + slot.h / 2.0
 		space = measure(" ", sync_size, Prose)
 		mid = if (c.extra != "" and text == full) Ok({ x: sync_text_x + measure("${c.text} ", sync_size, Prose) + Text.default_spacing + space / 2.0, y: cy }) else Err(NoMid)
-		{ box: { x: slot.x, y: slot.y, w: F32.min(slot.w, sync_text_x + tw + Theme.chip_px - slot.x), h: slot.h }, slot, text, dot: { x: sync_x + Theme.chip_px + Theme.dot_end_r, y: cy }, mid, tone: c.tone }
+		box = { x: slot.x, y: slot.y, w: F32.min(slot.w, sync_text_x + tw + Theme.chip_px - slot.x), h: slot.h }
+		scale = scale_text(model).map_ok(|t| { text: t, x: box.x + box.w + scale_gap })
+		{ box, slot, text, dot: { x: sync_x + Theme.chip_px + Theme.dot_end_r, y: cy }, mid, tone: c.tone, scale }
 	}
 
 	# words cut to a width: whole when they fit, else the longest opening
@@ -264,6 +285,10 @@ Chrome :: [].{
 		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Theme.ink), { x: 34.0, y: 30.0, align: Left }, panel)
 		sc = sync_chip(model, measure)
 		sync = Scene.fixed(measure, Scene.prose(sc.text, sync_size, sync_color(sc.tone)), { x: sync_text_x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)
+		scale = match sc.scale {
+			Ok(s) => [Scene.fixed(measure, Scene.data(s.text, sync_size, Theme.ink_muted), { x: s.x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)]
+			Err(_) => []
+		}
 		on_view = Weeks.group(Days.group(model.view))
 		pills = List.map_with_index(
 			model.nav,
@@ -289,7 +314,7 @@ Chrome :: [].{
 			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
 			Err(_) => []
 		}
-		List.join([[title, sync], pills, rec, leg, lvl])
+		List.join([[title, sync], scale, pills, rec, leg, lvl])
 	}
 
 	# the boot splash's words, centred where they sit under the mark, and

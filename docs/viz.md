@@ -634,14 +634,16 @@ button. Each state is a dot and plain words:
 | Strava's 15-minute limit (`rate_limited`, `budget_reached`, `list_rate_limited`, or the `rate_limited` error) | coral `Strava limit, try in ~15 min` |
 | Strava's daily limit (`daily_cap_reached`, `list_daily_cap_reached`) | coral `Strava daily limit, try tomorrow` |
 | no Strava login (`not_authenticated`) | coral `run stride auth in Terminal`, naming `stride auth` |
-| another sync holding the database (a `database_error` naming a busy or locked database) | grey `already syncing` |
+| another sync holding the database (`sync_running`, or a `database_error` naming a busy or locked database) | grey `already syncing` |
+| the 30-minute deadline passed (the host killed the run) | coral `update timed out`; the views reload anyway, since the run may have stored activities first |
+| the host already running as many programs as it allows | coral `busy, try again` |
 | anything else | coral, the error message's opening clause in plain ASCII (`no network, try later` for `network_unreachable`) |
 
 The focus row carries the state (`sync_state`, one of `core.Bus.sync_states`)
 and `sync_new`, and `stride viz --json` serves them as `focus.sync`
 `{state, new, last_sync}`, `state` `none` when no window has reported one or the focus row is not live (a window killed mid-run leaves `running` behind, so the state is served only from a live row);
 `last_sync` is read from the engine's config, so it answers with the window
-closed. Every view's footer key list names `U update` and `Ctrl +/- resize`.
+closed. Every view's footer key list names `U update` and `Ctrl +/- resize`, and for three seconds after a `Ctrl +/-` or `Ctrl 0` press the scale the window now draws at (`125%`) stands beside the chip, inside its slot.
 
 ## Running it
 

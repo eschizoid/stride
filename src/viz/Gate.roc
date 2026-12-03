@@ -576,6 +576,7 @@ Gate :: [].{
 			sync: Idle,
 			last_sync: 1_000_000 - 7200,
 			now_secs: 1_000_000,
+			scale_at: 0,
 			logo: NoLogo,
 			flame: NoFlame,
 			wx_icons: [],
@@ -3378,7 +3379,7 @@ expect {
 		{ s: Stopped({ at: 0, why: NoAuth }), last: now },
 		{ s: Stopped({ at: 0, why: Busy }), last: now },
 		{ s: Stopped({ at: 0, why: Other("no network, try later") }), last: now },
-		{ s: Stopped({ at: 0, why: Other("sync took over 30 min") }), last: now },
+		{ s: Stopped({ at: 0, why: Other("update timed out") }), last: now },
 	]
 	long = { s: Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") }), last: now }
 	model = |sz, st| { ..Gate.empty_model(sz), sync: st.s, last_sync: st.last, now_secs: now }
@@ -3438,4 +3439,18 @@ expect {
 	scored = List.keep_if(Gate.empty_models, |e| Str.contains(e.name, " with a scored ride at "))
 	names_u = |e, face| List.any(Gate.view_owned(e.model, face), |o| Str.contains(o.key, "U update"))
 	!(List.is_empty(scored)) and List.all(scored, |e| names_u(e, Gate.measure) and names_u(e, Gate.builtin_measure))
+}
+
+# the scale beside the chip after a Ctrl +/- press, at every gate size in
+# both faces and beside every state's words: inside the slot, clear of the
+# chip's words and of the pills, for Chrome.scale_ticks and then gone
+expect {
+	now = 1_000_000
+	states = [Idle, Running({ since: 0 }), Synced({ at: 0, new: 1234 }), Stopped({ at: 0, why: DailyLimit }), Stopped({ at: 0, why: NoAuth }), Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") })]
+	model = |sz, s, tick| { ..Gate.empty_model(sz), sync: s, last_sync: now - 23 * 3600, now_secs: now, tick, scale_at: 400, ui_percent: 200, ui_scale: 2.0 }
+	shows = |m, face| List.any(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'200%'")
+	clean = |m, face| Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+	faces = [Gate.measure, Gate.builtin_measure]
+	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
+		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
 }
