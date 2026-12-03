@@ -108,7 +108,9 @@ Command := [
 	##                   envelope rather than help text a machine cannot parse)
 	##   Usage(Str)   -> a targeted one-line hint (right command, wrong arity)
 	##   BadCount(Str) -> a count argument that wasn't a number
-	ParseErr : [ShowHelp, UnknownCmd(Str), Usage(Str), BadCount(Str)]
+	##   DidYouMean(Str) -> a near miss of one form, named whole (the words
+	##                   after `stride`), reported as a usage error
+	ParseErr : [ShowHelp, UnknownCmd(Str), Usage(Str), BadCount(Str), DidYouMean(Str)]
 
 	## Output-format flags (#162), pulled out of argv before command parsing:
 	## `--json` / `--human` in ANY position, last one wins, and `--` ends flag
@@ -162,6 +164,8 @@ Command := [
 			# left join into the name, so `weather place New York` needs no quotes
 			["weather", "place", "--pick", .. as rest] => place_args(List.prepend(rest, "--pick"))
 			["weather", "place", .. as rest] => place_args(rest)
+			# a word that is not a flag is a place's name with `place` left out
+			["weather", w, .. as rest] if !(Str.starts_with(w, "-")) => Err(DidYouMean("weather place ${Str.join_with(List.prepend(rest, w), " ")}"))
 			["weather", ..] => Err(Usage("weather [--refresh]  |  weather place <name> [--pick N]"))
 
 			## `backfill` and `basemap` are retired verbs: each answers with a pointer to
@@ -1352,6 +1356,16 @@ expect match Command.parse(["weather", "place", "Chicago", "--pick", "two"]) {
 }
 expect match Command.parse(["weather", "place"]) {
 	Err(Usage(u)) => Str.contains(u, "weather place <name>")
+	_ => False
+}
+# a stray word after `weather` is a place's name, and the answer names the
+# command that sets it
+expect match Command.parse(["weather", "Chicago"]) {
+	Err(DidYouMean("weather place Chicago")) => True
+	_ => False
+}
+expect match Command.parse(["weather", "New", "York", "--pick", "2"]) {
+	Err(DidYouMean("weather place New York --pick 2")) => True
 	_ => False
 }
 expect match Command.parse(["weather", "--all"]) {

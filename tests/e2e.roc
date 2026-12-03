@@ -1332,6 +1332,7 @@ run_weather! = || {
 	check!("the no-place payload conforms to its schema", conforms!("weather"))?
 
 	# ── the place, by name ──
+	check!("a stray word after weather is a usage error naming the command it meant", wx!(base, "weather Chicago") == "1" and wq!(".error.code") == "usage" and wq!(".error.message") == "did you mean `stride weather place Chicago`?" and requests!({}) == "0")?
 	check!("a name that matches nothing is refused and exits 1", wx!(base, "weather place Nowhere") == "1" and wq!(".error.code") == "no_place_match")?
 	check!("...storing nothing", Str.trim(sql!(db, "SELECT COUNT(*) FROM config WHERE key LIKE 'weather_%';")) == "0")?
 	check!("a pick past the matches is refused", wx!(base, "weather place Chicago --pick 3") == "1" and wq!(".error.code") == "bad_pick" and Str.contains(wq!(".error.message"), "from 1 to 2"))?
@@ -1569,7 +1570,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(128)?
+	checks_ran_exactly!(129)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

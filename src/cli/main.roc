@@ -272,6 +272,7 @@ main! = |raw_args| {
 					}
 				Err(Usage(u)) => Output.usage!(u)
 				Err(BadCount(s)) => Output.err_out!("bad_count", "expected a number, got '${s}'")
+				Err(DidYouMean(s)) => Output.err_out!("usage", "did you mean `stride ${s}`?")
 				Ok(cmd) => run_command!(cmd)
 
 			}
