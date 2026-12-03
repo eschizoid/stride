@@ -293,10 +293,12 @@ Curve :: [].{
 	}
 
 	# a vertical rule from top to bot as the pieces left between the boxes
-	# it must not cross, the boxes taken top to bottom
+	# it must not cross, the boxes taken top to bottom; a box wholly above
+	# top or below bot is no part of the rule's span, and every piece ends
+	# at bot at the latest
 	rule_pieces : F32, F32, List(EmptyBox) -> List({ a : F32, b : F32 })
 	rule_pieces = |top, bot, boxes| {
-		end = List.fold(boxes, { at: top, out: [] }, |acc, bx| { at: F32.max(acc.at, bx.y1), out: if (bx.y0 > acc.at) List.append(acc.out, { a: acc.at, b: bx.y0 }) else acc.out })
+		end = List.fold(List.keep_if(boxes, |bx| bx.y1 > top and bx.y0 < bot), { at: top, out: [] }, |acc, bx| { at: F32.max(acc.at, bx.y1), out: if (bx.y0 > acc.at) List.append(acc.out, { a: acc.at, b: F32.min(bx.y0, bot) }) else acc.out })
 		if (bot > end.at) List.append(end.out, { a: end.at, b: bot }) else end.out
 	}
 
@@ -985,6 +987,9 @@ expect Curve.gone_text(90) == "none in the last 90 days" and Curve.new_text == "
 # whole when there is none
 expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
 expect Curve.rule_pieces(100.0, 400.0, []) == [{ a: 100.0, b: 400.0 }]
+# a text far under the rule, as the hint row, neither cuts it nor stretches
+# it past its end
+expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 900.0, y1: 920.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
 expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 380.0, y1: 420.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 380.0 }]
 
 # ── the legend ──────────────────────────────────────────────────────────────

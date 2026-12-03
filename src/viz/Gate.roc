@@ -2472,8 +2472,9 @@ expect {
 		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
 }
 
-# On the power view no text sits on a rule: in both faces, every rule
-# piece the scale draws keeps clear of every placed text's box; and every
+# On the power view no text sits on a rule and no rule runs past the
+# scale: in both faces, every rule piece the scale draws keeps clear of
+# every placed text's box and ends within the rows' span; and every
 # row's change right-aligns in one column, past every row's right-hand
 # value label.
 expect {
@@ -2484,7 +2485,7 @@ expect {
 			|f| {
 				g = (Curve.story(f.model, measure)).g
 				placed = Curve.scene(f.model, measure)
-				clear = List.all(Curve.rule_segments(f.model, measure, g), |r| List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
+				clear = List.all(Curve.rule_segments(f.model, measure, g), |r| r.a >= g.top - 30.01 and r.b <= Curve.c_bot(g) + 30.01 and List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
 				changes = List.keep_if(placed, |p| p.item.size == 17.0)
 				ps = (Curve.story(f.model, measure)).pairs
 				col = Curve.change_col_x(f.model, measure, g, ps)
@@ -2512,17 +2513,21 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.career_models, |f| List.any(Career.scene(f.model, Gate.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
 }
 
-# The heat grid uses the view's height: at every size its square cells are
-# as large as the room under the grid's top leaves for seven rows, the
-# hover card and the key, up to their cap; its month ticks name months in
-# words, the first with its year; and with any day on record the hint row
-# carries the load key, "less" to "more", whose swatches no text covers.
+# The heat grid shows the whole period and uses the view: at every size it
+# draws a column for every week of the period, up to a year, inside the
+# width, its square cells as large as the tighter of the width and the
+# height allows, up to their cap; its month ticks name months in words,
+# the first with its year; and with any day on record the hint row carries
+# the load key, "less" to "more", whose swatches no text covers.
 expect List.all(
 	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
 		lay = Heat.layout(e.model)
 		bottom = Heat.grid_y + 7.0 * lay.sz.step
-		fills = lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step
+		right = List.fold(lay.cells, 0.0, |a, c| a.max(c.x + lay.sz.cell))
+		mondays = List.count_if(List.take_last(e.model.heat, Heat.max_weeks * 7), |h| h.dow == 1)
+		all_weeks = lay.cols == mondays and right <= e.model.win.w - 24.0
+		fills = all_weeks and (lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step or right >= e.model.win.w - 120.0 + Heat.grid_x - lay.sz.step)
 		owned = Heat.owned(e.model, Gate.measure)
 		keys = List.map(owned, |o| o.key)
 		ticks = List.keep_if(Heat.scene(e.model, Gate.measure), |p| (p.box.y - (Heat.grid_y - 16.0)).abs() < 1.0)

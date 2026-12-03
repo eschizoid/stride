@@ -12,13 +12,14 @@ import Ui
 Heat :: [].{
 	# The contributions-style load calendar: one cell per day, columns are
 	# Monday-started weeks, intensity is the day's load against the shown
-	# window's max. The cells are square and as large as the height under the
-	# grid's top leaves for seven rows, the hover card and the key, between
-	# min_cell and max_cell; then as many weeks as the width holds, newest at
-	# the right edge.
+	# window's max. The view shows the whole period, up to a year of weeks,
+	# newest at the right edge: the square cells are as large as both the
+	# width leaves for every week's column and the height under the grid's
+	# top leaves for seven rows, the hover card and the key, up to max_cell
+	# and no smaller than min_cell.
 
 	min_cell : F32
-	min_cell = 16.0
+	min_cell = 6.0
 
 	max_cell : F32
 	max_cell = 44.0
@@ -29,14 +30,20 @@ Heat :: [].{
 	under_grid = 104.0
 
 	# a cell's side, the gap between cells, and the pitch from one cell to the
-	# next, at a window size
+	# next, at a window size for a period of `weeks` columns
 	Sizing : { cell : F32, gap : F32, step : F32 }
 
-	sizing : { w : F32, h : F32 } -> Sizing
-	sizing = |win| {
+	# the share of a step a cell takes: the gap is about a fifth of the cell
+	cell_share : F32
+	cell_share = 1.0 / 1.19
+
+	sizing : { w : F32, h : F32 }, U64 -> Sizing
+	sizing = |win, weeks| {
 		room = win.h - grid_y - under_grid
-		cell = (room / 7.0 * 0.84).max(min_cell).min(max_cell)
-		gap = (cell * 0.19).max(3.0)
+		by_height = room / 7.0 * cell_share
+		by_width = (win.w - 120.0) / U64.to_f32(weeks.max(1)) * cell_share
+		cell = by_height.min(by_width).min(max_cell).max(min_cell)
+		gap = cell * 0.19
 		{ cell, gap, step: cell + gap }
 	}
 
@@ -61,20 +68,19 @@ Heat :: [].{
 	grid_y : F32
 	grid_y = 130.0
 
-	# the cells on screen: the newest weeks the width holds, from the first
-	# Monday inside the kept span so columns align, each with its corner and
-	# row; the week advances when the row wraps past Sunday. `peak` is the
-	# shown window's largest load.
-	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }), peak : I64, sz : Sizing }
+	# the most weeks the view shows: a year's
+	max_weeks : U64
+	max_weeks = 53
+
+	# The cells on screen: the period's weeks, up to max_weeks, from the
+	# first Monday inside it so columns align, each with its corner and row;
+	# the week advances when the row wraps past Sunday. `cols` is how many
+	# week columns the period takes, which sizes the cells so every one
+	# fits; `peak` is the shown window's largest load.
+	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }), peak : I64, sz : Sizing, cols : U64 }
 	layout = |model| {
-		sz = sizing(model.win)
-		step = sz.step
-		weeks_fit = match F32.round_to_u64_try(F32.div_floor_by(model.win.w - 120.0, step)) {
-			Ok(wk) => if (wk < 4) (4.U64) else if (wk > 53) (53.U64) else wk
-			# sizing failure clamps to the same floor a cramped window gets
-			Err(_) => 4.U64
-		}
-		max_days = weeks_fit * 7
+		# a year of weeks at most, the period the load reads
+		max_days = max_weeks * 7
 		kept = if (List.len(model.heat) > max_days) (List.take_last(model.heat, max_days)) else model.heat
 		skip_to_monday = List.fold(List.map_with_index(kept, |h, i| { h, i }), 0.U64, |acc, x| if (acc == 0 and row_of(x.h.dow) == 0) (x.i + 1) else acc)
 		days = if (skip_to_monday > 0) (List.drop_first(kept, skip_to_monday - 1)) else kept
@@ -84,10 +90,13 @@ Heat :: [].{
 			|acc, h| {
 				r = row_of(h.dow)
 				col = if (r <= acc.prev_row) (acc.col + 1) else acc.col
-				{ col, prev_row: r, out: List.append(acc.out, { h, x: grid_x + U64.to_f32(col) * step, y: grid_y + I64.to_f32(r) * step, r }) }
+				{ col, prev_row: r, out: List.append(acc.out, { h, col, r }) }
 			},
 		)
-		{ cells: walk.out, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a), sz }
+		cols = if (List.is_empty(walk.out)) 0 else walk.col + 1
+		sz = sizing(model.win, cols)
+		cells = List.map(walk.out, |c| { h: c.h, x: grid_x + U64.to_f32(c.col) * sz.step, y: grid_y + I64.to_f32(c.r) * sz.step, r: c.r })
+		{ cells, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a), sz, cols }
 	}
 
 	# the grid's extent with the gold rings around event days
@@ -154,6 +163,29 @@ Heat :: [].{
 		d1 == 48 and d2 >= 49 and d2 <= 55
 	}
 
+	# The month ticks over the grid's top row: one over each month's first
+	# Monday, and one over the first column when its month starts before the
+	# grid and its name fits before the next tick, so the first visible
+	# month is named too. The first tick shown carries the year.
+	month_ticks : List({ h : Db.HeatDay, x : F32, y : F32, r : I64 }), Scene.Measure -> List({ x : F32, label : Str })
+	month_ticks = |cells, measure| {
+		tops = List.keep_if(cells, |c| c.r == 0)
+		firsts = List.keep_if(tops, |c| first_monday(c.h.day))
+		lead =
+			match List.first(tops) {
+				Ok(c) if !(first_monday(c.h.day)) => {
+					label = month_tick(c.h.day, Bool.True)
+					room = match List.first(firsts) {
+						Ok(n) => n.x - c.x
+						Err(_) => 100000.0
+					}
+					if (measure(label, 10.0, Data) + 8.0 <= room) [{ x: c.x, label }] else []
+				}
+				_ => []
+			}
+		List.concat(lead, List.map_with_index(firsts, |c, i| { x: c.x, label: month_tick(c.h.day, i == 0 and List.is_empty(lead)) }))
+	}
+
 	# a day told on one line: its date, its load, and its session note when
 	# it has one. The day's load blends TSS with session-RPE load, so it is
 	# named load; a day with none reads rest, as the engine's load table
@@ -213,7 +245,7 @@ Heat :: [].{
 				# month tick above each month's first Monday
 				List.concat(
 					List.map_with_index(day_labels, |t, r| fix(Scene.data(t, 10.0, ink_faint), grid_x - 10.0, grid_y + U64.to_f32(r) * sz.step + sz.cell / 2.0 - 5.0, Right)),
-					(List.fold(lay.cells, { first: Bool.True, out: [] }, |acc, c| if (c.r == 0 and first_monday(c.h.day)) { first: Bool.False, out: List.append(acc.out, fix(Scene.data(month_tick(c.h.day, acc.first), 10.0, ink_faint), c.x, grid_y - 16.0, Left)) } else acc)).out,
+					List.map(month_ticks(lay.cells, measure), |t| fix(Scene.data(t.label, 10.0, ink_faint), t.x, grid_y - 16.0, Left)),
 				)
 			}
 		# the gold-ring legend, shown only when a marked day is on screen: a
@@ -315,9 +347,10 @@ expect Heat.month_tick("2026-01-05", Bool.False) == "Jan 2026" and Heat.month_ti
 # the full blue at the window's peak
 expect Heat.shade(0, 100) == Theme.card and Heat.shade(100, 100) == Color.with_alpha(Theme.ctl_c, 255) and Heat.shade(1, 100) == Color.with_alpha(Theme.ctl_c, 60)
 
-# the cells grow with the window's height, square, between their bounds
+# the cells grow with the window's height, square, up to their cap, and a
+# year of weeks always fits the width, the minimum window's included
 expect {
-	small = Heat.sizing({ w: 980.0, h: 400.0 })
-	big = Heat.sizing({ w: 2560.0, h: 1440.0 })
-	small.cell >= Heat.min_cell and big.cell == Heat.max_cell and (small.step - small.cell - small.gap).abs() < 0.01
+	year = Heat.sizing({ w: 980.0, h: 600.0 }, 53)
+	big = Heat.sizing({ w: 2560.0, h: 1440.0 }, 10)
+	53.0 * year.step <= 980.0 - 120.0 + 0.01 and big.cell == Heat.max_cell and (year.step - year.cell - year.gap).abs() < 0.01
 }
