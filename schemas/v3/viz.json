@@ -118,7 +118,7 @@
         },
         "sync": {
           "type": "object",
-          "description": "The window's own update: U, or the window opening more than an hour after the last sync, runs `stride sync --json` from the window. state is what the window says its run is doing: idle (none run since it opened), running, synced (the run finished; new counts the new activities it brought), limited (Strava's 15-minute read limit stopped it), daily_limited (the daily limit did), not_authenticated (no Strava login), already_running (another sync held the database), failed (anything else), or none when no window has reported one. Read it with live: a window closed mid-run leaves running behind. last_sync is the engine's own record, the same value plan reports as data_freshness.last_sync, whether or not a window is open.",
+          "description": "The window's own update: U, or the window opening more than an hour after the last sync, runs `stride sync --json` from the window. state is what a live window says its run is doing: idle (none run since it opened), running, synced (the run finished; new counts the new activities it brought), limited (Strava's 15-minute read limit stopped it), daily_limited (the daily limit did), not_authenticated (no Strava login), already_running (another sync held the database), failed (anything else). It is none when no window has reported one and whenever the focus row is not live, since a window killed mid-run leaves running behind. last_sync is the engine's own record, the same value plan reports as data_freshness.last_sync, whether or not a window is open.",
           "required": [
             "state",
             "new",
@@ -142,7 +142,7 @@
             },
             "new": {
               "type": "integer",
-              "description": "new activities the last finished run brought while state is synced; 0 in every other state"
+              "description": "new activities the last finished run brought while state is synced; 0 in every other state, none included"
             },
             "last_sync": {
               "type": "string",

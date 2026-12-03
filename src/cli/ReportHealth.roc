@@ -722,9 +722,11 @@ ReportHealth :: [].{
 			}
 			# the window's own sync (its own read for the same reason): what the
 			# window says its run is doing, one of core.Bus.sync_states, and the
-			# new activities its last finished run brought; "none" when no window
-			# has reported one. The last sync is the engine's own record, read
-			# from config, so it answers whether a window is open or not
+			# new activities its last finished run brought, served only from a
+			# live row: a window killed mid-run leaves running behind, and a row
+			# past the focus staleness is no window at all, so its state is "none"
+			# as when no window reported one. The last sync is the engine's own
+			# record, read from config, so it answers whether a window is open or not
 			sy_rows = Sql.query_many!({
 				path: Path.utf8(path),
 				query: "SELECT CAST(COALESCE(sync_state, '') AS TEXT) AS fss, CAST(COALESCE(sync_new, 0) AS INTEGER) AS fsn FROM viz_focus WHERE id = 1",
@@ -740,13 +742,13 @@ ReportHealth :: [].{
 				Err(_) => { fss: "", fsn: 0 }
 			}
 			last_sync = Db.last_sync_iso!(path)?
-			sync_of = |st, n| { state: if (st == "") "none" else st, new: n, last_sync }
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync: sync_of("", 0) }
+			sync_of = |live, st, n| if (live and st != "") { state: st, new: n, last_sync } else { state: "none", new: 0, last_sync }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync: sync_of(Bool.False, "", 0) }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, sync: sync_of(sy.fss, sy.fsn) }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn) }
 				}
 			}
 			# the last ten directives, newest first, each with its status and

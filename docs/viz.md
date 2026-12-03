@@ -639,7 +639,7 @@ button. Each state is a dot and plain words:
 
 The focus row carries the state (`sync_state`, one of `core.Bus.sync_states`)
 and `sync_new`, and `stride viz --json` serves them as `focus.sync`
-`{state, new, last_sync}`, `state` `none` when no window has reported one;
+`{state, new, last_sync}`, `state` `none` when no window has reported one or the focus row is not live (a window killed mid-run leaves `running` behind, so the state is served only from a live row);
 `last_sync` is read from the engine's config, so it answers with the window
 closed. Every view's footer key list names `U update` and `Ctrl +/- resize`.
 

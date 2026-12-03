@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1649)?
+	checks_ran_exactly!(1650)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9538,6 +9538,10 @@ b_viz_caps! = |ctx| {
 	_ = sql!(ctx.db, if (prior_sync == "none") "DELETE FROM config WHERE key = 'last_sync_epoch';" else "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', '${prior_sync}');")
 	_ = sql!(ctx.db, "UPDATE viz_focus SET updated_at = datetime('now', '-1000 seconds');")
 	check!("a row older than the focus staleness is present but not live", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring)") == "true/false")?
+	# ...and the sync state a window wrote is served only while its row is
+	# live: a window killed mid-run leaves running behind
+	_ = sql!(ctx.db, "UPDATE viz_focus SET sync_state = 'running';")
+	check!("...and its sync state reads none, never the running a dead window left", strjq!(ctx, ["viz"], ".data.focus.sync.state") == "none")?
 	# the boundary is inclusive. The write stamps one clock and the read
 	# computes the age from another, across a process spawn, so 89 s leaves
 	# one second for the wall clock to tick between them; 1000 s above

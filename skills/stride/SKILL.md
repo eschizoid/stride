@@ -638,7 +638,7 @@ polls about once a second and every row reaches a status you can read back.
    activity id of the session whose route card is up on the map, named while a map
    mode shows it, -1 otherwise, and `weather` what the plan view's weather column
    says for today as the athlete sees it, named while the plan view shows it).
-   `sync` is `{state, new, last_sync}`: the window's own update (U, or opening over an hour after the last sync), `state` one of `none`, `idle`, `running`, `synced` (`new` = new activities), `limited`, `daily_limited`, `not_authenticated`, `already_running`, `failed`; while it is `running`, wait for it rather than running `stride sync` yourself.
+   `sync` is `{state, new, last_sync}`: the window's own update (U, or opening over an hour after the last sync), `state` one of `none`, `idle`, `running`, `synced` (`new` = new activities), `limited`, `daily_limited`, `not_authenticated`, `already_running`, `failed`, and `none` when no window reported one or the focus row is not `live` (a window killed mid-run leaves `running` behind, so the state is served only from a live row). While it is `running` with `live: true`, wait for it rather than running `stride sync` yourself; a sync started meanwhile answers `sync_running`.
    Read `live`, never the timestamp: a window closed by the OS leaves a row that is
    present but not live; `present: false` is a clean quit (ESC) or a window that never ran.
 5. **Focus is context, not evidence.** It tells you what the athlete is asking about,
