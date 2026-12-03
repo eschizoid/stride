@@ -77,9 +77,20 @@ Heat :: [].{
 	hint_text : Str
 	hint_text = "hover a cell to read the day      TAB  lifts      R  reload      S  screenshot      V  record      ESC quit"
 
-	# the grid's top-left corner
+	# the grid's leftmost cell edge, its weekday names in the gutter left of
+	# it, and its top
 	grid_x : F32
 	grid_x = 96.0
+
+	# The cells' left edge: the grid block, weekday names and cells, centred
+	# in the panel's content width, from the panel's left inset to the right
+	# margin, so a grid the height binds leaves equal room on both sides;
+	# never left of grid_x.
+	origin_x : { w : F32, h : F32 }, Sizing, U64 -> F32
+	origin_x = |win, sz, cols| {
+		band_w = U64.to_f32(band_cols(cols)) * sz.step - sz.gap
+		((grid_x + win.w - right_margin - band_w) / 2.0).max(grid_x)
+	}
 
 	grid_y : F32
 	grid_y = 130.0
@@ -103,7 +114,7 @@ Heat :: [].{
 	# band takes the weeks after the upper band's half. `cols` is how many
 	# week columns the period takes, which sizes the cells so every one
 	# fits; `peak` is the shown window's largest load.
-	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }), peak : I64, sz : Sizing, cols : U64 }
+	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }), peak : I64, sz : Sizing, cols : U64, x0 : F32 }
 	layout = |model| {
 		# a year of weeks at most, the period the load reads
 		max_days = max_weeks * 7
@@ -122,21 +133,24 @@ Heat :: [].{
 		cols = if (List.is_empty(walk.out)) 0 else walk.col + 1
 		sz = sizing(model.win, cols)
 		half = band_cols(cols)
+		x0 = origin_x(model.win, sz, cols)
 		cells = List.map(
 			walk.out,
 			|c| {
 				band = if (c.col < half) 0 else 1
-				{ h: c.h, x: grid_x + U64.to_f32(c.col - band * half) * sz.step, y: band_top(sz, band) + I64.to_f32(c.r) * sz.step, r: c.r, band }
+				{ h: c.h, x: x0 + U64.to_f32(c.col - band * half) * sz.step, y: band_top(sz, band) + I64.to_f32(c.r) * sz.step, r: c.r, band }
 			},
 		)
-		{ cells, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a), sz, cols }
+		{ cells, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a), sz, cols, x0 }
 	}
 
 	# a band's extent with the gold rings around event days
 	grid_box : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }), Sizing, U64 -> Labels.Rect
 	grid_box = |cells, sz, band| {
-		right = List.fold(List.keep_if(cells, |c| c.band == band), grid_x, |a, c| F32.max(a, c.x + sz.cell))
-		{ x: grid_x - 2.0, y: band_top(sz, band) - 2.0, w: right - grid_x + 4.0, h: 7.0 * sz.step - sz.gap + 4.0 }
+		mine = List.keep_if(cells, |c| c.band == band)
+		left = List.fold(mine, 100000.0, |a, c| F32.min(a, c.x))
+		right = List.fold(mine, left, |a, c| F32.max(a, c.x + sz.cell))
+		{ x: left - 2.0, y: band_top(sz, band) - 2.0, w: right - left + 4.0, h: 7.0 * sz.step - sz.gap + 4.0 }
 	}
 
 	# the bands the cells fill
@@ -282,7 +296,7 @@ Heat :: [].{
 				# every weekday row named, each label centred on its row, and a
 				# month tick above each month's first Monday
 				List.concat(
-					List.join(List.map(bands_of(lay.cells), |b| List.map_with_index(day_labels, |t, r| fix(Scene.data(t, 10.0, ink_faint), grid_x - 10.0, band_top(sz, b) + U64.to_f32(r) * sz.step + sz.cell / 2.0 - 5.0, Right)))),
+					List.join(List.map(bands_of(lay.cells), |b| List.map_with_index(day_labels, |t, r| fix(Scene.data(t, 10.0, ink_faint), lay.x0 - 10.0, band_top(sz, b) + U64.to_f32(r) * sz.step + sz.cell / 2.0 - 5.0, Right)))),
 					List.join(List.map(bands_of(lay.cells), |b| List.map(month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0), |t| fix(Scene.data(t.label, 10.0, ink_faint), t.x, band_top(sz, b) - 16.0, Left)))),
 				)
 			}

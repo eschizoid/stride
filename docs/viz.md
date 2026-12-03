@@ -217,7 +217,8 @@ calendar, one cell per day, Monday-started weeks as columns, cell intensity
 scaled to the biggest load day in the shown window. It shows the whole
 period, up to a year, in two stacked bands: the first half of the weeks
 on top, the rest under them, newest at the lower band's right end, each
-band with its own weekday names and month ticks. The square cells are as
+band with its own weekday names and month ticks, the block centred in the
+panel's content width. The square cells are as
 large as both the width leaves for a band's columns inside the panel's
 right margin and the height leaves for both bands, the gap between them,
 the hover card and the key, up to a cap. Month ticks name the month in

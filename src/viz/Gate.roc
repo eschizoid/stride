@@ -2543,12 +2543,22 @@ expect List.all(
 	},
 )
 
-# A year draws in two bands, and a hover reads the day of the cell under
-# the pointer in either: over every cell of the lower band the card names
-# that cell's day.
+# A year draws in two bands, its block centred in the panel's content
+# width, and a hover reads the day of the cell under the pointer in either:
+# over every cell of the lower band the card names that cell's day, the
+# grids moved right of the left edge to centre included.
 expect {
 	years = List.keep_if(Gate.heat_models, |e| List.any((Heat.layout(e.model)).cells, |c| c.band == 1))
+	centred = |e| {
+		lay = Heat.layout(e.model)
+		band_w = U64.to_f32(Heat.band_cols(lay.cols)) * lay.sz.step - lay.sz.gap
+		left = lay.x0 - Heat.grid_x
+		right = e.model.win.w - Heat.right_margin - (lay.x0 + band_w)
+		(left - right).abs() < 0.5 or (lay.x0 - Heat.grid_x).abs() < 0.01
+	}
 	!(List.is_empty(years))
+		and List.all(years, centred)
+		and List.any(years, |e| (Heat.layout(e.model)).x0 > Heat.grid_x + 1.0)
 		and List.all(
 			years,
 			|e| List.all(
