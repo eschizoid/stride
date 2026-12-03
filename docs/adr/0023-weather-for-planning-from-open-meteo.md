@@ -182,7 +182,7 @@ The engine's own shape constrains the rest:
      fixed width, and the status at the right margin. From today on each day's
      first row carries the block: an icon for the sky, the high and low on the
      first line, and the chance of rain and the wind, smaller and fainter, on
-     the second, for example `12° / 9°` over `20% rain · 15 km/h`. Today's
+     the second, for example `12° / 9° C` over `20% rain · 15 km/h`. Today's
      card carries the same block at its right. Past days of the week have no
      block, and their words run to the status column. The form board's day
      card shows no weather.

@@ -166,12 +166,13 @@ The ladder carries the weather beside the plan (ADR 0023). Each row is
 the day, the type chip, the session's prescription taking all the width
 there is, a weather block of fixed width, and the status at the right
 margin. From today on, each day's first row carries its forecast in that
-block: an icon for the sky, the high and low on the first line, and the
-chance of rain and the wind, smaller and fainter, on the second, in the
-athlete's `units` (degrees Fahrenheit and mph under imperial, degrees
-Celsius and km/h under metric), for example `12° / 9°` over `20% rain ·
-15 km/h`. Today's card carries the same block at its right, with the
-fetch time under it once the stored forecast is more than a day old.
+block: an icon for the sky, the high and low on the first line with the
+scale's letter once after them, and the chance of rain and the wind,
+smaller and fainter, on the second, in the athlete's `units` (degrees
+Fahrenheit and mph under imperial, degrees Celsius and km/h under
+metric), for example `12° / 9° C` over `20% rain · 15 km/h`. Today's
+card carries the same block at its right, with the fetch time under it
+once the stored forecast is more than a day old.
 Rows are top-aligned to their first line. A day gone by has no block, so
 its words run to the status column: a forecast for a day gone by is not
 what happened. A day the forecast does not cover says why in words, in

@@ -2328,11 +2328,11 @@ expect Gate.failures(|m| Gate.tip_judge(m, Gate.builtin_measure), Gate.heat_mode
 # empty and a code no icon draws left without one
 expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-11") == Blank
 expect Plan.cell(Db.no_forecast, Metric, "2026-11-12") == Blank
-expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-12") == Shown({ sky: Ok(Rain), temp: "12° / 4°", rain: "60% rain", wind: "25 km/h" })
-expect Plan.cell(Gate.plan_forecast, Imperial, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "10° / -5°", rain: "100% rain", wind: "75 mph" })
-expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "-12° / -20°", rain: "100% rain", wind: "120 km/h" })
-expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-15") == Shown({ sky: Err(NoIcon), temp: "12° / 4°", rain: "", wind: "25 km/h" })
-expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-16") == Shown({ sky: Ok(Snow), temp: "12° / 4°", rain: "60% rain", wind: "" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-12") == Shown({ sky: Ok(Rain), temp: "12° / 4° C", rain: "60% rain", wind: "25 km/h" })
+expect Plan.cell(Gate.plan_forecast, Imperial, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "10° / -5° F", rain: "100% rain", wind: "75 mph" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "-12° / -20° C", rain: "100% rain", wind: "120 km/h" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-15") == Shown({ sky: Err(NoIcon), temp: "12° / 4° C", rain: "", wind: "25 km/h" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-16") == Shown({ sky: Ok(Snow), temp: "12° / 4° C", rain: "60% rain", wind: "" })
 
 # every day the forecast does not cover says why in words
 expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-17") == Absent("beyond the forecast")
@@ -2355,7 +2355,7 @@ expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-1
 # parts as drawn, or the words of a day without a forecast
 expect {
 	m = { ..Gate.athlete_model(Gate.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: Gate.plan_rows(Gate.first_athlete), plan_wx: Gate.plan_forecast }
-	Plan.weather_focus(m) == "rain, 12° / 4°, 60% rain, 25 km/h"
+	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
 		and Plan.weather_focus({ ..m, plan_wx: { ..Gate.plan_forecast, readable: Bool.False } }) == "could not read the forecast - run stride sync"
 		and Plan.weather_focus({ ..m, plan_wx: { ..Gate.plan_forecast, place_known: Bool.False } }) == "no weather place set"
 		and Plan.weather_focus({ ..m, plan_wx: Db.no_forecast }) == ""
@@ -2376,7 +2376,7 @@ expect List.all(
 		reads = |measure| {
 			placed = Plan.scene(e.model, measure)
 			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.wx_x(e.model)), |p| p.item.text)
-			in_card == ["12  / 4 ", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39 ", "60% rain   16 mph", "forecast from 11-10 09:14"]
+			in_card == ["12  / 4  C", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39  F", "60% rain   16 mph", "forecast from 11-10 09:14"]
 		}
 		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
 			and List.len(ahead) > 0
@@ -2724,6 +2724,31 @@ expect {
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
+# The high and low name their scale once: a degree mark after each number
+# and the scale's letter one space after the last mark, C under metric and
+# F under imperial, on the rows' blocks and today's card alike.
+expect {
+	pieces = |units, date|
+		match Plan.cell(Gate.plan_forecast, units, date) {
+			Shown(s) => { placed: Plan.stand_in(s.temp), glyphs: Plan.glyphs_of(s.temp) }
+			_ => { placed: "", glyphs: [] }
+		}
+	metric = pieces(Metric, "2026-11-12")
+	imperial = pieces(Imperial, "2026-11-13")
+	last_then = |p, letter| match List.last(p.glyphs) {
+		Ok(g) => Str.concat(g.prefix, "  ${letter}") == p.placed
+		Err(_) => Bool.False
+	}
+	m = { ..Gate.athlete_model(Gate.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: Gate.plan_rows(Gate.first_athlete), plan_wx: Gate.plan_forecast }
+	card = List.map(Plan.card_lines(m), |l| l.text)
+	metric.placed == "12  / 4  C"
+		and metric.glyphs == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }]
+		and last_then(metric, "C")
+		and imperial.placed == "10  / -5  F"
+		and imperial.glyphs == [{ prefix: "10", kind: Degree }, { prefix: "10  / -5", kind: Degree }]
+		and last_then(imperial, "F")
+		and List.contains(card, "12° / 4° C")
+}
 expect Plan.glyphs_of("12° / 4°") == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }] and Plan.glyphs_of("60% rain · 25 km/h") == [{ prefix: "60% rain ", kind: Dot }] and Plan.glyphs_of("no forecast") == []
 
 # The ladder fills the window's height: its room runs from under today's
