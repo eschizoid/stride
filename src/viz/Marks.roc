@@ -533,9 +533,53 @@ Marks :: [].{
 		}
 	}
 
-	# a data line: line_w wide
+	# a data line: line_w wide, each end rounded by a half disc past its
+	# last point, so a line never stops on a square corner
 	line : List(Pt), Color.Rgba -> List(Shape)
-	line = |pts, color| stroke(pts, Theme.line_w, color)
+	line = |pts0, color| {
+		pts = distinct(pts0)
+		n = List.len(pts)
+		match stroke(pts, Theme.line_w, color) {
+			[Tris(t)] => {
+				first = cap(List.get(pts, 1) ?? nowhere, List.get(pts, 0) ?? nowhere, Theme.line_w)
+				last = cap(List.get(pts, n - 2) ?? nowhere, List.get(pts, n - 1) ?? nowhere, Theme.line_w)
+				[Tris({ points: List.join([t.points, first, last]), color })]
+			}
+			band => band
+		}
+	}
+
+	# the half disc that rounds the end of a band w wide at `end`, on the
+	# side away from `from`, fanned from `end` so it meets the band's square
+	# end edge and overlaps none of it
+	cap : Pt, Pt, F32 -> List(Pt)
+	cap = |from, end, w| {
+		hw = w / 2.0
+		dx = end.x - from.x
+		dy = end.y - from.y
+		len = F32.sqrt(dx * dx + dy * dy)
+		if len < 0.0001 {
+			[]
+		} else {
+			ux = dx / len
+			uy = dy / len
+			rim = List.map(
+				upto(cap_steps + 1),
+				|i| {
+					a = pi * U64.to_f32(i) / U64.to_f32(cap_steps)
+					{ x: end.x + hw * (F32.sin(a) * ux - F32.cos(a) * uy), y: end.y + hw * (F32.cos(a) * ux + F32.sin(a) * uy) }
+				},
+			)
+			List.join(List.map2(List.drop_last(rim, 1), List.drop_first(rim, 1), |a, b| tri(end, a, b)))
+		}
+	}
+
+	# the triangles in a round cap
+	cap_steps : U64
+	cap_steps = 8
+
+	nowhere : Pt
+	nowhere = { x: 0.0, y: 0.0 }
 
 	# A polyline cut into runs `on` long with `off` between them, measured
 	# along the line from its first point, so a dash turns a corner with
@@ -649,16 +693,18 @@ Marks :: [].{
 		if (r <= 0.0) [] else [Tris({ points: fan(ring), color })]
 	}
 
-	# a data point, and the two emphasis sizes
-	dot_r : [Data, Mid, Big] -> F32
+	# a data point, the two emphasis sizes, and the small dot ending a
+	# sparkline, which sits on its line rather than over it
+	dot_r : [Data, Mid, Big, End] -> F32
 	dot_r = |size|
 		match size {
 			Data => Theme.dot_r
 			Mid => Theme.dot_mid_r
 			Big => Theme.dot_big_r
+			End => Theme.dot_end_r
 		}
 
-	dot : Pt, [Data, Mid, Big], Color.Rgba -> List(Shape)
+	dot : Pt, [Data, Mid, Big, End], Color.Rgba -> List(Shape)
 	dot = |c, size, color| disc(c, dot_r(size), color)
 
 	# The degree sign the window's font atlases lack: a small ring centred on
@@ -1096,16 +1142,24 @@ expect {
 		and corner == [[{ x: 0.0, y: 0.0 }, { x: 3.0, y: 0.0 }, { x: 3.0, y: 2.0 }]]
 }
 
-# a line is line_w wide, a band of quads; at a corner its outer edge is
-# the mitre, so the join is neither notched nor doubled
+# a line is a band line_w wide of quads sharing their edges; at a corner
+# the band's outer edge is the mitre, so the join is neither notched nor
+# doubled; each end is a round cap reaching half the width past the last
+# point, covering what a half disc there would and none of the band
 expect {
 	flat = Marks.line([{ x: 0.0, y: 10.0 }, { x: 10.0, y: 10.0 }], Theme.ctl_c)
-	bend = Marks.line([{ x: 0.0, y: 0.0 }, { x: 10.0, y: 0.0 }, { x: 10.0, y: 10.0 }], Theme.ctl_c)
+	band = Marks.stroke([{ x: 0.0, y: 10.0 }, { x: 10.0, y: 10.0 }], Theme.line_w, Theme.ctl_c)
+	bend = Marks.stroke([{ x: 0.0, y: 0.0 }, { x: 10.0, y: 0.0 }, { x: 10.0, y: 10.0 }], Theme.line_w, Theme.ctl_c)
+	area = |shapes| List.fold(shapes, 0.0, |a, s| a + Marks.area_of(s))
+	hw = Theme.line_w / 2.0
+	round_ends = 3.14159 * hw * hw
 	match (flat, bend) {
 		([f], [Tris(t)]) =>
-			same(Marks.bounds(f), { x: 0.0, y: 9.0, w: 10.0, h: 2.0 }) and List.len(t.points) == 12
+			same(Marks.bounds(f), { x: 0.0 - hw, y: 9.0, w: 10.0 + Theme.line_w, h: 2.0 }) and List.len(t.points) == 12
 				and holds(t.points, { x: 9.0, y: 1.0 }) and holds(t.points, { x: 11.0, y: -1.0 })
+				and (area(flat) - area(band) - round_ends).abs() < 0.04 * round_ends
 				and Marks.wound(f) and Marks.wound(Tris(t))
+				and List.len(Marks.line([{ x: 0.0, y: 0.0 }, { x: 10.0, y: 0.0 }, { x: 10.0, y: 10.0 }], Theme.ctl_c)) == 1
 				and Marks.line([{ x: 1.0, y: 1.0 }], Theme.ctl_c) == []
 		_ => Bool.False
 	}

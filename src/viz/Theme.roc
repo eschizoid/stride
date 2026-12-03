@@ -172,6 +172,9 @@ Theme :: [].{
 	dot_mid_r = 6
 	dot_big_r : F32
 	dot_big_r = 8
+	# a sparkline's last point, small enough to sit on its line
+	dot_end_r : F32
+	dot_end_r = 3
 	range_w : F32
 	range_w = 2
 	chip_r : F32
