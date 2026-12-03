@@ -49,7 +49,8 @@
         "family",
         "curve_family",
         "curve_short",
-        "map_id"
+        "map_id",
+        "weather"
       ],
       "additionalKeys": false,
       "properties": {
@@ -109,6 +110,10 @@
         "map_id": {
           "type": "integer",
           "description": "the activity id of the session whose route the map view's card is up for, named while a map mode shows it; -1 when no card is up or the window has not reported one"
+        },
+        "weather": {
+          "type": "string",
+          "description": "what the plan view's weather column says for today, as drawn: the sky in a word, the high and low, the chance of rain and the wind in the athlete's units, or the words a day without a forecast shows; empty while another view is shown or when the window has not reported one"
         }
       }
     },

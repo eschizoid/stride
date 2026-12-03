@@ -367,7 +367,7 @@
     },
     "weather": {
       "type": "object",
-      "description": "The stored weather forecast beside the plan (ADR 0023), the block `stride weather` answers with, read from the database only so `plan` stays offline: `stride weather` and `stride sync` fetch it. All values SI; see schemas/v3/weather.json. Weather data by Open-Meteo.com, CC BY 4.0.",
+      "description": "The stored weather forecast beside the plan (ADR 0023), the block `stride weather` answers with, read from the database only so `plan` stays offline: `stride weather` and `stride sync` fetch it. All values SI; see schemas/v3/weather.json.",
       "additionalKeys": false,
       "required": [
         "place_known",
@@ -381,8 +381,6 @@
         "stale",
         "matches_config",
         "last_error",
-        "attribution",
-        "attribution_url",
         "days"
       ],
       "properties": {
@@ -434,19 +432,6 @@
         "last_error": {
           "type": "string",
           "description": "Why the last fetch attempt failed, in words; \"\" after a success or when no attempt has been made."
-        },
-        "attribution": {
-          "type": "string",
-          "enum": [
-            "Weather data by Open-Meteo.com"
-          ],
-          "description": "The credit the data's CC BY 4.0 licence asks for, to be shown wherever its numbers are."
-        },
-        "attribution_url": {
-          "type": "string",
-          "enum": [
-            "https://open-meteo.com/"
-          ]
         },
         "days": {
           "type": "array",

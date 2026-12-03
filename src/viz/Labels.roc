@@ -139,9 +139,11 @@ Labels :: [].{
 	panel : { w : F32, h : F32 } -> Rect
 	panel = |win| { x: 16.0, y: 16.0, w: win.w - 32.0, h: win.h - 32.0 }
 
-	# what the gate reports for one scene: every box outside its region and
-	# every pair of boxes that overlap, each named by its keys. Empty is a
-	# clean scene.
+	# what the gate reports for one scene: every box outside its region,
+	# every pair of boxes that overlap, each named by its keys, and every text
+	# holding a character the window's font atlases lack (glyphs). Every
+	# check of placed text runs through here, so no drawn text escapes the
+	# glyph rule. Empty is a clean scene.
 	check : List(Owned) -> List(Str)
 	check = |boxes| {
 		indexed = List.map_with_index(boxes, |b, i| { b, i })
@@ -155,8 +157,15 @@ Labels :: [].{
 				),
 			),
 		)
-		List.concat(outside, overlaps)
+		List.join([outside, overlaps, glyphs(boxes)])
 	}
+
+	# The glyph rule: the window's font atlases carry printable ASCII alone
+	# (code points 32 to 126), and a character outside them draws as a
+	# question mark, so every placed text holds only those. A sign the
+	# atlases lack, as the plan's degree sign, is drawn as a mark instead.
+	glyphs : List(Owned) -> List(Str)
+	glyphs = |texts| List.keep_oks(texts, |t| if (List.all(Str.to_utf8(t.key), |b| b >= 32 and b <= 126)) Err(Printable) else Ok("${t.key} holds a character no font atlas of the window carries"))
 
 	# a shape the gate holds text off: a bar, a dot, a chip, a tile or a
 	# card, named for the failure message

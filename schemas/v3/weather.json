@@ -1,6 +1,6 @@
 {
   "title": "weather",
-  "description": "The daily forecast for the configured place from Open-Meteo, and what this run did to get it. `stride weather` fetches when the stored forecast is older than three hours or was fetched for another place or timezone (`--refresh` fetches regardless), then answers with what is stored. A failed fetch is an answer, not an error: fetched false, fetch_reason failed, last_error why, the stored forecast kept. All values are SI (degrees Celsius, millimetres, metres per second, percent); the changes made to Open-Meteo data are the unit conversion human screens apply and the rounding of the place to two decimals. Weather data by Open-Meteo.com, CC BY 4.0.",
+  "description": "The daily forecast for the configured place from Open-Meteo, and what this run did to get it. `stride weather` fetches when the stored forecast is older than three hours or was fetched for another place or timezone (`--refresh` fetches regardless), then answers with what is stored. A failed fetch is an answer, not an error: fetched false, fetch_reason failed, last_error why, the stored forecast kept. All values are SI (degrees Celsius, millimetres, metres per second, percent); human screens convert units, and the place is rounded to two decimals.",
   "type": "object",
   "additionalKeys": false,
   "required": [
@@ -17,8 +17,6 @@
     "stale",
     "matches_config",
     "last_error",
-    "attribution",
-    "attribution_url",
     "days"
   ],
   "properties": {
@@ -85,19 +83,6 @@
     "last_error": {
       "type": "string",
       "description": "Why the last fetch attempt failed, in words; \"\" after a success or when no attempt has been made."
-    },
-    "attribution": {
-      "type": "string",
-      "enum": [
-        "Weather data by Open-Meteo.com"
-      ],
-      "description": "The credit the data's CC BY 4.0 licence asks for, to be shown wherever its numbers are."
-    },
-    "attribution_url": {
-      "type": "string",
-      "enum": [
-        "https://open-meteo.com/"
-      ]
     },
     "days": {
       "type": "array",

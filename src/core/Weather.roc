@@ -4,10 +4,11 @@
 # and the window both read it from the database (ADR 0023). What is a rule
 # about a value in hand lives here, so the two surfaces word one day alike:
 # the WMO weather code's plain words, the age past which a stored forecast
-# is stale, the credit the data's licence asks for, and the one-line reading.
-# Every value arrives SI (degrees Celsius, millimetres, metres per second,
+# is stale, why a day has no forecast, and the one-line reading. Every
+# value arrives SI (degrees Celsius, millimetres, metres per second,
 # percent) and is converted through core.Units at the last moment. The text
-# is ASCII apart from the degree sign, which both shipped fonts carry.
+# is ASCII apart from the degree sign, which the CLI prints and the window
+# draws as a mark, since its font atlases carry printable ASCII alone.
 import Fmt
 import Units
 
@@ -43,18 +44,6 @@ Weather :: [].{
 
 	expect stale(0, 86400) == Bool.False and stale(0, 86401) == Bool.True
 
-	# The data is licensed CC BY 4.0, which asks for this credit beside any
-	# place its numbers are shown.
-	attribution : Str
-	attribution = "Weather data by Open-Meteo.com"
-
-	attribution_url : Str
-	attribution_url = "https://open-meteo.com/"
-
-	# The geocoding answer credits GeoNames for its place data.
-	place_attribution : Str
-	place_attribution = "Location data based on GeoNames"
-
 	# The WMO weather interpretation code in plain words, as Open-Meteo's
 	# table names each code. A code outside the table is named by number.
 	conditions : I64 -> Str
@@ -76,9 +65,9 @@ Weather :: [].{
 			65 => "heavy rain"
 			66 => "light freezing rain"
 			67 => "heavy freezing rain"
-			71 => "slight snow fall"
-			73 => "moderate snow fall"
-			75 => "heavy snow fall"
+			71 => "slight snow"
+			73 => "moderate snow"
+			75 => "heavy snow"
 			77 => "snow grains"
 			80 => "slight rain showers"
 			81 => "moderate rain showers"
@@ -99,6 +88,43 @@ Weather :: [].{
 	expect {
 		codes = [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99]
 		List.all(codes, |c| !(Str.starts_with(conditions(c), "weather code")) and List.all(Str.to_utf8(conditions(c)), |b| (b >= 'a' and b <= 'z') or b == ' '))
+	}
+
+	# the snow codes name the fall's strength alone, so a table row reads
+	# `moderate snow` beside `moderate rain`
+	expect conditions(71) == "slight snow" and conditions(73) == "moderate snow" and conditions(75) == "heavy snow" and conditions(77) == "snow grains"
+
+	# Why a day has no forecast, the one rule both surfaces read: no place is
+	# set; a place is set and no fetch has succeeded; a fetch succeeded and
+	# none of its days is stored, or this day is a gap among them; the day
+	# falls before the stored forecast's first day (its days counted in a
+	# zone ahead of the athlete's today); or after its last. Days are any
+	# keys that order as the calendar does (day numbers, or YYYYMMDD), and
+	# `first` and `last` are the stored forecast's first and last.
+	absence : { place_known : Bool, fetched_known : Bool, days_stored : I64, first : I64, last : I64 }, I64 -> Str
+	absence = |s, day|
+		if !(s.place_known) {
+			"no_place"
+		} else if !(s.fetched_known) {
+			"not_fetched"
+		} else if s.days_stored == 0 {
+			"not_stored"
+		} else if day < s.first {
+			"before_forecast"
+		} else if day > s.last {
+			"beyond_horizon"
+		} else {
+			"not_stored"
+		}
+
+	expect {
+		held = { place_known: Bool.True, fetched_known: Bool.True, days_stored: 3, first: 20261203, last: 20261205 }
+		absence({ ..held, place_known: Bool.False }, 20261204) == "no_place"
+			and absence({ ..held, fetched_known: Bool.False }, 20261204) == "not_fetched"
+			and absence({ ..held, days_stored: 0 }, 20261204) == "not_stored"
+			and absence(held, 20261202) == "before_forecast"
+			and absence(held, 20261206) == "beyond_horizon"
+			and absence(held, 20261204) == "not_stored"
 	}
 
 	# a whole number of the unit

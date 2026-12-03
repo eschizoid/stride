@@ -86,6 +86,16 @@ Theme :: [].{
 	a_toggle_hot = 18
 	a_row_hot : U8
 	a_row_hot = 10
+	# the plan view: an open or rested day's quest pip, a day the plan holds
+	# nothing for, a ladder row's type pill, and today's row under its text
+	a_pip : U8
+	a_pip = 170
+	a_pip_none : U8
+	a_pip_none = 25
+	a_pill : U8
+	a_pill = 45
+	a_today_row : U8
+	a_today_row = 14
 	# the trace's blocks: a work interval, a recovery, anything else
 	a_work : U8
 	a_work = 52
@@ -174,12 +184,22 @@ Theme :: [].{
 	key_dot_r = 5
 	card_r : F32
 	card_r = 8
+	# the plan view's quest pips, the stripe down today's card and the
+	# ladder's type pills
+	pip_r : F32
+	pip_r = 4
+	pill_r : F32
+	pill_r = 5
 	stub_h : F32
 	stub_h = 3
 	gauge_h : F32
 	gauge_h = 6
 	scroll_w : F32
 	scroll_w = 3
+	# how far a wheel notch moves a list kept in pixels: a lift row's height,
+	# the step the lifts list moves a row at a time
+	scroll_step : F32
+	scroll_step = 26
 	# a bar's gradient bands at most, the count every tall bar shares
 	bar_bands : U64
 	bar_bands = 12

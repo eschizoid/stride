@@ -1,6 +1,6 @@
 {
   "title": "weather_place",
-  "description": "The place `stride weather place <name>` looked up through Open-Meteo's geocoding API and stored as weather_lat, weather_lon and weather_place. The coordinates are stored rounded to two decimals, about 1.1 km north to south. Location data based on GeoNames.",
+  "description": "The place `stride weather place <name>` looked up through Open-Meteo's geocoding API and stored as weather_lat, weather_lon and weather_place. The coordinates are stored rounded to two decimals, about 1.1 km north to south.",
   "type": "object",
   "additionalKeys": false,
   "required": [
@@ -10,8 +10,7 @@
     "place",
     "lat",
     "lon",
-    "timezone",
-    "attribution"
+    "timezone"
   ],
   "properties": {
     "query": {
@@ -78,12 +77,6 @@
     "timezone": {
       "type": "string",
       "description": "The picked place's timezone; stride does not set its own `timezone` from it."
-    },
-    "attribution": {
-      "type": "string",
-      "enum": [
-        "Location data based on GeoNames"
-      ]
     }
   }
 }

@@ -160,6 +160,54 @@ it (config `timezone`, then `utc_offset_minutes`, then UTC), not the machine
 clock, so the window and `stride week` name the same Monday wherever the
 machine is set.
 
+The ladder carries the weather beside the plan (ADR 0023). Each row is
+the day, the type chip, the session's prescription taking all the width
+there is, a weather block of fixed width, and the status at the right
+margin. From today on, each day's first row carries its forecast in that
+block: an icon for the sky, the high and low on the first line, and the
+chance of rain and the wind, smaller and fainter, on the second, in the
+athlete's `units` (degrees Fahrenheit and mph under imperial, degrees
+Celsius and km/h under metric), for example `12° / 9°` over `20% rain ·
+15 km/h`. Today's card carries the same block at its right, with the
+fetch time under it once the stored forecast is more than a day old.
+Rows are top-aligned to their first line. A day gone by has no block, so
+its words run to the status column: a forecast for a day gone by is not
+what happened. A day the forecast does not cover says why in words, in
+the block's place: `no weather place set`, `no forecast fetched yet`,
+`could not fetch the forecast` (a place is set and no fetch has
+succeeded), `before the forecast starts`, `beyond the forecast`, `no
+forecast stored for this day`, `forecast is for another place` (fetched
+for other coordinates or another timezone than config names now); and
+when the forecast view or the clock does not answer, as on a database no
+engine has migrated, each day says it could not read the forecast and
+names `stride sync`. The focus row's `weather` names what today's block
+says while the plan view shows it. The window shows no credit line for
+the data. The window's font atlases carry printable ASCII alone, so the
+degree sign and the middle dot are drawn as marks in a space the text
+leaves for them, and the label gate fails any placed text holding a
+character outside that range. The window reads the forecast from the
+`weather_forecast` view alone and never fetches it: `stride sync` and
+`stride weather` do. The icons are Lucide's (ISC licence, its notice
+shipped as `ISC-Lucide.txt` beside the fonts' licences), one per group of
+WMO codes: clear (0) a sun, mainly clear and partly cloudy (1, 2) a sun
+behind a cloud, overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57),
+rain and its showers (61 to 67, 80 to 82), snow and its showers (71 to 77,
+85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships as a
+white PNG under `img/weather/`, which every launcher seeds into
+`~/.stride/img/weather/`, and is tinted as it draws: the sun and the
+partly cloudy sky gold, drizzle and rain the fitness blue, a storm the
+alarm red, overcast the muted ink, fog the faint ink and snow the
+brightest. A code outside the table draws no icon; its numbers still show.
+
+The ladder fills the window's height, from under today's card down to
+the `more below` line over the load strip. Its rows wrap to different
+heights, so it scrolls in pixels: a wheel notch moves it a lift row's
+height, the step the lifts list moves a row at a time, and the up and
+down keys move it to the next or the previous row's top, clamped at both
+ends. The rows its edges cut draw clipped to the list, never over the
+card or the footer.
+brightest. A code outside the table draws no icon; its numbers still show.
+
 ## The heat view
 
 The year mode is a year of training at a glance: a contributions-style
@@ -663,8 +711,11 @@ draws its square keyline at 42 of 48, so windows gives it 87.5%. Above
 `img/make-icons.sh` states each transform once. It builds `stride.ico`,
 the linux `stride.png` and the splash's mark, `img/splash-mark.png`, with
 macOS's `sips` and pins the SHA-256 of the master, itself and the three
-outputs in `img/stride-icons.sha256`; those outputs are committed, so
-packaging needs no image tool. The mark is the S-and-summit alone at the
+outputs in `img/stride-icons.sha256`, beside each weather icon under
+`img/weather/` and the Lucide SVG it is rendered from. `--weather` renders
+them with a headless Chrome, since `sips` cannot read SVG, and is the one
+act that pins them, each by its name; a bare run keeps their pins as they
+are. Those outputs are committed, so packaging needs no image tool. The mark is the S-and-summit alone at the
 master's size, the frame, its dark ground and the contour lines inside it
 left transparent, so the splash draws it straight onto its own clear with
 no tile edge around it. `just viz-app` and the release build the macOS
@@ -673,7 +724,9 @@ iconset through the script at each size, and packaging fails when
 renders every icon and the mark again and fails when a committed image's
 pixels differ from its rendering (the mark, which nothing scales, byte for
 byte) or when an icon from 48 px up or the mark carries an edge pixel
-lighter than the edge it borders; CI's macOS job runs it on every pull
+lighter than the edge it borders, and when a weather icon is not the one
+`--weather` pinned under its own name (so an icon copied over another
+fails), or is not 44 px square, white wherever it shows, and visible; CI's macOS job runs it on every pull
 request, so an image edited by hand or moved by 4 px fails. At 16 px the
 frame outweighs the S, which reads as a
 faint line; from 24 px up the mark is clear. The three launchers carry the
@@ -698,7 +751,8 @@ Each package must hold exactly the files in `assets/fonts`, byte for byte
 `img/stride-icons.sha256` must match its file. The launchers must carry the
 macOS launcher's steps as above, so a step added to the macOS launcher fails
 the build until the others carry it. The archive must list the binary, the
-command, the launcher, every font file, both images, the install step and
+command, the launcher, every font file, every image (the mark, the flame and
+the weather icons), the install step and
 the icon, the windows archive `shortcut.ps1` and the linux archive the
 desktop entry. The icon must be a well-formed icon file whose 256 px image
 is the linux icon byte for byte, and the desktop entry must carry the keys
@@ -1043,17 +1097,19 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   cursor_day TEXT, trace_day TEXT, ghost_day TEXT,
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
-  curve_family TEXT, curve_short INTEGER, map_id INTEGER);
+  curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
 -- it names the day whose detail panel is open on the table, the trace's
 -- sport filter, the family the career view is on, the power view's curve
 -- (curve_family), the session whose route the map's card is up for
--- (map_id), each NULL when none, and curve_short, always NULL since the
--- power view folds nothing
+-- (map_id), what the plan view's weather column says for today while the
+-- plan view shows it (weather), each NULL when none, and curve_short,
+-- always NULL since the power view folds nothing
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
-       detail_day, sport, family, curve_family, curve_short, map_id, updated_at
+       detail_day, sport, family, curve_family, curve_short, map_id, weather,
+       updated_at
 FROM viz_focus;
 ```
 
