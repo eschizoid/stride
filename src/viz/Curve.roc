@@ -29,17 +29,19 @@ Curve :: [].{
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		Marks.draw!(frame, shapes(model, measure))
-		Scene.draw!(frame, model, scene(model, measure))
+		placed = scene(model, measure)
+		Marks.draw!(frame, shapes(model, measure, placed))
+		Scene.draw!(frame, model, placed)
 		Ok({})
 	}
 
 	# the marks under the text: the chips, the test card and its accent,
 	# the scale's rules, and each row's range from the window before's dot
 	# to this window's, in the colour its change is written in; the
-	# legend's dots are the rows' own
-	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure| {
+	# legend's dots are the rows' own; the rules break around the texts the
+	# frame placed
+	shapes : Ui.Model, Scene.Measure, List(Labels.Placed(Scene.Item)) -> List(Marks.Shape)
+	shapes = |model, measure, placed| {
 		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
 		chips = List.concat(
 			List.join(List.map(range_chips(model), |c| toggle(c.box, c.on, Theme.ctl_c))),
@@ -49,7 +51,7 @@ Curve :: [].{
 			s = story(model, measure)
 			g = s.g
 			dot_col = |now| if (now) Theme.ctl_c else Theme.ink_muted
-			rules = List.join(List.map(rule_segments(model, measure, g), |seg| Marks.grid_v(seg.x, seg.a, seg.b)))
+			rules = List.join(List.map(rule_segments(model, g, placed), |seg| Marks.grid_v(seg.x, seg.a, seg.b)))
 			rows = List.join(
 				List.map(
 					s.pairs,
@@ -268,10 +270,10 @@ Curve :: [].{
 		)
 
 	# the scale's rules as drawn: each value's vertical rule, in the pieces
-	# left between the texts it would cross
-	rule_segments : Ui.Model, Scene.Measure, CGeom -> List({ x : F32, a : F32, b : F32 })
-	rule_segments = |model, measure, g| {
-		boxes = label_boxes(model, measure)
+	# left between the placed texts it would cross
+	rule_segments : Ui.Model, CGeom, List(Labels.Placed(Scene.Item)) -> List({ x : F32, a : F32, b : F32 })
+	rule_segments = |model, g, placed| {
+		boxes = label_boxes(placed)
 		List.join(
 			List.map(
 				grid_vals(model.curve_family, model.units, g.lo, g.hi),
@@ -283,23 +285,31 @@ Curve :: [].{
 		)
 	}
 
-	# Every placed text's box, a little wider and taller than its ink, taken
-	# top to bottom: a scale's rule stops short of each it would cross, so no
-	# value, change or sentence on a row sits on a rule.
-	label_boxes : Ui.Model, Scene.Measure -> List(EmptyBox)
-	label_boxes = |model, measure| {
-		boxes = List.map(scene(model, measure), |p| { x0: p.box.x - 4.0, x1: p.box.x + p.box.w + 4.0, y0: p.box.y - 3.0, y1: p.box.y + p.box.h + 3.0 })
-		List.sort_with(boxes, |a, b| if (a.y0 < b.y0) Before else if (a.y0 > b.y0) After else Same)
-	}
+	# Every placed text's box, a little wider and taller than its ink: a
+	# scale's rule stops short of each it would cross, so no value, change or
+	# sentence on a row sits on a rule.
+	label_boxes : List(Labels.Placed(Scene.Item)) -> List(EmptyBox)
+	label_boxes = |placed| List.map(placed, |p| { x0: p.box.x - 4.0, x1: p.box.x + p.box.w + 4.0, y0: p.box.y - 3.0, y1: p.box.y + p.box.h + 3.0 })
 
 	# a vertical rule from top to bot as the pieces left between the boxes
-	# it must not cross, the boxes taken top to bottom; a box wholly above
-	# top or below bot is no part of the rule's span, and every piece ends
-	# at bot at the latest
+	# it must not cross, top to bottom whatever order the boxes come in: each
+	# box cuts its span out of every piece it meets, so a box wholly above
+	# top or below bot cuts nothing, and every piece ends at bot at the latest
 	rule_pieces : F32, F32, List(EmptyBox) -> List({ a : F32, b : F32 })
 	rule_pieces = |top, bot, boxes| {
-		end = List.fold(List.keep_if(boxes, |bx| bx.y1 > top and bx.y0 < bot), { at: top, out: [] }, |acc, bx| { at: F32.max(acc.at, bx.y1), out: if (bx.y0 > acc.at) List.append(acc.out, { a: acc.at, b: F32.min(bx.y0, bot) }) else acc.out })
-		if (bot > end.at) List.append(end.out, { a: end.at, b: bot }) else end.out
+		cut = |pieces, bx|
+			List.join(
+				List.map(
+					pieces,
+					|p|
+						if bx.y1 <= p.a or bx.y0 >= p.b {
+							[p]
+						} else {
+							List.concat(if (bx.y0 > p.a) [{ a: p.a, b: bx.y0 }] else [], if (bx.y1 < p.b) [{ a: bx.y1, b: p.b }] else [])
+						},
+				),
+			)
+		if (bot > top) List.fold(boxes, [{ a: top, b: bot }], cut) else []
 	}
 
 	# ── the legend ──────────────────────────────────────────────────────────
@@ -991,6 +1001,14 @@ expect Curve.rule_pieces(100.0, 400.0, []) == [{ a: 100.0, b: 400.0 }]
 # it past its end
 expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 900.0, y1: 920.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
 expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 380.0, y1: 420.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 380.0 }]
+# the pieces come top to bottom whatever order the boxes arrive in, a box
+# overlapping another or reaching above the span included
+expect {
+	boxes = [{ x0: 0.0, x1: 10.0, y0: 300.0, y1: 320.0 }, { x0: 0.0, x1: 10.0, y0: 90.0, y1: 130.0 }, { x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 200.0, y1: 240.0 }]
+	want = [{ a: 130.0, b: 190.0 }, { a: 240.0, b: 300.0 }, { a: 320.0, b: 400.0 }]
+	orders = [boxes, List.sublist(boxes, { start: 2, len: 2 }).concat(List.take_first(boxes, 2)), [List.get(boxes, 3) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 0) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 2) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 1) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }]]
+	List.all(orders, |o| Curve.rule_pieces(100.0, 400.0, o) == want)
+}
 
 # ── the legend ──────────────────────────────────────────────────────────────
 # the window before, then this window; an empty window before is said once,

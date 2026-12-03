@@ -2485,7 +2485,7 @@ expect {
 			|f| {
 				g = (Curve.story(f.model, measure)).g
 				placed = Curve.scene(f.model, measure)
-				clear = List.all(Curve.rule_segments(f.model, measure, g), |r| r.a >= g.top - 30.01 and r.b <= Curve.c_bot(g) + 30.01 and List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
+				clear = List.all(Curve.rule_segments(f.model, g, placed), |r| r.a >= g.top - 30.01 and r.b <= Curve.c_bot(g) + 30.01 and List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
 				changes = List.keep_if(placed, |p| p.item.size == 17.0)
 				ps = (Curve.story(f.model, measure)).pairs
 				col = Curve.change_col_x(f.model, measure, g, ps)
@@ -2662,9 +2662,10 @@ expect List.all(
 )
 
 # The map's overlays sit on chips no place name enters: in both faces, the
-# playback clock's chip and the heat key's chip lie inside the map, hold
-# their own words, and share no area with any place name the view draws;
-# and heat mode always draws its key.
+# corner's chip and the heat key's chip lie inside the map and share no
+# area with any place name the view draws, the clock and the key's words
+# lie on their chips, and heat mode always draws its key, beside the corner's chip when
+# the corner holds a note.
 expect {
 	ok = |measure|
 		List.all(
@@ -2678,11 +2679,46 @@ expect {
 				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
 				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
 				held = List.all(words, |w| List.any(chips, |c| Labels.inside(w.box, c)))
-				keyed = m.view != 11 or (List.len(words) == 2 and List.len(chips) == 1)
+				corner = match Map.corner_chip(m, measure) {
+					Ok(_) => 1
+					Err(_) => 0
+				}
+				keyed = m.view != 11 or (List.len(words) == 2 and List.len(chips) == 1 + corner)
 				inside and clear and held and keyed
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.map_models, |e| e.model.view == 11) and List.any(Gate.map_models, |e| e.model.view == 12)
+}
+
+# The corner's chip is sized to the text it backs: in the map, in heat
+# and in playback, in both faces, a note longer than the playback clock
+# lies inside the chip drawn in the map's top-left corner, and the chip
+# is no wider than the note and its padding.
+expect {
+	long = "could not read the routes: the database is held by another program"
+	ok = |measure|
+		List.all(
+			List.keep_if(Gate.map_models, |e| e.model.view == 10 and !(List.is_empty(e.model.map.routes))),
+			|e| List.all(
+				[10, 11, 12],
+				|v| {
+					m = { ..e.model, view: v, map: { ..e.model.map, err: long } }
+					clock_w = match Map.corner_text({ ..e.model, view: 12, map_cache_err: "" }) {
+						Ok(it) => Scene.width(measure, it)
+						Err(_) => 0.0
+					}
+					notes = List.keep_if(Map.scene(m, measure), |p| p.item.text == long)
+					match Map.corner_chip(m, measure) {
+						Ok(c) =>
+							List.len(notes) == 1
+								and List.contains(Map.overlay_chips(m, measure), c)
+								and List.all(notes, |n| n.box.w > clock_w + 1.0 and Labels.inside(n.box, c) and c.w <= n.box.w + 2.0 * Map.chip_pad + 0.01)
+						Err(_) => Bool.False
+					}
+				},
+			),
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
 # a line's degree signs and middle dots: each is a space in the placed

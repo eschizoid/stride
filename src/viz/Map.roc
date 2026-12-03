@@ -441,19 +441,49 @@ Map :: [].{
 
 	# ── the map's overlays ─────────────────────────────────────────────────
 	# Text the view writes over the picture sits on a backing chip, and no
-	# place name is drawn under one: the note or the playback clock in the
-	# map's top-left corner, and in heat mode a key in its bottom-left
-	# corner, from "less" through the heat ramp to "more".
+	# place name is drawn under one: in every mode the note in the map's
+	# top-left corner, or in playback with no note the clock there, and in
+	# heat mode a key in its bottom-left corner, from "less" through the
+	# heat ramp to "more".
 
 	chip_pad : F32
 	chip_pad = 6.0
 
-	# the playback clock's chip, sized for the clock at the longest it reads,
-	# since the clock ticks while the picture holds still
-	clock_chip : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoClock])
-	clock_chip = |model, measure| {
+	# the note in the map's top-left corner, in its colour: a failed read,
+	# a cache that cannot be written, the routes loading, no routes, or the
+	# street map's note; none when the corner holds no note
+	note : Ui.Model -> Try(Scene.Item, [NoNote])
+	note = |model|
+		if model.map.err != "" {
+			Ok(Scene.prose(clip(model.map.err), 13.0, Theme.alarm_c))
+		} else if model.map_cache_err != "" {
+			Ok(Scene.prose(clip(model.map_cache_err), 13.0, Theme.alarm_c))
+		} else if loading(model) and List.is_empty(model.map.routes) {
+			Ok(Scene.prose(loading_text, 13.0, Theme.ink_muted))
+		} else if List.is_empty(model.map.routes) {
+			Ok(Scene.prose(no_routes_text, 13.0, Theme.ink_muted))
+		} else if base_note(model) != "" {
+			Ok(Scene.prose(base_note(model), 13.0, Theme.ink_muted))
+		} else {
+			Err(NoNote)
+		}
+
+	# the text the corner's chip backs: the note, or in playback with no
+	# note the clock at the longest it reads, since the clock ticks while
+	# the picture holds still
+	corner_text : Ui.Model -> Try(Scene.Item, [NoCorner])
+	corner_text = |model|
+		match note(model) {
+			Ok(it) => Ok(it)
+			Err(_) => if (model.view == 12) Ok(Scene.data(clock_text(longest(model)), 12.0, Theme.ink_muted)) else Err(NoCorner)
+		}
+
+	# the corner's chip, sized to the text it backs
+	corner_chip : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoCorner])
+	corner_chip = |model, measure| {
 		r = rect(model.win)
-		if (model.view == 12) Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: measure(clock_text(longest(model)), 12.0, Data) + 2.0 * chip_pad, h: 14.0 + 2.0 * chip_pad }) else Err(NoClock)
+		it = corner_text(model)?
+		Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad })
 	}
 
 	# the heat key: "less", heat_key_n swatches along the ramp, "more"
@@ -488,7 +518,7 @@ Map :: [].{
 	overlay_chips : Ui.Model, Scene.Measure -> List(Labels.Rect)
 	overlay_chips = |model, measure|
 		List.join([
-			match clock_chip(model, measure) {
+			match corner_chip(model, measure) {
 				Ok(b) => [b]
 				Err(_) => []
 			},
@@ -1105,27 +1135,17 @@ Map :: [].{
 		panel = Labels.panel(model.win)
 		r = rect(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		note =
-			if model.map.err != "" {
-				[fix(Scene.prose(clip(model.map.err), 13.0, Theme.alarm_c), r.x + 14.0, r.y + 14.0, Left, r)]
-			} else if model.map_cache_err != "" {
-				[fix(Scene.prose(clip(model.map_cache_err), 13.0, Theme.alarm_c), r.x + 14.0, r.y + 14.0, Left, r)]
-			} else if loading(model) and List.is_empty(model.map.routes) {
-				[fix(Scene.prose(loading_text, 13.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)]
-			} else if List.is_empty(model.map.routes) {
-				[fix(Scene.prose(no_routes_text, 13.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)]
-			} else if base_note(model) != "" {
-				[fix(Scene.prose(base_note(model), 13.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)]
-			} else {
-				[]
+		corner =
+			match note(model) {
+				Ok(it) => [fix(it, r.x + 14.0, r.y + 14.0, Left, r)]
+				Err(_) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map_play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
 			}
 		List.join([
 			[
 				fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), title_x, 70.0, Left, panel),
 				fix(Scene.prose(hint_text(model.view), 13.0, Theme.ink_faint), 36.0, model.win.h - 30.0, Left, panel),
 			],
-			note,
-			if (model.view == 12 and List.is_empty(note)) [fix(Scene.data(clock_text(Motion.play_time(model.map_play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else [],
+			corner,
 			match heat_key(model, measure) {
 				Ok(k) => [fix(Scene.data("less", 11.0, Theme.ink_muted), k.less_x, k.y, Left, r), fix(Scene.data("more", 11.0, Theme.ink_muted), k.more_x, k.y, Left, r)]
 				Err(_) => []
