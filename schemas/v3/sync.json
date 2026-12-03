@@ -115,7 +115,7 @@
       "properties": {
         "attempted": {
           "type": "boolean",
-          "description": "Whether a request was made; false when reason is error, the step having stopped on a database fault."
+          "description": "Whether the request was sent. With reason error it is true when the database fault came while storing the answer, and false when it came before the request."
         },
         "ok": {
           "type": "boolean",

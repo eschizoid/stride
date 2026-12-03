@@ -1475,6 +1475,13 @@ run_weather! = || {
 	_ = sql!(db, "PRAGMA user_version = 53;")
 	_ = wx!(base, "config get timezone")
 	check!("...and a migration puts the view back", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_forecast WHERE date IS NOT NULL;")) == "16")?
+	# a fault storing an answer that came is the step's too, and says the request was sent
+	_ = age!("20000")
+	n_store = requests!({})
+	_ = sql!(db, "CREATE TRIGGER wx_refuse BEFORE DELETE ON weather_days BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;")
+	check!("a sync whose forecast cannot be stored reports the request it sent", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "true\tfalse\terror\t2" and requests!({}) != n_store and Str.contains(last_request!({}), "/v1/forecast?"))?
+	check!("...naming the fault as one after the answer arrived, in a payload that conforms", Str.contains(wq!(".data.weather.error"), "the forecast arrived but could not be stored: the database refused it") and conforms!("sync"))?
+	_ = sql!(db, "DROP TRIGGER wx_refuse;")
 
 	# ── doctor ──
 	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
@@ -1501,7 +1508,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(100)?
+	checks_ran_exactly!(102)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 
