@@ -215,12 +215,14 @@ brightest. A code outside the table draws no icon; its numbers still show.
 The year mode is a year of training at a glance: a contributions-style
 calendar, one cell per day, Monday-started weeks as columns, cell intensity
 scaled to the biggest load day in the shown window. It shows the whole
-period, up to a year, newest at the right edge: the square cells are as
-large as both the width leaves for every week's column and the height
-leaves for seven rows, the hover card and the key, up to a cap. Month
-ticks along the top name the month in words (Jan, Feb, ...), the first
-visible month too when its name fits, with the year on a January and on
-the first tick.
+period, up to a year, in two stacked bands: the first half of the weeks
+on top, the rest under them, newest at the lower band's right end, each
+band with its own weekday names and month ticks. The square cells are as
+large as both the width leaves for a band's columns inside the panel's
+right margin and the height leaves for both bands, the gap between them,
+the hover card and the key, up to a cap. Month ticks name the month in
+words (Jan, Feb, ...), each band's first visible month too when its name
+fits, with the year on a January and on the upper band's first tick.
 The hint row carries a load key, from "less" (a rest day's socket) through
 each intensity the grid draws to "more", beside the gold ring's "event
 day". Event days already ridden wear a gold ring (the grid is history; the

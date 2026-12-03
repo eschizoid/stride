@@ -2514,31 +2514,52 @@ expect {
 }
 
 # The heat grid shows the whole period and uses the view: at every size it
-# draws a column for every week of the period, up to a year, inside the
-# width, its square cells as large as the tighter of the width and the
-# height allows, up to their cap; its month ticks name months in words,
-# the first with its year; and with any day on record the hint row carries
-# the load key, "less" to "more", whose swatches no text covers.
+# draws a column for every week of the period, up to a year, in two
+# stacked bands inside the panel's right margin, its square cells as large
+# as the tighter of the width and the height allows, up to their cap; each
+# band's month ticks name months in words, the upper band's first with its
+# year; and with any day on record the hint row carries the load key,
+# "less" to "more", whose swatches no text covers.
 expect List.all(
 	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
 		lay = Heat.layout(e.model)
-		bottom = Heat.grid_y + 7.0 * lay.sz.step
+		bottom = Heat.grid_bottom(lay.sz, lay.cells)
 		right = List.fold(lay.cells, 0.0, |a, c| a.max(c.x + lay.sz.cell))
 		mondays = List.count_if(List.take_last(e.model.heat, Heat.max_weeks * 7), |h| h.dow == 1)
-		all_weeks = lay.cols == mondays and right <= e.model.win.w - 24.0
-		fills = all_weeks and (lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step or right >= e.model.win.w - 120.0 + Heat.grid_x - lay.sz.step)
+		all_weeks = lay.cols == mondays and right <= e.model.win.w - Heat.right_margin + 0.01
+		fills = all_weeks and (lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step or right >= e.model.win.w - Heat.right_margin - lay.sz.step)
 		owned = Heat.owned(e.model, Gate.measure)
 		keys = List.map(owned, |o| o.key)
-		ticks = List.keep_if(Heat.scene(e.model, Gate.measure), |p| (p.box.y - (Heat.grid_y - 16.0)).abs() < 1.0)
+		placed = Heat.scene(e.model, Gate.measure)
+		tick_row = |b| List.keep_if(placed, |p| (p.box.y - (Heat.band_top(lay.sz, b) - 16.0)).abs() < 1.0)
+		ticks = List.concat(tick_row(0), tick_row(1))
 		named = List.all(ticks, |p| List.any(Heat.month_names, |n| Str.starts_with(p.item.text, n)))
-		first_year = match List.first(ticks) {
+		first_year = match List.first(tick_row(0)) {
 			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
 			Err(_) => Bool.True
 		}
 		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model), |m| m.key == "the load key")
 	},
 )
+
+# A year draws in two bands, and a hover reads the day of the cell under
+# the pointer in either: over every cell of the lower band the card names
+# that cell's day.
+expect {
+	years = List.keep_if(Gate.heat_models, |e| List.any((Heat.layout(e.model)).cells, |c| c.band == 1))
+	!(List.is_empty(years))
+		and List.all(
+			years,
+			|e| List.all(
+				List.keep_if((Heat.layout(e.model)).cells, |c| c.band == 1),
+				|c| match Heat.tip({ ..e.model, mouse_x: c.x + 1.0, mouse_y: c.y + 1.0 }, Gate.measure) {
+					Ok(t) => List.any(Labels.place(t.lines, { boxes: [], segs: [] }), |p| Str.starts_with(p.item.text, c.h.day))
+					Err(_) => Bool.False
+				},
+			),
+		)
+}
 
 # The data table's numbers line up: in both faces at every size, every
 # fitness, fatigue, form and load cell and its header end at their
