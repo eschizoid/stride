@@ -2590,6 +2590,28 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
+# The trace's unit sits with its axis: in both faces, wherever a trace
+# draws its value labels, the unit's line is the row over the top value,
+# aligned to the same column, or over the plot from its left edge when it
+# is too long for the column.
+expect {
+	ok = |measure|
+		List.all(
+			List.keep_if(Gate.trace_models, |f| !(List.is_empty(f.model.trace))),
+			|f| {
+				g = Trace.geom(f.model)
+				placed = Trace.scene(f.model, measure)
+				labels = List.keep_if(placed, |p| List.any(Trace.y_grid(f.model, g), |gr| gr.label == p.item.text and p.box.x + p.box.w <= g.left - 7.0))
+				top = List.fold(labels, { y: 100000.0, x1: 0.0 }, |a, p| if (p.box.y < a.y) { y: p.box.y, x1: p.box.x + p.box.w } else a)
+				units = List.keep_if(placed, |p| p.item.text == f.model.trace_unit)
+				List.is_empty(labels)
+					or (List.len(units) == 1
+						and List.all(units, |u| (top.y - (u.box.y + u.box.h) <= 6.0 and top.y >= u.box.y + u.box.h and (u.box.x + u.box.w - top.x1).abs() < 0.6) or ((u.box.x - g.left).abs() < 0.6 and u.box.y + u.box.h <= g.top)))
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"

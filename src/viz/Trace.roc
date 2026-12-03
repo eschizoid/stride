@@ -294,6 +294,15 @@ Trace :: [].{
 		)
 	}
 
+	# the unit's row: one line over the top value label, or over the plot
+	# when the axis carries no value
+	unit_y : Ui.Model, Geom -> F32
+	unit_y = |model, g|
+		match List.last(y_grid(model, g)) {
+			Ok(top) => y_at(g, top.v) - 6.0 - 14.0
+			Err(_) => g.top - 15.0
+		}
+
 	# The x grid: elapsed time. Every tick runs through the same camera as
 	# the trace, so a panned or zoomed view stays labelled correctly; ticks
 	# the camera puts outside the plot are skipped rather than clamped, which
@@ -420,11 +429,12 @@ Trace :: [].{
 				}
 			} else {
 				g = geom(model)
-				# the unit names itself once, above the column of values it
-				# governs, rather than repeating on every rule: right-aligned
-				# to the column, or from the plot's left edge when a long unit
-				# would reach the XP rail
-				unit = Scene.kept(measure, Scene.data(model.trace_unit, 10.0, ink_muted), [{ x: g.left - 8.0, y: g.top - 15.0, align: Right }, { x: g.left, y: g.top - 15.0, align: Left }], 1, panel)
+				# the unit names itself once, on the row over the top value of
+				# the column it governs, rather than repeating on every rule:
+				# right-aligned to the column, or over the plot from its left
+				# edge when a long unit would reach the XP rail
+				uy = unit_y(model, g)
+				unit = Scene.kept(measure, Scene.data(model.trace_unit, 10.0, ink_muted), [{ x: g.left - 8.0, y: uy, align: Right }, { x: g.left, y: g.top - 15.0, align: Left }], 1, panel)
 				zoom =
 					if model.trace_zoom > 1.01 {
 						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: right, y: 130.0, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }], 2, panel)]
