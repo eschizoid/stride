@@ -131,6 +131,8 @@ ReportHealth :: [].{
 		# which home the path came from, so a coach can tell this database from
 		# the one the window opens (`stride viz` names the same pair)
 		home = Db.home!({})?
+		# a database the other variable places, which this command does not read
+		other = Db.elsewhere!({})?
 		cov = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COUNT(*) AS total,
@@ -430,6 +432,7 @@ ReportHealth :: [].{
 			weather: wx,
 			database_path: path,
 			home_variable: home.variable,
+			other_database_path: other.other_db,
 		}
 		Output.out!(
 			payload,
@@ -538,6 +541,7 @@ ReportHealth :: [].{
 							"  weather: ${Render.weather_doctor_line(p.weather, wx_local)}",
 							"  database: ${p.database_path} (home from ${p.home_variable})",
 						],
+						if (Str.is_empty(p.other_database_path)) [] else ["  another database: ${p.other_database_path}, under the folder HOME names; this command does not read it"],
 						hint,
 						missing_sets_hint,
 						unread_hint,

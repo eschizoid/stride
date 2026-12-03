@@ -43,6 +43,8 @@ Setup :: [].{
 
 	setup! : SetupInput => Try({}, _)
 	setup! = |input| {
+		# before anything is created, so an empty database never hides the old one
+		Db.refuse_if_elsewhere!({})?
 		dir = Db.stride_dir!({})?
 		db_existed = ((Path.is_file!(Path.utf8(Db.db_path!({})?))) ?? False)
 		_ = Path.create_dir!(Path.utf8(dir))

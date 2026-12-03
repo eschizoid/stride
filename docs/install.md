@@ -54,7 +54,7 @@ On Linux, unpack `stride-app-linux-x86_64.tar.gz` and run `stride-app/install.sh
 
 `stride setup` walks you through the first run, and if it stops partway, running it again picks up where it stopped. It takes these steps in order:
 
-1. It creates the database in `~/.stride`. On Windows that is `%USERPROFILE%\.stride`, the folder the app opens too, even in a Git Bash or MSYS2 shell that sets its own `HOME`; the command reads `HOME` there only when `USERPROFILE` is unset. `stride doctor` names the database it uses and the variable that placed it.
+1. It creates the database in `~/.stride`. On Windows that is `%USERPROFILE%\.stride`, the folder the app opens too, even in a Git Bash or MSYS2 shell that sets its own `HOME`; the command reads `HOME` there only when `USERPROFILE` is unset. `stride doctor` names the database it uses and the variable that placed it. If an earlier version kept your database under a different folder that `HOME` named, stride finds it, creates nothing, and prints the one PowerShell command that moves it; nothing is moved for you.
 2. It tells you what to enter when you create your own [Strava API app](https://www.strava.com/settings/api), with `localhost` as the callback domain, and then asks for the app's client ID and secret.
 3. It opens Strava's authorize page and receives the code on a local port when you click Authorize. If that fails, you can paste the address the browser landed on.
 4. It detects your timezone and asks you to confirm it, so that "today" means your local day.

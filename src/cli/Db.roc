@@ -16,11 +16,18 @@ Db :: [].{
 
 	# The home every path below hangs from, by `Config.home_rule`. The platform
 	# comes from the host's target, not from the environment, so a Unix-style
-	# shell on Windows cannot make the CLI read its HOME first. A variable that
-	# is unset or not valid text reads as empty, which the rule treats as unset.
-	home! : {} => Try({ dir : Str, variable : Str, sep : Str }, [NoHome])
+	# shell on Windows cannot make the CLI read its HOME first. A variable the
+	# host reports as absent is unset; one it cannot read as text is reported to
+	# the rule as unreadable, never as unset, so it cannot hand the decision to
+	# the other variable unseen.
+	home! : {} => Try({ dir : Str, variable : Str, sep : Str, other : Str }, [NoHome(Str)])
 	home! = |{}| {
-		read! = |name| (Env.var_str!(OsStr.from_str(name))) ?? ""
+		read! = |name|
+			match Env.var_str!(OsStr.from_str(name)) {
+				Ok(v) => Set(v)
+				Err(VarNotFound(_)) => Unset
+				Err(_) => Unreadable
+			}
 		windows : Bool
 		windows =
 			match System.target!().os() {
@@ -30,16 +37,41 @@ Db :: [].{
 		Config.home_rule({ windows, home: read!("HOME"), userprofile: read!("USERPROFILE") })
 	}
 
-	stride_dir! : {} => Try(Str, [NoHome])
+	stride_dir! : {} => Try(Str, [NoHome(Str)])
 	stride_dir! = |{}| {
 		h = home!({})?
-		Ok("${h.dir}${h.sep}.stride")
+		Ok(Config.join_path(h.dir, h.sep, ".stride"))
 	}
 
-	db_path! : {} => Try(Str, [NoHome])
+	db_path! : {} => Try(Str, [NoHome(Str)])
 	db_path! = |{}| {
 		h = home!({})?
-		Ok("${h.dir}${h.sep}.stride${h.sep}db.sqlite")
+		Ok("${Config.join_path(h.dir, h.sep, ".stride")}${h.sep}db.sqlite")
+	}
+
+	# The database under the folder HOME names when USERPROFILE decided over a
+	# different one: its path when that file exists ("" otherwise), and the
+	# note `Config.elsewhere_note` writes when it is the only one of the two.
+	elsewhere! : {} => Try({ other_db : Str, note : Str }, [NoHome(Str)])
+	elsewhere! = |{}| {
+		h = home!({})?
+		if Str.is_empty(h.other) {
+			Ok({ other_db: "", note: "" })
+		} else {
+			mine = "${Config.join_path(h.dir, h.sep, ".stride")}${h.sep}db.sqlite"
+			theirs = "${Config.join_path(h.other, h.sep, ".stride")}${h.sep}db.sqlite"
+			other_exists = (Path.is_file!(Path.utf8(theirs))) ?? False
+			db_exists = (Path.is_file!(Path.utf8(mine))) ?? False
+			Ok({ other_db: if (other_exists) theirs else "", note: Config.elsewhere_note({ dir: h.dir, other: h.other, db_exists, other_exists }) })
+		}
+	}
+
+	# For the commands that create a database: refuse while the only one sits
+	# under the folder HOME names, so a fresh empty one never hides it.
+	refuse_if_elsewhere! : {} => Try({}, [NoHome(Str), DatabaseElsewhere(Str)])
+	refuse_if_elsewhere! = |{}| {
+		w = elsewhere!({})?
+		if (Str.is_empty(w.note)) Ok({}) else Err(DatabaseElsewhere(w.note))
 	}
 	# owner-only permissions on the credential store. basic-cli has no file-mode
 	# API, so shell out; best-effort (never fails the command — a platform

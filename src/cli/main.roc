@@ -337,15 +337,22 @@ run_command! = |cmd|
 			if exists {
 				Output.err_out!("unreadable_database", "${p} exists but could not be opened — check its permissions and the ownership of its directory (`init` will not fix this)")
 			} else {
-				Output.err_out!("no_database", "no database at ${p} yet — run `stride setup`: it creates the database, connects your Strava account and syncs your history (to load a Strava export instead, `stride init` creates an empty database for `stride import`)")
+				w = (Db.elsewhere!({})) ?? { other_db: "", note: "" }
+				if Str.is_empty(w.note) {
+					Output.err_out!("no_database", "no database at ${p} yet — run `stride setup`: it creates the database, connects your Strava account and syncs your history (to load a Strava export instead, `stride init` creates an empty database for `stride import`)")
+				} else {
+					Output.err_out!("database_elsewhere", w.note)
+				}
 			}
 		}
 		# A stored config value the engine cannot parse. Converted HERE rather than at
 		# each call site: several commands load config, and the remedy is identical for
 		# all of them -- name the key, echo the stored text (#206).
 		Err(UnreadableConfig(key, raw)) => Output.unreadable_config!(key, raw)
-		# neither variable the home rule reads names a usable directory
-		Err(NoHome) => Output.err_out!("no_home", Config.home_refusal)
+		# the home rule refused: its message names the variable and the value
+		Err(NoHome(msg)) => Output.err_out!("no_home", msg)
+		# the only database sits under the folder HOME names; nothing was created
+		Err(DatabaseElsewhere(note)) => Output.err_out!("database_elsewhere", note)
 		# ...and the sibling tag: a missing client credential surfaces here from any
 		# command that refreshes a token, and its remedy is the setup instructions, not
 		# `internal_error`.
@@ -753,6 +760,7 @@ config_store! = |key, val|
 
 init! : {} => Try({}, _)
 init! = |{}| {
+	Db.refuse_if_elsewhere!({})?
 	dir = Db.stride_dir!({})?
 	# ignore AlreadyExists — idempotent init
 	_ = Path.create_dir!(Path.utf8(dir))

@@ -448,7 +448,7 @@ Command := [
 	## when there is no form, so attributing it to one would be false. It is listed as
 	## unattributable in the e2e completeness check, with that reason.
 	universal_error_codes : List(Str)
-	universal_error_codes = ["corrupt_database", "database_error", "internal_error", "no_database", "no_home", "unreadable_database", "usage"]
+	universal_error_codes = ["corrupt_database", "database_elsewhere", "database_error", "internal_error", "no_database", "no_home", "unreadable_database", "usage"]
 
 	verb_of : Str -> Str
 	verb_of = |name| (List.first(Str.split_on(name, " "))).ok_or(name)

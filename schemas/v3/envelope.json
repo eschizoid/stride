@@ -42,6 +42,7 @@
             "bad_value",
             "bad_watts",
             "corrupt_database",
+            "database_elsewhere",
             "database_error",
             "derived_key",
             "empty_csv",

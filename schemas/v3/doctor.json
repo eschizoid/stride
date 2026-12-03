@@ -49,7 +49,8 @@
     "units_default_reason",
     "units_unread_config",
     "database_path",
-    "home_variable"
+    "home_variable",
+    "other_database_path"
   ],
   "additionalKeys": false,
   "properties": {
@@ -435,6 +436,10 @@
     "home_variable": {
       "type": "string",
       "description": "The environment variable the home directory came from: USERPROFILE or HOME. On Windows USERPROFILE decides and HOME (an MSYS /c/Users/x form converted to C:\\Users\\x) is read only when USERPROFILE is unset; elsewhere HOME decides."
+    },
+    "other_database_path": {
+      "type": "string",
+      "description": "On Windows, when USERPROFILE decided the home and HOME names a different folder that holds .stride\\db.sqlite (where earlier versions kept it), that file's path; \"\" otherwise. This command does not read it; it is the athlete's to keep or move."
     }
   }
 }
