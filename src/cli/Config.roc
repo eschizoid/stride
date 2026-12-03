@@ -1,4 +1,5 @@
 import core.Units
+import net.Seam
 
 ## Credential config keys. These live in the db so sync can auto-refresh tokens,
 ## but they must NEVER be surfaced back through `config get` or any JSON payload —
@@ -246,103 +247,21 @@ Config :: [].{
 		"${sign}${whole.to_str()}.${if (frac < 10) "0" else ""}${frac.to_str()}"
 	}
 
-	# A test seam's value, judged: Unset when the variable is absent or empty,
-	# Allowed when the allow-list admits the base it names, Refused when it names
-	# any other host. A refused seam sends nothing: falling back to the real
-	# host would let a misconfigured test reach the real API.
-	seam : Str, (Str -> Bool) -> [Unset, Allowed(Str), Refused]
-	seam = |raw, allowed|
-		if Str.is_empty(Str.trim(raw)) {
-			Unset
-		} else if allowed(raw) {
-			Allowed(raw)
-		} else {
-			Refused
-		}
-
-	# the base a refused seam yields: a loopback port nothing listens on, so a
-	# request built from it before the refusal is seen can reach nothing
-	refused_base : Str
-	refused_base = "http://127.0.0.1:9"
-
-	# what a refused seam says, naming the variable and whose hosts it admits
-	seam_refused : Str, Str -> Str
-	seam_refused = |name, service| "${name} names a host other than ${service} or loopback, so nothing was sent; unset it (it is a test seam)"
-
 	# STRIDE_WEATHER_BASE points both Open-Meteo paths, the forecast and the
 	# place search, at one base. It is honoured only for Open-Meteo's own two
-	# hosts or loopback, so a typo or a copied command line cannot send the
-	# athlete's place anywhere else.
+	# hosts or loopback (Seam.admits), so a typo or a copied command line
+	# cannot send the athlete's place anywhere else.
 	weather_base_allowed : Str -> Bool
-	weather_base_allowed = |b|
-		host_ok(b, "https://api.open-meteo.com")
-			or host_ok(b, "https://geocoding-api.open-meteo.com")
-			or host_ok(b, "http://localhost")
-			or host_ok(b, "http://127.0.0.1")
+	weather_base_allowed = |b| Seam.admits(["https://api.open-meteo.com", "https://geocoding-api.open-meteo.com"], b)
 
 	# STRIDE_API_BASE is a test seam that points sync at a local mock. The token
 	# exchange/refresh POST carries the client_secret + rotating refresh token, so an
 	# unvalidated base would exfiltrate them to an attacker-controlled host. TLS does
 	# NOT make that safe — an https attacker endpoint still RECEIVES the secrets — so the
 	# allow-list is EXACT hosts (real Strava, or http to loopback for the e2e mock), not
-	# "any https". host_ok also blocks the `localhost.attacker.tld` subdomain trick.
+	# "any https".
 	api_base_allowed : Str -> Bool
-	api_base_allowed = |b|
-		host_ok(b, "https://www.strava.com")
-			or host_ok(b, "http://localhost")
-			or host_ok(b, "http://127.0.0.1")
-
-	# b is exactly `hp` (scheme+host), or `hp` + a '/path', or `hp:` + a strictly numeric
-	# port (then optional '/path'). The numeric-port rule blocks the userinfo bypass
-	# `http://localhost:8799@attacker.tld` — it starts with `http://localhost:`, but a URL
-	# parser reads `localhost:8799` as credentials and `attacker.tld` as the real host.
-	host_ok : Str, Str -> Bool
-	host_ok = |b, hp|
-		if (b == hp)
-			True
-		else if (Str.starts_with(b, "${hp}/"))
-			True
-		else if (Str.starts_with(b, "${hp}:"))
-			numeric_port(drop_n(Str.to_utf8(b), List.len(Str.to_utf8(hp)) + 1))
-		else
-			False
-
-	# drop the first n bytes (recursive — no List.drop_first dependency)
-	drop_n : List(U8), U64 -> List(U8)
-	drop_n = |xs, n|
-		if (n == 0)
-			xs
-		else
-			match xs {
-				[] => []
-				[_, .. as rest] => drop_n(rest, n - 1)
-			}
-
-	# the bytes after `host:` must be a non-empty run of ASCII digits (48-57) ending at
-	# end-of-string or a '/' path. Anything else — '@', a letter, '\' — is rejected, so an
-	# authority a URL parser would resolve to a different host can't slip through.
-	numeric_port : List(U8) -> Bool
-	numeric_port = |bytes|
-		match bytes {
-			[] => False
-			[c, .. as rest] =>
-				if (c >= 48 and c <= 57)
-					port_tail(rest)
-				else
-					False
-		}
-	port_tail : List(U8) -> Bool
-	port_tail = |bytes|
-		match bytes {
-			[] => True
-			[c, .. as rest] =>
-				if (c == 47)
-					True
-				else if (c >= 48 and c <= 57)
-					port_tail(rest)
-				else
-					False
-		}
+	api_base_allowed = |b| Seam.admits(["https://www.strava.com"], b)
 
 	# ── first-run setup (#644) ──────────────────────────────────────────
 	#
@@ -945,9 +864,9 @@ expect {
 		and Str.contains(Config.setup_human("zones", "", 175, [134, 141, 149, 156]), "134 / 141 / 149 / 156 bpm")
 }
 
-# a seam is unset, admitted or refused, and a refused one is never the real host
-expect Config.seam("", Config.weather_base_allowed) == Unset and Config.seam("  ", Config.weather_base_allowed) == Unset
-expect Config.seam("http://127.0.0.1:8781", Config.weather_base_allowed) == Allowed("http://127.0.0.1:8781")
-expect Config.seam("http://evil.example", Config.weather_base_allowed) == Refused and Config.seam("https://api.open-meteo.com.evil.example", Config.weather_base_allowed) == Refused
-expect Config.seam("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Config.seam("https://evil.example", Config.api_base_allowed) == Refused
-expect Str.starts_with(Config.refused_base, "http://127.0.0.1:") and Config.api_base_allowed(Config.refused_base)
+# a seam is admitted or refused by these lists, and a refused one is never the real host
+expect Seam.judge("http://127.0.0.1:8781", Config.weather_base_allowed) == Allowed("http://127.0.0.1:8781")
+expect Seam.judge("http://evil.example", Config.weather_base_allowed) == Refused and Seam.judge("https://api.open-meteo.com.evil.example", Config.weather_base_allowed) == Refused
+expect Seam.judge("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Seam.judge("https://evil.example", Config.api_base_allowed) == Refused
+expect Config.api_base_allowed("http://[::1]:8799") and Config.weather_base_allowed("http://[::1]:8781")
+expect Str.starts_with(Seam.refused_base, "http://127.0.0.1:") and Config.api_base_allowed(Seam.refused_base)

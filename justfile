@@ -89,6 +89,13 @@ test: _roc-pin
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc
+    # net next: the HTTP package both binaries import. Its pure modules run
+    # bare; Client imports http, so its expects run with OpenMeteo, which
+    # imports it, below
+    {{roc}} test src/net/Seam.roc
+    {{roc}} test src/net/Status.roc
+    {{roc}} test src/net/Headers.roc
+    {{roc}} test src/net/Body.roc
     # every engine module takes --main: core is imported TRANSITIVELY (Command
     # reaches it through Metrics), and a bare module run carries no package
     # map, so every expect below the import fails to resolve

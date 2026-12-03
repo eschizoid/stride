@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1638)?
+	checks_ran_exactly!(1639)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -1398,6 +1398,7 @@ run_weather! = || {
 	_ = age!("20000")
 	check!("a STRIDE_WEATHER_BASE naming another host is refused, nothing sent", wx!("http://weather.invalid", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "STRIDE_WEATHER_BASE names a host other than Open-Meteo or loopback, so nothing was sent") and requests!({}) == n_seam)?
 	check!("...and the place search refuses it the same way", wx!("http://weather.invalid", "weather place Chicago") == "1" and wq!(".error.code") == "weather_unreachable" and Str.contains(wq!(".error.message"), "nothing was sent"))?
+	check!("a STRIDE_WEATHER_BASE naming loopback as [::1] is honoured, the fetch failing only for want of a listener", wx!("http://[::1]:9", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "could not reach Open-Meteo") and !(Str.contains(wq!(".data.last_error"), "nothing was sent")))?
 	_ = wx!(base, "weather")
 
 	# ── a failed fetch keeps the stored forecast ──
@@ -1474,6 +1475,21 @@ run_weather! = || {
 	_ = sql!(db, "PRAGMA user_version = 53;")
 	_ = wx!(base, "config get timezone")
 	check!("...and a migration puts the view back", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_forecast WHERE date IS NOT NULL;")) == "16")?
+	# a fault storing an answer that came is the step's too, and says the request was sent
+	_ = age!("20000")
+	n_store = requests!({})
+	_ = sql!(db, "CREATE TRIGGER wx_refuse BEFORE DELETE ON weather_days BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;")
+	check!("a sync whose forecast cannot be stored reports the request it sent", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "true\tfalse\terror\t2" and requests!({}) != n_store and Str.contains(last_request!({}), "/v1/forecast?"))?
+	check!("...naming the fault as one after the answer arrived, in a payload that conforms", Str.contains(wq!(".data.weather.error"), "the forecast arrived but could not be stored: the database refused it") and conforms!("sync"))?
+	_ = sql!(db, "DROP TRIGGER wx_refuse;")
+	# attempted is whether the request was sent: a refused seam sends nothing
+	_ = age!("20000")
+	check!("a sync whose seam is refused reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "false\tfalse\tfailed")?
+	# a fault recording a failed fetch says so, attempted as the fetch was sent
+	_ = sql!(db, "CREATE TRIGGER wx_refuse_u BEFORE UPDATE ON weather_fetch BEGIN SELECT RAISE(ABORT, 'refused by the test'); END; CREATE TRIGGER wx_refuse_i BEFORE INSERT ON weather_fetch BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;")
+	check!("a refused seam whose failure cannot be recorded reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "false\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (STRIDE_WEATHER_BASE names a host other than Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded: the database refused it") and !(Str.contains(wq!(".data.weather.error"), "arrived")))?
+	check!("a fetch to a dead port whose failure cannot be recorded reports the request it sent", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "true\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (could not reach Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded") and !(Str.contains(wq!(".data.weather.error"), "arrived")) and conforms!("sync"))?
+	_ = sql!(db, "DROP TRIGGER wx_refuse_u; DROP TRIGGER wx_refuse_i;")
 
 	# ── doctor ──
 	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
@@ -1500,7 +1516,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(99)?
+	checks_ran_exactly!(105)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 
@@ -2723,10 +2739,13 @@ b_init_config! = |ctx| {
 	# exchange, bearer GET), reachable from auth, setup (a code exchange, and the
 	# bare walk's first sync) and sync, and one in OpenMeteo.roc (the forecast and
 	# the place search), reachable from sync, setup's place step, `weather` and
-	# `weather place` — so that is what the table must say.
+	# `weather place` — so that is what the table must say. Each is handed to
+	# src/net's Client.at! rather than called, so every request passes the seam
+	# check that refuses a non-loopback test base before anything is sent.
 	check!("the network set is exactly auth, setup, sync and the two weather forms", cmdq!("[.data.commands[] | select(.network) | .name] | sort") == "[\n  \"auth\",\n  \"setup\",\n  \"sync\",\n  \"weather\",\n  \"weather place\"\n]")?
 	check!("...and Strava is still reachable from exactly two call sites", Str.trim(sh!("sed 's/#.*//' src/cli/Strava.roc | grep -c 'Http.send!'")) == "2")?
 	check!("...and Open-Meteo from exactly one", Str.trim(sh!("sed 's/#.*//' src/cli/OpenMeteo.roc | grep -c 'Http.send!'")) == "1")?
+	check!("...each handed to Client.at!, the seam check, rather than called", Str.trim(sh!("for f in src/cli/Strava.roc src/cli/OpenMeteo.roc; do printf '%s/%s/%s ' $(sed 's/#.*//' $f | grep -c 'Http.send!') $(sed 's/#.*//' $f | grep -cF '|req| Http.send!(req, {})') $(sed 's/#.*//' $f | grep -c 'Client.at!('); done")) == "2/2/2 1/1/1")?
 	check!("...with no other module able to reach one", Str.trim(sh!("for f in src/cli/*.roc; do sed 's/#.*//' $f | grep -q 'Http.send!' && printf '%s ' $f; done")) == "src/cli/OpenMeteo.roc src/cli/Strava.roc")?
 	# `interactive` the same way: Stdin is what blocking on a human looks like. It is
 	# read in three places. The auth flow reads a pasted code from whoever is at the

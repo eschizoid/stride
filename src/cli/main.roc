@@ -1,6 +1,7 @@
 app [main!] {
 	core: "../core/package.roc",
 	http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
+	net: "../net/package.roc",
 	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	strength: "../strength/package.roc",
 }
@@ -60,6 +61,8 @@ import ReportSessions
 import Plan
 import ThresholdTest
 import Import
+import net.Client
+import net.Seam
 
 version : Str
 version = "stride 0.26.0" # x-release-please-version
@@ -351,7 +354,7 @@ run_command! = |cmd|
 		# variable and this arm will hand out Strava setup instructions for it.
 		Err(MissingEnv(name)) => Output.missing_client_creds!(name)
 		# a test seam naming a host it may not: nothing was sent
-		Err(RefusedApiBase) => Output.err_out!("refused_api_base", Config.seam_refused("STRIDE_API_BASE", "Strava"))
+		Err(RefusedApiBase) => Output.err_out!("refused_api_base", Seam.refusal("STRIDE_API_BASE", "Strava"))
 		# A stored date the engine refuses to guess at. Converted HERE, at the one
 		# boundary, because four commands can RAISE these tags and the remedy depends on
 		# the TABLE rather than the command. One other reader still absorbs: `load`
@@ -391,12 +394,10 @@ run_command! = |cmd|
 			} else {
 				Output.err_out!("strava_error", "Strava returned HTTP ${(status).to_str()}: ${clip_msg(body)}")
 			}
-		# Strava never answered: DNS, TLS, connection refused. The payload is a
-		# byte list, decoded so the message is readable.
-		Err(HttpErr(Other(bytes))) =>
-			Output.err_out!("network_unreachable", "could not reach the Strava API (${clip_msg(Str.from_utf8_lossy(bytes))}) — check the connection and retry")
+		# Strava never answered: DNS, TLS, connection refused. Client.detail
+		# words the failure the way the weather fetch words its own.
 		Err(HttpErr(e)) =>
-			Output.err_out!("network_unreachable", "could not reach the Strava API (${clip_msg(Str.inspect(e))}) — check the connection and retry")
+			Output.err_out!("network_unreachable", "could not reach the Strava API (${clip_msg(Client.detail(e))}) — check the connection and retry")
 		# a paste flow with nothing on stdin
 		Err(EndOfInput) =>
 			Output.err_out!("stdin_closed", "stdin closed before input arrived — `stride auth` needs a terminal to paste into")

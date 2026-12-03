@@ -1,3 +1,5 @@
+import net.Headers
+
 Drain :: [].{
 	# ── the stream drain's pure half ────────────────────────────────────
 	# Every decision the sync loop makes about Strava's read limits, all pure:
@@ -128,37 +130,10 @@ Drain :: [].{
 	# be zero; a limit of zero is no limit stride can pace to, so it reads as
 	# none reported.
 	usage_of : List(Str) -> Usage
-	usage_of = |lines| header_pair(lines, "x-readratelimit-usage", 0)
+	usage_of = |lines| Headers.pair(lines, "x-readratelimit-usage", 0)
 
 	limit_of : List(Str) -> Usage
-	limit_of = |lines| header_pair(lines, "x-readratelimit-limit", 1)
-
-	header_pair : List(Str), Str, I64 -> Usage
-	header_pair = |lines, name, least|
-		List.fold(
-			lines,
-			Unreported,
-			|found, line|
-				match found {
-					Reported(_) => found
-					Unreported =>
-						match Str.split_first(line, ":") {
-							Ok({ before, after }) if Str.with_ascii_lowercased(Str.trim(before)) == name => pair_value(after, least)
-							_ => Unreported
-						}
-				},
-		)
-
-	pair_value : Str, I64 -> Usage
-	pair_value = |raw, least|
-		match Str.split_on(Str.trim(raw), ",") {
-			[w, d] =>
-				match (I64.from_str(Str.trim(w)), I64.from_str(Str.trim(d))) {
-					(Ok(window), Ok(day)) if window >= least and day >= least => Reported({ window, day })
-					_ => Unreported
-				}
-			_ => Unreported
-		}
+	limit_of = |lines| Headers.pair(lines, "x-readratelimit-limit", 1)
 
 	# A limit is adopted only from a response that also reports its usage: the
 	# usage is what the engine's counts are raised to, so a limit taken alone
