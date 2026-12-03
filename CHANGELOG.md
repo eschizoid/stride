@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.27.0](https://github.com/eschizoid/stride/compare/v0.26.0...v0.27.0) (2026-12-03)
+
+
+### Features
+
+* stride keeps a 16-day weather forecast that plan, sync, doctor and the coach read ([5cee619](https://github.com/eschizoid/stride/commit/5cee619150b62d77739fa7dc00b04f7ace15991b))
+* the board and project say how close the forecast has been, beside assuming no change ([295344a](https://github.com/eschizoid/stride/commit/295344ad5fa2e2e8b28fa0a3201999de2183946e))
+* **viz:** one drawing style for every chart, from shared marks ([2a437da](https://github.com/eschizoid/stride/commit/2a437daa0d46f9887e2f93184c7983e9df862d60))
+* **viz:** the form board draws through the shared marks, every load bar one width ([18ec946](https://github.com/eschizoid/stride/commit/18ec94610f83831ce01b44e90da8f627a995403e))
+* **viz:** the plan tab shows the forecast beside each day's session ([ecee1a3](https://github.com/eschizoid/stride/commit/ecee1a3e8ce56c82d32bb3bb27d2291a0ce32026))
+
+
+### Bug Fixes
+
+* on Windows the stride command and the window use the same database ([e13b3a4](https://github.com/eschizoid/stride/commit/e13b3a46cfad2b8f5c97de3e0ab9be551c7b547d))
+* one units rule for every surface, inferred from logged weights when units is unset ([909cac8](https://github.com/eschizoid/stride/commit/909cac8c275f4c515109ec20fac117d051d4056e))
+* the window and the CLI print every number alike: fitness, form, a day's load, pace units, minutes and heart rate ([0802e16](https://github.com/eschizoid/stride/commit/0802e16dfa37d5dc548d67ce65715099aa4fa65a))
+* **viz:** the form board's forecast ends with the written plan and leaves history most of the plot ([abdfb80](https://github.com/eschizoid/stride/commit/abdfb80d0617f9c7c6382bc29d359a03a4e90b6c))
+* **viz:** the splash mark floats on the window's background, with no tile seam ([#776](https://github.com/eschizoid/stride/issues/776)) ([7f28fdd](https://github.com/eschizoid/stride/commit/7f28fdd0e23a2d77d71a4a42e9078c4f89d6f4ed))
+
 ## [0.26.0](https://github.com/eschizoid/stride/compare/v0.25.0...v0.26.0) (2026-11-27)
 
 
