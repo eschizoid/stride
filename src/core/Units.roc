@@ -10,17 +10,46 @@ import Fmt
 import Sports
 
 Units :: [].{
-	# The config row's value, resolved. Anything but the exact "imperial"
-	# reads as Metric: `config set` already refuses other spellings, so an odd
-	# value is a row written by something bypassing the CLI, and a display
-	# preference must never be the reason a surface fails.
-	units_of : Str -> [Metric, Imperial]
-	units_of = |v| if (v == "imperial") Imperial else Metric
+	# A `units` value as typed or stored, read with case and surrounding
+	# spaces ignored: Known for metric or imperial, Unread for anything else.
+	parse : Str -> [Known([Metric, Imperial]), Unread]
+	parse = |v| {
+		t = Str.with_ascii_lowercased(Str.trim(v))
+		if t == "imperial" {
+			Known(Imperial)
+		} else if t == "metric" {
+			Known(Metric)
+		} else {
+			Unread
+		}
+	}
 
-	expect units_of("imperial") == Imperial
+	expect parse("imperial") == Known(Imperial) and parse(" Imperial ") == Known(Imperial) and parse("METRIC") == Known(Metric)
+	expect parse("imperal") == Unread and parse("us") == Unread and parse("") == Unread
+
+	# A value read as a display preference, Metric when it is not understood:
+	# a display preference must never be the reason a surface fails.
+	units_of : Str -> [Metric, Imperial]
+	units_of = |v|
+		match parse(v) {
+			Known(u) => u
+			Unread => Metric
+		}
+
+	expect units_of("imperial") == Imperial and units_of("Imperial") == Imperial
 	expect units_of("metric") == Metric
 	expect units_of("") == Metric
 	expect units_of("nonsense") == Metric
+
+	# the system as the config row and every payload spell it
+	name : [Metric, Imperial] -> Str
+	name = |u|
+		match u {
+			Metric => "metric"
+			Imperial => "imperial"
+		}
+
+	expect units_of(name(Imperial)) == Imperial and units_of(name(Metric)) == Metric
 
 	# The distance one split covers: the kilometre, or the international
 	# mile (1609.344 m, exact by definition) - the length a splits table
@@ -160,35 +189,94 @@ Units :: [].{
 
 	expect on_half(12.5) and on_half(30.0) and !(on_half(11.02)) and !(on_half(13.6))
 
-	# The unit a lifting weight reads in. A set `units` config decides it.
-	# Unset, the stored weights decide: a weight on the half-pound grid and
-	# off the half-kilogram one was entered in pounds (25 lb is 11.34 kg),
-	# and the reverse in kilograms. A weight on both grids, or on neither,
-	# says nothing. The unit with more weights wins; a tie, or no evidence,
-	# reads metric, the setting's own default. The config value arrives raw,
-	# "" when the row is absent, so "unset" and "metric" stay two states.
-	mass_units : Str, List(F64) -> [Metric, Imperial]
-	mass_units = |config, kgs|
-		if config != "" {
-			units_of(config)
-		} else {
-			in_lb = |k| on_half(k / lb_kg) and !(on_half(k))
-			in_kg = |k| on_half(k) and !(on_half(k / lb_kg))
-			lb_n = List.len(List.keep_if(kgs, |k| k > 0.0 and in_lb(k)))
-			kg_n = List.len(List.keep_if(kgs, |k| k > 0.0 and in_kg(k)))
-			if (lb_n > kg_n) Imperial else Metric
+	# The unit system every human surface of both binaries reads in, and what
+	# decided it. A `units` config that reads as metric or imperial decides it.
+	# Absent, or stored as something that reads as neither (kept in `unread` so
+	# a diagnosis can name it), the stored lifting weights decide: a weight on
+	# the half-pound grid and off the half-kilogram one was entered in pounds
+	# (25 lb is 11.34 kg), and the reverse in kilograms; a weight on both grids,
+	# or on neither, says nothing. The weights decide only on real evidence:
+	# at least `min_evidence` weights on one grid and at least twice as many
+	# there as on the other, so one stray set never turns every screen. Short
+	# of that it is metric, the setting's own default, with the reason: no
+	# weight stored at all, or weights that do not settle it.
+	Source : [Config, InferredFromWeights, Default([NoWeights, Undecided])]
+
+	min_evidence : U64
+	min_evidence = 3
+
+	resolve : Str, List(F64) -> { units : [Metric, Imperial], source : Source, unread : Str }
+	resolve = |config, kgs|
+		match parse(config) {
+			Known(u) => { units: u, source: Config, unread: "" }
+			Unread => {
+				w = from_weights(kgs)
+				{ units: w.units, source: w.source, unread: if (Str.trim(config) == "") "" else config }
+			}
 		}
 
-	expect mass_units("metric", [11.34, 22.68]) == Metric and mass_units("imperial", [10.0, 20.0]) == Imperial
-	# a kilogram lifter on 5 and 10 kg: each is near a whole pound (11.02,
-	# 22.05) but on the half-pound grid only by tolerance, never exactly
-	expect mass_units("", [5.0, 10.0, 10.0, 5.0]) == Metric
-	# a pound lifter on 25 and 45 lb plates, and 12.5 lb dumbbells
-	expect mass_units("", [11.33980925, 20.41165665, 5.669904625]) == Imperial
-	# mixed: the larger group wins, and a tie reads metric
-	expect mass_units("", [11.33980925, 13.6077711, 10.0]) == Imperial and mass_units("", [11.33980925, 10.0]) == Metric
-	# no evidence: no weights, or weights on neither grid
-	expect mass_units("", []) == Metric and mass_units("", [13.3, 7.7]) == Metric
+	from_weights : List(F64) -> { units : [Metric, Imperial], source : Source }
+	from_weights = |kgs| {
+		in_lb = |k| on_half(k / lb_kg) and !(on_half(k))
+		in_kg = |k| on_half(k) and !(on_half(k / lb_kg))
+		weights = List.keep_if(kgs, |k| k > 0.0)
+		lb_n = List.len(List.keep_if(weights, in_lb))
+		kg_n = List.len(List.keep_if(weights, in_kg))
+		if List.is_empty(weights) {
+			{ units: Metric, source: Default(NoWeights) }
+		} else if lb_n >= min_evidence and lb_n >= 2 * kg_n {
+			{ units: Imperial, source: InferredFromWeights }
+		} else if kg_n >= min_evidence and kg_n >= 2 * lb_n {
+			{ units: Metric, source: InferredFromWeights }
+		} else {
+			{ units: Metric, source: Default(Undecided) }
+		}
+	}
+
+	# the source as the doctor payload names it
+	source_name : Source -> Str
+	source_name = |s|
+		match s {
+			Config => "config"
+			InferredFromWeights => "inferred_from_weights"
+			Default(_) => "default"
+		}
+
+	# why the default holds, "" when something decided
+	default_reason : Source -> Str
+	default_reason = |s|
+		match s {
+			Default(NoWeights) => "no_weights"
+			Default(Undecided) => "undecided"
+			_ => ""
+		}
+
+	# 25 lb, 45 lb and 12.5 lb, and 5, 10 and 20 kg, as stored
+	lb3 : List(F64)
+	lb3 = [11.33980925, 20.41165665, 5.669904625]
+
+	kg3 : List(F64)
+	kg3 = [5.0, 10.0, 20.0]
+
+	# a configured value wins over any weight, read with case and spaces ignored
+	expect resolve("metric", lb3) == { units: Metric, source: Config, unread: "" }
+	expect resolve(" Imperial ", kg3) == { units: Imperial, source: Config, unread: "" }
+	# a stored value that reads as neither is named and read as unset
+	expect resolve("imperal", lb3) == { units: Imperial, source: InferredFromWeights, unread: "imperal" }
+	expect resolve("us", []) == { units: Metric, source: Default(NoWeights), unread: "us" }
+	# three weights on one grid decide; two, or one, do not
+	expect resolve("", lb3) == { units: Imperial, source: InferredFromWeights, unread: "" }
+	expect resolve("", kg3) == { units: Metric, source: InferredFromWeights, unread: "" }
+	expect resolve("", List.take_first(lb3, 2)) == { units: Metric, source: Default(Undecided), unread: "" }
+	expect resolve("", [11.33980925]) == { units: Metric, source: Default(Undecided), unread: "" }
+	# a mixed log decides only at twice as many on one grid
+	expect resolve("", List.concat(lb3, [5.0, 10.0])) == { units: Metric, source: Default(Undecided), unread: "" }
+	expect resolve("", List.concat(lb3, [13.6077711, 5.0])) == { units: Imperial, source: InferredFromWeights, unread: "" }
+	# no weight at all, against weights on neither grid
+	expect resolve("", []) == { units: Metric, source: Default(NoWeights), unread: "" } and resolve("", [0.0]) == { units: Metric, source: Default(NoWeights), unread: "" }
+	expect resolve("", [13.3, 7.7, 9.9]) == { units: Metric, source: Default(Undecided), unread: "" }
+	expect source_name(Config) == "config" and source_name(InferredFromWeights) == "inferred_from_weights" and source_name(Default(Undecided)) == "default"
+	expect default_reason(Default(NoWeights)) == "no_weights" and default_reason(Default(Undecided)) == "undecided" and default_reason(Config) == ""
 
 	# A lifting weight for display, with the precision it was entered at:
 	# whole when whole and a half when half, so a 12.5 lb dumbbell reads

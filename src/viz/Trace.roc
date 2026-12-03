@@ -154,7 +154,7 @@ Trace :: [].{
 
 	# one stored row as the panel prints it: the exercise name cut to 32
 	# columns, sets x reps or sets x seconds for a hold, then the weight when
-	# one was moved, in the mass units the lifts tab uses (Db.mass_units), so
+	# one was moved, in the units the lifts tab uses (Db.units!), so
 	# the same set reads the same weight on both
 	set_line : [Metric, Imperial], Db.SetRow -> Str
 	set_line = |units, r| {

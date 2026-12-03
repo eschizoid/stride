@@ -454,8 +454,8 @@ Strength :: [].{
 		win_w = model.win.w
 		win_h = model.win.h
 		panel = Labels.panel(model.win)
-		# the view's own unit: config units when set, else what the stored
-		# weights were entered in (Db.mass_units)
+		# the unit every view reads in (Db.units!): config units when set,
+		# else what the stored weights were entered in
 		units = model.strength.mass
 		sv = model.strength
 		ink_muted = Theme.ink_muted
@@ -706,12 +706,12 @@ expect Strength.spark_span(11.3, 11.3398) > 1.6 and Strength.spark_span(9.0, 13.
 # "30 lb", "35 lb" and "12.5 lb" for (pinned in the e2e suite)
 expect {
 	kgs = [13.6077711, 15.8757329, 5.669904625, 5.669904625]
-	units = Db.mass_units("", kgs)
+	units = (Units.resolve("", kgs)).units
 	Strength.lift_values(units, [{ day: "a", kg: 13.6077711 }, { day: "b", kg: 15.8757329 }]) == "30 lb to 35 lb"
 		and Strength.lift_values(units, [{ day: "a", kg: 5.669904625 }, { day: "b", kg: 5.669904625 }]) == "12.5 lb to 12.5 lb"
 }
 # a kilogram lifter on 5 and 10 kg reads kilograms, never "22 lb"
-expect Strength.lift_values(Db.mass_units("", [5.0, 10.0]), [{ day: "a", kg: 5.0 }, { day: "b", kg: 10.0 }]) == "5 kg to 10 kg"
+expect Strength.lift_values((Units.resolve("", [5.0, 10.0])).units, [{ day: "a", kg: 5.0 }, { day: "b", kg: 10.0 }]) == "5 kg to 10 kg"
 
 # a row's height grows by one line pitch per extra line of its name, and
 # its midline is the middle of the name's lines

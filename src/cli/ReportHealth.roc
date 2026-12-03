@@ -27,6 +27,7 @@ import Render
 import Plan
 import core.Bus
 import core.Sports
+import core.Units
 import Sql
 import pf.Stdout
 import pf.Path
@@ -360,6 +361,8 @@ ReportHealth :: [].{
 		# the stored weather forecast and the place it is for (ADR 0023)
 		wx = OpenMeteo.doctor!(path)?
 		wx_local = OpenMeteo.fetched_local!(path)?
+		# the unit system every human screen reads in, and what decided it
+		units_in = Db.units_resolved!(path)?
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
@@ -401,6 +404,15 @@ ReportHealth :: [].{
 			time: time_desc,
 			time_ok: time_ok,
 			timezone_known: Db.timezone_known!(path),
+			# always resolved, so no `_known` flag: `units_source` "default" is what
+			# says neither a config nor the weights decided it, and `units_default_reason`
+			# says why (ADR 0009's discriminators, "" when something decided)
+			units: Units.name(units_in.units),
+			units_source: Units.source_name(units_in.source),
+			units_default_reason: Units.default_reason(units_in.source),
+			# a stored `units` value that reads as neither system, read as unset; ""
+			# when the row is absent or understood
+			units_unread_config: units_in.unread,
 			# WAL is what lets a query command run alongside a long analyze without either
 			# aborting. It can silently fail to engage on filesystems lacking the shared
 			# memory it needs, so report what is actually in force instead of assuming.
@@ -516,6 +528,7 @@ ReportHealth :: [].{
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							"  time: ${p.time}",
+							"  units: ${Render.units_doctor_line(p.units, p.units_source, p.units_default_reason, p.units_unread_config)}",
 							"  forecast check: ${Render.check_line(p.forecast_check)}",
 							"  weather: ${Render.weather_doctor_line(p.weather, wx_local)}",
 						],
