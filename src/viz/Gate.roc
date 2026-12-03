@@ -2370,7 +2370,7 @@ expect List.all(
 		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
 		reads = |measure| {
 			placed = Plan.scene(e.model, measure)
-			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.card_wx_x(e.model.win.w)), |p| p.item.text)
+			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.wx_x(e.model)), |p| p.item.text)
 			in_card == ["12  / 4 ", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39 ", "60% rain   16 mph", "forecast from 11-10 09:14"]
 		}
 		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
@@ -2406,6 +2406,46 @@ expect {
 	ok = |measure| List.all(Plan.glyphs_of(l.text), |g| (Plan.glyph_x(measure, l, g) - mid(measure, g)).abs() < 0.01)
 	ok(Gate.measure) and ok(Gate.builtin_measure) and (Plan.glyph_x(Gate.measure, l, { prefix: "", kind: Dot }) - Gate.measure(" ", 12.0, Data) / 2.0).abs() < 0.01
 }
+
+# Every weather block on the plan tab shares one x: with the ladder resting
+# on today, today's card and today's row show the same day's block, and in
+# both faces at every size the card's icon, its high and low and its muted
+# line sit at the same x as the row's. Each block's first line tops its
+# own first text line: the card's the head's, the row's the day's.
+expect List.all(
+	List.keep_if(Gate.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	|e| {
+		m = e.model
+		icons = Plan.sky_marks(m, Plan.whole_rows(m))
+		card_icon = List.keep_if(icons, |i| i.key == "today's weather icon")
+		row_icon = List.keep_if(icons, |i| i.key == "the ${m.plan_wx.today} weather icon")
+		same_icon = List.all(card_icon, |c| List.all(row_icon, |r| (c.box.x - r.box.x).abs() < 0.01)) and !(List.is_empty(card_icon)) and !(List.is_empty(row_icon))
+		aligned = |measure| {
+			placed = Plan.scene(m, measure)
+			lines = List.map(Plan.card_lines(m), |l| Plan.stand_in(l.text))
+			List.all(
+				lines,
+				|t| {
+					xs = List.map(List.keep_if(placed, |p| p.item.text == t), |p| p.box.x)
+					List.len(xs) >= 1 and List.all(xs, |x| List.all(xs, |y| (x - y).abs() < 0.01))
+				},
+			)
+		}
+		today_row = List.take_first(List.keep_if(Plan.whole_rows(m), |r| r.p.day == m.plan_wx.today), 1)
+		tops = |measure| {
+			placed = Plan.scene(m, measure)
+			temp = Plan.stand_in((List.first(Plan.card_lines(m))).map_ok(|l| l.text) ?? "")
+			ys = List.map(List.keep_if(placed, |p| p.item.text == temp), |p| p.box.y)
+			head = List.keep_if(placed, |p| p.item.text == (Plan.today_card(m)).head)
+			days = List.keep_if(placed, |p| List.any(today_row, |r| r.p.day == p.item.text and (p.box.y - r.top).abs() < 0.01))
+			List.len(head) == 1
+				and List.len(days) == 1
+				and List.all(head, |h| List.any(ys, |y| (y - h.box.y).abs() < 0.01))
+				and List.all(days, |d| List.any(ys, |y| (y - d.box.y).abs() < 0.01))
+		}
+		same_icon and aligned(Gate.measure) and aligned(Gate.builtin_measure) and tops(Gate.measure) and tops(Gate.builtin_measure)
+	},
+)
 
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
