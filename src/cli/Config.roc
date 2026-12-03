@@ -511,10 +511,11 @@ Config :: [].{
 	# An environment variable as the home rule reads it.
 	EnvValue : [Set(Str), Unset, Unreadable]
 
-	# Windows compares paths without regard to case or a trailing backslash.
+	# Windows compares paths without regard to ASCII case, to which slash
+	# separates them, to a run of separators, or to a trailing one.
 	same_windows_dir : Str, Str -> Bool
 	same_windows_dir = |a, b| {
-		norm = |s| Str.with_ascii_lowercased(Str.trim_end(Str.replace_each(s, "\\", " ")))
+		norm = |s| Str.join_with(List.keep_if(Str.split_on(Str.with_ascii_lowercased(Str.replace_each(s, "/", "\\")), "\\"), |part| !(Str.is_empty(part))), "\\")
 		norm(a) == norm(b)
 	}
 
@@ -573,7 +574,7 @@ Config :: [].{
 			q = |s| Str.replace_each(s, "'", "''")
 			mine = join_path(w.dir, "\\", ".stride")
 			theirs = join_path(w.other, "\\", ".stride")
-			"no database at ${mine}\\db.sqlite, where USERPROFILE places it, but one exists at ${theirs}\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Move-Item -Path '${q(theirs)}\\db.sqlite*' -Destination (New-Item -ItemType Directory -Force -Path '${q(mine)}')"
+			"no database at ${mine}\\db.sqlite, where USERPROFILE places it, but one exists at ${theirs}\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Get-ChildItem -LiteralPath '${q(theirs)}' -Filter 'db.sqlite*' | Move-Item -Destination (New-Item -ItemType Directory -Force -Path '${q(mine)}').FullName"
 		}
 
 	# HR zone upper bounds (hr_z1_max..hr_z4_max, bpm) from one number. Zone 5 is
@@ -1037,9 +1038,14 @@ expect Config.windows_path("C:") == Err(NotNative) and Config.windows_path("\\\\
 expect Config.windows_path("\"C:\\Users\\ath\"") == Err(NotNative) and Config.windows_path("C:\\Users\\ath\"") == Err(NotNative)
 # a database under HOME's folder, none under USERPROFILE's: both files named and
 # one command that moves it, a quote in a path doubled for PowerShell
-expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: False, other_exists: True }) == "no database at C:\\Users\\ath\\.stride\\db.sqlite, where USERPROFILE places it, but one exists at H:\\.stride\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Move-Item -Path 'H:\\.stride\\db.sqlite*' -Destination (New-Item -ItemType Directory -Force -Path 'C:\\Users\\ath\\.stride')"
+expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: False, other_exists: True }) == "no database at C:\\Users\\ath\\.stride\\db.sqlite, where USERPROFILE places it, but one exists at H:\\.stride\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Get-ChildItem -LiteralPath 'H:\\.stride' -Filter 'db.sqlite*' | Move-Item -Destination (New-Item -ItemType Directory -Force -Path 'C:\\Users\\ath\\.stride').FullName"
 expect Str.contains(Config.elsewhere_note({ dir: "C:\\Users\\O'Neil", other: "H:\\x", db_exists: False, other_exists: True }), "-Path 'C:\\Users\\O''Neil\\.stride'")
 # ...and nothing to say when USERPROFILE's folder has one, HOME's has none, or there is no other
 expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: True, other_exists: True }) == ""
 expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: False, other_exists: False }) == ""
 expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "", db_exists: False, other_exists: True }) == ""
+# ...a folder with `[` or `]` in its name is read literally, never as a wildcard
+expect Str.contains(Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\[old]", db_exists: False, other_exists: True }), "Get-ChildItem -LiteralPath 'H:\\[old]\\.stride' -Filter 'db.sqlite*' | Move-Item")
+# one folder however its separators and case are written, and a space is no separator
+expect Config.same_windows_dir("C:/Users//Ath\\", "c:\\users\\ath")
+expect !(Config.same_windows_dir("C:\\a b", "C:\\a\\b")) and !(Config.same_windows_dir("C:\\ab", "C:\\a\\b"))
