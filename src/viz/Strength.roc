@@ -241,6 +241,37 @@ Strength :: [].{
 		List.map(kgs, |k| mid - (f32((k - lo) / span) - top / 2.0) * spark_h)
 	}
 
+	# A lift row's marks: its sparkline from spark_x to spark_right, a small
+	# dot on the last point in the line's own blue, and the direction mark
+	# at arrow_x centred on the row's midline, the height its weights text
+	# is centred on, teal up, red down, grey level.
+	lift_shapes : F32, Row -> List(Marks.Shape)
+	lift_shapes = |spark_x, r| {
+		kgs = List.map(r.l.points, |p| p.kg)
+		n = List.len(kgs)
+		sw = spark_right - spark_x
+		px = |i| spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
+		pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
+		dir = direction(r.l.points)
+		List.join([
+			Marks.line(pts, Theme.ctl_c),
+			match List.last(pts) {
+				Ok(p) => Marks.dot(p, End, Theme.ctl_c)
+				Err(_) => []
+			},
+			Marks.trend(
+				arrow_x,
+				r.mid,
+				dir,
+				match dir {
+					Up => Theme.tsb_c
+					Down => Theme.alarm_c
+					Flat => Theme.ink_muted
+				},
+			),
+		])
+	}
+
 	# every lift's row height, in order
 	# every lift's name on its lines, wrapped once for the column they share
 	Layout : { w : F32, lines : List(List(Str)) }
@@ -288,8 +319,8 @@ Strength :: [].{
 	# around the row's midline
 	spark_box : F32, F32 -> Labels.Rect
 	spark_box = |spark_x, mid| {
-		reach = spark_h / 2.0 + Theme.dot_r
-		{ x: spark_x - Theme.line_w, y: mid - reach, w: spark_right + Theme.dot_r - (spark_x - Theme.line_w), h: 2.0 * reach }
+		reach = spark_h / 2.0 + Marks.dot_r(End)
+		{ x: spark_x - Theme.line_w, y: mid - reach, w: spark_right + Marks.dot_r(End) - (spark_x - Theme.line_w), h: 2.0 * reach }
 	}
 
 	# the direction mark's left edge; the mark is 10 wide and 7 tall
@@ -564,35 +595,7 @@ Strength :: [].{
 	shapes = |model, s| {
 		win_w = model.win.w
 		sv = model.strength
-		lifts = List.join(
-			List.map(
-				s.rows,
-				|r| {
-					kgs = List.map(r.l.points, |p| p.kg)
-					n = List.len(kgs)
-					sw = spark_right - s.spark_x
-					px = |i| s.spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
-					pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
-					List.join([
-						Marks.line(pts, Theme.ctl_c),
-						match List.last(pts) {
-							Ok(p) => Marks.dot(p, Data, Theme.ctl_c)
-							Err(_) => []
-						},
-						Marks.trend(
-							arrow_x,
-							r.mid - 7.5,
-							direction(r.l.points),
-							match direction(r.l.points) {
-								Up => Theme.tsb_c
-								Down => Theme.alarm_c
-								Flat => Theme.ink_muted
-							},
-						),
-					])
-				},
-			),
-		)
+		lifts = List.join(List.map(s.rows, |r| lift_shapes(s.spark_x, r)))
 		rx = right_x(win_w)
 		rw = right_w(win_w)
 		sl = shown_last(model)
@@ -732,6 +735,29 @@ expect {
 	ranged = Strength.spark_ys([20.0, 30.0, 25.0], 100.0)
 	List.all(flat, |y| (y - 100.0).abs() < 0.001)
 		and ranged == [100.0 + Strength.spark_h / 2.0, 100.0 - Strength.spark_h / 2.0, 100.0]
+}
+
+# a sparkline ends on a dot small enough to sit on its line, wider than
+# the line and at most half again its width, in the line's blue, at the
+# line's last point; the direction mark sits at arrow_x on the row's
+# midline, where its weights text is centred, wherever the line ends
+expect {
+	row = |kgs| { l: { exercise: "Curl", points: List.map(kgs, |kg| { day: "d", kg }) }, y: 90.0, lines: ["Curl"], mid: 100.0 }
+	up = Strength.lift_shapes(200.0, row([20.0, 30.0]))
+	down = Strength.lift_shapes(200.0, row([30.0, 20.0]))
+	level = Strength.lift_shapes(200.0, row([25.0, 25.0]))
+	pts = [{ x: 200.0, y: 107.0 }, { x: Strength.spark_right, y: 93.0 }]
+	glyph = |dir| List.map(Marks.trend(Strength.arrow_x, 100.0, dir, Theme.ink_muted), Marks.bounds)
+	centre = |bs| List.map(bs, |b| b.y + b.h / 2.0)
+	span = List.join([glyph(Up), glyph(Down)])
+	lo = List.fold(span, 1000.0, |a, b| F32.min(a, b.y))
+	hi = List.fold(span, 0.0, |a, b| F32.max(a, b.y + b.h))
+	up == List.join([Marks.line(pts, Theme.ctl_c), Marks.dot({ x: Strength.spark_right, y: 93.0 }, End, Theme.ctl_c), Marks.trend(Strength.arrow_x, 100.0, Up, Theme.tsb_c)])
+		and List.drop_first(down, 2) == (Marks.trend(Strength.arrow_x, 100.0, Down, Theme.alarm_c))
+		and List.drop_first(level, 2) == (Marks.trend(Strength.arrow_x, 100.0, Flat, Theme.ink_muted))
+		and ((lo + hi) / 2.0 - 100.0).abs() < 0.01
+		and List.all(centre(glyph(Flat)), |c| (c - 100.0).abs() < 0.01)
+		and Marks.dot_r(End) > Theme.line_w and Marks.dot_r(End) <= 1.5 * Theme.line_w
 }
 
 # the name column is the longest name's width, up to its cap, and a name

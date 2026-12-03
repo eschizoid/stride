@@ -1275,33 +1275,35 @@ foot), and a marked test stays in force for the engine's 90 days. The lines:
 The line wraps inside the card when the window is too narrow for it, and
 the card grows to hold it.
 
-Under the card a legend names the two windows: a grey dot for `the 90 days
-before` and a blue dot for `last 90 days`. A window before with no best at
-any duration is said once in the legend instead, with no dot (`the 90 days
-before: no rides`, `no runs`, `no rowing`), and its rows draw only the blue
-dot.
+Under the card a legend names the two windows with the marks the rows draw:
+a grey ring for `the 90 days before` and a blue dot for `last 90 days`. A
+window before with no best at any duration is said once in the legend
+instead, with no mark (`the 90 days before: no rides`, `no runs`, `no
+rowing`), and its rows draw only the blue dot.
 
 Then one row per duration the curve's ladder carries: 5, 10, 20 and 60
 minutes on a power curve, 5, 10 and 20 on a pace curve, whose ladder stops
-at 20 minutes. Each row draws the window before's best as a grey dot and
-this window's as a larger blue one on one scale shared by every row, prints
-each value beside its own dot (the higher one on its right, the lower on its
-left), joins the two with a bar coloured by the change, and prints the change
-right-aligned in one column past every row's values, the scale's rules
-stopping short of every label they would cross: green with a plus for a gain, red with a minus for a
-drop, and grey `level` when the two are within a watt (on a pace curve, the
-same printed pace). A row with a best only in the window before says `none
-in the last 90 days`; one with a best only in this window, while other rows
-have both, says `none before`. A row with neither says `none in the last 180
-days` when the record book holds an older best, and otherwise what it has
-never had: on a pace curve `no 20 minutes without stopping yet`, since a
-pace best rolls over moving seconds, counts walking as moving and closes a
-pause of up to 30 seconds, but a longer stop ends the stretch; on a power
-curve `no 60-minute ride yet`. The scale's faint rules carry round watts
-(round paces on a pace curve) under the last row, and stop short of an empty
-row's sentence. The scale spans the printed values with their spread's 15%
-plus 2% of the highest beyond each end, so every dot has room for its value
-beside it.
+at 20 minutes. Each row is its duration, a track, and three columns. The
+track shows the shape alone: this window's best as a blue dot and the window
+before's as a grey ring of the same size, on one scale shared by every row,
+joined by a thin grey line, with no text on it. The scale's faint rules run
+unbroken behind every row, and carry round watts (round paces on a pace
+curve) once under the last row. The columns, right-aligned and each naming
+its unit once in its header, print this window's best in blue (`now W`), the
+window before's in grey (`before W`) and the change (`change W`): teal with a
+plus for a gain, coral with a minus for a drop, the alarm red for a drop of
+more than 5% of the window before's best, and `level` in the muted ink when
+the two are within a watt (on a pace curve, the same printed pace). A best
+only one window holds shows `-` in the other's column. A row with a best only
+in the window before says `none in the last 90 days` in the change column;
+one with a best only in this window, while other rows have both, says `none
+before`. A row with neither says, right-aligned under the change column,
+`none in the last 180 days` when the record book holds an older best, and
+otherwise what it has never had: on a pace curve `no 20 minutes without
+stopping yet`, since a pace best rolls over moving seconds, counts walking as
+moving and closes a pause of up to 30 seconds, but a longer stop ends the
+stretch; on a power curve `no 60-minute ride yet`. The scale spans the
+values with their spread's 15% plus 2% of the highest beyond each end.
 
 The tab draws one curve at a time, named by a curve key: a sport family's
 head for that family's POWER curve, or `pace:<sport_type>` for that sport's

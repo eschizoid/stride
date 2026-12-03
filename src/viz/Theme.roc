@@ -39,6 +39,14 @@ Theme :: [].{
 	# the ramp's hot end, reused wherever something broke a rule
 	alarm_c : Color.Rgba
 	alarm_c = Color.from_hex_rgb(0xe0645b)
+	# a loss too small to alarm: the soft coral a period comparison writes a
+	# modest drop in, alarm_c kept for a large one
+	loss_c : Color.Rgba
+	loss_c = Color.from_hex_rgb(0xf0957f)
+	# the quiet grey of a line that only joins two marks and carries no
+	# meaning of its own
+	link_c : Color.Rgba
+	link_c = Color.from_hex_rgb(0x5a6372)
 	# the reward pair: gold for earned things (levels, records, a finished
 	# week), ember for the streak
 	gold_c : Color.Rgba
@@ -164,8 +172,14 @@ Theme :: [].{
 	dot_mid_r = 6
 	dot_big_r : F32
 	dot_big_r = 8
+	# a sparkline's last point, small enough to sit on its line
+	dot_end_r : F32
+	dot_end_r = 3
+	# the two dots a period comparison sets on its track, one size for both
+	dot_track_r : F32
+	dot_track_r = 5.5
 	range_w : F32
-	range_w = 4
+	range_w = 2
 	chip_r : F32
 	chip_r = 6
 	chip_px : F32
