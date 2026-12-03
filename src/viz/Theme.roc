@@ -175,6 +175,9 @@ Theme :: [].{
 	# a sparkline's last point, small enough to sit on its line
 	dot_end_r : F32
 	dot_end_r = 3
+	# the two dots a period comparison sets on its track, one size for both
+	dot_track_r : F32
+	dot_track_r = 5.5
 	range_w : F32
 	range_w = 2
 	chip_r : F32

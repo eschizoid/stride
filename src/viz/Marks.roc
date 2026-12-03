@@ -694,18 +694,20 @@ Marks :: [].{
 		if (r <= 0.0) [] else [Tris({ points: fan(ring), color })]
 	}
 
-	# a data point, the two emphasis sizes, and the small dot ending a
-	# sparkline, which sits on its line rather than over it
-	dot_r : [Data, Mid, Big, End] -> F32
+	# a data point, the two emphasis sizes, the small dot ending a
+	# sparkline, which sits on its line rather than over it, and the one
+	# size of a period comparison's two dots on their track
+	dot_r : [Data, Mid, Big, End, Track] -> F32
 	dot_r = |size|
 		match size {
 			Data => Theme.dot_r
 			Mid => Theme.dot_mid_r
 			Big => Theme.dot_big_r
 			End => Theme.dot_end_r
+			Track => Theme.dot_track_r
 		}
 
-	dot : Pt, [Data, Mid, Big, End], Color.Rgba -> List(Shape)
+	dot : Pt, [Data, Mid, Big, End, Track], Color.Rgba -> List(Shape)
 	dot = |c, size, color| disc(c, dot_r(size), color)
 
 	# The degree sign the window's font atlases lack: a small ring centred on

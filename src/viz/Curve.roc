@@ -20,29 +20,30 @@ Curve :: [].{
 	# minutes (5, 10 and 20 on a pace curve), this window against the
 	# same-length window before it, and whether a test is due. A card under
 	# the chips carries the threshold and the test line; under it a legend,
-	# then one row per duration the curve has, each with the window before
-	# as a grey ring and this window as a blue dot on one shared scale, each
-	# value printed beside its mark in its mark's colour, a quiet grey line
-	# between them, and the change printed after the pair in the colour of
-	# its direction. Each colour means one thing: blue this window, grey the
-	# window before, teal a gain, coral a loss. The shapes and the strings
-	# come from one layout (story), so the drawing, the label placer and the
-	# gate read the same positions.
+	# then one row per duration the curve has. Each row is its duration, a
+	# track that shows the shape alone, and three right-aligned columns of
+	# numbers, each naming its unit once in its header: this window's best
+	# in blue, the window before's in grey, and the change in the colour of
+	# its direction. On the track the window before is a grey ring and this
+	# window a blue dot of the same size on one shared scale, joined by a
+	# quiet grey line, with the scale's rules unbroken behind every row and
+	# its values once under the last. Each colour means one thing: blue this
+	# window, grey the window before, teal a gain, coral a loss. The shapes
+	# and the strings come from one layout (story), so the drawing, the
+	# label placer and the gate read the same positions.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		placed = scene(model, measure)
-		Marks.draw!(frame, shapes(model, measure, placed))
-		Scene.draw!(frame, model, placed)
+		Marks.draw!(frame, shapes(model, measure))
+		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
 
 	# the marks under the text: the chips, the test card and its accent,
 	# the scale's rules, and each row's marks (row_shapes); the legend's
-	# marks are the rows' own; the rules break around the texts the frame
-	# placed
-	shapes : Ui.Model, Scene.Measure, List(Labels.Placed(Scene.Item)) -> List(Marks.Shape)
-	shapes = |model, measure, placed| {
+	# marks are the rows' own
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure| {
 		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
 		chips = List.concat(
 			List.join(List.map(range_chips(model), |c| toggle(c.box, c.on, Theme.ctl_c))),
@@ -51,9 +52,9 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			g = s.g
-			rules = List.join(List.map(rule_segments(model, g, placed), |seg| Marks.grid_v(seg.x, seg.a, seg.b)))
+			rules = List.join(List.map(rules_of(model.curve_family, model.units, g), |r| Marks.grid_v(r.x, r.a, r.b)))
 			rows = List.join(List.map(s.pairs, |p| row_shapes(g, p)))
-			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| dot_mark({ x: e.x + 8.0, y: s.legend_y + 9.0, r: legend_r(e.now), now: e.now })))
+			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| dot_mark({ x: e.x + 8.0, y: s.legend_y + 9.0, r: track_r, now: e.now })))
 			List.join([
 				chips,
 				Marks.card(s.card),
@@ -100,10 +101,10 @@ Curve :: [].{
 	CGeom : { xl : F32, xr : F32, top : F32, pitch : F32, rows : U64, lo : F32, hi : F32 }
 
 	c_geom : List(Pair), F32, F32, F32 -> CGeom
-	c_geom = |ps, win_w, top, bot| {
+	c_geom = |ps, xr, top, bot| {
 		span = value_span(List.join(List.map(ps, |p| [p.now, p.prev])))
 		n = List.len(ps)
-		{ xl: rows_left, xr: win_w - 190.0, top, pitch: if (n <= 1) 0.0 else (bot - top) / U64.to_f32(n - 1), rows: n, lo: span.lo, hi: span.hi }
+		{ xl: rows_left, xr, top, pitch: if (n <= 1) 0.0 else (bot - top) / U64.to_f32(n - 1), rows: n, lo: span.lo, hi: span.hi }
 	}
 
 	# where the scale starts, right of the duration names
@@ -135,7 +136,8 @@ Curve :: [].{
 	}
 
 	# a row's dots as placed: the window before's and this window's, each at
-	# its own value on the shared scale; none for an absent best
+	# its own value on the shared scale, both track_r round; none for an
+	# absent best
 	Dot : { x : F32, y : F32, r : F32, now : Bool }
 
 	# a dot as drawn: this window's filled blue, the window before's an open
@@ -151,7 +153,7 @@ Curve :: [].{
 	# it has both, under the dots themselves
 	row_shapes : CGeom, Pair -> List(Marks.Shape)
 	row_shapes = |g, p| {
-		link = if (p.now > 0 and p.prev > 0) Marks.range(c_y(g, p.i), { x: c_x(g, p.prev), r: prev_r }, { x: c_x(g, p.now), r: now_r }, Theme.link_c) else []
+		link = if (p.now > 0 and p.prev > 0) Marks.range(c_y(g, p.i), { x: c_x(g, p.prev), r: track_r }, { x: c_x(g, p.now), r: track_r }, Theme.link_c) else []
 		List.concat(link, List.join(List.map(row_dots(g, p), dot_mark)))
 	}
 
@@ -159,19 +161,28 @@ Curve :: [].{
 	row_dots = |g, p| {
 		y = c_y(g, p.i)
 		List.concat(
-			if (p.prev > 0) [{ x: c_x(g, p.prev), y, r: prev_r, now: Bool.False }] else [],
-			if (p.now > 0) [{ x: c_x(g, p.now), y, r: now_r, now: Bool.True }] else [],
+			if (p.prev > 0) [{ x: c_x(g, p.prev), y, r: track_r, now: Bool.False }] else [],
+			if (p.now > 0) [{ x: c_x(g, p.now), y, r: track_r, now: Bool.True }] else [],
 		)
 	}
 
-	prev_r : F32
-	prev_r = Marks.dot_r(Mid)
+	# one size for both windows' dots, on the track and in the legend
+	track_r : F32
+	track_r = Marks.dot_r(Track)
 
-	now_r : F32
-	now_r = Marks.dot_r(Big)
+	# The scale's rules: one per scale value, each a single piece from
+	# rule_reach above the first row to rule_reach below the last, since no
+	# text sits on the track to break around.
+	rules_of : Str, [Metric, Imperial], CGeom -> List({ x : F32, a : F32, b : F32 })
+	rules_of = |curve, units, g| List.map(grid_vals(curve, units, g.lo, g.hi), |v| { x: c_xf(g, v), a: g.top - rule_reach, b: c_bot(g) + rule_reach })
 
-	legend_r : Bool -> F32
-	legend_r = |now| if (now) now_r else prev_r
+	rule_reach : F32
+	rule_reach = 30.0
+
+	# the track's box: the scale's span widened by a dot's radius each side,
+	# from the rules' top to their bottom; no text may enter it
+	track_box : CGeom -> Labels.Rect
+	track_box = |g| { x: g.xl - track_r, y: g.top - rule_reach, w: g.xr - g.xl + 2.0 * track_r, h: c_bot(g) - g.top + 2.0 * rule_reach }
 
 	# ── what each row prints ────────────────────────────────────────────────
 	# a value as it prints: watts, or the pace in the sport's own unit
@@ -193,14 +204,15 @@ Curve :: [].{
 		else now - prev <= 1 and prev - now <= 1
 
 	# the change from the window before: signed watts or seconds of pace,
-	# "level", or "" when either window has no best at that duration
+	# the unit left to the column's header; "level", or "" when either
+	# window has no best at that duration
 	change_text : Str, [Metric, Imperial], I64, I64 -> Str
 	change_text = |curve, units, now, prev|
 		if (now <= 0 or prev <= 0) ""
 		else if (is_level(curve, units, now, prev)) "level"
 		else if (is_pace(curve)) pace_delta(curve, units, now, prev)
-		else if (now > prev) "+${I64.to_str(now - prev)} W"
-		else "-${I64.to_str(prev - now)} W"
+		else if (now > prev) "+${I64.to_str(now - prev)}"
+		else "-${I64.to_str(prev - now)}"
 
 	# teal for a gain, soft coral for a drop, the alarm red for a drop of
 	# more than 5% of the window before's best, the muted ink for level
@@ -213,23 +225,6 @@ Curve :: [].{
 
 	# the change in pace in seconds per unit, negative when the window got
 	# faster; "" when the printed paces match
-	# the right edge of a row's right-hand value label
-	right_end : Str, [Metric, Imperial], Scene.Measure, CGeom, Pair -> F32
-	right_end = |curve, units, measure, g, p|
-		if (p.now > 0 and p.now >= p.prev) (c_x(g, p.now) + 16.0 + measure(v_text(curve, units, p.now), 16.0, Data))
-		else c_x(g, p.prev) + 14.0 + measure(v_text(curve, units, p.prev), 14.0, Data)
-
-	# The change column's right edge: past the farthest right-hand value
-	# label of any row that shows a change, by the gap and the widest
-	# change, so every row's change right-aligns in one column.
-	change_col_x : Ui.Model, Scene.Measure, CGeom, List(Pair) -> F32
-	change_col_x = |model, measure, g, ps| {
-		shows = List.keep_if(ps, |p| p.now > 0 and p.prev > 0)
-		far = List.fold(shows, 0.0, |acc, p| acc.max(right_end(model.curve_family, model.units, measure, g, p)))
-		wide = List.fold(shows, 0.0, |acc, p| acc.max(measure(change_text(model.curve_family, model.units, p.now, p.prev), 17.0, Data)))
-		far + 28.0 + wide
-	}
-
 	pace_delta : Str, [Metric, Imperial], I64, I64 -> Str
 	pace_delta = |curve, units, now, prev|
 		match Bus.curve_key(curve) {
@@ -239,6 +234,23 @@ Curve :: [].{
 				d = pace_secs(now, m) - pace_secs(prev, m)
 				if (d > 0) "+${I64.to_str(d)}s" else if (d < 0) "-${I64.to_str(-d)}s" else ""
 			}
+		}
+
+	# a value as a column prints it: whole watts grouped by thousands, or
+	# the pace with no unit, which the column's header names once
+	num_text : Str, [Metric, Imperial], I64 -> Str
+	num_text = |curve, units, v|
+		match Bus.curve_key(curve) {
+			Power(_) => Db.grouped(v)
+			Pace(sp) => Fmt.mmss(pace_secs(v, (pace_unit_for(units, sp)).m))
+		}
+
+	# the unit the columns' headers name: W, or the pace's own unit
+	col_unit : Str, [Metric, Imperial] -> Str
+	col_unit = |curve, units|
+		match Bus.curve_key(curve) {
+			Power(_) => "W"
+			Pace(sp) => (pace_unit_for(units, sp)).label
 		}
 
 	# What a row with no best in either window says. With a best on record
@@ -266,64 +278,86 @@ Curve :: [].{
 	empty_size : F32
 	empty_size = 15.0
 
-	# each empty row's sentence on its row, from the scale's left edge, so
-	# the scale's rules can leave it clear
-	EmptyBox : { x0 : F32, x1 : F32, y0 : F32, y1 : F32 }
+	# ── the columns ─────────────────────────────────────────────────────────
+	# What a row prints right of its track, cell by cell: this window's best,
+	# the window before's, and the change, with absent standing for a best
+	# only the other window holds and the change cell saying why there is no
+	# change; a row with no best in either window says what it lacked in one
+	# sentence instead, right-aligned at the change column's edge. `number`
+	# is whether the change cell is a number.
+	Cells : { now : Str, prev : Str, change : Str, number : Bool, sentence : Str }
 
-	empty_boxes : Ui.Model, CGeom, Scene.Measure -> List(EmptyBox)
-	empty_boxes = |model, g, measure|
-		List.keep_oks(
-			pairs(model),
-			|p|
-				if (p.now > 0 or p.prev > 0) Err(HasBest)
-				else {
-					y = c_y(g, p.i)
-					Ok({ x0: g.xl - 8.0, x1: g.xl + measure(empty_text(model.curve_family, model.curve_days, p), empty_size, Prose) + 8.0, y0: y - 14.0, y1: y + 14.0 })
-				},
-		)
+	row_cells : Str, [Metric, Imperial], I64, Bool, Pair -> Cells
+	row_cells = |curve, units, days, any_prev, p|
+		if p.now <= 0 and p.prev <= 0 {
+			{ now: "", prev: "", change: "", number: Bool.False, sentence: empty_text(curve, days, p) }
+		} else {
+			both = p.now > 0 and p.prev > 0
+			{
+				now: if (p.now > 0) num_text(curve, units, p.now) else absent,
+				prev: if (p.prev > 0) num_text(curve, units, p.prev) else absent,
+				change: if (both) change_text(curve, units, p.now, p.prev) else if (p.now <= 0) gone_text(days) else if (any_prev) new_text else "",
+				number: both,
+				sentence: "",
+			}
+		}
 
-	# the scale's rules as drawn: each value's vertical rule, in the pieces
-	# left between the placed texts it would cross
-	rule_segments : Ui.Model, CGeom, List(Labels.Placed(Scene.Item)) -> List({ x : F32, a : F32, b : F32 })
-	rule_segments = |model, g, placed| {
-		boxes = label_boxes(placed)
-		List.join(
-			List.map(
-				grid_vals(model.curve_family, model.units, g.lo, g.hi),
-				|v| {
-					x = c_xf(g, v)
-					List.map(rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(boxes, |b| x >= b.x0 and x <= b.x1)), |p| { x, a: p.a, b: p.b })
-				},
-			),
-		)
+	# what a cell shows for a best its window does not hold
+	absent : Str
+	absent = "-"
+
+	# The three columns' right edges, right to left from cols_right inside
+	# the window's edge, each col_gap left of the one after it plus that
+	# column's widest text, its header included, so every row's numbers in
+	# a column share one right edge. The track ends track_gap short of the
+	# leftmost column's text or of the widest row sentence, whichever
+	# reaches further left.
+	Cols : { now_x : F32, prev_x : F32, chg_x : F32, track_end : F32 }
+
+	cols_of : Str, [Metric, Imperial], I64, Scene.Measure, F32, List(Pair) -> Cols
+	cols_of = |curve, units, days, measure, win_w, ps| {
+		any_prev = List.any(ps, |p| p.prev > 0)
+		cells = List.map(ps, |p| row_cells(curve, units, days, any_prev, p))
+		widest = |strs, size, face| List.fold(strs, 0.0, |a, t| F32.max(a, measure(t, size, face)))
+		unit = col_unit(curve, units)
+		head_w = |name| measure(col_head(name, unit), head_size, Prose)
+		now_w = head_w("now").max(widest(List.map(cells, |c| c.now), num_size, Data))
+		prev_w = head_w("before").max(widest(List.map(cells, |c| c.prev), num_size, Data))
+		numbers = widest(List.map(List.keep_if(cells, |c| c.number), |c| c.change), num_size, Data)
+		notes = widest(List.map(List.keep_if(cells, |c| !(c.number)), |c| c.change), note_cell_size, Prose)
+		chg_w = head_w("change").max(numbers.max(notes))
+		chg_x = win_w - cols_right
+		prev_x = chg_x - chg_w - col_gap
+		now_x = prev_x - prev_w - col_gap
+		sentences = widest(List.map(cells, |c| c.sentence), empty_size, Prose)
+		{ now_x, prev_x, chg_x, track_end: (now_x - now_w).min(chg_x - sentences) - track_gap }
 	}
 
-	# Every placed text's box, a little wider and taller than its ink: a
-	# scale's rule stops short of each it would cross, so no value, change or
-	# sentence on a row sits on a rule.
-	label_boxes : List(Labels.Placed(Scene.Item)) -> List(EmptyBox)
-	label_boxes = |placed| List.map(placed, |p| { x0: p.box.x - 4.0, x1: p.box.x + p.box.w + 4.0, y0: p.box.y - 3.0, y1: p.box.y + p.box.h + 3.0 })
+	# a column's header: its name and the unit every number under it is in
+	col_head : Str, Str -> Str
+	col_head = |name, unit| "${name} ${unit}"
 
-	# a vertical rule from top to bot as the pieces left between the boxes
-	# it must not cross, top to bottom whatever order the boxes come in: each
-	# box cuts its span out of every piece it meets, so a box wholly above
-	# top or below bot cuts nothing, and every piece ends at bot at the latest
-	rule_pieces : F32, F32, List(EmptyBox) -> List({ a : F32, b : F32 })
-	rule_pieces = |top, bot, boxes| {
-		cut = |pieces, bx|
-			List.join(
-				List.map(
-					pieces,
-					|p|
-						if bx.y1 <= p.a or bx.y0 >= p.b {
-							[p]
-						} else {
-							List.concat(if (bx.y0 > p.a) [{ a: p.a, b: bx.y0 }] else [], if (bx.y1 < p.b) [{ a: bx.y1, b: p.b }] else [])
-						},
-				),
-			)
-		if (bot > top) List.fold(boxes, [{ a: top, b: bot }], cut) else []
-	}
+	num_size : F32
+	num_size = 16.0
+
+	note_cell_size : F32
+	note_cell_size = 15.0
+
+	head_size : F32
+	head_size = 13.0
+
+	# the headers' top, this far above the first row's centre
+	head_lift : F32
+	head_lift = 44.0
+
+	cols_right : F32
+	cols_right = 48.0
+
+	col_gap : F32
+	col_gap = 32.0
+
+	track_gap : F32
+	track_gap = 36.0
 
 	# ── the legend ──────────────────────────────────────────────────────────
 	# The window before, then this window, left to right. A window before
@@ -483,8 +517,9 @@ Curve :: [].{
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# the card from card_top, sized to the note's lines; the legend under
 	# it; the rows from rows_gap under the legend down to rows_floor above
-	# the window's bottom
-	Story : { note : TestNote, lines : List(Str), card : Labels.Rect, legend_y : F32, legend : List({ now : Bool, dot : Bool, label : Str, x : F32 }), pairs : List(Pair), g : CGeom }
+	# the window's bottom, the columns at the right and the track filling
+	# what they leave right of the durations
+	Story : { note : TestNote, lines : List(Str), card : Labels.Rect, legend_y : F32, legend : List({ now : Bool, dot : Bool, label : Str, x : F32 }), pairs : List(Pair), cols : Cols, g : CGeom }
 
 	story : Ui.Model, Scene.Measure -> Story
 	story = |model, measure| {
@@ -494,6 +529,7 @@ Curve :: [].{
 		card_h = 16.0 + U64.to_f32(List.len(lines)) * note_pitch
 		legend_y = card_top + card_h + 22.0
 		ps = pairs(model)
+		cols = cols_of(model.curve_family, model.units, model.curve_days, measure, model.win.w, ps)
 		{
 			note,
 			lines,
@@ -501,7 +537,8 @@ Curve :: [].{
 			legend_y,
 			legend: legend_xs_of(legend_items(model.curve_family, model.curve_days, ps), measure, 36.0),
 			pairs: ps,
-			g: c_geom(ps, model.win.w, legend_y + rows_gap, model.win.h - rows_floor),
+			cols,
+			g: c_geom(ps, cols.track_end, legend_y + rows_gap, model.win.h - rows_floor),
 		}
 	}
 
@@ -577,6 +614,7 @@ Curve :: [].{
 	story_texts = |model, measure| {
 		s = story(model, measure)
 		g = s.g
+		c = s.cols
 		curve = model.curve_family
 		units = model.units
 		panel = Labels.panel(model.win)
@@ -587,39 +625,38 @@ Curve :: [].{
 			grid_vals(curve, units, g.lo, g.hi),
 			|v| fix(Scene.data(axis_text(curve, units, F32.round_to_i64_try(v) ?? 0), 11.0, Theme.ink_faint), c_xf(g, v), c_bot(g) + 36.0, Center),
 		)
+		unit = col_unit(curve, units)
+		head = |name, x| fix(Scene.prose(col_head(name, unit), head_size, Theme.ink_faint), x, g.top - head_lift, Right)
+		heads = [head("now", c.now_x), head("before", c.prev_x), head("change", c.chg_x)]
 		any_prev = List.any(s.pairs, |p| p.prev > 0)
-		col = change_col_x(model, measure, g, s.pairs)
+		# a cell right-aligned at its column's edge, centred on its row; an
+		# empty cell places nothing
+		cell = |it, x, y| if (it.text == "") [] else [fix(it, x, y - it.size / 2.0, Right)]
+		ink = |t, col| if (t == absent) Theme.ink_faint else col
 		rows = List.join(
 			List.map(
 				s.pairs,
 				|p| {
 					y = c_y(g, p.i)
-					name = [fix(Scene.prose(rung_name(p), 18.0, Theme.ink_muted), 60.0, y - 10.0, Left)]
-					now_right = p.now >= p.prev
-					now_txt = v_text(curve, units, p.now)
-					prev_txt = v_text(curve, units, p.prev)
-					now_lbl = if (p.now > 0) [fix(Scene.data(now_txt, 16.0, Theme.ctl_c), if (now_right) (c_x(g, p.now) + 16.0) else c_x(g, p.now) - 16.0, y - 8.0, if (now_right) Left else Right)] else []
-					prev_left = now_right and p.now > 0
-					prev_lbl = if (p.prev > 0) [fix(Scene.data(prev_txt, 14.0, prev_c), if (prev_left) (c_x(g, p.prev) - 14.0) else c_x(g, p.prev) + 14.0, y - 7.0, if (prev_left) Right else Left)] else []
-					# a row's sentence sits just past its right-hand value; its change
-					# right-aligned in the one column every row's change shares
-					end_x = right_end(curve, units, measure, g, p) + 28.0
-					tail =
-						if (p.now <= 0 and p.prev <= 0) [fix(Scene.prose(empty_text(curve, model.curve_days, p), empty_size, Theme.ink_faint), g.xl, y - 8.0, Left)]
-						else if (p.now <= 0) [fix(Scene.prose(gone_text(model.curve_days), 15.0, Theme.ink_faint), end_x, y - 8.0, Left)]
-						else if (p.prev <= 0 and any_prev) [fix(Scene.prose(new_text, 15.0, Theme.ink_faint), end_x, y - 8.0, Left)]
-						else if (p.prev <= 0) []
-						else [fix(Scene.data(change_text(curve, units, p.now, p.prev), 17.0, change_col(curve, units, p.now, p.prev)), col, y - 9.0, Right)]
-					List.join([name, now_lbl, prev_lbl, tail])
+					r = row_cells(curve, units, model.curve_days, any_prev, p)
+					chg = if (r.number) Scene.data(r.change, num_size, change_col(curve, units, p.now, p.prev)) else Scene.prose(r.change, note_cell_size, Theme.ink_faint)
+					List.join([
+						[fix(Scene.prose(rung_name(p), 18.0, Theme.ink_muted), 60.0, y - 10.0, Left)],
+						cell(Scene.data(r.now, num_size, ink(r.now, Theme.ctl_c)), c.now_x, y),
+						cell(Scene.data(r.prev, num_size, ink(r.prev, prev_c)), c.prev_x, y),
+						cell(chg, c.chg_x, y),
+						cell(Scene.prose(r.sentence, empty_size, Theme.ink_faint), c.chg_x, y),
+					])
 				},
 			),
 		)
-		List.join([note, legend, grid, rows])
+		List.join([note, legend, grid, heads, rows])
 	}
 
 	# the shapes no text may cover but its own: the pills and the XP rail,
-	# the range and curve chips, and with records on file the card, every
-	# dot and the legend's dots
+	# the range and curve chips, and with records on file the card, the
+	# track, which keeps every text off the scale, every dot and the
+	# legend's dots
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		chips = List.concat(
@@ -631,8 +668,8 @@ Curve :: [].{
 			s = story(model, measure)
 			dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 			dots = List.join(List.map(s.pairs, |p| List.map(row_dots(s.g, p), |d| dot("the ${rung_name(p)} ${if (d.now) "this-window" else "window-before"} dot", d.x, d.y, d.r))))
-			swatches = List.keep_oks(s.legend, |e| if (e.dot) (Ok(dot("the ${e.label} swatch", e.x + 8.0, s.legend_y + 9.0, legend_r(e.now)))) else Err(NoDot))
-			List.join([chrome_chips, [{ key: "the test card", box: s.card }], dots, swatches])
+			swatches = List.keep_oks(s.legend, |e| if (e.dot) (Ok(dot("the ${e.label} swatch", e.x + 8.0, s.legend_y + 9.0, track_r))) else Err(NoDot))
+			List.join([chrome_chips, [{ key: "the test card", box: s.card }, { key: "the track", box: track_box(s.g) }], dots, swatches])
 		} else {
 			chrome_chips
 		}
@@ -957,16 +994,16 @@ expect {
 }
 
 # every dot sits at its own value on the shared scale, the window before's
-# grey and smaller, this window's blue; an absent best draws no dot
+# and this window's the same size; an absent best draws no dot
 expect {
 	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
 	both = Curve.row_dots(g, { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 })
 	near = |a, b| (a - b).abs() < 0.01
 	match both {
 		[prev, now] =>
-			near(prev.x, 170.0 + 0.74 * 830.0) and near(prev.y, 350.0) and prev.r == Curve.prev_r and !prev.now
-				and near(now.x, 170.0 + 0.62 * 830.0) and near(now.y, 350.0) and now.r == Curve.now_r and now.now
-				and Curve.now_r > Curve.prev_r
+			near(prev.x, 170.0 + 0.74 * 830.0) and near(prev.y, 350.0) and prev.r == Curve.track_r and !prev.now
+				and near(now.x, 170.0 + 0.62 * 830.0) and near(now.y, 350.0) and now.r == Curve.track_r and now.now
+				and Curve.track_r == Marks.dot_r(Track)
 				and List.len(Curve.row_dots(g, { secs: 600, now: 0, prev: 274, ever: Bool.False, i: 2 })) == 1
 				and Curve.row_dots(g, { secs: 600, now: 0, prev: 0, ever: Bool.False, i: 2 }) == []
 		_ => Bool.False
@@ -986,9 +1023,9 @@ expect {
 # row missing either best prints none; on a pace curve the change is in
 # seconds of pace, a faster window is a gain, and the same printed pace is
 # level
-expect Curve.change_text("Ride", Metric, 262, 274) == "-12 W" and Curve.change_col("Ride", Metric, 262, 274) == Theme.loss_c
-expect Curve.change_text("Ride", Metric, 274, 262) == "+12 W" and Curve.change_col("Ride", Metric, 274, 262) == Theme.tsb_c
-expect Curve.change_text("Ride", Metric, 256, 254) == "+2 W" and Curve.change_col("Ride", Metric, 256, 254) == Theme.tsb_c
+expect Curve.change_text("Ride", Metric, 262, 274) == "-12" and Curve.change_col("Ride", Metric, 262, 274) == Theme.loss_c
+expect Curve.change_text("Ride", Metric, 274, 262) == "+12" and Curve.change_col("Ride", Metric, 274, 262) == Theme.tsb_c
+expect Curve.change_text("Ride", Metric, 256, 254) == "+2" and Curve.change_col("Ride", Metric, 256, 254) == Theme.tsb_c
 expect Curve.change_text("Ride", Metric, 255, 254) == "level" and Curve.change_text("Ride", Metric, 254, 255) == "level" and Curve.change_text("Ride", Metric, 254, 254) == "level"
 expect Curve.change_col("Ride", Metric, 255, 254) == Theme.ink_muted and Curve.change_col("Ride", Metric, 254, 255) == Theme.ink_muted and Curve.change_col("Ride", Metric, 254, 254) == Theme.ink_muted
 expect Curve.change_text("Ride", Metric, 0, 254) == "" and Curve.change_text("Ride", Metric, 254, 0) == ""
@@ -1010,11 +1047,11 @@ expect {
 	p = { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 }
 	y = Curve.c_y(g, 1)
 	at = |v| { x: Curve.c_x(g, v), y }
-	link = Marks.range(y, { x: Curve.c_x(g, 274), r: Curve.prev_r }, { x: Curve.c_x(g, 262), r: Curve.now_r }, Theme.link_c)
-	Curve.row_shapes(g, p) == List.join([link, Marks.ring_dot(at(274), Curve.prev_r, Theme.ink_faint), Marks.disc(at(262), Curve.now_r, Theme.ctl_c)])
+	link = Marks.range(y, { x: Curve.c_x(g, 274), r: Curve.track_r }, { x: Curve.c_x(g, 262), r: Curve.track_r }, Theme.link_c)
+	Curve.row_shapes(g, p) == List.join([link, Marks.ring_dot(at(274), Curve.track_r, Theme.ink_faint), Marks.disc(at(262), Curve.track_r, Theme.ctl_c)])
 		and List.all(List.map(link, Marks.bounds), |b| (b.h - Theme.line_w).abs() < 0.001)
 		and Curve.prev_c == Theme.ink_faint
-		and Curve.dot_mark({ x: 8.0, y: 9.0, r: Curve.prev_r, now: Bool.False }) == Marks.ring_dot({ x: 8.0, y: 9.0 }, Curve.prev_r, Theme.ink_faint)
+		and Curve.dot_mark({ x: 8.0, y: 9.0, r: Curve.track_r, now: Bool.False }) == Marks.ring_dot({ x: 8.0, y: 9.0 }, Curve.track_r, Theme.ink_faint)
 }
 
 # a row with no best in either window says what it lacked: on a pace curve
@@ -1027,21 +1064,50 @@ expect Curve.empty_text("Ride", 90, { secs: 3600, now: 0, prev: 0, ever: Bool.Fa
 expect Curve.empty_text("Ride", 90, { secs: 3600, now: 0, prev: 0, ever: Bool.True, i: 3 }) == "none in the last 180 days" and Curve.empty_text("pace:Run", 30, { secs: 1200, now: 0, prev: 0, ever: Bool.True, i: 2 }) == "none in the last 60 days"
 expect Curve.gone_text(90) == "none in the last 90 days" and Curve.new_text == "none before"
 
-# a scale rule leaves a gap around each empty row's sentence and runs
-# whole when there is none
-expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
-expect Curve.rule_pieces(100.0, 400.0, []) == [{ a: 100.0, b: 400.0 }]
-# a text far under the rule, as the hint row, neither cuts it nor stretches
-# it past its end
-expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 900.0, y1: 920.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
-expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 380.0, y1: 420.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 380.0 }]
-# the pieces come top to bottom whatever order the boxes arrive in, a box
-# overlapping another or reaching above the span included
+# a row prints its two bests and its change in the columns, absent for a
+# best only the other window holds, and says why a change is missing:
+# none before when only this window holds a best and another row has one
+# before, nothing when no row has; a row with neither best leaves the
+# columns empty and says what it lacked in one sentence
 expect {
-	boxes = [{ x0: 0.0, x1: 10.0, y0: 300.0, y1: 320.0 }, { x0: 0.0, x1: 10.0, y0: 90.0, y1: 130.0 }, { x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 200.0, y1: 240.0 }]
-	want = [{ a: 130.0, b: 190.0 }, { a: 240.0, b: 300.0 }, { a: 320.0, b: 400.0 }]
-	orders = [boxes, List.sublist(boxes, { start: 2, len: 2 }).concat(List.take_first(boxes, 2)), [List.get(boxes, 3) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 0) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 2) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 1) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }]]
-	List.all(orders, |o| Curve.rule_pieces(100.0, 400.0, o) == want)
+	both = Curve.row_cells("Ride", Metric, 90, Bool.True, { secs: 300, now: 262, prev: 1274, ever: Bool.True, i: 0 })
+	new = Curve.row_cells("Ride", Metric, 90, Bool.True, { secs: 3600, now: 233, prev: 0, ever: Bool.True, i: 3 })
+	alone = Curve.row_cells("Ride", Metric, 90, Bool.False, { secs: 3600, now: 233, prev: 0, ever: Bool.True, i: 3 })
+	gone = Curve.row_cells("Ride", Metric, 90, Bool.True, { secs: 600, now: 0, prev: 271, ever: Bool.True, i: 1 })
+	none = Curve.row_cells("Ride", Metric, 90, Bool.True, { secs: 3600, now: 0, prev: 0, ever: Bool.False, i: 3 })
+	both == { now: "262", prev: "1,274", change: "-1012", number: Bool.True, sentence: "" }
+		and new == { now: "233", prev: "-", change: "none before", number: Bool.False, sentence: "" }
+		and alone.change == "" and alone.prev == "-"
+		and gone == { now: "-", prev: "271", change: "none in the last 90 days", number: Bool.False, sentence: "" }
+		and none == { now: "", prev: "", change: "", number: Bool.False, sentence: "no 60-minute ride yet" }
+		and (Curve.row_cells("pace:Run", Metric, 90, Bool.True, { secs: 300, now: 4000, prev: 3846, ever: Bool.True, i: 0 })).now == "4:10"
+}
+
+# the headers name the unit once: W on a power curve, the pace's own unit
+# on a pace curve
+expect Curve.col_head("now", Curve.col_unit("Ride", Metric)) == "now W" and Curve.col_head("change", Curve.col_unit("pace:Run", Imperial)) == "change /mi"
+
+# The columns' right edges run right to left from the window's edge, each
+# a gap past the widest text in the column after it, and the track ends a
+# gap short of the leftmost column's widest text; a measure of ten units
+# a character makes every width plain.
+expect {
+	measure = |t, _size, _face| 10.0 * U64.to_f32(Str.count_utf8_bytes(t))
+	ps = [{ secs: 300, now: 262, prev: 274, ever: Bool.True, i: 0 }, { secs: 3600, now: 1233, prev: 0, ever: Bool.True, i: 1 }]
+	c = Curve.cols_of("Ride", Metric, 90, measure, 1000.0, ps)
+	chg = 1000.0 - Curve.cols_right
+	prev = chg - 110.0 - Curve.col_gap
+	now = prev - 80.0 - Curve.col_gap
+	(c.chg_x - chg).abs() < 0.01 and (c.prev_x - prev).abs() < 0.01 and (c.now_x - now).abs() < 0.01
+		and (c.track_end - (now - 50.0 - Curve.track_gap)).abs() < 0.01
+}
+
+# every scale rule is one piece from above the first row to below the last
+expect {
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
+	rules = Curve.rules_of("Ride", Metric, g)
+	List.len(rules) == List.len(Curve.grid_vals("Ride", Metric, 200.0, 300.0)) and List.len(rules) > 1
+		and List.all(rules, |r| (r.a - (300.0 - Curve.rule_reach)).abs() < 0.01 and (r.b - (450.0 + Curve.rule_reach)).abs() < 0.01 and r.x >= 170.0 and r.x <= 1000.0)
 }
 
 # ── the legend ──────────────────────────────────────────────────────────────
