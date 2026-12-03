@@ -302,7 +302,7 @@ name, or in setup's place step; see the last bullet). `stride plan --json` carri
 `weather`, read from the database, so planning stays offline; `stride sync` refreshes it
 when it is over three hours old, and `stride weather --json` refreshes on the same rule
 and answers with it (`--refresh` fetches regardless). In both, the block is
-`{place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, attribution, attribution_url, days}`.
+`{place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, days}`.
 
 - Read the flags before the numbers. `place_known: false` means no place is set: say so
   once and offer to set their town as the weather place; never guess the weather. `stale: true`
@@ -327,8 +327,6 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
   `feels_max_c`) shorten or ease the session, plan it for the cooler morning, and remind
   the athlete to drink. Say which day's numbers moved the session, and revise it with
   `stride week add` on the new date.
-- When you show the athlete forecast numbers, credit the source in the same message:
-  "Weather data by Open-Meteo.com" (`attribution`). A place lookup credits GeoNames.
 - `stride weather --json` answers `{fetched, fetch_reason, ...}` plus the block.
   `fetch_reason` is `fresh` (nothing fetched, the stored one is current), `stale` or
   `refresh` (fetched), `no_place`, or `failed`: the fetch failed, `last_error` says why,
@@ -339,7 +337,7 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
 - `stride weather place <name> --json` stores the first of up to five matches (or
   `--pick N`) as `weather_lat`, `weather_lon` and `weather_place`, rounded to two
   decimals, and answers
-  `{query, matches, picked, place, lat, lon, timezone, attribution}`; each match is
+  `{query, matches, picked, place, lat, lon, timezone}`; each match is
   `{name, region, country, lat, lon, timezone}`. Show the matches when the first is not
   the athlete's town and re-run with `--pick`. Errors: `no_place_match`, `bad_pick`,
   `weather_unreachable` (the search failed; nothing stored). The athlete can also set

@@ -576,7 +576,7 @@ Setup :: [].{
 				Output.human_line!("No weather place set; ${later}")
 			} else {
 				match OpenMeteo.set_place!(path, typed, 1)? {
-					Stored(p) => Output.human_line!("Weather place: ${p.place} (${Render.coord(p.lat)}, ${Render.coord(p.lon)}). ${p.attribution}.")
+					Stored(p) => Output.human_line!("Weather place: ${p.place} (${Render.coord(p.lat)}, ${Render.coord(p.lon)}).")
 					Unreachable(why) => Output.human_line!("The place search failed (${why}); ${later}")
 					_ => Output.human_line!("No place matches '${typed}'; ${later}")
 				}

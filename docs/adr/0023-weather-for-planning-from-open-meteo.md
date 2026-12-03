@@ -149,7 +149,6 @@ The engine's own shape constrains the rest:
    - `fetched_known` (`Bool`), `fetched_at`, `stale` (`Bool`, older than 24 hours),
      `matches_config` (`Bool`, false when the stored forecast was fetched for another
      place or zone than the config now names), `last_error`;
-   - `attribution` (`"Weather data by Open-Meteo.com"`) and `attribution_url`;
    - `days`: one row per date from today through the later of the forecast's last day
      and the plan's last open session. Each row has `date`, `forecast_known` and, when
      that is false, `absent_reason`: `no_place`, `not_fetched` or `beyond_horizon`.
@@ -178,12 +177,15 @@ The engine's own shape constrains the rest:
 
 9. **The window shows it where planning happens, in icons; the CLI and the JSON
    keep words.**
-   - The plan view only. Each ladder row from today on, the first of its day,
-     carries a weather column to the right of the session and left of its
-     status: an icon for the sky, the high and low, the chance of rain and the
-     wind, for example `44° / 36°  80% rain  12 mph`. Today's card carries the
-     same column on its head line. Past days of the week stay blank. The form
-     board's day card shows no weather.
+   - The plan view only. Each ladder row is the day, the type chip, the
+     session's prescription taking all the width there is, a weather block of
+     fixed width, and the status at the right margin. From today on each day's
+     first row carries the block: an icon for the sky, the high and low on the
+     first line, and the chance of rain and the wind, smaller and fainter, on
+     the second, for example `12° / 9°` over `20% rain · 15 km/h`. Today's
+     card carries the same block at its right. Past days of the week have no
+     block, and their words run to the status column. The form board's day
+     card shows no weather.
    - The icon is Lucide's (ISC licence), one per group of WMO codes: 0 a sun,
      1 and 2 a sun behind a cloud, 3 a cloud, 45 to 48 fog, 51 to 57
      drizzle, 61 to 67 and 80 to 82 rain, 71 to 77 and 85 and 86 snow, 95 to
@@ -204,22 +206,23 @@ The engine's own shape constrains the rest:
      `core.Weather.absence`, the rule the CLI's `absent_reason` reads too. A
      forecast the window cannot read at all, as on a database no engine has
      migrated, says it could not read the forecast and names `stride sync`,
-     rather than drawing nothing. A forecast more than a day old shows its numbers
-     and adds `forecast from 11-29 09:14` to the credit line. The focus row's
-     `weather` names what today's column says while the plan view shows it.
-   - The degree sign (U+00B0) is in both shipped fonts (Quicksand Medium and
-     JetBrains Mono Regular); nothing else outside ASCII is used, no emoji and
-     no arrows, and every new string goes through the label placer and its
-     gate.
+     rather than drawing nothing. A forecast more than a day old shows its
+     numbers and, on today's card, the time it was fetched. The focus row's
+     `weather` names what today's block says while the plan view shows it.
+   - The window's font atlases carry printable ASCII alone, so the degree sign
+     and the middle dot are drawn as marks in a space the text leaves for
+     them; nothing else outside ASCII is used, no emoji and no arrows, and
+     every new string goes through the label placer and its gate, which fails
+     a placed text holding a character the atlases lack.
    - `doctor` prints one line: the place, how many days are stored and when
      they were fetched, or what is missing and the command that sets it.
 
 10. **No training math changes because of weather.** The engine states the forecast in
     numbers and the code's own words, and no verdict such as "too hot": ADR 0012 holds.
     Load, projection and form ignore weather. The coach decides what a hot, wet or
-    windy day changes, and `skills/stride/SKILL.md` tells it where to read the forecast,
-    how to read the flags, and to credit Open-Meteo when it shows the numbers to the
-    athlete.
+    windy day changes, and `skills/stride/SKILL.md` tells it to read the forecast for
+    every day it plans, how to read the flags, and what a wet, windy, hot or cold day
+    changes.
 
 11. **A failed fetch never fails anything else.** An offline machine, a timeout, a 400
     or an undecodable body keeps the stored forecast and its `fetched_at`, records the
@@ -229,14 +232,11 @@ The engine's own shape constrains the rest:
     it exits 1 only on an argument it cannot use (a place with no match, a malformed
     coordinate). Every command works with no place set and no forecast stored.
 
-12. **Attribution is shown wherever the numbers are.** The data is CC BY 4.0. The
-    window shows `Weather data by Open-Meteo.com` under the plan view's ladder
-    whenever a forecast's values show; the window cannot open a link, so the
-    text carries the address. The CLI's human screens print the same line under
-    any weather they print, and the `weather place` result adds `Location data
-    based on GeoNames`. The JSON carries `attribution` and `attribution_url`.
-    Converting units and rounding are the changes made to the data, and
-    `weather.json`'s description says so.
+12. **No surface shows a credit line for the data.** Whether and where to
+    credit Open-Meteo's data, and GeoNames' place data, is the athlete's
+    decision. No screen prints a credit, the window included, and the JSON
+    carries no attribution field. Converting units and rounding the place are
+    the changes made to the data, and `weather.json`'s description says so.
 
 13. **This amends ADR 0000 §10, narrowly.** Strava stays the one source of training
     evidence. Open-Meteo is context about the world, not about the athlete; it needs no
@@ -284,8 +284,9 @@ The engine's own shape constrains the rest:
 4. **The week's past days:** left blank; `past_days` belongs to the historical
    follow-up, where its label is designed once.
 5. **The window, 2026-12-02:** the plan tab alone, not the form board's day card;
-   Lucide icons tinted by the sky, in a column beside each day's session and on
+   Lucide icons tinted by the sky, in a block beside each day's session and on
    today's card; the CLI and the JSON keep words.
+6. **The credit, 2026-12-02:** no surface shows one (decision 12).
 
 ## Implementation sequence
 
@@ -312,8 +313,8 @@ The engine's own shape constrains the rest:
    tools/skill-shapes.sh`, `sh tools/blob-safety.sh`, `sh tools/command-claims.sh`,
    `just layer-check`, `just issue-claims`.
 3. **The window.** The window's `Db` reads `weather_forecast` and renders the empty
-   state on a database without it; the plan rows' weather column with its icons,
-   today's card, the attribution line and the missing and stale words; the label
+   state on a database without it; the plan rows' weather block with its icons,
+   today's card and the missing and stale words; the label
    gate covers every new string at every window size in both faces, and pure
    expects pin the code-to-icon map over every code Open-Meteo documents.
    `tools/viz-bus.sh`'s fake home is seeded with forecast rows. Gates: `just

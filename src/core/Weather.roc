@@ -4,10 +4,11 @@
 # and the window both read it from the database (ADR 0023). What is a rule
 # about a value in hand lives here, so the two surfaces word one day alike:
 # the WMO weather code's plain words, the age past which a stored forecast
-# is stale, the credit the data's licence asks for, and the one-line reading.
-# Every value arrives SI (degrees Celsius, millimetres, metres per second,
+# is stale, why a day has no forecast, and the one-line reading. Every
+# value arrives SI (degrees Celsius, millimetres, metres per second,
 # percent) and is converted through core.Units at the last moment. The text
-# is ASCII apart from the degree sign, which both shipped fonts carry.
+# is ASCII apart from the degree sign, which the CLI prints and the window
+# draws as a mark, since its font atlases carry printable ASCII alone.
 import Fmt
 import Units
 
@@ -42,18 +43,6 @@ Weather :: [].{
 	stale = |fetched_at, now| now - fetched_at > stale_secs
 
 	expect stale(0, 86400) == Bool.False and stale(0, 86401) == Bool.True
-
-	# The data is licensed CC BY 4.0, which asks for this credit beside any
-	# place its numbers are shown.
-	attribution : Str
-	attribution = "Weather data by Open-Meteo.com"
-
-	attribution_url : Str
-	attribution_url = "https://open-meteo.com/"
-
-	# The geocoding answer credits GeoNames for its place data.
-	place_attribution : Str
-	place_attribution = "Location data based on GeoNames"
 
 	# The WMO weather interpretation code in plain words, as Open-Meteo's
 	# table names each code. A code outside the table is named by number.

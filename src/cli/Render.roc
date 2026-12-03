@@ -2173,9 +2173,6 @@ Render :: [].{
 	coord : F64 -> Str
 	coord = |x| Fmt.hundredths((x * 100.0).round_to_i64_try().ok_or(0))
 
-	weather_credit : Str
-	weather_credit = "${Weather.attribution} (${Weather.attribution_url})"
-
 	no_place_line : Str
 	no_place_line = "no weather place set — `stride weather place <name>` sets one"
 
@@ -2204,8 +2201,8 @@ Render :: [].{
 			}
 		}
 
-	# `stride weather`: the place, the forecast's state, one row per day in
-	# the athlete's units, and the credit the data's licence asks for
+	# `stride weather`: the place, the forecast's state, and one row per day
+	# in the athlete's units
 	weather_screen = |units, p, fetched_local| {
 		coords = "${coord(p.lat)}, ${coord(p.lon)}"
 		head = if (!(p.place_known)) "WEATHER" else if (p.place == coords) "WEATHER  ${coords}" else "WEATHER  ${p.place} (${coords})"
@@ -2239,7 +2236,7 @@ Render :: [].{
 			)
 			table = render_table(["date", "conditions", "high ${tu}", "low ${tu}", "feels ${tu}", "rain", "precip", "wind ${wu}", "gust ${wu}"], rows)
 			gaps = List.map(weather_gaps(p.days), |g| if (g.from == g.to) "${g.from}: ${weather_absent(g.reason)}" else "${g.from} to ${g.to}: ${weather_absent(g.reason)}")
-			"${head}\n${status}\n\n${table}\n${Str.join_with(List.append(gaps, weather_credit), "\n")}"
+			if (List.is_empty(gaps)) "${head}\n${status}\n\n${table}" else "${head}\n${status}\n\n${table}\n${Str.join_with(gaps, "\n")}"
 		}
 	}
 
@@ -2283,7 +2280,7 @@ Render :: [].{
 			if List.is_empty(lines) {
 				["WEATHER  ${b.place}", "  ${status}"]
 			} else {
-				List.join([["WEATHER  ${b.place}", "  ${status}"], lines, ["  ${weather_credit}"]])
+				List.join([["WEATHER  ${b.place}", "  ${status}"], lines])
 			}
 		}
 
@@ -2321,8 +2318,7 @@ Render :: [].{
 		if (unread == "") main else "${main}; the stored units value '${unread}' is neither metric nor imperial, so it is read as unset"
 	}
 
-	# `stride weather place`: every match, which one was stored, and the credit
-	# the place data asks for
+	# `stride weather place`: every match, and which one was stored
 	weather_place_screen = |p| {
 		rows = List.map_with_index(
 			p.matches,
@@ -2335,7 +2331,7 @@ Render :: [].{
 			List.join([
 				["places matching '${p.query}':"],
 				rows,
-				["", "stored: ${p.place} at ${coord(p.lat)}, ${coord(p.lon)} — the next `stride sync` or `stride weather` fetches its forecast", Weather.place_attribution],
+				["", "stored: ${p.place} at ${coord(p.lat)}, ${coord(p.lon)} — the next `stride sync` or `stride weather` fetches its forecast"],
 			]),
 			"\n",
 		)

@@ -371,8 +371,6 @@ OpenMeteo :: [].{
 		stale : Bool,
 		matches_config : Bool,
 		last_error : Str,
-		attribution : Str,
-		attribution_url : Str,
 		days : List(BlockDay),
 	}
 
@@ -456,8 +454,6 @@ OpenMeteo :: [].{
 			stale,
 			matches_config: st.matches_config,
 			last_error: st.last_error,
-			attribution: Weather.attribution,
-			attribution_url: Weather.attribution_url,
 			days,
 		}
 	}
@@ -812,8 +808,6 @@ OpenMeteo :: [].{
 		stale : Bool,
 		matches_config : Bool,
 		last_error : Str,
-		attribution : Str,
-		attribution_url : Str,
 		days : List(BlockDay),
 	}
 
@@ -841,8 +835,6 @@ OpenMeteo :: [].{
 			stale: b.stale,
 			matches_config: b.matches_config,
 			last_error: b.last_error,
-			attribution: b.attribution,
-			attribution_url: b.attribution_url,
 			days: b.days,
 		}
 		fetched_local = fetched_local!(path)?
@@ -863,7 +855,7 @@ OpenMeteo :: [].{
 
 	# ── `stride weather place <name>` ────────────────────────────────────
 
-	PlacePayload : { query : Str, matches : List(Match), picked : U64, place : Str, lat : F64, lon : F64, timezone : Str, attribution : Str }
+	PlacePayload : { query : Str, matches : List(Match), picked : U64, place : Str, lat : F64, lon : F64, timezone : Str }
 
 	# Ask the geocoding API for up to five matches and store the picked one
 	# (1-based). The coordinates are stored to two decimals.
@@ -904,7 +896,6 @@ OpenMeteo :: [].{
 							lat: (Metrics.arg_f64(lat_text)) ?? 0.0,
 							lon: (Metrics.arg_f64(lon_text)) ?? 0.0,
 							timezone: m.timezone,
-							attribution: Weather.place_attribution,
 						}),
 					)
 				}
@@ -1106,7 +1097,6 @@ expect {
 			}
 		)
 		and b.fetched_at == Metrics.epoch_to_iso(1000)
-		and b.attribution == "Weather data by Open-Meteo.com"
 }
 
 # one second past a day old the stored forecast is stale
