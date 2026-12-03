@@ -124,9 +124,10 @@ Strength :: [].{
 	lift_top = 108.0
 
 	# where the list's room ends above the window's bottom: the `more below`
-	# line and the hint row
+	# line, which keeps above the gauge's "level" and clear of its column,
+	# and the hint row
 	lift_foot : F32
-	lift_foot = 52.0
+	lift_foot = 68.0
 
 	lift_room : F32 -> F32
 	lift_room = |win_h| (win_h - lift_foot - lift_top).max(row_h)
@@ -280,7 +281,7 @@ Strength :: [].{
 			off,
 			n_shown,
 			spark_x: name_left + lay.w + name_gap,
-			at: { x: 36.0 + left_w(model.win.w) - 6.0, top: lift_top, bottom: lift_top + room, hint_x: 36.0 },
+			at: { x: 36.0 + left_w(model.win.w) - 6.0, top: lift_top, bottom: lift_top + room, hint_x: Chrome.gauge_col_w + Chrome.gauge_gap },
 		}
 	}
 	# a lift row's sparkline, last dot included, and its direction mark,
