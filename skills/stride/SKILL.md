@@ -630,6 +630,10 @@ at the first step not done. `not_authenticated` means no Strava connection yet o
 credential Strava rejected; `stride setup --json` tells them apart: with no connection yet
 its `next_step` is `strava_app` or `authorize`, and past those steps the credential was
 rejected, and the error's message carries Strava's answer to relay.
+`refused_api_base` (from `auth`, `setup` or `sync`) means `STRIDE_API_BASE`, a test seam
+that points those commands at a mock, names a host other than Strava or loopback over
+http (`localhost`, `127.0.0.1`, `[::1]`): nothing was sent. Ask the athlete to unset it;
+nobody sets it day to day.
 
 New machine: walk the athlete through `stride setup --json`. Each call returns
 `{complete, next_step, interactive, needs, instruction, authorize_url, timezone_detected, max_hr_proposed, zone_bounds_proposed, owed, resume_at, ran, steps}`

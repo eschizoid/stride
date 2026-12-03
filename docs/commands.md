@@ -47,6 +47,8 @@ Lists new and changed activities, then fetches the streams, strength description
 
 `--all` re-reads the whole Strava history from scratch rather than the last 30 days — rarely needed, and not part of the daily loop.
 
+`STRIDE_API_BASE` is a test seam that points `auth`, `setup` and `sync` at a mock Strava; nobody sets it day to day. It is honoured only for Strava itself or loopback over http (`localhost`, `127.0.0.1` or `[::1]`, with an optional port and path). A value naming any other host is refused before anything is sent: the command fails with the error code `refused_api_base` and exits 1. Unset it. `STRIDE_WEATHER_BASE` is the same seam for the weather fetch, honoured for Open-Meteo's hosts or loopback; a refused one sends nothing and is reported as a failed fetch.
+
 ### `stride weather [--refresh]`
 
 The 16-day daily forecast for your weather place from [Open-Meteo](https://open-meteo.com/) (ADR 0023): high and low, feels-like, precipitation and its chance, wind and gusts, and the conditions in words. It fetches when the stored forecast is more than three hours old or was fetched for another place or timezone, `--refresh` fetches regardless, and then it shows what is stored, in your `units`. The days are counted in your configured timezone, or in the place's own when none is set. A fetch that fails (offline, a timeout, an error answer) keeps the stored forecast and its fetch time and says why; the command still exits 0. `stride sync` runs the same fetch after its Strava work and never fails because of it; `stride plan` and `stride doctor` read the stored forecast and never fetch. One request carries the place's rounded coordinates and nothing else about you. Weather data by Open-Meteo.com, under CC BY 4.0.
