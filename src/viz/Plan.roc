@@ -418,9 +418,18 @@ Plan :: [].{
 			}
 		}
 
+	# the temperature scale's letter, written once after the pair's second
+	# degree sign
+	temp_letter : [Metric, Imperial] -> Str
+	temp_letter = |units|
+		match units {
+			Metric => "C"
+			Imperial => "F"
+		}
+
 	shown : [Metric, Imperial], Weather.Day -> Cell
 	shown = |units, d| {
-		temp = if (d.temp_known) "${Weather.degrees(units, d.temp_max_c)} / ${Weather.degrees(units, d.temp_min_c)}" else ""
+		temp = if (d.temp_known) "${Weather.degrees(units, d.temp_max_c)} / ${Weather.degrees(units, d.temp_min_c)} ${temp_letter(units)}" else ""
 		rain = if (d.rain_chance_known) "${Weather.whole(d.rain_chance_pct)}% rain" else ""
 		wind = if (d.wind_known) "${Weather.wind(units, d.wind_max_ms)} ${Units.wind_unit(units)}" else ""
 		if (temp == "" and rain == "" and wind == "" and !(d.code_known)) Absent(no_values_text) else Shown({ sky: if (d.code_known) sky_of(d.weather_code) else Err(NoIcon), temp, rain, wind })
