@@ -59,9 +59,13 @@ Seam :: [].{
 	# `http://localhost:8799@attacker.tld` — it starts with `http://localhost:`, but a URL
 	# parser reads `localhost:8799` as credentials and `attacker.tld` as the real host.
 	# Exactness also blocks the `localhost.attacker.tld` subdomain trick.
+	# A base carrying a query or a fragment is refused: a client appends its
+	# own path to the base, which would land inside the query or fragment.
 	host_ok : Str, Str -> Bool
 	host_ok = |b, hp|
-		if (b == hp)
+		if (Str.contains(b, "?") or Str.contains(b, "#"))
+			False
+		else if (b == hp)
 			True
 		else if (Str.starts_with(b, "${hp}/"))
 			True
@@ -140,3 +144,7 @@ expect Seam.admits(["https://api.example.org"], "https://api.example.org:443") a
 expect !(Seam.admits(["https://api.example.org"], "")) and !(Seam.admits(["https://api.example.org"], "ftp://x"))
 
 expect Seam.refusal("STRIDE_X_BASE", "Example") == "STRIDE_X_BASE names a host other than Example or loopback, so nothing was sent; unset it (it is a test seam)"
+
+# a query or a fragment is refused, a path is not
+expect !(Seam.loopback("http://localhost:8781/?x=1")) and !(Seam.loopback("http://localhost:8781?x=1")) and !(Seam.loopback("http://127.0.0.1/#frag")) and !(Seam.admits(["https://api.example.org"], "https://api.example.org/?x=1"))
+expect Seam.judge("http://localhost:8781/?x=1", real) == Refused and Seam.loopback("http://localhost:8781/mock/v3")
