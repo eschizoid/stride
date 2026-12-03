@@ -171,8 +171,12 @@ a day gone by is not what happened. A day the forecast does not cover says
 why in words: `no weather place set`, `no forecast fetched yet`, `could
 not fetch the forecast` (a place is set and no fetch has succeeded),
 `before the forecast starts`, `beyond the forecast`, `no forecast stored
-for this day`, or `forecast is for another place` (fetched for other
-coordinates or another timezone than config names now). Under the ladder,
+for this day`, `forecast is for another place` (fetched for other
+coordinates or another timezone than config names now); and when the
+forecast view or the clock does not answer, as on a database no engine has
+migrated, each day says it could not read the forecast and names `stride
+sync`. The focus row's `weather` names what today's column says while the
+plan view shows it. Under the ladder,
 whenever a forecast's values show, `Weather data by Open-Meteo.com` credits
 the data as its licence asks, followed by `forecast from MM-DD HH:MM` once
 the stored forecast is more than a day old. The window reads the forecast
@@ -693,9 +697,10 @@ draws its square keyline at 42 of 48, so windows gives it 87.5%. Above
 the linux `stride.png` and the splash's mark, `img/splash-mark.png`, with
 macOS's `sips` and pins the SHA-256 of the master, itself and the three
 outputs in `img/stride-icons.sha256`, beside each weather icon under
-`img/weather/` and the Lucide SVG it is rendered from (`--weather` renders
-them with a headless Chrome, since `sips` cannot read SVG); those outputs
-are committed, so packaging needs no image tool. The mark is the S-and-summit alone at the
+`img/weather/` and the Lucide SVG it is rendered from. `--weather` renders
+them with a headless Chrome, since `sips` cannot read SVG, and is the one
+act that pins them, each by its name; a bare run keeps their pins as they
+are. Those outputs are committed, so packaging needs no image tool. The mark is the S-and-summit alone at the
 master's size, the frame, its dark ground and the contour lines inside it
 left transparent, so the splash draws it straight onto its own clear with
 no tile edge around it. `just viz-app` and the release build the macOS
@@ -704,8 +709,9 @@ iconset through the script at each size, and packaging fails when
 renders every icon and the mark again and fails when a committed image's
 pixels differ from its rendering (the mark, which nothing scales, byte for
 byte) or when an icon from 48 px up or the mark carries an edge pixel
-lighter than the edge it borders, and when a weather icon is not 44 px
-square, white wherever it shows, and visible; CI's macOS job runs it on every pull
+lighter than the edge it borders, and when a weather icon is not the one
+`--weather` pinned under its own name (so an icon copied over another
+fails), or is not 44 px square, white wherever it shows, and visible; CI's macOS job runs it on every pull
 request, so an image edited by hand or moved by 4 px fails. At 16 px the
 frame outweighs the S, which reads as a
 faint line; from 24 px up the mark is clear. The three launchers carry the
@@ -1076,17 +1082,19 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   cursor_day TEXT, trace_day TEXT, ghost_day TEXT,
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
-  curve_family TEXT, curve_short INTEGER, map_id INTEGER);
+  curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
 -- it names the day whose detail panel is open on the table, the trace's
 -- sport filter, the family the career view is on, the power view's curve
 -- (curve_family), the session whose route the map's card is up for
--- (map_id), each NULL when none, and curve_short, always NULL since the
--- power view folds nothing
+-- (map_id), what the plan view's weather column says for today while the
+-- plan view shows it (weather), each NULL when none, and curve_short,
+-- always NULL since the power view folds nothing
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
-       detail_day, sport, family, curve_family, curve_short, map_id, updated_at
+       detail_day, sport, family, curve_family, curve_short, map_id, weather,
+       updated_at
 FROM viz_focus;
 ```
 

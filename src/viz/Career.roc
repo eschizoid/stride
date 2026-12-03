@@ -644,7 +644,7 @@ Career :: [].{
 			match model.flame {
 				Flame(ft) => {
 					fb = flame_box(model.win.w)
-					frame.texture!({ texture: ft, source: { x: 0.0, y: 0.0, width: ft.width, height: ft.height }, dest: { x: fb.x, y: fb.y, width: fb.w, height: fb.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Theme.ink })
+					Marks.icon!(frame, ft, fb, Theme.ink)
 				}
 				NoFlame => {}
 			}

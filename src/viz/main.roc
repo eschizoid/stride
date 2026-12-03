@@ -512,7 +512,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		tick: 0,
 		last_active: 0,
 		view_anim: 0,
-		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1 },
+		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" },
 		day_notes: loaded.nts,
 		plan: loaded.pl,
 		week_tss: loaded.wk,
@@ -2327,7 +2327,7 @@ update! = |model0, program_input, io| {
 				DayDetail(dd) => if (dd.day == acc.detail_day) ({ ..acc, detail: dd.lines }) else acc
 				# a dropped write must not leave the coach stale: resetting
 				# last_focus makes the next throttle tick try again
-				FocusWriteFailed => { ..acc, last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1 } }
+				FocusWriteFailed => { ..acc, last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -3079,6 +3079,9 @@ update! = |model0, program_input, io| {
 			curve_short: Curve.focus_short,
 			# the session the map's card is up for, named while a map mode shows it
 			map_id: Map.map_focus({ ..model, view: view2, map_card: map_card2 }),
+			# what the plan's weather column says for today, named while the
+			# plan view shows it
+			weather: (if (view2 == 4) Plan.weather_focus(model) else ""),
 		}
 		# written when what the human sees changed, at most twice a second,
 		# and on a heartbeat regardless: updated_at is the coach's liveness

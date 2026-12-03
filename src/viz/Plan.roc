@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import Marks
 import core.Fmt
 import core.Units
 import core.Weather
@@ -61,13 +62,13 @@ Plan :: [].{
 	pip_color : DayKind -> Color.Rgba
 	pip_color = |k| match k {
 		Done => Theme.gold_c
-		Substituted => Color.with_alpha(Theme.gold_c, 110)
-		Skipped => Color.with_alpha(Theme.atl_c, 150)
-		Rested => Color.with_alpha(Theme.tsb_c, 170)
-		Open => Color.with_alpha(Theme.ctl_c, 170)
-		Future => Color.with_alpha(Theme.ink_faint, 70)
-		NoSession => Color.with_alpha(Theme.ink_faint, 25)
-		Unlinked => Color.with_alpha(Theme.ink_faint, 25)
+		Substituted => Color.with_alpha(Theme.gold_c, Theme.a_running)
+		Skipped => Color.with_alpha(Theme.atl_c, Theme.a_dim)
+		Rested => Color.with_alpha(Theme.tsb_c, Theme.a_pip)
+		Open => Color.with_alpha(Theme.ctl_c, Theme.a_pip)
+		Future => Color.with_alpha(Theme.ink_faint, Theme.a_track)
+		NoSession => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
+		Unlinked => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
 	}
 
 	# The right-hand status word of a ladder row. A session completed by an
@@ -345,9 +346,18 @@ Plan :: [].{
 	date_key : Str -> I64
 	date_key = |s| I64.from_str(Str.replace_each(s, "-", "")) ?? 0
 
+	# A day's cell, in this order: a day before today is blank; a forecast
+	# the window could not read says so, whatever else holds; with no known
+	# today (the boot skeleton) nothing shows; no place set, or a forecast
+	# fetched for another place, says so; then the stored day, or why the
+	# day has none (core.Weather.absence).
 	cell : Db.Forecast, [Metric, Imperial], Str -> Cell
 	cell = |fc, units, date|
-		if fc.today == "" or date_key(date) < date_key(fc.today) {
+		if fc.today != "" and date_key(date) < date_key(fc.today) {
+			Blank
+		} else if !(fc.readable) {
+			Absent(unreadable_text)
+		} else if fc.today == "" {
 			Blank
 		} else if !(fc.place_known) {
 			Absent(absent_words("no_place", ""))
@@ -383,6 +393,11 @@ Plan :: [].{
 		} else {
 			"no forecast stored for this day"
 		}
+
+	# the forecast view or the clock did not answer: an older database, or a
+	# damaged one; `stride sync` migrates the database and fetches again
+	unreadable_text : Str
+	unreadable_text = "could not read the forecast - run stride sync"
 
 	another_place_text : Str
 	another_place_text = "forecast is for another place"
@@ -430,18 +445,19 @@ Plan :: [].{
 	sky_box : F32, F32 -> Labels.Rect
 	sky_box = |x, y| { x, y: y - 3.0, w: sky_size, h: sky_size }
 
-	# A day's column as placed texts and the icon square, at column `x`
-	# with the line's top at `y`, in the region given. The parts line up in
-	# fixed columns from row to row.
+	# A day's column as placed texts, at column `x` with the line's top at
+	# `y`, in the region given. The parts line up in fixed columns from row
+	# to row; the words of a day without a forecast, which draws no icon,
+	# take the whole column from its left edge.
 	cell_texts : Scene.Measure, Cell, F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))
 	cell_texts = |measure, c, x, y, region| {
 		fix = |it, dx| Scene.fixed(measure, it, { x: x + dx, y, align: Left }, region)
 		match c {
 			Blank => []
-			Absent(words) => [fix(Scene.data(words, 11.0, Theme.ink_faint), temp_dx)]
+			Absent(words) => [fix(Scene.data(words, 11.0, Theme.ink_faint), 0.0)]
 			Shown(s) =>
 				List.join([
-					if (s.temp == "") [] else [fix(Scene.data(s.temp, 12.0, Color.white), temp_dx)],
+					if (s.temp == "") [] else [fix(Scene.data(s.temp, 12.0, Theme.ink), temp_dx)],
 					if (s.rain == "") [] else [fix(Scene.data(s.rain, 12.0, Theme.ink_muted), rain_dx)],
 					if (s.wind == "") [] else [fix(Scene.data(s.wind, 12.0, Theme.ink_faint), wind_dx)],
 				])
@@ -467,7 +483,7 @@ Plan :: [].{
 				rows,
 				{ seen: [], out: [] },
 				|acc, r|
-					if List.contains(acc.seen, r.p.day) {
+					if r.p.past or List.contains(acc.seen, r.p.day) {
 						acc
 					} else {
 						c = cell(model.plan_wx, model.units, r.p.day)
@@ -480,6 +496,31 @@ Plan :: [].{
 	# today's card's column: today's cell, unless the window has no data
 	card_cell : Ui.Model -> Cell
 	card_cell = |model| if (Chrome.first_run(model)) Blank else cell(model.plan_wx, model.units, model.plan_wx.today)
+
+	# the sky in a word, as the focus row names it
+	sky_word : Sky -> Str
+	sky_word = |sky|
+		match sky {
+			Sun => "clear"
+			PartlyCloudy => "partly cloudy"
+			Overcast => "overcast"
+			Fog => "fog"
+			Drizzle => "drizzle"
+			Rain => "rain"
+			Snow => "snow"
+			Storm => "thunderstorm"
+		}
+
+	# What today's card's weather column says, in one line for the focus row:
+	# the sky, the high and low, the rain and the wind as drawn, or the words
+	# a day without a forecast shows; "" when the card shows no column.
+	weather_focus : Ui.Model -> Str
+	weather_focus = |model|
+		match card_cell(model) {
+			Blank => ""
+			Absent(words) => words
+			Shown(s) => Str.join_with(List.keep_if([(s.sky.map_ok(sky_word)) ?? "", s.temp, s.rain, s.wind], |p| p != ""), ", ")
+		}
 
 	# the card's line top for its column, the head's line
 	card_wx_y : F32
@@ -538,7 +579,7 @@ Plan :: [].{
 		nd = U64.to_f32(List.len(card.dlines))
 		card_texts = List.join([
 			[fix(Scene.data(card.head, 14.0, type_color(card.today.typ)), 76.0, 112.0, Left, cb)],
-			List.map_with_index(card.dlines, |ln, i| fix(Scene.data(ln, 13.0, Color.white), 76.0, 134.0 + U64.to_f32(i) * 19.0, Left, cb)),
+			List.map_with_index(card.dlines, |ln, i| fix(Scene.data(ln, 13.0, Theme.ink), 76.0, 134.0 + U64.to_f32(i) * 19.0, Left, cb)),
 			List.map_with_index(card.rlines, |ln, i| fix(Scene.data(ln, 11.0, ink_faint), 76.0, 134.0 + nd * 19.0 + 4.0 + U64.to_f32(i) * 16.0, Left, cb)),
 			cell_texts(measure, card_cell(model), card_wx_x(win_w), card_wx_y, cb),
 		])
@@ -554,7 +595,7 @@ Plan :: [].{
 				|r| {
 					lines = row_lines(r.p, s.cols)
 					nl = U64.to_f32(List.len(lines))
-					ink = if (r.p.today) Color.white else if (r.p.past) ink_faint else ink_muted
+					ink = if (r.p.today) Theme.ink else if (r.p.past) ink_faint else ink_muted
 					k = kind_of(r.p)
 					rcol = if (k == Done) Theme.tsb_c else ink_faint
 					scol = if (k == Done) Theme.tsb_c else if (k == Rested) Theme.tsb_c else if (k == Open and r.p.today) Theme.ctl_c else ink_faint
@@ -615,52 +656,49 @@ Plan :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		win_w = model.win.w
-		# the quest pips, colored by what became of each day; the whole row
-		# pulses when every prescribed session is done
-		qt = model.plan_week.total
-		if qt > 0 {
-			complete = model.plan_week.done >= qt
-			t9 = model.tick % 40
-			tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
-			pulse_a = (F32.round_to_u64_try(200.0 + tri9 * 55.0) ?? 255).to_u8_try() ?? 255
-			List.for_each!(
-				List.map_with_index(week_kinds(model.plan), |k, i| { k, i }),
-				|q| {
-					b = pip_box(win_w, q.i)
-					c = if (complete and q.k == Done) (Color.with_alpha(Theme.gold_c, pulse_a)) else pip_color(q.k)
-					frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 4.0, segments: 4, style: Draw.filled(c) })
-				},
-			)
-		}
-		card = today_card(model)
-		cb = card_box(win_w, card.h)
-		sb = stripe_box(card.h)
-		frame.rounded_rectangle!({ x: cb.x, y: cb.y, width: cb.w, height: cb.h, radius: 10.0, segments: 8, style: Draw.filled(Theme.card) })
-		frame.rounded_rectangle!({ x: sb.x, y: sb.y, width: sb.w, height: sb.h, radius: 4.0, segments: 4, style: Draw.filled(type_color(card.today.typ)) })
-		s = shown_rows(model)
-		List.for_each!(
-			s.rows,
-			|r| {
-				if r.p.today {
-					frame.rectangle!({ x: 34.0, y: r.top - 4.0, width: win_w - 68.0, height: r.h - 3.0, style: Draw.filled(Color.with_alpha(Color.white, 14)) })
-				}
-				pb = type_pill(r.top)
-				frame.rounded_rectangle!({ x: pb.x, y: pb.y, width: pb.w, height: pb.h, radius: 5.0, segments: 4, style: Draw.filled(Color.with_alpha(type_color(r.p.typ), 45)) })
-			},
-		)
-		Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(model.plan))
+		Marks.draw!(frame, shapes(model))
+		Scroll.draw!(frame, (shown_rows(model)).at, (shown_rows(model)).off, (shown_rows(model)).n_shown, List.len(model.plan))
 		# each weather icon, a white PNG tinted for its sky; one that did not
 		# load leaves its square empty and its day's words in place
 		List.for_each!(
 			sky_marks(model),
 			|m| match List.find_first(model.wx_icons, |i| i.name == sky_file(m.sky)) {
-				Ok(i) => frame.texture!({ texture: i.tex, source: { x: 0.0, y: 0.0, width: i.tex.width, height: i.tex.height }, dest: { x: m.box.x, y: m.box.y, width: m.box.w, height: m.box.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: sky_tint(m.sky) })
+				Ok(i) => Marks.icon!(frame, i.tex, m.box, sky_tint(m.sky))
 				Err(_) => {}
 			},
 		)
 		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
 		Ok({})
+	}
+
+	# The view's surfaces, all through Marks: the quest pips, colored by
+	# what became of each day, the whole row pulsing when every prescribed
+	# session is done; today's card and its type stripe; today's row under
+	# its text; and each row's type pill.
+	shapes : Ui.Model -> List(Marks.Shape)
+	shapes = |model| {
+		win_w = model.win.w
+		qt = model.plan_week.total
+		complete = qt > 0 and model.plan_week.done >= qt
+		t9 = model.tick % 40
+		tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
+		pips =
+			if qt > 0 {
+				List.join(List.map_with_index(week_kinds(model.plan), |k, i| Marks.round(pip_box(win_w, i), Theme.pip_r, if (complete and k == Done) Marks.fade_in(Theme.gold_c, Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
+			} else {
+				[]
+			}
+		card = today_card(model)
+		rows = List.join(
+			List.map(
+				(shown_rows(model)).rows,
+				|r| List.concat(
+					if (r.p.today) Marks.block({ x: 34.0, y: r.top - 4.0, w: win_w - 68.0, h: r.h - 3.0 }, Color.with_alpha(Theme.ink, Theme.a_today_row)) else [],
+					Marks.round(type_pill(r.top), Theme.pill_r, Color.with_alpha(type_color(r.p.typ), Theme.a_pill)),
+				),
+			),
+		)
+		List.join([pips, Marks.card(card_box(win_w, card.h)), Marks.round(stripe_box(card.h), Theme.pip_r, type_color(card.today.typ)), rows])
 	}
 
 	blank_row : Db.PlanRow

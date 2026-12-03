@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import rr.Texture
 import Labels
 import Theme
 
@@ -34,6 +35,12 @@ Marks :: [].{
 					Tris(t) => frame.triangles!({ points: t.points, color: t.color })
 				},
 		)
+
+	# An authored image, white on transparent, drawn into a box and tinted
+	# in the colour given: the one way a marked view draws a texture, so an
+	# icon's colour is a Theme colour like every other mark's.
+	icon! : Draw.Frame, Texture.Texture, Rect, Color.Rgba => {}
+	icon! = |frame, tex, b, tint| frame.texture!({ texture: tex, source: { x: 0.0, y: 0.0, width: tex.width, height: tex.height }, dest: { x: b.x, y: b.y, width: b.w, height: b.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint })
 
 	# ── tessellation ─────────────────────────────────────────────────────
 	pi : F32
@@ -757,8 +764,8 @@ Marks :: [].{
 	#   if whose every branch is one: no number, and no other name that
 	#   could stand for one;
 	# - every `Draw.` it names is the Frame type, and it names no frame
-	#   method that draws a shape, called or not, so no such method can be
-	#   held under another name;
+	#   method that draws a shape or a texture, called or not, so no such
+	#   method can be held under another name (Marks.icon! draws a texture);
 	# - it calls none of Marks' colour arithmetic and builds no Marks shape
 	#   by hand;
 	# - every effect it calls on a window module (`Module.name!`) is Marks',
@@ -783,6 +790,7 @@ Marks :: [].{
 		"triangle_fan!",
 		"triangle_strip!",
 		"convex_polygon!",
+		"texture!",
 	]
 
 	internals : List(Str)
@@ -1161,6 +1169,7 @@ expect {
 			"c = Color.with_alpha(col, F32.to_u8_try(90.0 * (1.0 - ring)) ?? 0)",
 			"r! = frame.rectangle!",
 			"frame.line!({ start: a })",
+			"frame.texture!({ texture: t, tint: Theme.ink })",
 			"c = Marks.mix(Theme.ink, Theme.panel, 30)",
 			"s = Tris({ points: [], color: c })",
 			"s = Draw.filled(Theme.card)",

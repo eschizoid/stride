@@ -202,8 +202,11 @@ The engine's own shape constrains the rest:
      the forecast starts`, `beyond the forecast`, `no forecast stored for this
      day`, `forecast is for another place`. Which reason applies is
      `core.Weather.absence`, the rule the CLI's `absent_reason` reads too. A
-     forecast more than a day old shows its numbers and adds `forecast from
-     11-29 09:14` to the credit line.
+     forecast the window cannot read at all, as on a database no engine has
+     migrated, says it could not read the forecast and names `stride sync`,
+     rather than drawing nothing. A forecast more than a day old shows its numbers
+     and adds `forecast from 11-29 09:14` to the credit line. The focus row's
+     `weather` names what today's column says while the plan view shows it.
    - The degree sign (U+00B0) is in both shipped fonts (Quicksand Medium and
      JetBrains Mono Regular); nothing else outside ASCII is used, no emoji and
      no arrows, and every new string goes through the label placer and its

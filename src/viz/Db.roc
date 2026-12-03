@@ -572,11 +572,11 @@ Db :: [].{
 	}
 
 	# the window's answer: what the human is looking at, one row, upserted
-	Focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64 }
+	Focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str }
 
 	# every placeholder the upsert names, bound from the row
 	focus_bindings : Focus -> List({ name : Str, value : Sqlite.Value })
-	focus_bindings = |f| [{ name: ":v", value: Integer(f.view) }, { name: ":rg", value: Integer(f.range) }, { name: ":cd", value: String(f.cursor_day) }, { name: ":td", value: String(f.trace_day) }, { name: ":gd", value: String(f.ghost_day) }, { name: ":ti", value: Integer(f.trace_id) }, { name: ":gi", value: Integer(f.ghost_id) }, { name: ":dd", value: String(f.detail_day) }, { name: ":sp", value: String(f.sport) }, { name: ":fm", value: String(f.family) }, { name: ":cf", value: String(f.curve_family) }, { name: ":cs", value: Integer(f.curve_short) }, { name: ":mi", value: Integer(f.map_id) }]
+	focus_bindings = |f| [{ name: ":v", value: Integer(f.view) }, { name: ":rg", value: Integer(f.range) }, { name: ":cd", value: String(f.cursor_day) }, { name: ":td", value: String(f.trace_day) }, { name: ":gd", value: String(f.ghost_day) }, { name: ":ti", value: Integer(f.trace_id) }, { name: ":gi", value: Integer(f.ghost_id) }, { name: ":dd", value: String(f.detail_day) }, { name: ":sp", value: String(f.sport) }, { name: ":fm", value: String(f.family) }, { name: ":cf", value: String(f.curve_family) }, { name: ":cs", value: Integer(f.curve_short) }, { name: ":mi", value: Integer(f.map_id) }, { name: ":wx", value: String(f.weather) }]
 
 	write_focus! : Sqlite.Db, Focus => Try({}, [WriteFailed])
 	write_focus! = |db, f| {
@@ -1178,14 +1178,16 @@ Db :: [].{
 	# The unit system every view renders in, by core Units.resolve over the
 	# `units_evidence` view: the rule and the rows `stride` reads, so a `units`
 	# config that reads as metric or imperial wins, else the stored lifting
-	# weights decide when they give real evidence, else it is Metric. A failed
-	# read, or a database no engine has migrated to the view, lands on Metric,
-	# the storage unit - the same honest floor every loader here takes, and a
-	# display preference must never be the reason a view fails.
+	# weights decide when they give real evidence, else it is Metric. On a
+	# database no engine has migrated to the view, the same rule reads the
+	# config alone, so a set `units` still decides; a failed read of both
+	# lands on Metric, the storage unit - the same honest floor every loader
+	# here takes, and a display preference must never be the reason a view
+	# fails.
 	units! : Sqlite.Db => [Metric, Imperial]
 	units! = |db|
 		match db.query!("SELECT CAST(COALESCE(config, '') AS TEXT) AS c, CAST(COALESCE(w, 0) AS REAL) AS w FROM units_evidence", []) {
-			Err(_) => Metric
+			Err(_) => (Units.resolve(config_value!(db, "units"), [])).units
 			Ok(rows) => {
 				cfg = (List.first(rows)).map_ok(|r| r.str("c") ?? "").ok_or("")
 				(Units.resolve(cfg, List.keep_oks(rows, |r| r.f64("w")))).units
@@ -1194,15 +1196,18 @@ Db :: [].{
 
 	# The stored forecast as the plan view reads it (ADR 0023): only from the
 	# `weather_forecast` view, never from the network. `today` is the civil
-	# day the plan's ladder counts from; `place_known` is whether config names
-	# both coordinates as numbers, as the CLI requires; the fetch row's state
-	# beside it, with `fetched_local` its time on the athlete's clock
-	# (MM-DD HH:MM); `days_stored`, `first` and `last` count and bound every
-	# stored day; `days` holds the stored days from today on, each group's
-	# flag read from its stored NULL. A database without the view (or with no
-	# fetch row) answers as no forecast fetched.
+	# day the plan's ladder counts from; `readable` is whether the clock, the
+	# view and its days all answered, so a database the window cannot read
+	# says so rather than reading as no forecast; `place_known` is whether
+	# config names both coordinates as numbers, as the CLI requires; the
+	# fetch row's state beside it, with `fetched_local` its time on the
+	# athlete's clock (MM-DD HH:MM); `days_stored`, `first` and `last` count
+	# and bound every stored day; `days` holds the stored days from today on,
+	# each group's flag read from its stored NULL. A view with no fetch row
+	# answers as no forecast fetched.
 	Forecast : {
 		today : Str,
+		readable : Bool,
 		place_known : Bool,
 		fetched_known : Bool,
 		matches_config : Bool,
@@ -1216,7 +1221,7 @@ Db :: [].{
 	}
 
 	no_forecast : Forecast
-	no_forecast = { today: "", place_known: Bool.False, fetched_known: Bool.False, matches_config: Bool.False, stale: Bool.False, fetched_local: "", last_error: "", days_stored: 0, first: "", last: "", days: [] }
+	no_forecast = { today: "", readable: Bool.True, place_known: Bool.False, fetched_known: Bool.False, matches_config: Bool.False, stale: Bool.False, fetched_local: "", last_error: "", days_stored: 0, first: "", last: "", days: [] }
 
 	# a coordinate config holds as a number, as `config set` writes one
 	coord_known : Str -> Bool
@@ -1231,42 +1236,52 @@ Db :: [].{
 	load_forecast! : Sqlite.Db, Str => Forecast
 	load_forecast! = |db, today_mod| {
 		place_known = coord_known(config_value!(db, "weather_lat")) and coord_known(config_value!(db, "weather_lon"))
+		unread = { ..no_forecast, readable: Bool.False, place_known }
 		clock = match db.query!("SELECT CAST(date('now', :mod) AS TEXT) AS today, CAST(strftime('%s', 'now') AS INTEGER) AS now", [{ name: ":mod", value: String(today_mod) }]) {
 			Ok(rows) => match List.first(rows) {
-				Ok(r) => { today: r.str("today") ?? "", now: r.i64("now") ?? 0 }
-				Err(_) => { today: "", now: 0 }
-			}
-			Err(_) => { today: "", now: 0 }
-		}
-		base = { ..no_forecast, today: clock.today, place_known }
-		status = match db.query!("SELECT CASE WHEN fetched_at IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(fetched_at, 0) AS INTEGER) AS fa, CAST(COALESCE(MAX(matches_config), 0) AS INTEGER) AS mc, COALESCE(CAST(last_error AS TEXT), '') AS err, COUNT(date) AS n, COALESCE(MIN(CAST(date AS TEXT)), '') AS first, COALESCE(MAX(CAST(date AS TEXT)), '') AS last, COALESCE(CAST(strftime('%m-%d %H:%M', fetched_at, 'unixepoch', :mod) AS TEXT), '') AS fl FROM weather_forecast GROUP BY fetched_at, last_error", [{ name: ":mod", value: String(today_mod) }]) {
-			Ok(rows) => match List.first(rows) {
-				Ok(r) => {
-					fetched_known : Bool
-					fetched_known = (r.i64("fk") ?? 0) != 0
-					matches_config : Bool
-					matches_config = (r.i64("mc") ?? 0) != 0
-					fa = r.i64("fa") ?? 0
-					stale : Bool
-					stale = fetched_known and Weather.stale(fa, clock.now)
-					Ok({ ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: ascii_safe(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" })
+				Ok(r) => match (r.str("today"), r.i64("now")) {
+					(Ok(today), Ok(now)) => Ok({ today, now })
+					_ => Err(Unreadable)
 				}
-				Err(_) => Err(NoFetch)
+				Err(_) => Err(Unreadable)
 			}
-			Err(_) => Err(NoFetch)
+			Err(_) => Err(Unreadable)
 		}
-		match status {
-			Err(_) => base
-			Ok(st) => { ..st, days: forecast_days!(db, clock.today) }
+		match clock {
+			Err(_) => unread
+			Ok(c) => {
+				base = { ..no_forecast, today: c.today, place_known }
+				match db.query!("SELECT CASE WHEN fetched_at IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(fetched_at, 0) AS INTEGER) AS fa, CAST(COALESCE(MAX(matches_config), 0) AS INTEGER) AS mc, COALESCE(CAST(last_error AS TEXT), '') AS err, COUNT(date) AS n, COALESCE(MIN(CAST(date AS TEXT)), '') AS first, COALESCE(MAX(CAST(date AS TEXT)), '') AS last, COALESCE(CAST(strftime('%m-%d %H:%M', fetched_at, 'unixepoch', :mod) AS TEXT), '') AS fl FROM weather_forecast GROUP BY fetched_at, last_error", [{ name: ":mod", value: String(today_mod) }]) {
+					Err(_) => { ..unread, today: c.today }
+					Ok(rows) => match List.first(rows) {
+						# the view answered with no fetch row: nothing fetched yet
+						Err(_) => base
+						Ok(r) => {
+							fetched_known : Bool
+							fetched_known = (r.i64("fk") ?? 0) != 0
+							matches_config : Bool
+							matches_config = (r.i64("mc") ?? 0) != 0
+							stale : Bool
+							stale = fetched_known and Weather.stale(r.i64("fa") ?? 0, c.now)
+							st = { ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: ascii_safe(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" }
+							match forecast_days!(db, c.today) {
+								Ok(days) => { ..st, days }
+								Err(_) => { ..unread, today: c.today }
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 
-	# the stored days from `today` on, a row that will not decode left out
-	forecast_days! : Sqlite.Db, Str => List({ date : Str, day : Weather.Day })
+	# the stored days from `today` on, a row that will not decode left out;
+	# Err when the view does not answer
+	forecast_days! : Sqlite.Db, Str => Try(List({ date : Str, day : Weather.Day }), [Unreadable])
 	forecast_days! = |db, today|
 		match db.query!("SELECT CAST(date AS TEXT) AS d, CASE WHEN temp_max_c IS NULL OR temp_min_c IS NULL THEN 0 ELSE 1 END AS tk, CAST(COALESCE(temp_max_c, 0) AS REAL) AS tmax, CAST(COALESCE(temp_min_c, 0) AS REAL) AS tmin, CASE WHEN feels_max_c IS NULL OR feels_min_c IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(feels_max_c, 0) AS REAL) AS fmax, CAST(COALESCE(feels_min_c, 0) AS REAL) AS fmin, CASE WHEN precip_mm IS NULL THEN 0 ELSE 1 END AS pk, CAST(COALESCE(precip_mm, 0) AS REAL) AS pmm, CASE WHEN rain_chance_pct IS NULL THEN 0 ELSE 1 END AS rk, CAST(COALESCE(rain_chance_pct, 0) AS REAL) AS rpct, CASE WHEN wind_max_ms IS NULL OR gust_max_ms IS NULL THEN 0 ELSE 1 END AS wk, CAST(COALESCE(wind_max_ms, 0) AS REAL) AS wmax, CAST(COALESCE(gust_max_ms, 0) AS REAL) AS gmax, CASE WHEN weather_code IS NULL THEN 0 ELSE 1 END AS ck, CAST(COALESCE(weather_code, 0) AS INTEGER) AS code FROM weather_forecast WHERE date IS NOT NULL AND date >= :today ORDER BY date", [{ name: ":today", value: String(today) }]) {
-			Err(_) => []
-			Ok(rows) => List.keep_oks(rows, decode_forecast_day)
+			Err(_) => Err(Unreadable)
+			Ok(rows) => Ok(List.keep_oks(rows, decode_forecast_day))
 		}
 
 	decode_forecast_day : Sqlite.Row -> Try({ date : Str, day : Weather.Day }, [BadRow])
@@ -2545,11 +2560,11 @@ expect Db.plain_int("") == Err(NotAnInt)
 # are no more bindings than placeholders, and every column the INSERT
 # names is carried into the row on conflict
 expect {
-	blank = { view: 0, range: 0, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1 }
+	blank = { view: 0, range: 0, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" }
 	sql = Bus.focus_upsert_sql
 	names = List.map(Db.focus_bindings(blank), |b| b.name)
 	colons = List.count_if(Str.to_utf8(sql), |c| c == ':')
-	cols = ["view", "range", "cursor_day", "trace_day", "ghost_day", "trace_id", "ghost_id", "detail_day", "sport", "family", "curve_family", "curve_short", "map_id"]
+	cols = ["view", "range", "cursor_day", "trace_day", "ghost_day", "trace_id", "ghost_id", "detail_day", "sport", "family", "curve_family", "curve_short", "map_id", "weather"]
 	bound = List.all(names, |nm| Str.contains(sql, Str.concat(nm, ",")) or Str.contains(sql, Str.concat(nm, ")")))
 	inserted = List.all(cols, |c| Str.contains(sql, " ${c},") or Str.contains(sql, " ${c})"))
 	carried = List.all(cols, |c| Str.contains(sql, "${c} = excluded.${c}"))

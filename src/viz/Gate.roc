@@ -559,7 +559,7 @@ Gate :: [].{
 			tick: 0,
 			last_active: 0,
 			view_anim: 0,
-			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1 },
+			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" },
 			quitting: Bool.False,
 			quit_tick: 0,
 			focus_cleared: Bool.False,
@@ -1215,6 +1215,7 @@ Gate :: [].{
 								{ name: "${a.name} week with no weather place set at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12" } } },
 								{ name: "${a.name} week whose forecast could not be fetched at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "HTTP 400: the place is outside every model" } } },
 								{ name: "${a.name} week whose forecast is for another place at ${size_name(sz)}", model: { ..base, plan_wx: { ..plan_forecast, matches_config: Bool.False } } },
+								{ name: "${a.name} week whose forecast could not be read at ${size_name(sz)}", model: { ..base, week_off: List.count_if(base.plan, |p| p.past), plan_wx: { ..plan_forecast, readable: Bool.False } } },
 							]
 						},
 					),
@@ -1251,6 +1252,7 @@ Gate :: [].{
 		known = plan_forecast_day
 		{
 			today: "2026-11-12",
+			readable: Bool.True,
 			place_known: Bool.True,
 			fetched_known: Bool.True,
 			matches_config: Bool.True,
@@ -2334,6 +2336,22 @@ expect Plan.cell({ ..Gate.plan_forecast, days: List.drop_at(Gate.plan_forecast.d
 expect Plan.cell({ ..Gate.plan_forecast, days: [], days_stored: 0 }, Metric, "2026-11-13") == Absent("no forecast stored for this day")
 expect Plan.cell({ ..Gate.plan_forecast, days: [{ date: "2026-11-13", day: { ..Gate.plan_forecast_day, temp_known: Bool.False, rain_chance_known: Bool.False, wind_known: Bool.False, code_known: Bool.False } }] }, Metric, "2026-11-13") == Absent("no forecast values for this day")
 
+# a forecast the window could not read says so on every day from today on,
+# even before it knows today, and a day gone by stays blank
+expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-11-11") == Blank
+
+# the focus row names what today's card shows: the sky in a word and the
+# parts as drawn, or the words of a day without a forecast
+expect {
+	m = { ..Gate.athlete_model(Gate.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: Gate.plan_rows(Gate.first_athlete), plan_wx: Gate.plan_forecast }
+	Plan.weather_focus(m) == "rain, 12° / 4°, 60% rain, 25 km/h"
+		and Plan.weather_focus({ ..m, plan_wx: { ..Gate.plan_forecast, readable: Bool.False } }) == "could not read the forecast - run stride sync"
+		and Plan.weather_focus({ ..m, plan_wx: { ..Gate.plan_forecast, place_known: Bool.False } }) == "no weather place set"
+		and Plan.weather_focus({ ..m, plan_wx: Db.no_forecast }) == ""
+}
+
 # the credit names Open-Meteo wherever a forecast's values show, with the
 # fetch's time once the forecast is over a day old, and nothing otherwise
 expect Plan.credit_text(Gate.plan_forecast) == "Weather data by Open-Meteo.com - forecast from 11-10 09:14"
@@ -2407,7 +2425,7 @@ expect {
 }
 expect {
 	marked = List.map(Gate.marked, |f| f.name)
-	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
 }
 
 # the map's gate, over every map fixture
