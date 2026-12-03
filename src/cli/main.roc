@@ -635,7 +635,7 @@ config_unset! = |key| {
 				# doctor` if a command starts refusing" — nothing refuses. Removing this key
 				# cannot break a command, it only changes how numbers are printed, and the
 				# message says exactly that.
-				"${p.key} removed — screens read in the units your logged lifting weights were entered in, or metric with none (`stride doctor` names which)"
+				"${p.key} removed — screens read in the units your logged lifting weights were entered in, metric until enough of them show which (`stride doctor` names it)"
 			} else if p.key == "weather_lat" or p.key == "weather_lon" {
 				"${p.key} removed — sync and `stride weather` fetch no forecast until a place is set again (`stride weather place <name>`)"
 			} else if p.key == "weather_place" {
@@ -726,6 +726,12 @@ config_store! = |key, val|
 	else if key == "weather_lat" or key == "weather_lon" {
 		path = Db.open_db!({})?
 		stored = Config.coord_stored((Metrics.arg_f64(val)) ?? 0.0)
+		Db.config_set!(path, key, stored)?
+		Output.out!({ key, value: stored }, |p| "${p.key} = ${p.value}")
+	} else if key == "units" {
+		# stored and echoed in its canonical spelling, whatever case it was typed in
+		path = Db.open_db!({})?
+		stored = Config.unit_canonical(val)
 		Db.config_set!(path, key, stored)?
 		Output.out!({ key, value: stored }, |p| "${p.key} = ${p.value}")
 	} else {

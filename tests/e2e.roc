@@ -1453,12 +1453,16 @@ run_weather! = || {
 
 	# ── units unset: one rule for every screen, the stored lifting weights deciding ──
 	_ = wx!(base, "config unset units")
-	check!("doctor with units unset and no weight stored reads metric, by default", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source] | @tsv") == "metric\tdefault")?
-	check!("...and says so to a human", Str.contains(human!(dead, "doctor"), "  units: metric, the default with no setting and no weights to infer from"))?
-	# 135 lb on the bar and 30 lb dumbbells, stored as their exact kilograms
+	check!("doctor with units unset and no weight stored reads metric, by default, for want of any weight", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason, .data.units_unread_config] | @tsv") == "metric\tdefault\tno_weights")?
+	check!("...and says so to a human", Str.contains(human!(dead, "doctor"), "  units: metric, the default: no units set, and no lifting weights logged to infer from"))?
+	# 135 lb on the bar, then 30 lb dumbbells and a 20 lb curl, stored as their exact kilograms
 	lift_day = Str.trim(sh!("TZ=America/Chicago date -v-2d +%F 2>/dev/null || TZ=America/Chicago date -d '2 days ago' +%F"))
-	_ = sql!(db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8802,'wx lift','WeightTraining','${lift_day}T07:00:00Z',3600,0); INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,1,'Bench Press',3,8,61.23496995,'e2e'),(8802,2,'Dumbbell Row',3,10,13.6077711,'e2e');")
-	check!("with pound weights stored, doctor reads imperial, inferred from them", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source] | @tsv") == "imperial\tinferred_from_weights")?
+	_ = sql!(db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8802,'wx lift','WeightTraining','${lift_day}T07:00:00Z',3600,0); INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,1,'Bench Press',3,8,61.23496995,'e2e');")
+	check!("one pound weight decides nothing: doctor stays on the default and says why", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason] | @tsv") == "metric\tdefault\tundecided")?
+	check!("...in words, to a human", Str.contains(human!(dead, "doctor"), "  units: metric, the default: no units set, and the logged lifting weights are too few or too mixed"))?
+	check!("...and the weather screen stays metric", Str.contains(human!(dead, "weather"), "high °C"))?
+	_ = sql!(db, "INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,2,'Dumbbell Row',3,10,13.6077711,'e2e'),(8802,3,'Curl',3,10,9.0718474,'e2e');")
+	check!("with three pound weights stored, doctor reads imperial, inferred from them", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason] | @tsv") == "imperial\tinferred_from_weights")?
 	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
 	check!("...and names the source to a human", Str.contains(human!(dead, "doctor"), "  units: imperial, inferred from the logged lifting weights"))?
 	wx_inferred = human!(dead, "weather")
@@ -1470,11 +1474,17 @@ run_weather! = || {
 	check!("...and the summary's distances", Str.contains(summary_inferred, " mi ") and !(Str.contains(summary_inferred, " km ")))?
 	# the window resolves through the same rule over the same rows: its query,
 	# read out of its source, is the engine's, and on this database it carries
-	# both pound weights and no config
+	# the three pound weights and no config
 	units_q! = |src| Str.trim(sh!("grep -oE 'SELECT CAST\\(COALESCE\\(config[^\"]*FROM units_evidence' ${src} | sort -u"))
 	window_q = units_q!("src/viz/Db.roc")
 	window_rows = Str.trim(sql!(db, "${window_q};"))
-	check!("the window reads the units through the engine's own query on the shared view (${window_rows})", window_q != "" and window_q == units_q!("src/cli/Db.roc") and window_rows == "|61.23496995\n|13.6077711")?
+	check!("the window reads the units through the engine's own query on the shared view (${window_rows})", window_q != "" and window_q == units_q!("src/cli/Db.roc") and window_rows == "|61.23496995\n|13.6077711\n|9.0718474")?
+	# a stored value that reads as neither system, written past the CLI's gate
+	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('units','imperal');")
+	check!("a stored units value that reads as neither is named and read as unset", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_unread_config] | @tsv") == "imperial\tinferred_from_weights\timperal")?
+	check!("...and doctor says so to a human", Str.contains(human!(dead, "doctor"), "the stored units value 'imperal' is neither metric nor imperial, so it is read as unset"))?
+	check!("config set takes a system in any case and stores its canonical spelling", wx!(base, "config set units ' Imperial '") == "0" and wq!(".data.value") == "imperial" and Str.trim(sql!(db, "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
+	check!("...and refuses anything else, keeping the row", wx!(base, "config set units us") == "1" and wq!(".error.code") == "bad_value" and Str.trim(sql!(db, "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
 	_ = wx!(base, "config set units metric")
 	check!("a configured units wins over the weights", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source] | @tsv") == "metric\tconfig" and Str.contains(human!(dead, "weather"), "high °C"))?
 	_ = sql!(db, "DELETE FROM strength_sets WHERE activity_id = 8802; DELETE FROM activities WHERE id = 8802;")
@@ -1526,22 +1536,31 @@ run_weather! = || {
 	check!("...and in one line for a human", Str.contains(human!(dead, "doctor"), "  weather: Chicago, Illinois, United States, 16 days stored, fetched"))?
 
 	# ── setup asks for units after the timezone, then offers the place ──
+	creds = "('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','134'),('hr_z2_max','141'),('hr_z3_max','149'),('hr_z4_max','156')"
 	shome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	sdb = "${shome}/.stride/db.sqlite"
 	_ = sync_stride!(bin, shome, base, ["init"])
-	_ = sql!(sdb, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','134'),('hr_z2_max','141'),('hr_z3_max','149'),('hr_z4_max','156');")
-	# a lifter who logs in pounds: 135 lb and 30 lb, stored as their exact kilograms
-	_ = sql!(sdb, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8803,'setup lift','WeightTraining','2026-01-05T07:00:00Z',3600,0); INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8803,1,'Bench Press',3,8,61.23496995,'e2e'),(8803,2,'Dumbbell Row',3,10,13.6077711,'e2e');")
+	_ = sql!(sdb, "INSERT OR REPLACE INTO config (key,value) VALUES ${creds};")
+	# a lifter who logs in pounds: 135, 30 and 20 lb, stored as their exact kilograms
+	_ = sql!(sdb, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8803,'setup lift','WeightTraining','2026-01-05T07:00:00Z',3600,0); INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8803,1,'Bench Press',3,8,61.23496995,'e2e'),(8803,2,'Dumbbell Row',3,10,13.6077711,'e2e'),(8803,3,'Curl',3,10,9.0718474,'e2e');")
 	walked = sh!("printf 'America/Chicago\\n\\nChicago\\n' | HOME='${shome}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
-	check!("human setup asks for units after the timezone, offering what the pound weights infer", Str.contains(walked, "(metric or imperial) [imperial]: "))?
+	check!("human setup asks for units after the timezone, offering what the pound weights infer", Str.contains(walked, "metric or imperial [imperial, from your logged lifting weights]: "))?
 	check!("...and Enter stores the offered value as the setting", Str.contains(walked, "Units: imperial.") and Str.trim(sql!(sdb, "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
 	check!("...then asks for the weather place and stores the first match", Str.contains(walked, "Weather place: Chicago, Illinois, United States (41.85, -87.65). Location data based on GeoNames.") and Str.trim(sql!(sdb, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago, Illinois, United States")?
 	_ = sh!("rm -rf '${shome}'")
+	# a first run, before any set is stored: Enter must not pin metric for good
+	shome3 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	_ = sync_stride!(bin, shome3, base, ["init"])
+	_ = sql!("${shome3}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds};")
+	first = sh!("printf 'America/Chicago\\n\\n\\n' | HOME='${shome3}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
+	check!("on a first run with no set stored, Enter at the units stores nothing and says the weights will decide", Str.contains(first, "Enter follows your logged lifting weights, metric until they show which") and Str.contains(first, "Units: following your logged lifting weights") and Str.trim(sql!("${shome3}/.stride/db.sqlite", "SELECT COUNT(*) FROM config WHERE key = 'units';")) == "0")?
+	check!("...so doctor reads the default, for want of any weight", Str.trim(sh!("HOME='${shome3}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '[.data.units, .data.units_source, .data.units_default_reason] | @tsv'")) == "metric\tdefault\tno_weights")?
+	_ = sh!("rm -rf '${shome3}'")
 	shome2 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	_ = sync_stride!(bin, shome2, base, ["init"])
-	_ = sql!("${shome2}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','134'),('hr_z2_max','141'),('hr_z3_max','149'),('hr_z4_max','156');")
-	skipped = sh!("printf 'America/Chicago\\nimperial\\n\\n' | HOME='${shome2}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
-	check!("with no weight stored setup offers metric, and a typed system is stored instead", Str.contains(skipped, "(metric or imperial) [metric]: ") and Str.trim(sql!("${shome2}/.stride/db.sqlite", "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
+	_ = sql!("${shome2}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds};")
+	skipped = sh!("printf 'America/Chicago\\nImperial\\n\\n' | HOME='${shome2}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
+	check!("a system typed in any case at the units step is stored in its canonical spelling", Str.contains(skipped, "Units: imperial.") and Str.trim(sql!("${shome2}/.stride/db.sqlite", "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
 	check!("...and Enter at the place skips it, the walk carrying on", Str.contains(skipped, "No weather place set; `stride weather place <name>` sets one any time.") and Str.trim(sql!("${shome2}/.stride/db.sqlite", "SELECT COUNT(*) FROM config WHERE key LIKE 'weather_%';")) == "0" and Str.contains(skipped, "everything analyzed"))?
 	_ = sh!("rm -rf '${shome2}'")
 
@@ -1550,7 +1569,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(119)?
+	checks_ran_exactly!(128)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

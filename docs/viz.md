@@ -20,10 +20,10 @@ Distance and pace surfaces (the career distance card, the km-family pace
 spine, the table's day-detail line) and the lifts' weights render in the
 athlete's units — mi and /mi and lb under imperial — read at each load by
 the rule the CLI resolves with (`core.Units.resolve` over the
-`units_evidence` view): the `units` config when set, else the unit most
-stored lifting weights were entered in, and metric with none or on a tie.
-Storage stays SI. Rowing and swim paces keep /500m and /100m in every unit
-culture.
+`units_evidence` view): the `units` config when it reads as metric or
+imperial, else the unit the stored lifting weights show when enough of them
+agree, and metric otherwise. Storage stays SI. Rowing and swim paces keep
+/500m and /100m in every unit culture.
 
 ## The athlete HUD
 

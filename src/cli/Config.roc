@@ -106,14 +106,21 @@ Config :: [].{
 	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret. FTP is derived, never set."
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
-	# the WRITE for the same reason numeric_key is: a value nothing recognises would fall
-	# back to metric at every read, which is a setting that appears to take and then does
-	# nothing — the "stored and permanently ignored" trap #206 is about.
-	unit_values : List(Str)
-	unit_values = ["metric", "imperial"]
-
+	# the WRITE for the same reason numeric_key is: a value nothing recognises would be
+	# read as unset at every read, which is a setting that appears to take and then does
+	# nothing — the "stored and permanently ignored" trap #206 is about. Case and
+	# surrounding spaces are not part of the value (core Units.parse), and the row
+	# stores the canonical spelling.
 	is_unit_value : Str -> Bool
-	is_unit_value = |v| List.contains(unit_values, v)
+	is_unit_value = |v| unit_canonical(v) != ""
+
+	# the spelling a `units` value is stored as, "" for one that reads as neither
+	unit_canonical : Str -> Str
+	unit_canonical = |v|
+		match Units.parse(v) {
+			Known(u) => Units.name(u)
+			Unread => ""
+		}
 
 	# `strength_log_weight` is the other closed set: how the athlete enters a
 	# dumbbell's weight in the Strava app's log, per hand or as the pair's
@@ -567,13 +574,13 @@ expect Config.known_key("units") == True
 # Free, not Int or Decimal — the enum is gated by is_unit_value at the write, and
 # numeric_refusal must not also claim "units takes a number".
 expect Config.numeric_key("units") == Free
-# The write gate: exactly two values, and everything else refused. `Metric` is the
-# fallback for anything unreadable, so the refusal is what keeps a typo from silently
-# rendering metric while `config get units` echoes the typo back.
+# The write gate: two systems, case and surrounding spaces aside, and everything else
+# refused. An unreadable stored value is read as unset, so the refusal is what keeps a
+# typo from silently doing nothing while `config get units` echoes the typo back.
 expect Config.is_unit_value("metric") == True
 expect Config.is_unit_value("imperial") == True
-expect Config.is_unit_value("Imperial") == False
-expect Config.is_unit_value("miles") == False
+expect Config.is_unit_value("Imperial") == True and Config.unit_canonical(" Imperial ") == "imperial"
+expect Config.is_unit_value("miles") == False and Config.is_unit_value("imperal") == False and Config.unit_canonical("us") == ""
 expect Config.is_unit_value("") == False
 expect Config.known_key("strength_log_weight") and Config.user_settable("strength_log_weight") and Config.numeric_key("strength_log_weight") == Free
 expect Config.is_log_weight_value("per_hand") and Config.is_log_weight_value("total") and !(Config.is_log_weight_value("Total")) and !(Config.is_log_weight_value(""))

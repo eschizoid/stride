@@ -71,15 +71,16 @@ Db :: [].{
 		}
 
 	# The display unit system and what decided it, by core Units.resolve over
-	# the `units_evidence` view, the same rule and rows the window reads: a set
-	# `units` config wins, unset the stored lifting weights decide, and with
-	# neither it is Metric. An unrecognised config value reads as Metric too,
-	# since a display preference must never be the reason a command fails.
+	# the `units_evidence` view, the same rule and rows the window reads: a
+	# `units` config that reads as metric or imperial wins; absent, or stored as
+	# something that reads as neither, the stored lifting weights decide when
+	# they give real evidence; otherwise it is Metric. A display preference
+	# must never be the reason a command fails, so no value here is an error.
 	#
 	# Read once per command and threaded into the renderer, NOT consulted per row: the
 	# value cannot change mid-render, and a query per table row would be the same
 	# mistake as re-deriving a constant in a loop.
-	units_resolved! : Str => Try({ units : [Metric, Imperial], source : Units.Source }, _)
+	units_resolved! : Str => Try({ units : [Metric, Imperial], source : Units.Source, unread : Str }, _)
 	units_resolved! = |path| {
 		rows = Sql.query_many!({
 			path: Path.utf8(path),

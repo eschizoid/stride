@@ -1175,12 +1175,12 @@ Db :: [].{
 		}
 
 	# The unit system every view renders in, by core Units.resolve over the
-	# `units_evidence` view: the rule and the rows `stride` reads, so a set
-	# `units` config wins, unset the stored lifting weights decide, and with
-	# neither it is Metric. A failed read, or a database no engine has migrated
-	# to the view, lands on Metric, the storage unit - the same honest floor
-	# every loader here takes, and a display preference must never be the
-	# reason a view fails.
+	# `units_evidence` view: the rule and the rows `stride` reads, so a `units`
+	# config that reads as metric or imperial wins, else the stored lifting
+	# weights decide when they give real evidence, else it is Metric. A failed
+	# read, or a database no engine has migrated to the view, lands on Metric,
+	# the storage unit - the same honest floor every loader here takes, and a
+	# display preference must never be the reason a view fails.
 	units! : Sqlite.Db => [Metric, Imperial]
 	units! = |db|
 		match db.query!("SELECT CAST(COALESCE(config, '') AS TEXT) AS c, CAST(COALESCE(w, 0) AS REAL) AS w FROM units_evidence", []) {
@@ -2559,12 +2559,12 @@ expect {
 	p.shown == Shown({ id: 5, day: "2026-11-07", name: "s", has_sets: Bool.False }) and List.is_empty(p.newer)
 }
 expect Db.pick_last([]).shown == NoneYet
-# the window reads the shared rule: a set units config decides; unset,
-# whole-pound weights win, and whole or half kilograms lose to them only
-# when they are the larger group
-expect (Units.resolve("metric", [11.34, 22.68])).units == Metric and (Units.resolve("imperial", [10.0, 20.0])).units == Imperial
-expect (Units.resolve("", [11.3398, 22.6796, 15.9, 10.0])).units == Imperial
-expect (Units.resolve("", [10.0, 20.0, 12.5, 11.3398])).units == Metric
+# the window reads the shared rule: a set units config decides, in any case;
+# unset, three whole-pound weights and twice as many as kilogram ones decide,
+# and a single pound weight decides nothing
+expect (Units.resolve("metric", [11.34, 22.68])).units == Metric and (Units.resolve("Imperial", [10.0, 20.0])).units == Imperial
+expect (Units.resolve("", [11.3398, 22.6796, 20.4117, 10.0])).units == Imperial
+expect (Units.resolve("", [10.0, 20.0, 12.5, 11.3398])).units == Metric and (Units.resolve("", [11.3398])).units == Metric
 
 # a single coordinate makes no line. Fifty points 0.0001 degrees of latitude
 # apart, about fifteen projected metres each, keep every point in the near

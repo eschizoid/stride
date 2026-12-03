@@ -45,7 +45,9 @@
     "forecast_check",
     "weather",
     "units",
-    "units_source"
+    "units_source",
+    "units_default_reason",
+    "units_unread_config"
   ],
   "additionalKeys": false,
   "properties": {
@@ -409,7 +411,20 @@
         "inferred_from_weights",
         "default"
       ],
-      "description": "what decided `units`: the `units` config row, the stored lifting weights when it is unset (more weights on the pound grid read imperial), or neither, which reads metric. `default` is how the payload says nothing decided it."
+      "description": "what decided `units`: a `units` config row that reads as metric or imperial, the stored lifting weights when it does not, or neither, which reads metric (`units_default_reason` says why)."
+    },
+    "units_default_reason": {
+      "type": "string",
+      "enum": [
+        "",
+        "no_weights",
+        "undecided"
+      ],
+      "description": "why `units_source` is `default`: no lifting weight stored at all, or stored weights too few or too mixed to show the unit they were entered in; \"\" when the config or the weights decided"
+    },
+    "units_unread_config": {
+      "type": "string",
+      "description": "a stored `units` value that reads as neither metric nor imperial (case and surrounding spaces aside), which the rule reads as unset; \"\" when the row is absent or understood"
     }
   }
 }

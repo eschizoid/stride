@@ -518,24 +518,42 @@ Setup :: [].{
 		}
 
 	# The unit system, asked once the timezone is set and only while no `units`
-	# row is stored. The default offered is what the screens already read in,
-	# inferred from the stored lifting weights by core Units.resolve, so Enter
-	# keeps it and stores it as the setting. Anything but metric or imperial
-	# stores nothing, and the screens keep the inferred value.
+	# row reads as metric or imperial. When the stored lifting weights decide
+	# (core Units.resolve), their unit is offered and Enter stores it as the
+	# setting. When they decide nothing, as on a first run before any set is
+	# stored, Enter stores nothing, so the screens keep following the weights as
+	# they are logged, metric until they decide. Only metric or imperial,
+	# in any case, is stored.
 	units_step! : Str => Try({}, _)
 	units_step! = |path| {
 		r = Db.units_resolved!(path)?
+		later = "`stride config set units` sets them any time."
 		match r.source {
 			Config => Ok({})
-			_ => {
+			InferredFromWeights => {
 				offered = Units.name(r.units)
-				typed = ask!("Units for distances, paces, weights and weather (metric or imperial) [${offered}]: ")?
+				typed = ask!("Units for distances, paces, weights and weather, metric or imperial [${offered}, from your logged lifting weights]: ")?
 				chosen = if (typed == "") offered else typed
-				if Config.is_unit_value(chosen) {
-					Db.config_set!(path, "units", chosen)?
-					Output.human_line!("Units: ${chosen}. `stride config set units` changes them any time.")
+				match Units.parse(chosen) {
+					Known(u) => {
+						Db.config_set!(path, "units", Units.name(u))?
+						Output.human_line!("Units: ${Units.name(u)}. ${later}")
+					}
+					Unread => Output.human_line!("'${typed}' is neither metric nor imperial; screens read in ${offered}, from your logged lifting weights. ${later}")
+				}
+			}
+			Default(_) => {
+				typed = ask!("Units for distances, paces, weights and weather, metric or imperial (Enter follows your logged lifting weights, metric until they show which): ")?
+				if typed == "" {
+					Output.human_line!("Units: following your logged lifting weights, metric until they show which. ${later}")
 				} else {
-					Output.human_line!("'${typed}' is neither metric nor imperial; screens read in ${offered} until `stride config set units` sets one.")
+					match Units.parse(typed) {
+						Known(u) => {
+							Db.config_set!(path, "units", Units.name(u))?
+							Output.human_line!("Units: ${Units.name(u)}. ${later}")
+						}
+						Unread => Output.human_line!("'${typed}' is neither metric nor imperial; screens follow your logged lifting weights, metric until they show which. ${later}")
+					}
 				}
 			}
 		}
