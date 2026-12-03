@@ -164,8 +164,9 @@ Command := [
 			# left join into the name, so `weather place New York` needs no quotes
 			["weather", "place", "--pick", .. as rest] => place_args(List.prepend(rest, "--pick"))
 			["weather", "place", .. as rest] => place_args(rest)
-			# a word that is not a flag is a place's name with `place` left out
-			["weather", w, .. as rest] if !(Str.starts_with(w, "-")) => Err(DidYouMean("weather place ${Str.join_with(List.prepend(rest, w), " ")}"))
+			# a word that is not a flag, anywhere after `weather`, is a near miss,
+			# named whole by weather_hint
+			["weather", .. as rest] if List.any(rest, |w| !(Str.starts_with(w, "-"))) => Err(DidYouMean(weather_hint(rest)))
 			["weather", ..] => Err(Usage("weather [--refresh]  |  weather place <name> [--pick N]"))
 
 			## `backfill` and `basemap` are retired verbs: each answers with a pointer to
@@ -634,6 +635,26 @@ Command := [
 		reads("-h", [], "commands.json"),
 		reads("help", [], "commands.json"),
 	]
+
+	## The command a stray word after `weather` meant, which itself parses:
+	## `refresh` alone is the `--refresh` flag written without its dashes;
+	## any other words are a place's name with `place` left out, kept with a
+	## `--pick N` the place form reads, and any other flag dropped, since the
+	## place form takes no other.
+	weather_hint : List(Str) -> Str
+	weather_hint = |words| {
+		walk = hint_walk(words, { name: [], pick: [] })
+		if (walk.name == ["refresh"] and List.is_empty(walk.pick)) "weather --refresh" else Str.join_with(List.concat(List.concat(["weather", "place"], walk.name), walk.pick), " ")
+	}
+
+	hint_walk : List(Str), { name : List(Str), pick : List(Str) } -> { name : List(Str), pick : List(Str) }
+	hint_walk = |words, acc|
+		match words {
+			[] => acc
+			["--pick", n, .. as rest] if List.is_empty(acc.pick) and !(Str.starts_with(n, "-")) => hint_walk(rest, { ..acc, pick: ["--pick", n] })
+			[w, .. as rest] if Str.starts_with(w, "-") => hint_walk(rest, acc)
+			[w, .. as rest] => hint_walk(rest, { ..acc, name: List.append(acc.name, w) })
+		}
 
 	## `weather place`'s words: one `--pick N` anywhere, the rest the place's
 	## name, joined by spaces. No name, a `--pick` with no number after it, or
@@ -1367,6 +1388,27 @@ expect match Command.parse(["weather", "Chicago"]) {
 expect match Command.parse(["weather", "New", "York", "--pick", "2"]) {
 	Err(DidYouMean("weather place New York --pick 2")) => True
 	_ => False
+}
+# `refresh` without its dashes is the flag; a flag beside a name is dropped,
+# since the place form takes only `--pick`
+expect match Command.parse(["weather", "refresh"]) {
+	Err(DidYouMean("weather --refresh")) => True
+	_ => False
+}
+expect match Command.parse(["weather", "Chicago", "--refresh"]) {
+	Err(DidYouMean("weather place Chicago")) => True
+	_ => False
+}
+# every suggestion is itself a command that parses
+expect {
+	cases = [["weather", "Chicago"], ["weather", "refresh"], ["weather", "Chicago", "--refresh"], ["weather", "--refresh", "Chicago"], ["weather", "New", "York", "--pick", "2"], ["weather", "Springfield", "--pick", "2", "--refresh"], ["weather", "refresh", "--pick", "3"]]
+	List.all(
+		cases,
+		|c| match Command.parse(c) {
+			Err(DidYouMean(s)) => Command.parse(Str.split_on(s, " ")).is_ok()
+			_ => False
+		},
+	)
 }
 expect match Command.parse(["weather", "--all"]) {
 	Err(Usage(_)) => True
