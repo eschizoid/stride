@@ -1398,6 +1398,7 @@ run_weather! = || {
 	_ = age!("20000")
 	check!("a STRIDE_WEATHER_BASE naming another host is refused, nothing sent", wx!("http://weather.invalid", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "STRIDE_WEATHER_BASE names a host other than Open-Meteo or loopback, so nothing was sent") and requests!({}) == n_seam)?
 	check!("...and the place search refuses it the same way", wx!("http://weather.invalid", "weather place Chicago") == "1" and wq!(".error.code") == "weather_unreachable" and Str.contains(wq!(".error.message"), "nothing was sent"))?
+	check!("a STRIDE_WEATHER_BASE naming loopback as [::1] is honoured, the fetch failing only for want of a listener", wx!("http://[::1]:9", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "could not reach Open-Meteo") and !(Str.contains(wq!(".data.last_error"), "nothing was sent")))?
 	_ = wx!(base, "weather")
 
 	# ── a failed fetch keeps the stored forecast ──
@@ -1500,7 +1501,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(99)?
+	checks_ran_exactly!(100)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

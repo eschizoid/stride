@@ -25,7 +25,7 @@ Seam :: [].{
 	# The loopback origins a seam may name, over http, since a mock on the
 	# athlete's own machine has no certificate.
 	loopback_origins : List(Str)
-	loopback_origins = ["http://localhost", "http://127.0.0.1"]
+	loopback_origins = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
 
 	# whether a base is loopback, by the exact-host test `host_ok` states
 	loopback : Str -> Bool
@@ -124,8 +124,10 @@ expect Seam.judge("http://evil.example", real) == Refused and Seam.judge("https:
 expect Seam.base(Unset, "https://api.example.org") == "https://api.example.org" and Seam.base(Allowed("http://localhost:1"), "x") == "http://localhost:1"
 expect Seam.base(Refused, "https://api.example.org") == Seam.refused_base and Seam.loopback(Seam.refused_base)
 
-# loopback over http, by exact host
+# loopback over http, by exact host, in each of its three spellings
 expect Seam.loopback("http://localhost") and Seam.loopback("http://127.0.0.1:8799") and Seam.loopback("http://localhost/mock")
+expect Seam.loopback("http://[::1]") and Seam.loopback("http://[::1]:8781") and Seam.loopback("http://[::1]/mock")
+expect !(Seam.loopback("http://[::1]:8781@attacker.tld")) and !(Seam.loopback("http://[::1]@attacker.tld")) and !(Seam.loopback("http://[::1].attacker.tld")) and !(Seam.loopback("http://[::2]:8781"))
 expect !(Seam.loopback("https://localhost")) and !(Seam.loopback("http://localhost.attacker.tld")) and !(Seam.loopback("http://127.0.0.1.attacker.tld"))
 
 # the userinfo bypass, `host:port@realhost`, and ports that are not numbers

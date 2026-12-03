@@ -868,4 +868,5 @@ expect {
 expect Seam.judge("http://127.0.0.1:8781", Config.weather_base_allowed) == Allowed("http://127.0.0.1:8781")
 expect Seam.judge("http://evil.example", Config.weather_base_allowed) == Refused and Seam.judge("https://api.open-meteo.com.evil.example", Config.weather_base_allowed) == Refused
 expect Seam.judge("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Seam.judge("https://evil.example", Config.api_base_allowed) == Refused
+expect Config.api_base_allowed("http://[::1]:8799") and Config.weather_base_allowed("http://[::1]:8781")
 expect Str.starts_with(Seam.refused_base, "http://127.0.0.1:") and Config.api_base_allowed(Seam.refused_base)
