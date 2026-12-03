@@ -454,17 +454,21 @@ These are measured toolchain behaviors, not style opinions.
   it costs at most three more reads per id); computed tables
   (`activity_metrics`, `activity_segments`, `daily_load`) rebuild from `analyze`; judgment tables
   (`planned_sessions`, `config`, `ratings`) exist ONLY here — human input must
-  NEVER be a column on a mirror table (a re-sync would silently wipe it); UI
-  coordination tables are disposable, in two groups. `viz_directives` and
+  NEVER be a column on a mirror table (a re-sync would silently wipe it);
+  coordination tables are disposable. The window's bus: `viz_directives` and
   `viz_focus` are recreated by the window's next poll (about a second); a
   directive expires 600 s after it is written, and the focus row goes stale
   after 90 s — deleted at once when the window quits by ESC, left to age out
   when the OS closes it. `viz_capabilities`, `viz_views` and `viz_fields` are
   rewritten wholesale at every launch and only then. No analytics command
-  reads any of the five; `stride viz` relays capabilities and focus read-only,
+  reads the bus tables; `stride viz` relays capabilities and focus read-only,
   and `stride viz tick` drives the directive lifecycle headless, the same
-  writes the window makes. They are not judgment: nothing in them is human
-  input, and nothing in them survives its own freshness window.
+  writes the window makes. `sync_lock` holds the one sync running on the
+  database: the sync deletes its row when it ends, and a row whose holder
+  has not renewed it for `Strava.sync_lock_stale_secs` (a killed sync) is
+  claimed by the next sync, so deleting it by hand only lets a second sync
+  start beside a running one. None of these is judgment: nothing in them is
+  human input, and nothing in them survives its own freshness window.
 - **Session-RPE load is `hours × RPE × 10`** (1h @ RPE 10 = 100, TSS-commensurate
   by construction). Never "simplify" to Foster's raw minutes — ~6× too large,
   corrupts CTL/ATL. Strength-class sports rank the athlete's rating above HR;

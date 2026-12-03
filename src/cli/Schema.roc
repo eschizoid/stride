@@ -120,11 +120,12 @@ Schema :: [].{
 		\\)
 
 	# coordination, disposable: the one sync running on this database. A sync
-	# claims the row before its first request and deletes it when it ends;
-	# beat_at moves on every read and every second of a wait, so a sync that
-	# was killed stops moving it and its row is claimed again once beat_at is
-	# older than Strava.sync_lock_stale_secs. holder is a random token, so a
-	# sync knows its own claim from another's.
+	# claims the row before its first request and deletes it when it ends.
+	# The holder moves beat_at on its own claim before every request and every
+	# half minute of a wait (Strava.keep_claim!), so a sync that was killed
+	# stops moving it, and the row is claimed again once beat_at is older than
+	# Strava.sync_lock_stale_secs. holder is a random token, so a sync knows
+	# its own claim from another's.
 	sync_lock =
 		\\CREATE TABLE IF NOT EXISTS sync_lock (
 		\\  id         INTEGER PRIMARY KEY CHECK (id = 1),

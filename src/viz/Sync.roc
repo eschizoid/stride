@@ -35,7 +35,7 @@ Sync :: [].{
 	# why a run ended short of a clean finish: Strava's 15-minute read
 	# limit, its daily one, no Strava login, another sync holding the
 	# database, or anything else in a few plain words
-	Why : [Limit, DailyLimit, NoAuth, Busy, Other(Str)]
+	Why : [Limit, DailyLimit, NoAuth, Held(Str), Other(Str)]
 
 	# Nothing run since the window opened; a run in flight since a tick; a
 	# finished run, at a tick, with the new activities it brought; or a run
@@ -101,20 +101,37 @@ Sync :: [].{
 		else Ended(Other("sync stopped: ${plain(token)}"))
 
 	# An error envelope's code and message, as the chip says them. Another
-	# sync running on the database answers sync_running; one that held a
+	# sync running on the database answers sync_running, its message ending
+	# on the local time its hold clears by, which the chip carries; a sync
+	# that lost its hold to another answers sync_lock_lost; one that held a
 	# write past SQLite's busy wait answers a database_error naming SQLite's
-	# Busy or Locked, and both read as already syncing. A failure with no
+	# Busy or Locked. All three read as already syncing. A failure with no
 	# fixed words is said in the message's opening clause.
 	failure : Str, Str -> Why
 	failure = |code, message|
 		if (code == "not_authenticated") NoAuth
 		else if (code == "rate_limited") Limit
-		else if (code == "sync_running") Busy
-		else if (code == "database_error" and (Str.contains(message, "(Busy)") or Str.contains(message, "(Locked)") or Str.contains(message, "locked"))) Busy
+		else if (code == "sync_running") Held(clears_of(message))
+		else if (code == "sync_lock_lost") Held("")
+		else if (code == "database_error" and (Str.contains(message, "(Busy)") or Str.contains(message, "(Locked)") or Str.contains(message, "locked"))) Held("")
 		else if (code == "network_unreachable") Other("no network, try later")
 		else if (code == "missing_client_creds") Other("run stride setup in Terminal")
 		else if (code == "strava_error") Other("Strava error, try later")
 		else Other(plain(message))
+
+	# the time a sync_running message says the hold clears by: the clock
+	# time after "clears by ", without the date a later day adds, or "" when
+	# the message names none
+	clears_of : Str -> Str
+	clears_of = |message|
+		match Str.split_first(message, "clears by ") {
+			Ok({ before: _, after }) =>
+				match Str.split_first(after, " ") {
+					Ok({ before: t, after: _ }) => plain(t)
+					Err(_) => plain(after)
+				}
+			Err(_) => ""
+		}
 
 	# A message's opening clause in printable ASCII: cut at the first clause
 	# break, the dashes and arrows the atlases lack mapped to ASCII and any
@@ -179,7 +196,7 @@ Sync :: [].{
 					Limit => { text: "Strava limit, try in ~15 min", extra: "", tone: Alarm }
 					DailyLimit => { text: "Strava daily limit, try tomorrow", extra: "", tone: Alarm }
 					NoAuth => { text: "run stride auth in Terminal", extra: "", tone: Alarm }
-					Busy => { text: "already syncing", extra: "", tone: Quiet }
+					Held(clears) => { text: if (clears == "") "already syncing" else "already syncing, clears by ${clears}", extra: "", tone: Quiet }
 					Other(w) => { text: if (w == "") "sync failed" else w, extra: "", tone: Alarm }
 				}
 		}
@@ -208,7 +225,7 @@ Sync :: [].{
 					Limit => "limited"
 					DailyLimit => "daily_limited"
 					NoAuth => "not_authenticated"
-					Busy => "already_running"
+					Held(_) => "already_running"
 					Other(_) => "failed"
 				}
 		}
@@ -230,7 +247,7 @@ expect Sync.due_on_open(1000, 1000 + 3601) and !(Sync.due_on_open(1000, 1000 + 3
 
 # U, or the opening check, starts a run only when none runs and there is
 # a database; a second U while one runs does nothing
-expect Sync.starts(Idle, Bool.True, Bool.True) and Sync.starts(Synced({ at: 5, new: 0 }), Bool.True, Bool.True) and Sync.starts(Stopped({ at: 5, why: Busy }), Bool.True, Bool.True)
+expect Sync.starts(Idle, Bool.True, Bool.True) and Sync.starts(Synced({ at: 5, new: 0 }), Bool.True, Bool.True) and Sync.starts(Stopped({ at: 5, why: Held("") }), Bool.True, Bool.True)
 expect !(Sync.starts(Running({ since: 3 }), Bool.True, Bool.True)) and !(Sync.starts(Idle, Bool.False, Bool.True)) and !(Sync.starts(Idle, Bool.True, Bool.False))
 
 # every stop token the payload names, and complete
@@ -241,7 +258,7 @@ expect Sync.stop("daily_cap_reached") == Ended(DailyLimit) and Sync.stop("list_d
 # (by the engine's own guard or by SQLite's lock), the codes with fixed
 # words, and the rest by their message's first clause
 expect Sync.failure("not_authenticated", "not connected to Strava yet — run `stride setup`") == NoAuth and Sync.failure("rate_limited", "Strava rate limit reached (HTTP 429)") == Limit
-expect Sync.failure("database_error", "the database refused this operation (Busy): database is locked") == Busy and Sync.failure("sync_running", "another stride sync is running on this database - wait for it to finish") == Busy and Sync.failure("database_error", "the database refused this operation (Locked): database table is locked") == Busy
+expect Sync.failure("database_error", "the database refused this operation (Busy): database is locked") == Held("") and Sync.failure("sync_running", "another stride sync is running on this database - wait for it to finish") == Held("") and Sync.failure("database_error", "the database refused this operation (Locked): database table is locked") == Held("")
 expect Sync.failure("database_error", "the database refused this operation (Full): disk full") == Other("the database refused this operation")
 expect Sync.failure("network_unreachable", "x") == Other("no network, try later") and Sync.failure("missing_client_creds", "x") == Other("run stride setup in Terminal") and Sync.failure("strava_error", "x") == Other("Strava error, try later")
 expect Sync.failure("internal_error", "unexpected \\\"thing\\\" happened — file an issue") == Other("unexpected")
@@ -261,8 +278,8 @@ expect {
 		and Sync.envelope(ok("list_daily_cap_reached", "1", "1")) == { new: 1, changed: Bool.True, end: Ended(DailyLimit) }
 		and Sync.envelope(err("not_authenticated", "not connected")).end == Ended(NoAuth)
 		and Sync.envelope(err("rate_limited", "Strava rate limit reached")).end == Ended(Limit)
-		and Sync.envelope(err("database_error", "the database refused this operation (Busy): database is locked")).end == Ended(Busy)
-		and Sync.envelope(err("sync_running", "another stride sync is running on this database")).end == Ended(Busy)
+		and Sync.envelope(err("database_error", "the database refused this operation (Busy): database is locked")).end == Ended(Held(""))
+		and Sync.envelope(err("sync_running", "another stride sync is running on this database")).end == Ended(Held(""))
 		and Sync.envelope(err("network_unreachable", "could not reach Strava")).end == Ended(Other("no network, try later"))
 		and Sync.envelope("") == { new: 0, changed: Bool.False, end: Ended(Other("stride gave no answer")) }
 		and Sync.envelope("Segmentation fault").end == Ended(Other("stride gave no answer"))
@@ -283,7 +300,7 @@ expect {
 		and Sync.chip(Stopped({ at: 1, why: Limit }), now, now, 2) == { text: "Strava limit, try in ~15 min", extra: "", tone: Alarm }
 		and Sync.chip(Stopped({ at: 1, why: DailyLimit }), now, now, 2) == { text: "Strava daily limit, try tomorrow", extra: "", tone: Alarm }
 		and Sync.chip(Stopped({ at: 1, why: NoAuth }), now, now, 2) == { text: "run stride auth in Terminal", extra: "", tone: Alarm }
-		and Sync.chip(Stopped({ at: 1, why: Busy }), now, now, 2) == { text: "already syncing", extra: "", tone: Quiet }
+		and Sync.chip(Stopped({ at: 1, why: Held("") }), now, now, 2) == { text: "already syncing", extra: "", tone: Quiet }
 		and Sync.chip(Stopped({ at: 1, why: Other("no network, try later") }), now, now, 2) == { text: "no network, try later", extra: "", tone: Alarm }
 		and Sync.chip(Stopped({ at: 1, why: Other("") }), now, now, 2) == { text: "sync failed", extra: "", tone: Alarm }
 }
@@ -296,13 +313,22 @@ expect {
 }
 
 # a run's answer leaves the state its end names
-expect Sync.finish({ new: 2, changed: Bool.True, end: Done }, 7) == Synced({ at: 7, new: 2 }) and Sync.finish({ new: 0, changed: Bool.False, end: Ended(Busy) }, 7) == Stopped({ at: 7, why: Busy })
+expect Sync.finish({ new: 2, changed: Bool.True, end: Done }, 7) == Synced({ at: 7, new: 2 }) and Sync.finish({ new: 0, changed: Bool.False, end: Ended(Held("")) }, 7) == Stopped({ at: 7, why: Held("") })
 
 # a run with no exit status says why in words
 expect Sync.no_run(Timeout) == { new: 0, changed: Bool.True, end: Ended(Other("update timed out")) } and (Sync.no_run(HostBusy)) == { new: 0, changed: Bool.False, end: Ended(Other("busy, try again")) } and (Sync.no_run(NotFound)).end == Ended(Other("stride is not installed")) and (Sync.no_run(Refused)).end == Ended(Other("could not start stride"))
 
 # the focus row's words are the bus vocabulary, one per state
 expect {
-	states = [Idle, Running({ since: 1 }), Synced({ at: 1, new: 4 }), Stopped({ at: 1, why: Limit }), Stopped({ at: 1, why: DailyLimit }), Stopped({ at: 1, why: NoAuth }), Stopped({ at: 1, why: Busy }), Stopped({ at: 1, why: Other("x") })]
+	states = [Idle, Running({ since: 1 }), Synced({ at: 1, new: 4 }), Stopped({ at: 1, why: Limit }), Stopped({ at: 1, why: DailyLimit }), Stopped({ at: 1, why: NoAuth }), Stopped({ at: 1, why: Held("") }), Stopped({ at: 1, why: Other("x") })]
 	List.map(states, Sync.focus_state) == Bus.sync_states and List.map(states, Sync.focus_new) == [0, 0, 4, 0, 0, 0, 0, 0]
 }
+
+# a sync holding the database is said with the time its hold clears by,
+# its date dropped on a later day, and a lost hold reads as already
+# syncing too
+expect Sync.failure("sync_running", "a sync started at 14:02 is still running, or stopped without finishing; it clears by 14:15") == Held("14:15")
+	and Sync.clears_of("a sync started at 23:58 is still running, or stopped without finishing; it clears by 00:10 on 2026-12-04") == "00:10"
+	and Sync.clears_of("another sync is running") == ""
+	and Sync.failure("sync_lock_lost", "this sync went quiet") == Held("")
+	and Sync.chip(Stopped({ at: 1, why: Held("14:15") }), 0, 0, 2) == { text: "already syncing, clears by 14:15", extra: "", tone: Quiet }

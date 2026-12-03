@@ -385,7 +385,10 @@ run_command! = |cmd|
 		}
 		# another sync holds this database (Strava.one_sync!): nothing was asked
 		# of Strava, and the running one carries on
-		Err(SyncRunning) => Output.err_out!("sync_running", "another stride sync is running on this database - wait for it to finish, then run sync again if anything is still owed")
+		Err(SyncRunning(why)) => Output.err_out!("sync_running", why)
+		# this sync went quiet past the staleness bound and another took the
+		# database over; it stopped before its next request (Strava.keep_claim!)
+		Err(LostSyncLock) => Output.err_out!("sync_lock_lost", "this sync went quiet for more than ten minutes and another sync took the database over, so it stopped before its next request; everything it fetched is stored")
 		Err(SqliteErr(code, msg)) =>
 			Output.err_out!("database_error", "the database refused this operation (${Str.inspect(code)}): ${msg}")
 		# Strava ANSWERED, with a status the caller must distinguish: an expired

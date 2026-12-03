@@ -314,7 +314,7 @@ Strava :: [].{
 		waits = !(Output.json_mode!({}))
 		one_sync!(
 			path,
-			|{}| interruptible!(
+			|claim| interruptible!(
 				waits,
 				"stride sync",
 				|{}|
@@ -324,7 +324,7 @@ Strava :: [].{
 
 						Err(other) => Err(other)
 						Ok(token) => {
-							r = sync_run!(path, token, { all, relist: True }, settle!, waits)?
+							r = sync_run!(path, token, claim, { all, relist: True }, settle!, waits)?
 							# the forecast after the Strava work, one request on the 3-hour rule;
 							# its outcome is narrated and reported, and never decides the exit
 							weather = OpenMeteo.sync_step!(path)?
@@ -346,10 +346,12 @@ Strava :: [].{
 	# SQLite statement, so two syncs starting together cannot both win it.
 	#
 	# A killed sync cannot delete its row, and a process id is not something
-	# this platform reports, so liveness is a heartbeat: beat_at moves on every
-	# read and every half minute of a wait, and a row whose beat is older than
+	# this platform reports, so liveness is a heartbeat: the holder moves
+	# beat_at on its own claim before every request and every half minute of
+	# a wait (keep_claim!), and a row whose beat is older than
 	# sync_lock_stale_secs is claimed again. A live sync goes that long without
-	# a beat only inside one request or one analyze, each far shorter.
+	# a beat only inside one request or one analyze, each far shorter; one
+	# that does and finds its claim taken stops before its next request.
 	sync_lock_stale_secs : I64
 	sync_lock_stale_secs = 600
 
@@ -382,14 +384,34 @@ Strava :: [].{
 		Ok(List.contains(rows, holder))
 	}
 
-	# the running sync's heartbeat. A beat that fails is not the sync's
-	# failure: the next read or wait beats again, and a missed one only
-	# brings the staleness bound nearer
-	beat_sync! : Str => {}
-	beat_sync! = |path| {
-		_ = Sql.execute!({ path: Path.utf8(path), query: "UPDATE sync_lock SET beat_at = :now", bindings: [{ name: ":now", value: Integer(Db.now_secs!({})) }] })
-		{}
-	}
+	# The running sync's heartbeat, on its own claim only: it moves beat_at
+	# on the row this sync claimed, then reads whether that row is still this
+	# sync's. A sync that went quiet past the staleness bound may find its
+	# claim taken over by another; it stops with LostSyncLock before its next
+	# request, so two syncs never read Strava at once. The claim "" is a
+	# fetch outside any sync (setup's activity list), which holds nothing and
+	# has nothing to keep.
+	keep_claim! : Str, Str => Try({}, _)
+	keep_claim! = |path, claim|
+		if claim == "" {
+			Ok({})
+		} else {
+			bind = [{ name: ":h", value: String(claim) }]
+			Sql.execute!({ path: Path.utf8(path), query: "UPDATE sync_lock SET beat_at = :now WHERE holder = :h", bindings: List.append(bind, { name: ":now", value: Integer(Db.now_secs!({})) }) })?
+			held = Sql.query!({ path: Path.utf8(path), query: "SELECT COUNT(*) AS n FROM sync_lock WHERE holder = :h", bindings: bind, row: Sql.i64("n") })?
+			if (claim_kept(claim, held)) Ok({}) else Err(LostSyncLock)
+		}
+
+	# whether a sync still holds its claim: one outside any sync always
+	# does, and one inside a sync while its row still names it
+	claim_kept : Str, I64 -> Bool
+	claim_kept = |claim, rows| claim == "" or rows > 0
+
+	# what a sync that finds the database held says: when the holder
+	# started, and the time its hold clears by if it has stopped without
+	# finishing, both local
+	running_message : Str, Str -> Str
+	running_message = |started, clears| "a sync started at ${started} is still running, or stopped without finishing; it clears by ${clears}"
 
 	release_sync! : Str, Str => {}
 	release_sync! = |path, holder| {
@@ -402,14 +424,14 @@ Strava :: [].{
 	# interrupt keeps SQLite answering Interrupt until it is acknowledged, so
 	# an interrupted run is acknowledged before the release; the caller still
 	# sees the interrupt in the result.
-	one_sync! : Str, ({} => Try(a, _)) => Try(a, _)
+	one_sync! : Str, (Str => Try(a, _)) => Try(a, _)
 	one_sync! = |path, run!| {
 		holder = match Random.seed_u64!() {
 			Ok(n) => U64.to_str(n)
 			Err(_) => I64.to_str(Db.now_millis!({}))
 		}
 		if claim_sync!(path, holder)? {
-			res = run!({})
+			res = run!(holder)
 			_ = match res {
 				Err(Interrupted) => Signal.poll!()
 				Err(SqliteErr(Interrupt, _)) => Signal.poll!()
@@ -418,7 +440,16 @@ Strava :: [].{
 			release_sync!(path, holder)
 			res
 		} else {
-			Err(SyncRunning)
+			# the holder's start, and when its hold clears if it has stopped:
+			# the staleness bound past its last beat
+			held = Sql.query_many!({ path: Path.utf8(path), query: "SELECT started_at AS s, beat_at AS b FROM sync_lock WHERE id = 1", bindings: [], rows: |cols| |stmt| Ok({ s: Sql.i64("s")(cols)(stmt)?, b: Sql.i64("b")(cols)(stmt)? }) })?
+			now = Db.now_secs!({})
+			offset = Db.time_mode_offset(Db.resolve_time_mode!(path))
+			at = |t| Render.local_time(t, offset, now)
+			match List.first(held) {
+				Ok(h) => Err(SyncRunning(running_message(at(h.s), at(h.b + sync_lock_stale_secs))))
+				Err(_) => Err(SyncRunning(running_message(at(now), at(now + sync_lock_stale_secs))))
+			}
 		}
 	}
 
@@ -477,17 +508,17 @@ Strava :: [].{
 	# between rounds; a `--json` run does one round and names the time the next window
 	# opens. `relist: False` skips the list, for setup's sync step, whose own
 	# activities step listed them.
-	sync_run! : Str, Str, { all : Bool, relist : Bool }, (Str => Try(Settled, _)), Bool => Try(SyncResult, _)
-	sync_run! = |path, token, how, settle!, waits| sync_from!(path, token, how, settle!, waits, False)
+	sync_run! : Str, Str, Str, { all : Bool, relist : Bool }, (Str => Try(Settled, _)), Bool => Try(SyncResult, _)
+	sync_run! = |path, token, claim, how, settle!, waits| sync_from!(path, token, claim, how, settle!, waits, False)
 
 	# `after_wait` is whether this run just waited for a period to open: a run
 	# that waited and still finds it spent ends, naming the situation, rather than
 	# waiting again (Drain.after_round)
-	sync_from! : Str, Str, { all : Bool, relist : Bool }, (Str => Try(Settled, _)), Bool, Bool => Try(SyncResult, _)
-	sync_from! = |path, token, how, settle!, waits, after_wait| {
+	sync_from! : Str, Str, Str, { all : Bool, relist : Bool }, (Str => Try(Settled, _)), Bool, Bool => Try(SyncResult, _)
+	sync_from! = |path, token, claim, how, settle!, waits, after_wait| {
 		listed =
 			if how.relist {
-				list_phase!(path, token, how.all, waits)?
+				list_phase!(path, token, claim, how.all, waits)?
 			} else {
 				match day_spent!(path)? {
 					Spent(spent) => DaySpent(spent)
@@ -504,8 +535,8 @@ Strava :: [].{
 				ended = Db.now_secs!({})
 				match Drain.after_round({ stop: FromDrain(DailyCapReached), owed: owed_known!(path)?, progressed: False, after_wait, waits }) {
 					Wait => {
-						wait_for_window!(path, spent)?
-						sync_from!(path, token, how, settle!, waits, True)
+						wait_for_window!(path, claim, spent)?
+						sync_from!(path, token, claim, how, settle!, waits, True)
 					}
 					Finish => {
 						settled = settle!(path)?
@@ -532,7 +563,7 @@ Strava :: [].{
 				} else {
 					{}
 				}
-				done = rounds!(path, token, how.all, settle!, waits, { after_wait, tally: no_tally, seen: no_seen })?
+				done = rounds!(path, token, claim, how.all, settle!, waits, { after_wait, tally: no_tally, seen: no_seen })?
 				finish!(path, { stop: FromDrain(done.stop), counts: l.counts, pruned: l.pruned, tally: done.tally, settled: done.settled, owed_anyway: False, ended: done.ended, requested: True, again: done.again })
 			}
 		}
@@ -542,8 +573,8 @@ Strava :: [].{
 	# every page, then the prune of what Strava no longer lists and the watermark.
 	ListPhase : [DaySpent(Drain.Reads), Refused({ counts : ListCounts, stop : Drain.SyncStop, requested : Bool, again : Bool }), Listed({ counts : ListCounts, pruned : U64 })]
 
-	list_phase! : Str, Str, Bool, Bool => Try(ListPhase, _)
-	list_phase! = |path, token, all, waits| {
+	list_phase! : Str, Str, Str, Bool, Bool => Try(ListPhase, _)
+	list_phase! = |path, token, claim, all, waits| {
 		started = Db.now_secs!({})
 		# Incremental with a rolling 30-day overlap so recent edits on Strava
 		# self-heal. `--all` is the full re-pull when one is wanted.
@@ -591,7 +622,7 @@ Strava :: [].{
 		match day_spent!(path)? {
 			Spent(spent) => Ok(DaySpent(spent))
 			Open => {
-				listed = list_all!(path, token, after_param, started, waits, { relisted: 0, new_n: 0, updated_n: 0, refused: Open, page: 1, requested: False }, False)?
+				listed = list_all!(path, token, claim, after_param, started, waits, { relisted: 0, new_n: 0, updated_n: 0, refused: Open, page: 1, requested: False }, False)?
 				counts = { relisted: listed.relisted, new_n: listed.new_n, updated_n: listed.updated_n }
 				match listed.stop {
 					# A refused list stops the run HERE, before pruning and before the drain
@@ -668,18 +699,18 @@ Strava :: [].{
 	# the stop, and the counts, of the one before it. The wait is timed from the
 	# counts that stop was decided on, so neither the analyze after the round nor
 	# a period turning while its last read was in flight moves it.
-	rounds! : Str, Str, Bool, (Str => Try(Settled, _)), Bool, { after_wait : Bool, tally : Tally, seen : Seen } => Try({ stop : Drain.StopReason, tally : Tally, settled : Settled, ended : I64, again : Bool }, _)
-	rounds! = |path, token, all, settle!, waits, r| {
+	rounds! : Str, Str, Str, Bool, (Str => Try(Settled, _)), Bool, { after_wait : Bool, tally : Tally, seen : Seen } => Try({ stop : Drain.StopReason, tally : Tally, settled : Settled, ended : I64, again : Bool }, _)
+	rounds! = |path, token, claim, all, settle!, waits, r| {
 		t = r.tally
-		pull = drain_missing!(path, token, Streams, all, (t.streams + t.streams_skipped).to_u64_wrap(), r.seen.streams)?
+		pull = drain_missing!(path, token, claim, Streams, all, (t.streams + t.streams_skipped).to_u64_wrap(), r.seen.streams)?
 		notes =
 			match pull.stopped {
-				Complete => drain_missing!(path, token, Notes, all, (t.notes + t.notes_skipped).to_u64_wrap(), r.seen.notes)?
+				Complete => drain_missing!(path, token, claim, Notes, all, (t.notes + t.notes_skipped).to_u64_wrap(), r.seen.notes)?
 				_ => { stored: 0, skipped: 0, stopped: pull.stopped, asked: [], reads: pull.reads }
 			}
 		routes =
 			match notes.stopped {
-				Complete => drain_missing!(path, token, Routes, all, (t.routes + t.routes_skipped).to_u64_wrap(), r.seen.routes)?
+				Complete => drain_missing!(path, token, claim, Routes, all, (t.routes + t.routes_skipped).to_u64_wrap(), r.seen.routes)?
 				_ => { stored: 0, skipped: 0, stopped: notes.stopped, asked: [], reads: notes.reads }
 			}
 		ended = Db.now_secs!({})
@@ -704,8 +735,8 @@ Strava :: [].{
 			# refusing its first read
 			Finish => Ok({ stop: routes.stopped, tally, settled, ended, again: waits and r.after_wait and !progressed and routes.stopped != Complete })
 			Wait => {
-				wait_for_window!(path, routes.reads)?
-				rounds!(path, token, all, settle!, waits, { after_wait: True, tally, seen })
+				wait_for_window!(path, claim, routes.reads)?
+				rounds!(path, token, claim, all, settle!, waits, { after_wait: True, tally, seen })
 			}
 		}
 	}
@@ -733,28 +764,28 @@ Strava :: [].{
 	# decided on; the wait is for whichever period they spent, timed from the
 	# periods they were counted in (Drain.reopens_at), and a spent day says so
 	# on the line, its wait being hours rather than minutes.
-	wait_for_window! : Str, Drain.Reads => Try({}, _)
-	wait_for_window! = |path, spent| {
+	wait_for_window! : Str, Str, Drain.Reads => Try({}, _)
+	wait_for_window! = |path, claim, spent| {
 		p = periods!({})
 		lim = read_limits!(path)?
 		until = Drain.reopens_at(spent, lim, p)
 		daily = Drain.may_read(spent, lim) == DayFull
 		at = Render.local_time(until, Db.time_mode_offset(Db.resolve_time_mode!(path)), Db.now_secs!({}))
-		wait_ticks!(path, daily, until, at, 0)?
+		wait_ticks!(path, claim, daily, until, at, 0)?
 		Output.step_done!(if (daily) "daily allowance" else "waiting for Strava", if (daily) "returned ${at}; next batch started" else "next batch started at ${at}")
 	}
 
-	wait_ticks! : Str, Bool, I64, Str, U64 => Try({}, _)
-	wait_ticks! = |path, daily, until, at, tick| {
+	wait_ticks! : Str, Str, Bool, I64, Str, U64 => Try({}, _)
+	wait_ticks! = |path, claim, daily, until, at, tick| {
 		left_ms = until * 1000 - Db.now_millis!({})
 		if left_ms <= 0 {
 			Ok({})
 		} else {
 			# half a minute of the wait is a beat of the running sync's claim
-			_ = if (tick % 30 == 0) beat_sync!(path) else {}
+			_ = if (tick % 30 == 0) keep_claim!(path, claim)? else {}
 			Output.wait_frame!({ daily, tick, at, left: (left_ms + 999) // 1000 })?
 			Sleep.millis!((left_ms.min(1000)).to_u64_wrap())?
-			wait_ticks!(path, daily, until, at, tick + 1)
+			wait_ticks!(path, claim, daily, until, at, tick + 1)
 		}
 	}
 
@@ -763,9 +794,9 @@ Strava :: [].{
 	# period and asks for the refused page again; the pages already listed are
 	# kept, so nothing is listed twice. `again` on a refusal: the run waited, and
 	# the period it waited for refused the list before a page landed.
-	list_all! : Str, Str, Str, I64, Bool, PageAcc, Bool => Try({ relisted : U64, new_n : U64, updated_n : U64, requested : Bool, again : Bool, stop : [Listed, Refused(Drain.SyncStop)] }, _)
-	list_all! = |path, token, after_param, stamp, waits, acc, after_wait| {
-		got = fetch_pages!(path, token, after_param, stamp, acc)?
+	list_all! : Str, Str, Str, Str, I64, Bool, PageAcc, Bool => Try({ relisted : U64, new_n : U64, updated_n : U64, requested : Bool, again : Bool, stop : [Listed, Refused(Drain.SyncStop)] }, _)
+	list_all! = |path, token, claim, after_param, stamp, waits, acc, after_wait| {
+		got = fetch_pages!(path, token, claim, after_param, stamp, acc)?
 		result = Render.list_result({ checked: got.relisted, new: got.new_n, updated: got.updated_n })
 		progressed = got.relisted > acc.relisted
 		out = |stop| { relisted: got.relisted, new_n: got.new_n, updated_n: got.updated_n, requested: got.requested, again: after_wait and !progressed, stop }
@@ -783,8 +814,8 @@ Strava :: [].{
 				match Drain.after_round({ stop, owed: owed_known!(path)?, progressed, after_wait, waits }) {
 					Finish => Ok(out(Refused(stop)))
 					Wait => {
-						wait_for_window!(path, spent)?
-						list_all!(path, token, after_param, stamp, waits, { ..got, refused: Open }, True)
+						wait_for_window!(path, claim, spent)?
+						list_all!(path, token, claim, after_param, stamp, waits, { ..got, refused: Open }, True)
 					}
 				}
 			}
@@ -902,8 +933,8 @@ Strava :: [].{
 	# `base` is how many of this kind earlier rounds of the run already retired, so
 	# the bar counts the whole run rather than restarting each window; `asked` is
 	# the ids earlier rounds already asked for, which this drain leaves out.
-	drain_missing! : Str, Str, DrainKind, Bool, U64, List(I64) => Try(DrainOutcome, _)
-	drain_missing! = |path, token, kind, all, base, asked| {
+	drain_missing! : Str, Str, Str, DrainKind, Bool, U64, List(I64) => Try(DrainOutcome, _)
+	drain_missing! = |path, token, claim, kind, all, base, asked| {
 		ids = List.keep_if(queue_ids!(path, kind, all)?, |id| !(List.contains(asked, id)))
 		total = base + List.len(ids)
 		# an immediate frame BEFORE the first request: narrating only after a response
@@ -915,7 +946,7 @@ Strava :: [].{
 		}
 		# the counts carried in from the database, each stamped with its period
 		reads = load_reads!(path)?
-		match drain_queue!(path, token, kind, ids, { reads, periods: periods!({}), stored: 0, skipped: 0, asked: [], total, opened: List.len(ids) > 0, refreshes: 0 }) {
+		match drain_queue!(path, token, claim, kind, ids, { reads, periods: periods!({}), stored: 0, skipped: 0, asked: [], total, opened: List.len(ids) > 0, refreshes: 0 }) {
 			Ok(o) => Ok(o)
 			# an interrupt is not a failure to report: the caller says what it means
 			Err(Interrupted) => Err(Interrupted)
@@ -1427,8 +1458,6 @@ Strava :: [].{
 	# new period the old one's total.
 	save_reads! : Str, Drain.Reads => Try({}, _)
 	save_reads! = |path, r| {
-		# every read is a beat of the running sync's claim
-		beat_sync!(path)
 		row = |key, n| { key, value: I64.to_str(n) }
 		rows = [
 			row("strava_reads_day", r.day),
@@ -1615,8 +1644,8 @@ Strava :: [].{
 	# Routes fetch the GPS coordinates and their times (#700).
 	DrainKind : [Streams, Notes, Routes]
 
-	drain_queue! : Str, Str, DrainKind, List(I64), DrainState => Try(DrainOutcome, _)
-	drain_queue! = |path, token, kind, ids, st_in| {
+	drain_queue! : Str, Str, Str, DrainKind, List(I64), DrainState => Try(DrainOutcome, _)
+	drain_queue! = |path, token, claim, kind, ids, st_in| {
 		# RE-READ each iteration, not captured once: a drain can outlive UTC midnight
 		# or cross a mark, and the counts belong to the periods they were spent in
 		st = { ..st_in, reads: Drain.roll_reads(st_in.reads, Db.now_secs!({}), st_in.periods) }
@@ -1640,6 +1669,8 @@ Strava :: [].{
 								Notes => "/api/v3/activities/${I64.to_str(id)}"
 								Routes => "/api/v3/activities/${I64.to_str(id)}/streams?keys=latlng,time&key_by_type=true"
 							}
+						# the claim kept, or this sync stops before asking Strava
+						keep_claim!(path, claim)?
 						# CHARGED before the request: a transport failure counts a read
 						# Strava never saw, the direction a limit tolerates
 						_ = save_reads!(path, Drain.charge(st.reads, Unreported))?
@@ -1672,7 +1703,7 @@ Strava :: [].{
 									} else {
 										bar_done!(st)
 										Output.say!("  access token expired — refreshed, continuing...")?
-										drain_queue!(path, fresh, kind, ids, { ..st, reads: spent, refreshes: st.refreshes + 1 })
+										drain_queue!(path, fresh, claim, kind, ids, { ..st, reads: spent, refreshes: st.refreshes + 1 })
 									}
 								}
 							}
@@ -1728,7 +1759,7 @@ Strava :: [].{
 									WindowFull => ended!(BudgetReached, next)
 									# the DAILY allowance, which ends the run until midnight UTC
 									DayFull => ended!(DailyCapReached, next)
-									Continue => drain_queue!(path, token, kind, rest, next)
+									Continue => drain_queue!(path, token, claim, kind, rest, next)
 								}
 							}
 						}
@@ -1752,8 +1783,8 @@ Strava :: [].{
 	# accumulator, and the caller reports a successful partial run. Propagating
 	# instead would make one upstream condition behave two ways in one invocation —
 	# exit 1 on the list, a success envelope on a stream.
-	fetch_pages! : Str, Str, Str, I64, PageAcc => Try(PageAcc, _)
-	fetch_pages! = |path, token, after_param, stamp, acc| {
+	fetch_pages! : Str, Str, Str, Str, I64, PageAcc => Try(PageAcc, _)
+	fetch_pages! = |path, token, claim, after_param, stamp, acc| {
 		page = acc.page
 		reads = load_reads!(path)?
 		match Drain.may_read(reads, read_limits!(path)?) {
@@ -1761,6 +1792,8 @@ Strava :: [].{
 				route = "/api/v3/athlete/activities?per_page=${(per_page).to_str()}&page=${(page).to_str()}${after_param}"
 				# BEFORE the request, so a stalled request shows a frame rather than nothing
 				Output.spin!("activity list", page)?
+				# the claim kept, or this sync stops before asking Strava
+				keep_claim!(path, claim)?
 				# COUNTED, because Strava counts it: the list and the streams draw on the
 				# same limits, and charged BEFORE the request like every read
 				_ = save_reads!(path, Drain.charge(reads, Unreported))?
@@ -1788,7 +1821,7 @@ Strava :: [].{
 					if (got < per_page)
 						Ok(next)
 					else
-						fetch_pages!(path, token, after_param, stamp, next)
+						fetch_pages!(path, token, claim, after_param, stamp, next)
 				}
 			}
 			_ => Ok({ ..acc, refused: RefusedOn(reads) })
@@ -2045,3 +2078,11 @@ Strava :: [].{
 # a claim is taken over only from a sync whose last beat is older than
 # the staleness bound
 expect Strava.stale_before(10_000) == 10_000 - Strava.sync_lock_stale_secs and Strava.sync_lock_stale_secs == 600
+
+# a fetch outside any sync keeps no claim and needs none; a sync keeps its
+# claim while its row names it, and loses it once another holds the row
+expect Strava.claim_kept("", 0) and Strava.claim_kept("7", 1) and !(Strava.claim_kept("7", 0))
+
+# a sync that finds the database held says when the holder started and
+# when its hold clears
+expect Strava.running_message("14:02", "14:15") == "a sync started at 14:02 is still running, or stopped without finishing; it clears by 14:15"

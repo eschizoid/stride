@@ -75,6 +75,7 @@
             "session_not_found",
             "stdin_closed",
             "strava_error",
+            "sync_lock_lost",
             "sync_running",
             "test_implausible",
             "test_needs_distance",

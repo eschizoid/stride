@@ -2300,11 +2300,24 @@ run_pace! = || {
 	# a claim with a recent beat holds; one whose beat is past the staleness
 	# bound, a sync that was killed, does not
 	_ = sql!("${pair}/.stride/db.sqlite", "INSERT INTO sync_lock (id, holder, started_at, beat_at) VALUES (1, 'another', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER));")
-	held = Str.trim(sh!("HOME='${pair}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json 2>/dev/null | jq -r '.error.code'"))
-	check!("a sync whose claim beat just now holds the database: sync_running", held == "sync_running" and Str.trim(sql!("${pair}/.stride/db.sqlite", "SELECT holder FROM sync_lock;")) == "another")?
+	held = Str.trim(sh!("HOME='${pair}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json 2>/dev/null | jq -r '.error.code + \"|\" + .error.message'"))
+	check!("a sync whose claim beat just now holds the database: sync_running, naming when the holder started and when its hold clears (${held})", Str.starts_with(held, "sync_running|a sync started at ") and Str.contains(held, " is still running, or stopped without finishing; it clears by ") and Str.trim(sql!("${pair}/.stride/db.sqlite", "SELECT holder FROM sync_lock;")) == "another")?
 	_ = sql!("${pair}/.stride/db.sqlite", "UPDATE sync_lock SET beat_at = CAST(strftime('%s', 'now') AS INTEGER) - 700;")
 	stale_rc = exit_status!("HOME='${pair}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json >'${pair}/stale.json' 2>/dev/null")
 	check!("...and one whose beat is older than the staleness bound does not block (exit ${stale_rc})", stale_rc == "0" and Str.trim(sh!("jq -r '.data.stopped' '${pair}/stale.json'")) == "complete" and Str.trim(sql!("${pair}/.stride/db.sqlite", "SELECT COUNT(*) FROM sync_lock;")) == "0")?
+	# a sync whose claim another took over while it ran (as one that went
+	# quiet past the staleness bound would find) stops before its next
+	# request: the slow mock holds its first read 1.1 seconds, the claim is
+	# taken in that time, and the sync ends there with sync_lock_lost, having
+	# made that one read, leaving the new holder's row as it found it
+	lost = Str.trim(sh!("mktemp -d"))
+	_ = sh!("HOME='${lost}' '${bin}' init >/dev/null 2>&1")
+	_ = sql!("${lost}/.stride/db.sqlite", token_rows)
+	_ = sh!("(HOME='${lost}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json >'${lost}/out.json' 2>/dev/null; echo $? >'${lost}/rc') & sleep 0.5; sqlite3 -cmd '.timeout 5000' '${lost}/.stride/db.sqlite' \"UPDATE sync_lock SET holder = 'usurper', beat_at = CAST(strftime('%s', 'now') AS INTEGER);\"; wait")
+	lost_answer = Str.trim(sh!("printf '%s:' \"$(cat '${lost}/rc')\"; jq -r '.error.code // .data.stopped' '${lost}/out.json' 2>/dev/null"))
+	check!("a sync whose claim was taken over stops before its next request: sync_lock_lost at exit 1 (${lost_answer})", lost_answer == "1:sync_lock_lost")?
+	check!("...having made only the read it was on, and leaving the new holder's row", reads!(lost) == "1" and Str.trim(sql!("${lost}/.stride/db.sqlite", "SELECT holder FROM sync_lock;")) == "usurper")?
+	_ = sh!("rm -rf '${lost}'")
 	_ = sh!("rm -rf '${lone}' '${pair}'")
 
 	# ── a 429 whose header reports the day spent waits for the day: a mock
@@ -2462,7 +2475,7 @@ run_pace! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(72)?
+	checks_ran_exactly!(74)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 

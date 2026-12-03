@@ -634,7 +634,7 @@ button. Each state is a dot and plain words:
 | Strava's 15-minute limit (`rate_limited`, `budget_reached`, `list_rate_limited`, or the `rate_limited` error) | coral `Strava limit, try in ~15 min` |
 | Strava's daily limit (`daily_cap_reached`, `list_daily_cap_reached`) | coral `Strava daily limit, try tomorrow` |
 | no Strava login (`not_authenticated`) | coral `run stride auth in Terminal`, naming `stride auth` |
-| another sync holding the database (`sync_running`, or a `database_error` naming a busy or locked database) | grey `already syncing` |
+| another sync holding the database (`sync_running`, `sync_lock_lost`, or a `database_error` naming a busy or locked database) | grey `already syncing`, and `already syncing, clears by 14:15` when the engine names the time the hold clears by |
 | the 30-minute deadline passed (the host killed the run) | coral `update timed out`; the views reload anyway, since the run may have stored activities first |
 | the host already running as many programs as it allows | coral `busy, try again` |
 | anything else | coral, the error message's opening clause in plain ASCII (`no network, try later` for `network_unreachable`) |

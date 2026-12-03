@@ -3377,7 +3377,8 @@ expect {
 		{ s: Stopped({ at: 0, why: Limit }), last: now },
 		{ s: Stopped({ at: 0, why: DailyLimit }), last: now },
 		{ s: Stopped({ at: 0, why: NoAuth }), last: now },
-		{ s: Stopped({ at: 0, why: Busy }), last: now },
+		{ s: Stopped({ at: 0, why: Held("") }), last: now },
+		{ s: Stopped({ at: 0, why: Held("14:15") }), last: now },
 		{ s: Stopped({ at: 0, why: Other("no network, try later") }), last: now },
 		{ s: Stopped({ at: 0, why: Other("update timed out") }), last: now },
 	]
