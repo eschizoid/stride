@@ -2599,7 +2599,9 @@ update! = |model0, program_input, io| {
 		# crosshair, table scroll); the other views leave it parked. It counts
 		# days back from the series' latest day, the last ANALYZED day and not
 		# necessarily today (0 = that column, -1 = off); LEFT walks older,
-		# RIGHT newer, and the board clamps to its window. On the board RIGHT
+		# RIGHT newer, and the board clamps to its window. On the table a wheel
+		# notch or an up/down arrow walks it too, a row at a time as the lifts
+		# list scrolls (Scroll.notch): up older, down newer. On the board RIGHT
 		# walks on from the latest measured day into the projected days it
 		# draws (Board.step); the table holds measured days only, so there
 		# RIGHT from the latest turns the cursor off
@@ -2608,8 +2610,9 @@ update! = |model0, program_input, io| {
 			else {
 				here = { back: model.cursor, ahead: if (view == 0) model.cursor_ahead else 0 }
 				projected = if (view == 0) List.len(Board.shown_proj(model)) else 0
-				if (d.key_pressed(KeyLeft)) Board.step(here, Older, projected)
-				else if (d.key_pressed(KeyRight)) Board.step(here, Newer, projected)
+				rows = if (view == 3) (Scroll.table_rows(Scroll.notch((Mouse.wheel_delta(d.mouse)).y), d.key_pressed(KeyUp), d.key_pressed(KeyDown))) else 0
+				if (d.key_pressed(KeyLeft) or rows < 0) Board.step(here, Older, projected)
+				else if (d.key_pressed(KeyRight) or rows > 0) Board.step(here, Newer, projected)
 				else { back: model.cursor, ahead: model.cursor_ahead }
 			}
 		cursor = walked.back

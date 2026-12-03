@@ -2535,6 +2535,41 @@ expect List.all(
 	},
 )
 
+# The data table's numbers line up: in both faces at every size, every
+# fitness, fatigue, form and load cell and its header end at their
+# column's right edge, so the digits and decimal points stack. Its page
+# fills the height down to the hint row: no older row would fit under the
+# rows it shows.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.table_models,
+			|e| {
+				m = e.model
+				placed = Table.scene(m, measure)
+				aligned = List.all(
+					[1, 2, 3, 4],
+					|j| {
+						left = ((List.get(Table.col_x, j)) ?? 0.0) - 1.0
+						right = left + 1.0 + Table.num_w
+						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
+						shown = left + 1.0 < Table.table_edge(m.win.w, m.detail_day) - 60.0
+						(!(shown) or !(List.is_empty(cells))) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6)
+					},
+				)
+				page = Table.page_for(m, m.cursor)
+				used = List.fold(page.rows, 0.0, |a, r| a + r.h)
+				older = match List.first(page.rows) {
+					Ok(r) if r.i > 0 => Table.row_h_at(m.day_notes, (List.get(m.days, r.i - 1)) ?? "", m.win.w)
+					_ => 0.0
+				}
+				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
+				aligned and fills and (Table.rows_avail(m.win.h) - (m.win.h - Table.rows_top - 48.0)).abs() < 0.01
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"

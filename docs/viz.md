@@ -117,8 +117,10 @@ tallest bar.
 
 One nav pill, `plan`, holds three day-by-day modes, picked by chips at the
 left of the header: `week` (the plan view below, the default), `log` (the
-data table, with as many rows as the window height holds) and `year` (the
-heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
+data table, its rows filling the height down to the hint row by their own
+heights, its fitness, fatigue, form and load right-aligned so the digits
+line up, walked a day at a time by the left and right arrows, the up and
+down arrows or a wheel notch) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
 log, 5 for year - so a directive for any of them lands on this tab in that
 mode, and a capture is named for its mode (`plan.png`, `data-table.png`,
 `heat.png`). Clicking the pill from another view opens `week`; clicking it
