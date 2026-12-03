@@ -1482,6 +1482,14 @@ run_weather! = || {
 	check!("a sync whose forecast cannot be stored reports the request it sent", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "true\tfalse\terror\t2" and requests!({}) != n_store and Str.contains(last_request!({}), "/v1/forecast?"))?
 	check!("...naming the fault as one after the answer arrived, in a payload that conforms", Str.contains(wq!(".data.weather.error"), "the forecast arrived but could not be stored: the database refused it") and conforms!("sync"))?
 	_ = sql!(db, "DROP TRIGGER wx_refuse;")
+	# attempted is whether the request was sent: a refused seam sends nothing
+	_ = age!("20000")
+	check!("a sync whose seam is refused reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "false\tfalse\tfailed")?
+	# a fault recording a failed fetch says so, attempted as the fetch was sent
+	_ = sql!(db, "CREATE TRIGGER wx_refuse_u BEFORE UPDATE ON weather_fetch BEGIN SELECT RAISE(ABORT, 'refused by the test'); END; CREATE TRIGGER wx_refuse_i BEFORE INSERT ON weather_fetch BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;")
+	check!("a refused seam whose failure cannot be recorded reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "false\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (STRIDE_WEATHER_BASE names a host other than Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded: the database refused it") and !(Str.contains(wq!(".data.weather.error"), "arrived")))?
+	check!("a fetch to a dead port whose failure cannot be recorded reports the request it sent", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "true\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (could not reach Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded") and !(Str.contains(wq!(".data.weather.error"), "arrived")) and conforms!("sync"))?
+	_ = sql!(db, "DROP TRIGGER wx_refuse_u; DROP TRIGGER wx_refuse_i;")
 
 	# ── doctor ──
 	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
@@ -1508,7 +1516,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(102)?
+	checks_ran_exactly!(105)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 

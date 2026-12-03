@@ -115,7 +115,7 @@
       "properties": {
         "attempted": {
           "type": "boolean",
-          "description": "Whether the request was sent. With reason error it is true when the database fault came while storing the answer, and false when it came before the request."
+          "description": "Whether the request was sent; a refused STRIDE_WEATHER_BASE sends nothing. With reason error it is true when the database fault came after the request went out (storing the forecast that came, or recording why none did) and false when it came before the request or the failed fetch sent nothing."
         },
         "ok": {
           "type": "boolean",
