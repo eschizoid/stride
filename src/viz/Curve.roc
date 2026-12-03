@@ -21,11 +21,13 @@ Curve :: [].{
 	# same-length window before it, and whether a test is due. A card under
 	# the chips carries the threshold and the test line; under it a legend,
 	# then one row per duration the curve has, each with the window before
-	# as a grey dot and this window as a blue one on one shared scale, each
-	# dot's value printed beside it, the gap between them coloured by the
-	# change, and the change printed after the pair. The shapes and the
-	# strings come from one layout (story), so the drawing, the label placer
-	# and the gate read the same positions.
+	# as a grey ring and this window as a blue dot on one shared scale, each
+	# value printed beside its mark in its mark's colour, a quiet grey line
+	# between them, and the change printed after the pair in the colour of
+	# its direction. Each colour means one thing: blue this window, grey the
+	# window before, teal a gain, coral a loss. The shapes and the strings
+	# come from one layout (story), so the drawing, the label placer and the
+	# gate read the same positions.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
@@ -36,10 +38,9 @@ Curve :: [].{
 	}
 
 	# the marks under the text: the chips, the test card and its accent,
-	# the scale's rules, and each row's range from the window before's dot
-	# to this window's, in the colour its change is written in; the
-	# legend's dots are the rows' own; the rules break around the texts the
-	# frame placed
+	# the scale's rules, and each row's marks (row_shapes); the legend's
+	# marks are the rows' own; the rules break around the texts the frame
+	# placed
 	shapes : Ui.Model, Scene.Measure, List(Labels.Placed(Scene.Item)) -> List(Marks.Shape)
 	shapes = |model, measure, placed| {
 		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
@@ -50,19 +51,9 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			g = s.g
-			dot_col = |now| if (now) Theme.ctl_c else Theme.ink_muted
 			rules = List.join(List.map(rule_segments(model, g, placed), |seg| Marks.grid_v(seg.x, seg.a, seg.b)))
-			rows = List.join(
-				List.map(
-					s.pairs,
-					|p| {
-						y = c_y(g, p.i)
-						link = if (p.now > 0 and p.prev > 0) Marks.range(y, { x: c_x(g, p.prev), r: prev_r }, { x: c_x(g, p.now), r: now_r }, change_col(model.curve_family, model.units, p.now, p.prev)) else []
-						List.concat(link, List.join(List.map(row_dots(g, p), |d| Marks.disc({ x: d.x, y: d.y }, d.r, dot_col(d.now)))))
-					},
-				),
-			)
-			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| Marks.disc({ x: e.x + 8.0, y: s.legend_y + 9.0 }, legend_r(e.now), dot_col(e.now))))
+			rows = List.join(List.map(s.pairs, |p| row_shapes(g, p)))
+			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| dot_mark({ x: e.x + 8.0, y: s.legend_y + 9.0, r: legend_r(e.now), now: e.now })))
 			List.join([
 				chips,
 				Marks.card(s.card),
@@ -143,9 +134,26 @@ Curve :: [].{
 		{ lo: low - pad, hi: top + pad }
 	}
 
-	# a row's dots as drawn: the window before's grey and this window's
-	# blue, each at its own value on the shared scale; none for an absent best
+	# a row's dots as placed: the window before's and this window's, each at
+	# its own value on the shared scale; none for an absent best
 	Dot : { x : F32, y : F32, r : F32, now : Bool }
+
+	# a dot as drawn: this window's filled blue, the window before's an open
+	# grey ring
+	dot_mark : Dot -> List(Marks.Shape)
+	dot_mark = |d| if (d.now) Marks.disc({ x: d.x, y: d.y }, d.r, Theme.ctl_c) else Marks.ring_dot({ x: d.x, y: d.y }, d.r, prev_c)
+
+	# the window before's grey: its ring, its value and its legend swatch
+	prev_c : Color.Rgba
+	prev_c = Theme.ink_faint
+
+	# a row's marks: the quiet line joining its two dots edge to edge, when
+	# it has both, under the dots themselves
+	row_shapes : CGeom, Pair -> List(Marks.Shape)
+	row_shapes = |g, p| {
+		link = if (p.now > 0 and p.prev > 0) Marks.range(c_y(g, p.i), { x: c_x(g, p.prev), r: prev_r }, { x: c_x(g, p.now), r: now_r }, Theme.link_c) else []
+		List.concat(link, List.join(List.map(row_dots(g, p), dot_mark)))
+	}
 
 	row_dots : CGeom, Pair -> List(Dot)
 	row_dots = |g, p| {
@@ -194,9 +202,14 @@ Curve :: [].{
 		else if (now > prev) "+${I64.to_str(now - prev)} W"
 		else "-${I64.to_str(prev - now)} W"
 
-	# green for a gain, red for a drop, grey for level
+	# teal for a gain, soft coral for a drop, the alarm red for a drop of
+	# more than 5% of the window before's best, the muted ink for level
 	change_col : Str, [Metric, Imperial], I64, I64 -> Color.Rgba
-	change_col = |curve, units, now, prev| if (is_level(curve, units, now, prev)) Theme.ink_faint else if (now > prev) Theme.tsb_c else Theme.alarm_c
+	change_col = |curve, units, now, prev|
+		if (is_level(curve, units, now, prev)) Theme.ink_muted
+		else if (now > prev) Theme.tsb_c
+		else if ((prev - now) * 100 > prev * 5) Theme.alarm_c
+		else Theme.loss_c
 
 	# the change in pace in seconds per unit, negative when the window got
 	# faster; "" when the printed paces match
@@ -587,7 +600,7 @@ Curve :: [].{
 					prev_txt = v_text(curve, units, p.prev)
 					now_lbl = if (p.now > 0) [fix(Scene.data(now_txt, 16.0, Theme.ctl_c), if (now_right) (c_x(g, p.now) + 16.0) else c_x(g, p.now) - 16.0, y - 8.0, if (now_right) Left else Right)] else []
 					prev_left = now_right and p.now > 0
-					prev_lbl = if (p.prev > 0) [fix(Scene.data(prev_txt, 14.0, Theme.ink_muted), if (prev_left) (c_x(g, p.prev) - 14.0) else c_x(g, p.prev) + 14.0, y - 7.0, if (prev_left) Right else Left)] else []
+					prev_lbl = if (p.prev > 0) [fix(Scene.data(prev_txt, 14.0, prev_c), if (prev_left) (c_x(g, p.prev) - 14.0) else c_x(g, p.prev) + 14.0, y - 7.0, if (prev_left) Right else Left)] else []
 					# a row's sentence sits just past its right-hand value; its change
 					# right-aligned in the one column every row's change shares
 					end_x = right_end(curve, units, measure, g, p) + 28.0
@@ -968,20 +981,41 @@ expect {
 	s.lo < 233.0 and s.hi > 274.0 and (one.hi - 250.0 - (250.0 - one.lo)).abs() < 0.001 and one.lo < 250.0
 }
 
-# the change: a drop prints its watts with a minus in red, a gain with a
-# plus in green, a pair within a watt either way reads level in grey, and
-# a row missing either best prints none; on a pace curve the change is in
+# the change: a drop prints its watts with a minus, a gain with a plus in
+# teal, a pair within a watt either way reads level in the muted ink, and a
+# row missing either best prints none; on a pace curve the change is in
 # seconds of pace, a faster window is a gain, and the same printed pace is
 # level
-expect Curve.change_text("Ride", Metric, 262, 274) == "-12 W" and Curve.change_col("Ride", Metric, 262, 274) == Theme.alarm_c
+expect Curve.change_text("Ride", Metric, 262, 274) == "-12 W" and Curve.change_col("Ride", Metric, 262, 274) == Theme.loss_c
 expect Curve.change_text("Ride", Metric, 274, 262) == "+12 W" and Curve.change_col("Ride", Metric, 274, 262) == Theme.tsb_c
 expect Curve.change_text("Ride", Metric, 256, 254) == "+2 W" and Curve.change_col("Ride", Metric, 256, 254) == Theme.tsb_c
 expect Curve.change_text("Ride", Metric, 255, 254) == "level" and Curve.change_text("Ride", Metric, 254, 255) == "level" and Curve.change_text("Ride", Metric, 254, 254) == "level"
-expect Curve.change_col("Ride", Metric, 255, 254) == Theme.ink_faint and Curve.change_col("Ride", Metric, 254, 255) == Theme.ink_faint
+expect Curve.change_col("Ride", Metric, 255, 254) == Theme.ink_muted and Curve.change_col("Ride", Metric, 254, 255) == Theme.ink_muted and Curve.change_col("Ride", Metric, 254, 254) == Theme.ink_muted
 expect Curve.change_text("Ride", Metric, 0, 254) == "" and Curve.change_text("Ride", Metric, 254, 0) == ""
 expect Curve.change_text("pace:Run", Metric, 4000, 3846) == "-10s" and Curve.change_col("pace:Run", Metric, 4000, 3846) == Theme.tsb_c
-expect Curve.change_text("pace:Run", Metric, 3846, 4000) == "+10s" and Curve.change_col("pace:Run", Metric, 3846, 4000) == Theme.alarm_c
-expect Curve.change_text("pace:Run", Metric, 4000, 4001) == "level" and Curve.change_col("pace:Run", Metric, 4000, 4001) == Theme.ink_faint
+expect Curve.change_text("pace:Run", Metric, 3846, 4000) == "+10s" and Curve.change_col("pace:Run", Metric, 3846, 4000) == Theme.loss_c
+expect Curve.change_text("pace:Run", Metric, 4000, 4001) == "level" and Curve.change_col("pace:Run", Metric, 4000, 4001) == Theme.ink_muted
+
+# a drop of 5% of the window before's best or less is the soft coral, one
+# past 5% the alarm red; the gain the same teal the lifts tab's up arrow is
+expect Curve.change_col("Ride", Metric, 190, 200) == Theme.loss_c and Curve.change_col("Ride", Metric, 189, 200) == Theme.alarm_c
+expect Curve.change_col("pace:Run", Metric, 3000, 4000) == Theme.alarm_c and Curve.change_col("Ride", Metric, 230, 200) == Theme.tsb_c
+expect Theme.loss_c != Theme.alarm_c and Theme.loss_c != Theme.tsb_c
+
+# a row's marks: a line link_c and range_w thin from dot edge to dot edge,
+# then the window before's open grey ring and this window's filled blue
+# dot; the legend's before mark is the same ring
+expect {
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
+	p = { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 }
+	y = Curve.c_y(g, 1)
+	at = |v| { x: Curve.c_x(g, v), y }
+	link = Marks.range(y, { x: Curve.c_x(g, 274), r: Curve.prev_r }, { x: Curve.c_x(g, 262), r: Curve.now_r }, Theme.link_c)
+	Curve.row_shapes(g, p) == List.join([link, Marks.ring_dot(at(274), Curve.prev_r, Theme.ink_faint), Marks.disc(at(262), Curve.now_r, Theme.ctl_c)])
+		and List.all(List.map(link, Marks.bounds), |b| (b.h - Theme.line_w).abs() < 0.001)
+		and Curve.prev_c == Theme.ink_faint
+		and Curve.dot_mark({ x: 8.0, y: 9.0, r: Curve.prev_r, now: Bool.False }) == Marks.ring_dot({ x: 8.0, y: 9.0 }, Curve.prev_r, Theme.ink_faint)
+}
 
 # a row with no best in either window says what it lacked: on a pace curve
 # that many minutes without a stop, on a power curve a session that long

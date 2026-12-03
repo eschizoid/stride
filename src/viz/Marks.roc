@@ -681,6 +681,20 @@ Marks :: [].{
 	hollow : Pt, Color.Rgba -> List(Shape)
 	hollow = |c, color| List.concat(disc(c, Theme.dot_r, color), disc(c, Theme.dot_r - Theme.line_w, Theme.panel))
 
+	# a dot of radius r left open: a band line_w wide inside its edge, the
+	# middle unpainted, so the ground under it shows through
+	ring_dot : Pt, F32, Color.Rgba -> List(Shape)
+	ring_dot = |c, r, color| {
+		n = U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
+		ri = F32.max(0.0, r - Theme.line_w)
+		at = |rad, i| {
+			a = 2.0 * pi * U64.to_f32(i) / U64.to_f32(n)
+			{ x: c.x + rad * F32.cos(a), y: c.y + rad * F32.sin(a) }
+		}
+		quads = List.map(upto(n), |i| List.concat(tri(at(r, i), at(ri, i), at(ri, i + 1)), tri(at(r, i), at(ri, i + 1), at(r, i + 1))))
+		if (r <= 0.0) [] else [Tris({ points: List.join(quads), color })]
+	}
+
 	# a halo of any size, for a mark that pulses
 	halo : Pt, F32, Color.Rgba -> List(Shape)
 	halo = disc
@@ -1120,9 +1134,24 @@ expect {
 expect {
 	a = { x: 100.0, r: 6.0 }
 	b = { x: 140.0, r: 8.0 }
-	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 48.0, w: 26.0, h: 4.0 })
-		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 48.0, w: 26.0, h: 4.0 })
+	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 49.0, w: 26.0, h: 2.0 })
+		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 49.0, w: 26.0, h: 2.0 })
 		and Marks.range_span(50.0, a, { x: 110.0, r: 4.0 }) == Err(Touching)
+}
+
+# an open dot covers the box its filled twin does but paints only the band
+# line_w wide inside its edge, wound the way the window fills
+expect {
+	c = { x: 50.0, y: 50.0 }
+	area = |shapes| List.fold(shapes, 0.0, |a, s| a + Marks.area_of(s))
+	open = Marks.ring_dot(c, 6.0, Theme.ink_faint)
+	filled = Marks.disc(c, 6.0, Theme.ink_faint)
+	ri = 6.0 - Theme.line_w
+	band = area(filled) * (36.0 - ri * ri) / 36.0
+	List.len(open) == 1 and List.all(List.map2(open, filled, |o, f| same(Marks.bounds(o), Marks.bounds(f))), |b| b)
+		and (area(open) - band).abs() < 0.01
+		and area(open) < area(filled)
+		and List.all(open, Marks.wound)
 }
 
 # a chip pads its text chip_px either side and chip_py over and under, on
