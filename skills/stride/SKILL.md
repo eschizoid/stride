@@ -148,8 +148,10 @@ reason `--json` and still answers in JSON).
    `converged: false` means it did not settle, a bug in Stride to report, not to re-run.
 3. **Read the bundle** with `stride plan --json` before proposing anything: its
    `plan_history_28d` and `adherence_28d` record what was targeted and what happened, so
-   a plan is never a fresh guess. Check `data_freshness.last_sync` against today first.
-   `stride summary --json` alone suits quick check-ins.
+   a plan is never a fresh guess, and its `weather` holds the forecast for every day you
+   are about to plan (### Weather). Check `data_freshness.last_sync` against today first.
+   When `weather.place_known` is false, offer once to set the athlete's town with
+   `stride weather place <town>`. `stride summary --json` alone suits quick check-ins.
 4. **Reason**: polarization, zone gaps, form (TSB), FTP trajectory, sport balance. Every
    easy/moderate/hard share leaves out weight training, yoga, pilates and workouts with
    recorded sets; a workout with no sets counts. Then reconcile open sessions against
@@ -186,9 +188,21 @@ reason `--json` and still answers in JSON).
      `target_pace_s`, `target_pace_unit` and `target_rpe`; a magnitude another kind
      carries stays 0 or "". `week` rows carry `target_kind` and `target_literal`. Every
      kind counts in the projections (`project`, `events`, the form board).
+   - Before every `stride week add` for a date the forecast covers, read that day's
+     `weather.days[]` entry and plan around it. An outdoor endurance or long ride avoids
+     a thunderstorm, strong gusts and heavy rain: move it to a calmer day the forecast
+     covers, or take it indoors, and say which in `detail`. Intervals in heavy rain go
+     indoors or move. Heat (a high `feels_max_c`) makes the session shorter or easier,
+     in the cooler morning, with a reminder to drink; cold means layers and a shorter
+     warm-up outdoors, or indoors. Write the reason in `rationale`, naming the day's
+     numbers ("Sat 90% rain, 31 km/h gusts: moved to Sun"). A day the forecast does not
+     cover (`forecast_known: false`) is unknown weather, never assumed good. Weather
+     never changes the load, a target's numbers, or any training math.
    - Adding a session on a date that already has an open one REVISES it in place (same
      id) and replaces the whole prescription, so re-planning without the target clears
-     it. Never `skip` to re-plan.
+     it. Never `skip` to re-plan. When revising later days, read the forecast again
+     first: sync refreshes it every 3 hours, so the day you planned around may have
+     changed.
 
 ### Closing sessions
 
