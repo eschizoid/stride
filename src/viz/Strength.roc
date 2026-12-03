@@ -118,12 +118,19 @@ Strength :: [].{
 	row_h = 26.0
 
 	# the lifts list starts here and scrolls (Scroll) when its rows outgrow
-	# the room above the footer, less a line for the `more below` hint
+	# its room, which runs down to the `more below` line over the hint row,
+	# so the list fills the view's height
 	lift_top : F32
 	lift_top = 108.0
 
+	# where the list's room ends above the window's bottom: the `more below`
+	# line, which keeps above the gauge's "level" and clear of its column,
+	# and the hint row
+	lift_foot : F32
+	lift_foot = 68.0
+
 	lift_room : F32 -> F32
-	lift_room = |win_h| (win_h - 76.0 - lift_top - 14.0).max(row_h)
+	lift_room = |win_h| (win_h - lift_foot - lift_top).max(row_h)
 
 	# the last offset the lifts list may scroll to
 	lifts_last : Ui.Model -> U64
@@ -274,7 +281,7 @@ Strength :: [].{
 			off,
 			n_shown,
 			spark_x: name_left + lay.w + name_gap,
-			at: { x: 36.0 + left_w(model.win.w) - 6.0, top: lift_top, bottom: lift_top + room, hint_x: 36.0 },
+			at: { x: 36.0 + left_w(model.win.w) - 6.0, top: lift_top, bottom: lift_top + room, hint_x: Chrome.gauge_col_w + Chrome.gauge_gap },
 		}
 	}
 	# a lift row's sparkline, last dot included, and its direction mark,

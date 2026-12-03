@@ -166,7 +166,7 @@ Plan :: [].{
 		body = if (outcome == "") today.detail else outcome
 		note = if (outcome == "") today.rationale else today.detail
 		# the card's words stop short of its weather block when it shows one
-		cols = if (card_cell(model) == Blank) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(card_wx_x(win_w) - 16.0 - 76.0, 7.8)
+		cols = if (card_cell(model) == Blank) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
 		dlines = Wrap.fit(body, cols, 6)
 		rlines = Wrap.fit(note, cols + 8, 3)
 		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + 14.0
@@ -477,13 +477,15 @@ Plan :: [].{
 	wx_row_h : F32
 	wx_row_h = 42.0
 
-	# where today's card's block starts, inside the card's right edge, and
-	# its first line's top, the head's line
-	card_wx_x : F32 -> F32
-	card_wx_x = |win_w| win_w - 36.0 - 16.0 - wx_w
+	# Today's card's head line, its first line's top; the card's weather
+	# block top-aligns to it as a row's block does to the row's first line.
+	# The card's block starts at the rows' block x (wx_x), so every block on
+	# the tab lines up: the card keeps the status column's inset the rows do.
+	card_head_y : F32
+	card_head_y = 112.0
 
 	card_wx_y : F32
-	card_wx_y = 113.0
+	card_wx_y = card_head_y
 
 	# the icon's square beside a block whose first line's top is `y`
 	sky_box : F32, F32 -> Labels.Rect
@@ -651,7 +653,7 @@ Plan :: [].{
 	sky_marks : Ui.Model, List(Row) -> List({ key : Str, box : Labels.Rect, sky : Sky })
 	sky_marks = |model, rows| {
 		card = match cell_sky(card_cell(model)) {
-			Ok(sky) => [{ key: "today's weather icon", box: sky_box(card_wx_x(model.win.w), card_wx_y), sky }]
+			Ok(sky) => [{ key: "today's weather icon", box: sky_box(wx_x(model), card_wx_y), sky }]
 			Err(_) => []
 		}
 		List.concat(card, List.keep_oks(wx_rows(model, rows), |w| cell_sky(w.cell).map_ok(|sky| { key: "the ${w.day} weather icon", box: sky_box(wx_x(model), w.top), sky })))
@@ -701,10 +703,10 @@ Plan :: [].{
 		cb = card_box(win_w, card.h)
 		nd = U64.to_f32(List.len(card.dlines))
 		card_texts = List.join([
-			[fix(Scene.data(card.head, 14.0, type_color(card.today.typ)), 76.0, 112.0, Left, cb)],
+			[fix(Scene.data(card.head, 14.0, type_color(card.today.typ)), 76.0, card_head_y, Left, cb)],
 			List.map_with_index(card.dlines, |ln, i| fix(Scene.data(ln, 13.0, Theme.ink), 76.0, 134.0 + U64.to_f32(i) * 19.0, Left, cb)),
 			List.map_with_index(card.rlines, |ln, i| fix(Scene.data(ln, 11.0, ink_faint), 76.0, 134.0 + nd * 19.0 + 4.0 + U64.to_f32(i) * 16.0, Left, cb)),
-			line_texts(measure, card_lines(model), card_wx_x(win_w), card_wx_y, cb),
+			line_texts(measure, card_lines(model), wx_x(model), card_wx_y, cb),
 		])
 		s = shown_rows(model)
 		# load strip + coach corner. The week's session count lives in the
@@ -714,7 +716,7 @@ Plan :: [].{
 		# directive.
 		foot = List.join([
 			if (Chrome.first_run(model)) [] else [fix(Scene.data(strip_text(model.week_tss), 13.0, ink_muted), 36.0, win_h - 84.0, Left, panel)],
-			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 60.0, Left, panel)),
+			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
 			[fix(Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left, panel)],
 		])
 		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, panel), foot, Days.chip_texts(model, measure)])
@@ -782,7 +784,7 @@ Plan :: [].{
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
 		s = shown_rows(model)
-		card_glyphs = glyph_lines(measure, card_lines(model), card_wx_x(model.win.w), card_wx_y)
+		card_glyphs = glyph_lines(measure, card_lines(model), wx_x(model), card_wx_y)
 		Marks.draw!(frame, List.concat(frame_shapes(model), card_glyphs))
 		icons!(frame, model, sky_marks(model, []))
 		Scene.draw!(frame, model, Labels.place(frame_texts(model, measure), { boxes: Chrome.boxes(model, measure), segs: [] }))

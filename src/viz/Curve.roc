@@ -29,17 +29,19 @@ Curve :: [].{
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		Marks.draw!(frame, shapes(model, measure))
-		Scene.draw!(frame, model, scene(model, measure))
+		placed = scene(model, measure)
+		Marks.draw!(frame, shapes(model, measure, placed))
+		Scene.draw!(frame, model, placed)
 		Ok({})
 	}
 
 	# the marks under the text: the chips, the test card and its accent,
 	# the scale's rules, and each row's range from the window before's dot
 	# to this window's, in the colour its change is written in; the
-	# legend's dots are the rows' own
-	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure| {
+	# legend's dots are the rows' own; the rules break around the texts the
+	# frame placed
+	shapes : Ui.Model, Scene.Measure, List(Labels.Placed(Scene.Item)) -> List(Marks.Shape)
+	shapes = |model, measure, placed| {
 		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
 		chips = List.concat(
 			List.join(List.map(range_chips(model), |c| toggle(c.box, c.on, Theme.ctl_c))),
@@ -49,15 +51,7 @@ Curve :: [].{
 			s = story(model, measure)
 			g = s.g
 			dot_col = |now| if (now) Theme.ctl_c else Theme.ink_muted
-			rules = List.join(
-				List.map(
-					grid_vals(model.curve_family, model.units, g.lo, g.hi),
-					|v| {
-						x = c_xf(g, v)
-						List.join(List.map(rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(empty_boxes(model, g, measure), |b| x >= b.x0 and x <= b.x1)), |seg| Marks.grid_v(x, seg.a, seg.b)))
-					},
-				),
-			)
+			rules = List.join(List.map(rule_segments(model, g, placed), |seg| Marks.grid_v(seg.x, seg.a, seg.b)))
 			rows = List.join(
 				List.map(
 					s.pairs,
@@ -206,6 +200,23 @@ Curve :: [].{
 
 	# the change in pace in seconds per unit, negative when the window got
 	# faster; "" when the printed paces match
+	# the right edge of a row's right-hand value label
+	right_end : Str, [Metric, Imperial], Scene.Measure, CGeom, Pair -> F32
+	right_end = |curve, units, measure, g, p|
+		if (p.now > 0 and p.now >= p.prev) (c_x(g, p.now) + 16.0 + measure(v_text(curve, units, p.now), 16.0, Data))
+		else c_x(g, p.prev) + 14.0 + measure(v_text(curve, units, p.prev), 14.0, Data)
+
+	# The change column's right edge: past the farthest right-hand value
+	# label of any row that shows a change, by the gap and the widest
+	# change, so every row's change right-aligns in one column.
+	change_col_x : Ui.Model, Scene.Measure, CGeom, List(Pair) -> F32
+	change_col_x = |model, measure, g, ps| {
+		shows = List.keep_if(ps, |p| p.now > 0 and p.prev > 0)
+		far = List.fold(shows, 0.0, |acc, p| acc.max(right_end(model.curve_family, model.units, measure, g, p)))
+		wide = List.fold(shows, 0.0, |acc, p| acc.max(measure(change_text(model.curve_family, model.units, p.now, p.prev), 17.0, Data)))
+		far + 28.0 + wide
+	}
+
 	pace_delta : Str, [Metric, Imperial], I64, I64 -> Str
 	pace_delta = |curve, units, now, prev|
 		match Bus.curve_key(curve) {
@@ -258,12 +269,47 @@ Curve :: [].{
 				},
 		)
 
+	# the scale's rules as drawn: each value's vertical rule, in the pieces
+	# left between the placed texts it would cross
+	rule_segments : Ui.Model, CGeom, List(Labels.Placed(Scene.Item)) -> List({ x : F32, a : F32, b : F32 })
+	rule_segments = |model, g, placed| {
+		boxes = label_boxes(placed)
+		List.join(
+			List.map(
+				grid_vals(model.curve_family, model.units, g.lo, g.hi),
+				|v| {
+					x = c_xf(g, v)
+					List.map(rule_pieces(g.top - 30.0, c_bot(g) + 30.0, List.keep_if(boxes, |b| x >= b.x0 and x <= b.x1)), |p| { x, a: p.a, b: p.b })
+				},
+			),
+		)
+	}
+
+	# Every placed text's box, a little wider and taller than its ink: a
+	# scale's rule stops short of each it would cross, so no value, change or
+	# sentence on a row sits on a rule.
+	label_boxes : List(Labels.Placed(Scene.Item)) -> List(EmptyBox)
+	label_boxes = |placed| List.map(placed, |p| { x0: p.box.x - 4.0, x1: p.box.x + p.box.w + 4.0, y0: p.box.y - 3.0, y1: p.box.y + p.box.h + 3.0 })
+
 	# a vertical rule from top to bot as the pieces left between the boxes
-	# it must not cross, the boxes taken top to bottom
+	# it must not cross, top to bottom whatever order the boxes come in: each
+	# box cuts its span out of every piece it meets, so a box wholly above
+	# top or below bot cuts nothing, and every piece ends at bot at the latest
 	rule_pieces : F32, F32, List(EmptyBox) -> List({ a : F32, b : F32 })
 	rule_pieces = |top, bot, boxes| {
-		end = List.fold(boxes, { at: top, out: [] }, |acc, bx| { at: F32.max(acc.at, bx.y1), out: if (bx.y0 > acc.at) List.append(acc.out, { a: acc.at, b: bx.y0 }) else acc.out })
-		if (bot > end.at) List.append(end.out, { a: end.at, b: bot }) else end.out
+		cut = |pieces, bx|
+			List.join(
+				List.map(
+					pieces,
+					|p|
+						if bx.y1 <= p.a or bx.y0 >= p.b {
+							[p]
+						} else {
+							List.concat(if (bx.y0 > p.a) [{ a: p.a, b: bx.y0 }] else [], if (bx.y1 < p.b) [{ a: bx.y1, b: p.b }] else [])
+						},
+				),
+			)
+		if (bot > top) List.fold(boxes, [{ a: top, b: bot }], cut) else []
 	}
 
 	# ── the legend ──────────────────────────────────────────────────────────
@@ -529,6 +575,7 @@ Curve :: [].{
 			|v| fix(Scene.data(axis_text(curve, units, F32.round_to_i64_try(v) ?? 0), 11.0, Theme.ink_faint), c_xf(g, v), c_bot(g) + 36.0, Center),
 		)
 		any_prev = List.any(s.pairs, |p| p.prev > 0)
+		col = change_col_x(model, measure, g, s.pairs)
 		rows = List.join(
 			List.map(
 				s.pairs,
@@ -541,17 +588,15 @@ Curve :: [].{
 					now_lbl = if (p.now > 0) [fix(Scene.data(now_txt, 16.0, Theme.ctl_c), if (now_right) (c_x(g, p.now) + 16.0) else c_x(g, p.now) - 16.0, y - 8.0, if (now_right) Left else Right)] else []
 					prev_left = now_right and p.now > 0
 					prev_lbl = if (p.prev > 0) [fix(Scene.data(prev_txt, 14.0, Theme.ink_muted), if (prev_left) (c_x(g, p.prev) - 14.0) else c_x(g, p.prev) + 14.0, y - 7.0, if (prev_left) Right else Left)] else []
-					# the row's change sits just past its right-hand value
-					right_end =
-						if (p.now > 0 and now_right) (c_x(g, p.now) + 16.0 + measure(now_txt, 16.0, Data))
-						else c_x(g, p.prev) + 14.0 + measure(prev_txt, 14.0, Data)
-					end_x = right_end + 28.0
+					# a row's sentence sits just past its right-hand value; its change
+					# right-aligned in the one column every row's change shares
+					end_x = right_end(curve, units, measure, g, p) + 28.0
 					tail =
 						if (p.now <= 0 and p.prev <= 0) [fix(Scene.prose(empty_text(curve, model.curve_days, p), empty_size, Theme.ink_faint), g.xl, y - 8.0, Left)]
 						else if (p.now <= 0) [fix(Scene.prose(gone_text(model.curve_days), 15.0, Theme.ink_faint), end_x, y - 8.0, Left)]
 						else if (p.prev <= 0 and any_prev) [fix(Scene.prose(new_text, 15.0, Theme.ink_faint), end_x, y - 8.0, Left)]
 						else if (p.prev <= 0) []
-						else [fix(Scene.data(change_text(curve, units, p.now, p.prev), 17.0, change_col(curve, units, p.now, p.prev)), end_x, y - 9.0, Left)]
+						else [fix(Scene.data(change_text(curve, units, p.now, p.prev), 17.0, change_col(curve, units, p.now, p.prev)), col, y - 9.0, Right)]
 					List.join([name, now_lbl, prev_lbl, tail])
 				},
 			),
@@ -952,7 +997,18 @@ expect Curve.gone_text(90) == "none in the last 90 days" and Curve.new_text == "
 # whole when there is none
 expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
 expect Curve.rule_pieces(100.0, 400.0, []) == [{ a: 100.0, b: 400.0 }]
+# a text far under the rule, as the hint row, neither cuts it nor stretches
+# it past its end
+expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 900.0, y1: 920.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 400.0 }]
 expect Curve.rule_pieces(100.0, 400.0, [{ x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 380.0, y1: 420.0 }]) == [{ a: 100.0, b: 190.0 }, { a: 210.0, b: 380.0 }]
+# the pieces come top to bottom whatever order the boxes arrive in, a box
+# overlapping another or reaching above the span included
+expect {
+	boxes = [{ x0: 0.0, x1: 10.0, y0: 300.0, y1: 320.0 }, { x0: 0.0, x1: 10.0, y0: 90.0, y1: 130.0 }, { x0: 0.0, x1: 10.0, y0: 190.0, y1: 210.0 }, { x0: 0.0, x1: 10.0, y0: 200.0, y1: 240.0 }]
+	want = [{ a: 130.0, b: 190.0 }, { a: 240.0, b: 300.0 }, { a: 320.0, b: 400.0 }]
+	orders = [boxes, List.sublist(boxes, { start: 2, len: 2 }).concat(List.take_first(boxes, 2)), [List.get(boxes, 3) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 0) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 2) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }, List.get(boxes, 1) ?? { x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0 }]]
+	List.all(orders, |o| Curve.rule_pieces(100.0, 400.0, o) == want)
+}
 
 # ── the legend ──────────────────────────────────────────────────────────────
 # the window before, then this window; an empty window before is said once,

@@ -88,8 +88,8 @@ planned session carries its load, from a target or an estimate; a day of
 recent training, a rest day and a day with no estimate get none. The range
 chips still count measured days, and the projected days follow them. The
 line-end values read the last drawn day, an event among the drawn days is
-marked where it falls, and a key along the plot's top says the dashed part
-is projected and where the drawn days' loads came from, in the words
+marked where it falls, and a key in a band of its own over the plot (no
+line the plot draws crosses it) says the dashed part is projected and where the drawn days' loads came from, in the words
 `stride project` prints ("5 from targets, 2 from your recent training").
 Under the key a line says how close the forecast has been, the line
 `stride project` and `stride doctor` print: the mean fitness error of
@@ -117,8 +117,10 @@ tallest bar.
 
 One nav pill, `plan`, holds three day-by-day modes, picked by chips at the
 left of the header: `week` (the plan view below, the default), `log` (the
-data table, with as many rows as the window height holds) and `year` (the
-heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
+data table, its rows filling the height down to the hint row by their own
+heights, its fitness, fatigue, form and load right-aligned so the digits
+line up, walked a day at a time by the left and right arrows, the up and
+down arrows or a wheel notch) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
 log, 5 for year - so a directive for any of them lands on this tab in that
 mode, and a capture is named for its mode (`plan.png`, `data-table.png`,
 `heat.png`). Clicking the pill from another view opens `week`; clicking it
@@ -212,9 +214,19 @@ brightest. A code outside the table draws no icon; its numbers still show.
 
 The year mode is a year of training at a glance: a contributions-style
 calendar, one cell per day, Monday-started weeks as columns, cell intensity
-scaled to the biggest load day in the shown window. As many weeks as the
-window width holds, newest at the right edge, month ticks along the top.
-Event days already ridden wear a gold ring (the grid is history; the
+scaled to the biggest load day in the shown window. It shows the whole
+period, up to a year, in two stacked bands: the first half of the weeks
+on top, the rest under them, newest at the lower band's right end, each
+band with its own weekday names and month ticks, the block centred in the
+panel's content width. The square cells are as
+large as both the width leaves for a band's columns inside the panel's
+right margin and the height leaves for both bands, the gap between them,
+the hover card and the key, up to a cap. Month ticks name the month in
+words (Jan, Feb, ...), each band's first visible month too when its name
+fits, with the year on a January and on the upper band's first tick.
+The hint row carries a load key, from "less" (a rest day's socket) through
+each intensity the grid draws to "more", beside the gold ring's "event
+day". Event days already ridden wear a gold ring (the grid is history; the
 plan view carries the coming one). Hovering a cell reads the
 day back - date, load, and the session note when there is one. A directive
 with view 5 opens it.
@@ -253,9 +265,11 @@ comes from the `activity_intensity` view, which classifies a session by
 power or pace when it has them and by heart rate otherwise, and which
 carries the same per-activity split `stride summary` computes, so the window
 and the CLI share one definition of easy and hard. The bar counts only the
-sessions the view marks `polarized`: a lifting session adds nothing. One
-white line crosses the plot at 80%, labelled in the gutter, so the picture
-gives the verdict: an easy segment that reaches the line holds 80/20, one
+sessions the view marks `polarized`: a lifting session adds nothing. A
+reference marks 80% of the plot, labelled in the gutter: a short muted tick
+at each side of every bar, meeting its edge, and a faint dashed line in the
+gaps between bars, never across a bar's body. The picture gives the
+verdict: an easy segment that reaches the line holds 80/20, one
 that falls short breaks it. The figure under each bar is the week's hours
 of polarized time; a week with none keeps an empty stub and reads 0.0 h.
 
@@ -438,7 +452,12 @@ nothing between repaints, slide with the picture mid-drag, and sit under
 the routes, heat and play's markers. A route's card, drawn over the
 picture, is held clear of them too: the picture is repainted when the room
 a card takes changes, as it opens, moves, grows or closes, and the names
-make room for it and take the room back.
+make room for it and take the room back. The text the view writes over the
+picture sits on a backing chip no name enters, sized to the text it backs:
+the note in the map's top-left corner in every mode, or in playback with
+no note the clock there, sized for the clock at the longest it reads; and
+in heat mode a key in the bottom-left corner, from "less"
+through the heat ramp's colours to "more".
 
 The map opens fitted to the routes. When they span more than the widest zoom
 shows, as a single trip abroad
@@ -936,8 +955,9 @@ sport no family holds. The fixtures per view:
   (the event marked on the plot, a ridden event, an unreadable event record
   and no plan ahead) and with an event on the plan's last day, over a
   steady series whose zero rule runs into the load rug and a building one,
-  then a plan whose projection could not be read, a warning wide enough to
-  push the forecast check to its lowest row, and the boards with a load
+  then a plan whose projection could not be read, a warning that takes the
+  key band's first row and pushes the key and the forecast check under it,
+  and the boards with a load
   error and with no data, in the brand faces and in the built-in face;
 - session trace: every session in the athlete's picker, in its own channel
   (power, pace in the family's unit with its splits, heart rate with a
@@ -1266,7 +1286,8 @@ at 20 minutes. Each row draws the window before's best as a grey dot and
 this window's as a larger blue one on one scale shared by every row, prints
 each value beside its own dot (the higher one on its right, the lower on its
 left), joins the two with a bar coloured by the change, and prints the change
-just past the pair: green with a plus for a gain, red with a minus for a
+right-aligned in one column past every row's values, the scale's rules
+stopping short of every label they would cross: green with a plus for a gain, red with a minus for a
 drop, and grey `level` when the two are within a watt (on a pace curve, the
 same printed pace). A row with a best only in the window before says `none
 in the last 90 days`; one with a best only in this window, while other rows

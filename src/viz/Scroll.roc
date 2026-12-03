@@ -94,6 +94,12 @@ Scroll :: [].{
 	notch : F32 -> I64
 	notch = |wheel_y| if (wheel_y < -0.1) 1 else if (wheel_y > 0.1) (-1) else 0
 
+	# a row-walking list's step this frame (the data table's days): a wheel
+	# notch first, then the up and down arrows; negative walks up, toward the
+	# list's top
+	table_rows : I64, Bool, Bool -> I64
+	table_rows = |notches, up, down| if (notches != 0) notches else if (up) (-1) else if (down) 1 else 0
+
 	# the content's total height
 	px_total : List(F32) -> F32
 	px_total = |heights| List.fold(heights, 0.0, |acc, h| acc + h)
@@ -294,3 +300,6 @@ expect {
 	bot = Scroll.px_thumb(rows20, 338.0, 182.0)
 	eq(top.y, 0.0) and eq(top.h, 182.0 * 182.0 / 520.0) and eq(bot.y, 182.0 - top.h)
 }
+
+# the data table walks a row a notch, or a row an arrow, the wheel first
+expect Scroll.table_rows(-1, Bool.False, Bool.True) == -1 and Scroll.table_rows(0, Bool.True, Bool.False) == -1 and Scroll.table_rows(0, Bool.False, Bool.True) == 1 and Scroll.table_rows(0, Bool.False, Bool.False) == 0

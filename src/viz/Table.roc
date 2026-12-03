@@ -25,21 +25,11 @@ Table :: [].{
 		win_w - 36.0 - pw2 - 24.0
 	}
 
-	# how many rows this window height holds at the base height: the ceiling
-	# on a page, before any row grows. Never below 5, so the scroll floor
-	# has rows to work with in a tiny window; the height gate decides how
-	# many of them actually draw.
-	rows_fit : F32 -> U64
-	rows_fit = |win_h| {
-		match F32.round_to_u64_try(F32.div_floor_by(rows_avail(win_h), row_base)) {
-			Ok(r) => if (r < 5) (5.U64) else r
-			Err(_) => 5.U64
-		}
-	}
-
-	# the pixels between the header and the hint that rows may fill
+	# the pixels between the header and the hint row that rows may fill: the
+	# page takes rows by their heights alone, so it fills this to within a
+	# row
 	rows_avail : F32 -> F32
-	rows_avail = |win_h| win_h - rows_top - 70.0
+	rows_avail = |win_h| win_h - rows_top - 48.0
 
 	rows_top : F32
 	rows_top = 134.0
@@ -206,7 +196,7 @@ Table :: [].{
 			Ok(d) => row_h_at(notes, d, win_w)
 			Err(_) => row_base
 		}
-		page_of(total, cursor, rows_fit(win_h), rows_avail(win_h), h_of)
+		page_of(total, cursor, total, rows_avail(win_h), h_of)
 	}
 
 	# the series index of the row under a y, if any
@@ -217,14 +207,28 @@ Table :: [].{
 	session_x : F32
 	session_x = 680.0
 
+	# each column's left edge; the numeric columns right-align at col_right
 	col_x : List(F32)
 	col_x = [36.0, 260.0, 380.0, 490.0, 590.0, session_x]
+
+	# Where each column's text anchors, and on which edge: the day and the
+	# session at their left edge, the numbers (fitness, fatigue, form and
+	# load) at a right edge, so their digits and decimal points line up down
+	# the column, every reading holding one decimal.
+	col_anchor : U64 -> { x : F32, align : [Left, Right] }
+	col_anchor = |j|
+		if (j == 0 or j == 5) { x: (List.get(col_x, j)) ?? 36.0, align: Left }
+		else { x: ((List.get(col_x, j)) ?? 0.0) + num_w, align: Right }
+
+	# a numeric column's width, from its left edge to the edge it aligns at
+	num_w : F32
+	num_w = 60.0
 
 	title_text : Str
 	title_text = "data table"
 
 	hint_text : Str
-	hint_text = "arrows  scroll days      TAB  lifts      R  reload      S  screenshot      V  record      ESC quit"
+	hint_text = "wheel or arrows  scroll days      TAB  lifts      R  reload      S  screenshot      V  record      ESC quit"
 
 	# the table's line while the series holds no day: the first run while no
 	# activity exists, else the analyze that scores the ones on record
@@ -299,8 +303,8 @@ Table :: [].{
 			# the column headers head the rows, so with no row there are none and
 			# one line says what fills the table
 			if (List.is_empty(model.data)) [fix(Scene.data(empty_text(model), 13.0, ink_muted), 36.0, 108.0, Left, panel)] else List.keep_oks(
-				List.map3(model.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }),
-				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.hx, 108.0, Left, panel)) else Err(Hidden),
+				List.map_with_index(List.map3(model.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
+				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, 108.0, h.at.align, panel)) else Err(Hidden),
 			),
 		])
 		# the arrow cursor scrolls the window back through the whole series:
@@ -327,7 +331,7 @@ Table :: [].{
 					r = (List.get(model.data, row.i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
 					cells = [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss)]
 					List.concat(
-						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), e.cx, row.top, Left, panel)) else Err(Hidden)),
+						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), (col_anchor(e.j)).x, row.top, (col_anchor(e.j)).align, panel)) else Err(Hidden)),
 						# the session column: the day's names, wrapped through the
 						# shared rule, cut to the lines the row was sized for
 						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, panel)),
@@ -424,8 +428,6 @@ Table :: [].{
 expect (Table.row_h(1) - 24.0).abs() < 0.001
 expect (Table.row_h(2) - 40.0).abs() < 0.001
 expect (Table.row_h(0) - 24.0).abs() < 0.001
-expect Table.rows_fit(600.0) == 16
-expect Table.rows_fit(100.0) == 5
 
 # uniform rows: a full page of `fit` rows ending at the newest, oldest on top
 expect {

@@ -133,6 +133,21 @@ Chrome :: [].{
 		}
 	}
 
+	# The XP rail's column at the panel's left: the rail, and the word
+	# "level" with the level number under its foot, all end before this x.
+	# A view's text on the rail's rows starts a gap past it, so it never
+	# reads as one line with the gauge's words.
+	gauge_col_w : F32
+	gauge_col_w = 48.0
+
+	gauge_gap : F32
+	gauge_gap = 12.0
+
+	# the gauge's word "level" and a gap right of it: a mark on every view,
+	# so no view's text runs into the word or reads as one line with it
+	gauge_zone : { w : F32, h : F32 } -> Labels.Rect
+	gauge_zone = |win| { x: 0.0, y: win.h - 52.0, w: 45.0, h: 13.0 }
+
 	# the XP rail's level number under the rail's foot, when the athlete has
 	# any hours at all; the word "level" above it names the gauge
 	rail_level : Ui.Model -> Try(Str, [NoHours])
@@ -172,7 +187,7 @@ Chrome :: [].{
 				[]
 			}
 		lvl = match rail_level(model) {
-			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, { x: 0.0, y: 0.0, w: win.w, h: win.h }), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
+			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
 			Err(_) => []
 		}
 		List.join([[title, scale], pills, rec, leg, lvl])
@@ -217,7 +232,7 @@ Chrome :: [].{
 		n = List.len(model.nav)
 		pills = List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) })
 		match Hud.rail_box(model) {
-			Ok(b) => List.append(pills, { key: "the XP rail", box: b })
+			Ok(b) => List.concat(pills, [{ key: "the XP rail", box: b }, { key: "the level gauge's word", box: gauge_zone(model.win) }])
 			Err(_) => pills
 		}
 	}
