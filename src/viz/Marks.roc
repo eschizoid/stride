@@ -667,14 +667,15 @@ Marks :: [].{
 		if (List.len(pts) < 2) [] else [Tris({ points: List.join(quads), color })]
 	}
 
-	# a direction glyph ten wide: a chevron up, a chevron down, or level
+	# a direction glyph ten wide from x, centred on the height cy: a chevron
+	# up, a chevron down, each seven tall, or a level stroke
 	trend : F32, F32, [Up, Down, Flat], Color.Rgba -> List(Shape)
-	trend = |x, y, dir, color|
+	trend = |x, cy, dir, color|
 		line(
 			match dir {
-				Up => [{ x, y: y + 11.0 }, { x: x + 5.0, y: y + 4.0 }, { x: x + 10.0, y: y + 11.0 }]
-				Down => [{ x, y: y + 4.0 }, { x: x + 5.0, y: y + 11.0 }, { x: x + 10.0, y: y + 4.0 }]
-				Flat => [{ x, y: y + 8.0 }, { x: x + 10.0, y: y + 8.0 }]
+				Up => [{ x, y: cy + 3.5 }, { x: x + 5.0, y: cy - 3.5 }, { x: x + 10.0, y: cy + 3.5 }]
+				Down => [{ x, y: cy - 3.5 }, { x: x + 5.0, y: cy + 3.5 }, { x: x + 10.0, y: cy - 3.5 }]
+				Flat => [{ x, y: cy }, { x: x + 10.0, y: cy }]
 			},
 			color,
 		)
