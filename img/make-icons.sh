@@ -6,11 +6,17 @@
 #   img/stride-icon-256.png  the linux menu icon
 #   img/stride.ico           the windows icon: 16, 24, 32, 48 and 256 px
 #   img/splash-mark.png      the window's splash: the mark alone, 512 px
-#   img/stride-icons.sha256  the SHA-256 of the master, this script and the
-#                            three outputs
+#   img/weather/*.png        the plan view's weather icons, white on
+#                            transparent, from the Lucide SVGs beside them
+#   img/stride-icons.sha256  the SHA-256 of the master, this script, the
+#                            three outputs, and each weather icon and its SVG
 #
 #   sh img/make-icons.sh               regenerate the linux and windows icons
-#                                      and the splash's mark
+#                                      and the splash's mark, and pin them and
+#                                      the weather icons
+#   sh img/make-icons.sh --weather     render the weather icons from their
+#                                      SVGs (needs Google Chrome; CHROME
+#                                      names another build of it)
 #   sh img/make-icons.sh --iconset D   render the macOS iconset into folder D,
 #                                      which tools/make-viz-app.sh turns into
 #                                      the bundle's stride.icns
@@ -43,6 +49,15 @@
 # mark's. No scaling is involved, so the regeneration must match the
 # committed image byte for byte once decoded.
 #
+# The weather icons are Lucide's (lucide-static 0.460.0, ISC licence,
+# assets/fonts/ISC-Lucide.txt): a 24 px grid stroked 2 px with round caps
+# and joins. Each is rendered with its stroke white on a transparent page,
+# at twice the 22 px the plan view draws it at, so it stays sharp at the
+# window's largest scale; the window tints it as it draws. sips cannot
+# read SVG, so a headless Chrome renders them, and --check holds each
+# rendering to its shape: its size, every visible pixel pure white, and
+# enough of them to be an icon. The pin holds the bytes.
+#
 # An ICO file may hold PNG images directly (Windows Vista and later read
 # them): a 6-byte header (reserved 0, type 1, image count), one 16-byte
 # entry per image (width and height, 0 meaning 256; colour count 0;
@@ -64,6 +79,9 @@ frame_inset=2.5
 share_macos=0.8047
 share_linux=0.805
 share_windows=0.875
+# the weather icons, by file name under img/weather/, and their size
+weather_icons="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
+weather_px=44
 ico_sizes="16 24 32 48 256"
 # Apple's iconset: each point size at 1x and 2x
 iconset_points="16 32 128 256 512"
@@ -326,9 +344,51 @@ no_light_fringe() {
     }'
 }
 
+# the weather icons, each rendered from its SVG with a white stroke by a
+# headless Chrome at weather_px square on a transparent page, into
+# img/weather/; a render that writes nothing is tried twice more
+weather() {
+  chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+  [ -x "$chrome" ] || { echo "make-icons: --weather needs Google Chrome; set CHROME to its binary" >&2; exit 1; }
+  command -v perl >/dev/null || { echo "make-icons: --weather needs perl, for the render's time limit" >&2; exit 1; }
+  for n in $weather_icons; do
+    sed -e 's/stroke="currentColor"/stroke="#ffffff"/' -e "s/width=\"24\"/width=\"$weather_px\"/" -e "s/height=\"24\"/height=\"$weather_px\"/" "weather/$n.svg" > "$work/$n.svg"
+    printf '<!doctype html><html><head><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}img{display:block;width:%spx;height:%spx}</style></head><body><img src="%s.svg"></body></html>' "$weather_px" "$weather_px" "$n" > "$work/$n.html"
+    for _ in 1 2 3; do
+      rm -f "$work/$n.png"
+      perl -e 'alarm 90; exec @ARGV' "$chrome" --headless=new --disable-gpu --user-data-dir="$work/profile" --hide-scrollbars \
+        --force-device-scale-factor=1 --default-background-color=00000000 --window-size="$weather_px,$weather_px" \
+        --screenshot="$work/$n.png" "file://$work/$n.html" >/dev/null 2>&1 || true
+      [ -s "$work/$n.png" ] && break
+    done
+    [ -s "$work/$n.png" ] || { echo "make-icons: Chrome rendered no img/weather/$n.png" >&2; exit 1; }
+    cp "$work/$n.png" "weather/$n.png"
+  done
+}
+
+# whether a weather icon is weather_px square, every pixel it shows pure
+# white (the window's tint is its only colour), and at least 200 of its
+# pixels visible
+weather_shape() {
+  sips -s format bmp "$1" --out "$work/w.bmp" >/dev/null
+  [ "$(le "$work/w.bmp" 18 4)" = "$weather_px" ] && [ "$(le "$work/w.bmp" 22 4 | awk -v p="$weather_px" '{ v = $1; if (v > 2147483647) v -= 4294967296; print (v == p || v == -p) ? "ok" : v }')" = ok ] ||
+    { echo "make-icons: $1 is not $weather_px px square" >&2; return 1; }
+  [ "$(le "$work/w.bmp" 28 2)" = 32 ] || { echo "make-icons: $1 decodes without alpha" >&2; return 1; }
+  od -An -tu1 -v -j"$(le "$work/w.bmp" 10 4)" "$work/w.bmp" | awk -v what="$1" '
+    { for (i = 1; i <= NF; i++) { k = n % 4; v[k] = $i; if (k == 3 && v[3] > 0) { seen++; if (v[0] != 255 || v[1] != 255 || v[2] != 255) tinted++ } n++ } }
+    END {
+      if (tinted) { printf "make-icons: %s has %d visible pixels that are not pure white\n", what, tinted > "/dev/stderr"; exit 1 }
+      if (seen < 200) { printf "make-icons: %s shows only %d pixels\n", what, seen + 0 > "/dev/stderr"; exit 1 }
+    }'
+}
+
 case "${1:-}" in
   --iconset)
     iconset "${2:?the folder to render the macOS iconset into}"
+    ;;
+  --weather)
+    weather
+    echo "make-icons: rendered img/weather/ ($weather_icons); rerun with no argument to pin them"
     ;;
   --check)
     mkdir -p "$work/new" "$work/old"
@@ -352,18 +412,23 @@ case "${1:-}" in
     done
     identical_pixels "$work/new/splash-mark.png" splash-mark.png img/splash-mark.png
     no_light_fringe splash-mark.png img/splash-mark.png
-    echo "make-icons: every icon and the splash's mark are the master's by their recorded transforms, with no light fringe"
+    for n in $weather_icons; do
+      [ -s "weather/$n.svg" ] || { echo "make-icons: img/weather/$n.svg is missing" >&2; exit 1; }
+      weather_shape "weather/$n.png"
+    done
+    echo "make-icons: every icon and the splash's mark are the master's by their recorded transforms, with no light fringe, and every weather icon is white on transparent at ${weather_px} px"
     ;;
   "")
     build "$work"
     cp "$work/stride-icon-256.png" stride-icon-256.png
     cp "$work/stride.ico" stride.ico
     cp "$work/splash-mark.png" splash-mark.png
-    shasum -a 256 stride-icon.png make-icons.sh stride.ico stride-icon-256.png splash-mark.png > stride-icons.sha256
-    echo "make-icons: wrote img/stride.ico ($ico_sizes), img/stride-icon-256.png, img/splash-mark.png and img/stride-icons.sha256"
+    # shellcheck disable=SC2046
+    shasum -a 256 stride-icon.png make-icons.sh stride.ico stride-icon-256.png splash-mark.png $(for n in $weather_icons; do echo "weather/$n.svg weather/$n.png"; done) > stride-icons.sha256
+    echo "make-icons: wrote img/stride.ico ($ico_sizes), img/stride-icon-256.png, img/splash-mark.png and img/stride-icons.sha256, pinning img/weather/ as it stands"
     ;;
   *)
-    echo "usage: make-icons.sh [--iconset <folder> | --check]" >&2
+    echo "usage: make-icons.sh [--iconset <folder> | --weather | --check]" >&2
     exit 2
     ;;
 esac

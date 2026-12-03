@@ -16,7 +16,8 @@
 #
 # Run from the repository root. A package holds the binary, the stride
 # command from the same build (the release's own CLI asset, byte for byte),
-# the brand fonts, the splash's mark and the streak flame, a launcher, an
+# the brand fonts with their licences and Lucide's, the splash's mark, the
+# streak flame and the plan's weather icons, a launcher, an
 # install step and an icon. The launcher puts the package's own command first
 # on the PATH the window inherits, seeds the fonts into ~/.stride/fonts and
 # the images into ~/.stride/img, where the window reads them, then starts the
@@ -52,7 +53,10 @@
 set -euo pipefail
 
 faces="Quicksand-Medium.ttf JetBrainsMono-Regular.ttf"
-images="splash-mark.png flame.png"
+# the plan view's weather icons, under img/weather/ in the checkout, in a
+# package and in ~/.stride/img
+weather="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
+images="splash-mark.png flame.png $(for n in $weather; do printf 'weather/%s.png ' "$n"; done)"
 
 [ -f src/viz/main.roc ] || { echo "package-viz: run from the repository root" >&2; exit 2; }
 os="${1:-}"
@@ -67,9 +71,9 @@ stage_common() {
   for f in $faces; do need "assets/fonts/$f" "a face the window loads"; done
   for f in $images; do need "img/$f" "an image the window loads"; done
   rm -rf stage/stride-app
-  mkdir -p stage/stride-app/fonts stage/stride-app/img
+  mkdir -p stage/stride-app/fonts stage/stride-app/img/weather
   cp assets/fonts/* stage/stride-app/fonts/
-  for f in $images; do cp "img/$f" stage/stride-app/img/; done
+  for f in $images; do cp "img/$f" "stage/stride-app/img/$f"; done
 }
 
 # every path the archive must hold, given the archiver's listing: each must
@@ -128,22 +132,23 @@ check_fonts_dir() {
 }
 
 # every icon and the splash's mark are the ones img/make-icons.sh renders
-# from the master: every hash in img/stride-icons.sha256 (the master's, the
-# script's, holding each transform, and the linux and windows icons' and the
-# mark's) matches its file, and the macOS bundle's iconset is rendered by
-# that script at build time, never scaled from a finished image. The script
-# is hashed with carriage returns dropped, since a windows checkout may
-# write its lines with CRLF; the images are binary and checked out as they
-# are
+# from the master, and each weather icon the one it renders from its SVG:
+# every hash in img/stride-icons.sha256 (the master's, the script's, holding
+# each transform, the linux and windows icons', the mark's, and each weather
+# icon's and its SVG's) matches its file, and the macOS bundle's iconset is
+# rendered by that script at build time, never scaled from a finished image.
+# The script and the SVGs are text, hashed with carriage returns dropped,
+# since a windows checkout may write their lines with CRLF; the PNGs and the
+# icon file are binary and checked out as they are
 check_icons() {
   local sum line want file got mva
   if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
-  for file in stride-icon.png make-icons.sh stride.ico stride-icon-256.png splash-mark.png; do
+  for file in stride-icon.png make-icons.sh stride.ico stride-icon-256.png splash-mark.png $(for n in $weather; do echo "weather/$n.svg weather/$n.png"; done); do
     line="$(tr -d '\r' < img/stride-icons.sha256 | grep "  $file\$" || true)"
     [ -n "$line" ] || { echo "::error::img/stride-icons.sha256 pins no hash for $file; rerun img/make-icons.sh"; exit 1; }
     want="${line%%  *}"
     case "$file" in
-      *.sh) got="$(tr -d '\r' < "img/$file" | $sum | cut -d' ' -f1)" ;;
+      *.sh | *.svg) got="$(tr -d '\r' < "img/$file" | $sum | cut -d' ' -f1)" ;;
       *) got="$($sum "img/$file" | cut -d' ' -f1)" ;;
     esac
     [ "$got" = "$want" ] || { echo "::error::img/$file is not the file img/make-icons.sh pinned; rerun img/make-icons.sh"; exit 1; }
@@ -205,7 +210,9 @@ check_parity() {
     'seed-fonts|    for f in "$assets"/fonts/*.ttf; do' \
     'seed-fonts|      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then' \
     'seed-fonts|        cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"' \
-    'seed-img|    for f in "$assets"/img/*.png; do' \
+    'seed-img|  if mkdir -p "$HOME/.stride/img/weather" 2>/dev/null; then' \
+    'seed-img|    for f in "$assets"/img/*.png "$assets"/img/weather/*.png; do' \
+    'seed-img|      dst="$HOME/.stride/img/${f#"$assets"/img/}"' \
     'seed-img|      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then' \
     'home|cd "$HOME"' \
     'start|exec "$here/stride-viz" "$HOME/.stride" "$HOME"'; do
@@ -227,6 +234,8 @@ check_parity() {
     'seed-fonts|for %%f in ("%here%fonts\*.ttf") do call :seed "%%~ff" fonts' \
     'seed-fonts|if not exist "%USERPROFILE%\.stride\fonts" mkdir "%USERPROFILE%\.stride\fonts" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\fonts" - the window will use its fallback font>>"%log%" 2>nul' \
     'seed-img|for %%f in ("%here%img\*.png") do call :seed "%%~ff" img' \
+    'seed-img|for %%f in ("%here%img\weather\*.png") do call :seed "%%~ff" img\weather' \
+    'seed-img|if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan'"'"'s weather will show its words alone>>"%log%" 2>nul' \
     'seed-img|if not exist "%USERPROFILE%\.stride\img" mkdir "%USERPROFILE%\.stride\img" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img" - the splash and the streak chip will show text alone>>"%log%" 2>nul' \
     'home|cd /d "%USERPROFILE%"' \
     'start|start "" "%here%stride-viz.exe" "%USERPROFILE%\.stride" "%USERPROFILE%"'; do
@@ -397,19 +406,19 @@ if [ -d "$assets/fonts" ]; then
   fi
 fi
 # step: seed-img
-# the splash's mark and the streak flame render from ~/.stride/img,
-# seeded the same way
+# the splash's mark, the streak flame and the plan's weather icons render
+# from ~/.stride/img, seeded the same way, the icons into its weather folder
 if [ -d "$assets/img" ]; then
-  if mkdir -p "$HOME/.stride/img" 2>/dev/null; then
-    for f in "$assets"/img/*.png; do
+  if mkdir -p "$HOME/.stride/img/weather" 2>/dev/null; then
+    for f in "$assets"/img/*.png "$assets"/img/weather/*.png; do
       [ -e "$f" ] || continue
-      dst="$HOME/.stride/img/$(basename "$f")"
+      dst="$HOME/.stride/img/${f#"$assets"/img/}"
       if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then
         cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"
       fi
     done
   else
-    echo "$(date): could not create $HOME/.stride/img - the splash and the streak chip will show text alone" >> "$log" 2>/dev/null || true
+    echo "$(date): could not create $HOME/.stride/img - the splash, the streak chip and the plan's weather will show text alone" >> "$log" 2>/dev/null || true
   fi
 fi
 # step: home
@@ -530,10 +539,13 @@ rem size, so a copy cut short is repaired on the next launch
 if not exist "%USERPROFILE%\.stride\fonts" mkdir "%USERPROFILE%\.stride\fonts" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\fonts" - the window will use its fallback font>>"%log%" 2>nul
 for %%f in ("%here%fonts\*.ttf") do call :seed "%%~ff" fonts
 rem step: seed-img
-rem the splash's mark and the streak flame render from
-rem %USERPROFILE%\.stride\img, seeded the same way
+rem the splash's mark, the streak flame and the plan's weather icons
+rem render from %USERPROFILE%\.stride\img, seeded the same way, the icons
+rem into its weather folder
 if not exist "%USERPROFILE%\.stride\img" mkdir "%USERPROFILE%\.stride\img" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img" - the splash and the streak chip will show text alone>>"%log%" 2>nul
 for %%f in ("%here%img\*.png") do call :seed "%%~ff" img
+if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan's weather will show its words alone>>"%log%" 2>nul
+for %%f in ("%here%img\weather\*.png") do call :seed "%%~ff" img\weather
 rem step: home
 cd /d "%USERPROFILE%"
 rem step: start
@@ -1025,6 +1037,7 @@ case "$os $step" in
     stop "$pid"
     printf 'x' > "$fake/.stride/fonts/Quicksand-Medium.ttf"
     printf 'x' > "$fake/.stride/img/flame.png"
+    printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
     HOME="$fake" "$app/Contents/MacOS/launcher" >/dev/null 2>&1 &
     pid=$!
     wait_seeded "$fake"
@@ -1052,6 +1065,7 @@ case "$os $step" in
     stop "$pid"
     printf 'x' > "$fake/.stride/fonts/Quicksand-Medium.ttf"
     printf 'x' > "$fake/.stride/img/flame.png"
+    printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
     HOME="$fake" ./stage/stride-app/stride-app >/dev/null 2>&1 &
     pid=$!
     wait_seeded "$fake"
@@ -1146,6 +1160,7 @@ case "$os $step" in
     taskkill //IM stride-viz.exe //F >/dev/null 2>&1 || true
     printf 'x' > "$fake/.stride/fonts/Quicksand-Medium.ttf"
     printf 'x' > "$fake/.stride/img/flame.png"
+    printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
     USERPROFILE="$fakewin" cmd //C "$bat" </dev/null || true
     wait_seeded "$fake"
     taskkill //IM stride-viz.exe //F >/dev/null 2>&1 || true
