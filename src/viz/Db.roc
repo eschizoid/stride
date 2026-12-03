@@ -5,6 +5,7 @@ import core.Series
 import core.Sports
 import core.Route
 import core.Units
+import core.Weather
 import rr.Sqlite
 import rr.Cmd
 import Geo
@@ -1190,6 +1191,121 @@ Db :: [].{
 				(Units.resolve(cfg, List.keep_oks(rows, |r| r.f64("w")))).units
 			}
 		}
+
+	# The stored forecast as the plan view reads it (ADR 0023): only from the
+	# `weather_forecast` view, never from the network. `today` is the civil
+	# day the plan's ladder counts from; `place_known` is whether config names
+	# both coordinates as numbers, as the CLI requires; the fetch row's state
+	# beside it, with `fetched_local` its time on the athlete's clock
+	# (MM-DD HH:MM); `days_stored`, `first` and `last` count and bound every
+	# stored day; `days` holds the stored days from today on, each group's
+	# flag read from its stored NULL. A database without the view (or with no
+	# fetch row) answers as no forecast fetched.
+	Forecast : {
+		today : Str,
+		place_known : Bool,
+		fetched_known : Bool,
+		matches_config : Bool,
+		stale : Bool,
+		fetched_local : Str,
+		last_error : Str,
+		days_stored : I64,
+		first : Str,
+		last : Str,
+		days : List({ date : Str, day : Weather.Day }),
+	}
+
+	no_forecast : Forecast
+	no_forecast = { today: "", place_known: Bool.False, fetched_known: Bool.False, matches_config: Bool.False, stale: Bool.False, fetched_local: "", last_error: "", days_stored: 0, first: "", last: "", days: [] }
+
+	# a coordinate config holds as a number, as `config set` writes one
+	coord_known : Str -> Bool
+	coord_known = |s|
+		match F64.from_str(Str.trim(s)) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+
+	expect coord_known("41.88") and coord_known(" -87.63") and !(coord_known("")) and !(coord_known("north"))
+
+	load_forecast! : Sqlite.Db, Str => Forecast
+	load_forecast! = |db, today_mod| {
+		place_known = coord_known(config_value!(db, "weather_lat")) and coord_known(config_value!(db, "weather_lon"))
+		clock = match db.query!("SELECT CAST(date('now', :mod) AS TEXT) AS today, CAST(strftime('%s', 'now') AS INTEGER) AS now", [{ name: ":mod", value: String(today_mod) }]) {
+			Ok(rows) => match List.first(rows) {
+				Ok(r) => { today: r.str("today") ?? "", now: r.i64("now") ?? 0 }
+				Err(_) => { today: "", now: 0 }
+			}
+			Err(_) => { today: "", now: 0 }
+		}
+		base = { ..no_forecast, today: clock.today, place_known }
+		status = match db.query!("SELECT CASE WHEN fetched_at IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(fetched_at, 0) AS INTEGER) AS fa, CAST(COALESCE(MAX(matches_config), 0) AS INTEGER) AS mc, COALESCE(CAST(last_error AS TEXT), '') AS err, COUNT(date) AS n, COALESCE(MIN(CAST(date AS TEXT)), '') AS first, COALESCE(MAX(CAST(date AS TEXT)), '') AS last, COALESCE(CAST(strftime('%m-%d %H:%M', fetched_at, 'unixepoch', :mod) AS TEXT), '') AS fl FROM weather_forecast GROUP BY fetched_at, last_error", [{ name: ":mod", value: String(today_mod) }]) {
+			Ok(rows) => match List.first(rows) {
+				Ok(r) => {
+					fetched_known : Bool
+					fetched_known = (r.i64("fk") ?? 0) != 0
+					matches_config : Bool
+					matches_config = (r.i64("mc") ?? 0) != 0
+					fa = r.i64("fa") ?? 0
+					stale : Bool
+					stale = fetched_known and Weather.stale(fa, clock.now)
+					Ok({ ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: ascii_safe(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" })
+				}
+				Err(_) => Err(NoFetch)
+			}
+			Err(_) => Err(NoFetch)
+		}
+		match status {
+			Err(_) => base
+			Ok(st) => { ..st, days: forecast_days!(db, clock.today) }
+		}
+	}
+
+	# the stored days from `today` on, a row that will not decode left out
+	forecast_days! : Sqlite.Db, Str => List({ date : Str, day : Weather.Day })
+	forecast_days! = |db, today|
+		match db.query!("SELECT CAST(date AS TEXT) AS d, CASE WHEN temp_max_c IS NULL OR temp_min_c IS NULL THEN 0 ELSE 1 END AS tk, CAST(COALESCE(temp_max_c, 0) AS REAL) AS tmax, CAST(COALESCE(temp_min_c, 0) AS REAL) AS tmin, CASE WHEN feels_max_c IS NULL OR feels_min_c IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(feels_max_c, 0) AS REAL) AS fmax, CAST(COALESCE(feels_min_c, 0) AS REAL) AS fmin, CASE WHEN precip_mm IS NULL THEN 0 ELSE 1 END AS pk, CAST(COALESCE(precip_mm, 0) AS REAL) AS pmm, CASE WHEN rain_chance_pct IS NULL THEN 0 ELSE 1 END AS rk, CAST(COALESCE(rain_chance_pct, 0) AS REAL) AS rpct, CASE WHEN wind_max_ms IS NULL OR gust_max_ms IS NULL THEN 0 ELSE 1 END AS wk, CAST(COALESCE(wind_max_ms, 0) AS REAL) AS wmax, CAST(COALESCE(gust_max_ms, 0) AS REAL) AS gmax, CASE WHEN weather_code IS NULL THEN 0 ELSE 1 END AS ck, CAST(COALESCE(weather_code, 0) AS INTEGER) AS code FROM weather_forecast WHERE date IS NOT NULL AND date >= :today ORDER BY date", [{ name: ":today", value: String(today) }]) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(rows, decode_forecast_day)
+		}
+
+	decode_forecast_day : Sqlite.Row -> Try({ date : Str, day : Weather.Day }, [BadRow])
+	decode_forecast_day = |r| {
+		flag = |name| r.i64(name).map_ok(|v| v != 0).map_err(|_| BadRow)
+		date = r.str("d") ? |_| BadRow
+		temp_known : Bool
+		temp_known = flag("tk")?
+		feels_known : Bool
+		feels_known = flag("fk")?
+		precip_known : Bool
+		precip_known = flag("pk")?
+		rain_chance_known : Bool
+		rain_chance_known = flag("rk")?
+		wind_known : Bool
+		wind_known = flag("wk")?
+		code_known : Bool
+		code_known = flag("ck")?
+		Ok({
+			date,
+			day: {
+				temp_known,
+				temp_max_c: r.f64("tmax") ? |_| BadRow,
+				temp_min_c: r.f64("tmin") ? |_| BadRow,
+				feels_known,
+				feels_max_c: r.f64("fmax") ? |_| BadRow,
+				feels_min_c: r.f64("fmin") ? |_| BadRow,
+				precip_known,
+				precip_mm: r.f64("pmm") ? |_| BadRow,
+				rain_chance_known,
+				rain_chance_pct: r.f64("rpct") ? |_| BadRow,
+				wind_known,
+				wind_max_ms: r.f64("wmax") ? |_| BadRow,
+				gust_max_ms: r.f64("gmax") ? |_| BadRow,
+				code_known,
+				weather_code: r.i64("code") ? |_| BadRow,
+			},
+		})
+	}
 
 	# distance leaves SQL in METRES: rounding to a display unit here would bake
 	# the athlete's setting into the loader, and the renderer is the last moment

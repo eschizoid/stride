@@ -244,13 +244,31 @@ load_flame! = |acc, boot|
 		Err(_) => NoFlame
 	}
 
+# the plan view's weather icons load once at boot, like the flame; an icon
+# missing from both places is left out, and its days show their words alone
+load_wx_icons! : Access, Bool => List({ name : Str, tex : Texture.Texture })
+load_wx_icons! = |acc, boot| {
+	var $icons = []
+	if boot {
+		for name in Plan.sky_files {
+			match img_texture!(acc, name) {
+				Ok(tex) => {
+					$icons = List.append($icons, { name, tex })
+				}
+				Err(_) => {}
+			}
+		}
+	}
+	$icons
+}
+
 # The empty shape every loader falls back to: the boot skeleton the splash
 # renders over, and the answer when there is no database to read. The series
 # error is the only part that varies, and it is what the board prints on its
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: { this: 0, last: 0, scored: Bool.True }, pw: { done: 0, total: 0 }, bn: NoDirective, ht: [], hev: [], zw: [], ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: { this: 0, last: 0, scored: Bool.True }, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -305,6 +323,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			pl = Plan.with_unlinked(Db.load_plan_at!(db, tm), Db.load_unlinked_at!(db, tm))
 			wk = Db.load_week_tss!(db, tm)
 			pw = Db.load_plan_week_at!(db, tm)
+			wx = Db.load_forecast!(db, tm)
 			bn = Db.load_bus_note!(db)
 			rd = Db.load_ridden!(db)
 			ht = Db.load_heat!(db)
@@ -323,7 +342,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			cpv = Db.load_curve_prev!(db, curve_days, tm, cf)
 			sv = Db.load_strength_view!(db, tm)
 			ep = Db.load_estimated_power!(db)
-			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, bn, ht, hev, zw, ph, pe, rw, csp, ctm, cs, cfm, prs, tcache, un, cf, keys, ep, sv }
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, ph, pe, rw, csp, ctm, cs, cfm, prs, tcache, un, cf, keys, ep, sv }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -498,6 +517,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		plan: loaded.pl,
 		week_tss: loaded.wk,
 		plan_week: loaded.pw,
+		plan_wx: loaded.wx,
 		bus_note: loaded.bn,
 		heat: loaded.ht,
 		strength: loaded.sv,
@@ -554,6 +574,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		reloading: Bool.False,
 		logo: load_logo!(acc, boot),
 		flame: load_flame!(acc, boot),
+		wx_icons: load_wx_icons!(acc, boot),
 		font: mono,
 		prose: head,
 		hint: mk!(Board.hint_text, 13)?,
@@ -2345,7 +2366,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame }
+					merged = { ..fresh, map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree

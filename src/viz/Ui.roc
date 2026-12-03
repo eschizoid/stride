@@ -197,6 +197,10 @@ Ui :: [].{
 		# the streak chip's flame as an authored PNG, loaded with the logo at
 		# boot and carried across reloads; NoFlame leaves the chip text-only
 		flame : [NoFlame, Flame(Texture.Texture)],
+		# the plan view's weather icons, each an authored white PNG by its file
+		# under img/ (weather/sun.png), loaded at boot and carried across
+		# reloads; an icon that did not load leaves its day's words alone
+		wx_icons : List({ name : Str, tex : Texture.Texture }),
 		# the data face (JetBrains Mono) every fresh view text draws in, and the
 		# prose face (Quicksand) the prepared titles, legends and hints use
 		font : Text.Font,
@@ -214,6 +218,8 @@ Ui :: [].{
 		plan : List(Db.PlanRow),
 		week_tss : { this : I64, last : I64, scored : Bool },
 		plan_week : { done : I64, total : I64 },
+		# the stored forecast beside the plan (Db.load_forecast!)
+		plan_wx : Db.Forecast,
 		bus_note : Db.BusNote,
 		plan_title : Text.Prepared,
 		plan_hint : Text.Prepared,

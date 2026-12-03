@@ -2,6 +2,7 @@ import rr.Text
 import core.Load
 import core.Series
 import core.Words
+import core.Weather
 import core.Sports
 import Board
 import Career
@@ -569,6 +570,7 @@ Gate :: [].{
 			reloading: Bool.False,
 			logo: NoLogo,
 			flame: NoFlame,
+			wx_icons: [],
 			font: data_font,
 			prose: prose_font,
 			hint: p,
@@ -584,6 +586,7 @@ Gate :: [].{
 			plan: [],
 			week_tss: { this: 0, last: 0, scored: Bool.True },
 			plan_week: { done: 0, total: 0 },
+			plan_wx: Db.no_forecast,
 			bus_note: NoDirective,
 			plan_title: p,
 			plan_hint: p,
@@ -1202,18 +1205,70 @@ Gate :: [].{
 					List.map(
 						sizes,
 						|sz| {
-							base = { ..athlete_model(a, sz), view: 4, plan: plan_rows(a), week_tss: { this: 412, last: 1385, scored: Bool.True }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
+							base = { ..athlete_model(a, sz), view: 4, plan: plan_rows(a), plan_wx: plan_forecast, week_tss: { this: 412, last: 1385, scored: Bool.True }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
 							[
 								{ name: "${a.name} week at ${size_name(sz)}", model: base },
 								{ name: "${a.name} week scrolled with the quest complete at ${size_name(sz)}", model: { ..base, week_off: 4, plan_week: { done: 6, total: 6 } } },
 								{ name: "${a.name} week no coach has steered at ${size_name(sz)}", model: { ..base, bus_note: NoDirective } },
 								{ name: "${a.name} week with the bus unreadable at ${size_name(sz)}", model: { ..base, bus_note: Unreadable } },
+								{ name: "${a.name} week scrolled to today at ${size_name(sz)}", model: { ..base, week_off: List.count_if(base.plan, |p| p.past) } },
+								{ name: "${a.name} week with no weather place set at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12" } } },
+								{ name: "${a.name} week whose forecast could not be fetched at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "HTTP 400: the place is outside every model" } } },
+								{ name: "${a.name} week whose forecast is for another place at ${size_name(sz)}", model: { ..base, plan_wx: { ..plan_forecast, matches_config: Bool.False } } },
 							]
 						},
 					),
 				),
 			),
 		)
+
+	# A stored forecast over the plan's week, fetched two days before the
+	# as-of Thursday, so its credit carries the fetch time: today rain, then
+	# a storm at the widest values each part takes (a high and a low below
+	# zero, a certain rain, a gale), a partly cloudy day, a code no icon
+	# draws, and snow with no wind; the days after it lie beyond the forecast.
+	plan_forecast_day : Weather.Day
+	plan_forecast_day = {
+		temp_known: Bool.True,
+		temp_max_c: 12.0,
+		temp_min_c: 4.0,
+		feels_known: Bool.True,
+		feels_max_c: 9.0,
+		feels_min_c: 1.0,
+		precip_known: Bool.True,
+		precip_mm: 6.0,
+		rain_chance_known: Bool.True,
+		rain_chance_pct: 60.0,
+		wind_known: Bool.True,
+		wind_max_ms: 7.0,
+		gust_max_ms: 14.0,
+		code_known: Bool.True,
+		weather_code: 61,
+	}
+
+	plan_forecast : Db.Forecast
+	plan_forecast = {
+		known = plan_forecast_day
+		{
+			today: "2026-11-12",
+			place_known: Bool.True,
+			fetched_known: Bool.True,
+			matches_config: Bool.True,
+			stale: Bool.True,
+			fetched_local: "11-10 09:14",
+			last_error: "",
+			days_stored: 5,
+			first: "2026-11-12",
+			last: "2026-11-16",
+			days: [
+				{ date: "2026-11-12", day: known },
+				{ date: "2026-11-13", day: { ..known, temp_max_c: -12.4, temp_min_c: -20.4, rain_chance_pct: 100.0, wind_max_ms: 33.4, weather_code: 95 } },
+				{ date: "2026-11-14", day: { ..known, rain_chance_pct: 0.0, weather_code: 2 } },
+				{ date: "2026-11-15", day: { ..known, rain_chance_known: Bool.False, weather_code: 42 } },
+				{ date: "2026-11-16", day: { ..known, wind_known: Bool.False, weather_code: 73 } },
+			],
+		}
+	}
 
 	# a day's sessions, named as the activity list names them, two on some
 	# days and long enough to wrap the session column
@@ -2256,6 +2311,64 @@ expect Gate.failures(|m| Gate.judge(Table.owned(m, Gate.builtin_measure), Table.
 expect Gate.failures(|m| Gate.judge(Heat.owned(m, Gate.builtin_measure), Heat.marks(m)), Gate.heat_models) == []
 expect Gate.failures(|m| Gate.tip_judge(m, Gate.measure), Gate.heat_models) == []
 expect Gate.failures(|m| Gate.tip_judge(m, Gate.builtin_measure), Gate.heat_models) == []
+
+# the weather column's cells: a day gone by is blank; a covered day reads
+# its parts in the athlete's units, a part the forecast did not supply left
+# empty and a code no icon draws left without one
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-11") == Blank
+expect Plan.cell(Db.no_forecast, Metric, "2026-11-12") == Blank
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-12") == Shown({ sky: Ok(Rain), temp: "12° / 4°", rain: "60% rain", wind: "25 km/h" })
+expect Plan.cell(Gate.plan_forecast, Imperial, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "10° / -5°", rain: "100% rain", wind: "75 mph" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "-12° / -20°", rain: "100% rain", wind: "120 km/h" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-15") == Shown({ sky: Err(NoIcon), temp: "12° / 4°", rain: "", wind: "25 km/h" })
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-16") == Shown({ sky: Ok(Snow), temp: "12° / 4°", rain: "60% rain", wind: "" })
+
+# every day the forecast does not cover says why in words
+expect Plan.cell(Gate.plan_forecast, Metric, "2026-11-17") == Absent("beyond the forecast")
+expect Plan.cell({ ..Gate.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent("no weather place set")
+expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True }, Metric, "2026-11-12") == Absent("no forecast fetched yet")
+expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "timeout after 10 s" }, Metric, "2026-11-12") == Absent("could not fetch the forecast")
+expect Plan.cell({ ..Gate.plan_forecast, matches_config: Bool.False }, Metric, "2026-11-13") == Absent("forecast is for another place")
+expect Plan.cell({ ..Gate.plan_forecast, days: List.drop_first(Gate.plan_forecast.days, 1), first: "2026-11-13" }, Metric, "2026-11-12") == Absent("before the forecast starts")
+expect Plan.cell({ ..Gate.plan_forecast, days: List.drop_at(Gate.plan_forecast.days, 2) }, Metric, "2026-11-14") == Absent("no forecast stored for this day")
+expect Plan.cell({ ..Gate.plan_forecast, days: [], days_stored: 0 }, Metric, "2026-11-13") == Absent("no forecast stored for this day")
+expect Plan.cell({ ..Gate.plan_forecast, days: [{ date: "2026-11-13", day: { ..Gate.plan_forecast_day, temp_known: Bool.False, rain_chance_known: Bool.False, wind_known: Bool.False, code_known: Bool.False } }] }, Metric, "2026-11-13") == Absent("no forecast values for this day")
+
+# the credit names Open-Meteo wherever a forecast's values show, with the
+# fetch's time once the forecast is over a day old, and nothing otherwise
+expect Plan.credit_text(Gate.plan_forecast) == "Weather data by Open-Meteo.com - forecast from 11-10 09:14"
+	and Plan.credit_text({ ..Gate.plan_forecast, stale: Bool.False }) == "Weather data by Open-Meteo.com"
+	and Plan.credit_text({ ..Gate.plan_forecast, matches_config: Bool.False }) == ""
+	and Plan.credit_text({ ..Gate.plan_forecast, place_known: Bool.False }) == ""
+	and Plan.credit_text({ ..Gate.plan_forecast, fetched_known: Bool.False }) == ""
+
+# Today's card carries today's column on its head line, its icon inside the
+# card; on the ladder each day from today on carries its column on its
+# first row alone, past days none, and the credit sits under the ladder, in
+# both faces at every size.
+expect List.all(
+	List.keep_if(Gate.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	|e| {
+		card = Plan.card_box(e.model.win.w, (Plan.today_card(e.model)).h)
+		skies = Plan.sky_marks(e.model)
+		shown = (Plan.shown_rows(e.model)).rows
+		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
+		reads = |measure| {
+			placed = Plan.scene(e.model, measure)
+			in_card = List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.card_wx_x(e.model.win.w))
+			List.map(in_card, |p| p.item.text) == ["12° / 4°", "60% rain", "25 km/h"] or List.map(in_card, |p| p.item.text) == ["54° / 39°", "60% rain", "16 mph"]
+		}
+		credit = |measure| List.count_if(Plan.scene(e.model, measure), |p| p.item.text == Plan.credit_text(e.model.plan_wx) and p.box.y >= Plan.credit_y(e.model) - 0.5) == 1
+		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
+			and List.len(ahead) > 0
+			and List.map(Plan.wx_rows(e.model, shown), |w| w.day) == ahead
+			and List.all(ahead, |d| List.any(skies, |m| m.key == "the ${d} weather icon") or d == "2026-11-15" or d == "2026-11-17" or d == "2026-11-18")
+			and reads(Gate.measure)
+			and reads(Gate.builtin_measure)
+			and credit(Gate.measure)
+			and credit(Gate.builtin_measure)
+	},
+)
 
 # the coach corner draws nothing until a directive exists, the directive
 # once one does, and says so when the bus cannot be read

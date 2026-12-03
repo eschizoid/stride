@@ -160,6 +160,35 @@ it (config `timezone`, then `utc_offset_minutes`, then UTC), not the machine
 clock, so the window and `stride week` name the same Monday wherever the
 machine is set.
 
+The ladder carries the weather beside the plan (ADR 0023). Each day from
+today on shows its forecast to the right of its first session, in a column
+of its own left of the status: an icon for the sky, the high and low, the
+chance of rain and the wind, in the athlete's `units` (degrees Fahrenheit
+and mph under imperial, degrees Celsius and km/h under metric), for
+example `44° / 36°  80% rain  12 mph`. Today's card carries the same
+column on its head line. Past days of the week stay blank: a forecast for
+a day gone by is not what happened. A day the forecast does not cover says
+why in words: `no weather place set`, `no forecast fetched yet`, `could
+not fetch the forecast` (a place is set and no fetch has succeeded),
+`before the forecast starts`, `beyond the forecast`, `no forecast stored
+for this day`, or `forecast is for another place` (fetched for other
+coordinates or another timezone than config names now). Under the ladder,
+whenever a forecast's values show, `Weather data by Open-Meteo.com` credits
+the data as its licence asks, followed by `forecast from MM-DD HH:MM` once
+the stored forecast is more than a day old. The window reads the forecast
+from the `weather_forecast` view alone and never fetches it: `stride sync`
+and `stride weather` do. The icons are Lucide's (ISC licence, its notice
+shipped as `ISC-Lucide.txt` beside the fonts' licences), one per group of
+WMO codes: clear (0) a sun, mainly clear and partly cloudy (1, 2) a sun
+behind a cloud, overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57),
+rain and its showers (61 to 67, 80 to 82), snow and its showers (71 to 77,
+85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships as a
+white PNG under `img/weather/`, which every launcher seeds into
+`~/.stride/img/weather/`, and is tinted as it draws: the sun and the
+partly cloudy sky gold, drizzle and rain the fitness blue, a storm the
+alarm red, overcast the muted ink, fog the faint ink and snow the
+brightest. A code outside the table draws no icon; its numbers still show.
+
 ## The heat view
 
 The year mode is a year of training at a glance: a contributions-style
@@ -663,8 +692,10 @@ draws its square keyline at 42 of 48, so windows gives it 87.5%. Above
 `img/make-icons.sh` states each transform once. It builds `stride.ico`,
 the linux `stride.png` and the splash's mark, `img/splash-mark.png`, with
 macOS's `sips` and pins the SHA-256 of the master, itself and the three
-outputs in `img/stride-icons.sha256`; those outputs are committed, so
-packaging needs no image tool. The mark is the S-and-summit alone at the
+outputs in `img/stride-icons.sha256`, beside each weather icon under
+`img/weather/` and the Lucide SVG it is rendered from (`--weather` renders
+them with a headless Chrome, since `sips` cannot read SVG); those outputs
+are committed, so packaging needs no image tool. The mark is the S-and-summit alone at the
 master's size, the frame, its dark ground and the contour lines inside it
 left transparent, so the splash draws it straight onto its own clear with
 no tile edge around it. `just viz-app` and the release build the macOS
@@ -673,7 +704,8 @@ iconset through the script at each size, and packaging fails when
 renders every icon and the mark again and fails when a committed image's
 pixels differ from its rendering (the mark, which nothing scales, byte for
 byte) or when an icon from 48 px up or the mark carries an edge pixel
-lighter than the edge it borders; CI's macOS job runs it on every pull
+lighter than the edge it borders, and when a weather icon is not 44 px
+square, white wherever it shows, and visible; CI's macOS job runs it on every pull
 request, so an image edited by hand or moved by 4 px fails. At 16 px the
 frame outweighs the S, which reads as a
 faint line; from 24 px up the mark is clear. The three launchers carry the
@@ -698,7 +730,8 @@ Each package must hold exactly the files in `assets/fonts`, byte for byte
 `img/stride-icons.sha256` must match its file. The launchers must carry the
 macOS launcher's steps as above, so a step added to the macOS launcher fails
 the build until the others carry it. The archive must list the binary, the
-command, the launcher, every font file, both images, the install step and
+command, the launcher, every font file, every image (the mark, the flame and
+the weather icons), the install step and
 the icon, the windows archive `shortcut.ps1` and the linux archive the
 desktop entry. The icon must be a well-formed icon file whose 256 px image
 is the linux icon byte for byte, and the desktop entry must carry the keys

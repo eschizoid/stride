@@ -1,6 +1,8 @@
 import rr.Color
 import rr.Draw
 import core.Fmt
+import core.Units
+import core.Weather
 import Chrome
 import Days
 import Db
@@ -181,7 +183,7 @@ Plan :: [].{
 	# load strip, less a line for the `more below` hint
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64 }
 	ladder = |model| {
-		cols = Wrap.cols_for(model.win.w - 340.0, 7.2)
+		cols = Wrap.cols_for(wx_x(model.win.w) - 16.0 - 260.0, 7.2)
 		top = 100.0 + (today_card(model)).h + 20.0
 		room = (model.win.h - 110.0 - top - 14.0).max(30.0)
 		{ heights: List.map(model.plan, |p| row_height(p, cols)), top, room, cols }
@@ -272,6 +274,235 @@ Plan :: [].{
 			Unreadable => ["coach: last request unreadable"]
 		}
 
+	# ── the weather column (ADR 0023) ──────────────────────────────────────
+	# Each day from today on carries its forecast to the right of its first
+	# session: an icon for the sky, the high and low, the chance of rain and
+	# the wind, in the athlete's units; a day the forecast does not cover
+	# says why in words. Past days stay blank: a forecast for a day gone by
+	# is not what happened. The window reads the forecast from the database
+	# alone; the CLI fetches it.
+
+	# The sky an icon draws, one per group of WMO codes as Open-Meteo's table
+	# groups them. Each is a Lucide icon (ISC) shipped as a white PNG under
+	# img/weather/ and tinted as it draws.
+	Sky : [Sun, PartlyCloudy, Overcast, Fog, Drizzle, Rain, Snow, Storm]
+
+	sky_of : I64 -> Try(Sky, [NoIcon])
+	sky_of = |code|
+		if (code == 0) Ok(Sun)
+		else if (code >= 1 and code <= 2) Ok(PartlyCloudy)
+		else if (code == 3) Ok(Overcast)
+		else if (code >= 45 and code <= 48) Ok(Fog)
+		else if (code >= 51 and code <= 57) Ok(Drizzle)
+		else if ((code >= 61 and code <= 67) or (code >= 80 and code <= 82)) Ok(Rain)
+		else if ((code >= 71 and code <= 77) or (code >= 85 and code <= 86)) Ok(Snow)
+		else if (code >= 95 and code <= 99) Ok(Storm)
+		else Err(NoIcon)
+
+	sky_file : Sky -> Str
+	sky_file = |sky|
+		match sky {
+			Sun => "weather/sun.png"
+			PartlyCloudy => "weather/cloud-sun.png"
+			Overcast => "weather/cloud.png"
+			Fog => "weather/cloud-fog.png"
+			Drizzle => "weather/cloud-drizzle.png"
+			Rain => "weather/cloud-rain.png"
+			Snow => "weather/cloud-snow.png"
+			Storm => "weather/cloud-lightning.png"
+		}
+
+	# every icon the column can draw, the files the window loads at boot
+	skies : List(Sky)
+	skies = [Sun, PartlyCloudy, Overcast, Fog, Drizzle, Rain, Snow, Storm]
+
+	sky_files : List(Str)
+	sky_files = List.map(skies, sky_file)
+
+	# sun and a partly clouded sun in gold, wet skies in the fitness blue, a
+	# storm in the alarm red, and the grey skies in the inks: overcast muted,
+	# fog faint, snow the brightest
+	sky_tint : Sky -> Color.Rgba
+	sky_tint = |sky|
+		match sky {
+			Sun => Theme.gold_c
+			PartlyCloudy => Theme.gold_c
+			Drizzle => Theme.ctl_c
+			Rain => Theme.ctl_c
+			Storm => Theme.alarm_c
+			Overcast => Theme.ink_muted
+			Fog => Theme.ink_faint
+			Snow => Theme.ink
+		}
+
+	# What one day's column shows: nothing for a day gone by, the reason in
+	# words for a day the forecast does not cover, or the day's values, each
+	# part empty when the forecast did not supply it.
+	Cell : [Blank, Absent(Str), Shown({ sky : Try(Sky, [NoIcon]), temp : Str, rain : Str, wind : Str })]
+
+	# a canonical date as a number that orders as the calendar does
+	# (2026-11-12 is 20261112), 0 when the text is not one
+	date_key : Str -> I64
+	date_key = |s| I64.from_str(Str.replace_each(s, "-", "")) ?? 0
+
+	cell : Db.Forecast, [Metric, Imperial], Str -> Cell
+	cell = |fc, units, date|
+		if fc.today == "" or date_key(date) < date_key(fc.today) {
+			Blank
+		} else if !(fc.place_known) {
+			Absent(absent_words("no_place", ""))
+		} else if fc.fetched_known and !(fc.matches_config) {
+			Absent(another_place_text)
+		} else {
+			match List.find_first(fc.days, |d| d.date == date) {
+				Ok(d) => shown(units, d.day)
+				Err(_) => Absent(absent_words(Weather.absence({ place_known: fc.place_known, fetched_known: fc.fetched_known, days_stored: fc.days_stored, first: date_key(fc.first), last: date_key(fc.last) }, date_key(date)), fc.last_error))
+			}
+		}
+
+	shown : [Metric, Imperial], Weather.Day -> Cell
+	shown = |units, d| {
+		temp = if (d.temp_known) "${Weather.degrees(units, d.temp_max_c)} / ${Weather.degrees(units, d.temp_min_c)}" else ""
+		rain = if (d.rain_chance_known) "${Weather.whole(d.rain_chance_pct)}% rain" else ""
+		wind = if (d.wind_known) "${Weather.wind(units, d.wind_max_ms)} ${Units.wind_unit(units)}" else ""
+		if (temp == "" and rain == "" and wind == "" and !(d.code_known)) Absent(no_values_text) else Shown({ sky: if (d.code_known) sky_of(d.weather_code) else Err(NoIcon), temp, rain, wind })
+	}
+
+	# why a day has no forecast (core.Weather.absence), in words; a place
+	# whose fetch never succeeded says the fetch failed once one has
+	absent_words : Str, Str -> Str
+	absent_words = |reason, last_error|
+		if reason == "no_place" {
+			"no weather place set"
+		} else if reason == "not_fetched" {
+			if (last_error == "") "no forecast fetched yet" else "could not fetch the forecast"
+		} else if reason == "before_forecast" {
+			"before the forecast starts"
+		} else if reason == "beyond_horizon" {
+			"beyond the forecast"
+		} else {
+			"no forecast stored for this day"
+		}
+
+	another_place_text : Str
+	another_place_text = "forecast is for another place"
+
+	no_values_text : Str
+	no_values_text = "no forecast values for this day"
+
+	# the credit the data's licence asks for, under the list whenever a
+	# forecast's values show, with the fetch's time when it is over a day old
+	credit_text : Db.Forecast -> Str
+	credit_text = |fc|
+		if (!(fc.place_known) or !(fc.fetched_known) or !(fc.matches_config)) ""
+		else if (fc.stale) "${Weather.attribution} - forecast from ${fc.fetched_local}"
+		else Weather.attribution
+
+	# the column's geometry: its width, where its icon and parts sit inside
+	# it, and the room kept right of it for the status word
+	wx_w : F32
+	wx_w = 270.0
+
+	sky_size : F32
+	sky_size = 22.0
+
+	temp_dx : F32
+	temp_dx = 30.0
+
+	rain_dx : F32
+	rain_dx = 120.0
+
+	wind_dx : F32
+	wind_dx = 196.0
+
+	status_w : F32
+	status_w = 116.0
+
+	# where a ladder row's column starts, left of the status word
+	wx_x : F32 -> F32
+	wx_x = |win_w| win_w - 44.0 - status_w - 16.0 - wx_w
+
+	# where today's card's column starts, inside the card's right edge
+	card_wx_x : F32 -> F32
+	card_wx_x = |win_w| win_w - 36.0 - 16.0 - wx_w
+
+	# the icon's square beside a line of text whose top is `y`
+	sky_box : F32, F32 -> Labels.Rect
+	sky_box = |x, y| { x, y: y - 3.0, w: sky_size, h: sky_size }
+
+	# A day's column as placed texts and the icon square, at column `x`
+	# with the line's top at `y`, in the region given. The parts line up in
+	# fixed columns from row to row.
+	cell_texts : Scene.Measure, Cell, F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))
+	cell_texts = |measure, c, x, y, region| {
+		fix = |it, dx| Scene.fixed(measure, it, { x: x + dx, y, align: Left }, region)
+		match c {
+			Blank => []
+			Absent(words) => [fix(Scene.data(words, 11.0, Theme.ink_faint), temp_dx)]
+			Shown(s) =>
+				List.join([
+					if (s.temp == "") [] else [fix(Scene.data(s.temp, 12.0, Color.white), temp_dx)],
+					if (s.rain == "") [] else [fix(Scene.data(s.rain, 12.0, Theme.ink_muted), rain_dx)],
+					if (s.wind == "") [] else [fix(Scene.data(s.wind, 12.0, Theme.ink_faint), wind_dx)],
+				])
+		}
+	}
+
+	# the icon a day's column draws, when it draws one
+	cell_sky : Cell -> Try(Sky, [NoIcon])
+	cell_sky = |c|
+		match c {
+			Shown(s) => s.sky
+			_ => Err(NoIcon)
+		}
+
+	# The ladder rows that carry a column: from today on, the first row of
+	# each day among those shown, each with its cell.
+	wx_rows : Ui.Model, List({ p : Db.PlanRow, top : F32, h : F32 }) -> List({ top : F32, day : Str, cell : Cell })
+	wx_rows = |model, rows|
+		if Chrome.first_run(model) {
+			[]
+		} else {
+			walk = List.fold(
+				rows,
+				{ seen: [], out: [] },
+				|acc, r|
+					if List.contains(acc.seen, r.p.day) {
+						acc
+					} else {
+						c = cell(model.plan_wx, model.units, r.p.day)
+						{ seen: List.append(acc.seen, r.p.day), out: if (c == Blank) acc.out else List.append(acc.out, { top: r.top, day: r.p.day, cell: c }) }
+					},
+			)
+			walk.out
+		}
+
+	# today's card's column: today's cell, unless the window has no data
+	card_cell : Ui.Model -> Cell
+	card_cell = |model| if (Chrome.first_run(model)) Blank else cell(model.plan_wx, model.units, model.plan_wx.today)
+
+	# the card's line top for its column, the head's line
+	card_wx_y : F32
+	card_wx_y = 113.0
+
+	# where the credit sits: under the ladder, right-aligned to the status
+	credit_y : Ui.Model -> F32
+	credit_y = |model| (ladder(model)).top + (ladder(model)).room + 2.0
+
+	# every weather icon the view draws: its square, its file and its tint
+	sky_marks : Ui.Model -> List({ key : Str, box : Labels.Rect, sky : Sky })
+	sky_marks = |model| {
+		card = match cell_sky(card_cell(model)) {
+			Ok(sky) => [{ key: "today's weather icon", box: sky_box(card_wx_x(model.win.w), card_wx_y), sky }]
+			Err(_) => []
+		}
+		rows = List.keep_oks(
+			wx_rows(model, (shown_rows(model)).rows),
+			|w| cell_sky(w.cell).map_ok(|sky| { key: "the ${w.day} weather icon", box: sky_box(wx_x(model.win.w), w.top), sky }),
+		)
+		List.concat(card, rows)
+	}
+
 	# ── every string the view writes, placed ───────────────────────────────
 	# All of it is fixed: the title and the quest label, today's card, each
 	# ladder row's day, type, prescription, outcome and status, the scroll
@@ -309,6 +540,7 @@ Plan :: [].{
 			[fix(Scene.data(card.head, 14.0, type_color(card.today.typ)), 76.0, 112.0, Left, cb)],
 			List.map_with_index(card.dlines, |ln, i| fix(Scene.data(ln, 13.0, Color.white), 76.0, 134.0 + U64.to_f32(i) * 19.0, Left, cb)),
 			List.map_with_index(card.rlines, |ln, i| fix(Scene.data(ln, 11.0, ink_faint), 76.0, 134.0 + nd * 19.0 + 4.0 + U64.to_f32(i) * 16.0, Left, cb)),
+			cell_texts(measure, card_cell(model), card_wx_x(win_w), card_wx_y, cb),
 		])
 		# the ladder: Monday through the days ahead. A past or current day
 		# takes one line of prescription (the card holds today's in full) and
@@ -338,6 +570,16 @@ Plan :: [].{
 				},
 			),
 		)
+		# the weather column beside each day's first row from today on, and
+		# the data's credit under the ladder whenever a forecast's values show
+		wx_shown = wx_rows(model, s.rows)
+		wx = List.join(List.map(wx_shown, |w| cell_texts(measure, w.cell, wx_x(win_w), w.top, panel)))
+		values = |c| match c {
+			Shown(_) => Bool.True
+			_ => Bool.False
+		}
+		credit = credit_text(model.plan_wx)
+		credit_line = if (credit == "" or !(values(card_cell(model)) or List.any(wx_shown, |w| values(w.cell)))) [] else [fix(Scene.data(credit, 10.0, ink_faint), win_w - 44.0, credit_y(model), Right, panel)]
 		# load strip + coach corner. The week's session count lives in the
 		# quest label only; the strip states the calendar week's load beside
 		# last week's, and with no activity on record there is no load to
@@ -348,7 +590,7 @@ Plan :: [].{
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 60.0, Left, panel)),
 			[fix(Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left, panel)],
 		])
-		List.join([head, quest, card_texts, rows, Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(model.plan), panel), foot, Days.chip_texts(model, measure)])
+		List.join([head, quest, card_texts, rows, wx, credit_line, Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(model.plan), panel), foot, Days.chip_texts(model, measure)])
 	}
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
@@ -363,6 +605,7 @@ Plan :: [].{
 			if (model.plan_week.total > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
 			[{ key: "today's card", box: card_box(model.win.w, card.h) }, { key: "today's stripe", box: stripe_box(card.h) }],
 			List.map((shown_rows(model)).rows, |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
+			List.map(sky_marks(model), |m| { key: m.key, box: m.box }),
 			match scroll_box(model) {
 				Ok(b) => [{ key: "the scrollbar", box: b }]
 				Err(_) => []
@@ -407,6 +650,15 @@ Plan :: [].{
 			},
 		)
 		Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(model.plan))
+		# each weather icon, a white PNG tinted for its sky; one that did not
+		# load leaves its square empty and its day's words in place
+		List.for_each!(
+			sky_marks(model),
+			|m| match List.find_first(model.wx_icons, |i| i.name == sky_file(m.sky)) {
+				Ok(i) => frame.texture!({ texture: i.tex, source: { x: 0.0, y: 0.0, width: i.tex.width, height: i.tex.height }, dest: { x: m.box.x, y: m.box.y, width: m.box.w, height: m.box.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: sky_tint(m.sky) })
+				Err(_) => {}
+			},
+		)
 		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
 		Ok({})
 	}
@@ -485,3 +737,53 @@ expect {
 	whole = |p| Str.join_with(Plan.row_lines(p, 40), " ") == detail and !(List.any(Plan.row_lines(p, 40), |l| Str.ends_with(l, "...")))
 	whole({ ..Plan.blank_row, detail, today: Bool.True }) and whole({ ..Plan.blank_row, detail, past: Bool.True }) and whole({ ..Plan.blank_row, detail })
 }
+
+# every WMO code Open-Meteo's table documents draws its sky's icon: clear,
+# mainly clear and partly cloudy, overcast, fog, drizzle, rain and its
+# showers, snow and its showers, and thunderstorms
+expect {
+	documented = [
+		{ code: 0, sky: Sun },
+		{ code: 1, sky: PartlyCloudy },
+		{ code: 2, sky: PartlyCloudy },
+		{ code: 3, sky: Overcast },
+		{ code: 45, sky: Fog },
+		{ code: 48, sky: Fog },
+		{ code: 51, sky: Drizzle },
+		{ code: 53, sky: Drizzle },
+		{ code: 55, sky: Drizzle },
+		{ code: 56, sky: Drizzle },
+		{ code: 57, sky: Drizzle },
+		{ code: 61, sky: Rain },
+		{ code: 63, sky: Rain },
+		{ code: 65, sky: Rain },
+		{ code: 66, sky: Rain },
+		{ code: 67, sky: Rain },
+		{ code: 71, sky: Snow },
+		{ code: 73, sky: Snow },
+		{ code: 75, sky: Snow },
+		{ code: 77, sky: Snow },
+		{ code: 80, sky: Rain },
+		{ code: 81, sky: Rain },
+		{ code: 82, sky: Rain },
+		{ code: 85, sky: Snow },
+		{ code: 86, sky: Snow },
+		{ code: 95, sky: Storm },
+		{ code: 96, sky: Storm },
+		{ code: 99, sky: Storm },
+	]
+	List.all(documented, |d| Plan.sky_of(d.code) == Ok(d.sky))
+}
+
+# a code outside the table draws no icon
+expect Plan.sky_of(42) == Err(NoIcon) and Plan.sky_of(100) == Err(NoIcon) and Plan.sky_of(-1) == Err(NoIcon) and Plan.sky_of(4) == Err(NoIcon)
+
+# the tints: sun and partly cloudy gold, drizzle and rain the fitness blue,
+# a storm the alarm red, overcast muted, fog faint, snow the brightest ink
+expect List.map(Plan.skies, Plan.sky_tint) == [Theme.gold_c, Theme.gold_c, Theme.ink_muted, Theme.ink_faint, Theme.ctl_c, Theme.ctl_c, Theme.ink, Theme.alarm_c]
+
+# each sky is its own Lucide icon, shipped under img/weather/
+expect Plan.sky_files == ["weather/sun.png", "weather/cloud-sun.png", "weather/cloud.png", "weather/cloud-fog.png", "weather/cloud-drizzle.png", "weather/cloud-rain.png", "weather/cloud-snow.png", "weather/cloud-lightning.png"]
+
+# a canonical date orders as its number, and anything else is 0
+expect Plan.date_key("2026-11-12") == 20261112 and Plan.date_key("2026-12-01") > Plan.date_key("2026-11-30") and Plan.date_key("") == 0

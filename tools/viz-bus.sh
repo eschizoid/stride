@@ -20,12 +20,17 @@
 # - a database a newer window meets before any `stride` command has migrated
 #   it is migrated by the boot load itself, which runs `stride`: the
 #   activity_hr view the day detail reads is back once the boot has landed.
+# - the plan view, over a stored forecast the engine reads as current for
+#   the configured place, closes a capture directive and reports its focus:
+#   the window reads the forecast from the database alone, with no network
+#   grant to fetch one.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
 
 [ $# -eq 2 ] || { echo "usage: sh tools/viz-bus.sh <stride command> <window binary>" >&2; exit 2; }
 command -v sqlite3 >/dev/null 2>&1 || { echo "viz-bus: needs sqlite3" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "viz-bus: needs jq" >&2; exit 2; }
 abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"); }
 cli="$(abs "$1")"
 viz="$(abs "$2")"
@@ -76,6 +81,24 @@ proj_day="$(day 3)"
 plan_end="$(day 4)"
 beyond="$(day 10)"
 HOME="$home" PATH="$bin:$PATH" stride event add "$(day 20)" "a race past the plan" >/dev/null
+
+# a place and a stored forecast for it, as a fetch would leave them: today
+# rain, tomorrow a storm, and a day with no values at all. The engine must
+# read it as current for the configured place, and so fetch nothing, before
+# the window is asked to show it; its base names a loopback port nothing
+# listens on, so a fetch it did attempt could reach no network
+for kv in "weather_lat 41.88" "weather_lon -87.63" "weather_place Chicago"; do
+  # shellcheck disable=SC2086
+  HOME="$home" PATH="$bin:$PATH" stride config set $kv >/dev/null
+done
+q "INSERT INTO weather_fetch (id, fetched_at, req_lat, req_lon, req_timezone, config_tz, timezone, tz_source, utc_offset_seconds, place, attempted_at, last_error, days_fetched)
+   VALUES (1, CAST(strftime('%s', 'now') AS INTEGER), '41.88', '-87.63', 'auto', '', 'America/Chicago', 'location', -21600, 'Chicago', CAST(strftime('%s', 'now') AS INTEGER), '', 3);
+   INSERT INTO weather_days (date, temp_max_c, temp_min_c, feels_max_c, feels_min_c, precip_mm, rain_chance_pct, wind_max_ms, gust_max_ms, weather_code) VALUES
+   (date('now'), 12.0, 4.0, 9.0, 1.0, 6.0, 60.0, 7.0, 14.0, 61),
+   (date('now', '+1 day'), -12.4, -20.4, -18.0, -27.0, 0.0, 100.0, 33.4, 40.0, 95),
+   (date('now', '+2 day'), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);"
+wx="$(HOME="$home" PATH="$bin:$PATH" STRIDE_WEATHER_BASE=http://127.0.0.1:9 stride weather --json | jq -r '[.data.fetched, .data.fetch_reason, .data.matches_config, .data.days[0].forecast_known, .data.days[1].weather_code] | @tsv')"
+[ "$wx" = "$(printf 'false\tfresh\ttrue\ttrue\t95')" ] || fail "the seeded forecast as the engine reads it: got '$wx'"
 
 # the window creates the bus tables on its first poll; a coach writing before
 # that creates them the same way
@@ -136,4 +159,10 @@ id="$(direct "view, cursor_day" "0, '$beyond'")"
 closed "$id"
 expect "a day past the projection" "applied_partial|cursor_day $beyond not in the series: past the projection's last day, $plan_end|"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board and the table, and named no file it did not write"
+id="$(direct "view, capture" "4, 'png'")"
+closed "$id"
+expect "a capture of the plan view, its weather column over the stored forecast" "applied_partial|capture png failed: the host answered but wrote no file|"
+await "focus on the plan view" "SELECT view FROM viz_focus WHERE view = 4"
+expect "focus on the plan view" "4"
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan over a stored forecast, and named no file it did not write"
