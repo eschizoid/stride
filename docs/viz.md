@@ -260,9 +260,11 @@ comes from the `activity_intensity` view, which classifies a session by
 power or pace when it has them and by heart rate otherwise, and which
 carries the same per-activity split `stride summary` computes, so the window
 and the CLI share one definition of easy and hard. The bar counts only the
-sessions the view marks `polarized`: a lifting session adds nothing. One
-white line crosses the plot at 80%, labelled in the gutter, so the picture
-gives the verdict: an easy segment that reaches the line holds 80/20, one
+sessions the view marks `polarized`: a lifting session adds nothing. A
+reference marks 80% of the plot, labelled in the gutter: a short muted tick
+at each side of every bar, meeting its edge, and a faint dashed line in the
+gaps between bars, never across a bar's body. The picture gives the
+verdict: an easy segment that reaches the line holds 80/20, one
 that falls short breaks it. The figure under each bar is the week's hours
 of polarized time; a week with none keeps an empty stub and reads 0.0 h.
 

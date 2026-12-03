@@ -2612,6 +2612,19 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
+# The zones chart's 80/20 line never crosses a bar's body: at every size,
+# no tick or dash of it shares any area with a bar it is drawn over, while
+# a tick meets each bar with polarized time on both sides.
+expect List.all(
+	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
+	|e| {
+		bs = List.keep_if(Zones.bars(e.model), |b| Zones.split_s(b.w) > 0)
+		p = Marks.ref_parts(Zones.line_y(e.model.win.h), Weeks.plot_left, e.model.win.w - 36.0, List.map(bs, |b| { x0: b.box.x, x1: b.box.x + b.box.w }))
+		clear = List.all(List.concat(p.ticks, p.dashes), |r| List.all(bs, |b| !(Labels.intersects(r, b.box))))
+		clear and List.len(p.ticks) == 2 * List.len(bs)
+	},
+)
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
