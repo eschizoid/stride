@@ -520,8 +520,8 @@ Command := [
 		## bare, it prompts at the terminal, so it is interactive; with `key=value` it
 		## reads nothing from stdin. Both can reach Strava: a `code=` exchanges it for
 		## tokens, and the bare walk runs the first sync.
-		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_value", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "stdin_closed", "strava_error", "unknown_key", "unreadable_config"]),
-		errs({ ..writes("sync", [opt("--all")], "sync.json"), network: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "strava_error", "unreadable_config"]),
+		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_value", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "stdin_closed", "strava_error", "sync_lock_lost", "sync_running", "unknown_key", "unreadable_config"]),
+		errs({ ..writes("sync", [opt("--all")], "sync.json"), network: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "strava_error", "sync_lock_lost", "sync_running", "unreadable_config"]),
 
 		## both fetch from Open-Meteo, and both write: the forecast tables, or the
 		## place's three config keys. A fetch that fails is an answer, not an error.

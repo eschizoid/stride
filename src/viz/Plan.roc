@@ -239,7 +239,7 @@ Plan :: [].{
 	no_plan_text = "no plan for today - ask the coach"
 
 	hint_text : Str
-	hint_text = "week / log / year  modes      wheel or up/down  scroll      TAB  lifts      R  reload      S  screenshot      V  record      ESC quit"
+	hint_text = "week / log / year modes   wheel or up/down scroll   TAB lifts   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# the week as a quest: one pip per weekday, Monday first, right-aligned

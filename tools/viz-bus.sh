@@ -27,6 +27,10 @@
 #   forecast, in the units config names; and with no forecast view to read,
 #   it says so in words rather than drawing nothing. The window reads the
 #   forecast from the database alone, with no network grant to fetch one.
+# - the update: a window on a database never synced runs no sync on its
+#   own; one opened more than an hour after the last sync runs exactly one,
+#   as `stride sync --json`, reports it running and then synced in its focus
+#   row, and a run that brought new activities reloads every view.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -51,9 +55,13 @@ home="$work/home"; launch="$work/launch"; bin="$work/bin"
 mkdir -p "$home" "$launch" "$bin"
 
 # the window runs `stride` from its PATH; this one is the real command, made
-# two seconds slow to answer `project`, which the boot load calls
+# two seconds slow to answer `project`, which the boot load calls. It logs
+# every call the window makes, and refuses `sync`, so no run of this suite
+# can reach Strava
 cat > "$bin/stride" <<EOF
 #!/bin/sh
+printf '%s\\n' "\$*" >> "$work/stride.log"
+[ "\${1:-}" = sync ] && { echo "viz-bus: a sync reached the refusing stride" >&2; exit 3; }
 [ "\${1:-}" = project ] && sleep 2
 exec "$cli" "\$@"
 EOF
@@ -200,4 +208,46 @@ launch
 await "the plan's weather with no forecast view" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
 expect "today's weather when the forecast cannot be read" "could not read the forecast - run stride sync"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, and named no file it did not write"
+# the update: a window that opens more than an hour after the last sync on
+# record runs one, once, as `stride sync --json`; a run that brought new
+# activities reloads every view, which asks the engine for its projection
+# again, and the focus row and `stride viz` say what the run did. This
+# `stride` answers sync the way the engine answers a clean run with two new
+# activities, two seconds late so the run is seen in flight, and records
+# the sync's time where the engine does; it reaches no network
+stop_window
+syncbin="$work/syncbin"; mkdir -p "$syncbin"
+cat > "$syncbin/stride" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$*" >> "$work/stride.log"
+if [ "\${1:-}" = sync ]; then
+  sleep 2
+  sqlite3 -cmd '.timeout 5000' "$db" "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', CAST(strftime('%s', 'now') AS TEXT));"
+  echo '{"schema_version":3,"data":{"analyzed":true,"computed":2,"new_activities":2,"notes_fetched":0,"notes_skipped":0,"pending_notes":0,"pending_routes":0,"pending_streams":0,"pruned":0,"resumable":false,"resume_at":"","routes_fetched":0,"routes_skipped":0,"stopped":"complete","streams_fetched":2,"streams_skipped":0,"synced":2,"updated_activities":0,"weather":{"attempted":false,"days":0,"error":"","ok":false,"reason":"fresh"}}}'
+  exit 0
+fi
+exec "$cli" "\$@"
+EOF
+chmod +x "$syncbin/stride"
+[ "$(grep -c '^sync' "$work/stride.log" || true)" = 0 ] || fail "a window on a database that never synced ran a sync on its own"
+: > "$work/stride.log"
+q "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', CAST(strftime('%s', 'now', '-2 hours') AS TEXT)); DELETE FROM viz_focus;"
+HOME="$home" PATH="$syncbin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+await "the update in flight" "SELECT sync_state FROM viz_focus WHERE sync_state = 'running'"
+await "the update to land" "SELECT sync_state || '|' || sync_new FROM viz_focus WHERE sync_state = 'synced'"
+expect "the update's state in the focus row" "synced|2"
+# the reload: a projection asked for after the sync answered
+waited=0
+until awk '/^sync --json$/ { s = 1; next } s && /^project / { found = 1 } END { exit !found }' "$work/stride.log"; do
+  [ "$waited" -lt "$limit" ] || fail "no reload after the update: the calls were $(tr '\n' ';' < "$work/stride.log")"
+  sleep 1; waited=$((waited + 1))
+done
+sleep 3
+calls="$(grep -c '^sync' "$work/stride.log" || true)"
+[ "$calls" = 1 ] || fail "the window ran $calls syncs, want exactly one: $(grep '^sync' "$work/stride.log" | tr '\n' ';')"
+[ "$(grep '^sync' "$work/stride.log")" = "sync --json" ] || fail "the update's command line: $(grep '^sync' "$work/stride.log")"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus.sync | [.state, .new, (.last_sync != "")] | @tsv')"
+[ "$seen" = "$(printf 'synced\t2\ttrue')" ] || fail "stride viz's focus.sync: got '$seen'"
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus"

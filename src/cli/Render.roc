@@ -1979,6 +1979,15 @@ Render :: [].{
 			"focus: ${if (f.live) "live" else "stale"} - ${Str.join_with(parts, ", ")}"
 		}
 
+	# the window's update under its focus: what its sync is doing, the new
+	# activities a finished run brought, and the last sync on record
+	viz_sync_line : { state : Str, new : I64, last_sync : Str } -> Str
+	viz_sync_line = |s| {
+		count = if (s.state == "synced" and s.new > 0) " (${s.new.to_str()} new)" else ""
+		last = if (s.last_sync == "") "never synced" else "last sync ${s.last_sync}"
+		"sync: ${s.state}${count} - ${last}"
+	}
+
 	# the config keys this database has set, never their values: each key a
 	# person sets stands unmarked, every other names who owns it, a secret
 	# says so, and the last line names the command that reads a value
@@ -3630,6 +3639,7 @@ expect List.map(["power_stream", "rtss", "hr_zones", "session_rpe", "relative_ef
 expect Render.viz_focus_line({ present: Bool.True, live: Bool.True, view: 0, trace_day: "", trace_id: -1, age_seconds: 24 }) == "focus: live - view 0, 24s ago"
 expect Render.viz_focus_line({ present: Bool.True, live: Bool.False, view: 2, trace_day: "2026-11-25", trace_id: 211, age_seconds: 95 }) == "focus: stale - view 2, trace 2026-11-25 (id 211), 95s ago"
 expect Render.viz_focus_line({ present: Bool.False, live: Bool.False, view: -1, trace_day: "", trace_id: -1, age_seconds: -1 }) == "focus: none - the window is not open"
+expect Render.viz_sync_line({ state: "synced", new: 2, last_sync: "2026-12-03T09:00:00Z" }) == "sync: synced (2 new) - last sync 2026-12-03T09:00:00Z" and Render.viz_sync_line({ state: "none", new: 0, last_sync: "" }) == "sync: none - never synced" and Render.viz_sync_line({ state: "running", new: 0, last_sync: "2026-12-03T09:00:00Z" }) == "sync: running - last sync 2026-12-03T09:00:00Z"
 expect Render.tick_line({ id: 7, status: "applied", view: 2, range: -1, trace_day: "2026-11-25", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 7 applied (view 2, trace 2026-11-25)"
 expect Render.tick_line({ id: 8, status: "superseded", view: -1, range: -1, trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 8 superseded"
 expect Render.viz_head({ protocol: 1, published: "2026-11-26 19:45:05", staleness: 600, fstale: 90 }) == "window protocol 1, published 2026-11-26 19:45:05; a request expires after 600s, the focus after 90s"

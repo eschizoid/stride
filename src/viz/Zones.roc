@@ -80,7 +80,7 @@ Zones :: [].{
 	title_text = "easy, moderate and hard, and the 80/20 split"
 
 	hint_text : Str
-	hint_text = "zones / load  modes      hover or click a week      TAB  career      R  reload      S  screenshot      V  record      ESC quit"
+	hint_text = "zones / load modes   hover or click a week   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the three classes the bar stacks, base first, each with its color
 	classes : List({ name : Str, color : Color.Rgba })

@@ -46,6 +46,12 @@ reason `--json` and still answers in JSON).
 - **`rate_limited` appears on both sides.** As an error code the command made no
   progress (exit 1). As `sync`'s `stopped` value the drain did real work first and the
   envelope is a success at exit 0. Discriminate on the envelope shape, not the token.
+- **`sync_running`** (from `sync` or `setup`): another sync is running on this database,
+  perhaps the window's own update; this call asked Strava for nothing. Its message says
+  when that sync started and the time its hold clears by; relay that time and call again
+  after it, never in a loop. A killed sync holds the database for at most ten minutes past
+  its last renewal. `sync_lock_lost` means this sync went quiet that long and another took
+  over: it stopped before its next request, and what it fetched is stored.
 
 **Missing values (ADR 0009).** JSON null is never emitted; absence is flagged.
 - Impossible-zero fields (`np_w`, `avg_hr`, `intensity`, `ftp_used`, target magnitudes):
@@ -628,12 +634,13 @@ polls about once a second and every row reaches a status you can read back.
    row won; `stale` = nothing read it within the freshness window. A refused field is a
    fact about the data or the picker, not a reason to retry.
 4. **Observe with freshness.** `stride viz --json` serves `focus`
-   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather}`
+   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync}`
    (`family` is the career view's family, `curve_family` the power view's,
    `curve_short` always -1, since the power view folds nothing, `map_id` the
    activity id of the session whose route card is up on the map, named while a map
    mode shows it, -1 otherwise, and `weather` what the plan view's weather column
    says for today as the athlete sees it, named while the plan view shows it).
+   `sync` is `{state, new, last_sync}`: the window's own update (U, or opening over an hour after the last sync), `state` one of `none`, `idle`, `running`, `synced` (`new` = new activities), `limited`, `daily_limited`, `not_authenticated`, `already_running`, `failed`, and `none` when no window reported one or the focus row is not `live` (a window killed mid-run leaves `running` behind, so the state is served only from a live row). While it is `running` with `live: true`, wait for it rather than running `stride sync` yourself; a sync started meanwhile answers `sync_running`.
    Read `live`, never the timestamp: a window closed by the OS leaves a row that is
    present but not live; `present: false` is a clean quit (ESC) or a window that never ran.
 5. **Focus is context, not evidence.** It tells you what the athlete is asking about,

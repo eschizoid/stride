@@ -7,6 +7,7 @@ import rr.Texture
 import Db
 import Geo
 import Motion
+import Sync
 import Tiles
 
 Ui :: [].{
@@ -173,7 +174,7 @@ Ui :: [].{
 		# the coach: the window keeps its full frame rate for a moment after it
 		last_active : U64,
 		view_anim : U64,
-		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str },
+		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64 },
 		# quitting is raised by the ESC frame, which spawns the focus-row clear;
 		# the frame that sees the clear land - or sees quit_tick fall half a
 		# second behind, so a stuck database can never trap the athlete in a
@@ -194,6 +195,16 @@ Ui :: [].{
 		# outcome - a fresh model landing or the reload failing - so a failed
 		# fetch never strands the note on screen.
 		reloading : Bool,
+		# the window's own run of `stride sync` (Sync.State), carried across
+		# reloads; the last sync on record in seconds since 1970, -1 for none,
+		# read at load and again when a run lands; and the wall clock in
+		# seconds, read every frame, which the chip's age is counted against
+		sync : Sync.State,
+		last_sync : I64,
+		now_secs : I64,
+		# the tick a Ctrl +/- or Ctrl 0 press last changed the UI scale at, 0
+		# before any; the chip names the scale for a few seconds after it
+		scale_at : U64,
 		# the brand mark as img/splash-mark.png, loaded for the splash only;
 		# NoLogo leaves the splash its words alone
 		logo : [NoLogo, Logo(Texture.Texture)],

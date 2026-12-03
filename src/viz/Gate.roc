@@ -23,6 +23,7 @@ import Ramp
 import Scene
 import Scroll
 import Strength
+import Sync
 import Table
 import Theme
 import Tiles
@@ -53,6 +54,7 @@ import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
 import "Strength.roc" as strength_src : Str
+import "Sync.roc" as sync_src : Str
 import "Table.roc" as table_src : Str
 import "Theme.roc" as theme_src : Str
 import "Tiles.roc" as tiles_src : Str
@@ -562,7 +564,7 @@ Gate :: [].{
 			tick: 0,
 			last_active: 0,
 			view_anim: 0,
-			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" },
+			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 },
 			quitting: Bool.False,
 			quit_tick: 0,
 			focus_cleared: Bool.False,
@@ -571,6 +573,10 @@ Gate :: [].{
 			has_error: Bool.False,
 			booting: Bool.False,
 			reloading: Bool.False,
+			sync: Idle,
+			last_sync: 1_000_000 - 7200,
+			now_secs: 1_000_000,
+			scale_at: 0,
 			logo: NoLogo,
 			flame: NoFlame,
 			wx_icons: [],
@@ -715,6 +721,7 @@ Gate :: [].{
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
 		{ name: "Strength", src: strength_src },
+		{ name: "Sync", src: sync_src },
 		{ name: "Table", src: table_src },
 		{ name: "Theme", src: theme_src },
 		{ name: "Tiles", src: tiles_src },
@@ -2830,7 +2837,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 32
+expect List.len(Gate.sources) == 33
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -3351,4 +3358,100 @@ expect {
 		and List.all(at("an unscored ride"), |e| ride(e) and List.contains(keys(e), "'${Plan.unscored_week_text}'") and !(List.any(keys(e), |k| Str.contains(k, "load this week"))))
 		and List.all(at("no activity"), |e| !(List.any(keys(e), |k| Str.contains(k, "this week"))))
 		and !(List.is_empty(at("no activity")))
+}
+
+# The update chip on the title row, at every gate size in both faces, in
+# every state it words: its words are whole, inside the chip, the chip
+# inside its slot, the slot clear of the wordmark and a gap short of the
+# first nav pill, and the chrome's text and shapes clear of each other.
+# A message too long for the slot is cut with three dots and still fits.
+expect {
+	now = 1_000_000
+	states = [
+		{ s: Idle, last: now - 7200 },
+		{ s: Idle, last: -1 },
+		{ s: Running({ since: 0 }), last: now - 7200 },
+		{ s: Synced({ at: 0, new: 2 }), last: now },
+		{ s: Synced({ at: 0, new: 0 }), last: now },
+		{ s: Synced({ at: 0, new: 1234 }), last: now - 23 * 3600 },
+		{ s: Stopped({ at: 0, why: Limit }), last: now },
+		{ s: Stopped({ at: 0, why: DailyLimit }), last: now },
+		{ s: Stopped({ at: 0, why: NoAuth }), last: now },
+		{ s: Stopped({ at: 0, why: Held("") }), last: now },
+		{ s: Stopped({ at: 0, why: Held("14:15") }), last: now },
+		{ s: Stopped({ at: 0, why: Other("no network, try later") }), last: now },
+		{ s: Stopped({ at: 0, why: Other("update timed out") }), last: now },
+	]
+	long = { s: Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") }), last: now }
+	model = |sz, st| { ..Gate.empty_model(sz), sync: st.s, last_sync: st.last, now_secs: now }
+	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
+	ok = |m, face, c| {
+		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
+		words = (List.first(List.keep_if(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+		inside(c.box, c.slot) and inside(words.box, c.box) and words.key != ""
+			and c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01
+			and c.slot.x >= 34.0 + face(Chrome.wordmark, 30.0, Prose) + 8.0
+			and Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+	}
+	placed = |m, face| ok(m, face, Chrome.sync_chip(m, face))
+	whole = |m, face| {
+		c = Sync.chip(m.sync, m.last_sync, m.now_secs, m.tick)
+		(Chrome.sync_chip(m, face)).text == (if (c.extra == "") c.text else "${c.text}   ${c.extra}")
+	}
+	faces = [Gate.measure, Gate.builtin_measure]
+	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |st| placed(model(sz, st), face) and whole(model(sz, st), face))))
+		and List.all(Gate.sizes, |sz| List.all(faces, |face| placed(model(sz, long), face)))
+		and List.any(faces, |face| Str.ends_with((Chrome.sync_chip(model({ w: 980.0, h: 600.0 }, long), face)).text, "..."))
+}
+
+# the middle dot stands in the middle space between the age and the count,
+# and only there: words with no count, or cut short, draw none
+expect {
+	now = 1_000_000
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), sync: Synced({ at: 0, new: 2 }), last_sync: now, now_secs: now }
+	c = Chrome.sync_chip(m, Gate.measure)
+	at = Chrome.sync_text_x + Gate.measure("synced just now ", Chrome.sync_size, Prose) + Text.default_spacing + Gate.measure(" ", Chrome.sync_size, Prose) / 2.0
+	bare = Chrome.sync_chip({ ..m, sync: Synced({ at: 0, new: 0 }) }, Gate.measure)
+	c.text == "synced just now   2 new"
+		and (
+			match c.mid {
+				Ok(p) => (p.x - at).abs() < 0.01
+				Err(_) => Bool.False
+			}
+		)
+		and (
+			match bare.mid {
+				Ok(_) => Bool.False
+				Err(_) => Bool.True
+			}
+		)
+}
+
+# every footer lists U for the update and Ctrl +/- for the scale, which
+# left the title row for the update chip
+expect {
+	feet = [Board.hint_text, Curve.hint_text, Table.hint_text, Plan.hint_text, Strength.hint_text, Career.hint_text, Ramp.hint_text, Zones.hint_text, Heat.hint_text, Trace.keys_text, Trace.bare_hint_text, Map.hint_text(10), Map.hint_text(11), Map.hint_text(12)]
+	List.all(feet, |t| (Str.contains(t, "U  update") or Str.contains(t, "U update")) and Str.contains(t, "Ctrl +/-"))
+}
+
+# and the footer is on screen with them: on every view a scored ride
+# fills, at every gate size in both faces, some placed text names U
+expect {
+	scored = List.keep_if(Gate.empty_models, |e| Str.contains(e.name, " with a scored ride at "))
+	names_u = |e, face| List.any(Gate.view_owned(e.model, face), |o| Str.contains(o.key, "U update"))
+	!(List.is_empty(scored)) and List.all(scored, |e| names_u(e, Gate.measure) and names_u(e, Gate.builtin_measure))
+}
+
+# the scale beside the chip after a Ctrl +/- press, at every gate size in
+# both faces and beside every state's words: inside the slot, clear of the
+# chip's words and of the pills, for Chrome.scale_ticks and then gone
+expect {
+	now = 1_000_000
+	states = [Idle, Running({ since: 0 }), Synced({ at: 0, new: 1234 }), Stopped({ at: 0, why: DailyLimit }), Stopped({ at: 0, why: NoAuth }), Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") })]
+	model = |sz, s, tick| { ..Gate.empty_model(sz), sync: s, last_sync: now - 23 * 3600, now_secs: now, tick, scale_at: 400, ui_percent: 200, ui_scale: 2.0 }
+	shows = |m, face| List.any(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'200%'")
+	clean = |m, face| Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+	faces = [Gate.measure, Gate.builtin_measure]
+	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
+		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
 }

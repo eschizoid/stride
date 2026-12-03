@@ -169,7 +169,7 @@ Strength :: [].{
 	title_text = "lifts - the heaviest weight each lift moved, newest on the right"
 
 	hint_text : Str
-	hint_text = "wheel or up/down  scroll      TAB  weeks      R  reload      S  screenshot      V  record      ESC quit"
+	hint_text = "wheel or up/down scroll   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# Each lift row: its name in a column at the left, then its sparkline,
