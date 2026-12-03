@@ -404,14 +404,15 @@ Marks :: [].{
 
 	# ── rules ────────────────────────────────────────────────────────────
 	# A reference line at height y from x0 to x1 over bars spanning
-	# `spans`: a ref_w tick in ink_muted over each bar, overhanging it by
-	# ref_over on each side, and the rest of the line dashed dash_on on,
-	# dash_off off from x0 in faint ink.
+	# `spans`: at each bar a short ref_w tick in ink_muted on each side,
+	# ref_over long and meeting the bar's edge, so no part of the line
+	# crosses a bar's body; and between the bars the line dashed dash_on
+	# on, dash_off off from x0 in faint ink.
 	ref_parts : F32, F32, F32, List({ x0 : F32, x1 : F32 }) -> { ticks : List(Rect), dashes : List(Rect) }
 	ref_parts = |y, x0, x1, spans| {
 		hw = Theme.ref_w / 2.0
 		blocked = List.map(spans, |s| { a: s.x0 - Theme.ref_over, b: s.x1 + Theme.ref_over })
-		ticks = List.map(blocked, |k| { x: k.a, y: y - hw, w: k.b - k.a, h: Theme.ref_w })
+		ticks = List.join(List.map(spans, |s| [{ x: s.x0 - Theme.ref_over, y: y - hw, w: Theme.ref_over, h: Theme.ref_w }, { x: s.x1, y: y - hw, w: Theme.ref_over, h: Theme.ref_w }]))
 		runs = List.join(List.map(dash_starts(x0, x1, []), |a| cut({ a, b: F32.min(a + Theme.dash_on, x1) }, blocked)))
 		{ ticks, dashes: List.map(List.keep_if(runs, |r| r.b > r.a), |r| { x: r.a, y: y - hw, w: r.b - r.a, h: Theme.ref_w }) }
 	}
@@ -1059,11 +1060,12 @@ expect {
 	List.map(shapes, Marks.bounds) == [{ x: 100.0, y: 10.0, w: 18.0, h: 8.0 }, { x: 120.0, y: 10.0, w: 30.0, h: 8.0 }]
 }
 
-# a reference line ticks each bar it crosses, overhanging it by ref_over,
-# and dashes the rest from its left end, a dash meeting a tick cut there
+# a reference line ticks each bar it meets on both sides, ref_over long,
+# never across the bar's body, and dashes the rest from its left end, a
+# dash meeting a tick cut there
 expect {
 	p = Marks.ref_parts(100.0, 0.0, 40.0, [{ x0: 13.0, x1: 20.0 }])
-	p.ticks == [{ x: 9.0, y: 99.0, w: 15.0, h: 2.0 }]
+	p.ticks == [{ x: 9.0, y: 99.0, w: 4.0, h: 2.0 }, { x: 20.0, y: 99.0, w: 4.0, h: 2.0 }]
 		and p.dashes == [{ x: 0.0, y: 99.0, w: 4.0, h: 2.0 }, { x: 8.0, y: 99.0, w: 1.0, h: 2.0 }, { x: 24.0, y: 99.0, w: 4.0, h: 2.0 }, { x: 32.0, y: 99.0, w: 4.0, h: 2.0 }]
 }
 

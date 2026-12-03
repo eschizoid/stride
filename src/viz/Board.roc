@@ -104,7 +104,8 @@ Board :: [].{
 	}
 
 	# the KPI band's height above the plot: the tiles and the header row. The
-	# board's plot and its pointer hit-test both start this far below pad_t.
+	# board's plot and its pointer hit-test start this far below pad_t, and
+	# the key band's height further when the board draws keys (key_band).
 	band_h : F32
 	band_h = 72.0
 
@@ -276,7 +277,7 @@ Board :: [].{
 		proj = shown_proj(model)
 		data = List.concat(measured, List.map(proj, proj_point))
 		days = List.concat(List.take_last(model.days, take), List.map(proj, |d| d.day))
-		top = Theme.pad_t + band_h
+		top = Theme.pad_t + band_h + key_band(model)
 		{ data, days, n: List.len(data), meas: take, off: List.len(model.data) - take, lo: lo_of(data), hi: hi_of(data), left: Theme.pad_l, top, pw: model.win.w - Theme.pad_l - Theme.pad_r, ph: model.win.h - top - Theme.pad_b }
 	}
 
@@ -474,6 +475,49 @@ Board :: [].{
 
 	y_at : Geom, F32 -> F32
 	y_at = |g, v| g.top + g.ph * (1.0 - (v - g.lo) / (g.hi - g.lo))
+
+	# The key rows' band between the tiles and the plot: a row for an event
+	# record the database could not read, one for the projection's key, one
+	# for the forecast check when the board draws one, in that order. The
+	# plot starts under it, so no line the plot draws crosses their text.
+	key_row : F32
+	key_row = 18.0
+
+	key_rows : Ui.Model -> U64
+	key_rows = |model| {
+		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1 else 0
+		check =
+			match model.proj_check {
+				[_] if !(List.is_empty(shown_proj(model))) => 1
+				_ => 0
+			}
+		warn = if (model.ev_warn_found) 1 else 0
+		warn + key + check
+	}
+
+	# the top of a key row: the warning's first, then the key's, then the
+	# check's, each on the next row the band holds
+	key_row_y : Ui.Model, Geom, [Warn, Key, Check] -> F32
+	key_row_y = |model, g, row| {
+		warn = if (model.ev_warn_found) 1.0 else 0.0
+		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1.0 else 0.0
+		before = match row {
+			Warn => 0.0
+			Key => warn
+			Check => warn + key
+		}
+		g.top - key_band(model) + 3.0 + before * key_row
+	}
+
+	key_band : Ui.Model -> F32
+	key_band = |model| {
+		n = key_rows(model)
+		if (n == 0) 0.0 else U64.to_f32(n) * key_row + 6.0
+	}
+
+	# the key band's rectangle, over the plot's columns
+	key_box : Ui.Model, Geom -> Labels.Rect
+	key_box = |model, g| { x: g.left, y: g.top - key_band(model), w: g.pw, h: key_band(model) }
 
 	plot_box : Geom -> Labels.Rect
 	plot_box = |g| { x: g.left, y: g.top, w: g.pw, h: g.ph }
@@ -723,11 +767,11 @@ Board :: [].{
 		# the subtitle clears the legend's third label, "form", and names the
 		# series' last day, so a board with no day carries none
 		sub = List.keep_oks(model.subs, |s| if (s.r == model.range and !(List.is_empty(model.days))) Ok(fix(Scene.prepared(s.p, sub_text(s.r, as_of(model.days)), 15.0, Prose, ink_muted), 330.0, 70.0, Left, panel)) else Err(Other))
-		# an event the database could not read says so inside the plot's top
-		# corner, right first: the header rows belong to the pills and chips
+		# an event the database could not read says so on the key band's first
+		# row, right first: the header rows belong to the pills and chips
 		warn =
 			if model.ev_warn_found {
-				[Scene.kept(measure, Scene.txt(model.ev_warn, Prose, Theme.atl_c), [{ x: g.left + g.pw - 6.0, y: g.top + 4.0, align: Right }, { x: g.left + 6.0, y: g.top + 4.0, align: Left }], prio_warn, panel)]
+				[Scene.kept(measure, Scene.txt(model.ev_warn, Prose, Theme.atl_c), [{ x: g.left + g.pw - 6.0, y: key_row_y(model, g, Warn), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Warn), align: Left }], prio_warn, key_box(model, g))]
 			} else {
 				[]
 			}
@@ -792,28 +836,28 @@ Board :: [].{
 		ex2 = g.left + g.pw + 8.0
 		ends = List.map2(range_ends, tops, |e, top| Scene.kept(measure, Scene.prepared(e.p, end_text(g.data, e.sel), 13.0, Data, sel_color(e.sel)), [{ x: ex2, y: top, align: Left }, { x: panel.x + panel.w, y: top, align: Right }], prio_end, panel))
 		zero = Scene.kept(measure, Scene.prepared(model.zero_note, zero_text, 11.0, Prose, ink_faint), zero_spots(g), prio_zero, panel)
-		# the projection's key along the plot's top, naming the days the range
-		# being viewed draws: just past the last measured day, then the plot's
-		# right end, then the same two a row lower. A board drawing no
-		# projection says so at the plot's right end, or a row lower
+		# the projection's key in the band over the plot, naming the days the
+		# range being viewed draws: just past the last measured day, else the
+		# plot's right end. A board drawing no projection says so at the
+		# plot's right end
+		kb = key_box(model, g)
 		key =
 			match List.first(List.keep_if(model.proj_keys, |k| k.r == model.range)) {
 				Ok(k) => {
 					kx = x_at(g, g.meas - 1) + 8.0
 					rx = g.left + g.pw - 6.0
-					spots = if (g.n > g.meas) [{ x: kx, y: g.top + 4.0, align: Left }, { x: rx, y: g.top + 4.0, align: Right }, { x: kx, y: g.top + 22.0, align: Left }, { x: rx, y: g.top + 22.0, align: Right }] else [{ x: rx, y: g.top + 4.0, align: Right }, { x: rx, y: g.top + 22.0, align: Right }]
-					[Scene.kept(measure, Scene.txt(k.t, Prose, ink_faint), spots, prio_key, plot_box(g))]
+					spots = if (g.n > g.meas) [{ x: kx, y: key_row_y(model, g, Key), align: Left }, { x: rx, y: key_row_y(model, g, Key), align: Right }] else [{ x: rx, y: key_row_y(model, g, Key), align: Right }]
+					[Scene.kept(measure, Scene.txt(k.t, Prose, ink_faint), spots, prio_key, kb)]
 				}
 				_ => []
 			}
-		# the forecast check under the key: a row below the key's own
-		# spots, at the same two ends, then a row lower again
+		# the forecast check on the band's second row, at the same two ends
 		check =
 			match model.proj_check {
 				[t] if g.n > g.meas => {
 					kx = x_at(g, g.meas - 1) + 8.0
 					rx = g.left + g.pw - 6.0
-					[Scene.kept(measure, Scene.txt(t, Prose, ink_faint), [{ x: kx, y: g.top + 22.0, align: Left }, { x: rx, y: g.top + 22.0, align: Right }, { x: kx, y: g.top + 40.0, align: Left }, { x: rx, y: g.top + 40.0, align: Right }], prio_check, plot_box(g))]
+					[Scene.kept(measure, Scene.txt(t, Prose, ink_faint), [{ x: kx, y: key_row_y(model, g, Check), align: Left }, { x: rx, y: key_row_y(model, g, Check), align: Right }], prio_check, kb)]
 				}
 				_ => []
 			}

@@ -2130,10 +2130,10 @@ expect {
 		and Gate.card_failures(builtin, Gate.builtin_measure) == []
 }
 
-# a warning across the plot's top row pushes the key to its second row and
-# the forecast check to its lowest; at every size, in the brand faces and
-# in the built-in face, no text lands on a mark, and the day card over
-# every drawn day stays clear of both
+# a warning takes the key band's first row, the key its second and the
+# forecast check its third, all above the plot; at every size, in the brand
+# faces and in the built-in face, no text lands on a mark, and the day card
+# over every drawn day stays clear of them
 expect {
 	a = Gate.first_athlete
 	warn = "event record unreadable - the events table holds a row the window could not read, so no event is marked"
@@ -2150,8 +2150,13 @@ expect {
 			boards,
 			|f| {
 				g = Board.geom(f.model)
-				checks = List.keep_if(Board.owned(f.model, measure), |o| List.any(f.model.proj_check, |t| Str.starts_with(o.key, "'${t.s}")))
-				!(List.is_empty(checks)) and List.all(checks, |o| o.box.y >= g.top + 39.0)
+				owned = Board.owned(f.model, measure)
+				checks = List.keep_if(owned, |o| List.any(f.model.proj_check, |t| Str.starts_with(o.key, "'${t.s}")))
+				warns = List.keep_if(owned, |o| Str.starts_with(o.key, "'${warn}"))
+				Board.key_rows(f.model) == 3
+					and !(List.is_empty(checks))
+					and !(List.is_empty(warns))
+					and List.all(checks, |o| o.box.y + o.box.h <= g.top + 0.5 and List.all(warns, |w| o.box.y >= w.box.y + Board.key_row * 2.0 - 0.5))
 			},
 		)
 	brand = low(Gate.prose_font)
@@ -2370,7 +2375,7 @@ expect List.all(
 		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
 		reads = |measure| {
 			placed = Plan.scene(e.model, measure)
-			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.card_wx_x(e.model.win.w)), |p| p.item.text)
+			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.wx_x(e.model)), |p| p.item.text)
 			in_card == ["12  / 4 ", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39 ", "60% rain   16 mph", "forecast from 11-10 09:14"]
 		}
 		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
@@ -2405,6 +2410,315 @@ expect {
 	mid = |measure, g| measure(Str.concat(g.prefix, " "), 12.0, Data) - measure(" ", 12.0, Data) / 2.0
 	ok = |measure| List.all(Plan.glyphs_of(l.text), |g| (Plan.glyph_x(measure, l, g) - mid(measure, g)).abs() < 0.01)
 	ok(Gate.measure) and ok(Gate.builtin_measure) and (Plan.glyph_x(Gate.measure, l, { prefix: "", kind: Dot }) - Gate.measure(" ", 12.0, Data) / 2.0).abs() < 0.01
+}
+
+# Every weather block on the plan tab shares one x: with the ladder resting
+# on today, today's card and today's row show the same day's block, and in
+# both faces at every size the card's icon, its high and low and its muted
+# line sit at the same x as the row's. Each block's first line tops its
+# own first text line: the card's the head's, the row's the day's.
+expect List.all(
+	List.keep_if(Gate.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	|e| {
+		m = e.model
+		icons = Plan.sky_marks(m, Plan.whole_rows(m))
+		card_icon = List.keep_if(icons, |i| i.key == "today's weather icon")
+		row_icon = List.keep_if(icons, |i| i.key == "the ${m.plan_wx.today} weather icon")
+		same_icon = List.all(card_icon, |c| List.all(row_icon, |r| (c.box.x - r.box.x).abs() < 0.01)) and !(List.is_empty(card_icon)) and !(List.is_empty(row_icon))
+		aligned = |measure| {
+			placed = Plan.scene(m, measure)
+			lines = List.map(Plan.card_lines(m), |l| Plan.stand_in(l.text))
+			List.all(
+				lines,
+				|t| {
+					xs = List.map(List.keep_if(placed, |p| p.item.text == t), |p| p.box.x)
+					List.len(xs) >= 1 and List.all(xs, |x| List.all(xs, |y| (x - y).abs() < 0.01))
+				},
+			)
+		}
+		today_row = List.take_first(List.keep_if(Plan.whole_rows(m), |r| r.p.day == m.plan_wx.today), 1)
+		tops = |measure| {
+			placed = Plan.scene(m, measure)
+			temp = Plan.stand_in((List.first(Plan.card_lines(m))).map_ok(|l| l.text) ?? "")
+			ys = List.map(List.keep_if(placed, |p| p.item.text == temp), |p| p.box.y)
+			head = List.keep_if(placed, |p| p.item.text == (Plan.today_card(m)).head)
+			days = List.keep_if(placed, |p| List.any(today_row, |r| r.p.day == p.item.text and (p.box.y - r.top).abs() < 0.01))
+			List.len(head) == 1
+				and List.len(days) == 1
+				and List.all(head, |h| List.any(ys, |y| (y - h.box.y).abs() < 0.01))
+				and List.all(days, |d| List.any(ys, |y| (y - d.box.y).abs() < 0.01))
+		}
+		same_icon and aligned(Gate.measure) and aligned(Gate.builtin_measure) and tops(Gate.measure) and tops(Gate.builtin_measure)
+	},
+)
+
+# The board's key rows sit in their own band over the plot: in both faces
+# on every board that plots, the projection's key and the forecast check
+# end above the plot's top, and no fitness, fatigue or form point the plot
+# draws falls inside either's text.
+expect {
+	ok = |models, measure|
+		List.all(
+			List.keep_if(models, |f| Board.plotted(f.model)),
+			|f| {
+				g = Board.geom(f.model)
+				keys = List.concat(List.map(List.keep_if(f.model.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.proj_check, |t| t.s))
+				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
+				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
+				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
+			},
+		)
+	ok(Gate.board_models, Gate.measure) and ok(Gate.board_models_in(Gate.builtin_font), Gate.builtin_measure)
+		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
+}
+
+# On the power view no text sits on a rule and no rule runs past the
+# scale: in both faces, every rule piece the scale draws keeps clear of
+# every placed text's box and ends within the rows' span; and every
+# row's change right-aligns in one column, past every row's right-hand
+# value label.
+expect {
+	models = List.keep_if(List.join([Gate.curve_models, Gate.long_models, Gate.story_models]), |f| Curve.has_records(f.model))
+	ok = |measure|
+		List.all(
+			models,
+			|f| {
+				g = (Curve.story(f.model, measure)).g
+				placed = Curve.scene(f.model, measure)
+				clear = List.all(Curve.rule_segments(f.model, g, placed), |r| r.a >= g.top - 30.01 and r.b <= Curve.c_bot(g) + 30.01 and List.all(placed, |p| !(r.x > p.box.x and r.x < p.box.x + p.box.w and r.a < p.box.y + p.box.h and r.b > p.box.y)))
+				changes = List.keep_if(placed, |p| p.item.size == 17.0)
+				ps = (Curve.story(f.model, measure)).pairs
+				col = Curve.change_col_x(f.model, measure, g, ps)
+				one_col = List.all(changes, |p| (p.box.x + p.box.w - col).abs() < 0.6)
+				past = List.all(ps, |pr| pr.now <= 0 or pr.prev <= 0 or Curve.right_end(f.model.curve_family, f.model.units, measure, g, pr) + 28.0 <= col - List.fold(changes, 0.0, |a, p| a.max(p.box.w)) + 0.6)
+				clear and one_col and past
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
+# On the career view no strip label shares the rail's column: in both
+# faces at every size, every label on the strip's row starts a gap past
+# the column the rail and its "level" end in.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.career_models,
+			|f| {
+				row = Career.comp_y(f.model.win.h)
+				labels = List.keep_if(Career.scene(f.model, measure), |p| p.item.size == 10.0 and (p.box.y - (row + 15.0)).abs() < 2.0)
+				List.all(labels, |p| p.box.x >= Chrome.gauge_col_w + Chrome.gauge_gap - 0.01)
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.career_models, |f| List.any(Career.scene(f.model, Gate.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
+}
+
+# The heat grid shows the whole period and uses the view: at every size it
+# draws a column for every week of the period, up to a year, in two
+# stacked bands inside the panel's right margin, its square cells as large
+# as the tighter of the width and the height allows, up to their cap; each
+# band's month ticks name months in words, the upper band's first with its
+# year; and with any day on record the hint row carries the load key,
+# "less" to "more", whose swatches no text covers.
+expect List.all(
+	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
+	|e| {
+		lay = Heat.layout(e.model)
+		bottom = Heat.grid_bottom(lay.sz, lay.cells)
+		right = List.fold(lay.cells, 0.0, |a, c| a.max(c.x + lay.sz.cell))
+		mondays = List.count_if(List.take_last(e.model.heat, Heat.max_weeks * 7), |h| h.dow == 1)
+		all_weeks = lay.cols == mondays and right <= e.model.win.w - Heat.right_margin + 0.01
+		fills = all_weeks and (lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step or right >= e.model.win.w - Heat.right_margin - lay.sz.step)
+		owned = Heat.owned(e.model, Gate.measure)
+		keys = List.map(owned, |o| o.key)
+		placed = Heat.scene(e.model, Gate.measure)
+		tick_row = |b| List.keep_if(placed, |p| (p.box.y - (Heat.band_top(lay.sz, b) - 16.0)).abs() < 1.0)
+		ticks = List.concat(tick_row(0), tick_row(1))
+		named = List.all(ticks, |p| List.any(Heat.month_names, |n| Str.starts_with(p.item.text, n)))
+		first_year = match List.first(tick_row(0)) {
+			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
+			Err(_) => Bool.True
+		}
+		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model), |m| m.key == "the load key")
+	},
+)
+
+# A year draws in two bands, its block centred in the panel's content
+# width, and a hover reads the day of the cell under the pointer in either:
+# over every cell of the lower band the card names that cell's day, the
+# grids moved right of the left edge to centre included.
+expect {
+	years = List.keep_if(Gate.heat_models, |e| List.any((Heat.layout(e.model)).cells, |c| c.band == 1))
+	centred = |e| {
+		lay = Heat.layout(e.model)
+		band_w = U64.to_f32(Heat.band_cols(lay.cols)) * lay.sz.step - lay.sz.gap
+		left = lay.x0 - Heat.grid_x
+		right = e.model.win.w - Heat.right_margin - (lay.x0 + band_w)
+		(left - right).abs() < 0.5 or (lay.x0 - Heat.grid_x).abs() < 0.01
+	}
+	!(List.is_empty(years))
+		and List.all(years, centred)
+		and List.any(years, |e| (Heat.layout(e.model)).x0 > Heat.grid_x + 1.0)
+		and List.all(
+			years,
+			|e| List.all(
+				List.keep_if((Heat.layout(e.model)).cells, |c| c.band == 1),
+				|c| match Heat.tip({ ..e.model, mouse_x: c.x + 1.0, mouse_y: c.y + 1.0 }, Gate.measure) {
+					Ok(t) => List.any(Labels.place(t.lines, { boxes: [], segs: [] }), |p| Str.starts_with(p.item.text, c.h.day))
+					Err(_) => Bool.False
+				},
+			),
+		)
+}
+
+# The data table's numbers line up: in both faces at every size, every
+# fitness, fatigue, form and load cell and its header end at their
+# column's right edge, so the digits and decimal points stack. Its page
+# fills the height down to the hint row: no older row would fit under the
+# rows it shows.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.table_models,
+			|e| {
+				m = e.model
+				placed = Table.scene(m, measure)
+				aligned = List.all(
+					[1, 2, 3, 4],
+					|j| {
+						left = ((List.get(Table.col_x, j)) ?? 0.0) - 1.0
+						right = left + 1.0 + Table.num_w
+						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
+						shown = left + 1.0 < Table.table_edge(m.win.w, m.detail_day) - 60.0
+						(!(shown) or !(List.is_empty(cells))) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6)
+					},
+				)
+				page = Table.page_for(m, m.cursor)
+				used = List.fold(page.rows, 0.0, |a, r| a + r.h)
+				older = match List.first(page.rows) {
+					Ok(r) if r.i > 0 => Table.row_h_at(m.day_notes, (List.get(m.days, r.i - 1)) ?? "", m.win.w)
+					_ => 0.0
+				}
+				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
+				aligned and fills and (Table.rows_avail(m.win.h) - (m.win.h - Table.rows_top - 48.0)).abs() < 0.01
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
+# The lifts list fills the view's height: in both faces at every size its
+# room runs down to the `more below` line over the hint row, and when the
+# lifts outrun it the rows it shows leave no room for the next one.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.lifts_models,
+			|f| {
+				m = f.model
+				room = Strength.lift_room(m.win.h)
+				s = Strength.shown_lifts(m, measure)
+				hs = List.map((Strength.layout(measure, m.strength.lifts)).lines, |ls| Strength.row_height(List.len(ls)))
+				used = List.fold(List.take_first(List.drop_first(hs, s.off), s.n_shown), 0.0, |a, h| a + h)
+				next = (List.get(hs, s.off + s.n_shown)) ?? 0.0
+				(Strength.lift_top + room - (m.win.h - Strength.lift_foot)).abs() < 0.01 and (next == 0.0 or used + next > room)
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
+# The trace's unit sits with its axis: in both faces, wherever a trace
+# draws its value labels, the unit's line is the row over the top value,
+# aligned to the same column, or over the plot from its left edge when it
+# is too long for the column.
+expect {
+	ok = |measure|
+		List.all(
+			List.keep_if(Gate.trace_models, |f| !(List.is_empty(f.model.trace))),
+			|f| {
+				g = Trace.geom(f.model)
+				placed = Trace.scene(f.model, measure)
+				labels = List.keep_if(placed, |p| List.any(Trace.y_grid(f.model, g), |gr| gr.label == p.item.text and p.box.x + p.box.w <= g.left - 7.0))
+				top = List.fold(labels, { y: 100000.0, x1: 0.0 }, |a, p| if (p.box.y < a.y) { y: p.box.y, x1: p.box.x + p.box.w } else a)
+				units = List.keep_if(placed, |p| p.item.text == f.model.trace_unit)
+				List.is_empty(labels)
+					or (List.len(units) == 1
+						and List.all(units, |u| (top.y - (u.box.y + u.box.h) <= 6.0 and top.y >= u.box.y + u.box.h and (u.box.x + u.box.w - top.x1).abs() < 0.6) or ((u.box.x - g.left).abs() < 0.6 and u.box.y + u.box.h <= g.top)))
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
+# The zones chart's 80/20 line never crosses a bar's body: at every size,
+# no tick or dash of it shares any area with a bar it is drawn over, while
+# a tick meets each bar with polarized time on both sides.
+expect List.all(
+	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
+	|e| {
+		bs = List.keep_if(Zones.bars(e.model), |b| Zones.split_s(b.w) > 0)
+		p = Marks.ref_parts(Zones.line_y(e.model.win.h), Weeks.plot_left, e.model.win.w - 36.0, List.map(bs, |b| { x0: b.box.x, x1: b.box.x + b.box.w }))
+		clear = List.all(List.concat(p.ticks, p.dashes), |r| List.all(bs, |b| !(Labels.intersects(r, b.box))))
+		clear and List.len(p.ticks) == 2 * List.len(bs)
+	},
+)
+
+# The map's overlays sit on chips no place name enters: in both faces, the
+# corner's chip and the heat key's chip lie inside the map and share no
+# area with any place name the view draws, the clock and the key's words
+# lie on their chips, and heat mode always draws its key, beside the corner's chip when
+# the corner holds a note.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.map_models,
+			|e| {
+				m = e.model
+				r = Map.rect(m.win)
+				chips = Map.overlay_chips(m, measure)
+				names = MapNames.owned(Map.names(m, Map.cam(m), measure))
+				words = List.keep_if(Map.scene(m, measure), |p| List.contains(["less", "more"], p.item.text) or Str.ends_with(p.item.text, "into each session"))
+				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
+				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
+				held = List.all(words, |w| List.any(chips, |c| Labels.inside(w.box, c)))
+				corner = match Map.corner_chip(m, measure) {
+					Ok(_) => 1
+					Err(_) => 0
+				}
+				keyed = m.view != 11 or (List.len(words) == 2 and List.len(chips) == 1 + corner)
+				inside and clear and held and keyed
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.map_models, |e| e.model.view == 11) and List.any(Gate.map_models, |e| e.model.view == 12)
+}
+
+# The corner's chip is sized to the text it backs: in the map, in heat
+# and in playback, in both faces, a note longer than the playback clock
+# lies inside the chip drawn in the map's top-left corner, and the chip
+# is no wider than the note and its padding.
+expect {
+	long = "could not read the routes: the database is held by another program"
+	ok = |measure|
+		List.all(
+			List.keep_if(Gate.map_models, |e| e.model.view == 10 and !(List.is_empty(e.model.map.routes))),
+			|e| List.all(
+				[10, 11, 12],
+				|v| {
+					m = { ..e.model, view: v, map: { ..e.model.map, err: long } }
+					clock_w = match Map.corner_text({ ..e.model, view: 12, map_cache_err: "" }) {
+						Ok(it) => Scene.width(measure, it)
+						Err(_) => 0.0
+					}
+					notes = List.keep_if(Map.scene(m, measure), |p| p.item.text == long)
+					match Map.corner_chip(m, measure) {
+						Ok(c) =>
+							List.len(notes) == 1
+								and List.contains(Map.overlay_chips(m, measure), c)
+								and List.all(notes, |n| n.box.w > clock_w + 1.0 and Labels.inside(n.box, c) and c.w <= n.box.w + 2.0 * Map.chip_pad + 0.01)
+						Err(_) => Bool.False
+					}
+				},
+			),
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
 # a line's degree signs and middle dots: each is a space in the placed
