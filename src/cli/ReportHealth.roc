@@ -128,6 +128,11 @@ ReportHealth :: [].{
 	doctor! : {} => Try({}, _)
 	doctor! = |{}| {
 		path = Db.open_db!({})?
+		# which home the path came from, so a coach can tell this database from
+		# the one the window opens (`stride viz` names the same pair)
+		home = Db.home!({})?
+		# a database the other variable places, which this command does not read
+		other = Db.elsewhere!({})?
 		cov = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COUNT(*) AS total,
@@ -425,6 +430,9 @@ ReportHealth :: [].{
 			junk_worst_session_pct_30d: junk.worst,
 			forecast_check,
 			weather: wx,
+			database_path: path,
+			home_variable: home.variable,
+			other_database_path: other.other_db,
 		}
 		Output.out!(
 			payload,
@@ -531,7 +539,9 @@ ReportHealth :: [].{
 							"  units: ${Render.units_doctor_line(p.units, p.units_source, p.units_default_reason, p.units_unread_config)}",
 							"  forecast check: ${Render.check_line(p.forecast_check)}",
 							"  weather: ${Render.weather_doctor_line(p.weather, wx_local)}",
+							"  database: ${p.database_path} (home from ${p.home_variable})",
 						],
+						if (Str.is_empty(p.other_database_path)) [] else ["  another database: ${p.other_database_path}, under the folder HOME names; this command does not read it"],
 						hint,
 						missing_sets_hint,
 						unread_hint,
@@ -549,6 +559,7 @@ ReportHealth :: [].{
 	viz_caps! : {} => Try({}, _)
 	viz_caps! = |{}| {
 		path = Db.open_db!({})?
+		home = Db.home!({})?
 		scalars = Sql.query!({
 			path: Path.utf8(path),
 			# COALESCE to 0/'' so a publish with missing scalars decodes and
@@ -571,7 +582,7 @@ ReportHealth :: [].{
 			Ok(s0) => s0
 		}
 		if (s.protocol == 0)
-			Output.err_out!("no_viz_capabilities", "the window has not published capabilities to this database — launch the Stride app once, then ask again")
+			Output.err_out!("no_viz_capabilities", "the window has not published capabilities to ${path} (home from ${home.variable}) — launch the Stride app once, then ask again; if it is open, it reads another database")
 		else {
 			views = Sql.query_many!({
 				path: Path.utf8(path),
@@ -768,9 +779,10 @@ ReportHealth :: [].{
 				Err(_) => []
 			}
 			if (Output.json_mode!({}))
-				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, focus, views, fields, history, captures })
+				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, focus, views, fields, history, captures, database_path: path, home_variable: home.variable })
 			else {
 				Stdout.line!(Render.viz_head({ protocol: s.protocol, published: s.published, staleness: s.staleness, fstale: s.fstale }))?
+				Stdout.line!("database: ${path} (home from ${home.variable})")?
 				Stdout.line!(Render.viz_focus_line({ present: focus.present, live: focus.live, view: focus.view, trace_day: focus.trace_day, trace_id: focus.trace_id, age_seconds: focus.age_seconds }))?
 				Stdout.line!(
 					Render.render_table(

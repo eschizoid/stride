@@ -337,13 +337,22 @@ run_command! = |cmd|
 			if exists {
 				Output.err_out!("unreadable_database", "${p} exists but could not be opened — check its permissions and the ownership of its directory (`init` will not fix this)")
 			} else {
-				Output.err_out!("no_database", "no database at ${p} yet — run `stride setup`: it creates the database, connects your Strava account and syncs your history (to load a Strava export instead, `stride init` creates an empty database for `stride import`)")
+				w = (Db.elsewhere!({})) ?? { other_db: "", note: "" }
+				if Str.is_empty(w.note) {
+					Output.err_out!("no_database", "no database at ${p} yet — run `stride setup`: it creates the database, connects your Strava account and syncs your history (to load a Strava export instead, `stride init` creates an empty database for `stride import`)")
+				} else {
+					Output.err_out!("database_elsewhere", w.note)
+				}
 			}
 		}
 		# A stored config value the engine cannot parse. Converted HERE rather than at
 		# each call site: several commands load config, and the remedy is identical for
 		# all of them -- name the key, echo the stored text (#206).
 		Err(UnreadableConfig(key, raw)) => Output.unreadable_config!(key, raw)
+		# the home rule refused: its message names the variable and the value
+		Err(NoHome(msg)) => Output.err_out!("no_home", msg)
+		# the only database sits under the folder HOME names; nothing was created
+		Err(DatabaseElsewhere(note)) => Output.err_out!("database_elsewhere", note)
 		# ...and the sibling tag: a missing client credential surfaces here from any
 		# command that refreshes a token, and its remedy is the setup instructions, not
 		# `internal_error`.
@@ -369,8 +378,10 @@ run_command! = |cmd|
 		# zero rows.
 		Err(BadActivityTime(raw, id)) => Output.unreadable_activity_time!(raw, id)
 		Err(BadDailyLoadDay(raw)) => Output.unreadable_daily_load_day!(raw)
-		Err(SqliteErr(NotADatabase, _)) =>
-			Output.err_out!("corrupt_database", "~/.stride/db.sqlite is not a readable SQLite database — restore a backup or re-run `stride init` against a fresh path")
+		Err(SqliteErr(NotADatabase, _)) => {
+			p = (Db.db_path!({})) ?? "the database"
+			Output.err_out!("corrupt_database", "${p} is not a readable SQLite database — restore a backup or re-run `stride init` against a fresh path")
+		}
 		Err(SqliteErr(code, msg)) =>
 			Output.err_out!("database_error", "the database refused this operation (${Str.inspect(code)}): ${msg}")
 		# Strava ANSWERED, with a status the caller must distinguish: an expired
@@ -749,11 +760,11 @@ config_store! = |key, val|
 
 init! : {} => Try({}, _)
 init! = |{}| {
-	home = Env.var_str!(OsStr.from_str("HOME"))?
-	dir = "${home}/.stride"
+	Db.refuse_if_elsewhere!({})?
+	dir = Db.stride_dir!({})?
 	# ignore AlreadyExists — idempotent init
 	_ = Path.create_dir!(Path.utf8(dir))
-	path = "${dir}/db.sqlite"
+	path = Db.db_path!({})?
 	# Harden the directory BEFORE the schema runs, for the same reason open_db! does:
 	# ensure_schema! enables WAL, which creates the -wal/-shm sidecars, and those hold
 	# recently written pages. This is the very first run, so it is the one call where the

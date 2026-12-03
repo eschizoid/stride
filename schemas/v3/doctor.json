@@ -47,7 +47,10 @@
     "units",
     "units_source",
     "units_default_reason",
-    "units_unread_config"
+    "units_unread_config",
+    "database_path",
+    "home_variable",
+    "other_database_path"
   ],
   "additionalKeys": false,
   "properties": {
@@ -425,6 +428,18 @@
     "units_unread_config": {
       "type": "string",
       "description": "a stored `units` value that reads as neither metric nor imperial (case and surrounding spaces aside), which the rule reads as unset; \"\" when the row is absent or understood"
+    },
+    "database_path": {
+      "type": "string",
+      "description": "The database this command opened: the home directory, then .stride, then db.sqlite, joined with the platform separator. The window opens the database under the directory its launcher passes, which on Windows is %USERPROFILE%\\.stride; when the two differ, the window and the CLI do not share a bus."
+    },
+    "home_variable": {
+      "type": "string",
+      "description": "The environment variable the home directory came from: USERPROFILE or HOME. On Windows USERPROFILE decides and HOME (an MSYS /c/Users/x form converted to C:\\Users\\x) is read only when USERPROFILE is unset; elsewhere HOME decides."
+    },
+    "other_database_path": {
+      "type": "string",
+      "description": "On Windows, when USERPROFILE decided the home and HOME names a different folder that holds .stride\\db.sqlite (where earlier versions kept it), that file's path; \"\" otherwise. This command does not read it; it is the athlete's to keep or move."
     }
   }
 }

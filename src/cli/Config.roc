@@ -454,6 +454,129 @@ Config :: [].{
 		(List.first(List.keep_if(windows_zones, |z| z.windows == n))).map_ok(|z| z.iana).map_err(|_| NoZone)
 	}
 
+	# The directory `.stride` sits under, the variable that named it, the
+	# separator its paths join with, and `other`: the directory HOME names when
+	# USERPROFILE decided over a different one, "" otherwise. The window's
+	# Windows launcher opens `%USERPROFILE%\.stride`, so on Windows USERPROFILE
+	# decides and HOME is read only when USERPROFILE is unset. MSYS2 and Git for
+	# Windows shells export HOME as `/c/Users/x`, which no native Windows program
+	# can open; `windows_path` turns it into `C:\Users\x`, and holds USERPROFILE
+	# to the same test. Elsewhere HOME decides alone. An empty variable reads as
+	# an unset one; an unreadable one, or a Windows value that is no absolute
+	# path, is refused with a message naming the variable and its value.
+	home_rule : { windows : Bool, home : EnvValue, userprofile : EnvValue } -> Try({ dir : Str, variable : Str, sep : Str, other : Str }, [NoHome(Str)])
+	home_rule = |env| {
+		home = if (env.home == Set("")) Unset else env.home
+		userprofile = if (env.userprofile == Set("")) Unset else env.userprofile
+		if env.windows {
+			set_up = "set USERPROFILE to your profile folder, such as C:\\Users\\you"
+			match userprofile {
+				Unreadable => Err(NoHome("USERPROFILE is set but its value is not readable text; ${set_up}"))
+				Set(v) =>
+					match windows_path(v) {
+						Ok(dir) => {
+							other =
+								match home {
+									Set(h) =>
+										match windows_path(h) {
+											Ok(hd) if !(same_windows_dir(hd, dir)) => hd
+											_ => ""
+										}
+									_ => ""
+								}
+							Ok({ dir, variable: "USERPROFILE", sep: "\\", other })
+						}
+						Err(_) => Err(NoHome("USERPROFILE is '${v}', which is not an absolute Windows path (a drive path such as C:\\Users\\you, or \\\\host\\share); ${set_up}"))
+					}
+				Unset =>
+					match home {
+						Unreadable => Err(NoHome("USERPROFILE is unset and HOME is set but its value is not readable text; ${set_up}"))
+						Unset => Err(NoHome("neither USERPROFILE nor HOME is set; ${set_up}"))
+						Set(h) =>
+							match windows_path(h) {
+								Ok(dir) => Ok({ dir, variable: "HOME", sep: "\\", other: "" })
+								Err(_) => Err(NoHome("USERPROFILE is unset and HOME is '${h}', which names no Windows folder; ${set_up}"))
+							}
+					}
+			}
+		} else {
+			match home {
+				Set(h) => Ok({ dir: h, variable: "HOME", sep: "/", other: "" })
+				Unreadable => Err(NoHome("HOME is set but its value is not readable text; set HOME to your home directory"))
+				Unset => Err(NoHome("HOME is not set; set HOME to your home directory"))
+			}
+		}
+	}
+
+	# An environment variable as the home rule reads it.
+	EnvValue : [Set(Str), Unset, Unreadable]
+
+	# Windows compares paths without regard to ASCII case, to which slash
+	# separates them, to a run of separators, or to a trailing one.
+	same_windows_dir : Str, Str -> Bool
+	same_windows_dir = |a, b| {
+		norm = |s| Str.join_with(List.keep_if(Str.split_on(Str.with_ascii_lowercased(Str.replace_each(s, "/", "\\")), "\\"), |part| !(Str.is_empty(part))), "\\")
+		norm(a) == norm(b)
+	}
+
+	# A variable's value as a native Windows path. `/c/Users/x` and
+	# `/cygdrive/c/Users/x` become `C:\Users\x`; a drive path (`C:\Users\x`,
+	# `C:/Users/x`) or a UNC path (`\\host\share`) keeps its text with every
+	# slash a backslash. Anything else names no directory a native program can
+	# open: a relative path, a bare `C:` (the current folder on that drive), an
+	# MSYS root path like `/home/x`, or a value holding `"`, which no Windows
+	# path can contain and which a shell's quoting leaves behind.
+	windows_path : Str -> Try(Str, [NotNative])
+	windows_path = |raw| {
+		fwd = Str.replace_each(raw, "\\", "/")
+		p = if (Str.starts_with(fwd, "/cygdrive/")) Str.drop_prefix(fwd, "/cygdrive") else fwd
+		back = |s| Str.replace_each(s, "/", "\\")
+		letter = |b| (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+		bytes = Str.to_utf8(p)
+		n = List.len(bytes)
+		b0 = List.get(bytes, 0) ?? 0
+		b1 = List.get(bytes, 1) ?? 0
+		b2 = List.get(bytes, 2) ?? 0
+		if Str.contains(p, "\"") {
+			Err(NotNative)
+		} else if Str.starts_with(p, "//") and n > 2 {
+			Ok(back(p))
+		} else if b0 == 47 {
+			# `/x` or `/x/...`, where x must be a single drive letter
+			if letter(b1) and (n == 2 or b2 == 47) {
+				drive = (Str.from_utf8([if (b1 >= 97) b1 - 32 else b1, 58])) ?? ""
+				rest = (Str.drop_first_bytes(p, 2)) ?? ""
+				Ok(if (Str.is_empty(rest)) "${drive}\\" else "${drive}${back(rest)}")
+			} else {
+				Err(NotNative)
+			}
+		} else if letter(b0) and b1 == 58 and b2 == 47 {
+			Ok(back(p))
+		} else {
+			Err(NotNative)
+		}
+	}
+
+	# `name` inside `dir`, with one separator between them however `dir` ends
+	join_path : Str, Str, Str -> Str
+	join_path = |dir, sep, name| if (Str.ends_with(dir, sep)) "${dir}${name}" else "${dir}${sep}${name}"
+
+	# What to say when USERPROFILE's folder holds no database and the folder HOME
+	# names, `other`, holds one: an earlier stride, which read HOME first, kept
+	# it there. Names both files and the one PowerShell command that moves the
+	# database and its journal files; "" in every other case. Nothing is moved
+	# for the athlete.
+	elsewhere_note : { dir : Str, other : Str, db_exists : Bool, other_exists : Bool } -> Str
+	elsewhere_note = |w|
+		if Str.is_empty(w.other) or w.db_exists or !(w.other_exists) {
+			""
+		} else {
+			q = |s| Str.replace_each(s, "'", "''")
+			mine = join_path(w.dir, "\\", ".stride")
+			theirs = join_path(w.other, "\\", ".stride")
+			"no database at ${mine}\\db.sqlite, where USERPROFILE places it, but one exists at ${theirs}\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Get-ChildItem -LiteralPath '${q(theirs)}' -Filter 'db.sqlite*' | Move-Item -Destination (New-Item -ItemType Directory -Force -Path '${q(mine)}').FullName"
+		}
+
 	# HR zone upper bounds (hr_z1_max..hr_z4_max, bpm) from one number. Zone 5 is
 	# everything above hr_z4_max. From the threshold heart rate (the average HR
 	# of an all-out 30 to 60 minute effort, in any sport): 85, 89, 94 and 99
@@ -877,3 +1000,52 @@ expect Seam.judge("http://evil.example", Config.weather_base_allowed) == Refused
 expect Seam.judge("https://www.strava.com", Config.api_base_allowed) == Allowed("https://www.strava.com") and Seam.judge("https://evil.example", Config.api_base_allowed) == Refused
 expect Config.api_base_allowed("http://[::1]:8799") and Config.weather_base_allowed("http://[::1]:8781")
 expect Str.starts_with(Seam.refused_base, "http://127.0.0.1:") and Config.api_base_allowed(Seam.refused_base)
+
+# the home rule: on Windows USERPROFILE wins over any HOME, the window's launcher
+# opening `%USERPROFILE%\.stride`, and a HOME naming another folder is kept as
+# `other` so a database left there can be found
+expect Config.home_rule({ windows: True, home: Set("/c/Users/msys"), userprofile: Set("C:\\Users\\ath") }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\", other: "C:\\Users\\msys" })
+expect Config.home_rule({ windows: True, home: Set("H:\\"), userprofile: Set("C:\\Users\\ath") }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\", other: "H:\\" })
+expect Config.home_rule({ windows: True, home: Unset, userprofile: Set("C:\\Users\\ath") }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\", other: "" })
+# ...a HOME naming the same folder in another spelling, or no Windows folder, is no other
+expect Config.home_rule({ windows: True, home: Set("/c/users/ath/"), userprofile: Set("C:\\Users\\ath") }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\", other: "" })
+expect Config.home_rule({ windows: True, home: Set("/home/ath"), userprofile: Set("C:\\Users\\ath") }) == Ok({ dir: "C:\\Users\\ath", variable: "USERPROFILE", sep: "\\", other: "" })
+# ...with USERPROFILE unset or empty, an MSYS HOME is read as the Windows path it names
+expect Config.home_rule({ windows: True, home: Set("/c/Users/ath"), userprofile: Unset }) == Ok({ dir: "C:\\Users\\ath", variable: "HOME", sep: "\\", other: "" })
+expect Config.home_rule({ windows: True, home: Set("C:/Users/ath"), userprofile: Set("") }) == Ok({ dir: "C:\\Users\\ath", variable: "HOME", sep: "\\", other: "" })
+# ...and every refusal names the variable and the value it rejected
+expect Config.home_rule({ windows: True, home: Unset, userprofile: Unset }) == Err(NoHome("neither USERPROFILE nor HOME is set; set USERPROFILE to your profile folder, such as C:\\Users\\you"))
+expect Config.home_rule({ windows: True, home: Set("/home/ath"), userprofile: Unset }) == Err(NoHome("USERPROFILE is unset and HOME is '/home/ath', which names no Windows folder; set USERPROFILE to your profile folder, such as C:\\Users\\you"))
+expect Config.home_rule({ windows: True, home: Unreadable, userprofile: Unset }) == Err(NoHome("USERPROFILE is unset and HOME is set but its value is not readable text; set USERPROFILE to your profile folder, such as C:\\Users\\you"))
+# ...USERPROFILE is held to the same test as HOME, and an unreadable one never falls back
+expect Config.home_rule({ windows: True, home: Set("C:\\Users\\ath"), userprofile: Set("Users\\ath") }) == Err(NoHome("USERPROFILE is 'Users\\ath', which is not an absolute Windows path (a drive path such as C:\\Users\\you, or \\\\host\\share); set USERPROFILE to your profile folder, such as C:\\Users\\you"))
+expect Config.home_rule({ windows: True, home: Unset, userprofile: Set("\"C:\\Users\\ath\"") }) == Err(NoHome("USERPROFILE is '\"C:\\Users\\ath\"', which is not an absolute Windows path (a drive path such as C:\\Users\\you, or \\\\host\\share); set USERPROFILE to your profile folder, such as C:\\Users\\you"))
+expect Config.home_rule({ windows: True, home: Set("C:\\Users\\ath"), userprofile: Unreadable }) == Err(NoHome("USERPROFILE is set but its value is not readable text; set USERPROFILE to your profile folder, such as C:\\Users\\you"))
+# elsewhere HOME decides alone, kept exactly as given
+expect Config.home_rule({ windows: False, home: Set("/Users/ath"), userprofile: Set("C:\\Users\\ath") }) == Ok({ dir: "/Users/ath", variable: "HOME", sep: "/", other: "" })
+expect Config.home_rule({ windows: False, home: Set("/c/Users/ath"), userprofile: Unset }) == Ok({ dir: "/c/Users/ath", variable: "HOME", sep: "/", other: "" })
+expect Config.home_rule({ windows: False, home: Unset, userprofile: Set("C:\\Users\\ath") }) == Err(NoHome("HOME is not set; set HOME to your home directory"))
+expect Config.home_rule({ windows: False, home: Unreadable, userprofile: Unset }) == Err(NoHome("HOME is set but its value is not readable text; set HOME to your home directory"))
+# the MSYS, Cygwin, drive, UNC and refused shapes of a Windows path
+expect Config.windows_path("/c/Users/ath") == Ok("C:\\Users\\ath")
+expect Config.windows_path("/d") == Ok("D:\\") and Config.windows_path("/d/") == Ok("D:\\")
+expect Config.windows_path("/cygdrive/e/home/ath") == Ok("E:\\home\\ath")
+expect Config.windows_path("C:\\Users\\ath") == Ok("C:\\Users\\ath") and Config.windows_path("H:\\") == Ok("H:\\")
+expect Config.windows_path("\\\\host\\share\\ath") == Ok("\\\\host\\share\\ath")
+expect Config.windows_path("/home/ath") == Err(NotNative) and Config.windows_path("/") == Err(NotNative)
+expect Config.windows_path("ath") == Err(NotNative) and Config.windows_path("") == Err(NotNative)
+expect Config.windows_path("C:") == Err(NotNative) and Config.windows_path("\\\\") == Err(NotNative)
+expect Config.windows_path("\"C:\\Users\\ath\"") == Err(NotNative) and Config.windows_path("C:\\Users\\ath\"") == Err(NotNative)
+# a database under HOME's folder, none under USERPROFILE's: both files named and
+# one command that moves it, a quote in a path doubled for PowerShell
+expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: False, other_exists: True }) == "no database at C:\\Users\\ath\\.stride\\db.sqlite, where USERPROFILE places it, but one exists at H:\\.stride\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Get-ChildItem -LiteralPath 'H:\\.stride' -Filter 'db.sqlite*' | Move-Item -Destination (New-Item -ItemType Directory -Force -Path 'C:\\Users\\ath\\.stride').FullName"
+expect Str.contains(Config.elsewhere_note({ dir: "C:\\Users\\O'Neil", other: "H:\\x", db_exists: False, other_exists: True }), "-Path 'C:\\Users\\O''Neil\\.stride'")
+# ...and nothing to say when USERPROFILE's folder has one, HOME's has none, or there is no other
+expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: True, other_exists: True }) == ""
+expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\", db_exists: False, other_exists: False }) == ""
+expect Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "", db_exists: False, other_exists: True }) == ""
+# ...a folder with `[` or `]` in its name is read literally, never as a wildcard
+expect Str.contains(Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\[old]", db_exists: False, other_exists: True }), "Get-ChildItem -LiteralPath 'H:\\[old]\\.stride' -Filter 'db.sqlite*' | Move-Item")
+# one folder however its separators and case are written, and a space is no separator
+expect Config.same_windows_dir("C:/Users//Ath\\", "c:\\users\\ath")
+expect !(Config.same_windows_dir("C:\\a b", "C:\\a\\b")) and !(Config.same_windows_dir("C:\\ab", "C:\\a\\b"))
