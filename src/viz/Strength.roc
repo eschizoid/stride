@@ -118,12 +118,18 @@ Strength :: [].{
 	row_h = 26.0
 
 	# the lifts list starts here and scrolls (Scroll) when its rows outgrow
-	# the room above the footer, less a line for the `more below` hint
+	# its room, which runs down to the `more below` line over the hint row,
+	# so the list fills the view's height
 	lift_top : F32
 	lift_top = 108.0
 
+	# where the list's room ends above the window's bottom: the `more below`
+	# line and the hint row
+	lift_foot : F32
+	lift_foot = 52.0
+
 	lift_room : F32 -> F32
-	lift_room = |win_h| (win_h - 76.0 - lift_top - 14.0).max(row_h)
+	lift_room = |win_h| (win_h - lift_foot - lift_top).max(row_h)
 
 	# the last offset the lifts list may scroll to
 	lifts_last : Ui.Model -> U64

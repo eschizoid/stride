@@ -2570,6 +2570,26 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
+# The lifts list fills the view's height: in both faces at every size its
+# room runs down to the `more below` line over the hint row, and when the
+# lifts outrun it the rows it shows leave no room for the next one.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.lifts_models,
+			|f| {
+				m = f.model
+				room = Strength.lift_room(m.win.h)
+				s = Strength.shown_lifts(m, measure)
+				hs = List.map((Strength.layout(measure, m.strength.lifts)).lines, |ls| Strength.row_height(List.len(ls)))
+				used = List.fold(List.take_first(List.drop_first(hs, s.off), s.n_shown), 0.0, |a, h| a + h)
+				next = (List.get(hs, s.off + s.n_shown)) ?? 0.0
+				(Strength.lift_top + room - (m.win.h - Strength.lift_foot)).abs() < 0.01 and (next == 0.0 or used + next > room)
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure)
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
