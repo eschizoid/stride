@@ -8,7 +8,6 @@ import Schema
 import Metrics
 import core.Sports
 import core.Units
-import Config
 
 Db :: [].{
 	# ── paths ────────────────────────────────────────────────────────────
@@ -71,41 +70,34 @@ Db :: [].{
 
 		}
 
-	# The display unit system, resolved for rendering. Absent reads as Metric — the
-	# documented default — and so does an unrecognised value, via Config.units_of. A
-	# display preference must never be the reason a command fails, and `config set`
-	# already refuses anything but metric/imperial, so an odd value here means a row
-	# written before this key existed or by something bypassing the CLI.
+	# The display unit system and what decided it, by core Units.resolve over
+	# the `units_evidence` view, the same rule and rows the window reads: a set
+	# `units` config wins, unset the stored lifting weights decide, and with
+	# neither it is Metric. An unrecognised config value reads as Metric too,
+	# since a display preference must never be the reason a command fails.
 	#
 	# Read once per command and threaded into the renderer, NOT consulted per row: the
 	# value cannot change mid-render, and a query per table row would be the same
 	# mistake as re-deriving a constant in a loop.
-	# The unit lifting weights display in: core Units.mass_units over the raw
-	# `units` row ("" when absent) and every stored weight, the rule the
-	# window's lifts tab reads too. Unset, the weights decide, so an athlete
-	# who loads in pounds reads pounds without configuring anything.
-	mass_units! : Str => Try([Metric, Imperial], _)
-	mass_units! = |path| {
-		cfg = match config_opt!(path, "units")? {
-			Found(v) => v
-			NotFound => ""
-		}
-		kgs = Sql.query_many!({
+	units_resolved! : Str => Try({ units : [Metric, Imperial], source : Units.Source }, _)
+	units_resolved! = |path| {
+		rows = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(weight_kg AS REAL) AS w FROM strength_sets WHERE weight_kg > 0",
+			query: "SELECT CAST(COALESCE(config, '') AS TEXT) AS c, CAST(COALESCE(w, 0) AS REAL) AS w FROM units_evidence",
 			bindings: [],
-			rows: |cols| |stmt| Sql.f64("w")(cols)(stmt),
+			rows: |cols| |stmt| {
+				c = Sql.str("c")(cols)(stmt)?
+				w = Sql.f64("w")(cols)(stmt)?
+				Ok({ c, w })
+			},
 		})?
-		Ok(Units.mass_units(cfg, kgs))
+		cfg = (List.first(rows)).map_ok(|r| r.c).ok_or("")
+		Ok(Units.resolve(cfg, List.map(rows, |r| r.w)))
 	}
 
+	# the units alone, for the surfaces that render in them
 	units! : Str => Try([Metric, Imperial], _)
-	units! = |path|
-		match config_opt!(path, "units") {
-			Ok(Found(v)) => Ok(Config.units_of(v))
-			Ok(NotFound) => Ok(Metric)
-			Err(other) => Err(other)
-		}
+	units! = |path| units_resolved!(path).map_ok(|r| r.units)
 	# Remove a config row outright. Used by `config unset <key>`,
 	# the way out for a row the engine does not read.
 	#
@@ -335,7 +327,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 54
+	schema_version = 55
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -649,6 +641,9 @@ Db :: [].{
 		# spine to the pace sports
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_threshold_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_threshold, bindings: [] })?
+		# v55: what the unit system is resolved from, read by both binaries
+		Sql.execute!({ path: Path.utf8(path), query: Schema.units_evidence_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.units_evidence, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_planned_sessions_date_id ON planned_sessions (target_date, id)", bindings: [] })
 	}
 

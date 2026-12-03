@@ -10,6 +10,7 @@ import Render
 import Sql
 import Drain
 import Metrics
+import core.Units
 import pf.Stdin
 import pf.Env
 import pf.OsStr
@@ -473,6 +474,7 @@ Setup :: [].{
 			zone = if (typed == "") found else typed
 			if zone_known!(zone) {
 				Db.config_set!(path, "timezone", zone)?
+				units_step!(path)?
 				place_step!(path)
 			} else {
 				Output.human_line!("'${zone}' is not a zone this system knows; run `stride setup` again with a name like America/Chicago.")
@@ -514,6 +516,30 @@ Setup :: [].{
 		} else {
 			Ok({})
 		}
+
+	# The unit system, asked once the timezone is set and only while no `units`
+	# row is stored. The default offered is what the screens already read in,
+	# inferred from the stored lifting weights by core Units.resolve, so Enter
+	# keeps it and stores it as the setting. Anything but metric or imperial
+	# stores nothing, and the screens keep the inferred value.
+	units_step! : Str => Try({}, _)
+	units_step! = |path| {
+		r = Db.units_resolved!(path)?
+		match r.source {
+			Config => Ok({})
+			_ => {
+				offered = Units.name(r.units)
+				typed = ask!("Units for distances, paces, weights and weather (metric or imperial) [${offered}]: ")?
+				chosen = if (typed == "") offered else typed
+				if Config.is_unit_value(chosen) {
+					Db.config_set!(path, "units", chosen)?
+					Output.human_line!("Units: ${chosen}. `stride config set units` changes them any time.")
+				} else {
+					Output.human_line!("'${typed}' is neither metric nor imperial; screens read in ${offered} until `stride config set units` sets one.")
+				}
+			}
+		}
+	}
 
 	# The weather place, offered once the timezone is set: a town name looked
 	# up through Open-Meteo's geocoding, the first match stored. Enter skips it,

@@ -2303,6 +2303,15 @@ Render :: [].{
 		}
 	}
 
+	# `doctor`'s units line: the system human screens read in, and what decided it
+	units_doctor_line : Str, Str -> Str
+	units_doctor_line = |units, source|
+		match source {
+			"config" => "${units}, as configured"
+			"inferred_from_weights" => "${units}, inferred from the logged lifting weights — `stride config set units` fixes it"
+			_ => "${units}, the default with no setting and no weights to infer from — `stride config set units` sets it"
+		}
+
 	# `stride weather place`: every match, which one was stored, and the credit
 	# the place data asks for
 	weather_place_screen = |p| {
@@ -2847,6 +2856,7 @@ expect Render.pace_per_dist(Imperial, 10000.0, 3000) == "8:03" and Render.pace_p
 # The conversion itself, both directions, so a wrong constant fails here rather than
 # only inside a formatted sentence.
 expect Render.dist_unit(Metric) == "km" and Render.dist_unit(Imperial) == "mi"
+expect Str.starts_with(Render.units_doctor_line("imperial", "inferred_from_weights"), "imperial, inferred from the logged lifting weights") and Render.units_doctor_line("metric", "config") == "metric, as configured" and Str.starts_with(Render.units_doctor_line("metric", "default"), "metric, the default")
 expect Render.pace_unit(Metric) == "min/km" and Render.pace_unit(Imperial) == "min/mi"
 expect Render.dist_value(Metric, 1609.344) == 1.609344
 expect Render.dist_value(Imperial, 1609.344) == 1.0

@@ -1174,23 +1174,21 @@ Db :: [].{
 				)
 		}
 
-	# the athlete's unit preference from config, resolved by the shared rule in
-	# core.Units. Absent, unreadable, or a failed read all land on Metric, the
-	# storage unit - the same honest floor every loader here takes, and a
-	# display preference must never be the reason a view fails.
+	# The unit system every view renders in, by core Units.resolve over the
+	# `units_evidence` view: the rule and the rows `stride` reads, so a set
+	# `units` config wins, unset the stored lifting weights decide, and with
+	# neither it is Metric. A failed read, or a database no engine has migrated
+	# to the view, lands on Metric, the storage unit - the same honest floor
+	# every loader here takes, and a display preference must never be the
+	# reason a view fails.
 	units! : Sqlite.Db => [Metric, Imperial]
 	units! = |db|
-		match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = 'units'", []) {
+		match db.query!("SELECT CAST(COALESCE(config, '') AS TEXT) AS c, CAST(COALESCE(w, 0) AS REAL) AS w FROM units_evidence", []) {
 			Err(_) => Metric
-			Ok(rows) =>
-				match List.first(rows) {
-					Err(_) => Metric
-					Ok(r) =>
-						match r.str("v") {
-							Ok(v) => Units.units_of(v)
-							Err(_) => Metric
-						}
-				}
+			Ok(rows) => {
+				cfg = (List.first(rows)).map_ok(|r| r.str("c") ?? "").ok_or("")
+				(Units.resolve(cfg, List.keep_oks(rows, |r| r.f64("w")))).units
+			}
 		}
 
 	# distance leaves SQL in METRES: rounding to a display unit here would bake
@@ -1685,12 +1683,6 @@ Db :: [].{
 		{ shown, newer }
 	}
 
-	# The unit the strength view weighs in: core Units.mass_units, the rule
-	# `stride strength` reads its weights through, so a set reads one weight
-	# in one unit on both surfaces.
-	mass_units : Str, List(F64) -> [Metric, Imperial]
-	mass_units = Units.mass_units
-
 	strength_head : Str
 	strength_head = (List.first(Sports.family("strength"))).ok_or("WeightTraining")
 
@@ -1754,14 +1746,6 @@ Db :: [].{
 			Shown(r) => { id: r.id, day: r.day, name: r.name, log: load_sets!(db, r.id) }
 			NoneYet => empty_strength_view.last
 		}
-		config_units = match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = 'units'", []) {
-			Ok(rs) => (List.first(rs)).map_ok(|r| r.str("v") ?? "").ok_or("")
-			Err(_) => ""
-		}
-		kgs = match db.query!("SELECT CAST(weight_kg AS REAL) AS w FROM strength_sets WHERE weight_kg > 0", []) {
-			Ok(rs) => List.keep_oks(rs, |r| r.f64("w"))
-			Err(_) => []
-		}
 		weeks = match db.query!("WITH RECURSIVE w(mon, k) AS (SELECT date(date('now', '${today_mod}'), '-6 days', 'weekday 1'), 0 UNION ALL SELECT date(mon, '-7 days'), k + 1 FROM w WHERE k < 11), s AS (SELECT date(substr(a.start_local, 1, 10), '-6 days', 'weekday 1') AS m, CASE WHEN EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 1 ELSE 0 END AS ws FROM activities a JOIN activity_family_month fm ON fm.activity_id = a.id WHERE fm.fam = :h) SELECT CAST(w.mon AS TEXT) AS wm, CAST(COUNT(s.m) AS INTEGER) AS wn, CAST(COALESCE(SUM(s.ws), 0) AS INTEGER) AS wws FROM w LEFT JOIN s ON s.m = w.mon GROUP BY w.mon ORDER BY w.mon", [{ name: ":h", value: String(head) }]) {
 			Err(_) => []
 			Ok(rs) =>
@@ -1790,7 +1774,7 @@ Db :: [].{
 					},
 				)
 		}
-		{ lifts: lifts_from_rows(lift_rows), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), mass: mass_units(config_units, kgs) }
+		{ lifts: lifts_from_rows(lift_rows), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), mass: units!(db) }
 	}
 
 	load_splits! : Sqlite.Db, I64, F64 => List(Series.Split)
@@ -2575,11 +2559,12 @@ expect {
 	p.shown == Shown({ id: 5, day: "2026-11-07", name: "s", has_sets: Bool.False }) and List.is_empty(p.newer)
 }
 expect Db.pick_last([]).shown == NoneYet
-# a set units config decides; unset, whole-pound weights win, and whole or
-# half kilograms lose to them only when they are the larger group
-expect Db.mass_units("metric", [11.34, 22.68]) == Metric and Db.mass_units("imperial", [10.0, 20.0]) == Imperial
-expect Db.mass_units("", [11.3398, 22.6796, 15.9, 10.0]) == Imperial
-expect Db.mass_units("", [10.0, 20.0, 12.5, 11.3398]) == Metric
+# the window reads the shared rule: a set units config decides; unset,
+# whole-pound weights win, and whole or half kilograms lose to them only
+# when they are the larger group
+expect (Units.resolve("metric", [11.34, 22.68])).units == Metric and (Units.resolve("imperial", [10.0, 20.0])).units == Imperial
+expect (Units.resolve("", [11.3398, 22.6796, 15.9, 10.0])).units == Imperial
+expect (Units.resolve("", [10.0, 20.0, 12.5, 11.3398])).units == Metric
 
 # a single coordinate makes no line. Fifty points 0.0001 degrees of latitude
 # apart, about fifteen projected metres each, keep every point in the near

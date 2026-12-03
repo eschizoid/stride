@@ -635,7 +635,7 @@ config_unset! = |key| {
 				# doctor` if a command starts refusing" — nothing refuses. Removing this key
 				# cannot break a command, it only changes how numbers are printed, and the
 				# message says exactly that.
-				"${p.key} removed — distances and pace render in metric again"
+				"${p.key} removed — screens read in the units your logged lifting weights were entered in, or metric with none (`stride doctor` names which)"
 			} else if p.key == "weather_lat" or p.key == "weather_lon" {
 				"${p.key} removed — sync and `stride weather` fetch no forecast until a place is set again (`stride weather place <name>`)"
 			} else if p.key == "weather_place" {

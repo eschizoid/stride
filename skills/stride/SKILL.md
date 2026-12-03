@@ -554,9 +554,13 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   peak and recovery drop), `hr_drift` + `hr_drift_known` (HR rising across reps at the
   same output means fatigue), and `detection_attempted` (false = no power or pace signal
   to look at, not "no structure"). Matching structure to a prescription is your judgment.
-- **Units.** `stride config set units imperial` changes human readouts only. Every JSON
-  payload stays SI (`distance_m` metres, `stats`' `km` kilometres), so a mention of miles
-  is a display preference, not a change to the numbers you read.
+- **Units.** Human readouts use the `units` config when it is set, else the unit most of
+  the athlete's stored lifting weights were entered in, else metric; `doctor --json`
+  names the result in `units` and what decided it in `units_source` (`config`,
+  `inferred_from_weights` or `default`), and `stride config set units imperial` pins
+  it. Every JSON payload stays SI (`distance_m` metres, `stats`' `km` kilometres)
+  whatever it says, so a mention of miles is a display preference, not a change to the
+  numbers you read.
 - **Clearing config**: `stride config unset <key> --json` returns `{key, removed}`
   (`removed: false` = already absent). An empty value is refused (`bad_value`).
 

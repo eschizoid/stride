@@ -22,6 +22,16 @@ Units :: [].{
 	expect units_of("") == Metric
 	expect units_of("nonsense") == Metric
 
+	# the system as the config row and every payload spell it
+	name : [Metric, Imperial] -> Str
+	name = |u|
+		match u {
+			Metric => "metric"
+			Imperial => "imperial"
+		}
+
+	expect units_of(name(Imperial)) == Imperial and units_of(name(Metric)) == Metric
+
 	# The distance one split covers: the kilometre, or the international
 	# mile (1609.344 m, exact by definition) - the length a splits table
 	# segments at, in the athlete's own culture.
@@ -160,35 +170,57 @@ Units :: [].{
 
 	expect on_half(12.5) and on_half(30.0) and !(on_half(11.02)) and !(on_half(13.6))
 
-	# The unit a lifting weight reads in. A set `units` config decides it.
-	# Unset, the stored weights decide: a weight on the half-pound grid and
-	# off the half-kilogram one was entered in pounds (25 lb is 11.34 kg),
-	# and the reverse in kilograms. A weight on both grids, or on neither,
-	# says nothing. The unit with more weights wins; a tie, or no evidence,
-	# reads metric, the setting's own default. The config value arrives raw,
-	# "" when the row is absent, so "unset" and "metric" stay two states.
-	mass_units : Str, List(F64) -> [Metric, Imperial]
-	mass_units = |config, kgs|
+	# The unit system every human surface of both binaries reads in, and what
+	# decided it. A set `units` config decides it. Unset, the stored lifting
+	# weights decide: a weight on the half-pound grid and off the half-kilogram
+	# one was entered in pounds (25 lb is 11.34 kg), and the reverse in
+	# kilograms. A weight on both grids, or on neither, says nothing. The unit
+	# with more weights wins; a tie, or no evidence, reads metric, the
+	# setting's own default. The config value arrives raw, "" when the row is
+	# absent, so "unset" and "metric" stay two states.
+	Source : [Config, InferredFromWeights, Default]
+
+	resolve : Str, List(F64) -> { units : [Metric, Imperial], source : Source }
+	resolve = |config, kgs|
 		if config != "" {
-			units_of(config)
+			{ units: units_of(config), source: Config }
 		} else {
 			in_lb = |k| on_half(k / lb_kg) and !(on_half(k))
 			in_kg = |k| on_half(k) and !(on_half(k / lb_kg))
 			lb_n = List.len(List.keep_if(kgs, |k| k > 0.0 and in_lb(k)))
 			kg_n = List.len(List.keep_if(kgs, |k| k > 0.0 and in_kg(k)))
-			if (lb_n > kg_n) Imperial else Metric
+			if lb_n > kg_n {
+				{ units: Imperial, source: InferredFromWeights }
+			} else if kg_n > lb_n {
+				{ units: Metric, source: InferredFromWeights }
+			} else {
+				{ units: Metric, source: Default }
+			}
 		}
 
-	expect mass_units("metric", [11.34, 22.68]) == Metric and mass_units("imperial", [10.0, 20.0]) == Imperial
+	# the source as the doctor payload names it
+	source_name : Source -> Str
+	source_name = |s|
+		match s {
+			Config => "config"
+			InferredFromWeights => "inferred_from_weights"
+			Default => "default"
+		}
+
+	# a set config wins over any weight, in either direction
+	expect resolve("metric", [11.33980925, 20.41165665]) == { units: Metric, source: Config }
+	expect resolve("imperial", [10.0, 20.0]) == { units: Imperial, source: Config }
+	# a pound lifter on 25 and 45 lb plates, and 12.5 lb dumbbells
+	expect resolve("", [11.33980925, 20.41165665, 5.669904625]) == { units: Imperial, source: InferredFromWeights }
 	# a kilogram lifter on 5 and 10 kg: each is near a whole pound (11.02,
 	# 22.05) but on the half-pound grid only by tolerance, never exactly
-	expect mass_units("", [5.0, 10.0, 10.0, 5.0]) == Metric
-	# a pound lifter on 25 and 45 lb plates, and 12.5 lb dumbbells
-	expect mass_units("", [11.33980925, 20.41165665, 5.669904625]) == Imperial
-	# mixed: the larger group wins, and a tie reads metric
-	expect mass_units("", [11.33980925, 13.6077711, 10.0]) == Imperial and mass_units("", [11.33980925, 10.0]) == Metric
+	expect resolve("", [5.0, 10.0, 10.0, 5.0]) == { units: Metric, source: InferredFromWeights }
+	# mixed: the larger group wins, and a tie is no evidence
+	expect resolve("", [11.33980925, 13.6077711, 10.0]) == { units: Imperial, source: InferredFromWeights }
+	expect resolve("", [11.33980925, 10.0]) == { units: Metric, source: Default }
 	# no evidence: no weights, or weights on neither grid
-	expect mass_units("", []) == Metric and mass_units("", [13.3, 7.7]) == Metric
+	expect resolve("", []) == { units: Metric, source: Default } and resolve("", [13.3, 7.7]) == { units: Metric, source: Default }
+	expect source_name(Config) == "config" and source_name(InferredFromWeights) == "inferred_from_weights" and source_name(Default) == "default"
 
 	# A lifting weight for display, with the precision it was entered at:
 	# whole when whole and a half when half, so a 12.5 lb dumbbell reads

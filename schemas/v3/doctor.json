@@ -43,7 +43,9 @@
     "zones_set",
     "timezone_known",
     "forecast_check",
-    "weather"
+    "weather",
+    "units",
+    "units_source"
   ],
   "additionalKeys": false,
   "properties": {
@@ -391,6 +393,23 @@
           "description": "Stored forecast days, past days included until the next fetch replaces them."
         }
       }
+    },
+    "units": {
+      "type": "string",
+      "enum": [
+        "metric",
+        "imperial"
+      ],
+      "description": "the unit system every human screen reads in; JSON payloads stay SI whatever it says"
+    },
+    "units_source": {
+      "type": "string",
+      "enum": [
+        "config",
+        "inferred_from_weights",
+        "default"
+      ],
+      "description": "what decided `units`: the `units` config row, the stored lifting weights when it is unset (more weights on the pound grid read imperial), or neither, which reads metric. `default` is how the payload says nothing decided it."
     }
   }
 }
