@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1646)?
+	checks_ran_exactly!(1649)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9493,6 +9493,17 @@ b_viz_caps! = |ctx| {
 	check!("a focus table without map_id reads it -1", strjq!(ctx, ["viz"], ".data.focus.map_id | tostring") == "-1")?
 	_ = sql!(ctx.db, "ALTER TABLE viz_focus ADD COLUMN map_id INTEGER; UPDATE viz_focus SET map_id = 777;")
 	check!("...and once the window writes it the card's session is served", strjq!(ctx, ["viz"], ".data.focus.map_id | tostring") == "777")?
+	# the window's own sync: a table without its columns reads none, and
+	# what the window writes is served beside the engine's own last sync,
+	# which is read from config whether or not a window reported anything
+	prior_sync = Str.trim(sql!(ctx.db, "SELECT COALESCE((SELECT value FROM config WHERE key = 'last_sync_epoch'), 'none');"))
+	_ = sql!(ctx.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', '1764756000');")
+	check!("a focus table without the sync columns reads the update as none, the last sync from config", strjq!(ctx, ["viz"], ".data.focus.sync | .state + \"/\" + (.new | tostring) + \"/\" + .last_sync") == "none/0/2025-12-03T10:00:00Z")?
+	_ = sql!(ctx.db, "ALTER TABLE viz_focus ADD COLUMN sync_state TEXT; ALTER TABLE viz_focus ADD COLUMN sync_new INTEGER; UPDATE viz_focus SET sync_state = 'synced', sync_new = 3;")
+	check!("...and once the window writes it the update is served", strjq!(ctx, ["viz"], ".data.focus.sync | .state + \"/\" + (.new | tostring)") == "synced/3")?
+	_ = sql!(ctx.db, "DELETE FROM config WHERE key = 'last_sync_epoch';")
+	check!("...and a database never synced serves no last sync", strjq!(ctx, ["viz"], ".data.focus.sync.last_sync") == "")?
+	_ = sql!(ctx.db, if (prior_sync == "none") "DELETE FROM config WHERE key = 'last_sync_epoch';" else "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', '${prior_sync}');")
 	_ = sql!(ctx.db, "UPDATE viz_focus SET updated_at = datetime('now', '-1000 seconds');")
 	check!("a row older than the focus staleness is present but not live", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring)") == "true/false")?
 	# the boundary is inclusive. The write stamps one clock and the read

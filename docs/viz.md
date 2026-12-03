@@ -561,6 +561,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `1` / `2` / `3` | range 30 / 60 / 90 days (form board) |
 | `←` / `→` | walk the day cursor (form board; ← older, → newer and on into the projected days, past the last day drawn turns it off) |
 | `R` | reload everything from the database without reopening |
+| `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
 | nav pills (top right) | click any view directly; the active one is filled - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) |
@@ -600,6 +601,47 @@ right — the same `core.Series` rows the CLI's activity screen prints,
 segmented at the athlete's split length (km or mile) with each row's pace
 in their units; long runs cap at what fits and say how many rows they
 hold back.
+
+## The update chip
+
+The window brings its data up to date with the engine's own sync: it runs
+`stride sync --json` (the `stride` its launcher puts first on PATH, the one
+`Command("stride")` grant it already holds) in a task, so every view keeps
+drawing while the run lasts, and gives it 30 minutes before the host kills
+it (`Sync.timeout_ms`). A JSON sync never waits out Strava's read windows;
+it stops and says why, and the chip says so. A run that stored anything
+the views read (a new or pruned activity, streams, descriptions, routes,
+or a rescore) reloads every view as `R` does; one that brought nothing
+leaves them as they are and only moves the age.
+
+`U` runs it any time; the window also runs one when its first load lands
+and the last sync on record (`last_sync_epoch`, the value `stride plan`
+reports as `data_freshness.last_sync`) is more than an hour old. A database
+that has never synced runs nothing on its own. One run at a time: `U` while
+one runs does nothing.
+
+The chip sits on the title row right of the wordmark, in a slot that ends a
+gap short of the first nav pill; its words are cut with three dots to that
+slot, so no state reaches the pills at any width. It is status only, not a
+button. Each state is a dot and plain words:
+
+| state | chip |
+|---|---|
+| fresh (nothing run since opening) | grey `synced 2 h ago` (`just now`, `N min`, `N h`, `N d ago`); `not synced yet` with no sync on record |
+| running | blue `syncing...`, the dot breathing |
+| finished with new activities | teal `synced just now`, a drawn middle dot, `2 new`, for a minute; then grey |
+| finished, nothing new | grey `synced just now` |
+| Strava's 15-minute limit (`rate_limited`, `budget_reached`, `list_rate_limited`, or the `rate_limited` error) | coral `Strava limit, try in ~15 min` |
+| Strava's daily limit (`daily_cap_reached`, `list_daily_cap_reached`) | coral `Strava daily limit, try tomorrow` |
+| no Strava login (`not_authenticated`) | coral `run stride auth in Terminal`, naming `stride auth` |
+| another sync holding the database (a `database_error` naming a busy or locked database) | grey `already syncing` |
+| anything else | coral, the error message's opening clause in plain ASCII (`no network, try later` for `network_unreachable`) |
+
+The focus row carries the state (`sync_state`, one of `core.Bus.sync_states`)
+and `sync_new`, and `stride viz --json` serves them as `focus.sync`
+`{state, new, last_sync}`, `state` `none` when no window has reported one;
+`last_sync` is read from the engine's config, so it answers with the window
+closed. Every view's footer key list names `U update` and `Ctrl +/- resize`.
 
 ## Running it
 
@@ -914,7 +956,7 @@ Hover cards and tooltips (the form board's day card, the year's day line,
 the XP rail's sheet, the map's route card) draw over everything through
 the same layer, as fixed text inside their card.
 
-The chrome every view shares (the wordmark, the scale chip, the nav pills,
+The chrome every view shares (the wordmark, the update chip, the nav pills,
 the recording badge, the form board's legend and the XP rail's level) is
 defined once in `src/viz/Chrome.roc`. `main.roc` draws it from those
 definitions, and each view registers it as fixed text and its pills and the
@@ -1118,7 +1160,8 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   cursor_day TEXT, trace_day TEXT, ghost_day TEXT,
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
-  curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT);
+  curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
+  sync_state TEXT, sync_new INTEGER);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -1126,11 +1169,13 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- sport filter, the family the career view is on, the power view's curve
 -- (curve_family), the session whose route the map's card is up for
 -- (map_id), what the plan view's weather column says for today while the
--- plan view shows it (weather), each NULL when none, and curve_short,
--- always NULL since the power view folds nothing
+-- plan view shows it (weather), each NULL when none, curve_short,
+-- always NULL since the power view folds nothing, and the window's own
+-- sync: what its run is doing (sync_state, one of core.Bus.sync_states)
+-- and the new activities its last finished run brought (sync_new)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       updated_at
+       sync_state, sync_new, updated_at
 FROM viz_focus;
 ```
 

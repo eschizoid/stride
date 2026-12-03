@@ -628,12 +628,13 @@ polls about once a second and every row reaches a status you can read back.
    row won; `stale` = nothing read it within the freshness window. A refused field is a
    fact about the data or the picker, not a reason to retry.
 4. **Observe with freshness.** `stride viz --json` serves `focus`
-   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather}`
+   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync}`
    (`family` is the career view's family, `curve_family` the power view's,
    `curve_short` always -1, since the power view folds nothing, `map_id` the
    activity id of the session whose route card is up on the map, named while a map
    mode shows it, -1 otherwise, and `weather` what the plan view's weather column
    says for today as the athlete sees it, named while the plan view shows it).
+   `sync` is `{state, new, last_sync}`: the window's own update (U, or opening over an hour after the last sync), `state` one of `none`, `idle`, `running`, `synced` (`new` = new activities), `limited`, `daily_limited`, `not_authenticated`, `already_running`, `failed`; while it is `running`, wait for it rather than running `stride sync` yourself.
    Read `live`, never the timestamp: a window closed by the OS leaves a row that is
    present but not live; `present: false` is a clean quit (ESC) or a window that never ran.
 5. **Focus is context, not evidence.** It tells you what the athlete is asking about,

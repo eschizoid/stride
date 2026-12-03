@@ -223,11 +223,11 @@ Trace :: [].{
 
 	# the keys every view shares, after the trace's own on the footer row
 	keys_text : Str
-	keys_text = "R  reload      S  screenshot      V  record      ESC quit"
+	keys_text = "R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the footer while the picker holds no session: the keys that still act
 	bare_hint_text : Str
-	bare_hint_text = "TAB  plan      R  reload      S  screenshot      V  record      ESC quit"
+	bare_hint_text = "TAB plan   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the plot on screen and the ceiling both traces are judged against: one
 	# scale, or the comparison lies

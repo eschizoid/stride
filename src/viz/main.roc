@@ -49,6 +49,7 @@ import Weeks
 import Db
 import Scroll
 import Strength
+import Sync
 import DisplayScale
 import Hud
 import Labels
@@ -268,7 +269,7 @@ load_wx_icons! = |acc, boot| {
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: { this: 0, last: 0, scored: Bool.True }, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: { this: 0, last: 0, scored: Bool.True }, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1 }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -342,7 +343,8 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			cpv = Db.load_curve_prev!(db, curve_days, tm, cf)
 			sv = Db.load_strength_view!(db, tm)
 			ep = Db.load_estimated_power!(db)
-			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, ph, pe, rw, csp, ctm, cs, cfm, prs, tcache, un, cf, keys, ep, sv }
+			ls = Db.last_sync!(db)
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, ph, pe, rw, csp, ctm, cs, cfm, prs, tcache, un, cf, keys, ep, sv, ls }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -512,7 +514,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		tick: 0,
 		last_active: 0,
 		view_anim: 0,
-		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" },
+		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 },
 		day_notes: loaded.nts,
 		plan: loaded.pl,
 		week_tss: loaded.wk,
@@ -572,6 +574,10 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		# a freshly loaded model is never mid-reload; the flag is raised in
 		# update! when a chip/R spawns the next load and cleared when it lands
 		reloading: Bool.False,
+		# a load starts no sync; update! starts one once the boot load lands
+		sync: Idle,
+		last_sync: loaded.ls,
+		now_secs: 0,
 		logo: load_logo!(acc, boot),
 		flame: load_flame!(acc, boot),
 		wx_icons: load_wx_icons!(acc, boot),
@@ -2115,6 +2121,40 @@ clear_focus_task! = |acc|
 		}
 	}
 
+# whether a sync that landed this frame changed what the views read, so
+# the window reloads them
+sync_changed : List(Msg) -> Bool
+sync_changed = |msgs|
+	List.any(
+		msgs,
+		|msg|
+			match msg {
+				SyncDone(sd) => sd.outcome.changed
+				_ => Bool.False
+			},
+	)
+
+expect sync_changed([FocusWritten, SyncDone({ outcome: { new: 2, changed: Bool.True, end: Done }, last: 9 })]) and !(sync_changed([SyncDone({ outcome: { new: 0, changed: Bool.False, end: Done }, last: 9 })])) and !(sync_changed([FocusWritten]))
+
+# The window's update, off the frame loop: the engine's own sync, given
+# Sync.timeout_ms, then the last sync on record it left. A run that gave no
+# exit status says why in words; a database the task cannot open leaves the
+# last sync the window already knew.
+sync_task! : Access => Msg
+sync_task! = |acc| {
+	outcome = match acc.io.commands().run_utf8!(Sync.command) {
+		Ok(o) => Sync.envelope(o.stdout)
+		Err(Timeout(_)) => Sync.no_run(Timeout)
+		Err(CommandNotFound) => Sync.no_run(NotFound)
+		Err(_) => Sync.no_run(Refused)
+	}
+	last = match open_db!(acc) {
+		Ok(db) => Db.last_sync!(db)
+		Err(_) => -1
+	}
+	SyncDone({ outcome, last })
+}
+
 # The window's answer: upsert what the human is looking at
 focus_task! : Access, Db.Focus => Msg
 focus_task! = |acc, f|
@@ -2200,6 +2240,9 @@ Msg : [
 	FocusWriteFailed,
 	FocusCleared,
 	DayDetail({ day : Str, lines : List(Db.DayLine) }),
+	# a sync's answer and the last sync on record after it, -1 when the
+	# database could not be read
+	SyncDone({ outcome : Sync.Outcome, last : I64 }),
 ]
 
 # One cache entry per picker row it is given, in the same order: trace,
@@ -2285,6 +2328,9 @@ update! = |model0, program_input, io| {
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
 	tick = U64.max(tick_at(program_input.time), model0.tick)
+	# the wall clock, which the update chip counts the last sync's age
+	# against and the opening check compares it with
+	now = Time.Timestamp.seconds_since_epoch(Time.now!())
 	# task answers land as messages; fold them in before this frame's input.
 	# A finished reload keeps the UI state the user has moved since spawning.
 	model = List.fold(
@@ -2327,7 +2373,7 @@ update! = |model0, program_input, io| {
 				DayDetail(dd) => if (dd.day == acc.detail_day) ({ ..acc, detail: dd.lines }) else acc
 				# a dropped write must not leave the coach stale: resetting
 				# last_focus makes the next throttle tick try again
-				FocusWriteFailed => { ..acc, last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "" } }
+				FocusWriteFailed => { ..acc, last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -2366,7 +2412,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons }
+					merged = { ..fresh, map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2402,6 +2448,9 @@ update! = |model0, program_input, io| {
 								Closed => acc
 							}
 					}
+				# a sync's answer leaves the state its end names, and the last sync
+				# on record it read, unless the database could not say
+				SyncDone(sd) => { ..acc, sync: Sync.finish(sd.outcome, tick), last_sync: (if (sd.last >= 0) sd.last else acc.last_sync) }
 				TileAnswer(ta) => tile_landed(acc, ta.ans, ta.cache, tick)
 				# the template a tile fetch needs, or the tick the TileJSON could
 				# not be read at, after which it is asked for again
@@ -2961,10 +3010,22 @@ update! = |model0, program_input, io| {
 					Err(_) => model.trace_unit
 				}
 			} else model.trace_unit
-		reload_spawned = want_days != model.curve_days or want_family != model.curve_family or d.key_pressed(KeyR)
-		# R is the full reload: every table, for an athlete who just synced. A
-		# chip is a curve change, and takes load_curve_window!'s path.
-		_ = if d.key_pressed(KeyR) {
+		# the window's update: U any time, and once when the boot load lands
+		# if the last sync is over an hour old; one run at a time
+		boot_landed = model0.booting and !(model.booting)
+		sync_go = Sync.starts(model.sync, d.key_pressed(KeyU) or (boot_landed and Sync.due_on_open(model.last_sync, now)), model.stride_dir != "")
+		_ = if sync_go {
+			accy = { io, dir: model.stride_dir }
+			Task.spawn!(program_input, || sync_task!(accy))
+		}
+		sync2 = if (sync_go) Running({ since: tick }) else model.sync
+		# a run that changed what the views read reloads them, as R does
+		sync_reload = sync_changed(program_input.messages)
+		reload_spawned = want_days != model.curve_days or want_family != model.curve_family or d.key_pressed(KeyR) or sync_reload
+		# R is the full reload: every table, for an athlete who just synced,
+		# and a sync that changed them runs it too. A chip is a curve change,
+		# and takes load_curve_window!'s path.
+		_ = if d.key_pressed(KeyR) or sync_reload {
 			f2 = model.font
 			acc2r = { io, dir: model.stride_dir }
 			cwd2 = model.cwd
@@ -3086,6 +3147,10 @@ update! = |model0, program_input, io| {
 			# what the plan's weather column says for today, named while the
 			# plan view shows it
 			weather: (if (view2 == 4) Plan.weather_focus(model) else ""),
+			# the update: what the window's sync is doing, and the new
+			# activities a finished run brought
+			sync_state: Sync.focus_state(sync2),
+			sync_new: Sync.focus_new(sync2),
 		}
 		# written when what the human sees changed, at most twice a second,
 		# and on a heartbeat regardless: updated_at is the coach's liveness
@@ -3295,7 +3360,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or Mouse.button_down(d.mouse, Left) or Mouse.button_down(d.mouse, Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d
 		last_active = if (used) tick else model.last_active
 		Window.set_target_fps!(frame_rate({ busy, tick, last_active }))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, sync: sync2, now_secs: now, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 
@@ -3395,6 +3460,8 @@ scene! = |model, frame| {
 	)
 	# the legend belongs to the form board only (Chrome.legend_marks)
 	Chrome.draw_legend!(model, frame)
+	# the update chip under its words, which the chrome's text below writes
+	Chrome.draw_sync!(model, frame)
 	# the chrome's text, over the shapes above, from the same definitions
 	# every view registers as fixed text
 	Scene.draw!(frame, model, Chrome.placed(model, Scene.measure_of(model)))

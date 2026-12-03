@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import rr.Text
 import Days
 import Db
 import DisplayScale
@@ -7,12 +8,13 @@ import Hud
 import Labels
 import Marks
 import Scene
+import Sync
 import Theme
 import Ui
 import Weeks
 
 Chrome :: [].{
-	# ── the text every view shares: the wordmark, the scale chip, the nav
+	# ── the text every view shares: the wordmark, the update chip, the nav
 	# pills, the recording badge, the form board's legend and the XP rail's
 	# level. main.roc draws it before the view, from these definitions, and
 	# each view registers the same boxes as fixed text and the pills as
@@ -22,17 +24,113 @@ Chrome :: [].{
 	wordmark : Str
 	wordmark = "Stride"
 
-	# the scale chip shows the percent only once the athlete has moved it
-	# off the default: at the default it is a plain affordance, and a
-	# changed scale earns the number as feedback on the athlete's own choice
-	scale_label : Ui.Model -> Str
-	scale_label = |model| if (model.ui_percent == DisplayScale.default_percent) "Ctrl +/-  resize" else "${Db.fmt_i(model.ui_scale * 100.0)}%  Ctrl +/-"
+	# ── the update chip ─────────────────────────────────────────────────────
+	# The window's sync (Sync), said in a small chip on the title row, right
+	# of the wordmark: a dot in the chip's tone, then the words, and for a
+	# run that brought new activities a drawn middle dot before their count,
+	# since the atlases carry no middle dot. The chip claims a fixed slot
+	# that ends a gap short of the first nav pill, and its words are cut
+	# with three dots to the slot's room, so no state's words can reach the
+	# pills at any window width; the chip itself is as wide as its words.
+	sync_x : F32
+	sync_x = 126.0
+
+	sync_size : F32
+	sync_size = 11.0
+
+	# the slot's widest, so a wide window does not hand the title row to
+	# the chip, and the gap it keeps from the first pill
+	sync_max_w : F32
+	sync_max_w = 240.0
+
+	sync_gap : F32
+	sync_gap = 8.0
+
+	# the room between the dot and the words
+	sync_dot_gap : F32
+	sync_dot_gap = 5.0
+
+	# the slot, centred on the nav pills' row
+	sync_slot : { w : F32, h : F32 } -> Labels.Rect
+	sync_slot = |win| {
+		h = sync_size + 2.0 * Theme.chip_py
+		room = nav_x(win.w, List.len(nav_views), 0) - sync_gap - sync_x
+		{ x: sync_x, y: nav_top + nav_h / 2.0 - h / 2.0, w: F32.max(0.0, F32.min(room, sync_max_w)), h }
+	}
+
+	# where the words start: past the chip's padding, the dot and its gap
+	sync_text_x : F32
+	sync_text_x = sync_x + Theme.chip_px + 2.0 * Theme.dot_end_r + sync_dot_gap
+
+	# The chip as drawn: its box inside the slot, the words as placed, the
+	# dot's centre, the drawn middle dot's centre when the words carry one,
+	# and the tone. The words may take the slot less the chip's padding, the
+	# dot and its gap.
+	SyncChip : { box : Labels.Rect, slot : Labels.Rect, text : Str, dot : Labels.Pt, mid : Try(Labels.Pt, [NoMid]), tone : Sync.Tone }
+
+	sync_chip : Ui.Model, Scene.Measure -> SyncChip
+	sync_chip = |model, measure| {
+		c = Sync.chip(model.sync, model.last_sync, model.now_secs, model.tick)
+		slot = sync_slot(model.win)
+		room = slot.x + slot.w - Theme.chip_px - sync_text_x
+		# the middle dot stands in the middle of three spaces
+		full = if (c.extra == "") c.text else "${c.text}   ${c.extra}"
+		text = fit_words(measure, full, room)
+		tw = measure(text, sync_size, Prose)
+		cy = slot.y + slot.h / 2.0
+		space = measure(" ", sync_size, Prose)
+		mid = if (c.extra != "" and text == full) Ok({ x: sync_text_x + measure("${c.text} ", sync_size, Prose) + Text.default_spacing + space / 2.0, y: cy }) else Err(NoMid)
+		{ box: { x: slot.x, y: slot.y, w: F32.min(slot.w, sync_text_x + tw + Theme.chip_px - slot.x), h: slot.h }, slot, text, dot: { x: sync_x + Theme.chip_px + Theme.dot_end_r, y: cy }, mid, tone: c.tone }
+	}
+
+	# words cut to a width: whole when they fit, else the longest opening
+	# that fits with three dots after it, and the three dots alone at worst
+	fit_words : Scene.Measure, Str, F32 -> Str
+	fit_words = |measure, s, room|
+		if (measure(s, sync_size, Prose) <= room) s else cut_words(measure, s, room)
+
+	cut_words : Scene.Measure, Str, F32 -> Str
+	cut_words = |measure, s, room| {
+		shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
+		if (shorter == "") "..."
+		else if (measure("${shorter}...", sync_size, Prose) <= room) "${shorter}..."
+		else cut_words(measure, shorter, room)
+	}
+
+	sync_color : Sync.Tone -> Color.Rgba
+	sync_color = |tone|
+		match tone {
+			Quiet => Theme.ink_muted
+			Busy => Theme.ctl_c
+			Fresh => Theme.tsb_c
+			Alarm => Theme.loss_c
+		}
+
+	# a run in flight breathes: its dot fades and brightens over two seconds
+	# of the window's ticks
+	sync_breath : U64 -> F32
+	sync_breath = |tick| 0.5 - 0.5 * F32.cos(2.0 * Marks.pi * U64.to_f32(tick % 120) / 120.0)
+
+	sync_marks : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	sync_marks = |model, measure| {
+		s = sync_chip(model, measure)
+		color = sync_color(s.tone)
+		mid = match s.mid {
+			Ok(p) => Marks.disc(p, sync_size * 0.1, color)
+			Err(_) => []
+		}
+		dot_color = if (Sync.running(model.sync)) Marks.fade_in(color, Theme.a_focus, 0.35 + 0.65 * sync_breath(model.tick)) else color
+		List.join([Marks.chip(s.box, color, Bool.False), Marks.dot(s.dot, End, dot_color), mid])
+	}
+
+	draw_sync! : Ui.Model, Draw.Frame => {}
+	draw_sync! = |model, frame| Marks.draw!(frame, sync_marks(model, Scene.measure_of(model)))
 
 	# One nav density: every pill carries its 12x12 vector mark beside its
 	# label at every window width, since a tier that switched information
 	# off by width would go dark for whole classes of displays at the 150%
 	# default. The render and both hit tests read these, and at the minimum
-	# window width the pills clear the title row's scale chip.
+	# window width the pills clear the title row's update chip.
 	nav_pitch : F32
 	nav_pitch = 76.0
 
@@ -164,7 +262,8 @@ Chrome :: [].{
 		panel = Labels.panel(win)
 		n = List.len(model.nav)
 		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Theme.ink), { x: 34.0, y: 30.0, align: Left }, panel)
-		scale = Scene.fixed(measure, Scene.data(scale_label(model), 11.0, Theme.ink_muted), { x: 152.0, y: 40.0, align: Left }, panel)
+		sc = sync_chip(model, measure)
+		sync = Scene.fixed(measure, Scene.prose(sc.text, sync_size, sync_color(sc.tone)), { x: sync_text_x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)
 		on_view = Weeks.group(Days.group(model.view))
 		pills = List.map_with_index(
 			model.nav,
@@ -190,7 +289,7 @@ Chrome :: [].{
 			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
 			Err(_) => []
 		}
-		List.join([[title, scale], pills, rec, leg, lvl])
+		List.join([[title, sync], pills, rec, leg, lvl])
 	}
 
 	# the boot splash's words, centred where they sit under the mark, and
@@ -221,8 +320,8 @@ Chrome :: [].{
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Rect)
 	boxes = |model, measure| List.concat(List.map(placed(model, measure), |p| p.box), shapes(model))
 
-	# the chrome's shapes a view label must keep off: the nav pills and
-	# the XP rail
+	# the chrome's shapes a view label must keep off: the nav pills, the
+	# update chip's slot and the XP rail
 	shapes : Ui.Model -> List(Labels.Rect)
 	shapes = |model| List.map(marks(model), |m| m.box)
 
@@ -230,7 +329,7 @@ Chrome :: [].{
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		n = List.len(model.nav)
-		pills = List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) })
+		pills = List.append(List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), { key: "the update chip", box: sync_slot(model.win) })
 		match Hud.rail_box(model) {
 			Ok(b) => List.concat(pills, [{ key: "the XP rail", box: b }, { key: "the level gauge's word", box: gauge_zone(model.win) }])
 			Err(_) => pills

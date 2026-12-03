@@ -116,6 +116,24 @@ Db :: [].{
 
 		}
 
+	# The last sync on record as UTC ISO-8601: the epoch `sync` writes once its
+	# activity list is complete. "" when sync has never run, which is itself the
+	# answer on a fresh install. A negative stamp is "" rather than formatted:
+	# arg_i64 accepts one, and epoch_to_iso's `% 86400` then yields a confident
+	# fake timestamp. A value that is not an integer is "" too: a display read
+	# should not die on a key it only shows, and `sync` is the command that
+	# does fail on it (UnreadableConfig).
+	last_sync_iso! : Str => Try(Str, _)
+	last_sync_iso! = |path|
+		match config_opt!(path, "last_sync_epoch")? {
+			NotFound => Ok("")
+			Found(raw) =>
+				match Metrics.arg_i64(raw) {
+					Ok(e) => Ok(if (e >= 0) Metrics.epoch_to_iso(e) else "")
+					Err(_) => Ok("")
+				}
+		}
+
 	# The display unit system and what decided it, by core Units.resolve over
 	# the `units_evidence` view, the same rule and rows the window reads: a
 	# `units` config that reads as metric or imperial wins; absent, or stored as
