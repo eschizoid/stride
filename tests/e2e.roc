@@ -3446,10 +3446,19 @@ b_seed_analyze! = |ctx| {
 	# the inclusive 59-day window the raw best reads: a stronger ride exactly 60
 	# days back lifts the estimate (300 x 0.95) while the displayed best stays
 	# the window's 200, and the human line names the best the estimate stands
-	# on. Removed and the load rebuilt before anything counts a 90-day window
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1034,'edge of the window','Ride',date('${ctx.today}', '-60 days') || 'T10:00:00Z',1300,10000,20,300,300);")
+	# on. Removed and the load rebuilt before anything counts a 90-day window.
+	#
+	# Both windows count back from daily_load's last day, which analyze writes
+	# from the binary's clock at the moment it runs, and ctx.today is a reading
+	# of the same zone taken when the suite started: a local midnight between the
+	# two puts the ride a day outside the estimate's window. So the ride is dated
+	# from daily_load itself, again after the analyze that writes the day the
+	# summary anchors on. Its 20-minute best does not depend on its date.
+	edge_start = "(SELECT date(MAX(day), '-60 days') FROM daily_load) || 'T10:00:00Z'"
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1034,'edge of the window','Ride',${edge_start},1300,10000,20,300,300);")
 	_ = seed_power_stream!(ctx.db, 1034, 1300, 300)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	_ = sql!(ctx.db, "UPDATE activities SET start_local = ${edge_start} WHERE id = 1034;")
 	edge_ftp = strjq!(ctx, ["summary"], ".data.ftp | (.best_20min_w_60d | round | tostring) + \"/\" + (.estimated_ftp_w | round | tostring)")
 	edge_human = stride_human!(ctx.bin, ctx.home, ["summary"])
 	check!("a ride exactly 60 days back is inside the estimate's window and outside the displayed best's (${edge_ftp})", edge_ftp == "200/285" and Str.contains(edge_human, "~285W — derived from your best 20-min power 300W"))?
