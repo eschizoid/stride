@@ -2303,6 +2303,24 @@ Render :: [].{
 		}
 	}
 
+	# `doctor`'s units line: the system human screens read in, what decided it,
+	# why the default holds when nothing did, and a stored value it could not read
+	units_doctor_line : Str, Str, Str, Str -> Str
+	units_doctor_line = |units, source, reason, unread| {
+		main =
+			match source {
+				"config" => "${units}, as configured"
+				"inferred_from_weights" => "${units}, inferred from the logged lifting weights — `stride config set units` pins it"
+				_ =>
+					if reason == "undecided" {
+						"${units}, the default: no units set, and the logged lifting weights are too few or too mixed to show which unit they were entered in — `stride config set units` sets it"
+					} else {
+						"${units}, the default: no units set, and no lifting weights logged to infer from — `stride config set units` sets it"
+					}
+			}
+		if (unread == "") main else "${main}; the stored units value '${unread}' is neither metric nor imperial, so it is read as unset"
+	}
+
 	# `stride weather place`: every match, which one was stored, and the credit
 	# the place data asks for
 	weather_place_screen = |p| {
@@ -2847,6 +2865,10 @@ expect Render.pace_per_dist(Imperial, 10000.0, 3000) == "8:03" and Render.pace_p
 # The conversion itself, both directions, so a wrong constant fails here rather than
 # only inside a formatted sentence.
 expect Render.dist_unit(Metric) == "km" and Render.dist_unit(Imperial) == "mi"
+expect Str.starts_with(Render.units_doctor_line("imperial", "inferred_from_weights", "", ""), "imperial, inferred from the logged lifting weights") and Render.units_doctor_line("metric", "config", "", "") == "metric, as configured"
+# each default says its own reason: nothing logged, or weights that settle nothing
+expect Str.contains(Render.units_doctor_line("metric", "default", "no_weights", ""), "no lifting weights logged") and Str.contains(Render.units_doctor_line("metric", "default", "undecided", ""), "too few or too mixed")
+expect Str.ends_with(Render.units_doctor_line("metric", "default", "no_weights", "imperal"), "the stored units value 'imperal' is neither metric nor imperial, so it is read as unset")
 expect Render.pace_unit(Metric) == "min/km" and Render.pace_unit(Imperial) == "min/mi"
 expect Render.dist_value(Metric, 1609.344) == 1.609344
 expect Render.dist_value(Imperial, 1609.344) == 1.0

@@ -35,7 +35,7 @@ ReportStrength :: [].{
 	strength! : {} => Try({}, _)
 	strength! = |{}| {
 		path = Db.open_db!({})?
-		units = Db.mass_units!(path)?
+		units = Db.units!(path)?
 		# per (exercise, day): the heaviest weight one rep moved, and the
 		# day's summed kg·reps for that exercise. Two aggregates rather than
 		# "the top set", because when the weight drops and the reps rise the

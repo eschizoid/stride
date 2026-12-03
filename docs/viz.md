@@ -17,9 +17,12 @@ the SQLite — no export step, no baked data, nothing the CLI has to prepare.
   there is rarely a column to mark.
 
 Distance and pace surfaces (the career distance card, the km-family pace
-spine, the table's day-detail line) render in the athlete's `units` config —
-mi and /mi under imperial — read once at launch through the same shared rule
-the CLI uses (`core.Units`); storage stays SI. Rowing and swim paces keep
+spine, the table's day-detail line) and the lifts' weights render in the
+athlete's units — mi and /mi and lb under imperial — read at each load by
+the rule the CLI resolves with (`core.Units.resolve` over the
+`units_evidence` view): the `units` config when it reads as metric or
+imperial, else the unit the stored lifting weights show when enough of them
+agree, and metric otherwise. Storage stays SI. Rowing and swim paces keep
 /500m and /100m in every unit culture.
 
 ## The athlete HUD
@@ -256,7 +259,7 @@ view 7 opens it.
 Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
 trained on at least two days with a weight logged, most-trained first, each
 with a sparkline of the heaviest weight it moved per day, the first and
-latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in config `units` when set, else the unit most stored weights were entered in, metric on a tie; the rule `stride strength` prints with), and an up, flat or down mark (a move
+latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
 of more than 2% either way). Beside the lifts: the latest strength session's
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and

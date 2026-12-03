@@ -659,4 +659,18 @@ Schema :: [].{
 		\\              WHERE COALESCE(m2.ftp_used, 0) > 0 AND a2.sport_family = 'Ride'
 		\\                AND fm2.month = fm.month
 		\\              ORDER BY a2.start_local DESC, a2.id DESC LIMIT 1)
+
+	# What the unit system is resolved from (core Units.resolve), as both
+	# binaries read it: the raw `units` config row, NULL when absent, beside
+	# each stored lifting weight above zero, in kilograms. There is always at
+	# least one row, `w` NULL when no set carries a weight, so the config value
+	# arrives whether or not anything has been lifted.
+	units_evidence_drop =
+		\\DROP VIEW IF EXISTS units_evidence
+	units_evidence =
+		\\CREATE VIEW units_evidence AS
+		\\SELECT (SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = 'units') AS config,
+		\\       s.w AS w
+		\\FROM (SELECT 1) AS one
+		\\LEFT JOIN (SELECT CAST(weight_kg AS REAL) AS w FROM strength_sets WHERE weight_kg > 0) AS s ON 1 = 1
 }
