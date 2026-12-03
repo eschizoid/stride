@@ -2130,10 +2130,10 @@ expect {
 		and Gate.card_failures(builtin, Gate.builtin_measure) == []
 }
 
-# a warning across the plot's top row pushes the key to its second row and
-# the forecast check to its lowest; at every size, in the brand faces and
-# in the built-in face, no text lands on a mark, and the day card over
-# every drawn day stays clear of both
+# a warning takes the key band's first row, the key its second and the
+# forecast check its third, all above the plot; at every size, in the brand
+# faces and in the built-in face, no text lands on a mark, and the day card
+# over every drawn day stays clear of them
 expect {
 	a = Gate.first_athlete
 	warn = "event record unreadable - the events table holds a row the window could not read, so no event is marked"
@@ -2150,8 +2150,13 @@ expect {
 			boards,
 			|f| {
 				g = Board.geom(f.model)
-				checks = List.keep_if(Board.owned(f.model, measure), |o| List.any(f.model.proj_check, |t| Str.starts_with(o.key, "'${t.s}")))
-				!(List.is_empty(checks)) and List.all(checks, |o| o.box.y >= g.top + 39.0)
+				owned = Board.owned(f.model, measure)
+				checks = List.keep_if(owned, |o| List.any(f.model.proj_check, |t| Str.starts_with(o.key, "'${t.s}")))
+				warns = List.keep_if(owned, |o| Str.starts_with(o.key, "'${warn}"))
+				Board.key_rows(f.model) == 3
+					and !(List.is_empty(checks))
+					and !(List.is_empty(warns))
+					and List.all(checks, |o| o.box.y + o.box.h <= g.top + 0.5 and List.all(warns, |w| o.box.y >= w.box.y + Board.key_row * 2.0 - 0.5))
 			},
 		)
 	brand = low(Gate.prose_font)
@@ -2446,6 +2451,26 @@ expect List.all(
 		same_icon and aligned(Gate.measure) and aligned(Gate.builtin_measure) and tops(Gate.measure) and tops(Gate.builtin_measure)
 	},
 )
+
+# The board's key rows sit in their own band over the plot: in both faces
+# on every board that plots, the projection's key and the forecast check
+# end above the plot's top, and no fitness, fatigue or form point the plot
+# draws falls inside either's text.
+expect {
+	ok = |models, measure|
+		List.all(
+			List.keep_if(models, |f| Board.plotted(f.model)),
+			|f| {
+				g = Board.geom(f.model)
+				keys = List.concat(List.map(List.keep_if(f.model.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.proj_check, |t| t.s))
+				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
+				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
+				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
+			},
+		)
+	ok(Gate.board_models, Gate.measure) and ok(Gate.board_models_in(Gate.builtin_font), Gate.builtin_measure)
+		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
+}
 
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
