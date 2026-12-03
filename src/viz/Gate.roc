@@ -2496,6 +2496,22 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
+# On the career view no strip label shares the rail's column: in both
+# faces at every size, every label on the strip's row starts a gap past
+# the column the rail and its "level" end in.
+expect {
+	ok = |measure|
+		List.all(
+			Gate.career_models,
+			|f| {
+				row = Career.comp_y(f.model.win.h)
+				labels = List.keep_if(Career.scene(f.model, measure), |p| p.item.size == 10.0 and (p.box.y - (row + 15.0)).abs() < 2.0)
+				List.all(labels, |p| p.box.x >= Chrome.gauge_col_w + Chrome.gauge_gap - 0.01)
+			},
+		)
+	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.career_models, |f| List.any(Career.scene(f.model, Gate.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"

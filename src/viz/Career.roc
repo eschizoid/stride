@@ -299,15 +299,23 @@ Career :: [].{
 	beside_room : F32
 	beside_room = Theme.pad_r - 32.0
 
-	# where a strip segment's name draws. Under the segment when it fits
-	# inside the segment's width, so it never runs onto a neighbour. Failing
+	# a strip label's left edge: 6 px into its segment, and never nearer the
+	# rail's column than its gap
+	lead : F32 -> F32
+	lead = |x0| (x0 + 6.0).max(Chrome.gauge_col_w + Chrome.gauge_gap)
+
+	# where a strip segment's name draws. Under the segment, from its left
+	# edge or a gap past the rail's column (Chrome.gauge_col_w) when the
+	# segment starts left of that, when it fits inside the segment's width,
+	# so it never runs onto a neighbour nor reads as one line with the
+	# gauge's "level" on the same row. Failing
 	# that, the last segment names itself beside the strip's end, in the
 	# right margin, which holds nothing else at the strip's height; the
 	# families too small to label are the ones strip_segments puts last, so
 	# the smallest family is the one that gets this spot. Otherwise nowhere.
 	strip_label_at : { x0 : F32, seg : F32, lw : F32, last : Bool } -> [Under(F32), Beside(F32), Unlabeled]
 	strip_label_at = |s|
-		if (s.lw + 12.0 <= s.seg - 1.5) Under(s.x0 + 6.0)
+		if (lead(s.x0) + s.lw + 6.0 <= s.x0 + s.seg - 1.5) Under(lead(s.x0))
 		else if (s.last and s.lw <= beside_room) Beside(s.x0 + s.seg + 6.0)
 		else Unlabeled
 
@@ -1288,15 +1296,17 @@ expect {
 	Career.spine_at(two, 0).fam == "Ride" and Career.spine_at(two, 1).fam == "Rowing" and Career.spine_at(two, 2).fam == "Ride" and Career.spine_at(two, 7).fam == "Rowing" and Career.spine_at([], 3).fam == ""
 }
 
-# a segment names itself under its own width when the label fits there;
-# the last segment, too narrow, names itself beside the strip's end; a
-# narrow segment that is not last, or a label wider than the margin, goes
-# unlabeled and keeps the hover tooltip
+# a segment names itself under its own width when the label fits there,
+# never nearer the rail's column than its gap; the last segment, too
+# narrow, names itself beside the strip's end; a narrow segment that is not
+# last, or a label wider than the margin, goes unlabeled and keeps the
+# hover tooltip
 expect {
 	Career.strip_label_at({ x0: 100.0, seg: 80.0, lw: 40.0, last: Bool.False }) == Under(106.0)
 		and Career.strip_label_at({ x0: 900.0, seg: 8.0, lw: 30.0, last: Bool.True }) == Beside(914.0)
 		and Career.strip_label_at({ x0: 800.0, seg: 8.0, lw: 30.0, last: Bool.False }) == Unlabeled
 		and Career.strip_label_at({ x0: 900.0, seg: 8.0, lw: Career.beside_room + 1.0, last: Bool.True }) == Unlabeled
+		and Career.strip_label_at({ x0: 36.0, seg: 200.0, lw: 40.0, last: Bool.False }) == Under(Chrome.gauge_col_w + Chrome.gauge_gap)
 }
 # two or more families under the strip's minimum share fold into one `other`
 # segment at the end; the families above it keep their order

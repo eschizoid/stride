@@ -133,6 +133,16 @@ Chrome :: [].{
 		}
 	}
 
+	# The XP rail's column at the panel's left: the rail, and the word
+	# "level" with the level number under its foot, all end before this x.
+	# A view's text on the rail's rows starts a gap past it, so it never
+	# reads as one line with the gauge's words.
+	gauge_col_w : F32
+	gauge_col_w = 48.0
+
+	gauge_gap : F32
+	gauge_gap = 12.0
+
 	# the XP rail's level number under the rail's foot, when the athlete has
 	# any hours at all; the word "level" above it names the gauge
 	rail_level : Ui.Model -> Try(Str, [NoHours])
