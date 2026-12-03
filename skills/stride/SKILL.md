@@ -319,7 +319,7 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
   reading.
 - Values are SI: degrees Celsius, millimetres, metres per second (multiply by 3.6 for
   km/h), percent. Convert to the athlete's `units` when you speak. `conditions` is the
-  WMO code in plain words (`thunderstorm`, `heavy rain`, `slight snow fall`).
+  WMO code in plain words (`thunderstorm`, `heavy rain`, `slight snow`).
 - Stride states the forecast and no verdict, and no load, projection or form number
   changes with it. What a day's weather changes is your judgment: move a long ride off a
   thunderstorm or a day of strong gusts to a calmer day the forecast covers, put an

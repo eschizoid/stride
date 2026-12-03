@@ -76,9 +76,9 @@ Weather :: [].{
 			65 => "heavy rain"
 			66 => "light freezing rain"
 			67 => "heavy freezing rain"
-			71 => "slight snow fall"
-			73 => "moderate snow fall"
-			75 => "heavy snow fall"
+			71 => "slight snow"
+			73 => "moderate snow"
+			75 => "heavy snow"
 			77 => "snow grains"
 			80 => "slight rain showers"
 			81 => "moderate rain showers"
@@ -100,6 +100,10 @@ Weather :: [].{
 		codes = [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99]
 		List.all(codes, |c| !(Str.starts_with(conditions(c), "weather code")) and List.all(Str.to_utf8(conditions(c)), |b| (b >= 'a' and b <= 'z') or b == ' '))
 	}
+
+	# the snow codes name the fall's strength alone, so a table row reads
+	# `moderate snow` beside `moderate rain`
+	expect conditions(71) == "slight snow" and conditions(73) == "moderate snow" and conditions(75) == "heavy snow" and conditions(77) == "snow grains"
 
 	# a whole number of the unit
 	whole : F64 -> Str
