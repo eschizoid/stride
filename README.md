@@ -64,7 +64,7 @@ The desktop app reads the same database as the command line and shows every numb
     <td><img src="docs/img/session-trace.png" alt="The session trace" /></td>
   </tr>
   <tr>
-    <td><img src="docs/img/plan.png" alt="The plan tab, with the week and the days ahead" /></td>
+    <td><img src="docs/img/plan.png" alt="The plan tab: the week and the days ahead, each day with its forecast" /></td>
     <td><img src="docs/img/lifts.png" alt="The lifts tab" /></td>
   </tr>
   <tr>
