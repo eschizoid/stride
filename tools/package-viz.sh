@@ -53,6 +53,9 @@
 set -euo pipefail
 
 faces="Quicksand-Medium.ttf JetBrainsMono-Regular.ttf"
+# the licences every package carries in fonts/: each face's, and the weather
+# icons' (Lucide's ISC notice)
+licences="OFL-Quicksand.txt OFL-JetBrainsMono.txt ISC-Lucide.txt"
 # the plan view's weather icons, under img/weather/ in the checkout, in a
 # package and in ~/.stride/img
 weather="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
@@ -69,6 +72,7 @@ need() {
 
 stage_common() {
   for f in $faces; do need "assets/fonts/$f" "a face the window loads"; done
+  for f in $licences; do need "assets/fonts/$f" "a licence the packages carry"; done
   for f in $images; do need "img/$f" "an image the window loads"; done
   rm -rf stage/stride-app
   mkdir -p stage/stride-app/fonts stage/stride-app/img/weather
@@ -92,6 +96,7 @@ assert_listing() {
 # in assets/fonts, and the images
 carried() {
   for f in assets/fonts/*; do echo "fonts/${f##*/}"; done
+  for f in $licences; do echo "fonts/$f"; done
   for f in $images; do echo "img/$f"; done
 }
 
@@ -116,11 +121,14 @@ wait_seeded() {
   check_seeded "$1"
 }
 
-# the fonts folder of a package (a posix path) holds exactly the files in
-# assets/fonts, byte for byte: none missing, none cut short or stale, none
-# extra
+# the fonts folder of a package (a posix path) holds every licence named
+# above and exactly the files in assets/fonts, byte for byte: none missing,
+# none cut short or stale, none extra
 check_fonts_dir() {
   local f n
+  for f in $licences; do
+    [ -s "$1/$f" ] || { echo "::error::$1 lacks the licence fonts/$f"; exit 1; }
+  done
   for f in assets/fonts/*; do
     [ -e "$1/${f##*/}" ] || { echo "::error::$1 lacks fonts/${f##*/}"; exit 1; }
     cmp -s "$f" "$1/${f##*/}" || { echo "::error::$1 holds a fonts/${f##*/} that differs from assets/fonts"; exit 1; }

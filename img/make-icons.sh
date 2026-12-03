@@ -12,11 +12,14 @@
 #                            three outputs, and each weather icon and its SVG
 #
 #   sh img/make-icons.sh               regenerate the linux and windows icons
-#                                      and the splash's mark, and pin them and
-#                                      the weather icons
+#                                      and the splash's mark, and pin them;
+#                                      the weather icons' pins are kept as
+#                                      they are
 #   sh img/make-icons.sh --weather     render the weather icons from their
-#                                      SVGs (needs Google Chrome; CHROME
-#                                      names another build of it)
+#                                      SVGs and pin each by its name, the one
+#                                      act that changes their pins (needs
+#                                      Google Chrome; CHROME names another
+#                                      build of it)
 #   sh img/make-icons.sh --iconset D   render the macOS iconset into folder D,
 #                                      which tools/make-viz-app.sh turns into
 #                                      the bundle's stride.icns
@@ -54,9 +57,11 @@
 # and joins. Each is rendered with its stroke white on a transparent page,
 # at twice the 22 px the plan view draws it at, so it stays sharp at the
 # window's largest scale; the window tints it as it draws. sips cannot
-# read SVG, so a headless Chrome renders them, and --check holds each
-# rendering to its shape: its size, every visible pixel pure white, and
-# enough of them to be an icon. The pin holds the bytes.
+# read SVG, so a headless Chrome renders them. --check holds each icon to
+# the hash --weather pinned under its own name, so an icon copied over
+# another fails, and to its shape: its size, every visible pixel pure
+# white, and enough of them to be an icon. Only --weather writes those
+# pins: a bare run keeps them, so it cannot bless whatever the folder holds.
 #
 # An ICO file may hold PNG images directly (Windows Vista and later read
 # them): a 6-byte header (reserved 0, type 1, image count), one 16-byte
@@ -364,6 +369,26 @@ weather() {
     [ -s "$work/$n.png" ] || { echo "make-icons: Chrome rendered no img/weather/$n.png" >&2; exit 1; }
     cp "$work/$n.png" "weather/$n.png"
   done
+  # the pins: every line but the weather icons' as it stands, then each
+  # icon's SVG and PNG by name
+  {
+    grep -v '  weather/' stride-icons.sha256 || true
+    for n in $weather_icons; do shasum -a 256 "weather/$n.svg" "weather/$n.png"; done
+  } > "$work/pins"
+  cp "$work/pins" stride-icons.sha256
+}
+
+# the hash the pin holds for a file under img/, by its name; the SVG is
+# text, hashed with carriage returns dropped as a windows checkout writes
+# them, the PNG as it is
+pinned_as() {
+  tr -d '\r' < stride-icons.sha256 | awk -v f="$1" '$2 == f { print $1 }'
+}
+hash_of() {
+  case "$1" in
+    *.svg) tr -d '\r' < "$1" | shasum -a 256 | cut -d' ' -f1 ;;
+    *) shasum -a 256 "$1" | cut -d' ' -f1 ;;
+  esac
 }
 
 # whether a weather icon is weather_px square, every pixel it shows pure
@@ -388,7 +413,7 @@ case "${1:-}" in
     ;;
   --weather)
     weather
-    echo "make-icons: rendered img/weather/ ($weather_icons); rerun with no argument to pin them"
+    echo "make-icons: rendered and pinned img/weather/ ($weather_icons)"
     ;;
   --check)
     mkdir -p "$work/new" "$work/old"
@@ -413,7 +438,12 @@ case "${1:-}" in
     identical_pixels "$work/new/splash-mark.png" splash-mark.png img/splash-mark.png
     no_light_fringe splash-mark.png img/splash-mark.png
     for n in $weather_icons; do
-      [ -s "weather/$n.svg" ] || { echo "make-icons: img/weather/$n.svg is missing" >&2; exit 1; }
+      for f in "weather/$n.svg" "weather/$n.png"; do
+        [ -s "$f" ] || { echo "make-icons: img/$f is missing" >&2; exit 1; }
+        want=$(pinned_as "$f")
+        [ -n "$want" ] || { echo "make-icons: img/stride-icons.sha256 pins no hash for $f; run make-icons.sh --weather" >&2; exit 1; }
+        [ "$(hash_of "$f")" = "$want" ] || { echo "make-icons: img/$f is not the $n icon make-icons.sh --weather rendered and pinned" >&2; exit 1; }
+      done
       weather_shape "weather/$n.png"
     done
     echo "make-icons: every icon and the splash's mark are the master's by their recorded transforms, with no light fringe, and every weather icon is white on transparent at ${weather_px} px"
@@ -423,9 +453,12 @@ case "${1:-}" in
     cp "$work/stride-icon-256.png" stride-icon-256.png
     cp "$work/stride.ico" stride.ico
     cp "$work/splash-mark.png" splash-mark.png
-    # shellcheck disable=SC2046
-    shasum -a 256 stride-icon.png make-icons.sh stride.ico stride-icon-256.png splash-mark.png $(for n in $weather_icons; do echo "weather/$n.svg weather/$n.png"; done) > stride-icons.sha256
-    echo "make-icons: wrote img/stride.ico ($ico_sizes), img/stride-icon-256.png, img/splash-mark.png and img/stride-icons.sha256, pinning img/weather/ as it stands"
+    {
+      shasum -a 256 stride-icon.png make-icons.sh stride.ico stride-icon-256.png splash-mark.png
+      grep '  weather/' stride-icons.sha256 || true
+    } > "$work/pins"
+    cp "$work/pins" stride-icons.sha256
+    echo "make-icons: wrote img/stride.ico ($ico_sizes), img/stride-icon-256.png, img/splash-mark.png and img/stride-icons.sha256, keeping the weather icons' pins"
     ;;
   *)
     echo "usage: make-icons.sh [--iconset <folder> | --weather | --check]" >&2
