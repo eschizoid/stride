@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import rr.Text
 import Marks
 import core.Fmt
 import core.Units
@@ -554,16 +555,27 @@ Plan :: [].{
 		walk.out
 	}
 
+	# A glyph's centre from its line's left edge: the text draws each glyph
+	# after the one before it and `Text.default_spacing` more, so the space
+	# a sign stands in starts that spacing past its prefix's width (at the
+	# line's left edge when the prefix is empty), and the mark sits in the
+	# middle of the space.
+	glyph_x : Scene.Measure, Line, Glyph -> F32
+	glyph_x = |measure, l, g| {
+		space = measure(" ", l.size, Data)
+		lead = if (g.prefix == "") 0.0 else measure(g.prefix, l.size, Data) + Text.default_spacing
+		lead + space / 2.0
+	}
+
 	# the marks for a line placed left-aligned at (x, y): a ring high in a
 	# degree sign's space, a dot mid-height in a middle dot's
 	glyph_shapes : Scene.Measure, Line, F32, F32 -> List(Marks.Shape)
-	glyph_shapes = |measure, l, x, y| {
-		space = measure(" ", l.size, Data)
+	glyph_shapes = |measure, l, x, y|
 		List.join(
 			List.map(
 				glyphs_of(l.text),
 				|g| {
-					cx = x + l.dx + measure(g.prefix, l.size, Data) + space / 2.0
+					cx = x + l.dx + glyph_x(measure, l, g)
 					match g.kind {
 						Degree => Marks.degree({ x: cx, y: y + l.dy + l.size * 0.3 }, l.size, l.color)
 						Dot => Marks.disc({ x: cx, y: y + l.dy + l.size * 0.55 }, l.size * 0.1, l.color)
@@ -571,7 +583,6 @@ Plan :: [].{
 				},
 			),
 		)
-	}
 
 	# a block's lines placed at (x, y) in the region given
 	line_texts : Scene.Measure, List(Line), F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))

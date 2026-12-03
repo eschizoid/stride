@@ -67,16 +67,17 @@ Gate :: [].{
 	# ── the label gate ──────────────────────────────────────────────────────
 	# A headless layout pass of every view over fixture athletes at the
 	# minimum, default and wide window sizes. Every scene's placed text, the
-	# chrome's included, must hold no two overlapping boxes and no box
-	# outside its region (Labels.check); on every view no text may cover a
-	# shape but the one it is written inside (Labels.covers), no text may
-	# call a load TSS (wording), and no text may hold a character outside
-	# the font atlases' printable ASCII (glyphs); the boot splash and the XP rail's sheet run
-	# the first check alone. The athletes come from the sport families in
-	# core.Sports, one per family plus a mixed one carrying a single session
-	# of a sport no family holds, and every pace family is also drawn in
-	# imperial units. Text is measured with headless fonts carrying the
-	# shipped faces' advances, so the gate needs no font file.
+	# chrome's, the splash's, the XP sheet's and every hover card's included,
+	# must hold no two overlapping boxes, no box outside its region and no
+	# character outside the font atlases' printable ASCII (Labels.check); on
+	# every view no text may cover a shape but the one it is written inside
+	# (Labels.covers), and no text may call a load TSS (wording); the boot
+	# splash and the XP rail's sheet run the first check and the wording
+	# rule. The athletes come from the sport families in core.Sports, one
+	# per family plus a mixed one carrying a single session of a sport no
+	# family holds, and every pace family is also drawn in imperial units.
+	# Text is measured with headless fonts carrying the shipped faces'
+	# advances, so the gate needs no font file.
 
 	# the data face's metrics as the window loads them: JetBrains Mono's
 	# advance is 600 of 1320 units of line height, and the 24 px atlas
@@ -651,17 +652,11 @@ Gate :: [].{
 	failures = |rule, fixtures| List.join(List.map(fixtures, |f| List.map(rule(f.model), |e| "${f.name}: ${e}")))
 
 	# one scene's failures: two texts that overlap, a text outside its
-	# region, a text over a shape it must keep off, a text whose words break
-	# the wording rule, and a text holding a character no font atlas carries
+	# region or holding a character no font atlas carries (Labels.check), a
+	# text over a shape it must keep off, and a text whose words break the
+	# wording rule
 	judge : List(Labels.Owned), List(Labels.Mark) -> List(Str)
-	judge = |texts, marks| List.join([Labels.check(texts), Labels.covers(texts, marks), wording(texts), glyphs(texts)])
-
-	# The glyph rule: the window's font atlases carry printable ASCII alone
-	# (code points 32 to 126), and a character outside them draws as a
-	# question mark, so every placed text holds only those. A sign the
-	# atlases lack, as the plan's degree sign, is drawn as a mark instead.
-	glyphs : List(Labels.Owned) -> List(Str)
-	glyphs = |texts| List.keep_oks(texts, |t| if (List.all(Str.to_utf8(t.key), |b| b >= 32 and b <= 126)) Err(Printable) else Ok("${t.key} holds a character no font atlas of the window carries"))
+	judge = |texts, marks| List.join([Labels.check(texts), Labels.covers(texts, marks), wording(texts)])
 
 	# The wording rule, in two parts. Every load the window shows is the
 	# engine's mixed model: TSS for a session scored by power or HR,
@@ -2401,6 +2396,17 @@ expect List.all(
 	},
 )
 
+# A sign's mark sits in the middle of the space it stands in: the space
+# starts after its prefix and the text's glyph spacing, which a measure of
+# the prefix with the space after it reads, in both faces, and at the
+# line's left edge for a sign that opens the line.
+expect {
+	l = { text: "12° / 4°", dx: 0.0, dy: 0.0, size: 12.0, color: Theme.ink }
+	mid = |measure, g| measure(Str.concat(g.prefix, " "), 12.0, Data) - measure(" ", 12.0, Data) / 2.0
+	ok = |measure| List.all(Plan.glyphs_of(l.text), |g| (Plan.glyph_x(measure, l, g) - mid(measure, g)).abs() < 0.01)
+	ok(Gate.measure) and ok(Gate.builtin_measure) and (Plan.glyph_x(Gate.measure, l, { prefix: "", kind: Dot }) - Gate.measure(" ", 12.0, Data) / 2.0).abs() < 0.01
+}
+
 # a line's degree signs and middle dots: each is a space in the placed
 # text, found with the text before it, so its mark sits in that space
 expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
@@ -2460,7 +2466,7 @@ expect Theme.scroll_step == Strength.row_h
 
 # the glyph rule: a degree sign or a middle dot in a placed text fails,
 # and printable ASCII passes
-expect Gate.glyphs([{ key: "'12° / 4°'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Gate.glyphs([{ key: "'60% rain · 25 km/h'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Gate.glyphs([{ key: "'12  / 4 '", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) == []
+expect Labels.glyphs([{ key: "'12° / 4°'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'60% rain · 25 km/h'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'12  / 4 '", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) == []
 
 # the wording rule: "tss" as a word fails in any case and beside any
 # punctuation; a word holding those letters, and the word load, pass
