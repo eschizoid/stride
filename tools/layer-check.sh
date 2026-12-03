@@ -46,21 +46,25 @@ rank_of() { case "$1" in core) echo 0 ;; io) echo 1 ;; analytics) echo 2 ;; app)
 
 fail=0
 
-# ── the gate scans four homes, one folder each: src/cli/*.roc (the engine),
-# src/viz/*.roc (the window), src/core/*.roc (the package BOTH apps import)
-# and src/strength/*.roc (the engine's strength-notes parser package). A .roc
-# anywhere else — src/ itself included — means the layout changed under the
-# gate: fail loudly rather than let an unscanned file ride along. Only DIRECT
-# children of the four folders count; a nested src/cli/sub/X.roc is outside
-# the scan and must trip like any other stray.
+# ── the gate scans five homes, one folder each: src/cli/*.roc (the engine),
+# src/viz/*.roc (the window), src/core/*.roc (the package BOTH apps import),
+# src/net/*.roc (the HTTP package BOTH apps import) and src/strength/*.roc
+# (the engine's strength-notes parser package). A .roc anywhere else — src/
+# itself included — means the layout changed under the gate: fail loudly
+# rather than let an unscanned file ride along. Only DIRECT children of the
+# five folders count; a nested src/cli/sub/X.roc is outside the scan and must
+# trip like any other stray.
 #
 # The packages are scanned for STRAYS but have no layer rows: each sits
 # beneath the app that declares it by construction, since a package cannot
 # import an app's modules. The direction they must not take — a package
 # importing engine or viz code — is not expressible in Roc, so no rule here
 # has to enforce it. Between them, core's header declares no dependencies, so
-# core cannot import strength; strength declares core and may.
-stray=$(find src -name '*.roc' ! \( -path 'src/cli/*' ! -path 'src/cli/*/*' \) ! \( -path 'src/viz/*' ! -path 'src/viz/*/*' \) ! \( -path 'src/core/*' ! -path 'src/core/*/*' \) ! \( -path 'src/strength/*' ! -path 'src/strength/*/*' \))
+# core cannot import strength or net; strength declares core and may. net
+# sits beneath the io layer: its header may declare only http and core, so it
+# names no platform and can reach the network only through a send function an
+# app hands it, and its modules import only one another (checked below).
+stray=$(find src -name '*.roc' ! \( -path 'src/cli/*' ! -path 'src/cli/*/*' \) ! \( -path 'src/viz/*' ! -path 'src/viz/*/*' \) ! \( -path 'src/core/*' ! -path 'src/core/*/*' \) ! \( -path 'src/net/*' ! -path 'src/net/*/*' \) ! \( -path 'src/strength/*' ! -path 'src/strength/*/*' \))
 if [ -n "$stray" ]; then
   echo "layer-check: .roc files outside the scanned homes:" >&2
   echo "$stray" >&2
@@ -86,6 +90,33 @@ for f in src/cli/*.roc; do
       fail=1
     fi
   done
+done
+
+# ── net: a package beneath both apps — no platform, siblings only ──
+# The header's dependency record names packages by key; anything but http and
+# core (a platform above all) would let the package reach past the send
+# function it is handed. Its modules import one another and, qualified,
+# http and core, never an app module.
+net_deps=$(sed -n 's/^package \[[^]]*\] *{\(.*\)}.*$/\1/p' src/net/package.roc | grep -oE '(^|[,{ ])[a-z][a-z_]*:' | tr -d ' ,{:' | sort | tr '\n' ' ')
+case "$net_deps" in
+  "http " | "core http ") ;;
+  *) echo "layer-check: src/net/package.roc declares '$net_deps' — the net package may depend on http and core only" >&2; fail=1 ;;
+esac
+net_members=$(ls src/net/*.roc | xargs -n1 basename | sed 's/\.roc$//')
+for f in src/net/*.roc; do
+  m=$(basename "$f" .roc)
+  deps=$(scan "$f") || exit 1
+  for dep in $deps; do
+    echo "$net_members" | grep -qx "$dep" || {
+      echo "layer-check: net/$m imports $dep, which is not a net module" >&2
+      fail=1
+    }
+  done
+  q=$( (grep -oE '^import [a-z][a-z_]*\.' "$f" || true) | sed -E 's/^import ([a-z_]+)\./\1/' | sort -u | grep -vxE 'http|core' || true)
+  if [ -n "$q" ]; then
+    echo "layer-check: net/$m imports from '$q' — the net package reaches only http and core" >&2
+    fail=1
+  fi
 done
 
 # ── viz: its own app, its own world — modules import only their siblings ──
@@ -120,5 +151,5 @@ if [ "$want" != "$imported" ] || [ "$want" != "$listed" ]; then
   fail=1
 fi
 
-[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; Gate reads every window module"
+[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; net names no platform; Gate reads every window module"
 exit "$fail"

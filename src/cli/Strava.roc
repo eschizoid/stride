@@ -20,6 +20,10 @@ import Drain
 import Metrics
 import Config
 import Render
+import net.Body
+import net.Client
+import net.Seam
+import net.Status
 
 Strava :: [].{
 	# ── strava oauth ─────────────────────────────────────────────────────
@@ -28,48 +32,38 @@ Strava :: [].{
 
 	# API base override (STRIDE_API_BASE) — lets the e2e point stride at a local
 	# mock Strava; humans never set it. The browser authorize URL stays real always.
-	# Only an allowed base is honoured (exact hosts: real Strava, or http to
-	# loopback), so a disallowed one cannot receive the client secret or a token.
-	# A set but disallowed base is refused rather than replaced by real Strava:
-	# the URL it yields is a loopback port nothing listens on, and the two
-	# request helpers refuse before sending (seam_guard!), so a misconfigured test
-	# fails loudly and never reaches the real API.
-	api_seam! : {} => [Unset, Allowed(Str), Refused]
-	api_seam! = |{}| Config.seam((Env.var_str!(OsStr.from_str("STRIDE_API_BASE"))) ?? "", Config.api_base_allowed)
+	# Only an allowed base is honoured (Config.api_base_allowed: real Strava, or
+	# http to loopback), so a disallowed one cannot receive the client secret or a
+	# token. Both request helpers send through Client.at!, which refuses a
+	# disallowed base before anything is sent, and `strava` names that refusal
+	# RefusedApiBase, so a misconfigured test fails loudly and never reaches the
+	# real API.
+	real_base : Str
+	real_base = "https://www.strava.com"
 
-	api_base! : {} => Str
-	api_base! = |{}|
-		match api_seam!({}) {
-			Unset => "https://www.strava.com"
-			Allowed(b) => b
-			Refused => Config.refused_base
-		}
+	api_seam! : {} => Seam.Judged
+	api_seam! = |{}| Seam.judge((Env.var_str!(OsStr.from_str("STRIDE_API_BASE"))) ?? "", Config.api_base_allowed)
 
-	seam_guard! : {} => Try({}, [RefusedApiBase])
-	seam_guard! = |{}|
-		match api_seam!({}) {
-			Refused => Err(RefusedApiBase)
-			_ => Ok({})
+	# a sent request's outcome, a refused seam named as Strava's and the
+	# platform's own failures passed through as they came
+	strava = |sent|
+		match sent {
+			Ok(resp) => Ok(resp)
+			Err(Refused) => Err(RefusedApiBase)
+			Err(Send(e)) => Err(e)
 		}
-	token_url! : {} => Str
-	token_url! = |{}| "${api_base!({})}/oauth/token"
 
 	# best-effort browser launch: macOS `open`, then Linux `xdg-open`. Silent on
 	# failure — the URL is always printed as the manual fallback. capture! so a
 	# failing launcher can't spew stderr into the auth instructions or hand the TTY
-	# to a console browser on a headless box.
-	# ...and NOT when the token endpoint is a loopback mock: `STRIDE_API_BASE` is
-	# the e2e seam, and the authorize URL staying real is what made `just test` open
-	# seven strava.com tabs on a dev machine.
-	#
-	# A PREFIX test is safe HERE ONLY because it reads `api_base!({})`, which has
-	# already applied the allow-list (`Config.api_base_allowed` exists precisely
-	# because `http://localhost:8799@attacker.tld` starts with `http://localhost:`).
-	# Do NOT hoist these calls into a direct `Env.var_str!` as a tidy-up — that is
-	# exactly what makes the bypass live.
+	# to a console browser on a headless box. Not when the token endpoint is a
+	# loopback mock: `STRIDE_API_BASE` is the e2e seam, and the authorize URL
+	# stays real, so a test run would otherwise open strava.com tabs on a dev
+	# machine. Seam.loopback is an exact-host test, so a base that merely starts
+	# like loopback, such as `http://localhost:8799@attacker.tld`, does not count.
 	open_browser! : Str => {}
 	open_browser! = |url|
-		if Str.starts_with(api_base!({}), "http://127.0.0.1") or Str.starts_with(api_base!({}), "http://localhost") {
+		if Seam.loopback(Seam.base(api_seam!({}), real_base)) {
 			{}
 		} else
 			match Cmd.new(OsStr.from_str("open")).arg(OsStr.from_str(url)).capture!() {
@@ -159,7 +153,7 @@ Strava :: [].{
 	exchange_code! : Str, Str, Str, Str => Try(TokenResp, _)
 	exchange_code! = |path, client_id, client_secret, code| {
 		form = "client_id=${client_id}&client_secret=${client_secret}&code=${code}&grant_type=authorization_code"
-		body = post_form!(token_url!({}), form)?
+		body = post_form!("/oauth/token", form)?
 		tokens = decode_tokens(body)?
 		save_tokens!(path, tokens)?
 		Db.config_set!(path, "strava_client_id", client_id)?
@@ -168,9 +162,8 @@ Strava :: [].{
 	}
 	decode_tokens : List(U8) -> Try(TokenResp, _)
 	decode_tokens = |body| {
-		text = Str.from_utf8(body).map_err(|_| TokenDecodeFailed)?
 		decoded : Try(TokenResp, _)
-		decoded = Json.parse(text)
+		decoded = Body.json(body)
 		decoded.map_err(|_| TokenDecodeFailed)
 	}
 	save_tokens! : Str, TokenResp => Try({}, _)
@@ -208,7 +201,7 @@ Strava :: [].{
 			client_id = client_cred!(path, "STRAVA_CLIENT_ID", "strava_client_id")?
 			client_secret = client_cred!(path, "STRAVA_CLIENT_SECRET", "strava_client_secret")?
 			form = "client_id=${client_id}&client_secret=${client_secret}&grant_type=refresh_token&refresh_token=${refresh}"
-			body = post_form!(token_url!({}), form)?
+			body = post_form!("/oauth/token", form)?
 			tokens = decode_tokens(body)?
 			save_tokens!(path, tokens)?
 			Ok(tokens.access_token)
@@ -216,27 +209,31 @@ Strava :: [].{
 	}
 	# ── http helpers ─────────────────────────────────────────────────────
 
+	# a form POST to a route on the API base
 	post_form! : Str, Str => Try(List(U8), _)
-	post_form! = |uri, form| {
-		seam_guard!({})?
-		resp = Http.send!(
-			Request.from_method(Method.POST)
-				.with_uri(uri)
-				.add_header("Content-Type", "application/x-www-form-urlencoded")
-				.with_body(form.to_utf8())
-				.with_timeout(TimeoutMilliseconds(30000)),
-			{},
+	post_form! = |route, form| {
+		resp = strava(
+			Client.at!(
+				|req| Http.send!(req, {}),
+				api_seam!({}),
+				real_base,
+				|b|
+					Request.from_method(Method.POST)
+						.with_uri("${b}${route}")
+						.add_header("Content-Type", "application/x-www-form-urlencoded")
+						.with_body(form.to_utf8())
+						.with_timeout(TimeoutMilliseconds(30000)),
+			),
 		)?
 		ok_body(resp)
 	}
 
 	ok_body : Response -> Try(List(U8), _)
 	ok_body = |resp|
-		if (Response.status(resp) < 300)
+		if Status.success(Response.status(resp)) {
 			Ok(Response.body(resp))
-		else {
-			text = (Str.from_utf8(Response.body(resp))).ok_or("<non-utf8 body>")
-			Err(HttpStatus(Response.status(resp), text))
+		} else {
+			Err(HttpStatus(Response.status(resp), Status.body_text(Response.body(resp))))
 		}
 	# ── sync ─────────────────────────────────────────────────────────────
 
@@ -921,7 +918,7 @@ Strava :: [].{
 		if Response.status(resp) == 404 {
 			store_route!(path, id, "{}")?
 			Ok(Stored)
-		} else if Response.status(resp) < 300 {
+		} else if Status.success(Response.status(resp)) {
 			match Str.from_utf8(Response.body(resp)) {
 				Ok(text) =>
 					match Route.decode_route(text) {
@@ -938,8 +935,7 @@ Strava :: [].{
 				Err(_) => count_unreadable_route!(path, id)
 			}
 		} else {
-			text = Str.from_utf8(Response.body(resp)).ok_or("<non-utf8 body>")
-			Err(HttpStatus(Response.status(resp), text))
+			Err(HttpStatus(Response.status(resp), Status.body_text(Response.body(resp))))
 		}
 
 	# A route fetch returned a body stride cannot decode: count it on the
@@ -1128,7 +1124,7 @@ Strava :: [].{
 		if Response.status(resp) == 404 {
 			store_note!(path, id, "")?
 			Ok(Stored)
-		} else if Response.status(resp) < 300 {
+		} else if Status.success(Response.status(resp)) {
 			match Str.from_utf8(Response.body(resp)) {
 				Ok(text) => {
 					decoded : Try({ description : Str }, _)
@@ -1170,8 +1166,7 @@ Strava :: [].{
 				Err(_) => Ok(Skipped)
 			}
 		} else {
-			text = Str.from_utf8(Response.body(resp)).ok_or("<non-utf8 body>")
-			Err(HttpStatus(Response.status(resp), text))
+			Err(HttpStatus(Response.status(resp), Status.body_text(Response.body(resp))))
 		}
 
 	# no invalidation on store: strength_sets rebuilds wholesale on every
@@ -1461,17 +1456,19 @@ Strava :: [].{
 	periods! : {} => Drain.Periods
 	periods! = |{}| { window: window_secs!({}), day: env_i64!("STRIDE_DAY_SECONDS", Drain.day_secs_default) }
 
-	send_bearer! = |uri, token| {
-		seam_guard!({})?
-		Http.send!(
-			Request.from_method(Method.GET)
-				.with_uri(uri)
-				.add_header("Authorization", "Bearer ${token}")
-				.with_body([])
-				.with_timeout(TimeoutMilliseconds(60000)),
-			{},
+	# a bearer GET to a route on the API base
+	send_bearer! = |route, token|
+		strava(
+			Client.at!(
+				|req| Http.send!(req, {}),
+				api_seam!({}),
+				real_base,
+				|b|
+					Client.get("${b}${route}")
+						.add_header("Authorization", "Bearer ${token}")
+						.with_timeout(TimeoutMilliseconds(60000)),
+			),
 		)
-	}
 
 	# THE stream-response policy. 404 => the "{}" marker (no streams recorded;
 	# don't refetch). 2xx with a body that decodes => store it. 2xx with a body
@@ -1484,7 +1481,7 @@ Strava :: [].{
 		if Response.status(resp) == 404 {
 			store_streams!(path, id, "{}")?
 			Ok(Stored)
-		} else if Response.status(resp) < 300 {
+		} else if Status.success(Response.status(resp)) {
 			match Str.from_utf8(Response.body(resp)) {
 				Ok(text) if !(Streams.decode_streams(NotNull(text)).failed) => {
 					store_streams!(path, id, text)?
@@ -1493,8 +1490,7 @@ Strava :: [].{
 				_ => count_unreadable_fetch!(path, id)
 			}
 		} else {
-			text = Str.from_utf8(Response.body(resp)).ok_or("<non-utf8 body>")
-			Err(HttpStatus(Response.status(resp), text))
+			Err(HttpStatus(Response.status(resp), Status.body_text(Response.body(resp))))
 		}
 	# Per-drain state. `reads` = the counts that pace the drain (Drain.Reads),
 	# loaded from the database when it starts, rolled to the current periods at
@@ -1544,17 +1540,17 @@ Strava :: [].{
 					DayFull => ended!(DailyCapReached, st)
 					WindowFull => ended!(BudgetReached, st)
 					Go => {
-						uri =
+						route =
 							match kind {
-								Streams => "${api_base!({})}/api/v3/activities/${I64.to_str(id)}/streams?keys=time,heartrate,watts,altitude,distance&key_by_type=true"
-								Notes => "${api_base!({})}/api/v3/activities/${I64.to_str(id)}"
-								Routes => "${api_base!({})}/api/v3/activities/${I64.to_str(id)}/streams?keys=latlng,time&key_by_type=true"
+								Streams => "/api/v3/activities/${I64.to_str(id)}/streams?keys=time,heartrate,watts,altitude,distance&key_by_type=true"
+								Notes => "/api/v3/activities/${I64.to_str(id)}"
+								Routes => "/api/v3/activities/${I64.to_str(id)}/streams?keys=latlng,time&key_by_type=true"
 							}
 						# CHARGED before the request: a transport failure counts a read
 						# Strava never saw, the direction a limit tolerates
 						_ = save_reads!(path, Drain.charge(st.reads, Unreported))?
-						resp = send_bearer!(uri, token)?
-						headers = List.map(Response.headers(resp), |h| h.to_str())
+						resp = send_bearer!(route, token)?
+						headers = Client.header_lines(resp)
 						usage = Drain.usage_of(headers)
 						# the limit this response reported paces this read's decision and
 						# every read after it
@@ -1668,14 +1664,14 @@ Strava :: [].{
 		reads = load_reads!(path)?
 		match Drain.may_read(reads, read_limits!(path)?) {
 			Go => {
-				uri = "${api_base!({})}/api/v3/athlete/activities?per_page=${(per_page).to_str()}&page=${(page).to_str()}${after_param}"
+				route = "/api/v3/athlete/activities?per_page=${(per_page).to_str()}&page=${(page).to_str()}${after_param}"
 				# BEFORE the request, so a stalled request shows a frame rather than nothing
 				Output.spin!("activity list", page)?
 				# COUNTED, because Strava counts it: the list and the streams draw on the
 				# same limits, and charged BEFORE the request like every read
 				_ = save_reads!(path, Drain.charge(reads, Unreported))?
-				resp = send_bearer!(uri, token)?
-				headers = List.map(Response.headers(resp), |h| h.to_str())
+				resp = send_bearer!(route, token)?
+				headers = Client.header_lines(resp)
 				usage = Drain.usage_of(headers)
 				_ = save_reads!(path, Drain.charge(reads, usage))?
 				_ = note_limit!(path, headers, usage)?

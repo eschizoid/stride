@@ -5,12 +5,14 @@ import Config
 import Metrics
 import Render
 import core.Weather
+import net.Body
+import net.Client
+import net.Seam
+import net.Status as Reply
 import pf.Http
 import pf.Env
 import pf.OsStr
 import pf.Path
-import http.Request
-import http.Method
 import http.Response
 
 # ── weather for planning, from Open-Meteo (ADR 0023) ─────────────────────
@@ -217,7 +219,7 @@ OpenMeteo :: [].{
 	api_reason : Str -> Str
 	api_reason = |text| {
 		decoded : Try({ reason : Str }, _)
-		decoded = Json.parse(text)
+		decoded = Body.parse(text)
 		match decoded {
 			Ok(r) => r.reason
 			Err(_) => ""
@@ -604,15 +606,24 @@ OpenMeteo :: [].{
 
 	# One GET at the base both paths are asked at: the real host for the path
 	# when STRIDE_WEATHER_BASE is unset, the base it names when that is Open-Meteo
-	# or loopback. A base it names that is neither is refused and nothing is
-	# sent, so a misconfigured test fails rather than reaching the real API.
-	ask! : Str, (Str -> Str) => Try([Answered(U16, Str), Failed(Str)], _)
+	# or loopback. A base it names that is neither is refused by Client.at! and
+	# nothing is sent, so a misconfigured test fails rather than reaching the
+	# real API. Answered(status, body) when Open-Meteo answered at all;
+	# Failed(words) when the request was sent and no answer came; Unsent(words)
+	# when nothing was sent. Ctrl-C propagates, so a waiting sync stops as it
+	# does on any other request.
+	ask! : Str, (Str -> Str) => Try([Answered(U16, Str), Failed(Str), Unsent(Str)], _)
 	ask! = |default, url_of| {
-		raw = (Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE"))) ?? ""
-		match Config.seam(raw, Config.weather_base_allowed) {
-			Unset => get!(url_of(default))
-			Allowed(b) => get!(url_of(b))
-			Refused => Ok(Failed(Config.seam_refused("STRIDE_WEATHER_BASE", "Open-Meteo")))
+		judged = Seam.judge((Env.var_str!(OsStr.from_str("STRIDE_WEATHER_BASE"))) ?? "", Config.weather_base_allowed)
+		ms = timeout!({})
+		sent = Client.at!(|req| Http.send!(req, {}), judged, default, |b| Client.get(url_of(b)).with_timeout(TimeoutMilliseconds(ms)))
+		match sent {
+			Ok(resp) => Ok(Answered(Response.status(resp), Str.from_utf8_lossy(Response.body(resp))))
+			Err(Refused) => Ok(Unsent(Seam.refusal("STRIDE_WEATHER_BASE", "Open-Meteo")))
+			Err(Send(Interrupted)) => Err(Interrupted)
+			Err(Send(HttpErr(Timeout))) => Ok(Failed("Open-Meteo did not answer within ${(ms // 1000).to_str()}.${((ms % 1000) // 100).to_str()} seconds"))
+			Err(Send(HttpErr(e))) => Ok(Failed("could not reach Open-Meteo (${clip(Client.detail(e))})"))
+			Err(Send(InvalidUrl(_))) => Ok(Unsent("the request address was not a valid URL"))
 		}
 	}
 
@@ -625,42 +636,14 @@ OpenMeteo :: [].{
 			Err(_) => timeout_ms
 		}
 
-	# the timeout a STRIDE_WEATHER_TIMEOUT_MS value asks for: shorter than the
-	# default is taken, anything else is the default
+	# the timeout a STRIDE_WEATHER_TIMEOUT_MS value asks for (Client.shortened)
 	timeout_for : Str -> U64
-	timeout_for = |v|
-		match U64.from_str(Str.trim(v)) {
-			Ok(ms) if ms > 0 and ms < timeout_ms => ms
-			_ => timeout_ms
-		}
+	timeout_for = |v| Client.shortened(v, timeout_ms)
 
 	clip : Str -> Str
 	clip = |s| {
 		bytes = Str.to_utf8(s)
 		if (List.len(bytes) <= 200) s else "${Str.from_utf8_lossy(List.take_first(bytes, 200))}..."
-	}
-
-	# One GET. Answered(status, body) when Open-Meteo answered at all;
-	# Failed(words) when it never did. Ctrl-C propagates, so a waiting sync
-	# stops as it does on any other request.
-	get! : Str => Try([Answered(U16, Str), Failed(Str)], _)
-	get! = |uri| {
-		ms = timeout!({})
-		sent = Http.send!(
-			Request.from_method(Method.GET)
-				.with_uri(uri)
-				.with_body([])
-				.with_timeout(TimeoutMilliseconds(ms)),
-			{},
-		)
-		match sent {
-			Ok(resp) => Ok(Answered(Response.status(resp), Str.from_utf8_lossy(Response.body(resp))))
-			Err(Interrupted) => Err(Interrupted)
-			Err(HttpErr(Timeout)) => Ok(Failed("Open-Meteo did not answer within ${(ms // 1000).to_str()}.${((ms % 1000) // 100).to_str()} seconds"))
-			Err(HttpErr(Other(bytes))) => Ok(Failed("could not reach Open-Meteo (${clip(Str.from_utf8_lossy(bytes))})"))
-			Err(HttpErr(e)) => Ok(Failed("could not reach Open-Meteo (${clip(Str.inspect(e))})"))
-			Err(InvalidUrl(_)) => Ok(Failed("the request address was not a valid URL"))
-		}
 	}
 
 	# an answer that is not a success, in words
@@ -681,44 +664,78 @@ OpenMeteo :: [].{
 
 	# Fetch when the rule says so, and store the answer. Never an Err for a
 	# failed fetch: the failure is recorded in `weather_fetch` and returned.
+	# Three phases: `prepare!` reads the rule's inputs and sends nothing,
+	# `fetch!` asks Open-Meteo, and `keep!` stores a forecast that came or
+	# `note_failure!` records why none did, so a caller can tell which write a
+	# fault came from and whether the request had been sent.
 	refresh! : Str, Bool => Try(Outcome, _)
-	refresh! = |path, forced| {
+	refresh! = |path, forced|
+		match prepare!(path, forced)? {
+			Skip(o) => Ok(o)
+			Ask(c) => {
+				got = fetch!(c)?
+				match got.parsed {
+					Ok(f) => keep!(path, c, f)
+					Err(why) => note_failure!(path, c, got.sent, why)
+				}
+			}
+		}
+
+	# what a fetch the rule calls for needs to ask and to store
+	Ask : { path : Str, due : [NoPlace, Refresh, Stale, Fresh], pl : Place, now : I64, zone : { tz : Str, source : Str }, config_tz : Str }
+
+	prepare! : Str, Bool => Try([Skip(Outcome), Ask(Ask)], _)
+	prepare! = |path, forced| {
 		pl = place!(path)?
 		st = status!(path)?
 		now = Db.now_secs!({})
 		d = due({ place: pl.known, forced, fetched_known: st.fetched_known, fetched_at: st.fetched_at, days_stored: st.days_stored, days_fetched: st.days_fetched, matches: st.matches_config, now })
 		match d {
-			NoPlace => Ok({ attempted: Bool.False, ok: Bool.False, reason: "no_place", days: 0, error: "" })
-			Fresh => Ok({ attempted: Bool.False, ok: Bool.False, reason: "fresh", days: 0, error: "" })
+			NoPlace => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason: "no_place", days: 0, error: "" }))
+			Fresh => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason: "fresh", days: 0, error: "" }))
 			_ => {
 				mode = Db.resolve_time_mode!(path)
-				zone = request_zone(mode)
 				config_tz = cfg!(path, "timezone")?
-				answer = ask!(forecast_base, |b| forecast_url(b, pl.lat_text, pl.lon_text, zone.tz))?
-				parsed =
-					match answer {
-						Failed(why) => Err(why)
-						Answered(status, body) =>
-							if status >= 200 and status < 300 {
-								decode_forecast(body).map_err(|why| "Open-Meteo's answer could not be read: ${why}")
-							} else {
-								Err(refused(status, body))
-							}
-					}
-				match parsed {
-					Err(why) => {
-						record_failure!(path, now, why)?
-						Ok({ attempted: Bool.True, ok: Bool.False, reason: "failed", days: 0, error: why })
-					}
-					Ok(f) => {
-						today_n = Db.local_today_days!(path)
-						kept = List.keep_if(f.days, |row| ((Metrics.date_str_to_days(row.date)) ?? 0) >= today_n)
-						store!(path, { now, pl, zone, config_tz, forecast: f, kept })?
-						Ok({ attempted: Bool.True, ok: Bool.True, reason: due_reason(d), days: List.len(kept).to_i64_wrap(), error: "" })
-					}
-				}
+				Ok(Ask({ path, due: d, pl, now, zone: request_zone(mode), config_tz }))
 			}
 		}
+	}
+
+	# the forecast, or why there is none, in words, and whether the request
+	# was sent: a refused seam or an address that is not a URL sends nothing
+	fetch! : Ask => Try({ sent : Bool, parsed : Try(Forecast, Str) }, _)
+	fetch! = |c| {
+		answer = ask!(forecast_base, |b| forecast_url(b, c.pl.lat_text, c.pl.lon_text, c.zone.tz))?
+		Ok(
+			match answer {
+				Unsent(why) => { sent: Bool.False, parsed: Err(why) }
+				Failed(why) => { sent: Bool.True, parsed: Err(why) }
+				Answered(status, body) => {
+					sent: Bool.True,
+					parsed: if Reply.success(status) {
+						decode_forecast(body).map_err(|why| "Open-Meteo's answer could not be read: ${why}")
+					} else {
+						Err(refused(status, body))
+					},
+				}
+			},
+		)
+	}
+
+	# store a forecast that came
+	keep! : Str, Ask, Forecast => Try(Outcome, _)
+	keep! = |path, c, f| {
+		today_n = Db.local_today_days!(path)
+		kept = List.keep_if(f.days, |row| ((Metrics.date_str_to_days(row.date)) ?? 0) >= today_n)
+		store!(path, { now: c.now, pl: c.pl, zone: c.zone, config_tz: c.config_tz, forecast: f, kept })?
+		Ok({ attempted: Bool.True, ok: Bool.True, reason: due_reason(c.due), days: List.len(kept).to_i64_wrap(), error: "" })
+	}
+
+	# record why no forecast came; `attempted` is whether the request was sent
+	note_failure! : Str, Ask, Bool, Str => Try(Outcome, _)
+	note_failure! = |path, c, sent, why| {
+		record_failure!(path, c.now, why)?
+		Ok({ attempted: sent, ok: Bool.False, reason: "failed", days: 0, error: why })
 	}
 
 	bind_cell : Cell -> _
@@ -871,8 +888,9 @@ OpenMeteo :: [].{
 		found =
 			match answer {
 				Failed(why) => Err(why)
+				Unsent(why) => Err(why)
 				Answered(status, body) =>
-					if status >= 200 and status < 300 {
+					if Reply.success(status) {
 						decode_search(body).map_err(|why| "Open-Meteo's answer could not be read: ${why}")
 					} else {
 						Err(refused(status, body))
@@ -938,7 +956,10 @@ OpenMeteo :: [].{
 	# sync's step: fetch on the rule and narrate it as one step line. Nothing in
 	# it decides sync's exit: a fault reading or writing the weather tables is
 	# named in the step line and the payload (`reason` error, `error` why), and
-	# only an interrupt propagates, so Ctrl-C still stops the run.
+	# only an interrupt propagates, so Ctrl-C still stops the run. `attempted`
+	# is whether the request was sent: true for a fault storing a forecast that
+	# came, false for one before the request, and for a fault recording a
+	# failed fetch, whatever that fetch did.
 	SyncWeather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str }
 
 	sync_step! : Str => Try(SyncWeather, _)
@@ -947,12 +968,19 @@ OpenMeteo :: [].{
 			Ok(w) => Ok(w)
 			Err(Interrupted) => Err(Interrupted)
 			Err(SqliteErr(Interrupt, msg)) => Err(SqliteErr(Interrupt, msg))
-			Err(e) => {
-				why = "the weather step could not run: ${clip(fault_words(e))}"
-				_ = Output.step_done!("weather", why)
-				Ok({ attempted: Bool.False, ok: Bool.False, reason: "error", days: 0, error: why })
-			}
+			Err(Unstored(SqliteErr(Interrupt, msg))) => Err(SqliteErr(Interrupt, msg))
+			Err(Unrecorded(_, _, SqliteErr(Interrupt, msg))) => Err(SqliteErr(Interrupt, msg))
+			Err(Unstored(e)) => step_fault!(Bool.True, "the forecast arrived but could not be stored: ${clip(fault_words(e))}")
+			Err(Unrecorded(sent, why, e)) => step_fault!(sent, clip("the fetch failed (${why}) and the failure could not be recorded: ${fault_words(e)}"))
+			Err(Unnarrated(sent, e)) => step_fault!(sent, "the weather step's line could not be written: ${clip(fault_words(e))}")
+			Err(e) => step_fault!(Bool.False, "the weather step could not run: ${clip(fault_words(e))}")
 		}
+
+	step_fault! : Bool, Str => Try(SyncWeather, _)
+	step_fault! = |attempted, why| {
+		_ = Output.step_done!("weather", why)
+		Ok({ attempted, ok: Bool.False, reason: "error", days: 0, error: why })
+	}
 
 	# a fault in words: SQLite's own message when it refused, else the tag
 	fault_words = |e|
@@ -961,21 +989,24 @@ OpenMeteo :: [].{
 			other => Str.inspect(other)
 		}
 
+	# refresh!'s phases, each fault after `prepare!` marked by the write it
+	# came from and whether the request had been sent
 	sync_fetch! : Str => Try(SyncWeather, _)
-	sync_fetch! = |path| {
-		o = refresh!(path, Bool.False)?
-		pl = place!(path)?
-		line =
-			if o.ok {
-				"${Render.count_noun(o.days, "day", "days")} for ${pl.name}"
-			} else if o.attempted {
-				"kept the stored forecast: ${o.error}"
-			} else {
-				""
+	sync_fetch! = |path|
+		match prepare!(path, Bool.False)? {
+			Skip(s) => Ok(s)
+			Ask(c) => {
+				got = fetch!(c)?
+				o =
+					match got.parsed {
+						Ok(f) => keep!(path, c, f).map_err(|e| Unstored(e))?
+						Err(why) => note_failure!(path, c, got.sent, why).map_err(|e| Unrecorded(got.sent, why, e))?
+					}
+				line = if (o.ok) "${Render.count_noun(o.days, "day", "days")} for ${c.pl.name}" else "kept the stored forecast: ${o.error}"
+				Output.step_done!("weather", line).map_err(|e| Unnarrated(o.attempted, e))?
+				Ok(o)
 			}
-		if (line != "") Output.step_done!("weather", line)?
-		Ok({ attempted: o.attempted, ok: o.ok, reason: o.reason, days: o.days, error: o.error })
-	}
+		}
 }
 
 # ── the request ──────────────────────────────────────────────────────

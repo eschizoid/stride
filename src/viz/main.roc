@@ -7,9 +7,10 @@
 ##
 ## The header names no compiler, and neither does roc-ray: the window builds on
 ## the repo's one compiler pin, the same release the engine builds on. It names
-## the http package roc-ray's requests and responses are written in, for the
-## street map's tile fetches.
-app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.13.1/default-8QntQnkNftNUXPXxWjhxrzjqcvZ22MeLRbjFbDSfQzqT.tar.zst" }
+## the http package roc-ray's requests and responses are written in, and the
+## net package the street map's tile fetches go through, handed roc-ray's
+## send function.
+app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.13.1/default-8QntQnkNftNUXPXxWjhxrzjqcvZ22MeLRbjFbDSfQzqT.tar.zst" }
 
 import rr.App
 import rr.Assets
@@ -28,7 +29,7 @@ import rr.Window
 import core.Bus
 import core.Series
 import core.Units
-import http.Request
+import net.Client
 import http.Response
 import Board
 import Heat
@@ -910,7 +911,7 @@ tile_task! = |acc, k, template| {
 # the failure. Anything that does not decode is not stored.
 fetch_tile! : Access, Str, Tiles.Key => Try({ tile : Mvt.Tile, cache : CacheWrite }, [NotFetched])
 fetch_tile! = |acc, template, k|
-	match acc.io.http().send!(Request.from_method(GET).with_uri(Tiles.url(template, k))) {
+	match Client.get!(|req| acc.io.http().send!(req), Tiles.url(template, k)) {
 		Ok(resp) =>
 			match Tiles.body_of(Response.status(resp), Response.body(resp)) {
 				Ok(body) =>
@@ -940,7 +941,7 @@ fetch_tile! = |acc, template, k|
 # the current planet build (Tiles.template_of)
 source_task! : Access => Msg
 source_task! = |acc|
-	match acc.io.http().send!(Request.from_method(GET).with_uri(Tiles.tilejson_url)) {
+	match Client.get!(|req| acc.io.http().send!(req), Tiles.tilejson_url) {
 		Ok(resp) =>
 			if Response.status(resp) == 200 {
 				match Tiles.template_of(Str.from_utf8_lossy(Response.body(resp))) {

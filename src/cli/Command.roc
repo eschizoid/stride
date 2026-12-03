@@ -386,9 +386,12 @@ Command := [
 	##                  names. A wrong-but-existing filename looks exactly like a right one.
 	##   mutates      — run against a fixture copy; the database contents must not move.
 	##   network      — the declared set is pinned as a value, and `Http.send!` is pinned to
-	##                  its call sites: two in Strava.roc, none elsewhere. Nothing walks
-	##                  the call graph, so a command that newly reaches `Http.send!`
-	##                  keeps every check green while declaring `network: false`.
+	##                  its call sites: two in Strava.roc, one in OpenMeteo.roc, none
+	##                  elsewhere, each handing it to src/net's `Client.at!`, where a
+	##                  refused seam stops the request. src/net names no platform, so it
+	##                  cannot send unless handed that function. Nothing walks the call
+	##                  graph, so a command that newly reaches `Http.send!` keeps every
+	##                  check green while declaring `network: false`.
 	##   interactive  — the same three-check shape, against `Stdin`, with the same gap.
 	##   args         — enforced in both arity directions AND in order: filling every
 	##                  declared argument is never a usage error, one short of the required

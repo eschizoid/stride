@@ -70,9 +70,10 @@ just issue-claims          # issue-state claims in comments (needs `gh` auth)
 ```
 
 The engine's modules live in `src/cli/` beside its `main.roc` — one folder per
-app, as `src/viz/` — and `src/core` and `src/strength` are packages, each with a
-`package.roc` header. `tools/layer-check.sh` scans exactly those four folders and
-fails on a `.roc` anywhere else, `src/` itself included.
+app, as `src/viz/` — and `src/core`, `src/net` and `src/strength` are packages,
+each with a `package.roc` header. `tools/layer-check.sh` scans exactly those five
+folders and fails on a `.roc` anywhere else, `src/` itself included; it also holds
+`src/net`'s header to `http` and `core` and its modules to one another.
 
 A NEW MODULE needs a row in `tools/layer-check.sh`'s table before CI will take it —
 `roc check` and the whole suite pass without one, so the layer gate is the check
@@ -262,10 +263,17 @@ path passes the directory, and the launch directory after it so a capture's stat
 row can name its file by an absolute path: the `viz` recipe, the macOS `.app` launcher in
 `tools/make-viz-app.sh`, and the linux and windows launchers
 `tools/package-viz.sh` writes. The two apps bind different PLATFORMS
-(basic-cli vs roc-ray), so effectful modules cannot be shared — each carries
-its own `Db` — but both build on one compiler and import the pure `src/core`
-package (#458): a definition BOTH surfaces state goes there (Fmt, Sports,
-Units), one only a single binary uses stays in that binary. Cross-surface
+(basic-cli vs roc-ray). A package names no platform, so platform-bound effects
+live in each app — each carries its own `Db` — but a package CAN hold effectful
+logic that takes the platform's function as an argument. Both build on one
+compiler and import two shared packages: the pure `src/core` (#458), where a
+definition BOTH surfaces state goes (Fmt, Sports, Units), and `src/net`, the
+HTTP handling both apps' clients share: the loopback-only seam check
+(`Seam`), the send path a refused seam stops (`Client.at!`), status, header
+and JSON body helpers. Each app hands `src/net` its send function — the engine
+`|req| Http.send!(req, {})`, the window `|req| acc.io.http().send!(req)` — and
+keeps its own request building and decoding per API (Strava, OpenMeteo,
+Tiles). A definition only a single binary uses stays in that binary. Cross-surface
 QUERY semantics still live in SQL views (every `CREATE VIEW` in
 `src/cli/Schema.roc`; ADR 0017 says why): change
 semantics in the view, never by copying its SQL into a query.

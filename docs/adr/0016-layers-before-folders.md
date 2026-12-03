@@ -98,3 +98,13 @@ compiler resolves it.
 ## Update, 2026-10-29
 
 `Sql` joins the io row. It is the engine's one door to SQLite on basic-cli 0.26, imported by `Db`, `Strava` and the analytics and app modules, and it imports only the platform.
+
+## Update, 2026-12-02
+
+`src/net` is a fifth folder and a third shared package: the HTTP handling both
+apps' clients share (the loopback-only seam check, the send path a refused seam
+stops, status, header and JSON body helpers). Its header declares `http` and no
+platform, so its effectful functions take the platform's send function as an
+argument, and each app keeps its own request building and decoding per API. It
+sits beneath the io layer, and `tools/layer-check.sh` scans it as a fifth home,
+holding its header to `http` and `core` and its modules to one another.
