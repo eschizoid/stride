@@ -119,6 +119,20 @@ Schema :: [].{
 		\\  value TEXT
 		\\)
 
+	# coordination, disposable: the one sync running on this database. A sync
+	# claims the row before its first request and deletes it when it ends;
+	# beat_at moves on every read and every second of a wait, so a sync that
+	# was killed stops moving it and its row is claimed again once beat_at is
+	# older than Strava.sync_lock_stale_secs. holder is a random token, so a
+	# sync knows its own claim from another's.
+	sync_lock =
+		\\CREATE TABLE IF NOT EXISTS sync_lock (
+		\\  id         INTEGER PRIMARY KEY CHECK (id = 1),
+		\\  holder     TEXT NOT NULL,
+		\\  started_at INTEGER NOT NULL,
+		\\  beat_at    INTEGER NOT NULL
+		\\)
+
 	# mirror tier, the streams pattern: one row per activity whose route sync
 	# has asked Strava for. raw_json is the streams answer for `latlng` and
 	# `time` as Strava sent it, or '{}' when the activity has no GPS (an

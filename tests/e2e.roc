@@ -2275,6 +2275,38 @@ run_pace! = || {
 	check!("...never as the read window's next mark", !(Str.contains(sd_err, "waiting for Strava")))?
 	_ = sh!("rm -rf '${sd}'")
 
+	# ── one sync at a time (Strava.one_sync!): two `--json` syncs started
+	# together against the slow mock, every read 1.1 seconds late, so the one
+	# that claims the database still holds it when the other asks. Exactly
+	# one reads Strava: the pair's home counts the reads a lone sync of the
+	# same fixture counts, and the other answers sync_running at exit 1
+	# having asked for nothing. Each run is bounded at 60 seconds.
+	lone = Str.trim(sh!("mktemp -d"))
+	_ = sh!("HOME='${lone}' '${bin}' init >/dev/null 2>&1")
+	_ = sql!("${lone}/.stride/db.sqlite", token_rows)
+	_ = sh!("HOME='${lone}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json >/dev/null 2>&1")
+	reads! = |h| Str.trim(sql!("${h}/.stride/db.sqlite", "SELECT COALESCE((SELECT value FROM config WHERE key = 'strava_reads_today'), '0');"))
+	lone_reads = reads!(lone)
+	pair = Str.trim(sh!("mktemp -d"))
+	_ = sh!("HOME='${pair}' '${bin}' init >/dev/null 2>&1")
+	_ = sql!("${pair}/.stride/db.sqlite", token_rows)
+	one! = |name| "(HOME='${pair}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json >'${pair}/${name}.json' 2>/dev/null; echo $? >'${pair}/${name}.rc')"
+	_ = sh!("${one!("a")} & ${one!("b")} & wait")
+	answer! = |name| Str.trim(sh!("printf '%s:' \"$(cat '${pair}/${name}.rc')\"; jq -r 'if .error then .error.code else .data.stopped end' '${pair}/${name}.json' 2>/dev/null"))
+	answers = [answer!("a"), answer!("b")]
+	check!("two syncs at once: one finishes, the other answers sync_running at exit 1 (${Str.join_with(answers, ", ")})", List.contains(answers, "0:complete") and List.contains(answers, "1:sync_running"))?
+	check!("...and only one read Strava: the pair counts the reads a lone sync counts (${reads!(pair)} vs ${lone_reads})", reads!(pair) == lone_reads and lone_reads != "0")?
+	check!("...and the finished sync gave the database back", Str.trim(sql!("${pair}/.stride/db.sqlite", "SELECT COUNT(*) FROM sync_lock;")) == "0")?
+	# a claim with a recent beat holds; one whose beat is past the staleness
+	# bound, a sync that was killed, does not
+	_ = sql!("${pair}/.stride/db.sqlite", "INSERT INTO sync_lock (id, holder, started_at, beat_at) VALUES (1, 'another', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER));")
+	held = Str.trim(sh!("HOME='${pair}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json 2>/dev/null | jq -r '.error.code'"))
+	check!("a sync whose claim beat just now holds the database: sync_running", held == "sync_running" and Str.trim(sql!("${pair}/.stride/db.sqlite", "SELECT holder FROM sync_lock;")) == "another")?
+	_ = sql!("${pair}/.stride/db.sqlite", "UPDATE sync_lock SET beat_at = CAST(strftime('%s', 'now') AS INTEGER) - 700;")
+	stale_rc = exit_status!("HOME='${pair}' STRIDE_API_BASE='${slowbase}' perl -e 'alarm 60; exec @ARGV' '${bin}' sync --json >'${pair}/stale.json' 2>/dev/null")
+	check!("...and one whose beat is older than the staleness bound does not block (exit ${stale_rc})", stale_rc == "0" and Str.trim(sh!("jq -r '.data.stopped' '${pair}/stale.json'")) == "complete" and Str.trim(sql!("${pair}/.stride/db.sqlite", "SELECT COUNT(*) FROM sync_lock;")) == "0")?
+	_ = sh!("rm -rf '${lone}' '${pair}'")
+
 	# ── a 429 whose header reports the day spent waits for the day: a mock
 	# reporting a day of 10, so a cap of 5, and another app's two reads on each
 	# per-activity read, so its second stream read is a 429 counting the day's
@@ -2430,7 +2462,7 @@ run_pace! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(67)?
+	checks_ran_exactly!(72)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 
@@ -10248,7 +10280,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "55")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "56")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -10258,7 +10290,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/55")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/56")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -10267,7 +10299,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/55")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/56")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -10276,7 +10308,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/55")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/56")?
 	_ = sh!("rm -rf '${v54home}'")
 	Ok({})
 }

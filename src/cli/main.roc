@@ -383,6 +383,9 @@ run_command! = |cmd|
 			p = (Db.db_path!({})) ?? "the database"
 			Output.err_out!("corrupt_database", "${p} is not a readable SQLite database — restore a backup or re-run `stride init` against a fresh path")
 		}
+		# another sync holds this database (Strava.one_sync!): nothing was asked
+		# of Strava, and the running one carries on
+		Err(SyncRunning) => Output.err_out!("sync_running", "another stride sync is running on this database - wait for it to finish, then run sync again if anything is still owed")
 		Err(SqliteErr(code, msg)) =>
 			Output.err_out!("database_error", "the database refused this operation (${Str.inspect(code)}): ${msg}")
 		# Strava ANSWERED, with a status the caller must distinguish: an expired

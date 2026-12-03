@@ -47,6 +47,10 @@ reason `--json` and still answers in JSON).
   progress (exit 1). As `sync`'s `stopped` value the drain did real work first and the
   envelope is a success at exit 0. Discriminate on the envelope shape, not the token.
 
+- **`sync_running`** (from `sync` or `setup`): another sync is running on this database,
+  perhaps the window's own update; this call asked Strava for nothing. Do not retry in a
+  loop: read `stride viz --json`'s `focus.sync` (when `focus.live`) or wait a few minutes.
+  A killed sync holds the database for at most ten minutes.
 **Missing values (ADR 0009).** JSON null is never emitted; absence is flagged.
 - Impossible-zero fields (`np_w`, `avg_hr`, `intensity`, `ftp_used`, target magnitudes):
   0 means not available. `power_known`/`intensity_known`/`hr_known`/`zones_known` say

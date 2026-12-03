@@ -392,7 +392,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 55
+	schema_version = 56
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -405,6 +405,8 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.daily_load, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.planned_sessions, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.config, bindings: [] })?
+		# v56: the one sync running on this database (coordination, disposable)
+		Sql.execute!({ path: Path.utf8(path), query: Schema.sync_lock, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.streams, bindings: [] })?
 		# v39: per-activity count of stream fetches that would not decode
 		Sql.execute!({ path: Path.utf8(path), query: Schema.stream_retries, bindings: [] })?

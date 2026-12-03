@@ -380,8 +380,9 @@ Setup :: [].{
 	sync_step! = |path, waits| {
 		token = Strava.get_valid_token!(path)?
 		# the activities step listed them, so the sync step only fetches: one list
-		# a setup
-		Strava.sync_run!(path, token, { all: False, relist: False }, settle!, waits)
+		# a setup. It is a sync like any other, so it runs only as the one sync
+		# on this database (Strava.one_sync!)
+		Strava.one_sync!(path, |{}| Strava.sync_run!(path, token, { all: False, relist: False }, settle!, waits))
 	}
 
 	# ── the human walk ─────────────────────────────────────────────────

@@ -11,6 +11,7 @@ import pf.OsStr
 import pf.Path
 import pf.Sleep
 import pf.Signal
+import pf.Random
 import http.Request
 import http.Method
 import http.Response
@@ -311,25 +312,114 @@ Strava :: [].{
 	sync! = |all, settle!| {
 		path = Db.open_db!({})?
 		waits = !(Output.json_mode!({}))
-		interruptible!(
-			waits,
-			"stride sync",
-			|{}|
-				match get_valid_token!(path) {
-					Err(NotAuthed) =>
-						Output.err_out!("not_authenticated", "not connected to Strava yet — run `stride setup`: it connects your Strava account, then syncs your history")
+		one_sync!(
+			path,
+			|{}| interruptible!(
+				waits,
+				"stride sync",
+				|{}|
+					match get_valid_token!(path) {
+						Err(NotAuthed) =>
+							Output.err_out!("not_authenticated", "not connected to Strava yet — run `stride setup`: it connects your Strava account, then syncs your history")
 
-					Err(other) => Err(other)
-					Ok(token) => {
-						r = sync_run!(path, token, { all, relist: True }, settle!, waits)?
-						# the forecast after the Strava work, one request on the 3-hour rule;
-						# its outcome is narrated and reported, and never decides the exit
-						weather = OpenMeteo.sync_step!(path)?
-						note = sync_note!(path, r)
-						Output.out!({ ..r.payload, weather }, |p| Render.sync_screen(p, r.stop, note))
-					}
-				},
+						Err(other) => Err(other)
+						Ok(token) => {
+							r = sync_run!(path, token, { all, relist: True }, settle!, waits)?
+							# the forecast after the Strava work, one request on the 3-hour rule;
+							# its outcome is narrated and reported, and never decides the exit
+							weather = OpenMeteo.sync_step!(path)?
+							note = sync_note!(path, r)
+							Output.out!({ ..r.payload, weather }, |p| Render.sync_screen(p, r.stop, note))
+						}
+					},
+			),
 		)
+	}
+
+	# ── one sync at a time ──────────────────────────────────────────────────
+	# Two syncs on one database would both read Strava, spending the read
+	# window twice on the same streams and routes. A sync claims the sync_lock
+	# row before its first request and deletes it when it ends; a second sync
+	# that finds the row claimed ends at once with SyncRunning, having asked
+	# Strava for nothing. The row lives in the database because every sync
+	# already opens it on every platform stride runs on, and a claim is one
+	# SQLite statement, so two syncs starting together cannot both win it.
+	#
+	# A killed sync cannot delete its row, and a process id is not something
+	# this platform reports, so liveness is a heartbeat: beat_at moves on every
+	# read and every half minute of a wait, and a row whose beat is older than
+	# sync_lock_stale_secs is claimed again. A live sync goes that long without
+	# a beat only inside one request or one analyze, each far shorter.
+	sync_lock_stale_secs : I64
+	sync_lock_stale_secs = 600
+
+	# the newest beat a claim may be taken over from
+	stale_before : I64 -> I64
+	stale_before = |now| now - sync_lock_stale_secs
+
+	# the claim, in one statement: inserted when no sync holds the row, taken
+	# over when the holder's beat is older than the staleness bound, and left
+	# alone otherwise. SQLite runs the statement under its write lock, so of
+	# two claims made together one takes the row and the other finds it
+	# taken; the holder read after it says which this one was.
+	claim_sql : Str
+	claim_sql = "INSERT INTO sync_lock (id, holder, started_at, beat_at) VALUES (1, :h, :now, :now) ON CONFLICT(id) DO UPDATE SET holder = excluded.holder, started_at = excluded.started_at, beat_at = excluded.beat_at WHERE sync_lock.beat_at < :stale"
+
+	claim_sync! : Str, Str => Try(Bool, _)
+	claim_sync! = |path, holder| {
+		now = Db.now_secs!({})
+		Sql.execute!({
+			path: Path.utf8(path),
+			query: claim_sql,
+			bindings: [{ name: ":h", value: String(holder) }, { name: ":now", value: Integer(now) }, { name: ":stale", value: Integer(stale_before(now)) }],
+		})?
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(holder AS TEXT) AS claimed FROM sync_lock WHERE id = 1",
+			bindings: [],
+			rows: Sql.str("claimed"),
+		})?
+		Ok(List.contains(rows, holder))
+	}
+
+	# the running sync's heartbeat. A beat that fails is not the sync's
+	# failure: the next read or wait beats again, and a missed one only
+	# brings the staleness bound nearer
+	beat_sync! : Str => {}
+	beat_sync! = |path| {
+		_ = Sql.execute!({ path: Path.utf8(path), query: "UPDATE sync_lock SET beat_at = :now", bindings: [{ name: ":now", value: Integer(Db.now_secs!({})) }] })
+		{}
+	}
+
+	release_sync! : Str, Str => {}
+	release_sync! = |path, holder| {
+		_ = Sql.execute!({ path: Path.utf8(path), query: "DELETE FROM sync_lock WHERE holder = :h", bindings: [{ name: ":h", value: String(holder) }] })
+		{}
+	}
+
+	# Run a sync as the one running on this database, or end with SyncRunning
+	# when another holds it. The claim is released on every outcome. An
+	# interrupt keeps SQLite answering Interrupt until it is acknowledged, so
+	# an interrupted run is acknowledged before the release; the caller still
+	# sees the interrupt in the result.
+	one_sync! : Str, ({} => Try(a, _)) => Try(a, _)
+	one_sync! = |path, run!| {
+		holder = match Random.seed_u64!() {
+			Ok(n) => U64.to_str(n)
+			Err(_) => I64.to_str(Db.now_millis!({}))
+		}
+		if claim_sync!(path, holder)? {
+			res = run!({})
+			_ = match res {
+				Err(Interrupted) => Signal.poll!()
+				Err(SqliteErr(Interrupt, _)) => Signal.poll!()
+				_ => []
+			}
+			release_sync!(path, holder)
+			res
+		} else {
+			Err(SyncRunning)
+		}
 	}
 
 	# A human run waits for Strava's next read window, so Ctrl-C has to stop it
@@ -650,19 +740,21 @@ Strava :: [].{
 		until = Drain.reopens_at(spent, lim, p)
 		daily = Drain.may_read(spent, lim) == DayFull
 		at = Render.local_time(until, Db.time_mode_offset(Db.resolve_time_mode!(path)), Db.now_secs!({}))
-		wait_ticks!(daily, until, at, 0)?
+		wait_ticks!(path, daily, until, at, 0)?
 		Output.step_done!(if (daily) "daily allowance" else "waiting for Strava", if (daily) "returned ${at}; next batch started" else "next batch started at ${at}")
 	}
 
-	wait_ticks! : Bool, I64, Str, U64 => Try({}, _)
-	wait_ticks! = |daily, until, at, tick| {
+	wait_ticks! : Str, Bool, I64, Str, U64 => Try({}, _)
+	wait_ticks! = |path, daily, until, at, tick| {
 		left_ms = until * 1000 - Db.now_millis!({})
 		if left_ms <= 0 {
 			Ok({})
 		} else {
+			# half a minute of the wait is a beat of the running sync's claim
+			_ = if (tick % 30 == 0) beat_sync!(path) else {}
 			Output.wait_frame!({ daily, tick, at, left: (left_ms + 999) // 1000 })?
 			Sleep.millis!((left_ms.min(1000)).to_u64_wrap())?
-			wait_ticks!(daily, until, at, tick + 1)
+			wait_ticks!(path, daily, until, at, tick + 1)
 		}
 	}
 
@@ -1335,6 +1427,8 @@ Strava :: [].{
 	# new period the old one's total.
 	save_reads! : Str, Drain.Reads => Try({}, _)
 	save_reads! = |path, r| {
+		# every read is a beat of the running sync's claim
+		beat_sync!(path)
 		row = |key, n| { key, value: I64.to_str(n) }
 		rows = [
 			row("strava_reads_day", r.day),
@@ -1947,3 +2041,7 @@ Strava :: [].{
 			}
 		}
 }
+
+# a claim is taken over only from a sync whose last beat is older than
+# the staleness bound
+expect Strava.stale_before(10_000) == 10_000 - Strava.sync_lock_stale_secs and Strava.sync_lock_stale_secs == 600
