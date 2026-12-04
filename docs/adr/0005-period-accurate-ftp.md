@@ -4,6 +4,15 @@ Status: Accepted
 Date: 2026-08-05
 Note: The athlete explicitly accepted the recompute cost.
 
+## Amendment of 2026-12-04
+
+[ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) narrows the derivation
+this ADR anchors. The window, its anchor, the 0.95 factor and the two-session rule are
+unchanged, but only 20-minute bests that are threshold candidates enter it: a best its own
+session's heart rate judged not hard is left out, so a family trained only easily has no
+derived threshold. The "Not doing" line below, that the derivation does not change, holds
+for this ADR's own decision and no longer describes the derivation.
+
 ## Amendment of 2026-08-08, extended to the derived pace threshold
 
 As accepted, this ADR moved the window anchor for FTP and said nothing about the pace

@@ -1287,7 +1287,7 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(rt.rpe,0) AS REAL) AS rpe,
 				\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss,
-				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model,
+				\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
 				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
 				\\FROM activities a
@@ -1310,10 +1310,10 @@ ReportSessions :: [].{
 				rpe = Sql.f64("rpe")(cols)(stmt)?
 				output_kj = Sql.f64("output_kj")(cols)(stmt)?
 				tss = Sql.f64("tss")(cols)(stmt)?
-				load_model = Sql.str("load_model")(cols)(stmt)?
+				np_source = Sql.str("np_source")(cols)(stmt)?
 				dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
 				dknown = Sql.i64("decoupling_known")(cols)(stmt)?
-				Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, tss, load_model, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
+				Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, tss, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
 			},
 		})?
 		# REFUSES, because `progress` computes a TREND across dates — an unreadable date
@@ -1341,7 +1341,7 @@ ReportSessions :: [].{
 					\\       CAST(COALESCE(rt.rpe,0) AS REAL) AS rpe,
 					\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
 					\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss,
-					\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model,
+					\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
 					\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 					\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
 					\\FROM activities a
@@ -1380,10 +1380,10 @@ ReportSessions :: [].{
 					rpe = Sql.f64("rpe")(cols)(stmt)?
 					output_kj = Sql.f64("output_kj")(cols)(stmt)?
 					tss = Sql.f64("tss")(cols)(stmt)?
-					load_model = Sql.str("load_model")(cols)(stmt)?
+					np_source = Sql.str("np_source")(cols)(stmt)?
 					dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
 					dknown = Sql.i64("decoupling_known")(cols)(stmt)?
-					Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, tss, load_model, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
+					Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, tss, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
 				},
 			})
 		shapes = Sql.query_many!({

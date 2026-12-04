@@ -439,17 +439,24 @@ Analyze :: [].{
 	# A stored best of 0 (a meter that reported nothing for the whole ride) is not a
 	# session with a best, so NULLIF keeps it out of the count as it is out of the
 	# MAX's meaning; the pace twin reads its speeds the same way.
+	# Both arms read only bests that are threshold candidates (ADR 0024,
+	# Metrics.threshold_candidate_sql): a best its own session's heart rate judged not
+	# hard is not counted, so a family ridden only easily has no session with a
+	# best, both arms are NULL, and the power rungs decline as they do for a lone
+	# session. The pace twin applies the same rule to its speeds.
 	derived_ftp_sql : Str
 	derived_ftp_sql =
 		\\COALESCE(
 		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) >= 2 THEN MAX(m2.best_20min_w) * 0.95 END
 		\\          FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
 		\\          WHERE a2.sport_family = a.sport_family
+		\\            AND ${Metrics.threshold_candidate_sql("m2.best_20min_w_hard")}
 		\\            AND a2.start_local <= a.start_local
 		\\            AND a2.start_local >= date(a.start_local, '-60 days')), 0),
 		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) >= 2 THEN MAX(m3.best_20min_w) * 0.95 END
 		\\          FROM activity_metrics m3 JOIN activities a3 ON a3.id = m3.activity_id
 		\\          WHERE a3.sport_family = a.sport_family
+		\\            AND ${Metrics.threshold_candidate_sql("m3.best_20min_w_hard")}
 		\\            AND date(a3.start_local) <= date((SELECT MIN(a4.start_local) FROM activities a4
 		\\                                              WHERE a4.sport_family = a.sport_family), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(a5.start_local) FROM activities a5
@@ -470,6 +477,8 @@ Analyze :: [].{
 	# days, so a lone session later in the sport's history is not scored
 	# against that first period: both arms NULL, the COALESCE lands on 0, and
 	# the pace rung declines.
+	# Only bests that are threshold candidates count, by the rule derived_ftp_sql
+	# states.
 	# The threshold in force when an activity happened (ADR 0005, ADR 0020): the
 	# derivation, raised to a marked test's threshold while that test is in force.
 	# A test is in force for the activities of its population dated on or after it
@@ -497,11 +506,13 @@ Analyze :: [].{
 		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) >= 2 THEN MAX(t2.best_20min_speed) * 0.95 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
+		\\            AND ${Metrics.threshold_candidate_sql("t2.best_20min_speed_hard")}
 		\\            AND b2.start_local <= a.start_local
 		\\            AND b2.start_local >= date(a.start_local, '-60 days')), 0),
 		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) >= 2 THEN MAX(t3.best_20min_speed) * 0.95 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type
+		\\            AND ${Metrics.threshold_candidate_sql("t3.best_20min_speed_hard")}
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
 		\\                                              WHERE b4.sport_type = a.sport_type), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(b5.start_local) FROM activities b5
@@ -774,7 +785,23 @@ Analyze :: [].{
 		zones = if (List.is_empty(hr_pairs)) zero_zones else Metrics.time_in_zones(hr_pairs, row_zb)
 
 		np_stream = Metrics.normalized_power(watts_1s)
-		best20 = Metrics.best_rolling_mean_1s(watts_1s_pairs, 1200)
+		best20_win = Metrics.best_window_1s(watts_1s_pairs, 1200)
+		best20 = best20_win.map_ok(|b| b.mean)
+
+		# whether each 20-minute best was a hard effort by this session's heart rate
+		# over that window, under this sport's zones (Metrics.judge_effort): the
+		# derived thresholds stand only on bests that pass. Stored as 1 / 0, NULL
+		# when there is no best or no HR to judge it by.
+		hr_1s_pairs = Metrics.resample_1s_pairs(hr_pairs, Hold)
+		effort_binding = |win|
+			match win {
+				Ok(w) =>
+					match Metrics.effort_flag(Metrics.judge_effort(hr_1s_pairs, { first_t: w.first_t, last_t: w.last_t }, row_zb)) {
+						Flag(v) => Integer(v)
+						NoFlag => Null
+					}
+				Err(_) => Null
+			}
 
 		# power-duration curve: best mean-max power at each ladder duration (5s..60min minus
 		# the 20-min point, which best_20min_w already carries). Stored per activity; the
@@ -841,7 +868,8 @@ Analyze :: [].{
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
 		ngp_speed = Metrics.normalized_power(gas_speeds)
 		brk = Metrics.pace_break_s(row.sport)
-		best20_speed = Metrics.best_rolling_mean_moving_within(gas_1s_pairs, 1200, brk)
+		best20_speed_win = Metrics.best_window_moving_within(gas_1s_pairs, 1200, brk)
+		best20_speed = best20_speed_win.map_ok(|b| b.mean)
 		# the 300 s and 600 s rungs of the same grade-adjusted ladder. Same source
 		# stream as best20_speed, so a hilly rep is comparable with a flat one; together
 		# the three points are what critical speed fits S(t) = D'/t + CS against.
@@ -979,7 +1007,6 @@ Analyze :: [].{
 		# connection: a failure leaves the activity's previous segments and metrics
 		# row untouched for the next analyze to redo, and a full rescore pays one
 		# connection and one commit per activity rather than one per statement.
-		hr_1s_pairs = Metrics.resample_1s_pairs(hr_pairs, Hold)
 		detected =
 			if !(List.is_empty(watts_1s_pairs)) {
 				Detected("power", Metrics.detect_segments(watts_1s_pairs, Metrics.detect_power_params))
@@ -999,8 +1026,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_w_hard, best_20min_speed_hard, np_source)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20hard, :b20shard, :npsrc)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1069,6 +1096,9 @@ Analyze :: [].{
 						{ name: ":ds60b", value: after_moving_speed(3600, 1200) },
 						{ name: ":ds90a", value: after_moving_speed(5400, 300) },
 						{ name: ":ds90b", value: after_moving_speed(5400, 1200) },
+						{ name: ":b20hard", value: effort_binding(best20_win) },
+						{ name: ":b20shard", value: effort_binding(best20_speed_win) },
+						{ name: ":npsrc", value: if (Str.is_empty(ladder.np_source)) Null else String(ladder.np_source) },
 						# store the threshold the row was scored against — the pace twin of ftp_used,
 						# so a later threshold change invalidates via the recompute WHERE
 						{ name: ":thru", value: Real(threshold_speed) },
@@ -1371,5 +1401,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 40
+	metrics_rev = 41
 }
