@@ -126,7 +126,7 @@ ReportReview :: [].{
 				\\       CASE WHEN EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 1 ELSE 0 END AS has_sets,
 				\\       CASE WHEN EXISTS (SELECT 1 FROM ratings r WHERE r.activity_id = a.id) THEN 1 ELSE 0 END AS rated,
 				\\       CASE WHEN ${Plan.unclaimed_sql} THEN 1 ELSE 0 END AS unclaimed,
-				\\       COALESCE(ai.polarized, 0) AS pol, COALESCE(ai.easy_s, 0) AS es, COALESCE(ai.moderate_s, 0) AS ms, COALESCE(ai.hard_s, 0) AS hs
+				\\       COALESCE(ai.polarized, 0) AS pol, COALESCE(ai.easy_s, 0) AS es, COALESCE(ai.moderate_s, 0) AS ms, COALESCE(ai.hard_s, 0) AS hs, COALESCE(ai.hard_session, 0) AS hsess
 				\\FROM activities a
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -150,7 +150,8 @@ ReportReview :: [].{
 				es = Sql.i64("es")(cols)(stmt)?
 				ms = Sql.i64("ms")(cols)(stmt)?
 				hs = Sql.i64("hs")(cols)(stmt)?
-				Ok({ aid, adate, sport, fam, aname, mt, tss, lm, has_sets, rated, unclaimed, pol, es, ms, hs })
+				hsess = Sql.i64("hsess")(cols)(stmt)?
+				Ok({ aid, adate, sport, fam, aname, mt, tss, lm, has_sets, rated, unclaimed, pol, es, ms, hs, hsess })
 			},
 		})?
 		unplanned = List.map(
@@ -188,7 +189,7 @@ ReportReview :: [].{
 		total = easy + moderate + hard
 		polarization_known : Bool
 		polarization_known = total > 0
-		hard_day_strs = List.fold(acts, [], |acc, a| if (a.hs >= 300 and !(List.contains(acc, a.adate))) List.append(acc, a.adate) else acc)
+		hard_day_strs = List.fold(acts, [], |acc, a| if (a.hsess == 1 and !(List.contains(acc, a.adate))) List.append(acc, a.adate) else acc)
 		spacing = Metrics.median_gap_days(List.keep_oks(hard_day_strs, |d| Metrics.date_str_to_days(d)))
 		spacing_known : Bool
 		spacing_known = match spacing {

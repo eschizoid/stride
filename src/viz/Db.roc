@@ -967,16 +967,19 @@ Db :: [].{
 
 	# twelve Monday weeks of zone seconds and intensity classes, oldest first,
 	# off the activity_intensity view - the shared per-activity intensity
-	# classification (pi_* split when present, HR zones otherwise) - with the
-	# week anchor from week_bounds and empty weeks materialized as zero rows.
-	# Zone seconds cover every activity; easy/moderate/hard cover only the
-	# activities the view marks `polarized`, the population every share reads.
+	# classification (heart-rate zones first, the power or pace split for a
+	# session whose heart rate cannot carry it) - with the week anchor from
+	# week_bounds and empty weeks materialized as zero rows. Zone seconds
+	# cover every activity; easy/moderate/hard cover only the activities the
+	# view marks `polarized`, the population every share reads. `sessions`
+	# counts the polarized sessions holding any easy, moderate or hard time,
+	# and `easy_sessions` those of them the view does not call a hard session.
 	# `days` is how many of the week's seven days the series covers, through
 	# series_clock's today: 7 for every finished week, fewer for the current one.
-	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64 }
+	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64 }
 	load_zone_weeks! : Sqlite.Db => List(ZoneWeek)
 	load_zone_weeks! = |db|
-		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, SUM(z1_s) AS z1, SUM(z2_s) AS z2, SUM(z3_s) AS z3, SUM(z4_s) AS z4, SUM(z5_s) AS z5, SUM(CASE WHEN polarized = 1 THEN easy_s ELSE 0 END) AS easy, SUM(CASE WHEN polarized = 1 THEN moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN polarized = 1 THEN hard_s ELSE 0 END) AS hard FROM activity_intensity WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(a.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(a.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(a.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(a.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(a.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(a.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(a.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(a.hard, 0) AS INTEGER) AS hard FROM mondays m LEFT JOIN agg a ON a.awk = m.wk ORDER BY m.wk ASC", []) {
+		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, SUM(z1_s) AS z1, SUM(z2_s) AS z2, SUM(z3_s) AS z3, SUM(z4_s) AS z4, SUM(z5_s) AS z5, SUM(CASE WHEN polarized = 1 THEN easy_s ELSE 0 END) AS easy, SUM(CASE WHEN polarized = 1 THEN moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN polarized = 1 THEN hard_s ELSE 0 END) AS hard, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 AND hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess FROM activity_intensity WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(a.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(a.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(a.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(a.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(a.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(a.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(a.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(a.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(a.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(a.easy_sess, 0) AS INTEGER) AS easy_sess FROM mondays m LEFT JOIN agg a ON a.awk = m.wk ORDER BY m.wk ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -992,9 +995,33 @@ Db :: [].{
 						ez = r.i64("easy") ? |_| "bad"
 						mo = r.i64("moderate") ? |_| "bad"
 						hd = r.i64("hard") ? |_| "bad"
-						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd })
+						se = r.i64("sess") ? |_| "bad"
+						es = r.i64("easy_sess") ? |_| "bad"
+						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd, sessions: se, easy_sessions: es })
 					},
 				)
+		}
+
+	# the heart-rate zones the split was classified by, off the hr_zone_config
+	# view, the one definition of whether zones are set: Set with the global
+	# Z2 and Z3 ceilings, the bounds of the three classes, and the sports a
+	# per-sport key names; NotSet when the four global ceilings are not all
+	# there; Unread when the view cannot be read, which claims neither
+	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str) }), NotSet, Unread]
+	load_hr_zones! : Sqlite.Db => HrZones
+	load_hr_zones! = |db|
+		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
+			Err(_) => Unread
+			Ok(rows) =>
+				match List.first(rows) {
+					Err(_) => Unread
+					Ok(r) =>
+						match (r.i64("zs"), r.f64("z2"), r.f64("z3"), r.str("ov")) {
+							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))) })
+							(Ok(_), Ok(_), Ok(_), Ok(_)) => NotSet
+							_ => Unread
+						}
+				}
 		}
 
 	# twelve Monday weeks off the weekly_ramp view - the ONE definition of

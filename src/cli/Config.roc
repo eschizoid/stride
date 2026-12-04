@@ -194,14 +194,24 @@ Config :: [].{
 		}
 
 	# the GLOB's `_?*`: an underscore followed by at least one byte. A bare trailing `_`
-	# (`hr_z1_max_`) is not a sport and no builder emits it.
+	# (`hr_z1_max_`) is not a sport and no builder emits it. The sport is lowercase:
+	# `Metrics.hr_zone_key` lowercases the sport it reads for, so a key spelled
+	# `hr_z2_max_Ride` is read by nothing.
 	zone_suffix : List(U8) -> Bool
 	zone_suffix = |b|
 		match b {
 			[] => True
-			[95, _, ..] => True
+			[95, _, ..] => List.all(b, |c| c < 65 or c > 90)
 			_ => False
 		}
+
+	# the refusal's pointer for a zone key spelled with capitals: the lowercase
+	# key analyze reads, or "" when lowercasing would not make it a zone key
+	zone_key_hint : Str -> Str
+	zone_key_hint = |k| {
+		lower = Str.with_ascii_lowercased(k)
+		if (lower != k and is_zone_key(lower)) "Zone keys name the sport in lowercase: `${lower}`. " else ""
+	}
 
 	# Keys the engine DERIVES and never reads from config. Accepting one would be worse
 	# than refusing it: `config set ftp_ride 250` would succeed, print a confirmation,
@@ -750,6 +760,14 @@ expect Config.known_key("hr_z4_max") == True
 expect Config.known_key("hr_z2_max_ride") == True
 expect Config.known_key("hr_z3_max_soccer") == True
 expect Config.known_key("hr_z1_max_standuppaddling") == True
+# a per-sport zone key spelled with capitals is read by nothing, since
+# `Metrics.hr_zone_key` lowercases the sport, so it is not a key and its
+# refusal names the lowercase key analyze reads
+expect Config.known_key("hr_z2_max_Ride") == False
+expect Config.known_key("hr_z3_max_rowinG") == False
+expect Config.zone_key_hint("hr_z2_max_Ride") == "Zone keys name the sport in lowercase: `hr_z2_max_ride`. "
+expect Config.zone_key_hint("hr_z2_max_ride") == ""
+expect Config.zone_key_hint("Timezone") == ""
 
 # EVERY digit outside 1..4, not just the two bracketing the range: widening the
 # bound by ONE (`d <= 53`) made `config set hr_z5_max 200` write a row nothing

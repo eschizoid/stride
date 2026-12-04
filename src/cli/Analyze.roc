@@ -887,11 +887,13 @@ Analyze :: [].{
 				Err(_) => Err(Missing)
 			}
 
-		# intensity split, judged against the sport's own threshold. Stored into pi_* so the
-		# weekly polarization and the activities "hard" column read a real split for every scored
-		# sport. Power sports use FTP; pace sports (no power, but a threshold speed) use the pace
-		# split on the same 1 Hz graded-speed stream — so runs/swims get a hard/easy breakdown too,
-		# not just an HR fallback. The FROZEN per-sport FTP/threshold keep it order-independent.
+		# intensity split, judged against the sport's own threshold, stored into pi_*.
+		# The activity_intensity view reads it for a session whose heart rate cannot
+		# carry the split (no zones set, no HR stream, or one covering under half the
+		# session), so such a session still counts toward the weekly polarization and
+		# the "hard" column. Power sports use FTP; pace sports (no power, but a
+		# threshold speed) use the pace split on the same 1 Hz graded-speed stream.
+		# The FROZEN per-sport FTP/threshold keep it order-independent.
 		# ADR 0005: the FTP in force when this activity happened, carried on the row by the
 		# SELECT, not looked up from a single current-FTP map.
 		pi_ftp = row.pftp
