@@ -1,0 +1,117 @@
+# 0024. a derived threshold stands on a hard effort
+
+Accepted 2026-12-04 (#804). Amends ADR 0002 (derived FTP), ADR 0005 (the threshold in
+force when an activity happened) and ADR 0020 (threshold tests): it adds a condition
+under which the derivation yields a threshold at all. The 0.95 factor, the 60-day
+window, its anchor, the populations, the two-session rule and the MAX over every best
+are unchanged.
+
+## Context
+
+A derived threshold is the best 20-minute power of a sport family, or the best
+20-minute grade-adjusted speed of a sport type, over the 60 days before an activity,
+× 0.95. The formula assumes the window holds a threshold-level effort. For an athlete
+who does a sport only easily, it does not: the 20-minute best is their Z2 output and
+the threshold lands just above Z2. The easy/moderate/hard split (hard at 0.91 ×
+threshold) then classes easy sessions as hard, and every intensity factor, TSS, CTL,
+ATL and form figure built on that threshold is overstated. More easy sessions cannot
+correct it, because each one re-derives the same low threshold. The power and speed
+streams cannot tell an easy best from a hard one; the heart rate the session recorded
+over the same window can.
+
+## Decision
+
+1. **Each session's best 20-minute window is judged by its heart rate.** When analyze
+   scores a session, it reads the session's valid HR, resampled to one sample per
+   second, over one window: the power best's when the session has a power best, else
+   the speed best's. Both derivations read that one judgement, so a session cannot be
+   hard for one signal and easy for the other. It stores `best_20min_z4_s`: the
+   seconds of that window whose HR sits above the sport's Z3 ceiling, Z4 or Z5 by
+   `zone_of`'s boundaries (HR exactly at the ceiling is Z3), under the sport's own
+   zones (`hr_z<n>_max_<sport>`, the global set where absent). The column is NULL,
+   unjudged, when HR covers less than half of the window or there is no best. A
+   session is **hard** at `Metrics.effort_hard_s` (300) seconds or more.
+
+2. **A window derives a threshold only when it holds evidence.** Evidence is at least
+   one hard session among the window's sessions that carry a best on the derivation's
+   signal, or no judged session among them at all. `Metrics.threshold_evidence_sql`
+   states it once, and every derivation applies it: both arms of the power and the pace
+   derivation in `Analyze.roc`, `Db.derive_sport_ftp!`,
+   `Db.derive_family_threshold_speed!` and `summary`'s estimate.
+
+3. **With evidence, the threshold is the MAX over every best, as before.** Hard, not
+   hard and unjudged bests all count. A best ridden at more power and a lower heart
+   rate than a hard one is evidence of a higher threshold, never of a lower one, so the
+   gate can remove a derived threshold and cannot lower one: wherever evidence exists
+   the threshold is exactly the one the derivation gave without the gate.
+
+4. **Without evidence the derived threshold is unknown.** `ftp_used` and
+   `threshold_pace_used` are then 0, the value every reader already discriminates on
+   (ADR 0009). The stored power and pace splits are all zero, so the
+   `activity_intensity` view reads the split from HR zones, and the load ladder falls
+   past the power and pace rungs to HR, session-RPE or relative effort, as it does for
+   any session without a usable threshold.
+
+   The cold-start arm keeps ADR 0005's contract and no more. A session inside a
+   family's first 60 days whose own trailing window holds fewer than two bests is
+   carried back to the threshold of those first 60 days, bests ridden after it
+   included, when that window holds evidence: unknown early fitness is approximated
+   by the earliest fitness measured. A session whose trailing window holds two bests
+   and no evidence is unknown, and the cold-start arm does not fill it, because a
+   hard best ridden after that session is not evidence of the athlete's state when it
+   happened.
+
+5. **A window with no HR in it derives as it always did.** An athlete who never wears a
+   strap keeps power and pace scoring. One judged session in the window makes heart
+   rate the judge of the whole window, so an unjudged best raises a threshold only
+   beside a hard one. A strapless session in a window that has no evidence has no HR of
+   its own either, so it falls to session-RPE, then relative effort, then `none`.
+
+6. **The line is five minutes above the Z3 ceiling.** Heart rate trails work by a
+   minute or more. Over an interval-shaped best, HR reaches Z4 late in every rep and
+   falls between them, so a genuinely hard window can hold a mean in Z3 while its
+   seconds above the line accumulate rep by rep. Steady easy or moderate work does not
+   take HR above the Z3 ceiling at all. Five minutes is more than one surge holds HR up
+   for, so a sprint inside an easy session does not qualify it. A tempo session whose
+   HR stays in Z3 is not threshold evidence. Because one hard session suffices, a
+   window's evidence is far less sensitive to the line than any single session's
+   judgement.
+
+7. **A marked test is not judged.** A test (ADR 0020) is the athlete's statement that
+   the session was all-out, and it is raised over the derivation as before. No
+   configuration key sets a threshold: `ftp_*` keys are refused (ADR 0002's 2026-08-06
+   amendment) and no `threshold_pace_*` key is read.
+
+8. **Normalized power keeps its provenance when the load does not.** The EF lens of
+   `progress` compares NP per heartbeat and needs no threshold, but it decided whether
+   `np_w` is normalized power from the load model, which names the rung that scored the
+   load. The ladder also reports the power rung its NP came from, stored as
+   `np_source`, and the lens reads that, so a power session scored by HR keeps its EF
+   trend.
+
+## Consequences
+
+- `metrics_rev` is bumped and the schema gains `best_20min_z4_s` and `np_source`
+  (v58), so every row rescores once.
+- Every session in history is judged against the zones configured today, one set per
+  sport. A zone edit rescores the sport's rows through the zone signature they carry,
+  which re-judges them, so the derived thresholds follow the zones, and they follow
+  today's zones even for sessions from years when the athlete's zones were different.
+- Families trained only easily lose their derived threshold and score by HR. Their
+  hard time moves to their HR Z4+Z5 time, and CTL, ATL and form move with the lower
+  load. No activity's derived threshold is lower than before.
+- A strapless session in a window without evidence can land on `none`, a load of 0
+  discriminated by its `load_model`, when it carries neither a rating nor Strava's
+  relative effort.
+- `Metrics.effort_hard_s` is not part of any row's provenance, so changing it needs a
+  `metrics_rev` bump; the stored seconds let a query measure a proposed line first.
+
+## Not doing
+
+- Estimating a threshold from easy sessions, such as an HR-to-power regression. A
+  family without evidence has no threshold to report, and its load is honest on the HR
+  rung.
+- Judging a best by its power alone, for example against the family's last threshold.
+  That is the circular derivation this ADR breaks.
+- Judging old sessions against the zones in force when they happened. Zones carry no
+  history in the engine.

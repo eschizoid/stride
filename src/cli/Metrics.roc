@@ -102,22 +102,45 @@ Metrics :: [].{
 	# Here a window only counts when its real elapsed time matches its sample count, i.e.
 	# t[i + w - 1] - t[i] == w - 1. Windows spanning a pause are skipped, not averaged.
 	best_rolling_mean_1s : List({ t : I64, v : F64 }), U64 -> Try(F64, [TooShort])
-	best_rolling_mean_1s = |pairs, window| {
-		n = List.len(pairs)
+	best_rolling_mean_1s = |pairs, window|
+		match best_window_1s(pairs, window) {
+			Ok(b) => Ok(b.mean)
+			Err(e) => Err(e)
+		}
+
+	# The best window itself: its mean, and the wall times of its first and last
+	# sample, so what else the session recorded over those seconds can be read
+	# (the heart rate a threshold candidate is judged by). On a tie the earliest
+	# window wins.
+	BestWindow : { mean : F64, first_t : I64, last_t : I64 }
+
+	best_window_1s : List({ t : I64, v : F64 }), U64 -> Try(BestWindow, [TooShort])
+	best_window_1s = |pairs, window|
+		match best_index(pairs, window) {
+			Ok(b) => Ok({ mean: b.mean, first_t: time_at(pairs, b.i), last_t: time_at(pairs, b.i + window - 1) })
+			Err(e) => Err(e)
+		}
+
+	# The best contiguous window's mean and the index of its first sample. An
+	# index rather than a time, so a window found on a re-indexed axis can be
+	# placed on the series it was built from.
+	best_index : List({ t : I64, v : F64 }), U64 -> Try({ mean : F64, i : U64 }, [TooShort])
+	best_index = |axis, window| {
+		n = List.len(axis)
 		if n < window or window == 0 {
 			Err(TooShort)
 		} else {
-			vals = List.map(pairs, |p| p.v)
+			vals = List.map(axis, |p| p.v)
 			prefix = List.fold(vals, [0.0.F64], |acc, w| List.append(acc, last_or_zero(acc) + w))
 			best = Iter.fold(
 				(0.U64..<(n - window + 1)).iter(),
 				Err(NoWindow),
 				|acc, i|
-					if contiguous(pairs, i, window) {
+					if contiguous(axis, i, window) {
 						window_mean = (get_or_zero(prefix, i + window) - get_or_zero(prefix, i)) / window.to_f64()
 						match acc {
-							Err(_) => Ok(window_mean)
-							Ok(b) => Ok(b.max(window_mean))
+							Err(_) => Ok({ mean: window_mean, i })
+							Ok(b) => if (window_mean > b.mean) Ok({ mean: window_mean, i }) else acc
 						}
 					} else {
 						acc
@@ -160,7 +183,16 @@ Metrics :: [].{
 	best_rolling_mean_moving = |pairs, window| best_rolling_mean_moving_within(pairs, window, max_sample_gap_s)
 
 	best_rolling_mean_moving_within : List({ t : I64, v : F64 }), U64, I64 -> Try(F64, [TooShort])
-	best_rolling_mean_moving_within = |pairs, window, break_s| {
+	best_rolling_mean_moving_within = |pairs, window, break_s|
+		match best_window_moving_within(pairs, window, break_s) {
+			Ok(b) => Ok(b.mean)
+			Err(e) => Err(e)
+		}
+
+	# the best moving-time window, reporting the WALL times of its first and last
+	# sample: a stitched stall makes that wall span longer than the window
+	best_window_moving_within : List({ t : I64, v : F64 }), U64, I64 -> Try(BestWindow, [TooShort])
+	best_window_moving_within = |pairs, window, break_s| {
 		reindexed =
 			List.fold(
 				pairs,
@@ -172,7 +204,10 @@ Metrics :: [].{
 					{ out: List.append(acc.out, { t: tn, v: p.v }), prev_wall: p.t, prev_new: tn, started: True }
 				},
 			).out
-		best_rolling_mean_1s(reindexed, window)
+		match best_index(reindexed, window) {
+			Ok(b) => Ok({ mean: b.mean, first_t: time_at(pairs, b.i), last_t: time_at(pairs, b.i + window - 1) })
+			Err(e) => Err(e)
+		}
 	}
 
 	expect {
@@ -348,6 +383,10 @@ Metrics :: [].{
 				}
 			)
 	}
+
+	# the time of the sample at index i, 0 past the end
+	time_at : List({ t : I64, v : F64 }), U64 -> I64
+	time_at = |pairs, i| List.get(pairs, i).map_ok(|p| p.t).ok_or(0.I64)
 
 	# does the window starting at i cover `window` consecutive real seconds?
 	contiguous = |pairs, i, window| {
@@ -725,10 +764,13 @@ Metrics :: [].{
 			# rungs (pace/HR/RPE/RE), so all three power candidates are skipped.
 			device_watts : Bool,
 		}
+		# np_source names the power rung `np` came from ("" when there is none),
+		# whichever rung scored the load: a session without a usable threshold
+		# still carries a measured normalized power.
 		# power_if is the intensity the POWER rung actually scored with — absent
 		# whenever any other rung won, so a ratio the plausibility bound refused
 		# can never be published as a stored measurement beside an honest tss.
-		-> { tss : F64, np : Try(F64, [NoPower]), model : Str, power_if : Try(F64, [NoPowerIf]) }
+		-> { tss : F64, np : Try(F64, [NoPower]), np_source : Str, model : Str, power_if : Try(F64, [NoPowerIf]) }
 	tss_ladder = |input| {
 		power_rung =
 			if (!input.device_watts)
@@ -835,7 +877,16 @@ Metrics :: [].{
 						{ t: pace_or_fallback.t, m: pace_or_fallback.m, pif: Err(NoPowerIf) }
 				Err(_) => { t: pace_or_fallback.t, m: pace_or_fallback.m, pif: Err(NoPowerIf) }
 			}
-		{ tss: scored.t, np: Try.map_ok(power_rung, |p| p.w), model: scored.m, power_if: scored.pif }
+		{
+			tss: scored.t,
+			np: Try.map_ok(power_rung, |p| p.w),
+			np_source: match power_rung {
+				Ok(p) => p.m
+				Err(_) => ""
+			},
+			model: scored.m,
+			power_if: scored.pif,
+		}
 	}
 
 	all_seconds_in_zone : I64, U8 -> ZoneSeconds
@@ -1394,6 +1445,173 @@ Metrics :: [].{
 	ftp_from_best_20min : F64 -> F64
 	ftp_from_best_20min = |best_20min| best_20min * 0.95
 
+	# ── whether a window of sessions holds threshold evidence ───────────
+	# A derived threshold is 0.95 x the highest 20-minute best in its window, and
+	# the formula assumes that window holds a threshold-level effort. For an athlete
+	# who does a sport only easily it does not: the highest best is their Z2 output,
+	# and a threshold derived from it classes easy sessions as hard and scales every
+	# intensity factor up. So each session's best 20-minute window is judged by the
+	# heart rate the session recorded over it, under the sport's own zones, and a
+	# threshold is derived only from a window of sessions that holds the evidence:
+	#
+	#   a session's effort  the seconds of its best window whose in-band HR sits
+	#                       above the Z3 ceiling, in Z4 or Z5 by zone_of's
+	#                       boundaries; unjudged when HR covers less than half
+	#                       of the window. One window per session: the power
+	#                       best's when the session has one, else the speed
+	#                       best's, so both derivations read one judgement.
+	#   hard                at least effort_hard_s of those seconds.
+	#   evidence            at least one session in the window that carries a
+	#                       best on the derivation's signal is hard, or none of
+	#                       them is judged at all.
+	#
+	# With evidence the threshold is the MAX over every best in the window, hard,
+	# not hard and unjudged alike: more power at a lower heart rate is evidence of
+	# a higher threshold, never of a lower one, so the gate can remove a threshold
+	# and cannot lower one. Without evidence the threshold is unknown. A window with
+	# no HR in it at all keeps the derivation unjudged, so an athlete who never
+	# wears a strap still scores by power; one judged session in the window makes
+	# heart rate the judge of all of it.
+	#
+	# Seconds above the line rather than a mean, because heart rate trails work by
+	# a minute or more: over an interval-shaped best, HR reaches Z4 late in every
+	# rep and falls between them, so the mean of a genuinely hard window can sit in
+	# Z3 or lower while its time above the line accumulates rep by rep. Steady easy
+	# or moderate work does not take HR above the Z3 ceiling at all. Five minutes,
+	# a quarter of the window, is more than one surge holds HR up for, so a single
+	# sprint inside an easy session does not qualify it. The lag only ever removes
+	# seconds from the count, so it can make a hard window read as not hard, never
+	# the reverse, and only one hard session in a window is needed.
+	#
+	# `hr_1s` is the session's valid-HR stream resampled to one sample per second
+	# (Hold), so a count of samples is a count of covered seconds.
+	effort_hard_s : U64
+	effort_hard_s = 300
+
+	effort_seconds : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, ZoneBounds -> [Seconds(U64), Unjudged]
+	effort_seconds = |hr_1s, window, zb| {
+		span = window.last_t - window.first_t + 1
+		inside = List.keep_if(hr_1s, |p| p.t >= window.first_t and p.t <= window.last_t)
+		if span <= 0 or (List.len(inside)).to_i64_wrap() * 2 < span {
+			Unjudged
+		} else {
+			Seconds(List.len(List.keep_if(inside, |p| zone_of(p.v, zb) >= 4)))
+		}
+	}
+
+	judge_effort : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, ZoneBounds -> [Hard, NotHard, Unjudged]
+	judge_effort = |hr_1s, window, zb|
+		match effort_seconds(hr_1s, window, zb) {
+			Seconds(s) => if (s >= effort_hard_s) Hard else NotHard
+			Unjudged => Unjudged
+		}
+
+	# The SQL condition, inside an aggregate over a window of sessions, under which
+	# that window holds threshold evidence: `best` names the derivation's best column
+	# and `effort` the stored seconds of Z4+ HR (NULL when unjudged). Only sessions
+	# that carry a best on the derivation's signal speak for it.
+	threshold_evidence_sql : Str, Str -> Str
+	threshold_evidence_sql = |best, effort|
+		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0)"
+
+	# zones for the expects below
+	expect_zb : ZoneBounds
+	expect_zb = { z1_max: 120.0, z2_max: 145.0, z3_max: 158.0, z4_max: 168.0 }
+
+	# a 20-minute window of 1 Hz HR whose value is f(second)
+	hr_window : (I64 -> F64) -> List({ t : I64, v : F64 })
+	hr_window = |f| List.map(int_range(0, 1200), |t| { t, v: f(t) })
+
+	expect {
+		# a window held in Z4 is hard; the same window held in Z2 is not
+		w = { first_t: 0, last_t: 1199 }
+		judge_effort(hr_window(|_| 165.0), w, expect_zb) == Hard
+			and judge_effort(hr_window(|_| 135.0), w, expect_zb) == NotHard
+	}
+
+	expect {
+		# the boundaries: exactly effort_hard_s seconds above the Z3 ceiling is hard,
+		# one fewer is not; and HR exactly AT the ceiling is Z3, so it counts for nothing
+		w = { first_t: 0, last_t: 1199 }
+		at_line = hr_window(|t| if (t < 300) 158.0 else 140.0)
+		enough = hr_window(|t| if (t < 300) 159.0 else 140.0)
+		short = hr_window(|t| if (t < 299) 159.0 else 140.0)
+		judge_effort(at_line, w, expect_zb) == NotHard
+			and judge_effort(enough, w, expect_zb) == Hard
+			and judge_effort(short, w, expect_zb) == NotHard
+	}
+
+	expect {
+		# intervals: HR climbs through every 3-minute rep and reaches Z4 only in its
+		# last 100 s, then drops in the recovery. The window's MEAN sits in Z3, and
+		# its four reps still hold 400 s above the line
+		w = { first_t: 0, last_t: 1199 }
+		reps = hr_window(|t| if (t % 300 >= 80 and t % 300 < 180) 162.0 else 150.0)
+		mean_hr = List.fold(reps, 0.0, |acc, p| acc + p.v) / 1200.0
+		mean_hr <= 158.0 and effort_seconds(reps, w, expect_zb) == Seconds(400) and judge_effort(reps, w, expect_zb) == Hard
+	}
+
+	expect {
+		# one two-minute surge inside an easy window is not a hard window
+		w = { first_t: 0, last_t: 1199 }
+		surge = hr_window(|t| if (t >= 600 and t < 720) 170.0 else 135.0)
+		judge_effort(surge, w, expect_zb) == NotHard
+	}
+
+	expect {
+		# the window is read where it sits in the session: hard HR before it does
+		# not qualify an easy window, and the hard stretch itself does qualify
+		hr = List.map(int_range(0, 3000), |t| { t, v: if (t < 1500) 170.0 else 130.0 })
+		judge_effort(hr, { first_t: 1600, last_t: 2799 }, expect_zb) == NotHard
+			and judge_effort(hr, { first_t: 0, last_t: 1199 }, expect_zb) == Hard
+	}
+
+	expect {
+		# coverage: HR over less than half the window's seconds cannot judge it,
+		# HR over half of them can, and no HR at all is unjudged too
+		w = { first_t: 0, last_t: 1199 }
+		thin = List.map(int_range(0, 599), |t| { t, v: 170.0 })
+		half = List.map(int_range(0, 600), |t| { t, v: 170.0 })
+		judge_effort(thin, w, expect_zb) == Unjudged
+			and judge_effort(half, w, expect_zb) == Hard
+			and judge_effort([], w, expect_zb) == Unjudged
+	}
+
+	expect {
+		# the sport's own zones decide: the same 150 bpm is Z3 under the global set
+		# and Z4 under a rowing set whose Z3 ceiling is 145
+		rowing = { z1_max: 115.0, z2_max: 135.0, z3_max: 145.0, z4_max: 160.0 }
+		hr = hr_window(|_| 150.0)
+		w = { first_t: 0, last_t: 1199 }
+		judge_effort(hr, w, expect_zb) == NotHard and judge_effort(hr, w, rowing) == Hard
+	}
+
+	expect {
+		# the best window reports where it sits: the fast stretch, not the first
+		# window, and of two equal windows the earlier
+		pairs = List.map(int_range(0, 30), |t| { t, v: if (t >= 10 and t < 20) 5.0 else 2.0 })
+		match best_window_1s(pairs, 5) {
+			Ok(b) => b.first_t == 10 and b.last_t == 14 and (b.mean - 5.0).abs() < 0.001
+			Err(_) => Bool.False
+		}
+	}
+
+	expect {
+		# on the moving axis a stall shorter than the break is stitched, so the
+		# best window spans more WALL seconds than its length, and it reports them:
+		# five fast seconds at 10, 11, 12, 16 and 17
+		fast = |t| t >= 10 and t <= 17
+		pairs = List.map(List.keep_if(int_range(0, 26), |t| t < 13 or t > 15), |t| { t, v: if (fast(t)) 5.0 else 2.0 })
+		match best_window_moving_within(pairs, 5, 30) {
+			Ok(b) => b.first_t == 10 and b.last_t == 17 and (b.mean - 5.0).abs() < 0.001
+			Err(_) => Bool.False
+		}
+	}
+
+	# [lo, hi) as whole seconds, for the expects above
+	int_range : I64, I64 -> List(I64)
+	int_range = |lo, hi| if (hi <= lo) [] else Iter.fold((0.U64..<(hi - lo).to_u64_wrap()).iter(), [], |acc, i| List.append(acc, lo + i.to_i64_wrap()))
+
 	# ── threshold tests ─────────────────────────────────────────────────
 	# A session the athlete marks as a test was ridden, run or swum all-out on
 	# purpose, so the threshold it yields outranks the rolling derivation, which
@@ -1847,7 +2065,7 @@ Metrics :: [].{
 	# `id` is carried for ONE reason: so `progress` can name the row when it refuses an
 	# unreadable date. It lives on the row rather than in a second guard query
 	# because the guard's domain has to BE the consumer's domain, not merely match it.
-	ProgressRow : { name : Str, date : Str, sport : Str, distance_m : F64, moving_time : I64, np_w : F64, avg_hr : F64, avg_hr_scored : F64, rpe : F64, output_kj : F64, tss : F64, load_model : Str, decoupling_pct : F64, decoupling_known : Bool, id : I64 }
+	ProgressRow : { name : Str, date : Str, sport : Str, distance_m : F64, moving_time : I64, np_w : F64, avg_hr : F64, avg_hr_scored : F64, rpe : F64, output_kj : F64, tss : F64, np_source : Str, decoupling_pct : F64, decoupling_known : Bool, id : I64 }
 
 	# split rows (already sorted by name) into per-workout runs
 	group_progress : List(ProgressRow) -> List({ name : Str, rows : List(ProgressRow) })
@@ -1949,12 +2167,15 @@ Metrics :: [].{
 	sql_names : List(Str) -> Str
 	sql_names = |names| Str.join_with(List.map(names, |n| "'${n}'"), ",")
 
-	# Which load models put a NORMALIZED power number in the np_w column. Our own
-	# power_stream NP and Strava's weighted_avg_watts are the same quantity computed the
-	# same way, so they are comparable. Plain avg_watts is NOT — it is a different metric
-	# wearing the same column, and trending it against NP invents an improvement.
+	# Which power rungs put a NORMALIZED power number in the np_w column, by the
+	# rung's name as tss_ladder reports it in `np_source`. Our own power_stream NP and
+	# Strava's weighted_avg_watts are the same quantity computed the same way, so they
+	# are comparable. Plain avg_watts is NOT — it is a different metric wearing the
+	# same column, and trending it against NP invents an improvement. The source of
+	# the power number, not the rung that scored the load: a session whose family has
+	# no threshold scores its load by heart rate and still carries a measured NP.
 	np_like : Str -> Bool
-	np_like = |load_model| load_model == "power_stream" or load_model == "weighted_watts"
+	np_like = |np_source| np_source == "power_stream" or np_source == "weighted_watts"
 
 	lens_score : Lens, ProgressRow -> Try(F64, [Unscorable])
 	lens_score = |lens, r|
@@ -1972,7 +2193,7 @@ Metrics :: [].{
 			# stream exists, since a stored average can be plausible and still wrong (computed
 			# through dropout). SCORING only — `avg_hr` stays what the tables and JSON print.
 			Ef =>
-				if r.np_w > 0.0 and valid_hr(r.avg_hr_scored) and np_like(r.load_model) {
+				if r.np_w > 0.0 and valid_hr(r.avg_hr_scored) and np_like(r.np_source) {
 					Ok(r.np_w / r.avg_hr_scored)
 				} else {
 					Err(Unscorable)
@@ -4048,7 +4269,7 @@ Metrics :: [].{
 
 # lens selection: power ride -> Ef, run with pace+HR -> SpeedHr, rated strength -> Rpe
 expect {
-	row = |sport, np, dist, mt, rpe| { name: "X", date: "2025-01-01", sport, distance_m: dist, moving_time: mt, np_w: np, avg_hr: 150.0, avg_hr_scored: 150.0, rpe, output_kj: 0.0, tss: 0.0, load_model: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	row = |sport, np, dist, mt, rpe| { name: "X", date: "2025-01-01", sport, distance_m: dist, moving_time: mt, np_w: np, avg_hr: 150.0, avg_hr_scored: 150.0, rpe, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	Metrics.progress_lens([row("Ride", 200.0, 0.0, 3600, 0.0)]) == Ef
 		and Metrics.progress_lens([row("Run", 0.0, 10000.0, 3000, 0.0)]) == SpeedHr
 		and Metrics.progress_lens([row("WeightTraining", 0.0, 0.0, 2700, 7.0)]) == Rpe
@@ -4060,7 +4281,7 @@ expect {
 # the same column, and trending it against NP invents an improvement. Same watts, same HR:
 # provenance alone decides.
 expect {
-	row = |lm| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 200.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, load_model: lm, decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	row = |lm| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 200.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: lm, decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	Metrics.lens_score(Ef, row("power_stream")).is_ok()
 		and Metrics.lens_score(Ef, row("avg_watts")).is_err()
 		and Metrics.lens_score(Ef, row("weighted_watts")).is_ok()
@@ -4070,7 +4291,7 @@ expect {
 # expects pin the predicate, not its use; these are the only guard on the lenses
 # themselves using it instead of `avg_hr > 0.0`.
 expect {
-	hr_row = |hr| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: hr, avg_hr_scored: hr, rpe: 0.0, output_kj: 0.0, tss: 0.0, load_model: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	hr_row = |hr| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: hr, avg_hr_scored: hr, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	Metrics.lens_score(Ef, hr_row(150.0)).is_ok()
 		and Metrics.lens_score(Ef, hr_row(18.0)).is_err()
 		and Metrics.lens_score(SpeedHr, hr_row(150.0)).is_ok()
@@ -4083,7 +4304,7 @@ expect {
 # a fine stream must SCORE from the stream (200/147.7); stored fine with an
 # impossible stream must REFUSE, not fall back to the summary.
 expect {
-	split = |stored, stream| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: stored, avg_hr_scored: stream, rpe: 0.0, output_kj: 0.0, tss: 0.0, load_model: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	split = |stored, stream| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: stored, avg_hr_scored: stream, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	scored = match Metrics.lens_score(Ef, split(86.4, 147.7)) {
 		Ok(v) => v
 		Err(_) => 0.0
@@ -4238,7 +4459,7 @@ expect {
 
 # EF = NP/HR; RPE is lower-is-better
 expect {
-	r = { name: "X", date: "d", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 300.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, load_model: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	r = { name: "X", date: "d", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 300.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	(Metrics.lens_score(Ef, r).ok_or(0.0) - 2.0).abs() < 0.001 and Metrics.lens_higher_better(Ef) and !(Metrics.lens_higher_better(Rpe))
 }
 
@@ -4548,6 +4769,15 @@ expect {
 	b = Metrics.tss_ladder({ ..Metrics.ladder_base, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 	c = Metrics.tss_ladder({ ..Metrics.ladder_base, relative_effort: Ok(42.0) })
 	a.model == "power_stream" and b.model == "hr_zones" and c.model == "relative_effort"
+}
+
+# a power session whose family has no threshold scores its load by heart rate, and
+# still names the power rung its normalized power came from: the EF lens reads the
+# power number's source, not the rung that scored the load
+expect {
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, np_stream: Ok(200.0), ftp: 0.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	bare = Metrics.tss_ladder(Metrics.ladder_base)
+	r.model == "hr_zones" and r.np_source == "power_stream" and r.power_if.is_err() and bare.np_source == ""
 }
 
 # sRPE: 45min at RPE 7 -> 52.5 (hours x RPE x 10, TSS-commensurate)
@@ -4945,7 +5175,7 @@ expect Metrics.is_auto_name("Morning Ride") and Metrics.is_auto_name("Lunch Grav
 
 # group_progress: adjacent same-name rows fold into one group per workout
 expect {
-	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, load_model: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	gs = Metrics.group_progress([pr("A", "2025-01-01", 0.0), pr("A", "2025-02-01", 0.0), pr("B", "2025-03-01", 0.0)])
 	List.len(gs) == 2 and List.first(gs).map_ok(|g| List.len(g.rows) == 2).ok_or(False)
 }
@@ -4960,7 +5190,7 @@ expect {
 # this workout" falsehood. `total` differs from `List.len(rows)` on both truncating
 # kinds, which is the whole point of carrying it.
 expect {
-	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, load_model: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	exact = Metrics.anchor_filter({ name: "Class X", rows: [pr("Class X", "2025-01-01", 0.0)] }, "2025-01-01")
 	gated = Metrics.anchor_filter({ name: "Morning Ride", rows: [pr("Morning Ride", "2025-01-01", 20000.0), pr("Morning Ride", "2025-02-01", 21000.0), pr("Morning Ride", "2025-03-01", 40000.0)] }, "2025-01-01")
 	lone = Metrics.anchor_filter({ name: "Morning Ride", rows: [pr("Morning Ride", "2025-01-01", 0.0), pr("Morning Ride", "2025-02-01", 21000.0)] }, "2025-01-01")

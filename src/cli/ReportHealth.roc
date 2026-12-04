@@ -978,7 +978,7 @@ ReportHealth :: [].{
 		test = Db.test_in_force_today!(path, "power", Sports.canonical("Ride"))?
 		source = if (test.value > 0.0 and ((test.value).round_to_i64_try().ok_or(0)).to_f64() >= ftp) "test" else "derived"
 		if (ftp <= 0.0)
-			Output.err_out!("no_power_data", Report.empty_line!(path, "no cycling FTP yet — power zones derive from your best 20-min ride power in the last 60 days, once two rides carry one. Either those rides have no power, only one of them has a 20-min best, or they haven't been analyzed: run `stride analyze` (and sync rides with a power meter).")?)
+			Output.err_out!("no_power_data", Report.empty_line!(path, "no cycling FTP yet — power zones derive from your best 20-min ride power in the last 60 days, once two rides carry one and one of them was hard by heart rate (at least five minutes of its best 20 above your Z3 ceiling), or none of them recorded heart rate. Either those rides have no power, only one of them has a 20-min best, none was hard, or they haven't been analyzed: run `stride analyze` (and sync rides with a power meter), or mark a test with `stride test`.")?)
 		else {
 			zones = Metrics.power_zones(ftp)
 			if (Output.json_mode!({}))
