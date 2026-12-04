@@ -261,8 +261,8 @@ Ramp :: [].{
 					[
 						fix(Scene.data(Fmt.tenths(last.ctl10), 28.0, Theme.ctl_c), card.x + 16.0, 68.0, Left, card),
 						fix(Scene.data("fitness now", 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
-						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), win_w - pad - 16.0, 68.0, Right, card),
-						fix(Scene.data(card_span(last), 11.0, ink_faint), win_w - pad - 16.0, 102.0, Right, card),
+						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), card.x + card.w - 16.0, 68.0, Right, card),
+						fix(Scene.data(card_span(last), 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
 						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 1, panel),
 						fix(Scene.data("0", 10.0, ink_muted), axis, ly - 5.0, Right, panel),
 					],

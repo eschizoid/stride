@@ -2621,10 +2621,11 @@ update! = |model0, program_input, io| {
 		) else view_input
 		# the range chips are buttons: a left click inside one selects it,
 		# hit-tested against the frame-true view render will draw, through
-		# the one geometry both views draw them from (Theme.range_box)
+		# the geometry each view draws them from (Theme.range_box on the board,
+		# Curve.range_x0 on the power view)
 		clicked_chip =
 			if (view == 0 or view == 1) and Mouse.button_pressed(d.mouse, Left) {
-				match Theme.range_at(win.w, m0.x, m0.y) {
+				match (if (view == 0) Theme.range_at(win.w, m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_family, m0.x, m0.y)) {
 					Ok(0) => 30.U64
 					Ok(1) => 60.U64
 					Ok(2) => 90.U64
@@ -3058,7 +3059,7 @@ update! = |model0, program_input, io| {
 		}
 		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 or view2 == 1) and (Theme.range_at(win.w, m.x, m.y).is_ok() or (view2 == 1 and Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m.x) != ""))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
+		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 and Theme.range_at(win.w, m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(win.w, model.curve_keys, model.curve_family, m.x, m.y).is_ok() or (view2 == 1 and Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m.x) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True

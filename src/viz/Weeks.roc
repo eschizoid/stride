@@ -209,10 +209,11 @@ Weeks :: [].{
 		if (wk == "") [] else [Scene.fixed(measure, Scene.data(week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
 	}
 
-	# the headline card at the header's right: where the newest week stands,
-	# in the form board's KPI card style
+	# the headline card at the header's right, ending on the content's right
+	# edge as every header row does: where the newest week stands, in the
+	# form board's KPI card style
 	card_box : F32 -> Labels.Rect
-	card_box = |win_w| { x: win_w - pad - 260.0, y: 60.0, w: 260.0, h: 64.0 }
+	card_box = |win_w| { x: Theme.right_edge(win_w) - 260.0, y: 60.0, w: 260.0, h: 64.0 }
 
 	# the date a week's slot names under its bar, month and day
 	week_label : Str -> Str

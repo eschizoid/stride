@@ -89,10 +89,10 @@ Theme :: [].{
 			Err(_) => Err(Miss)
 		}
 
-	# The range chips the form board and the power view share, in one place
-	# on both: the board's status chip, status_w wide, ends on the right
-	# edge, and the range group ends group_gap short of it. The power view
-	# puts its power and pace chips where the status chip stands.
+	# Every chip row ends on the right edge. The range chips are one group
+	# wherever they stand, from a left edge x0 their view picks: on the form
+	# board the status chip, status_w wide, ends on the right edge and the
+	# range group ends group_gap short of it (range_x0).
 	status_w : F32
 	status_w = 216
 
@@ -102,21 +102,28 @@ Theme :: [].{
 	range_labels : List(Str)
 	range_labels = ["30d", "60d", "90d"]
 
+	range_span : F32
+	range_span = run_end(0, range_labels)
+
 	range_x0 : F32 -> F32
-	range_x0 = |ww| status_x(ww) - group_gap - run_end(0, range_labels)
+	range_x0 = |ww| status_x(ww) - group_gap - range_span
 
-	range_run : F32 -> List({ x : F32, w : F32 })
-	range_run = |ww| chip_run(range_x0(ww), range_labels)
-
-	range_box : F32, U64 -> { x : F32, y : F32, w : F32, h : F32 }
-	range_box = |ww, i| {
-		c = (List.get(range_run(ww), i)) ?? { x: 0, w: 0 }
+	range_box_at : F32, U64 -> { x : F32, y : F32, w : F32, h : F32 }
+	range_box_at = |x0, i| {
+		c = (List.get(chip_run(x0, range_labels), i)) ?? { x: 0, w: 0 }
 		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
 	}
 
-	# the range chip under a point, by index
+	# the range chip under a point, by index, for a group starting at x0
+	range_hit : F32, F32, F32 -> Try(U64, [Miss])
+	range_hit = |x0, x, y| if (y < chip_top or y > chip_bottom) Err(Miss) else run_at(chip_run(x0, range_labels), x)
+
+	# the form board's range chips
+	range_box : F32, U64 -> { x : F32, y : F32, w : F32, h : F32 }
+	range_box = |ww, i| range_box_at(range_x0(ww), i)
+
 	range_at : F32, F32, F32 -> Try(U64, [Miss])
-	range_at = |ww, x, y| if (y < chip_top or y > chip_bottom) Err(Miss) else run_at(range_run(ww), x)
+	range_at = |ww, x, y| range_hit(range_x0(ww), x, y)
 
 	# the stride brand palette: near-black ground, blue fitness, violet fatigue,
 	# teal form (the logo triad's accent)

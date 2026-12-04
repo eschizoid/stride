@@ -493,10 +493,10 @@ Career :: [].{
 	# the character sheet's chips: level and tier with the XP bar, and the
 	# streak beside them, each only with hours on record and a streak running
 	level_box : F32 -> Labels.Rect
-	level_box = |win_w| { x: win_w - 36.0 - 196.0, y: 62.0, w: 196.0, h: 26.0 }
+	level_box = |win_w| { x: Theme.right_edge(win_w) - 196.0, y: 62.0, w: 196.0, h: 26.0 }
 
 	streak_box : F32 -> Labels.Rect
-	streak_box = |win_w| { x: win_w - 36.0 - 196.0 - 110.0, y: 62.0, w: 100.0, h: 26.0 }
+	streak_box = |win_w| { x: Theme.right_edge(win_w) - 196.0 - 110.0, y: 62.0, w: 100.0, h: 26.0 }
 
 	# where the streak text starts, right of the flame; the draw site and the
 	# expect that keeps the flame clear of the text both read it
