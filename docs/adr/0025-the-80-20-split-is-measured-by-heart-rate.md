@@ -68,6 +68,15 @@ stated in.
 - No stored row changes: the zone seconds and the pi_* split were both already stored,
   so `metrics_rev` stays. The schema version bumps (v59) so every database recreates the
   views.
+- A zone edit reaches the split at the next analyze: each row's zone seconds were
+  classified under the zones its `zones_used` signature names, and analyze rescores the
+  rows whose signature no longer matches. `stride analyze` runs it, and so does every
+  sync once it reaches Strava, the window's `U` update included. Until then the
+  `hr_zone_config` view and the window's key read the new ceilings while the bars still
+  hold seconds classified by the old ones.
+- A per-sport zone key names the sport in lowercase, the way analyze reads it;
+  `config set` refuses one spelled with capitals and names the lowercase key, and
+  `hr_zone_config` lists only lowercase keys.
 - A threshold session whose heart rate stays at the Z3/Z4 boundary now reads moderate in
   the split. Its load still reads its power or pace, and the activity detail still shows
   its power split.

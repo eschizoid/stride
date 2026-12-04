@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1688)?
+	checks_ran_exactly!(1692)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8176,6 +8176,22 @@ b_hr_split! = |ctx| {
 	_ = stride!(ctx.bin, h.home, ["analyze"])
 	check!("...and under rowing's own Z3 ceiling of 145 the same session is hard (${row!(9810)})", row!(9810) == "0/0/1499/hr/1/1")?
 	check!("...which the zone config view names as a sport with zones of its own (${cfg!({})})", cfg!({}) == "1/145/158/rowing")?
+	# a per-sport zone key spelled with capitals is read by nothing, since
+	# analyze lowercases the sport it reads zones for: config set refuses it,
+	# and the zone config view ignores one already stored
+	set_mixed = stride!(ctx.bin, h.home, ["config", "set", "hr_z2_max_Ride", "150"])
+	check!("config set refuses a zone key spelled with capitals, naming the lowercase key analyze reads", Str.contains(set_mixed, "unknown_key") and Str.contains(set_mixed, "hr_z2_max_ride"))?
+	_ = sql!(h.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z2_max_Ride', '150');")
+	check!("...and the zone config view ignores one already stored, as analyze does (${cfg!({})})", cfg!({}) == "1/145/158/rowing")?
+	_ = sql!(h.db, "DELETE FROM config WHERE key = 'hr_z2_max_Ride';")
+	# a strap that drops out after 600 of 1500 seconds covers under half the
+	# session, so its zone seconds do not carry the split and the power does
+	_ = gate_session!(h.db, 9811, "Ride", "2026-03-09", 200, 0, 0)
+	prefix = Str.join_with(List.map(int_seq(1500), |i| if (i < 600) "135" else "0"), ",")
+	_ = sql!(h.db, "UPDATE streams SET raw_json = substr(raw_json, 1, length(raw_json) - 1) || ',\"heartrate\":{\"data\":[${prefix}]}}' WHERE activity_id = 9811;")
+	_ = stride!(ctx.bin, h.home, ["analyze"])
+	zone_s = Str.trim(sql!(h.db, "SELECT z1_s + z2_s FROM activity_metrics WHERE activity_id = 9811;"))
+	check!("a ride whose heart rate covers under half of it splits by its power, not by its ${zone_s} zone seconds (${row!(9811)})", row!(9811) == "0/0/${pi!(9811)}/power_pace/1/1" and pi!(9811) != "0" and zone_s != "0")?
 	# with no zones set, the stored zone seconds were classified by zones no
 	# longer configured: only the power or pace split counts
 	_ = sql!(h.db, "DELETE FROM config WHERE key LIKE 'hr_z%';")
@@ -8183,6 +8199,18 @@ b_hr_split! = |ctx| {
 	check!("...the power-hard ride reads its power split (${row!(9803)})", row!(9803) == "0/0/${pi!(9803)}/power_pace/1/1")?
 	check!("...and a session with heart rate alone holds no split rather than a zero share (${row!(9808)})", row!(9808) == "0/0/0/none/0/1")?
 	_ = sh!("rm -rf '${h.home}'")
+	# compare reads the same classes: a strapless ride is its week's only
+	# session, and its power split counts there (two hard rides weeks earlier
+	# give the family its FTP, outside both of compare's windows)
+	cmp = gate_home!(ctx.bin)?
+	ago! = |n| Str.trim(sh!("date -v-${n}d +%F 2>/dev/null || date -d '${n} days ago' +%F"))
+	_ = gate_session!(cmp.db, 9821, "Ride", ago!("20"), 200, 0, 165)
+	_ = gate_session!(cmp.db, 9822, "Ride", ago!("18"), 200, 0, 165)
+	_ = gate_session!(cmp.db, 9823, "Ride", ago!("3"), 200, 0, 0)
+	_ = stride!(ctx.bin, cmp.home, ["analyze"])
+	week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "week"], ".data.current | [.sessions, .polarization_known, .hard_min, .easy_pct] | map(tostring) | join(\"/\")")
+	check!("compare counts a strapless ride's power split in its week (${week})", week == "1/true/25/0" or week == "1/true/24/0")?
+	_ = sh!("rm -rf '${cmp.home}'")
 	Ok({})
 }
 

@@ -360,9 +360,11 @@ Schema :: [].{
 	# four global ceilings hr_z1_max..hr_z4_max hold a positive number, the
 	# set analyze requires before it scores anything; z1_max..z4_max are the
 	# global ceilings, 0 where absent; `override_sports` lists, comma
-	# separated and sorted, the sports any per-sport key (hr_z<n>_max_<sport>)
-	# names. The intensity split below reads `zones_set`, and the window's
-	# legend reads the whole row, so the two agree on whether zones exist.
+	# separated and sorted, the sports a per-sport key (hr_z<n>_max_<sport>)
+	# names, lowercase keys only, since analyze reads a sport's zones through
+	# Metrics.hr_zone_key, which lowercases the sport. The intensity split
+	# below reads `zones_set`, and the window's legend reads the whole row,
+	# so the two agree on whether zones exist.
 	hr_zone_config_drop =
 		\\DROP VIEW IF EXISTS hr_zone_config
 	hr_zone_config =
@@ -372,7 +374,7 @@ Schema :: [].{
 		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z2_max'), 0.0) AS z2_max,
 		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z3_max'), 0.0) AS z3_max,
 		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z4_max'), 0.0) AS z4_max,
-		\\       COALESCE((SELECT group_concat(s, ',') FROM (SELECT DISTINCT substr(CAST(c.key AS TEXT), 11) AS s FROM config c WHERE c.key GLOB 'hr_z[1-4]_max_?*' ORDER BY s)), '') AS override_sports
+		\\       COALESCE((SELECT group_concat(s, ',') FROM (SELECT DISTINCT substr(CAST(c.key AS TEXT), 11) AS s FROM config c WHERE c.key GLOB 'hr_z[1-4]_max_?*' AND CAST(c.key AS TEXT) = lower(CAST(c.key AS TEXT)) ORDER BY s)), '') AS override_sports
 
 	# one row per activity: its day, seconds by HR zone, and seconds by
 	# intensity class. The classes come from heart-rate zones first (easy

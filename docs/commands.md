@@ -94,7 +94,7 @@ _Where do I stand today?_ Form (with verdict), 7-day and 28-day zone mix + polar
 
 ### `stride activities [n] [sport]`
 
-_What did each session actually contain?_ Last _n_ sessions (default 30), optionally filtered by sport family (human words widen: `bike` = Ride/VirtualRide/GravelRide/MountainBikeRide, `run` = Run/VirtualRun/TrailRun; e-bikes excluded; other sport_types filter exactly) (`activities 10 rowing`). Per session: load, intensity vs FTP, and minutes actually spent hard — measured against the sport's threshold by _power_ where power exists, else by the _pace_ split where a threshold speed exists, else HR Z4+Z5.
+_What did each session actually contain?_ Last _n_ sessions (default 30), optionally filtered by sport family (human words widen: `bike` = Ride/VirtualRide/GravelRide/MountainBikeRide, `run` = Run/VirtualRun/TrailRun; e-bikes excluded; other sport_types filter exactly) (`activities 10 rowing`). Per session: load, intensity vs FTP, and minutes actually spent hard — in HR Z4+Z5 where heart rate covers the session, else against the sport's threshold by _power_ or by the _pace_ split (ADR 0025).
 
 ### `stride top <metric> [n] [sport]`
 

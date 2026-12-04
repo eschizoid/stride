@@ -686,7 +686,7 @@ ReportSessions :: [].{
 			Stdout.line!("")?
 			Stdout.line!("load:           session stress — TSS for power/HR, session-RPE for rated sessions; '-' = no usable data (e.g. dead HR strap)")?
 			Stdout.line!("intensity (if): vs your FTP — ~0.7 easy · 0.85-0.95 tempo · ~1.0 threshold · 1.05+ vo2max")?
-			Stdout.line!("hard:           minutes at/above threshold — by power (vs the sport's FTP), else the pace split, else HR Z4+Z5")
+			Stdout.line!("hard:           minutes in HR Z4+Z5 where heart rate covers the session, else at/above threshold by power or pace")
 		}
 	}
 	# metric keyword => its ORDER BY column + human table header. The column is HARDCODED

@@ -677,7 +677,7 @@ config_unset! = |key| {
 
 unknown_key_message : Str -> Str
 unknown_key_message = |key|
-	"${key} is not a key stride reads. ${Config.known_key_summary} `stride config` lists what this database has set."
+	"${key} is not a key stride reads. ${Config.zone_key_hint(key)}${Config.known_key_summary} `stride config` lists what this database has set."
 
 numeric_refusal : Str, Str -> Str
 # arg_i64/arg_f64, NOT is_plain_int/is_plain_decimal. The predicates check SYNTAX; the

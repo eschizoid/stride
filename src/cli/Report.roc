@@ -729,10 +729,10 @@ Report :: [].{
 		prior_b20_known_b : Bool
 		prior_b20_known_b = prior_best20.bk != 0
 
-		# polarization is intensity-aware and covers the activities the view marks
-		# `polarized`: easy/moderate/hard come from the pi_* split where one exists
-		# (power-derived with watts, pace-derived for a distance sport without), HR
-		# zones otherwise. polarization_known is the ambiguous-zero discriminator
+		# polarization covers the activities the view marks `polarized`, split by
+		# the activity_intensity view: HR zones (easy Z1-Z2, moderate Z3, hard
+		# Z4-Z5) for a session with a representative HR stream, else its power or
+		# pace split. polarization_known is the ambiguous-zero discriminator
 		# (ADR 0009) for the three shares: a window whose sessions are all lifting
 		# has a zero total, and its shares are absent rather than 0%.
 		total = zsum.easy + zsum.moderate + zsum.hard
