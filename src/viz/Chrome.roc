@@ -245,7 +245,6 @@ Chrome :: [].{
 					BudgetExceeded | OutOfMemory => "out of memory - try again shorter"
 					WriteFailed => "could not write captures/"
 					EncodeFailed | UnsupportedFormat => "encoder refused webm"
-					_ => "unknown"
 				}
 				Ok({ text: "recording failed: ${why}   V retries", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.alarm_c, dot: Bool.False })
 			}

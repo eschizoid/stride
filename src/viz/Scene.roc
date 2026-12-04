@@ -97,7 +97,7 @@ Scene :: [].{
 		List.for_each!(
 			placed,
 			|p| {
-				at = { pos: { x: p.box.x, y: p.box.y }, color: p.item.color, align: (Top, Left) }
+				at = { position: { x: p.box.x, y: p.box.y }, color: p.item.color, align: { vertical: Top, horizontal: Left } }
 				match p.item.prep {
 					Kept(pr) => pr.draw!(frame, at)
 					Fresh => {
@@ -105,7 +105,7 @@ Scene :: [].{
 							Data => model.font
 							Prose => model.prose
 						}
-						Text.from(p.item.text, font).size(p.item.size).draw!(frame, at)
+						Text.Run.{ content: p.item.text, font, size: p.item.size }.draw!(frame, at)
 					}
 				}
 			},

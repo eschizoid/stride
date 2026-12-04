@@ -376,7 +376,7 @@ Map :: [].{
 		match model.map_rt {
 			Target(t) => {
 				k = picture_zoom(t.w, model.win.w, model.ui_scale)
-				zoom = Camera.default.with_zoom(k)
+				zoom = Camera.default.with_zoom(k) ?? Camera.default
 				c = model.map_painted
 				_ = frame.with_camera!(zoom, |g| Ok(paint_tiles!(model, c, Squared(k), g)))
 				placed = names(model, c, Scene.measure_of(model))
@@ -629,15 +629,15 @@ Map :: [].{
 			placed,
 			|p| {
 				at = { x: p.box.x + p.box.w / 2.0, y: p.box.y + p.box.h / 2.0 }
-				turn = Camera.default.with_target(at).with_offset({ x: at.x * sc, y: at.y * sc }).with_rotation(p.item.angle).with_zoom(sc)
+				turn = Camera.new({ target: at, offset: { x: at.x * sc, y: at.y * sc }, rotation: p.item.angle, zoom: sc }) ?? Camera.default
 				x = at.x - p.item.w / 2.0
 				y = at.y - p.item.item.size / 2.0
-				t = Text.from(p.item.item.text, model.prose).size(p.item.item.size)
+				t = Text.Run.{ content: p.item.item.text, font: model.prose, size: p.item.item.size }
 				_ = frame.with_camera!(
 					turn,
 					|f| {
-						List.for_each!(halo, |d| t.draw!(f, { pos: { x: x + d.x, y: y + d.y }, color: Theme.card, align: (Top, Left) }))
-						t.draw!(f, { pos: { x, y }, color: p.item.item.color, align: (Top, Left) })
+						List.for_each!(halo, |d| t.draw!(f, { position: { x: x + d.x, y: y + d.y }, color: Theme.card, align: { vertical: Top, horizontal: Left } }))
+						t.draw!(f, { position: { x, y }, color: p.item.item.color, align: { vertical: Top, horizontal: Left } })
 						Ok({})
 					},
 				)
@@ -1191,7 +1191,7 @@ Map :: [].{
 			px,
 			|f| {
 				match model.map_rt {
-					Target(t) => f.texture!({ texture: t.rt.texture(), source: t.rt.source(), dest, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Color.white })
+					Target(t) => f.texture!({ texture: t.rt.texture(), source: Region(t.rt.source()), placement: Into(dest) })
 					_ => paint!(model, c, f)
 				}
 				if model.view == 11 {
@@ -1200,7 +1200,7 @@ Map :: [].{
 							_ = f.with_shader!(
 								h.shader,
 								|f2| {
-									f2.texture!({ texture: h.rt.texture(), source: h.rt.source(), dest, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Color.white })
+									f2.texture!({ texture: h.rt.texture(), source: Region(h.rt.source()), placement: Into(dest) })
 									Ok({})
 								},
 							)
