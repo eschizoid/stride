@@ -324,9 +324,10 @@ check_ico() {
 
 # the window's title, which X11 reports as its WM_CLASS; a desktop entry's
 # StartupWMClass must equal it for a dock to show the entry's icon on the
-# running window
+# running window. It is the startup config record's `title` field, the one
+# `title:` in src/viz/main.roc that sits alone on its line as a quoted string.
 window_title() {
-  local t; t=$(sed -n 's/.*\.with_title("\([^"]*\)").*/\1/p' src/viz/main.roc | head -1)
+  local t; t=$(sed -n 's/^[[:space:]]*title:[[:space:]]*"\([^"]*\)",[[:space:]]*$/\1/p' src/viz/main.roc | head -1)
   [ -n "$t" ] || { echo "::error::src/viz/main.roc sets no window title" >&2; exit 1; }
   printf '%s' "$t"
 }
