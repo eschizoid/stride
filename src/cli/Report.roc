@@ -596,11 +596,13 @@ Report :: [].{
 		})?
 
 		# the best the ESTIMATE stands on: the same window, but only once two
-		# sessions of the family carry a best there (the rule scoring uses),
-		# so a lone ride reports its measured best and an estimate of 0
+		# sessions of the family carry a best there and the window holds threshold
+		# evidence (Metrics.threshold_evidence_sql), the rules scoring uses, so a
+		# lone ride, or a family ridden only easily, reports its measured best and
+		# an estimate of 0
 		ftp_best_row = Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m
+			query: \\SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m
 				\\JOIN activities a ON a.id = m.activity_id
 				\\WHERE a.sport_family = :fam AND a.start_local >= :cutoff
 			,
