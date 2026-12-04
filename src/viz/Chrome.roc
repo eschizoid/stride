@@ -180,9 +180,10 @@ Chrome :: [].{
 		else if (v == 10) "map"
 		else ""
 
-	# the left edge of the i-th of n pills, right-anchored to the window
+	# the left edge of the i-th of n pills: the last pill ends on the
+	# content's right edge
 	nav_x : F32, U64, U64 -> F32
-	nav_x = |win_w, n, i| win_w - 36.0 - U64.to_f32(n - i) * nav_pitch
+	nav_x = |win_w, n, i| Theme.right_edge(win_w) + (nav_pitch - nav_width) - U64.to_f32(n - i) * nav_pitch
 
 	nav_pill : F32, U64, U64 -> Labels.Rect
 	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_width, h: nav_h }
@@ -282,7 +283,7 @@ Chrome :: [].{
 		win = model.win
 		panel = Labels.panel(win)
 		n = List.len(model.nav)
-		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Theme.ink), { x: 34.0, y: 30.0, align: Left }, panel)
+		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Theme.ink), { x: Theme.edge_l, y: 30.0, align: Left }, panel)
 		sc = sync_chip(model, measure)
 		sync = Scene.fixed(measure, Scene.prose(sc.text, sync_size, sync_color(sc.tone)), { x: sync_text_x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)
 		scale = match sc.scale {
@@ -362,5 +363,5 @@ Chrome :: [].{
 	}
 }
 
-expect Chrome.nav_x(980.0, 7, 0) == 980.0 - 36.0 - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) == 980.0 - 36.0 - Chrome.nav_pitch
+expect Chrome.nav_x(980.0, 7, 0) == 980.0 - 34.0 - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) + Chrome.nav_width == Theme.right_edge(980.0)
 expect List.all(Chrome.nav_views, |v| Chrome.nav_name(v) != "")
