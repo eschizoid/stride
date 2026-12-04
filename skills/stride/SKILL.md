@@ -522,11 +522,12 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
 
 - **FTP is derived or tested, never configured**: per sport family, best 20-min power ×
   0.95 over the 60 days up to each activity, once two sessions of the family carry a
-  20-minute best that counts, raised to a marked threshold test while that test is in
-  force (see Threshold tests). A best counts when its session's HR spent at least five
-  minutes of that window above the sport's Z3 ceiling, or has no usable HR over it;
-  a best whose HR stayed below that never does (ADR 0024), and threshold pace follows
-  the same rule. A family trained only easily therefore has no derived threshold: its
+  20-minute best and the window holds threshold evidence, raised to a marked threshold
+  test while that test is in force (see Threshold tests). Evidence is one session in
+  the window whose HR spent at least five minutes of its best 20 minutes above the
+  sport's Z3 ceiling, or no HR in the window at all; with it the estimate is the
+  highest best, whatever that session's HR (ADR 0024), and threshold pace follows the
+  same rule. A family trained only easily therefore has no derived threshold: its
   `ftp_used` is 0 and its load and hard time come from HR, which is correct, not
   missing data. A marked test is the way to give it one. `summary.ftp` shows
   `best_20min_w_60d` (every best), `derived_ftp_w` and `estimated_ftp_w` (0 until

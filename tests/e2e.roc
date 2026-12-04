@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1671)?
+	checks_ran_exactly!(1673)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -7389,7 +7389,10 @@ b_threshold_tests! = |ctx| {
 	after = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id = 9901;"))
 	check!("...and analyze hands the ride back to its derived FTP (before ${before}, after ${after})", after == before and after != "375")?
 	check!("...as summary does", strjq!(ctx, ["summary"], ".data.ftp | [.source, .test_known] | map(tostring) | join(\",\")") == "derived,false")?
-	check!("...and the ride power curve's FTP is the derived one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == strjq!(ctx, ["zones"], ".data | [.ftp, .source] | map(tostring) | join(\",\")") and strjq!(ctx, ["zones"], ".data.source") == "derived")?
+	# the fixture's recent rides hold heart rate and no hard 20 minutes (the test
+	# ride sits in Z3), so without the test the family has no derived FTP (ADR 0024),
+	# and the power curve and the zones both say so
+	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_power_data")?
 	check!("a curve over no named sport carries no FTP and no threshold speed", strjq!(ctx, ["power-curve"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["pace-curve"], ".data | [.threshold_speed, .threshold_source] | map(tostring) | join(\",\")") == "0,derived")?
 	check!("removing a session that is no test is refused by name", strjq!(ctx, ["test", "remove", "9901"], ".error.code") == "test_not_found")?
 	# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
@@ -8010,13 +8013,13 @@ b_period_pace! = |ctx| {
 # and a swim's continuous stretch survives up to 5 s without distance gained
 # (a turn) and ends at 6 s (a rest), so a set of fast lengths with rests
 # between them never reads as 20 sustained minutes at the lengths' speed.
-# ── ADR 0024: a derived threshold stands only on a 20-minute best its own
-# session's heart rate judged hard (Metrics.judge_effort). Each case runs in a
-# home of its own, so a family's derivation sees exactly the sessions the case
-# seeds. Zones: Z3 ceiling 158, so HR 165 is Z4 and HR 135 is Z2. Every session
-# holds 200 W, or 3 m/s for the pace twin, for 1500 s: the 20-minute best is 200 W
-# (3 m/s) and the threshold it derives is 190 W (2.85 m/s), the value scoring
-# used before the gate.
+# ── ADR 0024: a threshold derives only from a window of sessions that holds
+# threshold evidence (Metrics.threshold_evidence_sql): a best its own session's
+# heart rate judged hard, or no judged best at all. Each case runs in a home of
+# its own, so a family's derivation sees exactly the sessions the case seeds.
+# Zones: Z3 ceiling 158, so HR 165 is Z4 and HR 135 is Z2. A session holds 200 W
+# unless it says otherwise, or 3 m/s for the pace twin, for 1500 s: its 20-minute
+# best is 200 W (3 m/s), and the threshold that derives is 190 W (2.85 m/s).
 b_threshold_gate! : Ctx => Try({}, _)
 b_threshold_gate! = |ctx| {
 	gate_val! = |db, col, id| Str.trim(sql!(db, "SELECT COALESCE(CAST(${col} AS TEXT), 'null') FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
@@ -8025,7 +8028,7 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(easy.db, 9601, "Ride", "2026-03-02", 200, 0, 135)
 	_ = gate_session!(easy.db, 9602, "Ride", "2026-03-04", 200, 0, 135)
 	_ = stride!(ctx.bin, easy.home, ["analyze"])
-	check!("a power family ridden only at Z2 judges its bests not hard", gate_val!(easy.db, "best_20min_w_hard", 9601) == "0" and gate_val!(easy.db, "best_20min_w_hard", 9602) == "0")?
+	check!("a power family ridden only at Z2 holds no second of its bests in Z4", gate_val!(easy.db, "best_20min_z4_s", 9601) == "0" and gate_val!(easy.db, "best_20min_z4_s", 9602) == "0")?
 	check!("...derives no FTP, so ftp_used is the absent 0", gate_val!(easy.db, "CAST(ftp_used AS INTEGER)", 9602) == "0")?
 	check!("...scores its load by HR rather than an invented intensity", gate_val!(easy.db, "load_model", 9602) == "hr_zones" and gate_val!(easy.db, "intensity_factor", 9602) == "null")?
 	check!("...splits its time by HR: all easy, none hard", Str.trim(sql!(easy.db, "SELECT easy_s || '/' || hard_s FROM activity_intensity WHERE activity_id = 9602;")) == "1499/0")?
@@ -8036,7 +8039,7 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(hard.db, 9611, "Ride", "2026-03-02", 200, 0, 165)
 	_ = gate_session!(hard.db, 9612, "Ride", "2026-03-04", 200, 0, 165)
 	_ = stride!(ctx.bin, hard.home, ["analyze"])
-	check!("a power family with a real hard 20 minutes judges its bests hard", gate_val!(hard.db, "best_20min_w_hard", 9612) == "1")?
+	check!("a power family with a real hard 20 minutes judges its bests hard", gate_val!(hard.db, "best_20min_z4_s", 9612) == "1200")?
 	check!("...and derives the FTP of its best, 0.95 x 200", gate_val!(hard.db, "CAST(ftp_used AS INTEGER)", 9612) == "190")?
 	check!("...scoring by power and splitting by it", gate_val!(hard.db, "load_model", 9612) == "power_stream" and Str.trim(sql!(hard.db, "SELECT hard_s FROM activity_intensity WHERE activity_id = 9612;")) == "1499")?
 	_ = sh!("rm -rf '${hard.home}'")
@@ -8045,8 +8048,8 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(bare.db, 9621, "Ride", "2026-03-02", 200, 0, 0)
 	_ = gate_session!(bare.db, 9622, "Ride", "2026-03-04", 200, 0, 0)
 	_ = stride!(ctx.bin, bare.home, ["analyze"])
-	check!("a best with no HR to judge it is stored unjudged", gate_val!(bare.db, "best_20min_w_hard", 9622) == "null")?
-	check!("...and stays a candidate: two of them derive the FTP", gate_val!(bare.db, "CAST(ftp_used AS INTEGER)", 9622) == "190")?
+	check!("a best with no HR to judge it is stored unjudged", gate_val!(bare.db, "best_20min_z4_s", 9622) == "null")?
+	check!("...and a window with no HR in it at all derives as it always did", gate_val!(bare.db, "CAST(ftp_used AS INTEGER)", 9622) == "190")?
 	_ = sh!("rm -rf '${bare.home}'")
 	# ...while one judged easy does not, so an unjudged best beside an easy one is
 	# the family's only candidate, and one is not enough
@@ -8054,18 +8057,28 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(mixed.db, 9631, "Ride", "2026-03-02", 200, 0, 135)
 	_ = gate_session!(mixed.db, 9632, "Ride", "2026-03-04", 200, 0, 0)
 	_ = stride!(ctx.bin, mixed.home, ["analyze"])
-	check!("an unjudged best beside an easy one leaves the family without an FTP", gate_val!(mixed.db, "CAST(ftp_used AS INTEGER)", 9632) == "0")?
+	check!("a window whose only judged best is easy holds no evidence, even beside an unjudged one", gate_val!(mixed.db, "CAST(ftp_used AS INTEGER)", 9632) == "0")?
 	_ = sh!("rm -rf '${mixed.home}'")
+	# ── with evidence, the threshold is the highest best in the window, whatever its
+	# heart rate: more power at a lower heart rate is evidence of a higher threshold
+	lift = gate_home!(ctx.bin)?
+	_ = gate_session!(lift.db, 9691, "Ride", "2026-03-02", 200, 0, 165)
+	_ = gate_session!(lift.db, 9692, "Ride", "2026-03-04", 220, 0, 135)
+	_ = gate_session!(lift.db, 9693, "Ride", "2026-03-06", 240, 0, 0)
+	_ = stride!(ctx.bin, lift.home, ["analyze"])
+	check!("a higher best judged not hard raises the FTP once a hard best is in the window", gate_val!(lift.db, "CAST(ROUND(ftp_used) AS INTEGER)", 9692) == "209")?
+	check!("...and so does a higher best with no HR to judge it", gate_val!(lift.db, "CAST(ROUND(ftp_used) AS INTEGER)", 9693) == "228")?
+	_ = sh!("rm -rf '${lift.home}'")
 	# ── the sport's own zones judge: 150 bpm is Z3 globally and Z4 for rowing once
 	# its Z3 ceiling is 145, and the zone edit re-judges the stored bests
 	row = gate_home!(ctx.bin)?
 	_ = gate_session!(row.db, 9641, "Rowing", "2026-03-02", 200, 0, 150)
 	_ = gate_session!(row.db, 9642, "Rowing", "2026-03-04", 200, 0, 150)
 	_ = stride!(ctx.bin, row.home, ["analyze"])
-	check!("150 bpm under the global zones is not hard, and no FTP derives", gate_val!(row.db, "best_20min_w_hard", 9642) == "0" and gate_val!(row.db, "CAST(ftp_used AS INTEGER)", 9642) == "0")?
+	check!("150 bpm under the global zones is not hard, and no FTP derives", gate_val!(row.db, "best_20min_z4_s", 9642) == "0" and gate_val!(row.db, "CAST(ftp_used AS INTEGER)", 9642) == "0")?
 	_ = sql!(row.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z3_max_rowing', '145');")
 	_ = stride!(ctx.bin, row.home, ["analyze"])
-	check!("...under a per-sport rowing Z3 ceiling of 145 it is, and the FTP derives", gate_val!(row.db, "best_20min_w_hard", 9642) == "1" and gate_val!(row.db, "CAST(ftp_used AS INTEGER)", 9642) == "190")?
+	check!("...under a per-sport rowing Z3 ceiling of 145 it is, and the FTP derives", gate_val!(row.db, "best_20min_z4_s", 9642) == "1200" and gate_val!(row.db, "CAST(ftp_used AS INTEGER)", 9642) == "190")?
 	_ = sh!("rm -rf '${row.home}'")
 	# ── the 60-day window: hard efforts in January carry a February session, and
 	# no longer an April one, whose own window holds only easy bests
@@ -8084,7 +8097,7 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(jog.db, 9661, "Run", "2026-03-02", 0, 3, 135)
 	_ = gate_session!(jog.db, 9662, "Run", "2026-03-04", 0, 3, 135)
 	_ = stride!(ctx.bin, jog.home, ["analyze"])
-	check!("a pace sport run only at Z2 judges its bests not hard", gate_val!(jog.db, "best_20min_speed_hard", 9662) == "0")?
+	check!("a pace sport run only at Z2 judges its bests not hard", gate_val!(jog.db, "best_20min_z4_s", 9662) == "0")?
 	check!("...derives no threshold pace", gate_val!(jog.db, "ROUND(threshold_pace_used, 3)", 9662) == "0.0")?
 	check!("...and scores and splits by HR", gate_val!(jog.db, "load_model", 9662) == "hr_zones" and Str.trim(sql!(jog.db, "SELECT easy_s || '/' || hard_s FROM activity_intensity WHERE activity_id = 9662;")) == "1499/0")?
 	_ = sh!("rm -rf '${jog.home}'")
@@ -8092,14 +8105,14 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(tempo.db, 9671, "Run", "2026-03-02", 0, 3, 165)
 	_ = gate_session!(tempo.db, 9672, "Run", "2026-03-04", 0, 3, 165)
 	_ = stride!(ctx.bin, tempo.home, ["analyze"])
-	check!("a pace sport with a real hard 20 minutes derives 0.95 x its best speed", gate_val!(tempo.db, "best_20min_speed_hard", 9672) == "1" and gate_val!(tempo.db, "ROUND(threshold_pace_used, 3)", 9672) == "2.85")?
+	check!("a pace sport with a real hard 20 minutes derives 0.95 x its best speed", gate_val!(tempo.db, "best_20min_z4_s", 9672) == "1200" and gate_val!(tempo.db, "ROUND(threshold_pace_used, 3)", 9672) == "2.85")?
 	check!("...and scores by it", gate_val!(tempo.db, "load_model", 9672) == "rtss")?
 	_ = sh!("rm -rf '${tempo.home}'")
 	strapless = gate_home!(ctx.bin)?
 	_ = gate_session!(strapless.db, 9681, "Run", "2026-03-02", 0, 3, 0)
 	_ = gate_session!(strapless.db, 9682, "Run", "2026-03-04", 0, 3, 0)
 	_ = stride!(ctx.bin, strapless.home, ["analyze"])
-	check!("runs with no HR keep their bests as candidates and derive the threshold", gate_val!(strapless.db, "best_20min_speed_hard", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "2.85")?
+	check!("runs with no HR anywhere in the window derive the threshold as they always did", gate_val!(strapless.db, "best_20min_z4_s", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "2.85")?
 	_ = sh!("rm -rf '${strapless.home}'")
 	Ok({})
 }
@@ -10418,7 +10431,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "57")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "58")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -10428,7 +10441,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/57")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/58")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -10437,7 +10450,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/57")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/58")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -10446,7 +10459,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/57")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/58")?
 	_ = sh!("rm -rf '${v54home}'")
 	Ok({})
 }

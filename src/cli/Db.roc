@@ -327,16 +327,16 @@ Db :: [].{
 	derive_sport_ftp! = |path, sport| {
 		# RECENT form: best 20-min power over the last 60 days, not all-time. An old peak
 		# shouldn't keep judging today's rides as easy — FTP tracks current fitness.
-		# An FTP needs two sessions of the family with a best in the window that
-		# is a threshold candidate (ADR 0024), the rules period_ftp_sql scores
-		# by; with fewer the estimate reads 0, as ftp_used does.
+		# An FTP needs two sessions of the family with a best in the window, and
+		# a window holding threshold evidence (ADR 0024), the rules period_ftp_sql
+		# scores by; without either the estimate reads 0, as ftp_used does.
 		cutoff = Metrics.days_to_date_str(local_today_days!(path) - 60)
 		best = Sql.query!({
 			path: Path.utf8(path),
 			# family population: compare the STORED sport_family column —
 			# the canonical head is computed in Roc and bound, keeping the
 			# predicate sargable (same rule period_ftp_sql uses in Analyze)
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff AND ${Metrics.threshold_candidate_sql("m.best_20min_w_hard")}",
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
 			bindings: [{ name: ":fam", value: String(Sports.canonical(sport)) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
@@ -373,14 +373,14 @@ Db :: [].{
 	}
 	# a family's threshold SPEED (m/s) today, by the rules derive_sport_ftp! uses for
 	# power: the best 20-minute speed over the last 60 days × 0.95, once two sessions of
-	# the family carry one that is a threshold candidate, else 0, raised to a pace test
-	# in force. The projection prices a planned pace target with it.
+	# the family carry one and the window holds threshold evidence, else 0, raised to a
+	# pace test in force. The projection prices a planned pace target with it.
 	derive_family_threshold_speed! : Str, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, family| {
 		cutoff = Metrics.days_to_date_str(local_today_days!(path) - 60)
 		derived = Sql.query!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff AND ${Metrics.threshold_candidate_sql("m.best_20min_speed_hard")}",
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
 			bindings: [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("s"),
 		})?
@@ -392,7 +392,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 57
+	schema_version = 58
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -555,13 +555,12 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN after_60min_1200s_speed REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN after_90min_300s_speed REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN after_90min_1200s_speed REAL")?
-		# v57: whether each 20-minute best was a hard effort by the session's heart
-		# rate over that window (Metrics.judge_effort): 1 hard, 0 not hard, NULL when
-		# there is no best or no HR to judge it by. The derived thresholds stand only
-		# on bests that pass Metrics.threshold_candidate_sql.
-		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_w_hard INTEGER")?
-		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_speed_hard INTEGER")?
-		# v57: the power rung the stored normalized_power came from (power_stream,
+		# v58: the seconds of the session's best 20-minute window (power's, else
+		# speed's) whose heart rate sat in Z4 or above (Metrics.effort_seconds); NULL
+		# when there is no best or no usable HR over it. The derived thresholds read it
+		# through Metrics.threshold_evidence_sql.
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_z4_s INTEGER")?
+		# v58: the power rung the stored normalized_power came from (power_stream,
 		# weighted_watts, avg_watts; NULL without power), whichever rung scored the
 		# load. The EF lens reads it, so a session scored by heart rate for want of a
 		# threshold still trends by its measured NP.

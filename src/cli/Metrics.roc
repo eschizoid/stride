@@ -1445,63 +1445,74 @@ Metrics :: [].{
 	ftp_from_best_20min : F64 -> F64
 	ftp_from_best_20min = |best_20min| best_20min * 0.95
 
-	# ── which 20-minute bests a threshold may stand on ──────────────────
-	# A 20-minute best is a threshold effort only if it was ridden, rowed or run
-	# hard. For an athlete who does a sport only easily it is their Z2 output, and
-	# a threshold derived from it classes every easy session as hard and scales
-	# every intensity factor up. So each best is judged by the heart rate the
-	# session recorded over that same window, under the sport's own zones:
+	# ── whether a window of sessions holds threshold evidence ───────────
+	# A derived threshold is 0.95 x the highest 20-minute best in its window, and
+	# the formula assumes that window holds a threshold-level effort. For an athlete
+	# who does a sport only easily it does not: the highest best is their Z2 output,
+	# and a threshold derived from it classes easy sessions as hard and scales every
+	# intensity factor up. So each session's best 20-minute window is judged by the
+	# heart rate the session recorded over it, under the sport's own zones, and a
+	# threshold is derived only from a window of sessions that holds the evidence:
 	#
-	#   Hard      at least effort_hard_s of the window's in-band HR seconds sit
-	#             above the Z3 ceiling, in Z4 or Z5 by zone_of's boundaries
-	#   NotHard   fewer do
-	#   Unjudged  the window holds no usable HR: in-band samples cover less than
-	#             half of its seconds, or there are none
+	#   a session's effort  the seconds of its best window whose in-band HR sits
+	#                       above the Z3 ceiling, in Z4 or Z5 by zone_of's
+	#                       boundaries; unjudged when HR covers less than half
+	#                       of the window. One window per session: the power
+	#                       best's when the session has one, else the speed
+	#                       best's, so both derivations read one judgement.
+	#   hard                at least effort_hard_s of those seconds.
+	#   evidence            at least one session in the window that carries a
+	#                       best on the derivation's signal is hard, or none of
+	#                       them is judged at all.
+	#
+	# With evidence the threshold is the MAX over every best in the window, hard,
+	# not hard and unjudged alike: more power at a lower heart rate is evidence of
+	# a higher threshold, never of a lower one, so the gate can remove a threshold
+	# and cannot lower one. Without evidence the threshold is unknown. A window with
+	# no HR in it at all keeps the derivation unjudged, so an athlete who never
+	# wears a strap still scores by power; one judged session in the window makes
+	# heart rate the judge of all of it.
 	#
 	# Seconds above the line rather than a mean, because heart rate trails work by
 	# a minute or more: over an interval-shaped best, HR reaches Z4 late in every
-	# rep and falls between them, so the mean of a genuinely hard window can sit
-	# in Z3 or lower while its time above the line accumulates rep by rep. Steady
-	# easy or moderate work never takes HR above the Z3 ceiling at all. Five
-	# minutes, a quarter of the window, is more than one surge holds HR up for,
-	# so a single sprint inside an easy session does not qualify it. The lag only
-	# ever removes seconds from the count, so it can make a hard window read as
-	# not hard, never the reverse.
+	# rep and falls between them, so the mean of a genuinely hard window can sit in
+	# Z3 or lower while its time above the line accumulates rep by rep. Steady easy
+	# or moderate work does not take HR above the Z3 ceiling at all. Five minutes,
+	# a quarter of the window, is more than one surge holds HR up for, so a single
+	# sprint inside an easy session does not qualify it. The lag only ever removes
+	# seconds from the count, so it can make a hard window read as not hard, never
+	# the reverse, and only one hard session in a window is needed.
 	#
 	# `hr_1s` is the session's valid-HR stream resampled to one sample per second
 	# (Hold), so a count of samples is a count of covered seconds.
 	effort_hard_s : U64
 	effort_hard_s = 300
 
-	judge_effort : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, ZoneBounds -> [Hard, NotHard, Unjudged]
-	judge_effort = |hr_1s, window, zb| {
+	effort_seconds : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, ZoneBounds -> [Seconds(U64), Unjudged]
+	effort_seconds = |hr_1s, window, zb| {
 		span = window.last_t - window.first_t + 1
 		inside = List.keep_if(hr_1s, |p| p.t >= window.first_t and p.t <= window.last_t)
 		if span <= 0 or (List.len(inside)).to_i64_wrap() * 2 < span {
 			Unjudged
-		} else if List.len(List.keep_if(inside, |p| zone_of(p.v, zb) >= 4)) >= effort_hard_s {
-			Hard
 		} else {
-			NotHard
+			Seconds(List.len(List.keep_if(inside, |p| zone_of(p.v, zb) >= 4)))
 		}
 	}
 
-	# the stored form of a judgement: 1 hard, 0 not hard, NULL unjudged
-	effort_flag : [Hard, NotHard, Unjudged] -> [Flag(I64), NoFlag]
-	effort_flag = |j|
-		match j {
-			Hard => Flag(1)
-			NotHard => Flag(0)
-			Unjudged => NoFlag
+	judge_effort : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, ZoneBounds -> [Hard, NotHard, Unjudged]
+	judge_effort = |hr_1s, window, zb|
+		match effort_seconds(hr_1s, window, zb) {
+			Seconds(s) => if (s >= effort_hard_s) Hard else NotHard
+			Unjudged => Unjudged
 		}
 
-	# The SQL predicate a stored best must pass to be a threshold candidate, given
-	# the column that holds its judgement. A best judged hard counts and one judged
-	# not hard never does. An unjudged best (NULL) counts: without heart rate
-	# nothing shows the effort was easy, and under the MAX a best can only raise a
-	# threshold above the hard efforts its window also holds.
-	threshold_candidate_sql : Str -> Str
-	threshold_candidate_sql = |col| "COALESCE(${col}, 1) = 1"
+	# The SQL condition, inside an aggregate over a window of sessions, under which
+	# that window holds threshold evidence: `best` names the derivation's best column
+	# and `effort` the stored seconds of Z4+ HR (NULL when unjudged). Only sessions
+	# that carry a best on the derivation's signal speak for it.
+	threshold_evidence_sql : Str, Str -> Str
+	threshold_evidence_sql = |best, effort|
+		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0)"
 
 	# zones for the expects below
 	expect_zb : ZoneBounds
@@ -1537,7 +1548,7 @@ Metrics :: [].{
 		w = { first_t: 0, last_t: 1199 }
 		reps = hr_window(|t| if (t % 300 >= 80 and t % 300 < 180) 162.0 else 150.0)
 		mean_hr = List.fold(reps, 0.0, |acc, p| acc + p.v) / 1200.0
-		mean_hr <= 158.0 and judge_effort(reps, w, expect_zb) == Hard
+		mean_hr <= 158.0 and effort_seconds(reps, w, expect_zb) == Seconds(400) and judge_effort(reps, w, expect_zb) == Hard
 	}
 
 	expect {

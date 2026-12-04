@@ -6,12 +6,13 @@ Note: The athlete explicitly accepted the recompute cost.
 
 ## Amendment of 2026-12-04
 
-[ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) narrows the derivation
-this ADR anchors. The window, its anchor, the 0.95 factor and the two-session rule are
-unchanged, but only 20-minute bests that are threshold candidates enter it: a best its own
-session's heart rate judged not hard is left out, so a family trained only easily has no
-derived threshold. The "Not doing" line below, that the derivation does not change, holds
-for this ADR's own decision and no longer describes the derivation.
+[ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) adds a condition to the
+derivation this ADR anchors. The window, its anchor, the 0.95 factor, the two-session rule
+and the MAX over every best are unchanged, but a window derives a threshold only when it
+holds evidence of a threshold-level effort: a session whose heart rate judged its best
+hard, or no HR in the window at all. A family trained only easily therefore has no derived
+threshold. The "Not doing" line below, that the derivation does not change, holds for this
+ADR's own decision and no longer describes the derivation.
 
 ## Amendment of 2026-08-08, extended to the derived pace threshold
 
