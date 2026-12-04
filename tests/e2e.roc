@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1675)?
+	checks_ran_exactly!(1688)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -499,6 +499,7 @@ run_scenarios! = |ctx| {
 	b_period_ftp!(ctx)?
 	b_period_pace!(ctx)?
 	b_threshold_gate!(ctx)?
+	b_hr_split!(ctx)?
 	b_pool_swim!(ctx)?
 	b_progress_a!(ctx)?
 	b_progress_b!(ctx)?
@@ -8139,6 +8140,52 @@ b_threshold_gate! = |ctx| {
 	Ok({})
 }
 
+# ── ADR 0025: the easy/moderate/hard split is read from heart-rate zones for
+# every sport, under each sport's own zones, and from the power or pace split
+# only for a session whose heart rate cannot carry it. One week holds a power
+# sport and a pace sport, each hard by its threshold and easy by heart rate,
+# beside a strapless ride, sessions at a zone ceiling, and a rowing session
+# with zones of its own. Zones: Z2 ceiling 145, Z3 ceiling 158.
+b_hr_split! : Ctx => Try({}, _)
+b_hr_split! = |ctx| {
+	h = gate_home!(ctx.bin)?
+	row! = |id| Str.trim(sql!(h.db, "SELECT easy_s || '/' || moderate_s || '/' || hard_s || '/' || split_by || '/' || hard_session || '/' || polarized FROM activity_intensity WHERE activity_id = ${I64.to_str(id)};"))
+	pi! = |id| Str.trim(sql!(h.db, "SELECT COALESCE(pi_hard_s, 0) FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
+	# hard rides and runs first, so the family's FTP and the run's threshold pace derive
+	_ = gate_session!(h.db, 9801, "Ride", "2026-03-02", 200, 0, 165)
+	_ = gate_session!(h.db, 9802, "Ride", "2026-03-03", 200, 0, 165)
+	_ = gate_session!(h.db, 9805, "Run", "2026-03-02", 0, 3, 165)
+	_ = gate_session!(h.db, 9806, "Run", "2026-03-03", 0, 3, 165)
+	_ = gate_session!(h.db, 9803, "Ride", "2026-03-04", 200, 0, 135)
+	_ = gate_session!(h.db, 9804, "Run", "2026-03-05", 0, 3, 135)
+	_ = gate_session!(h.db, 9807, "Ride", "2026-03-06", 200, 0, 0)
+	_ = gate_session!(h.db, 9808, "Ride", "2026-03-07", 0, 0, 158)
+	_ = gate_session!(h.db, 9809, "Ride", "2026-03-07", 0, 0, 145)
+	_ = gate_session!(h.db, 9810, "Rowing", "2026-03-08", 0, 0, 150)
+	_ = stride!(ctx.bin, h.home, ["analyze"])
+	check!("a ride hard by power with its heart rate in Z2 splits easy by heart rate (${row!(9803)}, power hard ${pi!(9803)} s)", row!(9803) == "1499/0/0/hr/0/1" and pi!(9803) != "0")?
+	check!("...and so does a run hard by pace in the same week (${row!(9804)}, pace hard ${pi!(9804)} s)", row!(9804) == "1499/0/0/hr/0/1" and pi!(9804) != "0")?
+	check!("a hard session by heart rate is a hard session (${row!(9801)})", row!(9801) == "0/0/1499/hr/1/1")?
+	check!("a ride with no heart rate falls back to its power split and still counts (${row!(9807)})", row!(9807) == "0/0/${pi!(9807)}/power_pace/1/1" and pi!(9807) != "0")?
+	check!("heart rate at the Z3 ceiling is moderate, not hard (${row!(9808)})", row!(9808) == "0/1499/0/hr/0/1")?
+	check!("heart rate at the Z2 ceiling is easy (${row!(9809)})", row!(9809) == "1499/0/0/hr/0/1")?
+	check!("150 bpm under the global zones is moderate for a rowing session (${row!(9810)})", row!(9810) == "0/1499/0/hr/0/1")?
+	cfg! = |_| Str.trim(sql!(h.db, "SELECT zones_set || '/' || CAST(z2_max AS INTEGER) || '/' || CAST(z3_max AS INTEGER) || '/' || override_sports FROM hr_zone_config;"))
+	check!("the zone config view reads the global set with no sport of its own (${cfg!({})})", cfg!({}) == "1/145/158/")?
+	_ = sql!(h.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z3_max_rowing', '145');")
+	_ = stride!(ctx.bin, h.home, ["analyze"])
+	check!("...and under rowing's own Z3 ceiling of 145 the same session is hard (${row!(9810)})", row!(9810) == "0/0/1499/hr/1/1")?
+	check!("...which the zone config view names as a sport with zones of its own (${cfg!({})})", cfg!({}) == "1/145/158/rowing")?
+	# with no zones set, the stored zone seconds were classified by zones no
+	# longer configured: only the power or pace split counts
+	_ = sql!(h.db, "DELETE FROM config WHERE key LIKE 'hr_z%';")
+	check!("with no zones set the view says so (${cfg!({})})", cfg!({}) == "0/0/0/")?
+	check!("...the power-hard ride reads its power split (${row!(9803)})", row!(9803) == "0/0/${pi!(9803)}/power_pace/1/1")?
+	check!("...and a session with heart rate alone holds no split rather than a zero share (${row!(9808)})", row!(9808) == "0/0/0/none/0/1")?
+	_ = sh!("rm -rf '${h.home}'")
+	Ok({})
+}
+
 # a fresh home holding only the zones b_threshold_gate! judges by
 gate_home! : Str => Try({ home : Str, db : Str }, _)
 gate_home! = |bin| {
@@ -9156,24 +9203,25 @@ b_compare! = |ctx| {
 	check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"tss\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
 	check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"tss\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
 	check!("compare rejects unknown period", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "year"]), "bad_period"))?
-	# polarization_known derives from the window's zone seconds, so it must FLIP in
-	# both directions - pinning only one value would also pass a discriminator
-	# hardcoded to it, which is the dishonest-zero bug returning silently. The
-	# probe seeds its OWN zone-bearing session (the fixture's window is not
-	# trusted to carry zone seconds), proves the flag lit, zeroes every zone
-	# column, proves it dark, restores, proves it lit again, and deletes what
-	# it seeded. compare only READS activity_metrics, so the restore below is
-	# sufficient - ON THE PASSING PATH. A failing check!'s ? returns before
-	# the restore runs, so a red run leaves every zone column zeroed and the
-	# seed in place, and later zone checks cascade: read the FIRST failure,
-	# not the pile behind it.
+	# polarization_known derives from the window's intensity seconds (the
+	# activity_intensity view's split, from zone seconds or the power/pace
+	# split), so it must FLIP in both directions - pinning only one value would
+	# also pass a discriminator hardcoded to it, which is the dishonest-zero bug
+	# returning silently. The probe seeds its OWN zone-bearing session (the
+	# fixture's window is not trusted to carry zone seconds), proves the flag
+	# lit, zeroes every zone and split column, proves it dark, restores, proves
+	# it lit again, and deletes what it seeded. compare only READS
+	# activity_metrics, so the restore below is sufficient - ON THE PASSING
+	# PATH. A failing check!'s ? returns before the restore runs, so a red run
+	# leaves every zone and split column zeroed and the seed in place, and later
+	# zone checks cascade: read the FIRST failure, not the pile behind it.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) VALUES (9602,'zone probe ride','Ride','${ctx.today}T04:00:00Z',3600,30000,0);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,z2_s,metrics_rev) VALUES (9602,40.0,190.0,1200,1);")
 	check!("polarization_known lights when the window holds zone seconds", strjq!(ctx, ["compare", "week"], ".data.current.polarization_known") == "true")?
-	_ = sql!(ctx.db, "CREATE TABLE zsave AS SELECT activity_id, z1_s, z2_s, z3_s, z4_s, z5_s FROM activity_metrics;")
-	_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=0, z2_s=0, z3_s=0, z4_s=0, z5_s=0;")
+	_ = sql!(ctx.db, "CREATE TABLE zsave AS SELECT activity_id, z1_s, z2_s, z3_s, z4_s, z5_s, pi_easy_s, pi_moderate_s, pi_hard_s FROM activity_metrics;")
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=0, z2_s=0, z3_s=0, z4_s=0, z5_s=0, pi_easy_s=0, pi_moderate_s=0, pi_hard_s=0;")
 	check!("compare discriminates a zoneless window (both sides false)", strjq!(ctx, ["compare", "week"], "[.data.current.polarization_known, .data.prior.polarization_known] | all(. == false)") == "true")?
-	_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=(SELECT z1_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z2_s=(SELECT z2_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z3_s=(SELECT z3_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z4_s=(SELECT z4_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z5_s=(SELECT z5_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id);")
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=(SELECT z1_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z2_s=(SELECT z2_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z3_s=(SELECT z3_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z4_s=(SELECT z4_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z5_s=(SELECT z5_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_easy_s=(SELECT pi_easy_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_moderate_s=(SELECT pi_moderate_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_hard_s=(SELECT pi_hard_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id);")
 	_ = sql!(ctx.db, "DROP TABLE zsave;")
 	check!("polarization_known lights back up once the zone seconds return", strjq!(ctx, ["compare", "week"], ".data.current.polarization_known") == "true")?
 	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9602; DELETE FROM activities WHERE id = 9602;")
@@ -9607,10 +9655,10 @@ b_cross_surface! = |ctx| {
 	cli_ctl = strjq!(ctx, ["load", "30"], "[.data[] | select(.day == \"${wk_day}\") | (.ctl * 1000 | round)] | first | tostring")
 	check!("the CLI load series and weekly_ramp agree on end-of-week CTL (${wk_ctl} on ${wk_day})", !Str.is_empty(wk_day) and wk_ctl == cli_ctl)?
 	# hard seconds through the LISTING (whose hard_s is the intensity view's
-	# number; the detail command's hard_s is deliberately the HR-zone
-	# quantity, with the power split under its own names) vs the view. The
-	# fixture's organic sessions all classify easy here, so a known-hard one
-	# is seeded (pi_* columns, so the view's pi-over-zones arm is the one
+	# number; the detail command's hard_s is the HR-zone quantity, with the
+	# power split under its own names) vs the view. The fixture's organic
+	# sessions all classify easy here, so a known-hard one is seeded (pi_*
+	# columns and no HR stream, so the view's power/pace arm is the one
 	# exercised) and removed after — 0 == 0 cannot satisfy this vacuously.
 	_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, elevation) VALUES (9501, 'cross-surface hard ride', 'Ride', '${ctx.d2}T09:00:00Z', 3600, 30000, 0);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id, pi_easy_s, pi_moderate_s, pi_hard_s) VALUES (9501, 1800, 600, 1234);")
@@ -10453,7 +10501,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "58")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "59")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -10463,7 +10511,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/58")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/59")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -10472,7 +10520,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/58")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/59")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -10481,7 +10529,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/58")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/59")?
 	_ = sh!("rm -rf '${v54home}'")
 	# v58 records which power rung a row's NP came from, and fills it for the rows a
 	# v57 database already scored from their load model, so progress keeps a power
@@ -10492,7 +10540,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v57home, ["init"])
 	_ = sql!(v57db, "ALTER TABLE activity_metrics DROP COLUMN np_source; PRAGMA user_version = 57; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9871,'power row','Ride','2026-05-04T08:00:00Z',3600),(9872,'hr row','Ride','2026-05-05T08:00:00Z',3600); INSERT INTO activity_metrics (activity_id,tss,load_model,normalized_power) VALUES (9871,80.0,'power_stream',200.0),(9872,60.0,'hr_zones',200.0);")
 	_ = stride!(ctx.bin, v57home, ["config", "get", "timezone"])
-	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/58")?
+	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/59")?
 	_ = sh!("rm -rf '${v57home}'")
 	Ok({})
 }

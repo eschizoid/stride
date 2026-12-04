@@ -116,15 +116,16 @@ Report :: [].{
 
 	# activity stats within a half-open [from, to) date window (both are date strings
 	# compared against start_local; ISO makes the lexical compare correct). The
-	# p_* zone sums cover only the activities the activity_intensity view marks
-	# `polarized`, the population every polarization share reads.
+	# p_* sums are the activity_intensity view's easy, hard and total split over
+	# the activities it marks `polarized`: the same classes and the same
+	# population `summary`, `season`, `review` and the window read.
 	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, tss : F64, sessions : I64 }, _)
 	window_stats! = |path, from_str, to_str|
 		Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.z1_s + ai.z2_s ELSE 0 END),0) AS p_easy,
-				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.z4_s + ai.z5_s ELSE 0 END),0) AS p_hard,
-				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.z1_s + ai.z2_s + ai.z3_s + ai.z4_s + ai.z5_s ELSE 0 END),0) AS p_total,
+			query: \\SELECT COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END),0) AS p_easy,
+				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS p_hard,
+				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s + ai.moderate_s + ai.hard_s ELSE 0 END),0) AS p_total,
 				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss, COUNT(*) AS sessions
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -193,10 +194,10 @@ Report :: [].{
 					# polarization_known is the ambiguous-zero discriminator (ADR 0009) for
 					# the two intensity rows, which cover only the activities the
 					# activity_intensity view marks `polarized`: an all-zero sum cannot tell
-					# "no zone data" from "no polarized session", so hard_min and easy_pct
-					# are measurements only when a polarized activity holds a zone second.
-					# It is not zones_known, which tests hr_samples_total and means "an HR
-					# stream existed".
+					# "no intensity data" from "no polarized session", so hard_min and
+					# easy_pct are measurements only when a polarized activity holds an
+					# easy, moderate or hard second. It is not zones_known, which tests
+					# hr_samples_total and means "an HR stream existed".
 					block = |w, ctl| {
 						tss: w.tss,
 						sessions: w.sessions,
@@ -467,14 +468,15 @@ Report :: [].{
 	# text used twice here and nowhere else, and returning it would put a query
 	# fragment in a payload record.
 	hard_day_stats! = |path, anchor, cutoff28| {
-		# most recent day with a real hard stimulus (5+ min in Z4/Z5); '' = never.
-		# ONE hard-session predicate, power-aware like every other hard surface:
-		# pi_hard when the activity has an intensity split, HR Z4+Z5 otherwise. HR alone
-		# would miss power rides recorded with a bad strap.
+		# most recent day with a real hard stimulus (5+ hard minutes); '' = never.
+		# ONE hard-session predicate, the activity_intensity view's `hard_session`,
+		# read from its split: HR Z4+Z5 when the session's HR stream is
+		# representative, the power or pace split otherwise, so a power ride
+		# recorded with a dead strap still counts.
 		# MAX(substr(...)) is a STRING max reaching the payload with no Roc-side parse,
 		# so a malformed start_local would ship verbatim into a date field — covered by the
 		# all-time sweep below, NOT by anything in this query (this one has no cutoff).
-		hard_expr = "COALESCE(ai.hard_s, 0) >= 300"
+		hard_expr = "COALESCE(ai.hard_session, 0) = 1"
 		last_hard = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(MAX(substr(CAST(a.start_local AS TEXT), 1, 10)), '') AS d
