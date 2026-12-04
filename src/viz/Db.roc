@@ -100,7 +100,7 @@ Db :: [].{
 	Loaded : { data : List(Point), days : List(Str), last : { c : I64, a : I64, t : I64 }, err : Str }
 
 	# the tables the database holds
-	table_names! : Sqlite.Db => Try(List(Str), [Unreadable])
+	table_names! : Sqlite.Database => Try(List(Str), [Unreadable])
 	table_names! = |db|
 		match db.query!("SELECT CAST(name AS TEXT) AS name FROM sqlite_master WHERE type = 'table'", []) {
 			Ok(rows) => Ok(List.keep_oks(rows, |r| r.str("name")))
@@ -123,7 +123,7 @@ Db :: [].{
 	load_error_text : Str
 	load_error_text = "could not read your daily load - run stride analyze in a terminal, then press R"
 
-	load_series! : Sqlite.Db => Loaded
+	load_series! : Sqlite.Database => Loaded
 	load_series! = |db| {
 		# day is the engine-written PRIMARY KEY in canonical YYYY-MM-DD; for
 		# ISO-8601 text, lexical order IS date order, and the bare column keeps
@@ -172,7 +172,7 @@ Db :: [].{
 	# away from localtime, and daily_load is built against stride's day.
 	# days the wall clock is past the series (0 when analyze ran today or the
 	# table is empty; the clock view clamps at 0, and a missing row reads 0)
-	load_stale! : Sqlite.Db => I64
+	load_stale! : Sqlite.Database => I64
 	load_stale! = |db|
 		match db.query!("SELECT stale_days AS st FROM series_clock", []) {
 			Err(_) => 0
@@ -187,7 +187,7 @@ Db :: [].{
 
 	# the most recent PAST event, for the "ridden" tile — same series clock
 	Ridden : { day : Str, name : Str, ago : I64, err : Str }
-	load_ridden! : Sqlite.Db => Ridden
+	load_ridden! : Sqlite.Database => Ridden
 	load_ridden! = |db|
 		match db.query!("WITH anchor AS (SELECT today FROM series_clock) SELECT CAST(event_date AS TEXT) AS event_date, CAST(name AS TEXT) AS name, CAST(julianday(today) - julianday(event_date) AS INTEGER) AS ago FROM events, anchor WHERE event_date < today ORDER BY event_date DESC LIMIT 1", []) {
 			Err(_) => { day: "", name: "", ago: -1, err: "events query failed" }
@@ -220,7 +220,7 @@ Db :: [].{
 			}
 		}
 
-	load_event! : Sqlite.Db => Event
+	load_event! : Sqlite.Database => Event
 	load_event! = |db|
 		match db.query!("WITH anchor AS (SELECT today FROM series_clock) SELECT CAST(event_date AS TEXT) AS event_date, CAST(name AS TEXT) AS name, CAST(julianday(event_date) - julianday(today) AS INTEGER) AS ahead FROM events, anchor WHERE event_date >= today ORDER BY event_date ASC LIMIT 1", []) {
 			Err(_) => { day: "", name: "", ahead: 0, err: "events query failed" }
@@ -269,14 +269,14 @@ Db :: [].{
 	# effort in a window emits no row there, which the view reads as no
 	# best. today_mod is the athlete's today as a sqlite modifier
 	# (today_mod!), which the windows' days count back from.
-	load_curve! : Sqlite.Db, I64, Str, Str => List(CurvePt)
+	load_curve! : Sqlite.Database, I64, Str, Str => List(CurvePt)
 	load_curve! = |db, days, today_mod, curve| {
 		lad = ladder_of(curve)
 		q = "SELECT secs AS d, CAST(ROUND(MAX(${lad.val})) AS INTEGER) AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam AND start_local >= date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
 		curve_rows(db.query!(q, [{ name: ":d", value: Integer(days) }, { name: ":fam", value: String(lad.key) }]))
 	}
 
-	load_curve_prev! : Sqlite.Db, I64, Str, Str => List(CurvePt)
+	load_curve_prev! : Sqlite.Database, I64, Str, Str => List(CurvePt)
 	load_curve_prev! = |db, days, today_mod, curve| {
 		lad = ladder_of(curve)
 		q = "SELECT secs AS d, CAST(ROUND(MAX(${lad.val})) AS INTEGER) AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam AND start_local >= date('now', '${today_mod}', '-' || :d2 || ' days') AND start_local < date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
@@ -306,7 +306,7 @@ Db :: [].{
 	# the one trained most leads. Rides are absent from the pace list: a
 	# ride's speed follows the terrain, not the effort.
 	CurveKeys : { power : List(Str), pace : List(Str) }
-	load_curve_keys! : Sqlite.Db => CurveKeys
+	load_curve_keys! : Sqlite.Database => CurveKeys
 	load_curve_keys! = |db| {
 		read! = |q|
 			match db.query!(q, []) {
@@ -322,7 +322,7 @@ Db :: [].{
 	# The power families whose sessions carry watts only Strava estimated:
 	# the curve's empty note names that state, in the words `doctor` and
 	# `power-curve` use, instead of saying the family has no power at all.
-	load_estimated_power! : Sqlite.Db => List(Str)
+	load_estimated_power! : Sqlite.Database => List(Str)
 	load_estimated_power! = |db|
 		match db.query!("SELECT CAST(COALESCE(sport_family, sport_type) AS TEXT) AS k FROM activities WHERE COALESCE(avg_watts, weighted_avg_watts, 0) > 0 AND NOT (${Sports.measured_watts_sql("device_watts")}) AND COALESCE(sport_family, sport_type) IS NOT NULL GROUP BY k", []) {
 			Err(_) => []
@@ -331,7 +331,7 @@ Db :: [].{
 
 	# the family the athlete trained most in the last 90 days, by moving
 	# time, among every activity; '' when there is none
-	load_top_family! : Sqlite.Db, Str => Str
+	load_top_family! : Sqlite.Database, Str => Str
 	load_top_family! = |db, today_mod|
 		match db.query!("SELECT CAST(COALESCE(sport_family, sport_type, '') AS TEXT) AS f FROM activities WHERE start_local >= date('now', '${today_mod}', '-90 days') GROUP BY COALESCE(sport_family, sport_type) ORDER BY SUM(COALESCE(moving_time, 0)) DESC LIMIT 1", []) {
 			Err(_) => ""
@@ -367,7 +367,7 @@ Db :: [].{
 	# one line per day: what was actually done, for tooltips and the table.
 	# Joined against the series by DAY STRING, so a day with no activity is
 	# simply absent and reads as rest.
-	load_day_notes! : Sqlite.Db => List({ day : Str, note : Str })
+	load_day_notes! : Sqlite.Database => List({ day : Str, note : Str })
 	load_day_notes! = |db|
 		match db.query!("SELECT CAST(substr(start_local, 1, 10) AS TEXT) AS day, CAST(group_concat(name, ' + ') AS TEXT) AS note FROM activities WHERE start_local >= (SELECT date(today, '-400 days') FROM series_clock) GROUP BY day", []) {
 			Err(_) => []
@@ -387,7 +387,7 @@ Db :: [].{
 	# directives flow coach → window and are consumed on read; focus flows
 	# window → coach as a single upserted row. Either side creates the tables,
 	# so writes can precede the window's first launch.
-	ensure_bus! : Sqlite.Db => {}
+	ensure_bus! : Sqlite.Database => {}
 	ensure_bus! = |db| {
 		# every-second callers take this read-only fast path; the DDL runs only
 		# while the objects are actually missing — IF NOT EXISTS still contends
@@ -409,7 +409,7 @@ Db :: [].{
 
 	# the migration is core.Bus's statement list, executed in order; an ALTER
 	# on a column that already exists fails and the _ discards that, by design
-	ensure_bus_ddl! : Sqlite.Db => {}
+	ensure_bus_ddl! : Sqlite.Database => {}
 	ensure_bus_ddl! = |db|
 		List.for_each!(
 			Bus.ddl,
@@ -423,7 +423,7 @@ Db :: [].{
 	# three tables are rewritten wholesale on every model load - they always
 	# describe the build that last ran - and the CLI serves them read-only,
 	# treating their absence as "the window never ran against this database".
-	publish_caps! : Sqlite.Db, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }) => {}
+	publish_caps! : Sqlite.Database, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }) => {}
 	publish_caps! = |db, views, fields| {
 		_ = db.execute!("CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL)", [])
 		_ = db.execute!("BEGIN IMMEDIATE", [])
@@ -473,7 +473,7 @@ Db :: [].{
 	# applying it leaves that directive retryable within the freshness window,
 	# not dropped. -1/"" mean "field not set" (SQL NULL): the coach steers only
 	# what it names.
-	poll_directive! : Sqlite.Db => [Some(Directive), None]
+	poll_directive! : Sqlite.Database => [Some(Directive), None]
 	poll_directive! = |db| {
 		ensure_bus!(db)
 		# a read gates the writes below: a zero-row UPDATE still takes the
@@ -565,7 +565,7 @@ Db :: [].{
 	# the directive's terminal outcome, written by the frame that applied it.
 	# error carries which fields were refused ('' = all honoured); result the
 	# file a capture produced ('' when it asked for none, or failed).
-	mark_directive! : Sqlite.Db, I64, Str, Str => {}
+	mark_directive! : Sqlite.Database, I64, Str, Str => {}
 	mark_directive! = |db, id, refused, result| {
 		st = Bus.mark_status(refused)
 		_ = db.execute!(Bus.mark_sql, [{ name: ":st", value: String(st) }, { name: ":e", value: String(refused) }, { name: ":r", value: String(result) }, { name: ":id", value: Integer(id) }])
@@ -578,7 +578,7 @@ Db :: [].{
 	focus_bindings : Focus -> List({ name : Str, value : Sqlite.Value })
 	focus_bindings = |f| [{ name: ":v", value: Integer(f.view) }, { name: ":rg", value: Integer(f.range) }, { name: ":cd", value: String(f.cursor_day) }, { name: ":td", value: String(f.trace_day) }, { name: ":gd", value: String(f.ghost_day) }, { name: ":ti", value: Integer(f.trace_id) }, { name: ":gi", value: Integer(f.ghost_id) }, { name: ":dd", value: String(f.detail_day) }, { name: ":sp", value: String(f.sport) }, { name: ":fm", value: String(f.family) }, { name: ":cf", value: String(f.curve_family) }, { name: ":cs", value: Integer(f.curve_short) }, { name: ":mi", value: Integer(f.map_id) }, { name: ":wx", value: String(f.weather) }, { name: ":ss", value: String(f.sync_state) }, { name: ":sn", value: Integer(f.sync_new) }]
 
-	write_focus! : Sqlite.Db, Focus => Try({}, [WriteFailed])
+	write_focus! : Sqlite.Database, Focus => Try({}, [WriteFailed])
 	write_focus! = |db, f| {
 		ensure_bus!(db)
 		res = db.execute!(Bus.focus_upsert_sql, focus_bindings(f))
@@ -592,7 +592,7 @@ Db :: [].{
 	# which a coach can read without judging an age. Only the ESC path can
 	# reach this - the OS close button and a crash leave the last row behind,
 	# and the focus staleness window is what retires those.
-	clear_focus! : Sqlite.Db => Try({}, [WriteFailed])
+	clear_focus! : Sqlite.Database => Try({}, [WriteFailed])
 	clear_focus! = |db|
 		match db.execute!(Bus.focus_clear_sql, []) {
 			Ok(_) => Ok({})
@@ -606,10 +606,10 @@ Db :: [].{
 	# clock's zone is not consulted, so the window and `stride week` name the
 	# same Monday on a laptop set to another zone. The value is a sqlite
 	# modifier, "<minutes east of UTC> minutes", applied to 'now'.
-	today_mod! : Cmd.Runner, Sqlite.Db => Str
+	today_mod! : Cmd.Runner, Sqlite.Database => Str
 	today_mod! = |runner, db| "${I64.to_str(local_offset_minutes!(runner, db))} minutes"
 
-	local_offset_minutes! : Cmd.Runner, Sqlite.Db => I64
+	local_offset_minutes! : Cmd.Runner, Sqlite.Database => I64
 	local_offset_minutes! = |runner, db| {
 		# the CLI reads the offset as a plain integer (an optional minus, then
 		# digits) and treats anything else as unreadable, which scores as 0
@@ -628,7 +628,7 @@ Db :: [].{
 
 	# a config value as stored, untrimmed as the CLI reads it, or "" when the
 	# key is absent or unreadable; the keys are compile-time constants
-	config_value! : Sqlite.Db, Str => Str
+	config_value! : Sqlite.Database, Str => Str
 	config_value! = |db, key|
 		match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = '${key}';", []) {
 			Ok(rows) => match List.first(rows) {
@@ -645,7 +645,7 @@ Db :: [].{
 	# writes once its activity list is complete, the value `stride plan`
 	# reports as data_freshness.last_sync. -1 when no sync has written one,
 	# or the value is not a plain non-negative integer
-	last_sync! : Sqlite.Db => I64
+	last_sync! : Sqlite.Database => I64
 	last_sync! = |db|
 		match plain_int(config_value!(db, "last_sync_epoch")) {
 			Ok(n) => if (n >= 0) n else -1
@@ -660,7 +660,7 @@ Db :: [].{
 	# relative capture directory against; `fallback` when `sh` cannot say
 	working_dir! : Cmd.Runner, Str => Str
 	working_dir! = |runner, fallback|
-		match runner.run_utf8!(Cmd.with_args(Cmd.new("sh"), ["-c", "pwd -P"])) {
+		match runner.run_utf8!({ program: "sh", args: ["-c", "pwd -P"] }) {
 			Ok(out) => {
 				here = Str.trim(out.stdout)
 				if (Str.starts_with(here, "/")) here else fallback
@@ -671,7 +671,7 @@ Db :: [].{
 	zone_offset_now! : Cmd.Runner, Str => Try(I64, [BadTz])
 	zone_offset_now! = |runner, tz| {
 		cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
-		match runner.run_utf8!(Cmd.with_args(Cmd.new("sh"), ["-c", cmd, "sh", tz])) {
+		match runner.run_utf8!({ program: "sh", args: ["-c", cmd, "sh", tz] }) {
 			Ok(out) => parse_utc_offset(out.stdout)
 			Err(_) => Err(BadTz)
 		}
@@ -706,7 +706,7 @@ Db :: [].{
 	# which is the week of the last analyzed day. The two differ by a week
 	# when analyze has not run since Monday, and every number on the week
 	# tab, the load strip's included, reads the calendar week.
-	load_plan_week_at! : Sqlite.Db, Str => { done : I64, total : I64 }
+	load_plan_week_at! : Sqlite.Database, Str => { done : I64, total : I64 }
 	load_plan_week_at! = |db, today_mod|
 		match db.query!("WITH anchor AS (SELECT date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(SUM(CASE WHEN COALESCE(status,'') = 'done' THEN 1 ELSE 0 END) AS INTEGER) AS dn, COUNT(*) AS tot FROM plan_current, anchor WHERE target_date >= mon AND target_date < date(mon, '+7 days')", []) {
 			Err(_) => { done: 0, total: 0 }
@@ -770,7 +770,7 @@ Db :: [].{
 	# next. Prescriptions are calendar items read on the real day, so this
 	# view runs on the civil clock, not the series clock the PMC reads keep.
 	# The Monday is the one load_plan_week_at! and the engine's `week` use.
-	load_plan_at! : Sqlite.Db, Str => List(PlanRow)
+	load_plan_at! : Sqlite.Database, Str => List(PlanRow)
 	load_plan_at! = |db, today_mod|
 		match db.query!("WITH anchor AS (SELECT date('now', '${today_mod}') AS today, date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon), seg AS (SELECT activity_id, COUNT(*) AS n, AVG(dur_s) AS du, AVG(avg_signal) AS w FROM activity_segments WHERE kind = 'work' AND signal = 'power' AND activity_id IN (SELECT pc.completed_activity_id FROM plan_current pc, anchor an WHERE pc.target_date >= an.mon AND pc.target_date <= date(an.today, '+6 days')) GROUP BY activity_id) SELECT CAST(p.target_date AS TEXT) AS d, CAST(julianday(p.target_date) - julianday(a.mon) AS INTEGER) AS wi, CAST(COALESCE(p.session_type, '') AS TEXT) AS t, CAST(COALESCE(p.detail, '') AS TEXT) AS dt, CAST(COALESCE(p.rationale, '') AS TEXT) AS ra, CAST(COALESCE(p.status, 'open') AS TEXT) AS pst, CAST(COALESCE(p.skipped_reason, '') AS TEXT) AS prs, (p.target_date = a.today) AS td, (p.target_date < a.today) AS pps, CAST(COALESCE(substr(ca.start_local, 1, 10), '') AS TEXT) AS cdd, CAST(COALESCE(ca.name, '') AS TEXT) AS can, CAST(COALESCE(ca.moving_time, 0) AS INTEGER) AS cam, CAST(ROUND(COALESCE(cm.tss, 0)) AS INTEGER) AS cal, CAST(COALESCE(sa.id, 0) AS INTEGER) AS sid, CAST(COALESCE(sa.name, '') AS TEXT) AS snm, CAST(COALESCE(p.target_reps, 0) AS INTEGER) AS ptr, CAST(COALESCE(p.target_dur_s, 0) AS INTEGER) AS ptd, CAST(COALESCE(p.target_watts, 0) AS REAL) AS ptw, CAST(COALESCE(p.target_literal, '') AS TEXT) AS ptl, CAST(COALESCE(p.target_result, '') AS TEXT) AS ptx, CAST(COALESCE(sg.n, 0) AS INTEGER) AS sgn, CAST(COALESCE(sg.du, 0) AS INTEGER) AS sgd, CAST(COALESCE(sg.w, 0) AS REAL) AS sgw, (dl.day IS NOT NULL) AS dlk, CAST(COALESCE(dl.tss, 0) AS REAL) AS dlt FROM plan_current p CROSS JOIN anchor a LEFT JOIN activities ca ON ca.id = p.completed_activity_id AND COALESCE(p.status, '') = 'done' LEFT JOIN activity_metrics cm ON cm.activity_id = ca.id LEFT JOIN seg sg ON sg.activity_id = ca.id LEFT JOIN activities sa ON sa.id = p.substitute_activity_id AND COALESCE(p.status, '') = 'skipped' LEFT JOIN daily_load dl ON dl.day = p.target_date WHERE p.target_date >= a.mon AND p.target_date <= date(a.today, '+6 days') ORDER BY p.target_date, p.id", []) {
 			Err(_) => []
@@ -789,7 +789,7 @@ Db :: [].{
 	# status "unlinked", so the tab shows what was done on the week's days
 	# beside what was planned, as `week` does. Same civil anchor as
 	# load_plan_at!.
-	load_unlinked_at! : Sqlite.Db, Str => List(PlanRow)
+	load_unlinked_at! : Sqlite.Database, Str => List(PlanRow)
 	load_unlinked_at! = |db, today_mod|
 		match db.query!("WITH anchor AS (SELECT date('now', '${today_mod}') AS today, date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d, CAST(julianday(substr(a.start_local, 1, 10)) - julianday(an.mon) AS INTEGER) AS wi, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sp, CAST(COALESCE(a.name, '') AS TEXT) AS nm, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS mt, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS ld, (substr(a.start_local, 1, 10) = an.today) AS td, (substr(a.start_local, 1, 10) < an.today) AS pst FROM activities a CROSS JOIN anchor an LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.id IN (SELECT id FROM unclaimed_activities) AND a.start_local >= an.mon AND a.start_local < date(an.mon, '+7 days') ORDER BY a.start_local, a.id", []) {
 			Err(_) => []
@@ -860,7 +860,7 @@ Db :: [].{
 	# weeks under the one name. `scored` is false while an activity of the
 	# week has no metrics row or its day has no daily_load row:
 	# analyze has not yet counted it, so the week's sum is not its load.
-	load_week_tss! : Sqlite.Db, Str => { this : I64, last : I64, scored : Bool }
+	load_week_tss! : Sqlite.Database, Str => { this : I64, last : I64, scored : Bool }
 	load_week_tss! = |db, today_mod|
 		match db.query!("WITH anchor AS (SELECT date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(ROUND(SUM(CASE WHEN day >= mon AND day < date(mon, '+7 days') THEN tss ELSE 0 END)) AS INTEGER) AS tw, CAST(ROUND(SUM(CASE WHEN day >= date(mon, '-7 days') AND day < mon THEN tss ELSE 0 END)) AS INTEGER) AS lw, (SELECT COUNT(*) FROM activities a WHERE a.start_local >= mon AND a.start_local < date(mon, '+7 days') AND (a.id NOT IN (SELECT activity_id FROM activity_metrics) OR NOT EXISTS (SELECT 1 FROM daily_load dl WHERE dl.day = substr(a.start_local, 1, 10)))) AS un FROM anchor LEFT JOIN daily_load ON 1 = 1", []) {
 			Err(_) => { this: 0, last: 0, scored: Bool.True }
@@ -916,7 +916,7 @@ Db :: [].{
 	}
 
 	# the coach corner: the newest directive (consumed or not), timestamped
-	load_bus_note! : Sqlite.Db => BusNote
+	load_bus_note! : Sqlite.Database => BusNote
 	load_bus_note! = |db| {
 		ensure_bus!(db)
 		bus_note_from(
@@ -949,7 +949,7 @@ Db :: [].{
 	# load is the whole number the engine's load table prints for the day
 	# (core Load.day_load_whole), 0 for a rest day
 	HeatDay : { day : Str, tss : I64, dow : I64 }
-	load_heat! : Sqlite.Db => List(HeatDay)
+	load_heat! : Sqlite.Database => List(HeatDay)
 	load_heat! = |db|
 		match db.query!("SELECT CAST(day AS TEXT) AS d, CAST(COALESCE(tss, 0) AS REAL) AS t, CAST(strftime('%w', day) AS INTEGER) AS w FROM (SELECT day, tss FROM daily_load ORDER BY day DESC LIMIT 372) ORDER BY day ASC", []) {
 			Err(_) => []
@@ -977,7 +977,7 @@ Db :: [].{
 	# `days` is how many of the week's seven days the series covers, through
 	# series_clock's today: 7 for every finished week, fewer for the current one.
 	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64 }
-	load_zone_weeks! : Sqlite.Db => List(ZoneWeek)
+	load_zone_weeks! : Sqlite.Database => List(ZoneWeek)
 	load_zone_weeks! = |db|
 		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, SUM(z1_s) AS z1, SUM(z2_s) AS z2, SUM(z3_s) AS z3, SUM(z4_s) AS z4, SUM(z5_s) AS z5, SUM(CASE WHEN polarized = 1 THEN easy_s ELSE 0 END) AS easy, SUM(CASE WHEN polarized = 1 THEN moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN polarized = 1 THEN hard_s ELSE 0 END) AS hard, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 AND hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess FROM activity_intensity WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(a.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(a.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(a.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(a.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(a.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(a.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(a.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(a.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(a.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(a.easy_sess, 0) AS INTEGER) AS easy_sess FROM mondays m LEFT JOIN agg a ON a.awk = m.wk ORDER BY m.wk ASC", []) {
 			Err(_) => []
@@ -1008,7 +1008,7 @@ Db :: [].{
 	# per-sport key names; NotSet when the four global ceilings are not all
 	# there; Unread when the view cannot be read, which claims neither
 	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str) }), NotSet, Unread]
-	load_hr_zones! : Sqlite.Db => HrZones
+	load_hr_zones! : Sqlite.Database => HrZones
 	load_hr_zones! = |db|
 		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
 			Err(_) => Unread
@@ -1053,7 +1053,7 @@ Db :: [].{
 	# raw 0.87 would read +0.9; 48.42 less 48.95 is -0.6, not -0.5
 	expect ramp_tenths(Bool.False, 43.1381585500629, 0.865744085332011) == 8 and ramp_tenths(Bool.False, 48.4228282382876, -0.529257869338991) == -6 and ramp_tenths(Bool.True, 12.0, 0.0) == 0
 
-	load_ramp_weeks! : Sqlite.Db => List(RampWeek)
+	load_ramp_weeks! : Sqlite.Database => List(RampWeek)
 	load_ramp_weeks! = |db|
 		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre FROM weekly_ramp ORDER BY wk ASC", []) {
 			Err(_) => []
@@ -1093,7 +1093,7 @@ Db :: [].{
 	CareerSport : { sport : Str, sessions : I64, hours10 : I64, dist_m : F64 }
 	# Strength has its own tab, which reads lifts rather than monthly tonnage,
 	# so the career spine leaves the tonnage kind out.
-	load_spine_fams! : Sqlite.Db => List(SpineFam)
+	load_spine_fams! : Sqlite.Database => List(SpineFam)
 	load_spine_fams! = |db|
 		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, COUNT(*) AS n FROM monthly_threshold WHERE kind <> 'tonnage' GROUP BY fam, kind ORDER BY n DESC, fam", []) {
 			Err(_) => []
@@ -1119,7 +1119,7 @@ Db :: [].{
 	# session that month, and the renderer breaks the line rather than
 	# inventing a value. Families keep the input order (widest career first,
 	# as load_spine_fams! sorts them); rows run month-ascending.
-	load_career_spines! : Sqlite.Db, List(SpineFam), Str => List(CareerSpine)
+	load_career_spines! : Sqlite.Database, List(SpineFam), Str => List(CareerSpine)
 	load_career_spines! = |db, fams, today_mod| {
 		base = load_monthly_base_at!(db, today_mod)
 		thr = load_all_thresholds!(db)
@@ -1142,7 +1142,7 @@ Db :: [].{
 	# total load and whether it is the still-open current month (partial). Read
 	# once; the per-family arcs all stand on it.
 	# the open month is the athlete's current month (today_mod!), not UTC's
-	load_monthly_base_at! : Sqlite.Db, Str => List({ month : Str, load : I64, partial : Bool })
+	load_monthly_base_at! : Sqlite.Database, Str => List({ month : Str, load : I64, partial : Bool })
 	load_monthly_base_at! = |db, today_mod|
 		match db.query!("SELECT CAST(month AS TEXT) AS m, CAST(ROUND(load) AS INTEGER) AS ld, CASE WHEN month = strftime('%Y-%m', 'now', '${today_mod}') THEN 1 ELSE 0 END AS pt FROM monthly_load ORDER BY month ASC", []) {
 			Err(_) => []
@@ -1162,7 +1162,7 @@ Db :: [].{
 	# with the threshold signal it sets (power or pace): power and pace tests
 	# only, since a heart-rate test moves no spine. An engine older than the
 	# tests table answers with an error, read as none.
-	load_test_months! : Sqlite.Db => List({ fam : Str, month : Str, kind : Str, signal : Str })
+	load_test_months! : Sqlite.Database => List({ fam : Str, month : Str, kind : Str, signal : Str })
 	load_test_months! = |db|
 		match db.query!("SELECT CAST(a.sport_family AS TEXT) AS f, substr(CAST(a.start_local AS TEXT), 1, 7) AS m, CAST(t.kind AS TEXT) AS k, CAST(t.signal AS TEXT) AS sg FROM threshold_tests t JOIN activities a ON a.id = t.activity_id WHERE t.signal <> 'hr' ORDER BY a.start_local", []) {
 			Err(_) => []
@@ -1196,7 +1196,7 @@ Db :: [].{
 	# carry two kinds (a run with a power meter has both a power and a pace
 	# threshold), so a row names its kind. A month/family/kind with no
 	# threshold has no row here, and the assembler above scores it 0.
-	load_all_thresholds! : Sqlite.Db => List({ fam : Str, kind : Str, month : Str, spine_v : I64 })
+	load_all_thresholds! : Sqlite.Database => List({ fam : Str, kind : Str, month : Str, spine_v : I64 })
 	load_all_thresholds! = |db|
 		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, CAST(month AS TEXT) AS m, CAST(value AS REAL) AS v FROM monthly_threshold", []) {
 			Err(_) => []
@@ -1222,7 +1222,7 @@ Db :: [].{
 	# lands on Metric, the storage unit - the same honest floor every loader
 	# here takes, and a display preference must never be the reason a view
 	# fails.
-	units! : Sqlite.Db => [Metric, Imperial]
+	units! : Sqlite.Database => [Metric, Imperial]
 	units! = |db|
 		match db.query!("SELECT CAST(COALESCE(config, '') AS TEXT) AS c, CAST(COALESCE(w, 0) AS REAL) AS w FROM units_evidence", []) {
 			Err(_) => (Units.resolve(config_value!(db, "units"), [])).units
@@ -1271,7 +1271,7 @@ Db :: [].{
 
 	expect coord_known("41.88") and coord_known(" -87.63") and !(coord_known("")) and !(coord_known("north"))
 
-	load_forecast! : Sqlite.Db, Str => Forecast
+	load_forecast! : Sqlite.Database, Str => Forecast
 	load_forecast! = |db, today_mod| {
 		place_known = coord_known(config_value!(db, "weather_lat")) and coord_known(config_value!(db, "weather_lon"))
 		unread = { ..no_forecast, readable: Bool.False, place_known }
@@ -1315,7 +1315,7 @@ Db :: [].{
 
 	# the stored days from `today` on, a row that will not decode left out;
 	# Err when the view does not answer
-	forecast_days! : Sqlite.Db, Str => Try(List({ date : Str, day : Weather.Day }), [Unreadable])
+	forecast_days! : Sqlite.Database, Str => Try(List({ date : Str, day : Weather.Day }), [Unreadable])
 	forecast_days! = |db, today|
 		match db.query!("SELECT CAST(date AS TEXT) AS d, CASE WHEN temp_max_c IS NULL OR temp_min_c IS NULL THEN 0 ELSE 1 END AS tk, CAST(COALESCE(temp_max_c, 0) AS REAL) AS tmax, CAST(COALESCE(temp_min_c, 0) AS REAL) AS tmin, CASE WHEN feels_max_c IS NULL OR feels_min_c IS NULL THEN 0 ELSE 1 END AS fk, CAST(COALESCE(feels_max_c, 0) AS REAL) AS fmax, CAST(COALESCE(feels_min_c, 0) AS REAL) AS fmin, CASE WHEN precip_mm IS NULL THEN 0 ELSE 1 END AS pk, CAST(COALESCE(precip_mm, 0) AS REAL) AS pmm, CASE WHEN rain_chance_pct IS NULL THEN 0 ELSE 1 END AS rk, CAST(COALESCE(rain_chance_pct, 0) AS REAL) AS rpct, CASE WHEN wind_max_ms IS NULL OR gust_max_ms IS NULL THEN 0 ELSE 1 END AS wk, CAST(COALESCE(wind_max_ms, 0) AS REAL) AS wmax, CAST(COALESCE(gust_max_ms, 0) AS REAL) AS gmax, CASE WHEN weather_code IS NULL THEN 0 ELSE 1 END AS ck, CAST(COALESCE(weather_code, 0) AS INTEGER) AS code FROM weather_forecast WHERE date IS NOT NULL AND date >= :today ORDER BY date", [{ name: ":today", value: String(today) }]) {
 			Err(_) => Err(Unreadable)
@@ -1362,7 +1362,7 @@ Db :: [].{
 
 	# distance leaves SQL in METRES: rounding to a display unit here would bake
 	# the athlete's setting into the loader, and the renderer is the last moment
-	load_career_sports! : Sqlite.Db => List(CareerSport)
+	load_career_sports! : Sqlite.Database => List(CareerSport)
 	load_career_sports! = |db|
 		match db.query!("SELECT CAST(sport AS TEXT) AS s, sessions AS n, CAST(ROUND(secs / 360.0) AS INTEGER) AS h10, CAST(COALESCE(meters, 0) AS REAL) AS m FROM career_totals ORDER BY sessions DESC, sport", []) {
 			Err(_) => []
@@ -1388,7 +1388,7 @@ Db :: [].{
 	# monthly_threshold groups on: a trigger canonicalizes the column on
 	# insert, and the COALESCE covers a row written before it existed.
 	FamMonth : { fam : Str, month : Str, load : I64, sessions : I64 }
-	load_fam_months! : Sqlite.Db => List(FamMonth)
+	load_fam_months! : Sqlite.Database => List(FamMonth)
 	load_fam_months! = |db|
 		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, load AS ld, sessions AS n FROM monthly_family_load ORDER BY f, m", []) {
 			Err(_) => []
@@ -1414,7 +1414,7 @@ Db :: [].{
 	# curve has and whether a row has ever had a best. The query runs once
 	# per load (launch, R and a chip), never per frame.
 	PrRung : { secs : I64, w : I64 }
-	load_prs! : Sqlite.Db, Str => List(PrRung)
+	load_prs! : Sqlite.Database, Str => List(PrRung)
 	load_prs! = |db, curve| {
 		lad = ladder_of(curve)
 		match db.query!("WITH best AS (SELECT rung, MAX(${lad.val}) AS v FROM ${lad.view} WHERE ${lad.keycol} = :fam GROUP BY rung) SELECT CAST(r.secs AS INTEGER) AS secs, CAST(COALESCE(ROUND(b.v), 0) AS INTEGER) AS w FROM ${lad.rungs} r LEFT JOIN best b ON b.rung = r.rung ORDER BY r.secs ASC", [{ name: ":fam", value: String(lad.key) }]) {
@@ -1433,7 +1433,7 @@ Db :: [].{
 
 	# event days inside the heat window only - the grid spans at most 372 days
 	# back from MAX(day), so anything outside that range could never ring a cell
-	load_event_days! : Sqlite.Db => List(Str)
+	load_event_days! : Sqlite.Database => List(Str)
 	load_event_days! = |db|
 		match db.query!("WITH anchor AS (SELECT today FROM series_clock) SELECT DISTINCT CAST(event_date AS TEXT) AS d FROM events, anchor WHERE event_date >= date(today, '-372 days') AND event_date <= today", []) {
 			Err(_) => []
@@ -1508,7 +1508,7 @@ Db :: [].{
 	detail_error_text : Str
 	detail_error_text = "could not read this day - run stride analyze in a terminal, then pick the day again"
 
-	load_day_detail! : Sqlite.Db, [Metric, Imperial], Str => List(DayLine)
+	load_day_detail! : Sqlite.Database, [Metric, Imperial], Str => List(DayLine)
 	load_day_detail! = |db, units, day|
 		match db.query!(day_detail_q, [{ name: ":d", value: String(day) }]) {
 			Err(_) => [{ title: detail_error_text, stats: "", extra: "", zones: [] }]
@@ -1657,7 +1657,7 @@ Db :: [].{
 	expect chan_name(hr_chan) == "heart rate"
 	expect chan_name(pace_chan) == "pace"
 
-	load_trace_ids! : Sqlite.Db => List({ id : I64, day : Str, name : Str, sport : Str, chan : Str })
+	load_trace_ids! : Sqlite.Database => List({ id : I64, day : Str, name : Str, sport : Str, chan : Str })
 	load_trace_ids! = |db|
 		match db.query!(trace_menu_q, [{ name: ":lim", value: Integer(trace_menu_limit) }]) {
 			Err(_) => []
@@ -1680,7 +1680,7 @@ Db :: [].{
 	# the picker row of one session, for a session the map opens that the
 	# picker does not hold; NoTrace when its stream carries nothing the trace
 	# can plot, or the read fails
-	load_trace_one! : Sqlite.Db, I64 => Try({ id : I64, day : Str, name : Str, sport : Str, chan : Str }, [NoTrace])
+	load_trace_one! : Sqlite.Database, I64 => Try({ id : I64, day : Str, name : Str, sport : Str, chan : Str }, [NoTrace])
 	load_trace_one! = |db, id|
 		match db.query!(trace_one_q, [{ name: ":id", value: Integer(id) }]) {
 			Ok(rows) =>
@@ -1706,7 +1706,7 @@ Db :: [].{
 	# document once per sample, which is quadratic in the session's length:
 	# a 4-hour ride then holds the boot task for minutes. Two statements keep
 	# both reads linear.
-	load_trace! : Sqlite.Db, I64, Str => List(F32)
+	load_trace! : Sqlite.Database, I64, Str => List(F32)
 	load_trace! = |db, aid, chan| {
 		if chan == pace_chan {
 			load_trace_pace!(db, aid)
@@ -1753,7 +1753,7 @@ Db :: [].{
 	# shape to the platform. Positional zip is correct because both arrays
 	# come from the same stream document: Strava emits them index-aligned,
 	# and a length mismatch truncates to the shorter side.
-	load_stream_arr! : Sqlite.Db, I64, Str => List(F64)
+	load_stream_arr! : Sqlite.Database, I64, Str => List(F64)
 	load_stream_arr! = |db, aid, path| {
 		q = "SELECT CAST(json_each.value AS REAL) AS v FROM streams, json_each(json_extract(streams.raw_json, :p)) WHERE streams.activity_id = :aid ORDER BY json_each.key"
 		match db.query!(q, [{ name: ":aid", value: Integer(aid) }, { name: ":p", value: String(path) }]) {
@@ -1769,14 +1769,14 @@ Db :: [].{
 	}
 
 	# the (elapsed_second, cumulative_metres) pairs both pace consumers read
-	load_dist_pairs! : Sqlite.Db, I64 => List({ t : I64, v : F64 })
+	load_dist_pairs! : Sqlite.Database, I64 => List({ t : I64, v : F64 })
 	load_dist_pairs! = |db, aid| {
 		times = load_stream_arr!(db, aid, "$.time.data")
 		dists = load_stream_arr!(db, aid, "$.distance.data")
 		List.map2(times, dists, |tt, dv| { t: (tt).round_to_i64_try().ok_or(0), v: dv })
 	}
 
-	load_trace_pace! : Sqlite.Db, I64 => List(F32)
+	load_trace_pace! : Sqlite.Database, I64 => List(F32)
 	load_trace_pace! = |db, aid| {
 		speeds = List.map(Series.speed_1s(load_dist_pairs!(db, aid)), |p| p.v)
 		bucket_mean(speeds, 800)
@@ -1792,7 +1792,7 @@ Db :: [].{
 	# `stride strength` counts as pasted_unparsed, distinct from never pasted.
 	SetRow : { exercise : Str, sets : I64, reps : I64, kg : F64, hold_s : I64 }
 	StrengthLog : { rows : List(SetRow), pasted : Bool }
-	load_sets! : Sqlite.Db, I64 => StrengthLog
+	load_sets! : Sqlite.Database, I64 => StrengthLog
 	load_sets! = |db, aid| {
 		rows = match db.query!("SELECT CAST(exercise AS TEXT) AS sx, CAST(COALESCE(sets, 0) AS INTEGER) AS sn, CAST(COALESCE(reps, 0) AS INTEGER) AS sr, CAST(COALESCE(weight_kg, 0) AS REAL) AS skg, CAST(COALESCE(hold_s, 0) AS INTEGER) AS shs FROM strength_sets WHERE activity_id = :a ORDER BY ordinal", [{ name: ":a", value: Integer(aid) }]) {
 			Err(_) => []
@@ -1880,7 +1880,7 @@ Db :: [].{
 		)
 	}
 
-	load_strength_view! : Sqlite.Db, Str => StrengthView
+	load_strength_view! : Sqlite.Database, Str => StrengthView
 	load_strength_view! = |db, today_mod| {
 		head = strength_head
 		lift_rows = match db.query!("SELECT CAST(s.exercise AS TEXT) AS lx, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld, CAST(MAX(s.weight_kg) AS REAL) AS lkg FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.weight_kg > 0 AND s.reps > 0 GROUP BY s.exercise, substr(a.start_local, 1, 10) ORDER BY s.exercise, substr(a.start_local, 1, 10)", []) {
@@ -1946,7 +1946,7 @@ Db :: [].{
 		{ lifts: lifts_from_rows(lift_rows), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), mass: units!(db) }
 	}
 
-	load_splits! : Sqlite.Db, I64, F64 => List(Series.Split)
+	load_splits! : Sqlite.Database, I64, F64 => List(Series.Split)
 	load_splits! = |db, aid, split_m|
 		Series.splits(load_dist_pairs!(db, aid), [], [], split_m)
 
@@ -1988,7 +1988,7 @@ Db :: [].{
 	expect bucket_mean([2.0, 4.0, 9.0], 2) == [3.0, 9.0]
 
 	# The detector's blocks for the same activity, in seconds from the start.
-	load_segs! : Sqlite.Db, I64 => List(Seg)
+	load_segs! : Sqlite.Database, I64 => List(Seg)
 	load_segs! = |db, aid| {
 		q = "SELECT CAST(kind AS TEXT) AS kind, start_s, dur_s FROM activity_segments WHERE activity_id = :aid ORDER BY ordinal"
 		match db.query!(q, [{ name: ":aid", value: Integer(aid) }]) {
@@ -2012,7 +2012,7 @@ Db :: [].{
 	# would stretch partial coverage across the full width; on a fully covered
 	# session the two agree to within a second, so only partial coverage shows
 	# the difference.
-	load_dur! : Sqlite.Db, I64 => F32
+	load_dur! : Sqlite.Database, I64 => F32
 	load_dur! = |db, aid|
 		match db.query!("SELECT CAST(json_extract(raw_json,'$.time.data[#-1]') AS INTEGER) AS t FROM streams WHERE activity_id = :aid", [{ name: ":aid", value: Integer(aid) }]) {
 			Err(_) => 1.0
@@ -2083,7 +2083,7 @@ Db :: [].{
 	# filled from the athlete's recent training, so an event past the
 	# plan's end is reached and the event tile reads it; the board draws
 	# only the plan's span of the walk (load_plan_end!, Board.plan_span).
-	load_plan_horizon! : Sqlite.Db => Str
+	load_plan_horizon! : Sqlite.Database => Str
 	load_plan_horizon! = |db|
 		match db.query!("SELECT CAST(MAX(COALESCE((SELECT MAX(target_date) FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date > (SELECT today FROM series_clock)), ''), COALESCE((SELECT MIN(event_date) FROM events WHERE event_date >= (SELECT today FROM series_clock)), '')) AS TEXT) AS hz", []) {
 			Err(_) => ""
@@ -2096,7 +2096,7 @@ Db :: [].{
 	# The written plan's last day: the latest open session after
 	# series_clock's today, a rest session included, or "" with none. The
 	# board draws the projection through this day and no further.
-	load_plan_end! : Sqlite.Db => Str
+	load_plan_end! : Sqlite.Database => Str
 	load_plan_end! = |db|
 		match db.query!("SELECT CAST(COALESCE((SELECT MAX(target_date) FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date > (SELECT today FROM series_clock)), '') AS TEXT) AS pe", []) {
 			Err(_) => ""
@@ -2184,8 +2184,8 @@ Db :: [].{
 
 	load_projection! : Cmd.Runner, Str => Projection
 	load_projection! = |runner, day| {
-		out = match runner.run_utf8!(Cmd.with_args(Cmd.new("stride"), ["project", day, "--json"])) {
-			Ok(o) => if (o.exit_code == 0) o.stdout else ""
+		out = match runner.run_utf8!({ program: "stride", args: ["project", day, "--json"] }) {
+			Ok(o) => if (o.status == Exited(0)) o.stdout else ""
 			Err(_) => ""
 		}
 		parse_projection(out)
@@ -2202,8 +2202,8 @@ Db :: [].{
 			Pace(sp) => ["pace-curve", I64.to_str(days), sp, "--json"]
 			Power(fam) => ["power-curve", I64.to_str(days), fam, "--json"]
 		}
-		out = match runner.run_utf8!(Cmd.with_args(Cmd.new("stride"), args)) {
-			Ok(o) => if (o.exit_code == 0) o.stdout else ""
+		out = match runner.run_utf8!({ program: "stride", args }) {
+			Ok(o) => if (o.status == Exited(0)) o.stdout else ""
 			Err(_) => ""
 		}
 		parse_fit(out, Str.starts_with(curve, Bus.pace_prefix))
@@ -2326,12 +2326,12 @@ Db :: [].{
 	}
 
 	# a failed read, named for the athlete
-	query_err : Str, [SqliteErr(_, Str), ResultTooLarge, MultipleStatements] -> Str
+	query_err : Str, Sqlite.QueryError -> Str
 	query_err = |what, e|
 		match e {
-			SqliteErr(_, msg) => "could not read ${what}: ${msg}"
+			SqliteError(_, msg) => "could not read ${what}: ${msg}"
 			ResultTooLarge => "could not read ${what}: one page is larger than the window reads at once"
-			MultipleStatements => "could not read ${what}"
+			_ => "could not read ${what}"
 		}
 
 	# The window's SQLite binding refuses a query whose result passes a byte
@@ -2363,7 +2363,7 @@ Db :: [].{
 		watts: r.i64("w") ?? 0,
 	}
 
-	route_pages! : Sqlite.Db, I64, List(Track) => Try(List(Track), Str)
+	route_pages! : Sqlite.Database, I64, List(Track) => Try(List(Track), Str)
 	route_pages! = |db, after, acc|
 		match db.query!(route_page_sql, [{ name: ":a", value: Integer(after) }, { name: ":n", value: Integer(route_page_size) }]) {
 			Err(e) => Err(query_err("the routes", e))
@@ -2395,7 +2395,7 @@ Db :: [].{
 	# is the first route point: anything near the data keeps the F32 metres
 	# small. A route is unwrapped across the antimeridian before it is
 	# projected.
-	load_map! : Sqlite.Db => MapData
+	load_map! : Sqlite.Database => MapData
 	load_map! = |db| {
 		has_routes = match db.query!("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'routes'", []) {
 			Ok(rs) => (List.first(rs)).map_ok(|r| r.i64("n") ?? 0).ok_or(0) > 0
@@ -2463,14 +2463,14 @@ Db :: [].{
 	# a cached tile's bytes and its age in seconds; a tile stored with no
 	# bytes, as a 204 answer is, reads back as no bytes. A tile found is
 	# marked used.
-	read_tile! : Sqlite.Db, Tiles.Key => Try({ data : List(U8), age : I64 }, [Absent])
+	read_tile! : Sqlite.Database, Tiles.Key => Try({ data : List(U8), age : I64 }, [Absent])
 	read_tile! = |db, k| {
 		found = match db.query!(tile_read_sql, tile_bindings(k)) {
 			Ok(rs) =>
 				match List.first(rs) {
 					Ok(r) =>
 						match (r.nullable_bytes("d"), r.i64("age")) {
-							(Ok(NotNull(d)), Ok(a)) => Ok({ data: d, age: a })
+							(Ok(Bytes(d)), Ok(a)) => Ok({ data: d, age: a })
 							(Ok(Null), Ok(a)) => Ok({ data: [], age: a })
 							_ => Err(Absent)
 						}
@@ -2500,15 +2500,15 @@ Db :: [].{
 	tiles_upgrade = |columns| if (List.contains(columns, "used")) [] else ["ALTER TABLE map_tiles ADD COLUMN used INTEGER NOT NULL DEFAULT 0"]
 
 	# the cache's failures, named for the athlete
-	cache_err : Str, [SqliteErr(_, Str), ResultTooLarge, MultipleStatements, RowsReturnedUseQueryInstead] -> Str
+	cache_err : Str, [SqliteError(Sqlite.ErrorCode, Str), ..] -> Str
 	cache_err = |what, e|
 		match e {
-			SqliteErr(_, msg) => "could not ${what}: ${msg}"
+			SqliteError(_, msg) => "could not ${what}: ${msg}"
 			_ => "could not ${what}"
 		}
 
 	# The table made and brought to the current shape (tiles_upgrade).
-	ensure_tiles! : Sqlite.Db => Try({}, Str)
+	ensure_tiles! : Sqlite.Database => Try({}, Str)
 	ensure_tiles! = |db| {
 		_ = db.execute!(tiles_ddl, []).map_err(|e| cache_err("make the street-map cache", e))?
 		columns = match db.query!(tile_columns_sql, []) {
@@ -2530,14 +2530,14 @@ Db :: [].{
 	# A tile stored, then the table held to its budget. A failure of either
 	# is answered by name, for the map to show; its caller still draws the
 	# tile, and a trim that fails leaves the table to the next store.
-	store_tile! : Sqlite.Db, Tiles.Key, Str, List(U8) => Try({}, Str)
+	store_tile! : Sqlite.Database, Tiles.Key, Str, List(U8) => Try({}, Str)
 	store_tile! = |db, k, build, data| {
 		ensure_tiles!(db)?
 		_ = db.execute!(tile_store_sql, List.concat(tile_bindings(k), [{ name: ":b", value: String(build) }, { name: ":d", value: Bytes(data) }])).map_err(|e| cache_err("keep a street-map tile", e))?
 		trim_tiles!(db, Tiles.cache_budget)
 	}
 
-	trim_tiles! : Sqlite.Db, U64 => Try({}, Str)
+	trim_tiles! : Sqlite.Database, U64 => Try({}, Str)
 	trim_tiles! = |db, budget|
 		match db.query!(tile_sizes_sql, []) {
 			Ok(rs) => {

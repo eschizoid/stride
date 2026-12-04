@@ -114,7 +114,7 @@ Gate :: [].{
 	# the platform's built-in face, which the window draws both faces in when
 	# the brand fonts cannot be read: a 10 px atlas whose glyphs carry no
 	# advance, so each measures its width, here for the printable ASCII
-	# range as Draw.default_font reports it; a code point outside the range
+	# range as Draw.read_builtin_font! reports it; a code point outside the range
 	# measures as the platform's fallback glyph, the space
 	builtin_font : Text.Font
 	builtin_font = {
@@ -3156,7 +3156,7 @@ expect List.all(
 	},
 )
 
-# the built-in face measures as Draw.default_font does: the play title at
+# the built-in face measures as Draw.read_builtin_font! does: the play title at
 # 15 px is 412.5 px wide in both
 expect (Gate.builtin_measure("playback - every session at once, an hour in 30 seconds", 15.0, Prose) - 412.5).abs() < 0.01 and Gate.size_name(Gate.default_size) == "980x600"
 

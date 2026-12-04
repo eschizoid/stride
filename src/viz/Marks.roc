@@ -40,7 +40,7 @@ Marks :: [].{
 	# in the colour given: the one way a marked view draws a texture, so an
 	# icon's colour is a Theme colour like every other mark's.
 	icon! : Draw.Frame, Texture.Texture, Rect, Color.Rgba => {}
-	icon! = |frame, tex, b, tint| frame.texture!({ texture: tex, source: { x: 0.0, y: 0.0, width: tex.width, height: tex.height }, dest: { x: b.x, y: b.y, width: b.w, height: b.h }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint })
+	icon! = |frame, tex, b, tint| frame.texture!({ texture: tex, placement: Into({ x: b.x, y: b.y, width: b.w, height: b.h }), tint })
 
 	# ── tessellation ─────────────────────────────────────────────────────
 	pi : F32

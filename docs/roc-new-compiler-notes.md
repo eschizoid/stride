@@ -54,6 +54,27 @@ failure with `Err(_)`, and its screenshot match names every variant of
 ones 0.12.2 had (x64mac, arm64mac, x64v1glibc, x64win), so linux arm64 still
 ships the command alone.
 
+roc-ray 0.14.0 builds on 0.1.0 with no warnings and ships the same four
+targets. Its configuration is a record whose omitted fields take their
+defaults, so the window's startup config is one record literal, and
+`antialiasing: PreferMsaa4x` asks for four-sample anti-aliasing on the
+window's framebuffer. The map's picture and the glow render into textures
+first, and those stay single-sampled. A driver may refuse the request, and the
+window draws the same frame with hard edges. Other changes the window absorbs:
+a `Permission.Directory` takes `{ path, mode }` and `HttpOrigin` takes a `Url`,
+which a string literal becomes at compile time; file, capture and recording
+paths are `Files.RelativePath`, made from runtime text with `from_str`;
+`frame.texture!` takes one record with `source: Region(rect)` and
+`placement: Into(rect)`; text is `Text.Run.{ content, font, size }`, whose
+`prepare!` can fail with `FontUnavailable`; `Camera` setters and
+`Time.now!` return `Try`; a command is a record `{ program, args, timeout_ms }`
+whose output carries `status: Exited(code)`; the SQLite handle is
+`Sqlite.Database` and its failures are `SqliteError(code, message)`.
+
+On 0.1.0, `roc check` of the window can segfault in `boxy_lowering` instead
+of printing the type errors a platform change leaves. A throwaway app that
+imports the window's modules one at a time reports them.
+
 The previous pin's notes follow.
 
 ## Toolchain pin: `nightly-2026-11-15-f25da45`
