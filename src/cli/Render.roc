@@ -1564,9 +1564,10 @@ Render :: [].{
 		)
 	}
 
-	# the estimate follows the two-session rule while the best is a raw
-	# measurement, so a lone session has a best and no FTP: say so rather than
-	# print a 0 W figure derived from a real number. The derived line names the
+	# the estimate follows the two-session rule and the evidence rule (ADR 0024)
+	# while the best is a raw measurement, so a lone session, or a window of
+	# sessions none of which was hard by heart rate, has a best and no FTP: say
+	# which rules apply rather than print a 0 W figure derived from a real number. The derived line names the
 	# best the estimate stands on, which is the estimate over 0.95 exactly (the
 	# derivation is best × 0.95); the raw best beside it reads the inclusive
 	# 59-day display window, one day narrower than the estimate's, so the two
@@ -1585,7 +1586,8 @@ Render :: [].{
 		} else {
 			[
 				"",
-				"  FTP (60d): none yet — one session carries a 20-min best (${fmt0(ftp.best_20min_w_60d)}W); an FTP needs two in the window",
+				"  FTP (60d): none yet — best 20-min power ${fmt0(ftp.best_20min_w_60d)}W; an FTP needs two sessions",
+				"  with a 20-min best in the window, one of them hard by HR (5 min above Z3) unless none recorded HR",
 			]
 		}
 	# ── season screen (ADR 0011) ──────────────────────────────────
@@ -3682,4 +3684,13 @@ expect {
 	d = |date, known, reason| { date, forecast_known: known, absent_reason: reason }
 	gaps = Render.weather_gaps([d("2026-12-02", Bool.False, "before_forecast"), d("2026-12-03", Bool.False, "before_forecast"), d("2026-12-04", Bool.True, ""), d("2026-12-05", Bool.False, "not_stored"), d("2026-12-20", Bool.False, "beyond_horizon"), d("2026-12-21", Bool.False, "beyond_horizon")])
 	gaps == [{ from: "2026-12-02", to: "2026-12-03", reason: "before_forecast" }, { from: "2026-12-05", to: "2026-12-05", reason: "not_stored" }, { from: "2026-12-20", to: "2026-12-21", reason: "beyond_horizon" }]
+}
+
+# a measured best with no FTP names both rules it can be missing: the two
+# sessions, and a hard one among them by heart rate (ADR 0024), so an athlete
+# with several easy rides is not told they have only one
+expect {
+	lines = Render.ftp_calibration_lines({ best_20min_w_60d: 200.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none" })
+	text = Str.join_with(lines, "\n")
+	Str.contains(text, "best 20-min power 200W") and Str.contains(text, "an FTP needs two sessions") and Str.contains(text, "hard by HR") and !(Str.contains(text, "one session carries"))
 }

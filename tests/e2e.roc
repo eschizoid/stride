@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1673)?
+	checks_ran_exactly!(1674)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -740,6 +740,17 @@ run_sync! = || {
 	# power 200 x 0.95 = 190, so NP 200 @ derived FTP 190 => IF 1.053, TSS ~110.8 for the hour.
 	# Pin the exact value (not just >0) so the whole stream->best20->deriveFTP->NP->TSS path is checked.
 	check_near!("501 power streams score ~110.8 TSS (NP200 @ derived FTP190)", sfloat(sync_strjq!(bin, home, base, ["activity", "501"], ".data.tss")), 110.8, 1.0)?
+	# a third ride two days after 501, ridden at more power and a Z2 heart rate, is
+	# judged not hard (no second above the Z3 ceiling); with 501's hard best in its
+	# window, the window's highest best still sets the FTP, so it scores against
+	# 0.95 x 220 = 209 (ADR 0024). Unlisted and route-marked like 599, and gone
+	# again before anything reads 501 or counts fetches.
+	_ = sql!(db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,synced_at) VALUES (598,'Mock Easy Ride','Ride','2026-07-30T10:00:00Z',1300,8000.0,0.0,NULL); INSERT INTO routes (activity_id, raw_json) VALUES (598, '{}');")
+	_ = seed_power_hr_stream!(db, 598, 1300, 220, 140)
+	_ = sync_stride!(bin, home, base, ["analyze"])
+	check!("a synced family's not-hard best above its hard one raises the FTP", Str.trim(sql!(db, "SELECT COALESCE(best_20min_z4_s, -1) || '/' || CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id = 598;")) == "0/209")?
+	_ = sql!(db, "DELETE FROM activities WHERE id = 598; DELETE FROM activity_metrics WHERE activity_id = 598; DELETE FROM streams WHERE activity_id = 598; DELETE FROM routes WHERE activity_id = 598;")
+	_ = sync_stride!(bin, home, base, ["analyze"])
 
 	# ── sync's machine contract ──────────────────────────────────
 	#
@@ -10461,6 +10472,17 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
 	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/58")?
 	_ = sh!("rm -rf '${v54home}'")
+	# v58 records which power rung a row's NP came from, and fills it for the rows a
+	# v57 database already scored from their load model, so progress keeps a power
+	# row in its EF trend before the next analyze rescores it; a row scored by HR
+	# stays without one
+	v57home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	v57db = "${v57home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v57home, ["init"])
+	_ = sql!(v57db, "ALTER TABLE activity_metrics DROP COLUMN np_source; PRAGMA user_version = 57; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9871,'power row','Ride','2026-05-04T08:00:00Z',3600),(9872,'hr row','Ride','2026-05-05T08:00:00Z',3600); INSERT INTO activity_metrics (activity_id,tss,load_model,normalized_power) VALUES (9871,80.0,'power_stream',200.0),(9872,60.0,'hr_zones',200.0);")
+	_ = stride!(ctx.bin, v57home, ["config", "get", "timezone"])
+	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/58")?
+	_ = sh!("rm -rf '${v57home}'")
 	Ok({})
 }
 

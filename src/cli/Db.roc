@@ -565,6 +565,12 @@ Db :: [].{
 		# load. The EF lens reads it, so a session scored by heart rate for want of a
 		# threshold still trends by its measured NP.
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN np_source TEXT")?
+		# ...filled for the rows scored before it from what they already say: a row
+		# whose load the power rung scored got its NP from that rung, which is the
+		# meaning the EF lens read from load_model until now. The next analyze
+		# rewrites every row; until then progress keeps its power rows. Touches only
+		# NULL rows, so re-running it is a no-op.
+		Sql.execute!({ path: Path.utf8(path), query: "UPDATE activity_metrics SET np_source = load_model WHERE np_source IS NULL AND load_model IN ('power_stream', 'weighted_watts', 'avg_watts')", bindings: [] })?
 		# v16: HR / power samples dropped by the validity filters vs offered, recorded
 		# here because the filtered values are gone before anything downstream sees the
 		# metrics. Counts ONLY valid_hr / valid_watts rejections — the wholesale exclusion of
