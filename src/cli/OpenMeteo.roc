@@ -1165,6 +1165,15 @@ expect {
 		and List.all(b.days, |d| d.absent_reason == "not_fetched")
 }
 
+# a session on the first day past the request's days does not stretch the
+# span: with nothing stored the span is today alone, and that session gets its
+# own row
+expect {
+	pl = OpenMeteo.place_of("41.88", "-87.63", "")
+	b = OpenMeteo.block(pl, OpenMeteo.no_status, [], 100, [116], 0)
+	List.map(b.days, |d| d.date) == [Metrics.days_to_date_str(100), Metrics.days_to_date_str(116)]
+}
+
 # the timeout seam only shortens: a longer, zero or unreadable value is the default
 expect OpenMeteo.timeout_for("300") == 300 and OpenMeteo.timeout_for(" 9999 ") == 9999
 expect OpenMeteo.timeout_for("60000") == OpenMeteo.timeout_ms and OpenMeteo.timeout_for("10000") == OpenMeteo.timeout_ms and OpenMeteo.timeout_for("0") == OpenMeteo.timeout_ms and OpenMeteo.timeout_for("soon") == OpenMeteo.timeout_ms
