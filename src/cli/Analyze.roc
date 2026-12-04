@@ -441,18 +441,20 @@ Analyze :: [].{
 	# MAX's meaning; the pace twin reads its speeds the same way.
 	# Each arm derives only from a window that holds threshold evidence (ADR 0024,
 	# Metrics.threshold_evidence_sql): at least one session whose heart rate judged
-	# its best hard, or no judged session at all. A family ridden only easily has no
-	# evidence, both arms are NULL, and the power rungs decline as they do for a lone
-	# session; with evidence the MAX is over every best, as it always was. The pace
-	# twin applies the same rule to its speeds.
+	# its best hard, or no judged session at all; with evidence the MAX is over every
+	# best, as it always was. A trailing window holding two bests and no evidence
+	# yields 0 rather than NULL, so the COALESCE stops there and the power rungs
+	# decline: the cold-start arm carries the earliest measured fitness back only to
+	# a session with no trailing window of its own, and never fills an easy window
+	# from bests ridden after it. The pace twin applies the same rules to its speeds.
 	derived_ftp_sql : Str
 	derived_ftp_sql =
 		\\COALESCE(
-		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 END
+		\\  (SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
 		\\          WHERE a2.sport_family = a.sport_family
 		\\            AND a2.start_local <= a.start_local
-		\\            AND a2.start_local >= date(a.start_local, '-60 days')), 0),
+		\\            AND a2.start_local >= date(a.start_local, '-60 days')),
 		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 END
 		\\          FROM activity_metrics m3 JOIN activities a3 ON a3.id = m3.activity_id
 		\\          WHERE a3.sport_family = a.sport_family
@@ -502,11 +504,11 @@ Analyze :: [].{
 	derived_threshold_sql : Str
 	derived_threshold_sql =
 		\\COALESCE(
-		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 END
+		\\  (SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
 		\\            AND b2.start_local <= a.start_local
-		\\            AND b2.start_local >= date(a.start_local, '-60 days')), 0),
+		\\            AND b2.start_local >= date(a.start_local, '-60 days')),
 		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type

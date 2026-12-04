@@ -50,10 +50,16 @@ over the same window can.
    (ADR 0009). The stored power and pace splits are all zero, so the
    `activity_intensity` view reads the split from HR zones, and the load ladder falls
    past the power and pace rungs to HR, session-RPE or relative effort, as it does for
-   any session without a usable threshold. Inside a family's first 60 days, the
-   cold-start arm fills an activity whose own trailing window lacks evidence from the
-   first 60 days' window when that one holds evidence, which can only give a higher
-   threshold.
+   any session without a usable threshold.
+
+   The cold-start arm keeps ADR 0005's contract and no more. A session inside a
+   family's first 60 days whose own trailing window holds fewer than two bests is
+   carried back to the threshold of those first 60 days, bests ridden after it
+   included, when that window holds evidence: unknown early fitness is approximated
+   by the earliest fitness measured. A session whose trailing window holds two bests
+   and no evidence is unknown, and the cold-start arm does not fill it, because a
+   hard best ridden after that session is not evidence of the athlete's state when it
+   happened.
 
 5. **A window with no HR in it derives as it always did.** An athlete who never wears a
    strap keeps power and pace scoring. One judged session in the window makes heart

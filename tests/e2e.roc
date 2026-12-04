@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1674)?
+	checks_ran_exactly!(1675)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8080,6 +8080,17 @@ b_threshold_gate! = |ctx| {
 	check!("a higher best judged not hard raises the FTP once a hard best is in the window", gate_val!(lift.db, "CAST(ROUND(ftp_used) AS INTEGER)", 9692) == "209")?
 	check!("...and so does a higher best with no HR to judge it", gate_val!(lift.db, "CAST(ROUND(ftp_used) AS INTEGER)", 9693) == "228")?
 	_ = sh!("rm -rf '${lift.home}'")
+	# ── the cold-start arm: a family's first session has no trailing window of its own
+	# and is carried back to the first 60 days' threshold (ADR 0005), while a session
+	# whose own window holds two easy bests is unknown, not filled from a hard best
+	# ridden after it
+	cold = gate_home!(ctx.bin)?
+	_ = gate_session!(cold.db, 9701, "Ride", "2026-03-02", 200, 0, 135)
+	_ = gate_session!(cold.db, 9702, "Ride", "2026-03-04", 200, 0, 135)
+	_ = gate_session!(cold.db, 9703, "Ride", "2026-03-20", 220, 0, 165)
+	_ = stride!(ctx.bin, cold.home, ["analyze"])
+	check!("a later hard best fills only a session with no trailing window, never an easy one", Str.trim(sql!(cold.db, "SELECT group_concat(CAST(ROUND(ftp_used) AS INTEGER), '/') FROM (SELECT ftp_used FROM activity_metrics WHERE activity_id IN (9701, 9702, 9703) ORDER BY activity_id);")) == "209/0/209")?
+	_ = sh!("rm -rf '${cold.home}'")
 	# ── the sport's own zones judge: 150 bpm is Z3 globally and Z4 for rowing once
 	# its Z3 ceiling is 145, and the zone edit re-judges the stored bests
 	row = gate_home!(ctx.bin)?
