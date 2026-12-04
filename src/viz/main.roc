@@ -10,7 +10,7 @@
 ## the http package roc-ray's requests and responses are written in, and the
 ## net package the street map's tile fetches go through, handed roc-ray's
 ## send function.
-app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.13.1/default-8QntQnkNftNUXPXxWjhxrzjqcvZ22MeLRbjFbDSfQzqT.tar.zst" }
+app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.14.0/default-FVprsBFbDLgQMWXEvpcuwJTuakRAeq1dV6jcfG71n8B8.tar.zst" }
 
 import rr.App
 import rr.Assets
@@ -18,6 +18,7 @@ import rr.Capture
 import rr.Camera
 import rr.Color
 import rr.Draw
+import rr.Files
 import rr.Mouse
 import rr.Shader
 import rr.Sqlite
@@ -101,24 +102,31 @@ launch_dir_of = |args| match List.get(args, 2) {
 
 config_for_args : List(Str) -> App.Config
 config_for_args = |args| {
-	base =
-		App.default
-			.with_title("Stride")
-			.with_size({ width: Theme.win_w, height: Theme.win_h })
-			.with_frame_pacing(Capped(60))
-			.with_resizable(Bool.True)
-			# ESC is handled by update!, not by raylib's own exit key: quitting first
-			# clears the focus row so a coach never reads a closed window as live, and
-			# only a frame the window drives can spawn that write before it exits
-			.with_exit_key(NoExitKey)
-			.with_min_size({ width: DisplayScale.min_width, height: DisplayScale.min_height })
-			.with_output_dir(capture_dir)
-			.with_permission(WorkingDirectory(ReadOnly))
-			.with_permission(Command("stride"))
-			.with_permission(Command("sh"))
-			.with_permission(HttpOrigin("https://tiles.openfreemap.org"))
 	dir = stride_dir_of(args)
-	if (dir == "") base else base.with_permission(Directory(dir, ReadWrite))
+	fixed = [
+		WorkingDirectory(ReadOnly),
+		Command("stride"),
+		Command("sh"),
+		HttpOrigin("https://tiles.openfreemap.org"),
+	]
+	{
+		title: "Stride",
+		size: { width: Theme.win_w, height: Theme.win_h },
+		frame_pacing: Capped(60),
+		resizing: Resizable,
+		# four-sample anti-aliasing on the window's own framebuffer, where the
+		# driver grants it; a driver that refuses it draws the same frame with
+		# hard edges. The map and the glow render into textures first, which
+		# stay single-sampled either way.
+		antialiasing: PreferMsaa4x,
+		# ESC is handled by update!, not by raylib's own exit key: quitting first
+		# clears the focus row so a coach never reads a closed window as live, and
+		# only a frame the window drives can spawn that write before it exits
+		exit_key: NoExitKey,
+		min_size: AtLeast({ width: DisplayScale.min_width, height: DisplayScale.min_height }),
+		output_dir: capture_dir,
+		permissions: if (dir == "") fixed else List.append(fixed, Directory({ path: dir, mode: ReadWrite })),
+	}
 }
 
 # the launcher's two arguments land where the loaders read them, and the
@@ -128,20 +136,20 @@ config_for_args = |args| {
 # directory it grants four
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
-	p = config_for_args(args).permissions()
+	p = config_for_args(args).permissions
 	stride_dir_of(args) == "/h/.stride" and launch_dir_of(args) == "/h"
 		and stride_dir_of(["stride-viz"]) == "" and launch_dir_of(["stride-viz", "/h/.stride"]) == ""
 		and List.contains(p, Command("stride")) and List.contains(p, Command("sh"))
-		and List.contains(p, Directory("/h/.stride", ReadWrite)) and List.contains(p, WorkingDirectory(ReadOnly))
+		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
-		and List.len(p) == 5 and List.len(config_for_args(["stride-viz"]).permissions()) == 4
+		and List.len(p) == 5 and List.len(config_for_args(["stride-viz"]).permissions) == 4
 }
 
 # the path a capture reports is the working directory joined to the very
 # output dir the platform is configured with, so the two cannot name
 # different directories
 expect {
-	out = config_for_args(["stride-viz", "/h/.stride", "/elsewhere"]).output_dir()
+	out = config_for_args(["stride-viz", "/h/.stride", "/elsewhere"]).output_dir
 	capture_path("/w", "form-board.png") == Str.concat("/w/", Str.concat(out, "/form-board.png"))
 		and capture_path("", "form-board.png") == Str.concat(out, "/form-board.png")
 }
@@ -151,12 +159,12 @@ expect {
 # in init! or in a task and never in update!, and each task does its own open.
 Access : { io : App.Io, dir : Str }
 
-init! : App.Init(Model, [AssetPathInvalid, AssetNotFound, AssetReadFailed, FontLoadFailed, ResourceLimit])
+init! : App.Init(Model, [FontUnavailable, ResourceLimit])
 init! = App.init_for_args(
 	config_for_args,
 	|io| {
-		font = Draw.default_font!()
-		args = io.args!()
+		font = Draw.read_builtin_font!()
+		args = io.read_args!()
 		load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True)
 	},
 )
@@ -164,12 +172,12 @@ init! = App.init_for_args(
 # The database the engine writes, opened from the declared directory. Opening
 # creates nothing that matters: the directory is the athlete's own and the
 # engine made it long before the window ran.
-open_db! : Access => Try(Sqlite.Db, [NoStrideDir, Unreachable])
+open_db! : Access => Try(Sqlite.Database, [NoStrideDir, Unreachable])
 open_db! = |acc|
 	if (acc.dir == "") Err(NoStrideDir)
 	else match acc.io.files().open_dir!(acc.dir) {
 		Err(_) => Err(Unreachable)
-		Ok(d) => match acc.io.sqlite().open!(d, "db.sqlite") {
+		Ok(d) => match acc.io.sqlite().open!(d, { path: "db.sqlite" }) {
 			Ok(db) => Ok(db)
 			Err(_) => Err(Unreachable)
 		}
@@ -181,8 +189,8 @@ stride_bytes! = |acc, rel|
 	if (acc.dir == "") []
 	else match acc.io.files().open_dir_read!(acc.dir) {
 		Err(_) => []
-		Ok(d) => match d.read_bytes!(rel) {
-			Ok(b) => b
+		Ok(d) => match Files.RelativePath.from_str(rel) {
+			Ok(p) => d.read_bytes!(p) ?? []
 			Err(_) => []
 		}
 	}
@@ -192,8 +200,8 @@ checkout_bytes! : Access, Str, Str => List(U8)
 checkout_bytes! = |acc, sub, name|
 	match acc.io.files().open_dir_read!(sub) {
 		Err(_) => []
-		Ok(d) => match d.read_bytes!(name) {
-			Ok(b) => b
+		Ok(d) => match Files.RelativePath.from_str(name) {
+			Ok(p) => d.read_bytes!(p) ?? []
 			Err(_) => []
 		}
 	}
@@ -206,7 +214,7 @@ brand_font! = |acc, name, size, fallback| {
 	from_checkout = checkout_bytes!(acc, "assets/fonts", name)
 	bytes = if (!List.is_empty(from_checkout)) from_checkout else stride_bytes!(acc, "fonts/${name}")
 	if (List.is_empty(bytes)) fallback
-	else match Draw.font_from_bytes!({ format: Ttf, bytes, size }) {
+	else match Draw.decode_font!({ format: Ttf, bytes, size }) {
 		Ok(f) => f
 		Err(_) => fallback
 	}
@@ -220,7 +228,7 @@ img_texture! = |acc, name| {
 	from_checkout = checkout_bytes!(acc, "img", name)
 	bytes = if (!List.is_empty(from_checkout)) from_checkout else stride_bytes!(acc, Str.concat("img/", name))
 	if (List.is_empty(bytes)) Err(NoImage)
-	else match Assets.texture_from_bytes!({ format: Png, bytes }) {
+	else match Assets.decode_texture!({ format: Png, bytes }) {
 		Ok(t) => Ok(t)
 		Err(_) => Err(NoImage)
 	}
@@ -277,7 +285,7 @@ skeleton = |err|
 # renders over, with no database and no engine call, so the window opens
 # on frame one; the real load runs in a spawned task that answers with
 # Reloaded, at launch and again on R.
-load_model! : Access, Str, Text.Font, I64, Str, Bool => Try(Ui.Model, [ResourceLimit])
+load_model! : Access, Str, Text.Font, I64, Str, Bool => Try(Ui.Model, [FontUnavailable, ResourceLimit])
 load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	loaded = if boot {
 		skeleton("")
@@ -384,9 +392,9 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	title_font = brand_font!(acc, "Quicksand-Medium.ttf", 48, font)
 	mono_big = brand_font!(acc, "JetBrainsMono-Regular.ttf", 48, font)
 	mono = brand_font!(acc, "JetBrainsMono-Regular.ttf", 24, font)
-	mk! = |txt, sz| Text.from(txt, if (sz >= 24) title_font else head).size(sz).prepare!()
-	mkm! = |txt, sz| Text.from(txt, mono).size(sz).prepare!()
-	mkb! = |txt, sz| Text.from(txt, mono_big).size(sz).prepare!()
+	mk! = |txt, sz| Text.Run.{ content: txt, font: if (sz >= 24) title_font else head, size: sz }.prepare!()
+	mkm! = |txt, sz| Text.Run.{ content: txt, font: mono, size: sz }.prepare!()
+	mkb! = |txt, sz| Text.Run.{ content: txt, font: mono_big, size: sz }.prepare!()
 	# a prose copy that keeps the string and size it was prepared from
 	mkt! = |txt, sz| mk!(txt, sz).map_ok(|p| { p, s: txt, size: sz })
 	ylabels = List.map_try!(
@@ -644,7 +652,7 @@ build_glow! = |win|
 					match Draw.RenderTexture.load!({ width: wi, height: hi }) {
 						Err(_) => Unavailable({ gw: win.w, gh: win.h })
 						Ok(rt) =>
-							match Shader.from_source!({ vertex_source: "", fragment_source: glow_frag }, { res_x: win.w, res_y: win.h }) {
+							match Shader.compile!(Fragment(glow_frag), { res_x: win.w, res_y: win.h }) {
 								Err(_) => Unavailable({ gw: win.w, gh: win.h })
 								Ok(shader) => Ready({ rt, shader, gw: win.w, gh: win.h })
 							}
@@ -682,7 +690,7 @@ picture_rt! = |px, kept|
 			text = match kept {
 				Text(s) => Text(s)
 				NoText =>
-					match Shader.from_source!({ vertex_source: "", fragment_source: Map.text_frag }, { gain: 1.0 }) {
+					match Shader.compile!(Fragment(Map.text_frag), { gain: 1.0 }) {
 						Ok(s) => Text(s)
 						Err(_) => NoText
 					}
@@ -700,7 +708,7 @@ build_map_heat! : { w : F32, h : F32 } => [Unbuilt, Unavailable({ w : F32, h : F
 build_map_heat! = |px|
 	match build_map_rt!(px) {
 		Target(t) =>
-			match Shader.from_source!({ vertex_source: "", fragment_source: Motion.heat_frag }, { top: Motion.heat_top }) {
+			match Shader.compile!(Fragment(Motion.heat_frag), { top: Motion.heat_top }) {
 				Ok(shader) => Ready({ rt: t.rt, shader, w: px.w, h: px.h })
 				Err(_) => Unavailable({ w: px.w, h: px.h })
 			}
@@ -1738,10 +1746,10 @@ expect {
 # the platform resolves its capture directory against
 file_seen! : App.Io, Str => FileSeen
 file_seen! = |io, rel|
-	match io.files().working_directory_read!() {
-		Err(_) => Absent
-		Ok(d) =>
-			match d.metadata!(rel) {
+	match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(rel)) {
+		(Err(_), _) | (_, Err(_)) => Absent
+		(Ok(d), Ok(p)) =>
+			match d.stat!(At(p)) {
 				Ok(md) => if (md.kind == File) Seen({ size: md.size_bytes, at: md.modified.nanos_since_epoch() }) else Absent
 				Err(_) => Absent
 			}
@@ -1756,9 +1764,13 @@ dir_shot_task! : App.Io, I64, Str => Msg
 dir_shot_task! = |io, id, name| {
 	rel = capture_path("", name)
 	before = file_seen!(io, rel)
-	res = match io.capture().screenshot!(name) {
-		Ok(_) => if (shot_wrote(before, file_seen!(io, rel))) Ok({}) else Err(NoFile)
-		Err(e) => Err(Host(e))
+	res = match Files.RelativePath.from_str(name) {
+		Err(_) => Err(Host(PathInvalid))
+		Ok(p) =>
+			match io.capture().screenshot!(p) {
+				Ok(_) => if (shot_wrote(before, file_seen!(io, rel))) Ok({}) else Err(NoFile)
+				Err(e) => Err(Host(e))
+			}
 	}
 	DirShot({ id, res })
 }
@@ -1903,6 +1915,24 @@ expect {
 		and last_directive_after(ld, Nothing) == ld
 }
 
+# what the host answered a recording's start or stop; a name that is not a
+# relative path never reaches it
+RecAnswer : Try({}, [StartRefused(Capture.StartError), StopRefused(Capture.StopError), BadRecording])
+
+# a recording of whatever is on screen, by V or by a directive: WebM, full
+# scale, 30fps, FixedStep timing, so the same session records the same
+# frames every time, running until a stop ends it
+start_webm! : App.Io, Str => RecAnswer
+start_webm! = |io, name|
+	match Files.RelativePath.from_str(name) {
+		Err(_) => Err(BadRecording)
+		Ok(path) =>
+			match Capture.recording({ path, format: WebM, fps: 30, limit: UntilStopped, scale: Full, timing: FixedStep }) {
+				Err(_) => Err(BadRecording)
+				Ok(rec) => io.capture().start!(rec).map_err(|e| StartRefused(e))
+			}
+	}
+
 # why the recorder refused or died, in the status row's words
 rec_failure_text : Capture.FailureReason -> Str
 rec_failure_text = |r|
@@ -1915,7 +1945,6 @@ rec_failure_text = |r|
 		OutOfMemory => "the host ran out of memory"
 		WriteFailed => "the file could not be written"
 		EncodeFailed => "the encoder failed"
-		Unknown => "the host gave no reason"
 	}
 
 # the view has settled when its arrival animation is over (settle_ticks),
@@ -2179,7 +2208,7 @@ focus_task! = |acc, f|
 # loader, which is what R is for.
 CurveWindow : { days : I64, fam : Str, prs : List(Db.PrRung), c : List(Db.CurvePt), cpv : List(Db.CurvePt), title : Text.Prepared, info : Db.CurveInfo }
 
-load_curve_window! : Access, Text.Font, I64, Str => Try(CurveWindow, [ResourceLimit])
+load_curve_window! : Access, Text.Font, I64, Str => Try(CurveWindow, [FontUnavailable, ResourceLimit])
 load_curve_window! = |acc, font, curve_days, curve_family| {
 	read = match open_db!(acc) {
 		Ok(db) => {
@@ -2198,7 +2227,7 @@ load_curve_window! = |acc, font, curve_days, curve_family| {
 		prs: read.prs,
 		c: read.c,
 		cpv: read.cpv,
-		title: Text.from(Curve.title_text(curve_family), head).size(15).prepare!()?,
+		title: Text.Run.{ content: Curve.title_text(curve_family), font: head, size: 15 }.prepare!()?,
 		info: ft,
 	})
 }
@@ -2220,7 +2249,7 @@ Msg : [
 	Shot(Try({}, Capture.ScreenshotError)),
 	# a directive's screenshot answer, tagged with its row so the S key's cannot close it
 	DirShot({ id : I64, res : Try({}, ShotError) }),
-	RecCmd(Try({}, [PermissionDenied])),
+	RecCmd(RecAnswer),
 	MarkDone(I64),
 	Reloaded(Ui.Model),
 	ReloadFailed,
@@ -2253,7 +2282,7 @@ Msg : [
 # segments, duration, unit, splits and sets. The load passes only the
 # newest row. Recursion because an effectful body cannot reassign an
 # outer var.
-load_tcache! : Sqlite.Db, [Metric, Imperial], List(TraceId) => List({ tr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), st : Db.StrengthLog })
+load_tcache! : Sqlite.Database, [Metric, Imperial], List(TraceId) => List({ tr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), st : Db.StrengthLog })
 load_tcache! = |db, units, ids|
 	match List.first(ids) {
 		Err(_) => []
@@ -2334,7 +2363,10 @@ update! = |model0, program_input, io| {
 	tick = U64.max(tick_at(program_input.time), model0.tick)
 	# the wall clock, which the update chip counts the last sync's age
 	# against and the opening check compares it with
-	now = Time.Timestamp.seconds_since_epoch(Time.now!())
+	now = match Time.now!() {
+		Ok(t) => Time.Timestamp.seconds_since_epoch(t)
+		Err(_) => model0.now_secs
+	}
 	# task answers land as messages; fold them in before this frame's input.
 	# A finished reload keeps the UI state the user has moved since spawning.
 	model = List.fold(
@@ -2521,10 +2553,10 @@ update! = |model0, program_input, io| {
 	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1 }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate
-		Window.set_target_fps!(full_fps)
+		_ = Window.set_target_fps!(Capped(full_fps))
 		if (exits_now(model.focus_cleared and model.quit_mark_pending < 0, tick, model.quit_tick)) (Err(Exit(0)))
 		else Ok({ ..model, tick, pending_capture: pending1, last_directive: last_directive1 })
-	} else if d.key_pressed(KeyEscape) and !(Map.card_up(model)) {
+	} else if d.is_key_pressed(KeyEscape) and !(Map.card_up(model)) {
 		if (model.stride_dir == "") (Err(Exit(0)))
 		else {
 			accq = { io, dir: model.stride_dir }
@@ -2542,8 +2574,8 @@ update! = |model0, program_input, io| {
 		}
 	} else {
 		pixels = { w: I32.to_f32(program_input.window.size.width), h: I32.to_f32(program_input.window.size.height) }
-		ctrl = d.key_down(KeyLeftControl) or d.key_down(KeyRightControl)
-		ui_action = if (!ctrl) Keep else if (d.key_pressed(KeyEqual)) Larger else if (d.key_pressed(KeyMinus)) Smaller else if (d.key_pressed(Key0)) Reset else Keep
+		ctrl = d.is_key_down(KeyLeftControl) or d.is_key_down(KeyRightControl)
+		ui_action = if (!ctrl) Keep else if (d.is_key_pressed(KeyEqual)) Larger else if (d.is_key_pressed(KeyMinus)) Smaller else if (d.is_key_pressed(Key0)) Reset else Keep
 		ui_percent = DisplayScale.adjust(model.ui_percent, ui_action)
 		# a press that asks for a new scale stamps this tick, and the chip names
 		# the scale for a few seconds (Chrome.scale_text)
@@ -2560,8 +2592,8 @@ update! = |model0, program_input, io| {
 		# session the picker holds opens on the trace this frame; one it
 		# lacks has its picker row read first, and opens in the frame that
 		# row lands in, while its card still waits on it.
-		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map_drag, { down: Mouse.button_down(d.mouse, Left), pressed: Mouse.button_pressed(d.mouse, Left), on_map: Map.on_map(win, m0.x, m0.y), x: m0.x, y: m0.y })) else { press: Idle, click: Err(NoClick) }
-		map_act = Map.act({ ..model, win }, map_step.click, { enter: d.key_pressed(KeyEnter) or d.key_pressed(KeyKpEnter), esc: d.key_pressed(KeyEscape) }, Scene.measure_of(model))
+		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map_drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: Map.on_map(win, m0.x, m0.y), x: m0.x, y: m0.y })) else { press: Idle, click: Err(NoClick) }
+		map_act = Map.act({ ..model, win }, map_step.click, { enter: d.is_key_pressed(KeyEnter) or d.is_key_pressed(KeyKpEnter), esc: d.is_key_pressed(KeyEscape) }, Scene.measure_of(model))
 		map_listed = map_act.open >= 0 and List.any(model.trace_ids, |e| e.id == map_act.open)
 		map_landed = List.fold(
 			program_input.messages,
@@ -2585,7 +2617,7 @@ update! = |model0, program_input, io| {
 		map_card2 = if (map_open >= 0) (Map.with_state(map_act.card, Ready)) else if (map_act.open >= 0) (Map.with_state(map_act.card, Opening)) else map_act.card
 		# nav clicks mirror the render geometry exactly (right-anchored pills)
 		nav_click =
-			if Mouse.button_pressed(d.mouse, Left) and m0.y >= 30.0 and m0.y <= 54.0 {
+			if d.mouse.is_button_pressed(Left) and m0.y >= 30.0 and m0.y <= 54.0 {
 				nav_n = List.len(model.nav)
 				List.fold(
 					List.map_with_index(model.nav, |nv2, vi| { nv2, vi }),
@@ -2599,7 +2631,7 @@ update! = |model0, program_input, io| {
 		# the tabs' mode chips: week, log and year switch the day tab between
 		# the plan, table and heat views, and zones and load switch the weeks
 		# tab the same way, without leaving the tab
-		day_mode = if (Days.is_day(model.view) and Mouse.button_pressed(d.mouse, Left)) (Days.mode_at(m0.x, m0.y)) else if (Weeks.is_week(model.view) and Mouse.button_pressed(d.mouse, Left)) (Weeks.mode_at(m0.x, m0.y)) else if (Map.is_map(model.view) and Mouse.button_pressed(d.mouse, Left)) (Map.mode_at(m0.x, m0.y)) else -1
+		day_mode = if (Days.is_day(model.view) and d.mouse.is_button_pressed(Left)) (Days.mode_at(m0.x, m0.y)) else if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left)) (Weeks.mode_at(m0.x, m0.y)) else if (Map.is_map(model.view) and d.mouse.is_button_pressed(Left)) (Map.mode_at(m0.x, m0.y)) else -1
 		view_input =
 			if (nav_click >= 0) (
 				match I64.to_u8_try(nav_click) {
@@ -2614,7 +2646,7 @@ update! = |model0, program_input, io| {
 				}
 			)
 			else if (map_open >= 0) 2
-			else if (d.key_pressed(KeyTab)) (Days.next_view(model.view)) else model.view
+			else if (d.is_key_pressed(KeyTab)) (Days.next_view(model.view)) else model.view
 		view = if (directive.has_d and directive.view >= 0 and directive.view <= last_view) (
 			match I64.to_u8_try(directive.view) {
 				Ok(v8) => v8
@@ -2626,7 +2658,7 @@ update! = |model0, program_input, io| {
 		# the geometry each view draws them from (Theme.range_box on the board,
 		# Curve.range_x0 on the power view)
 		clicked_chip =
-			if (view == 0 or view == 1) and Mouse.button_pressed(d.mouse, Left) {
+			if (view == 0 or view == 1) and d.mouse.is_button_pressed(Left) {
 				match (if (view == 0) Theme.range_at(win.w, m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_family, m0.x, m0.y)) {
 					Ok(0) => 30.U64
 					Ok(1) => 60.U64
@@ -2652,9 +2684,9 @@ update! = |model0, program_input, io| {
 				# keys judge the same frame-true view the directive rule does — a
 				# TAB and a range key in one frame land the range where TAB went
 				else if (view == 1) model.range
-				else if (d.key_pressed(Key1)) 30.U64
-				else if (d.key_pressed(Key2)) 60.U64
-				else if (d.key_pressed(Key3)) 90.U64
+				else if (d.is_key_pressed(Key1)) 30.U64
+				else if (d.is_key_pressed(Key2)) 60.U64
+				else if (d.is_key_pressed(Key3)) 90.U64
 				else model.range
 		# the day cursor the form board and the data table share (chart
 		# crosshair, table scroll); the other views leave it parked. It counts
@@ -2671,9 +2703,9 @@ update! = |model0, program_input, io| {
 			else {
 				here = { back: model.cursor, ahead: if (view == 0) model.cursor_ahead else 0 }
 				projected = if (view == 0) List.len(Board.shown_proj(model)) else 0
-				rows = if (view == 3) (Scroll.table_rows(Scroll.notch((Mouse.wheel_delta(d.mouse)).y), d.key_pressed(KeyUp), d.key_pressed(KeyDown))) else 0
-				if (d.key_pressed(KeyLeft) or rows < 0) Board.step(here, Older, projected)
-				else if (d.key_pressed(KeyRight) or rows > 0) Board.step(here, Newer, projected)
+				rows = if (view == 3) (Scroll.table_rows(Scroll.notch((d.mouse.wheel_delta()).y), d.is_key_pressed(KeyUp), d.is_key_pressed(KeyDown))) else 0
+				if (d.is_key_pressed(KeyLeft) or rows < 0) Board.step(here, Older, projected)
+				else if (d.is_key_pressed(KeyRight) or rows > 0) Board.step(here, Newer, projected)
 				else { back: model.cursor, ahead: model.cursor_ahead }
 			}
 		cursor = walked.back
@@ -2683,9 +2715,9 @@ update! = |model0, program_input, io| {
 		# lifts view a wheel over a session card that has lines to scroll moves
 		# the card instead (Strength.wheels_card); anywhere else it moves the
 		# list. A resize or reload that shortens a list pulls its offset back in
-		notch = Mouse.wheel_delta(d.mouse)
+		notch = d.mouse.wheel_delta()
 		wheel_by = Scroll.notch(notch.y)
-		scroll_by = if (wheel_by != 0) wheel_by else if (d.key_pressed(KeyDown)) 1 else if (d.key_pressed(KeyUp)) (-1) else 0
+		scroll_by = if (wheel_by != 0) wheel_by else if (d.is_key_pressed(KeyDown)) 1 else if (d.is_key_pressed(KeyUp)) (-1) else 0
 		on_card = model.view == 9 and wheel_by != 0 and Strength.wheels_card({ ..model, win }, m0.x, m0.y)
 		lifts_last = Strength.lifts_last(model)
 		last_last = Strength.last_last(model)
@@ -2694,7 +2726,7 @@ update! = |model0, program_input, io| {
 		last_off2 = if (on_card) Scroll.step(model.last_off, wheel_by, last_last) else model.last_off.min(last_last)
 		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
 		# a click on a week's bar in either weeks mode picks it for both
-		week_cursor2 = if (Weeks.is_week(model.view) and Mouse.button_pressed(d.mouse, Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
+		week_cursor2 = if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
 		m = m0
 		# S writes a PNG of the CURRENT view into ./captures. Spawned rather
 		# than called inline: a screenshot waits for the end of a frame, and
@@ -2702,22 +2734,20 @@ update! = |model0, program_input, io| {
 		# the power view, captures as power.png and power.webm.
 		# img/power-curve.png in the docs is a committed illustration, not a
 		# capture.
-		_ = if d.key_pressed(KeyS) {
+		_ = if d.is_key_pressed(KeyS) {
 			shot_name = Str.concat(view_basename(view), ".png")
-			Task.spawn!(program_input, || Shot(io.capture().screenshot!(shot_name)))
+			match Files.RelativePath.from_str(shot_name) {
+				Ok(p) => Task.spawn!(program_input, || Shot(io.capture().screenshot!(p)))
+				Err(_) => {}
+			}
 		}
-		# V toggles a recording of whatever is on screen: WebM, full scale,
-		# 30fps, FixedStep timing, so the same session records the same
-		# frames every time. Named for the view it started on.
-		_ = if d.key_pressed(KeyV) {
+		# V toggles a recording (start_webm!), named for the view it started on
+		_ = if d.is_key_pressed(KeyV) {
 			match program_input.capture {
-				Active(_) => Task.spawn!(program_input, || RecCmd(io.capture().stop!()))
+				Active(_) => Task.spawn!(program_input, || RecCmd(io.capture().stop!().map_err(|e| StopRefused(e))))
 				_ => {
 					rec_name = Str.concat(view_basename(view), ".webm")
-					# max_frames 0 is the platform's "record until Capture.stop"
-					# sentinel, not a zero-frame cap - V is the stop
-					rec = Capture.default.with_format(WebM).with_path(rec_name).with_fps(30).with_max_frames(0).with_scale(Full).with_timing(FixedStep)
-					Task.spawn!(program_input, || RecCmd(io.capture().start!(rec)))
+					Task.spawn!(program_input, || RecCmd(start_webm!(io, rec_name)))
 				}
 			}
 		}
@@ -2732,11 +2762,11 @@ update! = |model0, program_input, io| {
 					Err(_) => model.curve_days
 				}
 			)
-			else if (view == 1) (if (d.key_pressed(Key1)) 30 else if (d.key_pressed(Key2)) 60 else if (d.key_pressed(Key3)) 90 else model.curve_days)
+			else if (view == 1) (if (d.is_key_pressed(Key1)) 30 else if (d.is_key_pressed(Key2)) 60 else if (d.is_key_pressed(Key3)) 90 else model.curve_days)
 			else model.curve_days
 		# the power view's curve: a directive's (a refused one changes nothing),
 		# or the curve or mode chip clicked on the power view
-		clicked_family = if (view == 1 and Mouse.button_pressed(d.mouse, Left) and m0.y >= Theme.chip_top and m0.y <= Theme.chip_bottom) (Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m0.x)) else ""
+		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left) and m0.y >= Theme.chip_top and m0.y <= Theme.chip_bottom) (Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m0.x)) else ""
 		want_family =
 			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve_keys, directive.family)) directive.family
 			else if (clicked_family != "") clicked_family
@@ -2744,13 +2774,13 @@ update! = |model0, program_input, io| {
 		# on the trace view, [ and ] walk the picker, X narrows it to one sport.
 		# A filter change moves the selection itself, because the session the
 		# window is showing may be one the new filter does not admit.
-		shifted = d.key_down(KeyLeftShift) or d.key_down(KeyRightShift)
-		want_sport = if (view == 2 and !shifted and d.key_pressed(KeyX)) (next_sport(model.trace_ids, model.trace_sport)) else model.trace_sport
+		shifted = d.is_key_down(KeyLeftShift) or d.is_key_down(KeyRightShift)
+		want_sport = if (view == 2 and !shifted and d.is_key_pressed(KeyX)) (next_sport(model.trace_ids, model.trace_sport)) else model.trace_sport
 		want_sel =
 			if (view != 2 or shifted) model.trace_sel
 			else if (want_sport != model.trace_sport) (first_admitted(model.trace_ids, want_sport, model.trace_sel))
-			else if (d.key_pressed(KeyLeftBracket)) (next_admitted(model.trace_ids, model.trace_sel, want_sport, Bool.True))
-			else if (d.key_pressed(KeyRightBracket)) (next_admitted(model.trace_ids, model.trace_sel, want_sport, Bool.False))
+			else if (d.is_key_pressed(KeyLeftBracket)) (next_admitted(model.trace_ids, model.trace_sel, want_sport, Bool.True))
+			else if (d.is_key_pressed(KeyRightBracket)) (next_admitted(model.trace_ids, model.trace_sel, want_sport, Bool.False))
 			else model.trace_sel
 		# shift+[ summons/ages the ghost; shift+] youngs it and clears it when
 		# it would pass the newest candidate. -1 is no ghost. next_ghost owns
@@ -2762,9 +2792,9 @@ update! = |model0, program_input, io| {
 			# C clears in ONE press from any state - stepping the ghost off the
 			# end also clears, but from deep in the menu that is many presses,
 			# each one looking like nothing happened
-			else if (d.key_pressed(KeyC)) (-1)
+			else if (d.is_key_pressed(KeyC)) (-1)
 			else if (!shifted) model.ghost_sel
-			else if d.key_pressed(KeyLeftBracket) {
+			else if d.is_key_pressed(KeyLeftBracket) {
 				start = if (model.ghost_sel < 0) (
 					match U64.to_i64_try(model.trace_sel) {
 						Ok(ts9) => ts9
@@ -2773,7 +2803,7 @@ update! = |model0, program_input, io| {
 				) else model.ghost_sel
 				next_ghost(model.trace_ids, start, model.trace_sel, Bool.True)
 			}
-			else if (d.key_pressed(KeyRightBracket)) (if (model.ghost_sel >= 0) (next_ghost(model.trace_ids, model.ghost_sel, model.trace_sel, Bool.False)) else -1)
+			else if (d.is_key_pressed(KeyRightBracket)) (if (model.ghost_sel >= 0) (next_ghost(model.trace_ids, model.ghost_sel, model.trace_sel, Bool.False)) else -1)
 			else model.ghost_sel
 		# the cursor a directive's day asks for on the view it lands on
 		# (Board.cursor_at): a measured day of the series, or a projected day
@@ -2802,7 +2832,7 @@ update! = |model0, program_input, io| {
 				Err(_) => walked.ahead
 			}
 		row_hit =
-			if view == 3 and Mouse.button_pressed(d.mouse, Left) and m.x >= 36.0 and m.x < Table.table_edge(win.w, model.detail_day) and m.y >= Table.rows_top {
+			if view == 3 and d.mouse.is_button_pressed(Left) and m.x >= 36.0 and m.x < Table.table_edge(win.w, model.detail_day) and m.y >= Table.rows_top {
 				total = List.len(model.data)
 				# the page laid out for the pre-click state: rows have their own heights, so the
 				# hit is looked up by span rather than divided out of a pitch
@@ -2898,17 +2928,17 @@ update! = |model0, program_input, io| {
 		# the trace camera: wheel zooms anchored at the cursor's moment, a held
 		# left drag pans, 0 resets - and a session switch resets (the window
 		# belonged to the old ride)
-		wheel = Mouse.wheel_delta(d.mouse)
+		wheel = d.mouse.wheel_delta()
 		zoom_raw =
 			if (view != 2) model.trace_zoom
-			else if (d.key_pressed(Key0) and !ctrl) 1.0
+			else if (d.is_key_pressed(Key0) and !ctrl) 1.0
 			else if (wheel.y > 0.1) (model.trace_zoom * 1.15)
 			else if (wheel.y < -0.1) (model.trace_zoom / 1.15)
 			else model.trace_zoom
 		trace_zoom2 = if (moving) (1.0) else F32.min(20.0, F32.max(1.0, zoom_raw))
 		pan_raw =
 			if (view != 2) model.trace_pan
-			else if ((d.key_pressed(Key0) and !ctrl) or moving) 0.0
+			else if ((d.is_key_pressed(Key0) and !ctrl) or moving) 0.0
 			else {
 				pw9 = win.w - Theme.pad_l - Trace.right_pad(model)
 				u9 = F32.min(1.0, F32.max(0.0, (m.x - Theme.pad_l) / pw9))
@@ -2916,7 +2946,7 @@ update! = |model0, program_input, io| {
 					# hold the moment under the cursor still through the zoom
 					t9 = model.trace_pan + u9 / model.trace_zoom
 					t9 - u9 / trace_zoom2
-				} else if layout.scale == model.ui_scale and Mouse.button_down(d.mouse, Left) and m.y > Theme.pad_t and m.y < win.h - Theme.pad_b {
+				} else if layout.scale == model.ui_scale and d.mouse.is_button_down(Left) and m.y > Theme.pad_t and m.y < win.h - Theme.pad_b {
 					model.trace_pan - (m.x - model.mouse_x) / pw9 / trace_zoom2
 				} else model.trace_pan
 			}
@@ -3025,7 +3055,7 @@ update! = |model0, program_input, io| {
 		# the window's update: U any time, and once when the boot load lands
 		# if the last sync is over an hour old; one run at a time
 		boot_landed = model0.booting and !(model.booting)
-		sync_go = Sync.starts(model.sync, d.key_pressed(KeyU) or (boot_landed and Sync.due_on_open(model.last_sync, now)), model.stride_dir != "")
+		sync_go = Sync.starts(model.sync, d.is_key_pressed(KeyU) or (boot_landed and Sync.due_on_open(model.last_sync, now)), model.stride_dir != "")
 		_ = if sync_go {
 			accy = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || sync_task!(accy))
@@ -3033,11 +3063,11 @@ update! = |model0, program_input, io| {
 		sync2 = if (sync_go) Running({ since: tick }) else model.sync
 		# a run that changed what the views read reloads them, as R does
 		sync_reload = sync_changed(program_input.messages)
-		reload_spawned = want_days != model.curve_days or want_family != model.curve_family or d.key_pressed(KeyR) or sync_reload
+		reload_spawned = want_days != model.curve_days or want_family != model.curve_family or d.is_key_pressed(KeyR) or sync_reload
 		# R is the full reload: every table, for an athlete who just synced,
 		# and a sync that changed them runs it too. A chip is a curve change,
 		# and takes load_curve_window!'s path.
-		_ = if d.key_pressed(KeyR) or sync_reload {
+		_ = if d.is_key_pressed(KeyR) or sync_reload {
 			f2 = model.font
 			acc2r = { io, dir: model.stride_dir }
 			cwd2 = model.cwd
@@ -3078,19 +3108,19 @@ update! = |model0, program_input, io| {
 				},
 			)
 		)
-		Mouse.set_cursor!(if (over_chip or over_row or over_nav) PointingHand else Default)
+		_ = Mouse.set_cursor!(if (over_chip or over_row or over_nav) PointingHand else Default)
 		# a click on a kind chip shows that kind's arc of the same family, and
 		# F cycles the career view's arc; both act on the career view only
-		clicked_kind = if (view == 8 and Mouse.button_pressed(d.mouse, Left) and m.y >= Career.kind_chip_top and m.y <= Career.kind_chip_bottom) (Career.kind_chip_at(Career.kind_chips(model), m.x)) else Err(None)
+		clicked_kind = if (view == 8 and d.mouse.is_button_pressed(Left) and m.y >= Career.kind_chip_top and m.y <= Career.kind_chip_bottom) (Career.kind_chip_at(Career.kind_chips(model), m.x)) else Err(None)
 		spine_idx =
 			match clicked_kind {
 				Ok(i) => i
-				Err(_) => if (view == 8 and d.key_pressed(KeyF)) (model.spine_idx + 1) else model.spine_idx
+				Err(_) => if (view == 8 and d.is_key_pressed(KeyF)) (model.spine_idx + 1) else model.spine_idx
 			}
 		# a view switch stamps this tick, and render fades the new view in
 		# from it; a click on the career view settles its sweep at once, since
 		# zero means "no animation" to every consumer of view_anim
-		view_anim = if (view != model.view) (tick) else if (view == 8 and Mouse.button_pressed(d.mouse, Left)) (0) else model.view_anim
+		view_anim = if (view != model.view) (tick) else if (view == 8 and d.mouse.is_button_pressed(Left)) (0) else model.view_anim
 		# the first cycle of a boot: the window is already on screen showing
 		# the splash, so the real load starts here, once, as the task R runs
 		_ = if model.booting and program_input.time.cycle_count == 0 {
@@ -3191,12 +3221,11 @@ update! = |model0, program_input, io| {
 		cap_ok = directive.has_d and directive.id >= 0 and directive.capture != "" and capture_refusal_for(directive.capture, rec_active, cap_pending) == ""
 		cap_name = view_basename(view2)
 		_ = if cap_ok and directive.capture == "webm_start" {
-			rec9 = Capture.default.with_format(WebM).with_path(Str.concat(cap_name, ".webm")).with_fps(30).with_max_frames(0).with_scale(Full).with_timing(FixedStep)
-			_ = io.capture().start!(rec9)
+			_ = start_webm!(io, Str.concat(cap_name, ".webm"))
 			{}
 		}
-		_ = if (cap_ok and directive.capture == "webm_stop") (Task.spawn!(program_input, || RecCmd(io.capture().stop!())))
-		v_starts = d.key_pressed(KeyV) and !rec_active
+		_ = if (cap_ok and directive.capture == "webm_stop") (Task.spawn!(program_input, || RecCmd(io.capture().stop!().map_err(|e| StopRefused(e)))))
+		v_starts = d.is_key_pressed(KeyV) and !rec_active
 		rec_path2 =
 			if (cap_ok and directive.capture == "webm_start") (capture_path(model.cwd, Str.concat(cap_name, ".webm")))
 			else if (v_starts) (capture_path(model.cwd, Str.concat(view_basename(view), ".webm")))
@@ -3237,7 +3266,7 @@ update! = |model0, program_input, io| {
 			Err(_) => Bool.False
 		}
 		map_zoom = if (Map.is_map(view2) and on_map and wheel.y > 0.1) 1.25 else if (Map.is_map(view2) and on_map and wheel.y < -0.1) 0.8 else 1.0
-		map_fit = Map.is_map(view2) and d.key_pressed(Key0) and !ctrl
+		map_fit = Map.is_map(view2) and d.is_key_pressed(Key0) and !ctrl
 		map_cam1 = match map_dragged {
 			Ok(dd) => Geo.pan(map_cam0, dd.dx, dd.dy)
 			Err(_) => map_cam0
@@ -3250,7 +3279,7 @@ update! = |model0, program_input, io| {
 		# scale (Map.paint_picture!); it is repainted whenever what it holds
 		# is not what the view shows, except mid-drag, where the old picture
 		# slides with the cursor and the release repaints it
-		dpi = Window.scale!()
+		dpi = Window.read_scale!()
 		picture_px = { w: pixels.w * dpi.x, h: pixels.h * dpi.y }
 		map_rt2 =
 			if !(Map.is_map(view2)) {
@@ -3347,7 +3376,7 @@ update! = |model0, program_input, io| {
 			if view2 != 12 {
 				model.map_play
 			} else {
-				Motion.step_clock(model.map_play, { opening: model.view != 12, landed: !(map_unread(model.map_load)) and speed_ready(model.map_speed, model.tick), toggle: d.key_pressed(KeyP), dt: U64.to_f32(tick - model.tick) / U64.to_f32(ticks_per_second) })
+				Motion.step_clock(model.map_play, { opening: model.view != 12, landed: !(map_unread(model.map_load)) and speed_ready(model.map_speed, model.tick), toggle: d.is_key_pressed(KeyP), dt: U64.to_f32(tick - model.tick) / U64.to_f32(ticks_per_second) })
 			}
 		# paused playback places its markers once and keeps them
 		# (Motion.step_marks); running, each frame places its own
@@ -3360,7 +3389,7 @@ update! = |model0, program_input, io| {
 				# a refusal is sticky at the size it happened; a resize retries
 				Unavailable(u9) => if (u9.gw == pixels.w and u9.gh == pixels.h) (model.glow) else build_glow!(pixels)
 			}
-		glow_on2 = if (d.key_pressed(KeyG)) (!model.glow_on) else model.glow_on
+		glow_on2 = if (d.is_key_pressed(KeyG)) (!model.glow_on) else model.glow_on
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
 		# running, or a street-map tile on its way
@@ -3368,9 +3397,9 @@ update! = |model0, program_input, io| {
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, or a directive from the coach
 		pointer = d.mouse.delta()
-		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or Mouse.button_down(d.mouse, Left) or Mouse.button_down(d.mouse, Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d
+		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d
 		last_active = if (used) tick else model.last_active
-		Window.set_target_fps!(frame_rate({ busy, tick, last_active }))
+		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
 		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, sync: sync2, now_secs: now, scale_at: scale_at2, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
@@ -3547,7 +3576,7 @@ splash! = |model, frame| {
 			}
 			sc = 1.0 + 0.015 * F32.sin(tf / 25.0)
 			side = 264.0 * sc
-			frame.texture!({ texture: lt, source: { x: 0.0, y: 0.0, width: lt.width, height: lt.height }, dest: { x: cx - side / 2.0, y: (cy - 16.0) - side / 2.0, width: side, height: side }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Color.with_alpha(Color.white, a8) })
+			frame.texture!({ texture: lt, placement: Into({ x: cx - side / 2.0, y: (cy - 16.0) - side / 2.0, width: side, height: side }), tint: Color.with_alpha(Color.white, a8) })
 			{}
 		}
 		NoLogo => {}
@@ -3571,12 +3600,17 @@ expect splash_slow_note(0) == ""
 expect splash_slow_note(splash_slow_secs * ticks_per_second - 1) == ""
 expect splash_slow_note(splash_slow_secs * ticks_per_second) == "still loading after 20 s - R retries, ESC quits"
 
+# the camera that scales logical units by the UI scale; a scale the
+# platform refuses, zero or not finite, draws at 1
+zoomed : F32 -> Camera.Camera2D
+zoomed = |k| Camera.default.with_zoom(k) ?? Camera.default
+
 # UI zoom transforms geometry directly into the framebuffer. The optional
 # bloom target uses window coordinates, with the same camera inside it;
 # only the additive halo is sampled from a texture, never the base text.
 scaled_scene! : Model, Draw.Frame => Try({}, [Exit(I64), ScopeLimit])
 scaled_scene! = |model, frame|
-	frame.with_camera!(Camera.default.with_zoom(model.ui_scale), |f| scene!(model, f))
+	frame.with_camera!(zoomed(model.ui_scale), |f| scene!(model, f))
 
 # The map's picture, repainted on the frames update! marks, before anything
 # draws to the screen: a scope opened inside the glow's own offscreen pass
@@ -3606,7 +3640,7 @@ paint_map! = |model, frame|
 					h.rt,
 					|f| {
 						f.clear!(Color.transparent)
-						f.with_blend_mode!(AddColors, |g| g.with_camera!(Camera.default.with_zoom(model.ui_scale), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
+						f.with_blend_mode!(AddColors, |g| g.with_camera!(zoomed(model.ui_scale), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
 					},
 				)
 				{}
@@ -3621,7 +3655,7 @@ render! = |model, frame| {
 		paint_map!(model, frame)
 	}
 	if model.booting {
-		frame.with_camera!(Camera.default.with_zoom(model.ui_scale), |f| splash!(model, f))
+		frame.with_camera!(zoomed(model.ui_scale), |f| splash!(model, f))
 	} else match model.glow {
 		Ready(g) =>
 			if model.glow_on {
@@ -3631,7 +3665,8 @@ render! = |model, frame| {
 				_ = match frame.with_render_texture!(g.rt, |f| scaled_scene!(model, f)) {
 					Err(_) => {}
 					Ok(_) => {
-						td = { texture: g.rt.texture(), source: g.rt.source(), dest: { x: 0.0, y: 0.0, width: g.gw, height: g.gh }, origin: { x: 0.0, y: 0.0 }, rotation: 0.0, tint: Color.white }
+						td : Draw.TextureDraw
+						td = { texture: g.rt.texture(), source: Region(g.rt.source()), placement: Into({ x: 0.0, y: 0.0, width: g.gw, height: g.gh }) }
 						_ = frame.with_blend_mode!(
 							Additive,
 							|f2|

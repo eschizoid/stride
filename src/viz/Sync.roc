@@ -21,7 +21,7 @@ Sync :: [].{
 	# the command line, exactly: the engine on PATH, its JSON answer, the
 	# deadline above
 	command : Cmd
-	command = Cmd.new("stride").with_args(["sync", "--json"]).with_timeout_ms(timeout_ms)
+	command = { program: "stride", args: ["sync", "--json"], timeout_ms }
 
 	# how old the last sync may be when the window opens before it runs one
 	stale_secs : I64
