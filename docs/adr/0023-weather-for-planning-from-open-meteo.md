@@ -150,8 +150,13 @@ The engine's own shape constrains the rest:
      `matches_config` (`Bool`, false when the stored forecast was fetched for another
      place or zone than the config now names), `last_error`;
    - `days`: one row per date from today through the later of the forecast's last day
-     and the plan's last open session. Each row has `date`, `forecast_known` and, when
-     that is false, `absent_reason`: `no_place`, `not_fetched` or `beyond_horizon`.
+     and the last open session inside the 16 days a request asks for, then one row for
+     each open session's date after that. A date after that span with no session on it
+     has no row, since it has neither a forecast nor a session to read one for, so the
+     block grows with the sessions planned rather than with how far ahead the last one
+     is. Each row has `date`, `forecast_known` and, when that is false, `absent_reason`:
+     `no_place`, `not_fetched`, `not_stored`, `before_forecast` or `beyond_horizon`
+     (`core.Weather.absence`), one rule for a session months out and for any other day.
      The values are `temp_max_c`, `temp_min_c`, `feels_max_c`, `feels_min_c`,
      `precip_mm`, `rain_chance_pct`, `wind_max_ms`, `gust_max_ms`, `weather_code` and
      `conditions` (the code in plain words). Every one of them can be a real zero, so

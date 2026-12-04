@@ -185,7 +185,7 @@ The adaptation loop.
 
 ### `stride plan`
 
-_What should I do next?_ One call bundling `summary` + every open session + the last 14 days of activities — the complete planning context — plus what is still owed: activities awaiting metrics or streams, and recent strength sessions with no sets yet. The stored weather forecast rides along (`weather`), one row per day from today through the last open session, so the plan and the weather are read together; the human screen prints the reading for today and each planned day the forecast reaches.
+_What should I do next?_ One call bundling `summary` + every open session + the last 14 days of activities — the complete planning context — plus what is still owed: activities awaiting metrics or streams, and recent strength sessions with no sets yet. The stored weather forecast rides along (`weather`), one row per day from today through the forecast's last day or the last open session inside its 16 days, whichever is later, and one row for each open session after that, so the plan and the weather are read together; the human screen prints the reading for today and each planned day the forecast reaches.
 
 ### `stride week` / `stride week all`
 
