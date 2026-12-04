@@ -392,7 +392,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 58
+	schema_version = 59
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -675,8 +675,14 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.series_clock, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.week_bounds_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.week_bounds, bindings: [] })?
+		# v59: the configured HR zones as one row, BEFORE activity_intensity,
+		# which reads whether they are set
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_config_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_config, bindings: [] })?
 		# v30: the per-activity intensity classification, shared with the viz;
-		# v40 added its `polarized` column, which every share reader selects
+		# v40 added its `polarized` column, which every share reader selects;
+		# v59 made heart-rate zones its first source and added `split_by` and
+		# `hard_session`
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity, bindings: [] })?
 		# v53: the scored average heart rate, read by the CLI's session screens

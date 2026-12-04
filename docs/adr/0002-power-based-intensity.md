@@ -106,3 +106,14 @@ column (schema v23) with its own `(sport_family, start_local)` index. A query-ti
 ADR 0005's "not doing: changing the derivation itself" is amended by exactly this much and
 no further, so the window math, the anchoring and the cold-start forward-fill are all
 untouched.
+
+## Amended 2026-12-04. The easy/moderate/hard split is measured by heart rate (ADR 0025)
+
+The split, polarization and hard minutes no longer come from power first. The 80/20
+rule they are judged against is stated in heart-rate time in zone, and second-by-second
+power classes every short surge as harder while heart rate does not rise for one, so the
+`activity_intensity` view reads heart-rate zones first for every sport with a
+representative heart-rate stream and falls back to the power or pace split only for a
+session whose heart rate cannot carry it. "Never regress to HR-only intensity" now
+applies to load: TSS, IF, NP, the CP fit, interval detection and the activity detail's
+power split keep power and pace, and the split keeps them as its fallback.

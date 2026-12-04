@@ -239,19 +239,19 @@ expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02",
 # one line reads the week from both modes; a week only one mode has gets
 # only that mode's parts
 expect {
-	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0 }]
+	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0 }]
 	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6 }]
 	Weeks.week_line("2026-11-02", zw, rw) == "wk of 2026-11-02   7.0 h, easy 85%   393 load   340 holds fitness   fitness +1.0/wk"
 		and Weeks.week_line("2026-11-02", [], rw) == "wk of 2026-11-02   393 load   340 holds fitness   fitness +1.0/wk"
 }
 # a week still running is held to its elapsed days, in the line as on the bar
 expect {
-	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0 }]
+	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
 	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0 }]
 	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
 }
 # a week of lifting alone has no polarized time to share
 expect {
-	zw = [{ wk: "2026-11-16", days: 7, z1: 1800, z2: 1800, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0 }]
+	zw = [{ wk: "2026-11-16", days: 7, z1: 1800, z2: 1800, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
 	Weeks.week_line("2026-11-16", zw, []) == "wk of 2026-11-16   no easy, moderate or hard time"
 }

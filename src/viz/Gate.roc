@@ -606,6 +606,7 @@ Gate :: [].{
 			heat_title: p,
 			heat_hint: p,
 			zone_weeks: [],
+			hr_zones: Unread,
 			career_spines: [],
 			career_tests: [],
 			career_sports: [],
@@ -1567,6 +1568,18 @@ Gate :: [].{
 	week_share : U64 -> I64
 	week_share = |i| (List.get([140, 90, 100, 110, 60, 0, 105, 115, 120, 95, 100, 40], i)) ?? 100
 
+	# the zones each athlete's split was classified by, in turn: the global
+	# set alone, the global set with four sports' own zones, which makes the
+	# longest note row, none set, and none read
+	hr_zones_of : U64 -> Db.HrZones
+	hr_zones_of = |k| {
+		turn = k % 4
+		if (turn == 0) Set({ z2_max: 147.0, z3_max: 158.0, overrides: [] })
+		else if (turn == 1) Set({ z2_max: 152.5, z3_max: 164.0, overrides: ["ride", "rowing", "trailrun", "virtualride"] })
+		else if (turn == 2) NotSet
+		else Unread
+	}
+
 	# a lifting week (zone time and no polarized time) sits beside the
 	# empty rest week, so one fixture draws a week with no segments
 	zone_weeks_of : U64 -> List(Db.ZoneWeek)
@@ -1579,7 +1592,7 @@ Gate :: [].{
 				lifting = i == 4
 				easy = if (lifting) 0 else z.z1 + z.z2 - (if (i % 3 == 1) s * 30 else 0)
 				moderate = if (lifting) 0 else z.z3 + (if (i % 3 == 1) s * 30 else 0)
-				{ wk, days: if (i == 11) 4 else 7, z1: z.z1, z2: z.z2, z3: z.z3, z4: z.z4, z5: z.z5, easy, moderate, hard: if (lifting) 0 else z.z4 + z.z5 }
+				{ wk, days: if (i == 11) 4 else 7, z1: z.z1, z2: z.z2, z3: z.z3, z4: z.z4, z5: z.z5, easy, moderate, hard: if (lifting) 0 else z.z4 + z.z5, sessions: if (lifting) 0 else 10 + U64.to_i64_wrap(i % 5), easy_sessions: if (lifting) 0 else 8 + U64.to_i64_wrap(i % 3) }
 			},
 		)
 
@@ -1844,7 +1857,7 @@ Gate :: [].{
 					List.map(
 						sizes,
 						|sz| {
-							base = { ..athlete_model(a, sz), view, zone_weeks: zone_weeks_of(k), ramp_weeks: ramp_weeks_of(k) }
+							base = { ..athlete_model(a, sz), view, zone_weeks: zone_weeks_of(k), ramp_weeks: ramp_weeks_of(k), hr_zones: hr_zones_of(k) }
 							mode = if (view == 6) "zones" else "load"
 							[
 								{ name: "${a.name} ${mode} at ${size_name(sz)}", model: base },
@@ -2877,6 +2890,26 @@ expect List.all(
 		List.all(bs, |b| if (Zones.split_s(b.w) > 0) ((b.box.h - Zones.plot_h(e.model.win.h)).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)
 			and List.count_if(ks, |k| k == "the 80/20 line") == 1
+	},
+)
+
+# the zones chart says which zones classified its split on the row under
+# the key, every time it draws with zones read: HR zones for every sport,
+# or with none set that the split is power and pace; and no row reads
+# zone hours, which count sessions the bar leaves out
+expect List.all(
+	List.keep_if(Gate.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
+	|e| {
+		texts = List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text)
+		shows = |prefix| List.any(texts, |t| Str.starts_with(t, prefix))
+		!(shows("hr zones"))
+			and (
+				match e.model.hr_zones {
+					Set(_) => shows("HR zones for every sport") and shows("easy  Z1-Z2  <= ")
+					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
+					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
+				}
+			)
 	},
 )
 

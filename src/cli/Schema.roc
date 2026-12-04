@@ -356,11 +356,48 @@ Schema :: [].{
 		\\SELECT date(today, '-6 days', 'weekday 1') AS mon
 		\\FROM series_clock
 
-	# one row per activity: its day, seconds by zone, and seconds by intensity
-	# class. easy/moderate/hard prefer the pi_* split (power-derived with
-	# watts, pace-derived for a distance sport without) and fall back to HR
-	# zones (z1+z2 / z3 / z4+z5) when no split exists. Every polarization
-	# share reads it, so viz and CLI agree.
+	# the heart-rate zones as configured, one row: `zones_set` is 1 when all
+	# four global ceilings hr_z1_max..hr_z4_max hold a positive number, the
+	# set analyze requires before it scores anything; z1_max..z4_max are the
+	# global ceilings, 0 where absent; `override_sports` lists, comma
+	# separated and sorted, the sports a per-sport key (hr_z<n>_max_<sport>)
+	# names, lowercase keys only, since analyze reads a sport's zones through
+	# Metrics.hr_zone_key, which lowercases the sport. The intensity split
+	# below reads `zones_set`, and the window's legend reads the whole row,
+	# so the two agree on whether zones exist.
+	hr_zone_config_drop =
+		\\DROP VIEW IF EXISTS hr_zone_config
+	hr_zone_config =
+		\\CREATE VIEW hr_zone_config AS
+		\\SELECT CASE WHEN (SELECT COUNT(*) FROM config c WHERE c.key IN ('hr_z1_max', 'hr_z2_max', 'hr_z3_max', 'hr_z4_max') AND CAST(c.value AS REAL) > 0) = 4 THEN 1 ELSE 0 END AS zones_set,
+		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z1_max'), 0.0) AS z1_max,
+		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z2_max'), 0.0) AS z2_max,
+		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z3_max'), 0.0) AS z3_max,
+		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z4_max'), 0.0) AS z4_max,
+		\\       COALESCE((SELECT group_concat(s, ',') FROM (SELECT DISTINCT substr(CAST(c.key AS TEXT), 11) AS s FROM config c WHERE c.key GLOB 'hr_z[1-4]_max_?*' AND CAST(c.key AS TEXT) = lower(CAST(c.key AS TEXT)) ORDER BY s)), '') AS override_sports
+
+	# one row per activity: its day, seconds by HR zone, and seconds by
+	# intensity class. The classes come from heart-rate zones first (easy
+	# z1+z2, moderate z3, hard z4+z5, under the sport's own zones), because
+	# the 80/20 split is a heart-rate measure: second-by-second power and
+	# pace class every short surge as harder, and heart rate does not rise
+	# for one. `split_by` names the source:
+	#   hr          zones are set and the session's HR stream is
+	#               representative (avg_hr_stream is not NULL: its in-band
+	#               samples span at least half the session)
+	#   power_pace  otherwise, the stored pi_* split when it holds any
+	#               seconds: power-derived with watts, pace-derived for a
+	#               distance sport without
+	#   hr          otherwise, whatever zone seconds a partial HR stream
+	#               holds, when zones are set
+	#   none        no split; the three classes are 0
+	# With no zones set (hr_zone_config.zones_set = 0) the stored zone
+	# seconds were classified by zones no longer configured, so only the
+	# power/pace split counts.
+	#
+	# `hard_session` is 1 when the session holds 5 minutes or more of hard
+	# time: the one rule a hard day, the last hard session and an easy
+	# session count are all read by.
 	#
 	# `polarized` is 1 when the activity counts toward an easy/moderate/hard
 	# SHARE. An 80/20 verdict is about endurance work, and wrist HR during
@@ -369,8 +406,8 @@ Schema :: [].{
 	# (Sports.class) is out when it has recorded sets: with none, a workout is
 	# most often a class worked by heart rate. Only the WeightTraining family
 	# (weight training and workout) can have sets today. Hard-session
-	# predicates read hard_s for every activity, polarized or not, so a hard
-	# lifting session still counts as a hard day.
+	# predicates read every activity, polarized or not, so a hard lifting
+	# session still counts as a hard day.
 	strength_like_sql : Str
 	strength_like_sql = sql_list(Sports.strength_like)
 
@@ -386,22 +423,37 @@ Schema :: [].{
 		\\DROP VIEW IF EXISTS activity_intensity
 	activity_intensity =
 		\\CREATE VIEW activity_intensity AS
-		\\SELECT a.id AS activity_id,
-		\\       substr(a.start_local, 1, 10) AS day,
-		\\       COALESCE(m.z1_s, 0) AS z1_s, COALESCE(m.z2_s, 0) AS z2_s,
-		\\       COALESCE(m.z3_s, 0) AS z3_s, COALESCE(m.z4_s, 0) AS z4_s,
-		\\       COALESCE(m.z5_s, 0) AS z5_s,
-		\\       CASE WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0
-		\\            THEN COALESCE(m.pi_easy_s, 0) ELSE COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) END AS easy_s,
-		\\       CASE WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0
-		\\            THEN COALESCE(m.pi_moderate_s, 0) ELSE COALESCE(m.z3_s, 0) END AS moderate_s,
-		\\       CASE WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0
-		\\            THEN COALESCE(m.pi_hard_s, 0) ELSE COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) END AS hard_s,
-		\\       CASE WHEN a.sport_type IN (${never_polarized_sql}) THEN 0
-		\\            WHEN a.sport_type IN (${strength_like_sql}) AND EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 0
-		\\            ELSE 1 END AS polarized
-		\\FROM activities a
-		\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
+		\\SELECT k.activity_id, k.day, k.z1_s, k.z2_s, k.z3_s, k.z4_s, k.z5_s,
+		\\       k.easy_s, k.moderate_s, k.hard_s, k.split_by,
+		\\       CASE WHEN k.hard_s >= 300 THEN 1 ELSE 0 END AS hard_session,
+		\\       k.polarized
+		\\FROM (
+		\\  SELECT s.activity_id, s.day, s.z1_s, s.z2_s, s.z3_s, s.z4_s, s.z5_s, s.split_by, s.polarized,
+		\\         CASE s.split_by WHEN 'hr' THEN s.z1_s + s.z2_s WHEN 'power_pace' THEN s.pi_easy ELSE 0 END AS easy_s,
+		\\         CASE s.split_by WHEN 'hr' THEN s.z3_s WHEN 'power_pace' THEN s.pi_moderate ELSE 0 END AS moderate_s,
+		\\         CASE s.split_by WHEN 'hr' THEN s.z4_s + s.z5_s WHEN 'power_pace' THEN s.pi_hard ELSE 0 END AS hard_s
+		\\  FROM (
+		\\    SELECT a.id AS activity_id,
+		\\           substr(a.start_local, 1, 10) AS day,
+		\\           COALESCE(m.z1_s, 0) AS z1_s, COALESCE(m.z2_s, 0) AS z2_s,
+		\\           COALESCE(m.z3_s, 0) AS z3_s, COALESCE(m.z4_s, 0) AS z4_s,
+		\\           COALESCE(m.z5_s, 0) AS z5_s,
+		\\           COALESCE(m.pi_easy_s, 0) AS pi_easy, COALESCE(m.pi_moderate_s, 0) AS pi_moderate,
+		\\           COALESCE(m.pi_hard_s, 0) AS pi_hard,
+		\\           CASE WHEN hz.zones_set = 1 AND m.avg_hr_stream IS NOT NULL
+		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
+		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0 THEN 'power_pace'
+		\\                WHEN hz.zones_set = 1
+		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
+		\\                ELSE 'none' END AS split_by,
+		\\           CASE WHEN a.sport_type IN (${never_polarized_sql}) THEN 0
+		\\                WHEN a.sport_type IN (${strength_like_sql}) AND EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 0
+		\\                ELSE 1 END AS polarized
+		\\    FROM activities a
+		\\    LEFT JOIN activity_metrics m ON m.activity_id = a.id
+		\\    CROSS JOIN hr_zone_config hz
+		\\  ) s
+		\\) k
 
 	# a session's average heart rate as every surface scores and shows it:
 	# the in-band mean of its HR stream when analyze could take one

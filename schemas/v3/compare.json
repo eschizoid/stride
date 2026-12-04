@@ -28,7 +28,7 @@
         },
         "easy_pct": {
           "type": "number",
-          "description": "Whole percent of the window's polarized time spent easy, floored (core Fmt.shares), as the window's weeks tile reads it."
+          "description": "Whole percent of the window's polarized time spent easy, floored (core Fmt.shares), as the window's weeks tile reads it. The split is the activity_intensity view's, the one summary and season read: heart-rate zones (easy Z1-Z2, hard Z4-Z5) for a session with a representative HR stream, else its power or pace split (ADR 0025)."
         },
         "hard_min": {
           "type": "integer"
@@ -44,7 +44,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the window's polarized activities hold any zone seconds; hard_min and easy_pct cover only those activities (every session except weight training, yoga, pilates and a workout with recorded sets) and are measurements only then - an all-zero sum cannot distinguish no zone data from a window of lifting alone"
+          "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_min and easy_pct cover only those activities (every session except weight training, yoga, pilates and a workout with recorded sets) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone"
         }
       }
     },
@@ -69,7 +69,7 @@
         },
         "easy_pct": {
           "type": "number",
-          "description": "Whole percent of the window's polarized time spent easy, floored (core Fmt.shares), as the window's weeks tile reads it."
+          "description": "Whole percent of the window's polarized time spent easy, floored (core Fmt.shares), as the window's weeks tile reads it. The split is the activity_intensity view's, the one summary and season read: heart-rate zones (easy Z1-Z2, hard Z4-Z5) for a session with a representative HR stream, else its power or pace split (ADR 0025)."
         },
         "hard_min": {
           "type": "integer"
@@ -85,7 +85,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the window's polarized activities hold any zone seconds; hard_min and easy_pct cover only those activities (every session except weight training, yoga, pilates and a workout with recorded sets) and are measurements only then - an all-zero sum cannot distinguish no zone data from a window of lifting alone"
+          "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_min and easy_pct cover only those activities (every session except weight training, yoga, pilates and a workout with recorded sets) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone"
         }
       }
     },

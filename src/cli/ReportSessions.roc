@@ -562,10 +562,10 @@ ReportSessions :: [].{
 			\\       CAST(COALESCE(m.intensity_factor,0) AS REAL) AS intensity,
 			\\       COALESCE(m.z1_s,0) AS z1_s, COALESCE(m.z2_s,0) AS z2_s, COALESCE(m.z3_s,0) AS z3_s,
 			\\       COALESCE(m.z4_s,0) AS z4_s, COALESCE(m.z5_s,0) AS z5_s,
-			\\       -- hard time: the pi_* intensity split when the activity has one --
-			\\       -- POWER-derived where there are watts, PACE-derived for a distance sport
-			\\       -- without them -- else HR Z4+Z5. So a power ride's threshold work counts,
-			\\       -- and so does a run's.
+			\\       -- hard time: the activity_intensity view's split, HR Z4+Z5 when the
+			\\       -- session's HR stream is representative, else the power or pace split
+			\\       -- (power-derived where there are watts, pace-derived for a distance
+			\\       -- sport without them)
 			\\       COALESCE(ai.hard_s, 0) AS hard_s,
 			\\       CAST(COALESCE(a.relative_effort,0) AS REAL) AS relative_effort,
 			\\       CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
@@ -686,7 +686,7 @@ ReportSessions :: [].{
 			Stdout.line!("")?
 			Stdout.line!("load:           session stress — TSS for power/HR, session-RPE for rated sessions; '-' = no usable data (e.g. dead HR strap)")?
 			Stdout.line!("intensity (if): vs your FTP — ~0.7 easy · 0.85-0.95 tempo · ~1.0 threshold · 1.05+ vo2max")?
-			Stdout.line!("hard:           minutes at/above threshold — by power (vs the sport's FTP), else the pace split, else HR Z4+Z5")
+			Stdout.line!("hard:           minutes in HR Z4+Z5 where heart rate covers the session, else at/above threshold by power or pace")
 		}
 	}
 	# metric keyword => its ORDER BY column + human table header. The column is HARDCODED
