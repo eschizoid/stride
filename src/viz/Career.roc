@@ -349,16 +349,13 @@ Career :: [].{
 	# every arc in the list, so the family on screen gets one chip per kind it
 	# holds, right of the subtitle on the chip row: a click shows that kind's
 	# arc. A family with a single kind gets none.
-	KindChip : { label : Str, idx : U64, x : F32, on : Bool }
-
-	kind_chip_w : F32
-	kind_chip_w = 52.0
+	KindChip : { label : Str, idx : U64, x : F32, w : F32, on : Bool }
 
 	kind_chip_top : F32
-	kind_chip_top = 64.0
+	kind_chip_top = Theme.chip_top
 
 	kind_chip_bottom : F32
-	kind_chip_bottom = 86.0
+	kind_chip_bottom = Theme.chip_bottom
 
 	kind_chips_at : List(Db.CareerSpine), U64, F32 -> List(KindChip)
 	kind_chips_at = |spines, spine_idx, x0| {
@@ -367,19 +364,19 @@ Career :: [].{
 		cur = spine_at(spines, spine_idx)
 		same = List.keep_if(List.map_with_index(spines, |s, i| { s, i }), |x| cur.fam != "" and x.s.fam == cur.fam)
 		if (List.len(same) < 2) []
-		else List.map_with_index(same, |x, j| { label: x.s.kind, idx: x.i, x: x0 + U64.to_f32(j) * (kind_chip_w + 6.0), on: x.i == cur_i })
+		else List.map2(same, Theme.chip_run(x0, List.map(same, |x| x.s.kind)), |x, c| { label: x.s.kind, idx: x.i, x: c.x, w: c.w, on: x.i == cur_i })
 	}
 
 	kind_chips : Ui.Model -> List(KindChip)
 	kind_chips = |model| {
 		w = model.font.measure({ text: subtitle(model), size: 14.0, spacing: Text.default_spacing }).width
-		kind_chips_at(model.career_spines, model.spine_idx, 36.0 + w + 16.0)
+		kind_chips_at(model.career_spines, model.spine_idx, Theme.edge_l + w + Theme.group_gap)
 	}
 
 	# the spine index under x on the chip row, if a kind chip is there
 	kind_chip_at : List(KindChip), F32 -> Try(U64, [None])
 	kind_chip_at = |chips, x|
-		match List.find_first(chips, |c| x >= c.x and x <= c.x + kind_chip_w) {
+		match List.find_first(chips, |c| x >= c.x and x <= c.x + c.w) {
 			Ok(c) => Ok(c.idx)
 			Err(_) => Err(None)
 		}
@@ -516,7 +513,7 @@ Career :: [].{
 	# where the header row's left part ends: the subtitle, or the last kind
 	# chip after it
 	head_end : Ui.Model, Scene.Measure -> F32
-	head_end = |model, measure| List.fold(kind_chips(model), 36.0 + measure(subtitle(model), 14.0, Data), |a, kc| F32.max(a, kc.x + kind_chip_w))
+	head_end = |model, measure| List.fold(kind_chips(model), 36.0 + measure(subtitle(model), 14.0, Data), |a, kc| F32.max(a, kc.x + kc.w))
 
 	# The character sheet's chips share the header row with the subtitle and
 	# the kind chips, and yield to them: a chip shows only with sheet_gap of
@@ -685,7 +682,7 @@ Career :: [].{
 			List.map(
 				kind_chips(model),
 				|kc| {
-					b = { x: kc.x, y: kind_chip_top, w: kind_chip_w, h: kind_chip_bottom - kind_chip_top }
+					b = { x: kc.x, y: kind_chip_top, w: kc.w, h: kind_chip_bottom - kind_chip_top }
 					Marks.toggle(b, if (kc.on) On(Theme.tsb_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
 				},
 			),
@@ -961,7 +958,7 @@ Career :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		chips = List.map(
 			kind_chips(model),
-			|kc| fix(Scene.data(kc.label, 12.0, if (kc.on) Theme.ink else ink_muted), kc.x + kind_chip_w / 2.0, 68.0, Center, { x: kc.x, y: kind_chip_top, w: kind_chip_w, h: kind_chip_bottom - kind_chip_top }),
+			|kc| fix(Scene.data(kc.label, 12.0, if (kc.on) Theme.ink else ink_muted), kc.x + kc.w / 2.0, 68.0, Center, { x: kc.x, y: kind_chip_top, w: kc.w, h: kind_chip_bottom - kind_chip_top }),
 		)
 		shown = sheet(model, measure)
 		sheet_texts =
@@ -1184,7 +1181,7 @@ Career :: [].{
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
-		chips = List.map(kind_chips(model), |kc| { key: "the ${kc.label} chip", box: { x: kc.x, y: kind_chip_top, w: kind_chip_w, h: kind_chip_bottom - kind_chip_top } })
+		chips = List.map(kind_chips(model), |kc| { key: "the ${kc.label} chip", box: { x: kc.x, y: kind_chip_top, w: kc.w, h: kind_chip_bottom - kind_chip_top } })
 		shown = sheet(model, measure)
 		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: level_box(model.win.w) }] else [], if (shown.streak) [{ key: "the streak chip", box: streak_box(model.win.w) }] else [])
 		shapes = List.join([Chrome.marks(model), chips, sheet_marks])
@@ -1349,7 +1346,7 @@ expect {
 	List.map(chips, |c| c.label) == ["power", "pace"]
 		and List.map(chips, |c| c.idx) == [1, 2]
 		and List.map(List.keep_if(chips, |c| c.on), |c| c.label) == ["pace"]
-		and Career.kind_chip_at(chips, 400.0 + 58.0 + 10.0) == Ok(2)
+		and Career.kind_chip_at(chips, 400.0 + Theme.chip_w_for("power") + Theme.chip_gap + 10.0) == Ok(2)
 		and Career.kind_chip_at(chips, 380.0) == Err(None)
 		and Career.kind_chips_at([ride, run_pw, run_pc], 0, 400.0) == []
 		and Career.kind_chips_at([], 0, 400.0) == []

@@ -2620,16 +2620,16 @@ update! = |model0, program_input, io| {
 			}
 		) else view_input
 		# the range chips are buttons: a left click inside one selects it,
-		# hit-tested against the frame-true view render will draw. Chip
-		# geometry mirrors Board's row exactly - right-anchored at
-		# win.w - 420 + i*54, y 64, each 46x22 - and must move with it.
+		# hit-tested against the frame-true view render will draw, through
+		# the one geometry both views draw them from (Theme.range_box)
 		clicked_chip =
-			if (view == 0 or view == 1) and Mouse.button_pressed(d.mouse, Left) and m0.y >= 64.0 and m0.y <= 86.0 {
-				chip0 = win.w - 420.0
-				if (m0.x >= chip0 and m0.x <= chip0 + 46.0) (30.U64)
-				else if (m0.x >= chip0 + 54.0 and m0.x <= chip0 + 100.0) (60.U64)
-				else if (m0.x >= chip0 + 108.0 and m0.x <= chip0 + 154.0) (90.U64)
-				else 0.U64
+			if (view == 0 or view == 1) and Mouse.button_pressed(d.mouse, Left) {
+				match Theme.range_at(win.w, m0.x, m0.y) {
+					Ok(0) => 30.U64
+					Ok(1) => 60.U64
+					Ok(2) => 90.U64
+					_ => 0.U64
+				}
 			} else 0.U64
 		# 1/2/3 answer to whichever view is showing: the form board's range, or
 		# the curve's window — never both at once
@@ -2733,7 +2733,7 @@ update! = |model0, program_input, io| {
 			else model.curve_days
 		# the power view's curve: a directive's (a refused one changes nothing),
 		# or the curve or mode chip clicked on the power view
-		clicked_family = if (view == 1 and Mouse.button_pressed(d.mouse, Left) and m0.y >= 64.0 and m0.y <= 86.0) (Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m0.x)) else ""
+		clicked_family = if (view == 1 and Mouse.button_pressed(d.mouse, Left) and m0.y >= Theme.chip_top and m0.y <= Theme.chip_bottom) (Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m0.x)) else ""
 		want_family =
 			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve_keys, directive.family)) directive.family
 			else if (clicked_family != "") clicked_family
@@ -3056,10 +3056,9 @@ update! = |model0, program_input, io| {
 				},
 			)
 		}
-		chip0h = win.w - 420.0
-		# per-chip, not one wide band: the 8px gaps between chips are not
+		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = m.y >= 64.0 and m.y <= 86.0 and (((view2 == 0 or view2 == 1) and ((m.x >= chip0h and m.x <= chip0h + 46.0) or (m.x >= chip0h + 54.0 and m.x <= chip0h + 100.0) or (m.x >= chip0h + 108.0 and m.x <= chip0h + 154.0) or (view2 == 1 and Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m.x) != ""))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
+		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 or view2 == 1) and (Theme.range_at(win.w, m.x, m.y).is_ok() or (view2 == 1 and Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m.x) != ""))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True

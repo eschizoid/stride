@@ -524,7 +524,7 @@ Curve :: [].{
 	story : Ui.Model, Scene.Measure -> Story
 	story = |model, measure| {
 		note = top_line(model.curve_family, model.units, model.curve_days, model.curve_info, fit_bests(pairs(model)))
-		card_w = model.win.w - 76.0
+		card_w = Theme.right_edge(model.win.w) - Theme.edge_l
 		lines = wrap(measure, note.text, card_w - 2.0 * card_inset)
 		card_h = 16.0 + U64.to_f32(List.len(lines)) * note_pitch
 		legend_y = card_top + card_h + 22.0
@@ -533,7 +533,7 @@ Curve :: [].{
 		{
 			note,
 			lines,
-			card: { x: 36.0, y: card_top, w: card_w, h: card_h },
+			card: { x: Theme.edge_l, y: card_top, w: card_w, h: card_h },
 			legend_y,
 			legend: legend_xs_of(legend_items(model.curve_family, model.curve_days, ps), measure, 36.0),
 			pairs: ps,
@@ -543,7 +543,7 @@ Curve :: [].{
 	}
 
 	card_top : F32
-	card_top = 96.0
+	card_top = Theme.body_top
 
 	# the note's left and right margin inside the card, past the stripe
 	card_inset : F32
@@ -571,7 +571,7 @@ Curve :: [].{
 			model.subs,
 			|s, i| {
 				on = (U64.to_i64_try(s.r) ?? -1) == model.curve_days
-				{ box: { x: model.win.w - 420.0 + U64.to_f32(i) * 54.0, y: chip_top, w: 46.0, h: chip_bottom - chip_top }, on, p: s.chip, label: "${U64.to_str(s.r)}d" }
+				{ box: Theme.range_box(model.win.w, i), on, p: s.chip, label: "${U64.to_str(s.r)}d" }
 			},
 		)
 
@@ -682,49 +682,35 @@ Curve :: [].{
 	loading_note = "loading..."
 
 	# ── the chip row ────────────────────────────────────────────────────────
-	# The range chips fill the top right from chip_top to chip_bottom. Left of
-	# them, right-aligned, sit the curves the athlete has on record in one
-	# fixed order (chip_order), as many as fit beside the title, the one on
-	# screen always among them. Power mode lists the power families, then
-	# each pace sport whose family has no power curve; pace mode the
-	# reverse. Right of the range chips, a power and a pace chip switch
-	# between the two curves of the sport on screen, shown only when the
-	# sport on screen has a curve of the other kind: a ride has no pace
-	# curve, so a bike curve shows no pace chip. Click and hover tests in
-	# main.roc test the same chip band.
+	# The chip row's geometry is the window's one (Theme's chip tokens): the
+	# range chips stand where the form board's stand (Theme.range_box). Left
+	# of them, a group gap apart and right-aligned, sit the curves the
+	# athlete has on record in one fixed order (chip_order), as many as fit
+	# beside the title, the one on screen always among them. Power mode
+	# lists the power families, then each pace sport whose family has no
+	# power curve; pace mode the reverse. Right of the range chips, a group
+	# gap apart where the board's status chip stands, a power and a pace
+	# chip switch between the two curves of the sport on screen, shown only
+	# when the sport on screen has a curve of the other kind: a ride has no
+	# pace curve, so a bike curve shows no pace chip. Click and hover tests
+	# in main.roc test the same chip band.
 	chip_top : F32
-	chip_top = 64.0
+	chip_top = Theme.chip_top
 
 	chip_bottom : F32
-	chip_bottom = 86.0
+	chip_bottom = Theme.chip_bottom
 
 	Chip : { key : Str, label : Str, x : F32, w : F32, on : Bool }
-
-	# a chip's width: chip_w, or wide enough for a longer label at the chip
-	# face's size (chip_char_w per character, generous against the 12 px
-	# data face's advance), with room either side
-	chip_w : F32
-	chip_w = 52.0
-
-	chip_char_w : F32
-	chip_char_w = 7.5
-
-	chip_w_for : Str -> F32
-	chip_w_for = |label| F32.max(chip_w, U64.to_f32(Str.count_utf8_bytes(label)) * chip_char_w + 16.0)
-
-	# the air between two sport chips
-	chip_gap : F32
-	chip_gap = 6.0
 
 	# the title shares the chip row, so the chips start where its text ends:
 	# its left inset, its width at the title's size (title_char_w per
 	# character, generous against the size-15 prose face's average advance)
-	# and a gap
+	# and a group gap
 	title_char_w : F32
 	title_char_w = 9.0
 
 	title_reserve_for : Str -> F32
-	title_reserve_for = |title| 36.0 + U64.to_f32(Str.count_utf8_bytes(title)) * title_char_w + 12.0
+	title_reserve_for = |title| Theme.edge_l + U64.to_f32(Str.count_utf8_bytes(title)) * title_char_w + Theme.group_gap
 
 	# the chip row for the curve on screen, laid out against its own title
 	chips_for : F32, Db.CurveKeys, Str -> List(Chip)
@@ -764,24 +750,24 @@ Curve :: [].{
 
 	curve_chips : F32, Db.CurveKeys, Str, F32 -> List(Chip)
 	curve_chips = |win_w, keys, cur, title_reserve| {
-		chip0 = win_w - 420.0
 		pace_on = is_pace(cur)
 		other = counterpart(keys, cur)
 		modes =
 			if (other == "") []
-			else [
-				{ key: if (pace_on) other else cur, label: "power", x: chip0 + 176.0, w: chip_w, on: !pace_on },
-				{ key: if (pace_on) cur else other, label: "pace", x: chip0 + 234.0, w: chip_w, on: pace_on },
-			]
+			else List.map2(
+				Theme.chip_run(Theme.status_x(win_w), ["power", "pace"]),
+				[{ key: if (pace_on) other else cur, label: "power", on: !pace_on }, { key: if (pace_on) cur else other, label: "pace", on: pace_on }],
+				|c, m| { key: m.key, label: m.label, x: c.x, w: c.w, on: m.on },
+			)
 		mode_keys = chip_order(
 			if (pace_on) List.concat(keys.pace, List.keep_if(keys.power, |k| counterpart(keys, k) == ""))
 			else List.concat(keys.power, List.keep_if(keys.pace, |k| counterpart(keys, k) == "")),
 		)
 		# the sport chips that fit between the title and the range chips, in
 		# order, the one on screen always among them, laid out right-aligned
-		# 14 px short of the first range chip
-		right = chip0 - 14.0
-		span = |ks| List.fold(ks, 0.0, |a, k| a + chip_w_for(chip_label(k)) + chip_gap) - chip_gap
+		# a group gap short of the first range chip
+		right = Theme.range_x0(win_w) - Theme.group_gap
+		span = |ks| Theme.run_end(0.0, List.map(ks, chip_label))
 		fits = |ks| span(ks) <= right - title_reserve
 		# the longest leading run of ks that fits with tail after it
 		lead = |ks, tail| (List.fold(ks, { out: [], open: Bool.True }, |acc, k| if (acc.open and fits(List.concat(List.append(acc.out, k), tail))) { out: List.append(acc.out, k), open: Bool.True } else { out: acc.out, open: Bool.False })).out
@@ -789,15 +775,8 @@ Curve :: [].{
 		shown =
 			if (List.contains(first_n, cur) or !(List.contains(mode_keys, cur)) or !(fits([cur]))) first_n
 			else List.append(lead(first_n, [cur]), cur)
-		placed = List.fold(
-			shown,
-			{ at: right - span(shown), out: [] },
-			|acc, k| {
-				w = chip_w_for(chip_label(k))
-				{ at: acc.at + w + chip_gap, out: List.append(acc.out, { key: k, label: chip_label(k), x: acc.at, w, on: k == cur }) }
-			},
-		)
-		List.concat(placed.out, modes)
+		placed = List.map2(shown, Theme.chip_run(right - span(shown), List.map(shown, chip_label)), |k, c| { key: k, label: chip_label(k), x: c.x, w: c.w, on: k == cur })
+		List.concat(placed, modes)
 	}
 
 	# the key under x on the chip row, or '' between and beside the chips
@@ -1247,14 +1226,14 @@ expect {
 	labels(bike) == ["bike", "row", "run", "swim", "walk"]
 		and List.map(List.keep_if(bike, |c| c.on), |c| c.label) == ["bike"]
 		and labels(row) == ["bike", "row", "run", "swim", "walk", "power", "pace"]
-		and Curve.chip_at(row, 1400.0 - 420.0 + 234.0 + 10.0) == "pace:Rowing"
-		and Curve.chip_at(row, 1400.0 - 420.0 + 176.0 + 10.0) == "Rowing"
-		and Curve.chip_at(bike, 1400.0 - 420.0 + 234.0 + 10.0) == ""
+		and Curve.chip_at(row, Theme.status_x(1400.0) + Theme.chip_w_for("power") + Theme.chip_gap + 10.0) == "pace:Rowing"
+		and Curve.chip_at(row, Theme.status_x(1400.0) + 10.0) == "Rowing"
+		and Curve.chip_at(bike, Theme.status_x(1400.0) + Theme.chip_w_for("power") + Theme.chip_gap + 10.0) == ""
 		and labels(narrow) == ["bike", "row", "trail", "power", "pace"]
 		and List.map(List.keep_if(narrow, |c| c.on), |c| c.key) == ["pace:TrailRun", "pace:TrailRun"]
 		and List.map(List.keep_if(narrow, |c| c.label == "power"), |c| c.key) == ["Run"]
 		and List.all(narrow, |c| c.x >= 340.0)
-		and Curve.chip_at(bike, 1400.0 - 420.0 - 2.0) == ""
+		and Curve.chip_at(bike, Theme.range_x0(1400.0) - 2.0) == ""
 }
 # a pace sport's counterpart is its family's power curve, and a power
 # family's is its most-used pace sport; a ride and a pool swim have none
@@ -1264,11 +1243,11 @@ expect {
 }
 # one kind of curve on record: no power and pace pair
 expect List.map(Curve.curve_chips(1400.0, { power: [], pace: ["pace:Swim", "pace:OpenWaterSwim"] }, "pace:Swim", 340.0), |c| c.label) == ["swim", "open"]
-# the chips' last right edge sits 14 px left of the first range chip
+# the chips' last right edge sits a group gap left of the first range chip
 expect {
 	cs = Curve.curve_chips(1400.0, { power: ["Ride", "Rowing"], pace: [] }, "Ride", 340.0)
 	match List.last(cs) {
-		Ok(c) => c.x + c.w == 1400.0 - 420.0 - 14.0
+		Ok(c) => (c.x + c.w - (Theme.range_x0(1400.0) - Theme.group_gap)).abs() < 0.01
 		Err(_) => Bool.False
 	}
 }
@@ -1278,7 +1257,7 @@ expect {
 	keys = { power: [], pace: ["pace:OpenWaterSwim", "pace:Swim", "pace:Run"] }
 	title = Curve.title_text("pace:OpenWaterSwim")
 	title == "your best open water swim pace"
-		and List.all(Curve.chips_for(980.0, keys, "pace:OpenWaterSwim"), |c| c.x >= 36.0 + U64.to_f32(Str.count_utf8_bytes(title)) * Curve.title_char_w)
+		and List.all(Curve.chips_for(980.0, keys, "pace:OpenWaterSwim"), |c| c.x >= Theme.edge_l + U64.to_f32(Str.count_utf8_bytes(title)) * Curve.title_char_w)
 }
 expect Curve.chip_bottom - Curve.chip_top == 22.0
 
@@ -1294,12 +1273,12 @@ expect Curve.empty_note("Rowing", []) == "no rowing power on record yet" and Cur
 expect Curve.empty_note("Ride", ["Ride"]) == "cycling: estimated power only (no power meter)" and Curve.empty_note("Rowing", ["Ride"]) == "no rowing power on record yet"
 expect Curve.chip_label("StandUpPaddling") == "stand up paddling" and Curve.chip_label("pace:Hike") == "hiking" and Curve.chip_label("pace:Rowing") == "row" and Curve.chip_label("pace:Run") == "run"
 expect Curve.empty_text("StandUpPaddling", 90, { secs: 3600, now: 0, prev: 0, ever: Bool.False, i: 3 }) == "no 60-minute session yet"
-# a chip widens to hold a long label and still ends 14 px short of the
-# range chips; a click anywhere on it names its curve
+# a chip widens to hold a long label and still ends a group gap short of
+# the range chips; a click anywhere on it names its curve
 expect {
 	cs = Curve.curve_chips(1400.0, { power: ["Ride", "StandUpPaddling"], pace: [] }, "StandUpPaddling", 340.0)
 	match cs {
-		[bike, sup] => (bike.w - Curve.chip_w).abs() < 0.01 and sup.w > 120.0 and (sup.x + sup.w - (1400.0 - 420.0 - 14.0)).abs() < 0.01 and (sup.x - (bike.x + bike.w + Curve.chip_gap)).abs() < 0.01 and Curve.chip_at(cs, sup.x + sup.w - 2.0) == "StandUpPaddling"
+		[bike, sup] => (bike.w - Theme.chip_w).abs() < 0.01 and sup.w > 120.0 and (sup.x + sup.w - (Theme.range_x0(1400.0) - Theme.group_gap)).abs() < 0.01 and (sup.x - (bike.x + bike.w + Theme.chip_gap)).abs() < 0.01 and Curve.chip_at(cs, sup.x + sup.w - 2.0) == "StandUpPaddling"
 		_ => Bool.False
 	}
 }
