@@ -43,17 +43,19 @@ Days :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 4 and is_day(current)) current else pill
 
-	chip_w : F32
-	chip_w = 46.0
+	# the mode chips from the content's left edge, on the window's one chip
+	# geometry (Theme's chip tokens)
+	chip_run : List({ x : F32, w : F32 })
+	chip_run = Theme.chip_run(Theme.edge_l, List.map(modes, |m| m.label))
 
 	chip_x : U64 -> F32
-	chip_x = |i| 36.0 + U64.to_f32(i) * 54.0
+	chip_x = |i| (chip_box(i)).x
 
 	chip_top : F32
-	chip_top = 64.0
+	chip_top = Theme.chip_top
 
 	chip_bottom : F32
-	chip_bottom = 86.0
+	chip_bottom = Theme.chip_bottom
 
 	# the view a click at (x, y) picks, or -1 when it misses every chip
 	mode_at : F32, F32 -> I64
@@ -64,16 +66,19 @@ Days :: [].{
 			List.fold(
 				List.map_with_index(modes, |m, i| { m, i }),
 				-1,
-				|acc, e| if (x >= chip_x(e.i) and x <= chip_x(e.i) + chip_w) (U8.to_i64(e.m.v)) else acc,
+				|acc, e| if (x >= (chip_box(e.i)).x and x <= (chip_box(e.i)).x + (chip_box(e.i)).w) (U8.to_i64(e.m.v)) else acc,
 			)
 		}
 
 	# each mode's title starts right of the chips, on the same row
 	title_x : F32
-	title_x = chip_x(List.len(modes)) + 12.0
+	title_x = Theme.run_end(Theme.edge_l, List.map(modes, |m| m.label)) + Theme.group_gap
 
 	chip_box : U64 -> Labels.Rect
-	chip_box = |i| { x: chip_x(i), y: chip_top, w: chip_w, h: chip_bottom - chip_top }
+	chip_box = |i| {
+		c = (List.get(chip_run, i)) ?? { x: 0.0, w: 0.0 }
+		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
+	}
 
 	# the chips' shapes; their labels are fixed text in each mode's scene
 	draw_chips! : Ui.Model, Draw.Frame => {}
@@ -93,7 +98,7 @@ Days :: [].{
 
 	# each chip's label inside its chip, the one on screen lit
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: chip_x(i) + chip_w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
 
 	chip_marks : List(Labels.Mark)
 	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
@@ -110,4 +115,4 @@ expect Days.from_pill(4, 5) == 5 and Days.from_pill(4, 1) == 4 and Days.from_pil
 expect Days.mode_at(40.0, 70.0) == 4 and Days.mode_at(100.0, 70.0) == 3 and Days.mode_at(150.0, 70.0) == 5
 expect Days.mode_at(40.0, 100.0) == -1 and Days.mode_at(84.0, 70.0) == -1
 # the titles clear the third chip
-expect Days.title_x > Days.chip_x(2) + Days.chip_w
+expect Days.title_x > Days.chip_x(2) + (Days.chip_box(2)).w

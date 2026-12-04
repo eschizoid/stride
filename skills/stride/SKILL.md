@@ -329,14 +329,16 @@ and answers with it (`--refresh` fetches regardless). In both, the block is
   (fetched over a day ago) or `matches_config: false` (fetched for another place or
   timezone) means the numbers may not describe the days ahead: say how old they are.
 - In `stride weather --json` and `stride plan --json` alike, `days` run from today
-  through the later of the forecast's last day and the plan's last open session, each
+  through the later of the forecast's last day and the last open session inside the
+  16 days a fetch asks for, then add one row for each open session's date after that;
+  a date after that span with no session has no row. Each row is
   `{date, forecast_known, absent_reason, temp_known, temp_max_c, temp_min_c, feels_known, feels_max_c, feels_min_c, precip_known, precip_mm, rain_chance_known, rain_chance_pct, wind_known, wind_max_ms, gust_max_ms, code_known, weather_code, conditions}`.
   `forecast_known: false` carries `absent_reason`: `no_place`, `not_fetched` (no fetch has
   succeeded), `not_stored` (the fetched day is missing; the next weather or sync fetches
   again), `before_forecast` (the forecast starts later, counted in a zone ahead of
-  today) or `beyond_horizon`. A day without a forecast is unknown weather, not good
-  weather. Each group's `_known` flag is the null: a 0 behind a false flag is not a
-  reading.
+  today) or `beyond_horizon` (after the forecast's last day, as for a session weeks out).
+  A day without a forecast is unknown weather, not good weather. Each group's `_known`
+  flag is the null: a 0 behind a false flag is not a reading.
 - Values are SI: degrees Celsius, millimetres, metres per second (multiply by 3.6 for
   km/h), percent. Convert to the athlete's `units` when you speak. `conditions` is the
   WMO code in plain words (`thunderstorm`, `heavy rain`, `slight snow`).

@@ -46,20 +46,25 @@ Map :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 10 and is_map(current)) current else pill
 
-	chip_w : F32
-	chip_w = 46.0
+	# the mode chips from the content's left edge, on the window's one chip
+	# geometry (Theme's chip tokens)
+	chip_run : List({ x : F32, w : F32 })
+	chip_run = Theme.chip_run(Theme.edge_l, List.map(modes, |m| m.label))
 
 	chip_x : U64 -> F32
-	chip_x = |i| 36.0 + U64.to_f32(i) * 54.0
+	chip_x = |i| (chip_box(i)).x
 
 	chip_top : F32
-	chip_top = 64.0
+	chip_top = Theme.chip_top
 
 	chip_bottom : F32
-	chip_bottom = 86.0
+	chip_bottom = Theme.chip_bottom
 
 	chip_box : U64 -> Labels.Rect
-	chip_box = |i| { x: chip_x(i), y: chip_top, w: chip_w, h: chip_bottom - chip_top }
+	chip_box = |i| {
+		c = (List.get(chip_run, i)) ?? { x: 0.0, w: 0.0 }
+		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
+	}
 
 	# the mode a click at (x, y) picks, or -1 when it misses every chip
 	mode_at : F32, F32 -> I64
@@ -70,13 +75,13 @@ Map :: [].{
 			List.fold(
 				List.map_with_index(modes, |m, i| { m, i }),
 				-1,
-				|acc, e| if (x >= chip_x(e.i) and x <= chip_x(e.i) + chip_w) (U8.to_i64(e.m.v)) else acc,
+				|acc, e| if (x >= (chip_box(e.i)).x and x <= (chip_box(e.i)).x + (chip_box(e.i)).w) (U8.to_i64(e.m.v)) else acc,
 			)
 		}
 
 	# each mode's title starts right of the chips, on the same row
 	title_x : F32
-	title_x = chip_x(List.len(modes)) + 12.0
+	title_x = Theme.run_end(Theme.edge_l, List.map(modes, |m| m.label)) + Theme.group_gap
 
 	draw_chips! : Ui.Model, Draw.Frame => {}
 	draw_chips! = |model, frame|
@@ -92,7 +97,7 @@ Map :: [].{
 		)
 
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Color.white else Theme.ink_muted), { x: chip_x(i) + chip_w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Color.white else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
 
 	chip_marks : List(Labels.Mark)
 	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
@@ -1236,7 +1241,7 @@ expect List.all([0, 3, 4, Db.route_kind], |k| Map.fade(Map.style(k), Geo.max_mpp
 expect List.all([10, 11, 12], Map.is_map) and !(Map.is_map(9)) and !(Map.is_map(13)) and Map.group(12) == 10 and Map.group(8) == 8 and Map.from_pill(10, 11) == 11 and Map.from_pill(10, 4) == 10 and Map.from_pill(6, 12) == 6
 
 # a click on a chip picks its mode, and one beside the chips or off their row picks none
-expect Map.mode_at(Map.chip_x(1) + 10.0, 70.0) == 11 and Map.mode_at(Map.chip_x(2) + 1.0, 80.0) == 12 and Map.mode_at(Map.chip_x(0) + Map.chip_w + 2.0, 70.0) == -1 and Map.mode_at(Map.chip_x(0) + 10.0, 90.0) == -1
+expect Map.mode_at(Map.chip_x(1) + 10.0, 70.0) == 11 and Map.mode_at(Map.chip_x(2) + 1.0, 80.0) == 12 and Map.mode_at(Map.chip_x(0) + (Map.chip_box(0)).w + 2.0, 70.0) == -1 and Map.mode_at(Map.chip_x(0) + 10.0, 90.0) == -1
 
 # the clock reads hours and minutes into each session
 expect Map.clock_text(0.0) == "0:00 into each session" and Map.clock_text(3725.0) == "1:02 into each session" and Map.clock_text(599.0) == "0:09 into each session"

@@ -32,17 +32,19 @@ Weeks :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 6 and is_week(current)) current else pill
 
-	chip_w : F32
-	chip_w = 46.0
+	# the mode chips from the content's left edge, on the window's one chip
+	# geometry (Theme's chip tokens)
+	chip_run : List({ x : F32, w : F32 })
+	chip_run = Theme.chip_run(Theme.edge_l, List.map(modes, |m| m.label))
 
 	chip_x : U64 -> F32
-	chip_x = |i| 36.0 + U64.to_f32(i) * 54.0
+	chip_x = |i| (chip_box(i)).x
 
 	chip_top : F32
-	chip_top = 64.0
+	chip_top = Theme.chip_top
 
 	chip_bottom : F32
-	chip_bottom = 86.0
+	chip_bottom = Theme.chip_bottom
 
 	# the view a click at (x, y) picks, or -1 when it misses every chip
 	mode_at : F32, F32 -> I64
@@ -53,13 +55,13 @@ Weeks :: [].{
 			List.fold(
 				List.map_with_index(modes, |m, i| { m, i }),
 				-1,
-				|acc, e| if (x >= chip_x(e.i) and x <= chip_x(e.i) + chip_w) (U8.to_i64(e.m.v)) else acc,
+				|acc, e| if (x >= (chip_box(e.i)).x and x <= (chip_box(e.i)).x + (chip_box(e.i)).w) (U8.to_i64(e.m.v)) else acc,
 			)
 		}
 
 	# each mode's title starts right of the chips, on the same row
 	title_x : F32
-	title_x = chip_x(List.len(modes)) + 12.0
+	title_x = Theme.run_end(Theme.edge_l, List.map(modes, |m| m.label)) + Theme.group_gap
 
 	# ── the bar band both modes draw: twelve slots across the panel ──────
 	# A gutter at the band's left holds the scale's labels, so a label never
@@ -171,7 +173,10 @@ Weeks :: [].{
 	tenths_of_hour = Fmt.hours_tenths
 
 	chip_box : U64 -> Labels.Rect
-	chip_box = |i| { x: chip_x(i), y: chip_top, w: chip_w, h: chip_bottom - chip_top }
+	chip_box = |i| {
+		c = (List.get(chip_run, i)) ?? { x: 0.0, w: 0.0 }
+		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
+	}
 
 	# the chips' shapes; their labels are fixed text in each mode's scene
 	draw_chips! : Ui.Model, Draw.Frame => {}
@@ -191,7 +196,7 @@ Weeks :: [].{
 
 	# each chip's label inside its chip, the one on screen lit
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: chip_x(i) + chip_w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
 
 	chip_marks : List(Labels.Mark)
 	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
@@ -204,10 +209,11 @@ Weeks :: [].{
 		if (wk == "") [] else [Scene.fixed(measure, Scene.data(week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
 	}
 
-	# the headline card at the header's right: where the newest week stands,
-	# in the form board's KPI card style
+	# the headline card at the header's right, ending on the content's right
+	# edge as every header row does: where the newest week stands, in the
+	# form board's KPI card style
 	card_box : F32 -> Labels.Rect
-	card_box = |win_w| { x: win_w - pad - 260.0, y: 60.0, w: 260.0, h: 64.0 }
+	card_box = |win_w| { x: Theme.right_edge(win_w) - 260.0, y: 60.0, w: 260.0, h: 64.0 }
 
 	# the date a week's slot names under its bar, month and day
 	week_label : Str -> Str
@@ -218,9 +224,9 @@ expect Weeks.partial(6) and !Weeks.partial(7)
 expect Weeks.group(6) == 6 and Weeks.group(7) == 6 and Weeks.group(4) == 4
 expect Weeks.from_pill(6, 7) == 7 and Weeks.from_pill(6, 1) == 6 and Weeks.from_pill(8, 7) == 8
 expect Weeks.mode_at(40.0, 70.0) == 6 and Weeks.mode_at(100.0, 70.0) == 7
-expect Weeks.mode_at(40.0, 100.0) == -1 and Weeks.mode_at(84.0, 70.0) == -1 and Weeks.mode_at(150.0, 70.0) == -1
+expect Weeks.mode_at(40.0, 100.0) == -1 and Weeks.mode_at(93.0, 70.0) == -1 and Weeks.mode_at(150.0, 70.0) == -1
 # the titles clear the second chip
-expect Weeks.title_x > Weeks.chip_x(1) + Weeks.chip_w
+expect Weeks.title_x > Weeks.chip_x(1) + (Weeks.chip_box(1)).w
 # twelve slots right of the gutter over a 980-wide panel, 70 wide: the
 # first and last slot, the gutter, the header, the rows under the band,
 # below them, and no weeks
