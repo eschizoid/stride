@@ -263,23 +263,37 @@ Twelve Monday weeks of the polarized split as share bars: every week with
 polarized time stands the plot's full height, its whole being 100% of that
 week's split, stacked easy at the base, then moderate, then hard. The split
 comes from the `activity_intensity` view, which classifies a session by
-power or pace when it has them and by heart rate otherwise, and which
-carries the same per-activity split `stride summary` computes, so the window
-and the CLI share one definition of easy and hard. The bar counts only the
-sessions the view marks `polarized`: a lifting session adds nothing. A
-reference marks 80% of the plot, labelled in the gutter: a short muted tick
-at each side of every bar, meeting its edge, and a faint dashed line in the
-gaps between bars, never across a bar's body. The picture gives the
-verdict: an easy segment that reaches the line holds 80/20, one
-that falls short breaks it. The figure under each bar is the week's hours
-of polarized time; a week with none keeps an empty stub and reads 0.0 h.
+heart-rate zones for every sport (easy Z1-Z2, moderate Z3, hard Z4-Z5, under
+the sport's own zones where it has them) and by power or pace only when its
+heart rate cannot carry the split: no stream, or one covering under half the
+session (ADR 0025). It carries the same per-activity split `stride summary`
+computes, so the window and the CLI share one definition of easy and hard.
+The bar counts only the sessions the view marks `polarized`: a lifting
+session adds nothing. A reference marks 80% of the plot, labelled in the
+gutter: a short muted tick at each side of every bar, meeting its edge, and a
+faint dashed line in the gaps between bars, never across a bar's body. The
+picture gives the verdict: an easy segment that reaches the line holds
+80/20, one that falls short breaks it. Under each bar, its date, the week's
+hours of polarized time, and for a finished week how many of its sessions
+were easy, `4/6 easy`: a session is easy with under five hard minutes, the
+rule `stride summary`'s hard days use. A week with no polarized time keeps
+an empty stub and reads 0.0 h.
+
+The key names the three classes and, with heart-rate zones set, the zones
+and beats per minute the global zones bound each by: `easy  Z1-Z2  <= 147
+bpm`, `moderate  Z3  148-158`, `hard  Z4-Z5  >= 159`. The row under it says
+which zones classified the split, `HR zones for every sport`, naming the
+sports whose own `hr_z<n>_max_<sport>` keys make their zones differ (`ride
+zones differ`). With no zones set it says `no heart-rate zones set -
+easy/moderate/hard from power and pace`, the key names the classes alone,
+and the bars hold only sessions with power or pace; the `hr_zone_config`
+view is the one place that decides whether zones are set. With a week in
+focus the same row reads that week's heart-rate zone hours, z1 to z5.
 
 The card reads the latest week that carried polarized time as easy against
 everything else, `81/19`, the two summing to 100, in teal when it holds
 80/20 and alarm red when it breaks it; the running week reads muted, since
-a partial week is not a finished one. Beside it, the hours in the split.
-The key row names the three classes; with a week in focus it reads that
-week's heart-rate zone hours, z1 to z5, which the bar does not draw. A
+a partial week is not a finished one. Beside it, the hours in the split. A
 directive with view 6 opens it.
 
 ![The zones view](img/zones.png)
