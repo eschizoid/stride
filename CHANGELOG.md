@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.29.0](https://github.com/eschizoid/stride/compare/v0.28.0...v0.29.0) (2026-12-04)
+
+
+### Features
+
+* the easy/moderate/hard split reads heart-rate zones for every sport ([585cdc4](https://github.com/eschizoid/stride/commit/585cdc4fbe6134e48960653ff55e69ca66a1c8fb))
+* **viz:** the window draws with anti-aliased edges on roc-ray 0.14.0 ([062d9c5](https://github.com/eschizoid/stride/commit/062d9c5e03ffa6fe1495512dc0bd641b1680ffec))
+
+
+### Bug Fixes
+
+* a derived threshold stands only when its window holds a 20-minute best that was hard by heart rate ([5b97191](https://github.com/eschizoid/stride/commit/5b97191ce3d953e8ed7dbe669d21c3a2d3698205))
+* plan's weather rows stop at the forecast and name each later session once ([94fa107](https://github.com/eschizoid/stride/commit/94fa10739217acff8b9c2ca103f49a361f6b3db6))
+* **viz:** header rows share the window's edges and chip rows breathe ([e2ed846](https://github.com/eschizoid/stride/commit/e2ed8462a74e648235d460b0225224731d328808))
+
 ## [0.28.0](https://github.com/eschizoid/stride/compare/v0.27.0...v0.28.0) (2026-12-03)
 
 
