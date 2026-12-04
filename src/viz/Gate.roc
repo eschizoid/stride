@@ -2895,20 +2895,21 @@ expect List.all(
 
 # the zones chart says which zones classified its split on the row under
 # the key, every time it draws with zones read: HR zones for every sport,
-# or with none set that the split is power and pace; and on a picked week
-# the row reads that week's zone hours only while zones are set, never the
-# hours stored under zones no longer configured
+# or with none set that the split is power and pace; and no row reads
+# zone hours, which count sessions the bar leaves out
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
 	|e| {
 		texts = List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text)
 		shows = |prefix| List.any(texts, |t| Str.starts_with(t, prefix))
-		picked = e.model.week_cursor != ""
-		match e.model.hr_zones {
-			Set(_) => shows("HR zones for every sport") and shows("hr zones z1-z5") == picked and shows("easy  Z1-Z2  <= ")
-			NotSet => shows("no heart-rate zones set - ") and !(shows("hr zones z1-z5")) and List.contains(texts, "easy")
-			Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
-		}
+		!(shows("hr zones"))
+			and (
+				match e.model.hr_zones {
+					Set(_) => shows("HR zones for every sport") and shows("easy  Z1-Z2  <= ")
+					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
+					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
+				}
+			)
 	},
 )
 

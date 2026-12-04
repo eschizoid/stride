@@ -287,8 +287,7 @@ sports whose own `hr_z<n>_max_<sport>` keys make their zones differ (`ride
 zones differ`). With no zones set it says `no heart-rate zones set -
 easy/moderate/hard from power and pace`, the key names the classes alone,
 and the bars hold only sessions with power or pace; the `hr_zone_config`
-view is the one place that decides whether zones are set. With a week in
-focus the same row reads that week's heart-rate zone hours, z1 to z5.
+view is the one place that decides whether zones are set.
 
 The card reads the latest week that carried polarized time as easy against
 everything else, `81/19`, the two summing to 100, in teal when it holds

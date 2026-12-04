@@ -30,7 +30,7 @@ Zones :: [].{
 	# against everything else, 81/19, in the verdict's color. The current
 	# week, until the series covers all seven of its days, is judged by
 	# neither: its bar is faded, "so far" sits over it, and the card reads it
-	# muted. Heart-rate zone time stays in the note row for the week in focus.
+	# muted.
 
 	pad : F32
 	pad = 36.0
@@ -66,24 +66,6 @@ Zones :: [].{
 
 	hours : I64 -> Str
 	hours = Weeks.hours
-
-	# a week's heart-rate zone hours, z1 to z5: the detail the bar leaves out
-	hr_line : Db.ZoneWeek -> Str
-	hr_line = |w|
-		if (w.z1 + w.z2 + w.z3 + w.z4 + w.z5 <= 0) "no heart-rate zone time"
-		else "hr zones z1-z5: ${Str.join_with(List.map([w.z1, w.z2, w.z3, w.z4, w.z5], Weeks.tenths_of_hour), "  ")} h"
-
-	# the focused week's zone hours, or nothing with no week in focus; with
-	# no zones set, nothing either, since the stored zone seconds were
-	# classified by zones no longer configured
-	row_note : Ui.Model -> List(Str)
-	row_note = |model| {
-		wk = Weeks.focus_week(model)
-		match model.hr_zones {
-			NotSet => []
-			_ => List.map(List.keep_if(model.zone_weeks, |w| w.wk == wk and wk != ""), hr_line)
-		}
-	}
 
 	# which zones classified the split, the note row's lead: HR zones for
 	# every sport, naming each sport a per-sport key gives zones of its own;
@@ -229,20 +211,9 @@ Zones :: [].{
 			},
 		).row
 
-	# the note row under the key: which zones classified the split, then the
-	# focused week's zone hours 16px past it
+	# the note row under the key: which zones classified the split
 	note_y : F32
 	note_y = 138.0
-
-	note_texts : Ui.Model, Scene.Measure -> List({ text : Str, x : F32 })
-	note_texts = |model, measure| {
-		lead = source_note(model.hr_zones)
-		after = if (Str.is_empty(lead)) pad else pad + measure(lead, 10.0, Data) + 16.0
-		List.concat(
-			if (Str.is_empty(lead)) [] else [{ text: lead, x: pad }],
-			List.map(row_note(model), |note| { text: note, x: after }),
-		)
-	}
 
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -298,9 +269,8 @@ Zones :: [].{
 						fix(Scene.data("${I64.to_str(easy_floor)} %", 10.0, ink_muted), axis, line_y(win_h) - 5.0, Right, panel),
 						fix(Scene.data("0", 10.0, ink_faint), axis, bot - 10.0, Right, panel),
 					],
-					# which zones classified the split, then the focused week's
-					# heart-rate zone hours, on the row under the key
-					List.map(note_texts(model, measure), |n| fix(Scene.data(n.text, 10.0, ink_faint), n.x, note_y, Left, panel)),
+					# which zones classified the split, on the row under the key
+					if (Str.is_empty(source_note(model.hr_zones))) [] else [fix(Scene.data(source_note(model.hr_zones), 10.0, ink_faint), pad, note_y, Left, panel)],
 					Weeks.focus_texts(model, measure),
 					List.map(key_row(model.hr_zones, measure), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
 					per_bar,
@@ -515,13 +485,6 @@ expect {
 	set = Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride"] })
 	strs = List.join([Zones.key_texts(set), [Zones.source_note(set), Zones.source_note(NotSet), Zones.sessions_text({ wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 1, moderate: 0, hard: 0, sessions: 12, easy_sessions: 9 })]])
 	List.all(strs, |s| List.all(Str.to_utf8(s), |b| b < 128))
-}
-
-# the focus row reads a week's heart-rate zone hours, and says so when a
-# week holds none
-expect {
-	w = (List.first(Zones.real_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
-	Zones.hr_line(w) == "hr zones z1-z5: 1.2  1.8  1.9  0.5  0.1 h" and Zones.hr_line({ ..w, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0 }) == "no heart-rate zone time"
 }
 
 # a week 81.5% easy, 16.5% moderate and 2% hard reads 81/19 on the card and
