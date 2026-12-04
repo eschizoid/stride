@@ -81,12 +81,17 @@ OpenMeteo :: [].{
 		Str.from_utf8_lossy(bytes)
 	}
 
+	# the days one request asks for, today first
+	forecast_days : U64
+	forecast_days = 16
+
 	# One GET: the place's coordinates as the config stores them, the nine
-	# daily variables over 16 days in SI units, and the timezone the days are
-	# counted in (a zone name, or `auto` for the zone of the coordinates).
+	# daily variables over `forecast_days` days in SI units, and the timezone
+	# the days are counted in (a zone name, or `auto` for the zone of the
+	# coordinates).
 	forecast_url : Str, Str, Str, Str -> Str
 	forecast_url = |base, lat, lon, tz|
-		"${base}/v1/forecast?latitude=${url_encode(lat)}&longitude=${url_encode(lon)}&daily=${Str.join_with(daily_vars, ",")}&forecast_days=16&temperature_unit=celsius&wind_speed_unit=ms&precipitation_unit=mm&timeformat=iso8601&timezone=${url_encode(tz)}"
+		"${base}/v1/forecast?latitude=${url_encode(lat)}&longitude=${url_encode(lon)}&daily=${Str.join_with(daily_vars, ",")}&forecast_days=${forecast_days.to_str()}&temperature_unit=celsius&wind_speed_unit=ms&precipitation_unit=mm&timeformat=iso8601&timezone=${url_encode(tz)}"
 
 	# up to five places matching a name
 	search_url : Str, Str -> Str
@@ -421,15 +426,23 @@ OpenMeteo :: [].{
 	absence : Bool, Status, I64 -> Str
 	absence = |place_known, st, day| Weather.absence({ place_known, fetched_known: st.fetched_known, days_stored: st.days_stored, first: st.first_day, last: st.last_day }, day)
 
-	# The block `plan` and `weather` publish: one row per date from `today`
-	# through the later of the last stored day and `last_session` (both day
-	# numbers; `last_session` 0 when no session is open), each stored day's
-	# values or why it has none.
-	block : Place, Status, List(Stored), I64, I64, I64 -> Block
-	block = |pl, st, stored, today, last_session, now| {
+	# The block `plan` and `weather` publish, each stored day's values or why
+	# it has none. Its rows are every date from `today` through the later of
+	# the last stored day and the last open session within `forecast_days` of
+	# `today`, then the date of each open session after that span. Any other
+	# date after the span has neither a stored forecast nor an open session,
+	# so it has no row: the block grows with the sessions planned, not with
+	# how far ahead the last one is. `sessions` holds the open sessions' day
+	# numbers from `today` on, ascending and each once, as the query gives
+	# them.
+	block : Place, Status, List(Stored), I64, List(I64), I64 -> Block
+	block = |pl, st, stored, today, sessions, now| {
 		last_stored = List.fold(stored, today, |m, s| m.max((Metrics.date_str_to_days(s.date)) ?? m))
-		last = today.max(last_stored.max(last_session))
-		day_ns = List.map_with_index(List.repeat(0, (last - today + 1).to_u64_wrap()), |_, i| today + i.to_i64_wrap())
+		reach = today + forecast_days.to_i64_wrap() - 1
+		last_near = List.fold(sessions, today, |m, d| if (d <= reach) m.max(d) else m)
+		last = today.max(last_stored.max(last_near))
+		span = List.map_with_index(List.repeat(0, (last - today + 1).to_u64_wrap()), |_, i| today + i.to_i64_wrap())
+		day_ns = List.concat(span, List.keep_if(sessions, |d| d > last))
 		days = List.map(
 			day_ns,
 			|n| {
@@ -565,14 +578,14 @@ OpenMeteo :: [].{
 			},
 		})
 
-	# the date of the last open session on or after `today`, "" when none
-	last_open_session! : Str, Str => Try(Str, _)
-	last_open_session! = |path, today|
-		Sql.query!({
+	# the dates of the open sessions on or after `today`, ascending, each once
+	open_session_dates! : Str, Str => Try(List(Str), _)
+	open_session_dates! = |path, today|
+		Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT COALESCE(MAX(CAST(target_date AS TEXT)), '') AS d FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date >= :today",
+			query: "SELECT DISTINCT CAST(target_date AS TEXT) AS d FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date >= :today ORDER BY d",
 			bindings: [{ name: ":today", value: String(today) }],
-			row: Sql.str("d"),
+			rows: |cols| |stmt| Sql.str("d")(cols)(stmt),
 		})
 
 	# the block as the database holds it now
@@ -580,9 +593,8 @@ OpenMeteo :: [].{
 	block! = |path| {
 		today_n = Db.local_today_days!(path)
 		today = Metrics.days_to_date_str(today_n)
-		last = last_open_session!(path, today)?
-		last_n = (Metrics.date_str_to_days(last)) ?? 0
-		Ok(block(place!(path)?, status!(path)?, stored_days!(path, today)?, today_n, last_n, Db.now_secs!({})))
+		sessions = List.keep_oks(open_session_dates!(path, today)?, Metrics.date_str_to_days)
+		Ok(block(place!(path)?, status!(path)?, stored_days!(path, today)?, today_n, sessions, Db.now_secs!({})))
 	}
 
 	# One GET at the base both paths are asked at: the real host for the path
@@ -1086,7 +1098,7 @@ expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "Chicago")
 	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, matches_config: Bool.True, timezone: "America/Chicago", tz_source: "config", days_stored: 1, days_fetched: 1, first_day: today + 1, last_day: today + 1 }
 	stored = [{ date: "2026-12-03", day: { ..OpenMeteo.empty_day, code_known: Bool.True, weather_code: 95, temp_known: Bool.True, temp_max_c: 34.0, temp_min_c: 22.0 } }]
-	b = OpenMeteo.block(pl, st, stored, today, today + 3, 1000 + 86400)
+	b = OpenMeteo.block(pl, st, stored, today, [today + 3], 1000 + 86400)
 	reasons = List.map(b.days, |d| "${d.date}:${if (d.forecast_known) "known" else d.absent_reason}")
 	reasons == ["2026-12-02:before_forecast", "2026-12-03:known", "2026-12-04:beyond_horizon", "2026-12-05:beyond_horizon"]
 		and !(b.stale)
@@ -1103,7 +1115,7 @@ expect {
 expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "Chicago")
 	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000 }
-	OpenMeteo.block(pl, st, [], 100, 0, 1000 + 86401).stale and !(OpenMeteo.block(pl, st, [], 100, 0, 1000 + 86400).stale)
+	OpenMeteo.block(pl, st, [], 100, [], 1000 + 86401).stale and !(OpenMeteo.block(pl, st, [], 100, [], 1000 + 86400).stale)
 }
 
 # with no place, and with a place and nothing stored, every day says which;
@@ -1111,8 +1123,8 @@ expect {
 expect {
 	none = OpenMeteo.place_of("", "", "")
 	set = OpenMeteo.place_of("41.88", "-87.63", "")
-	a = OpenMeteo.block(none, OpenMeteo.no_status, [], 100, 102, 0)
-	b = OpenMeteo.block(set, OpenMeteo.no_status, [], 100, 0, 0)
+	a = OpenMeteo.block(none, OpenMeteo.no_status, [], 100, [102], 0)
+	b = OpenMeteo.block(set, OpenMeteo.no_status, [], 100, [], 0)
 	List.map(a.days, |d| d.absent_reason) == ["no_place", "no_place", "no_place"]
 		and List.map(b.days, |d| d.absent_reason) == ["not_fetched"]
 		and !(a.place_known) and a.fetched_at == "" and !(a.stale) and !(a.fetched_known)
@@ -1125,8 +1137,32 @@ expect {
 	gone = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, days_fetched: 16 }
 	gap = { ..gone, days_stored: 2, first_day: 101, last_day: 103 }
 	stored = [{ date: Metrics.days_to_date_str(101), day: OpenMeteo.empty_day }, { date: Metrics.days_to_date_str(103), day: OpenMeteo.empty_day }]
-	List.map(OpenMeteo.block(pl, gone, [], 100, 101, 0).days, |d| d.absent_reason) == ["not_stored", "not_stored"]
-		and List.map(OpenMeteo.block(pl, gap, stored, 100, 104, 0).days, |d| d.absent_reason) == ["before_forecast", "", "not_stored", "", "beyond_horizon"]
+	List.map(OpenMeteo.block(pl, gone, [], 100, [101], 0).days, |d| d.absent_reason) == ["not_stored", "not_stored"]
+		and List.map(OpenMeteo.block(pl, gap, stored, 100, [104], 0).days, |d| d.absent_reason) == ["before_forecast", "", "not_stored", "", "beyond_horizon"]
+}
+
+# past the span a request's days reach, the only rows are the open sessions'
+# dates, each saying it is beyond the forecast: a session years out adds one
+# row, not a row for every day up to it
+expect {
+	pl = OpenMeteo.place_of("41.88", "-87.63", "")
+	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, days_stored: 16, days_fetched: 16, first_day: 100, last_day: 115 }
+	stored = List.map_with_index(List.repeat(0, 16), |_, i| { date: Metrics.days_to_date_str(100 + i.to_i64_wrap()), day: OpenMeteo.empty_day })
+	b = OpenMeteo.block(pl, st, stored, 100, [101, 115, 120, 5000, 40000], 0)
+	far = List.drop_first(b.days, 16)
+	List.len(b.days) == 19
+		and List.all(List.take_first(b.days, 16), |d| d.forecast_known)
+		and List.map(far, |d| d.date) == [Metrics.days_to_date_str(120), Metrics.days_to_date_str(5000), Metrics.days_to_date_str(40000)]
+		and List.all(far, |d| !(d.forecast_known) and d.absent_reason == "beyond_horizon")
+}
+
+# with nothing stored, the span runs to the last session inside the request's
+# days, today's included, and a session a day past them gets its own row
+expect {
+	pl = OpenMeteo.place_of("41.88", "-87.63", "")
+	b = OpenMeteo.block(pl, OpenMeteo.no_status, [], 100, [115, 116, 9000], 0)
+	List.map(b.days, |d| d.date) == List.concat(List.map_with_index(List.repeat(0, 16), |_, i| Metrics.days_to_date_str(100 + i.to_i64_wrap())), [Metrics.days_to_date_str(116), Metrics.days_to_date_str(9000)])
+		and List.all(b.days, |d| d.absent_reason == "not_fetched")
 }
 
 # the timeout seam only shortens: a longer, zero or unreadable value is the default

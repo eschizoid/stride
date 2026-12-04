@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1650)?
+	checks_ran_exactly!(1651)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -1438,7 +1438,7 @@ run_weather! = || {
 	_ = wx!(base, "config set timezone America/Chicago")
 	_ = wx!(base, "weather --refresh")
 
-	# ── plan carries the block, through the last open session ──
+	# ── plan carries the block: the forecast's days, then each open session past them ──
 	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175'); INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (8801,'wx ride','Ride','${Str.trim(sh!("TZ=America/Chicago date -v-1d +%F 2>/dev/null || TZ=America/Chicago date -d '1 day ago' +%F"))}T10:00:00Z',3600,30000,140);")
 	_ = wx!(base, "analyze")
 	far = Str.trim(sh!("TZ=America/Chicago date -v+20d +%F 2>/dev/null || TZ=America/Chicago date -d '+20 days' +%F"))
@@ -1447,10 +1447,17 @@ run_weather! = || {
 	_ = wx!(base, "week add ${soon} endurance 'long ride' 'base'")
 	n2 = requests!({})
 	check!("plan carries the weather block and fetches nothing", wx!(dead, "plan") == "0" and wq!(".data.weather.place_known") == "true" and requests!({}) == n2)?
-	check!("...its days running through the last open session, past the forecast", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason, .data.weather.days[15].forecast_known] | @tsv") == "21\t${far}\tbeyond_horizon\ttrue")?
+	check!("...its days running through the forecast's last day, then the open session past it", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason, .data.weather.days[15].forecast_known] | @tsv") == "17\t${far}\tbeyond_horizon\ttrue")?
 	check!("the plan payload with weather conforms to its schema", conforms!("plan"))?
 	plan_human = human!(dead, "plan")
 	check!("the human plan reads the planned day's weather in words, with no credit line", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and !(Str.contains(plan_human, "Open-Meteo")))?
+	# a session years out adds its own row, not a row for every day up to it
+	_ = wx!(base, "week add 2091-03-05 endurance 'far ride' 'base'")
+	check!("a session years out adds one row to plan's weather, not one per day up to it", wx!(dead, "plan") == "0" and wq!("[(.data.weather.days | length), .data.weather.days[-2].date, .data.weather.days[-1].date, .data.weather.days[-1].absent_reason] | @tsv") == "18\t${far}\t2091-03-05\tbeyond_horizon")?
+	check!("...while every day the forecast reaches still carries it", wq!("[.data.weather.days[0:16][] | select(.forecast_known)] | length") == "16" and Str.contains(human!(dead, "plan"), "${soon} endurance: Thunderstorm, high "))?
+	check!("...in a payload that conforms to its schema", conforms!("plan"))?
+	check!("...and the weather command answers with the same rows", wx!(dead, "weather") == "0" and wq!("[(.data.days | length), .data.days[-1].date, .data.days[-1].absent_reason] | @tsv") == "18\t2091-03-05\tbeyond_horizon")?
+	_ = sql!(db, "DELETE FROM planned_sessions WHERE target_date = '2091-03-05';")
 
 	# ── units unset: one rule for every screen, the stored lifting weights deciding ──
 	_ = wx!(base, "config unset units")
@@ -1570,7 +1577,7 @@ run_weather! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(129)?
+	checks_ran_exactly!(133)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 
@@ -7258,6 +7265,9 @@ b_targets! = |ctx| {
 	_ = stride!(ctx.bin, ctx.home, ["week", "add", "2099-09-04", "threshold", "3x12 for match", "build", "3x12:00@230W"])
 	check!("a malformed literal is refused at the door", strjq!(ctx, ["week", "add", "2099-09-05", "vo2max", "bad", "r", "5x3:00@nonsense"], ".error.code") == "bad_target")?
 	check!("plan's open sessions carry the standing target", strjq!(ctx, ["plan"], "[.data.open_sessions[] | select(.id == ${tid})][0] | [.target_known, (.target_reps|tostring)] | join(\",\")") == "true,3")?
+	# past the forecast's 16 days the weather rows are the open sessions' dates
+	# alone, so a session decades out costs one row
+	check!("...and plan's weather names the far session in one row, with no row for each day before it", strjq!(ctx, ["plan"], "[.data.weather.days[].date] as $d | [(($d - [.data.open_sessions[].target_date]) | length) <= 16, ($d | any(.[]; . == \"2099-09-04\"))] | map(tostring) | join(\",\")") == "true,true")?
 	# the actual side: three power work reps at 236/233/230 W, ~12:00 each
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (977,'match probe','Ride','2099-09-04T10:00:00Z',3600,30000),(978,'segmentless','Ride','2099-09-05T10:00:00Z',3600,30000);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (977,0,'warmup',0,300,120,'power'),(977,1,'work',300,720,236,'power'),(977,2,'recovery',1020,240,100,'power'),(977,3,'work',1260,715,233,'power'),(977,4,'recovery',1975,240,100,'power'),(977,5,'work',2215,725,230,'power');")

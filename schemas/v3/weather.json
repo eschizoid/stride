@@ -86,7 +86,7 @@
     },
     "days": {
       "type": "array",
-      "description": "One row per local date from today through the later of the stored forecast's last day and the plan's last open session.",
+      "description": "One row per local date from today through the later of the stored forecast's last day and the last open session inside the 16 days a forecast request asks for (today the first), then one row for each open session's date after that span, in date order. A date after the span with no open session has no row, so the array grows with the sessions planned, not with how far ahead the last one is; a session past the stored forecast carries forecast_known false and its absent_reason like any other day.",
       "items": {
         "type": "object",
         "additionalKeys": false,
