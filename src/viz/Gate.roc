@@ -430,6 +430,34 @@ Gate :: [].{
 	one_ride : Athlete
 	one_ride = { name: "one ride", units: Metric, sports: [{ sport: "Ride", sessions: 1 }] }
 
+	# the athlete whose career carries a trend of every kind in every family
+	sparse_athlete : Athlete
+	sparse_athlete = List.last(athletes) ?? one_ride
+
+	# the month a sparse spine keeps, and whose value a flat one holds
+	sparse_month : U64
+	sparse_month = 5
+
+	# a trend whose every measured month holds one value (Flat), or whose
+	# months are all unmeasured but one (OneMonth); a page without a trend
+	# is left as it is
+	sparse_spine : Db.CareerSpine, [Flat, OneMonth] -> Db.CareerSpine
+	sparse_spine = |s, how| {
+		v = (List.get(s.rows, sparse_month) ?? { month: "", load: 0, spine_v: 0, partial: Bool.False }).spine_v
+		if (s.kind == Career.no_trend) s
+		else {
+			rows = List.map_with_index(
+				s.rows,
+				|r, i|
+					match how {
+						Flat => if (r.spine_v > 0) { ..r, spine_v: v } else r
+						OneMonth => if (i == sparse_month) r else { ..r, spine_v: 0 }
+					},
+			)
+			{ ..s, rows }
+		}
+	}
+
 	career_models : List({ name : Str, model : Ui.Model })
 	career_models = {
 		pages = |name, m| List.map_with_index(m.career_spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, spine_idx: i } })
@@ -465,6 +493,16 @@ Gate :: [].{
 					{
 						m = career_model(athlete_model(one_ride, sz), one_ride)
 						pages("${one_ride.name} career at ${size_name(sz)}", { ..m, career_spines: List.map(m.career_spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) })
+					},
+					# every trend of the athlete with every family, at one value in
+					# every measured month, and measured in one month alone
+					{
+						a = sparse_athlete
+						m = career_model(athlete_model(a, sz), a)
+						List.concat(
+							pages("${a.name} flat career at ${size_name(sz)}", { ..m, career_spines: List.map(m.career_spines, |s| sparse_spine(s, Flat)) }),
+							pages("${a.name} one threshold month career at ${size_name(sz)}", { ..m, career_spines: List.map(m.career_spines, |s| sparse_spine(s, OneMonth)) }),
+						)
 					},
 					# an empty database: no page at all
 					[{ name: "empty career at ${size_name(sz)}", model: { ..empty_model(sz), view: 8 } }],
@@ -1935,6 +1973,44 @@ expect Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(
 # the brand fonts cannot be read: the window then places the kind chips by
 # that face too, so the models carry it as their font
 expect Gate.failures(|m| Gate.judge(Career.owned(m, Gate.builtin_measure), Career.marks(m, Gate.builtin_measure)), List.map(Gate.career_models, |e| { ..e, model: { ..e.model, font: Gate.builtin_font } })) == []
+
+# no career page, flat and one-month pages among them, labels two quarter
+# marks alike, and each mark's label is written on a page that draws a chart
+expect List.all(
+	Gate.career_models,
+	|e| {
+		m = e.model
+		g = Career.geom(m)
+		ls = List.map(Career.page_ticks(m, g), |t| t.label)
+		owned = Career.owned(m, Gate.measure)
+		List.all(ls, |l| List.len(List.keep_if(ls, |x| x == l)) == 1)
+			and (g.n < 2 or List.all(ls, |l| List.any(owned, |o| o.key == "'${l}'")))
+	},
+)
+
+# a threshold page whose every month holds one value, and one measured in
+# a single month, power and pace alike, write that value once as the
+# point's label, beside an axis mark at the same value when there is one;
+# the single month draws no line and says when one will be
+expect {
+	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
+	sparse = |tag| List.keep_if(Gate.career_models, |e| Str.contains(e.name, tag) and (cur(e)).kind != Career.no_trend and (cur(e)).kind != "tonnage")
+	once = |e| {
+		c = cur(e)
+		v = (List.get(c.rows, Gate.sparse_month) ?? { month: "", load: 0, spine_v: 0, partial: Bool.False }).spine_v
+		l = Career.spine_label(e.model.units, v, c.kind, c.fam)
+		ticks = List.len(List.keep_if(Career.page_ticks(e.model, Career.geom(e.model)), |t| t.label == l))
+		v > 0 and List.len(List.keep_if(Career.owned(e.model, Gate.measure), |o| o.key == "'${l}'")) == 1 + ticks
+	}
+	flat = sparse(" flat career at ")
+	one = sparse(" one threshold month career at ")
+	note = "'${Career.withheld_note("power", 1)}'"
+	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
+		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
+		and List.all(flat, once) and List.all(one, once)
+		and List.all(one, |e| !((Career.geom(e.model)).ready) and List.any(Career.owned(e.model, Gate.measure), |o| o.key == note))
+		and List.all(flat, |e| (Career.geom(e.model)).ready and !(List.any(Career.owned(e.model, Gate.measure), |o| o.key == note)))
+}
 
 # the career fixtures carry pages without a trend: the short runner's
 # running page at every size, and a database with no threshold at all,

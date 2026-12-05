@@ -392,14 +392,20 @@ Career :: [].{
 	# months, the sweep's progress and the camera, the plot's rows, and the
 	# spine's scale.
 	#
-	# A spine needs a series before it is a trajectory: with fewer than three
-	# measured months the tonnage arc withholds its stroke (one point is a
-	# dot the athlete reads as a verdict, two a segment, not a career) and the
-	# view says what it is waiting for instead. Zeroing the values in `months`
-	# makes every reader of them (stroke, bridge, milestones, the gold
-	# celebration) take its no-measurement branch, so one test withholds them
-	# all. Threshold kinds are always ready: their histories are long where
-	# tonnage's is young.
+	# A spine needs a series before it is a trajectory: under spine_need
+	# measured months the arc withholds its stroke and the view says what it
+	# is waiting for instead (withheld_note). One point is a dot the athlete
+	# reads as a verdict, a lone threshold month carries no low, high or
+	# latest apart from one another, and two tonnage months are a segment, not
+	# a career. Zeroing the values in `months` makes every reader of them
+	# (stroke, bridge, milestones, the gold celebration, the axis labels) take
+	# its no-measurement branch, so one test withholds them all. A threshold
+	# is derived only from a 60-day window holding two 20-minute bests, so an
+	# athlete with few power or pace sessions can hold a threshold in a
+	# single month of a long career.
+	#
+	# `lo` and `frange` are the value axis (axis_of), which can be wider than
+	# the data: fmin and fmax stay the measured extremes.
 	Geom : {
 		cur : Db.CareerSpine,
 		ready : Bool,
@@ -418,15 +424,66 @@ Career :: [].{
 		head_x : F32,
 		fmax : I64,
 		fmin : I64,
+		lo : I64,
 		frange : F32,
 		lmax : I64,
 	}
+
+	# the measured months a kind's spine needs before it draws a line; a
+	# page without a trend has its own empty state and needs none
+	spine_need : Str -> U64
+	spine_need = |kind| if (kind == "tonnage") 3 else if (kind == no_trend) 0 else 2
+
+	# what a withheld spine says where its line would be. A threshold page
+	# exists only for a family with a threshold month, so a withheld one has
+	# exactly one.
+	withheld_note : Str, U64 -> Str
+	withheld_note = |kind, measured|
+		if (kind == "tonnage") "tonnage: ${U64.to_str(measured)} of 3 months measured - the line draws at 3"
+		else "one month with a threshold so far - the line draws from the second"
+
+	# The value axis around the measured extremes, in the spine's scaled
+	# units: the data's own range when it spans at least a fifth of the
+	# highest value, and otherwise that fifth centred on the data. A flat
+	# series then sits mid-plot on an axis whose quarter marks are distinct
+	# values, rather than on the floor of a range of zero; and a nearly flat
+	# one is not stretched to the plot's height, which would draw a few
+	# watts as a climb.
+	axis_of : I64, I64 -> { lo : I64, span : I64 }
+	axis_of = |fmin, fmax| {
+		d = fmax - fmin
+		least = I64.max(fmax // 5, 10)
+		if (d >= least) { lo: fmin, span: d } else { lo: fmin - (least - d) // 2, span: least }
+	}
+
+	# The quarter marks' labels, bottom up, at the axis's values in the
+	# family's units. A mark whose label equals the one below it carries
+	# none: a label states the value its line is at, and at a label's
+	# resolution two lines can round to one value.
+	axis_ticks : [Metric, Imperial], Str, Str, I64, I64 -> List({ q : F32, label : Str })
+	axis_ticks = |units, kind, fam, lo, span|
+		(
+			List.fold(
+				grid_qs,
+				{ prev: "", out: [] },
+				|st, q| {
+					label = spine_label(units, lo + (F32.to_i64_try(q * I64.to_f32(span)) ?? 0), kind, fam)
+					if (label == st.prev) st else { prev: label, out: List.append(st.out, { q, label }) }
+				},
+			)
+		).out
+
+	# the quarter marks' labels the page writes: axis_ticks on its axis, and
+	# none on an unmeasured scale (fmax 0, the withheld-spine state), where
+	# they would caption a ruler with nothing on it
+	page_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
+	page_ticks = |model, g| if (g.fmax > 0) axis_ticks(model.units, g.cur.kind, g.cur.fam, g.lo, F32.to_i64_try(g.frange) ?? 0) else []
 
 	geom : Ui.Model -> Geom
 	geom = |model| {
 		cur = spine_at(model.career_spines, model.spine_idx)
 		measured = List.len(List.keep_if(cur.rows, |m| m.spine_v > 0))
-		ready = cur.kind != "tonnage" or measured >= 3
+		ready = measured >= spine_need(cur.kind)
 		months = if (ready) cur.rows else List.map(cur.rows, |m| { ..m, spine_v: 0 })
 		n = List.len(months)
 		nf = U64.to_f32(n)
@@ -443,6 +500,8 @@ Career :: [].{
 		# spine scale from the measured points only; 0 means that family had
 		# no scored session that month
 		fmax = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
+		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
+		axis = axis_of(fmin, fmax)
 		{
 			cur,
 			ready,
@@ -462,8 +521,9 @@ Career :: [].{
 			shown,
 			head_x: plot_l + (if (shown >= nf) (p) else 1.0) * plot_w,
 			fmax,
-			fmin: List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a),
-			frange: (I64.to_f32(fmax - List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a))).max(10.0),
+			fmin,
+			lo: axis.lo,
+			frange: I64.to_f32(axis.span),
 			lmax: List.fold(months, 1.I64, |a, m| if (m.load > a) m.load else a),
 		}
 	}
@@ -472,7 +532,7 @@ Career :: [].{
 	xf = |g, i| g.plot_l + (U64.to_f32(i) + 0.5) / g.shown * g.plot_w
 
 	yf : Geom, I64 -> F32
-	yf = |g, v| g.line_bot - (I64.to_f32(v - g.fmin) / g.frange) * (g.line_bot - g.line_top)
+	yf = |g, v| g.line_bot - (I64.to_f32(v - g.lo) / g.frange) * (g.line_bot - g.line_top)
 
 	# the KPI cards' row: four cards of card_w, spread to the plot's edges
 	card_w : F32
@@ -530,22 +590,32 @@ Career :: [].{
 	}
 
 	# the milestones: the valley, the peak and the last measured month, by
-	# month index and value; a value of 0 means the spine has none
+	# month index and value; a value of 0 means the spine has none. Each is
+	# the latest month at its value, so on a series that never moved the
+	# valley and the peak are one month; that month is the peak alone, and
+	# the series has no valley, so one point carries one value label.
 	Milestones : { valley : { i : U64, f : I64 }, peak : { i : U64, f : I64 }, last : { i : U64, f : I64 } }
 
-	milestones : Geom -> Milestones
-	milestones = |g| {
-		idx = List.map_with_index(g.months, |m, i| { m, i })
+	milestones_of : List(Db.CareerMonth) -> Milestones
+	milestones_of = |months| {
+		idx = List.map_with_index(months, |m, i| { m, i })
+		top = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
+		valley = List.fold(idx, { i: 0.U64, f: top }, |a, x| if (x.m.spine_v > 0 and x.m.spine_v <= a.f) { i: x.i, f: x.m.spine_v } else a)
+		peak = List.fold(idx, { i: 0.U64, f: 0.I64 }, |a, x| if (x.m.spine_v >= a.f and x.m.spine_v > 0) { i: x.i, f: x.m.spine_v } else a)
 		{
-			valley: List.fold(idx, { i: 0.U64, f: g.fmax }, |a, x| if (x.m.spine_v > 0 and x.m.spine_v <= a.f) { i: x.i, f: x.m.spine_v } else a),
-			peak: List.fold(idx, { i: 0.U64, f: 0.I64 }, |a, x| if (x.m.spine_v >= a.f and x.m.spine_v > 0) { i: x.i, f: x.m.spine_v } else a),
+			valley: if (valley.i == peak.i) { i: valley.i, f: 0 } else valley,
+			peak,
 			last: List.fold(idx, { i: 0.U64, f: 0.I64 }, |a, x| if (x.m.spine_v > 0) { i: x.i, f: x.m.spine_v } else a),
 		}
 	}
 
-	# a peak that IS the last measured month is a record in progress
+	milestones : Geom -> Milestones
+	milestones = |g| milestones_of(g.months)
+
+	# a peak that IS the last measured month, above a valley of its own, is
+	# a record in progress; a series that never moved has set none
 	peak_is_now : Milestones -> Bool
-	peak_is_now = |ms| ms.peak.i == ms.last.i and ms.peak.f > 0
+	peak_is_now = |ms| ms.peak.i == ms.last.i and ms.peak.f > 0 and ms.valley.f > 0
 
 	# the spine as screen points, `ok` marking a measured month, and the
 	# curve drawn between adjacent measured months as short straight steps
@@ -801,18 +871,20 @@ Career :: [].{
 
 	# a withheld spine's measured months as dots on a zero-based scale
 	withheld_dots : Geom -> List({ x : F32, y : F32, f : I64 })
-	withheld_dots = |g| {
-		rmax = List.fold(g.cur.rows, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
+	withheld_dots = |g|
+		List.keep_oks(
+			List.map_with_index(g.cur.rows, |m, i| { m, i }),
+			|x| if (x.m.spine_v > 0 and g.head_x >= xf(g, x.i)) Ok({ x: xf(g, x.i), y: withheld_y(g, x.m.spine_v), f: x.m.spine_v }) else Err(Hidden),
+		)
+
+	# a measured value's height on the withheld scale, which runs from zero
+	# to the highest measured month
+	withheld_y : Geom, I64 -> F32
+	withheld_y = |g, v| {
+		rmax = List.fold(g.cur.rows, 1.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 		dot_bot = g.line_bot - 24.0
 		dot_top = g.line_top + 72.0
-		if rmax <= 0 {
-			[]
-		} else {
-			List.keep_oks(
-				List.map_with_index(g.cur.rows, |m, i| { m, i }),
-				|x| if (x.m.spine_v > 0 and g.head_x >= xf(g, x.i)) Ok({ x: xf(g, x.i), y: dot_bot - (I64.to_f32(x.m.spine_v) / I64.to_f32(rmax)) * (dot_bot - dot_top), f: x.m.spine_v }) else Err(Hidden),
-			)
-		}
+		dot_bot - (I64.to_f32(v) / I64.to_f32(rmax)) * (dot_bot - dot_top)
 	}
 
 	# where each year begins on the axis and how far its tick has risen;
@@ -869,8 +941,8 @@ Career :: [].{
 	}
 
 	# the marked tests on the spine on screen whose month the head has
-	# passed: the dot's centre, the test's kind, and whether it is the
-	# valley's month
+	# passed: the dot's centre, on the line or on the withheld scale, the
+	# test's kind, and whether it is the valley's month
 	test_marks : Ui.Model, Geom -> List({ x : F32, y : F32, kind : Str, valley : Bool })
 	test_marks = |model, g| {
 		ms = milestones(g)
@@ -878,8 +950,8 @@ Career :: [].{
 			model.career_tests,
 			|t|
 				if marks_spine(t, g.cur.fam, g.cur.kind) {
-					match List.first(List.keep_if(List.map_with_index(g.months, |m, i| { m, i }), |x| x.m.month == t.month)) {
-						Ok(x) if x.m.spine_v > 0 and xf(g, x.i) <= g.head_x => Ok({ x: xf(g, x.i), y: yf(g, x.m.spine_v), kind: t.kind, valley: x.i == ms.valley.i })
+					match List.first(List.keep_if(List.map_with_index(g.cur.rows, |m, i| { m, i }), |x| x.m.month == t.month)) {
+						Ok(x) if x.m.spine_v > 0 and xf(g, x.i) <= g.head_x => Ok({ x: xf(g, x.i), y: if (g.ready) yf(g, x.m.spine_v) else withheld_y(g, x.m.spine_v), kind: t.kind, valley: x.i == ms.valley.i and ms.valley.f > 0 })
 						_ => Err(Off)
 					}
 				} else {
@@ -1039,22 +1111,10 @@ Career :: [].{
 				},
 			),
 		)
-		# the quarter marks' values in the family's units. No labels on an
-		# unmeasured scale (fmax 0, the withheld-spine state): five identical
-		# zero labels would caption a ruler with nothing on it
-		grid =
-			if g.fmax > 0 {
-				List.map(
-					grid_qs,
-					|q| {
-						gy = g.line_bot - q * (g.line_bot - g.line_top)
-						w = g.fmin + (F32.to_i64_try(q * I64.to_f32(g.fmax - g.fmin)) ?? 0)
-						fix(Scene.data(spine_label(units, w, sp.kind, sp.fam), 10.0, ink_faint), g.plot_l - 8.0, gy - 5.0, Right, panel)
-					},
-				)
-			} else {
-				[]
-			}
+		grid = List.map(
+			page_ticks(model, g),
+			|t| fix(Scene.data(t.label, 10.0, ink_faint), g.plot_l - 8.0, g.line_bot - t.q * (g.line_bot - g.line_top) - 5.0, Right, panel),
+		)
 		ky = legend_y(g)
 		legend = List.map(legend_rows(g, measure), |e| fix(Scene.data(e.k.label, 10.0, ink_faint), e.x + 16.0, ky, Left, panel))
 		# what the withheld spine is waiting for, where the arc would be, and
@@ -1066,7 +1126,7 @@ Career :: [].{
 				col = Theme.sport_color(sp.fam)
 				List.prepend(
 					List.map(withheld_dots(g), |d| Scene.kept(measure, Scene.data(spine_label(units, d.f, sp.kind, sp.fam), 11.0, col), [{ x: d.x, y: d.y - 20.0, align: Center }, { x: d.x, y: d.y + 9.0, align: Center }], prio_milestone, chart)),
-					fix(Scene.data("tonnage: ${U64.to_str(g.measured)} of 3 months measured - the line draws at 3", 13.0, ink_muted), g.plot_l + g.plot_w / 2.0, g.line_top + 24.0, Center, panel),
+					fix(Scene.data(withheld_note(sp.kind, g.measured), 13.0, ink_muted), g.plot_l + g.plot_w / 2.0, g.line_top + 24.0, Center, panel),
 				)
 			}
 		# a page without a trend says so where the line would be, centred on
@@ -1084,9 +1144,10 @@ Career :: [].{
 			}
 		# the milestone values: a peak's goes ABOVE, far enough that the
 		# stroke and its halo clear the glyphs, since the curve rises steeply
-		# into its extremes; the valley is the scale's minimum, on line_bot,
-		# so its value goes BELOW into the gutter, which neither the curve nor
-		# the bars reach. Each falls back to the other side, then beside.
+		# into its extremes; the valley is the lowest value, at or near the
+		# axis floor (axis_of), so its value goes BELOW, toward the gutter,
+		# which neither the curve nor the bars reach. Each falls back to the
+		# other side, then beside.
 		ms = milestones(g)
 		mark = |mi, mf, col, below|
 			if xf(g, mi) <= g.head_x and mf > 0 {
@@ -1436,3 +1497,54 @@ expect {
 		and Career.page_word({ fam: "HighIntensityIntervalTraining", kind: Career.no_trend, rows: [] }) == "high intensity interval training"
 		and Career.page_word({ fam: "StandUpPaddling", kind: "power", rows: [] }) == "stand up paddling"
 }
+
+# a series that never moved gets an axis a fifth of its value wide, centred
+# on it, whose middle mark is the value; a series spanning more than that
+# keeps its own range
+expect {
+	flat = Career.axis_of(770, 770)
+	flat == { lo: 693, span: 154 }
+		and List.map(Career.axis_ticks(Metric, "power", "Ride", flat.lo, flat.span), |t| t.label) == ["69W", "73W", "77W", "80W", "84W"]
+		and Career.axis_of(1790, 2710) == { lo: 1790, span: 920 }
+		and Career.axis_of(0, 0) == { lo: -5, span: 10 }
+}
+
+# no axis repeats a label: a flat or nearly flat series of every kind, in
+# the units each family reads in, gets at least two marks and no two alike
+expect {
+	distinct = |ls| List.len(ls) >= 2 and List.all(ls, |l| List.len(List.keep_if(ls, |m| m == l)) == 1)
+	labels = |units, kind, fam, lo_v, hi_v| {
+		a = Career.axis_of(lo_v, hi_v)
+		List.map(Career.axis_ticks(units, kind, fam, a.lo, a.span), |t| t.label)
+	}
+	cases = [
+		{ units: Metric, kind: "power", fam: "Ride", lo_v: 770, hi_v: 770 },
+		{ units: Metric, kind: "power", fam: "Ride", lo_v: 770, hi_v: 773 },
+		{ units: Metric, kind: "power", fam: "Rowing", lo_v: 50, hi_v: 50 },
+		{ units: Metric, kind: "pace", fam: "Run", lo_v: 3000, hi_v: 3000 },
+		{ units: Imperial, kind: "pace", fam: "Run", lo_v: 3000, hi_v: 3002 },
+		{ units: Metric, kind: "pace", fam: "Rowing", lo_v: 3500, hi_v: 3500 },
+		{ units: Metric, kind: "pace", fam: "Swim", lo_v: 880, hi_v: 880 },
+		{ units: Metric, kind: "pace", fam: "Walk", lo_v: 1400, hi_v: 1400 },
+		{ units: Metric, kind: "tonnage", fam: "WeightTraining", lo_v: 11970, hi_v: 11970 },
+	]
+	List.all(cases, |c| distinct(labels(c.units, c.kind, c.fam, c.lo_v, c.hi_v)))
+}
+
+# a mark whose label rounds to the one below it carries none
+expect List.map(Career.axis_ticks(Metric, "power", "Ride", 770, 4), |t| t.label) == ["77W"]
+
+# a series that never moved has one milestone, its peak, and no record in
+# progress; a climb to its last month keeps its valley and celebrates
+expect {
+	mo = |v| { month: "2026-01", load: 100, spine_v: v, partial: Bool.False }
+	flat = Career.milestones_of([mo(770), mo(0), mo(770), mo(770)])
+	climb = Career.milestones_of([mo(800), mo(700), mo(0), mo(900)])
+	flat.valley.f == 0 and flat.peak == { i: 3, f: 770 } and !(Career.peak_is_now(flat))
+		and climb.valley == { i: 1, f: 700 } and climb.peak == { i: 3, f: 900 } and Career.peak_is_now(climb)
+}
+
+# a threshold spine draws its line from its second measured month, a
+# tonnage spine from its third, and the withheld page says which
+expect Career.spine_need("power") == 2 and Career.spine_need("pace") == 2 and Career.spine_need("tonnage") == 3 and Career.spine_need(Career.no_trend) == 0
+expect Career.withheld_note("power", 1) == "one month with a threshold so far - the line draws from the second" and Career.withheld_note("tonnage", 2) == "tonnage: 2 of 3 months measured - the line draws at 3"
