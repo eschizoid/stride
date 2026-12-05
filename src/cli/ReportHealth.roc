@@ -748,7 +748,7 @@ ReportHealth :: [].{
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: "", range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn) }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: Render.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn) }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
