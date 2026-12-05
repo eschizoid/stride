@@ -45,10 +45,6 @@ Rides, runs, swims, rows, walks and hikes are each scored on the measures that f
 | WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate |
 | Anything else | heart rate, else Strava's relative effort, else zero, marked as unscored |
 
-### It is free and open source
-
-Stride is open source under the MIT license. Releases ship the command for macOS, Linux and Windows, and the desktop app for macOS, Windows, and Linux on x86_64.
-
 ## What you see
 
 ### The desktop app
@@ -124,7 +120,7 @@ irm https://raw.githubusercontent.com/eschizoid/stride/main/install.ps1 | iex
 stride setup
 ```
 
-The installer also offers to install the desktop app, and running it again updates both. Then `stride setup` connects your Strava account and runs the first sync. Connecting to Strava's API needs an active Strava subscription, and without one you can load Strava's account export instead. [docs/install.md](docs/install.md) covers where the files go, installing from the release page, the first sync, and the Strava export.
+The installer also offers to install the desktop app (macOS, Windows, and Linux on x86_64), and running it again updates both. Then `stride setup` connects your Strava account and runs the first sync. Connecting to Strava's API needs an active Strava subscription, and without one you can load Strava's account export instead. [docs/install.md](docs/install.md) covers where the files go, installing from the release page, the first sync, and the Strava export.
 
 ## Commands
 
