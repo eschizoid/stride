@@ -169,10 +169,12 @@ Career :: [].{
 	# Tonnage is mass lifted in a month (kg, from strength_sets): under a
 	# tonne it reads as whole kg, above as tonnes to one decimal - integer
 	# arithmetic on the tenths-of-kg value, so no float rounding mode can
-	# disagree between the axis and the peak label.
+	# disagree between the axis and the peak label. Hours read whole from
+	# ten up and to one decimal under it, on the same integer tenths.
 	spine_label : [Metric, Imperial], I64, Str, Str -> Str
 	spine_label = |units, v, kind, fam|
-		if (kind == "power") "${I64.to_str(v // Db.spine_scale(kind))}W"
+		if (kind == "power" or kind == "best20_power") "${I64.to_str(v // Db.spine_scale(kind))}W"
+		else if (kind == "hours") (if (v >= 100) "${I64.to_str(v // 10)}h" else "${I64.to_str(v // 10)}.${I64.to_str(v % 10)}h")
 		else if kind == "tonnage" {
 			kg = v // Db.spine_scale(kind)
 			if (kg < 1000) "${I64.to_str(kg)}kg"
@@ -328,6 +330,11 @@ Career :: [].{
 	unit_note : [Metric, Imperial], Str, Str -> Str
 	unit_note = |units, kind, fam|
 		if (kind == "power") "threshold watts"
+		# a fallback names what it measures and never says threshold: a month's
+		# best 20 minutes is an effort, not a threshold
+		else if (kind == "best20_power") "best 20 min watts per month"
+		else if (kind == "best20_pace") "best 20 min pace${Sports.pace_label_for(units, fam)} per month"
+		else if (kind == "hours") "hours per month"
 		# the withheld months are the honest gaps: a month where under a
 		# third of the sessions carry sets is a biased sample, and the view
 		# refuses to draw it (the rule lives in monthly_threshold's tonnage
@@ -364,7 +371,7 @@ Career :: [].{
 		cur = spine_at(spines, spine_idx)
 		same = List.keep_if(List.map_with_index(spines, |s, i| { s, i }), |x| cur.fam != "" and x.s.fam == cur.fam)
 		if (List.len(same) < 2) []
-		else List.map2(same, Theme.chip_run(x0, List.map(same, |x| x.s.kind)), |x, c| { label: x.s.kind, idx: x.i, x: c.x, w: c.w, on: x.i == cur_i })
+		else List.map2(same, Theme.chip_run(x0, List.map(same, |x| chip_word(x.s.kind))), |x, c| { label: chip_word(x.s.kind), idx: x.i, x: c.x, w: c.w, on: x.i == cur_i })
 	}
 
 	kind_chips : Ui.Model -> List(KindChip)
@@ -441,6 +448,61 @@ Career :: [].{
 	withheld_note = |kind, measured|
 		if (kind == "tonnage") "tonnage: ${U64.to_str(measured)} of 3 months measured - the line draws at 3"
 		else "only one month has a threshold so far - the line starts at the second"
+
+	# ── what a threshold page with too few months draws instead ────────────
+	# A threshold derives only from two 20-minute bests within 60 days, so an
+	# athlete without a power meter, or without long unbroken efforts, can
+	# hold one in a single month of a long career. Such a page draws the best
+	# honest measure the athlete does have, in this order: the month's best 20
+	# minutes on the threshold's own signal, then the month's moving hours,
+	# which every session carries. A measure stands only when it fills
+	# spine_need months; with none that does, the page keeps its threshold
+	# and the withheld note.
+	fallbacks : Str -> List(Str)
+	fallbacks = |kind|
+		if (kind == "power") ["best20_power", "hours"]
+		else if (kind == "pace") ["best20_pace", "hours"]
+		else []
+
+	# the months of a series that carry a value
+	measured_of : List(Db.CareerMonth) -> U64
+	measured_of = |rows| List.len(List.keep_if(rows, |m| m.spine_v > 0))
+
+	# a spine's months, each holding its family's value of `kind` that month
+	# (0 when it has none), on the same months, loads and open month
+	with_measure : Db.CareerSpine, List(Db.SpineRow), Str -> Db.CareerSpine
+	with_measure = |s, ms, kind| {
+		mine = List.keep_if(ms, |m| m.fam == s.fam and m.kind == kind)
+		{ fam: s.fam, kind, rows: List.map(s.rows, |r| { ..r, spine_v: List.fold(mine, 0, |a, m| if (m.month == r.month) m.spine_v else a) }) }
+	}
+
+	# the page a spine draws: itself when it has the months it needs, else
+	# the first of its fallbacks that does, else itself
+	resolve_spine : Db.CareerSpine, List(Db.SpineRow) -> Db.CareerSpine
+	resolve_spine = |s, ms|
+		if (measured_of(s.rows) >= spine_need(s.kind)) s
+		else {
+			ready = List.keep_if(List.map(fallbacks(s.kind), |k| with_measure(s, ms, k)), |c| measured_of(c.rows) >= spine_need(c.kind))
+			List.first(ready) ?? s
+		}
+
+	# every page resolved, in the order given; a page whose family and kind
+	# an earlier page already draws is dropped, so a family whose power and
+	# pace pages both fall back to its hours draws them once
+	resolve_spines : List(Db.CareerSpine), List(Db.SpineRow) -> List(Db.CareerSpine)
+	resolve_spines = |spines, ms|
+		List.fold(
+			List.map(spines, |s| resolve_spine(s, ms)),
+			[],
+			|acc, s| if (List.any(acc, |x| x.fam == s.fam and x.kind == s.kind)) acc else List.append(acc, s),
+		)
+
+	# a kind as its chip says it
+	chip_word : Str -> Str
+	chip_word = |kind|
+		if (kind == "best20_power") "20 min power"
+		else if (kind == "best20_pace") "20 min pace"
+		else kind
 
 	# The value axis around the measured extremes, in the spine's scaled
 	# units: the data's own range when it spans at least a fifth of the

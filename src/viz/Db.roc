@@ -1179,13 +1179,38 @@ Db :: [].{
 				)
 		}
 
-	# How many units of a spine value one integer step is, per kind: watts and
-	# kilograms are held in tenths, and pace, a speed in metres per second, in
-	# thousandths. A swimming threshold sits near 1 m/s, where a tenth of a
-	# metre per second is about ten seconds per 100 m: at tenths a swimmer's
-	# season would draw as two or three steps and label as values never held.
+	# How many units of a spine value one integer step is, per kind: watts,
+	# kilograms and hours are held in tenths, and a speed in metres per second
+	# (pace, and a best 20-minute pace) in thousandths. A swimming threshold
+	# sits near 1 m/s, where a tenth of a metre per second is about ten seconds
+	# per 100 m: at tenths a swimmer's season would draw as two or three steps
+	# and label as values never held.
 	spine_scale : Str -> I64
-	spine_scale = |kind| if (kind == "pace") 1000 else 10
+	spine_scale = |kind| if (kind == "pace" or kind == "best20_pace") 1000 else 10
+
+	# one family's value of one kind in one month, at its kind's resolution
+	SpineRow : { fam : Str, kind : Str, month : Str, spine_v : I64 }
+
+	# every family's monthly fallback measures (monthly_measure: best 20
+	# minutes of power or pace, and moving hours), in one read. A database
+	# no engine has migrated to the view answers with an error, read as none,
+	# so every spine keeps its threshold.
+	load_all_measures! : Sqlite.Database => List(SpineRow)
+	load_all_measures! = |db|
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, CAST(month AS TEXT) AS m, CAST(value AS REAL) AS v FROM monthly_measure", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						k = r.str("k") ? |_| "bad"
+						m = r.str("m") ? |_| "bad"
+						v = r.f64("v") ? |_| "bad"
+						Ok({ fam: f, kind: k, month: m, spine_v: spine_value(k, v) })
+					},
+				)
+		}
 
 	# a month-close value as the window holds it, at its kind's resolution
 	spine_value : Str, F64 -> I64
@@ -1196,7 +1221,7 @@ Db :: [].{
 	# carry two kinds (a run with a power meter has both a power and a pace
 	# threshold), so a row names its kind. A month/family/kind with no
 	# threshold has no row here, and the assembler above scores it 0.
-	load_all_thresholds! : Sqlite.Database => List({ fam : Str, kind : Str, month : Str, spine_v : I64 })
+	load_all_thresholds! : Sqlite.Database => List(SpineRow)
 	load_all_thresholds! = |db|
 		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, CAST(month AS TEXT) AS m, CAST(value AS REAL) AS v FROM monthly_threshold", []) {
 			Err(_) => []

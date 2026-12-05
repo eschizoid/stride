@@ -704,6 +704,33 @@ Schema :: [].{
 		\\WHERE c.covered * 3 >= c.total
 		\\GROUP BY fm.fam, fm.month
 
+	# One row per family, month and MEASURE: what a career spine draws when its
+	# threshold holds too few months to be a line. `best20_power` is the month's
+	# best 20 minutes of measured power, read off activity_power_ladder, so a
+	# session whose watts Strava estimated has none; `best20_pace` is the
+	# month's best 20-minute speed in m/s, off activity_pace_ladder, for the
+	# pace sports only, since a cycling speed follows the terrain and the wheel
+	# in front; `hours` is the month's moving time in hours, which every
+	# session carries.
+	monthly_measure_drop =
+		\\DROP VIEW IF EXISTS monthly_measure
+	monthly_measure =
+		\\CREATE VIEW monthly_measure AS
+		\\SELECT fm.fam AS fam, fm.month AS month, 'best20_power' AS kind, CAST(MAX(p.watts) AS REAL) AS value
+		\\FROM activity_power_ladder p JOIN activity_family_month fm ON fm.activity_id = p.activity_id
+		\\WHERE p.rung = '20min'
+		\\GROUP BY fm.fam, fm.month
+		\\UNION ALL
+		\\SELECT fm.fam AS fam, fm.month AS month, 'best20_pace' AS kind, CAST(MAX(s.speed) AS REAL) AS value
+		\\FROM activity_pace_ladder s JOIN activity_family_month fm ON fm.activity_id = s.activity_id
+		\\WHERE s.rung = '20min' AND fm.fam IN (${pace_spine_sql})
+		\\GROUP BY fm.fam, fm.month
+		\\UNION ALL
+		\\SELECT fm.fam AS fam, fm.month AS month, 'hours' AS kind, CAST(SUM(COALESCE(a.moving_time, 0)) AS REAL) / 3600.0 AS value
+		\\FROM activities a JOIN activity_family_month fm ON fm.activity_id = a.id
+		\\GROUP BY fm.fam, fm.month
+		\\HAVING SUM(COALESCE(a.moving_time, 0)) > 0
+
 	# the FTP the engine scored each month's LAST power-scored Ride-family
 	# activity with: the threshold in force when the month closed. Not season's
 	# ftp_end, which is a chronological per-day fold with family weighting whose

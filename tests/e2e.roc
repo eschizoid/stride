@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1693)?
+	checks_ran_exactly!(1694)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9553,6 +9553,24 @@ b_cross_surface! = |ctx| {
 			}
 		),
 	)?
+	# the career spine's fallback measures: the window's query, read from its
+	# source, reads monthly_measure, and the view's power and hours arms equal
+	# the per-activity columns they group, both ways, with rows in each
+	meas_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_measure[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	pw_raw = "SELECT CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT) AS fam, substr(CAST(a.start_local AS TEXT), 1, 7) AS month, CAST(MAX(m.best_20min_w) AS REAL) AS value FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_w, 0) > 0 GROUP BY 1, 2"
+	hr_raw = "SELECT CAST(COALESCE(sport_family, sport_type) AS TEXT) AS fam, substr(CAST(start_local AS TEXT), 1, 7) AS month, SUM(COALESCE(moving_time, 0)) AS value FROM activities GROUP BY 1, 2 HAVING SUM(COALESCE(moving_time, 0)) > 0"
+	pw_view = "SELECT fam, month, value FROM monthly_measure WHERE kind = 'best20_power'"
+	hr_view = "SELECT fam, month, CAST(ROUND(value * 3600.0) AS INTEGER) FROM monthly_measure WHERE kind = 'hours'"
+	meas_diff = Str.trim(sql!(ctx.db, "SELECT (SELECT COUNT(*) FROM (${pw_view} EXCEPT ${pw_raw})) || '/' || (SELECT COUNT(*) FROM (${pw_raw} EXCEPT ${pw_view})) || '/' || (SELECT COUNT(*) FROM (${pw_view})) || '/' || (SELECT COUNT(*) FROM (${hr_view} EXCEPT ${hr_raw})) || '/' || (SELECT COUNT(*) FROM (${hr_raw} EXCEPT ${hr_view})) || '/' || (SELECT COUNT(*) FROM (${hr_view})) || '/' || (SELECT COUNT(*) FROM (${meas_q}));"))
+	check!(
+		"monthly_measure's best-20-minute power and its hours equal the activity columns they group, and the window reads the view, with rows (${meas_diff})",
+		!Str.is_empty(meas_q) and (
+			match Str.split_on(meas_diff, "/") {
+				[a, b, p, c, d, h, w] => a == "0" and b == "0" and p != "0" and c == "0" and d == "0" and h != "0" and w != "0"
+				_ => Bool.False
+			}
+		),
+	)?
 	# the three rewritten views, row for row against the definitions they
 	# replaced (spelled here as main had them), on the suite's own rows: an
 	# EXCEPT empty both ways, and a count so an empty EXCEPT is never vacuous
@@ -10539,7 +10557,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "59")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "60")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
