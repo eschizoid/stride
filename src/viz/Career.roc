@@ -440,7 +440,7 @@ Career :: [].{
 	withheld_note : Str, U64 -> Str
 	withheld_note = |kind, measured|
 		if (kind == "tonnage") "tonnage: ${U64.to_str(measured)} of 3 months measured - the line draws at 3"
-		else "one month with a threshold so far - the line draws from the second"
+		else "only one month has a threshold so far - the line starts at the second"
 
 	# The value axis around the measured extremes, in the spine's scaled
 	# units: the data's own range when it spans at least a fifth of the
@@ -770,10 +770,12 @@ Career :: [].{
 		p = g.p
 		sp = { fam: g.cur.fam, kind: g.cur.kind }
 		cards = List.join(List.map([0, 1, 2, 3], |i| Marks.card(card_box(model.win.w, i))))
-		# faint rules at the quarter marks, labelled in the scene; a page
+		# faint rules at the quarter marks, labelled in the scene. A page
 		# without a trend has no scale to rule, and its empty state stands
-		# there instead
-		grid = if (g.cur.kind != no_trend) List.join(List.map(grid_qs, |q| Marks.grid_h(g.plot_l, g.plot_r, g.line_bot - q * (g.line_bot - g.line_top)))) else []
+		# there instead; a withheld spine has no value axis either, since its
+		# dots sit on a scale relative to their own highest, so a rule there
+		# would mark no value and its dots carry their own
+		grid = if (rules_shown(g)) List.join(List.map(grid_qs, |q| Marks.grid_h(g.plot_l, g.plot_r, g.line_bot - q * (g.line_bot - g.line_top)))) else []
 		# the withheld spine withholds the LINE, not the measurements: a line
 		# through two points claims a direction two points cannot support,
 		# while each measured month still draws as its own dot on a
@@ -868,6 +870,11 @@ Career :: [].{
 
 	grid_qs : List(F32)
 	grid_qs = [0.0, 0.25, 0.5, 0.75, 1.0]
+
+	# whether the page rules its quarter marks: only a drawn line has a
+	# value axis to rule
+	rules_shown : Geom -> Bool
+	rules_shown = |g| g.ready and g.cur.kind != no_trend
 
 	# a withheld spine's measured months as dots on a zero-based scale
 	withheld_dots : Geom -> List({ x : F32, y : F32, f : I64 })
@@ -1547,4 +1554,4 @@ expect {
 # a threshold spine draws its line from its second measured month, a
 # tonnage spine from its third, and the withheld page says which
 expect Career.spine_need("power") == 2 and Career.spine_need("pace") == 2 and Career.spine_need("tonnage") == 3 and Career.spine_need(Career.no_trend) == 0
-expect Career.withheld_note("power", 1) == "one month with a threshold so far - the line draws from the second" and Career.withheld_note("tonnage", 2) == "tonnage: 2 of 3 months measured - the line draws at 3"
+expect Career.withheld_note("power", 1) == "only one month has a threshold so far - the line starts at the second" and Career.withheld_note("tonnage", 2) == "tonnage: 2 of 3 months measured - the line draws at 3"

@@ -365,8 +365,8 @@ for a power sport, pace for a pace sport, with the low, the high and the
 latest month marked, and a test's month marked in gold. A threshold that
 has not moved is drawn on a scale padded a fifth of its value around it,
 so no two marks on the axis read alike, and marked once. A sport with a
-threshold in only one month draws that month as a dot with its value, and
-says the line draws from the second. `F` steps through
+threshold in only one month draws that month as a dot with its value and
+no axis, and says the line starts at the second. `F` steps through
 every sport the athlete has sessions in. The sports with a threshold come
 first, the most months of it first, and a sport that holds both a power and
 a pace threshold gets one page for each, with a chip per kind beside the

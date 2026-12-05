@@ -2008,7 +2008,8 @@ expect {
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, once) and List.all(one, once)
-		and List.all(one, |e| !((Career.geom(e.model)).ready) and List.any(Career.owned(e.model, Gate.measure), |o| o.key == note))
+		and List.all(one, |e| !((Career.geom(e.model)).ready) and !(Career.rules_shown(Career.geom(e.model))) and List.any(Career.owned(e.model, Gate.measure), |o| o.key == note))
+		and List.all(flat, |e| Career.rules_shown(Career.geom(e.model)))
 		and List.all(flat, |e| (Career.geom(e.model)).ready and !(List.any(Career.owned(e.model, Gate.measure), |o| o.key == note)))
 }
 
