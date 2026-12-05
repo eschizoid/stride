@@ -362,7 +362,17 @@ widest first.
 
 Above the ground, a sport with a threshold draws it month by month: watts
 for a power sport, pace for a pace sport, with the low, the high and the
-latest month marked, and a test's month marked in gold. `F` steps through
+latest month marked, and a test's month marked in gold. A threshold that
+has not moved is drawn on a scale padded a fifth of its value around it,
+so no two marks on the axis read alike, and marked once. A threshold needs
+two 20-minute bests within 60 days, so a sport with a threshold in only
+one month draws the best measure it does have instead, and the title says
+which: its best 20 minutes each month on the same signal (measured power,
+never Strava's estimate, or the sport's pace; never a cycling speed) when
+at least two months have one, labelled `best 20 min`, else its moving
+hours each month, labelled `hours per month`. With neither, the month
+draws as a dot with its value and no axis, and the page says the line
+starts at the second. `F` steps through
 every sport the athlete has sessions in. The sports with a threshold come
 first, the most months of it first, and a sport that holds both a power and
 a pace threshold gets one page for each, with a chip per kind beside the
