@@ -1617,3 +1617,55 @@ expect {
 # tonnage spine from its third, and the withheld page says which
 expect Career.spine_need("power") == 2 and Career.spine_need("pace") == 2 and Career.spine_need("tonnage") == 3 and Career.spine_need(Career.no_trend) == 0
 expect Career.withheld_note("power", 1) == "only one month has a threshold so far - the line starts at the second" and Career.withheld_note("tonnage", 2) == "tonnage: 2 of 3 months measured - the line draws at 3"
+
+# a one-month threshold draws its best 20 minutes on the same signal when
+# that fills two months, else its moving hours when they do, else stays as
+# it is; a threshold with two months stays whatever else the family has,
+# and another family's measures never stand in
+expect {
+	mo = |m, v| { month: m, load: 100, spine_v: v, partial: Bool.False }
+	row = |fam, k, m, v| { fam, kind: k, month: m, spine_v: v }
+	one = { fam: "Ride", kind: "power", rows: [mo("2026-01", 770), mo("2026-02", 0), mo("2026-03", 0)] }
+	two = { fam: "Ride", kind: "power", rows: [mo("2026-01", 770), mo("2026-02", 780), mo("2026-03", 0)] }
+	b20 = [row("Ride", "best20_power", "2026-02", 1800), row("Ride", "best20_power", "2026-03", 1900)]
+	hrs = [row("Ride", "hours", "2026-01", 50), row("Ride", "hours", "2026-03", 80)]
+	got = Career.resolve_spine(one, List.concat(hrs, b20))
+	got.kind == "best20_power" and List.map(got.rows, |r| r.spine_v) == [0, 1800, 1900]
+		and (Career.resolve_spine(one, hrs)).kind == "hours"
+		and Career.resolve_spine(one, [row("Ride", "best20_power", "2026-02", 1800), row("Ride", "hours", "2026-01", 50)]) == one
+		and Career.resolve_spine(two, List.concat(hrs, b20)) == two
+		and Career.resolve_spine(one, [row("Rowing", "hours", "2026-01", 50), row("Rowing", "hours", "2026-02", 50)]) == one
+}
+
+# a pace threshold falls back to a best 20-minute pace, never to power; a
+# family whose power and pace pages both fall back to hours draws one page;
+# a tonnage spine and a page without a trend have no fallback
+expect {
+	mo = |m, v| { month: m, load: 100, spine_v: v, partial: Bool.False }
+	row = |k, m, v| { fam: "Run", kind: k, month: m, spine_v: v }
+	pace = { fam: "Run", kind: "pace", rows: [mo("2026-01", 3000), mo("2026-02", 0)] }
+	power = { fam: "Run", kind: "power", rows: [mo("2026-01", 2500), mo("2026-02", 0)] }
+	hrs = [row("hours", "2026-01", 40), row("hours", "2026-02", 60)]
+	pw = [row("best20_power", "2026-01", 2600), row("best20_power", "2026-02", 2700)]
+	pc = [row("best20_pace", "2026-01", 3100), row("best20_pace", "2026-02", 3200)]
+	(Career.resolve_spine(pace, List.concat(pw, pc))).kind == "best20_pace"
+		and (Career.resolve_spine(pace, List.concat(pw, hrs))).kind == "hours"
+		and List.map(Career.resolve_spines([power, pace], hrs), |s| s.kind) == ["hours"]
+		and List.map(Career.resolve_spines([power, pace], List.concat(pw, hrs)), |s| s.kind) == ["best20_power", "hours"]
+		and Career.fallbacks("tonnage") == [] and Career.fallbacks(Career.no_trend) == []
+}
+
+# a fallback says what it measures and never says threshold, in ASCII, and
+# labels its values in watts, the family's pace or hours
+expect {
+	notes = List.map(["best20_power", "best20_pace", "hours"], |k| Career.unit_note(Metric, k, "Run"))
+	pace = Career.unit_note(Metric, "best20_pace", "Run")
+	List.drop_at(notes, 1) == ["best 20 min watts per month", "hours per month"]
+		and Str.starts_with(pace, "best 20 min pace") and Str.ends_with(pace, " per month")
+		and List.all(notes, |n| !(Str.contains(n, "threshold")))
+		and Career.spine_label(Metric, 1800, "best20_power", "Ride") == "180W"
+		and Career.spine_label(Metric, 125, "hours", "Ride") == "12h"
+		and Career.spine_label(Metric, 35, "hours", "Ride") == "3.5h"
+		and Career.spine_label(Metric, 1500, "best20_pace", "Rowing") == Career.spine_label(Metric, 1500, "pace", "Rowing")
+		and Career.chip_word("best20_power") == "20 min power" and Career.chip_word("pace") == "pace"
+}
