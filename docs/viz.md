@@ -1280,12 +1280,19 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), and two programs: `stride` for the CP fit and `sh`, which
-  asks `date` for the zone offset under the configured timezone and `pwd` for
-  the working directory. Captures need no declaration: the platform writes them
-  beneath `captures/`, relative to the working directory, and a capture's
-  status row names the file by that directory's absolute path. Nothing else:
-  no environment, no network, no other program.
+  before they exec), three programs and one network origin. The programs are
+  `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
+  the configured timezone and `pwd` for the working directory; and
+  `powershell`, which asks Windows for that offset where there is no tz
+  database to ask, after the zone's IANA name is mapped to its Windows id
+  through CLDR's table (`core.Zone`). roc-ray names no operating system to
+  grant by, so all three are declared everywhere; the window runs
+  `powershell` only when the `sh` script yields no offset for a name that
+  table maps. The origin is OpenFreeMap's, for the map tab's street-map
+  tiles. Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row
+  names the file by that directory's absolute path. Nothing else: no
+  environment, no other origin, no other program.
   Launched with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 

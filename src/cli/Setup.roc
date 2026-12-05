@@ -218,11 +218,18 @@ Setup :: [].{
 	b_str : I64 -> Str
 	b_str = |b| b.to_str()
 
-	# a zone the system zone database names; with no zoneinfo directory to ask
-	# (Windows), any name of the IANA shape passes
+	# a zone the engine can resolve: on Windows the test is the engine's own
+	# offset read (Db.zone_offset_now!); elsewhere the system zone database
+	# names it, and with no zoneinfo directory to ask, any name of the IANA
+	# shape passes
 	zone_known! : Str => Bool
 	zone_known! = |name|
-		if name == "UTC" {
+		if Db.windows!({}) {
+			match Db.zone_offset_now!(name) {
+				Ok(_) => True
+				Err(_) => False
+			}
+		} else if name == "UTC" {
 			True
 		} else if !(Str.contains(name, "/")) or Str.contains(name, "..") {
 			False

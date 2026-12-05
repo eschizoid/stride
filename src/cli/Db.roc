@@ -5,11 +5,13 @@ import pf.Utc
 import pf.OsStr
 import pf.Path
 import pf.System
+import pf.Duration
 import Config
 import Schema
 import Metrics
 import core.Sports
 import core.Units
+import core.Zone
 
 Db :: [].{
 	# ── paths ────────────────────────────────────────────────────────────
@@ -28,14 +30,17 @@ Db :: [].{
 				Err(VarNotFound(_)) => Unset
 				Err(_) => Unreadable
 			}
-		windows : Bool
-		windows =
-			match System.target!().os() {
-				Windows(_) => True
-				_ => False
-			}
-		Config.home_rule({ windows, home: read!("HOME"), userprofile: read!("USERPROFILE") })
+		Config.home_rule({ windows: windows!({}), home: read!("HOME"), userprofile: read!("USERPROFILE") })
 	}
+
+	# whether this binary was built for Windows: the host's target, which no
+	# variable or shell can change
+	windows! : {} => Bool
+	windows! = |{}|
+		match System.target!().os() {
+			Windows(_) => Bool.True
+			_ => Bool.False
+		}
 
 	stride_dir! : {} => Try(Str, [NoHome(Str)])
 	stride_dir! = |{}| {
@@ -204,10 +209,11 @@ Db :: [].{
 	# west of UTC, the UTC day rolls over hours before their local day, inserting a
 	# phantom "tomorrow" into the load series each evening.
 	#   Zone       — config `timezone` (IANA, e.g. America/Chicago): DST-correct for
-	#                the CURRENT date via the system tz database. Preferred.
+	#                the CURRENT date, as the operating system reports it
+	#                (zone_offset_now!). Preferred.
 	#   FixedOffset — config `utc_offset_minutes`: a fixed offset; set it seasonally
 	#                if you observe DST (e.g. -300 CDT / -360 CST).
-	#   BadZone    — `timezone` is set but the name isn't in the system tz database;
+	#   BadZone    — `timezone` is set but the operating system cannot place the name;
 	#                we fall back to the fixed offset (NEVER silently to UTC) and warn.
 	#   Utc        — neither configured.
 	# BadOffset carries the STORED TEXT, not a number, because there is no number to
@@ -217,18 +223,44 @@ Db :: [].{
 	# the offset twin of BadZone: report it, do not guess it.
 	TimeMode : [Zone(Str, I64), FixedOffset(I64), BadZone(Str, I64), BadOffset(Str), Utc]
 
-	# Read the current DST-correct offset (minutes east of UTC) for an IANA zone by
-	# validating it against the system tz database, then reading `date +%z`. An
-	# unknown name yields Err — we never let a typo silently become +0000 (UTC).
+	# The current DST-correct offset (minutes east of UTC) of an IANA zone. On
+	# macOS and Linux the name must be a file in the system tz database, and
+	# `date +%z` under TZ reports the offset. Windows has neither, so there the
+	# name is mapped to its Windows id and PowerShell asked (core.Zone). An
+	# unknown name yields Err on both — a typo never silently becomes +0000 (UTC).
 	zone_offset_now! : Str => Try(I64, [BadTz])
-	zone_offset_now! = |tz| {
-		# tz is passed as the positional $1 (never interpolated) so a crafted timezone
-		# string can't break out of the quoting or inject shell syntax.
-		cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
-		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", cmd, "sh", tz], OsStr.from_str)).capture!() {
-			Ok(out) => Metrics.parse_utc_offset(out).map_err(|_| BadTz)
-			Err(_) => Err(BadTz)
+	zone_offset_now! = |tz|
+		if windows!({}) {
+			windows_zone_offset!(tz)
+		} else {
+			# tz is passed as the positional $1 (never interpolated) so a crafted timezone
+			# string can't break out of the quoting or inject shell syntax.
+			cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
+			match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", cmd, "sh", tz], OsStr.from_str)).capture!() {
+				Ok(out) => Metrics.parse_utc_offset(out).map_err(|_| BadTz)
+				Err(_) => Err(BadTz)
+			}
+		}
 
+	# A name CLDR does not map runs nothing. PowerShell's error for an id this
+	# Windows lacks goes to the captured stderr, not the athlete's terminal, and
+	# exits nonzero; only exit 0 with a readable number is an offset.
+	windows_zone_offset! : Str => Try(I64, [BadTz])
+	windows_zone_offset! = |tz| {
+		id = Zone.windows_id(tz).map_err(|_| BadTz)?
+		ran =
+			Cmd.new(OsStr.from_str(Zone.powershell))
+				.args(List.map(Zone.powershell_args, OsStr.from_str))
+				.env(OsStr.from_str(Zone.id_variable), OsStr.from_str(id))
+				.timeout(Duration.seconds(30))
+				.run!()
+		match ran {
+			Ok(out) =>
+				match out.status {
+					Exited(0) => Zone.parse_minutes(out.stdout_utf8_lossy()).map_err(|_| BadTz)
+					_ => Err(BadTz)
+				}
+			Err(_) => Err(BadTz)
 		}
 	}
 	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
