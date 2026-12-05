@@ -12,48 +12,36 @@
 [![Codex](https://img.shields.io/badge/Codex-skill%20%2B%20plugin-000000?logo=openai&logoColor=white)](#coaching-with-an-ai-agent)
 [![License](https://img.shields.io/github/license/eschizoid/stride)](LICENSE)
 
-Stride is a training engine that keeps your whole Strava history in one file on your own computer and works out the numbers a coach needs, such as fitness, fatigue, form, training load, heart rate zones, and power and pace curves. It covers every sport you log, strength training included. An AI agent you already use, such as Claude Code or Codex, reads those numbers, decides what they mean for your training, and writes your plan back into the same file.
+Stride shows your fitness, fatigue and form across every sport you log on Strava, from rides and runs to rows, swims, lifting and yoga, and lets the AI agent you already use, such as Claude Code or Codex, coach you from those numbers and write your plan for the weeks ahead. Your whole training history stays in one file on your own computer.
 
-## Why it is different
+<p align="center">
+  <img src="docs/img/map-play.gif" alt="The map tab replaying every session at once, each dot a session moving along its route" />
+</p>
 
-### Your data stays on your computer
+## Who it is for
 
-Everything Stride knows lives in one SQLite file, `~/.stride/db.sqlite`, so you can open it with `sqlite3` and back it up by copying it. Stride has no server and no account. It asks Strava for read access only, so it never writes to your Strava account, and it sends your training data nowhere. The only other thing it downloads is street map tiles from OpenFreeMap, for the map in the desktop app. Strava is the one place it reads activities from today, and you can also load the account export Strava emails you without connecting to Strava at all.
+Stride works with whatever you record. Each session is scored on the best data it has, so you don't need a power meter, a chest strap or any particular watch.
 
-### The numbers come from code, and the AI only adds judgment
-
-Stride works out every number itself from your raw activity data, with arithmetic that gives the same answer every time. There is no AI model inside Stride and no model API key. The coaching instructions tell your agent to read the numbers and never to do training math of its own. Every number you see came from the engine, and you can trace it back to the sessions behind it.
-
-Each session's training load comes from the best data that session has. For example, a ride with a power meter is scored on power, and a session with only a heart rate strap is scored on heart rate. A strength or yoga session is scored from how hard you rated it, as hours times your rating times 10. Each session records which method scored it, and `stride doctor` shows the mix. Thresholds such as FTP and threshold pace are worked out from your own best efforts, so you never type them in.
-
-Fitness, fatigue and form run through today, so rest days count. `stride project` shows where a plan takes your fitness, fatigue and form on a future date. It also reports how close its past forecasts came to what happened, next to the error you would get by assuming nothing changes. When a number can't be computed, Stride shows a dash rather than a made up value.
-
-### It works with the AI agent you already use
-
-Every command answers in plain text for you, or in versioned JSON for an agent when you add `--json`. When a value is missing, the JSON says so with a `_known` flag instead of reporting a zero. The coaching instructions ship with the repo as a plugin for Claude Code and for Codex, and any other agent that can run a shell command can read the same instructions.
-
-### Every sport counts, strength included
-
-Rides, runs, swims, rows, walks and hikes are each scored on the measures that fit the sport, with thresholds of their own. For strength, you rate each session from 1 to 10 with `stride rate`, and `stride strength` shows each lift's heaviest set over time. The sets come from `stride strength import` or from what you write in the session's description on Strava.
-
-| Sport | Load scored by |
+| What you record | What Stride scores the session on |
 | --- | --- |
-| Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else pace, else heart rate |
-| Rowing | power against its own rowing FTP, else pace per 500 m |
-| Run, TrailRun, VirtualRun, Walk, Hike | grade adjusted pace against the sport's threshold pace, else heart rate |
-| Swim, OpenWaterSwim | pace against the swim threshold, else heart rate |
-| WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate |
-| Anything else | heart rate, else Strava's relative effort, else zero, marked as unscored |
-
-### It is free and open source
-
-Stride is open source under the MIT license. Releases ship the command for macOS, Linux and Windows, and the desktop app for macOS, Windows, and Linux on x86_64.
+| A power meter, on a bike or a rower | power |
+| A GPS watch or phone, on a run, ride, swim or hike | pace, adjusted for hills on runs and hikes |
+| A heart rate strap or watch | heart rate |
+| Nothing, for lifting, yoga or a class | how hard you rate it, from 1 to 10 |
 
 ## What you see
 
 ### The desktop app
 
-The desktop app reads the same database as the command line and shows every number the same way. It has a form board, power and pace curves, a session trace with detected intervals, a day tab with your plan, a lifts tab, a weeks tab, a career view and a map of your routes. Press `TAB` to move between them. Your agent can also switch the app's view and save a picture of it, and [docs/viz.md](docs/viz.md) explains how.
+The desktop app reads the same file as the command line and shows the same numbers.
+
+- **Form board:** fitness, fatigue and form over time, with where your plan takes them and how close past forecasts came.
+- **Power and pace:** your best efforts at each duration against the 90 days before, and each session's trace with its intervals found for you.
+- **Plan:** the week and the days ahead, each day with its weather forecast.
+- **Weeks:** your easy, moderate and hard time by heart rate zone against the 80/20 line, and how many sessions each week were easy.
+- **Lifts, career and map:** each lift's heaviest set over time, your whole history month by month, and your routes, a heat map, and a replay of every session at once.
+
+The app syncs and analyzes by itself when you open it and your data is over an hour old, and `U` updates it any time. Press `TAB` to move between views. Your agent can also switch the app's view and save a picture of it, and [docs/viz.md](docs/viz.md) explains how.
 
 <table>
   <tr>
@@ -76,6 +64,18 @@ The desktop app reads the same database as the command line and shows every numb
   </tr>
 </table>
 
+### Coaching with an AI agent
+
+In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions. Then talk to your agent about your training, and a coaching session goes like this:
+
+1. `stride sync` brings your data up to date and analyzes it as it lands.
+2. `stride plan` gives the agent your form, zones, recent sessions, open sessions, how closely you followed the plan, and the weather for the days ahead.
+3. `stride review` shows the week, with each session against its target, and `stride complete` and `stride skip` match the plan against what you did.
+4. `stride week add` plans the coming days, with targets on power (`3x12:00@230W`), heart rate (`1x60:00@HR125-147`), zone (`1x90:00@Z2`), pace (`5x4:00@4:10/km`) or effort rating (`1x45:00@RPE6`). The agent moves an outdoor ride indoors or to a calmer day when the forecast shows a thunderstorm, strong gusts or heavy rain, and makes a session shorter or easier in heat.
+5. `stride project` and `stride events` show where the plan takes your fitness on a race date.
+
+Everything also works without an agent, because the tables show the same numbers.
+
 ### In a terminal
 
 ```terminaloutput
@@ -95,19 +95,6 @@ $ stride summary
   FTP (60d): ~239W — derived from your best 20-min power 252W
 ```
 
-### Coaching with an AI agent
-
-In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions. Then talk to your agent about your training, and a coaching session goes like this:
-
-1. `stride sync` brings your data up to date and analyzes it as it lands.
-2. `stride plan` gives the agent your form, zones, recent sessions, open sessions and how closely you followed the plan.
-3. `stride complete`, `stride skip` and `stride relabel` match last week's plan against what you did.
-4. `stride review` shows the whole week, with each session against its target and planned load against actual load.
-5. `stride week add` plans the coming days, with targets on power (`3x12:00@230W`), heart rate (`1x60:00@HR125-147`), zone (`1x90:00@Z2`), pace (`5x4:00@4:10/km`) or effort rating (`1x45:00@RPE6`).
-6. `stride project` and `stride events` show where the plan takes your fitness on a race date.
-
-Everything also works without an agent, because the tables show the same numbers.
-
 ## Install
 
 On macOS or Linux, in a terminal:
@@ -124,18 +111,56 @@ irm https://raw.githubusercontent.com/eschizoid/stride/main/install.ps1 | iex
 stride setup
 ```
 
-The installer also offers to install the desktop app, and running it again updates both. Then `stride setup` connects your Strava account and runs the first sync. Connecting to Strava's API needs an active Strava subscription, and without one you can load Strava's account export instead. [docs/install.md](docs/install.md) covers where the files go, installing from the release page, the first sync, and the Strava export.
+The installer also offers to install the desktop app (macOS, Windows, and Linux on x86_64), and running it again updates both. Then `stride setup` connects your Strava account, offers to set your town for the weather forecast, and runs the first sync. Connecting to Strava's API needs an active Strava subscription, and without one you can load Strava's account export instead. [docs/install.md](docs/install.md) covers where the files go, installing from the release page, the first sync, and the Strava export.
+
+## Why you can trust the numbers
+
+### They come from code, and the AI only adds judgment
+
+Stride works out every number itself from your raw activity data, with arithmetic that gives the same answer every time. There is no AI model inside Stride and no model API key. The coaching instructions tell your agent to read the numbers and never to do training math of its own, so every number you see came from Stride, and you can trace it back to the sessions behind it.
+
+Thresholds such as FTP and threshold pace are worked out from your own 20-minute bests, so you never type them in. A best counts only when your heart rate shows it was a hard effort, so a sport you only ever do easily gets no made up threshold, and its sessions are scored on heart rate instead. Each session records which method scored it, and `stride doctor` shows the mix.
+
+<details>
+<summary>How each sport is scored</summary>
+
+| Sport | Load scored by |
+| --- | --- |
+| Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else pace, else heart rate |
+| Rowing | power against its own rowing FTP, else pace per 500 m, else heart rate |
+| Run, TrailRun, VirtualRun, Walk, Hike | grade adjusted pace against the sport's threshold pace, else heart rate |
+| Swim, OpenWaterSwim | pace against the swim threshold, else heart rate |
+| WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate |
+| Anything else | heart rate, else Strava's relative effort, else zero, marked as unscored |
+
+A sport falls to the next measure when its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate.
+
+</details>
+
+Fitness, fatigue and form run through today, so rest days count. `stride project` shows where a plan takes them on a future date, next to how close its past forecasts came. When a number can't be computed, Stride shows a dash rather than a made up value.
+
+### Your data stays on your computer
+
+Everything Stride knows lives in one SQLite file, `~/.stride/db.sqlite`, so you can open it with `sqlite3` and back it up by copying it. Stride has no server and no account. It asks Strava for read access only, so it never writes to your Strava account, and it sends your training data nowhere. Besides your Strava activities, it downloads street map tiles for the map and the weather forecast for the town you set. Finding your town sends the name you type, and the forecast request sends only that town's location.
+
+### It works with the agent you already use
+
+Every command answers in plain text for you, or in versioned JSON for an agent when you add `--json`. When a value is missing, the JSON says so with a `_known` flag instead of reporting a zero. The coaching instructions ship with the repo as a plugin for Claude Code and for Codex, and any agent that can run a shell command can read the same instructions.
 
 ## Commands
 
-`stride --help` is the one screen manual, and [docs/commands.md](docs/commands.md) has every command in detail. With `--json`, every query command answers `{"schema_version":3,"data":{…}}` on success, and on failure `{"schema_version":3,"error":{"code":"…","message":"…"}}` with exit status 1. `stride --json` lists every command with its arguments and error codes, and `schemas/v3/` describes every payload.
+`stride --help` is the one screen manual, and [docs/commands.md](docs/commands.md) has every command in detail. The ones you use most:
 
-| Group | Commands |
+| Command | What it does |
 | --- | --- |
-| Setup | `setup [key=value]`, `init`, `auth`, `config`, `config get <key>`, `config set <key> <value>`, `config unset <key>` |
-| Data | `sync [--all]`, `import <zip\|dir>`, `analyze`, `rate <activity_id\|latest> <1-10>`, `strength import <file\|->` |
-| Reading | `summary`, `stats`, `doctor`, `activities [n] [sport]`, `activity <id>`, `top <metric> [n] [sport]`, `load [days]`, `zones`, `compare [week\|month]`, `review [week\|YYYY-MM-DD]`, `season`, `strength`, `power-curve [days] [sport]`, `pace-curve [days] [sport]`, `tte <watts> [sport]`, `tte pace <pace> <sport>`, `reps [date]`, `progress [date] [asc\|desc]`, `viz` |
-| Coaching | `plan`, `week`, `week all`, `week add <date> <type> <detail> <rationale> [target]`, `complete <id> [activity_id]`, `complete latest`, `skip <id> <reason> [activity_id\|none]`, `relabel <id> <type> <detail> [rationale]`, `test <activity_id> <kind>`, `test remove <activity_id>`, `event add <date> <name>`, `event remove <id>`, `events`, `project <date> [plan]` |
+| `stride sync` | brings your Strava activities up to date and analyzes them |
+| `stride summary` | fitness, fatigue, form, load and your easy/hard split |
+| `stride plan` | everything a coach needs to plan the next days, weather included |
+| `stride review` | the week's sessions against their targets |
+| `stride rate latest 7` | rates your last session's effort, for strength and classes |
+| `stride weather` | the forecast for the town you set |
+
+With `--json`, every query command answers `{"schema_version":3,"data":{…}}` on success, and on failure `{"schema_version":3,"error":{"code":"…","message":"…"}}` with exit status 1. `stride --json` lists every command with its arguments and error codes, and `schemas/v3/` describes every payload.
 
 ## Build from source
 
