@@ -610,7 +610,12 @@ polls about once a second and every row reaches a status you can read back.
    launch: `views: [{id, name}]`, `fields: [{name, kind, accepts}]`, `staleness_seconds`
    and `focus_staleness_seconds`. Read the vocabulary there, never from memory; after an
    upgrade it is whatever the last window to run published, so a fresh launch updates
-   it. `no_viz_capabilities` means the window has never run against this database: ask
+   it. A view id is not the position of its tab in the window's nav: one tab holds
+   several views (the weeks tab shows `zones` and `ramp`, the plan tab `plan`,
+   `data-table` and `heat`), and the `view` field's `accepts` lists the tabs left to
+   right with the ids each shows. Name a view to the athlete by its `name` in `views`
+   (or the `view_name` beside every `view` this command serves), never by counting
+   tabs. `no_viz_capabilities` means the window has never run against this database: ask
    the athlete to launch it once. The reply names that database in `database_path` and
    the variable that placed it in `home_variable` (`USERPROFILE` or `HOME`), as
    `stride doctor --json` does. If the window is open but the reply still refuses, or
@@ -638,7 +643,7 @@ polls about once a second and every row reaches a status you can read back.
    name.
 3. **Verify by id.** `stride viz --json` lists the last ten directives newest first in
    `history` and capture rows in `captures`, each
-   `{id, created_at, status, error, applied_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}`
+   `{id, created_at, status, error, applied_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}`
    (`result` = the absolute path of a file the capture wrote, empty until one exists;
    a `webm_start` closes with none and its `webm_stop` names the file); `SELECT status, error FROM viz_directives
    WHERE id = <id>` reads one row directly. `applied` = every field honoured;
@@ -646,8 +651,9 @@ polls about once a second and every row reaches a status you can read back.
    row won; `stale` = nothing read it within the freshness window. A refused field is a
    fact about the data or the picker, not a reason to retry.
 4. **Observe with freshness.** `stride viz --json` serves `focus`
-   `{present, live, age_seconds, updated_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync}`
-   (`family` is the career view's family, `curve_family` the power view's,
+   `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync}`
+   (`view_name` is the name `views` gives `view`, empty when it names none, and is
+   what tells you which screen the athlete has open; `family` is the career view's family, `curve_family` the power view's,
    `curve_short` always -1, since the power view folds nothing, `map_id` the
    activity id of the session whose route card is up on the map, named while a map
    mode shows it, -1 otherwise, and `weather` what the plan view's weather column

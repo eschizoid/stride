@@ -743,12 +743,12 @@ ReportHealth :: [].{
 			}
 			last_sync = Db.last_sync_iso!(path)?
 			sync_of = |live, st, n| if (live and st != "") { state: st, new: n, last_sync } else { state: "none", new: 0, last_sync }
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync: sync_of(Bool.False, "", 0) }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync: sync_of(Bool.False, "", 0) }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn) }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: "", range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn) }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -791,7 +791,7 @@ ReportHealth :: [].{
 						ghost_id = h_int(Sql.i64("hgi")(cols)(stmt), -1)
 						capture = h_str(Sql.str("hcp")(cols)(stmt))
 						result = h_str(Sql.str("hrs")(cols)(stmt))
-						Ok({ id, created_at, status, error, applied_at, view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result })
+						Ok({ id, created_at, status, error, applied_at, view, view_name: Render.viz_view_name(views, view), range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result })
 					},
 				})
 			history = match hist_rows!("SELECT id, CAST(created_at AS TEXT) AS hca, CAST(status AS TEXT) AS hst, CAST(COALESCE(error, '') AS TEXT) AS her, CAST(COALESCE(applied_at, '') AS TEXT) AS haa, COALESCE(view, -1) AS hv, COALESCE(range, -1) AS hrg, CAST(COALESCE(cursor_day, '') AS TEXT) AS hcd, CAST(COALESCE(trace_day, '') AS TEXT) AS htd, CAST(COALESCE(ghost_day, '') AS TEXT) AS hgd, COALESCE(trace_id, -1) AS hti, COALESCE(ghost_id, -1) AS hgi, CAST(COALESCE(capture, '') AS TEXT) AS hcp, CAST(COALESCE(result, '') AS TEXT) AS hrs FROM viz_directives ORDER BY id DESC LIMIT 10") {
@@ -819,7 +819,7 @@ ReportHealth :: [].{
 			else {
 				Stdout.line!(Render.viz_head({ protocol: s.protocol, published: s.published, staleness: s.staleness, fstale: s.fstale }))?
 				Stdout.line!("database: ${path} (home from ${home.variable})")?
-				Stdout.line!(Render.viz_focus_line({ present: focus.present, live: focus.live, view: focus.view, trace_day: focus.trace_day, trace_id: focus.trace_id, age_seconds: focus.age_seconds }))?
+				Stdout.line!(Render.viz_focus_line({ present: focus.present, live: focus.live, view: focus.view, view_name: focus.view_name, trace_day: focus.trace_day, trace_id: focus.trace_id, age_seconds: focus.age_seconds }))?
 				Stdout.line!(Render.viz_sync_line(focus.sync))?
 				Stdout.line!(
 					Render.render_table(
