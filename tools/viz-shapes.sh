@@ -140,14 +140,18 @@ for shape in $shapes; do
   # the window recreates its bus tables on its first poll
   q "DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_directives;"
   rm -rf "$home/captures"
+  # a pointer resting over the window opens the day card or a week's line
+  # in every capture, and the window keeps the last position it saw: under
+  # X the pointer goes to the screen's far corner, past the window, before
+  # the window starts; on macOS it stays where the athlete left it
+  if [ "$(uname)" != Darwin ]; then
+    read -r sw sh <<<"$(xdotool getdisplaygeometry)"
+    xdotool mousemove $((sw - 1)) $((sh - 1))
+  fi
   HOME="$home" "$launcher" > "$log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
   await "its boot load to land" "SELECT 1 FROM viz_focus WHERE COALESCE(curve_family, '') <> ''"
-  # a pointer resting over the window opens the day card or a week's line
-  # in every capture: under X it goes to the screen's far corner, past the
-  # window; on macOS it stays where the athlete left it
-  [ "$(uname)" = Darwin ] || xdotool mousemove 4000 4000 >/dev/null 2>&1 || true
   IFS=',' read -r -a want <<<"$views"
   for v in "${want[@]}"; do
     if [ "$v" = 8 ]; then
