@@ -1030,17 +1030,19 @@ Db :: [].{
 	# how the twelve weeks' split was classified: the polarized sessions in
 	# them holding any easy, moderate or hard time, counted by whether
 	# activity_intensity split each by heart rate or by power and pace, and
-	# the polarized sessions it could not split that carry an average heart
-	# rate: a session with no second-by-second heart rate, power or pace has
-	# no time in any zone to split, whatever its average. The zones key names
-	# beats per minute only when some session was split by them.
+	# the polarized sessions it left unsplit, with heart-rate zones set, that
+	# carry an average heart rate and no heart-rate stream: such a session
+	# has no time in any zone, whatever its average. A session the view left
+	# unsplit because no zones are set is not one of them, stream or not.
+	# The zones key names beats per minute only when some session was split
+	# by them.
 	ZoneBasis : { hr : I64, power_pace : I64, avg_only : I64 }
 	no_basis : ZoneBasis
 	no_basis = { hr: 0, power_pace: 0, avg_only: 0 }
 
 	load_zone_basis! : Sqlite.Database => ZoneBasis
 	load_zone_basis! = |db|
-		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND a.avg_hr IS NOT NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za FROM activity_intensity i JOIN activities a ON a.id = i.activity_id WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
+		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND hz.zones_set = 1 AND a.avg_hr IS NOT NULL AND m.avg_hr_stream IS NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za FROM activity_intensity i JOIN activities a ON a.id = i.activity_id LEFT JOIN activity_metrics m ON m.activity_id = i.activity_id CROSS JOIN hr_zone_config hz WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
 			Err(_) => no_basis
 			Ok(rows) =>
 				match List.first(rows) {

@@ -1868,6 +1868,7 @@ Gate :: [].{
 								{ name: "${a.name} ${mode} with no history at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [] } },
 								{ name: "${a.name} ${mode} split by power and pace alone at ${size_name(sz)}", model: { ..base, zone_basis: { hr: 0, power_pace: 12, avg_only: 0 } } },
 								{ name: "${a.name} ${mode} with heart-rate averages alone at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [], data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], zone_basis: { hr: 0, power_pace: 0, avg_only: 5 } } },
+								{ name: "${a.name} ${mode} unsplit with no zones set at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [], data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], hr_zones: NotSet, zone_basis: { hr: 0, power_pace: 0, avg_only: 5 } } },
 								{ name: "${a.name} ${mode} at its edges at ${size_name(sz)}", model: { ..base, zone_weeks: edge_zones(base.zone_weeks), ramp_weeks: edge_ramp(base.ramp_weeks) } },
 								{ name: "${a.name} ${mode} with gains alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, 1) } },
 								{ name: "${a.name} ${mode} with losses alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, -1) } },
@@ -3542,14 +3543,34 @@ expect {
 	crossed(zigzag) and covered(zigzag) and List.all(Gate.board_models, |f| covered(f.model))
 }
 
-# twelve weeks whose sessions carry an average heart rate and nothing
-# second by second say, once activities are scored, that no split can be
-# made of them, and claim no session with heart rate would fill the chart
+# twelve weeks whose sessions carry an average heart rate and no
+# heart-rate stream, with zones set, say once activities are scored that no
+# split can be made of them, and claim no session with heart rate would
+# fill the chart; with no zones set, sessions the view left unsplit, stream
+# or not, read the no-zones line and never the average-only one
 expect {
-	fixtures = List.keep_if(Gate.weeks_models(6), |e| e.model.zone_basis.avg_only > 0 and !(Chrome.first_run(e.model)) and !(Chrome.unscored(e.model)))
+	shown = List.keep_if(Gate.weeks_models(6), |e| e.model.zone_basis.avg_only > 0 and !(Chrome.first_run(e.model)) and !(Chrome.unscored(e.model)))
+	set = List.keep_if(
+		shown,
+		|e|
+			match e.model.hr_zones {
+				Set(_) => Bool.True
+				_ => Bool.False
+			},
+	)
+	unset = List.keep_if(
+		shown,
+		|e|
+			match e.model.hr_zones {
+				NotSet => Bool.True
+				_ => Bool.False
+			},
+	)
 	texts = |e| List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text)
-	!(List.is_empty(fixtures))
-		and List.all(fixtures, |e| List.contains(texts(e), Zones.avg_only_text) and !(List.any(texts(e), |t| Str.contains(t, "with heart rate, power or pace fills it"))))
+	!(List.is_empty(set))
+		and !(List.is_empty(unset))
+		and List.all(set, |e| List.contains(texts(e), Zones.avg_only_text) and !(List.any(texts(e), |t| Str.contains(t, "with heart rate, power or pace fills it"))))
+		and List.all(unset, |e| !(List.contains(texts(e), Zones.avg_only_text)) and List.any(texts(e), |t| Str.contains(t, "no heart-rate zones set")))
 }
 
 # on every board fixture, the date labels under the plot stand the same
