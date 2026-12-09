@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1693)?
+	checks_ran_exactly!(1697)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9768,6 +9768,14 @@ b_viz_caps! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id) VALUES (1, datetime('now'), 2, 90, NULL, '2099-01-02', NULL, 4242, NULL);")
 	check!("a row written just now is present and live, with its ids", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring) + \"/\" + (.trace_id | tostring) + \"/\" + (.ghost_id | tostring) + \"/\" + .trace_day") == "true/true/4242/-1/2099-01-02")?
 	check!("...and its age is seconds, not minutes", sfloat(strjq!(ctx, ["viz"], ".data.focus.age_seconds")) < 30.0)?
+	# the focused view is named beside its id from the list the window
+	# published, empty when that list names no such id, so a reader never
+	# maps the number to a tab by position
+	check!("a focused view the published list lacks has an empty name", strjq!(ctx, ["viz"], ".data.focus | (.view | tostring) + \"/\" + (.view_name | tojson)") == "2/\"\"")?
+	_ = sql!(ctx.db, "INSERT INTO viz_views (id, name) VALUES (6,'zones'); UPDATE viz_focus SET view = 6;")
+	check!("...and one it lists is served by the name the window published for it", strjq!(ctx, ["viz"], ".data.focus | (.view | tostring) + \"/\" + .view_name") == "6/zones")?
+	check!("...and the human screen names it beside the id", Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus: live - view 6 (zones), "))?
+	_ = sql!(ctx.db, "DELETE FROM viz_views WHERE id = 6; UPDATE viz_focus SET view = 2;")
 	# the row names more than the session: the table's open panel day,
 	# the trace's sport filter and the career family travel with it, read
 	# empty from a table a window from before the columns created, and served
@@ -9827,9 +9835,11 @@ b_viz_caps! = |ctx| {
 	check!("the published field names equal the columns the poll reads (${field_parity})", field_parity == "same")?
 	# the accepts text of every field is prose the binary never reads, so each
 	# claim it makes that the code also makes is compared across the two
-	# spellings, as the range set is above. The view bound: accepts says
-	# 0..N, refusals_for refuses above N, caps_views lists 0..N.
-	view_parity = Str.trim(sh!("acc=$(grep 'name: \"view\"' src/viz/main.roc | grep -oE '0\\.\\.[0-9]+' | grep -oE '[0-9]+$'); enf=$(grep -oE 'dv\\.view > [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$'); lst=$(grep -oE 'caps_views = List\\.map\\(\\[[^]]*\\]' src/viz/main.roc | grep -oE '[0-9]+' | tail -1); if [ -n \"$acc\" ] && [ \"$acc\" = \"$enf\" ] && [ \"$acc\" = \"$lst\" ]; then echo same; else echo \"acc=$acc enf=$enf list=$lst\"; fi"))
+	# spellings, as the range set is above. The view bound: the view field's
+	# accepts is view_accepts, written from last_view, and refusals_for
+	# refuses above the same N that caps_views lists last. The tabs that text
+	# names are pinned to caps_views by the window's own expects.
+	view_parity = Str.trim(sh!("acc=$(grep -E '^last_view = [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$'); wired=$(grep -c 'name: \"view\", kind: \"integer\", accepts: view_accepts' src/viz/main.roc); from=$(grep -c 'view_accepts = \"0[.][.][$][{]I64[.]to_str[(]last_view[)]' src/viz/main.roc); enf=$(grep -oE 'dv\\.view > [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$'); lst=$(grep -oE 'caps_views = List\\.map\\(\\[[^]]*\\]' src/viz/main.roc | grep -oE '[0-9]+' | tail -1); if [ -n \"$acc\" ] && [ \"$wired\" = 1 ] && [ \"$from\" = 1 ] && [ \"$acc\" = \"$enf\" ] && [ \"$acc\" = \"$lst\" ]; then echo same; else echo \"acc=$acc wired=$wired from=$from enf=$enf list=$lst\"; fi"))
 	check!("the published view bound equals the refused bound and the listed views (${view_parity})", view_parity == "same")?
 	# each day and id field names WHERE a value must exist - the form-board
 	# series or the trace picker - and its refusal names the same place. The
@@ -9858,6 +9868,7 @@ b_viz_caps! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO viz_directives (view) VALUES (0);")
 	check!("history lists newest first with status, error and ids", strjq!(ctx, ["viz"], "[.data.history[] | (.id | tostring) + \":\" + .status + \":\" + .error + \":\" + (.trace_id | tostring)] | join(\",\")") == "2:pending::-1,1:applied_partial:trace_id 1 not in the picker:1")?
 	check!("...and applied_at is a string, empty until the frame reports", strjq!(ctx, ["viz"], "[.data.history[] | (.applied_at | length > 0 | tostring)] | join(\",\")") == "false,true")?
+	check!("...and each directive's view is named from the published list, empty for an id it lacks", strjq!(ctx, ["viz"], "[.data.history[] | (.view | tostring) + \"=\" + .view_name] | join(\",\")") == "0=form-board,2=")?
 	# a capture travels with its directive: history carries what was asked and
 	# the file the window wrote, and `captures` lists only the directives that
 	# asked for one, newest first, so an agent reads a file path without

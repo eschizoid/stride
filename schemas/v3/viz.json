@@ -51,7 +51,8 @@
         "curve_short",
         "map_id",
         "weather",
-        "sync"
+        "sync",
+        "view_name"
       ],
       "additionalKeys": false,
       "properties": {
@@ -149,6 +150,10 @@
               "description": "the last sync on record as ISO-8601 UTC; empty when sync has never run"
             }
           }
+        },
+        "view_name": {
+          "description": "The name views gives the focused view's id, empty when views names no such id. A view id is not the position of its tab in the window's nav, so read the view by this name.",
+          "type": "string"
         }
       }
     },
@@ -213,7 +218,8 @@
           "trace_id",
           "view",
           "capture",
-          "result"
+          "result",
+          "view_name"
         ],
         "additionalKeys": false,
         "properties": {
@@ -260,6 +266,10 @@
           "result": {
             "type": "string",
             "description": "the file a capture wrote, by absolute path under the captures directory of where the window was launched, once that file exists; empty before then, for a recording start (its stop names the file) and for a capture that failed"
+          },
+          "view_name": {
+            "description": "The name views gives this directive's view id, empty when the directive names no view or views names no such id.",
+            "type": "string"
           }
         }
       }
@@ -283,7 +293,8 @@
           "trace_id",
           "view",
           "capture",
-          "result"
+          "result",
+          "view_name"
         ],
         "additionalKeys": false,
         "properties": {
@@ -330,6 +341,10 @@
           "result": {
             "type": "string",
             "description": "the file a capture wrote, by absolute path under the captures directory of where the window was launched, once that file exists; empty before then, for a recording start (its stop names the file) and for a capture that failed"
+          },
+          "view_name": {
+            "description": "The name views gives this directive's view id, empty when the directive names no view or views names no such id.",
+            "type": "string"
           }
         }
       }
