@@ -3574,8 +3574,8 @@ expect {
 }
 
 # on every board fixture, the date labels under the plot stand the same
-# number of days apart, the last on the board's last day, each naming the
-# day its slot holds
+# number of days apart, the last on the board's last day and the first
+# within two days of its first
 expect List.all(
 	Gate.board_models,
 	|f| {
@@ -3583,6 +3583,6 @@ expect List.all(
 		idx = Board.date_idxs(g.n)
 		gaps = List.map2(List.drop_first(idx, 1), idx, |b, a| b - a)
 		!(Board.plotted(f.model))
-			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 5))
+			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 4) and (List.first(idx) ?? 0) <= 2)
 	},
 )

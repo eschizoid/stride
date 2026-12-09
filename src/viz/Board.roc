@@ -844,18 +844,22 @@ Board :: [].{
 		List.join([verdict, tiles, ev_tile, chips, sub, warn, stale, body])
 	}
 
-	# The days the date labels name, oldest first, for a board of n days: up
-	# to six, the same number of days apart, the last on the board's last
-	# day. The step is the whole days a sixth of the span holds, so six
-	# labels fit and none is closer to the next than any other; the first
-	# lands on the board's first day only when the span divides evenly.
+	# The days the date labels name, oldest first, for a board of n days:
+	# every day on a board of seven or fewer; else four to seven labels the
+	# same number of whole days apart, the last on the board's last day,
+	# picking the count that leaves the fewest days unlabelled before the
+	# first, six first among equals, so the labels span the whole board. A
+	# span with no such divisor, a prime number of days, leaves the first
+	# label that many days in, at most two on every range's board.
 	date_idxs : U64 -> List(U64)
 	date_idxs = |n|
-		if n == 0 {
-			[]
+		if n <= 7 {
+			List.map_with_index(List.repeat({}, n), |_u, i| i)
 		} else {
-			days = U64.max(1, (n - 1) // 5)
-			List.keep_oks(List.map([5.U64, 4, 3, 2, 1, 0], |k| if (k * days <= n - 1) Ok(n - 1 - k * days) else Err(Before)), |r| r)
+			span = n - 1
+			fit = |c| { c, gap: span // (c - 1), left: span - (span // (c - 1)) * (c - 1) }
+			best = List.fold(List.map([5.U64, 4, 6, 3], |g| fit(g + 1)), fit(6), |a, f| if (f.left < a.left) f else a)
+			List.map_with_index(List.repeat({}, best.c), |_u, k| best.left + k * best.gap)
 		}
 
 	plot_texts : Ui.Model, Scene.Measure, Geom -> List(Labels.Label(Scene.Item))
@@ -1267,9 +1271,13 @@ expect {
 		and Db.reading(yday.tsb) == "-11.5"
 }
 
-# the date labels stand the same number of days apart and end on the last
-# day: two weeks, every range's span, and boards shorter than six days
-expect Board.date_idxs(14) == [3, 5, 7, 9, 11, 13]
-expect Board.date_idxs(90) == [4, 21, 38, 55, 72, 89]
-expect Board.date_idxs(31) == [0, 6, 12, 18, 24, 30]
+# the date labels stand the same number of days apart, end on the last
+# day and start within two days of the first: a ten-day board, two weeks,
+# and every range's span; a short board labels every day
+expect Board.date_idxs(10) == [0, 3, 6, 9]
+expect Board.date_idxs(14) == [1, 4, 7, 10, 13]
+expect Board.date_idxs(30) == [1, 8, 15, 22, 29]
+expect Board.date_idxs(60) == [2, 21, 40, 59]
+expect Board.date_idxs(90) == [1, 23, 45, 67, 89]
+expect Board.date_idxs(91) == [0, 18, 36, 54, 72, 90]
 expect Board.date_idxs(3) == [0, 1, 2] and Board.date_idxs(1) == [0] and Board.date_idxs(0) == []
