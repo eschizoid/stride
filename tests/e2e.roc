@@ -474,7 +474,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1700)?
+	checks_ran_exactly!(1702)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9581,6 +9581,35 @@ b_cross_surface! = |ctx| {
 		(
 			match Str.split_on(fit_rows, "/") {
 				[rows, distinct, want, open, fams] => rows == distinct and rows == want and open == fams and fams != "0" and rows != fams
+				_ => Bool.False
+			}
+		),
+	)?
+	# every family with a session the engine has a metrics row for has a
+	# fitness line, and every one with moving time has hours: a sum over the
+	# families holds while a family whose sessions carry no load is missing,
+	# which only a count per family sees, so the count is taken with one such
+	# session of a family no other session has, deleted after
+	_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (990001, 'unscored yoga', 'Yoga', (SELECT today FROM series_clock) || 'T07:00:00Z', 1800); INSERT INTO activity_metrics (activity_id) VALUES (990001);")
+	fam_cover = Str.trim(sql!(ctx.db, "SELECT (SELECT COUNT(DISTINCT fm.fam) FROM activity_family_month fm JOIN activity_metrics am ON am.activity_id = fm.activity_id) || '/' || (SELECT COUNT(DISTINCT fam) FROM monthly_family_fitness) || '/' || (SELECT COUNT(DISTINCT fm.fam) FROM activity_family_month fm JOIN activities a ON a.id = fm.activity_id JOIN activity_metrics am ON am.activity_id = a.id WHERE COALESCE(a.moving_time, 0) > 0) || '/' || (SELECT COUNT(DISTINCT fam) FROM monthly_family_load WHERE secs > 0) || '/' || (SELECT COUNT(*) FROM monthly_family_fitness WHERE fam = 'Yoga');"))
+	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 990001; DELETE FROM activities WHERE id = 990001;")
+	check!(
+		"every family with a session has fitness rows, a family whose sessions carry no load included, and every one with moving time has hours (${fam_cover})",
+		(
+			match Str.split_on(fam_cover, "/") {
+				[scored, fit, timed, hours, yoga] => scored == fit and timed == hours and scored != "0" and scored != "1" and yoga != "0"
+				_ => Bool.False
+			}
+		),
+	)?
+	# the window migrates a database behind the schema its loaders read
+	# before reading it, so its copy of that schema is the engine's own
+	schema_pair = Str.trim(sh!("grep -hoE '^[[:space:]]*(schema_version|engine_schema) = [0-9]+' src/cli/Db.roc src/viz/Db.roc | grep -oE '[0-9]+$' | tr '\\n' ' '"))
+	check!(
+		"the window's engine_schema is the engine's schema_version (${schema_pair})",
+		(
+			match Str.split_on(schema_pair, " ") {
+				[a, b] => a == b and a != ""
 				_ => Bool.False
 			}
 		),

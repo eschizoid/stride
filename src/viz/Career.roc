@@ -1281,7 +1281,7 @@ Career :: [].{
 			match fit_marks(g) {
 				Ok(fm) if p_done(g) =>
 					if fm.now.i == fm.peak.i {
-						[lab("peak ${fit_word(fm.peak.f)}, now", Theme.ink, xf(g, fm.peak.i), yfit(g, fm.peak.f))]
+						[lab("now ${fit_word(fm.now.f)}, peak", Theme.ink, xf(g, fm.peak.i), yfit(g, fm.peak.f))]
 					} else {
 						[lab("peak ${fit_word(fm.peak.f)}", Theme.ink, xf(g, fm.peak.i), yfit(g, fm.peak.f)), lab("now ${fit_word(fm.now.f)}", Theme.ink, xf(g, fm.now.i), yfit(g, fm.now.f))]
 					}

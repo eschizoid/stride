@@ -3639,3 +3639,18 @@ expect {
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
 }
+
+# a sport whose fitness peaks in its latest month labels that point once,
+# as now and peak, and writes neither label alone, in either face
+expect {
+	ride = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == "power")
+	rising = |m| { ..m, career_spines: List.map(m.career_spines, |s| { ..s, rows: List.map_with_index(s.rows, |r, i| { ..r, fit: 100 + U64.to_i64_wrap(i) * 10 }) }) }
+	labelled = |e, measure| {
+		m = rising(e.model)
+		keys = List.map(Career.owned(m, measure), |o| o.key)
+		top = List.fold(List.map((Career.spine_at(m.career_spines, m.spine_idx)).rows, |r| r.fit), 0.I64, |a, f| if (f > a) f else a)
+		w = Career.fit_word(top)
+		List.len(List.keep_if(keys, |k| k == "'now ${w}, peak'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
+	}
+	!(List.is_empty(ride)) and List.all(ride, |e| labelled(e, Gate.measure) and labelled(e, Gate.builtin_measure))
+}

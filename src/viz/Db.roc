@@ -2270,6 +2270,31 @@ Db :: [].{
 			_ => NoCheck
 		}
 
+	# The database schema the window's queries read: the engine's
+	# `schema_version`, which the e2e suite holds this copy equal to. The
+	# engine migrates a database whenever it opens one, and the window only
+	# reads, so a database an older engine last wrote lacks the views the
+	# window's loaders query until some `stride` command opens it.
+	engine_schema : I64
+	engine_schema = 61
+
+	# Brings a database behind engine_schema up to it before the window
+	# reads it, by having the engine open it once with a command that
+	# changes nothing else; a database already current is left alone. A
+	# `stride` that cannot run, or is older than the window, leaves the
+	# database where it was, and the loaders take their fallbacks.
+	migrate_first! : Cmd.Runner, Sqlite.Database => {}
+	migrate_first! = |runner, db| {
+		version = match db.query!("SELECT user_version AS v FROM pragma_user_version", []) {
+			Ok(rows) => (List.first(rows)).map_ok(|r| r.i64("v") ?? 0).ok_or(0)
+			Err(_) => 0
+		}
+		if version < engine_schema {
+			_ = runner.run_utf8!({ program: "stride", args: ["config", "get", "timezone"] })
+			{}
+		}
+	}
+
 	load_projection! : Cmd.Runner, Str => Projection
 	load_projection! = |runner, day| {
 		out = match runner.run_utf8!({ program: "stride", args: ["project", day, "--json"] }) {
