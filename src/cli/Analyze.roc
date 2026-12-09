@@ -1240,7 +1240,7 @@ Analyze :: [].{
 			Ok(seed) => {
 				bounds = List.fold(valid_days, { lo: seed, hi: seed }, |b, d| { lo: (b.lo).min(d), hi: (b.hi).max(d) })
 				# extend through today so rest days decay ATL/CTL and TSB is true as-of-now
-				today = Db.local_today_days!(path)
+				today = Db.today_days!(Db.resolve_time_mode!(path))
 				last_day = (bounds.hi).max(today)
 				# atomic rebuild: DELETE + the whole day-walk run in ONE transaction. A crash
 				# mid-walk would otherwise leave daily_load truncated (missing the tail day) and

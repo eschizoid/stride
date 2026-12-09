@@ -589,9 +589,9 @@ OpenMeteo :: [].{
 		})
 
 	# the block as the database holds it now
-	block! : Str => Try(Block, _)
-	block! = |path| {
-		today_n = Db.local_today_days!(path)
+	block! : Str, Db.TimeMode => Try(Block, _)
+	block! = |path, mode| {
+		today_n = Db.today_days!(mode)
 		today = Metrics.days_to_date_str(today_n)
 		sessions = List.keep_oks(open_session_dates!(path, today)?, Metrics.date_str_to_days)
 		Ok(block(place!(path)?, status!(path)?, stored_days!(path, today)?, today_n, sessions, Db.now_secs!({})))
@@ -661,9 +661,9 @@ OpenMeteo :: [].{
 	# `fetch!` asks Open-Meteo, and `keep!` stores a forecast that came or
 	# `note_failure!` records why none did, so a caller can tell which write a
 	# fault came from and whether the request had been sent.
-	refresh! : Str, Bool => Try(Outcome, _)
-	refresh! = |path, forced|
-		match prepare!(path, forced)? {
+	refresh! : Str, Db.TimeMode, Bool => Try(Outcome, _)
+	refresh! = |path, mode, forced|
+		match prepare!(path, mode, forced)? {
 			Skip(o) => Ok(o)
 			Ask(c) => {
 				got = fetch!(c)?
@@ -675,10 +675,10 @@ OpenMeteo :: [].{
 		}
 
 	# what a fetch the rule calls for needs to ask and to store
-	Ask : { path : Str, due : [NoPlace, Refresh, Stale, Fresh], pl : Place, now : I64, zone : { tz : Str, source : Str }, config_tz : Str }
+	Ask : { path : Str, due : [NoPlace, Refresh, Stale, Fresh], pl : Place, now : I64, today : I64, zone : { tz : Str, source : Str }, config_tz : Str }
 
-	prepare! : Str, Bool => Try([Skip(Outcome), Ask(Ask)], _)
-	prepare! = |path, forced| {
+	prepare! : Str, Db.TimeMode, Bool => Try([Skip(Outcome), Ask(Ask)], _)
+	prepare! = |path, mode, forced| {
 		pl = place!(path)?
 		st = status!(path)?
 		now = Db.now_secs!({})
@@ -687,9 +687,8 @@ OpenMeteo :: [].{
 			NoPlace => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason: "no_place", days: 0, error: "" }))
 			Fresh => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason: "fresh", days: 0, error: "" }))
 			_ => {
-				mode = Db.resolve_time_mode!(path)
 				config_tz = cfg!(path, "timezone")?
-				Ok(Ask({ path, due: d, pl, now, zone: request_zone(mode), config_tz }))
+				Ok(Ask({ path, due: d, pl, now, today: Db.today_days!(mode), zone: request_zone(mode), config_tz }))
 			}
 		}
 	}
@@ -718,7 +717,7 @@ OpenMeteo :: [].{
 	# store a forecast that came
 	keep! : Str, Ask, Forecast => Try(Outcome, _)
 	keep! = |path, c, f| {
-		today_n = Db.local_today_days!(path)
+		today_n = c.today
 		kept = List.keep_if(f.days, |row| ((Metrics.date_str_to_days(row.date)) ?? 0) >= today_n)
 		store!(path, { now: c.now, pl: c.pl, zone: c.zone, config_tz: c.config_tz, forecast: f, kept })?
 		Ok({ attempted: Bool.True, ok: Bool.True, reason: due_reason(c.due), days: List.len(kept).to_i64_wrap(), error: "" })
@@ -830,8 +829,9 @@ OpenMeteo :: [].{
 	weather! = |forced| {
 		path = Db.open_db!({})?
 		units = Db.units!(path)?
-		o = refresh!(path, forced)?
-		b = block!(path)?
+		mode = Db.resolve_time_mode!(path)
+		o = refresh!(path, mode, forced)?
+		b = block!(path, mode)?
 		payload : Payload
 		payload = {
 			fetched: o.ok,
@@ -849,17 +849,17 @@ OpenMeteo :: [].{
 			last_error: b.last_error,
 			days: b.days,
 		}
-		fetched_local = fetched_local!(path)?
+		fetched_local = fetched_local!(path, mode)?
 		Output.out!(payload, |p| Render.weather_screen(units, p, fetched_local))
 	}
 
 	# when the stored forecast was fetched, on the athlete's clock; "" when
 	# none is stored
-	fetched_local! : Str => Try(Str, _)
-	fetched_local! = |path| {
+	fetched_local! : Str, Db.TimeMode => Try(Str, _)
+	fetched_local! = |path, mode| {
 		st = status!(path)?
 		if st.fetched_known {
-			Ok(Render.local_time(st.fetched_at, Db.time_mode_offset(Db.resolve_time_mode!(path)), Db.now_secs!({})))
+			Ok(Render.local_time(st.fetched_at, Db.time_mode_offset(mode), Db.now_secs!({})))
 		} else {
 			Ok("")
 		}
@@ -981,7 +981,7 @@ OpenMeteo :: [].{
 	# came from and whether the request had been sent
 	sync_fetch! : Str => Try(SyncWeather, _)
 	sync_fetch! = |path|
-		match prepare!(path, Bool.False)? {
+		match prepare!(path, Db.resolve_time_mode!(path), Bool.False)? {
 			Skip(s) => Ok(s)
 			Ask(c) => {
 				got = fetch!(c)?

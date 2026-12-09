@@ -234,9 +234,9 @@ Report :: [].{
 	strength_missing_window_days : I64
 	strength_missing_window_days = 30
 
-	strength_without_sets_ids! : Str => Try(List(I64), _)
-	strength_without_sets_ids! = |path| {
-		cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - strength_missing_window_days)
+	strength_without_sets_ids! : Str, I64 => Try(List(I64), _)
+	strength_without_sets_ids! = |path, today| {
+		cutoff = Metrics.days_to_date_str(today - strength_missing_window_days)
 		fam = (List.first(Sports.family("strength"))).ok_or("")
 		Sql.query_many!({
 			path: Path.utf8(path),
@@ -257,9 +257,9 @@ Report :: [].{
 	# pasted line comes in at the next analyze once the description is fixed
 	# and synced; a logged set, once the log is imported again, since a stored
 	# log wins over the description (Analyze.strength_texts!).
-	strength_unread! : Str => Try(List({ id : I64, lines : List(Str) }), _)
-	strength_unread! = |path| {
-		cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - strength_missing_window_days)
+	strength_unread! : Str, I64 => Try(List({ id : I64, lines : List(Str) }), _)
+	strength_unread! = |path, today| {
+		cutoff = Metrics.days_to_date_str(today - strength_missing_window_days)
 		fam = (List.first(Sports.family("strength"))).ok_or("")
 		recent = Sql.query_many!({
 			path: Path.utf8(path),
@@ -455,7 +455,7 @@ Report :: [].{
 			Err(MissingConfig) => Output.missing_config!({})
 			Err(other) => Err(other)
 			Ok(zb) =>
-				match summary_payload!(path, zb) {
+				match summary_payload!(path, Db.resolve_time_mode!(path), zb) {
 					Err(NoDataYet) => Output.err_out!("no_data", no_series_msg!(path)?)
 					Err(e) => Err(e)
 					Ok(payload) => Output.out!(payload, |p| Render.summary_screen(units, p))
@@ -545,7 +545,7 @@ Report :: [].{
 		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b })
 	}
 
-	summary_payload! = |path, zb| {
+	summary_payload! = |path, mode, zb| {
 		# empty daily_load (nothing analyzed yet) is a clean "no data" state, not an
 		# error to blow up on — map NoRowsReturned to a tag the callers turn into a
 		# friendly message instead of leaking a raw SQLite error to the user.
@@ -613,7 +613,7 @@ Report :: [].{
 		})?
 		# a marked ride test in force raises the estimate (ADR 0020), the rule
 		# scoring applies through period_ftp_sql
-		ride_test = Db.test_in_force_today!(path, "power", Sports.canonical("Ride"))?
+		ride_test = Db.test_in_force_today!(path, Db.today_days!(mode), "power", Sports.canonical("Ride"))?
 		derived_ftp = Metrics.ftp_from_best_20min(ftp_best_row)
 		ride_test_known : Bool
 		ride_test_known = ride_test.value > 0.0
@@ -823,7 +823,7 @@ Report :: [].{
 			AtLeast(_) => True
 			_ => False
 		}
-		timezone_known = Db.timezone_known!(path)
+		timezone_known = Db.timezone_known(mode)
 		delta_known : Bool
 		delta_known = match form_delta {
 			Known(_) => True
@@ -997,9 +997,9 @@ Report :: [].{
 	# ones — and Db.roc documents these columns as "0/NULL = no data", so 0 is an admitted
 	# stored value, and a COALESCEd test would deny a sport whose curve fits.
 	# Ordered by row count so the sport they train most is named first.
-	sports_with_speed! : Str, U64 => Try(List(Str), _)
-	sports_with_speed! = |path, days| {
-		cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - (days).to_i64_wrap())
+	sports_with_speed! : Str, I64, U64 => Try(List(Str), _)
+	sports_with_speed! = |path, today, days| {
+		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
 		Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS s

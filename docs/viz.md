@@ -1139,12 +1139,15 @@ INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
 -- --json` lists the field with that refusal as what it accepts
--- view 0..12 (form/power/trace/table/plan/heat/zones/ramp/career/lifts/map/map-heat/map-play;
--- 3, 4 and 5 are the day tab's log, week and year modes; 6 and 7 are the
--- weeks tab's zones and load modes; 10, 11 and 12 are the map tab's
--- routes, heat and play modes) - but read
--- the list from `stride viz --json`, which the running binary publishes,
--- rather than from this comment. A directive naming a view outside the
+-- view: an id from the `views` list `stride viz --json` serves, which the
+-- running binary publishes, so read the ids and their names there rather
+-- than from this file. A view id is not the position of its tab in the nav:
+-- the plan, weeks and map pills each hold several views, one per mode chip,
+-- and the `view` field's `accepts` lists the tabs left to right with the id
+-- and name of every view each shows, written by the window from the same
+-- tables it draws its nav and chips from. `stride viz --json` names the
+-- focused view and every directive's view in `view_name` beside the id.
+-- A directive naming a view outside the
 -- published range leaves the VIEW unchanged; its other fields still land,
 -- because every directive field applies independently - NULL means leave
 -- alone, and that contract does not change when one field is out of range. range 30|60|90 lands on the view the
@@ -1208,14 +1211,17 @@ retired by the same staleness rule, and a coach reading within the window
 sees a stale-but-live row for at most 90 s.
 `stride viz --json` applies the rule for you: its `focus` object carries
 `present`, `live` and `age_seconds` beside the fields, so an agent never
-computes the age itself.
+computes the age itself, and `view_name` beside `view`: the name the
+published `views` list gives that id, empty when the list names none. A
+view id is not the position of its tab in the nav, so a reader names the
+screen the athlete has open by `view_name`, never by counting tabs.
 
 The same payload carries `history`: the last ten directives, newest
-first, each with its `status`, `error` and `applied_at`, so verifying a
-directive is a read of the command, not a query on the table. It is
-empty while no directive has been written. An id of -1 means the
-directive did not name that session, the value could not be read as an
-integer, or the row predates the id columns.
+first, each with its `status`, `error`, `applied_at` and the `view_name`
+of its `view`, so verifying a directive is a read of the command, not a
+query on the table. It is empty while no directive has been written. An
+id of -1 means the directive did not name that session, the value could
+not be read as an integer, or the row predates the id columns.
 
 The lifecycle those rows go through — stale, superseded, pending until the
 applying frame reports, applied — is one definition in the pure `core.Bus`
@@ -1283,12 +1289,19 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), and two programs: `stride` for the CP fit and `sh`, which
-  asks `date` for the zone offset under the configured timezone and `pwd` for
-  the working directory. Captures need no declaration: the platform writes them
-  beneath `captures/`, relative to the working directory, and a capture's
-  status row names the file by that directory's absolute path. Nothing else:
-  no environment, no network, no other program.
+  before they exec), three programs and one network origin. The programs are
+  `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
+  the configured timezone and `pwd` for the working directory; and
+  `powershell`, which asks Windows for that offset where there is no tz
+  database to ask, after the zone's IANA name is mapped to its Windows id
+  through CLDR's table (`core.Zone`). roc-ray names no operating system to
+  grant by, so all three are declared everywhere; the window runs
+  `powershell` only when the `sh` script yields no offset for a name that
+  table maps. The origin is OpenFreeMap's, for the map tab's street-map
+  tiles. Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row
+  names the file by that directory's absolute path. Nothing else: no
+  environment, no other origin, no other program.
   Launched with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
@@ -1412,10 +1425,11 @@ prints the whole row a watt low; rounded, every value matches
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
 is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
-window declares that program by name (`sh` is the one other, for the zone offset
-`date` reports under the configured timezone) — and extracts each field
-independently, so key ORDER cannot silently break the parse, and a missing
-field reads as an unusable fit, which makes a test due.
+window declares that program by name, beside the two it runs for the zone offset
+under the configured timezone (`sh` for `date`, and `powershell` where Windows
+has no tz database) — and extracts each field independently, so key ORDER cannot
+silently break the parse, and a missing field reads as an unusable fit, which
+makes a test due.
 
 ## Session trace view (TAB)
 
