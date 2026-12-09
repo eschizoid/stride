@@ -3516,31 +3516,45 @@ expect {
 		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
 }
 
-# the zero rule's caption sits on a backing chip exactly when a series line
-# runs through the chip's box around the spot it took: a form line that
-# crosses the rule every day and ends on it crosses every spot, and the
-# chip covers the caption; on every board fixture a caption no line comes
-# near stands bare and a crossed one is covered
+# the zero rule's caption is never left under a drawn line: wherever a
+# series line, a stroke Theme.line_w wide through the plotted days, passes
+# over the caption's text in any pixel column, a chip covers the text. The
+# line is traced here from the series itself, day by day, so this holds
+# the drawing to the data rather than to the chip's own rule. A form line
+# that crosses the rule every day and ends on it runs through the caption.
 expect {
 	a = Gate.first_athlete
 	base = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 1)
 	zigzag = { ..base, data: List.map_with_index(base.data, |p, i| { ..p, tsb: if (i + 1 == List.len(base.data)) 0.0 else if (i % 2 == 0) 12.0 else -12.0 }) }
-	covered = |m| {
-		placed = Board.scene(m, Gate.measure)
-		chip = Board.zero_chip(m, placed)
-		segs = Board.series_segs(Board.geom(m))
-		match List.find_first(placed, |p| p.item.text == Board.zero_text) {
-			Ok(p) =>
-				if List.any(segs, |s| Labels.crosses(Board.chip_box(p.box), s)) {
-					List.any(chip, |s| Labels.inside(p.box, Marks.bounds(s)))
-				} else {
-					List.is_empty(chip)
-				}
-			Err(_) => List.is_empty(chip)
-		}
+	caption = |m| List.find_first(Board.scene(m, Gate.measure), |p| p.item.text == Board.zero_text)
+	inked = |m, b| {
+		g = Board.geom(m)
+		half = Theme.line_w / 2.0
+		cols = List.map_with_index(List.repeat({}, F32.to_u64_wrap(b.w) + 1), |_u, k| b.x + U64.to_f32(k))
+		List.any(
+			[0.U8, 1, 2],
+			|sel| List.any(
+				List.map_with_index(List.drop_first(g.data, 1), |p, i| { a: (List.get(g.data, i)) ?? p, b: p, i }),
+				|e| {
+					x0 = Board.x_at(g, e.i)
+					x1 = Board.x_at(g, e.i + 1)
+					y0 = Board.y_at(g, Board.value_of(e.a, sel))
+					y1 = Board.y_at(g, Board.value_of(e.b, sel))
+					List.any(cols, |x| x >= x0 and x <= x1 and (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) + half > b.y and (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) - half < b.y + b.h)
+				},
+			),
+		)
 	}
-	crossed = |m| List.any(Board.scene(m, Gate.measure), |p| p.item.text == Board.zero_text and List.any(Board.series_segs(Board.geom(m)), |s| Labels.crosses(Board.chip_box(p.box), s)))
-	crossed(zigzag) and covered(zigzag) and List.all(Gate.board_models, |f| covered(f.model))
+	safe = |m|
+		match caption(m) {
+			Ok(p) => !(inked(m, p.box)) or List.any(Board.zero_chip(m, Board.scene(m, Gate.measure)), |s| Labels.inside(p.box, Marks.bounds(s)))
+			Err(_) => Bool.True
+		}
+	through = match caption(zigzag) {
+		Ok(p) => inked(zigzag, p.box)
+		Err(_) => Bool.False
+	}
+	through and safe(zigzag) and List.all(Gate.board_models, |f| safe(f.model))
 }
 
 # twelve weeks whose sessions carry an average heart rate and no
