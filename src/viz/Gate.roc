@@ -1669,8 +1669,9 @@ Gate :: [].{
 	}
 
 	# ── the lifts tab's fixtures ────────────────────────────────────────────
-	# lifts, more rows than the widest window holds, each trained on several
-	# days, rising, flat or falling, some named wider than the name column
+	# lifts, more rows than the widest window holds, rising, flat or falling,
+	# some named wider than the name column; every fourth logged on one day,
+	# the rest on several
 	lifts : List(Db.Lift)
 	lifts =
 		List.map(
@@ -1679,7 +1680,7 @@ Gate :: [].{
 				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Single Arm Half Kneeling Landmine Press With Rotation"]
 				name = (List.get(names, I64.to_u64_wrap(n % 7))) ?? "Curl"
 				step = I64.to_f64(n % 3) - 1.0
-				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
+				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
 			},
 		)
 
@@ -3006,6 +3007,9 @@ expect {
 # all at every size
 expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.measure), Strength.marks(m, Gate.measure)), Gate.lifts_models) == []
 expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.builtin_measure), Strength.marks(m, Gate.builtin_measure)), Gate.lifts_models) == []
+# the gate above judges one-day lifts: in every lifting model, scrolled
+# and not, some shown row is a lift logged on one day
+expect List.all(List.keep_if(Gate.lifts_models, |f| !(List.is_empty(f.model.strength.lifts))), |f| List.any((Strength.shown_lifts(f.model, Gate.measure)).rows, |r| Strength.first_day(r.l)))
 
 # No lift name is ever cut. In both faces at every size, every shown row's
 # lines rejoin into its name word for word, every line fits the name
