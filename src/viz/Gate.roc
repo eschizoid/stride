@@ -3610,3 +3610,13 @@ expect List.all(
 		)
 	},
 )
+
+# a sport trained for under an hour and under a kilometre says so on its
+# cards in minutes and tenths, never as 0 h or 0 km
+expect {
+	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
+	rides = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == "Ride")
+	keys = |m| List.map(Career.owned(m, Gate.measure), |o| o.key)
+	!(List.is_empty(rides))
+		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
+}

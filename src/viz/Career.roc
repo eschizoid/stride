@@ -92,6 +92,28 @@ Career :: [].{
 	page_word : Db.CareerSpine -> Str
 	page_word = |cur| sport_word(cur.fam)
 
+	# A moving time held in tenths of an hour (career_totals' seconds over
+	# 360, rounded), as a card says it while `shown` counts up to `total`:
+	# whole hours from an hour, minutes under it, six to the tenth, so a
+	# sport trained for less than an hour never reads as no time at all. A
+	# total that rounds to zero tenths is under three minutes.
+	time_text : I64, I64 -> Str
+	time_text = |shown, total|
+		if (total == 0) "under 3 min"
+		else if (shown >= 10) Db.num_unit(shown // 10, "h")
+		else "${I64.to_str(shown * 6)} min"
+
+	# A distance already in the athlete's unit, as a card says it: whole
+	# from one unit, tenths under it, and under a tenth said so rather than
+	# rounded to nothing.
+	dist_text : F64, Str -> Str
+	dist_text = |v, unit| {
+		tenths = (v * 10.0).round_to_i64_try().ok_or(0)
+		if (tenths >= 10) Db.num_unit(v.round_to_i64_try().ok_or(0), unit)
+		else if (tenths > 0) "0.${I64.to_str(tenths)} ${unit}"
+		else "under 0.1 ${unit}"
+	}
+
 	# a card's caption: the quantity and the sport it counts when the two fit
 	# the card's width, the quantity alone when the sport's name is too long
 	# for it (the heading above the cards names the sport either way)
@@ -1064,7 +1086,7 @@ Career :: [].{
 		word = page_word(g.cur)
 		tot = List.fold(scoped, { h10: 0.I64, m: 0.0.F64, ss: 0.I64 }, |a, s| { h10: a.h10 + s.hours10, m: a.m + s.dist_m, ss: a.ss + s.sessions })
 		# metres held until here; the card is the last moment (core.Units)
-		dist_whole = (Units.dist_value(units, tot.m)).round_to_i64_try().ok_or(0)
+		dist_v = Units.dist_value(units, tot.m)
 		ease_i = |v| F32.to_i64_try(I64.to_f32(v) * g.p) ?? v
 		# months TRAINED, not months elapsed: the axis spans every month
 		# daily_load carries, decay days after the last session included, so
@@ -1079,8 +1101,8 @@ Career :: [].{
 		# zero: 0 km under a lifting arc reads as a measurement that came back
 		# empty, when the sport does not carry the quantity
 		cards = [
-			{ v: Db.num_unit(ease_i(tot.h10) // 10, "h"), c: "moving time" },
-			{ v: if (tot.m <= 0.0) "-" else Db.num_unit(ease_i(dist_whole), Units.dist_unit(units)), c: "distance" },
+			{ v: time_text(ease_i(tot.h10), tot.h10), c: "moving time" },
+			{ v: if (tot.m <= 0.0) "-" else dist_text(dist_v * F32.to_f64(g.p), Units.dist_unit(units)), c: "distance" },
 			{ v: Db.grouped(ease_i(tot.ss)), c: "sessions" },
 			{ v: Db.grouped(ease_i(trained)), c: "months trained" },
 		]
@@ -1511,3 +1533,8 @@ expect {
 	Career.fit_span_of(623) == 640 and labels(640) == ["0", "16", "32", "48", "64"]
 		and Career.fit_span_of(0) == 40 and labels(Career.fit_span_of(3)) == ["0", "1", "2", "3", "4"]
 }
+
+# a card's moving time reads in minutes under an hour and hours from one,
+# and its distance in tenths under one unit, never as a zero
+expect Career.time_text(7, 7) == "42 min" and Career.time_text(10, 10) == "1 h" and Career.time_text(47300, 47300) == "4,730 h" and Career.time_text(0, 0) == "under 3 min"
+expect Career.dist_text(8.04, "km") == "8 km" and Career.dist_text(0.42, "km") == "0.4 km" and Career.dist_text(0.97, "mi") == "1 mi" and Career.dist_text(0.03, "km") == "under 0.1 km"
