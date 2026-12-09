@@ -1881,9 +1881,9 @@ Db :: [].{
 	strength_head = (List.first(Sports.family("strength"))).ok_or("WeightTraining")
 
 	# rows of (exercise, day, heaviest weight that day), ordered by exercise
-	# then day, folded into one Lift per exercise. A lift needs two days to
-	# show a direction, so a single-day lift is left out; the most-trained
-	# lift (most days) comes first.
+	# then day, folded into one Lift per exercise. Every lift is kept, one
+	# logged on a single day among them: it has no direction yet, and the
+	# view draws it without one.
 	lifts_from_rows : List({ exercise : Str, day : Str, kg : F64 }) -> List(Lift)
 	lifts_from_rows = |rows| {
 		by_lift = List.fold(
@@ -1895,20 +1895,44 @@ Db :: [].{
 					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }] })
 				},
 		)
-		List.sort_with(
-			List.keep_if(by_lift, |l| List.len(l.points) >= 2),
-			|a, b| {
-				na = List.len(a.points)
-				nb = List.len(b.points)
-				if (na >= nb) Before else After
-			},
-		)
+		keyed = List.map_with_index(by_lift, |l, i| { l, rank: lift_rank(l, i) })
+		in_order = List.all(List.map2(keyed, List.drop_first(keyed, 1), |a, b| lift_order(a.rank, b.rank) != After), |ok| ok)
+		List.map(if (in_order) keyed else List.sort_with(keyed, |a, b| lift_order(a.rank, b.rank)), |e| e.l)
+	}
+
+	# what orders the lifts list: the days a lift was trained, the latest of
+	# them as YYYYMMDD, and its place in the rows, which arrive ordered by
+	# exercise name, so the place is the name's order
+	LiftRank : { days : U64, last : I64, at : U64 }
+
+	lift_rank : Lift, U64 -> LiftRank
+	lift_rank = |l, i| {
+		last = match List.last(l.points) {
+			Ok(p) => I64.from_str(Str.replace_each(p.day, "-", "")) ?? 0
+			Err(_) => 0
+		}
+		{ days: List.len(l.points), last, at: i }
+	}
+
+	# the lift trained most recently first, so the latest session's lifts
+	# lead; among lifts last trained on the same day, the one trained on
+	# more days; then the name's order. Same only for one place, so the
+	# order is strict and every input sorts one way.
+	lift_order : LiftRank, LiftRank -> [Before, Same, After]
+	lift_order = |a, b| {
+		r = b.last.order_relative_to(a.last)
+		if (r != Same) r else {
+			d = b.days.order_relative_to(a.days)
+			if (d != Same) d else a.at.order_relative_to(b.at)
+		}
 	}
 
 	load_strength_view! : Sqlite.Database, Str => StrengthView
 	load_strength_view! = |db, today_mod| {
 		head = strength_head
-		lift_rows = match db.query!("SELECT CAST(s.exercise AS TEXT) AS lx, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld, CAST(MAX(s.weight_kg) AS REAL) AS lkg FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.weight_kg > 0 AND s.reps > 0 GROUP BY s.exercise, substr(a.start_local, 1, 10) ORDER BY s.exercise, substr(a.start_local, 1, 10)", []) {
+		# a set charts when it moved a weight, for reps or held for a time; a
+		# bodyweight set has no weight to chart
+		lift_rows = match db.query!("SELECT CAST(s.exercise AS TEXT) AS lx, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld, CAST(MAX(s.weight_kg) AS REAL) AS lkg FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.weight_kg > 0 AND (s.reps > 0 OR s.hold_s > 0) GROUP BY s.exercise, substr(a.start_local, 1, 10) ORDER BY s.exercise, substr(a.start_local, 1, 10)", []) {
 			Err(_) => []
 			Ok(rs) =>
 				List.keep_oks(
@@ -2729,11 +2753,37 @@ expect Db.grouped(-1234) == "-1,234" and Db.grouped(-999) == "-999" and Db.group
 expect Db.num_unit(447, "h") == "447 h" and Db.num_unit(13201, "mi") == "13,201 mi"
 expect Db.trace_step(0) == 1 and Db.trace_step(800) == 1 and Db.trace_step(1599) == 1 and Db.trace_step(1600) == 2 and Db.trace_step(14349) == 17
 
-# lifts fold per exercise in day order; a one-day lift shows no direction and
-# is left out; the lift trained on the most days leads
+# lifts fold per exercise in day order and every lift is kept, a lift
+# logged on one day among them; the lift trained most recently leads, a
+# tie goes to the lift trained on more days, then to the name
 expect {
-	ls = Db.lifts_from_rows([{ exercise: "Curl", day: "2026-10-01", kg: 9.0 }, { exercise: "Curl", day: "2026-10-08", kg: 11.0 }, { exercise: "Press", day: "2026-10-01", kg: 20.0 }, { exercise: "Row", day: "2026-09-01", kg: 13.0 }, { exercise: "Row", day: "2026-09-08", kg: 13.0 }, { exercise: "Row", day: "2026-10-08", kg: 15.0 }])
-	List.map(ls, |l| l.exercise) == ["Row", "Curl"] and List.map(ls, |l| List.len(l.points)) == [3, 2]
+	row = |ex, d, kg| { exercise: ex, day: d, kg }
+	ls = Db.lifts_from_rows([row("Curl", "2026-10-01", 9.0), row("Curl", "2026-10-08", 11.0), row("Jerk", "2026-12-08", 13.6), row("Lunge", "2026-12-08", 10.0), row("Press", "2026-10-01", 20.0), row("Row", "2026-09-01", 13.0), row("Row", "2026-09-08", 13.0), row("Row", "2026-10-08", 15.0), row("Squat", "2026-10-01", 40.0), row("Squat", "2026-10-15", 45.0)])
+	List.map(ls, |l| l.exercise) == ["Jerk", "Lunge", "Squat", "Row", "Curl", "Press"]
+		and List.map(ls, |l| List.len(l.points)) == [1, 1, 2, 3, 2, 1]
+		and List.map(ls, |l| l.points) == [[{ day: "2026-12-08", kg: 13.6 }], [{ day: "2026-12-08", kg: 10.0 }], [{ day: "2026-10-01", kg: 40.0 }, { day: "2026-10-15", kg: 45.0 }], [{ day: "2026-09-01", kg: 13.0 }, { day: "2026-09-08", kg: 13.0 }, { day: "2026-10-08", kg: 15.0 }], [{ day: "2026-10-01", kg: 9.0 }, { day: "2026-10-08", kg: 11.0 }], [{ day: "2026-10-01", kg: 20.0 }]]
+}
+expect List.map(Db.lifts_from_rows([{ exercise: "Jerk", day: "2026-12-08", kg: 13.6 }]), |l| l.exercise) == ["Jerk"]
+# the lifts' order is strict: a rank is Same only to itself, and any two
+# ranks, equal latest day and equal days included, order one way each way
+expect {
+	ranks = [{ days: 1, last: 20261208, at: 2 }, { days: 2, last: 20261015, at: 5 }, { days: 3, last: 20261008, at: 4 }, { days: 2, last: 20261008, at: 0 }, { days: 2, last: 20261008, at: 1 }, { days: 1, last: 20261001, at: 3 }]
+	flip = |o|
+		match o {
+			Before => After
+			After => Before
+			Same => Same
+		}
+	List.all(
+		List.map_with_index(ranks, |a, i| { a, i }),
+		|x| List.all(
+			List.map_with_index(ranks, |b, j| { b, j }),
+			|y|
+				if (x.i == y.j) Db.lift_order(x.a, y.b) == Same
+				else Db.lift_order(x.a, y.b) != Same and Db.lift_order(x.a, y.b) == flip(Db.lift_order(y.b, x.a)),
+		),
+	)
+		and List.all(List.map2(ranks, List.drop_first(ranks, 1), |a, b| Db.lift_order(a, b)), |o| o == Before)
 }
 expect Db.strength_head == "WeightTraining"
 # the newest session with sets is shown, and the newer unlogged ones are
