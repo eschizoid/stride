@@ -111,7 +111,9 @@ The subtitle always carries the as-of day, and the TSB zero rule is
 captioned "fresh above" just over the rule: at its right end, else its left,
 else the first spot along it clear of every load bar, preferring one no line
 crosses; when bars cover the whole rule the caption rises to just above the
-tallest bar.
+tallest bar. When a line still runs through or just past the spot it takes,
+as the form line does when it crosses the rule all along it, the caption
+sits on a backing chip.
 
 ## The day tab: week, log and year
 

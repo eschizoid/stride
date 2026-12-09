@@ -961,11 +961,37 @@ Board :: [].{
 		if (plotted(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
+	# the zero rule's caption sits on a backing chip, a card zero_pad wider
+	# than its text on every side, when a series line runs through that card:
+	# a line drawn just under or over the text's box still meets its glyphs,
+	# since a stroke has width and the glyphs reach the box's edges. That
+	# happens when the form line crosses the rule along its whole length and
+	# every spot is crossed; a caption no line comes near stands bare
+	zero_chip : Ui.Model, List(Labels.Placed(Scene.Item)) -> List(Marks.Shape)
+	zero_chip = |model, placed|
+		if plotted(model) {
+			segs = series_segs(geom(model))
+			match List.find_first(placed, |p| p.item.text == zero_text) {
+				Ok(p) if List.any(segs, |s| Labels.crosses(chip_box(p.box), s)) => Marks.card(chip_box(p.box))
+				_ => []
+			}
+		} else {
+			[]
+		}
+
+	# the backing chip around a caption's box
+	chip_box : Labels.Rect -> Labels.Rect
+	chip_box = |b| { x: b.x - zero_pad, y: b.y - zero_pad, w: b.w + 2.0 * zero_pad, h: b.h + 2.0 * zero_pad }
+
+	zero_pad : F32
+	zero_pad = 3.0
+
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		Marks.draw!(frame, board_shapes(model))
-		Scene.draw!(frame, model, scene(model, measure))
+		placed = scene(model, measure)
+		Marks.draw!(frame, List.concat(board_shapes(model), zero_chip(model, placed)))
+		Scene.draw!(frame, model, placed)
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
 		if plotted(model) {
