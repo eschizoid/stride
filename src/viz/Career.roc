@@ -342,8 +342,8 @@ Career :: [].{
 	# column labels: every family with a session has it every month from its
 	# first. The DOTS are the family's measured thresholds on their own
 	# scale, `lo` and `frange` (axis_of, which can be wider than the data;
-	# fmin and fmax stay the measured extremes), named by their low, high and
-	# latest values rather than by a second column of marks. A threshold is
+	# fmin and fmax stay the measured extremes), which the right column
+	# labels in the threshold's unit on the same quarter marks. A threshold is
 	# derived only from a 60-day window holding two 20-minute bests, so many
 	# athletes have few or none, and the line stands without them.
 	#
@@ -388,14 +388,16 @@ Career :: [].{
 
 	# The threshold scale around the measured extremes, in the spine's scaled
 	# units: the data's own range when it spans at least a fifth of the
-	# highest value, and otherwise that fifth centred on the data. A flat
-	# series then sits mid-plot rather than on the floor of a range of zero,
-	# and a nearly flat one is not stretched to the plot's height, which
-	# would draw a few watts as a climb.
+	# highest value, and otherwise that fifth, rounded up to an even count of
+	# steps, centred on the data. A flat series then sits exactly on the
+	# middle quarter mark, whose label states its value, rather than on the
+	# floor of a range of zero, and a nearly flat one is not stretched to the
+	# plot's height, which would draw a few watts as a climb.
 	axis_of : I64, I64 -> { lo : I64, span : I64 }
 	axis_of = |fmin, fmax| {
 		d = fmax - fmin
-		least = I64.max(fmax // 5, 10)
+		fifth = I64.max(fmax // 5, 10)
+		least = fifth + fifth % 2
 		if (d >= least) { lo: fmin, span: d } else { lo: fmin - (least - d) // 2, span: least }
 	}
 
@@ -426,6 +428,13 @@ Career :: [].{
 	# and none on a page whose family has no session yet
 	page_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
 	page_ticks = |model, g| if (g.has_fit) axis_ticks(model.units, fitness_kind, g.cur.fam, 0, g.fit_span) else []
+
+	# the threshold scale's labels down the right, in the kind's unit, on
+	# the same quarter marks: the dots' own axis, so every dot's value reads
+	# off it; none while no threshold month is measured (fmax 0, a page
+	# without a threshold or a withheld tonnage spine)
+	threshold_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
+	threshold_ticks = |model, g| if (g.fmax > 0) axis_ticks(model.units, g.cur.kind, g.cur.fam, g.lo, F32.to_i64_try(g.frange) ?? 0) else []
 
 	# the kind the fitness axis labels its values as
 	fitness_kind : Str
@@ -786,21 +795,21 @@ Career :: [].{
 				[]
 			}
 		}
-		# a peak that IS the current month celebrates in gold with a
-		# breathing halo, for every family; past peaks stay teal
+		# a peak that IS the current month breathes a halo in the sport's
+		# colour, the one colour every threshold mark on the page wears
 		breathing =
 			if peak_is_now(ms) and p >= 1.0 {
 				gt = model.tick % 40
 				gtri = (if (gt < 20) (U64.to_f32(gt)) else U64.to_f32(40 - gt)) / 20.0
-				Marks.breathe({ x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, gtri, Theme.gold_c)
+				Marks.breathe({ x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, gtri, Theme.sport_color(sp.fam))
 			} else {
 				[]
 			}
 		milestone_marks = List.join([
-			mark(ms.valley.i, ms.valley.f, Theme.alarm_c),
+			mark(ms.valley.i, ms.valley.f, Theme.sport_color(sp.fam)),
 			breathing,
-			mark(ms.peak.i, ms.peak.f, if (peak_is_now(ms)) (Theme.gold_c) else Theme.tsb_c),
-			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, Theme.ctl_c) else [],
+			mark(ms.peak.i, ms.peak.f, Theme.sport_color(sp.fam)),
+			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, Theme.sport_color(sp.fam)) else [],
 		])
 		# a marked threshold test sets the spine from its own month (ADR
 		# 0020), so that month wears a gold dot once the head passes it
@@ -1042,7 +1051,9 @@ Career :: [].{
 		units = model.units
 		sp = { fam: g.cur.fam, kind: g.cur.kind }
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		chart = { x: g.plot_l - 40.0, y: g.line_top - 64.0, w: g.plot_w + 40.0 + Theme.pad_r - 24.0, h: comp_y(model.win.h) - g.line_top + 64.0 }
+		# where the dots' annotations may sit: over the plot, ending at its
+		# right edge, so the right margin holds the threshold axis alone
+		chart = { x: g.plot_l - 40.0, y: g.line_top - 64.0, w: g.plot_w + 40.0, h: comp_y(model.win.h) - g.line_top + 64.0 }
 		# ── header: the career racking up. The final figures are the true
 		# ones; the count-up is the feeling of accumulation, nothing else. The
 		# cards count the page's own family, not the whole career: rows fold
@@ -1083,9 +1094,17 @@ Career :: [].{
 				},
 			),
 		)
-		grid = List.map(
-			page_ticks(model, g),
-			|t| fix(Scene.data(t.label, 10.0, ink_faint), g.plot_l - 8.0, g.line_bot - t.q * (g.line_bot - g.line_top) - 5.0, Right, panel),
+		# the fitness axis down the left, the threshold scale down the right,
+		# each label at its quarter mark
+		grid = List.concat(
+			List.map(
+				page_ticks(model, g),
+				|t| fix(Scene.data(t.label, 10.0, ink_faint), g.plot_l - 8.0, g.line_bot - t.q * (g.line_bot - g.line_top) - 5.0, Right, panel),
+			),
+			List.map(
+				threshold_ticks(model, g),
+				|t| fix(Scene.data(t.label, 10.0, ink_faint), g.plot_r + 8.0, g.line_bot - t.q * (g.line_bot - g.line_top) - 5.0, Left, panel),
+			),
 		)
 		ky = legend_y(g)
 		legend = List.map(legend_rows(g, measure), |e| fix(Scene.data(e.k.label, 10.0, ink_faint), e.x + 16.0, ky, Left, panel))
@@ -1106,7 +1125,8 @@ Career :: [].{
 		# into its extremes; the valley is the lowest value, at or near the
 		# axis floor (axis_of), so its value goes BELOW, toward the gutter,
 		# which neither the curve nor the bars reach. Each falls back to the
-		# other side, then beside.
+		# other side, then to the same heights ending at the dot, which is
+		# what fits a month at the plot's right edge, then beside.
 		ms = milestones(g)
 		mark = |mi, mf, col, below|
 			if xf(g, mi) <= g.head_x and mf > 0 {
@@ -1115,17 +1135,24 @@ Career :: [].{
 				txt = spine_label(units, mf, sp.kind, sp.fam)
 				over = { x, y: y - 34.0, align: Center }
 				under = { x, y: y + 10.0, align: Center }
+				over_end = { x: x + 4.0, y: y - 34.0, align: Right }
+				under_end = { x: x + 4.0, y: y + 10.0, align: Right }
 				right = { x: x + 10.0, y: y - 6.5, align: Left }
 				left = { x: x - 10.0, y: y - 6.5, align: Right }
-				[Scene.kept(measure, Scene.data(txt, 13.0, col), if (below) [under, over, right, left] else [over, under, right, left], prio_milestone, chart)]
+				[Scene.kept(measure, Scene.data(txt, 13.0, col), if (below) [under, over, under_end, over_end, right, left] else [over, under, over_end, under_end, right, left], prio_milestone, chart)]
 			} else {
 				[]
 			}
+		# every annotation in the sport's colour, as the form board writes each
+		# line's end value in its line's. A series that never moved has no
+		# valley and one value, which the right axis's middle mark states at
+		# the dots' own height, so its peak carries no second label.
 		now = peak_is_now(ms)
+		tcol = Theme.sport_color(sp.fam)
 		extreme_labels = List.join([
-			mark(ms.valley.i, ms.valley.f, Theme.alarm_c, Bool.True),
-			mark(ms.peak.i, ms.peak.f, if (now) (Theme.gold_c) else Theme.tsb_c, Bool.False),
-			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, Theme.ctl_c, Bool.False) else [],
+			mark(ms.valley.i, ms.valley.f, tcol, Bool.True),
+			if (ms.valley.f > 0) mark(ms.peak.i, ms.peak.f, tcol, Bool.False) else [],
+			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, tcol, Bool.False) else [],
 		])
 		# a full line-height of clearance above the size-13 value at its
 		# spot, which itself clears the dot and halo
@@ -1133,7 +1160,7 @@ Career :: [].{
 			if now and g.p >= 1.0 {
 				x = xf(g, ms.peak.i)
 				y = yf(g, ms.peak.f)
-				[Scene.kept(measure, Scene.data("all-time high", 11.0, Theme.gold_c), [{ x, y: y - 64.0, align: Center }, { x, y: y - 50.0, align: Center }, { x: x + 10.0, y: y - 24.0, align: Left }, { x: x - 10.0, y: y - 24.0, align: Right }, { x, y: y + 26.0, align: Center }], prio_note, chart)]
+				[Scene.kept(measure, Scene.data("all-time high", 11.0, Theme.sport_color(sp.fam)), [{ x, y: y - 64.0, align: Center }, { x, y: y - 50.0, align: Center }, { x: x + 4.0, y: y - 64.0, align: Right }, { x: x + 4.0, y: y - 50.0, align: Right }, { x: x + 10.0, y: y - 24.0, align: Left }, { x: x - 10.0, y: y - 24.0, align: Right }, { x, y: y + 26.0, align: Center }, { x: x + 4.0, y: y + 26.0, align: Right }, { x: x - 10.0, y: y + 10.0, align: Right }], prio_note, chart)]
 			} else {
 				[]
 			}

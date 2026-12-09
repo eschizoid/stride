@@ -1993,17 +1993,20 @@ expect List.all(
 
 # a threshold page whose every month holds one value, and one measured in
 # a single month, power and pace alike, draw the family's fitness line over
-# every month and a dot for every measured month, and write the threshold
-# once as its point's label; a page with no threshold draws the line alone
+# every month and a dot for every measured month at the right axis's middle
+# mark, whose label is the one place the value is written; a page with no
+# threshold draws the line alone and labels no right axis
 expect {
 	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
 	sparse = |tag| List.keep_if(Gate.career_models, |e| Str.contains(e.name, tag) and (cur(e)).kind != Career.no_trend and (cur(e)).kind != "tonnage")
 	once = |e| {
 		c = cur(e)
+		g = Career.geom(e.model)
 		v = (List.get(c.rows, Gate.sparse_month) ?? { month: "", load: 0, spine_v: 0, fit: -1, partial: Bool.False }).spine_v
 		l = Career.spine_label(e.model.units, v, c.kind, c.fam)
-		ticks = List.len(List.keep_if(Career.page_ticks(e.model, Career.geom(e.model)), |t| t.label == l))
-		v > 0 and List.len(List.keep_if(Career.owned(e.model, Gate.measure), |o| o.key == "'${l}'")) == 1 + ticks
+		v > 0 and List.len(List.keep_if(Career.owned(e.model, Gate.measure), |o| o.key == "'${l}'")) == 1
+			and List.any(Career.threshold_ticks(e.model, g), |t| t.q == 0.5 and t.label == l)
+			and List.all(Career.threshold_dots(g), |d| (d.y - (g.line_bot - 0.5 * (g.line_bot - g.line_top))).abs() < 0.5)
 	}
 	lined = |e| {
 		g = Career.geom(e.model)
@@ -2021,8 +2024,24 @@ expect {
 		and List.all(flat, once) and List.all(one, once)
 		and List.all(List.concat(flat, one), |e| lined(e) and dots(e) and (Career.geom(e.model)).ready)
 		and List.all(one, |e| List.len(Career.threshold_dots(Career.geom(e.model))) == 1)
-		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))))
+		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and List.is_empty(Career.threshold_ticks(e.model, Career.geom(e.model))))
 }
+
+# every page with threshold dots labels a right axis whose marks are
+# distinct, every one written on the page, and no label on it is one the
+# left axis also carries
+expect List.all(
+	Gate.career_models,
+	|e| {
+		g = Career.geom(e.model)
+		right = List.map(Career.threshold_ticks(e.model, g), |t| t.label)
+		left = List.map(Career.page_ticks(e.model, g), |t| t.label)
+		owned = Career.owned(e.model, Gate.measure)
+		(List.is_empty(Career.threshold_dots(g)) or List.len(right) >= 2)
+			and List.all(right, |l| List.len(List.keep_if(right, |x| x == l)) == 1 and !(List.contains(left, l)))
+			and (g.n < 2 or List.all(right, |l| List.any(owned, |o| o.key == "'${l}'")))
+	},
+)
 
 # the career fixtures carry pages without a trend: the short runner's
 # running page at every size, and a database with no threshold at all,
@@ -3573,3 +3592,21 @@ expect {
 	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
 		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
 }
+
+# the right margin beside the plot holds the threshold axis alone: no
+# other text on a career page reaches past the plot's right edge between
+# the cards and the bars' legend, in either face
+expect List.all(
+	Gate.career_models,
+	|e| {
+		g = Career.geom(e.model)
+		ticks = List.map(Career.threshold_ticks(e.model, g), |t| "'${t.label}'")
+		List.all(
+			[Gate.measure, Gate.builtin_measure],
+			|measure| List.all(
+				Career.owned(e.model, measure),
+				|o| List.contains(ticks, o.key) or o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.card_top + Career.card_h or o.box.y > g.line_bot + 8.0,
+			),
+		)
+	},
+)

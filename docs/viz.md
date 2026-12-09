@@ -364,13 +364,15 @@ Above the ground, the line is the sport's fitness at the close of each
 month: the same 42-day load average as the form board's fitness, computed
 from that sport's sessions alone, whatever scored them (power, pace, heart
 rate or an effort rating), so every sport with a session has a full line,
-on an axis from zero. A month still running reads today's value. Each
-month a threshold was measured is a dot over the line on a scale of its
-own: watts for a power sport, pace for a pace sport, with the low, the
-high and the latest labelled once each, and a test's month marked in gold.
-A threshold that has not moved sits mid-scale and is labelled once. The
-title names the line and the dots, `fitness - cycling, dots threshold
-watts`. `F` steps through every sport the athlete has sessions in. The
+on the left axis from zero. A month still running reads today's value.
+Each month a threshold was measured is a dot in the sport's colour, read
+off the right axis in the threshold's unit: watts for a power sport, pace
+for a pace sport. The low, the high and the latest carry their values in
+the same colour, and a test's month is marked in gold. A threshold that
+has not moved, or one measured in a single month, sits on the right
+axis's middle mark, which states its value. The title names the line and
+the dots, `fitness - cycling, dots threshold watts`. `F` steps through
+every sport the athlete has sessions in. The
 sports with a threshold come first, the most months of it first, and a
 sport that holds both a power and a pace threshold gets one page for each,
 with a chip per kind beside the title. Then come the sports with sessions
