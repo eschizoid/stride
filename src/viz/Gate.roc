@@ -53,6 +53,7 @@ import "Plan.roc" as plan_src : Str
 import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
+import "Shapes.roc" as shapes_src : Str
 import "Strength.roc" as strength_src : Str
 import "Sync.roc" as sync_src : Str
 import "Table.roc" as table_src : Str
@@ -721,6 +722,7 @@ Gate :: [].{
 		{ name: "Ramp", src: ramp_src },
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
+		{ name: "Shapes", src: shapes_src },
 		{ name: "Strength", src: strength_src },
 		{ name: "Sync", src: sync_src },
 		{ name: "Table", src: table_src },
@@ -2850,7 +2852,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 33
+expect List.len(Gate.sources) == 34
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every

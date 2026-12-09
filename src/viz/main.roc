@@ -55,6 +55,7 @@ import DisplayScale
 import Hud
 import Labels
 import Gate
+import Shapes
 import Scene
 import Theme
 import Tiles

@@ -1,0 +1,444 @@
+import core.Load
+import Board
+import Career
+import Db
+import Gate
+import Labels
+import Ramp
+import Scene
+import Strength
+import Theme
+import Ui
+import Zones
+
+Shapes :: [].{
+	# ── the shapes gate ─────────────────────────────────────────────────────
+	# The views that draw a history (the form board, the career view, the
+	# lifts tab and the weeks tab's two modes) laid out headless over one
+	# fake athlete per data shape, the same shapes tools/fake-athletes.sh
+	# builds as databases for the window itself: a new athlete, a cyclist
+	# with no power meter and one month of indoor power, a phone-only
+	# runner, heart rate alone, lifting alone, a rower, a flat history, a
+	# long break, one sport only and a long history of every sport. Beside
+	# the label gate (Gate.judge), every scene must hold four properties a
+	# degenerate shape breaks while every text still sits clear of the
+	# rest: no axis repeats a tick label, no value is written twice at one
+	# point, no number prints as NaN or infinity, and a view with nothing to
+	# draw says so in its own words with no measured-looking 0% or 100%.
+
+	Fixture : { name : Str, model : Ui.Model, empty : Str }
+
+	Spine : { fam : Str, kind : Str, vals : List(I64) }
+
+	Shape : { name : Str, months : U64, sports : List({ sport : Str, sessions : I64 }), spines : List(Spine) }
+
+	# the n months up to the fixtures' as-of month, 2026-11, oldest first
+	months_back : U64 -> List(Str)
+	months_back = |n|
+		List.map_with_index(
+			List.repeat({}, n),
+			|_u, k| {
+				back = U64.to_i64_wrap(n - 1 - k)
+				idx = 2026 * 12 + 10 - back
+				"${I64.to_str(idx // 12)}-${Gate.two(idx % 12 + 1)}"
+			},
+		)
+
+	# a spine's month values: `f` of each month's index, 0 where unmeasured
+	vals : U64, (U64 -> I64) -> List(I64)
+	vals = |n, f| List.map_with_index(List.repeat({}, n), |_u, i| f(i))
+
+	shapes : List(Shape)
+	shapes = [
+		{ name: "new", months: 1, sports: [{ sport: "Run", sessions: 1 }, { sport: "Ride", sessions: 1 }, { sport: "WeightTraining", sessions: 1 }], spines: [] },
+		{ name: "new across a month's end", months: 2, sports: [{ sport: "Run", sessions: 1 }, { sport: "Ride", sessions: 1 }, { sport: "WeightTraining", sessions: 1 }], spines: [] },
+		{
+			name: "no power meter",
+			months: 28,
+			sports: [{ sport: "Ride", sessions: 93 }, { sport: "WeightTraining", sessions: 50 }, { sport: "Run", sessions: 25 }, { sport: "Rowing", sessions: 2 }],
+			spines: [
+				{ fam: "Ride", kind: "power", vals: vals(28, |i| if (i == 17) 2000 else 0) },
+				{ fam: "Rowing", kind: "power", vals: vals(28, |i| if (i == 17) 1620 else 0) },
+				{ fam: "Run", kind: "pace", vals: vals(28, |i| if (i == 17) 3100 else 0) },
+			],
+		},
+		{ name: "phone-only runner", months: 19, sports: [{ sport: "Run", sessions: 180 }], spines: [{ fam: "Run", kind: "pace", vals: vals(19, |i| 2900 + 15 * U64.to_i64_wrap(i)) }] },
+		{ name: "heart rate only", months: 24, sports: [{ sport: "Ride", sessions: 100 }, { sport: "Run", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Swim", sessions: 60 }], spines: [] },
+		{ name: "strength only", months: 13, sports: [{ sport: "WeightTraining", sessions: 120 }], spines: [] },
+		{ name: "rower", months: 27, sports: [{ sport: "Rowing", sessions: 200 }], spines: [{ fam: "Rowing", kind: "power", vals: vals(27, |i| 1620 + 15 * U64.to_i64_wrap(i)) }] },
+		{ name: "flat", months: 13, sports: [{ sport: "Ride", sessions: 52 }, { sport: "WeightTraining", sessions: 52 }], spines: [{ fam: "Ride", kind: "power", vals: vals(13, |_i| 2380) }] },
+		{
+			name: "long break",
+			months: 22,
+			sports: [{ sport: "Ride", sessions: 60 }, { sport: "Run", sessions: 55 }],
+			spines: [
+				{ fam: "Ride", kind: "power", vals: vals(22, |i| if (i >= 12 and i < 18) 0 else 2010 + 25 * U64.to_i64_wrap(i % 12)) },
+				{ fam: "Run", kind: "pace", vals: vals(22, |i| if (i >= 12 and i < 18) 0 else if (i < 12) 3100 else 2900) },
+			],
+		},
+		{ name: "one sport", months: 23, sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
+		{
+			name: "long history",
+			months: 49,
+			sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "WeightTraining", sessions: 200 }, { sport: "Rowing", sessions: 120 }, { sport: "Swim", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Yoga", sessions: 60 }],
+			spines: [
+				{ fam: "Ride", kind: "power", vals: vals(49, |i| 2600 - 90 * U64.to_i64_wrap((i / 10) % 5)) },
+				{ fam: "Run", kind: "pace", vals: vals(49, |i| 3300 - 60 * U64.to_i64_wrap((i / 8) % 4)) },
+				{ fam: "Rowing", kind: "power", vals: vals(49, |i| if (i % 4 == 3) 0 else 2000 + 60 * U64.to_i64_wrap((i / 6) % 3)) },
+				{ fam: "Swim", kind: "pace", vals: vals(49, |i| 1300 + 10 * U64.to_i64_wrap(i % 7)) },
+			],
+		},
+	]
+
+	athlete_of : Shape -> Gate.Athlete
+	athlete_of = |s| { name: s.name, units: Metric, sports: s.sports }
+
+	# ── the career view ─────────────────────────────────────────────────────
+	career_model : Shape, { w : F32, h : F32 } -> Ui.Model
+	career_model = |s, sz| {
+		ms = months_back(s.months)
+		n = List.len(ms)
+		row = |v, i| { month: (List.get(ms, i)) ?? "", load: 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, partial: i + 1 == n }
+		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, row) })
+		base = Gate.athlete_model(athlete_of(s), sz)
+		pages = Gate.career_pages(spines, base.career_sports)
+		{
+			..base,
+			view: 8,
+			# a page without a trend still stands on the months of the ground
+			career_spines: List.map(pages, |p| if (List.len(p.rows) == n) p else { ..p, rows: List.map_with_index(ms, |_m, i| row(0, i)) }),
+			career_fam_months: List.join(List.map(s.sports, |sp| List.map(ms, |m| { fam: sp.sport, month: m, load: 300, sessions: 4 }))),
+		}
+	}
+
+	# every page of every shape: the empty-state words a page without a
+	# trend writes, or the short history's, or none where a trend draws
+	career_fixtures : List(Fixture)
+	career_fixtures =
+		List.join(
+			List.map(
+				shapes,
+				|s| List.join(
+					List.map(
+						Gate.sizes,
+						|sz| {
+							m = career_model(s, sz)
+							List.map_with_index(
+								m.career_spines,
+								|p, i| {
+									empty = if (s.months < 2) Career.one_month_text else if (p.kind == Career.no_trend) (Career.empty_state(p.fam)).head else ""
+									{ name: "${s.name} career ${p.fam} ${p.kind} at ${Gate.size_name(sz)}", model: { ..m, spine_idx: i }, empty }
+								},
+							)
+						},
+					),
+				),
+			),
+		)
+
+	# ── the form board ──────────────────────────────────────────────────────
+	# a series walked by the engine's own step from a day's load, `tss(i)`,
+	# over the last `n` of the fixture days
+	walk : U64, (U64 -> F32) -> { data : List(Db.Point), days : List(Str) }
+	walk = |n, tss| {
+		days = List.take_last(Gate.series_days, n)
+		w = List.fold(
+			List.map_with_index(days, |_d, i| i),
+			{ ctl: 0.0, atl: 0.0, out: [] },
+			|acc, i| {
+				t = tss(i)
+				st = Load.step({ ctl_prev: F32.to_f64(acc.ctl), atl_prev: F32.to_f64(acc.atl), tss: F32.to_f64(t) })
+				ctl = F64.to_f32_wrap(st.ctl)
+				atl = F64.to_f32_wrap(st.atl)
+				{ ctl, atl, out: List.append(acc.out, { ctl, atl, tsb: acc.ctl - acc.atl, tss: t }) }
+			},
+		)
+		{ data: w.out, days }
+	}
+
+	# the series each shape's board draws: a fortnight of three sessions; a
+	# flat line held at its steady state; a month of training then two
+	# months of nothing; lifting's small rated loads; and a long varied one
+	board_series : List({ name : Str, data : List(Db.Point), days : List(Str) })
+	board_series = {
+		named = |name, s| { name, data: s.data, days: s.days }
+		flat_days = List.take_last(Gate.series_days, 90)
+		[
+			named("new", walk(14, |i| if (i == 2) 40.0 else if (i == 7) 85.0 else if (i == 12) 30.0 else 0.0)),
+			{ name: "flat", data: List.map(flat_days, |_d| { ctl: 50.0, atl: 50.0, tsb: 0.0, tss: 50.0 }), days: flat_days },
+			named("long break", walk(90, |i| if (i < 30 and i % 2 == 0) 90.0 else 0.0)),
+			named("strength only", walk(90, |i| if (i % 3 == 0) 35.0 else 0.0)),
+			named("no power meter", walk(90, |i| if (i % 7 == 0) 60.0 else if (i % 7 == 3) 25.0 else 0.0)),
+			{ name: "long history", data: Gate.board_series(1), days: Gate.series_days },
+		]
+	}
+
+	board_fixtures : List(Fixture)
+	board_fixtures = {
+		a = Gate.first_athlete
+		List.join(
+			List.map(
+				board_series,
+				|s| List.join(
+					List.map(
+						Gate.sizes,
+						|sz| List.map(
+							[30.U64, 60, 90],
+							|r| {
+								m = Gate.board_model(Gate.athlete_model(a, sz), a, 0, r, 1)
+								{ name: "${s.name} form ${U64.to_str(r)}d at ${Gate.size_name(sz)}", model: { ..m, data: s.data, days: s.days, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False }, empty: "" }
+							},
+						),
+					),
+				),
+			),
+		)
+	}
+
+	# ── the lifts tab ───────────────────────────────────────────────────────
+	lift : Str, List({ day : Str, kg : F64 }) -> Db.Lift
+	lift = |exercise, points| { exercise, points }
+
+	# lifts each logged on one day, lifts never progressed, a first session,
+	# lifts that progress, and no lifting at all
+	lifts_shapes : List({ name : Str, strength : Db.StrengthView, empty : Str })
+	lifts_shapes = {
+		sv = Gate.strength_of(Metric)
+		zero_weeks = List.map(Gate.week_starts, |mon| { mon, total: 0, with_sets: 0 })
+		[
+			{ name: "no power meter", strength: { ..sv, lifts: [lift("Goblet Squat", [{ day: "2026-09-03", kg: 24.0 }]), lift("Dumbbell Row", [{ day: "2026-09-03", kg: 22.0 }]), lift("Kettlebell Swing", [{ day: "2026-10-14", kg: 20.0 }]), lift("Landmine Press", [{ day: "2026-11-09", kg: 15.0 }])] }, empty: "" },
+			{ name: "flat", strength: { ..sv, lifts: List.map(["Back Squat", "Romanian Deadlift", "Bench Press"], |e| lift(e, List.map(Gate.seq(6), |d| { day: "2026-10-${Gate.two(d * 4)}", kg: 60.0 }))) }, empty: "" },
+			{ name: "new", strength: { ..sv, lifts: [lift("Back Squat", [{ day: "2026-11-10", kg: 60.0 }]), lift("Bench Press", [{ day: "2026-11-10", kg: 40.0 }])], unlogged: [], weeks: List.map_with_index(zero_weeks, |w, i| if (i == 11) { ..w, total: 1, with_sets: 1 } else w), tonnage: [{ month: "2026-11", kg: 2700.0, covered: 1, total: 1, partial: Bool.True }] }, empty: "" },
+			{ name: "strength only", strength: sv, empty: "" },
+			{ name: "heart rate only", strength: { ..Db.empty_strength_view, weeks: zero_weeks }, empty: Strength.no_lifts_text },
+		]
+	}
+
+	lifts_fixtures : List(Fixture)
+	lifts_fixtures =
+		List.join(
+			List.map(
+				lifts_shapes,
+				|s| List.map(
+					Gate.sizes,
+					|sz| { name: "${s.name} lifts at ${Gate.size_name(sz)}", model: { ..Gate.athlete_model(Gate.first_athlete, sz), view: 9, strength: s.strength }, empty: s.empty },
+				),
+			),
+		)
+
+	# ── the weeks tab ───────────────────────────────────────────────────────
+	# twelve weeks of nothing (the break), the same week twelve times, lifting
+	# alone (zone time and no polarized time), a first fortnight after ten
+	# empty weeks, and a full history, each over a scored series, so a mode
+	# with nothing to chart owes the session that fills it rather than an
+	# analyze
+	weeks_shapes : List({ name : Str, zones : List(Db.ZoneWeek), ramp : List(Db.RampWeek), empty6 : Str, empty7 : Str })
+	weeks_shapes = {
+		zw = Gate.zone_weeks_of(0)
+		rw = Gate.ramp_weeks_of(0)
+		nothing = |w| { ..w, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
+		first = List.first(zw) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
+		[
+			{
+				name: "long break",
+				zones: List.map(zw, nothing),
+				ramp: List.map_with_index(rw, |w, i| { ..w, tss: 0, ctl10: 300 - U64.to_i64_wrap(i) * 20, ramp10: -20, ctl_start: I64.to_f64(320 - U64.to_i64_wrap(i) * 20) / 10.0 }),
+				empty6: Gate.empty_line_for(6, "a scored ride"),
+				empty7: "",
+			},
+			{ name: "flat", zones: List.map(zw, |w| { ..first, wk: w.wk, days: w.days }), ramp: List.map(rw, |w| { ..w, tss: 350, ctl10: 500, ramp10: 0, ctl_start: 50.0 }), empty6: "", empty7: "" },
+			{ name: "strength only", zones: List.map(zw, |w| { ..w, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }), ramp: rw, empty6: Gate.empty_line_for(6, "a scored ride"), empty7: "" },
+			{
+				name: "new",
+				zones: List.map_with_index(zw, |w, i| if (i < 10) nothing(w) else w),
+				ramp: List.map_with_index(rw, |w, i| if (i < 10) { ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 } else if (i == 10) { ..w, ctl10: 40, ramp10: 40, ctl_start: 0.0 } else w),
+				empty6: "",
+				empty7: "",
+			},
+			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
+		]
+	}
+
+	weeks_fixtures : U8 -> List(Fixture)
+	weeks_fixtures = |view|
+		List.join(
+			List.map(
+				weeks_shapes,
+				|s| List.map(
+					Gate.sizes,
+					|sz| {
+						base = { ..Gate.athlete_model(Gate.first_athlete, sz), data: Gate.board_series(0), days: Gate.series_days }
+						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${Gate.size_name(sz)}", model: { ..base, view, zone_weeks: s.zones, ramp_weeks: s.ramp, hr_zones: Gate.hr_zones_of(0) }, empty: if (view == 6) s.empty6 else s.empty7 }
+					},
+				),
+			),
+		)
+
+	# ── the views and the checks ────────────────────────────────────────────
+	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
+	scene_of = |m, face|
+		if (m.view == 0) Board.scene(m, face)
+		else if (m.view == 6) Zones.scene(m, face)
+		else if (m.view == 7) Ramp.scene(m, face)
+		else if (m.view == 8) Career.scene(m, face)
+		else Strength.scene(m, face)
+
+	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
+	owned_of = |m, face|
+		if (m.view == 0) Board.owned(m, face)
+		else if (m.view == 6) Zones.owned(m, face)
+		else if (m.view == 7) Ramp.owned(m, face)
+		else if (m.view == 8) Career.owned(m, face)
+		else Strength.owned(m, face)
+
+	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	marks_of = |m, face|
+		if (m.view == 0) Board.marks(m)
+		else if (m.view == 6) Zones.marks(m, face)
+		else if (m.view == 7) Ramp.marks(m, face)
+		else if (m.view == 8) Career.marks(m, face)
+		else Strength.marks(m, face)
+
+	fixtures : List(Fixture)
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7)])
+
+	has_digit : Str -> Bool
+	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
+
+	right : Labels.Placed(Scene.Item) -> F32
+	right = |p| p.box.x + p.box.w
+
+	centre : Labels.Placed(Scene.Item) -> F32
+	centre = |p| p.box.x + p.box.w / 2.0
+
+	# An axis is a column of four or more one-word numbers of one size
+	# sharing a left or a right edge, one per row: its tick labels. Each
+	# must differ from every other, or two gridlines claim one value. A
+	# stack of three is line-end values, which may meet: the form board's
+	# fitness and fatigue ends read alike wherever the two lines do.
+	axis_repeats : List(Labels.Placed(Scene.Item)) -> List(Str)
+	axis_repeats = |placed| {
+		nums = List.keep_if(placed, |p| has_digit(p.item.text) and !(Str.contains(p.item.text, " ")))
+		on = |edge| |p| {
+			col = List.keep_if(nums, |o| (edge(o) - edge(p)).abs() < 0.5 and o.item.size == p.item.size)
+			List.len(col) >= 4 and List.count_if(col, |o| o.item.text == p.item.text) > 1
+		}
+		left = |p| p.box.x
+		repeats = List.keep_if(nums, |p| on(left)(p) or on(right)(p))
+		List.fold(repeats, [], |acc, p| if (List.contains(acc, "an axis repeats '${p.item.text}'")) acc else List.append(acc, "an axis repeats '${p.item.text}'"))
+	}
+
+	# A value written twice over one point: two equal numbers centred on one
+	# x within a dot's reach above and below it.
+	twice_at_a_point : List(Labels.Placed(Scene.Item)) -> List(Str)
+	twice_at_a_point = |placed| {
+		nums = List.keep_if(placed, |p| has_digit(p.item.text) and p.item.size >= 11.0)
+		List.join(
+			List.map_with_index(
+				nums,
+				|p, i| List.keep_oks(
+					List.drop_first(nums, i + 1),
+					|o| if (o.item.text == p.item.text and (centre(o) - centre(p)).abs() < 1.0 and (o.box.y - p.box.y).abs() < 120.0) Ok("'${p.item.text}' is written twice over the point at x ${Db.fmt_i(centre(p))}") else Err(Elsewhere),
+				),
+			),
+		)
+	}
+
+	# a word that is a float's NaN or infinity, a sign, a unit or a percent
+	# after it included, and not a word that merely begins with the letters
+	not_a_number : Str -> Bool
+	not_a_number = |word| {
+		w = Str.trim_start(Str.drop_prefix(Str.drop_prefix(word, "-"), "+"))
+		low = Str.with_ascii_lowercased(w)
+		rest =
+			if (Str.starts_with(low, "infinity")) Ok(Str.drop_first_bytes(w, 8) ?? "")
+			else if (Str.starts_with(low, "inf") or Str.starts_with(low, "nan")) Ok(Str.drop_first_bytes(w, 3) ?? "")
+			else Err(Word)
+		match rest {
+			Ok(r) =>
+				match List.first(Str.to_utf8(r)) {
+					Ok(b) => !(b >= 'a' and b <= 'z')
+					Err(_) => Bool.True
+				}
+			Err(_) => Bool.False
+		}
+	}
+
+	words : Str -> List(Str)
+	words = |s| List.keep_if(Str.split_on(s, " "), |w| w != "")
+
+	non_numbers : List(Labels.Placed(Scene.Item)) -> List(Str)
+	non_numbers = |placed| List.keep_oks(placed, |p| if (List.any(words(p.item.text), not_a_number)) Ok("'${p.item.text}' prints a number that is not one") else Err(Fine))
+
+	# a percentage a view with nothing to measure has no business showing
+	measured_looking : Str -> Bool
+	measured_looking = |w| {
+		t = Str.trim(Str.replace_each(Str.replace_each(Str.replace_each(w, "(", ""), ")", ""), ",", ""))
+		t == "0%" or t == "100%"
+	}
+
+	empty_words : Str, List(Labels.Placed(Scene.Item)) -> List(Str)
+	empty_words = |want, placed|
+		if want == "" {
+			[]
+		} else {
+			texts = List.map(placed, |p| p.item.text)
+			List.concat(
+				if (List.contains(texts, want)) [] else ["the view has nothing to draw and does not say '${want}'"],
+				List.keep_oks(texts, |t| if (List.any(words(t), measured_looking)) Ok("the view has nothing to draw and shows '${t}'") else Err(Fine)),
+			)
+		}
+
+	# every shape property of one fixture's scene. The lifts tab is a list
+	# whose cells repeat by right (two lifts at one weight, a set done
+	# twice), and the form board writes each line's end value beside the
+	# others at one x, so neither is held to the axis and point rules
+	shape_judge : Scene.Measure -> (Fixture -> List(Str))
+	shape_judge = |face| |f| {
+		placed = scene_of(f.model, face)
+		charted = f.model.view != 9
+		List.join([if (charted) axis_repeats(placed) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
+	}
+
+	failures : (Fixture -> List(Str)), List(Fixture) -> List(Str)
+	failures = |rule, fs| List.join(List.map(fs, |f| List.map(rule(f), |e| "${f.name}: ${e}")))
+}
+
+# every month string the fixtures count back to is a real month, the
+# as-of month last
+expect Shapes.months_back(3) == ["2026-09", "2026-10", "2026-11"] and List.first(Shapes.months_back(23)) == Ok("2025-01")
+
+# the checks catch what they name: a column of one repeated tick, one value
+# twice over a point, NaN and infinity in any spelling, and a percentage on
+# an empty view; plain words that begin with the same letters pass
+expect {
+	at = |t, x, y, size| { box: { x, y, w: 30.0, h: 12.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.data(t, size, Theme.ink) }
+	axis = [at("77W", 10.0, 10.0, 10.0), at("77W", 10.0, 40.0, 10.0), at("77W", 10.0, 70.0, 10.0), at("77W", 10.0, 100.0, 10.0)]
+	fine = [at("70W", 10.0, 10.0, 10.0), at("80W", 10.0, 40.0, 10.0), at("90W", 10.0, 70.0, 10.0), at("100W", 10.0, 100.0, 10.0), at("50.0", 300.0, 10.0, 12.0), at("50.0", 300.0, 25.0, 12.0), at("0.0", 300.0, 40.0, 12.0)]
+	!(List.is_empty(Shapes.axis_repeats(axis)))
+		and List.is_empty(Shapes.axis_repeats(fine))
+		and !(List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, 13.0), at("77W", 50.0, 60.0, 13.0)])))
+		and List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, 13.0), at("77W", 300.0, 60.0, 13.0)]))
+		and List.all(["NaN", "nan", "-inf", "infW", "NaN%", "Infinity"], Shapes.not_a_number)
+		and !(List.any(["info", "Nancy", "inflate", "nano"], Shapes.not_a_number))
+		and Shapes.measured_looking("0%") and Shapes.measured_looking("(100%)") and !(Shapes.measured_looking("10%"))
+}
+
+# the fixtures hold the shapes the gate exists for: a page with one
+# threshold month, a flat page, a page with a six-month break, pages with
+# no trend at all, lifts logged on one day each, and weeks with nothing
+expect {
+	page = |name, fam| List.any(Shapes.career_fixtures, |f| Str.starts_with(f.name, "${name} career ${fam}"))
+	page("no power meter", "Ride power") and page("flat", "Ride power") and page("long break", "Run pace") and page("heart rate only", "Swim none")
+		and List.any(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "no power meter lifts"))
+		and List.any(Shapes.weeks_fixtures(6), |f| Str.starts_with(f.name, "long break zones"))
+}
+
+# the label gate over every shape: no two texts overlap, none leaves its
+# region or covers a shape but its own, and the wording rule holds
+expect Shapes.failures(|f| Gate.judge(Shapes.owned_of(f.model, Gate.measure), Shapes.marks_of(f.model, Gate.measure)), Shapes.fixtures) == []
+
+# the shape properties over every shape, in the brand faces and in the
+# built-in face
+expect Shapes.failures(Shapes.shape_judge(Gate.measure), Shapes.fixtures) == []
+expect Shapes.failures(Shapes.shape_judge(Gate.builtin_measure), List.map(Shapes.fixtures, |f| { ..f, model: { ..f.model, font: Gate.builtin_font } })) == []
