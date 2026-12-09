@@ -607,7 +607,7 @@ Gate :: [].{
 			heat_hint: p,
 			zone_weeks: [],
 			hr_zones: Unread,
-			zone_basis: { hr: 0, power_pace: 0 },
+			zone_basis: Db.no_basis,
 			career_spines: [],
 			career_tests: [],
 			career_sports: [],
@@ -1866,7 +1866,8 @@ Gate :: [].{
 								{ name: "${a.name} ${mode} at ${size_name(sz)}", model: base },
 								{ name: "${a.name} ${mode} on a picked week at ${size_name(sz)}", model: { ..base, week_cursor: "2026-11-09" } },
 								{ name: "${a.name} ${mode} with no history at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [] } },
-								{ name: "${a.name} ${mode} split by power and pace alone at ${size_name(sz)}", model: { ..base, zone_basis: { hr: 0, power_pace: 12 } } },
+								{ name: "${a.name} ${mode} split by power and pace alone at ${size_name(sz)}", model: { ..base, zone_basis: { hr: 0, power_pace: 12, avg_only: 0 } } },
+								{ name: "${a.name} ${mode} with heart-rate averages alone at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [], data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], zone_basis: { hr: 0, power_pace: 0, avg_only: 5 } } },
 								{ name: "${a.name} ${mode} at its edges at ${size_name(sz)}", model: { ..base, zone_weeks: edge_zones(base.zone_weeks), ramp_weeks: edge_ramp(base.ramp_weeks) } },
 								{ name: "${a.name} ${mode} with gains alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, 1) } },
 								{ name: "${a.name} ${mode} with losses alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, -1) } },
@@ -2922,7 +2923,7 @@ expect List.all(
 
 # a split is called heart-rate free only with some split and none of it by
 # heart rate, and a fixture with zones set draws one
-expect Zones.no_hr_split({ hr: 0, power_pace: 3 }) and !(Zones.no_hr_split({ hr: 1, power_pace: 3 })) and !(Zones.no_hr_split({ hr: 0, power_pace: 0 }))
+expect Zones.no_hr_split({ ..Db.no_basis, power_pace: 3 }) and !(Zones.no_hr_split({ ..Db.no_basis, hr: 1, power_pace: 3 })) and !(Zones.no_hr_split(Db.no_basis))
 expect List.any(
 	Gate.weeks_models(6),
 	|e| Zones.no_hr_split(e.model.zone_basis)
@@ -3539,4 +3540,14 @@ expect {
 	}
 	crossed = |m| List.any(Board.scene(m, Gate.measure), |p| p.item.text == Board.zero_text and List.any(Board.series_segs(Board.geom(m)), |s| Labels.crosses(Board.chip_box(p.box), s)))
 	crossed(zigzag) and covered(zigzag) and List.all(Gate.board_models, |f| covered(f.model))
+}
+
+# twelve weeks whose sessions carry an average heart rate and nothing
+# second by second say, once activities are scored, that no split can be
+# made of them, and claim no session with heart rate would fill the chart
+expect {
+	fixtures = List.keep_if(Gate.weeks_models(6), |e| e.model.zone_basis.avg_only > 0 and !(Chrome.first_run(e.model)) and !(Chrome.unscored(e.model)))
+	texts = |e| List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text)
+	!(List.is_empty(fixtures))
+		and List.all(fixtures, |e| List.contains(texts(e), Zones.avg_only_text) and !(List.any(texts(e), |t| Str.contains(t, "with heart rate, power or pace fills it"))))
 }

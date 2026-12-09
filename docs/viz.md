@@ -278,8 +278,13 @@ picture gives the verdict: an easy segment that reaches the line holds
 80/20, one that falls short breaks it. Under each bar, its date, the week's
 hours of polarized time, and for a finished week how many of its sessions
 were easy, `4/6 easy`: a session is easy with under five hard minutes, the
-rule `stride summary`'s hard days use. A week with no polarized time keeps
-an empty stub and reads 0.0 h.
+rule `stride summary`'s hard days use; the count holds only sessions the
+view split, so one it could not split is in neither number. A week with no
+polarized time keeps an empty stub and reads 0.0 h. When no week holds any,
+and sessions in them carry an average heart rate and nothing second by
+second, which no time-in-zone split can be made of, the chart's line says
+so: `these sessions have an average heart rate, not a second-by-second one,
+so no split`.
 
 The key names the three classes and, with heart-rate zones set, the zones
 and beats per minute the global zones bound each by: `easy  Z1-Z2  <= 147

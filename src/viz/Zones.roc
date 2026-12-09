@@ -153,14 +153,23 @@ Zones :: [].{
 
 	# the chart's line while its twelve weeks hold no polarized time: the
 	# first run while no activity exists, the analyze still owed while none
-	# is scored, else the session that fills it, which with no heart-rate
-	# zones set is one with power or pace
+	# is scored; when sessions in them carry an average heart rate and
+	# nothing second by second, that no split can be made of them; else the
+	# session that fills it, which with no heart-rate zones set is one with
+	# power or pace
 	empty_text : Ui.Model -> Str
 	empty_text = |model|
-		match model.hr_zones {
-			NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
-			_ => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - an endurance session with heart rate, power or pace fills it")
+		if model.zone_basis.avg_only > 0 {
+			Chrome.empty_line(model, avg_only_text)
+		} else {
+			match model.hr_zones {
+				NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
+				_ => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - an endurance session with heart rate, power or pace fills it")
+			}
 		}
+
+	avg_only_text : Str
+	avg_only_text = "no easy, moderate or hard time in 12 weeks - these sessions have an average heart rate, not a second-by-second one, so no split"
 
 	# the chart draws once any week holds polarized time
 	charted : Ui.Model -> Bool
