@@ -1,3 +1,4 @@
+import core.Load
 import core.Sports
 
 Schema :: [].{
@@ -704,32 +705,33 @@ Schema :: [].{
 		\\WHERE c.covered * 3 >= c.total
 		\\GROUP BY fm.fam, fm.month
 
-	# One row per family, month and MEASURE: what a career spine draws when its
-	# threshold holds too few months to be a line. `best20_power` is the month's
-	# best 20 minutes of measured power, read off activity_power_ladder, so a
-	# session whose watts Strava estimated has none; `best20_pace` is the
-	# month's best 20-minute speed in m/s, off activity_pace_ladder, for the
-	# pace sports only, since a cycling speed follows the terrain and the wheel
-	# in front; `hours` is the month's moving time in hours, which every
-	# session carries.
-	monthly_measure_drop =
-		\\DROP VIEW IF EXISTS monthly_measure
-	monthly_measure =
-		\\CREATE VIEW monthly_measure AS
-		\\SELECT fm.fam AS fam, fm.month AS month, 'best20_power' AS kind, CAST(MAX(p.watts) AS REAL) AS value
-		\\FROM activity_power_ladder p JOIN activity_family_month fm ON fm.activity_id = p.activity_id
-		\\WHERE p.rung = '20min'
-		\\GROUP BY fm.fam, fm.month
-		\\UNION ALL
-		\\SELECT fm.fam AS fam, fm.month AS month, 'best20_pace' AS kind, CAST(MAX(s.speed) AS REAL) AS value
-		\\FROM activity_pace_ladder s JOIN activity_family_month fm ON fm.activity_id = s.activity_id
-		\\WHERE s.rung = '20min' AND fm.fam IN (${pace_spine_sql})
-		\\GROUP BY fm.fam, fm.month
-		\\UNION ALL
-		\\SELECT fm.fam AS fam, fm.month AS month, 'hours' AS kind, CAST(SUM(COALESCE(a.moving_time, 0)) AS REAL) / 3600.0 AS value
-		\\FROM activities a JOIN activity_family_month fm ON fm.activity_id = a.id
-		\\GROUP BY fm.fam, fm.month
-		\\HAVING SUM(COALESCE(a.moving_time, 0)) > 0
+	# A family's fitness at the close of each month: the engine's CTL step
+	# (core.Load, the same factor daily_load is walked with) run over that
+	# family's sessions alone, whatever scored them. The walk starts from zero
+	# on the family's first session day and steps every calendar day through
+	# the series' today (series_clock), a day without a session stepping with
+	# zero load, exactly as rebuild_daily_load! walks every session. A month's
+	# value is its last day's, and the open month's is today's. The recurrence
+	# is linear, so the families' values on one day sum to daily_load's ctl on
+	# that day.
+	monthly_family_fitness_drop =
+		\\DROP VIEW IF EXISTS monthly_family_fitness
+	monthly_family_fitness =
+		\\CREATE VIEW monthly_family_fitness AS
+		\\WITH RECURSIVE fd AS (
+		\\  SELECT fm.fam AS fam, substr(CAST(a.start_local AS TEXT), 1, 10) AS day, SUM(COALESCE(m.tss, 0)) AS tss
+		\\  FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+		\\  JOIN activity_family_month fm ON fm.activity_id = a.id
+		\\  GROUP BY fm.fam, day),
+		\\walk(fam, day, ctl) AS (
+		\\  SELECT f.fam, f.day, f.tss * ${Load.ctl_alpha.to_str()} FROM fd f
+		\\  WHERE f.day = (SELECT MIN(x.day) FROM fd x WHERE x.fam = f.fam)
+		\\  UNION ALL
+		\\  SELECT w.fam, date(w.day, '+1 day'), w.ctl + (COALESCE(n.tss, 0) - w.ctl) * ${Load.ctl_alpha.to_str()}
+		\\  FROM walk w LEFT JOIN fd n ON n.fam = w.fam AND n.day = date(w.day, '+1 day')
+		\\  WHERE w.day < (SELECT today FROM series_clock))
+		\\SELECT fam, substr(day, 1, 7) AS month, ctl AS fitness FROM walk
+		\\WHERE substr(date(day, '+1 day'), 1, 7) <> substr(day, 1, 7) OR day = (SELECT today FROM series_clock)
 
 	# the FTP the engine scored each month's LAST power-scored Ride-family
 	# activity with: the threshold in force when the month closed. Not season's

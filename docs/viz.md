@@ -360,33 +360,23 @@ ground is monthly load over every sport, with the sport's own share filled
 in its colour, and the strip along the bottom splits every session by sport,
 widest first.
 
-Above the ground, a sport with a threshold draws it month by month: watts
-for a power sport, pace for a pace sport, with the low, the high and the
-latest month marked, and a test's month marked in gold. A threshold that
-has not moved is drawn on a scale padded a fifth of its value around it,
-so no two marks on the axis read alike, and marked once. A threshold needs
-two 20-minute bests within 60 days, so a sport with a threshold in only
-one month draws the best measure it does have instead, and the title says
-which: its best 20 minutes each month on the same signal (measured power,
-never Strava's estimate, or the sport's pace; never a cycling speed) when
-at least two months have one, labelled `best 20 min`, else its moving
-hours each month, labelled `hours per month`. With neither, the month
-draws as a dot with its value and no axis, and the page says the line
-starts at the second. `F` steps through
-every sport the athlete has sessions in. The sports with a threshold come
-first, the most months of it first, and a sport that holds both a power and
-a pace threshold gets one page for each, with a chip per kind beside the
-title. Then come the sports with sessions and no threshold, the most
-sessions first. Their page keeps the cards, the ground and the strip, and
-in place of the line it says there is no trend yet, why, and what would
-draw one: two sessions of 20 minutes or more within two months (without
-stopping for running, walking, swimming and rowing, with a power meter for
-cycling), or a marked test, `stride test <activity_id> 5k` for a run, `css`
-for a swim, `ftp20` for a ride. Any other sport (strength, yoga, a ball
-game, skiing) has no threshold to draw, so its page says so and promises
-nothing, and strength's page points at the lifts tab. The cards and the
-heading name the sport in plain words; a name too long for a card leaves
-the card's caption to the heading.
+Above the ground, the line is the sport's fitness at the close of each
+month: the same 42-day load average as the form board's fitness, computed
+from that sport's sessions alone, whatever scored them (power, pace, heart
+rate or an effort rating), so every sport with a session has a full line,
+on an axis from zero. A month still running reads today's value. Each
+month a threshold was measured is a dot over the line on a scale of its
+own: watts for a power sport, pace for a pace sport, with the low, the
+high and the latest labelled once each, and a test's month marked in gold.
+A threshold that has not moved sits mid-scale and is labelled once. The
+title names the line and the dots, `fitness - cycling, dots threshold
+watts`. `F` steps through every sport the athlete has sessions in. The
+sports with a threshold come first, the most months of it first, and a
+sport that holds both a power and a pace threshold gets one page for each,
+with a chip per kind beside the title. Then come the sports with sessions
+and no threshold, the most sessions first, whose page draws the line with
+no dots. The cards and the heading name the sport in plain words; a name
+too long for a card leaves the card's caption to the heading.
 
 ![The career view](img/career.png)
 
