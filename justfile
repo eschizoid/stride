@@ -89,6 +89,7 @@ test: _roc-pin
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc
+    {{roc}} test src/core/Zone.roc
     # net next: the HTTP package both binaries import. Its pure modules run
     # bare; Client imports http, so its expects run with OpenMeteo, which
     # imports it, below
@@ -130,6 +131,11 @@ command-claims: build
 # it reads source and schemas only, never runs the binary, so it cannot touch a database.
 skill-shapes:
     sh tools/skill-shapes.sh
+
+# src/core/WindowsZones.roc is what tools/windows-zones.sh generates from CLDR's
+# zone files in tools/cldr/. Reads source only — no binary, no database.
+windows-zones:
+    sh tools/windows-zones.sh --check
 
 # Every TEXT column decoded by `Sqlite.str` or `Sqlite.nullable_str` must be projected
 # through CAST(... AS TEXT).

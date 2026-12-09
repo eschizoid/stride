@@ -96,12 +96,23 @@ Strength :: [].{
 		List.concat(a, b)
 	}
 
+	# a lift's first and latest weights; a lift logged on one day has its one
+	# weight and says it is the first day, the reason it has no direction
 	lift_values : [Metric, Imperial], List(Db.LiftPt) -> Str
 	lift_values = |units, pts|
-		match (List.first(pts), List.last(pts)) {
-			(Ok(a), Ok(b)) => "${weight_label(units, a.kg)} to ${weight_label(units, b.kg)}"
-			_ => ""
+		match pts {
+			[] => ""
+			[p] => "${weight_label(units, p.kg)}, first day"
+			_ =>
+				match (List.first(pts), List.last(pts)) {
+					(Ok(a), Ok(b)) => "${weight_label(units, a.kg)} to ${weight_label(units, b.kg)}"
+					_ => ""
+				}
 		}
+
+	# a lift logged on one day: one point, so no line and no direction
+	first_day : Db.Lift -> Bool
+	first_day = |l| List.len(l.points) == 1
 
 	# an F64 ratio drawn in F32 screen space, to four decimals
 	f32 : F64 -> F32
@@ -244,7 +255,10 @@ Strength :: [].{
 	# A lift row's marks: its sparkline from spark_x to spark_right, a small
 	# dot on the last point in the line's own blue, and the direction mark
 	# at arrow_x centred on the row's midline, the height its weights text
-	# is centred on, teal up, red down, grey level.
+	# is centred on, teal up, red down, grey level. A lift logged on one day
+	# is its one point alone, at spark_right on the midline where every
+	# other lift's newest point sits, a data-sized dot so it reads as a
+	# point and not the end of a missing line.
 	lift_shapes : F32, Row -> List(Marks.Shape)
 	lift_shapes = |spark_x, r| {
 		kgs = List.map(r.l.points, |p| p.kg)
@@ -253,7 +267,7 @@ Strength :: [].{
 		px = |i| spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
 		pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
 		dir = direction(r.l.points)
-		List.join([
+		if (n == 0) [] else if (first_day(r.l)) Marks.dot(lone_pt(r.mid), Data, Theme.ctl_c) else List.join([
 			Marks.line(pts, Theme.ctl_c),
 			match List.last(pts) {
 				Ok(p) => Marks.dot(p, End, Theme.ctl_c)
@@ -321,6 +335,16 @@ Strength :: [].{
 	spark_box = |spark_x, mid| {
 		reach = spark_h / 2.0 + Marks.dot_r(End)
 		{ x: spark_x - Theme.line_w, y: mid - reach, w: spark_right + Marks.dot_r(End) - (spark_x - Theme.line_w), h: 2.0 * reach }
+	}
+
+	# a one-day lift's point, and the box its dot covers
+	lone_pt : F32 -> Marks.Pt
+	lone_pt = |mid| { x: spark_right, y: mid }
+
+	lone_box : F32 -> Labels.Rect
+	lone_box = |mid| {
+		r = Marks.dot_r(Data)
+		{ x: spark_right - r, y: mid - r, w: 2.0 * r, h: 2.0 * r }
 	}
 
 	# the direction mark's left edge; the mark is 10 wide and 7 tall
@@ -502,7 +526,7 @@ Strength :: [].{
 		# ── lifts, the headline
 		lifts =
 			if List.is_empty(sv.lifts) {
-				[txt("no lift trained on two days with its weight logged yet", 13.0, 36.0, lift_top, ink_muted)]
+				[txt("no lift logged with its weight yet", 13.0, 36.0, lift_top, ink_muted)]
 			} else {
 				List.concat(
 					List.join(List.map(s.rows, |r| List.append(List.map_with_index(r.lines, |line, i| txt(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), txt(lift_values(units, r.l.points), name_size, values_x, r.mid - name_size / 2.0, ink_muted)))),
@@ -563,7 +587,7 @@ Strength :: [].{
 		ton = ton_span(model.win.h, sl.weeks_top)
 		if (bare(model)) Chrome.marks(model) else List.join([
 			Chrome.marks(model),
-			List.join(List.map(s.rows, |r| [{ key: "the ${r.l.exercise} sparkline", box: spark_box(s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(r.mid) }])),
+			List.join(List.map(s.rows, |r| if (first_day(r.l)) [{ key: "the ${r.l.exercise} point", box: lone_box(r.mid) }] else [{ key: "the ${r.l.exercise} sparkline", box: spark_box(s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(r.mid) }])),
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
 			if (List.is_empty(model.strength.weeks)) [] else [{ key: "the weeks chart", box: { x: rx, y: bars_top(sl.weeks_top), w: rw, h: bars_h + 1.0 } }],
@@ -770,4 +794,15 @@ expect {
 		and Strength.name_w(m, long) == Strength.name_cap
 		and Strength.name_lines(m, "Back Squat", 60.0) == ["Back Squat"]
 		and Strength.name_lines(m, "Single Arm Half Kneeling Landmine Press With Rotation", Strength.name_cap) == ["Single Arm Half Kneeling Landmine", "Press With Rotation"]
+}
+
+# a lift logged on one day draws its one point alone: a data dot at
+# spark_right on the row's midline, no line and no direction mark, and its
+# values name its weight and that it is the first day
+expect {
+	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }] }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
+	Strength.lift_shapes(200.0, one) == Marks.dot({ x: Strength.spark_right, y: 100.0 }, Data, Theme.ctl_c)
+		and Strength.lift_values(Imperial, one.l.points) == "30 lb, first day"
+		and Strength.lift_values(Metric, one.l.points) == "13.6 kg, first day"
+		and Strength.first_day(one.l)
 }

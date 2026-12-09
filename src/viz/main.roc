@@ -30,6 +30,7 @@ import rr.Window
 import core.Bus
 import core.Series
 import core.Units
+import core.Zone
 import net.Client
 import http.Response
 import Board
@@ -72,7 +73,7 @@ program = { init!, update!, render! }
 # run time, and a declaration is decided from the text of the path. So the
 # launcher resolves it and passes it as the first argument, and the config is
 # built from argv. Launched without one, the window still opens — it declares
-# nothing beyond the launch directory, the two programs and the tile origin,
+# nothing beyond the launch directory, the three programs and the tile origin,
 # and says on its face that it has no database.
 #
 # The launch-directory grant is read-only: for `just viz` that is the checkout
@@ -80,11 +81,16 @@ program = { init!, update!, render! }
 # change to the home directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
-# reports the working directory a capture's path is reported under. Captures
-# need no grant: the platform writes them beneath the configured output
-# directory, `capture_dir`, relative to the working directory. The one network
-# origin is OpenFreeMap's, which serves the street map's TileJSON and its
-# tiles (Tiles); a redirect to any other origin is refused.
+# reports the working directory a capture's path is reported under.
+# `powershell` asks Windows for that offset where the tz database is absent
+# (core.Zone). roc-ray names no operating system to grant by, so both
+# programs are declared on every system, and the window runs `powershell`
+# only when the `sh` script yields no offset for a name CLDR maps to a
+# Windows zone. Captures need no grant: the platform writes them beneath the
+# configured output directory, `capture_dir`, relative to the working
+# directory. The one network origin is OpenFreeMap's, which serves the street
+# map's TileJSON and its tiles (Tiles); a redirect to any other origin is
+# refused.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
@@ -108,6 +114,7 @@ config_for_args = |args| {
 		WorkingDirectory(ReadOnly),
 		Command("stride"),
 		Command("sh"),
+		Command("powershell"),
 		HttpOrigin("https://tiles.openfreemap.org"),
 	]
 	{
@@ -131,19 +138,19 @@ config_for_args = |args| {
 }
 
 # the launcher's two arguments land where the loaders read them, and the
-# config grants exactly the five facilities the window uses: the athlete's
-# directory read-write, the launch directory read-only, the two programs and
-# the tile origin, whose URL is the one Tiles fetches from; launched with no
-# directory it grants four
+# config grants exactly the six facilities the window uses: the athlete's
+# directory read-write, the launch directory read-only, the three programs,
+# the Windows one by the very name core.Zone runs, and the tile origin, whose
+# URL is the one Tiles fetches from; launched with no directory it grants five
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
 	stride_dir_of(args) == "/h/.stride" and launch_dir_of(args) == "/h"
 		and stride_dir_of(["stride-viz"]) == "" and launch_dir_of(["stride-viz", "/h/.stride"]) == ""
-		and List.contains(p, Command("stride")) and List.contains(p, Command("sh"))
+		and List.contains(p, Command("stride")) and List.contains(p, Command("sh")) and List.contains(p, Command(Zone.powershell))
 		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
-		and List.len(p) == 5 and List.len(config_for_args(["stride-viz"]).permissions) == 4
+		and List.len(p) == 6 and List.len(config_for_args(["stride-viz"]).permissions) == 5
 }
 
 # the path a capture reports is the working directory joined to the very

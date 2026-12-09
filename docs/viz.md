@@ -333,10 +333,13 @@ view 7 opens it.
 ## The strength view
 
 Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
-trained on at least two days with a weight logged, most-trained first, each
+logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart),
+most recently trained first, so the latest session's lifts lead, then most-trained, then by name, each
 with a sparkline of the heaviest weight it moved per day, the first and
 latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
-of more than 2% either way). Beside the lifts: the latest strength session's
+of more than 2% either way). A lift logged on one day has no line and no
+direction yet: its row is its one weight, a dot where the other lifts'
+newest points sit, and `first day` after the weight. Beside the lifts: the latest strength session's
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted; and monthly tonnage as a small chart under
@@ -1300,12 +1303,19 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), and two programs: `stride` for the CP fit and `sh`, which
-  asks `date` for the zone offset under the configured timezone and `pwd` for
-  the working directory. Captures need no declaration: the platform writes them
-  beneath `captures/`, relative to the working directory, and a capture's
-  status row names the file by that directory's absolute path. Nothing else:
-  no environment, no network, no other program.
+  before they exec), three programs and one network origin. The programs are
+  `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
+  the configured timezone and `pwd` for the working directory; and
+  `powershell`, which asks Windows for that offset where there is no tz
+  database to ask, after the zone's IANA name is mapped to its Windows id
+  through CLDR's table (`core.Zone`). roc-ray names no operating system to
+  grant by, so all three are declared everywhere; the window runs
+  `powershell` only when the `sh` script yields no offset for a name that
+  table maps. The origin is OpenFreeMap's, for the map tab's street-map
+  tiles. Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row
+  names the file by that directory's absolute path. Nothing else: no
+  environment, no other origin, no other program.
   Launched with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
@@ -1429,10 +1439,11 @@ prints the whole row a watt low; rounded, every value matches
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
 is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
-window declares that program by name (`sh` is the one other, for the zone offset
-`date` reports under the configured timezone) — and extracts each field
-independently, so key ORDER cannot silently break the parse, and a missing
-field reads as an unusable fit, which makes a test due.
+window declares that program by name, beside the two it runs for the zone offset
+under the configured timezone (`sh` for `date`, and `powershell` where Windows
+has no tz database) — and extracts each field independently, so key ORDER cannot
+silently break the parse, and a missing field reads as an unusable fit, which
+makes a test due.
 
 ## Session trace view (TAB)
 
