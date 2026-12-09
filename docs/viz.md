@@ -1062,6 +1062,20 @@ sport no family holds. The fixtures per view:
   carrying a session note, in the brand faces and in the built-in face;
 - the boot splash at every dot count, slow and not, and the XP rail's sheet.
 
+**The shapes gate** (`src/viz/Shapes.roc`, run by `just viz-test` beside
+the gate above) lays out the form board, the career view, the lifts tab and
+the weeks tab's two modes over one fake athlete per data shape: a new
+athlete, a cyclist with no power meter and one month of indoor power, a
+phone-only runner, heart rate alone, lifting alone, a rower, a flat history,
+a six-month break, one sport only and a long history of every sport. Beside
+the label gate, no axis may repeat a tick label, no value may be written
+twice over one point, no number may print as NaN or infinity, and a view
+with nothing to draw must say so in its own words with no measured-looking
+0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases
+and `tools/viz-shapes.sh` captures the real window over each through the
+bus (`just viz-shapes` on macOS; CI's linux viz job under Xvfb, uploading
+the PNGs as its `viz-shapes` artifact).
+
 For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
 covers a shape other than the one it is written inside. Each view lists the

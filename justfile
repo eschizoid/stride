@@ -579,6 +579,25 @@ viz-bus: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$out/stride-viz" --opt=dev
     sh tools/viz-bus.sh ./stride "$out/stride-viz"
 
+# Every view of the real window over one fake athlete per data shape
+# (tools/fake-athletes.sh builds them, tools/viz-shapes.sh captures them
+# through the bus), PNGs under captures/shapes/<shape>/. macOS: the window
+# runs from a bundle built into a temporary folder, never ~/Applications,
+# and F reaches it through System Events, which needs the terminal to hold
+# the Accessibility permission. CI's linux viz job runs the same two tools
+# on its package under a virtual display. Pass shapes to narrow the run.
+# capture every view against every fake athlete (macOS)
+viz-shapes *shapes: _roc-viz-pin build
+    #!/usr/bin/env sh
+    set -eu
+    [ "$(uname)" = Darwin ] || { echo "viz-shapes: this recipe builds a macOS bundle; on linux run tools/viz-shapes.sh on a package (see build.yml's viz-link-linux)" >&2; exit 2; }
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    VIZ_APP_DIR="$work/app" STRIDE_CLI="$PWD/stride" ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh >/dev/null
+    sh tools/fake-athletes.sh ./stride "$work/homes" {{shapes}}
+    rm -rf captures/shapes
+    bash tools/viz-shapes.sh "$work/app/Stride.app/Contents/MacOS/launcher" "$work/homes" captures/shapes "" {{shapes}}
+
 # ADR 0016: every engine import points down the layer table; viz stays behind the DB
 layer-check:
     bash tools/layer-check.sh

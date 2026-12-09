@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Starts the real window against every fake athlete tools/fake-athletes.sh
+# built and captures the views named, through the window's own bus: for
+# each view a directive (view, capture 'png') must close `applied` with a
+# `result` naming a PNG written after it, which is copied to
+# <out>/<shape>/<file>. The career view is captured once per page: the
+# pages F cycles are every family with a trend, then every family with
+# sessions and none (Career.cycle_fams), counted here from the same views
+# the window reads, and the window's focus row must name each page's family
+# before its capture. A directive that closes any other way, a capture with
+# no file, a page the focus never names, or a window that ends fails the
+# run, naming the shape and the view, and prints the window's output.
+#
+# The window is started by a launcher with HOME set to the shape's home: the
+# macOS bundle's Contents/MacOS/launcher, or the linux package's stride-app,
+# either of which changes to that home, so captures land in its captures/
+# folder. F reaches the window through `xdotool` under X (CI's linux viz job
+# runs this under xvfb-run) and through System Events on macOS, which needs
+# the terminal to hold the Accessibility permission. Every home records a
+# sync as of its build and holds no Strava token, so no window syncs.
+#
+# usage: bash tools/viz-shapes.sh <launcher> <homes dir> <out dir> [views] [shape ...]
+#   views: a comma-separated list of view ids, default every view the
+#   window publishes (0 to 12); the career view is 8.
+set -euo pipefail
+
+[ $# -ge 3 ] || { echo "usage: bash tools/viz-shapes.sh <launcher> <homes dir> <out dir> [views] [shape ...]" >&2; exit 2; }
+command -v sqlite3 >/dev/null 2>&1 || { echo "viz-shapes: needs sqlite3" >&2; exit 2; }
+launcher="$1"
+homes="$(cd "$2" && pwd -P)"
+mkdir -p "$3"
+out="$(cd "$3" && pwd -P)"
+views="${4:-0,1,2,3,4,5,6,7,8,9,10,11,12}"
+shift 3
+[ $# -gt 0 ] && shift
+[ -x "$launcher" ] || { echo "viz-shapes: $launcher is not an executable" >&2; exit 2; }
+shapes="${*:-$(cd "$homes" && for d in */; do [ -f "$d.stride/db.sqlite" ] && printf '%s ' "${d%/}"; done)}"
+[ -n "$shapes" ] || { echo "viz-shapes: no fake athlete under $homes (build them with tools/fake-athletes.sh)" >&2; exit 2; }
+case "$(uname)" in
+  Darwin) command -v osascript >/dev/null 2>&1 || { echo "viz-shapes: needs osascript to press F" >&2; exit 2; } ;;
+  *) [ -n "${DISPLAY:-}" ] || { echo "viz-shapes: needs a display; run it under xvfb-run" >&2; exit 2; }
+     command -v xdotool >/dev/null 2>&1 || { echo "viz-shapes: needs xdotool to press F" >&2; exit 2; } ;;
+esac
+
+limit="${STRIDE_SHAPES_TIMEOUT:-120}"
+pid=""
+shape=""
+db=""
+log=""
+stop_window() {
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  pid=""
+}
+trap stop_window EXIT INT TERM
+
+q() { sqlite3 -cmd '.timeout 5000' "$db" "$1"; }
+
+fail() {
+  echo "viz-shapes: FAIL $shape: $1" >&2
+  echo "viz-shapes: the window's output:" >&2
+  tail -n 40 "$log" >&2 2>/dev/null || true
+  exit 1
+}
+
+# waits, while the window runs and at most $limit seconds, for a query to
+# print something, and leaves it in $answer
+await() {
+  local waited=0
+  while [ "$waited" -lt "$limit" ]; do
+    answer="$(q "$2" 2>/dev/null || true)"
+    [ -n "$answer" ] && return 0
+    kill -0 "$pid" 2>/dev/null || fail "the window ended while waiting for $1"
+    sleep 1; waited=$((waited + 1))
+  done
+  fail "no answer within ${limit}s for $1"
+}
+
+# presses F in the window
+press_f() {
+  case "$(uname)" in
+    Darwin)
+      osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" \
+        -e 'delay 0.3' -e 'tell application "System Events" to keystroke "f"' >/dev/null ||
+        fail "System Events could not press F (the terminal needs the Accessibility permission)" ;;
+    *)
+      local w
+      w="$(xdotool search --onlyvisible --name '^Stride$' 2>/dev/null | head -n 1 || true)"
+      [ -n "$w" ] || fail "no window named Stride to press F in"
+      xdotool windowfocus --sync "$w" key f ;;
+  esac
+}
+
+# writes a directive and waits for it to close applied, with no error
+direct() {
+  local what="$1" fields="$2" values="$3" id status err
+  id="$(q "INSERT INTO viz_directives ($fields) VALUES ($values); SELECT last_insert_rowid();")"
+  await "$what to close" "SELECT status || '|' || COALESCE(result, '') || '|' || COALESCE(error, '') FROM viz_directives WHERE id = $id AND status <> 'pending'"
+  IFS='|' read -r status result err <<<"$answer"
+  [ "$status" = applied ] && [ -z "$err" ] || fail "$what: the directive closed $status: ${err:-no error given}"
+}
+
+# captures the view a directive lands on and copies the PNG to <out
+# dir>/<shape>/<name>, the window's own file name when `name` is empty
+capture() {
+  local what="$1" view="$2" name="$3" mark
+  mark="$(mktemp)"
+  # a second between the mark and the directive, so a file system that
+  # compares whole seconds still orders the capture after it
+  sleep 1
+  direct "$what" "view, capture" "$view, 'png'"
+  [ -s "$result" ] || fail "$what: no file at '$result', the file the directive names"
+  [ "$result" -nt "$mark" ] || fail "$what: $result was not written after the directive"
+  rm -f "$mark"
+  command cp -f "$result" "$out/$shape/${name:-$(printf '%02d' "$view")-$(basename "$result")}"
+  echo "viz-shapes: $shape: ${name:-$(printf '%02d' "$view")-$(basename "$result")}"
+}
+
+# the career view's pages as Career.cycle_fams orders them: each family and
+# kind with a trend, the most months first, then each family with sessions
+# and no trend, the most sessions first
+career_pages() {
+  q "SELECT fam || '|' || kind FROM (
+       SELECT fam, kind, COUNT(*) AS n, 0 AS part FROM monthly_threshold WHERE kind <> 'tonnage' GROUP BY fam, kind
+       UNION ALL
+       SELECT COALESCE(sport_family, sport_type), 'none', COUNT(*), 1 FROM activities
+       WHERE COALESCE(sport_family, sport_type) NOT IN (SELECT fam FROM monthly_threshold WHERE kind <> 'tonnage')
+       GROUP BY COALESCE(sport_family, sport_type))
+     ORDER BY part, n DESC, fam"
+}
+
+for shape in $shapes; do
+  home="$homes/$shape"
+  db="$home/.stride/db.sqlite"
+  [ -f "$db" ] || { echo "viz-shapes: no database at $db" >&2; exit 2; }
+  mkdir -p "$out/$shape"
+  log="$out/$shape/window.log"
+  # the window recreates its bus tables on its first poll
+  q "DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_directives;"
+  rm -rf "$home/captures"
+  HOME="$home" "$launcher" > "$log" 2>&1 &
+  pid=$!
+  await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
+  await "its boot load to land" "SELECT 1 FROM viz_focus WHERE COALESCE(curve_family, '') <> ''"
+  # a pointer resting over the window opens the day card or a week's line
+  # in every capture: under X it goes to the screen's far corner, past the
+  # window; on macOS it stays where the athlete left it
+  [ "$(uname)" = Darwin ] || xdotool mousemove 4000 4000 >/dev/null 2>&1 || true
+  IFS=',' read -r -a want <<<"$views"
+  for v in "${want[@]}"; do
+    if [ "$v" = 8 ]; then
+      # land on the view first, so F reaches the career view
+      direct "a move to the career view" "view" "8"
+      i=0
+      while IFS='|' read -r fam kind; do
+        [ -n "$fam" ] || continue
+        if [ "$i" -gt 0 ]; then
+          press_f
+          # two pages can share a family, so the focus row alone cannot
+          # tell a press that has not landed from one that has
+          sleep 1
+        fi
+        await "the career view's page $i to name $fam" "SELECT 1 FROM viz_focus WHERE view = 8 AND family = '$fam'"
+        capture "the career view's $fam $kind page" 8 "08-career-$i-$fam-$kind.png"
+        i=$((i + 1))
+      done <<<"$(career_pages)"
+      [ "$i" -gt 0 ] || capture "the career view" 8 ""
+    else
+      capture "view $v" "$v" ""
+    fi
+  done
+  stop_window
+done
+echo "viz-shapes: every view of every shape captured under $out"
