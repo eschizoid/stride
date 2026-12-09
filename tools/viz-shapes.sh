@@ -140,18 +140,21 @@ for shape in $shapes; do
   # the window recreates its bus tables on its first poll
   q "DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_directives;"
   rm -rf "$home/captures"
-  # a pointer resting over the window opens the day card or a week's line
-  # in every capture, and the window keeps the last position it saw: under
-  # X the pointer goes to the screen's far corner, past the window, before
-  # the window starts; on macOS it stays where the athlete left it
-  if [ "$(uname)" != Darwin ]; then
-    read -r sw sh <<<"$(xdotool getdisplaygeometry)"
-    xdotool mousemove $((sw - 1)) $((sh - 1))
-  fi
   HOME="$home" "$launcher" > "$log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
   await "its boot load to land" "SELECT 1 FROM viz_focus WHERE COALESCE(curve_family, '') <> ''"
+  # the window reads the pointer as resting on its centre until a motion
+  # event says otherwise, which opens the form board's day card and the
+  # weeks tab's week line in every capture: under X the pointer moves onto
+  # the window's top left corner, above every plot, where it opens nothing;
+  # on macOS the captures keep the card
+  if [ "$(uname)" != Darwin ]; then
+    w="$(xdotool search --onlyvisible --name '^Stride$' 2>/dev/null | head -n 1 || true)"
+    [ -n "$w" ] || fail "no window named Stride to move the pointer onto"
+    xdotool mousemove --window "$w" 200 200
+    xdotool mousemove --window "$w" 4 4
+  fi
   IFS=',' read -r -a want <<<"$views"
   for v in "${want[@]}"; do
     if [ "$v" = 8 ]; then
