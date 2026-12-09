@@ -79,12 +79,16 @@ Strength :: [].{
 
 	# the captions under the tonnage chart: the last complete month and the
 	# month in progress, each with its coverage, one per fixed text row, so no
-	# value label can land on another and each fits the narrow column
+	# value label can land on another and each fits the narrow column. A
+	# month with no sets logged has no tonnage, and says so rather than a 0
 	tonnage_caption : [Metric, Imperial], List(Db.TonMonth) -> List(Str)
 	tonnage_caption = |units, ms| {
 		done = List.keep_if(ms, |m| !(m.partial))
 		cur = List.keep_if(ms, |m| m.partial)
-		part = |m, tail| "${month_name(m.month)} ${ton_label(units, m.kg)}${tail}, ${I64.to_str(m.covered)}/${I64.to_str(m.total)} logged"
+		part = |m, tail| {
+			amount = if (m.covered > 0) ton_label(units, m.kg) else "no tonnage"
+			"${month_name(m.month)} ${amount}${tail}, ${I64.to_str(m.covered)}/${I64.to_str(m.total)} logged"
+		}
 		a = match List.last(done) {
 			Ok(m) => [part(m, "")]
 			Err(_) => []
@@ -144,26 +148,40 @@ Strength :: [].{
 	strength_c : Color.Rgba
 	strength_c = Theme.strength_c
 
-	# The tonnage joins, as runs of one kind each: a join between two
-	# measured months is Solid, one into the month in progress is Running,
-	# any other is Thin. A run shares its end point with the next.
-	Join : [Solid, Running, Thin]
+	# a month the tonnage chart plots: a finished month with sets logged. A
+	# month with none has no tonnage to show, so it is a gap and never a
+	# zero, and the month in progress is a part of a month, which reads as a
+	# fall beside whole ones; the caption row carries it "so far"
+	plotted : Db.TonMonth -> Bool
+	plotted = |m| !(m.partial) and m.covered > 0
+
+	# The tonnage joins, as runs of one kind each, between two plotted months
+	# side by side: Solid when both are measured, Thin otherwise. A month
+	# that is not plotted breaks the line, and a run shares its end point
+	# with the next when the two meet at a plotted month.
+	Join : [Solid, Thin]
 
 	join_runs : List(Db.TonMonth), (U64, F64 -> Labels.Pt) -> List({ kind : Join, pts : List(Labels.Pt) })
 	join_runs = |ms, at|
-		List.fold(
-			List.map_with_index(List.drop_first(ms, 1), |m, i| { m, i }),
-			[],
-			|runs, e| {
-				prev = (List.get(ms, e.i)) ?? e.m
-				kind = if (e.m.partial) Running else if (measured(prev) and measured(e.m)) Solid else Thin
-				b = at(e.i + 1, e.m.kg)
-				match List.last(runs) {
-					Ok(r) => if (r.kind == kind) List.append(List.drop_last(runs, 1), { kind, pts: List.append(r.pts, b) }) else List.append(runs, { kind, pts: [at(e.i, prev.kg), b] })
-					Err(_) => [{ kind, pts: [at(e.i, prev.kg), b] }]
-				}
-			},
-		)
+		(
+			List.fold(
+				List.map_with_index(List.drop_first(ms, 1), |m, i| { m, i }),
+				{ runs: [], open: Bool.False },
+				|acc, e| {
+					prev = (List.get(ms, e.i)) ?? e.m
+					if plotted(prev) and plotted(e.m) {
+						kind = if (measured(prev) and measured(e.m)) Solid else Thin
+						b = at(e.i + 1, e.m.kg)
+						match List.last(acc.runs) {
+							Ok(r) if acc.open and r.kind == kind => { runs: List.append(List.drop_last(acc.runs, 1), { kind, pts: List.append(r.pts, b) }), open: Bool.True }
+							_ => { runs: List.append(acc.runs, { kind, pts: [at(e.i, prev.kg), b] }), open: Bool.True }
+						}
+					} else {
+						{ runs: acc.runs, open: Bool.False }
+					}
+				},
+			)
+		).runs
 
 	title_text : Str
 	title_text = "lifts - the heaviest weight each lift moved, newest on the right"
@@ -588,9 +606,9 @@ Strength :: [].{
 
 	# the marks under the text: each shown lift's sparkline, its newest
 	# point and its direction; the weeks as stacks, sessions with sets at
-	# the base, the running week faded; and the tonnage, measured months
-	# joined by a line, a thin month a hollow point, the month in progress
-	# joined dashed
+	# the base, the running week faded; and the tonnage of each plotted
+	# month, measured months a dot joined by a line, a thin month a hollow
+	# point joined dashed, a month that is not plotted a gap
 	shapes : Ui.Model, Shown -> List(Marks.Shape)
 	shapes = |model, s| {
 		win_w = model.win.w
@@ -629,7 +647,7 @@ Strength :: [].{
 		ton = ton_span(model.win.h, sl.weeks_top)
 		tonnage =
 			if n_m > 0 and ton.drawn and !(bare(model)) {
-				hi = List.fold(ms, 1.0, |a, m| F64.max(a, m.kg))
+				hi = List.fold(List.keep_if(ms, plotted), 1.0, |a, m| F64.max(a, m.kg))
 				at = |i, kg| { x: rx + (if (n_m <= 1) (rw / 2.0) else U64.to_f32(i) * rw / U64.to_f32(n_m - 1)), y: ton.bottom - f32(kg / hi) * (ton.bottom - ton.top) }
 				joins = List.join(
 					List.map(
@@ -637,18 +655,22 @@ Strength :: [].{
 						|run|
 							match run.kind {
 								Solid => Marks.line(run.pts, Color.with_alpha(strength_c, Theme.a_mark))
-								Running => Marks.dashed(run.pts, Color.with_alpha(Theme.ink_muted, Theme.a_dim))
 								Thin => Marks.dashed(run.pts, Color.with_alpha(Theme.ink_faint, Theme.a_dim))
 							},
 					),
 				)
-				points = List.join(List.map_with_index(ms, |m, i| if (m.partial or !(measured(m))) Marks.hollow(at(i, m.kg), Color.with_alpha(Theme.ink_faint, Theme.a_mark)) else Marks.dot(at(i, m.kg), Data, strength_c)))
+				points = List.join(List.map(ton_points(ms, at), |p| if (p.measured) Marks.dot(p.at, Data, strength_c) else Marks.hollow(p.at, Color.with_alpha(Theme.ink_faint, Theme.a_mark))))
 				List.concat(joins, points)
 			} else {
 				[]
 			}
 		List.join([lifts, weeks, tonnage])
 	}
+
+	# the tonnage chart's points: one per plotted month, in its month's slot,
+	# and whether the month is measured (a dot) or thin (a hollow point)
+	ton_points : List(Db.TonMonth), (U64, F64 -> Labels.Pt) -> List({ at : Labels.Pt, measured : Bool })
+	ton_points = |ms, at| List.keep_oks(List.map_with_index(ms, |m, i| if (plotted(m)) Ok({ at: at(i, m.kg), measured: measured(m) }) else Err(Unplotted)), |r| r)
 }
 
 expect Strength.direction([{ day: "a", kg: 22.68 }, { day: "b", kg: 27.22 }]) == Up
@@ -770,4 +792,18 @@ expect {
 		and Strength.name_w(m, long) == Strength.name_cap
 		and Strength.name_lines(m, "Back Squat", 60.0) == ["Back Squat"]
 		and Strength.name_lines(m, "Single Arm Half Kneeling Landmine Press With Rotation", Strength.name_cap) == ["Single Arm Half Kneeling Landmine", "Press With Rotation"]
+}
+
+# the tonnage chart plots a finished month with sets logged: a month with
+# none is a gap, never a point at zero, and breaks the line; the month in
+# progress is left to the caption row, which reads it so far
+expect {
+	m = |mo, kg, cv, pt| { month: mo, kg, covered: cv, total: 4, partial: pt }
+	ms = [m("2026-08", 9000.0, 4, Bool.False), m("2026-09", 0.0, 0, Bool.False), m("2026-10", 8000.0, 1, Bool.False), m("2026-11", 9500.0, 2, Bool.False), m("2026-12", 1200.0, 1, Bool.True)]
+	at : U64, F64 -> Labels.Pt
+	at = |i, kg| { x: U64.to_f32(i), y: Strength.f32(kg) }
+	Strength.ton_points(ms, at) == [{ at: at(0, 9000.0), measured: Bool.True }, { at: at(2, 8000.0), measured: Bool.False }, { at: at(3, 9500.0), measured: Bool.True }]
+		and Strength.join_runs(ms, at) == [{ kind: Thin, pts: [at(2, 8000.0), at(3, 9500.0)] }]
+		and Strength.tonnage_caption(Metric, ms) == ["nov 9.5 t, 2/4 logged", "dec 1.2 t so far, 1/4 logged"]
+		and Strength.tonnage_caption(Metric, List.take_first(ms, 2)) == ["sep no tonnage, 0/4 logged"]
 }
