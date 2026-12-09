@@ -22,15 +22,17 @@ Zones :: [].{
 	# 80%: an easy segment that reaches it holds the 80/20 split. The key
 	# names each class's zones and the beats per minute the global zones
 	# bound it by, and the row under it says which zones classified the split:
-	# HR zones for every sport, naming the sports whose own zones differ, or,
-	# with none set, that the split comes from power and pace alone. Under
-	# each bar its date, its hours of polarized time and, for a finished
-	# week, how many of its sessions were easy; a week with none keeps an
-	# empty stub. The card reads the newest week with polarized time as easy
-	# against everything else, 81/19, in the verdict's color. The current
-	# week, until the series covers all seven of its days, is judged by
-	# neither: its bar is faded, "so far" sits over it, and the card reads it
-	# muted.
+	# HR zones for every sport, naming the sports whose own zones differ; with
+	# zones set and no session in the twelve weeks split by heart rate, that
+	# there was no heart rate and the split is power and pace, the key naming
+	# the classes alone; or, with none set, that the split comes from power
+	# and pace alone. Under each bar its date, its hours of polarized time
+	# and, for a finished week, how many of its sessions were easy; a week
+	# with none keeps an empty stub. The card reads the newest week with
+	# polarized time as easy against everything else, 81/19, in the verdict's
+	# color. The current week, until the series covers all seven of its days,
+	# is judged by neither: its bar is faded, "so far" sits over it, and the
+	# card reads it muted.
 
 	pad : F32
 	pad = 36.0
@@ -77,6 +79,28 @@ Zones :: [].{
 			Set(z) => if (List.is_empty(z.overrides)) "HR zones for every sport" else "HR zones for every sport, ${Str.join_with(z.overrides, ", ")} zones differ"
 			NotSet => "no heart-rate zones set - easy/moderate/hard from power and pace"
 			Unread => ""
+		}
+
+	# whether the twelve weeks hold a split and none of it came from heart
+	# rate: every session in them was split by power or pace, so the key
+	# names no beats and the note says where the split came from
+	no_hr_split : Db.ZoneBasis -> Bool
+	no_hr_split = |b| b.hr == 0 and b.power_pace > 0
+
+	no_hr_text : Str
+	no_hr_text = "no heart rate in these 12 weeks - easy/moderate/hard from power and pace"
+
+	# the zones the key reads and the note the row under it carries, for the
+	# weeks on screen: a split with no heart rate in it keys the classes
+	# alone, as with no zones set
+	shown_zones : Ui.Model -> Db.HrZones
+	shown_zones = |model| if (no_hr_split(model.zone_basis)) NotSet else model.hr_zones
+
+	shown_note : Ui.Model -> Str
+	shown_note = |model|
+		match model.hr_zones {
+			Set(_) if no_hr_split(model.zone_basis) => no_hr_text
+			hz => source_note(hz)
 		}
 
 	# a ceiling as the last whole beat inside its zone: a reading at a
@@ -270,9 +294,9 @@ Zones :: [].{
 						fix(Scene.data("0", 10.0, ink_faint), axis, bot - 10.0, Right, panel),
 					],
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(source_note(model.hr_zones))) [] else [fix(Scene.data(source_note(model.hr_zones), 10.0, ink_faint), pad, note_y, Left, panel)],
+					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, note_y, Left, panel)],
 					Weeks.focus_texts(model, measure),
-					List.map(key_row(model.hr_zones, measure), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
+					List.map(key_row(shown_zones(model), measure), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
 					per_bar,
 				])
 			}
@@ -294,7 +318,7 @@ Zones :: [].{
 				Chrome.marks(model),
 				Weeks.chip_marks,
 				[{ key: "the verdict card", box: Weeks.card_box(model.win.w) }, { key: "the 80/20 line", box: line_box(model.win) }],
-				List.map(key_row(model.hr_zones, measure), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(key_row(shown_zones(model), measure), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.map(bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
@@ -325,7 +349,7 @@ Zones :: [].{
 			List.join([
 				Marks.card(Weeks.card_box(win_w)),
 				Marks.baseline(Weeks.plot_left, win_w - pad, Weeks.bars_bot(model.win.h)),
-				List.join(List.map(key_row(model.hr_zones, measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
+				List.join(List.map(key_row(shown_zones(model), measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
 				List.join(List.map(bs, |b| if (split_s(b.w) > 0) stacked(b) else Marks.stub(b.box))),
 				Marks.ref(line_y(model.win.h), Weeks.plot_left, win_w - pad, List.keep_oks(bs, |b| if (split_s(b.w) > 0) Ok({ x0: b.box.x, x1: b.box.x + b.box.w }) else Err(NoSplit))),
 			])

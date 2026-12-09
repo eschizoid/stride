@@ -245,6 +245,7 @@ Ui :: [].{
 		heat_hint : Text.Prepared,
 		zone_weeks : List(Db.ZoneWeek),
 		hr_zones : Db.HrZones,
+		zone_basis : Db.ZoneBasis,
 		career_spines : List(Db.CareerSpine),
 		# months a marked test sets a family's spine from (Db.load_test_months!)
 		career_tests : List({ fam : Str, month : Str, kind : Str, signal : Str }),

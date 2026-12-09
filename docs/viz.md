@@ -286,7 +286,10 @@ and beats per minute the global zones bound each by: `easy  Z1-Z2  <= 147
 bpm`, `moderate  Z3  148-158`, `hard  Z4-Z5  >= 159`. The row under it says
 which zones classified the split, `HR zones for every sport`, naming the
 sports whose own `hr_z<n>_max_<sport>` keys make their zones differ (`ride
-zones differ`). With no zones set it says `no heart-rate zones set -
+zones differ`). With zones set and no session in the twelve weeks split by
+heart rate, every bar is power and pace: the row says `no heart rate in
+these 12 weeks - easy/moderate/hard from power and pace` and the key names
+the classes alone. With no zones set it says `no heart-rate zones set -
 easy/moderate/hard from power and pace`, the key names the classes alone,
 and the bars hold only sessions with power or pace; the `hr_zone_config`
 view is the one place that decides whether zones are set.

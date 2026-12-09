@@ -607,6 +607,7 @@ Gate :: [].{
 			heat_hint: p,
 			zone_weeks: [],
 			hr_zones: Unread,
+			zone_basis: { hr: 0, power_pace: 0 },
 			career_spines: [],
 			career_tests: [],
 			career_sports: [],
@@ -1864,6 +1865,7 @@ Gate :: [].{
 								{ name: "${a.name} ${mode} at ${size_name(sz)}", model: base },
 								{ name: "${a.name} ${mode} on a picked week at ${size_name(sz)}", model: { ..base, week_cursor: "2026-11-09" } },
 								{ name: "${a.name} ${mode} with no history at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [] } },
+								{ name: "${a.name} ${mode} split by power and pace alone at ${size_name(sz)}", model: { ..base, zone_basis: { hr: 0, power_pace: 12 } } },
 								{ name: "${a.name} ${mode} at its edges at ${size_name(sz)}", model: { ..base, zone_weeks: edge_zones(base.zone_weeks), ramp_weeks: edge_ramp(base.ramp_weeks) } },
 								{ name: "${a.name} ${mode} with gains alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, 1) } },
 								{ name: "${a.name} ${mode} with losses alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, -1) } },
@@ -2895,9 +2897,11 @@ expect List.all(
 )
 
 # the zones chart says which zones classified its split on the row under
-# the key, every time it draws with zones read: HR zones for every sport,
-# or with none set that the split is power and pace; and no row reads
-# zone hours, which count sessions the bar leaves out
+# the key, every time it draws with zones read: HR zones for every sport;
+# with zones set and no session in the twelve weeks split by heart rate,
+# that there was no heart rate and the split is power and pace, its key
+# naming no beats; or with none set that the split is power and pace; and
+# no row reads zone hours, which count sessions the bar leaves out
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
 	|e| {
@@ -2906,12 +2910,28 @@ expect List.all(
 		!(shows("hr zones"))
 			and (
 				match e.model.hr_zones {
+					Set(_) if Zones.no_hr_split(e.model.zone_basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "bpm"))) and !(shows("HR zones for every sport"))
 					Set(_) => shows("HR zones for every sport") and shows("easy  Z1-Z2  <= ")
 					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
 					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
 				}
 			)
 	},
+)
+
+# a split is called heart-rate free only with some split and none of it by
+# heart rate, and a fixture with zones set draws one
+expect Zones.no_hr_split({ hr: 0, power_pace: 3 }) and !(Zones.no_hr_split({ hr: 1, power_pace: 3 })) and !(Zones.no_hr_split({ hr: 0, power_pace: 0 }))
+expect List.any(
+	Gate.weeks_models(6),
+	|e| Zones.no_hr_split(e.model.zone_basis)
+		and List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)
+		and (
+			match e.model.hr_zones {
+				Set(_) => Bool.True
+				_ => Bool.False
+			}
+		),
 )
 
 # both modes read every week the same way under its bar, its date and
