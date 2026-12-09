@@ -333,10 +333,13 @@ view 7 opens it.
 ## The strength view
 
 Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
-trained on at least two days with a weight logged, most-trained first, each
+logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart),
+most-trained first, then the most recently trained, then by name, each
 with a sparkline of the heaviest weight it moved per day, the first and
 latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
-of more than 2% either way). Beside the lifts: the latest strength session's
+of more than 2% either way). A lift logged on one day has no line and no
+direction yet: its row is its one weight, a dot where the other lifts'
+newest points sit, and `first day` after the weight. Beside the lifts: the latest strength session's
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted; and monthly tonnage as a small chart under
