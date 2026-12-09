@@ -375,8 +375,9 @@ one month at a time since the first session, one page per sport. Four
 cards count the sport on screen: moving time, distance, sessions and the
 months it was trained. Under them three chips say the sport's peak fitness
 and its month, its fitness now, and its threshold's story: from the first
-to the latest with the best between, measured once, or not measured. The
-strip along the bottom splits every session by sport, widest first.
+to the latest with the best between, measured once, not measured, or none
+for a sport that has no threshold. The strip along the bottom splits
+every session by sport, widest first.
 
 Three panels share one month axis, every other year shaded and the years
 named under the last. The first is the sport's fitness at the close of

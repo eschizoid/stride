@@ -652,8 +652,14 @@ Career :: [].{
 		{
 			peak: if (peak.fit < 0) "-" else "${fit_word(peak.fit)} - ${month_name(peak.month)}",
 			now: if (now.fit < 0) "-" else fit_word(now.fit),
+			# a sport with no threshold by nature says so, never that one is
+			# still to be measured
 			threshold: match List.first(thr) {
-				Err(_) => "not measured"
+				Err(_) =>
+					match threshold_how(cur.fam, cur.kind) {
+						NoThreshold => "none for this sport"
+						_ => "not measured"
+					}
 				Ok(first) if List.len(thr) == 1 => "${w(first.spine_v)}, measured once"
 				Ok(_) if List.all(thr, |m| m.spine_v == best) => "${w(best)}, unchanged"
 				Ok(first) => "${w(first.spine_v)} to ${w((List.last(thr) ?? first).spine_v)}, best ${w(best)}"
@@ -1595,7 +1601,8 @@ expect List.map(Career.axis_ticks(Metric, "power", "Ride", 770, 4), |t| t.label)
 
 # the story over the chart: the peak fitness and its month, the fitness
 # now, and the threshold from first to latest with the best between, said
-# once for one month and as not measured for none
+# once for one month, as not measured for none, and as none for a sport
+# that has no threshold
 expect {
 	mo = |m, f, v| { month: m, load: 100, spine_v: v, fit: f, partial: Bool.False }
 	ride = |rows| { fam: "Ride", kind: "power", rows }
@@ -1607,6 +1614,7 @@ expect {
 		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2380)]))).threshold == "238 W, unchanged"
 		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2000), mo("2025-07", 150, 2380)]))).threshold == "238 W to 238 W, best 238 W"
 		and none.threshold == "not measured"
+		and (Career.story(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 120, 0)] })).threshold == "none for this sport"
 }
 
 # a threshold panel with too few months to draw says what it has and what

@@ -3762,3 +3762,16 @@ expect List.all(
 			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 4) and (List.first(idx) ?? 0) <= 2)
 	},
 )
+
+# a sport with no threshold by nature names that in its chip, never "not
+# measured", which promises a measurement; a sport whose threshold is yet
+# to be measured says not measured
+expect {
+	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
+	keys = |e| List.map(Career.owned(e.model, Gate.measure), |o| o.key)
+	none = List.keep_if(Gate.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga"))
+	runs = List.keep_if(Gate.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run")
+	!(List.is_empty(none)) and !(List.is_empty(runs))
+		and List.all(none, |e| List.contains(keys(e), "'none for this sport'") and !(List.contains(keys(e), "'not measured'")))
+		and List.all(runs, |e| List.contains(keys(e), "'not measured'"))
+}
