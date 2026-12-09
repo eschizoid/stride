@@ -844,6 +844,20 @@ Board :: [].{
 		List.join([verdict, tiles, ev_tile, chips, sub, warn, stale, body])
 	}
 
+	# The days the date labels name, oldest first, for a board of n days: up
+	# to six, the same number of days apart, the last on the board's last
+	# day. The step is the whole days a sixth of the span holds, so six
+	# labels fit and none is closer to the next than any other; the first
+	# lands on the board's first day only when the span divides evenly.
+	date_idxs : U64 -> List(U64)
+	date_idxs = |n|
+		if n == 0 {
+			[]
+		} else {
+			days = U64.max(1, (n - 1) // 5)
+			List.keep_oks(List.map([5.U64, 4, 3, 2, 1, 0], |k| if (k * days <= n - 1) Ok(n - 1 - k * days) else Err(Before)), |r| r)
+		}
+
 	plot_texts : Ui.Model, Scene.Measure, Geom -> List(Labels.Label(Scene.Item))
 	plot_texts = |model, measure, g| {
 		panel = Labels.panel(model.win)
@@ -854,17 +868,8 @@ Board :: [].{
 		# spans -30..100, which covers the common PMC window; a value outside
 		# it plots fine but gets no gridline
 		ylabels = List.keep_oks(model.ylabels, |yl| if (yl.v >= g.lo and yl.v <= g.hi) Ok(fix(Scene.prepared(yl.p, y_text(F32.round_to_i64_try(yl.v) ?? 0), 12.0, Data, ink_faint), Theme.edge_l, y_at(g, yl.v) - 8.0, Left)) else Err(Off))
-		# six date labels under the plot, spread evenly over its days; a series
-		# shorter than six days has fewer distinct days than labels, and each
-		# day is labelled once
-		date_idx = List.fold(
-			[0.U64, 1, 2, 3, 4, 5],
-			[],
-			|acc, k| {
-				di = k * (g.n - 1) // 5
-				if (List.contains(acc, di)) acc else List.append(acc, di)
-			},
-		)
+		# the date labels under the plot, the same number of days apart (date_idxs)
+		date_idx = date_idxs(g.n)
 		dates = List.keep_oks(
 			date_idx,
 			|di| {
@@ -1261,3 +1266,10 @@ expect {
 		and Db.load_text(yday.tss) == "210" and Db.load_text(today.tss) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }
+
+# the date labels stand the same number of days apart and end on the last
+# day: two weeks, every range's span, and boards shorter than six days
+expect Board.date_idxs(14) == [3, 5, 7, 9, 11, 13]
+expect Board.date_idxs(90) == [4, 21, 38, 55, 72, 89]
+expect Board.date_idxs(31) == [0, 6, 12, 18, 24, 30]
+expect Board.date_idxs(3) == [0, 1, 2] and Board.date_idxs(1) == [0] and Board.date_idxs(0) == []

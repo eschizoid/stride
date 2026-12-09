@@ -74,7 +74,9 @@ answer and the event tile. It also draws no more than 7 projected days for
 every 30 the range shows (7 on 30d, 14 on 60d, 21 on 90d), whichever ends
 first. The days share the plot's width evenly, so the forecast never takes
 more than its cap in days: a series that fills its range keeps at least
-four fifths of the width, and a shorter one keeps less. With no session
+four fifths of the width, and a shorter one keeps less. Up to six dates
+label the days under the plot, the same number of days apart, the last on
+the board's last day. With no session
 planned ahead the plot draws no forecast and the key says "no sessions
 planned ahead, so the chart draws no forecast"; the event tile still states
 the event day's projection from recent training. When a plan exists but

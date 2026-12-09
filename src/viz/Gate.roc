@@ -3551,3 +3551,17 @@ expect {
 	!(List.is_empty(fixtures))
 		and List.all(fixtures, |e| List.contains(texts(e), Zones.avg_only_text) and !(List.any(texts(e), |t| Str.contains(t, "with heart rate, power or pace fills it"))))
 }
+
+# on every board fixture, the date labels under the plot stand the same
+# number of days apart, the last on the board's last day, each naming the
+# day its slot holds
+expect List.all(
+	Gate.board_models,
+	|f| {
+		g = Board.geom(f.model)
+		idx = Board.date_idxs(g.n)
+		gaps = List.map2(List.drop_first(idx, 1), idx, |b, a| b - a)
+		!(Board.plotted(f.model))
+			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 5))
+	},
+)
