@@ -1889,15 +1889,16 @@ Db :: [].{
 		{ days: List.len(l.points), last, at: i }
 	}
 
-	# the most-trained lift first; among lifts trained on as many days, the
-	# one trained most recently; then the name's order. Same only for one
-	# place, so the order is strict and every input sorts one way.
+	# the lift trained most recently first, so the latest session's lifts
+	# lead; among lifts last trained on the same day, the one trained on
+	# more days; then the name's order. Same only for one place, so the
+	# order is strict and every input sorts one way.
 	lift_order : LiftRank, LiftRank -> [Before, Same, After]
 	lift_order = |a, b| {
-		d = b.days.order_relative_to(a.days)
-		if (d != Same) d else {
-			r = b.last.order_relative_to(a.last)
-			if (r != Same) r else a.at.order_relative_to(b.at)
+		r = b.last.order_relative_to(a.last)
+		if (r != Same) r else {
+			d = b.days.order_relative_to(a.days)
+			if (d != Same) d else a.at.order_relative_to(b.at)
 		}
 	}
 
@@ -2728,20 +2729,20 @@ expect Db.num_unit(447, "h") == "447 h" and Db.num_unit(13201, "mi") == "13,201 
 expect Db.trace_step(0) == 1 and Db.trace_step(800) == 1 and Db.trace_step(1599) == 1 and Db.trace_step(1600) == 2 and Db.trace_step(14349) == 17
 
 # lifts fold per exercise in day order and every lift is kept, a lift
-# logged on one day among them; the lift trained on the most days leads, a
-# tie goes to the lift trained most recently, then to the name
+# logged on one day among them; the lift trained most recently leads, a
+# tie goes to the lift trained on more days, then to the name
 expect {
 	row = |ex, d, kg| { exercise: ex, day: d, kg }
 	ls = Db.lifts_from_rows([row("Curl", "2026-10-01", 9.0), row("Curl", "2026-10-08", 11.0), row("Jerk", "2026-12-08", 13.6), row("Lunge", "2026-12-08", 10.0), row("Press", "2026-10-01", 20.0), row("Row", "2026-09-01", 13.0), row("Row", "2026-09-08", 13.0), row("Row", "2026-10-08", 15.0), row("Squat", "2026-10-01", 40.0), row("Squat", "2026-10-15", 45.0)])
-	List.map(ls, |l| l.exercise) == ["Row", "Squat", "Curl", "Jerk", "Lunge", "Press"]
-		and List.map(ls, |l| List.len(l.points)) == [3, 2, 2, 1, 1, 1]
-		and List.map(ls, |l| l.points) == [[{ day: "2026-09-01", kg: 13.0 }, { day: "2026-09-08", kg: 13.0 }, { day: "2026-10-08", kg: 15.0 }], [{ day: "2026-10-01", kg: 40.0 }, { day: "2026-10-15", kg: 45.0 }], [{ day: "2026-10-01", kg: 9.0 }, { day: "2026-10-08", kg: 11.0 }], [{ day: "2026-12-08", kg: 13.6 }], [{ day: "2026-12-08", kg: 10.0 }], [{ day: "2026-10-01", kg: 20.0 }]]
+	List.map(ls, |l| l.exercise) == ["Jerk", "Lunge", "Squat", "Row", "Curl", "Press"]
+		and List.map(ls, |l| List.len(l.points)) == [1, 1, 2, 3, 2, 1]
+		and List.map(ls, |l| l.points) == [[{ day: "2026-12-08", kg: 13.6 }], [{ day: "2026-12-08", kg: 10.0 }], [{ day: "2026-10-01", kg: 40.0 }, { day: "2026-10-15", kg: 45.0 }], [{ day: "2026-09-01", kg: 13.0 }, { day: "2026-09-08", kg: 13.0 }, { day: "2026-10-08", kg: 15.0 }], [{ day: "2026-10-01", kg: 9.0 }, { day: "2026-10-08", kg: 11.0 }], [{ day: "2026-10-01", kg: 20.0 }]]
 }
 expect List.map(Db.lifts_from_rows([{ exercise: "Jerk", day: "2026-12-08", kg: 13.6 }]), |l| l.exercise) == ["Jerk"]
 # the lifts' order is strict: a rank is Same only to itself, and any two
-# ranks, equal days and equal latest day included, order one way each way
+# ranks, equal latest day and equal days included, order one way each way
 expect {
-	ranks = [{ days: 3, last: 20261001, at: 4 }, { days: 2, last: 20261015, at: 5 }, { days: 2, last: 20261008, at: 0 }, { days: 2, last: 20261008, at: 1 }, { days: 1, last: 20261208, at: 2 }, { days: 1, last: 20261001, at: 3 }]
+	ranks = [{ days: 1, last: 20261208, at: 2 }, { days: 2, last: 20261015, at: 5 }, { days: 3, last: 20261008, at: 4 }, { days: 2, last: 20261008, at: 0 }, { days: 2, last: 20261008, at: 1 }, { days: 1, last: 20261001, at: 3 }]
 	flip = |o|
 		match o {
 			Before => After

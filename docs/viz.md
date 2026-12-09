@@ -334,7 +334,7 @@ view 7 opens it.
 
 Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
 logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart),
-most-trained first, then the most recently trained, then by name, each
+most recently trained first, so the latest session's lifts lead, then most-trained, then by name, each
 with a sparkline of the heaviest weight it moved per day, the first and
 latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
 of more than 2% either way). A lift logged on one day has no line and no
