@@ -632,16 +632,19 @@ Schema :: [].{
 		\\       substr(CAST(start_local AS TEXT), 1, 7) AS month
 		\\FROM activities
 
-	# a family's load and session count per month, the window's career
-	# ground per family; `monthly_load` pools every sport for the same months
+	# a family's load, session count and moving seconds per month, the
+	# window's career ground per family; `monthly_load` pools every sport for
+	# the same months
 	monthly_family_load_drop =
 		\\DROP VIEW IF EXISTS monthly_family_load
 	monthly_family_load =
 		\\CREATE VIEW monthly_family_load AS
 		\\SELECT fm.fam AS fam, fm.month AS month,
 		\\       CAST(ROUND(COALESCE(SUM(m.tss), 0)) AS INTEGER) AS load,
-		\\       COUNT(*) AS sessions
+		\\       COUNT(*) AS sessions,
+		\\       CAST(COALESCE(SUM(a.moving_time), 0) AS INTEGER) AS secs
 		\\FROM activity_family_month fm JOIN activity_metrics m ON m.activity_id = fm.activity_id
+		\\JOIN activities a ON a.id = fm.activity_id
 		\\GROUP BY fm.fam, fm.month
 
 	monthly_threshold_drop =

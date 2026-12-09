@@ -1401,19 +1401,18 @@ Db :: [].{
 				)
 		}
 
-	# one family's own month: the load it carried and how many sessions built
-	# it. `monthly_load` pools every sport, which is what the career ground
-	# should be, but it cannot answer what the SELECTED family did - and a
-	# spine whose family has no threshold data (strength before any sets are
-	# pasted) would otherwise put nothing of its own on screen. Grouped on the
-	# stored `sport_family` falling back to `sport_type`, the same expression
-	# monthly_threshold groups on: a trigger canonicalizes the column on
-	# insert, and the COALESCE covers a row written before it existed.
-	FamMonth : { fam : Str, month : Str, load : I64, sessions : I64 }
+	# one family's own month: the load it carried, how many sessions built it
+	# and their moving seconds. `monthly_load` pools every sport, which cannot
+	# answer what the SELECTED family did - and a spine whose family has no
+	# threshold data (strength before any sets are pasted) would otherwise put
+	# nothing of its own on screen. Grouped on the stored `sport_family`
+	# falling back to `sport_type`, the same expression monthly_threshold
+	# groups on: a trigger canonicalizes the column on insert, and the
+	# COALESCE covers a row written before it existed.
+	FamMonth : { fam : Str, month : Str, load : I64, sessions : I64, secs : I64 }
 	load_fam_months! : Sqlite.Database => List(FamMonth)
 	load_fam_months! = |db|
-		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, load AS ld, sessions AS n FROM monthly_family_load ORDER BY f, m", []) {
-			Err(_) => []
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, load AS ld, sessions AS n, secs AS s FROM monthly_family_load ORDER BY f, m", []) {
 			Ok(rows) =>
 				List.keep_oks(
 					rows,
@@ -1422,9 +1421,27 @@ Db :: [].{
 						m = r.str("m") ? |_| "bad"
 						ld = r.i64("ld") ? |_| "bad"
 						n = r.i64("n") ? |_| "bad"
-						Ok({ fam: f, month: m, load: ld, sessions: n })
+						s = r.i64("s") ? |_| "bad"
+						Ok({ fam: f, month: m, load: ld, sessions: n, secs: s })
 					},
 				)
+			# a database no engine has migrated to the view's moving seconds
+			# still reads its load and sessions, with no time in any month
+			Err(_) =>
+				match db.query!("SELECT CAST(month AS TEXT) AS m, CAST(fam AS TEXT) AS f, load AS ld, sessions AS n FROM monthly_family_load ORDER BY f, m", []) {
+					Err(_) => []
+					Ok(rows) =>
+						List.keep_oks(
+							rows,
+							|r| {
+								f = r.str("f") ? |_| "bad"
+								m = r.str("m") ? |_| "bad"
+								ld = r.i64("ld") ? |_| "bad"
+								n = r.i64("n") ? |_| "bad"
+								Ok({ fam: f, month: m, load: ld, sessions: n, secs: 0 })
+							},
+						)
+				}
 		}
 
 	# every record on the key's ladder: the best-ever value per duration

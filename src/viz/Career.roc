@@ -6,6 +6,7 @@ import core.Sports
 import core.Units
 import Chrome
 import Db
+import Heat
 import Hud
 import Labels
 import Marks
@@ -285,30 +286,14 @@ Career :: [].{
 		else if (s.last and s.lw <= beside_room) Beside(s.x0 + s.seg + 6.0)
 		else Unlabeled
 
-	# the monthly-bar legend shares the gutter under the curve with the
-	# valley's label, so it takes the half of the plot the valley is not on
-	legend_left : F32, F32, F32 -> Bool
-	legend_left = |valley_x, plot_l, plot_r| valley_x > (plot_l + plot_r) / 2.0
-
-	# what the arc on screen measures, said after its family
-	unit_note : [Metric, Imperial], Str, Str -> Str
-	unit_note = |units, kind, fam|
-		if (kind == "power") "threshold watts"
-		# the withheld months are the honest gaps: a month where under a
-		# third of the sessions carry sets is a biased sample, and the view
-		# refuses to draw it (the rule lives in monthly_threshold's tonnage
-		# arm; a refused month bridges with dashes like any unmeasured one)
-		else if (kind == "tonnage") "monthly tonnage (kg lifted; thin months bridge as gaps)"
-		else "threshold pace${Sports.pace_label_for(units, fam)}"
-
-	# the page names its line, the sport's fitness, and what its dots are
+	# the page's heading: the sport it is about; its three panels name what
+	# each draws
 	subtitle : Ui.Model -> Str
 	subtitle = |model| {
 		cur = spine_at(model.career_spines, model.spine_idx)
 		switch_note = if (List.len(model.career_spines) > 1) "   F  next sport" else ""
 		if (cur.fam == "") "career - every month since the first session"
-		else if (cur.kind == no_trend) "fitness - ${page_word(cur)}${switch_note}"
-		else "fitness - ${page_word(cur)}, dots ${unit_note(model.units, cur.kind, cur.fam)}${switch_note}"
+		else "career - ${page_word(cur)}${switch_note}"
 	}
 
 	# ── the kind chips. A family can carry more than one threshold kind (a
@@ -354,26 +339,17 @@ Career :: [].{
 	marks_spine = |t, fam, kind| t.fam == fam and t.signal == kind
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
-	# the page on screen and the story's frame: one of the loaded family pages
-	# (F cycles them, so an athlete who rides AND rows sees each story), its
-	# months, the sweep's progress and the camera, the plot's rows, and the
-	# two scales the plot carries.
-	#
-	# The LINE is the family's fitness (Db.CareerMonth.fit, the engine's CTL
-	# over that family's sessions alone), on a zero-based axis the left
-	# column labels: every family with a session has it every month from its
-	# first. The DOTS are the family's measured thresholds on their own
-	# scale, `lo` and `frange` (axis_of, which can be wider than the data;
-	# fmin and fmax stay the measured extremes), which the right column
-	# labels in the threshold's unit on the same quarter marks. A threshold is
-	# derived only from a 60-day window holding two 20-minute bests, so many
-	# athletes have few or none, and the line stands without them.
-	#
-	# A tonnage spine needs three measured months before its dots stand on
-	# the scale (spine_need); under that they stand on a zero-based scale of
-	# their own and the page says what it waits for (withheld_note). Zeroing
-	# the values in `months` makes every threshold reader take its
-	# no-measurement branch, so one test withholds them all.
+	# The page is three panels on one month axis: the family's FITNESS by
+	# month (Db.CareerMonth.fit, the engine's CTL over that family's sessions
+	# alone) on its own axis from zero; its THRESHOLD as a step line on its
+	# own axis in the threshold's unit, since a threshold holds until an
+	# effort moves it, with a dot at each new best; and its HOURS per month
+	# as bars. Each panel labels its own axis down the left, so no panel
+	# carries a second one. A threshold is derived only from two 20-minute
+	# bests within 60 days, so many athletes have one month of it or none:
+	# under spine_need measured months the threshold panel is one line of
+	# text that says what was measured and what would measure it
+	# (strip_note), and the fitness and hours panels take its room.
 	Geom : {
 		cur : Db.CareerSpine,
 		ready : Bool,
@@ -386,8 +362,11 @@ Career :: [].{
 		plot_w : F32,
 		line_top : F32,
 		line_bot : F32,
+		th_top : F32,
+		th_bot : F32,
 		bars_top : F32,
 		bars_bot : F32,
+		titles : { fit : F32, th : F32, hours : F32 },
 		shown : F32,
 		head_x : F32,
 		fmax : I64,
@@ -396,15 +375,17 @@ Career :: [].{
 		frange : F32,
 		has_fit : Bool,
 		fit_span : I64,
-		lmax : I64,
+		secs : List(I64),
+		hspan : I64,
 	}
 
-	# the measured months a kind's dots need before they stand on the
-	# threshold scale: a tonnage arc needs three, a threshold one
+	# the measured months a kind's threshold panel needs before it draws a
+	# line: a tonnage arc three, a threshold two; a page without a threshold
+	# draws none
 	spine_need : Str -> U64
-	spine_need = |kind| if (kind == "tonnage") 3 else if (kind == no_trend) 0 else 1
+	spine_need = |kind| if (kind == "tonnage") 3 else if (kind == no_trend) 0 else 2
 
-	# what a withheld tonnage spine says where its dots would be
+	# what a withheld tonnage panel says where its line would be
 	withheld_note : U64 -> Str
 	withheld_note = |measured| "tonnage: ${U64.to_str(measured)} of 3 months measured - the line draws at 3"
 
@@ -412,9 +393,9 @@ Career :: [].{
 	# units: the data's own range when it spans at least a fifth of the
 	# highest value, and otherwise that fifth, rounded up to an even count of
 	# steps, centred on the data. A flat series then sits exactly on the
-	# middle quarter mark, whose label states its value, rather than on the
-	# floor of a range of zero, and a nearly flat one is not stretched to the
-	# plot's height, which would draw a few watts as a climb.
+	# middle mark, whose label states its value, rather than on the floor of a
+	# range of zero, and a nearly flat one is not stretched to the panel's
+	# height, which would draw a few watts as a climb.
 	axis_of : I64, I64 -> { lo : I64, span : I64 }
 	axis_of = |fmin, fmax| {
 		d = fmax - fmin
@@ -429,15 +410,15 @@ Career :: [].{
 	fit_span_of : I64 -> I64
 	fit_span_of = |fit_max| I64.max(((fit_max + 39) // 40) * 40, 40)
 
-	# The quarter marks' labels, bottom up, at the axis's values in the
-	# kind's units. A mark whose label equals the one below it carries none:
-	# a label states the value its line is at, and at a label's resolution
-	# two lines can round to one value.
-	axis_ticks : [Metric, Imperial], Str, Str, I64, I64 -> List({ q : F32, label : Str })
-	axis_ticks = |units, kind, fam, lo, span|
+	# The marks' labels, bottom up, at the axis's values in the kind's units.
+	# A mark whose label equals the one below it carries none: a label states
+	# the value its line is at, and at a label's resolution two lines can
+	# round to one value.
+	axis_ticks_at : List(F32), [Metric, Imperial], Str, Str, I64, I64 -> List({ q : F32, label : Str })
+	axis_ticks_at = |qs, units, kind, fam, lo, span|
 		(
 			List.fold(
-				grid_qs,
+				qs,
 				{ prev: "", out: [] },
 				|st, q| {
 					label = spine_label(units, lo + (F32.to_i64_try(q * I64.to_f32(span)) ?? 0), kind, fam)
@@ -446,28 +427,67 @@ Career :: [].{
 			)
 		).out
 
-	# the quarter marks' labels the page writes: the fitness axis, from zero,
-	# and none on a page whose family has no session yet
+	# the same at the quarter marks
+	axis_ticks : [Metric, Imperial], Str, Str, I64, I64 -> List({ q : F32, label : Str })
+	axis_ticks = |units, kind, fam, lo, span| axis_ticks_at(grid_qs, units, kind, fam, lo, span)
+
+	# the fitness panel's axis labels: the quarter marks from zero, and none
+	# on a page whose family has no session yet
 	page_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
 	page_ticks = |model, g| if (g.has_fit) axis_ticks(model.units, fitness_kind, g.cur.fam, 0, g.fit_span) else []
 
-	# the threshold scale's labels down the right, in the kind's unit, on
-	# the same quarter marks: the dots' own axis, so every dot's value reads
-	# off it; none while no threshold month is measured (fmax 0, a page
-	# without a threshold or a withheld tonnage spine)
+	# the threshold panel's axis labels, in the kind's unit at its bottom,
+	# middle and top, the panel being too short for more; none while the
+	# panel is a line of text
 	threshold_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
-	threshold_ticks = |model, g| if (g.fmax > 0) axis_ticks(model.units, g.cur.kind, g.cur.fam, g.lo, F32.to_i64_try(g.frange) ?? 0) else []
+	threshold_ticks = |model, g| if (g.ready and g.cur.kind != no_trend and g.fmax > 0) axis_ticks_at(strip_qs, model.units, g.cur.kind, g.cur.fam, g.lo, F32.to_i64_try(g.frange) ?? 0) else []
+
+	strip_qs : List(F32)
+	strip_qs = [0.0, 0.5, 1.0]
 
 	# the kind the fitness axis labels its values as
 	fitness_kind : Str
 	fitness_kind = "fitness"
 
+	# the story chips' row, under the cards
+	story_top : F32
+	story_top = 172.0
+
+	story_h : F32
+	story_h = 24.0
+
+	# The three panels' rows between the story chips and the year names:
+	# each panel's title, then the panel. A threshold panel with a line to
+	# draw takes about a quarter of the room; one that is a line of text
+	# takes that line, and the fitness panel and the hours bars share the
+	# rest, fitness the larger part.
+	panels_of : F32, Bool -> { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
+	panels_of = |win_h, ready| {
+		title = 18.0
+		gap = 14.0
+		top = story_top + story_h + 12.0
+		bot = win_h - 92.0
+		avail = (bot - top - 3.0 * title - 2.0 * gap).max(60.0)
+		p2 = if (ready) (avail * 0.28) else 18.0
+		p1 = if (ready) (avail * 0.47) else (avail - p2) * 0.66
+		p3 = avail - p1 - p2
+		t1 = top
+		p1t = t1 + title
+		p1b = p1t + p1
+		t2 = p1b + gap
+		p2t = t2 + title
+		p2b = p2t + p2
+		t3 = p2b + gap
+		p3t = t3 + title
+		{ t1, p1t, p1b, t2, p2t, p2b, t3, p3t, p3b: p3t + p3 }
+	}
+
 	geom : Ui.Model -> Geom
 	geom = |model| {
 		cur = spine_at(model.career_spines, model.spine_idx)
 		measured = List.len(List.keep_if(cur.rows, |m| m.spine_v > 0))
-		ready = measured >= spine_need(cur.kind)
-		months = if (ready) cur.rows else List.map(cur.rows, |m| { ..m, spine_v: 0 })
+		ready = cur.kind != no_trend and measured >= spine_need(cur.kind)
+		months = cur.rows
 		n = List.len(months)
 		nf = U64.to_f32(n)
 		p = progress(model)
@@ -477,14 +497,18 @@ Career :: [].{
 		# the camera pulls back: early in the sweep the axis frames only the
 		# months that have arrived, and widens to the true full range as more
 		# do. It lands exactly on the full range, since the settled view is
-		# the honest one. The floor keeps a two-month career from filling the
-		# window at one bar per screen.
-		shown = (nf * p).max(8.0).min(nf)
+		# the honest one. Never under eight months, so a career of a month or
+		# two stands at the left of an axis of eight rather than a month
+		# filling half the plot.
+		shown = if (nf < 8.0) (8.0) else (nf * p).max(8.0).min(nf)
 		# threshold scale from the measured months only; 0 means that family
 		# had no threshold that month
 		fmax = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
 		axis = axis_of(fmin, fmax)
+		rows = panels_of(model.win.h, ready)
+		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
+		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
 		{
 			cur,
 			ready,
@@ -495,34 +519,171 @@ Career :: [].{
 			plot_l,
 			plot_r,
 			plot_w,
-			line_top: 208.0,
-			# the gutter between line_bot and bars_top is kept clear of both the
-			# curve and the bars: the valley's label and the bar legend live in it
-			line_bot: model.win.h - 196.0,
-			bars_top: model.win.h - 168.0,
-			bars_bot: model.win.h - 92.0,
+			line_top: rows.p1t,
+			line_bot: rows.p1b,
+			th_top: rows.p2t,
+			th_bot: rows.p2b,
+			bars_top: rows.p3t,
+			bars_bot: rows.p3b,
+			titles: { fit: rows.t1, th: rows.t2, hours: rows.t3 },
 			shown,
-			head_x: plot_l + (if (shown >= nf) (p) else 1.0) * plot_w,
+			# the head crosses the months on the axis: a career shorter than the
+			# axis ends where its last month does
+			head_x: plot_l + (if (shown >= nf) (p * nf / shown) else 1.0) * plot_w,
 			fmax,
 			fmin,
 			lo: axis.lo,
 			frange: I64.to_f32(axis.span),
 			has_fit: List.any(months, |m| m.fit >= 0),
 			fit_span: fit_span_of(List.fold(months, 0.I64, |a, m| if (m.fit > a) m.fit else a)),
-			lmax: List.fold(months, 1.I64, |a, m| if (m.load > a) m.load else a),
+			secs,
+			hspan: I64.max((smax + 3599) // 3600, 1),
 		}
 	}
 
 	xf : Geom, U64 -> F32
 	xf = |g, i| g.plot_l + (U64.to_f32(i) + 0.5) / g.shown * g.plot_w
 
-	# a threshold's height on the threshold scale
-	yf : Geom, I64 -> F32
-	yf = |g, v| g.line_bot - (I64.to_f32(v - g.lo) / g.frange) * (g.line_bot - g.line_top)
+	# one month's slot on the axis
+	slot : Geom -> F32
+	slot = |g| g.plot_w / g.shown
 
-	# a fitness value's height on the fitness axis, from zero
+	# the threshold panel's inner margin, so a dot at the scale's top or
+	# bottom keeps clear of the panel's edge
+	th_margin : Geom -> F32
+	th_margin = |g| (g.th_bot - g.th_top) * 0.14
+
+	# a height on the threshold panel by its share of the scale
+	th_q : Geom, F32 -> F32
+	th_q = |g, q| g.th_bot - th_margin(g) - q * (g.th_bot - g.th_top - 2.0 * th_margin(g))
+
+	# a threshold's height on the threshold panel
+	yf : Geom, I64 -> F32
+	yf = |g, v| th_q(g, I64.to_f32(v - g.lo) / g.frange)
+
+	# a fitness value's height on the fitness panel, from zero
 	yfit : Geom, I64 -> F32
 	yfit = |g, v| g.line_bot - (I64.to_f32(v) / I64.to_f32(g.fit_span)) * (g.line_bot - g.line_top)
+
+	# a fitness in tenths as the page says it, whole
+	fit_word : I64 -> Str
+	fit_word = |v| I64.to_str((v + 5) // 10)
+
+	# a month key, YYYY-MM, as the page says it
+	month_name : Str -> Str
+	month_name = |ym| {
+		bytes = Str.to_utf8(ym)
+		m = I64.from_str(Str.from_utf8_lossy(List.take_first(List.drop_first(bytes, 5), 2))) ?? 1
+		"${(List.get(Heat.month_names, I64.to_u64_try(m - 1) ?? 0)) ?? ""} ${Str.from_utf8_lossy(List.take_first(bytes, 4))}"
+	}
+
+	# a threshold as a sentence says it: watts with their unit, a pace with
+	# its distance, a tonnage as its label
+	thr_words : [Metric, Imperial], I64, Str, Str -> Str
+	thr_words = |units, v, kind, fam|
+		if (kind == "power") "${I64.to_str(v // Db.spine_scale(kind))} W"
+		else if (kind == "pace") "${spine_label(units, v, kind, fam)}${Sports.pace_label_for(units, fam)}"
+		else spine_label(units, v, kind, fam)
+
+	# The families a threshold can be measured for, and how: cycling from a
+	# power meter, the pace families from a long unbroken effort. Any other
+	# sport has no threshold, and its page says so.
+	threshold_how : Str, Str -> [Power, Pace, NoThreshold]
+	threshold_how = |fam, kind|
+		if (kind == "power") Power
+		else if (kind == "pace") Pace
+		else if (fam == Sports.family_head("bike")) Power
+		else if (List.contains(Sports.pace_target_families, fam)) Pace
+		else NoThreshold
+
+	# one family's efforts, as the pace sentence counts them
+	efforts_of : Str -> Str
+	efforts_of = |fam|
+		if (fam == "Run") "runs"
+		else if (fam == "Rowing") "rows"
+		else if (fam == "Swim") "swims"
+		else if (fam == "Walk") "walks"
+		else "efforts"
+
+	# the threshold panel's title, naming the quantity and the sport
+	strip_title : [Metric, Imperial], Db.CareerSpine -> Str
+	strip_title = |units, cur|
+		if (cur.kind == "tonnage") "monthly tonnage - ${page_word(cur)}"
+		else
+			match threshold_how(cur.fam, cur.kind) {
+				Power => "threshold watts - ${page_word(cur)}"
+				Pace => "threshold pace${Sports.pace_label_for(units, cur.fam)} - ${page_word(cur)}"
+				NoThreshold => "threshold - ${page_word(cur)}"
+			}
+
+	# What a threshold panel with too few months to draw says instead: the
+	# one month measured and its value, or that none was, and what would
+	# measure one. A tonnage arc says how many of its three months it has.
+	strip_note : [Metric, Imperial], Db.CareerSpine -> Str
+	strip_note = |units, cur| {
+		how =
+			match threshold_how(cur.fam, cur.kind) {
+				Power => "a threshold needs a power meter on two hard 20-minute efforts"
+				Pace => "a threshold pace needs two hard 20-minute ${efforts_of(cur.fam)} without stopping"
+				NoThreshold => ""
+			}
+		one = List.first(List.keep_if(cur.rows, |m| m.spine_v > 0))
+		if (cur.kind == "tonnage") withheld_note(List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)))
+		else if (how == "") "not measured - ${page_word(cur)} has no threshold"
+		else
+			match one {
+				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
+				_ => "not measured yet - ${how}"
+			}
+	}
+
+	# The three facts over the chart: the family's peak fitness and its
+	# month, its fitness now, and its threshold's story from first to latest
+	# with the best between.
+	Story : { peak : Str, now : Str, threshold : Str }
+
+	story : [Metric, Imperial], Db.CareerSpine -> Story
+	story = |units, cur| {
+		fits = List.keep_if(cur.rows, |m| m.fit >= 0)
+		peak = List.fold(fits, { fit: -1.I64, month: "" }, |a, m| if (m.fit > a.fit) { fit: m.fit, month: m.month } else a)
+		now = (List.last(fits)) ?? { month: "", load: 0, spine_v: 0, fit: -1, partial: Bool.False }
+		thr = List.keep_if(cur.rows, |m| m.spine_v > 0)
+		w = |v| thr_words(units, v, cur.kind, cur.fam)
+		best = List.fold(thr, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
+		{
+			peak: if (peak.fit < 0) "-" else "${fit_word(peak.fit)} - ${month_name(peak.month)}",
+			now: if (now.fit < 0) "-" else fit_word(now.fit),
+			threshold: match List.first(thr) {
+				Err(_) => "not measured"
+				Ok(first) if List.len(thr) == 1 => "${w(first.spine_v)}, measured once"
+				Ok(_) if List.all(thr, |m| m.spine_v == best) => "${w(best)}, unchanged"
+				Ok(first) => "${w(first.spine_v)} to ${w((List.last(thr) ?? first).spine_v)}, best ${w(best)}"
+			},
+		}
+	}
+
+	# the story chips' boxes and their two texts each, left to right from
+	# the panel's edge: a muted name and the value after it
+	StoryChip : { box : Labels.Rect, name : Str, value : Str, name_x : F32, value_x : F32 }
+
+	story_chips : [Metric, Imperial], Geom, Scene.Measure -> List(StoryChip)
+	story_chips = |units, g, measure| {
+		s = story(units, g.cur)
+		parts = [{ name: "peak fitness", value: s.peak }, { name: "now", value: s.now }, { name: "threshold", value: s.threshold }]
+		(
+			List.fold(
+				parts,
+				{ x: 36.0, out: [] },
+				|st, c| {
+					nw = measure(c.name, 11.0, Data)
+					vw = measure(c.value, 11.0, Data)
+					w = 11.0 + nw + 7.0 + vw + 11.0
+					chip = { box: { x: st.x, y: story_top, w, h: story_h }, name: c.name, value: c.value, name_x: st.x + 11.0, value_x: st.x + 11.0 + nw + 7.0 }
+					{ x: st.x + w + 8.0, out: List.append(st.out, chip) }
+				},
+			)
+		).out
+	}
 
 	# the KPI cards' row: four cards of card_w, spread to the plot's edges
 	card_w : F32
@@ -579,33 +740,21 @@ Career :: [].{
 		{ level, streak: level and Hud.streak_weeks(model.heat) > 0 and streak_box(model.win.w).x >= end + sheet_gap }
 	}
 
-	# the milestones: the valley, the peak and the last measured month, by
-	# month index and value; a value of 0 means the spine has none. Each is
-	# the latest month at its value, so on a series that never moved the
-	# valley and the peak are one month; that month is the peak alone, and
-	# the series has no valley, so one point carries one value label.
-	Milestones : { valley : { i : U64, f : I64 }, peak : { i : U64, f : I64 }, last : { i : U64, f : I64 } }
-
-	milestones_of : List(Db.CareerMonth) -> Milestones
-	milestones_of = |months| {
-		idx = List.map_with_index(months, |m, i| { m, i })
-		top = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
-		valley = List.fold(idx, { i: 0.U64, f: top }, |a, x| if (x.m.spine_v > 0 and x.m.spine_v <= a.f) { i: x.i, f: x.m.spine_v } else a)
-		peak = List.fold(idx, { i: 0.U64, f: 0.I64 }, |a, x| if (x.m.spine_v >= a.f and x.m.spine_v > 0) { i: x.i, f: x.m.spine_v } else a)
-		{
-			valley: if (valley.i == peak.i) { i: valley.i, f: 0 } else valley,
-			peak,
-			last: List.fold(idx, { i: 0.U64, f: 0.I64 }, |a, x| if (x.m.spine_v > 0) { i: x.i, f: x.m.spine_v } else a),
+	# the fitness line's peak and its latest month, by month index and
+	# value; the first month at the highest value is the peak. A family with
+	# no session has neither.
+	fit_marks : Geom -> Try({ peak : { i : U64, f : I64 }, now : { i : U64, f : I64 } }, [NoFitness])
+	fit_marks = |g| {
+		idx = List.keep_if(List.map_with_index(g.months, |m, i| { m, i }), |x| x.m.fit >= 0)
+		match idx {
+			[] => Err(NoFitness)
+			_ =>
+				Ok({
+					peak: List.fold(idx, { i: 0.U64, f: -1.I64 }, |a, x| if (x.m.fit > a.f) { i: x.i, f: x.m.fit } else a),
+					now: List.fold(idx, { i: 0.U64, f: -1.I64 }, |_a, x| { i: x.i, f: x.m.fit }),
+				})
 		}
 	}
-
-	milestones : Geom -> Milestones
-	milestones = |g| milestones_of(g.months)
-
-	# a peak that IS the last measured month, above a valley of its own, is
-	# a record in progress; a series that never moved has set none
-	peak_is_now : Milestones -> Bool
-	peak_is_now = |ms| ms.peak.i == ms.last.i and ms.peak.f > 0 and ms.valley.f > 0
 
 	# the fitness line as screen points, `ok` marking a month the family has
 	# a fitness in (every month from its first session), and the curve drawn
@@ -650,6 +799,58 @@ Career :: [].{
 		)
 	}
 
+	# The threshold's step line, run by run: a run is consecutive measured
+	# months, drawn flat at a month's value until the next month and then up
+	# or down to that month's, since a threshold holds until an effort moves
+	# it. A month with no threshold ends a run, and a run of one month is a
+	# point. Only the months the head has passed.
+	step_runs : Geom -> List(List(Labels.Pt))
+	step_runs = |g|
+		if (!(g.ready)) [] else {
+			pts = List.keep_oks(
+				List.map_with_index(g.months, |m, i| { m, i }),
+				|x| if (x.m.spine_v > 0 and xf(g, x.i) <= g.head_x) Ok({ i: x.i, x: xf(g, x.i), y: yf(g, x.m.spine_v) }) else Err(Hidden),
+			)
+			folded = List.fold(
+				pts,
+				{ runs: [], cur: [], last_i: 0.U64, last_y: 0.0 },
+				|st, pt|
+					if !(List.is_empty(st.cur)) and pt.i == st.last_i + 1 {
+						{ ..st, cur: List.concat(st.cur, [{ x: pt.x, y: st.last_y }, { x: pt.x, y: pt.y }]), last_i: pt.i, last_y: pt.y }
+					} else {
+						{ runs: if (List.is_empty(st.cur)) st.runs else List.append(st.runs, st.cur), cur: [{ x: pt.x, y: pt.y }], last_i: pt.i, last_y: pt.y }
+					},
+			)
+			if (List.is_empty(folded.cur)) folded.runs else List.append(folded.runs, folded.cur)
+		}
+
+	# the step line as segments, for the labels to keep off
+	step_segs : Geom -> List(Labels.Seg)
+	step_segs = |g| List.join(List.map(step_runs(g), |run| List.map2(List.drop_last(run, 1), List.drop_first(run, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })))
+
+	# every month that set a new best threshold, in order, as dots on the
+	# threshold panel: the first measured month, then each that beat every
+	# month before it. A series that never moved has one.
+	best_dots : Geom -> List({ x : F32, y : F32, i : U64, v : I64 })
+	best_dots = |g|
+		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
+
+	# the months of a series that set a new best, by index and value: the
+	# first measured month, then each that beat every month before it
+	bests_of : List(Db.CareerMonth) -> List({ i : U64, v : I64 })
+	bests_of = |months|
+		(
+			List.fold(
+				List.map_with_index(months, |m, i| { m, i }),
+				{ run: 0.I64, out: [] },
+				|st, x| if (x.m.spine_v > st.run) { run: x.m.spine_v, out: List.append(st.out, { i: x.i, v: x.m.spine_v }) } else st,
+			)
+		).out
+
+	# the dots the threshold panel draws: every new best
+	threshold_dots : Geom -> List({ x : F32, y : F32, i : U64 })
+	threshold_dots = |g| List.map(best_dots(g), |d| { x: d.x, y: d.y, i: d.i })
+
 	# the composition strip's segments: each family, its left edge and its
 	# width at the sweep's progress
 	comp_y : F32 -> F32
@@ -671,34 +872,6 @@ Career :: [].{
 			)
 		).out
 	}
-
-	# the bars' legend keys: what the ground and the family's share are, and
-	# the in-progress mark when a month carries it
-	LegendKey : { label : Str, fill : Color.Rgba, base : Color.Rgba, split : Bool }
-
-	legend_keys : Geom -> List(LegendKey)
-	legend_keys = |g| {
-		fam = g.cur.fam
-		List.join([
-			[{ label: "monthly load, every sport", fill: Color.with_alpha(Theme.ctl_c, Theme.a_ground), base: Color.with_alpha(Theme.ctl_c, Theme.a_ground), split: Bool.False }],
-			if (fam == "") [] else [{ label: page_word(g.cur), fill: Color.with_alpha(Theme.sport_color(fam), Theme.a_mark), base: Color.with_alpha(Theme.sport_color(fam), Theme.a_mark), split: Bool.False }],
-			if (List.any(g.months, |m| m.partial)) [{ label: "month in progress", fill: Color.with_alpha(Theme.ctl_c, Theme.a_ground_running), base: if (fam == "") Color.with_alpha(Theme.ctl_c, Theme.a_ground_running) else Color.with_alpha(Theme.sport_color(fam), Theme.a_running), split: Bool.True }] else [],
-		])
-	}
-
-	# each key's left edge, from the half of the plot the valley is not on
-	legend_rows : Geom, Scene.Measure -> List({ k : LegendKey, x : F32 })
-	legend_rows = |g, measure| {
-		keys = legend_keys(g)
-		key_w = |k| 16.0 + measure(k.label, 10.0, Data)
-		keys_w = List.fold(keys, 0.0, |a, k| a + key_w(k) + 18.0) - 18.0
-		valley_x = xf(g, (milestones(g)).valley.i)
-		start = if (legend_left(valley_x, g.plot_l, g.plot_r)) g.plot_l else g.plot_r - keys_w
-		(List.fold(keys, { x: start, out: [] }, |st, k| { x: st.x + key_w(k) + 18.0, out: List.append(st.out, { k, x: st.x }) })).out
-	}
-
-	legend_y : Geom -> F32
-	legend_y = |g| g.bars_top - 16.0
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
@@ -754,93 +927,45 @@ Career :: [].{
 		List.join([chips, level, streak])
 	}
 
-	# the chart's marks, in the order they stack
+	# the chart's marks, in the order they stack: fitness blue, the sport's
+	# colour for its threshold and its hours, gold for the peak
 	chart_shapes : Ui.Model, Geom -> List(Marks.Shape)
 	chart_shapes = |model, g| {
-		p = g.p
-		sp = { fam: g.cur.fam, kind: g.cur.kind }
+		col = Theme.sport_color(g.cur.fam)
+		measure = Scene.measure_of(model)
 		cards = List.join(List.map([0, 1, 2, 3], |i| Marks.card(card_box(model.win.w, i))))
-		# faint rules at the fitness axis's quarter marks, labelled in the scene
+		chips = List.join(List.map(story_chips(model.units, g, measure), |c| Marks.card(c.box)))
+		# alternate years shaded across all three panels, rising with the head
+		bands = List.join(List.map(List.keep_if(year_spans(g), |y| y.shaded), |y| Marks.shade({ x: y.x0, y: g.titles.fit, w: y.x1 - y.x0, h: g.bars_bot - g.titles.fit }, Color.with_alpha(Theme.ink, Theme.a_area))))
+		# the fitness panel's rules at its quarter marks, labelled in the scene
 		grid = if (rules_shown(g)) List.join(List.map(grid_qs, |q| Marks.grid_h(g.plot_l, g.plot_r, g.line_bot - q * (g.line_bot - g.line_top)))) else []
-		# a withheld tonnage spine's months as dots on a zero-based scale,
-		# labelled in the scene
-		withheld = if (g.ready) [] else List.join(List.map(withheld_dots(g), |d| Marks.dot({ x: d.x, y: d.y }, Data, Theme.sport_color(sp.fam))))
-		# every measured threshold month a small dot in the family's colour
-		# on the threshold scale; the low, high and latest wear their
-		# milestone marks over it
-		thresholds = List.join(List.map(threshold_dots(g), |d| Marks.dot({ x: d.x, y: d.y }, Data, Theme.sport_color(sp.fam))))
-		# year bands rise from the baseline as the head crosses into them
-		years = List.join(List.map(year_ticks(g), |t| Marks.axis_v(t.x, g.bars_bot + 4.0, g.bars_bot + 4.0 - 10.0 * t.rise)))
-		# Monthly load, the recessive ground: each month a stack from the
-		# baseline, the SELECTED family's share at its base in the family's
-		# identity colour and the rest of the month's load over it, both on
-		# the same lmax so they compare. A month in progress is the same
-		# stack fainter, so it reads as unfinished rather than a collapse.
-		bw = (g.plot_w / U64.to_f32(g.n) - 1.5).max(1.0)
-		bars = List.join(
-			List.map_with_index(
-				g.months,
-				|m, i| {
-					bx = xf(g, i) - bw / 2.0
-					rise = bar_rise(g, bx)
-					scale = |load| (I64.to_f32(load) / I64.to_f32(g.lmax)) * (g.bars_bot - g.bars_top) * rise
-					bh = scale(m.load)
-					fl = if (sp.fam == "") 0 else List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == sp.fam and fm.month == m.month) (fm.load) else a)
-					fh = F32.min(scale(fl), bh)
-					ground = Color.with_alpha(Theme.ctl_c, if (m.partial) Theme.a_ground_running else Theme.a_ground)
-					share = Color.with_alpha(Theme.sport_color(sp.fam), if (m.partial) Theme.a_running else Theme.a_mark)
-					if (bh > 0.5) Marks.stack({ x: bx, y: g.bars_bot - bh, w: bw, h: bh }, [{ len: fh, color: share }, { len: bh - fh, color: ground }], Up) else []
-				},
-			),
-		)
-		ky = legend_y(g)
-		swatches = List.join(List.map(legend_rows(g, Scene.measure_of(model)), |e| if (e.k.split) Marks.swatch_split(e.x, ky + 1.0, e.k.fill, e.k.base) else Marks.swatch_bar(e.x, ky + 1.0, e.k.fill)))
-		# the line: the family's fitness at each month's close, drawn between
-		# months that have one. A dashed bridge joins across a month without
-		# one, visibly NOT the curve: dashes carry no value. Drawn first, so
-		# the solid line covers it wherever both would fall.
-		bridges = List.join(List.map(List.keep_if(bridges_of(g), |b| List.all(b, |pt| pt.x <= g.head_x)), |b| Marks.dashed(b, Color.with_alpha(Theme.ctl_c, Theme.a_dash))))
-		spine = List.join(List.map(Marks.chain(List.keep_if(spine_segs(g), |s| s.x1 <= g.head_x)), |run| Marks.line(run, Theme.ctl_c)))
-		# milestones: the valley, the peak and the last measured month, each
-		# punching in as the head passes. The ring is a one-shot pulse that
-		# reaches 1.0, fully faded, on settle, so a milestone near the right
-		# edge keeps no permanent halo; the positions and values are data.
-		ms = milestones(g)
-		mark = |mi, mf, col| {
-			mx = xf(g, mi)
-			if mx <= g.head_x and mf > 0 {
-				age_past = ((g.head_x - mx) / g.plot_w) * dur
-				ring = if (p >= 1.0) (1.0) else (age_past / 14.0).min(1.0)
-				c = { x: mx, y: yf(g, mf) }
-				Marks.pulse(c, ring, col)
-			} else {
-				[]
+		runs = Marks.chain(List.keep_if(spine_segs(g), |s| s.x1 <= g.head_x))
+		area = List.join(List.map(runs, |run| Marks.area(run, g.line_bot, Color.with_alpha(Theme.ctl_c, Theme.a_rug))))
+		line = List.join(List.map(runs, |run| Marks.line(run, Theme.ctl_c)))
+		fit_dots =
+			match fit_marks(g) {
+				Ok(fm) if p_done(g) =>
+					List.concat(
+						if (fm.now.i == fm.peak.i) [] else Marks.dot({ x: xf(g, fm.now.i), y: yfit(g, fm.now.f) }, Mid, Theme.ctl_c),
+						Marks.dot({ x: xf(g, fm.peak.i), y: yfit(g, fm.peak.f) }, Mid, Theme.gold_c),
+					)
+				_ => []
 			}
-		}
-		# a peak that IS the current month breathes a halo in the sport's
-		# colour, the one colour every threshold mark on the page wears
-		breathing =
-			if peak_is_now(ms) and p >= 1.0 {
-				gt = model.tick % 40
-				gtri = (if (gt < 20) (U64.to_f32(gt)) else U64.to_f32(40 - gt)) / 20.0
-				Marks.breathe({ x: xf(g, ms.peak.i), y: yf(g, ms.peak.f) }, gtri, Theme.sport_color(sp.fam))
-			} else {
-				[]
-			}
-		milestone_marks = List.join([
-			mark(ms.valley.i, ms.valley.f, Theme.sport_color(sp.fam)),
-			breathing,
-			mark(ms.peak.i, ms.peak.f, Theme.sport_color(sp.fam)),
-			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, Theme.sport_color(sp.fam)) else [],
-		])
-		# a marked threshold test sets the spine from its own month (ADR
-		# 0020), so that month wears a gold dot once the head passes it
+		# the threshold panel: its rules at the bottom, middle and top, the
+		# step line and a dot at each new best, a marked test's month in gold
+		th_grid = if (g.ready) List.join(List.map(strip_qs, |q| Marks.grid_h(g.plot_l, g.plot_r, th_q(g, q)))) else []
+		steps = List.join(List.map(step_runs(g), |run| if (List.len(run) == 1) Marks.dot((List.first(run)) ?? { x: 0.0, y: 0.0 }, Data, col) else Marks.line(run, col)))
+		bests = List.join(List.map(best_dots(g), |d| Marks.dot({ x: d.x, y: d.y }, Data, col)))
 		tests = List.join(List.map(test_marks(model, g), |t| Marks.dot({ x: t.x, y: t.y }, Data, Theme.gold_c)))
+		# the hours panel: a rule at its top, and the family's moving time
+		# each month as a bar from the base, fainter for the month in progress
+		h_grid = Marks.grid_h(g.plot_l, g.plot_r, g.bars_top)
+		bars = List.join(List.map(hour_bars(g), |b| Marks.bar(b.box, Color.with_alpha(col, if (b.partial) Theme.a_running else Theme.a_mark), Up)))
 		# the comet: a bright head riding the line, halo fading behind it,
 		# gone when settled - the finished view is a chart, not a show
 		head_f = List.fold(List.map_with_index(g.months, |m, i| { m, i }), -1.I64, |a, x| if (x.m.fit >= 0 and xf(g, x.i) <= g.head_x) x.m.fit else a)
 		comet =
-			if p < 1.0 and head_f >= 0 {
+			if g.p < 1.0 and head_f >= 0 {
 				hc = { x: g.head_x, y: yfit(g, head_f) }
 				List.join([Marks.halo(hc, 10.0, Color.with_alpha(Theme.ink, Theme.a_halo)), Marks.halo(hc, Marks.dot_r(Mid), Color.with_alpha(Theme.ctl_c, Theme.a_base)), Marks.dot(hc, Data, Theme.ink)])
 			} else {
@@ -852,116 +977,94 @@ Career :: [].{
 		# length.
 		parts = strip(model, g)
 		comp = Marks.stack({ x: (List.first(List.map(parts, |s| s.x0))) ?? 36.0, y: comp_y(model.win.h), w: List.fold(parts, 0.0, |a, s| a + s.seg), h: 12.0 }, List.map(parts, |s| { len: s.seg, color: Color.with_alpha(Theme.sport_color(s.sport), Theme.a_mark) }), Right)
-		List.join([cards, grid, withheld, years, bars, swatches, bridges, spine, thresholds, milestone_marks, tests, comet, comp])
+		List.join([cards, chips, bands, grid, area, line, fit_dots, th_grid, steps, bests, tests, h_grid, bars, comet, comp])
 	}
+
+	# whether the sweep has settled, when the page's dots stand
+	p_done : Geom -> Bool
+	p_done = |g| g.p >= 1.0
 
 	grid_qs : List(F32)
 	grid_qs = [0.0, 0.25, 0.5, 0.75, 1.0]
 
-	# the measured threshold months the head has passed, as dots on the
-	# threshold scale; none while a tonnage spine is withheld
-	threshold_dots : Geom -> List({ x : F32, y : F32, i : U64 })
-	threshold_dots = |g|
-		List.keep_oks(
-			List.map_with_index(g.months, |m, i| { m, i }),
-			|x| if (x.m.spine_v > 0 and xf(g, x.i) <= g.head_x) Ok({ x: xf(g, x.i), y: yf(g, x.m.spine_v), i: x.i }) else Err(Hidden),
-		)
-
-	# whether the page rules its quarter marks: the fitness axis, on every
+	# whether the page rules the fitness panel's quarter marks: on every
 	# page whose family has a session
 	rules_shown : Geom -> Bool
 	rules_shown = |g| g.has_fit
 
-	# a withheld spine's measured months as dots on a zero-based scale
-	withheld_dots : Geom -> List({ x : F32, y : F32, f : I64 })
-	withheld_dots = |g|
-		List.keep_oks(
-			List.map_with_index(g.cur.rows, |m, i| { m, i }),
-			|x| if (x.m.spine_v > 0 and g.head_x >= xf(g, x.i)) Ok({ x: xf(g, x.i), y: withheld_y(g, x.m.spine_v), f: x.m.spine_v }) else Err(Hidden),
-		)
+	# each month's hours bar as drawn: from the panel's base, a share of the
+	# panel's height by its moving time over the axis's top, risen with the
+	# sweep, seven tenths of its month's slot wide and never wider than
+	# bar_max_w, so a career of a few months draws bars, not blocks, and
+	# only when taller than half a pixel
+	bar_max_w : F32
+	bar_max_w = 28.0
 
-	# a measured value's height on the withheld scale, which runs from zero
-	# to the highest measured month
-	withheld_y : Geom, I64 -> F32
-	withheld_y = |g, v| {
-		rmax = List.fold(g.cur.rows, 1.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
-		dot_bot = g.line_bot - 24.0
-		dot_top = g.line_top + 72.0
-		dot_bot - (I64.to_f32(v) / I64.to_f32(rmax)) * (dot_bot - dot_top)
+	hour_bars : Geom -> List({ box : Labels.Rect, partial : Bool, month : Str })
+	hour_bars = |g| {
+		bw = (slot(g) * 0.7).min(bar_max_w)
+		List.keep_oks(
+			List.map_with_index(g.months, |m, i| { m, i, s: (List.get(g.secs, i)) ?? 0 }),
+			|x| {
+				bx = xf(g, x.i) - bw / 2.0
+				bh = (I64.to_f32(x.s) / I64.to_f32(g.hspan * 3600)) * (g.bars_bot - g.bars_top) * bar_rise(g, bx)
+				if (bh > 0.5) Ok({ box: { x: bx, y: g.bars_bot - bh, w: bw, h: bh }, partial: x.m.partial, month: x.m.month }) else Err(Flat)
+			},
+		)
 	}
 
-	# where each year begins on the axis and how far its tick has risen;
-	# `named` marks the years whose label prints, one clear of the last
-	# named one by year_gap, so a first December alone does not crowd the
-	# January beside it - the tick still rises, only the text is held
+	# each year's span on the axis, from its first month's slot to its last,
+	# up to the head; every other year is shaded, and a year names itself
+	# under the hours panel when its span is wide enough to hold the name
 	year_gap : F32
 	year_gap = 42.0
 
-	year_ticks : Geom -> List({ x : F32, rise : F32, year : Str, named : Bool })
-	year_ticks = |g| {
-		nf = U64.to_f32(g.n)
+	year_spans : Geom -> List({ x0 : F32, x1 : F32, year : Str, shaded : Bool, named : Bool })
+	year_spans = |g| {
 		year_of = |m| Str.from_utf8_lossy(List.take_first(Str.to_utf8(m.month), 4))
-		(
-			List.fold(
-				List.map_with_index(g.months, |m, i| { m, i }),
-				{ last_x: -999.0, out: [] },
-				|st, x| {
-					prev_yr = if (x.i == 0) "" else year_of(List.get(g.months, x.i - 1) ?? x.m)
-					yr = year_of(x.m)
-					if x.i == 0 or yr != prev_yr {
-						bx = xf(g, x.i) - 0.5 / nf * g.plot_w
-						rise = if (g.p >= 1.0) (1.0) else if (g.head_x >= bx) ((((g.head_x - bx) / g.plot_w) * 6.0).min(1.0)) else 0.0
-						if rise > 0.0 {
-							named = bx - st.last_x >= year_gap
-							{ last_x: if (named) bx else st.last_x, out: List.append(st.out, { x: bx, rise, year: yr, named }) }
-						} else {
-							st
-						}
-					} else {
-						st
-					}
-				},
-			)
-		).out
-	}
-
-	# the bridges across unmeasured months, each from the last measured
-	# month to the next: only a real gap, wider than one and a half month
-	# steps, bridges
-	bridges_of : Geom -> List(List(Labels.Pt))
-	bridges_of = |g| {
-		step = g.plot_w / U64.to_f32(g.n)
-		(
-			List.fold(
-				spine_pts(g),
-				{ lx: -1.0, ly: 0.0, out: [] },
-				|acc, pt|
-					if (!pt.ok) acc
-					else if (acc.lx < 0.0) { lx: pt.x, ly: pt.y, out: acc.out }
-					else { lx: pt.x, ly: pt.y, out: if (pt.x - acc.lx > step * 1.5) List.append(acc.out, [{ x: acc.lx, y: acc.ly }, { x: pt.x, y: pt.y }]) else acc.out },
-			)
-		).out
-	}
-
-	# the marked tests on the spine on screen whose month the head has
-	# passed: the dot's centre, on the line or on the withheld scale, the
-	# test's kind, and whether it is the valley's month
-	test_marks : Ui.Model, Geom -> List({ x : F32, y : F32, kind : Str, valley : Bool })
-	test_marks = |model, g| {
-		ms = milestones(g)
+		half = slot(g) / 2.0
+		spans = List.fold(
+			List.map_with_index(g.months, |m, i| { m, i }),
+			[],
+			|acc, x| {
+				yr = year_of(x.m)
+				match List.last(acc) {
+					Ok(lastspan) if lastspan.year == yr => List.append(List.drop_last(acc, 1), { ..lastspan, x1: xf(g, x.i) + half })
+					_ => List.append(acc, { x0: xf(g, x.i) - half, x1: xf(g, x.i) + half, year: yr })
+				}
+			},
+		)
 		List.keep_oks(
-			model.career_tests,
-			|t|
-				if marks_spine(t, g.cur.fam, g.cur.kind) {
-					match List.first(List.keep_if(List.map_with_index(g.cur.rows, |m, i| { m, i }), |x| x.m.month == t.month)) {
-						Ok(x) if x.m.spine_v > 0 and xf(g, x.i) <= g.head_x => Ok({ x: xf(g, x.i), y: if (g.ready) yf(g, x.m.spine_v) else withheld_y(g, x.m.spine_v), kind: t.kind, valley: x.i == ms.valley.i and ms.valley.f > 0 })
-						_ => Err(Off)
-					}
+			spans,
+			|s|
+				if s.x0 >= g.head_x {
+					Err(Ahead)
 				} else {
-					Err(Off)
+					x1 = F32.min(s.x1, F32.max(g.head_x, s.x0))
+					odd = ((I64.from_str(s.year) ?? 0) % 2) != 0
+					Ok({ x0: s.x0, x1, year: s.year, shaded: odd, named: x1 - s.x0 >= year_gap })
 				},
 		)
 	}
+
+	# the marked tests on the threshold panel whose month the head has
+	# passed: the dot's centre and the test's kind
+	test_marks : Ui.Model, Geom -> List({ x : F32, y : F32, kind : Str })
+	test_marks = |model, g|
+		if (!(g.ready)) [] else {
+			List.keep_oks(
+				model.career_tests,
+				|t|
+					if marks_spine(t, g.cur.fam, g.cur.kind) {
+						match List.first(List.keep_if(List.map_with_index(g.months, |m, i| { m, i }), |x| x.m.month == t.month)) {
+							Ok(x) if x.m.spine_v > 0 and xf(g, x.i) <= g.head_x => Ok({ x: xf(g, x.i), y: yf(g, x.m.spine_v), kind: t.kind })
+							_ => Err(Off)
+						}
+					} else {
+						Err(Off)
+					},
+			)
+		}
 
 	# the strip segment under the pointer and its tooltip: the segment's
 	# FULL width counts, not the narrower drawn width, so the narrowest
@@ -987,12 +1090,11 @@ Career :: [].{
 
 	# ── every string the view writes, placed ───────────────────────────────
 	# Fixed text first: the subtitle and kind chips, the character sheet,
-	# the cards, the axis, the bars' legend, a page's empty state when it
-	# has no trend, and the footer. Then the labels on the chart: the
-	# milestone values (kept, they never drop), the all-time-high cheer and
-	# the test kinds (kept), the withheld spine's dot values (kept), the
-	# year names and the strip's family names. A year name is its tick and
-	# its neighbours; a strip name is in the strip's hover tooltip.
+	# the cards and the story chips, the panels' titles and axes, a
+	# threshold panel's note when it has no line, and the footer. Then the
+	# labels on the chart: the fitness peak and latest, the threshold's best
+	# and the test kinds (kept, they never drop), the year names and the
+	# strip's family names. A strip name is in the strip's hover tooltip.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
 
@@ -1073,9 +1175,9 @@ Career :: [].{
 		units = model.units
 		sp = { fam: g.cur.fam, kind: g.cur.kind }
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		# where the dots' annotations may sit: over the plot, ending at its
-		# right edge, so the right margin holds the threshold axis alone
-		chart = { x: g.plot_l - 40.0, y: g.line_top - 64.0, w: g.plot_w + 40.0, h: comp_y(model.win.h) - g.line_top + 64.0 }
+		# where the panels' annotations may sit: over the plot and its left
+		# axis, from the story chips down to the hours panel
+		chart = { x: g.plot_l - 40.0, y: story_top + story_h + 2.0, w: g.plot_w + 40.0, h: g.bars_bot - story_top - story_h - 2.0 }
 		# ── header: the career racking up. The final figures are the true
 		# ones; the count-up is the feeling of accumulation, nothing else. The
 		# cards count the page's own family, not the whole career: rows fold
@@ -1116,97 +1218,72 @@ Career :: [].{
 				},
 			),
 		)
-		# the fitness axis down the left, the threshold scale down the right,
-		# each label at its quarter mark
-		grid = List.concat(
+		chip_texts = List.join(
 			List.map(
-				page_ticks(model, g),
-				|t| fix(Scene.data(t.label, 10.0, ink_faint), g.plot_l - 8.0, g.line_bot - t.q * (g.line_bot - g.line_top) - 5.0, Right, panel),
-			),
-			List.map(
-				threshold_ticks(model, g),
-				|t| fix(Scene.data(t.label, 10.0, ink_faint), g.plot_r + 8.0, g.line_bot - t.q * (g.line_bot - g.line_top) - 5.0, Left, panel),
+				story_chips(units, g, measure),
+				|c| [fix(Scene.data(c.name, 11.0, ink_faint), c.name_x, story_top + 5.0, Left, c.box), fix(Scene.data(c.value, 11.0, Theme.ink), c.value_x, story_top + 5.0, Left, c.box)],
 			),
 		)
-		ky = legend_y(g)
-		legend = List.map(legend_rows(g, measure), |e| fix(Scene.data(e.k.label, 10.0, ink_faint), e.x + 16.0, ky, Left, panel))
-		# what the withheld spine is waiting for, where the arc would be, and
-		# each measured month's value over its dot
-		withheld =
-			if g.ready {
-				[]
-			} else {
-				col = Theme.sport_color(sp.fam)
-				List.prepend(
-					List.map(withheld_dots(g), |d| Scene.kept(measure, Scene.data(spine_label(units, d.f, sp.kind, sp.fam), 11.0, col), [{ x: d.x, y: d.y - 20.0, align: Center }, { x: d.x, y: d.y + 9.0, align: Center }], prio_milestone, chart)),
-					fix(Scene.data(withheld_note(g.measured), 13.0, ink_muted), g.plot_l + g.plot_w / 2.0, g.line_top + 24.0, Center, panel),
-				)
-			}
-		# the milestone values: a peak's goes ABOVE, far enough that the
-		# stroke and its halo clear the glyphs, since the curve rises steeply
-		# into its extremes; the valley is the lowest value, at or near the
-		# axis floor (axis_of), so its value goes BELOW, toward the gutter,
-		# which neither the curve nor the bars reach. Each falls back to the
-		# other side, then to the same heights ending at the dot, which is
-		# what fits a month at the plot's right edge, then beside.
-		ms = milestones(g)
-		mark = |mi, mf, col, below|
-			if xf(g, mi) <= g.head_x and mf > 0 {
-				x = xf(g, mi)
-				y = yf(g, mf)
-				txt = spine_label(units, mf, sp.kind, sp.fam)
-				over = { x, y: y - 34.0, align: Center }
-				under = { x, y: y + 10.0, align: Center }
-				over_end = { x: x + 4.0, y: y - 34.0, align: Right }
-				under_end = { x: x + 4.0, y: y + 10.0, align: Right }
-				right = { x: x + 10.0, y: y - 6.5, align: Left }
-				left = { x: x - 10.0, y: y - 6.5, align: Right }
-				[Scene.kept(measure, Scene.data(txt, 13.0, col), if (below) [under, over, under_end, over_end, right, left] else [over, under, over_end, under_end, right, left], prio_milestone, chart)]
-			} else {
-				[]
-			}
-		# every annotation in the sport's colour, as the form board writes each
-		# line's end value in its line's. A series that never moved has no
-		# valley and one value, which the right axis's middle mark states at
-		# the dots' own height, so its peak carries no second label.
-		now = peak_is_now(ms)
-		tcol = Theme.sport_color(sp.fam)
-		extreme_labels = List.join([
-			mark(ms.valley.i, ms.valley.f, tcol, Bool.True),
-			if (ms.valley.f > 0) mark(ms.peak.i, ms.peak.f, tcol, Bool.False) else [],
-			if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) mark(ms.last.i, ms.last.f, tcol, Bool.False) else [],
+		# the panels' titles, each naming its quantity and the sport
+		titles = [
+			fix(Scene.prose("fitness - ${word}", 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, panel),
+			fix(Scene.prose(strip_title(units, g.cur), 13.0, Theme.ink), g.plot_l, g.titles.th, Left, panel),
+			fix(Scene.prose("hours per month - ${word}", 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, panel),
+		]
+		# each panel's axis down the left: fitness at its quarter marks, the
+		# threshold at its bottom, middle and top, and the hours at the top of
+		# the bars' scale
+		axis = |t, y| fix(Scene.data(t, 10.0, ink_faint), g.plot_l - 8.0, y - 5.0, Right, panel)
+		grid = List.join([
+			List.map(page_ticks(model, g), |t| axis(t.label, g.line_bot - t.q * (g.line_bot - g.line_top))),
+			List.map(threshold_ticks(model, g), |t| axis(t.label, th_q(g, t.q))),
+			[axis("${I64.to_str(g.hspan)} h", g.bars_top)],
 		])
-		# a full line-height of clearance above the size-13 value at its
-		# spot, which itself clears the dot and halo
-		cheer =
-			if now and g.p >= 1.0 {
-				x = xf(g, ms.peak.i)
-				y = yf(g, ms.peak.f)
-				[Scene.kept(measure, Scene.data("all-time high", 11.0, Theme.sport_color(sp.fam)), [{ x, y: y - 64.0, align: Center }, { x, y: y - 50.0, align: Center }, { x: x + 4.0, y: y - 64.0, align: Right }, { x: x + 4.0, y: y - 50.0, align: Right }, { x: x + 10.0, y: y - 24.0, align: Left }, { x: x - 10.0, y: y - 24.0, align: Right }, { x, y: y + 26.0, align: Center }, { x: x + 4.0, y: y + 26.0, align: Right }, { x: x - 10.0, y: y + 10.0, align: Right }], prio_note, chart)]
-			} else {
-				[]
+		# a threshold panel with too few months says what it has instead
+		note = if (g.ready) [] else [fix(Scene.data(strip_note(units, g.cur), 12.0, ink_muted), g.plot_l, g.th_top, Left, panel)]
+		# the fitness line's peak and its latest month, each labelled once:
+		# one month that is both carries one label
+		lab = |txt, col, x, y| {
+			over = { x, y: y - 24.0, align: Center }
+			over_end = { x: x + 4.0, y: y - 24.0, align: Right }
+			over_start = { x: x - 4.0, y: y - 24.0, align: Left }
+			under = { x, y: y + 10.0, align: Center }
+			under_end = { x: x + 4.0, y: y + 10.0, align: Right }
+			right = { x: x + 10.0, y: y - 6.5, align: Left }
+			left = { x: x - 10.0, y: y - 6.5, align: Right }
+			Scene.kept(measure, Scene.data(txt, 12.0, col), [over, over_end, over_start, under, under_end, left, right], prio_milestone, chart)
+		}
+		fit_labels =
+			match fit_marks(g) {
+				Ok(fm) if p_done(g) =>
+					if fm.now.i == fm.peak.i {
+						[lab("peak ${fit_word(fm.peak.f)}, now", Theme.ink, xf(g, fm.peak.i), yfit(g, fm.peak.f))]
+					} else {
+						[lab("peak ${fit_word(fm.peak.f)}", Theme.ink, xf(g, fm.peak.i), yfit(g, fm.peak.f)), lab("now ${fit_word(fm.now.f)}", Theme.ink, xf(g, fm.now.i), yfit(g, fm.now.f))]
+					}
+				_ => []
 			}
-		# a test's kind sits under its dot, or over it when the gutter there
-		# is taken: on the valley's month the valley's own value holds it.
-		# Every measured month carries a dot, so when the neighbours' dots
-		# hold both, it steps a line further off, then to either side.
+		# the highest new best names itself, in the sport's colour
+		best_label =
+			match List.last(best_dots(g)) {
+				Ok(d) if p_done(g) => [lab("best ${thr_words(units, d.v, sp.kind, sp.fam)}", Theme.sport_color(sp.fam), d.x, d.y)]
+				_ => []
+			}
 		tests = List.map(
 			test_marks(model, g),
 			|t| {
 				under = { x: t.x, y: t.y + 10.0, align: Center }
 				over = { x: t.x, y: t.y - 20.0, align: Center }
-				under2 = { x: t.x, y: t.y + 24.0, align: Center }
-				over2 = { x: t.x, y: t.y - 34.0, align: Center }
 				right = { x: t.x + 10.0, y: t.y - 6.5, align: Left }
 				left = { x: t.x - 10.0, y: t.y - 6.5, align: Right }
-				Scene.kept(measure, Scene.data("${t.kind} test", 11.0, Theme.gold_c), if (t.valley) [over, under, over2, under2, right, left] else [under, over, under2, over2, right, left], prio_note, chart)
+				Scene.kept(measure, Scene.data("${t.kind} test", 11.0, Theme.gold_c), [under, over, right, left], prio_note, chart)
 			},
 		)
 		years = List.keep_oks(
-			year_ticks(g),
-			|t|
-				if t.named {
-					Ok(Scene.free(measure, Scene.data(t.year, 10.0, Marks.fade_in(ink_muted, Theme.a_year, t.rise)), [{ x: t.x + 4.0, y: g.bars_bot + 8.0, align: Left }], prio_year, panel))
+			year_spans(g),
+			|y|
+				if y.named {
+					Ok(Scene.free(measure, Scene.data(y.year, 10.0, Color.with_alpha(ink_muted, Theme.a_year)), [{ x: (y.x0 + y.x1) / 2.0, y: g.bars_bot + 6.0, align: Center }], prio_year, panel))
 				} else {
 					Err(Unnamed)
 				},
@@ -1231,12 +1308,12 @@ Career :: [].{
 					Err(Unlabeled)
 				},
 		)
-		List.join([card_texts, grid, legend, withheld, extreme_labels, cheer, tests, years, names])
+		List.join([card_texts, chip_texts, titles, grid, note, fit_labels, best_label, tests, years, names])
 	}
 
 	# what the chart's labels keep off: the chrome, every shape the view
-	# draws (marks), the composition strip's whole length, and the spine's
-	# stroke
+	# draws (marks), the composition strip's whole length, the fitness line
+	# and the threshold's step line
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| {
 		boxes = List.concat(Chrome.boxes(model, measure), List.map(marks(model, measure), |m| m.box))
@@ -1244,15 +1321,15 @@ Career :: [].{
 		if g.n < 2 {
 			{ boxes, segs: [] }
 		} else {
-			{ boxes: List.append(boxes, { x: 36.0, y: comp_y(model.win.h), w: g.plot_r - 36.0, h: 12.0 }), segs: spine_segs(g) }
+			{ boxes: List.append(boxes, { x: 36.0, y: comp_y(model.win.h), w: g.plot_r - 36.0, h: 12.0 }), segs: List.concat(spine_segs(g), step_segs(g)) }
 		}
 	}
 
 	# the shapes no text may cover but its own: the pills and the XP rail,
 	# the kind chips, the level and streak chips, and with a history the
-	# cards, the milestone, threshold, test and withheld dots, the load bars,
-	# the bars' legend swatches and the strip's segments. The peak's
-	# breathing halo is a glow text may sit over, so it is not one.
+	# cards, the story chips, the fitness peak and latest dots, the
+	# threshold's best and test dots, the hours bars and the strip's
+	# segments
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
@@ -1264,39 +1341,24 @@ Career :: [].{
 		if g.n < 2 {
 			shapes
 		} else {
-			ms = milestones(g)
-			at = |key, mi, mf| if (xf(g, mi) <= g.head_x and mf > 0) [dot(key, xf(g, mi), yf(g, mf), Marks.dot_r(Mid))] else []
-			spine_dots = List.join([at("the valley dot", ms.valley.i, ms.valley.f), at("the peak dot", ms.peak.i, ms.peak.f), if (ms.last.i != ms.peak.i and ms.last.i != ms.valley.i) at("the last month's dot", ms.last.i, ms.last.f) else []])
+			fit_dots =
+				match fit_marks(g) {
+					Ok(fm) if p_done(g) => [dot("the peak fitness dot", xf(g, fm.peak.i), yfit(g, fm.peak.f), Marks.dot_r(Mid)), dot("the latest fitness dot", xf(g, fm.now.i), yfit(g, fm.now.f), Marks.dot_r(Mid))]
+					_ => []
+				}
+			bests = List.map(best_dots(g), |d| dot("the best threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data)))
 			tests = List.map(test_marks(model, g), |t| dot("the ${t.kind} test dot", t.x, t.y, Marks.dot_r(Data)))
-			withheld = if (g.ready) [] else List.map(withheld_dots(g), |d| dot("the withheld dot at ${Db.fmt_i(d.x)}", d.x, d.y, Marks.dot_r(Data)))
-			thresholds = List.map(threshold_dots(g), |d| dot("the threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data)))
-			ky = legend_y(g)
-			swatches = List.map(legend_rows(g, measure), |e| { key: "the ${e.k.label} swatch", box: Marks.swatch_box(e.x, ky + 1.0) })
 			cards = List.map([0, 1, 2, 3], |i| { key: "card ${I64.to_str(i + 1)}", box: card_box(model.win.w, i) })
+			story_boxes = List.map(story_chips(model.units, g, measure), |c| { key: "the ${c.name} chip", box: c.box })
+			bars = List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
 			cy = comp_y(model.win.h)
 			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
-			List.join([shapes, cards, spine_dots, thresholds, tests, withheld, load_bars(g), swatches, segments])
+			List.join([shapes, cards, story_boxes, fit_dots, bests, tests, bars, segments])
 		}
 	}
 
-	# the monthly load bars as drawn: each month's ground bar from the
-	# baseline, risen with the sweep, when it is taller than half a pixel.
-	# The family's share fills from the same baseline inside it.
-	load_bars : Geom -> List(Labels.Mark)
-	load_bars = |g| {
-		bw = (g.plot_w / U64.to_f32(g.n) - 1.5).max(1.0)
-		List.keep_oks(
-			List.map_with_index(g.months, |m, i| { m, i }),
-			|x| {
-				bx = xf(g, x.i) - bw / 2.0
-				bh = (I64.to_f32(x.m.load) / I64.to_f32(g.lmax)) * (g.bars_bot - g.bars_top) * bar_rise(g, bx)
-				if (bh > 0.5) Ok({ key: "the load bar for ${x.m.month}", box: { x: bx, y: g.bars_bot - bh, w: bw, h: bh } }) else Err(Flat)
-			},
-		)
-	}
-
-	# how far a load bar whose left edge is bx has risen: whole once the
-	# sweep settles, rising from the moment the head reaches it before then
+	# how far a bar whose left edge is bx has risen: whole once the sweep
+	# settles, rising from the moment the head reaches it before then
 	bar_rise : Geom, F32 -> F32
 	bar_rise = |g, bx| if (g.p >= 1.0) (1.0) else if (g.head_x >= bx) ((((g.head_x - bx) / g.plot_w) * 5.0).min(1.0)) else 0.0
 }
@@ -1409,9 +1471,6 @@ expect Career.strip_widths([], 400.0) == []
 expect Career.sport_word("WeightTraining") == "strength" and Career.sport_word("Workout") == "workout" and Career.sport_word("Hike") == "hiking" and Career.sport_word("EBikeRide") == "e-bike ride"
 expect Career.sport_word("Ride") == "cycling" and Career.sport_word("StandUpPaddling") == "stand up paddling" and Career.sport_word("other") == "other"
 
-# the legend takes the half of the plot the valley label is not on
-expect Career.legend_left(900.0, 64.0, 1000.0) and !Career.legend_left(100.0, 64.0, 1000.0)
-
 # a family holding two threshold kinds gets one chip per kind, the arc on
 # screen lit; a family with one kind, or no family, gets none
 expect {
@@ -1510,19 +1569,47 @@ expect {
 # a mark whose label rounds to the one below it carries none
 expect List.map(Career.axis_ticks(Metric, "power", "Ride", 770, 4), |t| t.label) == ["77W"]
 
-# a series that never moved has one milestone, its peak, and no record in
-# progress; a climb to its last month keeps its valley and celebrates
+# the story over the chart: the peak fitness and its month, the fitness
+# now, and the threshold from first to latest with the best between, said
+# once for one month and as not measured for none
 expect {
-	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 300, partial: Bool.False }
-	flat = Career.milestones_of([mo(770), mo(0), mo(770), mo(770)])
-	climb = Career.milestones_of([mo(800), mo(700), mo(0), mo(900)])
-	flat.valley.f == 0 and flat.peak == { i: 3, f: 770 } and !(Career.peak_is_now(flat))
-		and climb.valley == { i: 1, f: 700 } and climb.peak == { i: 3, f: 900 } and Career.peak_is_now(climb)
+	mo = |m, f, v| { month: m, load: 100, spine_v: v, fit: f, partial: Bool.False }
+	ride = |rows| { fam: "Ride", kind: "power", rows }
+	many = Career.story(Metric, ride([mo("2023-04", 380, 1790), mo("2023-05", 300, 0), mo("2026-05", 260, 2710), mo("2026-12", 330, 2350)]))
+	once = Career.story(Metric, ride([mo("2025-05", 120, 770), mo("2025-06", 150, 0)]))
+	none = Career.story(Metric, ride([mo("2025-05", 120, 0)]))
+	many == { peak: "38 - Apr 2023", now: "33", threshold: "179 W to 235 W, best 271 W" }
+		and once.threshold == "77 W, measured once" and once.now == "15"
+		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2380)]))).threshold == "238 W, unchanged"
+		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2000), mo("2025-07", 150, 2380)]))).threshold == "238 W to 238 W, best 238 W"
+		and none.threshold == "not measured"
 }
 
-# a threshold's dots stand from its first measured month and a tonnage
-# arc's from its third, and the withheld tonnage page says how many it has
-expect Career.spine_need("power") == 1 and Career.spine_need("pace") == 1 and Career.spine_need("tonnage") == 3 and Career.spine_need(Career.no_trend) == 0
+# a threshold panel with too few months to draw says what it has and what
+# would measure one, in the words of its sport, and a sport with no
+# threshold says so
+expect {
+	mo = |m, v| { month: m, load: 100, spine_v: v, fit: 100, partial: Bool.False }
+	Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
+		and Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold needs a power meter on two hard 20-minute efforts"
+		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold pace needs two hard 20-minute rows without stopping"
+		and Career.strip_note(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured - strength has no threshold"
+}
+
+# a new best is the first measured month and each that beats every month
+# before it: a series that never moved has one, a dip and a climb back to
+# the same value add none
+expect {
+	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 100, partial: Bool.False }
+	Career.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
+		and Career.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
+		and Career.month_name("2023-04") == "Apr 2023" and Career.fit_word(375) == "38"
+}
+
+# a threshold panel draws its line from its second measured month, a
+# tonnage panel from its third, and the withheld tonnage page says how many
+# it has
+expect Career.spine_need("power") == 2 and Career.spine_need("pace") == 2 and Career.spine_need("tonnage") == 3 and Career.spine_need(Career.no_trend) == 0
 expect Career.withheld_note(2) == "tonnage: 2 of 3 months measured - the line draws at 3"
 
 # the fitness axis runs from zero to the highest month rounded up to a
