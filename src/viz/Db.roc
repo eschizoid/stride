@@ -6,6 +6,7 @@ import core.Sports
 import core.Route
 import core.Units
 import core.Weather
+import core.Zone
 import rr.Sqlite
 import rr.Cmd
 import Geo
@@ -601,11 +602,12 @@ Db :: [].{
 
 	# "today" for the calendar questions below (the plan strip's week, the
 	# plan rows' today flag): the athlete's civil day, resolved the way the
-	# CLI resolves it - config `timezone` (IANA, through the system tz db, so
-	# DST-correct) first, then `utc_offset_minutes`, then UTC. The machine
-	# clock's zone is not consulted, so the window and `stride week` name the
-	# same Monday on a laptop set to another zone. The value is a sqlite
-	# modifier, "<minutes east of UTC> minutes", applied to 'now'.
+	# CLI resolves it - config `timezone` (IANA, its offset now asked of the
+	# operating system, so DST-correct; zone_offset_now!) first, then
+	# `utc_offset_minutes`, then UTC. The machine clock's zone is not
+	# consulted, so the window and `stride week` name the same Monday on a
+	# laptop set to another zone. The value is a sqlite modifier,
+	# "<minutes east of UTC> minutes", applied to 'now'.
 	today_mod! : Cmd.Runner, Sqlite.Database => Str
 	today_mod! = |runner, db| "${I64.to_str(local_offset_minutes!(runner, db))} minutes"
 
@@ -652,10 +654,6 @@ Db :: [].{
 			Err(_) => -1
 		}
 
-	# the zone's offset right now, through the shell the CLI uses: the system
-	# tz db has the DST rules, and `date +%z` under TZ reports the offset in
-	# force. The zone name travels as a positional argument, so a hostile
-	# string cannot break out of the quoting.
 	# the window's working directory, the base the platform resolves its
 	# relative capture directory against; `fallback` when `sh` cannot say
 	working_dir! : Cmd.Runner, Str => Str
@@ -668,11 +666,38 @@ Db :: [].{
 			Err(_) => fallback
 		}
 
+	# The zone's offset right now, asked of the operating system as the CLI
+	# asks it. roc-ray names no operating system, so the window tries the
+	# POSIX way first: the system tz db has the DST rules, and `date +%z`
+	# under TZ reports the offset in force, the zone name travelling as a
+	# positional argument so a hostile string cannot break out of the quoting.
+	# When that yields nothing (no `sh`, or no tz db, as on Windows) it asks
+	# Windows through core.Zone: a name CLDR does not map runs nothing, so a
+	# misspelt zone stays unknown on every system.
 	zone_offset_now! : Cmd.Runner, Str => Try(I64, [BadTz])
 	zone_offset_now! = |runner, tz| {
 		cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
-		match runner.run_utf8!({ program: "sh", args: ["-c", cmd, "sh", tz] }) {
+		posix = match runner.run_utf8!({ program: "sh", args: ["-c", cmd, "sh", tz] }) {
 			Ok(out) => parse_utc_offset(out.stdout)
+			Err(_) => Err(BadTz)
+		}
+		match posix {
+			Ok(off) => Ok(off)
+			Err(_) => windows_zone_offset!(runner, tz)
+		}
+	}
+
+	# only exit 0 with a readable number is an offset; PowerShell's error for
+	# an id this Windows lacks stays in the captured stderr
+	windows_zone_offset! : Cmd.Runner, Str => Try(I64, [BadTz])
+	windows_zone_offset! = |runner, tz| {
+		id = Zone.windows_id(tz).map_err(|_| BadTz)?
+		match runner.run_utf8!({ program: Zone.powershell, args: Zone.powershell_args, envs: [{ name: Zone.id_variable, value: id }] }) {
+			Ok(out) =>
+				match out.status {
+					Exited(0) => Zone.parse_minutes(out.stdout).map_err(|_| BadTz)
+					_ => Err(BadTz)
+				}
 			Err(_) => Err(BadTz)
 		}
 	}

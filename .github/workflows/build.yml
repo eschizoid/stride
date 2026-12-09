@@ -63,13 +63,20 @@ jobs:
         shell: bash
         run: sh tools/adapter-fixtures.sh
 
+      # The Windows zone table the engine and the window map IANA names through
+      # must be what tools/windows-zones.sh generates from CLDR's files in
+      # tools/cldr/, and the generator must run under Git Bash as well.
+      - name: Check the Windows zone table is what CLDR's zone files generate
+        shell: bash
+        run: sh tools/windows-zones.sh --check
+
       # main.roc has no expects, because effectful expects can't run under the test
       # runner, so the type-check above is what covers it.
       - name: Run pure-module tests
         shell: bash
         run: |
           set -euo pipefail
-          for m in Fmt Sports; do
+          for m in Fmt Sports Zone; do
             echo "--- roc test src/core/$m.roc (the package both binaries import) ---"
             roc test "src/core/$m.roc"
           done
@@ -104,9 +111,9 @@ jobs:
   # Builds the real binary and runs the e2e suites against it with a sandboxed
   # HOME and no network. It runs on macOS, where the suite is known green; no
   # known bug pins it there, so moving it needs a trial run. On Windows the
-  # engine's tests are check-and-test's type-check and expects; viz-link-windows
-  # builds it natively to package it with the window, and runs only its
-  # --version there.
+  # engine's tests are check-and-test's type-check and expects, and the
+  # Windows-only paths viz-link-windows runs on the command it builds there:
+  # the home rule and the timezone offset read.
   e2e:
     needs: check-and-test
     runs-on: macos-latest
@@ -267,9 +274,10 @@ jobs:
   # script and runs the launcher against a fake home. The grep checks that the
   # launcher passes a %USERPROFILE% path as the window's first argument, its
   # read-write grant, which seeding alone does not show. The command is built
-  # beside it, packaged with it, and both are installed by install.ps1 over the
-  # latest release, under Windows PowerShell and PowerShell 7. Nothing is
-  # uploaded.
+  # beside it, its Windows-only paths (the home rule, the timezone offset read)
+  # are run in fake homes, it is packaged with the window, and both are
+  # installed by install.ps1 over the latest release, under Windows PowerShell
+  # and PowerShell 7. Nothing is uploaded.
   viz-link-windows:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -358,6 +366,61 @@ jobs:
           Refuses 'no home' (& $exe summary --json) 'no_home' @('neither USERPROFILE nor HOME is set')
           Write-Output 'the command keeps its home under USERPROFILE, reads an MSYS HOME only without it, names a database left under HOME, and refuses an unusable home by name'
           # the refusals above leave LASTEXITCODE at 1, which the runner would
+          # otherwise report as the step's own status
+          exit 0
+
+      # Windows keeps no tz database, so the command asks PowerShell for the
+      # offset of the Windows id CLDR maps the configured IANA name to. Each
+      # zone must be recognised with the offset Windows itself reports for that
+      # id now, DST included, the alias tzdata renamed (Asia/Calcutta) and a
+      # 45-minute offset among them; a misspelt name must stay unknown and fall
+      # back to the fixed offset, never to UTC; and setup must accept exactly
+      # what the engine resolves. No network: every answer is the OS's own.
+      - name: The command reads a configured timezone's offset from Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path ./stride-cli-windows-x86_64.exe).Path
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'zone-home'
+          if (Test-Path Env:HOME) { Remove-Item Env:HOME }
+          New-Item -ItemType Directory -Force -Path $env:USERPROFILE | Out-Null
+          function Fail($why) { Write-Output "::error::$why"; exit 1 }
+          # what Windows reports for a zone id now, as doctor prints an offset
+          function Offset($id) {
+            $m = [int]([System.TimeZoneInfo]::FindSystemTimeZoneById($id).GetUtcOffset([DateTime]::UtcNow).TotalMinutes)
+            $a = [Math]::Abs($m)
+            $sign = if ($m -lt 0) { '-' } else { '+' }
+            '{0}{1:D2}:{2:D2}' -f $sign, [int]([Math]::Floor($a / 60)), ($a % 60)
+          }
+          function Doctor { (& $exe doctor --json | ConvertFrom-Json).data }
+
+          & $exe init --json | Out-Null
+          $zones = @(
+            @('America/Chicago', 'Central Standard Time'),
+            @('Europe/Madrid', 'Romance Standard Time'),
+            @('Asia/Calcutta', 'India Standard Time'),
+            @('Asia/Kathmandu', 'Nepal Standard Time'),
+            @('America/St_Johns', 'Newfoundland Standard Time')
+          )
+          foreach ($z in $zones) {
+            & $exe config set timezone $z[0] --json | Out-Null
+            $d = Doctor
+            $want = "timezone $($z[0]) ($(Offset $z[1]) now, DST-aware)"
+            if ($d.timezone_known -ne $true -or $d.time_ok -ne $true -or $d.time -ne $want) { Fail "with timezone $($z[0]), doctor said known=$($d.timezone_known) ok=$($d.time_ok) time '$($d.time)', not '$want'" }
+          }
+
+          & $exe config set utc_offset_minutes -300 --json | Out-Null
+          & $exe config set timezone America/Chicag --json | Out-Null
+          $d = Doctor
+          if ($d.timezone_known -ne $false -or $d.time_ok -ne $false -or -not $d.time.Contains('using -05:00')) { Fail "a misspelt timezone gave known=$($d.timezone_known) ok=$($d.time_ok) time '$($d.time)'" }
+
+          $e = (& $exe setup timezone=America/Chicag --json | ConvertFrom-Json).error
+          if ($e.code -ne 'bad_value') { Fail "setup took the misspelt timezone: $($e | ConvertTo-Json -Compress)" }
+          & $exe setup timezone=Asia/Kolkata --json | Out-Null
+          $d = Doctor
+          if ($d.timezone_known -ne $true -or $d.time -ne "timezone Asia/Kolkata ($(Offset 'India Standard Time') now, DST-aware)") { Fail "setup's Asia/Kolkata left doctor saying '$($d.time)'" }
+          Write-Output 'the command reads each zone''s offset from Windows, DST included, and keeps a misspelt one unknown'
+          # the refusal above leaves LASTEXITCODE at 1, which the runner would
           # otherwise report as the step's own status
           exit 0
 

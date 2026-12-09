@@ -254,8 +254,10 @@ launcher resolves it and passes it as the first argument and the startup
 config is built from argv (`App.init_for_args`). The grants are that
 directory read-write, the launch directory read-only (the checkout for `just
 viz`, the athlete's home for the packaged launchers, which change to it first),
-two programs: `stride` for the CP fit and `sh` for the zone offset `date` reports
-under the configured timezone, and one network origin, OpenFreeMap's, for the map
+three programs: `stride` for the CP fit, `sh` for the zone offset `date` reports
+under the configured timezone, and `powershell` for that offset on Windows (roc-ray
+names no operating system to grant by, so it is declared everywhere and run only
+when the `sh` script yields no offset), and one network origin, OpenFreeMap's, for the map
 tab's street-map tiles (ADR 0015's 2026-11-19 update); captures are allowed beneath
 `./captures` without a declaration. Nothing else, so a new effect in the window is a new declaration, and an
 undeclared facility stops the app rather than failing quietly. Every launch
@@ -488,11 +490,15 @@ These are measured toolchain behaviors, not style opinions.
   a local anchor, users west of UTC get a phantom "tomorrow" row each evening. The
   anchor is resolved by `resolve_time_mode!` with precedence **timezone >
   utc_offset_minutes > UTC**: config `timezone` (IANA, e.g. America/Chicago) reads
-  the DST-correct offset for *today* from the system tz db (`/usr/share/zoneinfo`
-  gate + `date +%z`); config `utc_offset_minutes` is a fixed fallback. An unknown
-  timezone name never silently becomes UTC — it falls back to the fixed offset and
-  `doctor` reports `time_ok:false`. (Historical per-activity dates already use
-  Strava's civil date, so only the today boundary needs this.)
+  the DST-correct offset for *today* from the operating system — on macOS and
+  Linux the system tz db (`/usr/share/zoneinfo` gate + `date +%z`), on Windows,
+  which has neither, PowerShell's `TimeZoneInfo` for the Windows id CLDR maps the
+  name to (`core.Zone`, its table generated from `tools/cldr/` by
+  `tools/windows-zones.sh`, which `--check` holds in CI); config
+  `utc_offset_minutes` is a fixed fallback. An unknown or unmapped timezone name
+  never silently becomes UTC — it falls back to the fixed offset and `doctor`
+  reports `time_ok:false`. (Historical per-activity dates already use Strava's
+  civil date, so only the today boundary needs this.)
 - Metric invalidation (recompute triggers): **derived-threshold change** — `ftp_used`
   for power and `threshold_pace_used` for pace, both period-anchored and compared the
   same way (the pace one keys on exact `sport_type`, not family) — **HR zone
@@ -600,7 +606,7 @@ on `main`. You never tag or edit the version by hand.
   artifacts ship beside them: macOS `.app` zips (both arches), a linux tarball and a
   windows zip, each carrying the viz binary, the `stride` command (the same target's
   CLI asset, byte for byte: the app jobs package the build job's artifact), brand
-  fonts with their licences and Lucide's, the splash's mark, the streak flame and the
+  fonts with their licences, Lucide's and the CLDR zone table's (Unicode), the splash's mark, the streak flame and the
   plan's weather icons (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`),
   and a launcher that puts the package's command first on the
   window's PATH, so the window's `Command("stride")` grant runs its own release's

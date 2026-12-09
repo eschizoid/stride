@@ -5,11 +5,13 @@ import pf.Utc
 import pf.OsStr
 import pf.Path
 import pf.System
+import pf.Duration
 import Config
 import Schema
 import Metrics
 import core.Sports
 import core.Units
+import core.Zone
 
 Db :: [].{
 	# ── paths ────────────────────────────────────────────────────────────
@@ -28,14 +30,17 @@ Db :: [].{
 				Err(VarNotFound(_)) => Unset
 				Err(_) => Unreadable
 			}
-		windows : Bool
-		windows =
-			match System.target!().os() {
-				Windows(_) => True
-				_ => False
-			}
-		Config.home_rule({ windows, home: read!("HOME"), userprofile: read!("USERPROFILE") })
+		Config.home_rule({ windows: windows!({}), home: read!("HOME"), userprofile: read!("USERPROFILE") })
 	}
+
+	# whether this binary was built for Windows: the host's target, which no
+	# variable or shell can change
+	windows! : {} => Bool
+	windows! = |{}|
+		match System.target!().os() {
+			Windows(_) => Bool.True
+			_ => Bool.False
+		}
 
 	stride_dir! : {} => Try(Str, [NoHome(Str)])
 	stride_dir! = |{}| {
@@ -204,10 +209,11 @@ Db :: [].{
 	# west of UTC, the UTC day rolls over hours before their local day, inserting a
 	# phantom "tomorrow" into the load series each evening.
 	#   Zone       — config `timezone` (IANA, e.g. America/Chicago): DST-correct for
-	#                the CURRENT date via the system tz database. Preferred.
+	#                the CURRENT date, as the operating system reports it
+	#                (zone_offset_now!). Preferred.
 	#   FixedOffset — config `utc_offset_minutes`: a fixed offset; set it seasonally
 	#                if you observe DST (e.g. -300 CDT / -360 CST).
-	#   BadZone    — `timezone` is set but the name isn't in the system tz database;
+	#   BadZone    — `timezone` is set but the operating system cannot place the name;
 	#                we fall back to the fixed offset (NEVER silently to UTC) and warn.
 	#   Utc        — neither configured.
 	# BadOffset carries the STORED TEXT, not a number, because there is no number to
@@ -217,29 +223,59 @@ Db :: [].{
 	# the offset twin of BadZone: report it, do not guess it.
 	TimeMode : [Zone(Str, I64), FixedOffset(I64), BadZone(Str, I64), BadOffset(Str), Utc]
 
-	# Read the current DST-correct offset (minutes east of UTC) for an IANA zone by
-	# validating it against the system tz database, then reading `date +%z`. An
-	# unknown name yields Err — we never let a typo silently become +0000 (UTC).
+	# The current DST-correct offset (minutes east of UTC) of an IANA zone. On
+	# macOS and Linux the name must be a file in the system tz database, and
+	# `date +%z` under TZ reports the offset. Windows has neither, so there the
+	# name is mapped to its Windows id and PowerShell asked (core.Zone). An
+	# unknown name yields Err on both — a typo never silently becomes +0000 (UTC).
 	zone_offset_now! : Str => Try(I64, [BadTz])
-	zone_offset_now! = |tz| {
-		# tz is passed as the positional $1 (never interpolated) so a crafted timezone
-		# string can't break out of the quoting or inject shell syntax.
-		cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
-		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", cmd, "sh", tz], OsStr.from_str)).capture!() {
-			Ok(out) => Metrics.parse_utc_offset(out).map_err(|_| BadTz)
-			Err(_) => Err(BadTz)
+	zone_offset_now! = |tz|
+		if windows!({}) {
+			windows_zone_offset!(tz)
+		} else {
+			# tz is passed as the positional $1 (never interpolated) so a crafted timezone
+			# string can't break out of the quoting or inject shell syntax.
+			cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
+			match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", cmd, "sh", tz], OsStr.from_str)).capture!() {
+				Ok(out) => Metrics.parse_utc_offset(out).map_err(|_| BadTz)
+				Err(_) => Err(BadTz)
+			}
+		}
 
+	# A name CLDR does not map runs nothing. PowerShell's error for an id this
+	# Windows lacks goes to the captured stderr, not the athlete's terminal, and
+	# exits nonzero; only exit 0 with a readable number is an offset.
+	windows_zone_offset! : Str => Try(I64, [BadTz])
+	windows_zone_offset! = |tz| {
+		id = Zone.windows_id(tz).map_err(|_| BadTz)?
+		ran =
+			Cmd.new(OsStr.from_str(Zone.powershell))
+				.args(List.map(Zone.powershell_args, OsStr.from_str))
+				.env(OsStr.from_str(Zone.id_variable), OsStr.from_str(id))
+				.timeout(Duration.seconds(30))
+				.run!()
+		match ran {
+			Ok(out) =>
+				match out.status {
+					Exited(0) => Zone.parse_minutes(out.stdout_utf8_lossy()).map_err(|_| BadTz)
+					_ => Err(BadTz)
+				}
+			Err(_) => Err(BadTz)
 		}
 	}
 	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
 	# offset at best, and UTC at worst
-	timezone_known! : Str => Bool
-	timezone_known! = |path|
-		match resolve_time_mode!(path) {
+	timezone_known : TimeMode -> Bool
+	timezone_known = |mode|
+		match mode {
 			Zone(_, _) => Bool.True
 			_ => Bool.False
 		}
 
+	# Resolving starts a process for a configured zone (`sh`, or PowerShell on
+	# Windows, whose start alone takes a noticeable fraction of a second), so a
+	# command resolves the mode once and hands it, or today_days!(mode), to
+	# everything it calls; nothing below this layer resolves it again.
 	resolve_time_mode! : Str => TimeMode
 	resolve_time_mode! = |path| {
 		# An unreadable value is NOT NoFixed and NOT zero: those both mean "carry
@@ -297,15 +333,14 @@ Db :: [].{
 	}
 	# UTC day number, for the one thing that is anchored to UTC rather than to the
 	# athlete's calendar: Strava's daily read cap. Everything else in stride uses
-	# local_today_days! below, because a training day is a local-calendar fact — but the
+	# today_days! below, because a training day is a local-calendar fact — but the
 	# cap resets at UTC midnight regardless of where you live, so counting reads against
 	# a local day would reset the counter at the wrong moment by exactly the UTC offset.
 	utc_today_days! : {} => I64
 	utc_today_days! = |{}| now_secs!({}) // 86400
 
-	local_today_days! : Str => I64
-	local_today_days! = |path| {
-		mode = resolve_time_mode!(path)
+	today_days! : TimeMode => I64
+	today_days! = |mode| {
 		(now_secs!({}) + time_mode_offset(mode) * 60) // 86400
 	}
 
@@ -315,22 +350,22 @@ Db :: [].{
 	# bike fitness). The engine is sport-agnostic and derives it from the data, so
 	# there's nothing to set. 0 when the family has no power history, in which case
 	# intensity/TSS fall back to HR.
-	sport_ftp! : Str, Str => Try(F64, _)
-	sport_ftp! = |path, sport| {
-		raw = derive_sport_ftp!(path, sport)?
+	sport_ftp! : Str, I64, Str => Try(F64, _)
+	sport_ftp! = |path, today, sport| {
+		raw = derive_sport_ftp!(path, today, sport)?
 		# whole watts — the displayed value rounds the way the stored `ftp_used`
 		# comparison does, so the screen cannot show a figure the invalidation
 		# check would disagree with.
 		Ok(((raw).round_to_i64_try().ok_or(0)).to_f64())
 	}
-	derive_sport_ftp! : Str, Str => Try(F64, _)
-	derive_sport_ftp! = |path, sport| {
+	derive_sport_ftp! : Str, I64, Str => Try(F64, _)
+	derive_sport_ftp! = |path, today, sport| {
 		# RECENT form: best 20-min power over the last 60 days, not all-time. An old peak
 		# shouldn't keep judging today's rides as easy — FTP tracks current fitness.
 		# An FTP needs two sessions of the family with a best in the window, and
 		# a window holding threshold evidence (ADR 0024), the rules period_ftp_sql
 		# scores by; without either the estimate reads 0, as ftp_used does.
-		cutoff = Metrics.days_to_date_str(local_today_days!(path) - 60)
+		cutoff = Metrics.days_to_date_str(today - 60)
 		best = Sql.query!({
 			path: Path.utf8(path),
 			# family population: compare the STORED sport_family column —
@@ -340,7 +375,7 @@ Db :: [].{
 			bindings: [{ name: ":fam", value: String(Sports.canonical(sport)) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
-		test = test_in_force_today!(path, "power", Sports.canonical(sport))?
+		test = test_in_force_today!(path, today, "power", Sports.canonical(sport))?
 		Ok(Metrics.threshold_with_test(Metrics.ftp_from_best_20min(best), test.value))
 	}
 	# The newest threshold test on `signal` in force today for a sport family: one
@@ -349,9 +384,9 @@ Db :: [].{
 	# derivation without a branch. Family-wide for pace too: today's figures are
 	# family figures, while analyze scores each pace session against its own sport
 	# type's tests.
-	test_in_force_today! : Str, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
-	test_in_force_today! = |path, signal, family| {
-		cutoff = Metrics.days_to_date_str(local_today_days!(path) - Metrics.test_in_force_days)
+	test_in_force_today! : Str, I64, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
+	test_in_force_today! = |path, today, signal, family| {
+		cutoff = Metrics.days_to_date_str(today - Metrics.test_in_force_days)
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(tt.value AS REAL) AS v, COALESCE(substr(CAST(ta.start_local AS TEXT), 1, 10), '') AS d,
@@ -375,16 +410,16 @@ Db :: [].{
 	# power: the best 20-minute speed over the last 60 days × 0.95, once two sessions of
 	# the family carry one and the window holds threshold evidence, else 0, raised to a
 	# pace test in force. The projection prices a planned pace target with it.
-	derive_family_threshold_speed! : Str, Str => Try(F64, _)
-	derive_family_threshold_speed! = |path, family| {
-		cutoff = Metrics.days_to_date_str(local_today_days!(path) - 60)
+	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
+	derive_family_threshold_speed! = |path, today, family| {
+		cutoff = Metrics.days_to_date_str(today - 60)
 		derived = Sql.query!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
 			bindings: [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("s"),
 		})?
-		test = test_in_force_today!(path, "pace", Sports.canonical(family))?
+		test = test_in_force_today!(path, today, "pace", Sports.canonical(family))?
 		Ok(Metrics.threshold_with_test(derived, test.value))
 	}
 	# ── migrations ───────────────────────────────────────────────────────

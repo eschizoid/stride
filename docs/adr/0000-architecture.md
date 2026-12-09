@@ -194,11 +194,12 @@ base is still small enough to absorb the break.
 CTL, ATL and TSB extend through today, so the day boundary must match the athlete's civil
 day. The platform clock is UTC-only, and without an anchor a user west of UTC gets a
 phantom "tomorrow" each evening. The precedence is `timezone` first, which is an IANA name
-and is DST-correct for the current date through the system tz database, then
-`utc_offset_minutes`, which is a fixed offset, then UTC. An unknown timezone name never
-silently becomes UTC, because it falls back to the fixed offset and `doctor` flags it.
-Historical per-activity dates already use Strava's civil date, so only the today boundary
-needs the anchor.
+and is DST-correct for the current date through the operating system (the system tz
+database on macOS and Linux; on Windows, which has none, PowerShell's `TimeZoneInfo` for
+the Windows zone id CLDR's table maps the name to), then `utc_offset_minutes`, which is a
+fixed offset, then UTC. An unknown timezone name never silently becomes UTC, because it
+falls back to the fixed offset and `doctor` flags it. Historical per-activity dates
+already use Strava's civil date, so only the today boundary needs the anchor.
 
 ## 9. Compiler migration is done, and the build is no longer gated
 

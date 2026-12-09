@@ -16,8 +16,8 @@
 #
 # Run from the repository root. A package holds the binary, the stride
 # command from the same build (the release's own CLI asset, byte for byte),
-# the brand fonts with their licences and Lucide's, the splash's mark, the
-# streak flame and the plan's weather icons, a launcher, an
+# the brand fonts with their licences, Lucide's and the CLDR zone table's,
+# the splash's mark, the streak flame and the plan's weather icons, a launcher, an
 # install step and an icon. The launcher puts the package's own command first
 # on the PATH the window inherits, seeds the fonts into ~/.stride/fonts and
 # the images into ~/.stride/img, where the window reads them, then starts the
@@ -53,9 +53,11 @@
 set -euo pipefail
 
 faces="Quicksand-Medium.ttf JetBrainsMono-Regular.ttf"
-# the licences every package carries in fonts/: each face's, and the weather
-# icons' (Lucide's ISC notice)
-licences="OFL-Quicksand.txt OFL-JetBrainsMono.txt ISC-Lucide.txt"
+# the licences every package carries in fonts/: each face's, the weather
+# icons' (Lucide's ISC notice), and the Unicode licence of the CLDR zone
+# table both binaries compile in (tools/cldr/LICENSE, which
+# tools/windows-zones.sh --check holds this copy to)
+licences="OFL-Quicksand.txt OFL-JetBrainsMono.txt ISC-Lucide.txt Unicode-CLDR.txt"
 # the plan view's weather icons, under img/weather/ in the checkout, in a
 # package and in ~/.stride/img
 weather="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"

@@ -171,7 +171,7 @@ ReportSeason :: [].{
 			weeks = Metrics.weekly_rollup(day_rows)
 			# a week whose Sunday has not passed is still accumulating, so its
 			# load is a partial sum and cannot be regressed against full weeks
-			today = Db.local_today_days!(path)
+			today = Db.today_days!(Db.resolve_time_mode!(path))
 			blocks = Metrics.season_blocks(
 				List.map(weeks, |w| { week_start: w.week_start, tss: w.tss, sessions: w.sessions, complete: w.week_start + 6 < today }),
 				season_gap_weeks,

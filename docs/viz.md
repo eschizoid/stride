@@ -1286,12 +1286,19 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), and two programs: `stride` for the CP fit and `sh`, which
-  asks `date` for the zone offset under the configured timezone and `pwd` for
-  the working directory. Captures need no declaration: the platform writes them
-  beneath `captures/`, relative to the working directory, and a capture's
-  status row names the file by that directory's absolute path. Nothing else:
-  no environment, no network, no other program.
+  before they exec), three programs and one network origin. The programs are
+  `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
+  the configured timezone and `pwd` for the working directory; and
+  `powershell`, which asks Windows for that offset where there is no tz
+  database to ask, after the zone's IANA name is mapped to its Windows id
+  through CLDR's table (`core.Zone`). roc-ray names no operating system to
+  grant by, so all three are declared everywhere; the window runs
+  `powershell` only when the `sh` script yields no offset for a name that
+  table maps. The origin is OpenFreeMap's, for the map tab's street-map
+  tiles. Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row
+  names the file by that directory's absolute path. Nothing else: no
+  environment, no other origin, no other program.
   Launched with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
@@ -1415,10 +1422,11 @@ prints the whole row a watt low; rounded, every value matches
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
 is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
-window declares that program by name (`sh` is the one other, for the zone offset
-`date` reports under the configured timezone) — and extracts each field
-independently, so key ORDER cannot silently break the parse, and a missing
-field reads as an unusable fit, which makes a test due.
+window declares that program by name, beside the two it runs for the zone offset
+under the configured timezone (`sh` for `date`, and `powershell` where Windows
+has no tz database) — and extracts each field independently, so key ORDER cannot
+silently break the parse, and a missing field reads as an unusable fit, which
+makes a test due.
 
 ## Session trace view (TAB)
 
