@@ -2348,9 +2348,45 @@ expect {
 caps_views : List({ id : I64, name : Str })
 caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], |v| { id: U8.to_i64(v), name: view_basename(v) })
 
+# The views a nav pill's tab switches between by its mode chips, in chip
+# order; a tab without chips shows its pill's own view and nothing else.
+tab_modes : U8 -> List({ v : U8, label : Str })
+tab_modes = |pill|
+	if (Days.is_day(pill)) Days.modes
+	else if (Weeks.is_week(pill)) Weeks.modes
+	else if (Map.is_map(pill)) Map.modes
+	else [{ v: pill, label: "" }]
+
+# One tab of the view field's accepts text: the pill's label, then each
+# view it shows by id and published name, a chip's label beside each view
+# of a tab that has chips.
+tab_text : U8 -> Str
+tab_text = |pill| {
+	views = List.map(tab_modes(pill), |m| if (Str.is_empty(m.label)) "${U8.to_str(m.v)} ${view_basename(m.v)}" else "${U8.to_str(m.v)} ${view_basename(m.v)} (${m.label})")
+	"${Chrome.nav_name(pill)}: ${Str.join_with(views, ", ")}"
+}
+
+# The view field's accepts text, written from the nav, each tab's chips
+# and view_basename, the tables the window draws and publishes from, so
+# no edit to a tab or a view can leave the text naming another layout. A
+# view id is not the position of its tab in the nav.
+view_accepts : Str
+view_accepts = "0..${I64.to_str(last_view)}, an id from views; ids are not tab order. The tabs left to right and the views each shows: ${Str.join_with(List.map(Chrome.nav_views, tab_text), "; ")}"
+
+# every published view sits on exactly one tab, and no tab names a view
+# the list lacks, so the text above names every view once
+expect {
+	tabbed = List.join(List.map(Chrome.nav_views, |p| List.map(tab_modes(p), |m| U8.to_i64(m.v))))
+	List.len(tabbed) == List.len(caps_views) and List.all(caps_views, |cv| List.count_if(tabbed, |t| t == cv.id) == 1)
+}
+
+# the layout the athlete sees, as the coach reads it: zones and ramp are
+# the weeks tab's, the plan, table and heat views the plan tab's
+expect view_accepts == "0..12, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; power: 1 power; trace: 2 session-trace; plan: 4 plan (week), 3 data-table (log), 5 heat (year); lifts: 9 lifts; weeks: 6 zones (zones), 7 ramp (load); career: 8 career; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play)"
+
 caps_fields : List({ name : Str, kind : Str, accepts : Str })
 caps_fields = [
-	{ name: "view", kind: "integer", accepts: "0..12 (3, 4 and 5 are the day tab's log, week and year modes; 10, 11 and 12 the map tab's routes, heat and play)" },
+	{ name: "view", kind: "integer", accepts: view_accepts },
 	{ name: "range", kind: "integer", accepts: "30|60|90 (days; omitted leaves the range unchanged)" },
 	{ name: "cursor_day", kind: "date", accepts: "YYYY-MM-DD the view shows: a day of the measured series, or on the form board a projected day past it; a refusal names why" },
 	{ name: "trace_day", kind: "date", accepts: "YYYY-MM-DD among the trace picker's sessions; picks that day's newest session, trace_id names one exactly" },
