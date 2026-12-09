@@ -16,13 +16,25 @@
 #   hr-only       rides, runs, swims and walks with heart rate alone
 #   strength-only lifting alone, rated, every lift progressing
 #   rower         rows on an erg with power, two years
-#   flat          rides at the same power every week and lifts at the same
-#                 weight every session, a year of them
+#   flat          EVERY SESSION HARD: rides at the same power every week,
+#                 each holding it for twenty minutes, and lifts at the
+#                 same weight every session, a year of them
 #   gaps          rides with power and timed runs, then six months with no
 #                 session at all, then both again
 #   single-sport  rides with power and nothing else, two years
 #   rich          four years of every sport: rides with power and heart
 #                 rate, timed runs, rows, swims, rated lifts, yoga, walks
+#
+# Every shape but flat trains the way most athletes do. A session lasts 30
+# to 120 minutes, in 15-minute steps, and is one of three kinds, picked
+# from its id: a quarter are hard, with 5 to 20 minutes at threshold after a
+# 10-minute warm-up (every other hard session holds the full 20, so a
+# 60-day window always finds a threshold); an eighth are moderate, with
+# half the session in zone 3; the rest are easy throughout. A sport trained
+# only every week or two makes every other session a twenty-minute effort
+# instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60% of
+# threshold power and 68% of threshold speed; moderate 152 (zone 3), 80%
+# and 85%; hard 174 (zone 5), 100% of each.
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -51,48 +63,101 @@ for s in $shapes; do
 done
 
 # ── the SQL every shape is written in ─────────────────────────────────────
-# a day counted back from today, as start_local stores it
-ago() { printf "date('now', '-%s days') || 'T07:30:00Z'" "$1"; }
-
-# Inserts `n` sessions of one sport, one every `step` days, the newest
-# `from` days ago, ids counting up from `id0`. The remaining arguments are
-# SQL expressions over `i` (0 is the newest) for moving_time, distance,
-# avg_hr and the power the session is ridden at (NULL for none).
-series() {
-  id0=$1 sport=$2 n=$3 from=$4 step=$5 secs=$6 dist=$7 hr=$8 watts=$9
-  cat <<EOF
-WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < $n)
-INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, avg_hr, avg_watts, weighted_avg_watts, device_watts, synced_at)
-SELECT $id0 + i, '$sport session ' || ($n - i), '$sport', date('now', '-' || ($from + i * $step) || ' days') || 'T07:30:00Z',
-       $secs, $dist, $hr, $watts, $watts, CASE WHEN ($watts) IS NULL THEN NULL ELSE 1 END, 0
-FROM k;
+# A shape writes its sessions into `sess`, one row each: the sport, the day,
+# the seconds, a cruising speed for the distance of a session with no
+# distance stream, the kind and its hard seconds, and the threshold power
+# and speed the session is ridden against (NULL where it has none). The
+# activities, their streams and their ratings are all read from it.
+prelude() {
+  cat <<'EOF'
+CREATE TEMP TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER);
+CREATE TEMP VIEW sess_x AS
+SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
+       CASE kind WHEN 'hard' THEN 174 ELSE 152 END AS hb,
+       CASE kind WHEN 'hard' THEN 1.0 ELSE 0.8 END AS fp,
+       CASE kind WHEN 'hard' THEN 1.0 ELSE 0.85 END AS fv
+FROM sess;
 EOF
 }
 
-# Inserts one session dated by a day expression, for the sessions a shape
-# places on the calendar rather than in a series.
-one() {
-  printf "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, avg_hr, avg_watts, weighted_avg_watts, device_watts, synced_at) VALUES (%s, '%s session', '%s', %s || 'T07:30:00Z', %s, %s, %s, %s, %s, %s, 0);\n" \
-    "$1" "$2" "$2" "$3" "$4" "$5" "$6" "$7" "$7" "$( [ "$7" = NULL ] && echo NULL || echo 1 )"
+# The kind of a session and its hard seconds, by a key (its id unless
+# given): `mixed` is the pattern every athlete but flat trains to; `sparse`
+# is a sport trained every week or two, whose every other session is a
+# twenty-minute effort, so each 60-day window still finds a threshold;
+# `hard` makes every session a twenty-minute effort.
+kind_of() {
+  k=${2:-id}
+  case "$1" in
+    hard) echo "'hard'" ;;
+    sparse) echo "CASE WHEN ($k) % 2 = 0 THEN 'hard' WHEN ($k) % 4 = 1 THEN 'moderate' ELSE 'easy' END" ;;
+    *) echo "CASE WHEN ($k) % 4 = 0 THEN 'hard' WHEN ($k) % 8 = 2 THEN 'moderate' ELSE 'easy' END" ;;
+  esac
+}
+hard_of() {
+  k=${2:-id}
+  case "$1" in
+    mixed) echo "CASE WHEN (($k) / 4) % 2 = 0 THEN 1200 ELSE 300 + ((($k) / 8) % 3) * 300 END" ;;
+    *) echo 1200 ;;
+  esac
+}
+secs_of="1800 + ((id * 37) % 7) * 900"
+
+# Adds `n` sessions of one sport, one every `step` days, the newest `from`
+# days ago, ids counting up from `id0`: `cruise` in m/s (NULL for no
+# distance), `hr` 1 for a heart rate, `p` and `v` the threshold power and
+# speed as SQL over `i` (0 is the newest; NULL for none), `mode` mixed,
+# sparse or hard (kind_of).
+series() {
+  id0=$1 sport=$2 n=$3 from=$4 step=$5 cruise=$6 hr=$7 p=$8 v=$9 mode=${10}
+  cat <<EOF
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < $n),
+x AS (SELECT i, $id0 + i AS id FROM k)
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
+SELECT id, '$sport', date('now', '-' || ($from + i * $step) || ' days'), $secs_of, $cruise, $hr, $p, $v, $(kind_of "$mode"), $(hard_of "$mode") FROM x;
+EOF
 }
 
-# A stream for every activity the WHERE clause picks, 1 Hz over its first
-# thirty minutes: five easy minutes, twenty hard ones, five easy. The power
-# stream rides the activity's stored power hard and 60% of it easy; the
-# heart-rate stream sits in zone 5 while hard; the distance stream runs the
-# activity's own mean speed over the hard part and 80% of it easy.
+# Adds one session on a day expression, of a kind given outright: id,
+# sport, day, seconds, cruise, hr, p, v, kind, hard seconds.
+one() {
+  printf "INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s) VALUES (%s, '%s', %s, %s, %s, %s, %s, %s, '%s', %s);\n" "$@"
+}
+
+# the distance, in metres, a session with threshold speed v has covered
+# after t seconds: easy before and after the block, the block's own pace
+# through it
+dist_at() { echo "(0.68 * v * MIN($1, 600) + fv * v * MIN(MAX($1 - 600, 0), l) + 0.68 * v * MAX($1 - 600 - l, 0))"; }
+
+# turns every session into an activity
+materialize() {
+  cat <<EOF
+INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, avg_hr, avg_watts, weighted_avg_watts, device_watts, synced_at)
+SELECT id, sport || ' session ' || id, sport, day || 'T07:30:00Z', secs,
+       CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise) END,
+       CASE WHEN hr = 1 THEN ROUND((128.0 * (secs - l) + hb * l) / secs) END,
+       CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs) END,
+       CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs * 1.05) END,
+       CASE WHEN p IS NOT NULL THEN 1 END, 0
+FROM sess_x;
+EOF
+}
+
+# A 1 Hz stream over the whole of every session the WHERE clause (over
+# sess) picks: power, heart rate and distance, each easy outside the
+# session's block and at the block's own level through it.
 streams() {
   where=$1 kinds=$2
   fields=""
-  case "$kinds" in *watts*) fields="$fields, 'watts', json_object('data', json_group_array(CASE WHEN t >= 300 AND t < 1500 THEN p ELSE CAST(p * 0.6 AS INTEGER) END))" ;; esac
-  case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN t >= 300 AND t < 1500 THEN 174 ELSE 132 END))" ;; esac
-  case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND(CASE WHEN t < 300 THEN 0.8 * v * t WHEN t < 1500 THEN 240.0 * v + v * (t - 300) ELSE 1440.0 * v + 0.8 * v * (t - 1500) END, 1)))" ;; esac
+  inblock="t >= 600 AND t < 600 + l"
+  case "$kinds" in *watts*) fields="$fields, 'watts', json_object('data', json_group_array(CAST(CASE WHEN $inblock THEN p * fp ELSE p * 0.6 END AS INTEGER)))" ;; esac
+  case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE 128 END))" ;; esac
+  case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND($(dist_at t), 1)))" ;; esac
   cat <<EOF
-WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 1800)
+WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams (activity_id, raw_json)
-SELECT a.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, CAST(COALESCE(a.weighted_avg_watts, 0) AS INTEGER) AS p, COALESCE(a.distance, 0) / 1680.0 AS v FROM s ORDER BY t))
-FROM activities a WHERE $where;
+SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
+              FROM (SELECT t, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv FROM s WHERE t < x.secs ORDER BY t))
+FROM sess_x x WHERE $where;
 EOF
 }
 
@@ -122,15 +187,16 @@ logs() {
   done
 }
 
-# rates every session the WHERE clause picks
-rate() { printf "INSERT OR REPLACE INTO ratings (activity_id, rpe, rated_at) SELECT id, %s, datetime('now') FROM activities WHERE %s;\n" "$2" "$1"; }
+# rates every session the WHERE clause (over sess) picks by its kind:
+# easy 4, moderate 6, hard 8
+rate() { printf "INSERT OR REPLACE INTO ratings (activity_id, rpe, rated_at) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE 4 END, datetime('now') FROM sess WHERE %s;\n" "$1"; }
 
 # ── the shapes ─────────────────────────────────────────────────────────────
-# Each prints the SQL that fills its database.
+# Each prints the SQL that fills its sessions, streams, logs and ratings.
 shape_new() {
-  one 1 Run "date('now', '-12 days')" 1800 5040 NULL NULL
-  one 2 Ride "date('now', '-7 days')" 3600 28000 138 NULL
-  one 3 WeightTraining "date('now', '-2 days')" 2700 NULL NULL NULL
+  one 1 Run "date('now', '-12 days')" 2400 NULL 0 NULL 3.2 easy 0
+  one 2 Ride "date('now', '-7 days')" 3600 7.8 1 NULL NULL moderate 0
+  one 3 WeightTraining "date('now', '-2 days')" 2700 NULL 0 NULL NULL easy 0
   streams "id = 1" dist
   log 3 "Back Squat:60:5" "Bench Press:40:8"
 }
@@ -141,20 +207,26 @@ shape_new() {
 nopower_month="date('now', 'start of month', '-10 months')"
 shape_nopower() {
   # outdoor rides with heart rate, weekly, either side of the quiet spell
-  series 1000 Ride 30 1 7 5400 42000 141 NULL
-  series 1100 Ride 60 420 7 5400 40000 139 NULL
-  # three indoor rides on a trainer with power, in the one month
-  for d in 4 11 18; do one $((1200 + d)) VirtualRide "date($nopower_month, '+$d days')" 2700 22000 150 210; done
+  series 1000 Ride 30 1 7 7.8 1 NULL NULL mixed
+  series 1100 Ride 60 420 7 7.6 1 NULL NULL mixed
+  # three indoor rides on a trainer with power, in the one month: two
+  # twenty-minute efforts and an easy spin
+  one 1204 VirtualRide "date($nopower_month, '+4 days')" 2700 8.0 1 210 NULL hard 1200
+  one 1211 VirtualRide "date($nopower_month, '+11 days')" 2700 8.0 1 210 NULL easy 0
+  one 1218 VirtualRide "date($nopower_month, '+18 days')" 3600 8.0 1 210 NULL hard 1200
   streams "id BETWEEN 1200 AND 1299" "watts hr"
   # two erg rows with power in the same month, and none again for months
-  for d in 6 20; do one $((1300 + d)) Rowing "date($nopower_month, '+$d days')" 1800 6000 148 170; done
+  one 1306 Rowing "date($nopower_month, '+6 days')" 1800 3.3 0 170 NULL hard 1200
+  one 1320 Rowing "date($nopower_month, '+20 days')" 2700 3.3 0 170 NULL easy 0
   streams "id BETWEEN 1300 AND 1399" watts
   # timed runs in that month, then runs with no stream long after
-  for d in 2 9 23; do one $((1400 + d)) Run "date($nopower_month, '+$d days')" 1800 5400 NULL NULL; done
+  one 1402 Run "date($nopower_month, '+2 days')" 2400 NULL 0 NULL 3.4 hard 1200
+  one 1409 Run "date($nopower_month, '+9 days')" 3600 NULL 0 NULL 3.4 easy 0
+  one 1423 Run "date($nopower_month, '+23 days')" 2700 NULL 0 NULL 3.4 moderate 0
   streams "id BETWEEN 1400 AND 1499" dist
-  series 1500 Run 22 3 9 2400 6500 150 NULL
+  series 1500 Run 22 3 9 2.9 1 NULL NULL mixed
   # unrated strength, each session logging lifts no other session logs
-  series 1600 WeightTraining 50 2 9 2700 NULL NULL NULL
+  series 1600 WeightTraining 50 2 9 NULL 0 NULL NULL mixed
   log 1600 "Goblet Squat:24:10" "Dumbbell Row:22:10"
   log 1609 "Kettlebell Swing:20:15"
   log 1620 "Landmine Press:15:8" "Split Squat:16:10"
@@ -162,73 +234,80 @@ shape_nopower() {
 
 shape_phone_runner() {
   # a run every three days for eighteen months, getting faster
-  series 1000 Run 180 1 3 1800 "5600 - i * 4" NULL NULL
-  streams "sport_type = 'Run'" dist
+  series 1000 Run 180 1 3 NULL 0 NULL "3.6 - i * 0.002" mixed
+  streams "sport = 'Run'" dist
 }
 
 shape_hr_only() {
-  series 1000 Ride 100 1 7 4800 36000 140 NULL
-  series 1200 Run 100 3 7 2700 7500 152 NULL
-  series 1400 Swim 60 5 10 2400 1800 128 NULL
-  series 1600 Walk 80 2 8 3600 5000 104 NULL
+  series 1000 Ride 100 1 7 7.5 1 NULL NULL mixed
+  series 1200 Run 100 3 7 2.8 1 NULL NULL mixed
+  series 1400 Swim 60 5 10 0.8 1 NULL NULL mixed
+  series 1600 Walk 80 2 8 1.4 1 NULL NULL mixed
   streams "id BETWEEN 1000 AND 1799" hr
 }
 
 shape_strength_only() {
-  series 1000 WeightTraining 120 1 3 3000 NULL NULL NULL
+  series 1000 WeightTraining 120 1 3 NULL 0 NULL NULL mixed
   logs 1000 120 1
-  rate "sport_type = 'WeightTraining'" 7
+  rate "sport = 'WeightTraining'"
 }
 
 shape_rower() {
-  series 1000 Rowing 200 1 4 1800 6800 NULL "160 + (200 - i) / 5"
-  streams "sport_type = 'Rowing'" watts
+  series 1000 Rowing 200 1 4 3.4 0 "170 + (200 - i) / 5" NULL mixed
+  streams "sport = 'Rowing'" watts
 }
 
+# every ride hard on purpose, at one power: the flat threshold, and the
+# weeks tab's split with no easy time in it
 shape_flat() {
-  series 1000 Ride 52 1 7 3600 30000 NULL 250
-  streams "sport_type = 'Ride'" watts
-  series 2000 WeightTraining 52 3 7 2700 NULL NULL NULL
+  series 1000 Ride 52 1 7 8.0 0 250 NULL hard
+  streams "sport = 'Ride'" watts
+  series 2000 WeightTraining 52 3 7 NULL 0 NULL NULL hard
   logs 2000 52 0
-  rate "sport_type = 'WeightTraining'" 6
+  rate "sport = 'WeightTraining'"
 }
 
 # the break: six whole calendar months with no session, ending three
-# months back
+# months back; rides with power and timed runs alternate every four days
+# on either side of it
 gap_end="date('now', 'start of month', '-3 months')"
 gap_start="date('now', 'start of month', '-9 months')"
+gaps_side() {
+  id0=$1 kexpr=$2 dayexpr=$3 p=$4
+  cat <<EOF
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE $kexpr),
+x AS (SELECT i, $id0 + i AS id FROM k)
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
+SELECT id, CASE WHEN i % 2 = 0 THEN 'Ride' ELSE 'Run' END, $dayexpr, $secs_of, CASE WHEN i % 2 = 0 THEN 8.0 END, 0,
+       CASE WHEN i % 2 = 0 THEN $p END, CASE WHEN i % 2 = 1 THEN 3.4 END, $(kind_of mixed "i / 2"), $(hard_of mixed "i / 2") FROM x;
+EOF
+}
 shape_gaps() {
-  # after the break: rides and runs from its end to today
-  printf "WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE date(%s, '+' || ((i + 1) * 4) || ' days') <= date('now'))\n" "$gap_end"
-  printf "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, avg_hr, avg_watts, weighted_avg_watts, device_watts, synced_at)\n"
-  printf "SELECT 1000 + i, 'after the break ' || i, CASE WHEN i %% 2 = 0 THEN 'Ride' ELSE 'Run' END, date(%s, '+' || (i * 4) || ' days') || 'T07:30:00Z', 1800, CASE WHEN i %% 2 = 0 THEN 15000 ELSE 5200 END, NULL, CASE WHEN i %% 2 = 0 THEN 200 + i ELSE NULL END, CASE WHEN i %% 2 = 0 THEN 200 + i ELSE NULL END, CASE WHEN i %% 2 = 0 THEN 1 ELSE NULL END, 0 FROM k;\n" "$gap_end"
-  # before the break: a year of the same, ending the day it starts
-  printf "WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 90)\n"
-  printf "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, avg_hr, avg_watts, weighted_avg_watts, device_watts, synced_at)\n"
-  printf "SELECT 2000 + i, 'before the break ' || i, CASE WHEN i %% 2 = 0 THEN 'Ride' ELSE 'Run' END, date(%s, '-' || (i * 4) || ' days') || 'T07:30:00Z', 1800, CASE WHEN i %% 2 = 0 THEN 15000 ELSE 5400 END, NULL, CASE WHEN i %% 2 = 0 THEN 240 - i / 3 ELSE NULL END, CASE WHEN i %% 2 = 0 THEN 240 - i / 3 ELSE NULL END, CASE WHEN i %% 2 = 0 THEN 1 ELSE NULL END, 0 FROM k;\n" "$gap_start"
-  streams "sport_type = 'Ride'" watts
-  streams "sport_type = 'Run'" dist
+  gaps_side 1000 "date($gap_end, '+' || ((i + 1) * 4) || ' days') <= date('now')" "date($gap_end, '+' || (i * 4) || ' days')" "200 + i"
+  gaps_side 2000 "i < 89" "date($gap_start, '-' || ((i + 1) * 4) || ' days')" "240 - i / 3"
+  streams "sport = 'Ride'" watts
+  streams "sport = 'Run'" dist
 }
 
 shape_single_sport() {
-  series 1000 Ride 220 1 3 3600 32000 NULL "230 + ((i / 20) % 4) * 8"
-  streams "sport_type = 'Ride'" watts
+  series 1000 Ride 220 1 3 8.0 0 "230 + ((i / 20) % 4) * 8" NULL mixed
+  streams "sport = 'Ride'" watts
 }
 
 shape_rich() {
-  series 10000 Ride 420 1 3 3600 34000 150 "260 - ((i / 30) % 5) * 9"
-  streams "sport_type = 'Ride' AND id % 2 = 0" "watts hr"
-  series 20000 Run 300 2 5 2400 "6800 - ((i / 25) % 4) * 150" 156 NULL
-  streams "sport_type = 'Run' AND id % 2 = 0" "dist hr"
-  series 30000 Rowing 120 4 12 1800 7000 NULL "200 + ((i / 15) % 3) * 6"
-  streams "sport_type = 'Rowing'" watts
-  series 40000 Swim 100 6 14 2400 2200 NULL NULL
-  streams "sport_type = 'Swim'" dist
-  series 50000 WeightTraining 200 3 7 3000 NULL 120 NULL
+  series 10000 Ride 420 1 3 8.2 1 "260 - ((i / 30) % 5) * 9" NULL mixed
+  streams "sport = 'Ride' AND id % 3 = 0" "watts hr"
+  series 20000 Run 300 2 5 NULL 1 NULL "4.0 - ((i / 25) % 4) * 0.08" mixed
+  streams "sport = 'Run'" "dist hr"
+  series 30000 Rowing 120 4 12 3.5 0 "200 + ((i / 15) % 3) * 6" NULL sparse
+  streams "sport = 'Rowing'" watts
+  series 40000 Swim 100 6 14 NULL 0 NULL "1.30 + ((i / 12) % 4) * 0.03" sparse
+  streams "sport = 'Swim'" dist
+  series 50000 WeightTraining 200 3 7 NULL 1 NULL NULL mixed
   logs 50000 60 1
-  rate "sport_type = 'WeightTraining'" 7
-  series 60000 Yoga 60 5 20 3600 NULL 95 NULL
-  series 70000 Walk 80 2 15 3600 5000 98 NULL
+  rate "sport = 'WeightTraining'"
+  series 60000 Yoga 60 5 20 NULL 1 NULL NULL mixed
+  series 70000 Walk 80 2 15 1.4 1 NULL NULL mixed
 }
 
 # ── build ─────────────────────────────────────────────────────────────────
@@ -244,7 +323,7 @@ for s in $shapes; do
     HOME="$home" "$cli" config set $kv >/dev/null
   done
   fn="shape_$(printf %s "$s" | tr - _)"
-  "$fn" > "$home/shape.sql"
+  { prelude; "$fn"; materialize; } > "$home/shape.sql"
   sqlite3 -bail "$db" < "$home/shape.sql"
   HOME="$home" "$cli" analyze > "$home/analyze.log" 2>&1 || { cat "$home/analyze.log" >&2; echo "fake-athletes: $s: stride analyze failed" >&2; exit 1; }
   # a sync as of now: the window runs its own only an hour after the last
