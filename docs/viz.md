@@ -74,7 +74,10 @@ answer and the event tile. It also draws no more than 7 projected days for
 every 30 the range shows (7 on 30d, 14 on 60d, 21 on 90d), whichever ends
 first. The days share the plot's width evenly, so the forecast never takes
 more than its cap in days: a series that fills its range keeps at least
-four fifths of the width, and a shorter one keeps less. With no session
+four fifths of the width, and a shorter one keeps less. Four to seven
+dates label the days under the plot (every day on a board of a week or
+less), the same number of days apart, the last on the board's last day
+and the first within two days of its first. With no session
 planned ahead the plot draws no forecast and the key says "no sessions
 planned ahead, so the chart draws no forecast"; the event tile still states
 the event day's projection from recent training. When a plan exists but
@@ -111,7 +114,9 @@ The subtitle always carries the as-of day, and the TSB zero rule is
 captioned "fresh above" just over the rule: at its right end, else its left,
 else the first spot along it clear of every load bar, preferring one no line
 crosses; when bars cover the whole rule the caption rises to just above the
-tallest bar.
+tallest bar. When a line still runs through or just past the spot it takes,
+as the form line does when it crosses the rule all along it, the caption
+sits on a backing chip.
 
 ## The day tab: week, log and year
 
@@ -276,15 +281,23 @@ picture gives the verdict: an easy segment that reaches the line holds
 80/20, one that falls short breaks it. Under each bar, its date, the week's
 hours of polarized time, and for a finished week how many of its sessions
 were easy, `4/6 easy`: a session is easy with under five hard minutes, the
-rule `stride summary`'s hard days use. A week with no polarized time keeps
-an empty stub and reads 0.0 h.
+rule `stride summary`'s hard days use; the count holds only sessions the
+view split, so one it could not split is in neither number. A week with no
+polarized time keeps an empty stub and reads 0.0 h. When no week holds any,
+heart-rate zones are set, and sessions in them carry an average heart rate
+and no heart-rate stream, which no time-in-zone split can be made of, the
+chart's line says so: `these sessions have an average heart rate, not a second-by-second one,
+so no split`.
 
 The key names the three classes and, with heart-rate zones set, the zones
 and beats per minute the global zones bound each by: `easy  Z1-Z2  <= 147
 bpm`, `moderate  Z3  148-158`, `hard  Z4-Z5  >= 159`. The row under it says
 which zones classified the split, `HR zones for every sport`, naming the
 sports whose own `hr_z<n>_max_<sport>` keys make their zones differ (`ride
-zones differ`). With no zones set it says `no heart-rate zones set -
+zones differ`). With zones set and no session in the twelve weeks split by
+heart rate, every bar is power and pace: the row says `no heart rate in
+these 12 weeks - easy/moderate/hard from power and pace` and the key names
+the classes alone. With no zones set it says `no heart-rate zones set -
 easy/moderate/hard from power and pace`, the key names the classes alone,
 and the bars hold only sessions with power or pace; the `hr_zone_config`
 view is the one place that decides whether zones are set.
@@ -345,11 +358,13 @@ weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted; and monthly tonnage as a small chart under
 the caption "volume, not strength". Tonnage rises and falls with how many
 sessions had their sets logged, so a month counts as measured only when at
-least half its sessions have sets: measured months join with a solid line, a
-thin month is a hollow point joined dashed, and the month in progress is a
-hollow point joined dashed and muted. One fixed caption row names the last
-complete month and the month in progress, each with its `covered/total`
-coverage. The strength family is Sports' own, so Workout and WeightTraining
+least half its sessions have sets: measured months join with a solid line,
+and a thin month is a hollow point joined dashed. A month with no sets
+logged has no tonnage, so it has no point and breaks the line, never a
+zero; the month in progress is a part of a month and is left off the
+chart. One fixed caption row names the last complete month and the month
+in progress "so far", each with its `covered/total` coverage, and a month
+with no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
 read as one, and the career view leaves the tonnage spine to this tab.
 With no strength session on record the tab is one line saying what fills
 it, and none of the charts above.
@@ -600,7 +615,7 @@ and resumes, and the clock starts over each time the mode opens.
 | click a date (table view) | open that day's detail panel: sessions, minutes, km, load, NP |
 | window edges | drag to resize; every view reflows live (980x600 floor) |
 | `S` | save a PNG of the current view into `captures/` under the window's working directory |
-| mouse hover | crosshair + per-day dots + a top-right readout (form board) |
+| mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
 
 The trace picks each session's channel by what its stream carries: power

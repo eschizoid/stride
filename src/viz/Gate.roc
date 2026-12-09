@@ -607,6 +607,7 @@ Gate :: [].{
 			heat_hint: p,
 			zone_weeks: [],
 			hr_zones: Unread,
+			zone_basis: Db.no_basis,
 			career_spines: [],
 			career_tests: [],
 			career_sports: [],
@@ -648,6 +649,7 @@ Gate :: [].{
 			map_cache_err: "",
 			mouse_in: Bool.False,
 			cursor: -1,
+			pointer_seen: Bool.False,
 			cursor_ahead: 0,
 		}
 	}
@@ -1864,6 +1866,9 @@ Gate :: [].{
 								{ name: "${a.name} ${mode} at ${size_name(sz)}", model: base },
 								{ name: "${a.name} ${mode} on a picked week at ${size_name(sz)}", model: { ..base, week_cursor: "2026-11-09" } },
 								{ name: "${a.name} ${mode} with no history at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [] } },
+								{ name: "${a.name} ${mode} split by power and pace alone at ${size_name(sz)}", model: { ..base, zone_basis: { hr: 0, power_pace: 12, avg_only: 0 } } },
+								{ name: "${a.name} ${mode} with heart-rate averages alone at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [], data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], zone_basis: { hr: 0, power_pace: 0, avg_only: 5 } } },
+								{ name: "${a.name} ${mode} unsplit with no zones set at ${size_name(sz)}", model: { ..base, zone_weeks: [], ramp_weeks: [], data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], hr_zones: NotSet, zone_basis: { hr: 0, power_pace: 0, avg_only: 5 } } },
 								{ name: "${a.name} ${mode} at its edges at ${size_name(sz)}", model: { ..base, zone_weeks: edge_zones(base.zone_weeks), ramp_weeks: edge_ramp(base.ramp_weeks) } },
 								{ name: "${a.name} ${mode} with gains alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, 1) } },
 								{ name: "${a.name} ${mode} with losses alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, -1) } },
@@ -2895,9 +2900,11 @@ expect List.all(
 )
 
 # the zones chart says which zones classified its split on the row under
-# the key, every time it draws with zones read: HR zones for every sport,
-# or with none set that the split is power and pace; and no row reads
-# zone hours, which count sessions the bar leaves out
+# the key, every time it draws with zones read: HR zones for every sport;
+# with zones set and no session in the twelve weeks split by heart rate,
+# that there was no heart rate and the split is power and pace, its key
+# naming no beats; or with none set that the split is power and pace; and
+# no row reads zone hours, which count sessions the bar leaves out
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
 	|e| {
@@ -2906,12 +2913,28 @@ expect List.all(
 		!(shows("hr zones"))
 			and (
 				match e.model.hr_zones {
+					Set(_) if Zones.no_hr_split(e.model.zone_basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "bpm"))) and !(shows("HR zones for every sport"))
 					Set(_) => shows("HR zones for every sport") and shows("easy  Z1-Z2  <= ")
 					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
 					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
 				}
 			)
 	},
+)
+
+# a split is called heart-rate free only with some split and none of it by
+# heart rate, and a fixture with zones set draws one
+expect Zones.no_hr_split({ ..Db.no_basis, power_pace: 3 }) and !(Zones.no_hr_split({ ..Db.no_basis, hr: 1, power_pace: 3 })) and !(Zones.no_hr_split(Db.no_basis))
+expect List.any(
+	Gate.weeks_models(6),
+	|e| Zones.no_hr_split(e.model.zone_basis)
+		and List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)
+		and (
+			match e.model.hr_zones {
+				Set(_) => Bool.True
+				_ => Bool.False
+			}
+		),
 )
 
 # both modes read every week the same way under its bar, its date and
@@ -3492,3 +3515,88 @@ expect {
 	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
 		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
 }
+
+# the zero rule's caption is never left under a drawn line: wherever a
+# series line, a stroke Theme.line_w wide through the plotted days, passes
+# over the caption's text in any pixel column, a chip covers the text. The
+# line is traced here from the series itself, day by day, so this holds
+# the drawing to the data rather than to the chip's own rule. A form line
+# that crosses the rule every day and ends on it runs through the caption.
+expect {
+	a = Gate.first_athlete
+	base = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 1)
+	zigzag = { ..base, data: List.map_with_index(base.data, |p, i| { ..p, tsb: if (i + 1 == List.len(base.data)) 0.0 else if (i % 2 == 0) 12.0 else -12.0 }) }
+	caption = |m| List.find_first(Board.scene(m, Gate.measure), |p| p.item.text == Board.zero_text)
+	inked = |m, b| {
+		g = Board.geom(m)
+		half = Theme.line_w / 2.0
+		cols = List.map_with_index(List.repeat({}, F32.to_u64_wrap(b.w) + 1), |_u, k| b.x + U64.to_f32(k))
+		List.any(
+			[0.U8, 1, 2],
+			|sel| List.any(
+				List.map_with_index(List.drop_first(g.data, 1), |p, i| { a: (List.get(g.data, i)) ?? p, b: p, i }),
+				|e| {
+					x0 = Board.x_at(g, e.i)
+					x1 = Board.x_at(g, e.i + 1)
+					y0 = Board.y_at(g, Board.value_of(e.a, sel))
+					y1 = Board.y_at(g, Board.value_of(e.b, sel))
+					List.any(cols, |x| x >= x0 and x <= x1 and (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) + half > b.y and (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) - half < b.y + b.h)
+				},
+			),
+		)
+	}
+	safe = |m|
+		match caption(m) {
+			Ok(p) => !(inked(m, p.box)) or List.any(Board.zero_chip(m, Board.scene(m, Gate.measure)), |s| Labels.inside(p.box, Marks.bounds(s)))
+			Err(_) => Bool.True
+		}
+	through = match caption(zigzag) {
+		Ok(p) => inked(zigzag, p.box)
+		Err(_) => Bool.False
+	}
+	through and safe(zigzag) and List.all(Gate.board_models, |f| safe(f.model))
+}
+
+# twelve weeks whose sessions carry an average heart rate and no
+# heart-rate stream, with zones set, say once activities are scored that no
+# split can be made of them, and claim no session with heart rate would
+# fill the chart; with no zones set, sessions the view left unsplit, stream
+# or not, read the no-zones line and never the average-only one
+expect {
+	shown = List.keep_if(Gate.weeks_models(6), |e| e.model.zone_basis.avg_only > 0 and !(Chrome.first_run(e.model)) and !(Chrome.unscored(e.model)))
+	set = List.keep_if(
+		shown,
+		|e|
+			match e.model.hr_zones {
+				Set(_) => Bool.True
+				_ => Bool.False
+			},
+	)
+	unset = List.keep_if(
+		shown,
+		|e|
+			match e.model.hr_zones {
+				NotSet => Bool.True
+				_ => Bool.False
+			},
+	)
+	texts = |e| List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text)
+	!(List.is_empty(set))
+		and !(List.is_empty(unset))
+		and List.all(set, |e| List.contains(texts(e), Zones.avg_only_text) and !(List.any(texts(e), |t| Str.contains(t, "with heart rate, power or pace fills it"))))
+		and List.all(unset, |e| !(List.contains(texts(e), Zones.avg_only_text)) and List.any(texts(e), |t| Str.contains(t, "no heart-rate zones set")))
+}
+
+# on every board fixture, the date labels under the plot stand the same
+# number of days apart, the last on the board's last day and the first
+# within two days of its first
+expect List.all(
+	Gate.board_models,
+	|f| {
+		g = Board.geom(f.model)
+		idx = Board.date_idxs(g.n)
+		gaps = List.map2(List.drop_first(idx, 1), idx, |b, a| b - a)
+		!(Board.plotted(f.model))
+			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 4) and (List.first(idx) ?? 0) <= 2)
+	},
+)

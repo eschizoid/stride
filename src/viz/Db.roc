@@ -1027,6 +1027,34 @@ Db :: [].{
 				)
 		}
 
+	# how the twelve weeks' split was classified: the polarized sessions in
+	# them holding any easy, moderate or hard time, counted by whether
+	# activity_intensity split each by heart rate or by power and pace, and
+	# the polarized sessions it left unsplit, with heart-rate zones set, that
+	# carry an average heart rate and no heart-rate stream: such a session
+	# has no time in any zone, whatever its average. A session the view left
+	# unsplit because no zones are set is not one of them, stream or not.
+	# The zones key names beats per minute only when some session was split
+	# by them.
+	ZoneBasis : { hr : I64, power_pace : I64, avg_only : I64 }
+	no_basis : ZoneBasis
+	no_basis = { hr: 0, power_pace: 0, avg_only: 0 }
+
+	load_zone_basis! : Sqlite.Database => ZoneBasis
+	load_zone_basis! = |db|
+		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND hz.zones_set = 1 AND a.avg_hr IS NOT NULL AND m.avg_hr_stream IS NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za FROM activity_intensity i JOIN activities a ON a.id = i.activity_id LEFT JOIN activity_metrics m ON m.activity_id = i.activity_id CROSS JOIN hr_zone_config hz WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
+			Err(_) => no_basis
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) =>
+						match (r.i64("zh"), r.i64("zp"), r.i64("za")) {
+							(Ok(h), Ok(p), Ok(av)) => { hr: h, power_pace: p, avg_only: av }
+							_ => no_basis
+						}
+					Err(_) => no_basis
+				}
+		}
+
 	# the heart-rate zones the split was classified by, off the hr_zone_config
 	# view, the one definition of whether zones are set: Set with the global
 	# Z2 and Z3 ceilings, the bounds of the three classes, and the sports a
