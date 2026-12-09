@@ -628,7 +628,7 @@ Career :: [].{
 			}
 		one = List.first(List.keep_if(cur.rows, |m| m.spine_v > 0))
 		if (cur.kind == "tonnage") withheld_note(List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)))
-		else if (how == "") "not measured - ${page_word(cur)} has no threshold"
+		else if (how == "") "${page_word(cur)} has no threshold"
 		else
 			match one {
 				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
@@ -1625,7 +1625,7 @@ expect {
 	Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
 		and Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold needs a power meter on two hard 20-minute efforts"
 		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold pace needs two hard 20-minute rows without stopping"
-		and Career.strip_note(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured - strength has no threshold"
+		and Career.strip_note(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "strength has no threshold"
 }
 
 # a new best is the first measured month and each that beats every month
