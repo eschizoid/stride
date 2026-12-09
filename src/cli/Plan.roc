@@ -83,7 +83,7 @@ Plan :: [].{
 		# default view is the CURRENT training week (Mon-Sun containing today) so `week`
 		# is "this week at a glance", not the whole history spilling into next week. The
 		# Monday offset is rem(days+3,7) — the same convention as Metrics.day_of_week.
-		today = Db.local_today_days!(path)
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		mon = today - (today + 3) % (7)
 		# default `week` is the LIVE current-week log. Re-planning a date leaves skipped
 		# tombstones (skip-then-add), so hide a skipped row that something SUPERSEDES —
@@ -1390,7 +1390,7 @@ Plan :: [].{
 	event_add! : Str, Str => Try({}, _)
 	event_add! = |event_date, name| {
 		path = Db.open_db!({})?
-		today = Db.local_today_days!(path)
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		match Metrics.date_str_to_days(event_date) {
 			Err(_) => Output.err_out!("bad_date", "event add needs a calendar date written YYYY-MM-DD — got '${event_date}'")
 			Ok(ev_days) =>
@@ -1469,9 +1469,9 @@ Plan :: [].{
 	# HR zones (a session's sport is not known until the day), and each pace
 	# family's threshold speed. Absent zones are NoZones, which leaves an HR-band
 	# target unpriced; an unreadable zone value is the same fault analyze reports.
-	projection_inputs! : Str => Try(Metrics.ProjectionInputs, _)
-	projection_inputs! = |path| {
-		ftp = power_target_ftp!(path)?
+	projection_inputs! : Str, I64 => Try(Metrics.ProjectionInputs, _)
+	projection_inputs! = |path, today| {
+		ftp = power_target_ftp!(path, today)?
 		zones =
 			(
 				match Analyze.load_zone_config!(path) {
@@ -1480,7 +1480,7 @@ Plan :: [].{
 					Err(other) => Err(other)
 				}
 			)?
-		pace_thresholds = List.map_try!(Sports.pace_target_families, |family| (Db.derive_family_threshold_speed!(path, family)).map_ok(|speed| { family, speed }))?
+		pace_thresholds = List.map_try!(Sports.pace_target_families, |family| (Db.derive_family_threshold_speed!(path, today, family)).map_ok(|speed| { family, speed }))?
 		Ok({ ftp, zones, pace_thresholds })
 	}
 	# A planned session names no sport, so a power target is priced at the FTP
@@ -1488,25 +1488,25 @@ Plan :: [].{
 	# sessions carrying a 20-minute power best in the last 90 days, the curve
 	# the window draws power targets on. When that family has no FTP yet, the
 	# next one with an FTP prices it; with none, power targets are unprojected.
-	power_target_ftp! : Str => Try(F64, _)
-	power_target_ftp! = |path| {
-		cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - 90)
+	power_target_ftp! : Str, I64 => Try(F64, _)
+	power_target_ftp! = |path, today| {
+		cutoff = Metrics.days_to_date_str(today - 90)
 		fams = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(a.sport_family AS TEXT) AS fam FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE COALESCE(m.best_20min_w, 0) > 0 AND a.start_local >= :cutoff AND COALESCE(a.sport_family, '') <> '' GROUP BY a.sport_family ORDER BY COUNT(*) DESC, a.sport_family",
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],
 			rows: |cols| |stmt| Sql.str("fam")(cols)(stmt),
 		})?
-		first_ftp!(path, fams)
+		first_ftp!(path, today, fams)
 	}
 
-	first_ftp! : Str, List(Str) => Try(F64, _)
-	first_ftp! = |path, fams|
+	first_ftp! : Str, I64, List(Str) => Try(F64, _)
+	first_ftp! = |path, today, fams|
 		match fams {
 			[] => Ok(0.0)
 			[fam, .. as rest] => {
-				ftp = Db.derive_sport_ftp!(path, fam)?
-				if (ftp > 0.0) Ok(ftp) else first_ftp!(path, rest)
+				ftp = Db.derive_sport_ftp!(path, today, fam)?
+				if (ftp > 0.0) Ok(ftp) else first_ftp!(path, today, rest)
 			}
 		}
 
@@ -1697,9 +1697,9 @@ Plan :: [].{
 	# the forecast check from the last recorded day, with targets priced
 	# against today's inputs, the check `project` reports; the inputs
 	# failing is a check that could not run, as a row failing is
-	forecast_check_today! : Str => Metrics.ForecastCheck
-	forecast_check_today! = |path|
-		match (projection_base!(path, Db.local_today_days!(path)), projection_inputs!(path)) {
+	forecast_check_today! : Str, I64 => Metrics.ForecastCheck
+	forecast_check_today! = |path, today|
+		match (projection_base!(path, today), projection_inputs!(path, today)) {
 			(Ok(base), Ok(inp)) => forecast_check_soft!(path, (Metrics.date_str_to_days(base.day)).ok_or(0), inp)
 			(Err(e), _) => Metrics.check_failed("the last recorded day could not be read (${Str.inspect(e)})")
 			(_, Err(e)) => Metrics.check_failed("the heart-rate zones or thresholds could not be read (${Str.inspect(e)})")
@@ -1708,10 +1708,10 @@ Plan :: [].{
 	events! : {} => Try({}, _)
 	events! = |{}| {
 		path = Db.open_db!({})?
-		today = Db.local_today_days!(path)
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		base = projection_base!(path, today)?
 		base_days = (Metrics.date_str_to_days(base.day)).ok_or(today)
-		inp = projection_inputs!(path)?
+		inp = projection_inputs!(path, today)?
 		ftp_known : Bool
 		ftp_known = inp.ftp > 0.0
 		evs = Sql.query_many!({
@@ -1762,7 +1762,7 @@ Plan :: [].{
 	project! : Str, [Recorded, Hypothetical(Str)] => Try({}, _)
 	project! = |date_str, mode| {
 		path = Db.open_db!({})?
-		today = Db.local_today_days!(path)
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		match Metrics.date_str_to_days(date_str) {
 			Err(_) => Output.err_out!("bad_date", "project needs a calendar date written YYYY-MM-DD — got '${date_str}'")
 			Ok(horizon) =>
@@ -1784,7 +1784,7 @@ Plan :: [].{
 						Ok(plan_mode) => {
 							base = projection_base!(path, today)?
 							base_days = (Metrics.date_str_to_days(base.day)).ok_or(today)
-							inp = projection_inputs!(path)?
+							inp = projection_inputs!(path, today)?
 							ftp_known : Bool
 							ftp_known = inp.ftp > 0.0
 							source = match plan_mode {
@@ -1832,6 +1832,7 @@ Plan :: [].{
 	plan_bundle! : {} => Try({}, _)
 	plan_bundle! = |{}| {
 		path = Db.open_db!({})?
+		mode = Db.resolve_time_mode!(path)
 		# Same rule as Report.summary!: the bundle's JSON stays SI, and this only reaches
 		# the human branch below.
 		units = Db.units!(path)?
@@ -1839,7 +1840,7 @@ Plan :: [].{
 			Err(MissingConfig) => Output.missing_config!({})
 			Err(other) => Err(other)
 			Ok(zb) =>
-				match Report.summary_payload!(path, zb) {
+				match Report.summary_payload!(path, mode, zb) {
 					Err(NoDataYet) => Output.err_out!("no_data", Report.no_series_msg!(path)?)
 					Err(e) => Err(e)
 					Ok(s) => {
@@ -2054,7 +2055,7 @@ Plan :: [].{
 						}
 						awaiting_metrics = awaiting.count
 						awaiting_streams = Strava.pending_streams!(path)?
-						missing_sets = Report.strength_without_sets_ids!(path)?
+						missing_sets = Report.strength_without_sets_ids!(path, Db.today_days!(mode))?
 						# Date only, lining up with summary.as_of — but mind what the gap measures:
 						# rebuild_daily_load! floors the series at local today, so as_of is pinned to the
 						# day analyze LAST RAN. The gap is last-activity-to-last-analyze and simply stops
@@ -2075,7 +2076,7 @@ Plan :: [].{
 						last_sync = Db.last_sync_iso!(path)?
 						# the forecast beside the plan (ADR 0023): read from the database only,
 						# so `plan` stays offline
-						wx = OpenMeteo.block!(path)?
+						wx = OpenMeteo.block!(path, mode)?
 						if Output.json_mode!({}) {
 							Output.emit_ok!({
 								summary: s,
@@ -2144,7 +2145,7 @@ Plan :: [].{
 								},
 							)?
 							Stdout.line!("")?
-							Stdout.line!(Str.join_with(Render.weather_plan_lines(units, wx, open_p, OpenMeteo.fetched_local!(path)?), "\n"))?
+							Stdout.line!(Str.join_with(Render.weather_plan_lines(units, wx, open_p, OpenMeteo.fetched_local!(path, mode)?), "\n"))?
 							Stdout.line!("")?
 							Stdout.line!("RECENT 14 DAYS")?
 							# This table is a DATE RANGE, so a day with nothing on it is information: a rest

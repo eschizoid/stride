@@ -30,6 +30,7 @@ import rr.Window
 import core.Bus
 import core.Series
 import core.Units
+import core.Zone
 import net.Client
 import http.Response
 import Board
@@ -71,7 +72,7 @@ program = { init!, update!, render! }
 # run time, and a declaration is decided from the text of the path. So the
 # launcher resolves it and passes it as the first argument, and the config is
 # built from argv. Launched without one, the window still opens — it declares
-# nothing beyond the launch directory, the two programs and the tile origin,
+# nothing beyond the launch directory, the three programs and the tile origin,
 # and says on its face that it has no database.
 #
 # The launch-directory grant is read-only: for `just viz` that is the checkout
@@ -79,11 +80,16 @@ program = { init!, update!, render! }
 # change to the home directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
-# reports the working directory a capture's path is reported under. Captures
-# need no grant: the platform writes them beneath the configured output
-# directory, `capture_dir`, relative to the working directory. The one network
-# origin is OpenFreeMap's, which serves the street map's TileJSON and its
-# tiles (Tiles); a redirect to any other origin is refused.
+# reports the working directory a capture's path is reported under.
+# `powershell` asks Windows for that offset where the tz database is absent
+# (core.Zone). roc-ray names no operating system to grant by, so both
+# programs are declared on every system, and the window runs `powershell`
+# only when the `sh` script yields no offset for a name CLDR maps to a
+# Windows zone. Captures need no grant: the platform writes them beneath the
+# configured output directory, `capture_dir`, relative to the working
+# directory. The one network origin is OpenFreeMap's, which serves the street
+# map's TileJSON and its tiles (Tiles); a redirect to any other origin is
+# refused.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
@@ -107,6 +113,7 @@ config_for_args = |args| {
 		WorkingDirectory(ReadOnly),
 		Command("stride"),
 		Command("sh"),
+		Command("powershell"),
 		HttpOrigin("https://tiles.openfreemap.org"),
 	]
 	{
@@ -130,19 +137,19 @@ config_for_args = |args| {
 }
 
 # the launcher's two arguments land where the loaders read them, and the
-# config grants exactly the five facilities the window uses: the athlete's
-# directory read-write, the launch directory read-only, the two programs and
-# the tile origin, whose URL is the one Tiles fetches from; launched with no
-# directory it grants four
+# config grants exactly the six facilities the window uses: the athlete's
+# directory read-write, the launch directory read-only, the three programs,
+# the Windows one by the very name core.Zone runs, and the tile origin, whose
+# URL is the one Tiles fetches from; launched with no directory it grants five
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
 	stride_dir_of(args) == "/h/.stride" and launch_dir_of(args) == "/h"
 		and stride_dir_of(["stride-viz"]) == "" and launch_dir_of(["stride-viz", "/h/.stride"]) == ""
-		and List.contains(p, Command("stride")) and List.contains(p, Command("sh"))
+		and List.contains(p, Command("stride")) and List.contains(p, Command("sh")) and List.contains(p, Command(Zone.powershell))
 		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
-		and List.len(p) == 5 and List.len(config_for_args(["stride-viz"]).permissions) == 4
+		and List.len(p) == 6 and List.len(config_for_args(["stride-viz"]).permissions) == 5
 }
 
 # the path a capture reports is the working directory joined to the very
@@ -2341,9 +2348,45 @@ expect {
 caps_views : List({ id : I64, name : Str })
 caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], |v| { id: U8.to_i64(v), name: view_basename(v) })
 
+# The views a nav pill's tab switches between by its mode chips, in chip
+# order; a tab without chips shows its pill's own view and nothing else.
+tab_modes : U8 -> List({ v : U8, label : Str })
+tab_modes = |pill|
+	if (Days.is_day(pill)) Days.modes
+	else if (Weeks.is_week(pill)) Weeks.modes
+	else if (Map.is_map(pill)) Map.modes
+	else [{ v: pill, label: "" }]
+
+# One tab of the view field's accepts text: the pill's label, then each
+# view it shows by id and published name, a chip's label beside each view
+# of a tab that has chips.
+tab_text : U8 -> Str
+tab_text = |pill| {
+	views = List.map(tab_modes(pill), |m| if (Str.is_empty(m.label)) "${U8.to_str(m.v)} ${view_basename(m.v)}" else "${U8.to_str(m.v)} ${view_basename(m.v)} (${m.label})")
+	"${Chrome.nav_name(pill)}: ${Str.join_with(views, ", ")}"
+}
+
+# The view field's accepts text, written from the nav, each tab's chips
+# and view_basename, the tables the window draws and publishes from, so
+# no edit to a tab or a view can leave the text naming another layout. A
+# view id is not the position of its tab in the nav.
+view_accepts : Str
+view_accepts = "0..${I64.to_str(last_view)}, an id from views; ids are not tab order. The tabs left to right and the views each shows: ${Str.join_with(List.map(Chrome.nav_views, tab_text), "; ")}"
+
+# every published view sits on exactly one tab, and no tab names a view
+# the list lacks, so the text above names every view once
+expect {
+	tabbed = List.join(List.map(Chrome.nav_views, |p| List.map(tab_modes(p), |m| U8.to_i64(m.v))))
+	List.len(tabbed) == List.len(caps_views) and List.all(caps_views, |cv| List.count_if(tabbed, |t| t == cv.id) == 1)
+}
+
+# the layout the athlete sees, as the coach reads it: zones and ramp are
+# the weeks tab's, the plan, table and heat views the plan tab's
+expect view_accepts == "0..12, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; power: 1 power; trace: 2 session-trace; plan: 4 plan (week), 3 data-table (log), 5 heat (year); lifts: 9 lifts; weeks: 6 zones (zones), 7 ramp (load); career: 8 career; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play)"
+
 caps_fields : List({ name : Str, kind : Str, accepts : Str })
 caps_fields = [
-	{ name: "view", kind: "integer", accepts: "0..12 (3, 4 and 5 are the day tab's log, week and year modes; 10, 11 and 12 the map tab's routes, heat and play)" },
+	{ name: "view", kind: "integer", accepts: view_accepts },
 	{ name: "range", kind: "integer", accepts: "30|60|90 (days; omitted leaves the range unchanged)" },
 	{ name: "cursor_day", kind: "date", accepts: "YYYY-MM-DD the view shows: a day of the measured series, or on the form board a projected day past it; a refusal names why" },
 	{ name: "trace_day", kind: "date", accepts: "YYYY-MM-DD among the trace picker's sessions; picks that day's newest session, trace_id names one exactly" },

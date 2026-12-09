@@ -33,15 +33,14 @@ ten hours more than the last), the rail fills with progress through the
 current level, and the level number sits at its foot under the word "level".
 Hovering the rail opens the sheet: the level and the hours trained, hours to the next level, and the current training
 streak in consecutive Mon–Sun weeks with any load. The detail lives where it
-belongs — the career view wears the level chip, XP bar and streak flame; the
-plan view turns the week into a row of seven pips (one per weekday,
-Monday first, colored by what became of that day, gold when done, pulsing
-when every session is done); the career view
-turns the spine's peak gold with a breathing "all-time high" halo when the
-peak is the current month, which celebrates a threshold record for EVERY
-family the athlete trains, not only ride power; and the form board wears
-the form verdict as a status chip in the words `stride summary` uses for the same value (high modeled fatigue / modeled fatigue building / balanced / fresh /
-very fresh, from the same TSB the teal line ends on).
+belongs — the career view wears the level chip, XP bar and streak flame, and
+marks each sport's peak fitness in gold with its month in a chip; the plan
+view turns the week into a row of seven pips (one per weekday, Monday
+first, colored by what became of that day, gold when done, pulsing when
+every session is done); and the form board wears the form verdict as a
+status chip in the words `stride summary` uses for the same value (high
+modeled fatigue / modeled fatigue building / balanced / fresh / very fresh,
+from the same TSB the teal line ends on).
 
 ## What the form board shows
 
@@ -333,10 +332,13 @@ view 7 opens it.
 ## The strength view
 
 Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
-trained on at least two days with a weight logged, most-trained first, each
+logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart),
+most recently trained first, so the latest session's lifts lead, then most-trained, then by name, each
 with a sparkline of the heaviest weight it moved per day, the first and
 latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
-of more than 2% either way). Beside the lifts: the latest strength session's
+of more than 2% either way). A lift logged on one day has no line and no
+direction yet: its row is its one weight, a dot where the other lifts'
+newest points sit, and `first day` after the weight. Beside the lifts: the latest strength session's
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted; and monthly tonnage as a small chart under
@@ -371,17 +373,21 @@ the latest month named. A month still running reads today's value. The
 second is the sport's threshold on its own axis in the threshold's unit,
 watts or pace: a step line, since a threshold holds until a hard effort
 moves it, broken where a month has none, with a dot at each new best and
-the highest named. A threshold measured in fewer than two months is one
-line of text instead, `measured once: 77 W in May 2025` or `not measured
-yet`, with what would measure one. The third is the sport's moving hours
-each month as bars. Each panel names its quantity and the sport, as
-`fitness - cycling`. `F` steps through every sport the athlete has
-sessions in. The sports with a threshold come first, the most months of
-it first, and a sport that holds both a power and a pace threshold gets
-one page for each, with a chip per kind beside the title. Then come the
-sports with sessions and no threshold, the most sessions first. The cards
-and the heading name the sport in plain words; a name too long for a card
-leaves the card's caption to the heading.
+the highest named; a month with no measured neighbour is a short level
+tick, so a dot always marks a best. A threshold measured in fewer than two
+months is one line of text instead, `measured once: 77 W in May 2025` or
+`not measured yet`, with what would measure one; a sport with no threshold
+at all, strength or yoga, says so, and strength's monthly tonnage is the
+lifts tab's. The third is the sport's moving hours each month as bars,
+its scale topped by the busiest month in whole hours, the month in progress fainter.
+Each panel names its quantity and the sport, as `fitness - cycling`. `F`
+steps through every sport the athlete has sessions in. The sports with a
+threshold come first, the most months of it first, and a sport that holds
+both a power and a pace threshold gets one page for each, with a chip per
+kind beside the title. Then come the sports with sessions and no
+threshold, the most sessions first. The cards and the heading name the
+sport in plain words; a name too long for a card leaves the card's caption
+to the heading.
 
 ![The career view](img/career.png)
 
@@ -959,18 +965,20 @@ first spot and the gate below decides whether that was clear.
 text (titles, chips, tile and card text, axis labels, legends, table cells,
 footers, and every string of the power view) keeps one spot and never drops.
 Essential text with somewhere else to go keeps, trying its spots in order:
-the career view's milestone values, the all-time-high cheer, test kinds and
-withheld dot values; the form board's line-end values, its event warning,
-the zero rule's "fresh above" caption and the projection's key; and the session trace's unit label
-and zoom note. Text that another surface also shows may drop: the career view's year names and
-strip names (the strip's tooltip), the form board's event marker name (the
-event tile) and its key hint when the stale note needs the footer row (the controls section lists the keys), and the trace footer's shared keys (every other view's footer
-carries them). The map's place and street names may drop too, being the
-street map's own detail rather than anything the engine measured. The view's
-own placement rules are the candidate lists: a strip name tries under its segment, then beside the
-strip's end; the zero rule's caption tries the rule's right end, its left
-end, steps inward from the right, the column past the rule's end, and last
-the same row lifted to just above the tallest load bar.
+the career view's peak and latest fitness, the threshold's best and test
+kinds; the form board's line-end values, its event warning, the zero rule's
+"fresh above" caption and the projection's key; and the session trace's
+unit label and zoom note. Text that another surface also shows may drop: the
+career view's year names and strip names (the strip's tooltip), the form
+board's event marker name (the event tile) and its key hint when the stale
+note needs the footer row (the controls section lists the keys), and the
+trace footer's shared keys (every other view's footer carries them). The
+map's place and street names may drop too, being the street map's own
+detail rather than anything the engine measured. The view's own placement
+rules are the candidate lists: a strip name tries under its segment, then
+beside the strip's end; the zero rule's caption tries the rule's right end,
+its left end, steps inward from the right, the column past the rule's end,
+and last the same row lifted to just above the tallest load bar.
 
 Hover cards and tooltips (the form board's day card, the year's day line,
 the XP rail's sheet, the map's route card) draw over everything through
@@ -1071,12 +1079,17 @@ For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
 covers a shape other than the one it is written inside. Each view lists the
 shapes it draws in its `marks`: the nav pills and the XP rail on every view,
-the bars, chips, ticks, tiles and cards of the views that draw them, the power
-view's test card, dots and legend dots, and the career view's spine
-dots, load bars, legend swatches and composition strip. The boot splash, the XP rail's sheet, the form board's day card and the map's card run
-the first two checks alone; the day card must also lie inside the plot and clear of the projection key, and name its day, a measured day's with its note and a projected day's as projected, and the map's card must lie inside the map. `roc test` reports only that the expect failed;
-`Gate.failures` names each failure by fixture, size and the texts and
-shapes involved, so `dbg` it inside the expect to read them.
+the bars, chips, ticks, tiles and cards of the views that draw them, the
+power view's test card, dots and legend dots, and the career view's cards
+and story chips, its peak and latest fitness dots, its threshold's best and
+test dots, its hours bars and its composition strip. The boot splash, the XP
+rail's sheet, the form board's day card and the map's card run the first two
+checks alone; the day card must also lie inside the plot and clear of the
+projection key, and name its day, a measured day's with its note and a
+projected day's as projected, and the map's card must lie inside the map.
+`roc test` reports only that the expect failed; `Gate.failures` names each
+failure by fixture, size and the texts and shapes involved, so `dbg` it
+inside the expect to read them.
 
 ## The coach's seat (ADR 0015's bus)
 
@@ -1141,12 +1154,15 @@ INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
 -- --json` lists the field with that refusal as what it accepts
--- view 0..12 (form/power/trace/table/plan/heat/zones/ramp/career/lifts/map/map-heat/map-play;
--- 3, 4 and 5 are the day tab's log, week and year modes; 6 and 7 are the
--- weeks tab's zones and load modes; 10, 11 and 12 are the map tab's
--- routes, heat and play modes) - but read
--- the list from `stride viz --json`, which the running binary publishes,
--- rather than from this comment. A directive naming a view outside the
+-- view: an id from the `views` list `stride viz --json` serves, which the
+-- running binary publishes, so read the ids and their names there rather
+-- than from this file. A view id is not the position of its tab in the nav:
+-- the plan, weeks and map pills each hold several views, one per mode chip,
+-- and the `view` field's `accepts` lists the tabs left to right with the id
+-- and name of every view each shows, written by the window from the same
+-- tables it draws its nav and chips from. `stride viz --json` names the
+-- focused view and every directive's view in `view_name` beside the id.
+-- A directive naming a view outside the
 -- published range leaves the VIEW unchanged; its other fields still land,
 -- because every directive field applies independently - NULL means leave
 -- alone, and that contract does not change when one field is out of range. range 30|60|90 lands on the view the
@@ -1210,14 +1226,17 @@ retired by the same staleness rule, and a coach reading within the window
 sees a stale-but-live row for at most 90 s.
 `stride viz --json` applies the rule for you: its `focus` object carries
 `present`, `live` and `age_seconds` beside the fields, so an agent never
-computes the age itself.
+computes the age itself, and `view_name` beside `view`: the name the
+published `views` list gives that id, empty when the list names none. A
+view id is not the position of its tab in the nav, so a reader names the
+screen the athlete has open by `view_name`, never by counting tabs.
 
 The same payload carries `history`: the last ten directives, newest
-first, each with its `status`, `error` and `applied_at`, so verifying a
-directive is a read of the command, not a query on the table. It is
-empty while no directive has been written. An id of -1 means the
-directive did not name that session, the value could not be read as an
-integer, or the row predates the id columns.
+first, each with its `status`, `error`, `applied_at` and the `view_name`
+of its `view`, so verifying a directive is a read of the command, not a
+query on the table. It is empty while no directive has been written. An
+id of -1 means the directive did not name that session, the value could
+not be read as an integer, or the row predates the id columns.
 
 The lifecycle those rows go through — stale, superseded, pending until the
 applying frame reports, applied — is one definition in the pure `core.Bus`
@@ -1285,12 +1304,19 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), and two programs: `stride` for the CP fit and `sh`, which
-  asks `date` for the zone offset under the configured timezone and `pwd` for
-  the working directory. Captures need no declaration: the platform writes them
-  beneath `captures/`, relative to the working directory, and a capture's
-  status row names the file by that directory's absolute path. Nothing else:
-  no environment, no network, no other program.
+  before they exec), three programs and one network origin. The programs are
+  `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
+  the configured timezone and `pwd` for the working directory; and
+  `powershell`, which asks Windows for that offset where there is no tz
+  database to ask, after the zone's IANA name is mapped to its Windows id
+  through CLDR's table (`core.Zone`). roc-ray names no operating system to
+  grant by, so all three are declared everywhere; the window runs
+  `powershell` only when the `sh` script yields no offset for a name that
+  table maps. The origin is OpenFreeMap's, for the map tab's street-map
+  tiles. Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row
+  names the file by that directory's absolute path. Nothing else: no
+  environment, no other origin, no other program.
   Launched with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
@@ -1414,10 +1440,11 @@ prints the whole row a watt low; rounded, every value matches
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
 is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
-window declares that program by name (`sh` is the one other, for the zone offset
-`date` reports under the configured timezone) — and extracts each field
-independently, so key ORDER cannot silently break the parse, and a missing
-field reads as an unusable fit, which makes a test due.
+window declares that program by name, beside the two it runs for the zone offset
+under the configured timezone (`sh` for `date`, and `powershell` where Windows
+has no tz database) — and extracts each field independently, so key ORDER cannot
+silently break the parse, and a missing field reads as an unusable fit, which
+makes a test due.
 
 ## Session trace view (TAB)
 

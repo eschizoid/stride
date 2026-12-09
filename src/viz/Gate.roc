@@ -1710,8 +1710,9 @@ Gate :: [].{
 	}
 
 	# ── the lifts tab's fixtures ────────────────────────────────────────────
-	# lifts, more rows than the widest window holds, each trained on several
-	# days, rising, flat or falling, some named wider than the name column
+	# lifts, more rows than the widest window holds, rising, flat or falling,
+	# some named wider than the name column; every fourth logged on one day,
+	# the rest on several
 	lifts : List(Db.Lift)
 	lifts =
 		List.map(
@@ -1720,7 +1721,7 @@ Gate :: [].{
 				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Single Arm Half Kneeling Landmine Press With Rotation"]
 				name = (List.get(names, I64.to_u64_wrap(n % 7))) ?? "Curl"
 				step = I64.to_f64(n % 3) - 1.0
-				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
+				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
 			},
 		)
 
@@ -2043,19 +2044,19 @@ expect {
 	List.any(years, |y| y.year == "2024" and y.named) and List.all(years, |y| y.named == (y.x1 - y.x0 >= Career.year_gap))
 }
 
-# every page with threshold dots labels a right axis whose marks are
-# distinct, every one written on the page, and no label on it is one the
-# left axis also carries
+# every page whose threshold panel draws a line labels the panel's axis
+# with at least two distinct marks, every one written on the page, and no
+# mark there reads the same as one on the fitness axis
 expect List.all(
 	Gate.career_models,
 	|e| {
 		g = Career.geom(e.model)
-		right = List.map(Career.threshold_ticks(e.model, g), |t| t.label)
-		left = List.map(Career.page_ticks(e.model, g), |t| t.label)
+		th = List.map(Career.threshold_ticks(e.model, g), |t| t.label)
+		fit = List.map(Career.page_ticks(e.model, g), |t| t.label)
 		owned = Career.owned(e.model, Gate.measure)
-		(List.is_empty(Career.threshold_dots(g)) or List.len(right) >= 2)
-			and List.all(right, |l| List.len(List.keep_if(right, |x| x == l)) == 1 and !(List.contains(left, l)))
-			and (g.n < 2 or List.all(right, |l| List.any(owned, |o| o.key == "'${l}'")))
+		(List.is_empty(Career.threshold_dots(g)) or List.len(th) >= 2)
+			and List.all(th, |l| List.len(List.keep_if(th, |x| x == l)) == 1 and !(List.contains(fit, l)))
+			and (g.n < 2 or List.all(th, |l| List.any(owned, |o| o.key == "'${l}'")))
 	},
 )
 
@@ -3126,6 +3127,9 @@ expect {
 # all at every size
 expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.measure), Strength.marks(m, Gate.measure)), Gate.lifts_models) == []
 expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.builtin_measure), Strength.marks(m, Gate.builtin_measure)), Gate.lifts_models) == []
+# the gate above judges one-day lifts: in every lifting model, scrolled
+# and not, some shown row is a lift logged on one day
+expect List.all(List.keep_if(Gate.lifts_models, |f| !(List.is_empty(f.model.strength.lifts))), |f| List.any((Strength.shown_lifts(f.model, Gate.measure)).rows, |r| Strength.first_day(r.l)))
 
 # No lift name is ever cut. In both faces at every size, every shown row's
 # lines rejoin into its name word for word, every line fits the name
@@ -3609,19 +3613,18 @@ expect {
 		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
 }
 
-# the right margin beside the plot holds the threshold axis alone: no
-# other text on a career page reaches past the plot's right edge between
-# the cards and the bars' legend, in either face
+# the margin right of the plot holds no text from the cards down to the
+# hours panel's base: every label on the three panels stays inside the
+# plot, in either face
 expect List.all(
 	Gate.career_models,
 	|e| {
 		g = Career.geom(e.model)
-		ticks = List.map(Career.threshold_ticks(e.model, g), |t| "'${t.label}'")
 		List.all(
 			[Gate.measure, Gate.builtin_measure],
 			|measure| List.all(
 				Career.owned(e.model, measure),
-				|o| List.contains(ticks, o.key) or o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.card_top + Career.card_h or o.box.y > g.line_bot + 8.0,
+				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.card_top + Career.card_h or o.box.y > g.bars_bot,
 			),
 		)
 	},

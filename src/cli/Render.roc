@@ -1972,12 +1972,19 @@ Render :: [].{
 	viz_head : { protocol : I64, published : Str, staleness : I64, fstale : I64 } -> Str
 	viz_head = |s| "window protocol ${s.protocol.to_str()}, published ${s.published}; a request expires after ${s.staleness.to_str()}s, the focus after ${s.fstale.to_str()}s"
 
-	viz_focus_line : { present : Bool, live : Bool, view : I64, trace_day : Str, trace_id : I64, age_seconds : I64 } -> Str
+	# a view id's name in the list the window published, "" when the list
+	# names no such view: an id is not a tab's position in the nav, so a
+	# reader is handed the name rather than left to map the number
+	viz_view_name : List({ id : I64, name : Str }), I64 -> Str
+	viz_view_name = |views, id| List.fold(views, "", |found, v| if (v.id == id) v.name else found)
+
+	viz_focus_line : { present : Bool, live : Bool, view : I64, view_name : Str, trace_day : Str, trace_id : I64, age_seconds : I64 } -> Str
 	viz_focus_line = |f|
 		if (!f.present) "focus: none - the window is not open"
 		else {
 			trace = Str.trim_start(session_ref("trace", f.trace_day, f.trace_id))
-			parts = List.keep_if(["view ${f.view.to_str()}", trace, "${f.age_seconds.to_str()}s ago"], |p| p != "")
+			view = if (Str.is_empty(f.view_name)) "view ${f.view.to_str()}" else "view ${f.view.to_str()} (${f.view_name})"
+			parts = List.keep_if([view, trace, "${f.age_seconds.to_str()}s ago"], |p| p != "")
 			"focus: ${if (f.live) "live" else "stale"} - ${Str.join_with(parts, ", ")}"
 		}
 
@@ -3638,9 +3645,15 @@ expect List.map(["power_stream", "rtss", "hr_zones", "session_rpe", "relative_ef
 
 # the window's lines name a session only by what the row set, never by a
 # sentinel id
-expect Render.viz_focus_line({ present: Bool.True, live: Bool.True, view: 0, trace_day: "", trace_id: -1, age_seconds: 24 }) == "focus: live - view 0, 24s ago"
-expect Render.viz_focus_line({ present: Bool.True, live: Bool.False, view: 2, trace_day: "2026-11-25", trace_id: 211, age_seconds: 95 }) == "focus: stale - view 2, trace 2026-11-25 (id 211), 95s ago"
-expect Render.viz_focus_line({ present: Bool.False, live: Bool.False, view: -1, trace_day: "", trace_id: -1, age_seconds: -1 }) == "focus: none - the window is not open"
+expect Render.viz_focus_line({ present: Bool.True, live: Bool.True, view: 6, view_name: "zones", trace_day: "", trace_id: -1, age_seconds: 24 }) == "focus: live - view 6 (zones), 24s ago"
+expect Render.viz_focus_line({ present: Bool.True, live: Bool.False, view: 2, view_name: "", trace_day: "2026-11-25", trace_id: 211, age_seconds: 95 }) == "focus: stale - view 2, trace 2026-11-25 (id 211), 95s ago"
+expect Render.viz_focus_line({ present: Bool.False, live: Bool.False, view: -1, view_name: "", trace_day: "", trace_id: -1, age_seconds: -1 }) == "focus: none - the window is not open"
+# a view is named by the id the window published it under, never by its
+# place in the list, and an id the list lacks has no name
+expect {
+	views = [{ id: 0, name: "form-board" }, { id: 4, name: "plan" }, { id: 6, name: "zones" }]
+	Render.viz_view_name(views, 6) == "zones" and Render.viz_view_name(views, 4) == "plan" and Render.viz_view_name(views, 2) == "" and Render.viz_view_name(views, -1) == "" and Render.viz_view_name([], 0) == ""
+}
 expect Render.viz_sync_line({ state: "synced", new: 2, last_sync: "2026-12-03T09:00:00Z" }) == "sync: synced (2 new) - last sync 2026-12-03T09:00:00Z" and Render.viz_sync_line({ state: "none", new: 0, last_sync: "" }) == "sync: none - never synced" and Render.viz_sync_line({ state: "running", new: 0, last_sync: "2026-12-03T09:00:00Z" }) == "sync: running - last sync 2026-12-03T09:00:00Z"
 expect Render.tick_line({ id: 7, status: "applied", view: 2, range: -1, trace_day: "2026-11-25", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 7 applied (view 2, trace 2026-11-25)"
 expect Render.tick_line({ id: 8, status: "superseded", view: -1, range: -1, trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 8 superseded"

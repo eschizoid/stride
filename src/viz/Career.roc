@@ -15,19 +15,20 @@ import Theme
 import Ui
 
 Career :: [].{
-	# The whole story: every month since the first session, in the order it
-	# happened. The line is the selected family's fitness at each month's
-	# close (monthly_family_fitness: the engine's CTL over that family's
-	# sessions alone, whatever scored them), so every sport the athlete
-	# trains draws one. Over it, each month a threshold was measured
-	# (monthly_threshold: watts for a power family, metres per second for a
-	# pace one) is a dot on a scale of its own. Neither is season's ftp_end,
-	# a family-weighted daily fold with its own body in ReportSeason. The
-	# ground is monthly load, and year bands give the axis its eras. A comet
-	# rides the line on arrival and the header digits rack up beneath it: the
-	# reveal animates, the values never do. Every drawn height and position
-	# is the datum; only WHEN it appears is staged. Tick-driven throughout,
-	# so a V-key recording is regenerable.
+	# The whole story of one sport: every month since the first session, in
+	# the order it happened, as three panels on one month axis, every other
+	# year shaded. FITNESS is the family's CTL at each month's close
+	# (monthly_family_fitness, over that family's sessions alone, whatever
+	# scored them), so every sport the athlete trains draws one. THRESHOLD
+	# is the family's month-close threshold (monthly_threshold: watts for a
+	# power family, metres per second for a pace one, kilograms for a tonnage
+	# arc) as a step line, since a threshold holds until an effort moves it;
+	# neither is season's ftp_end, a family-weighted daily fold with its own
+	# body in ReportSeason. HOURS is the family's moving time each month
+	# (monthly_family_load). A comet rides the fitness line on arrival and the
+	# header digits rack up beneath it: the reveal animates, the values never
+	# do. Every drawn height and position is the datum; only WHEN it appears
+	# is staged. Tick-driven throughout, so a V-key recording is regenerable.
 	pad : F32
 	pad = 64.0
 
@@ -370,7 +371,6 @@ Career :: [].{
 		shown : F32,
 		head_x : F32,
 		fmax : I64,
-		fmin : I64,
 		lo : I64,
 		frange : F32,
 		has_fit : Bool,
@@ -531,7 +531,6 @@ Career :: [].{
 			# axis ends where its last month does
 			head_x: plot_l + (if (shown >= nf) (p * nf / shown) else 1.0) * plot_w,
 			fmax,
-			fmin,
 			lo: axis.lo,
 			frange: I64.to_f32(axis.span),
 			has_fit: List.any(months, |m| m.fit >= 0),
@@ -824,9 +823,32 @@ Career :: [].{
 			if (List.is_empty(folded.cur)) folded.runs else List.append(folded.runs, folded.cur)
 		}
 
+	# a run as drawn: a run of one month becomes a level tick across half its
+	# slot, centred on the month; a longer run is its own steps
+	lone_tick : Geom, List(Labels.Pt) -> List(Labels.Pt)
+	lone_tick = |g, run| tick_of(slot(g) / 4.0, run)
+
+	# a run of one point as a level stroke `half` either side of it; any
+	# other run as it is
+	tick_of : F32, List(Labels.Pt) -> List(Labels.Pt)
+	tick_of = |half, run|
+		match List.first(run) {
+			Ok(pt) if List.len(run) == 1 => [{ x: pt.x - half, y: pt.y }, { x: pt.x + half, y: pt.y }]
+			_ => run
+		}
+
 	# the step line as segments, for the labels to keep off
 	step_segs : Geom -> List(Labels.Seg)
-	step_segs = |g| List.join(List.map(step_runs(g), |run| List.map2(List.drop_last(run, 1), List.drop_first(run, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })))
+	step_segs = |g|
+		List.join(
+			List.map(
+				step_runs(g),
+				|r| {
+					run = lone_tick(g, r)
+					List.map2(List.drop_last(run, 1), List.drop_first(run, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
+				},
+			),
+		)
 
 	# every month that set a new best threshold, in order, as dots on the
 	# threshold panel: the first measured month, then each that beat every
@@ -952,9 +974,11 @@ Career :: [].{
 				_ => []
 			}
 		# the threshold panel: its rules at the bottom, middle and top, the
-		# step line and a dot at each new best, a marked test's month in gold
+		# step line, and a dot at each new best only, a marked test's month in
+		# gold. A month with no measured neighbour is a run of one point, drawn
+		# as a short level tick across its slot, so a dot always means a best.
 		th_grid = if (g.ready) List.join(List.map(strip_qs, |q| Marks.grid_h(g.plot_l, g.plot_r, th_q(g, q)))) else []
-		steps = List.join(List.map(step_runs(g), |run| if (List.len(run) == 1) Marks.dot((List.first(run)) ?? { x: 0.0, y: 0.0 }, Data, col) else Marks.line(run, col)))
+		steps = List.join(List.map(step_runs(g), |run| Marks.line(lone_tick(g, run), col)))
 		bests = List.join(List.map(best_dots(g), |d| Marks.dot({ x: d.x, y: d.y }, Data, col)))
 		tests = List.join(List.map(test_marks(model, g), |t| Marks.dot({ x: t.x, y: t.y }, Data, Theme.gold_c)))
 		# the hours panel: a rule at its top, and the family's moving time
@@ -1625,3 +1649,12 @@ expect {
 # and its distance in tenths under one unit, never as a zero
 expect Career.time_text(7, 7) == "42 min" and Career.time_text(10, 10) == "1 h" and Career.time_text(47300, 47300) == "4,730 h" and Career.time_text(0, 0) == "under 3 min"
 expect Career.dist_text(8.04, "km") == "8 km" and Career.dist_text(0.42, "km") == "0.4 km" and Career.dist_text(0.97, "mi") == "1 mi" and Career.dist_text(0.03, "km") == "under 0.1 km"
+
+# a threshold month with no measured neighbour draws as a level tick, not a
+# dot, so a dot on the threshold panel always marks a new best; a run of
+# months draws as its own steps
+expect {
+	one = Career.tick_of(5.0, [{ x: 100.0, y: 40.0 }])
+	two = [{ x: 100.0, y: 40.0 }, { x: 120.0, y: 40.0 }, { x: 120.0, y: 30.0 }]
+	one == [{ x: 95.0, y: 40.0 }, { x: 105.0, y: 40.0 }] and Career.tick_of(5.0, two) == two
+}
