@@ -42,7 +42,7 @@ ReportHealth :: [].{
 		# exceptions to "payloads are SI". Renaming them is an envelope break, so they
 		# stay km and hours, and the setting reaches only the rendered table.
 		units = Db.units!(path)?
-		today_days = Db.local_today_days!(path)
+		today_days = Db.today_days!(Db.resolve_time_mode!(path))
 		year = (Metrics.civil_from_days(today_days)).y
 		# The cutoff below is the literal "0000-01-01", whose only job is to mean
 		# EVERYTHING — and `WHERE start_local >= :cutoff` is NULL-false, so an unreadable
@@ -128,6 +128,8 @@ ReportHealth :: [].{
 	doctor! : {} => Try({}, _)
 	doctor! = |{}| {
 		path = Db.open_db!({})?
+		mode = Db.resolve_time_mode!(path)
+		today = Db.today_days!(mode)
 		# which home the path came from, so a coach can tell this database from
 		# the one the window opens (`stride viz` names the same pair)
 		home = Db.home!({})?
@@ -251,12 +253,12 @@ ReportHealth :: [].{
 		})?
 		strength_unrated = List.len(List.keep_if(sports, |r| Sports.class(r.sport) == StrengthLike and r.rated == 0))
 		rated_total = List.len(List.keep_if(sports, |r| r.rated == 1))
-		missing_sets = Report.strength_without_sets_ids!(path)?
-		unread_sets = Report.strength_unread!(path)?
+		missing_sets = Report.strength_without_sets_ids!(path, today)?
+		unread_sets = Report.strength_unread!(path, today)?
 		# ── data-quality watchdog: streaks and counts the engine already knows ──
 		# Anchored to the LOCAL day like every other window, not SQLite's `now`, so a user
 		# west of UTC does not get a window that ends tomorrow.
-		cutoff30 = Metrics.days_to_date_str(Db.local_today_days!(path) - 30)
+		cutoff30 = Metrics.days_to_date_str(today - 30)
 		# newest-first, and bounded: a streak only needs enough rows to find the session
 		# that DID record HR. 200 is far past any plausible strapless run.
 		recent_hr = Sql.query_many!({
@@ -317,12 +319,11 @@ ReportHealth :: [].{
 			},
 		})?
 		jmode = Db.journal_mode!(path)?
-		mode = Db.resolve_time_mode!(path)
 		time_desc =
 			match mode {
 				Zone(name, off) => "timezone ${name} (${Db.fmt_offset(off)} now, DST-aware)"
 				FixedOffset(off) => "fixed offset ${Db.fmt_offset(off)} (adjust seasonally for DST)"
-				BadZone(name, off) => "timezone '${name}' UNKNOWN to system tz db — using ${Db.fmt_offset(off)}; fix the name or set utc_offset_minutes"
+				BadZone(name, off) => "timezone '${name}' is not a zone this system can place — using ${Db.fmt_offset(off)}; fix the name or set utc_offset_minutes"
 				BadOffset(raw) => "utc_offset_minutes '${raw}' is not a whole number — using UTC; fix it with `stride config set utc_offset_minutes <minutes east of UTC>"
 				Utc => "UTC (set `timezone` or `utc_offset_minutes` if you're not on UTC)"
 			}
@@ -362,10 +363,10 @@ ReportHealth :: [].{
 			}
 		# how close the projection's forecast has been (ADR 0022); a check
 		# that cannot run says why rather than stopping the diagnosis
-		forecast_check = Plan.forecast_check_today!(path)
+		forecast_check = Plan.forecast_check_today!(path, today)
 		# the stored weather forecast and the place it is for (ADR 0023)
 		wx = OpenMeteo.doctor!(path)?
-		wx_local = OpenMeteo.fetched_local!(path)?
+		wx_local = OpenMeteo.fetched_local!(path, mode)?
 		# the unit system every human screen reads in, and what decided it
 		units_in = Db.units_resolved!(path)?
 		payload = {
@@ -408,7 +409,7 @@ ReportHealth :: [].{
 			sport_zone_overrides: cfg.sport_zone_overrides,
 			time: time_desc,
 			time_ok: time_ok,
-			timezone_known: Db.timezone_known!(path),
+			timezone_known: Db.timezone_known(mode),
 			# always resolved, so no `_known` flag: `units_source` "default" is what
 			# says neither a config nor the weights decided it, and `units_default_reason`
 			# says why (ADR 0009's discriminators, "" when something decided)
@@ -971,11 +972,12 @@ ReportHealth :: [].{
 	pz! : {} => Try({}, _)
 	pz! = |{}| {
 		path = Db.open_db!({})?
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		# power zones derive from the cycling FTP (recent best 20-min ride power); no config
-		ftp = Db.sport_ftp!(path, "Ride")?
+		ftp = Db.sport_ftp!(path, today, "Ride")?
 		# which number the FTP is: a marked test in force at least as high as the
 		# derivation (ADR 0020), or the derivation
-		test = Db.test_in_force_today!(path, "power", Sports.canonical("Ride"))?
+		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"))?
 		source = if (test.value > 0.0 and ((test.value).round_to_i64_try().ok_or(0)).to_f64() >= ftp) "test" else "derived"
 		if (ftp <= 0.0)
 			Output.err_out!("no_power_data", Report.empty_line!(path, "no cycling FTP yet — power zones derive from your best 20-min ride power in the last 60 days, once two rides carry one and one of them was hard by heart rate (at least five minutes of its best 20 above your Z3 ceiling), or none of them recorded heart rate. Either those rides have no power, only one of them has a 20-min best, none was hard, or they haven't been analyzed: run `stride analyze` (and sync rides with a power meter), or mark a test with `stride test`.")?)
@@ -1025,7 +1027,7 @@ ReportHealth :: [].{
 					Output.err_out!("bad_watts", "power must be a positive number of watts under 3000 — got '${watts_arg}'")
 				} else {
 					path = Db.open_db!({})?
-					today = Metrics.days_to_date_str(Db.local_today_days!(path))
+					today = Metrics.days_to_date_str(Db.today_days!(Db.resolve_time_mode!(path)))
 					resolved = family_as_stored!(path, if (Str.is_empty(Str.trim(sport))) Sports.canonical("Ride") else Sports.family_head(Str.trim(sport)))?
 					family = resolved.family
 					fit = Report.cp_fit_as_of!(path, family, today, 90.U64)?
@@ -1100,7 +1102,7 @@ ReportHealth :: [].{
 			Ok(target) => {
 				sport = Str.trim(sport_arg)
 				path = Db.open_db!({})?
-				ladder = speed_ladder!(path, sport, 90)?
+				ladder = speed_ladder!(path, Db.today_days!(Db.resolve_time_mode!(path)), sport, 90)?
 				fit = cs_fit(ladder)
 				if fit.cs <= 0.0 {
 					Output.err_out!("no_cs_fit", Report.empty_line!(path, "could not fit a critical-speed model for ${sport} from the 5/10/20-minute speed bests on record in the last 90 days — there may be too few, or they may be inconsistent (a longer best faster than a shorter one); `stride pace-curve 90 ${sport}` shows what is on record")?)
@@ -1159,8 +1161,9 @@ ReportHealth :: [].{
 	power_curve! : U64, Str => Try({}, _)
 	power_curve! = |days, sport| {
 		path = Db.open_db!({})?
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		sf = Report.sport_filter_sql(sport)
-		cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - (days).to_i64_wrap())
+		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the ladder unpivot (columns, family, 0-means-unrecorded) is the
@@ -1230,13 +1233,13 @@ ReportHealth :: [].{
 			}
 		# a marked power test in force for the family (ADR 0020): the threshold a
 		# curve can anchor on when its fit is unusable
-		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, "power", Sports.canonical(sport))?
+		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
 		test_known : Bool
 		test_known = test.value > 0.0
 		# the family's FTP today, the one stride scores with and `zones` reports:
 		# the 60-day derivation raised to a test in force, in whole watts, and
 		# which of the two set it, by the rule `zones` uses
-		ftp = if (Str.is_empty(sport)) 0.0 else Db.sport_ftp!(path, sport)?
+		ftp = if (Str.is_empty(sport)) 0.0 else Db.sport_ftp!(path, today, sport)?
 		ftp_source = if (test_known and ((test.value).round_to_i64_try().ok_or(0)).to_f64() >= ftp) "test" else "derived"
 		# durability over the same window and population as the curve: the best
 		# any session held after its first 500/1000/2000 kJ, beside the curve's
@@ -1319,25 +1322,26 @@ ReportHealth :: [].{
 	pace_curve! : U64, Str => Try({}, _)
 	pace_curve! = |days, sport| {
 		path = Db.open_db!({})?
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		units = Db.units!(path)?
 		sx = Report.sport_exact_sql(sport)
 		# only the refusal path renders this, so only the refusal path pays for it
-		avail = if (Str.is_empty(sport)) Report.sports_with_speed!(path, days)? else []
+		avail = if (Str.is_empty(sport)) Report.sports_with_speed!(path, today, days)? else []
 		# No sport named -> no fit, and no reason to touch the ladder at all. The refusal has
 		# to happen HERE and not only in the renderer: JSON consumers never reach the screen,
 		# and a pooled `cs` reads as a real number to them. `cs` of 0 is the documented
 		# refusal signal. Skipping the aggregate matters because this is the DEFAULT
 		# invocation — `stride pace-curve` and `cs` both land here — so the query would run,
 		# scan the window, and have its result discarded on the most common call.
-		points = if (Str.is_empty(sport)) [] else speed_ladder!(path, sport, days)?
+		points = if (Str.is_empty(sport)) [] else speed_ladder!(path, today, sport, days)?
 		csfit = cs_fit(points)
 		# a marked pace test in force for the sport's family (ADR 0020)
-		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, "pace", Sports.canonical(sport))?
+		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "pace", Sports.canonical(sport))?
 		test_known : Bool
 		test_known = test.value > 0.0
 		# the family's threshold speed today, the one stride scores with: the
 		# 60-day derivation raised to a test in force, and which of the two set it
-		threshold_speed = if (Str.is_empty(sport)) 0.0 else Db.derive_family_threshold_speed!(path, sport)?
+		threshold_speed = if (Str.is_empty(sport)) 0.0 else Db.derive_family_threshold_speed!(path, today, sport)?
 		threshold_source = if (test_known and test.value >= threshold_speed) "test" else "derived"
 		# durability for the named sport: the best speed any session held
 		# after its first 30/60/90 moving minutes, beside the window's fresh
@@ -1347,7 +1351,7 @@ ReportHealth :: [].{
 			if Str.is_empty(sport) {
 				[]
 			} else {
-				cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - (days).to_i64_wrap())
+				cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
 				after = Sql.query!({
 					path: Path.utf8(path),
 					query: \\SELECT
@@ -1394,10 +1398,10 @@ ReportHealth :: [].{
 	# prints for the same sport and window. The sport filter is EXACT
 	# (sport_exact_sql) because speed populations do not pool across a family the
 	# way power does.
-	speed_ladder! : Str, Str, U64 => Try(List({ dur_s : U64, speed : F64 }), _)
-	speed_ladder! = |path, sport, days| {
+	speed_ladder! : Str, I64, Str, U64 => Try(List({ dur_s : U64, speed : F64 }), _)
+	speed_ladder! = |path, today, sport, days| {
 		sx = Report.sport_exact_sql(sport)
-		cutoff = Metrics.days_to_date_str(Db.local_today_days!(path) - (days).to_i64_wrap())
+		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the speed ladder (columns, 0-means-unrecorded) is the

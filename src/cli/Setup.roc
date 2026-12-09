@@ -117,8 +117,9 @@ Setup :: [].{
 		client_id = cred!("STRAVA_CLIENT_ID", "strava_client_id")?
 		client_secret = cred!("STRAVA_CLIENT_SECRET", "strava_client_secret")?
 		token = has!("strava_refresh_token")?
-		# done only when the engine resolves it, the same test doctor reports
-		timezone = Db.timezone_known!(path)
+		# done only when the engine resolves it, the same test doctor reports;
+		# resolved per state read, since a setup run can store the zone between reads
+		timezone = Db.timezone_known(Db.resolve_time_mode!(path))
 		z1 = has!("hr_z1_max")?
 		z2 = has!("hr_z2_max")?
 		z3 = has!("hr_z3_max")?
@@ -156,7 +157,7 @@ Setup :: [].{
 			if zone_known!(val) {
 				Db.config_set!(path, "timezone", val)
 			} else {
-				Err(BadInput("bad_value", "timezone= takes an IANA zone name such as America/Chicago; '${val}' is not in the system zone database"))
+				Err(BadInput("bad_value", "timezone= takes an IANA zone name such as America/Chicago; '${val}' is not a zone this system can place"))
 			}
 		} else if key == "threshold_hr" or key == "max_hr" {
 			match I64.from_str(val) {

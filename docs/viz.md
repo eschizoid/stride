@@ -1422,10 +1422,11 @@ prints the whole row a watt low; rounded, every value matches
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
 is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
-window declares that program by name (`sh` is the one other, for the zone offset
-`date` reports under the configured timezone) — and extracts each field
-independently, so key ORDER cannot silently break the parse, and a missing
-field reads as an unusable fit, which makes a test due.
+window declares that program by name, beside the two it runs for the zone offset
+under the configured timezone (`sh` for `date`, and `powershell` where Windows
+has no tz database) — and extracts each field independently, so key ORDER cannot
+silently break the parse, and a missing field reads as an unusable fit, which
+makes a test due.
 
 ## Session trace view (TAB)
 

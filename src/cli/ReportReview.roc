@@ -26,7 +26,7 @@ ReportReview :: [].{
 	review! : Str => Try({}, _)
 	review! = |date_str| {
 		path = Db.open_db!({})?
-		today = Db.local_today_days!(path)
+		today = Db.today_days!(Db.resolve_time_mode!(path))
 		anchor =
 			if date_str == "" {
 				Ok(today)
@@ -52,7 +52,7 @@ ReportReview :: [].{
 		sun = mon + 6
 		mon_s = Metrics.days_to_date_str(mon)
 		next_s = Metrics.days_to_date_str(mon + 7)
-		inp = Plan.projection_inputs!(path)?
+		inp = Plan.projection_inputs!(path, today)?
 		sessions_raw = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT id AS id, COALESCE(CAST(target_date AS TEXT),'') AS target_date,

@@ -142,8 +142,8 @@ sh img/make-icons.sh --iconset "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$C/Resources/stride.icns"
 
 # the window reads assets/fonts (cwd) or ~/.stride/fonts; the bundle carries
-# copies for the launcher to seed, beside the fonts' licences and the weather
-# icons' (assets/fonts holds all of them), and this machine gets the fonts
+# copies for the launcher to seed, beside the fonts' licences, the weather
+# icons' and the CLDR zone table's (assets/fonts holds all of them), and this machine gets the fonts
 # for a repo-less launch. Missing files mean the default font.
 mkdir -p "$C/Resources/fonts"
 cp assets/fonts/*.ttf assets/fonts/*.txt "$C/Resources/fonts/" 2>/dev/null || true

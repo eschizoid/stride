@@ -12,14 +12,20 @@
 # under either name. A name filed under two ids, or a group whose names map to
 # two ids, fails the run rather than picking one.
 #
+# Both binaries compile the table in, so the app packages ship the licence as
+# assets/fonts/Unicode-CLDR.txt beside the other licences they carry; it is a
+# copy of tools/cldr/LICENSE, written with it and held equal to it here.
+#
 #   sh tools/windows-zones.sh            rewrite the module from the data files
 #   sh tools/windows-zones.sh --check    fail unless the module is what the data files generate
+#                                        and the shipped licence is the data files'
 #   sh tools/windows-zones.sh --fetch T  replace the data files with CLDR release tag T's (network)
 set -eu
 cd "$(dirname "$0")/.."
 
 data=tools/cldr
 module=src/core/WindowsZones.roc
+shipped=assets/fonts/Unicode-CLDR.txt
 
 if [ "${1:-}" = "--fetch" ]; then
   tag="${2:?--fetch takes a CLDR release tag, such as release-49}"
@@ -28,6 +34,7 @@ if [ "${1:-}" = "--fetch" ]; then
     curl -fsSL -o "$data/$(basename "$f")" "$base/$f"
   done
   printf '%s\n' "$tag" > "$data/RELEASE"
+  cp -f "$data/LICENSE" "$shipped"
   set --
 fi
 
@@ -116,7 +123,13 @@ if [ "${1:-}" = "--check" ]; then
     diff "$work/committed" "$work/module" | head -20 >&2 || true
     exit 1
   fi
-  echo "windows-zones: $module is what CLDR ${release}'s zone files generate ($count names)"
+  tr -d '\r' < "$data/LICENSE" > "$work/licence"
+  tr -d '\r' < "$shipped" > "$work/shipped"
+  if ! cmp -s "$work/licence" "$work/shipped"; then
+    echo "windows-zones: $shipped is not $data/LICENSE; copy it over" >&2
+    exit 1
+  fi
+  echo "windows-zones: $module is what CLDR ${release}'s zone files generate ($count names), and $shipped is their licence"
 else
   cp -f "$work/module" "$module"
   echo "windows-zones: wrote $module from CLDR ${release} ($count names)"
