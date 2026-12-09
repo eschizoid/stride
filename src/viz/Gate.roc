@@ -648,6 +648,7 @@ Gate :: [].{
 			map_cache_err: "",
 			mouse_in: Bool.False,
 			cursor: -1,
+			pointer_seen: Bool.False,
 			cursor_ahead: 0,
 		}
 	}

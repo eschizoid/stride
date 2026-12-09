@@ -284,6 +284,9 @@ Ui :: [].{
 		# draws without the glow
 		glow : [Unbuilt, Unavailable({ gw : F32, gh : F32 }), Ready({ rt : Draw.RenderTexture, shader : Shader({ res_x : F32, res_y : F32 }), gw : F32, gh : F32 })],
 		glow_on : Bool,
+		# whether the pointer has moved, pressed or scrolled since launch:
+		# until it has, the window reads it as off the window (pointer_at)
+		pointer_seen : Bool,
 		mouse_in : Bool,
 		# the day cursor the form board and the data table share: `cursor`
 		# counts days back from the latest measured day (-1 off), and

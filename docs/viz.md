@@ -597,7 +597,7 @@ and resumes, and the clock starts over each time the mode opens.
 | click a date (table view) | open that day's detail panel: sessions, minutes, km, load, NP |
 | window edges | drag to resize; every view reflows live (980x600 floor) |
 | `S` | save a PNG of the current view into `captures/` under the window's working directory |
-| mouse hover | crosshair + per-day dots + a top-right readout (form board) |
+| mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
 
 The trace picks each session's channel by what its stream carries: power
