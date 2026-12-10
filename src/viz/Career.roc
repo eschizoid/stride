@@ -18,8 +18,8 @@ import Ui
 
 Career :: [].{
 	# The whole story of one sport: every month since the first session, in
-	# the order it happened, as three panels on one month axis, every other
-	# year shaded. FITNESS is the family's CTL at each month's close
+	# the order it happened, as three panels on one month axis, a hairline
+	# between years. FITNESS is the family's CTL at each month's close
 	# (monthly_family_fitness, over that family's sessions alone, whatever
 	# scored them), so every sport the athlete trains draws one. THRESHOLD
 	# is the family's month-close threshold (monthly_threshold: watts for a
@@ -335,6 +335,7 @@ Career :: [].{
 		head_x : F32,
 		fmax : I64,
 		lo : I64,
+		th : ThAxis,
 		frange : F32,
 		has_fit : Bool,
 		scored : Bool,
@@ -428,11 +429,66 @@ Career :: [].{
 		)
 	}
 
-	# the threshold panel's axis labels, in the kind's unit at its bottom,
-	# middle and top, the panel being too short for more; none while the
-	# panel is a line of text
+	# The steps a watts axis counts in, in tenths of a watt: 10, 20, 25 and
+	# 50 W, then the same digits a decade up for a range too wide for those.
+	watt_steps : List(I64)
+	watt_steps = [100, 200, 250, 500, 1000, 2000, 2500, 5000]
+
+	# the most intervals a watts axis is cut into: the threshold panel is
+	# short, and four marks are what it holds legibly
+	watt_intervals : I64
+	watt_intervals = 3
+
+	# A threshold axis in the kind's scaled units, and the step its marks
+	# stand at: 0 for an axis marked at its bottom, middle and top.
+	ThAxis : { lo : I64, span : I64, step : I64 }
+
+	# A watts axis on round steps: the padded scale (axis_of) widened out to
+	# the multiples of the smallest step that cuts it into at most
+	# watt_intervals, never below zero. Every mark is then a whole number of
+	# watts in that step, and the data stays inside the scale.
+	round_axis : { lo : I64, span : I64 } -> ThAxis
+	round_axis = |ax| {
+		hi = ax.lo + ax.span
+		cut = |s| {
+			lo = if (ax.lo <= 0) 0 else (ax.lo // s) * s
+			top = ((hi + s - 1) // s) * s
+			{ lo, span: I64.max(top - lo, s), step: s }
+		}
+		fits = List.keep_if(watt_steps, |s| (cut(s)).span // s <= watt_intervals)
+		cut((List.first(fits)) ?? ((List.last(watt_steps)) ?? 100))
+	}
+
+	# the threshold scale a kind draws on: watts on round steps, any other
+	# kind on its padded scale, marked at its bottom, middle and top
+	th_axis : Str, I64, I64 -> ThAxis
+	th_axis = |kind, fmin, fmax| {
+		ax = axis_of(fmin, fmax)
+		if (kind == "power") round_axis(ax) else { lo: ax.lo, span: ax.span, step: 0 }
+	}
+
+	# the shares of the threshold scale its marks stand at, bottom up
+	th_qs : ThAxis -> List(F32)
+	th_qs = |ax|
+		if (ax.step <= 0) strip_qs
+		else {
+			n = I64.max(ax.span // ax.step, 1)
+			List.map_with_index(List.repeat({}, I64.to_u64_try(n + 1) ?? 2), |_, i| U64.to_f32(i) / I64.to_f32(n))
+		}
+
+	# The threshold axis's marks, bottom up, in the kind's units: a watts
+	# axis at each of its steps, its value counted in whole steps so no
+	# float rounds a mark off its round number; any other kind at its
+	# bottom, middle and top (axis_ticks_at).
+	th_marks : [Metric, Imperial], Str, Str, ThAxis -> List({ q : F32, label : Str })
+	th_marks = |units, kind, fam, ax|
+		if (ax.step <= 0) axis_ticks_at(strip_qs, units, kind, fam, ax.lo, ax.span)
+		else List.map_with_index(th_qs(ax), |q, i| { q, label: spine_label(units, ax.lo + U64.to_i64_wrap(i) * ax.step, kind, fam) })
+
+	# the threshold panel's axis labels in the kind's unit (th_marks); none
+	# while the panel is a line of text
 	threshold_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
-	threshold_ticks = |model, g| if (g.ready and g.cur.kind != no_trend and g.fmax > 0) shown_ticks(g.cur.kind, axis_ticks_at(strip_qs, model.units, g.cur.kind, g.cur.fam, g.lo, F32.to_i64_try(g.frange) ?? 0)) else []
+	threshold_ticks = |model, g| if (g.ready and g.cur.kind != no_trend and g.fmax > 0) shown_ticks(g.cur.kind, th_marks(model.units, g.cur.kind, g.cur.fam, g.th)) else []
 
 	strip_qs : List(F32)
 	strip_qs = [0.0, 0.5, 1.0]
@@ -498,7 +554,7 @@ Career :: [].{
 		# had no threshold that month
 		fmax = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
-		axis = axis_of(fmin, fmax)
+		axis = th_axis(cur.kind, fmin, fmax)
 		rows = panels_of(model.win.h, ready)
 		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
@@ -526,6 +582,7 @@ Career :: [].{
 			fmax,
 			lo: axis.lo,
 			frange: I64.to_f32(axis.span),
+			th: axis,
 			has_fit: List.any(months, |m| m.fit >= 0),
 			scored: List.any(months, |m| scored_fit(m.fit)),
 			lead: led,
@@ -593,15 +650,22 @@ Career :: [].{
 		else spine_label(units, v, kind, fam)
 
 	# The families a threshold can be measured for, and how: cycling from a
-	# power meter, the pace families from a long unbroken effort. Any other
-	# sport has no threshold, and its page says so.
+	# power meter, the tested pace families from a long unbroken effort. A
+	# page that holds a measured threshold reads in its kind whatever the
+	# family. Any other sport has no threshold, and its page says so.
 	threshold_how : Str, Str -> [Power, Pace, NoThreshold]
 	threshold_how = |fam, kind|
 		if (kind == "power") Power
 		else if (kind == "pace") Pace
 		else if (fam == Sports.family_head("bike")) Power
-		else if (List.contains(Sports.pace_target_families, fam)) Pace
+		else if (List.contains(tested_pace_families, fam)) Pace
 		else NoThreshold
+
+	# The pace families a hard effort tests a threshold for: every family a
+	# pace unit fits but walking, since a walk pushed hard for 20 minutes
+	# becomes a run, so no walk or hike is a threshold test to suggest.
+	tested_pace_families : List(Str)
+	tested_pace_families = List.drop_if(Sports.pace_target_families, |f| f == Sports.family_head("walk"))
 
 	# one family's efforts, as the pace sentence counts them
 	efforts_of : Str -> Str
@@ -1027,16 +1091,18 @@ Career :: [].{
 		measure = Scene.measure_of(model)
 		cards = List.join(List.map([0, 1, 2, 3], |i| Marks.card(card_box(model.win.w, i))))
 		chips = List.join(List.map(story_chips(model.units, g, measure), |c| Marks.card(c.box)))
-		# alternate years shaded across all three panels, rising with the head
-		bands = List.join(List.map(List.keep_if(year_spans(g), |y| y.shaded), |y| Marks.shade({ x: y.x0, y: g.titles.fit, w: y.x1 - y.x0, h: g.bars_bot - g.titles.fit }, Color.with_alpha(Theme.ink, Theme.a_area))))
 		paths = List.map(fit_runs(g), |run| fit_path(g, run))
 		bests = best_dots(g)
 		hb = hour_bars(g)
+		# a hairline between years up each panel, the threshold's only while
+		# it draws a line, so no year stands out from the others
+		reach = List.concat([{ y0: g.line_top, y1: g.line_bot }, { y0: g.bars_top, y1: g.bars_bot }], if (g.ready) [{ y0: g.th_top, y1: g.th_bot }] else [])
 		series = List.join([
+			List.map(reach, |r| TimeGrid({ xs: year_rules(g), y0: r.y0, y1: r.y1 })),
 			if (rules_shown(g)) [Grid({ ys: List.map(grid_qs, |q| g.line_bot - q * (g.line_bot - g.line_top)), x0: g.plot_l, x1: g.plot_r })] else [],
 			List.map(paths, |p| Area({ pts: p, base: g.line_bot, role: Fitness, how: Straight })),
 			List.map(paths, |p| Line({ pts: p, role: Fitness, how: Straight })),
-			if (g.ready) [Grid({ ys: List.map(strip_qs, |q| th_q(g, q)), x0: g.plot_l, x1: g.plot_r })] else [],
+			if (g.ready) [Grid({ ys: List.map(th_qs(g.th), |q| th_q(g, q)), x0: g.plot_l, x1: g.plot_r })] else [],
 			List.map(carry_runs(g), |c| Carried({ pts: c, role })),
 			List.map(step_runs(g), |st| Line({ pts: st, role, how: Straight })),
 			[Dots({ pts: List.concat(List.map(if (p_done(g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), resume_dots(g)), size: Changed, role })],
@@ -1061,7 +1127,7 @@ Career :: [].{
 		# length.
 		parts = strip(model, g)
 		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? 36.0, y: comp_y(model.win.h), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
-		List.join([cards, chips, bands, Chart.shapes(series), dots, comet, comp])
+		List.join([cards, chips, Chart.shapes(series), dots, comet, comp])
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
@@ -1120,12 +1186,12 @@ Career :: [].{
 	}
 
 	# each year's span on the axis, from its first month's slot to its last,
-	# up to the head; every other year is shaded, and a year names itself
-	# under the hours panel when its span is wide enough to hold the name
+	# up to the head; a year names itself under the hours panel when its span
+	# is wide enough to hold the name
 	year_gap : F32
 	year_gap = 42.0
 
-	year_spans : Geom -> List({ x0 : F32, x1 : F32, year : Str, shaded : Bool, named : Bool })
+	year_spans : Geom -> List({ x0 : F32, x1 : F32, year : Str, named : Bool })
 	year_spans = |g| {
 		year_of = |m| Str.from_utf8_lossy(List.take_first(Str.to_utf8(m.month), 4))
 		half = slot(g) / 2.0
@@ -1147,11 +1213,16 @@ Career :: [].{
 					Err(Ahead)
 				} else {
 					x1 = F32.min(s.x1, F32.max(g.head_x, s.x0))
-					odd = ((I64.from_str(s.year) ?? 0) % 2) != 0
-					Ok({ x0: s.x0, x1, year: s.year, shaded: odd, named: x1 - s.x0 >= year_gap })
+					Ok({ x0: s.x0, x1, year: s.year, named: x1 - s.x0 >= year_gap })
 				},
 		)
 	}
+
+	# where one year meets the next: the left edge of every year's span but
+	# the first, drawn as a hairline of the grid's ink, so a year reads as
+	# structure on any length of history
+	year_rules : Geom -> List(F32)
+	year_rules = |g| List.map(List.drop_first(year_spans(g), 1), |y| y.x0)
 
 	# the marked tests on the threshold panel whose month the head has
 	# passed: the dot's centre and the test's kind
@@ -1758,4 +1829,53 @@ expect {
 		and !(Career.scored_fit(3)) and !(Career.scored_fit(0)) and Career.scored_fit(5)
 		and (Career.story(Metric, { fam: "Run", kind: Career.no_trend, rows: [mo("2026-12", 12)] })).now == "1"
 		and Str.contains(Career.unscored_text("WeightTraining"), "rate lifting sessions") and Str.contains(Career.unscored_text("Run"), "heart rate strap")
+}
+
+# a watts threshold axis stands on round steps chosen by its range, 10, 20,
+# 25 or 50 W, cut into at most three intervals that enclose the data; a
+# flat series keeps its padding, widened out to the step
+expect {
+	labels = |ax| List.map(Career.th_marks(Metric, "power", "Ride", ax), |t| t.label)
+	Career.th_axis("power", 2047, 2545) == { lo: 2000, span: 600, step: 200 }
+		and labels(Career.th_axis("power", 2047, 2545)) == ["200W", "220W", "240W", "260W"]
+		and labels(Career.th_axis("power", 2000, 2700)) == ["200W", "225W", "250W", "275W"]
+		and labels(Career.th_axis("power", 1790, 2710)) == ["150W", "200W", "250W", "300W"]
+		and labels(Career.th_axis("power", 770, 770)) == ["60W", "70W", "80W", "90W"]
+		and labels(Career.th_axis("power", 50, 50)) == ["0W", "10W"]
+}
+
+# every watts axis, flat or wide, holds its data inside two to four
+# distinct marks, each a whole multiple of its step, and a range too wide
+# for 50 W steps counts the same digits a decade up; a pace axis keeps its
+# padded scale, marked at its bottom, middle and top
+expect {
+	pairs = [{ lo: 770, hi: 770 }, { lo: 770, hi: 773 }, { lo: 580, hi: 1560 }, { lo: 2047, hi: 2545 }, { lo: 1790, hi: 2710 }, { lo: 2400, hi: 2480 }, { lo: 1500, hi: 3900 }, { lo: 900, hi: 1300 }, { lo: 3000, hi: 3000 }, { lo: 50, hi: 50 }]
+	ok = |fmin, fmax| {
+		ax = Career.th_axis("power", fmin, fmax)
+		ls = List.map(Career.th_marks(Metric, "power", "Ride", ax), |t| t.label)
+		n = ax.span // ax.step
+		List.contains(Career.watt_steps, ax.step)
+			and ax.lo % ax.step == 0 and ax.span % ax.step == 0 and n >= 1 and n <= 3
+			and ax.lo <= fmin and ax.lo + ax.span >= fmax
+			and List.len(ls) == (I64.to_u64_try(n + 1) ?? 0)
+			and List.all(ls, |l| List.len(List.keep_if(ls, |m| m == l)) == 1 and (Str.ends_with(l, "0W") or Str.ends_with(l, "5W")))
+	}
+	pace = Career.th_axis("pace", 3000, 3100)
+	flat = Career.axis_of(3000, 3100)
+	List.all(pairs, |p| ok(p.lo, p.hi)) and (Career.th_axis("power", 1500, 3900)).step == 1000 and pace == { lo: flat.lo, span: flat.span, step: 0 } and Career.th_qs(pace) == Career.strip_qs
+}
+
+# walking, hiking and yoga have no threshold to test for: their pages say
+# so in the threshold panel and the story chip, with no effort suggested,
+# while the tested pace families still say what would measure one
+expect {
+	mo = |m| { month: m, load: 100, spine_v: 0, fit: 100, partial: Bool.False }
+	page = |fam| { fam, kind: Career.no_trend, rows: [mo("2025-05")] }
+	Career.strip_note(Metric, page("Walk")) == "walking has no threshold"
+		and Career.strip_note(Metric, page("Yoga")) == "yoga has no threshold"
+		and (Career.story(Metric, page("Walk"))).threshold == "none for this sport"
+		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
+		and Career.strip_note(Metric, page("Swim")) == "not measured yet - a threshold pace needs two hard 20-minute swims without stopping"
+		and Career.strip_note(Metric, page("Run")) == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
+		and !(List.contains(Career.tested_pace_families, "Walk")) and List.len(Career.tested_pace_families) == 3
 }

@@ -160,6 +160,36 @@ Strength :: [].{
 	strength_c : Color.Rgba
 	strength_c = Theme.strength_c
 
+	# The tonnage chart draws from the second finished month: the month in
+	# progress is left off it, so with fewer than two finished months there
+	# is no line, and the chart's place says so in words, as the career view
+	# says a one-month history.
+	finished : List(Db.TonMonth) -> U64
+	finished = |ms| List.count_if(ms, |m| !(m.partial))
+
+	ton_charted : List(Db.TonMonth) -> Bool
+	ton_charted = |ms| finished(ms) >= 2
+
+	ton_short_text : U64 -> Str
+	ton_short_text = |n| if (n == 0) "no finished month yet - the chart draws from the second" else "one finished month so far - the chart draws from the second"
+
+	# The weeks chart's heading and its key on the heading's row: a swatch
+	# in each part's colour as the stacks draw it, then the part's name,
+	# the next swatch 14px past the name's end.
+	weeks_heading : Str
+	weeks_heading = "sessions a week:"
+
+	weeks_key : Scene.Measure, F32, F32 -> List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 })
+	weeks_key = |measure, x, y|
+		List.fold(
+			[{ name: "with sets", role: Strength }, { name: "without", role: Compare }],
+			{ at: x + measure(weeks_heading, 12.0, Data) + 12.0, row: [] },
+			|acc, k| {
+				text_x = acc.at + Theme.swatch + 4.0
+				{ at: text_x + measure(k.name, 12.0, Data) + 14.0, row: List.append(acc.row, { name: k.name, role: k.role, swatch: Marks.swatch_box(acc.at, y + 1.0), text_x }) }
+			},
+		).row
+
 	# a month the tonnage chart plots: a finished month with sets logged. A
 	# month with none has no tonnage to show, so it is a gap and never a
 	# zero, and the month in progress is a part of a month, which reads as a
@@ -571,22 +601,29 @@ Strength :: [].{
 				]
 			}
 		ton_bottom = win_h - 84.0
+		# under two finished months the tonnage chart has no line, and its
+		# place says so in words
+		ton = ton_span(win_h, weeks_top)
+		ton_words = if (ton_charted(sv.tonnage) or !(ton.drawn)) [] else List.map_with_index(Wrap.fit(ton_short_text(finished(sv.tonnage)), Wrap.cols_for(rw, 7.4), 2), |l, i| txt(l, 12.0, rx, ton.top + U64.to_f32(i) * 16.0, ink_muted))
 		if bare(model) {
 			[txt(title_text, 15.0, 36.0, 70.0, ink_muted), txt(empty_text(model), 13.0, 36.0, lift_top, ink_muted), txt(hint_text, 13.0, 36.0, win_h - 30.0, ink_faint)]
 		} else List.join([
 			[txt(title_text, 15.0, 36.0, 70.0, ink_muted)],
 			lifts,
 			last,
-			[txt("sessions a week: with sets, without", 12.0, rx, weeks_top, ink_muted)],
+			[txt(weeks_heading, 12.0, rx, weeks_top, ink_muted)],
+			List.map(weeks_key(measure, rx, weeks_top), |k| txt(k.name, 12.0, k.text_x, weeks_top, ink_muted)),
 			weeks,
 			[txt("tonnage - volume, not strength", 12.0, rx, ton_top(weeks_top), ink_muted)],
+			ton_words,
 			List.map_with_index(tonnage_caption(units, sv.tonnage), |l, i| txt(l, 11.0, rx, ton_bottom - 10.0 + U64.to_f32(i) * 15.0, ink_faint)),
 			[txt(hint_text, 13.0, 36.0, win_h - 30.0, ink_faint)],
 		])
 	}
 
 	# the shapes no text may cover: the pills, each lift's sparkline and
-	# direction mark, both scrollbars, the weeks chart and the tonnage chart
+	# direction mark, both scrollbars, the weeks chart and its key's
+	# swatches, and the tonnage chart while it draws
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		s = shown_lifts(model, measure)
@@ -602,7 +639,8 @@ Strength :: [].{
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
 			if (List.is_empty(model.strength.weeks)) [] else [{ key: "the weeks chart", box: { x: rx, y: bars_top(sl.weeks_top), w: rw, h: bars_h + 1.0 } }],
-			if (List.is_empty(model.strength.tonnage) or !(ton.drawn)) [] else [{ key: "the tonnage chart", box: { x: rx - Theme.dot_r, y: ton.top - Theme.dot_r, w: rw + 2.0 * Theme.dot_r, h: ton.bottom - ton.top + 2.0 * Theme.dot_r } }],
+			List.map(weeks_key(measure, rx, sl.weeks_top), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+			if (!(ton_charted(model.strength.tonnage)) or !(ton.drawn)) [] else [{ key: "the tonnage chart", box: { x: rx - Theme.dot_r, y: ton.top - Theme.dot_r, w: rw + 2.0 * Theme.dot_r, h: ton.bottom - ton.top + 2.0 * Theme.dot_r } }],
 		])
 	}
 
@@ -612,7 +650,7 @@ Strength :: [].{
 		sv = model.strength
 		s = shown_lifts(model, measure)
 		sl = shown_last(model)
-		Marks.draw!(frame, shapes(model, s))
+		Marks.draw!(frame, shapes(model, measure, s))
 		if !(List.is_empty(sv.lifts)) {
 			Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(sv.lifts))
 		}
@@ -622,16 +660,27 @@ Strength :: [].{
 	}
 
 	# the marks under the text: each shown lift's sparkline, its newest
-	# point and its direction; then the weeks and tonnage charts
-	shapes : Ui.Model, Shown -> List(Marks.Shape)
-	shapes = |model, s| List.concat(List.join(List.map(s.rows, |r| lift_shapes(s.spark_x, r))), Chart.shapes(charts(model)))
+	# point and its direction; the weeks key's swatches; then the weeks and
+	# tonnage charts
+	shapes : Ui.Model, Scene.Measure, Shown -> List(Marks.Shape)
+	shapes = |model, measure, s| List.join([List.join(List.map(s.rows, |r| lift_shapes(s.spark_x, r))), key_shapes(model, measure), Chart.shapes(charts(model))])
+
+	# the weeks key's swatches, in the colours the stacks draw their parts
+	key_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	key_shapes = |model, measure|
+		if bare(model) {
+			[]
+		} else {
+			List.join(List.map(weeks_key(measure, right_x(model.win.w), (shown_last(model)).weeks_top), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain))))
+		}
 
 	# The right column's charts as the chart module draws them: the weeks as
 	# stacks, sessions with sets in lifting's colour at the base and those
-	# without in the neutral ink, the running week faded; and the tonnage of
-	# each plotted month, a month's dot where its value changed, measured
-	# months joined by a smoothed line, a thin month a hollow point joined
-	# dashed, a month that is not plotted a gap.
+	# without in the neutral ink, the running week faded; and, from the
+	# second finished month (ton_charted), the tonnage of each plotted
+	# month, a month's dot where its value changed, measured months joined
+	# by a smoothed line, a thin month a hollow point joined dashed, a month
+	# that is not plotted a gap.
 	charts : Ui.Model -> List(Chart.Series)
 	charts = |model| {
 		win_w = model.win.w
@@ -660,7 +709,7 @@ Strength :: [].{
 		n_m = List.len(ms)
 		ton = ton_span(model.win.h, sl.weeks_top)
 		tonnage =
-			if n_m > 0 and ton.drawn and !(bare(model)) {
+			if ton_charted(ms) and ton.drawn and !(bare(model)) {
 				hi = List.fold(List.keep_if(ms, plotted), 1.0, |a, m| F64.max(a, m.kg))
 				at = |i, kg| { x: rx + (if (n_m <= 1) (rw / 2.0) else U64.to_f32(i) * rw / U64.to_f32(n_m - 1)), y: ton.bottom - f32(kg / hi) * (ton.bottom - ton.top) }
 				ton_series(sv.mass, ms, at)
@@ -731,6 +780,16 @@ expect Strength.month_name("2026-11") == "nov" and Strength.month_name("bad") ==
 # with its coverage, on one fixed row
 expect Strength.tonnage_caption(Metric, [{ month: "2026-10", kg: 18400.0, covered: 6, total: 10, partial: Bool.False }, { month: "2026-11", kg: 3300.0, covered: 1, total: 3, partial: Bool.True }]) == ["oct 18.4 t, 6/10 logged", "nov 3.3 t so far, 1/3 logged"]
 expect Strength.tonnage_caption(Imperial, [{ month: "2026-10", kg: 8346.0, covered: 6, total: 10, partial: Bool.False }]) == ["oct 18.4k lb, 6/10 logged"]
+# the tonnage chart draws from the second finished month; the month in
+# progress never counts, and before the second the words say which case
+expect {
+	m = |month, partial| { month, kg: 1000.0, covered: 1, total: 1, partial }
+	!(Strength.ton_charted([m("2026-11", Bool.True)]))
+		and !(Strength.ton_charted([m("2026-10", Bool.False), m("2026-11", Bool.True)]))
+		and Strength.ton_charted([m("2026-09", Bool.False), m("2026-10", Bool.False)])
+		and Strength.ton_short_text(Strength.finished([m("2026-11", Bool.True)])) == "no finished month yet - the chart draws from the second"
+		and Strength.ton_short_text(Strength.finished([m("2026-10", Bool.False), m("2026-11", Bool.True)])) == "one finished month so far - the chart draws from the second"
+}
 expect Strength.lift_values(Imperial, [{ day: "a", kg: 22.6796185 }, { day: "b", kg: 27.2155422 }]) == "50 lb to 60 lb"
 # pounds round to whole pounds; kilograms keep one decimal
 expect Strength.weight_label(Imperial, 11.3398) == "25 lb" and Strength.weight_label(Metric, 11.3398) == "11.3 kg"

@@ -912,17 +912,10 @@ Map :: [].{
 			"${Fmt.tenths((Units.dist_value(units, m) * 10.0).round_to_i64_try().ok_or(0))} ${Units.dist_unit(units)}"
 		}
 
-	# moving time as hours and minutes, or minutes alone under an hour
+	# moving time in the window's duration form (Db.duration_text), or a
+	# dash when none was recorded
 	time_text : I64 -> Str
-	time_text = |secs|
-		if secs <= 0 {
-			"-"
-		} else {
-			mins = Fmt.minutes(secs)
-			h = mins // 60
-			mm = mins % 60
-			if (h == 0) "${I64.to_str(mm)}m" else "${I64.to_str(h)}h ${if (mm < 10) "0" else ""}${I64.to_str(mm)}m"
-		}
+	time_text = |secs| if (secs <= 0) "-" else Db.duration_text(secs)
 
 	# a pace family reads its pace over the distance it is paced in, the
 	# kilometre or mile on foot, 100 m in the water, 500 m on the erg; a
@@ -1380,11 +1373,11 @@ expect {
 expect {
 	s = { id: 1, start: 0, name: "Lakefront loop", day: "2026-11-15", sport: "Ride", dist_m: 100000.0, moving_s: 35940, watts: 250 }
 	texts = |x, u, st| List.map(Map.card_lines(x, u, st), |l| l.text)
-	texts(s, Metric, Ready) == ["Lakefront loop", "Ride   2026-11-15", "100.0 km   9h 59m   250 W avg", "Enter or click  open its trace      Esc  close"]
-		and texts({ ..s, watts: 0, dist_m: 160934.4 }, Imperial, Ready) == ["Lakefront loop", "Ride   2026-11-15", "100.0 mi   9h 59m   no power meter", "Enter or click  open its trace      Esc  close"]
-		and texts({ ..s, watts: 0 }, Metric, Ready) == ["Lakefront loop", "Ride   2026-11-15", "100.0 km   9h 59m   no power meter", "Enter or click  open its trace      Esc  close"]
-		and texts({ ..s, sport: "Kayaking", watts: 0 }, Metric, Ready) == ["Lakefront loop", "Kayaking   2026-11-15", "100.0 km   9h 59m", "Enter or click  open its trace      Esc  close"]
-		and texts({ ..s, sport: "Kayaking" }, Metric, Ready) == ["Lakefront loop", "Kayaking   2026-11-15", "100.0 km   9h 59m   250 W avg", "Enter or click  open its trace      Esc  close"]
+	texts(s, Metric, Ready) == ["Lakefront loop", "Ride   2026-11-15", "100.0 km   9 h 59   250 W avg", "Enter or click  open its trace      Esc  close"]
+		and texts({ ..s, watts: 0, dist_m: 160934.4 }, Imperial, Ready) == ["Lakefront loop", "Ride   2026-11-15", "100.0 mi   9 h 59   no power meter", "Enter or click  open its trace      Esc  close"]
+		and texts({ ..s, watts: 0 }, Metric, Ready) == ["Lakefront loop", "Ride   2026-11-15", "100.0 km   9 h 59   no power meter", "Enter or click  open its trace      Esc  close"]
+		and texts({ ..s, sport: "Kayaking", watts: 0 }, Metric, Ready) == ["Lakefront loop", "Kayaking   2026-11-15", "100.0 km   9 h 59", "Enter or click  open its trace      Esc  close"]
+		and texts({ ..s, sport: "Kayaking" }, Metric, Ready) == ["Lakefront loop", "Kayaking   2026-11-15", "100.0 km   9 h 59   250 W avg", "Enter or click  open its trace      Esc  close"]
 }
 
 # a run reads its pace per kilometre or per mile, a swim per 100 m and an
@@ -1395,13 +1388,13 @@ expect {
 	swim = { ..run, sport: "Swim", dist_m: 1500.0, moving_s: 1800 }
 	row = { ..run, sport: "VirtualRow", dist_m: 5000.0, moving_s: 1200 }
 	data = |x, u| (List.get(Map.card_lines(x, u, Ready), 2)).map_ok(|l| l.text)
-	data(run, Metric) == Ok("10.0 km   50m   5:00 ${Sports.pace_unit("Run").label}")
-		and data({ ..run, dist_m: 16093.44, moving_s: 4800 }, Imperial) == Ok("10.0 mi   1h 20m   8:00 /mi")
-		and data(swim, Imperial) == Ok("0.9 mi   30m   2:00 /100m") and data(swim, Metric) == Ok("1.5 km   30m   2:00 /100m")
-		and data(row, Imperial) == Ok("3.1 mi   20m   2:00 /500m")
+	data(run, Metric) == Ok("10.0 km   50 min   5:00 ${Sports.pace_unit("Run").label}")
+		and data({ ..run, dist_m: 16093.44, moving_s: 4800 }, Imperial) == Ok("10.0 mi   1 h 20   8:00 /mi")
+		and data(swim, Imperial) == Ok("0.9 mi   30 min   2:00 /100m") and data(swim, Metric) == Ok("1.5 km   30 min   2:00 /100m")
+		and data(row, Imperial) == Ok("3.1 mi   20 min   2:00 /500m")
 		and (List.first(Map.card_lines(run, Metric, Ready))).map_ok(|l| l.text) == Ok("TrailRun")
-		and Map.time_text(3900) == "1h 05m" and Map.time_text(0) == "-" and Map.dist_text(0.0, Metric) == "-"
-		and List.map([16470, 16499, 16500, 59], Map.time_text) == ["4h 35m", "4h 35m", "4h 35m", "1m"]
+		and Map.time_text(3900) == "1 h 05" and Map.time_text(0) == "-" and Map.dist_text(0.0, Metric) == "-"
+		and List.map([16470, 16499, 16500, 59], Map.time_text) == ["4 h 35", "4 h 35", "4 h 35", "1 min"]
 }
 
 # the card says when its trace is on its way and when there is none

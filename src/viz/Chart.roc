@@ -875,9 +875,10 @@ expect {
 }
 
 # one colour per meaning: heart rate is its own red, apart from alarm's
-# coral, and a comparison and the rug wear the neutral ink
+# coral, and a comparison, the rug and a sport with no colour of its own
+# wear the neutral ink
 expect Chart.color(HeartRate) == Theme.hr_c and Theme.hr_c != Theme.alarm_c and Chart.color(Hard) == Theme.alarm_c
-expect Chart.color(Compare) == Theme.ink_faint and Chart.color(Rug) == Theme.ink_faint and Chart.color(Sport("Swim")) == Theme.ink_faint
+expect Chart.color(Compare) == Theme.ink_faint and Chart.color(Rug) == Theme.ink_faint and Chart.color(Sport("Crossfit")) == Theme.ink_faint
 expect Chart.color(Strength) == Chart.color(Sport("WeightTraining"))
 
 # A value carries across a gap between measured runs as the step the data

@@ -144,22 +144,29 @@ type chip, its prescription and its status: `done` (with the day of the
 linked activity when it differs), `skipped`, `rested` (a rest day past its
 date with under 1.0 load, the rule `stride week` applies), `open`, or `>>`
 for today. An activity of the week that no session claims lists on its day
-after that day's session, with its name, minutes and load and the status
+after that day's session, with its name, time and load and the status
 `unlinked`, as `stride week` lists it; it colours no pip and is never
 today's card. Under the prescription a second line says what happened: the
-linked activity's name, minutes and load, and for a session with a
-structured target its result on the target's own signal: for a power
+linked activity's name, time and load (`load unscored` for a session
+analyze scored with no load model, never a load of 0), and for a session
+with a structured target its result on the target's own signal: for a power
 target, the detected power work reps with their share of the target watts;
 for a heart-rate, zone, pace or RPE target, the result `stride complete`
 stated for it (stored on the session by `complete` and refreshed by
 `stride rate`); or the skip reason and the substitute the athlete did
-instead. The pip strip carries the week's done count ("2 of 7 done") and one pip per
+instead. A time reads the window's one way everywhere it shows: whole
+minutes under an hour (`45 min`), then hours and two-digit minutes
+(`1 h 30`), and the hours alone on the hour (`2 h`). The pip strip carries the week's done count ("2 of 7 done") and one pip per
 weekday colored by that day's status, with a substitute day distinct from a
 plain skip; the bottom strip states this week's load beside last week's,
 over the same calendar week the ladder lists. While an activity of the
 week is not yet scored it says so and names `stride analyze` instead of a
-number, and while no activity is on record it is absent and the card names
-the first run; the coach corner shows the newest bus directive: no line until a coach
+number. A session analyze scored with no load model (an unrated lift, say)
+adds nothing the sum can measure, so the strip counts it beside the sum
+(`12 load this week, 1 session unscored (last 55)`), and when no session of
+the week has a load it names no number (`1 session this week, load
+unscored (last 55)`). While no activity is on record the strip is absent
+and the card names the first run; the coach corner shows the newest bus directive: no line until a coach
 has written one, and "last request unreadable" when the bus cannot be read.
 The strip, the table's day detail and the heat card all say load, never
 TSS: a session scores in TSS or session-RPE load by its model, and a
@@ -184,14 +191,16 @@ once the stored forecast is more than a day old.
 Rows are top-aligned to their first line. A day gone by has no block, so
 its words run to the status column: a forecast for a day gone by is not
 what happened. A day the forecast does not cover says why in words, in
-the block's place: `no weather place set`, `no forecast fetched yet`,
-`could not fetch the forecast` (a place is set and no fetch has
-succeeded), `before the forecast starts`, `beyond the forecast`, `no
-forecast stored for this day`, `forecast is for another place` (fetched
-for other coordinates or another timezone than config names now); and
-when the forecast view or the clock does not answer, as on a database no
-engine has migrated, each day says it could not read the forecast and
-names `stride sync`. The focus row's `weather` names what today's block
+the block's place: `no forecast fetched yet`, `could not fetch the
+forecast` (a place is set and no fetch has succeeded), `before the
+forecast starts`, `beyond the forecast`, `no forecast stored for this
+day`. A reason that holds for every day alike is said once, in today's
+card's block, and the ladder's rows leave their blocks empty: `no weather
+place set`, `forecast is for another place` (fetched for other
+coordinates or another timezone than config names now), and, when the
+forecast view or the clock does not answer, as on a database no engine
+has migrated, that it could not read the forecast, naming `stride sync`.
+The focus row's `weather` names what today's block
 says while the plan view shows it. The window shows no credit line for
 the data. The window's font atlases carry printable ASCII alone, so the
 degree sign and the middle dot are drawn as marks in a space the text
@@ -370,7 +379,8 @@ with a small dot on the newest point, the bars on the bar gradient, and the
 direction mark teal up, coral down and muted level. Beside the lifts: the latest strength session's
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
-without, the current week muted; and monthly tonnage as a small chart under
+without, the current week muted, under a heading whose key puts a swatch
+in each part's colour before its name; and monthly tonnage as a small chart under
 the caption "volume, not strength". Tonnage rises and falls with how many
 sessions had their sets logged, so a month counts as measured only when at
 least half its sessions have sets: measured months join with a smoothed
@@ -379,7 +389,9 @@ A measured month wears a dot where its tonnage reads differently from the
 month plotted before it, or with none before it. A month with no sets
 logged has no tonnage, so it has no point and breaks the line, never a
 zero; the month in progress is a part of a month and is left off the
-chart. One fixed caption row names the last complete month and the month
+chart. The chart draws from the second finished month: before it, the
+chart's place says in words that no month, or one, has finished so far,
+as the career view says a one-month history. One fixed caption row names the last complete month and the month
 in progress "so far", each with its `covered/total` coverage, and a month
 with no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
 read as one, and the career view leaves the tonnage spine to this tab.
@@ -395,10 +407,13 @@ months it was trained. Under them three chips say the sport's peak fitness
 and its month, its fitness now, and its threshold's story: from the first
 to the latest with the best between, measured once, not measured, or none
 for a sport that has no threshold. The strip along the bottom splits
-every session by sport, widest first.
+every session by sport, widest first, each sport in its own colour:
+cycling orange, running pink, rowing green, swimming periwinkle, walking
+and hiking sage, strength olive, yoga and pilates orchid, and any other
+sport the neutral grey.
 
-Three panels share one month axis, every other year shaded and the years
-named under the last. The first is the sport's fitness at the close of
+Three panels share one month axis, a hairline of the grid's ink where
+one year meets the next and the years named under the last. The first is the sport's fitness at the close of
 each month: the same 42-day load average as the form board's fitness,
 computed from that sport's sessions alone, whatever scored them (power,
 pace, heart rate or an effort rating), so every sport with a session has
@@ -407,7 +422,8 @@ the latest month named; a sport whose sessions carry no scored load
 (lifts unrated, runs with no heart rate) says so in the panel and in no
 chip, never a peak and a now of 0. A month still running reads today's value. The
 second is the sport's threshold on its own axis in the threshold's unit,
-watts or pace: a step line, since a threshold holds until a hard effort
+watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50 W
+by its range: a step line, since a threshold holds until a hard effort
 moves it, with a dot at each new best and at each month it resumes in
 after months with none, the highest named on a gold dot; a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
@@ -418,7 +434,7 @@ title row says what would measure it again (`no hard 20-minute row since
 Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
 `not measured yet`, with what would measure one; a sport with no threshold
-at all, strength or yoga, says so, and strength's monthly tonnage is the
+at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
 its scale topped by the busiest month in whole hours, the month in progress fainter.
 Each panel names its quantity and the sport, as `fitness - cycling`. `F`
