@@ -501,7 +501,7 @@ make room for it and take the room back. The text the view writes over the
 picture sits on a backing chip no name enters, sized to the text it backs:
 the note in the map's top-left corner in every mode, or in playback with
 no note the clock there, sized for the clock at the longest it reads; and
-in heat mode a key in the bottom-left corner, from "less"
+in heat mode, while a route is drawn, a key in the bottom-left corner, from "less"
 through the heat ramp's colours to "more".
 
 The map opens fitted to the routes. When they span more than the widest zoom
@@ -559,7 +559,7 @@ names a read that failed. One map load runs at a time: R pressed while one
 runs reads the map once more after it lands, and keeps the tiles already
 drawn. A capture of the map view waits for the map and for its tiles: each on
 screen drawn, failed, or waiting on a TileJSON that cannot be read. A database
-with no routes table reads as having no routes yet. The window's SQLite
+with no routes table reads as having no routes yet. A map with no route says why, from the engine's `route_state` view (the activities a route can be asked for, and whether each has been): nothing synced yet, routes the next `stride sync` fetches, answers that would not read (which `stride sync --all` asks for again), or synced sessions that carry no GPS, as indoor sessions never do. The window's SQLite
 binding refuses a query whose result passes a byte budget rather than
 returning part of it, so routes are read in pages.
 

@@ -1385,6 +1385,7 @@ Gate :: [].{
 			fit: Geo.box_of(route),
 			focus: Geo.focus([{ start: { x: 0.0, y: 0.0 }, box: Geo.box_of(route) }]),
 			err: "",
+			gap: Owed,
 		}
 	}
 
@@ -1401,6 +1402,7 @@ Gate :: [].{
 			fit: List.fold(lines, Geo.no_box, |b, l| Geo.union(b, l.box)),
 			focus: Geo.focus(List.keep_oks(lines, |l| (List.first(l.pts)).map_ok(|p| { start: p, box: l.box }))),
 			err: "",
+			gap: Owed,
 		}
 	}
 
@@ -1491,6 +1493,10 @@ Gate :: [].{
 								{ name: "${a.name} map heat at ${size_name(sz)}", model: { ..base, view: 11 } },
 								{ name: "${a.name} map playback at ${size_name(sz)}", model: { ..base, view: 12, map_play: { secs: 125.0, paused: Bool.False } } },
 								{ name: "${a.name} map playback with no routes at ${size_name(sz)}", model: { ..base, view: 12, map: Db.no_map } },
+								{ name: "${a.name} map heat with no routes at ${size_name(sz)}", model: { ..base, view: 11, map: Db.no_map } },
+								{ name: "${a.name} map with nothing synced at ${size_name(sz)}", model: { ..base, map: { ..Db.no_map, gap: NothingSynced } } },
+								{ name: "${a.name} map with routes that would not read at ${size_name(sz)}", model: { ..base, map: { ..Db.no_map, gap: Unread } } },
+								{ name: "${a.name} map heat with sessions that carry no GPS at ${size_name(sz)}", model: { ..base, view: 11, map: { ..Db.no_map, gap: NoGps } } },
 								{ name: "${a.name} map loading at ${size_name(sz)}", model: { ..base, map: Db.no_map, map_load: Loading } },
 								{ name: "${a.name} map with a failed read at ${size_name(sz)}", model: { ..base, map: { ..Db.no_map, err: Str.repeat("could not read the routes: ", 8) } } },
 							]
@@ -2833,8 +2839,9 @@ expect List.all(
 # The map's overlays sit on chips no place name enters: in both faces, the
 # corner's chip and the heat key's chip lie inside the map and share no
 # area with any place name the view draws, the clock and the key's words
-# lie on their chips, and heat mode always draws its key, beside the corner's chip when
-# the corner holds a note.
+# lie on their chips, and heat mode draws its key over routes, beside the
+# corner's chip when the corner holds a note, and none over a map with no
+# route.
 expect {
 	ok = |measure|
 		List.all(
@@ -2852,7 +2859,7 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				keyed = m.view != 11 or (List.len(words) == 2 and List.len(chips) == 1 + corner)
+				keyed = m.view != 11 or (if (List.is_empty(m.map.routes)) (List.is_empty(words) and List.len(chips) == corner) else (List.len(words) == 2 and List.len(chips) == 1 + corner))
 				inside and clear and held and keyed
 			},
 		)
@@ -3010,6 +3017,23 @@ expect {
 
 # the map's gate, over every map fixture
 expect Gate.failures(|m| Gate.judge(Map.owned(m, Gate.measure), Map.marks(m, Gate.measure)), Gate.map_models) == []
+
+# the heat key keys routes, so a map with none draws no key; the empty
+# map's note names why it is empty, a sentence of its own for each gap,
+# and the one an indoor athlete's synced sessions leave never says a sync
+# will fetch a route
+expect {
+	base = { ..Gate.athlete_model(Gate.first_athlete, Gate.default_size), view: 11, map: Gate.map_fixture }
+	keys = |m| List.map(Map.owned(m, Gate.measure), |o| o.key)
+	empty_with = |gap| keys({ ..base, view: 10, map: { ..Db.no_map, gap } })
+	gaps = [NothingSynced, Owed, Unread, NoGps]
+	texts = List.map(gaps, Map.no_routes_text)
+	List.contains(keys(base), "'less'") and List.contains(keys(base), "'more'")
+		and !(List.contains(keys({ ..base, map: Db.no_map }), "'less'")) and !(List.contains(keys({ ..base, map: Db.no_map }), "'more'"))
+		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
+		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)
+		and !(Str.contains(Map.no_routes_text(NoGps), "fetches"))
+}
 
 # the weeks tab's gates: zones and load for every athlete at every size,
 # with no week picked, on a picked week, with no history, and at the load

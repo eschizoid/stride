@@ -123,8 +123,17 @@ Map :: [].{
 		"${U64.to_str(m // 60)}:${pad} into each session"
 	}
 
-	no_routes_text : Str
-	no_routes_text = "no GPS routes yet - stride sync fetches one per outdoor session"
+	# the empty map's note, true to why it is empty (Db.RouteGap): nothing
+	# synced, routes the next sync fetches, answers that would not read, or
+	# sessions that carry no GPS at all
+	no_routes_text : Db.RouteGap -> Str
+	no_routes_text = |gap|
+		match gap {
+			NothingSynced => "nothing synced yet - stride sync fetches a GPS route per outdoor session"
+			Owed => "no GPS routes yet - stride sync fetches one per outdoor session"
+			Unread => "no GPS route would read - stride sync --all asks for them again"
+			NoGps => "no GPS routes - the synced sessions carry none (indoor sessions have no GPS)"
+		}
 
 	fetching_text : Str
 	fetching_text = "fetching the street map from OpenFreeMap..."
@@ -452,8 +461,8 @@ Map :: [].{
 	# Text the view writes over the picture sits on a backing chip, and no
 	# place name is drawn under one: in every mode the note in the map's
 	# top-left corner, or in playback with no note the clock there, and in
-	# heat mode a key in its bottom-left corner, from "less" through the
-	# heat ramp to "more".
+	# heat mode, while there is a route for it to key, a key in its
+	# bottom-left corner, from "less" through the heat ramp to "more".
 
 	chip_pad : F32
 	chip_pad = 6.0
@@ -470,7 +479,7 @@ Map :: [].{
 		} else if loading(model) and List.is_empty(model.map.routes) {
 			Ok(Scene.prose(loading_text, 13.0, Theme.ink_muted))
 		} else if List.is_empty(model.map.routes) {
-			Ok(Scene.prose(no_routes_text, 13.0, Theme.ink_muted))
+			Ok(Scene.prose(no_routes_text(model.map.gap), 13.0, Theme.ink_muted))
 		} else if base_note(model) != "" {
 			Ok(Scene.prose(base_note(model), 13.0, Theme.ink_muted))
 		} else {
@@ -495,13 +504,14 @@ Map :: [].{
 		Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad })
 	}
 
-	# the heat key: "less", heat_key_n swatches along the ramp, "more"
+	# the heat key: "less", heat_key_n swatches along the ramp, "more"; none
+	# on a map with no route, where nothing glows for it to key
 	heat_key_n : U64
 	heat_key_n = 8
 
 	heat_key : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, less_x : F32, swatch_x : F32, more_x : F32, y : F32 }, [NoKey])
 	heat_key = |model, measure|
-		if model.view == 11 {
+		if model.view == 11 and !(List.is_empty(model.map.routes)) {
 			r = rect(model.win)
 			y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
 			x = r.x + 8.0
