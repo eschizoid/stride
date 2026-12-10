@@ -71,20 +71,38 @@ Ramp :: [].{
 	min_span : I64
 	min_span = 4
 
-	# The scale in whole CTL points, from the lowest change of any week
-	# shown to the highest, rounded outward and always holding zero; when
-	# that spans less than min_span, the side the larger change sits on
-	# grows to it, gains taking a tie and a flat history.
-	scale_of : List(Db.RampWeek) -> { hi : I64, lo : I64 }
+	# The scale in whole CTL points and the step its ticks stand at: from
+	# the lowest change of any week shown to the highest, rounded outward
+	# and always holding zero; when that spans less than min_span, the side
+	# the larger change sits on grows to it, gains taking a tie and a flat
+	# history. Then the smallest of 1, 2 and 5 times a power of ten that cuts
+	# the scale into at most scale_intervals, and the ends widened out to
+	# its multiples, so the ticks above zero and below it stand one step
+	# apart.
+	Scale : { hi : I64, lo : I64, step : I64 }
+
+	scale_of : List(Db.RampWeek) -> Scale
 	scale_of = |weeks| {
 		shown = List.keep_if(weeks, |w| !(before_history(w)))
 		hi10 = List.fold(shown, 0, |a, w| if (delta10(w) > a) delta10(w) else a)
 		lo10 = List.fold(shown, 0, |a, w| if (delta10(w) < a) delta10(w) else a)
-		hi = (hi10 + 9) // 10
-		lo = 0 - ((9 - lo10) // 10)
-		short = min_span - (hi - lo)
-		if (short <= 0) { hi, lo } else if (hi >= 0 - lo) { hi: hi + short, lo } else { hi, lo: lo - short }
+		hi0 = (hi10 + 9) // 10
+		lo0 = 0 - ((9 - lo10) // 10)
+		short = min_span - (hi0 - lo0)
+		hi = if (short > 0 and hi0 >= 0 - lo0) hi0 + short else hi0
+		lo = if (short > 0 and hi0 < 0 - lo0) lo0 - short else lo0
+		cut = |s| { hi: ((hi + s - 1) // s) * s, lo: 0 - (((0 - lo) + s - 1) // s) * s, step: s }
+		fits = List.keep_if(scale_steps, |s| ((cut(s)).hi - (cut(s)).lo) // s <= scale_intervals)
+		cut((List.first(fits)) ?? 1000)
 	}
+
+	# the steps the scale may count in, in CTL points
+	scale_steps : List(I64)
+	scale_steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+
+	# the most intervals the scale is cut into, zero's included
+	scale_intervals : I64
+	scale_intervals = 4
 
 	title_text : Str
 	title_text = "weekly load, and how fast fitness climbs"
@@ -134,18 +152,18 @@ Ramp :: [].{
 	chip_room = 28.0
 
 	# pixels per CTL point on a scale
-	unit : F32, { hi : I64, lo : I64 } -> F32
+	unit : F32, Scale -> F32
 	unit = |win_h, s| (plot_h(win_h) - 2.0 * chip_room) / I64.to_f32(s.hi - s.lo)
 
 	# where a change of `pts` CTL points stands on a scale; zero is the line
-	y_at : F32, { hi : I64, lo : I64 }, F32 -> F32
+	y_at : F32, Scale, F32 -> F32
 	y_at = |win_h, s, pts| plot_top + chip_room + (I64.to_f32(s.hi) - pts) * unit(win_h, s)
 
 	# the zero line, where a week held fitness
-	line_y : F32, { hi : I64, lo : I64 } -> F32
+	line_y : F32, Scale -> F32
 	line_y = |win_h, s| y_at(win_h, s, 0.0)
 
-	line_box : { w : F32, h : F32 }, { hi : I64, lo : I64 } -> Labels.Rect
+	line_box : { w : F32, h : F32 }, Scale -> Labels.Rect
 	line_box = |win, s| { x: Weeks.plot_left - 2.0, y: line_y(win.h, s) - 1.0, w: win.w - pad - Weeks.plot_left + 2.0, h: 2.0 }
 
 	# the zero line's name, in the gutter just over its 0
@@ -153,16 +171,18 @@ Ramp :: [].{
 	line_label = "holds fitness"
 
 	# The box the scale spans, a chip's room inside the plot at either end,
-	# and the scale's ends in CTL points where they differ from zero, as the
-	# axis reads them: the unit once, on the top one, "+4 fitness". The zero
-	# line carries its own 0 and name.
+	# and the scale's ticks in CTL points: every multiple of its step from
+	# its low end to its high end but zero, as the axis reads them, the unit
+	# once, on the top one, "+4 fitness". The zero line carries its own 0
+	# and name.
 	value_box : { w : F32, h : F32 } -> Labels.Rect
 	value_box = |win| { x: Weeks.plot_left, y: plot_top + chip_room, w: win.w - pad - Weeks.plot_left, h: plot_h(win.h) - 2.0 * chip_room }
 
-	ticks : { w : F32, h : F32 }, { hi : I64, lo : I64 } -> List(Chart.Tick)
+	ticks : { w : F32, h : F32 }, Scale -> List(Chart.Tick)
 	ticks = |win, s| {
-		ends = List.concat(if (s.lo < 0) [I64.to_f32(s.lo)] else [], if (s.hi > 0) [I64.to_f32(s.hi)] else [])
-		Chart.ticks_at({ lo: I64.to_f32(s.lo), hi: I64.to_f32(s.hi) }, value_box(win), ends, Change("fitness"))
+		n = if (s.step > 0) (s.hi - s.lo) // s.step else 0
+		vals = List.keep_oks(List.map_with_index(List.repeat({}, I64.to_u64_try(n + 1) ?? 0), |_u, k| s.lo + (U64.to_i64_wrap(k)) * s.step), |v| if (v == 0) Err(Zero) else Ok(I64.to_f32(v)))
+		Chart.ticks_at({ lo: I64.to_f32(s.lo), hi: I64.to_f32(s.hi) }, value_box(win), vals, Change("fitness"))
 	}
 
 	# a week's bar with what it draws: nothing for a week before history,
@@ -436,15 +456,16 @@ expect {
 # whole points and holding zero: gains alone set no room below the line,
 # losses alone none above it, both set each side, and a span short of four
 # points grows on the side of the larger change, gains taking a tie and a
-# flat history
+# flat history; the ends then widen out to the step that cuts the scale
+# into at most four intervals, the same step either side of zero
 expect {
 	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1 }
-	Ramp.scale_of([wk(9), wk(40)]) == { hi: 4, lo: 0 }
-		and Ramp.scale_of([wk(-5), wk(-22)]) == { hi: 0, lo: -4 }
-		and Ramp.scale_of([wk(40), wk(-22), wk(11)]) == { hi: 4, lo: -3 }
-		and Ramp.scale_of([wk(0), wk(0)]) == { hi: 4, lo: 0 }
-		and Ramp.scale_of([wk(3), wk(-2)]) == { hi: 3, lo: -1 }
-		and Ramp.scale_of([wk(113), wk(-5)]) == { hi: 12, lo: -1 }
+	Ramp.scale_of([wk(9), wk(40)]) == { hi: 4, lo: 0, step: 1 }
+		and Ramp.scale_of([wk(-5), wk(-22)]) == { hi: 0, lo: -4, step: 1 }
+		and Ramp.scale_of([wk(40), wk(-22), wk(11)]) == { hi: 4, lo: -4, step: 2 }
+		and Ramp.scale_of([wk(0), wk(0)]) == { hi: 4, lo: 0, step: 1 }
+		and Ramp.scale_of([wk(3), wk(-2)]) == { hi: 3, lo: -1, step: 1 }
+		and Ramp.scale_of([wk(113), wk(-5)]) == { hi: 15, lo: -5, step: 5 }
 }
 
 # with gains alone the zero line sits at the plot's foot, a chip's room
@@ -504,22 +525,33 @@ expect {
 		and List.all(Ramp.bars_of(Ramp.real_weeks, win), |b| Marks.band_count(b.box.h) <= Theme.bar_bands)
 }
 
-# The axis names the scale's ends where they differ from zero, at the
-# heights the bars are drawn on, the unit once on the top one; the grid
-# rules stand at those ends; every drawn week's chip wears its bar's
-# meaning and the running week's bar is faded.
+# The axis names every step of the scale but zero, at the heights the
+# bars are drawn on, the unit once on the top one, one step apart above
+# zero and below it; the grid rules stand at those ticks; every drawn
+# week's chip wears its bar's meaning and the running week's bar is faded.
 expect {
 	win = { w: 980.0, h: 600.0 }
 	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1 }
 	labels = |weeks| List.map(Ramp.ticks(win, Ramp.scale_of(weeks)), |t| t.label)
+	# consecutive ticks stand one step apart, or two where they straddle the
+	# zero line, which carries its own label
+	even = |weeks| {
+		sc = Ramp.scale_of(weeks)
+		vs = List.map(Ramp.ticks(win, sc), |t| t.v)
+		st = I64.to_f32(sc.step)
+		gaps = List.map2(List.drop_first(vs, 1), List.drop_last(vs, 1), |a, b| { gap: a - b, zero: a > 0.0 and b < 0.0 })
+		List.all(gaps, |gp| (gp.gap - (if (gp.zero) 2.0 * st else st)).abs() < 0.001)
+	}
 	s = Ramp.scale_of(Ramp.real_weeks)
 	at_ends = List.all(Ramp.ticks(win, s), |t| (t.y - Ramp.y_at(600.0, s, t.v)).abs() < 0.01)
 	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
 	match Ramp.series(Ramp.real_weeks, win, "", m) {
 		[Grid(g), Columns(c), _, Chips(k), Baseline(_)] =>
-			labels([wk(40), wk(-22)]) == ["-3", "+4 fitness"]
-				and labels([wk(40)]) == ["+4 fitness"]
-				and labels([wk(-40)]) == ["-4 fitness"]
+			labels([wk(40), wk(-22)]) == ["-4", "-2", "+2", "+4 fitness"]
+				and labels([wk(49), wk(-18)]) == ["-2", "+2", "+4", "+6 fitness"]
+				and even([wk(49), wk(-18)]) and even([wk(40), wk(-22)]) and even(Ramp.real_weeks)
+				and labels([wk(40)]) == ["+1", "+2", "+3", "+4 fitness"]
+				and labels([wk(-40)]) == ["-4", "-3", "-2", "-1 fitness"]
 				and at_ends
 				and g.ys == List.map(Ramp.ticks(win, s), |t| t.y)
 				and List.map(k.chips, |x| x.role) == List.map(List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn), |b| Ramp.verdict_role(Ramp.delta10(b.w)))

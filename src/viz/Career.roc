@@ -239,20 +239,58 @@ Career :: [].{
 	lead : F32 -> F32
 	lead = |x0| (x0 + 6.0).max(Chrome.gauge_col_w + Chrome.gauge_gap)
 
-	# where a strip segment's name draws. Under the segment, from its left
-	# edge or a gap past the rail's column (Chrome.gauge_col_w) when the
-	# segment starts left of that, when it fits inside the segment's width,
-	# so it never runs onto a neighbour nor reads as one line with the
-	# gauge's "level" on the same row. Failing
-	# that, the last segment names itself beside the strip's end, in the
-	# right margin, which holds nothing else at the strip's height; the
-	# families too small to label are the ones strip_segments puts last, so
-	# the smallest family is the one that gets this spot. Otherwise nowhere.
-	strip_label_at : { x0 : F32, seg : F32, lw : F32, last : Bool } -> [Under(F32), Beside(F32), Unlabeled]
-	strip_label_at = |s|
-		if (lead(s.x0) + s.lw + 6.0 <= s.x0 + s.seg - 1.5) Under(lead(s.x0))
-		else if (s.last and s.lw <= beside_room) Beside(s.x0 + s.seg + 6.0)
-		else Unlabeled
+	# Where each strip segment's name draws, in strip order. A segment
+	# names itself under itself, from its left edge or a gap past the rail's
+	# column (Chrome.gauge_col_w) when the segment starts left of that, when
+	# the name fits inside the segment's width, so it never runs onto a
+	# neighbour nor reads as one line with the gauge's "level" on the same
+	# row. The segments too narrow for their names are named in one trailing
+	# run, in strip order, name_gap apart: beside the strip's end, in the
+	# right margin, which holds nothing else at the strip's height, when the
+	# run fits that margin; else under the strip, ending at its end, when
+	# that stays name_gap clear of the last name under a segment. A run that
+	# fits neither way names its last segment beside the end when that name
+	# fits the margin, since the families too small to label are the ones
+	# strip_segments puts last. A segment named nowhere keeps its meaning
+	# through the hover tooltip.
+	strip_names : List({ x0 : F32, seg : F32, lw : F32 }) -> List([Under(F32), Beside(F32), Unlabeled])
+	strip_names = |segs| {
+		fits = |s| lead(s.x0) + s.lw + 6.0 <= s.x0 + s.seg - 1.5
+		ix = List.map_with_index(segs, |s, i| { s, i })
+		narrow = List.keep_if(ix, |x| !(fits(x.s)))
+		end = List.fold(segs, 0.0, |a, s| F32.max(a, s.x0 + s.seg))
+		under_end = List.fold(List.keep_if(segs, fits), 0.0, |a, s| F32.max(a, lead(s.x0) + s.lw))
+		run_w = List.fold(narrow, 0.0, |a, x| a + x.s.lw) + name_gap * U64.to_f32(U64.max(List.len(narrow), 1) - 1)
+		# the run's names left to right from x, each at its own left edge
+		lay = |x0| (List.fold(narrow, { x: x0, out: [] }, |st, n| { x: st.x + n.s.lw + name_gap, out: List.append(st.out, { i: n.i, x: st.x }) })).out
+		placed =
+			if run_w <= beside_room {
+				List.map(lay(end + 6.0), |p| { i: p.i, at: Beside(p.x) })
+			} else if end - run_w >= under_end + name_gap {
+				List.map(lay(end - run_w), |p| { i: p.i, at: Under(p.x) })
+			} else {
+				match List.last(narrow) {
+					Ok(n) if n.s.lw <= beside_room => [{ i: n.i, at: Beside(end + 6.0) }]
+					_ => []
+				}
+			}
+		List.map(
+			ix,
+			|x|
+				if fits(x.s) {
+					Under(lead(x.s.x0))
+				} else {
+					match List.find_first(placed, |p| p.i == x.i) {
+						Ok(p) => p.at
+						Err(_) => Unlabeled
+					}
+				},
+		)
+	}
+
+	# the room between two names in the strip's trailing run
+	name_gap : F32
+	name_gap = 10.0
 
 	# the page's heading: the sport it is about; its three panels name what
 	# each draws
@@ -336,6 +374,8 @@ Career :: [].{
 		fmax : I64,
 		lo : I64,
 		th : ThAxis,
+		pace : Chart.PaceAxis,
+		pace_m : F32,
 		frange : F32,
 		has_fit : Bool,
 		scored : Bool,
@@ -343,6 +383,7 @@ Career :: [].{
 		fit_span : I64,
 		secs : List(I64),
 		hspan : I64,
+		hstep : I64,
 	}
 
 	# the measured months a kind's threshold panel needs before it draws a
@@ -460,7 +501,8 @@ Career :: [].{
 	}
 
 	# the threshold scale a kind draws on: watts on round steps, any other
-	# kind on its padded scale, marked at its bottom, middle and top
+	# kind on its padded scale, marked at its bottom, middle and top; a pace
+	# draws on its own pace axis instead (pace_axis_of)
 	th_axis : Str, I64, I64 -> ThAxis
 	th_axis = |kind, fmin, fmax| {
 		ax = axis_of(fmin, fmax)
@@ -485,10 +527,54 @@ Career :: [].{
 		if (ax.step <= 0) axis_ticks_at(strip_qs, units, kind, fam, ax.lo, ax.span)
 		else List.map_with_index(th_qs(ax), |q, i| { q, label: spine_label(units, ax.lo + U64.to_i64_wrap(i) * ax.step, kind, fam) })
 
-	# the threshold panel's axis labels in the kind's unit (th_marks); none
-	# while the panel is a line of text
+	# the threshold panel's axis labels in the kind's unit (th_marks), a
+	# pace at its pace axis's round paces (pace_marks); none while the panel
+	# is a line of text
 	threshold_ticks : Ui.Model, Geom -> List({ q : F32, label : Str })
-	threshold_ticks = |model, g| if (g.ready and g.cur.kind != no_trend and g.fmax > 0) shown_ticks(g.cur.kind, th_marks(model.units, g.cur.kind, g.cur.fam, g.th)) else []
+	threshold_ticks = |model, g|
+		if (!(g.ready) or g.cur.kind == no_trend or g.fmax <= 0) []
+		else if (g.pace.step > 0.0) pace_marks(g.pace)
+		else shown_ticks(g.cur.kind, th_marks(model.units, g.cur.kind, g.cur.fam, g.th))
+
+	# ── the pace threshold's axis ─────────────────────────────────────────
+	# A pace threshold is drawn in pace itself, seconds over the family's
+	# distance in the athlete's units (core Units.pace_basis), the fastest
+	# at the top: a pace axis around the measured months (Chart.pace_axis,
+	# at most pace_ticks marks), so every mark is a round pace, the marks
+	# stand one step apart, and the best month and the carry after the last
+	# measured one sit inside the scale, clear of its top mark. The unit is
+	# in the panel's title (strip_title): a pace with its distance is wider
+	# than the axis's margin.
+	pace_ticks : U64
+	pace_ticks = 5
+
+	# the metres a kind's threshold reads its pace over; 0 for a kind that
+	# is not a pace
+	pace_m_of : [Metric, Imperial], Str, Str -> F32
+	pace_m_of = |units, kind, fam| if (kind == "pace") F64.to_f32_wrap((Units.pace_basis(units, fam)).m) else 0.0
+
+	# a pace spine value, a speed at its kind's resolution, as seconds over
+	# m metres; 0 for no speed
+	spine_secs : I64, F32 -> F32
+	spine_secs = |v, m| if (v <= 0) 0.0 else m * I64.to_f32(Db.spine_scale("pace")) / I64.to_f32(v)
+
+	# the pace axis a family's measured months draw on, from the fastest
+	# month to the slowest; none for a kind that is not a pace
+	pace_axis_of : F32, I64, I64 -> Chart.PaceAxis
+	pace_axis_of = |m, fmin, fmax| if (m <= 0.0 or fmin <= 0) Chart.no_pace_axis else Chart.pace_axis(spine_secs(fmax, m), spine_secs(fmin, m), pace_ticks)
+
+	# a pace's share of the axis, 0 at its slowest end and 1 at its fastest
+	pace_q : Chart.PaceAxis, F32 -> F32
+	pace_q = |ax, secs| (ax.scale.hi - secs) / (ax.scale.hi - ax.scale.lo)
+
+	# the pace axis's marks, bottom up, slowest first, each its round pace
+	# with no unit
+	pace_marks : Chart.PaceAxis -> List({ q : F32, label : Str })
+	pace_marks = |ax| List.fold(Chart.pace_axis_values(ax), [], |acc, p| List.prepend(acc, { q: pace_q(ax, p), label: Fmt.mmss(F32.round_to_i64_try(p) ?? 0) }))
+
+	# the shares the threshold panel's marks and rules stand at, bottom up
+	th_shares : Geom -> List(F32)
+	th_shares = |g| if (g.pace.step > 0.0) List.map(pace_marks(g.pace), |t| t.q) else th_qs(g.th)
 
 	strip_qs : List(F32)
 	strip_qs = [0.0, 0.5, 1.0]
@@ -555,9 +641,12 @@ Career :: [].{
 		fmax = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
 		axis = th_axis(cur.kind, fmin, fmax)
+		pace_m = pace_m_of(model.units, cur.kind, cur.fam)
+		pace = pace_axis_of(pace_m, fmin, fmax)
 		rows = panels_of(model.win.h, ready)
 		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
+		hours = hours_axis(smax)
 		{
 			cur,
 			ready,
@@ -583,12 +672,15 @@ Career :: [].{
 			lo: axis.lo,
 			frange: I64.to_f32(axis.span),
 			th: axis,
+			pace,
+			pace_m,
 			has_fit: List.any(months, |m| m.fit >= 0),
 			scored: List.any(months, |m| scored_fit(m.fit)),
 			lead: led,
 			fit_span: fit_span_of(List.fold(months, 0.I64, |a, m| if (m.fit > a) m.fit else a)),
 			secs,
-			hspan: I64.max((smax + 3599) // 3600, 1),
+			hspan: hours.top,
+			hstep: hours.step,
 		}
 	}
 
@@ -621,9 +713,10 @@ Career :: [].{
 	th_q : Geom, F32 -> F32
 	th_q = |g, q| g.th_bot - th_margin(g) - q * (g.th_bot - g.th_top - 2.0 * th_margin(g))
 
-	# a threshold's height on the threshold panel
+	# a threshold's height on the threshold panel: a pace by its share of
+	# the pace axis, any other kind by its share of the scale
 	yf : Geom, I64 -> F32
-	yf = |g, v| th_q(g, I64.to_f32(v - g.lo) / g.frange)
+	yf = |g, v| if (g.pace.step > 0.0) th_q(g, pace_q(g.pace, spine_secs(v, g.pace_m))) else th_q(g, I64.to_f32(v - g.lo) / g.frange)
 
 	# a fitness value's height on the fitness panel, from zero
 	yfit : Geom, I64 -> F32
@@ -646,7 +739,7 @@ Career :: [].{
 	thr_words : [Metric, Imperial], I64, Str, Str -> Str
 	thr_words = |units, v, kind, fam|
 		if (kind == "power") "${I64.to_str(v // Db.spine_scale(kind))} W"
-		else if (kind == "pace") "${spine_label(units, v, kind, fam)}${Sports.pace_label_for(units, fam)}"
+		else if (kind == "pace") "${spine_label(units, v, kind, fam)} ${Sports.pace_label_for(units, fam)}"
 		else spine_label(units, v, kind, fam)
 
 	# The families a threshold can be measured for, and how: cycling from a
@@ -683,7 +776,7 @@ Career :: [].{
 		else
 			match threshold_how(cur.fam, cur.kind) {
 				Power => "threshold watts - ${page_word(cur)}"
-				Pace => "threshold pace${Sports.pace_label_for(units, cur.fam)} - ${page_word(cur)}"
+				Pace => "threshold pace ${Sports.pace_label_for(units, cur.fam)} - ${page_word(cur)}"
 				NoThreshold => "threshold - ${page_word(cur)}"
 			}
 
@@ -1102,12 +1195,12 @@ Career :: [].{
 			if (rules_shown(g)) [Grid({ ys: List.map(grid_qs, |q| g.line_bot - q * (g.line_bot - g.line_top)), x0: g.plot_l, x1: g.plot_r })] else [],
 			List.map(paths, |p| Area({ pts: p, base: g.line_bot, role: Fitness, how: Straight })),
 			List.map(paths, |p| Line({ pts: p, role: Fitness, how: Straight })),
-			if (g.ready) [Grid({ ys: List.map(th_qs(g.th), |q| th_q(g, q)), x0: g.plot_l, x1: g.plot_r })] else [],
+			if (g.ready) [Grid({ ys: List.map(th_shares(g), |q| th_q(g, q)), x0: g.plot_l, x1: g.plot_r })] else [],
 			List.map(carry_runs(g), |c| Carried({ pts: c, role })),
 			List.map(step_runs(g), |st| Line({ pts: st, role, how: Straight })),
 			[Dots({ pts: List.concat(List.map(if (p_done(g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), resume_dots(g)), size: Changed, role })],
 			[Dots({ pts: List.map(test_marks(model, g), |t| { x: t.x, y: t.y }), size: Changed, role: Reward })],
-			[Grid({ ys: [g.bars_top], x0: g.plot_l, x1: g.plot_r })],
+			[Grid({ ys: List.map(hour_ticks(g), |t| t.y), x0: g.plot_l, x1: g.plot_r })],
 			[Bars({ boxes: List.keep_oks(hb, |b| if (b.partial) Err(Running) else Ok(b.box)), role }), RunningBars({ boxes: List.keep_oks(hb, |b| if (b.partial) Ok(b.box) else Err(Whole)), role })],
 		])
 		dots = if (p_done(g)) Chart.value_dots(milestones(model.units, g)) else []
@@ -1163,6 +1256,43 @@ Career :: [].{
 	# page whose family has a scored session
 	rules_shown : Geom -> Bool
 	rules_shown = |g| g.scored
+
+	# The hours axis from zero, in whole hours, for a longest month of
+	# `secs` seconds: the smallest of hour_steps that reaches past that
+	# month in at most hour_intervals steps, and the top that many steps
+	# up, so every mark is a round number of hours from the zero baseline.
+	hours_axis : I64 -> { top : I64, step : I64 }
+	hours_axis = |secs| {
+		cut = |s| { top: I64.max((secs + s * 3600 - 1) // (s * 3600), 1) * s, step: s }
+		fits = List.keep_if(hour_steps, |s| (cut(s)).top // s <= hour_intervals)
+		cut((List.first(fits)) ?? 1000)
+	}
+
+	hour_steps : List(I64)
+	hour_steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+
+	hour_intervals : I64
+	hour_intervals = 3
+
+	# The hours panel's marks, bottom up, from the zero baseline to the
+	# axis's top, one step apart. The panel shares the left column with the
+	# fitness axis, whose numbers it would otherwise repeat, so each mark
+	# carries its unit, "10 h".
+	hour_ticks : Geom -> List(Chart.Tick)
+	hour_ticks = |g| hour_ticks_of({ top: g.hspan, step: g.hstep }, g.bars_top, g.bars_bot)
+
+	# the marks of an hours axis drawn from y_bot, its zero, up to y_top
+	hour_ticks_of : { top : I64, step : I64 }, F32, F32 -> List(Chart.Tick)
+	hour_ticks_of = |ax, y_top, y_bot| {
+		n = if (ax.step > 0) ax.top // ax.step else 0
+		List.map_with_index(
+			List.repeat({}, I64.to_u64_try(n + 1) ?? 0),
+			|_u, k| {
+				v = U64.to_i64_wrap(k) * ax.step
+				{ v: I64.to_f32(v), y: y_bot - I64.to_f32(v) / I64.to_f32(ax.top) * (y_bot - y_top), label: Chart.value_text(I64.to_f32(v), Hours) }
+			},
+		)
+	}
 
 	# each month's hours bar as drawn: from the panel's base, a share of the
 	# panel's height by its moving time over the axis's top, risen with the
@@ -1405,12 +1535,12 @@ Career :: [].{
 			fix(Scene.prose("hours per month - ${word}", 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, panel),
 		]
 		# each panel's axis down the left: fitness at its quarter marks, the
-		# threshold at its bottom, middle and top, and the hours at the top of
-		# the bars' scale
+		# threshold at its round watts, its round paces, or a tonnage at its
+		# bottom, middle and top, and the hours at round steps from zero
 		ticks = List.join([
 			List.map(page_ticks(model, g), |t| { v: t.q, y: g.line_bot - t.q * (g.line_bot - g.line_top), label: t.label }),
 			List.map(threshold_ticks(model, g), |t| { v: t.q, y: th_q(g, t.q), label: t.label }),
-			[{ v: 1.0, y: g.bars_top, label: Chart.value_text(I64.to_f32(g.hspan), Hours) }],
+			hour_ticks(g),
 		])
 		grid = Chart.tick_texts(measure, ticks, { x: g.plot_l, y: g.line_top, w: g.plot_w, h: g.bars_bot - g.line_top }, 0, panel)
 		# a sport whose sessions carry no scored load says so in the fitness
@@ -1465,25 +1595,24 @@ Career :: [].{
 					Err(Unnamed)
 				},
 		)
-		# each strip segment's name where strip_label_at puts it: under the
-		# segment, beside the strip's end, or nowhere; a segment without one
-		# keeps its meaning through the hover tooltip
+		# each strip segment's name where strip_names puts it: under the
+		# segment, in the trailing run beside or under the strip's end, or
+		# nowhere; a segment without one keeps its meaning through the hover
+		# tooltip. A segment not yet grown in the sweep is named nowhere.
 		cy = comp_y(model.win.h)
+		drawn = List.keep_if(strip(model, g), |s| s.seg > 1.0)
+		named = List.map(drawn, |s| { s, lbl: "${sport_word(s.sport)} ${Db.grouped(s.sessions)}" })
+		spots = strip_names(List.map(named, |n| { x0: n.s.x0, seg: n.s.seg, lw: measure(n.lbl, 10.0, Data) }))
 		names = List.keep_oks(
-			strip(model, g),
-			|s|
-				if s.seg > 1.0 {
-					col = Theme.sport_color(s.sport)
-					lbl = "${sport_word(s.sport)} ${Db.grouped(s.sessions)}"
-					lw = measure(lbl, 10.0, Data)
-					match strip_label_at({ x0: s.x0, seg: s.seg, lw, last: s.last }) {
-						Under(lx) => Ok(Scene.free(measure, Scene.data(lbl, 10.0, Color.with_alpha(col, Theme.a_mark)), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, panel))
-						Beside(lx) => Ok(Scene.free(measure, Scene.data(lbl, 10.0, Color.with_alpha(col, Theme.a_mark)), [{ x: lx, y: cy + 1.0, align: Left }], prio_strip, panel))
-						Unlabeled => Err(Unlabeled)
-					}
-				} else {
-					Err(Unlabeled)
-				},
+			List.map2(named, spots, |n, at| { n, at }),
+			|x| {
+				ink = Color.with_alpha(Theme.sport_color(x.n.s.sport), Theme.a_mark)
+				match x.at {
+					Under(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, panel))
+					Beside(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 1.0, align: Left }], prio_strip, panel))
+					Unlabeled => Err(Unlabeled)
+				}
+			},
 		)
 		List.join([card_texts, chip_texts, titles, grid, unscored, note, milestone_texts, stale, tests, years, names])
 	}
@@ -1609,16 +1738,21 @@ expect {
 }
 
 # a segment names itself under its own width when the label fits there,
-# never nearer the rail's column than its gap; the last segment, too
-# narrow, names itself beside the strip's end; a narrow segment that is not
-# last, or a label wider than the margin, goes unlabeled and keeps the
-# hover tooltip
+# never nearer the rail's column than its gap; the segments too narrow for
+# their names are named in one trailing run in strip order, beside the
+# strip's end when the run fits the margin, else under the strip ending at
+# its end when that clears the names under segments: walking and yoga,
+# both too narrow, are both named. A run that fits neither way names its
+# last segment beside the end, and a narrow segment the run cannot hold
+# goes unlabeled and keeps the hover tooltip.
 expect {
-	Career.strip_label_at({ x0: 100.0, seg: 80.0, lw: 40.0, last: Bool.False }) == Under(106.0)
-		and Career.strip_label_at({ x0: 900.0, seg: 8.0, lw: 30.0, last: Bool.True }) == Beside(914.0)
-		and Career.strip_label_at({ x0: 800.0, seg: 8.0, lw: 30.0, last: Bool.False }) == Unlabeled
-		and Career.strip_label_at({ x0: 900.0, seg: 8.0, lw: Career.beside_room + 1.0, last: Bool.True }) == Unlabeled
-		and Career.strip_label_at({ x0: 36.0, seg: 200.0, lw: 40.0, last: Bool.False }) == Under(Chrome.gauge_col_w + Chrome.gauge_gap)
+	gap = Chrome.gauge_col_w + Chrome.gauge_gap
+	Career.strip_names([{ x0: 100.0, seg: 80.0, lw: 40.0 }]) == [Under(106.0)]
+		and Career.strip_names([{ x0: 36.0, seg: 864.0, lw: 40.0 }, { x0: 900.0, seg: 8.0, lw: 30.0 }]) == [Under(gap), Beside(914.0)]
+		and Career.strip_names([{ x0: 100.0, seg: 500.0, lw: 60.0 }, { x0: 600.0, seg: 40.0, lw: 60.0 }, { x0: 640.0, seg: 30.0, lw: 42.0 }]) == [Under(106.0), Under(558.0), Under(628.0)]
+		and Career.strip_names([{ x0: 36.0, seg: 600.0, lw: 500.0 }, { x0: 636.0, seg: 10.0, lw: 60.0 }, { x0: 646.0, seg: 10.0, lw: 30.0 }]) == [Under(gap), Unlabeled, Beside(662.0)]
+		and Career.strip_names([{ x0: 36.0, seg: 864.0, lw: 40.0 }, { x0: 900.0, seg: 8.0, lw: Career.beside_room + 1.0 }]) == [Under(gap), Under(908.0 - Career.beside_room - 1.0)]
+		and Career.strip_names([]) == []
 }
 # two or more families under the strip's minimum share fold into one `other`
 # segment at the end; the families above it keep their order
@@ -1846,7 +1980,7 @@ expect {
 
 # every watts axis, flat or wide, holds its data inside two to four
 # distinct marks, each a whole multiple of its step, and a range too wide
-# for 50 W steps counts the same digits a decade up; a pace axis keeps its
+# for 50 W steps counts the same digits a decade up; a tonnage axis keeps its
 # padded scale, marked at its bottom, middle and top
 expect {
 	pairs = [{ lo: 770, hi: 770 }, { lo: 770, hi: 773 }, { lo: 580, hi: 1560 }, { lo: 2047, hi: 2545 }, { lo: 1790, hi: 2710 }, { lo: 2400, hi: 2480 }, { lo: 1500, hi: 3900 }, { lo: 900, hi: 1300 }, { lo: 3000, hi: 3000 }, { lo: 50, hi: 50 }]
@@ -1860,10 +1994,72 @@ expect {
 			and List.len(ls) == (I64.to_u64_try(n + 1) ?? 0)
 			and List.all(ls, |l| List.len(List.keep_if(ls, |m| m == l)) == 1 and (Str.ends_with(l, "0W") or Str.ends_with(l, "5W")))
 	}
-	pace = Career.th_axis("pace", 3000, 3100)
+	tons = Career.th_axis("tonnage", 3000, 3100)
 	flat = Career.axis_of(3000, 3100)
-	List.all(pairs, |p| ok(p.lo, p.hi)) and (Career.th_axis("power", 1500, 3900)).step == 1000 and pace == { lo: flat.lo, span: flat.span, step: 0 } and Career.th_qs(pace) == Career.strip_qs
+	List.all(pairs, |p| ok(p.lo, p.hi)) and (Career.th_axis("power", 1500, 3900)).step == 1000 and tons == { lo: flat.lo, span: flat.span, step: 0 } and Career.th_qs(tons) == Career.strip_qs
 }
+
+# A pace threshold axis marks round paces one step apart, evenly up the
+# panel, the fastest at the top, never the months' own fastest, middle and
+# slowest: a rower from 3:15 to 2:20 per 500 m reads 2:00 to 3:30 by half
+# minutes, a runner from 5:02 to 4:06 per km 3:30 to 5:30, a swimmer from
+# 1:27 to 1:11 per 100 m 1:00 to 1:30
+expect {
+	labels = |m, fmin, fmax| List.map(Career.pace_marks(Career.pace_axis_of(m, fmin, fmax)), |t| t.label)
+	labels(500.0, 2564, 3571) == ["3:30", "3:00", "2:30", "2:00"]
+		and labels(1000.0, 3311, 4065) == ["5:30", "5:00", "4:30", "4:00", "3:30"]
+		and labels(100.0, 1149, 1408) == ["1:30", "1:20", "1:10", "1:00"]
+		and labels(Career.pace_m_of(Metric, "pace", "Rowing"), 2564, 3571) == labels(500.0, 2564, 3571)
+		and Career.pace_m_of(Metric, "power", "Ride") == 0.0
+		and List.is_empty(Career.pace_marks(Career.pace_axis_of(0.0, 2564, 3571)))
+}
+
+# every pace threshold axis, flat or wide, in every family's distance:
+# three to five distinct marks, evenly spaced from the panel's foot to its
+# head, the fastest on top, and every measured month inside the scale a
+# twentieth of it clear of both end marks, so the best and the carry after
+# it never ride the top rule
+expect {
+	cases = [{ m: 500.0, lo: 2564, hi: 3571 }, { m: 500.0, lo: 3546, hi: 3571 }, { m: 500.0, lo: 3500, hi: 3500 }, { m: 1000.0, lo: 3311, hi: 4065 }, { m: 1000.0, lo: 3000, hi: 3000 }, { m: 1609.344, lo: 2500, hi: 3200 }, { m: 100.0, lo: 1149, hi: 1408 }, { m: 100.0, lo: 880, hi: 881 }, { m: 1000.0, lo: 2200, hi: 4500 }]
+	ok = |c| {
+		ax = Career.pace_axis_of(c.m, c.lo, c.hi)
+		ts = Career.pace_marks(ax)
+		qs = List.map(ts, |t| t.q)
+		n = List.len(ts)
+		gaps = List.map2(List.drop_first(qs, 1), List.drop_last(qs, 1), |a, b| a - b)
+		first_gap = (List.first(gaps)) ?? 0.0
+		clear = |v| {
+			q = Career.pace_q(ax, Career.spine_secs(v, c.m))
+			q > 0.05 and q < 0.95
+		}
+		n >= 3 and n <= 5
+			and List.all(ts, |t| List.count_if(ts, |o| o.label == t.label) == 1)
+			and ((List.first(qs)) ?? 1.0).abs() < 0.001 and (((List.last(qs)) ?? 0.0) - 1.0).abs() < 0.001
+			and List.all(gaps, |gp| (gp - first_gap).abs() < 0.001)
+			and clear(c.lo) and clear(c.hi)
+	}
+	List.all(cases, ok)
+}
+
+# the hours axis stands on round steps from a zero baseline, at most three
+# of them, each mark carrying its unit: 23 hours reads 0 to 30 h by tens,
+# 10 hours 0 to 10 h by fives, 2 hours 0 to 2 h by ones
+expect {
+	labels = |secs| List.map(Career.hour_ticks_of(Career.hours_axis(secs), 100.0, 190.0), |t| t.label)
+	ys = List.map(Career.hour_ticks_of(Career.hours_axis(23 * 3600), 100.0, 190.0), |t| t.y)
+	Career.hours_axis(23 * 3600) == { top: 30, step: 10 }
+		and labels(23 * 3600) == ["0 h", "10 h", "20 h", "30 h"]
+		and labels(10 * 3600) == ["0 h", "5 h", "10 h"]
+		and labels(9 * 3600 + 1200) == ["0 h", "5 h", "10 h"]
+		and labels(2 * 3600) == ["0 h", "1 h", "2 h"]
+		and labels(0) == ["0 h", "1 h"]
+		and labels(470 * 3600) == ["0 h", "200 h", "400 h", "600 h"]
+		and List.len(ys) == 4 and List.all(List.map2(ys, [190.0, 160.0, 130.0, 100.0], |a, b| (a - b).abs() < 0.01), |t| t)
+}
+
+# a threshold pace reads with its unit spaced after it, in a sentence and
+# in the panel's title
+expect Career.thr_words(Metric, 3571, "pace", "Rowing") == "2:20 /500m" and Career.strip_title(Metric, { fam: "Rowing", kind: "pace", rows: [] }) == "threshold pace /500m - rowing" and Career.thr_words(Imperial, 3000, "pace", "Run") == "8:56 /mi"
 
 # walking, hiking and yoga have no threshold to test for: their pages say
 # so in the threshold panel and the story chip, with no effort suggested,

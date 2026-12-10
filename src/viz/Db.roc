@@ -878,6 +878,8 @@ Db :: [].{
 			Ok(rows) => List.keep_oks(rows, decode_unlinked_row)
 		}
 
+	# an unlinked row's type is the activity's sport type as Strava spells
+	# it, which the tab names in plain words (Plan.chip_text)
 	decode_unlinked_row : Sqlite.Row -> Try(PlanRow, [BadRow])
 	decode_unlinked_row = |r| {
 		day = r.str("d") ? |_| BadRow
@@ -889,7 +891,7 @@ Db :: [].{
 		lk = r.i64("lk") ? |_| BadRow
 		td = r.i64("td") ? |_| BadRow
 		ps = r.i64("pst") ? |_| BadRow
-		Ok({ day, wi, typ: Str.with_ascii_lowercased(sport), detail: unlinked_detail(ascii_safe(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: ascii_safe(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
+		Ok({ day, wi, typ: sport, detail: unlinked_detail(ascii_safe(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: ascii_safe(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
 	}
 
 	# an unlinked activity's line, with what the engine's `week` row
