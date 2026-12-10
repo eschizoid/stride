@@ -520,7 +520,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1712)?
+	checks_ran_exactly!(1713)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -7980,35 +7980,35 @@ b_period_pace! = |ctx| {
 	# a lone session's threshold would be its own best, so a sport type with
 	# ONE pace-bearing session in the window derives no threshold and falls to the
 	# humble rungs; the second session gives both a threshold, and the first is
-	# rescored through the threshold-change invalidation. A hike, so the class
-	# gate is not what decides it.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (819,'Lone Hike','Hike','2020-03-01T09:00:00Z',2400,2400,120);")
+	# rescored through the threshold-change invalidation. A virtual run, a sport
+	# type no other fixture holds, so no other session sits in its window.
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (819,'Lone Treadmill Run','VirtualRun','2020-03-01T09:00:00Z',2400,2400,120);")
 	_ = seed_steady_pace_stream!(ctx.db, 819, 2400, 1, 1)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	lone = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) FROM activity_metrics WHERE activity_id=819;"))
-	check!("a lone hike derives no threshold and scores the HR rung, not its own pace (${lone})", lone == "hr_avg/0")?
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (820,'Second Hike','Hike','2020-03-05T09:00:00Z',2400,2400,120);")
+	check!("a lone virtual run derives no threshold and scores the HR rung, not its own pace (${lone})", lone == "hr_avg/0")?
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (820,'Second Treadmill Run','VirtualRun','2020-03-05T09:00:00Z',2400,2400,120);")
 	_ = seed_steady_pace_stream!(ctx.db, 820, 2400, 1, 1)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	pair = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (819,820) ORDER BY activity_id);"))
-	check!("the second hike gives both a threshold, and the first is rescored onto pace (${pair})", pair == "rtss/95,rtss/95")?
-	# a lone hike years later is outside the sport's first 60 days, so the
+	check!("the second virtual run gives both a threshold, and the first is rescored onto pace (${pair})", pair == "rtss/95,rtss/95")?
+	# a lone virtual run years later is outside the sport's first 60 days, so the
 	# cold-start arm does not hand it the 2020 pair's threshold either
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (822,'Lone Hike Years Later','Hike','2026-06-01T09:00:00Z',2400,3360,120);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (822,'Lone Treadmill Run Years Later','VirtualRun','2026-06-01T09:00:00Z',2400,3360,120);")
 	_ = seed_steady_pace_stream!(ctx.db, 822, 2400, 7, 5)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	later = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) FROM activity_metrics WHERE activity_id=822;"))
-	check!("a lone hike years after the sport's first pair takes no threshold from that first period (${later})", later == "hr_avg/0")?
+	check!("a lone virtual run years after the sport's first pair takes no threshold from that first period (${later})", later == "hr_avg/0")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (819,820,822); DELETE FROM activity_metrics WHERE activity_id IN (819,820,822); DELETE FROM streams WHERE activity_id IN (819,820,822);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
 	# The walking-Workout shape, end to end: a strength-like session with a distance
 	# stream (a Workout whose watch kept recording a walk) must score neither
-	# the pace rung nor the pace intensity split from the threshold its sport
-	# type derives. A second Workout with a stream sits beside it so the
-	# threshold IS derived (the two-session rule is not what decides
-	# this) and the check pins the class gate, not the absence of a threshold:
-	# the session falls to the humble HR rung with no hard seconds from pace.
+	# the pace rung nor the pace intensity split, and its speed sets no
+	# threshold. A second Workout with a stream sits beside it, so the two
+	# sessions a derivation needs are there and the check pins the speed gate,
+	# not the two-session rule: no threshold is stored, and the session falls
+	# to the humble HR rung with no hard seconds from pace.
 	# Same 2020 era so no other fixture's Workout sits inside the trailing window.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (817,'Watch Left Running','Workout','2020-03-01T09:00:00Z',2400,2400,101.6);")
 	_ = seed_steady_pace_stream!(ctx.db, 817, 2400, 1, 1)
@@ -8016,15 +8016,7 @@ b_period_pace! = |ctx| {
 	_ = seed_steady_pace_stream!(ctx.db, 821, 2400, 1, 1)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	walk817 = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) || '/' || COALESCE(pi_hard_s, 0) || '/' || COALESCE(pi_easy_s, 0) FROM activity_metrics WHERE activity_id=817;"))
-	check!(
-		"a Workout with a distance stream derives a threshold but never scores by pace: HR rung, no pace split (${walk817})",
-		(
-			match Str.split_on(walk817, "/") {
-				[m, thr, hard, easy] => m != "rtss" and thr != "0" and hard == "0" and easy == "0"
-				_ => Bool.False
-			}
-		),
-	)?
+	check!("a Workout with a distance stream sets no threshold and never scores by pace: HR rung, no pace split (${walk817})", walk817 == "hr_avg/0/0/0")?
 	check!("...and its intensity comes from HR, not from hours at its own threshold", Str.trim(sql!(ctx.db, "SELECT COALESCE(hard_s, 0) FROM activity_intensity WHERE activity_id=817;")) == "0")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (817,821); DELETE FROM activity_metrics WHERE activity_id IN (817,821); DELETE FROM streams WHERE activity_id IN (817,821);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
@@ -8040,6 +8032,24 @@ b_period_pace! = |ctx| {
 	gravel = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) || '/' || (COALESCE(pi_easy_s, 0) + COALESCE(pi_moderate_s, 0) + COALESCE(pi_hard_s, 0)), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (825,826) ORDER BY activity_id);"))
 	check!("a meterless ride never scores on speed: no threshold speed, no speed split, its heart rate scores it (${gravel})", gravel == "hr_avg/0/0,hr_avg/0/0")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (825,826); DELETE FROM activity_metrics WHERE activity_id IN (825,826); DELETE FROM streams WHERE activity_id IN (825,826);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+
+	# Only runs, rows and swims score on speed. A walk's and a hike's speed
+	# follows the ground and a ski day's gravity and lifts; two of each, recorded
+	# by GPS without a strap, would derive a threshold speed and score each other
+	# on pace. They store no threshold, split nothing by speed, and with no heart
+	# rate, rating or relative effort are unscored.
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (825,'Strapless Walk','Walk','2019-06-01T09:00:00Z',2400,3600),(826,'Strapless Walk Again','Walk','2019-06-05T09:00:00Z',2400,3600),(827,'Strapless Hike','Hike','2019-06-02T09:00:00Z',2400,3000),(828,'Strapless Hike Again','Hike','2019-06-06T09:00:00Z',2400,3000),(829,'Ski Day','AlpineSki','2019-06-03T09:00:00Z',2400,19200),(830,'Ski Day Again','AlpineSki','2019-06-07T09:00:00Z',2400,19200);")
+	_ = seed_steady_pace_stream!(ctx.db, 825, 2400, 3, 2)
+	_ = seed_steady_pace_stream!(ctx.db, 826, 2400, 3, 2)
+	_ = seed_steady_pace_stream!(ctx.db, 827, 2400, 5, 4)
+	_ = seed_steady_pace_stream!(ctx.db, 828, 2400, 5, 4)
+	_ = seed_steady_pace_stream!(ctx.db, 829, 2400, 8, 1)
+	_ = seed_steady_pace_stream!(ctx.db, 830, 2400, 8, 1)
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	afoot = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) || '/' || (COALESCE(pi_easy_s, 0) + COALESCE(pi_moderate_s, 0) + COALESCE(pi_hard_s, 0)) || '/' || CAST(ROUND(COALESCE(tss, 0)) AS INTEGER), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id BETWEEN 825 AND 830 ORDER BY activity_id);"))
+	check!("a strapless walk, hike or ski day never scores on speed: no threshold speed, no speed split, unscored with nothing else (${afoot})", afoot == "none/0/0/0,none/0/0/0,none/0/0/0,none/0/0/0,none/0/0/0,none/0/0/0")?
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 825 AND 830; DELETE FROM activity_metrics WHERE activity_id BETWEEN 825 AND 830; DELETE FROM streams WHERE activity_id BETWEEN 825 AND 830;")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
 	# The power mirror of the same failure: an FTP anchored by soft-pedalled

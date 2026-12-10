@@ -725,7 +725,7 @@ Metrics :: [].{
 	#   to hr_avg internally), with relative_effort last in either class. HR-based load
 	#   systematically underestimates lifting: the aerobic model doesn't see bar weight.
 	#   `Sports.class` decides which order applies, and `Sports.speed_scores` whether
-	#   the pace rung is on it at all: a cycling type's ladder has no pace rung.
+	#   the pace rung is on it at all: only running, rowing and swimming have one.
 	# Returns the tss and the power figure used (Err NoPower if HR/RE path).
 	# The highest session-wide intensity factor a real athlete can produce. FTP and
 	# threshold pace are 20-minute-best-derived, hour-scale limits, so a WHOLE session
@@ -752,10 +752,9 @@ Metrics :: [].{
 			ftp : F64,
 			# pace rung (m/s SPEEDS, not s/km): the normalized graded pace speed (Missing
 			# when there is no distance stream, or when the series is shorter than the
-			# np_window — analyze falls back to a flat
-			# time+dist triple when altitude is absent; only an endurance-class sport
-			# scores by it, a meterless ride included) and the sport's
-			# threshold speed (0 when none). See pace_tss / normalized_graded_pace.
+			# np_window — analyze falls back to a flat time+dist triple when altitude is
+			# absent; only a sport Sports.speed_scores names scores by it) and the
+			# sport's threshold speed (0 when none). See pace_tss / normalized_graded_pace.
 			ngp : Try(F64, [Missing]),
 			threshold_speed : F64,
 			dur_s : F64,
@@ -848,12 +847,13 @@ Metrics :: [].{
 		# graded pace SPEED was computed (graded when altitude exists, flat otherwise),
 		# a threshold speed exists, AND the implied intensity is one a human can
 		# produce (max_plausible_if); otherwise falls through to HR/RPE/RE.
-		# The gate keeps two kinds of session off speed. A strength-like session with
-		# a distance would score as a run: a generic Workout whose watch kept
-		# recording covers kilometres at a walk, its per-sport threshold pace derives
-		# from that same session, and the ratio scores hours of walking at threshold
-		# intensity. A ride's speed follows wind, grade, drafting and surface more
-		# than effort, so every cycling type goes from power straight to HR.
+		# The gate keeps every sport but running, rowing and swimming off speed. A
+		# strength-like session with a distance would score as a run: a generic
+		# Workout whose watch kept recording covers kilometres at a walk, its
+		# per-sport threshold pace derives from that same session, and the ratio
+		# scores hours of walking at threshold intensity. A ride's speed follows
+		# wind, grade, drafting and surface, a walk's or a hike's the ground, a ski
+		# day's gravity and lifts, so each goes from power straight to HR.
 		# rTSS/sTSS is IF^exp * hours * 100 with IF = ngp_speed / threshold_speed; the
 		# exponent is per-sport (running 2, swimming 3 — see Sports.pace_tss_exponent).
 		pace_or_fallback =
@@ -7444,6 +7444,41 @@ expect {
 			Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 }, weighted_watts: Ok(200.0) }).model == "weighted_watts"
 				and Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 }, weighted_watts: Ok(200.0), ftp: 0.0 }).model == "hr_zones"
 				and Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 }, weighted_watts: Ok(400.0) }).model == "hr_zones",
+	)
+}
+
+# A walk, a hike, a ski day and a sport type no table names never score on
+# speed. Each holds an NGP speed and a threshold speed that would score a run
+# at threshold and has no heart rate: with nothing else it is unscored at 0,
+# with a rating it scores session-RPE, with relative effort that, and with
+# heart rate its zones.
+expect {
+	off_speed = ["Walk", "Hike", "AlpineSki", "NordicSki", "BackcountrySki", "Hoverboarding"]
+	at = |s| { ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s }
+	List.all(
+		off_speed,
+		|s| {
+			bare = Metrics.tss_ladder(at(s))
+			rated = Metrics.tss_ladder({ ..at(s), rpe: Ok(6.0), relative_effort: Ok(40.0) })
+			re_only = Metrics.tss_ladder({ ..at(s), relative_effort: Ok(40.0) })
+			by_zones = Metrics.tss_ladder({ ..at(s), zones: { ..Metrics.test_zeroz, z2: 3600 } })
+			bare.model == "none" and bare.tss.abs() < 0.001
+				and rated.model == "session_rpe" and (rated.tss - 60.0).abs() < 0.001
+				and re_only.model == "relative_effort" and (re_only.tss - 40.0).abs() < 0.001
+				and by_zones.model == "hr_zones" and (by_zones.tss - 55.0).abs() < 0.001
+		},
+	)
+}
+
+# a run, an erg row and a swim on the same inputs still score on pace, at
+# threshold an hour's 100, and ahead of their heart rate
+expect {
+	List.all(
+		["Run", "TrailRun", "VirtualRun", "VirtualRow", "Rowing", "Swim", "OpenWaterSwim"],
+		|s| {
+			r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+			r.model == "rtss" and (r.tss - 100.0).abs() < 0.001
+		},
 	)
 }
 
