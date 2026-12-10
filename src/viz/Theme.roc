@@ -501,20 +501,16 @@ Theme :: [].{
 	# member of a family shares one and the same sport matches on every view;
 	# a sport outside every family wears its own row's. A sport with no row
 	# wears other_c, the neutral grey, rather than borrow a colour that
-	# means something else.
-	#
-	# Swim's periwinkle, walking's sage and yoga's orchid were chosen apart
-	# from the four sport colours before them and from every meaning colour;
-	# the expects under this table hold the margins: 3:1 contrast on the
-	# panel, the least a 2 px line needs, and an OKLab distance of 10 in
-	# normal vision and 6 under simulated protanopia, deuteranopia and
-	# tritanopia from each of those colours and from each other.
+	# means something else. Every family of the shared sports table has a
+	# row here or is named, by its head, in neutral_sports, which wears the
+	# grey on purpose. A sport's colour is allowed only when it meets the
+	# rule under this table.
 	swim_c : Color.Rgba
-	swim_c = Color.from_hex_rgb(0x7788ff)
+	swim_c = Color.from_hex_rgb(0x5a82ff)
 	walk_c : Color.Rgba
-	walk_c = Color.from_hex_rgb(0xafe195)
+	walk_c = Color.from_hex_rgb(0xc8e48c)
 	yoga_c : Color.Rgba
-	yoga_c = Color.from_hex_rgb(0xa33db7)
+	yoga_c = Color.from_hex_rgb(0xf8bcf8)
 
 	sport_hues : List({ sports : List(Str), color : Color.Rgba })
 	sport_hues = [
@@ -526,6 +522,9 @@ Theme :: [].{
 		{ sports: ["WeightTraining"], color: strength_c },
 		{ sports: ["Yoga", "Pilates"], color: yoga_c },
 	]
+
+	neutral_sports : List(Str)
+	neutral_sports = []
 
 	sport_palette : List(Color.Rgba)
 	sport_palette = List.map(sport_hues, |h| h.color)
@@ -539,6 +538,176 @@ Theme :: [].{
 			Ok(h) => h.color
 			Err(_) => other_c
 		}
+	}
+
+	# The rule a sport colour is held to. Distances are CIEDE2000 (kL = kC =
+	# kH = 1) between CIELAB colours under D65: at least sport_apart_normal
+	# in normal vision, and at least sport_apart_cvd under each of
+	# protanopia, deuteranopia and tritanopia, simulated by Machado, Oliveira
+	# and Fernandes' severity-1.0 matrices on linear RGB, from every other
+	# sport colour and every meaning colour. A sport colour also clears
+	# sport_contrast against the panel (WCAG relative luminance), the least a
+	# 2 px line needs to read.
+	sport_apart_normal : F64
+	sport_apart_normal = 12.0
+	sport_apart_cvd : F64
+	sport_apart_cvd = 6.0
+	sport_contrast : F64
+	sport_contrast = 3.0
+
+	# the colours that carry a meaning of their own beside a sport colour
+	meaning_colors : List({ name : Str, color : Color.Rgba })
+	meaning_colors = [
+		{ name: "fitness", color: ctl_c },
+		{ name: "fatigue", color: atl_c },
+		{ name: "form", color: tsb_c },
+		{ name: "heart rate", color: hr_c },
+		{ name: "gold", color: gold_c },
+		{ name: "alarm", color: alarm_c },
+		{ name: "easy", color: easy_c },
+		{ name: "moderate", color: moderate_c },
+		{ name: "grey", color: other_c },
+	]
+
+	# Ride, run, rowing and strength keep the colours their athletes know
+	# them by, rule or no rule. Their pairs that fall short of it are listed
+	# in sport_apart_exceptions, each with its least simulated distance; the
+	# list is exactly the failing pairs, so a pair that starts or stops
+	# failing changes it. Every pair holding any other sport colour meets
+	# the rule in full.
+	founding_sports : List(Str)
+	founding_sports = ["Ride", "Run", "Rowing", "WeightTraining"]
+	sport_apart_exceptions : List({ sport : Str, other : Str, least : F64 })
+	sport_apart_exceptions = [
+		{ sport: "Ride", other: "alarm", least: 4.37 },
+		{ sport: "Run", other: "easy", least: 5.89 },
+		{ sport: "Run", other: "moderate", least: 2.96 },
+		{ sport: "Run", other: "grey", least: 5.32 },
+		{ sport: "WeightTraining", other: "heart rate", least: 4.56 },
+	]
+
+	# CIELAB (D65 white) of a colour as seen in normal vision or under one
+	# simulated colour-vision deficiency
+	lab_seen : [Normal, Protan, Deutan, Tritan], Color.Rgba -> { l : F64, a : F64, b : F64 }
+	lab_seen = |vision, c| {
+		lin = |u| {
+			v = U8.to_f64(u) / 255.0
+			if (v <= 0.04045) (v / 12.92) else ((v + 0.055) / 1.055).pow(2.4)
+		}
+		unit = |x| if (x < 0.0) 0.0 else if (x > 1.0) 1.0 else x
+		m = match vision {
+			Normal => { r: { x: 1.0, y: 0.0, z: 0.0 }, g: { x: 0.0, y: 1.0, z: 0.0 }, b: { x: 0.0, y: 0.0, z: 1.0 } }
+			Protan => { r: { x: 0.152286, y: 1.052583, z: -0.204868 }, g: { x: 0.114503, y: 0.786281, z: 0.099216 }, b: { x: -0.003882, y: -0.048116, z: 1.051998 } }
+			Deutan => { r: { x: 0.367322, y: 0.860646, z: -0.227968 }, g: { x: 0.280085, y: 0.672501, z: 0.047413 }, b: { x: -0.011820, y: 0.042940, z: 0.968881 } }
+			Tritan => { r: { x: 1.255528, y: -0.076749, z: -0.178779 }, g: { x: -0.078411, y: 0.930809, z: 0.147602 }, b: { x: 0.004733, y: 0.691367, z: 0.303900 } }
+		}
+		r0 = lin(c.r)
+		g0 = lin(c.g)
+		b0 = lin(c.b)
+		r = unit(m.r.x * r0 + m.r.y * g0 + m.r.z * b0)
+		g = unit(m.g.x * r0 + m.g.y * g0 + m.g.z * b0)
+		b = unit(m.b.x * r0 + m.b.y * g0 + m.b.z * b0)
+		f = |t| if (t > 216.0 / 24389.0) t.pow(1.0 / 3.0) else (24389.0 / 27.0 * t + 16.0) / 116.0
+		fx = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047)
+		fy = f(0.2126729 * r + 0.7151522 * g + 0.0721750 * b)
+		fz = f((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883)
+		{ l: 116.0 * fy - 16.0, a: 500.0 * (fx - fy), b: 200.0 * (fy - fz) }
+	}
+
+	# CIEDE2000 colour difference (Sharma, Wu and Dalal's formulation), with
+	# kL = kC = kH = 1
+	de2000 : { l : F64, a : F64, b : F64 }, { l : F64, a : F64, b : F64 } -> F64
+	de2000 = |p, q| {
+		pi = 3.141592653589793
+		rad = |d| d * pi / 180.0
+		hypot = |x, y| (x * x + y * y).sqrt()
+		# 25 to the 7th, the constant of the chroma weightings
+		k7 = 6103515625.0
+		atan2 = |y, x|
+			if x > 0.0 {
+				F64.atan(y / x)
+			} else if x < 0.0 and y >= 0.0 {
+				F64.atan(y / x) + pi
+			} else if x < 0.0 {
+				F64.atan(y / x) - pi
+			} else if y > 0.0 {
+				pi / 2.0
+			} else if y < 0.0 {
+				0.0 - pi / 2.0
+			} else {
+				0.0
+			}
+		hue = |a, b|
+			if a == 0.0 and b == 0.0 {
+				0.0
+			} else {
+				h = atan2(b, a) * 180.0 / pi
+				if (h < 0.0) h + 360.0 else h
+			}
+		c_bar7 = ((hypot(p.a, p.b) + hypot(q.a, q.b)) / 2.0).pow(7.0)
+		g = 0.5 * (1.0 - (c_bar7 / (c_bar7 + k7)).sqrt())
+		a1 = (1.0 + g) * p.a
+		a2 = (1.0 + g) * q.a
+		c1 = hypot(a1, p.b)
+		c2 = hypot(a2, q.b)
+		h1 = hue(a1, p.b)
+		h2 = hue(a2, q.b)
+		chromatic = c1 * c2 != 0.0
+		dh =
+			if !chromatic {
+				0.0
+			} else if h2 - h1 > 180.0 {
+				h2 - h1 - 360.0
+			} else if h2 - h1 < -180.0 {
+				h2 - h1 + 360.0
+			} else {
+				h2 - h1
+			}
+		d_l = q.l - p.l
+		d_c = c2 - c1
+		d_h = 2.0 * (c1 * c2).sqrt() * rad(dh / 2.0).sin()
+		l_bar = (p.l + q.l) / 2.0
+		c_bar = (c1 + c2) / 2.0
+		h_bar =
+			if !chromatic {
+				h1 + h2
+			} else if (h1 - h2).abs() <= 180.0 {
+				(h1 + h2) / 2.0
+			} else if h1 + h2 < 360.0 {
+				(h1 + h2 + 360.0) / 2.0
+			} else {
+				(h1 + h2 - 360.0) / 2.0
+			}
+		t = 1.0 - 0.17 * rad(h_bar - 30.0).cos() + 0.24 * rad(2.0 * h_bar).cos() + 0.32 * rad(3.0 * h_bar + 6.0).cos() - 0.20 * rad(4.0 * h_bar - 63.0).cos()
+		d_theta = 30.0 * F64.pow(2.718281828459045, 0.0 - ((h_bar - 275.0) / 25.0) * ((h_bar - 275.0) / 25.0))
+		c_bar_p7 = c_bar.pow(7.0)
+		r_c = 2.0 * (c_bar_p7 / (c_bar_p7 + k7)).sqrt()
+		l50 = (l_bar - 50.0) * (l_bar - 50.0)
+		s_l = 1.0 + 0.015 * l50 / (20.0 + l50).sqrt()
+		s_c = 1.0 + 0.045 * c_bar
+		s_h = 1.0 + 0.015 * c_bar * t
+		r_t = 0.0 - rad(2.0 * d_theta).sin() * r_c
+		tl = d_l / s_l
+		tc = d_c / s_c
+		th = d_h / s_h
+		(tl * tl + tc * tc + th * th + r_t * tc * th).sqrt()
+	}
+
+	# the CIEDE2000 distance between two colours as one vision sees them
+	delta_e : [Normal, Protan, Deutan, Tritan], Color.Rgba, Color.Rgba -> F64
+	delta_e = |vision, c, d| de2000(lab_seen(vision, c), lab_seen(vision, d))
+
+	# WCAG contrast ratio between two colours, lighter over darker
+	contrast : Color.Rgba, Color.Rgba -> F64
+	contrast = |c, d| {
+		lin = |u| {
+			v = U8.to_f64(u) / 255.0
+			if (v <= 0.04045) (v / 12.92) else ((v + 0.055) / 1.055).pow(2.4)
+		}
+		lum = |x| 0.2126 * lin(x.r) + 0.7152 * lin(x.g) + 0.0722 * lin(x.b)
+		hi = if (lum(c) > lum(d)) lum(c) else lum(d)
+		lo = if (lum(c) > lum(d)) lum(d) else lum(c)
+		(hi + 0.05) / (lo + 0.05)
 	}
 
 	# every row's colour is its sport's, and the seven are distinct
@@ -560,58 +729,74 @@ Theme :: [].{
 	expect List.all(["Crossfit", "Elliptical", "other"], |s| sport_color(s) == other_c)
 	expect !(List.contains(sport_palette, other_c))
 
-	# every sport colour clears 3:1 against the panel (WCAG relative
-	# luminance), the least a 2 px line needs to read
+	# every family of the shared sports table has a row or is named neutral,
+	# never both, so a new family cannot fall back to the grey unnoticed
+	expect List.all(
+		Sports.families,
+		|f| {
+			head = (List.first(f.sports)).ok_or("")
+			coloured = List.any(sport_hues, |h| List.contains(h.sports, head))
+			coloured != List.contains(neutral_sports, head)
+		},
+	)
+
+	# the CIEDE2000 port reproduces Sharma, Wu and Dalal's published test
+	# pairs, among them an achromatic one and one whose mean hue wraps
+	expect List.all(
+		[
+			{ p: { l: 50.0, a: 2.6772, b: -79.7751 }, q: { l: 50.0, a: 0.0, b: -82.7485 }, de: 2.0425 },
+			{ p: { l: 50.0, a: -1.0, b: 2.0 }, q: { l: 50.0, a: 0.0, b: 0.0 }, de: 2.3669 },
+			{ p: { l: 50.0, a: 2.49, b: -0.001 }, q: { l: 50.0, a: -2.49, b: 0.0011 }, de: 7.2195 },
+			{ p: { l: 50.0, a: 2.5, b: 0.0 }, q: { l: 50.0, a: 3.1736, b: 0.5854 }, de: 1.0 },
+			{ p: { l: 50.0, a: 2.5, b: 0.0 }, q: { l: 73.0, a: 25.0, b: -18.0 }, de: 27.1492 },
+			{ p: { l: 60.2574, a: -34.0099, b: 36.2677 }, q: { l: 60.4626, a: -34.1751, b: 39.4387 }, de: 1.2644 },
+			{ p: { l: 2.0776, a: 0.0795, b: -1.135 }, q: { l: 0.9033, a: -0.0636, b: -0.5514 }, de: 0.9082 },
+		],
+		|x| (de2000(x.p, x.q) - x.de).abs() < 0.0001,
+	)
+
+	# every sport colour clears sport_contrast against the panel
+	expect List.all(sport_palette, |c| contrast(c, panel) >= sport_contrast)
+
+	# every pair holding a sport colour, against another sport colour or a
+	# meaning colour, meets the rule, but for exactly the listed exceptions,
+	# each of which holds in normal vision and falls short under simulation
+	# by its listed least distance
 	expect {
-		lin = |c| {
-			v = U8.to_f64(c) / 255.0
-			if (v <= 0.04045) (v / 12.92) else ((v + 0.055) / 1.055).pow(2.4)
-		}
-		lum = |c| 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
-		List.all(sport_palette, |c| (lum(c) + 0.05) / (lum(panel) + 0.05) >= 3.0)
+		sports = List.map(sport_hues, |h| { name: (List.first(h.sports)).ok_or(""), color: h.color })
+		least_cvd = |x, y|
+			List.fold(
+				[Protan, Deutan, Tritan],
+				1000.0,
+				|m, v| {
+					d = delta_e(v, x, y)
+					if (d < m) d else m
+				},
+			)
+		pairs = List.join(
+			List.map_with_index(
+				sports,
+				|s, i|
+					List.map(
+						List.concat(List.drop_first(sports, i + 1), meaning_colors),
+						|o| { sport: s.name, other: o.name, normal: delta_e(Normal, s.color, o.color), cvd: least_cvd(s.color, o.color) },
+					),
+			),
+		)
+		failing = List.keep_if(pairs, |p| p.normal < sport_apart_normal or p.cvd < sport_apart_cvd)
+		List.len(failing) == List.len(sport_apart_exceptions)
+			and List.all(
+				sport_apart_exceptions,
+				|e| List.any(failing, |p| p.sport == e.sport and p.other == e.other and p.normal >= sport_apart_normal and (p.cvd - e.least).abs() < 0.01),
+			)
 	}
 
-	# Swim, walking and yoga stand apart from the four sport colours before
-	# them, every meaning colour, the neutral grey and each other: an OKLab
-	# distance (scaled by 100) of at least 10 in normal vision and 6 under
-	# protanopia, deuteranopia and tritanopia, simulated by Machado, Oliveira
-	# and Fernandes' full-severity matrices on linear RGB
-	expect {
-		lin = |c| {
-			v = U8.to_f64(c) / 255.0
-			if (v <= 0.04045) (v / 12.92) else ((v + 0.055) / 1.055).pow(2.4)
-		}
-		unit = |x| if (x < 0.0) 0.0 else if (x > 1.0) 1.0 else x
-		sim = |m, c| {
-			r = lin(c.r)
-			g = lin(c.g)
-			b = lin(c.b)
-			{ r: unit(m.r.x * r + m.r.y * g + m.r.z * b), g: unit(m.g.x * r + m.g.y * g + m.g.z * b), b: unit(m.b.x * r + m.b.y * g + m.b.z * b) }
-		}
-		oklab = |p| {
-			l = (0.4122214708 * p.r + 0.5363325363 * p.g + 0.0514459929 * p.b).pow(1.0 / 3.0)
-			m = (0.2119034982 * p.r + 0.6806995451 * p.g + 0.1073969566 * p.b).pow(1.0 / 3.0)
-			s = (0.0883024619 * p.r + 0.2817188376 * p.g + 0.6299787005 * p.b).pow(1.0 / 3.0)
-			{
-				l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-				a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-				b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
-			}
-		}
-		normal = { r: { x: 1.0, y: 0.0, z: 0.0 }, g: { x: 0.0, y: 1.0, z: 0.0 }, b: { x: 0.0, y: 0.0, z: 1.0 } }
-		protan = { r: { x: 0.152286, y: 1.052583, z: -0.204868 }, g: { x: 0.114503, y: 0.786281, z: 0.099216 }, b: { x: -0.003882, y: -0.048116, z: 1.051998 } }
-		deutan = { r: { x: 0.367322, y: 0.860646, z: -0.227968 }, g: { x: 0.280085, y: 0.672501, z: 0.047413 }, b: { x: -0.011820, y: 0.042940, z: 0.968881 } }
-		tritan = { r: { x: 1.255528, y: -0.076749, z: -0.178779 }, g: { x: -0.078411, y: 0.930809, z: 0.147602 }, b: { x: 0.004733, y: 0.691367, z: 0.303900 } }
-		dist = |m, x, y| {
-			p = oklab(sim(m, x))
-			q = oklab(sim(m, y))
-			100.0 * ((p.l - q.l) * (p.l - q.l) + (p.a - q.a) * (p.a - q.a) + (p.b - q.b) * (p.b - q.b)).sqrt()
-		}
-		added = [swim_c, walk_c, yoga_c]
-		others = List.concat(List.keep_if(sport_palette, |c| !(List.contains(added, c))), [ctl_c, atl_c, tsb_c, hr_c, gold_c, alarm_c, other_c])
-		apart = |c, d| List.all([{ m: normal, least: 10.0 }, { m: protan, least: 6.0 }, { m: deutan, least: 6.0 }, { m: tritan, least: 6.0 }], |v| dist(v.m, c, d) >= v.least)
-		List.len(others) == 11 and List.all(added, |c| List.all(List.concat(others, List.drop_if(added, |d| d == c)), |d| apart(c, d)))
-	}
+	# only a founding sport is excused, and only against a colour the rule
+	# measures it from
+	expect List.all(
+		sport_apart_exceptions,
+		|e| List.contains(founding_sports, e.sport) and (List.contains(founding_sports, e.other) or List.any(meaning_colors, |m| m.name == e.other)),
+	)
 }
 
 # the range group ends a group gap short of the status chip, which ends on
