@@ -844,6 +844,24 @@ Board :: [].{
 		List.join([verdict, tiles, ev_tile, chips, sub, warn, stale, body])
 	}
 
+	# The days the date labels name, oldest first, for a board of n days:
+	# every day on a board of seven or fewer; else four to seven labels the
+	# same number of whole days apart, the last on the board's last day,
+	# picking the count that leaves the fewest days unlabelled before the
+	# first, six first among equals, so the labels span the whole board. A
+	# span with no such divisor, a prime number of days, leaves the first
+	# label that many days in, at most two on every range's board.
+	date_idxs : U64 -> List(U64)
+	date_idxs = |n|
+		if n <= 7 {
+			List.map_with_index(List.repeat({}, n), |_u, i| i)
+		} else {
+			span = n - 1
+			fit = |c| { c, gap: span // (c - 1), left: span - (span // (c - 1)) * (c - 1) }
+			best = List.fold(List.map([5.U64, 4, 6, 3], |g| fit(g + 1)), fit(6), |a, f| if (f.left < a.left) f else a)
+			List.map_with_index(List.repeat({}, best.c), |_u, k| best.left + k * best.gap)
+		}
+
 	plot_texts : Ui.Model, Scene.Measure, Geom -> List(Labels.Label(Scene.Item))
 	plot_texts = |model, measure, g| {
 		panel = Labels.panel(model.win)
@@ -854,17 +872,8 @@ Board :: [].{
 		# spans -30..100, which covers the common PMC window; a value outside
 		# it plots fine but gets no gridline
 		ylabels = List.keep_oks(model.ylabels, |yl| if (yl.v >= g.lo and yl.v <= g.hi) Ok(fix(Scene.prepared(yl.p, y_text(F32.round_to_i64_try(yl.v) ?? 0), 12.0, Data, ink_faint), Theme.edge_l, y_at(g, yl.v) - 8.0, Left)) else Err(Off))
-		# six date labels under the plot, spread evenly over its days; a series
-		# shorter than six days has fewer distinct days than labels, and each
-		# day is labelled once
-		date_idx = List.fold(
-			[0.U64, 1, 2, 3, 4, 5],
-			[],
-			|acc, k| {
-				di = k * (g.n - 1) // 5
-				if (List.contains(acc, di)) acc else List.append(acc, di)
-			},
-		)
+		# the date labels under the plot, the same number of days apart (date_idxs)
+		date_idx = date_idxs(g.n)
 		dates = List.keep_oks(
 			date_idx,
 			|di| {
@@ -961,11 +970,37 @@ Board :: [].{
 		if (plotted(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
+	# the zero rule's caption sits on a backing chip, a card zero_pad wider
+	# than its text on every side, when a series line runs through that card:
+	# a line drawn just under or over the text's box still meets its glyphs,
+	# since a stroke has width and the glyphs reach the box's edges. That
+	# happens when the form line crosses the rule along its whole length and
+	# every spot is crossed; a caption no line comes near stands bare
+	zero_chip : Ui.Model, List(Labels.Placed(Scene.Item)) -> List(Marks.Shape)
+	zero_chip = |model, placed|
+		if plotted(model) {
+			segs = series_segs(geom(model))
+			match List.find_first(placed, |p| p.item.text == zero_text) {
+				Ok(p) if List.any(segs, |s| Labels.crosses(chip_box(p.box), s)) => Marks.card(chip_box(p.box))
+				_ => []
+			}
+		} else {
+			[]
+		}
+
+	# the backing chip around a caption's box
+	chip_box : Labels.Rect -> Labels.Rect
+	chip_box = |b| { x: b.x - zero_pad, y: b.y - zero_pad, w: b.w + 2.0 * zero_pad, h: b.h + 2.0 * zero_pad }
+
+	zero_pad : F32
+	zero_pad = 3.0
+
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		Marks.draw!(frame, board_shapes(model))
-		Scene.draw!(frame, model, scene(model, measure))
+		placed = scene(model, measure)
+		Marks.draw!(frame, List.concat(board_shapes(model), zero_chip(model, placed)))
+		Scene.draw!(frame, model, placed)
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
 		if plotted(model) {
@@ -1235,3 +1270,14 @@ expect {
 		and Db.load_text(yday.tss) == "210" and Db.load_text(today.tss) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }
+
+# the date labels stand the same number of days apart, end on the last
+# day and start within two days of the first: a ten-day board, two weeks,
+# and every range's span; a short board labels every day
+expect Board.date_idxs(10) == [0, 3, 6, 9]
+expect Board.date_idxs(14) == [1, 4, 7, 10, 13]
+expect Board.date_idxs(30) == [1, 8, 15, 22, 29]
+expect Board.date_idxs(60) == [2, 21, 40, 59]
+expect Board.date_idxs(90) == [1, 23, 45, 67, 89]
+expect Board.date_idxs(91) == [0, 18, 36, 54, 72, 90]
+expect Board.date_idxs(3) == [0, 1, 2] and Board.date_idxs(1) == [0] and Board.date_idxs(0) == []

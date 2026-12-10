@@ -30,7 +30,7 @@ Shapes :: [].{
 
 	Spine : { fam : Str, kind : Str, vals : List(I64) }
 
-	Shape : { name : Str, months : U64, sports : List({ sport : Str, sessions : I64 }), spines : List(Spine) }
+	Shape : { name : Str, months : U64, rest : List(U64), sports : List({ sport : Str, sessions : I64 }), spines : List(Spine) }
 
 	# the n months up to the fixtures' as-of month, 2026-11, oldest first
 	months_back : U64 -> List(Str)
@@ -50,11 +50,12 @@ Shapes :: [].{
 
 	shapes : List(Shape)
 	shapes = [
-		{ name: "new", months: 1, sports: [{ sport: "Run", sessions: 1 }, { sport: "Ride", sessions: 1 }, { sport: "WeightTraining", sessions: 1 }], spines: [] },
-		{ name: "new across a month's end", months: 2, sports: [{ sport: "Run", sessions: 1 }, { sport: "Ride", sessions: 1 }, { sport: "WeightTraining", sessions: 1 }], spines: [] },
+		{ name: "new", months: 1, rest: [], sports: [{ sport: "Run", sessions: 1 }, { sport: "Ride", sessions: 1 }, { sport: "WeightTraining", sessions: 1 }], spines: [] },
+		{ name: "new across a month's end", months: 2, rest: [], sports: [{ sport: "Run", sessions: 1 }, { sport: "Ride", sessions: 1 }, { sport: "WeightTraining", sessions: 1 }], spines: [] },
 		{
 			name: "no power meter",
 			months: 28,
+			rest: [],
 			sports: [{ sport: "Ride", sessions: 93 }, { sport: "WeightTraining", sessions: 50 }, { sport: "Run", sessions: 25 }, { sport: "Rowing", sessions: 2 }],
 			spines: [
 				{ fam: "Ride", kind: "power", vals: vals(28, |i| if (i == 17) 2000 else 0) },
@@ -62,24 +63,26 @@ Shapes :: [].{
 				{ fam: "Run", kind: "pace", vals: vals(28, |i| if (i == 17) 3100 else 0) },
 			],
 		},
-		{ name: "phone-only runner", months: 19, sports: [{ sport: "Run", sessions: 180 }], spines: [{ fam: "Run", kind: "pace", vals: vals(19, |i| 2900 + 15 * U64.to_i64_wrap(i)) }] },
-		{ name: "heart rate only", months: 24, sports: [{ sport: "Ride", sessions: 100 }, { sport: "Run", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Swim", sessions: 60 }], spines: [] },
-		{ name: "strength only", months: 13, sports: [{ sport: "WeightTraining", sessions: 120 }], spines: [] },
-		{ name: "rower", months: 27, sports: [{ sport: "Rowing", sessions: 200 }], spines: [{ fam: "Rowing", kind: "power", vals: vals(27, |i| 1620 + 15 * U64.to_i64_wrap(i)) }] },
-		{ name: "flat", months: 13, sports: [{ sport: "Ride", sessions: 52 }, { sport: "WeightTraining", sessions: 52 }], spines: [{ fam: "Ride", kind: "power", vals: vals(13, |_i| 2380) }] },
+		{ name: "phone-only runner", months: 19, rest: [], sports: [{ sport: "Run", sessions: 180 }], spines: [{ fam: "Run", kind: "pace", vals: vals(19, |i| 2900 + 15 * U64.to_i64_wrap(i)) }] },
+		{ name: "heart rate only", months: 24, rest: [], sports: [{ sport: "Ride", sessions: 100 }, { sport: "Run", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Swim", sessions: 60 }], spines: [] },
+		{ name: "strength only", months: 13, rest: [], sports: [{ sport: "WeightTraining", sessions: 120 }], spines: [] },
+		{ name: "rower", months: 27, rest: [], sports: [{ sport: "Rowing", sessions: 200 }], spines: [{ fam: "Rowing", kind: "power", vals: vals(27, |i| 1620 + 15 * U64.to_i64_wrap(i)) }] },
+		{ name: "flat", months: 13, rest: [], sports: [{ sport: "Ride", sessions: 52 }, { sport: "WeightTraining", sessions: 52 }], spines: [{ fam: "Ride", kind: "power", vals: vals(13, |_i| 2380) }] },
 		{
 			name: "long break",
 			months: 22,
+			rest: [12, 13, 14, 15, 16, 17],
 			sports: [{ sport: "Ride", sessions: 60 }, { sport: "Run", sessions: 55 }],
 			spines: [
 				{ fam: "Ride", kind: "power", vals: vals(22, |i| if (i >= 12 and i < 18) 0 else 2010 + 25 * U64.to_i64_wrap(i % 12)) },
 				{ fam: "Run", kind: "pace", vals: vals(22, |i| if (i >= 12 and i < 18) 0 else if (i < 12) 3100 else 2900) },
 			],
 		},
-		{ name: "one sport", months: 23, sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
+		{ name: "one sport", months: 23, rest: [], sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
 		{
 			name: "long history",
 			months: 49,
+			rest: [],
 			sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "WeightTraining", sessions: 200 }, { sport: "Rowing", sessions: 120 }, { sport: "Swim", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Yoga", sessions: 60 }],
 			spines: [
 				{ fam: "Ride", kind: "power", vals: vals(49, |i| 2600 - 90 * U64.to_i64_wrap((i / 10) % 5)) },
@@ -94,25 +97,35 @@ Shapes :: [].{
 	athlete_of = |s| { name: s.name, units: Metric, sports: s.sports }
 
 	# ── the career view ─────────────────────────────────────────────────────
+	# a family's month-end fitness, in tenths: a slow wave each family rides
+	# at its own phase, held at one value on the flat shape, and 0 in a month
+	# the athlete did not train
+	fit_at : Shape, U64, U64 -> I64
+	fit_at = |s, k, i|
+		if (List.contains(s.rest, i)) 0
+		else if (s.name == "flat") 450
+		else 250 + U64.to_i64_wrap((i * 53 + k * 31) % 250)
+
 	career_model : Shape, { w : F32, h : F32 } -> Ui.Model
 	career_model = |s, sz| {
 		ms = months_back(s.months)
 		n = List.len(ms)
-		row = |v, i| { month: (List.get(ms, i)) ?? "", load: 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, partial: i + 1 == n }
-		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, row) })
+		fam_k = |fam| List.find_first_index(s.sports, |sp| sp.sport == fam) ?? 0
+		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
+		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
 		base = Gate.athlete_model(athlete_of(s), sz)
 		pages = Gate.career_pages(spines, base.career_sports)
 		{
 			..base,
 			view: 8,
-			# a page without a trend still stands on the months of the ground
-			career_spines: List.map(pages, |p| if (List.len(p.rows) == n) p else { ..p, rows: List.map_with_index(ms, |_m, i| row(0, i)) }),
-			career_fam_months: List.join(List.map(s.sports, |sp| List.map(ms, |m| { fam: sp.sport, month: m, load: 300, sessions: 4 }))),
+			# a page without a trend stands on the shape's own months
+			career_spines: List.map(pages, |p| if (p.kind == Career.no_trend) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
+			career_fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
 		}
 	}
 
-	# every page of every shape: the empty-state words a page without a
-	# trend writes, or the short history's, or none where a trend draws
+	# every page of every shape: the short history's words where the shape
+	# holds one month, none where the page draws
 	career_fixtures : List(Fixture)
 	career_fixtures =
 		List.join(
@@ -126,7 +139,7 @@ Shapes :: [].{
 							List.map_with_index(
 								m.career_spines,
 								|p, i| {
-									empty = if (s.months < 2) Career.one_month_text else if (p.kind == Career.no_trend) (Career.empty_state(p.fam)).head else ""
+									empty = if (s.months < 2) Career.one_month_text else ""
 									{ name: "${s.name} career ${p.fam} ${p.kind} at ${Gate.size_name(sz)}", model: { ..m, spine_idx: i }, empty }
 								},
 							)

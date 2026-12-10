@@ -1027,6 +1027,34 @@ Db :: [].{
 				)
 		}
 
+	# how the twelve weeks' split was classified: the polarized sessions in
+	# them holding any easy, moderate or hard time, counted by whether
+	# activity_intensity split each by heart rate or by power and pace, and
+	# the polarized sessions it left unsplit, with heart-rate zones set, that
+	# carry an average heart rate and no heart-rate stream: such a session
+	# has no time in any zone, whatever its average. A session the view left
+	# unsplit because no zones are set is not one of them, stream or not.
+	# The zones key names beats per minute only when some session was split
+	# by them.
+	ZoneBasis : { hr : I64, power_pace : I64, avg_only : I64 }
+	no_basis : ZoneBasis
+	no_basis = { hr: 0, power_pace: 0, avg_only: 0 }
+
+	load_zone_basis! : Sqlite.Database => ZoneBasis
+	load_zone_basis! = |db|
+		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND hz.zones_set = 1 AND a.avg_hr IS NOT NULL AND m.avg_hr_stream IS NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za FROM activity_intensity i JOIN activities a ON a.id = i.activity_id LEFT JOIN activity_metrics m ON m.activity_id = i.activity_id CROSS JOIN hr_zone_config hz WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
+			Err(_) => no_basis
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) =>
+						match (r.i64("zh"), r.i64("zp"), r.i64("za")) {
+							(Ok(h), Ok(p), Ok(av)) => { hr: h, power_pace: p, avg_only: av }
+							_ => no_basis
+						}
+					Err(_) => no_basis
+				}
+		}
+
 	# the heart-rate zones the split was classified by, off the hr_zone_config
 	# view, the one definition of whether zones are set: Set with the global
 	# Z2 and Z3 ceilings, the bounds of the three classes, and the sports a
@@ -1097,12 +1125,13 @@ Db :: [].{
 				)
 		}
 
-	# The career, assembled from the three v32 views: per-sport totals, the
-	# calendar-month load spine, and the month-close ride FTP. Months come from
-	# monthly_load's rows only - a month with no training produces no bar, and
-	# a spine_v of 0 means "not measured that month": the line breaks rather
-	# than inventing a value. partial marks the month still in progress.
-	CareerMonth : { month : Str, load : I64, spine_v : I64, partial : Bool }
+	# The career, assembled from views: per-sport totals, the calendar-month
+	# load, a family's month-close threshold and its fitness at each month's
+	# close. Months come from monthly_load's rows only - a month with no
+	# training anywhere produces no bar. A spine_v of 0 means "no threshold
+	# measured that month", drawn as no dot; a fit of -1 means the family had
+	# no session yet. partial marks the month still in progress.
+	CareerMonth : { month : Str, load : I64, spine_v : I64, fit : I64, partial : Bool }
 	# the spine family: whichever family has the most months of threshold data,
 	# with the kind that says how to read and label it. An athlete who only
 	# runs gets pace, one who only rides gets power, and the arc means the same
@@ -1134,34 +1163,55 @@ Db :: [].{
 				)
 		}
 
-	# every family's arc, from two reads however many families there are:
-	# monthly_load (the ground, shared by every spine) and monthly_threshold
-	# (every family's month-close value) are each read once, and the per-family
-	# rows are assembled in memory. SQLite page-caches the threshold view across
-	# repeated reads, so this is fewer round-trips, not less work - the window
-	# opens in the same time either way. spine_v is the spine value at its
-	# kind's resolution (spine_value); 0 means the family had no scored
-	# session that month, and the renderer breaks the line rather than
-	# inventing a value. Families keep the input order (widest career first,
-	# as load_spine_fams! sorts them); rows run month-ascending.
+	# every family's arc, from three reads however many families there are:
+	# monthly_load (the ground, shared by every spine), monthly_threshold
+	# (every family's month-close threshold) and monthly_family_fitness (every
+	# family's fitness at each month's close) are each read once, and the
+	# per-family rows are assembled in memory. spine_v is the threshold at its
+	# kind's resolution (spine_value), 0 when the family had no threshold that
+	# month; fit is the fitness in tenths, -1 before the family's first
+	# session, when it has none. Families keep the input order (widest career
+	# first, as load_spine_fams! sorts them); rows run month-ascending.
 	load_career_spines! : Sqlite.Database, List(SpineFam), Str => List(CareerSpine)
 	load_career_spines! = |db, fams, today_mod| {
 		base = load_monthly_base_at!(db, today_mod)
 		thr = load_all_thresholds!(db)
+		fit = load_family_fitness!(db)
 		List.map(
 			fams,
 			|f| {
+				mine = List.keep_if(fit, |x| x.fam == f.fam)
 				rows = List.map(
 					base,
 					|b| {
 						spine_v = List.fold(thr, 0, |acc, x| if (x.fam == f.fam and x.kind == f.kind and x.month == b.month) x.spine_v else acc)
-						{ month: b.month, load: b.load, spine_v, partial: b.partial }
+						fv = List.fold(mine, -1, |acc, x| if (x.month == b.month) x.fit else acc)
+						{ month: b.month, load: b.load, spine_v, fit: fv, partial: b.partial }
 					},
 				)
 				{ fam: f.fam, kind: f.kind, rows }
 			},
 		)
 	}
+
+	# every family's fitness at each month's close, in tenths, in one read of
+	# monthly_family_fitness. A database no engine has migrated to the view
+	# answers with an error, read as none.
+	load_family_fitness! : Sqlite.Database => List({ fam : Str, month : Str, fit : I64 })
+	load_family_fitness! = |db|
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, CAST(fitness AS REAL) AS v FROM monthly_family_fitness", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						m = r.str("m") ? |_| "bad"
+						v = r.f64("v") ? |_| "bad"
+						Ok({ fam: f, month: m, fit: (v * 10.0).round_to_i64_try().ok_or(0) })
+					},
+				)
+		}
 
 	# the spine ground, shared by every family: one row per month with its
 	# total load and whether it is the still-open current month (partial). Read
@@ -1404,19 +1454,18 @@ Db :: [].{
 				)
 		}
 
-	# one family's own month: the load it carried and how many sessions built
-	# it. `monthly_load` pools every sport, which is what the career ground
-	# should be, but it cannot answer what the SELECTED family did - and a
-	# spine whose family has no threshold data (strength before any sets are
-	# pasted) would otherwise put nothing of its own on screen. Grouped on the
-	# stored `sport_family` falling back to `sport_type`, the same expression
-	# monthly_threshold groups on: a trigger canonicalizes the column on
-	# insert, and the COALESCE covers a row written before it existed.
-	FamMonth : { fam : Str, month : Str, load : I64, sessions : I64 }
+	# one family's own month: the load it carried, how many sessions built it
+	# and their moving seconds. `monthly_load` pools every sport, which cannot
+	# answer what the SELECTED family did - and a spine whose family has no
+	# threshold data (strength before any sets are pasted) would otherwise put
+	# nothing of its own on screen. Grouped on the stored `sport_family`
+	# falling back to `sport_type`, the same expression monthly_threshold
+	# groups on: a trigger canonicalizes the column on insert, and the
+	# COALESCE covers a row written before it existed.
+	FamMonth : { fam : Str, month : Str, load : I64, sessions : I64, secs : I64 }
 	load_fam_months! : Sqlite.Database => List(FamMonth)
 	load_fam_months! = |db|
-		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, load AS ld, sessions AS n FROM monthly_family_load ORDER BY f, m", []) {
-			Err(_) => []
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, load AS ld, sessions AS n, secs AS s FROM monthly_family_load ORDER BY f, m", []) {
 			Ok(rows) =>
 				List.keep_oks(
 					rows,
@@ -1425,9 +1474,27 @@ Db :: [].{
 						m = r.str("m") ? |_| "bad"
 						ld = r.i64("ld") ? |_| "bad"
 						n = r.i64("n") ? |_| "bad"
-						Ok({ fam: f, month: m, load: ld, sessions: n })
+						s = r.i64("s") ? |_| "bad"
+						Ok({ fam: f, month: m, load: ld, sessions: n, secs: s })
 					},
 				)
+			# a database no engine has migrated to the view's moving seconds
+			# still reads its load and sessions, with no time in any month
+			Err(_) =>
+				match db.query!("SELECT CAST(month AS TEXT) AS m, CAST(fam AS TEXT) AS f, load AS ld, sessions AS n FROM monthly_family_load ORDER BY f, m", []) {
+					Err(_) => []
+					Ok(rows) =>
+						List.keep_oks(
+							rows,
+							|r| {
+								f = r.str("f") ? |_| "bad"
+								m = r.str("m") ? |_| "bad"
+								ld = r.i64("ld") ? |_| "bad"
+								n = r.i64("n") ? |_| "bad"
+								Ok({ fam: f, month: m, load: ld, sessions: n, secs: 0 })
+							},
+						)
+				}
 		}
 
 	# every record on the key's ladder: the best-ever value per duration
@@ -2230,6 +2297,31 @@ Db :: [].{
 				}
 			_ => NoCheck
 		}
+
+	# The database schema the window's queries read: the engine's
+	# `schema_version`, which the e2e suite holds this copy equal to. The
+	# engine migrates a database whenever it opens one, and the window only
+	# reads, so a database an older engine last wrote lacks the views the
+	# window's loaders query until some `stride` command opens it.
+	engine_schema : I64
+	engine_schema = 61
+
+	# Brings a database behind engine_schema up to it before the window
+	# reads it, by having the engine open it once with a command that
+	# changes nothing else; a database already current is left alone. A
+	# `stride` that cannot run, or is older than the window, leaves the
+	# database where it was, and the loaders take their fallbacks.
+	migrate_first! : Cmd.Runner, Sqlite.Database => {}
+	migrate_first! = |runner, db| {
+		version = match db.query!("SELECT user_version AS v FROM pragma_user_version", []) {
+			Ok(rows) => (List.first(rows)).map_ok(|r| r.i64("v") ?? 0).ok_or(0)
+			Err(_) => 0
+		}
+		if version < engine_schema {
+			_ = runner.run_utf8!({ program: "stride", args: ["config", "get", "timezone"] })
+			{}
+		}
+	}
 
 	load_projection! : Cmd.Runner, Str => Projection
 	load_projection! = |runner, day| {
