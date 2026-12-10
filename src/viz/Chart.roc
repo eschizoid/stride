@@ -257,11 +257,16 @@ Chart :: [].{
 		# a stretch that was not measured: a projection, a bridge, a period
 		# still running, dashed proj_on on and proj_off off
 		Unmeasured({ pts : List(Pt), role : Role }),
+		# a value held past its last measurement, or across months with none:
+		# the unmeasured dash, faded, so it reads as stale rather than drawn
+		Carried({ pts : List(Pt), role : Role }),
 		# the band under a primary line, at the one area opacity
 		Area({ pts : List(Pt), base : F32, role : Role, how : How }),
 		# a value that holds until it changes, as a threshold does
 		Steps({ pts : List(Pt), role : Role }),
 		Bars({ boxes : List(Labels.Rect), role : Role }),
+		# bars for a period still running, faded
+		RunningBars({ boxes : List(Labels.Rect), role : Role }),
 		# bars for what is planned, outlined and unfilled
 		Planned({ boxes : List(Labels.Rect), role : Role }),
 		Stacked({ box : Labels.Rect, parts : List({ len : F32, role : Role }), dir : [Up, Right] }),
@@ -349,6 +354,8 @@ Chart :: [].{
 		match s {
 			Line(l) => Marks.line(path(l.pts, l.how), color(l.role))
 			Unmeasured(u) => Marks.dashed(u.pts, color(u.role))
+			Carried(c) => Marks.dashed(c.pts, Color.with_alpha(color(c.role), Theme.a_dim))
+			RunningBars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, Color.with_alpha(color(b.role), Theme.a_running), Up))))
 			Area(a) => Marks.area(path(a.pts, a.how), a.base, Color.with_alpha(color(a.role), Theme.a_area))
 			Steps(st) => Marks.line(stepped(st.pts), color(st.role))
 			Bars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, bar_color(b.role), Up))))
@@ -433,6 +440,29 @@ Chart :: [].{
 			_ => color(role)
 		}
 
+	# The carries between runs of measured points and past the last of them:
+	# from each run's last point level to the next run's first x and then to
+	# its value, and from the last run's last point level to `end_x` when
+	# the axis runs on past it. A value holds until a measurement moves it,
+	# so the carry is the step the data would draw, marked as not measured.
+	carries : List(List(Pt)), F32 -> List(List(Pt))
+	carries = |runs, end_x| {
+		ends = List.keep_oks(
+			runs,
+			|r| match (List.first(r), List.last(r)) {
+				(Ok(a), Ok(b)) => Ok({ a, b })
+				_ => Err(Empty)
+			},
+		)
+		gaps = List.map2(List.drop_last(ends, 1), List.drop_first(ends, 1), |p, q| [p.b, { x: q.a.x, y: p.b.y }, q.a])
+		tail =
+			match List.last(ends) {
+				Ok(e) if end_x > e.b.x + 0.5 => [[e.b, { x: end_x, y: e.b.y }]]
+				_ => []
+			}
+		List.concat(gaps, tail)
+	}
+
 	# every series' shapes, in the order given: the first drawn lowest
 	shapes : List(Series) -> List(Marks.Shape)
 	shapes = |ss| List.join(List.map(ss, series_shapes))
@@ -498,25 +528,45 @@ Chart :: [].{
 	same_pt : Pt, Pt -> Bool
 	same_pt = |a, b| (a.x - b.x).abs() < 0.5 and (a.y - b.y).abs() < 0.5
 
-	# The one placement rule for a value label: centred above its dot,
-	# label_gap clear of the dot's edge; then below; then to the right;
-	# then to the left. The placer takes the first spot clear of every
-	# mark and label placed before it.
+	# The one placement rule for a value label: above its dot, label_gap
+	# clear of the dot's edge, centred, then ending or starting label_gap
+	# past the dot's centre, so a dot by the plot's edge keeps its label
+	# inside; then below, centred, ending or starting past the centre.
+	# Beside the dot, where the line through it runs, is value_texts' last
+	# resort.
 	value_spots : Pt -> List(Scene.Anchor)
 	value_spots = |at| {
 		r = Marks.dot_r(Mid) + Theme.label_gap
+		g = Theme.label_gap
 		h = Theme.value_size
-		[
-			{ x: at.x, y: at.y - r - h, align: Center },
-			{ x: at.x, y: at.y + r, align: Center },
-			{ x: at.x + r, y: at.y - h / 2.0, align: Left },
-			{ x: at.x - r, y: at.y - h / 2.0, align: Right },
-		]
+		List.join(
+			List.map(
+				[at.y - r - h, at.y + r],
+				|y| [{ x: at.x, y, align: Center }, { x: at.x + g, y, align: Right }, { x: at.x - g, y, align: Left }],
+			),
+		)
 	}
 
-	# the value labels at their dots, kept, at one priority
-	value_texts : Scene.Measure, List(Stated), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
-	value_texts = |measure, ss, prio, region| List.map(ss, |s| Scene.kept(measure, value_item(s.text), value_spots(s.at), prio, region))
+	# The value labels at their dots, kept, at one priority. The spots no
+	# line of the chart crosses come first, so a label sits on a line or a
+	# step only when every clear spot meets another label or a mark; then
+	# the crossed spots above and below; and last, beside the dot, for a
+	# dot so close to the plot's edge or its neighbours that nothing above
+	# or below fits.
+	value_texts : Scene.Measure, List(Stated), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	value_texts = |measure, ss, segs, prio, region|
+		List.map(
+			ss,
+			|s| {
+				it = value_item(s.text)
+				w = Scene.width(measure, it)
+				all = value_spots(s.at)
+				crossed = |a| List.any(segs, |sg| Labels.crosses({ x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }, sg))
+				r = Marks.dot_r(Mid) + Theme.label_gap
+				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
+				Scene.kept(measure, it, List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside]), prio, region)
+			},
+		)
 
 	value_item : Str -> Scene.Item
 	value_item = |text| Scene.data(text, Theme.value_size, Theme.ink)
@@ -738,12 +788,27 @@ expect {
 }
 
 # a value label is the ink at value_size in the data face, its first spot
-# centred above its dot clear of the dot's edge, then below, right, left
+# centred above its dot clear of the dot's edge, then above ending and
+# starting at it, then the same three below; the spots a line crosses
+# come after the clear ones, and beside the dot last
+expect {
+	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
+	region = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
+	s = { at: { x: 200.0, y: 100.0 }, value: "1", text: "best 1", dot: Theme.gold_c }
+	flat = [{ x0: 0.0, y0: 100.0, x1: 400.0, y1: 100.0 }]
+	over = [{ x0: 0.0, y0: 82.0, x1: 400.0, y1: 82.0 }]
+	free = Chart.value_texts(m, [s], [], 1, region)
+	under = Chart.value_texts(m, [s], over, 1, region)
+	List.map(free, |l| List.len(l.spots)) == [8] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [8]
+		and List.all(under, |l| List.all(List.take_first(l.spots, 3), |p| p.y > 100.0))
+}
 expect {
 	at = { x: 200.0, y: 100.0 }
 	r = Marks.dot_r(Mid) + Theme.label_gap
 	it = Chart.value_item("now 32")
-	Chart.value_spots(at) == [{ x: 200.0, y: 100.0 - r - Theme.value_size, align: Center }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + r, y: 100.0 - Theme.value_size / 2.0, align: Left }, { x: 200.0 - r, y: 100.0 - Theme.value_size / 2.0, align: Right }]
+	over = 100.0 - r - Theme.value_size
+	g = Theme.label_gap
+	Chart.value_spots(at) == [{ x: 200.0, y: over, align: Center }, { x: 200.0 + g, y: over, align: Right }, { x: 200.0 - g, y: over, align: Left }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + g, y: 100.0 + r, align: Right }, { x: 200.0 - g, y: 100.0 + r, align: Left }]
 		and it.color == Theme.ink and it.size == Theme.value_size and it.face == Data
 }
 
@@ -804,6 +869,8 @@ expect {
 		and Chart.shapes([Bars({ boxes: [box], role: Rug })]) == Marks.batched(Marks.bar(box, Color.with_alpha(Theme.ink_faint, Theme.a_rug), Up))
 		and List.len(Chart.shapes([Stacked({ box, parts: [{ len: 20.0, role: Easy }, { len: 20.0, role: Hard }], dir: Up })])) == 2 * Theme.bar_bands
 		and Chart.shapes([Unmeasured({ pts, role: Form })]) == Marks.dashed(pts, Theme.tsb_c)
+		and Chart.shapes([Carried({ pts, role: Sport("Rowing") })]) == Marks.dashed(pts, Color.with_alpha(Theme.sport_color("Rowing"), Theme.a_dim))
+		and Chart.shapes([RunningBars({ boxes: [box], role: Fitness })]) == Marks.batched(Marks.bar(box, Color.with_alpha(Theme.ctl_c, Theme.a_running), Up))
 		and Theme.a_area == 32
 }
 
@@ -812,3 +879,16 @@ expect {
 expect Chart.color(HeartRate) == Theme.hr_c and Theme.hr_c != Theme.alarm_c and Chart.color(Hard) == Theme.alarm_c
 expect Chart.color(Compare) == Theme.ink_faint and Chart.color(Rug) == Theme.ink_faint and Chart.color(Sport("Swim")) == Theme.ink_faint
 expect Chart.color(Strength) == Chart.color(Sport("WeightTraining"))
+
+# A value carries across a gap between measured runs as the step the data
+# would draw, level to the next run's first point and then to its value,
+# and past the last run to the axis's end; no carry is drawn past an axis
+# that ends on the last measurement, and one run alone carries only to
+# the end
+expect {
+	runs = [[{ x: 0.0, y: 50.0 }, { x: 10.0, y: 40.0 }], [{ x: 40.0, y: 30.0 }, { x: 50.0, y: 35.0 }]]
+	Chart.carries(runs, 80.0) == [[{ x: 10.0, y: 40.0 }, { x: 40.0, y: 40.0 }, { x: 40.0, y: 30.0 }], [{ x: 50.0, y: 35.0 }, { x: 80.0, y: 35.0 }]]
+		and Chart.carries(runs, 50.0) == [[{ x: 10.0, y: 40.0 }, { x: 40.0, y: 40.0 }, { x: 40.0, y: 30.0 }]]
+		and Chart.carries([[{ x: 5.0, y: 9.0 }]], 30.0) == [[{ x: 5.0, y: 9.0 }, { x: 30.0, y: 9.0 }]]
+		and Chart.carries([], 30.0) == []
+}
