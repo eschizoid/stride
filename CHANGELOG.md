@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.30.0](https://github.com/eschizoid/stride/compare/v0.29.0...v0.30.0) (2026-12-10)
+
+
+### Features
+
+* **viz:** charts draw through one Chart module with the Stride palette, starting with the form board ([b67130b](https://github.com/eschizoid/stride/commit/b67130bd95c7d138f131afed9b009fd0c3b15285))
+* **viz:** choice rows are segmented controls, and the sport choice lists the athlete's own sports ([daab80d](https://github.com/eschizoid/stride/commit/daab80d9533cf14d1b79a0796d43c711250fced9))
+* **viz:** the career view draws through the Chart module and carries a stale threshold forward ([f2908e8](https://github.com/eschizoid/stride/commit/f2908e86cdbc437a086671519d740083c6334f75))
+* **viz:** the career view shows fitness, threshold and hours per month for every athlete ([721ce27](https://github.com/eschizoid/stride/commit/721ce27e8784f2542b41a60c4bbeb0921c228e00))
+* **viz:** the plan, heat calendar and map draw through the Chart module ([24b7509](https://github.com/eschizoid/stride/commit/24b75096fdc2f67c09c263b418800f69efc68ba6))
+* **viz:** the power view and the session trace draw through the Chart module ([6073f52](https://github.com/eschizoid/stride/commit/6073f5240597c51eed30309e879735c1914be00f))
+* **viz:** the trace shows heart rate beside power or pace, and blocks and heart rate are layers you can turn on and off ([8953910](https://github.com/eschizoid/stride/commit/8953910d9bf5c180142cb456b7c5f2a3ecb4da0f))
+* **viz:** the weeks views and the lifts tab draw through the Chart module ([50cfc20](https://github.com/eschizoid/stride/commit/50cfc205e9f035126b3dded1ba690db9461d7ff5))
+
+
+### Bug Fixes
+
+* a configured timezone is recognised on Windows, so today is the local day there ([9679998](https://github.com/eschizoid/stride/commit/967999887072fe9bf6325a29f177659c8460600f))
+* a focus write the database refuses shows in the window and in stride viz ([6e77eb5](https://github.com/eschizoid/stride/commit/6e77eb5f6b283b755c8c46446862aca1c3449828))
+* a threshold block inside an easy run is detected, map names sit clear of roads, and zone bars draw without seams ([7657287](https://github.com/eschizoid/stride/commit/76572877851b3526dc082c9b04c7d52e9ef432e5))
+* interval detection finds blocks and repeats on GPS runs whose distance repeats between steps ([a786ff3](https://github.com/eschizoid/stride/commit/a786ff35422432ac423a93649bb250bcf9ab24dc))
+* stride viz names the focused view, and the view field's description matches the views table ([69b669e](https://github.com/eschizoid/stride/commit/69b669ec6935062c7c754fe6edeca60c266ac474))
+* **viz:** a short pace panel ticks at three round paces that fit its data ([75f6a95](https://github.com/eschizoid/stride/commit/75f6a9589dc29ca79385e5574a5cfe8295da54c7))
+* **viz:** career ticks at round watts, its own colour for every sport, quiet year rules ([467fcdb](https://github.com/eschizoid/stride/commit/467fcdbe0ae3ec853a6e3a543fcf4c96b73d6e12))
+* **viz:** every axis ticks at round values, and an axis with no data draws none ([cf1cb21](https://github.com/eschizoid/stride/commit/cf1cb21340a78574b2785c0ad15cbdf24c22fdf8))
+* **viz:** form, lifts and weeks read correctly for every kind of athlete ([baee59f](https://github.com/eschizoid/stride/commit/baee59f345d148cfb12741c4aa0625fb9cd1f8d8))
+* **viz:** swim, walk and yoga take colours a measured rule keeps apart ([d7ee59a](https://github.com/eschizoid/stride/commit/d7ee59ace647ec668a09d05750c52e775055bf5f))
+* **viz:** the data table and the empty map say what they hold ([7344acc](https://github.com/eschizoid/stride/commit/7344accb883e718ed749f1e177b78163781e0534))
+* **viz:** the lifts tab lists every logged lift, most recent first ([666b2cd](https://github.com/eschizoid/stride/commit/666b2cda90cdd00b30ebc4e82952db83013ba635))
+* **viz:** the lifts tab's tonnage chart names its months, values and marks ([54bcca3](https://github.com/eschizoid/stride/commit/54bcca3331df5111204b6132e510d1d498d0c402))
+* **viz:** the pace trace reads at round paces through GPS jitter, and the power view says when rides lack a power meter ([9ee0a7e](https://github.com/eschizoid/stride/commit/9ee0a7e8a7e653e07dfd305e5487486781673fc8))
+* **viz:** the plan and lifts say what they hold: durations in words, unscored load named, the weather note once ([22b0269](https://github.com/eschizoid/stride/commit/22b026968b8ec58a6fba7a57a0613f26958f6034))
+* **viz:** the trace tab shows a stepped wave, not a heart ([60e653c](https://github.com/eschizoid/stride/commit/60e653ca5fd82d806b6092a9503ba9a6a4a17c38))
+* **viz:** the weeks views and the heat calendar say unscored or rest instead of a measured-looking zero ([09e5a88](https://github.com/eschizoid/stride/commit/09e5a88327e4a2049fabe7f9cc5dac282af0f299))
+
 ## [0.29.0](https://github.com/eschizoid/stride/compare/v0.28.0...v0.29.0) (2026-12-04)
 
 
