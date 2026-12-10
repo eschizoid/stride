@@ -5,6 +5,7 @@ import Marks
 import core.Fmt
 import core.Units
 import core.Weather
+import Chart
 import Chrome
 import Days
 import Db
@@ -21,16 +22,25 @@ Plan :: [].{
 	# with what happened on each, the week as a row of day pips, the load
 	# strip, and the coach corner - the bus made visible.
 
-	# a session type's colour: the intensity it is ridden at, easy for
-	# endurance, moderate for threshold, hard for vo2, and lifting's own
-	# colour for strength
+	# A session type's meaning, which picks its colour through Chart: the
+	# intensity it is ridden at, easy for endurance, moderate for
+	# threshold, hard for vo2max, and lifting's own colour for strength. A
+	# type with none of these (rest, or one the coach named) wears the
+	# faint ink.
+	type_role : Str -> Try(Chart.Role, [NoRole])
+	type_role = |typ|
+		if (typ == "threshold") Ok(Moderate)
+		else if (typ == "vo2max" or typ == "vo2") Ok(Hard)
+		else if (typ == "endurance") Ok(Easy)
+		else if (typ == "strength") Ok(Strength)
+		else Err(NoRole)
+
 	type_color : Str -> Color.Rgba
 	type_color = |typ|
-		if (typ == "threshold") Theme.moderate_c
-		else if (typ == "vo2") Theme.hard_c
-		else if (typ == "endurance") Theme.easy_c
-		else if (typ == "strength") (Theme.strength_c)
-		else Theme.ink_faint
+		match type_role(typ) {
+			Ok(role) => Chart.color(role)
+			Err(_) => Theme.ink_faint
+		}
 
 	# What became of one planned day. A skipped session that names a
 	# substitute is its own kind: the athlete trained, just not as written.
@@ -65,10 +75,10 @@ Plan :: [].{
 
 	pip_color : DayKind -> Color.Rgba
 	pip_color = |k| match k {
-		Done => Theme.gold_c
-		Substituted => Color.with_alpha(Theme.gold_c, Theme.a_running)
-		Skipped => Color.with_alpha(Theme.alarm_c, Theme.a_dim)
-		Rested => Color.with_alpha(Theme.tsb_c, Theme.a_pip)
+		Done => Chart.color(Reward)
+		Substituted => Color.with_alpha(Chart.color(Reward), Theme.a_running)
+		Skipped => Color.with_alpha(Chart.color(Alarm), Theme.a_dim)
+		Rested => Color.with_alpha(Chart.color(Form), Theme.a_pip)
 		Open => Color.with_alpha(Theme.ink_muted, Theme.a_pip)
 		Future => Color.with_alpha(Theme.ink_faint, Theme.a_track)
 		NoSession => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
@@ -371,17 +381,17 @@ Plan :: [].{
 	sky_files : List(Str)
 	sky_files = List.map(skies, sky_file)
 
-	# sun and a partly clouded sun in gold, wet skies in the fitness blue, a
-	# storm in the alarm red, and the grey skies in the inks: overcast muted,
-	# fog faint, snow the brightest
+	# the sky tokens: sun and a partly clouded sun in the gold, wet skies in
+	# the water blue, a storm in the alarm coral, and the grey skies in the
+	# inks: overcast muted, fog faint, snow the brightest
 	sky_tint : Sky -> Color.Rgba
 	sky_tint = |sky|
 		match sky {
-			Sun => Theme.gold_c
-			PartlyCloudy => Theme.gold_c
-			Drizzle => Theme.ctl_c
-			Rain => Theme.ctl_c
-			Storm => Theme.alarm_c
+			Sun => Theme.sun_c
+			PartlyCloudy => Theme.sun_c
+			Drizzle => Theme.wet_c
+			Rain => Theme.wet_c
+			Storm => Theme.storm_c
 			Overcast => Theme.ink_muted
 			Fog => Theme.ink_faint
 			Snow => Theme.ink
@@ -707,7 +717,7 @@ Plan :: [].{
 		quest =
 			if qt > 0 {
 				complete = qd >= qt
-				[fix(Scene.data(if (complete) "week complete" else "${I64.to_str(qd)} of ${I64.to_str(qt)} done", 11.0, if (complete) Theme.gold_c else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
+				[fix(Scene.data(if (complete) "week complete" else "${I64.to_str(qd)} of ${I64.to_str(qt)} done", 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
 			} else {
 				[]
 			}
@@ -751,8 +761,8 @@ Plan :: [].{
 					nl = U64.to_f32(List.len(pl))
 					ink = if (r.p.today) Theme.ink else if (r.p.past) ink_faint else Theme.ink_muted
 					k = kind_of(r.p)
-					rcol = if (k == Done) Theme.tsb_c else ink_faint
-					scol = if (k == Done) Theme.tsb_c else if (k == Rested) Theme.tsb_c else if (k == Open and r.p.today) Theme.ink else ink_faint
+					rcol = if (k == Done) Chart.color(Form) else ink_faint
+					scol = if (k == Done or k == Rested) Chart.color(Form) else if (k == Open and r.p.today) Theme.ink else ink_faint
 					List.join([
 						[
 							fix(Scene.data(r.p.day, 12.0, ink), 44.0, r.top, Left, panel),
@@ -843,7 +853,7 @@ Plan :: [].{
 		tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
 		pips =
 			if qt > 0 {
-				List.join(List.map_with_index(week_kinds(model.plan), |k, i| Marks.round(pip_box(win_w, i), Theme.pip_r, if (complete and k == Done) Marks.fade_in(Theme.gold_c, Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
+				List.join(List.map_with_index(week_kinds(model.plan), |k, i| Marks.round(pip_box(win_w, i), Theme.pip_r, if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
 			} else {
 				[]
 			}
@@ -979,12 +989,20 @@ expect {
 # a code outside the table draws no icon
 expect Plan.sky_of(42) == Err(NoIcon) and Plan.sky_of(100) == Err(NoIcon) and Plan.sky_of(-1) == Err(NoIcon) and Plan.sky_of(4) == Err(NoIcon)
 
-# the tints: sun and partly cloudy gold, drizzle and rain the fitness blue,
-# a storm the alarm red, overcast muted, fog faint, snow the brightest ink
-expect List.map(Plan.skies, Plan.sky_tint) == [Theme.gold_c, Theme.gold_c, Theme.ink_muted, Theme.ink_faint, Theme.ctl_c, Theme.ctl_c, Theme.ink, Theme.alarm_c]
+# the tints: sun and partly cloudy the sun token, drizzle and rain the wet
+# one, which is not fitness azure, a storm the storm token, overcast
+# muted, fog faint, snow the brightest ink
+expect List.map(Plan.skies, Plan.sky_tint) == [Theme.sun_c, Theme.sun_c, Theme.ink_muted, Theme.ink_faint, Theme.wet_c, Theme.wet_c, Theme.ink, Theme.storm_c] and Theme.wet_c != Theme.ctl_c
 
 # each sky is its own Lucide icon, shipped under img/weather/
 expect Plan.sky_files == ["weather/sun.png", "weather/cloud-sun.png", "weather/cloud.png", "weather/cloud-fog.png", "weather/cloud-drizzle.png", "weather/cloud-rain.png", "weather/cloud-snow.png", "weather/cloud-lightning.png"]
 
 # a canonical date orders as its number, and anything else is 0
 expect Plan.date_key("2026-11-12") == 20261112 and Plan.date_key("2026-12-01") > Plan.date_key("2026-11-30") and Plan.date_key("") == 0
+
+# a session type wears its intensity through Chart: endurance easy,
+# threshold moderate, vo2max hard, strength lifting's colour, and any
+# other type the faint ink; a done day's pip is the reward gold and a
+# skipped one the alarm, faded
+expect List.map(["endurance", "threshold", "vo2max", "strength", "rest"], Plan.type_color) == [Theme.easy_c, Theme.moderate_c, Theme.hard_c, Theme.strength_c, Theme.ink_faint]
+expect Plan.pip_color(Done) == Theme.gold_c and Plan.pip_color(Skipped) == Color.with_alpha(Theme.alarm_c, Theme.a_dim) and Plan.pip_color(Rested) == Color.with_alpha(Theme.tsb_c, Theme.a_pip)

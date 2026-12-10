@@ -20,7 +20,12 @@ Chart :: [].{
 	# ── colour: one per meaning ──────────────────────────────────────────
 	# What a series means, which picks its colour. A comparison (a before,
 	# a without, another session) and the load rug are the neutral ink.
-	Role : [Fitness, Fatigue, Form, Reward, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug]
+	# Volume is a step of the one volume ramp, how much was done, the
+	# darkest the least; a step past the ramp is its last. Speed is a step
+	# of playback's speed ramp, the one labelled exception (Theme's
+	# speed_ramp). Count is a heat pass's ink, which only a sum of passes
+	# shows; Focus is the ink of the one item picked out of many.
+	Role : [Fitness, Fatigue, Form, Reward, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug, Volume(U64), Speed(U64), Count, Focus]
 
 	color : Role -> Color.Rgba
 	color = |role|
@@ -38,7 +43,15 @@ Chart :: [].{
 			Hard => Theme.hard_c
 			Compare => Theme.compare_c
 			Rug => Theme.ink_faint
+			Volume(i) => ramp_step(Theme.volume_ramp, i)
+			Speed(i) => ramp_step(Theme.speed_ramp, i)
+			Count => Theme.count_c
+			Focus => Theme.ink
 		}
+
+	# a ramp's step, a step past its end the last
+	ramp_step : List(Color.Rgba), U64 -> Color.Rgba
+	ramp_step = |ramp, i| (List.get(ramp, U64.min(i, List.len(ramp) - 1))) ?? Theme.ink
 
 	# ── scales ───────────────────────────────────────────────────────────
 	Scale : { lo : F32, hi : F32 }

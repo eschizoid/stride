@@ -1,10 +1,12 @@
 import rr.Color
 import rr.Draw
 import core.Load
+import Chart
 import Chrome
 import Days
 import Db
 import Labels
+import Marks
 import Scene
 import Theme
 import Ui
@@ -165,7 +167,7 @@ Heat :: [].{
 	# is one: "less", a swatch for a rest day and one per step of the volume
 	# ramp the grid draws in, then "more".
 	levels : List(Color.Rgba)
-	levels = Theme.volume_ramp
+	levels = List.map_with_index(Theme.volume_ramp, |_c, i| Chart.color(Volume(i)))
 
 	key_x : Ui.Model -> F32
 	key_x = |model| if (List.is_empty(model.heat_events)) 36.0 else 128.0
@@ -190,8 +192,7 @@ Heat :: [].{
 			Theme.card
 		} else {
 			top = List.len(levels) - 1
-			q = I64.to_u64_try((tss * 4 // peak).min(3)) ?? top
-			(List.get(levels, q)) ?? Theme.ctl_c
+			Chart.color(Volume(I64.to_u64_try((tss * 4 // peak).min(3)) ?? top))
 		}
 
 	# A month's name as a tick says it: its three letters, with the year
@@ -260,7 +261,7 @@ Heat :: [].{
 				line = tip_text(c.h, Db.note_for(model.day_notes, c.h.day))
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
 				box = { x: grid_x, y: grid_bottom(lay.sz, lay.cells) + 18.0, w: model.win.w - 132.0, h: 26.0 }
-				Ok({ box, lines: [Scene.fixed(measure, Scene.data(short, 12.0, Color.white), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
+				Ok({ box, lines: [Scene.fixed(measure, Scene.data(short, 12.0, Theme.ink), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
 			}
 			Err(_) => Err(NoHover)
 		}
@@ -334,44 +335,32 @@ Heat :: [].{
 		])
 	}
 
+	# The grid's shapes, all through Marks: each day a rounded square in its
+	# step of the volume ramp, a rest day a socket; an event day ringed in
+	# gold under its cell, the app's colour for earned and marked things,
+	# which the legend names so the meaning is not left to guess; then the
+	# key's swatches, and the event day's swatch when one is on screen.
+	shapes : Ui.Model -> List(Marks.Shape)
+	shapes = |model| {
+		lay = layout(model)
+		side = lay.sz.cell
+		ring = Color.with_alpha(Theme.gold_c, Theme.a_ring)
+		rings = List.join(List.map(List.keep_if(lay.cells, |c| List.contains(model.heat_events, c.h.day)), |c| Marks.round({ x: c.x - 2.0, y: c.y - 2.0, w: side + 4.0, h: side + 4.0 }, Theme.ring_r, ring)))
+		cells = List.join(List.map(lay.cells, |c| Marks.round({ x: c.x, y: c.y, w: side, h: side }, Theme.cell_r, shade(c.h.tss, lay.peak))))
+		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map_with_index(List.prepend(levels, Theme.card), |k, i| Marks.round(key_swatch(key_x(model), model.win.h, i), Theme.cell_r, k)))
+		legend = if (List.is_empty(model.heat_events)) [] else Marks.round(swatch(model.win.h), Theme.cell_r, ring)
+		List.concat(rings, Marks.batched(List.join([cells, keys, legend])))
+	}
+
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		lay = layout(model)
-		List.for_each!(
-			lay.cells,
-			|c| {
-				h = c.h
-				side = lay.sz.cell
-				# the volume ramp's steps; zero stays a socket
-				sty = Draw.filled(shade(h.tss, lay.peak))
-				# event days ringed in GOLD, the app's colour for earned/marked
-				# things (levels, records): it reads as "this day is marked",
-				# and the legend names it so the meaning is not left to guess
-				if List.contains(model.heat_events, h.day) {
-					frame.rounded_rectangle!({ x: c.x - 2.0, y: c.y - 2.0, width: side + 4.0, height: side + 4.0, radius: 4.0, segments: 3, style: Draw.filled(Color.with_alpha(Theme.gold_c, 200)) })
-				}
-				frame.rounded_rectangle!({ x: c.x, y: c.y, width: side, height: side, radius: 3.0, segments: 3, style: sty })
-			},
-		)
-		if !(List.is_empty(lay.cells)) {
-			List.for_each!(
-				List.map_with_index(List.prepend(levels, Theme.card), |c, i| { c, i }),
-				|k| {
-					b = key_swatch(key_x(model), model.win.h, k.i)
-					frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 3.0, segments: 3, style: Draw.filled(k.c) })
-				},
-			)
-		}
-		if !(List.is_empty(model.heat_events)) {
-			s = swatch(model.win.h)
-			frame.rounded_rectangle!({ x: s.x, y: s.y, width: s.w, height: s.h, radius: 3.0, segments: 3, style: Draw.filled(Color.with_alpha(Theme.gold_c, 200)) })
-		}
+		Marks.draw!(frame, shapes(model))
 		measure = Scene.measure_of(model)
 		Scene.draw!(frame, model, scene(model, measure))
 		# hover: the day's story in a card under the grid, over everything
 		match tip(model, measure) {
 			Ok(t) => {
-				frame.rounded_rectangle!({ x: t.box.x, y: t.box.y, width: t.box.w, height: t.box.h, radius: 6.0, segments: 5, style: Draw.filled(Theme.card) })
+				Marks.draw!(frame, Marks.round(t.box, Theme.chip_r, Theme.card))
 				Scene.draw!(frame, model, Labels.place(t.lines, { boxes: [], segs: [] }))
 			}
 			Err(_) => {}

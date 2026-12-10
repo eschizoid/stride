@@ -2816,10 +2816,11 @@ expect List.all(
 )
 
 # The map's overlays sit on chips no place name enters: in both faces, the
-# corner's chip and the heat key's chip lie inside the map and share no
-# area with any place name the view draws, the clock and the key's words
-# lie on their chips, and heat mode always draws its key, beside the corner's chip when
-# the corner holds a note.
+# corner's chip and the key's chip lie inside the map and share no area
+# with any place name the view draws, the clock and the key's words lie
+# on their chips, and heat and playback always draw their keys, "less" to
+# "more" and "slower" to "faster", beside the corner's chip when the
+# corner holds one.
 expect {
 	ok = |measure|
 		List.all(
@@ -2829,7 +2830,9 @@ expect {
 				r = Map.rect(m.win)
 				chips = Map.overlay_chips(m, measure)
 				names = MapNames.owned(Map.names(m, Map.cam(m), measure))
-				words = List.keep_if(Map.scene(m, measure), |p| List.contains(["less", "more"], p.item.text) or Str.ends_with(p.item.text, "into each session"))
+				placed = Map.scene(m, measure)
+				key_words = List.keep_if(placed, |p| List.contains(["less", "more", "slower", "faster"], p.item.text))
+				words = List.concat(key_words, List.keep_if(placed, |p| Str.ends_with(p.item.text, "into each session")))
 				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
 				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
 				held = List.all(words, |w| List.any(chips, |c| Labels.inside(w.box, c)))
@@ -2837,7 +2840,8 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				keyed = m.view != 11 or (List.len(words) == 2 and List.len(chips) == 1 + corner)
+				pair = if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
+				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == U64.min(List.len(pair), 1) + corner
 				inside and clear and held and keyed
 			},
 		)
@@ -2990,11 +2994,41 @@ expect {
 }
 expect {
 	marked = List.map(Gate.marked, |f| f.name)
-	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Heat", "Map", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
 }
 
 # the map's gate, over every map fixture
 expect Gate.failures(|m| Gate.judge(Map.owned(m, Gate.measure), Map.marks(m, Gate.measure)), Gate.map_models) == []
+
+# The map's data lines draw through Chart, each a chart line: a route in
+# its sport's colour, a heat pass in the counting ink, and a playback
+# strip in its band's step of the speed ramp, the one labelled exception,
+# a band past the ramp on its last step.
+expect {
+	m = ((List.first(Gate.map_models)) ?? { name: "", model: Gate.empty_model({ w: 980.0, h: 600.0 }) }).model
+	c = Map.cam(m)
+	role = |s|
+		match s {
+			Line(l) => Ok(l.role)
+			_ => Err(NotLine)
+		}
+	routes = Map.route_series(m, c, Map.route_role)
+	passes = Map.route_series(m, c, |_l| Count)
+	speed = Map.speed_series(m, c)
+	!(List.is_empty(routes)) and List.all(routes, |s| role(s) == Ok(Sport("Ride")))
+		and List.len(passes) == List.len(routes) and List.all(passes, |s| role(s) == Ok(Count)) and Chart.color(Count) == Theme.count_c
+		and !(List.is_empty(speed)) and List.all(speed, |s| role(s) == Ok(Speed(2)) or role(s) == Ok(Speed(3)))
+		and List.map([0, 1, 2, 3, 4, 9], |i| Chart.color(Speed(i))) == List.append(Theme.speed_ramp, Theme.ember_c)
+		and Chart.color(Sport("Ride")) == Theme.sport_color("Ride")
+}
+
+# a playback marker's polygon departs from its circle by under half a
+# pixel at the largest UI scale the window takes, for the halo and for
+# both heads
+expect {
+	k = (DisplayScale.layout(DisplayScale.adjust(DisplayScale.default_percent + 1000, Larger), { w: 99999.0, h: 99999.0 })).scale
+	(Map.strays(1.0, 2, 4.0) - 4.9348).abs() < 0.001 and k >= 2.0 and List.all([Theme.head_halo_r, Theme.head_r, Theme.head_done_r], |r| Map.strays(r, Marks.disc_sides(r), k) < 0.5)
+}
 
 # the weeks tab's gates: zones and load for every athlete at every size,
 # with no week picked, on a picked week, with no history, and at the load
@@ -3776,6 +3810,29 @@ expect {
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
 		and Chart.findings("V", "# Marks.area( in a comment\nx = Marks.card(b)") == []
 }
+
+# The plan, the year's heat calendar and the map draw through Chart too,
+# so the guard above holds each of them; the heat calendar's steps are
+# the volume ramp's, read through Chart.
+expect {
+	charted = List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
+	List.all(["Heat", "Map", "Plan"], |n| List.contains(charted, n))
+		and Heat.levels == Theme.volume_ramp
+		and List.map([0, 1, 2, 3, 7], |i| Chart.color(Volume(i))) == List.append(Theme.volume_ramp, (List.last(Theme.volume_ramp)) ?? Theme.ink)
+}
+
+# On every year with history, an event day on screen draws one gold ring
+# under its cell, and the legend's swatch joins the grid's shapes; a year
+# with no event day draws neither.
+expect List.all(
+	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat)) and !(List.is_empty(e.model.heat_events))),
+	|e| {
+		lay = Heat.layout(e.model)
+		on = List.count_if(lay.cells, |c| List.contains(e.model.heat_events, c.h.day))
+		plain = { ..e.model, heat_events: [] }
+		on > 0 and List.len(Heat.shapes(e.model)) == List.len(Heat.shapes(plain)) + on + 1
+	},
+)
 
 # On every board that plots, in both faces: the value axis states each
 # number once, bottom up, every tick inside the plot; the board's values

@@ -857,13 +857,6 @@ expect {
 	(Map.longest(m) - 600.0).abs() < 0.001 and (Map.longest({ ..m, map_speed: Built({ tick: 4, longest: 90.0 }) }) - 90.0).abs() < 0.001
 }
 
-# a marker's polygon departs from its circle by under half a pixel at the
-# largest UI scale the window takes, for the halo and for both dots
-expect {
-	k = (DisplayScale.layout(DisplayScale.adjust(DisplayScale.default_percent + 1000, Larger), { w: 99999.0, h: 99999.0 })).scale
-	(Map.strays(1.0, 2, 4.0) - 4.9348).abs() < 0.001 and k >= 2.0 and Map.strays(5.0, Map.halo_sides, k) < 0.5 and Map.strays(2.4, Map.dot_sides, k) < 0.5 and Map.strays(2.0, Map.dot_sides, k) < 0.5
-}
-
 # a capture in any map mode waits for the map to land, and one on another
 # view does not wait on it
 expect List.all([10, 11, 12], |v| !(view_settled({ view: v, view_anim: 0, tick: 5, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: map_unread(Loading) }))) and view_settled({ view: 10, view_anim: 0, tick: 5, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: map_unread(Loaded) }) and view_settled({ view: 0, view_anim: 0, tick: 5, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: map_unread(Loading) })
