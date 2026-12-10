@@ -342,6 +342,15 @@ Theme :: [].{
 	seg_r = 2
 	line_w : F32
 	line_w = 2
+	# a second signal drawn beside a chart's primary on an axis of its own
+	# (the trace's heart rate beside power or pace): thinner, so the
+	# primary leads
+	beside_w : F32
+	beside_w = 1.25
+	# the short mark joining a side axis's tick label to its line, in the
+	# line's colour
+	side_tick_w : F32
+	side_tick_w = 4
 	hair_w : F32
 	hair_w = 1
 	ref_w : F32

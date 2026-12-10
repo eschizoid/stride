@@ -7,17 +7,18 @@ import Theme
 
 Segmented :: [].{
 	# ── the segmented control: every row where the athlete picks one option
-	# of a group ─────────────────────────────────────────────────────────
+	# of a group, or turns each of a group on and off ─────────────────────
 	# One joined pill per group on the chip row: a thin outline around the
-	# card ground, one segment per option, the chosen one filled in the
-	# lit fill the nav's active pill wears, and a thin divider between two
-	# unchosen neighbours that is gone beside the chosen one. A segment is
-	# as wide as a chip for the same label (Theme.chip_w_for) and the
-	# segments abut, seg_inset inside the outline. Each segment's hit box
-	# runs the row's full height, the first and last out to the outline, so
-	# a click anywhere on the control lands on exactly one option. The
-	# shapes, the labels and the hit test all read one Control, so what is
-	# drawn is what is clicked.
+	# card ground, one segment per option, each option that is on filled in
+	# the lit fill the nav's active pill wears, and a thin divider between
+	# two unfilled neighbours that is gone beside a filled one. A single
+	# choice (from, ending) fills one option; a group of toggles (toggles)
+	# fills any number. A segment is as wide as a chip for the same label
+	# (Theme.chip_w_for) and the segments abut, seg_inset inside the
+	# outline. Each segment's hit box runs the row's full height, the first
+	# and last out to the outline, so a click anywhere on the control lands
+	# on exactly one option. The shapes, the labels and the hit test all
+	# read one Control, so what is drawn is what is clicked.
 	Seg : { label : Str, box : Labels.Rect, hit : Labels.Rect, on : Bool }
 
 	Control : { box : Labels.Rect, segs : List(Seg) }
@@ -51,6 +52,18 @@ Segmented :: [].{
 			},
 		)
 		{ box: { x: x0, y: top, w: span(labels), h: height }, segs: st.out }
+	}
+
+	# A control whose options each turn on and off on their own, as the
+	# trace's layers do: the option at each index `ons` holds true is
+	# filled, any number of them at once, and an index past `ons` is off.
+	# The geometry, the fill, the labels and the divider rule are the
+	# single choice's, so a divider stands only between two unfilled
+	# neighbours.
+	toggles : F32, List(Str), List(Bool) -> Control
+	toggles = |x0, labels, ons| {
+		c = from(x0, labels, List.len(labels))
+		{ ..c, segs: List.map_with_index(c.segs, |s, i| { ..s, on: (List.get(ons, i)) ?? Bool.False }) }
 	}
 
 	# the same control ending on x1
@@ -231,3 +244,32 @@ expect {
 # passes one named in a comment or in Segmented itself
 expect Segmented.findings("V", "w = Theme.chip_w_for(l)") == ["V draws a choice row outside Segmented: Theme.chip_w_for("]
 expect Segmented.findings("V", "# Theme.a_toggle_on in a comment\nx = 1") == [] and Segmented.findings("Segmented", "c = Theme.a_toggle_on") == []
+# A control of toggles fills every option that is on, so both, either or
+# neither may be filled; its segments stand where a single choice's would.
+# A divider stands only between two unfilled neighbours: none beside a
+# filled one, and one between two that are both off.
+expect {
+	both = Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.True, Bool.True])
+	first = Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.True, Bool.False])
+	second = Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.False, Bool.True])
+	neither = Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.False, Bool.False])
+	short = Segmented.toggles(0.0, ["a", "b", "c"], [Bool.True])
+	List.map(both.segs, |s| s.on) == [Bool.True, Bool.True]
+		and List.map(first.segs, |s| s.on) == [Bool.True, Bool.False]
+		and List.map(second.segs, |s| s.on) == [Bool.False, Bool.True]
+		and List.map(neither.segs, |s| s.on) == [Bool.False, Bool.False]
+		and List.map(both.segs, |s| s.box) == List.map((Segmented.from(0.0, ["blocks", "heart rate"], 0)).segs, |s| s.box)
+		and List.is_empty(Segmented.dividers(both)) and List.is_empty(Segmented.dividers(first)) and List.is_empty(Segmented.dividers(second))
+		and List.len(Segmented.dividers(neither)) == 1
+		and List.map(short.segs, |s| s.on) == [Bool.True, Bool.False, Bool.False] and List.len(Segmented.dividers(short)) == 1
+}
+# both filled draw the outline, the ground and two fills with no divider;
+# neither draws the outline, the ground and the one divider; each label is
+# the ink when its option is on
+expect {
+	both = Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.True, Bool.True])
+	neither = Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.False, Bool.False])
+	m = |t, size, _f| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
+	List.len(Segmented.shapes(both, -10.0, -10.0)) == 4 and List.len(Segmented.shapes(neither, -10.0, -10.0)) == 3
+		and List.map(Segmented.texts(Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.False, Bool.True]), m, []), |t| t.item.color) == [Theme.ink_muted, Theme.ink]
+}

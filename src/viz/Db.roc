@@ -482,7 +482,7 @@ Db :: [].{
 	# -1 in an id field and "" in a day field mean "not set" (SQL NULL). An id
 	# names one session exactly; a day names whichever session on that day
 	# sorts first, and when both are given the id is the one that counts.
-	Directive : { id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64 }
+	Directive : { id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }
 
 	# the newest fresh unconsumed directive. Rows past the freshness window are
 	# consumed as read (marked stale), and rows older than the winner are
@@ -566,6 +566,10 @@ Db :: [].{
 							Ok(x) => x
 							Err(_) => -1
 						}
+						ly = match r.str("ly") {
+							Ok(x) => x
+							Err(_) => ""
+						}
 						if (id < 0) None
 						else {
 							# older unconsumed rows are closed as superseded; the
@@ -573,7 +577,7 @@ Db :: [].{
 							# it reports back - a crash between read and apply
 							# leaves it retryable instead of silently lost
 							_ = db.execute!(Bus.supersede_sql, [{ name: ":id", value: Integer(id) }])
-							Some({ id, view: v, range: rg, cursor_day: cd, trace_day: td, ghost_day: gd, trace_id: ti, ghost_id: gi, capture: cp, family: fm, short: sh })
+							Some({ id, view: v, range: rg, cursor_day: cd, trace_day: td, ghost_day: gd, trace_id: ti, ghost_id: gi, capture: cp, family: fm, short: sh, layers: ly })
 						}
 					}
 				}
@@ -591,11 +595,11 @@ Db :: [].{
 	}
 
 	# the window's answer: what the human is looking at, one row, upserted
-	Focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64 }
+	Focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64, layers : Str }
 
 	# every placeholder the upsert names, bound from the row
 	focus_bindings : Focus -> List({ name : Str, value : Sqlite.Value })
-	focus_bindings = |f| [{ name: ":v", value: Integer(f.view) }, { name: ":rg", value: Integer(f.range) }, { name: ":cd", value: String(f.cursor_day) }, { name: ":td", value: String(f.trace_day) }, { name: ":gd", value: String(f.ghost_day) }, { name: ":ti", value: Integer(f.trace_id) }, { name: ":gi", value: Integer(f.ghost_id) }, { name: ":dd", value: String(f.detail_day) }, { name: ":sp", value: String(f.sport) }, { name: ":fm", value: String(f.family) }, { name: ":cf", value: String(f.curve_family) }, { name: ":cs", value: Integer(f.curve_short) }, { name: ":mi", value: Integer(f.map_id) }, { name: ":wx", value: String(f.weather) }, { name: ":ss", value: String(f.sync_state) }, { name: ":sn", value: Integer(f.sync_new) }]
+	focus_bindings = |f| [{ name: ":v", value: Integer(f.view) }, { name: ":rg", value: Integer(f.range) }, { name: ":cd", value: String(f.cursor_day) }, { name: ":td", value: String(f.trace_day) }, { name: ":gd", value: String(f.ghost_day) }, { name: ":ti", value: Integer(f.trace_id) }, { name: ":gi", value: Integer(f.ghost_id) }, { name: ":dd", value: String(f.detail_day) }, { name: ":sp", value: String(f.sport) }, { name: ":fm", value: String(f.family) }, { name: ":cf", value: String(f.curve_family) }, { name: ":cs", value: Integer(f.curve_short) }, { name: ":mi", value: Integer(f.map_id) }, { name: ":wx", value: String(f.weather) }, { name: ":ss", value: String(f.sync_state) }, { name: ":sn", value: Integer(f.sync_new) }, { name: ":ly", value: String(f.layers) }]
 
 	# a failed write in words: SQLite's own message for a refusal it names
 	# (a lock reads "database is locked"), printable ASCII, and fixed words
@@ -1941,6 +1945,56 @@ Db :: [].{
 		pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
 	}
 
+	# The heart rate drawn beside a trace's power or pace, on that trace's
+	# own time base, so a beat stands under the effort that raised it.
+	# Beside power the stream's samples are kept by index, every kth as
+	# the watts are (load_trace!). Beside pace they are held to 1 Hz by
+	# their own seconds and averaged in the runs pace_line cuts the pace
+	# into (hr_line). A trace that is heart rate already, or a stream that
+	# carries none, has no second line.
+	load_trace_hr! : Sqlite.Database, I64, Str => List(F32)
+	load_trace_hr! = |db, aid, chan|
+		if chan == hr_chan {
+			[]
+		} else if chan == pace_chan {
+			times = load_stream_arr!(db, aid, "$.time.data")
+			beats = load_stream_arr!(db, aid, hr_chan)
+			hr_line(List.map2(times, beats, |tt, b| { t: (tt).round_to_i64_try().ok_or(0), v: b }), 800)
+		} else {
+			load_trace!(db, aid, hr_chan)
+		}
+
+	# heart rate as a pace trace's time base draws it: one entry per second
+	# from the first, a beat held across a gap the 1 Hz discipline fills
+	# and a pause left out, then cut into at most `cap` runs as pace_line
+	# cuts the pace, each the mean of its beats
+	hr_line : List({ t : I64, v : F64 }), U64 -> List(F32)
+	hr_line = |pairs, cap| bucket_moving(pace_seconds(Series.resample_1s_pairs(pairs, Hold)), cap)
+
+	# beats every two seconds hold through the second between them, so a
+	# five-minute stream keeps its level at every point of a line cut to
+	# a hundred, and a pause longer than the fill bound is a gap of zeros
+	expect {
+		pairs = List.map(seconds(0, 150), |k| { t: k * 2, v: if (k < 75) 120.0 else 160.0 })
+		line = hr_line(pairs, 100)
+		List.len(line) == 100 and List.all(List.take_first(line, 40), |v| (v - 120.0).abs() < 0.01) and List.all(List.drop_first(line, 60), |v| (v - 160.0).abs() < 0.01)
+			and List.any(hr_line([{ t: 0, v: 130.0 }, { t: 1, v: 130.0 }, { t: 200, v: 130.0 }, { t: 201, v: 130.0 }], 1000), |v| v == 0.0)
+	}
+
+	# the trace layers config keeps (core Bus.layers_key), the defaults when
+	# none is stored or the stored text reads as nothing
+	load_layers! : Sqlite.Database => Bus.Layers
+	load_layers! = |db| Bus.layers_stored(config_value!(db, Bus.layers_key))
+
+	# keeps the layers for the next launch, in Bus's one spelling; whether
+	# the write landed
+	store_layers! : Sqlite.Database, Bus.Layers => Bool
+	store_layers! = |db, l|
+		match db.execute!("INSERT OR REPLACE INTO config (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(Bus.layers_key) }, { name: ":v", value: String(Bus.layers_text(l)) }]) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+
 	# The pace line a trace draws, for the drawing alone: the splits and
 	# every computed number read the stream itself. A speed read from a
 	# distance that advances in steps is only as fine as its steps. A watch's
@@ -2941,11 +2995,11 @@ expect Db.plain_int("") == Err(NotAnInt)
 # are no more bindings than placeholders, and every column the INSERT
 # names is carried into the row on conflict
 expect {
-	blank = { view: 0, range: 0, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 }
+	blank = { view: 0, range: 0, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "" }
 	sql = Bus.focus_upsert_sql
 	names = List.map(Db.focus_bindings(blank), |b| b.name)
 	colons = List.count_if(Str.to_utf8(sql), |c| c == ':')
-	cols = ["view", "range", "cursor_day", "trace_day", "ghost_day", "trace_id", "ghost_id", "detail_day", "sport", "family", "curve_family", "curve_short", "map_id", "weather", "sync_state", "sync_new"]
+	cols = ["view", "range", "cursor_day", "trace_day", "ghost_day", "trace_id", "ghost_id", "detail_day", "sport", "family", "curve_family", "curve_short", "map_id", "weather", "sync_state", "sync_new", "layers"]
 	bound = List.all(names, |nm| Str.contains(sql, Str.concat(nm, ",")) or Str.contains(sql, Str.concat(nm, ")")))
 	inserted = List.all(cols, |c| Str.contains(sql, " ${c},") or Str.contains(sql, " ${c})"))
 	carried = List.all(cols, |c| Str.contains(sql, "${c} = excluded.${c}"))

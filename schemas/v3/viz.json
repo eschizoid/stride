@@ -55,7 +55,8 @@
         "view_name",
         "write_error_known",
         "write_error",
-        "write_error_at"
+        "write_error_at",
+        "layers"
       ],
       "additionalKeys": false,
       "properties": {
@@ -169,6 +170,10 @@
         "write_error_at": {
           "type": "string",
           "description": "when the window recorded the failure, as the focus row's updated_at is written (UTC, YYYY-MM-DD HH:MM:SS); empty unless write_error_known"
+        },
+        "layers": {
+          "type": "string",
+          "description": "the trace layers the athlete has on, kept across launches: blocks and heart_rate joined by a comma in that order, or none; a layer the shown session has no data for is not drawn; empty when the window has not reported them"
         }
       }
     },

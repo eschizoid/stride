@@ -17,7 +17,8 @@
     "capture",
     "error",
     "family",
-    "short"
+    "short",
+    "layers"
   ],
   "additionalKeys": false,
   "properties": {
@@ -70,6 +71,10 @@
     "short": {
       "type": "integer",
       "description": "what the directive asked of the power view's short rungs, -1 when it asked nothing; the power view has none, so any value is refused by name"
+    },
+    "layers": {
+      "type": "string",
+      "description": "the trace layers the directive asked for: blocks and heart_rate joined by a comma, or none; empty when it asked for no change; a value outside that vocabulary is refused by name"
     }
   }
 }

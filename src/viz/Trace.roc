@@ -1,4 +1,5 @@
 import rr.Draw
+import core.Bus
 import core.Fmt
 import core.Series
 import core.Sports
@@ -9,6 +10,7 @@ import Db
 import Labels
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 import Wrap
@@ -246,19 +248,36 @@ Trace :: [].{
 
 	# ── session trace view (TAB) ────────────────────────────────────────────
 	# One session's measured trace, with the detector's blocks shaded BEHIND it
-	# where it found any, so the two can be compared by eye — which is the
-	# whole point: a table of segments cannot show you that a "work" block
-	# started thirty seconds before the effort did. The plotted channel varies
-	# per session; model.trace_unit names what the samples count. The shapes
-	# draw from geom and every string from scene, so the drawing, the label
-	# placer and the gate read one layout.
+	# where it found any and the blocks layer is on, so the two can be
+	# compared by eye — which is the whole point: a table of segments cannot
+	# show you that a "work" block started thirty seconds before the effort
+	# did. The plotted channel varies per session; model.trace_unit names what
+	# the samples count. The shapes draw from geom and every string from
+	# scene, so the drawing, the label placer and the gate read one layout.
 	#
 	# The trace's own keys are fixed text and never drop, so the line must
 	# fit the minimum window in the widest face it can be drawn in, the
 	# platform's built-in one; the label gate judges it in both faces at
-	# every window size.
+	# every window size, and an expect holds its widest form, both layer
+	# keys in it, inside the panel there. A layer's key is named only while
+	# its segment shows, so the footer offers no key the control does not.
+	hint_for : List(Layer) -> Str
+	hint_for = |ls| {
+		layer_keys = Str.join_with(List.map(ls, |l| "   ${layer_key(l)}  ${layer_label(l)}"), "")
+		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  plan"
+	}
+
+	# the footer with every layer's key, the widest it is drawn
 	hint_text : Str
-	hint_text = "[ / ]  older/newer session   X  sport filter   shift+[ / ]  compare older/newer   C  clear compare   wheel zoom  drag pan  0 reset   TAB  plan"
+	hint_text = hint_for([Blocks, HeartRate])
+
+	# the key that turns a layer over
+	layer_key : Layer -> Str
+	layer_key = |l|
+		match l {
+			Blocks => "B"
+			HeartRate => "H"
+		}
 
 	# the keys every view shares, after the trace's own on the footer row
 	keys_text : Str
@@ -352,16 +371,176 @@ Trace :: [].{
 	# detector found any blocks in it vary from one session to the next. A
 	# lifting session has no power or pace for the detector to read, so its
 	# heading names the channel only and the sets panel speaks for it. With
-	# no session in the picker there is no channel to name.
+	# no session in the picker there is no channel to name. The count holds
+	# while the blocks layer is off: the blocks were found either way.
 	heading : Ui.Model -> Str
 	heading = |model| {
 		nsegs = List.len(List.keep_if(model.segs, |sg| sg.kind == "work"))
-		what = if (model.trace_unit == "bpm") ("heart rate") else if (pace_axis(model.trace_unit)) ("pace") else "power"
 		blocks =
 			if (List.is_empty(model.trace) or lifting_shown(model)) ("")
 			else if (nsegs == 0) (" - no intervals detected")
-			else if (nsegs == 1) (" - 1 detected block shaded behind it") else " - ${U64.to_str(nsegs)} detected blocks shaded behind it"
-		if (List.is_empty(model.trace_ids)) "session trace" else "${what} trace${blocks}"
+			else if (nsegs == 1) (" - 1 detected block") else " - ${U64.to_str(nsegs)} detected blocks"
+		if (List.is_empty(model.trace_ids)) "session trace" else "${primary_word(model.trace_unit)} trace${blocks}"
+	}
+
+	# the primary signal in a word, by the unit its axis counts
+	primary_word : Str -> Str
+	primary_word = |unit| if (unit == "bpm") ("heart rate") else if (pace_axis(unit)) ("pace") else "power"
+
+	heading_size : F32
+	heading_size = 15.0
+
+	# where the heading ends on its row
+	heading_end : Ui.Model, Scene.Measure -> F32
+	heading_end = |model, measure| Theme.edge_l + measure(heading(model), heading_size, Data)
+
+	# ── the layers ───────────────────────────────────────────────────────
+	# The trace always draws its primary signal, and two layers the athlete
+	# turns on and off (core Bus.Layers): the detected blocks shaded behind
+	# it, and heart rate on an axis of its own at the right. Each layer's
+	# toggle is a segment of one control after the heading, and shows only
+	# while the session holds that layer's data: blocks where the detector
+	# found any, heart rate where the stream carries it and the primary is
+	# not heart rate already. A layer draws when its toggle shows and the
+	# athlete has it on, so with the ghost the plot carries at most three
+	# lines: the primary, the ghost's primary and this session's heart rate.
+	Layer : [Blocks, HeartRate]
+
+	has_blocks : Ui.Model -> Bool
+	has_blocks = |model| !(List.is_empty(model.trace)) and !(List.is_empty(model.segs)) and !(lifting_shown(model))
+
+	has_hr : Ui.Model -> Bool
+	has_hr = |model| !(List.is_empty(model.trace)) and model.trace_unit != "bpm" and List.any(model.trace_hr, |v| v > 0.0)
+
+	# the layers the session can show, in the control's order
+	offered : Ui.Model -> List(Layer)
+	offered = |model| List.concat(if (has_blocks(model)) [Blocks] else [], if (has_hr(model)) [HeartRate] else [])
+
+	layer_label : Layer -> Str
+	layer_label = |l|
+		match l {
+			Blocks => "blocks"
+			HeartRate => "heart rate"
+		}
+
+	layer_on : Bus.Layers, Layer -> Bool
+	layer_on = |ls, l|
+		match l {
+			Blocks => ls.blocks
+			HeartRate => ls.hr
+		}
+
+	# the layers with one of them turned over, as its key or its segment does
+	flip : Bus.Layers, Layer -> Bus.Layers
+	flip = |ls, l|
+		match l {
+			Blocks => { ..ls, blocks: !(ls.blocks) }
+			HeartRate => { ..ls, hr: !(ls.hr) }
+		}
+
+	blocks_drawn : Ui.Model -> Bool
+	blocks_drawn = |model| has_blocks(model) and model.layers.blocks
+
+	hr_drawn : Ui.Model -> Bool
+	hr_drawn = |model| has_hr(model) and model.layers.hr
+
+	# the layers after this frame's presses: a key turns its layer over only
+	# while that layer's toggle shows, so a key never changes a layer the
+	# athlete cannot see
+	pressed : Ui.Model, { b : Bool, h : Bool } -> Bus.Layers
+	pressed = |model, down| {
+		once = |ls, l, hit| if (hit and List.contains(offered(model), l)) flip(ls, l) else ls
+		once(once(model.layers, Blocks, down.b), HeartRate, down.h)
+	}
+
+	# the toggles after the heading, group_gap clear of it
+	control : Ui.Model, Scene.Measure -> Segmented.Control
+	control = |model, measure| {
+		ls = offered(model)
+		Segmented.toggles(heading_end(model, measure) + Theme.group_gap, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.layers, l)))
+	}
+
+	# the layer whose segment is under (x, y)
+	layer_at : Ui.Model, Scene.Measure, F32, F32 -> Try(Layer, [Miss])
+	layer_at = |model, measure, x, y|
+		match Segmented.hit(control(model, measure), x, y) {
+			Ok(i) => (List.get(offered(model), i)).map_err(|_| Miss)
+			Err(_) => Err(Miss)
+		}
+
+	# where the heading's row ends on the left: the control, or the heading
+	# when the session offers no layer
+	head_row_end : Ui.Model, Scene.Measure -> F32
+	head_row_end = |model, measure| {
+		c = control(model, measure)
+		if (List.is_empty(c.segs)) heading_end(model, measure) else Segmented.end(c)
+	}
+
+	# ── the key ──────────────────────────────────────────────────────────
+	# While heart rate is drawn a key under the heading names both lines,
+	# each by a sample of its stroke, its unit and the side its axis reads
+	# on: "power (W, left)", "heart rate (bpm, right)".
+	Key : { x : F32, text : Str, role : Chart.Role, beside : Bool }
+
+	key_top : F32
+	key_top = 90.0
+
+	key_size : F32
+	key_size = 12.0
+
+	# from a key's sample to its words, and from one key's words to the
+	# next key's sample
+	key_text_dx : F32
+	key_text_dx = Theme.key_line_w + 6.0
+
+	key_gap : F32
+	key_gap = 20.0
+
+	keys : Ui.Model, Scene.Measure -> List(Key)
+	keys = |model, measure|
+		if hr_drawn(model) {
+			first = "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
+			x2 = Theme.edge_l + key_text_dx + measure(first, key_size, Data) + key_gap
+			[
+				{ x: Theme.edge_l, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
+				{ x: x2, text: "heart rate (bpm, right)", role: HeartRate, beside: Bool.True },
+			]
+		} else {
+			[]
+		}
+
+	# where the key's words end, or the panel's left edge with no key
+	keys_end : Ui.Model, Scene.Measure -> F32
+	keys_end = |model, measure|
+		match List.last(keys(model, measure)) {
+			Ok(k) => k.x + key_text_dx + measure(k.text, key_size, Data)
+			Err(_) => Theme.edge_l
+		}
+
+	# a key's sample, centred on its words' row
+	key_box : Key -> Labels.Rect
+	key_box = |k| { x: k.x, y: key_top + (key_size - Theme.key_line_h) / 2.0, w: Theme.key_line_w, h: Theme.key_line_h }
+
+	# the session on screen's sport, "" with none
+	sel_sport : Ui.Model -> Str
+	sel_sport = |model|
+		match List.get(model.trace_ids, model.trace_sel) {
+			Ok(te) => te.sport
+			Err(_) => ""
+		}
+
+	# ── the heart-rate axis ──────────────────────────────────────────────
+	# Heart rate drawn beside power or pace reads on its own scale, from
+	# zero to a tenth over its peak as a heart-rate trace's does, with that
+	# trace's round ticks, labelled at the plot's right; its rules are the
+	# primary axis's alone.
+	hr_scale : List(F32) -> Chart.Scale
+	hr_scale = |hr| { lo: 0.0, hi: List.fold(hr, 1.0, |a, v| F32.max(a, v)) * 1.1 }
+
+	hr_ticks : Ui.Model, Geom -> List(Chart.Tick)
+	hr_ticks = |model, g| {
+		s = hr_scale(model.trace_hr)
+		Chart.worded(s, box(g), y_grid(s.hi), "bpm")
 	}
 
 	# The y grid of a watts or heart-rate axis: a value at each step under
@@ -450,34 +629,44 @@ Trace :: [].{
 		ink_faint = Theme.ink_faint
 		right = text_right(model)
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
-		head = [fix(Scene.data(heading(model), 15.0, ink_muted), 36.0, 70.0, Left)]
+		# the heading, the layer toggles after it, and under it the key while
+		# heart rate is drawn
+		head = List.join([
+			[fix(Scene.data(heading(model), heading_size, ink_muted), Theme.edge_l, 70.0, Left)],
+			Segmented.texts(control(model, measure), measure, []),
+			List.map(keys(model, measure), |k| fix(Scene.data(k.text, key_size, ink_muted), k.x + key_text_dx, key_top, Left)),
+		])
 		# Which session, said the way a human remembers one: its NAME first,
 		# then the date, sport and picker position, then the filter X is
 		# holding - a mode key with no visible mode reads as a dead key. The
-		# name shares its row with the heading and is cut to the room right
-		# of it, and the picker row to the panel's width. The comparison row
-		# runs over the plot's top edge, so it is cut to the room right of the
-		# value ticks, whose top one can stand on that edge.
+		# name shares its row with the heading and its toggles and is cut to
+		# the room right of them, and the picker row shares the key's row and
+		# is cut to the room right of the key. The comparison row runs over
+		# the plot's top edge, so it is cut to the room right of the value
+		# ticks, whose top one can stand on that edge; while heart rate is
+		# drawn it says the ghost is the primary signal alone.
 		picker =
 			if List.is_empty(model.trace_ids) {
 				[]
 			} else {
 				sel = (List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: model.trace_day, name: "", sport: "", chan: "" }
 				filt = if (model.trace_sport == "") ("all sports") else "${model.trace_sport} only"
-				name_room = right - (36.0 + measure(heading(model), 15.0, Data) + column_gap)
+				name_room = right - (head_row_end(model, measure) + column_gap)
 				row = |text, size, ink, y, room| fix(Scene.data(fit_text(measure, text, size, room), size, ink), right, y, Right)
 				plot_left = if (List.is_empty(model.trace)) 36.0 else (geom(model, measure)).left
+				picker_room = if (List.is_empty(keys(model, measure))) (right - Theme.edge_l) else right - (keys_end(model, measure) + column_gap)
 				ghost =
 					if model.ghost_day != "" {
 						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
-						[row("compare (grey): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, 110.0, right - plot_left)]
+						what = if (hr_drawn(model)) ", ${primary_word(model.trace_unit)} only" else ""
+						[row("compare (grey${what}): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, 110.0, right - plot_left)]
 					} else {
 						[]
 					}
 				List.concat(
 					[
 						fix(Scene.data(fit_text(measure, sel.name, 13.0, name_room), 13.0, Theme.ink), right, 70.0, Right),
-						row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, right - 36.0),
+						row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, picker_room),
 					],
 					ghost,
 				)
@@ -547,6 +736,7 @@ Trace :: [].{
 					}
 				List.join([
 					Chart.tick_texts(measure, y_ticks(model, g), box(g), 0, panel),
+					if (hr_drawn(model)) Chart.side_texts(measure, hr_ticks(model, g), box(g), 0, panel) else [],
 					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), panel),
 					zoom,
 				])
@@ -561,8 +751,8 @@ Trace :: [].{
 				[fix(Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0, win_h - 30.0, Left)]
 			} else {
 				[
-					fix(Scene.prepared(model.trace_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left),
-					Scene.free(measure, Scene.prose(keys_text, 13.0, ink_faint), [{ x: 36.0 + measure("${hint_text}      ", 13.0, Prose), y: win_h - 30.0, align: Left }], 1, panel),
+					fix(Scene.prose(hint_for(offered(model)), 13.0, ink_faint), 36.0, win_h - 30.0, Left),
+					Scene.free(measure, Scene.prose(keys_text, 13.0, ink_faint), [{ x: 36.0 + measure("${hint_for(offered(model))}      ", 13.0, Prose), y: win_h - 30.0, align: Left }], 1, panel),
 				]
 			}
 		List.join([head, picker, splits, sets, plot, hint])
@@ -572,22 +762,34 @@ Trace :: [].{
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| { boxes: Chrome.boxes(model, measure), segs: [] }
 
-	# the shapes no text may cover but its own: the pills
-	marks : Ui.Model -> List(Labels.Mark)
-	marks = |model| Chrome.marks(model)
+	# the shapes no text may cover but its own: the pills, the layer
+	# toggles and the key's samples
+	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	marks = |model, measure|
+		List.join([
+			Chrome.marks(model),
+			Segmented.marks(control(model, measure)),
+			List.map(keys(model, measure), |k| { key: "the ${k.text} key", box: key_box(k) }),
+		])
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
 		Marks.draw!(frame, shapes(model, measure))
+		Marks.draw!(frame, Segmented.shapes(control(model, measure), model.mouse_x, model.mouse_y))
 		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
 
-	# the chart under the text: the session's blocks, the grid, the ghost
-	# and the live trace, each line clipped to the plot
+	# the chart under the text: the session's blocks while that layer is
+	# on, the grid, the ghost, the live trace, and heart rate over them
+	# with its axis's ticks while that layer is on, each line clipped to
+	# the plot; then the key's samples
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure|
+	shapes = |model, measure| Chart.shapes(series(model, measure))
+
+	series : Ui.Model, Scene.Measure -> List(Chart.Series)
+	series = |model, measure|
 		if List.is_empty(model.trace) {
 			[]
 		} else {
@@ -626,10 +828,41 @@ Trace :: [].{
 				} else {
 					[]
 				}
-			sport = ((List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: "", name: "", sport: "", chan: "" }).sport
-			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sport), how: Straight }))
-			Chart.shapes(List.join([[Blocks({ spans: spans })], grid, ghost, live]))
+			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sel_sport(model)), how: Straight }))
+			hr = if (hr_drawn(model)) hr_series(model, g) else []
+			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
+			key = List.map(keys(model, measure), |k| Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
+			List.join([blocks, grid, ghost, live, hr, key])
 		}
+
+	# This session's heart rate over its primary, on the heart-rate scale
+	# and the trace's own camera, broken where the stream holds no beat,
+	# and the marks joining its axis's labels to it at the plot's right.
+	hr_series : Ui.Model, Geom -> List(Chart.Series)
+	hr_series = |model, g| {
+		s = hr_scale(model.trace_hr)
+		b = box(g)
+		nlast = List.len(model.trace_hr) - 1
+		hx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
+		runs = hr_runs(model.trace_hr, |i, v| { x: hx(i), y: Chart.y_at(s, b, v) })
+		List.append(
+			List.map(runs, |pts| Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: HeartRate })),
+			SideTicks({ x: g.left + g.pw, ys: List.map(hr_ticks(model, g), |t| t.y), role: HeartRate }),
+		)
+	}
+
+	# the runs of consecutive beats above zero, each as its points; a zero
+	# is a stretch the strap did not read, and a run of one point draws no
+	# line and is left out
+	hr_runs : List(F32), (U64, F32 -> Labels.Pt) -> List(List(Labels.Pt))
+	hr_runs = |hr, at| {
+		walked = List.fold_with_index(
+			hr,
+			{ done: [], run: [] },
+			|st, v, i| if (v > 0.0) { done: st.done, run: List.append(st.run, at(i, v)) } else { done: List.append(st.done, st.run), run: [] },
+		)
+		List.keep_if(List.append(walked.done, walked.run), |r| List.len(r) > 1)
+	}
 
 	# a detected block's kind as the chart shades it
 	block_kind : Str -> [Work, Rest, Other]
