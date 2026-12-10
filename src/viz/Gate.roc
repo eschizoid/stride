@@ -2050,6 +2050,27 @@ expect {
 	List.any(years, |y| y.year == "2024" and y.named) and List.all(years, |y| y.named == (y.x1 - y.x0 >= Career.year_gap))
 }
 
+# a year is structure, never a highlight: each year meets the next at a
+# hairline of the grid's ink up the fitness and hours panels, at the left
+# edge of the later year's span, and no page lays the ink over a year as a
+# band, however short its history; the fixtures hold histories of more
+# than one year
+expect {
+	band = |s|
+		match s {
+			Tris(t) => t.color.r == 255 and t.color.g == 255 and t.color.b == 255 and t.color.a == Theme.a_area
+		}
+	ruled = |e| {
+		g = Career.geom(e.model)
+		shapes = Career.chart_shapes(e.model, g)
+		xs = Career.year_rules(g)
+		xs == List.map(List.drop_first(Career.year_spans(g), 1), |y| y.x0)
+			and List.all(xs, |x| List.all(List.concat(Marks.grid_v(x, g.line_top, g.line_bot), Marks.grid_v(x, g.bars_top, g.bars_bot)), |r| List.contains(shapes, r)))
+			and !(List.any(shapes, band))
+	}
+	List.all(Gate.career_models, ruled) and List.any(Gate.career_models, |e| !(List.is_empty(Career.year_rules(Career.geom(e.model)))))
+}
+
 # every page whose threshold panel draws a line labels the panel's axis
 # with at least two distinct marks, every one written on the page, and no
 # mark there reads the same as one on the fitness axis

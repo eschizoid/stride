@@ -495,53 +495,123 @@ Theme :: [].{
 	zone_ramp : List(Color.Rgba)
 	zone_ramp = [Color.from_hex_rgb(0x4d5a68), easy_c, moderate_c, Color.from_hex_rgb(0xb57a7a), hard_c]
 
-	# Sport IDENTITY colours, one per family that has one: Ride, Run, Rowing
-	# and Strength, in the order of their rows in the shared sports table.
-	# A sport wears its FAMILY's colour, so every member of a family shares
-	# one and the same sport matches on every view. A family without a row
-	# here (Swim and Walk) and a sport no family holds wear other_c, the
-	# neutral grey, rather than borrow a colour that means something else.
-	sport_hues : List({ sport : Str, color : Color.Rgba })
+	# Sport IDENTITY colours, one per row: the six families in the order of
+	# the shared sports table, then yoga and pilates, which no family holds
+	# and which share one colour. A sport wears its FAMILY's colour, so every
+	# member of a family shares one and the same sport matches on every view;
+	# a sport outside every family wears its own row's. A sport with no row
+	# wears other_c, the neutral grey, rather than borrow a colour that
+	# means something else.
+	#
+	# Swim's periwinkle, walking's sage and yoga's orchid were chosen apart
+	# from the four sport colours before them and from every meaning colour;
+	# the expects under this table hold the margins: 3:1 contrast on the
+	# panel, the least a 2 px line needs, and an OKLab distance of 10 in
+	# normal vision and 6 under simulated protanopia, deuteranopia and
+	# tritanopia from each of those colours and from each other.
+	swim_c : Color.Rgba
+	swim_c = Color.from_hex_rgb(0x7788ff)
+	walk_c : Color.Rgba
+	walk_c = Color.from_hex_rgb(0xafe195)
+	yoga_c : Color.Rgba
+	yoga_c = Color.from_hex_rgb(0xa33db7)
+
+	sport_hues : List({ sports : List(Str), color : Color.Rgba })
 	sport_hues = [
-		{ sport: "Ride", color: Color.from_hex_rgb(0xf27b28) },
-		{ sport: "Run", color: Color.from_hex_rgb(0xc25f98) },
-		{ sport: "Rowing", color: Color.from_hex_rgb(0x5cbf7f) },
-		{ sport: "WeightTraining", color: strength_c },
+		{ sports: ["Ride"], color: Color.from_hex_rgb(0xf27b28) },
+		{ sports: ["Run"], color: Color.from_hex_rgb(0xc25f98) },
+		{ sports: ["Rowing"], color: Color.from_hex_rgb(0x5cbf7f) },
+		{ sports: ["Swim"], color: swim_c },
+		{ sports: ["Walk"], color: walk_c },
+		{ sports: ["WeightTraining"], color: strength_c },
+		{ sports: ["Yoga", "Pilates"], color: yoga_c },
 	]
 
 	sport_palette : List(Color.Rgba)
 	sport_palette = List.map(sport_hues, |h| h.color)
 
+	# a sport's colour: its family's row, by the family's head
+	# (Sports.canonical), or the row naming a sport no family holds
 	sport_color : Str -> Color.Rgba
 	sport_color = |sport| {
 		canon = Sports.canonical(sport)
-		match List.first(List.keep_if(Sports.families, |f| List.contains(f.sports, canon))) {
-			Ok(f) =>
-				match List.first(List.keep_if(sport_hues, |h| List.contains(f.sports, h.sport))) {
-					Ok(h) => h.color
-					Err(_) => other_c
-				}
+		match List.first(List.keep_if(sport_hues, |h| List.contains(h.sports, canon))) {
+			Ok(h) => h.color
 			Err(_) => other_c
 		}
 	}
 
-	# every named family's colour is its row's, and the four are distinct
-	expect List.map(["Ride", "Run", "Rowing", "WeightTraining"], sport_color) == sport_palette
-	expect List.len(sport_palette) == 4 and List.all(sport_palette, |a| List.count_if(sport_palette, |b| b == a) == 1)
+	# every row's colour is its sport's, and the seven are distinct
+	expect List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Yoga"], sport_color) == sport_palette
+	expect List.len(sport_palette) == 7 and List.all(sport_palette, |a| List.count_if(sport_palette, |b| b == a) == 1)
 
 	# a family's members share its colour, so a Workout and a WeightTraining
-	# session read as the same sport wherever both appear
+	# session read as the same sport wherever both appear, as a hike and a
+	# walk do; yoga and pilates share theirs
 	expect sport_color("Workout") == sport_color("WeightTraining")
 	expect sport_color("GravelRide") == sport_color("Ride") and sport_color("VirtualRow") == sport_color("Rowing")
+	expect sport_color("Hike") == walk_c and sport_color("OpenWaterSwim") == swim_c and sport_color("Pilates") == yoga_c
 
 	# strength is one colour everywhere: the family's sport colour is the
 	# lifting colour
 	expect sport_color("WeightTraining") == strength_c
 
-	# Swim, Walk and a sport no family holds are the neutral grey, never a
-	# colour another sport or a meaning wears
-	expect List.all(["Swim", "Walk", "Hike", "Yoga", "Crossfit"], |s| sport_color(s) == other_c)
+	# a sport with no row is the neutral grey, which no row wears
+	expect List.all(["Crossfit", "Elliptical", "other"], |s| sport_color(s) == other_c)
 	expect !(List.contains(sport_palette, other_c))
+
+	# every sport colour clears 3:1 against the panel (WCAG relative
+	# luminance), the least a 2 px line needs to read
+	expect {
+		lin = |c| {
+			v = U8.to_f64(c) / 255.0
+			if (v <= 0.04045) (v / 12.92) else ((v + 0.055) / 1.055).pow(2.4)
+		}
+		lum = |c| 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+		List.all(sport_palette, |c| (lum(c) + 0.05) / (lum(panel) + 0.05) >= 3.0)
+	}
+
+	# Swim, walking and yoga stand apart from the four sport colours before
+	# them, every meaning colour, the neutral grey and each other: an OKLab
+	# distance (scaled by 100) of at least 10 in normal vision and 6 under
+	# protanopia, deuteranopia and tritanopia, simulated by Machado, Oliveira
+	# and Fernandes' full-severity matrices on linear RGB
+	expect {
+		lin = |c| {
+			v = U8.to_f64(c) / 255.0
+			if (v <= 0.04045) (v / 12.92) else ((v + 0.055) / 1.055).pow(2.4)
+		}
+		unit = |x| if (x < 0.0) 0.0 else if (x > 1.0) 1.0 else x
+		sim = |m, c| {
+			r = lin(c.r)
+			g = lin(c.g)
+			b = lin(c.b)
+			{ r: unit(m.r.x * r + m.r.y * g + m.r.z * b), g: unit(m.g.x * r + m.g.y * g + m.g.z * b), b: unit(m.b.x * r + m.b.y * g + m.b.z * b) }
+		}
+		oklab = |p| {
+			l = (0.4122214708 * p.r + 0.5363325363 * p.g + 0.0514459929 * p.b).pow(1.0 / 3.0)
+			m = (0.2119034982 * p.r + 0.6806995451 * p.g + 0.1073969566 * p.b).pow(1.0 / 3.0)
+			s = (0.0883024619 * p.r + 0.2817188376 * p.g + 0.6299787005 * p.b).pow(1.0 / 3.0)
+			{
+				l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+				a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+				b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+			}
+		}
+		normal = { r: { x: 1.0, y: 0.0, z: 0.0 }, g: { x: 0.0, y: 1.0, z: 0.0 }, b: { x: 0.0, y: 0.0, z: 1.0 } }
+		protan = { r: { x: 0.152286, y: 1.052583, z: -0.204868 }, g: { x: 0.114503, y: 0.786281, z: 0.099216 }, b: { x: -0.003882, y: -0.048116, z: 1.051998 } }
+		deutan = { r: { x: 0.367322, y: 0.860646, z: -0.227968 }, g: { x: 0.280085, y: 0.672501, z: 0.047413 }, b: { x: -0.011820, y: 0.042940, z: 0.968881 } }
+		tritan = { r: { x: 1.255528, y: -0.076749, z: -0.178779 }, g: { x: -0.078411, y: 0.930809, z: 0.147602 }, b: { x: 0.004733, y: 0.691367, z: 0.303900 } }
+		dist = |m, x, y| {
+			p = oklab(sim(m, x))
+			q = oklab(sim(m, y))
+			100.0 * ((p.l - q.l) * (p.l - q.l) + (p.a - q.a) * (p.a - q.a) + (p.b - q.b) * (p.b - q.b)).sqrt()
+		}
+		added = [swim_c, walk_c, yoga_c]
+		others = List.concat(List.keep_if(sport_palette, |c| !(List.contains(added, c))), [ctl_c, atl_c, tsb_c, hr_c, gold_c, alarm_c, other_c])
+		apart = |c, d| List.all([{ m: normal, least: 10.0 }, { m: protan, least: 6.0 }, { m: deutan, least: 6.0 }, { m: tritan, least: 6.0 }], |v| dist(v.m, c, d) >= v.least)
+		List.len(others) == 11 and List.all(added, |c| List.all(List.concat(others, List.drop_if(added, |d| d == c)), |d| apart(c, d)))
+	}
 }
 
 # the range group ends a group gap short of the status chip, which ends on
