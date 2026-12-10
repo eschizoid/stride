@@ -3720,13 +3720,21 @@ Metrics :: [].{
 	# 3x12 with short recoveries is about 80% work samples, so its IQR sits
 	# inside the work band, while a progressive ride's ramp inflates its IQR,
 	# and a gate on the global spread misjudges both.
-	DetectParams : { smooth_w : U64, hold : U64, shift_frac : F64, min_shift : F64 }
+	#
+	# single_contrast is the contrast gate's limit for a session with ONE work
+	# block: the easy median over the work median at most this. An easy run is
+	# commonly paced at two thirds of threshold speed or more, a ratio the power
+	# limit refuses, so on speed that limit would never find a single threshold
+	# block inside an easy run. A progressive session's levels sit closer
+	# together than either limit allows (0.83 in ADR 0008's reproduction), so
+	# it stays refused under both.
+	DetectParams : { smooth_w : U64, hold : U64, shift_frac : F64, min_shift : F64, single_contrast : F64 }
 
 	detect_power_params : DetectParams
-	detect_power_params = { smooth_w: 15, hold: 60, shift_frac: 0.20, min_shift: 30.0 }
+	detect_power_params = { smooth_w: 15, hold: 60, shift_frac: 0.20, min_shift: 30.0, single_contrast: 0.65 }
 
 	detect_pace_params : DetectParams
-	detect_pace_params = { smooth_w: 30, hold: 90, shift_frac: 0.20, min_shift: 0.3 }
+	detect_pace_params = { smooth_w: 30, hold: 90, shift_frac: 0.20, min_shift: 0.3, single_contrast: 0.75 }
 
 	SegmentKind : [Work, Recovery, Warmup, Cooldown]
 
@@ -3990,16 +3998,16 @@ Metrics :: [].{
 					rest_med = median_f64(rest_means)
 					# the contrast gate: intervals require the easy parts to be EASY.
 					# A progressive ride splits into levels whose "recoveries" sit near
-					# the work (a ratio near 0.83) while real
-					# structure separates hard (3x12: 0.53, surge ride: 0.75, so the
-					# multi-rep limit is 0.80). A SINGLE sustained effort (20-min test,
-					# a 40/20 block read as one) is a weaker structural claim and needs
-					# the stronger 0.65 separation.
+					# the work (a ratio near 0.83) while real structure separates hard
+					# (3x12: 0.53, surge ride: 0.75, so the multi-rep limit is 0.80). A
+					# SINGLE sustained effort (20-min test, a 40/20 block read as one)
+					# is a weaker structural claim and needs the stronger separation
+					# its signal's single_contrast names.
 					contrast_ok =
 						if List.is_empty(work_means) or List.is_empty(rest_means) or work_med <= 0.0 {
 							False
 						} else {
-							limit = if (List.len(work_means) >= 2) 0.80 else 0.65
+							limit = if (List.len(work_means) >= 2) 0.80 else p.single_contrast
 							rest_med / work_med <= limit
 						}
 					# work filling nearly the whole timeline is a continuous ride with a
@@ -5920,6 +5928,26 @@ expect {
 	)
 	works = List.keep_if(Metrics.detect_segments(fixture, Metrics.detect_pace_params), |s| s.kind == Work)
 	List.len(works) == 4 and List.all(works, |s| (s.avg_signal - 4.5).abs() < 0.1)
+}
+
+# One threshold block inside an easy run is detected on speed: 10 minutes
+# easy at 68% of a 3.6 m/s threshold, the block at threshold, the rest
+# easy, over 105 minutes. The block is found whole at 20 and at 5 minutes,
+# and again with a deterministic +-0.3 m/s of GPS wobble on every sample,
+# while a run that steps up through three 20-minute levels finds none.
+expect {
+	wobble = |i| ((((i * 31) % 7)).to_f64() - 3.0) * 0.1
+	run = |block, wob| Iter.fold((0.I64..<6300).iter(), [], |acc, i| List.append(acc, { t: i, v: (if (i >= 600 and i < 600 + block) 3.6 else 2.448) + wob(i) }))
+	found = |block, wob| {
+		works = List.keep_if(Metrics.detect_segments(run(block, wob), Metrics.detect_pace_params), |s| s.kind == Work)
+		match works {
+			[w] => (w.dur_s - block).abs() <= 30 and (w.avg_signal - 3.6).abs() < 0.1
+			_ => False
+		}
+	}
+	steps = Iter.fold((0.I64..<3600).iter(), [], |acc, i| List.append(acc, { t: i, v: if (i < 1200) 2.8 else if (i < 2400) 3.1 else 3.4 }))
+	found(1200, |_| 0.0) and found(300, |_| 0.0) and found(1200, wobble) and found(300, wobble)
+		and List.is_empty(List.keep_if(Metrics.detect_segments(steps, Metrics.detect_pace_params), |s| s.kind == Work))
 }
 
 # reps AT the hold boundary: 60 s on / 60 s off is a real VO2 format sitting

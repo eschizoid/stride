@@ -536,7 +536,9 @@ give way to the streets at street level, and motorways, arterials, tertiary
 and minor roads come in one after another as the view closes in. Larger
 places go before smaller and major roads before minor. Places wear the
 theme's muted ink and streets a step below it (`MapNames.street_ink`), each
-over a halo of the map's ground. A name takes its text from the first
+on a plate of the map's ground the size of the room the placer keeps for
+it, every plate laid before any name, so no street, river or neighbouring
+name runs through a name's letters. A name takes its text from the first
 of `name`, `name:latin`, `name_en` and `name_int` that is printable ASCII,
 the range the fonts draw, and a feature with none is not named. A place
 tries its point, then above, below and beside it. A street is named on the

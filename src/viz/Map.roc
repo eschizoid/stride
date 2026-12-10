@@ -604,25 +604,33 @@ Map :: [].{
 		List.keep_oks(model.map.routes, |l| if (Geo.visible(c, r, l.box)) Ok(if (c.mpp > far_mpp) l.far else l.pts) else Err(Hidden))
 	}
 
-	# each name centred in its placed box and turned about its centre, at
-	# `sc` target pixels to a logical unit, over a halo of the map's ground,
-	# the text drawn a pixel off each way, so the streets under it do not
-	# run through its letters
+	# Each name centred in its placed box and turned about its centre, at
+	# `sc` target pixels to a logical unit, in the layers name_layers
+	# orders: every name's plate, then every name's text.
 	draw_names! : Draw.Frame, Ui.Model, F32, List(Labels.Placed(MapNames.Item)) => {}
 	draw_names! = |frame, model, sc, placed| {
 		List.for_each!(
-			placed,
-			|p| {
+			name_layers(placed),
+			|layer| {
+				p =
+					match layer {
+						Plate(q) => q
+						Name(q) => q
+					}
 				at = { x: p.box.x + p.box.w / 2.0, y: p.box.y + p.box.h / 2.0 }
 				turn = Camera.new({ target: at, offset: { x: at.x * sc, y: at.y * sc }, rotation: p.item.angle, zoom: sc }) ?? Camera.default
 				x = at.x - p.item.w / 2.0
 				y = at.y - p.item.item.size / 2.0
-				t = Text.Run.{ content: p.item.item.text, font: model.prose, size: p.item.item.size }
 				_ = frame.with_camera!(
 					turn,
 					|f| {
-						List.for_each!(halo, |d| t.draw!(f, { position: { x: x + d.x, y: y + d.y }, color: Theme.card, align: { vertical: Top, horizontal: Left } }))
-						t.draw!(f, { position: { x, y }, color: p.item.item.color, align: { vertical: Top, horizontal: Left } })
+						match layer {
+							Plate(_) => Marks.draw!(f, Marks.round(plate(p.item, x, y), MapNames.gap, plate_c))
+							Name(_) => {
+								t = Text.Run.{ content: p.item.item.text, font: model.prose, size: p.item.item.size }
+								t.draw!(f, { position: { x, y }, color: p.item.item.color, align: { vertical: Top, horizontal: Left } })
+							}
+						}
 						Ok({})
 					},
 				)
@@ -631,8 +639,25 @@ Map :: [].{
 		)
 	}
 
-	halo : List({ x : F32, y : F32 })
-	halo = [{ x: -1.0, y: 0.0 }, { x: 1.0, y: 0.0 }, { x: 0.0, y: -1.0 }, { x: 0.0, y: 1.0 }]
+	# The street map's names as drawn, bottom up: a plate of the map's
+	# ground under each name, then the names. The tiles' lines are drawn
+	# before any of it, and a street or river passing under a name stops
+	# at its plate, so none runs through its letters or between them. Every
+	# plate goes down before any text, so a plate never covers a
+	# neighbouring name.
+	name_layers : List(Labels.Placed(MapNames.Item)) -> List([Plate(Labels.Placed(MapNames.Item)), Name(Labels.Placed(MapNames.Item))])
+	name_layers = |placed| List.concat(List.map(placed, |p| Plate(p)), List.map(placed, |p| Name(p)))
+
+	# a name's plate: the text's box, the name's text set at x, y, grown
+	# by the gap the placer keeps clear around it on every side, so the
+	# plate fills the room reserved for the name and no more
+	plate : MapNames.Item, F32, F32 -> Labels.Rect
+	plate = |item, x, y| { x: x - MapNames.gap, y: y - MapNames.gap, w: item.w + 2.0 * MapNames.gap, h: item.item.size + 2.0 * MapNames.gap }
+
+	# the plate's colour: the map's ground at the overlay chips' backing
+	# strength
+	plate_c : Color.Rgba
+	plate_c = Color.with_alpha(Theme.card, Theme.a_backing)
 
 	# every route the camera shows as a chart line, 2 px with round caps,
 	# each in the colour its role gives it, the lines of one colour drawn
@@ -1417,4 +1442,27 @@ expect (Map.picture_zoom(2940.0, 980.0, 1.5) - 3.0).abs() < 0.001 and (Map.pictu
 expect {
 	px = Map.clip_px({ x: 36.0, y: 96.0, w: 908.0, h: 456.0 }, 3.0)
 	(px.x - 108.0).abs() < 0.001 and (px.y - 288.0).abs() < 0.001 and (px.width - 2724.0).abs() < 0.001 and (px.height - 1368.0).abs() < 0.001
+}
+
+# every name's plate is laid before any name's text, and each plate
+# covers its text's box with the placer's gap clear on every side
+expect {
+	named = |text, x| {
+		item = { item: Scene.prose(text, 12.0, Theme.ink_muted), w: 40.0, angle: 0.0 }
+		{ box: { x, y: 10.0, w: 40.0 + 2.0 * MapNames.gap, h: 12.0 + 2.0 * MapNames.gap }, region: { x, y: 10.0, w: 44.0, h: 16.0 }, item }
+	}
+	a = named("Oak Park", 0.0)
+	b = named("Berwyn", 100.0)
+	kinds = List.map(
+		Map.name_layers([a, b]),
+		|l|
+			match l {
+				Plate(p) => "plate ${p.item.item.text}"
+				Name(p) => p.item.item.text
+			},
+	)
+	pl = Map.plate(a.item, 2.0, 12.0)
+	kinds == ["plate Oak Park", "plate Berwyn", "Oak Park", "Berwyn"]
+		and pl.x <= 2.0 - MapNames.gap and pl.y <= 12.0 - MapNames.gap and pl.x + pl.w >= 42.0 + MapNames.gap and pl.y + pl.h >= 24.0 + MapNames.gap
+		and Map.plate_c.a >= Theme.a_backing
 }
