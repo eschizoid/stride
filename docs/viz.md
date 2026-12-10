@@ -92,7 +92,7 @@ projected length.
 A drawn day gets a hollow bar on the load rug's scale only when a
 planned session carries its load, from a target or an estimate; a day of
 recent training, a rest day and a day with no estimate get none. The range
-chips still count measured days, and the projected days follow them. The
+control still counts measured days, and the projected days follow them. The
 line-end values read the last drawn day, an event among the drawn days is
 marked where it falls, and a key in a band of its own over the plot (no
 line the plot draws crosses it) says the dashed part is projected and where the drawn days' loads came from, in the words
@@ -123,7 +123,7 @@ sits on a backing chip.
 
 ## The day tab: week, log and year
 
-One nav pill, `plan`, holds three day-by-day modes, picked by chips at the
+One nav pill, `plan`, holds three day-by-day modes, picked by a segmented control at the
 left of the header: `week` (the plan view below, the default), `log` (the
 data table, its rows filling the height down to the hint row by their own
 heights, its fitness, fatigue, form and load right-aligned so the digits
@@ -251,7 +251,7 @@ with view 5 opens it.
 
 ## The weeks tab: zones and load
 
-One nav pill, `weeks`, holds the two twelve-week charts, picked by chips at
+One nav pill, `weeks`, holds the two twelve-week charts, picked by a segmented control at
 the left of the header: `zones` (the easy, moderate and hard split, the
 default) and `load` (the fitness each week gained or lost, and its load).
 Both chart the same Monday weeks in the same slots, with the scale's labels
@@ -440,7 +440,7 @@ its scale topped by the busiest month in whole hours, the month in progress fain
 Each panel names its quantity and the sport, as `fitness - cycling`. `F`
 steps through every sport the athlete has sessions in. The sports with a
 threshold come first, the most months of it first, and a sport that holds
-both a power and a pace threshold gets one page for each, with a chip per
+both a power and a pace threshold gets one page for each, with a segment per
 kind beside the title. Then come the sports with sessions and no
 threshold, the most sessions first. The cards and the heading name the
 sport in plain words; a name too long for a card leaves the card's caption
@@ -452,7 +452,7 @@ to the heading.
 
 The `map` pill opens the map tab, which draws every stored GPS route over a
 street map, in Web Mercator with north up. Like the day tab it has modes,
-switched by chips in its header, each its own view so a directive or a
+switched by a segmented control in its header, each its own view so a directive or a
 capture names it: routes (view 10, captured as `map.png`), heat (11,
 `map-heat.png`) and play (12, `map-play.png`). The routes are the answers
 `stride sync` stores, one per outdoor session, each decoded by `core.Route`,
@@ -648,12 +648,12 @@ and resumes, and the clock starts over each time the mode opens.
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
 | nav pills (top right) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI): the trace's is a heart outline in the heart-rate red, the map's a map pin |
 | `TAB` | cycle the nav left to right: form board / power view / session trace / the day tab / lifts / the weeks tab / career / map; from any day mode it steps on to lifts, and from either weeks mode to career |
-| `week` / `log` / `year` chips (day tab) | switch the day tab between the plan, the data table and the heatmap |
-| `zones` / `load` chips (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
+| `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
+| `zones` / `load` segments (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
 | click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
-| `routes` / `heat` / `play` chips (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
+| `routes` / `heat` / `play` segments (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
 | `P` (map playback) | pause and resume playback |
-| `1` / `2` / `3` or the chips (power view) | re-window the rows and the top line to 30/60/90 days |
+| `1` / `2` / `3` or the range segments (power view) | re-window the rows and the top line to 30/60/90 days |
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
 | `C` (trace view) | clear the ghost in one press, from any state |
 | `X` (trace view) | cycle the picker's sport filter (all / each sport the menu holds); the header names the active filter |
@@ -1066,10 +1066,25 @@ defined once in `src/viz/Chrome.roc`. `main.roc` draws it from those
 definitions, and each view registers it as fixed text and its pills and the
 XP rail as obstacles, so a view label can neither land on it nor drift from
 where it is drawn. On the career view the level and streak chips share the
-header row with the subtitle and the kind chips and yield to them; the
+header row with the subtitle and the kind control and yield to them; the
 rail's hover sheet carries the level and the streak either way. The day tab's
-and the weeks tab's mode chips draw their shapes under the view, and each
+and the weeks tab's mode controls draw their shapes under the view, and each
 mode writes their labels as fixed text in its own scene.
+
+Every row where the athlete picks one option of a group is a segmented
+control, laid out, drawn and hit-tested by one module, `src/viz/Segmented.roc`:
+the form board's and the power view's range, the power view's sports and its
+power and pace pair, the career view's kinds, and the modes of the day, weeks
+and map tabs. A control is one joined pill on the chip row with a thin outline,
+one segment per option as wide as a chip for its label, the chosen segment
+filled in the fill the active nav pill wears, and a thin divider between two
+unchosen neighbours that is gone beside the chosen one. Each segment's hit box
+runs the row's full height and meets its neighbour's, so a click anywhere on
+the control picks exactly one option, the one drawn under the pointer. The
+gate refuses a view that names a segment's width or the chosen or hovered
+fill outside that module. Status pills, such as the form board's verdict, the
+update chip and the career view's level and streak, show state rather than
+offer a choice and stay pills.
 
 Text width comes from a measure passed in. The window measures with the
 fonts it draws with; the gate measures with headless fonts that carry the
@@ -1248,10 +1263,10 @@ INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
 -- view: an id from the `views` list `stride viz --json` serves, which the
 -- running binary publishes, so read the ids and their names there rather
 -- than from this file. A view id is not the position of its tab in the nav:
--- the plan, weeks and map pills each hold several views, one per mode chip,
+-- the plan, weeks and map pills each hold several views, one per mode segment,
 -- and the `view` field's `accepts` lists the tabs left to right with the id
 -- and name of every view each shows, written by the window from the same
--- tables it draws its nav and chips from. `stride viz --json` names the
+-- tables it draws its nav and mode controls from. `stride viz --json` names the
 -- focused view and every directive's view in `view_name` beside the id.
 -- A directive naming a view outside the
 -- published range leaves the VIEW unchanged; its other fields still land,
@@ -1495,23 +1510,28 @@ fitted per sport, a pool swim and an open-water swim sharing no speed model,
 and only the sports whose effort is their pace (the run, walk, swim and
 rowing families) take a pace curve: a ride's speed follows the terrain.
 
-The chips come from the data. Left of the range chips, right-aligned, sit the
-curves the athlete has on record in one fixed order on every page (bike, row,
-run, then any other sport), as many as fit beside the title, the one on
-screen always among them: in power mode every power family (a family whose only watts are Strava's estimate included: its page says "cycling: estimated power only (no power meter)", the words `stride doctor` and `stride power-curve` use), then each pace
+The chip row's controls come from the data. Left of the range control,
+right-aligned, the sport control lists the curves the athlete has on record,
+never a fixed list, in one order on every page (bike, row, run, then every
+other sport the athlete has, most-used first), as many as fit beside the
+title, the one on screen always among them: in power mode every power family (a family whose only watts are Strava's estimate included: its page says "cycling: estimated power only (no power meter)", the words `stride doctor` and `stride power-curve` use), then each pace
 sport whose family has no power curve; in pace mode the reverse, so every
-curve is one click away. A family's chip carries its own short word (`bike`,
-`row`, `run`), and a sport outside every family its name in plain words, the
-career view's `sport_word` (`stand up paddling`), the chip widening to hold
-it; the title names the sport the same way (`your best cycling power`,
-`your best trail run pace`). Right of the range chips, a power and a pace
-chip switch between the two curves of the sport on screen, shown only when
-that sport has both: a ride has no pace curve, so a bike curve shows no pace
-chip. Each switch reloads the curve, the window before, the record book and
-the fit. At launch the tab opens on the athlete's most-trained family of the
-last 90 days: its power curve when it has one, else its most-used pace sport.
-A directive's `family` field steers the same switch, and the focus row
-reports the curve on screen as `curve_family`, in the same vocabulary.
+curve is one click away. An athlete with swims gets a swim segment, one with
+no rows gets no row segment. With one sport in the mode on screen there is
+nothing to pick and the title already names it, so the sport control is not
+drawn; with no curve on record it is not drawn either. A family's segment
+carries its own short word (`bike`, `row`, `run`), and a sport outside every
+family its name in plain words, the career view's `sport_word` (`stand up
+paddling`), the segment widening to hold it; the title names the sport the
+same way (`your best cycling power`, `your best trail run pace`). Right of
+the range control, a power and pace control switches between the two curves
+of the sport on screen, shown only when that sport has both: a ride has no
+pace curve, so a bike curve shows none. Each switch reloads the curve, the
+window before, the record book and the fit. At launch the tab opens on the
+athlete's most-trained family of the last 90 days: its power curve when it
+has one, else its most-used pace sport. A directive's `family` field steers
+the same switch, and the focus row reports the curve on screen as
+`curve_family`, in the same vocabulary.
 
 A pace curve plots pace, the slowest the scale holds on the left and the
 fastest on the right, so the faster effort is the dot further right and equal

@@ -10,6 +10,7 @@ import Hud
 import Labels
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 import Wrap
@@ -611,9 +612,14 @@ Board :: [].{
 			),
 		)
 
-	# which range is live: three chips, the active one filled
-	range_chips : Ui.Model -> List({ box : Labels.Rect, on : Bool, r : U64, p : Text.Prepared })
-	range_chips = |model| List.map_with_index(model.subs, |s, i| { box: Theme.range_box(model.win.w, i), on: s.r == model.range, r: s.r, p: s.chip })
+	# which range is live: one segmented control of 30, 60 and 90 days,
+	# ending a group gap short of the status chip, the range on screen
+	# chosen
+	range_control : F32, U64 -> Segmented.Control
+	range_control = |win_w, range| Segmented.ending(Theme.status_x(win_w) - Theme.group_gap, Theme.range_labels, Segmented.index_of(Theme.range_labels, "${U64.to_str(range)}d"))
+
+	range_of : Ui.Model -> Segmented.Control
+	range_of = |model| range_control(model.win.w, model.range)
 
 	# the form verdict, worn as a status chip: the same TSB the teal line
 	# ends on, said in the CLI summary's words (core.Load), so the board
@@ -815,7 +821,7 @@ Board :: [].{
 		ev_x = tile_text_x(win_w, 3)
 		stack = ev_stack(model)
 		ev_tile = List.map2(stack, stack_tops(tile_top + tile_pad, List.map(stack, |l| l.t.size)), |l, y| fix(Scene.txt(l.t, Prose, l.c), ev_x, y, Left, ev_box))
-		chips = List.map(range_chips(model), |c| fix(Scene.prepared(c.p, "${U64.to_str(c.r)}d", 12.0, Data, if (c.on) Theme.ink else ink_muted), c.box.x + c.box.w / 2.0, 68.0, Center, c.box))
+		chips = Segmented.texts(range_of(model), measure, List.map(model.subs, |s| s.chip))
 		# the subtitle clears the legend's third label, "form", and names the
 		# series' last day, so a board with no day carries none
 		sub = List.keep_oks(model.subs, |s| if (s.r == model.range and !(List.is_empty(model.days))) Ok(fix(Scene.prepared(s.p, sub_text(s.r, as_of(model.days)), 15.0, Prose, ink_muted), 330.0, 70.0, Left, panel)) else Err(Other))
@@ -906,7 +912,7 @@ Board :: [].{
 	# the load bars, and the three series lines
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| {
-		shapes = List.join([Chrome.boxes(model, measure), List.map(range_chips(model), |c| c.box), [verdict_box(model.win.w)], List.map(tiles_shown(model), |i| tile_box(model, i))])
+		shapes = List.join([Chrome.boxes(model, measure), List.map((range_of(model)).segs, |s| s.hit), [verdict_box(model.win.w)], List.map(tiles_shown(model), |i| tile_box(model, i))])
 		if plotted(model) {
 			g = geom(model)
 			{ boxes: List.join([shapes, List.map(bars(g), |b| b.box), List.map(end_values(g), Chart.dot_box)]), segs: series_segs(g) }
@@ -921,7 +927,7 @@ Board :: [].{
 	marks = |model| {
 		shapes = List.join([
 			Chrome.marks(model),
-			List.map(range_chips(model), |c| { key: "the ${U64.to_str(c.r)}d chip", box: c.box }),
+			Segmented.marks(range_of(model)),
 			if (List.is_empty(model.data)) [] else [{ key: "the form chip", box: verdict_box(model.win.w) }],
 			List.map(tiles_shown(model), |i| { key: "tile ${U64.to_str(i + 1)}", box: tile_box(model, i) }),
 		])
@@ -1008,7 +1014,7 @@ Board :: [].{
 		}
 		tiles = List.join(List.map(tiles_shown(model), |i| Marks.card(tile_box(model, i))))
 		kpi_dots = if (List.is_empty(model.data)) [] else Chart.shapes(List.map_with_index(model.kpis, |k, i| Dots({ pts: [kpi_dot(model, i)], size: Event, role: sel_role(k.sel) })))
-		chips = List.join(List.map(range_chips(model), |c| Marks.toggle(c.box, if (c.on) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, c.box)) Hot else Off)))
+		chips = Segmented.shapes(range_of(model), model.mouse_x, model.mouse_y)
 		List.join([verdict, tiles, kpi_dots, chips, if (plotted(model)) plot_shapes(model, geom(model)) else []])
 	}
 
@@ -1237,3 +1243,19 @@ expect {
 		and Db.load_text(yday.tss, Bool.True) == "210" and Db.load_text(today.tss, Bool.False) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }
+
+# the range control ends a group gap short of the status chip, which ends
+# on the right edge, at every width; a click on its middle segment picks
+# 60 days, and one past it picks none
+expect List.all(
+	[980.0, 1470.0, 2560.0],
+	|w| {
+		c = Board.range_control(w, 60)
+		y = Theme.chip_top + 1.0
+		(Segmented.end(c) + Theme.group_gap - Theme.status_x(w)).abs() < 0.01
+			and (Theme.status_x(w) + Theme.status_w - Theme.right_edge(w)).abs() < 0.01
+			and List.map(c.segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
+			and Segmented.hit(c, Segmented.end(c) - 60.0, y) == Ok(1)
+			and Segmented.hit(c, Segmented.end(c) + 1.0, y) == Err(Miss)
+	},
+)
