@@ -145,7 +145,9 @@ linked activity when it differs), `skipped`, `rested` (a rest day past its
 date with under 1.0 load, the rule `stride week` applies), `open`, or `>>`
 for today. An activity of the week that no session claims lists on its day
 after that day's session, with its name, time and load and the status
-`unlinked`, as `stride week` lists it; it colours no pip and is never
+`unlinked`, as `stride week` lists it, its type chip naming its sport in
+plain words (`strength`, `running`) in the faint ink a chip with no session
+type wears; it colours no pip and is never
 today's card. Under the prescription a second line says what happened: the
 linked activity's name, time and load (`load unscored` for a session
 analyze scored with no load model, never a load of 0), and for a session
@@ -355,10 +357,12 @@ The scale runs from the lowest change of any week shown to the highest,
 rounded outward to whole points and always holding zero, so gains alone
 put the line at the plot's foot and losses alone at its head; a span under
 four points grows on the side of the larger change, so a flat history does
-not stretch a tenth of a point across the plot. The gutter labels the
-scale's ends in CTL points where they differ from zero, the unit once, on
-the top one (`+4 fitness`, or `-4 fitness` with losses alone), a faint
-grid rule at each, and the line's 0.
+not stretch a tenth of a point across the plot. The ends then widen out
+to the smallest of 1, 2 and 5 times a power of ten that cuts the scale
+into at most four steps, so the ticks above zero and below it stand one
+step apart. The gutter labels every step but zero in CTL points, the unit
+once, on the top one (`-2`, `+2`, `+4`, `+6 fitness`), a faint grid rule at
+each, and the line's 0.
 The running week is an outline, still filling in, with "so far" over it.
 The weeks come from the `weekly_ramp` view - the one definition of weekly
 ramp; a week's start is its end-of-week CTL less its ramp, except a week
@@ -417,7 +421,10 @@ for a sport that has no threshold. The strip along the bottom splits
 every session by sport, widest first, each sport in its own colour:
 cycling orange, running pink, rowing green, swimming periwinkle, walking
 and hiking sage, strength olive, yoga and pilates orchid, and any other
-sport the neutral grey.
+sport the neutral grey. Each segment wide enough for its name is named
+under it; the segments too narrow are named together in one run, in strip
+order, beside the strip's end when the run fits the margin and else under
+the strip, ending at its end (`walking 20  yoga 15`).
 
 Three panels share one month axis, a hairline of the grid's ink where
 one year meets the next and the years named under the last. The first is the sport's fitness at the close of
@@ -430,7 +437,11 @@ the latest month named; a sport whose sessions carry no scored load
 chip, never a peak and a now of 0. A month still running reads today's value. The
 second is the sport's threshold on its own axis in the threshold's unit,
 watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50 W
-by its range: a step line, since a threshold holds until a hard effort
+by its range, a pace axis drawn in pace itself, the fastest at the top,
+marked at three to five round paces one step apart (the steps every pace
+axis in the window takes) with the fastest and slowest months clear of
+its end marks, the unit in the panel's title (`threshold pace /500m -
+rowing`): a step line, since a threshold holds until a hard effort
 moves it, with a dot at each new best and at each month it resumes in
 after months with none, the highest named on a gold dot; a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
@@ -443,7 +454,10 @@ months is one line of text instead, `measured once: 77 W in May 2025` or
 `not measured yet`, with what would measure one; a sport with no threshold
 at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
-its scale topped by the busiest month in whole hours, the month in progress fainter.
+on a scale from zero marked at round steps of hours (1, 2, 5, 10, 20 and
+so on, at most three above zero, the busiest month under the top), each
+mark carrying its unit (`0 h`, `10 h`, `20 h`, `30 h`) since the column
+holds the fitness axis's numbers too, the month in progress fainter.
 Each panel names its quantity and the sport, as `fitness - cycling`. `F`
 steps through every sport the athlete has sessions in. The sports with a
 threshold come first, the most months of it first, and a sport that holds
@@ -1059,7 +1073,8 @@ trace footer's shared keys (every other view's footer carries them). The
 map's place and street names may drop too, being the street map's own
 detail rather than anything the engine measured. The view's own placement
 rules are the candidate lists: a strip name tries under its segment, then
-beside the strip's end; the zero rule's caption tries the rule's right end,
+the run of narrow segments' names beside the strip's end or under it,
+ending at its end; the zero rule's caption tries the rule's right end,
 its left end, steps inward from the right, the column past the rule's end,
 and last the same row lifted to just above the tallest load bar.
 
@@ -1531,8 +1546,10 @@ before`. A row with neither says, right-aligned under the change column,
 otherwise what it has never had: on a pace curve `no 20 minutes without
 stopping yet`, since a pace best rolls over moving seconds, counts walking as
 moving and closes a pause of up to 30 seconds, but a longer stop ends the
-stretch; on a power curve `no 60-minute ride yet`. The scale spans the
-values with their spread's 15% plus 2% of the highest beyond each end.
+stretch; on a power curve `no 60-minute ride yet`. A power scale spans the
+values with their spread's 15% plus 2% of the highest beyond each end. A
+curve with no best in either window has no scale: its rows say so, and the
+track draws no rule and no label.
 
 The tab draws one curve at a time, named by a curve key: a sport family's
 head for that family's POWER curve, or `pace:<sport_type>` for that sport's
@@ -1554,10 +1571,11 @@ drawn; with no curve on record it is not drawn either. A family's segment
 carries its own short word (`bike`, `row`, `run`), and a sport outside every
 family its name in plain words, the career view's `sport_word` (`stand up
 paddling`), the segment widening to hold it; the title names the sport the
-same way (`your best cycling power`, `your best trail run pace`). Right of
-the range control, a power and pace control switches between the two curves
+same way (`your best cycling power`, `your best trail run pace`). Left of
+the sport control, a power and pace control switches between the two curves
 of the sport on screen, shown only when that sport has both: a ride has no
-pace curve, so a bike curve shows none. Each switch reloads the curve, the
+pace curve, so a bike curve shows none. The range and the sport control
+keep their places whether the pair shows or not. Each switch reloads the curve, the
 window before, the record book and the fit. At launch the tab opens on the
 athlete's most-trained family of the last 90 days: its power curve when it
 has one, else its most-used pace sport. A directive's `family` field steers
@@ -1568,10 +1586,13 @@ A pace curve plots pace, the slowest the scale holds on the left and the
 fastest on the right, so the faster effort is the dot further right and equal
 steps of pace are equal widths across. It reads pace in the sport's own unit:
 per 500m for rowing, per 100m for swimming, per kilometre or mile (as `units`
-says) for the foot sports. Its rules stand at round paces, stepping by one of
-the round steps every pace axis in the window takes (5, 10, 15 or 30 seconds, or 1,
-2, 5 or 10 minutes, the smallest that leaves at most six rules), and its
-changes (seconds per unit, negative when the window got faster) speak pace.
+says) for the foot sports. Its scale's ends and every rule between stand at
+round paces, stepping by one of the round steps every pace axis in the
+window takes (5, 10, 15 or 30 seconds, or 1, 2, 5 or 10 minutes, the
+smallest that leaves at most seven rules), at least three of them, with the
+fastest and slowest bests a quarter step or more clear of the end rules. Its
+changes (seconds per unit, negative when the window got faster) speak pace,
+and a pace in the test card reads with its unit spaced (`now 1:21 /100m`).
 
 The ladder itself - which columns, which family, that zero and NULL both mean unrecorded - is
 the `activity_power_ladder` view's, shared with the record book and the

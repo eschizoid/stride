@@ -3,6 +3,7 @@ import rr.Draw
 import rr.Text
 import Marks
 import core.Fmt
+import core.Sports
 import core.Units
 import core.Weather
 import Chart
@@ -84,6 +85,20 @@ Plan :: [].{
 		NoSession => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
 		Unlinked => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
 	}
+
+	# What a ladder row's type pill says. A planned session's pill names its
+	# session type as the coach wrote it. An unlinked activity's names its
+	# sport in the plain words every surface uses for it (core
+	# Sports.plain_name), "strength" for a WeightTraining session, or the
+	# first of those words when the whole name is wider than `room`.
+	chip_text : Db.PlanRow, F32, (Str -> F32) -> Str
+	chip_text = |p, room, width|
+		if p.status != "unlinked" {
+			p.typ
+		} else {
+			name = Sports.plain_name(p.typ)
+			if (width(name) <= room) name else (List.first(Str.split_on(name, " "))) ?? name
+		}
 
 	# The right-hand status word of a ladder row. A session completed by an
 	# activity from another day names that day, so the row does not imply
@@ -799,7 +814,7 @@ Plan :: [].{
 					List.join([
 						[
 							fix(Scene.data(r.p.day, 12.0, ink), 44.0, r.top, Left, panel),
-							fix(Scene.data(r.p.typ, 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
+							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
 						],
 						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), text_x, r.top + U64.to_f32(i) * 18.0, Left, panel)),
 						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), text_x, r.top + nl * 18.0 + U64.to_f32(i) * 16.0, Left, panel)),
@@ -984,6 +999,22 @@ expect {
 	List.map(merged, |p| "${I64.to_str(p.wi)}${p.status}") == ["0done", "1unlinked", "2open", "2unlinked"]
 		and Plan.week_kinds(merged) == [Done, NoSession, Open, NoSession, NoSession, NoSession, NoSession]
 		and Plan.status_text({ ..b, status: "unlinked" }) == "unlinked"
+}
+
+# an unlinked activity's pill names its sport in plain words, strength for
+# a WeightTraining session, and keeps its colour, which the session types
+# alone carry; a sport whose name outgrows the pill reads its first word;
+# a planned session's pill names its type as written
+expect {
+	b = Plan.blank_row
+	w = |t| U64.to_f32(Str.count_utf8_bytes(t)) * 6.6
+	lift = { ..b, typ: "WeightTraining", status: "unlinked" }
+	Plan.chip_text(lift, 84.0, w) == "strength"
+		and Plan.chip_text({ ..lift, typ: "Run" }, 84.0, w) == "running"
+		and Plan.chip_text({ ..lift, typ: "EBikeRide" }, 84.0, w) == "e-bike ride"
+		and Plan.chip_text({ ..lift, typ: "HighIntensityIntervalTraining" }, 84.0, w) == "high"
+		and Plan.chip_text({ ..b, typ: "threshold", status: "open" }, 84.0, w) == "threshold"
+		and Plan.type_color(lift.typ) == Theme.ink_faint
 }
 
 # a ladder row shows its whole prescription, past, today or ahead: its

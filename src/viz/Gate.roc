@@ -1841,7 +1841,7 @@ Gate :: [].{
 	empty_views = [0, 1, 2, 3, 4, 5, 6, 7, 9]
 
 	one_ride_row : Db.PlanRow
-	one_ride_row = { ..Plan.blank_row, day: "2026-11-24", wi: 1, typ: "ride", detail: Db.unlinked_detail("Morning Ride", 16440, 235), status: "unlinked", past: Bool.True, act_name: "Morning Ride", act_secs: 16440, act_load: 235, day_load_known: Bool.False }
+	one_ride_row = { ..Plan.blank_row, day: "2026-11-24", wi: 1, typ: "Ride", detail: Db.unlinked_detail("Morning Ride", 16440, 235), status: "unlinked", past: Bool.True, act_name: "Morning Ride", act_secs: 16440, act_load: 235, day_load_known: Bool.False }
 
 	# the states, by the words each fixture's name carries
 	empty_states : List(Str)
@@ -2773,7 +2773,7 @@ expect {
 				)
 				t = Curve.track_box(g)
 				off_track = List.all(placed, |q| q.box.x + q.box.w <= t.x or q.box.x >= t.x + t.w or q.box.y + q.box.h <= t.y or q.box.y >= t.y + t.h)
-				rules = List.all(Curve.rules_of(f.model.curve_family, f.model.units, g), |r| (r.a - t.y).abs() < 0.01 and (r.b - (t.y + t.h)).abs() < 0.01)
+				rules = List.all(Curve.rules_of(f.model.curve_family, g), |r| (r.a - t.y).abs() < 0.01 and (r.b - (t.y + t.h)).abs() < 0.01)
 				dots = List.all(s.pairs, |p| List.all(Curve.row_dots(g, p), |d| d.r == Curve.track_r))
 				cols and off_track and rules and dots and g.xr > g.xl
 			},
@@ -3350,13 +3350,15 @@ expect List.all(
 # its whole CTL, and the running week, down so far, is an outline under
 # the line; with gains alone the line sits at the plot's foot and with
 # losses alone at its head, the scale's far end labelled in the gutter
-# and its near end not
 expect {
 	pick = |tag| List.keep_if(Gate.weeks_models(7), |e| Str.contains(e.name, tag))
-	# the plot's gutter reads the line's name, its 0 and the scale's far end alone
+	# the plot's gutter reads the line's name, its 0 and the scale's ticks
+	# alone, the far end among them
 	ends_read = |e, far| {
 		texts = List.map(List.keep_if(Ramp.scene(e.model, Gate.measure), |p| p.box.x + p.box.w <= Weeks.plot_left and p.box.y >= Ramp.plot_top - 12.0), |p| p.item.text)
-		List.len(texts) == 3 and List.contains(texts, far(Ramp.scale_of(e.model.ramp_weeks)))
+		ticks = List.map(Ramp.ticks(e.model.win, Ramp.scale_of(e.model.ramp_weeks)), |t| t.label)
+		List.contains(texts, far(Ramp.scale_of(e.model.ramp_weeks))) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
+			and List.all(texts, |t| t == "0" or t == Ramp.line_label or List.contains(ticks, t))
 	}
 	List.len(pick("at its edges")) > 0
 		and List.all(
@@ -3376,7 +3378,7 @@ expect {
 		and List.len(pick("gains alone")) > 0
 		and List.all(pick("gains alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)} fitness"))
 		and List.len(pick("losses alone")) > 0
-		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "${I64.to_str(s.lo)} fitness"))
+		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| I64.to_str(s.lo)))
 }
 
 # the lifts tab's gate: every athlete who lifts, in kilograms, and in pounds
@@ -3953,11 +3955,12 @@ expect List.all(
 )
 
 # a sport trained for under an hour and under a kilometre says so on its
-# cards in minutes and tenths, never as 0 h or 0 km
+# cards in minutes and tenths, never as 0 h or 0 km; the hours axis's zero
+# baseline, under the cards, is not a card
 expect {
 	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
 	rides = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == "Ride")
-	keys = |m| List.map(Career.owned(m, Gate.measure), |o| o.key)
+	keys = |m| List.map(List.keep_if(Career.owned(m, Gate.measure), |o| o.box.y < Career.card_top + Career.card_h), |o| o.key)
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
 }
