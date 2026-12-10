@@ -49,9 +49,11 @@
 # and 85%; hard 174 (zone 5), 100% of each.
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
-# `stride analyze` detects in them (detect_check): its build fails unless
+# `stride analyze` detects and stores for them: its build fails unless
 # each threshold block and each repeat is found where it is, and nothing
-# in a steady run.
+# in a steady run (detect_check), and unless no pace best is faster than
+# the session was run and every derived threshold pace is the one the
+# shape was built with (pace_check).
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -444,6 +446,33 @@ WHERE ABS(g.start_s - w.e) > 30 OR g.dur_s < w.l - 30 OR g.dur_s > w.l + 90;
 EOF
 }
 
+# What the engine must store as the pace of a GPS-recorded session, as SQL
+# over the fixture with the athlete's database attached as `h`: no 5- or
+# 20-minute best faster than the fastest that many seconds the session was
+# run at by more than 3% (its block, or as many repeat seconds as the
+# window holds, and easy for the rest), and a derived threshold pace on
+# every session, none faster than 0.95 of the threshold speed it was built
+# with by more than 3%, and all of them within 5% of it on average. Prints
+# one line per difference, nothing when all agree.
+pace_check() {
+  cat <<'EOF2'
+WITH w(w) AS (SELECT 300 UNION ALL SELECT 1200),
+x AS (SELECT * FROM sess_x WHERE id IN (SELECT id FROM stops_fx)),
+f AS (SELECT x.id, w.w, x.v, x.fv,
+             CASE WHEN x.l = 0 THEN 0 ELSE MIN(x.reps * x.l, (w.w / (x.l + x.rec)) * x.l + MIN(w.w % (x.l + x.rec), x.l)) END AS hs
+      FROM x, w),
+best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * 0.68 * f.v) / f.w AS want,
+                CASE f.w WHEN 300 THEN m.best_300s_speed ELSE m.best_20min_speed END AS got
+         FROM f JOIN h.activity_metrics m ON m.activity_id = f.id),
+thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r FROM x JOIN h.activity_metrics m ON m.activity_id = x.id)
+SELECT 'session ' || id || ': best ' || (w / 60) || '-minute speed ' || printf('%.3f', got) || ' m/s, run at most ' || printf('%.3f', want) FROM best WHERE got > want * 1.03
+UNION ALL
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE COALESCE(r, 0) = 0 OR r > 1.03
+UNION ALL
+SELECT 'threshold pace averages ' || printf('%.3f', AVG(r)) || ' of 0.95 x the threshold speed' FROM thr HAVING ABS(AVG(r) - 1) > 0.05;
+EOF2
+}
+
 # ── build ─────────────────────────────────────────────────────────────────
 work="$(mktemp -d)"
 mpid=""
@@ -513,6 +542,9 @@ for s in $shapes; do
   missed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(detect_check)")" || fail "the detection check's SQL failed"
   [ -z "$missed" ] || fail "detected work differs from the shape's:
 $missed"
+  paced="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(pace_check)")" || fail "the pace check's SQL failed"
+  [ -z "$paced" ] || fail "stored pace differs from the shape's:
+$paced"
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

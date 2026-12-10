@@ -3632,9 +3632,9 @@ Metrics :: [].{
 
 	# 1 Hz grade-adjusted speed stream from an aligned time/dist/alt triple
 	# (Streams.dist_alt_time): resample dist & alt onto a 1 Hz base, THEN grade-adjust —
-	# NGP's 30-sample window is 30 s only at 1 Hz. Feed the result to normalized_power
-	# (= the NGP speed) AND to best_rolling_mean (best sustained speed → derived threshold
-	# pace). Computing the stream once and reusing it avoids grade-adjusting twice.
+	# NGP's 30-sample window is 30 s only at 1 Hz. It reads every sample as recorded;
+	# the stored pace numbers read pace_speed_1s, which collapses a GPS stream's
+	# repeated distances before this runs.
 	graded_speed_1s : List(F64), List(F64), List(F64) -> List({ t : I64, v : F64 })
 	graded_speed_1s = |time, dist, alt| graded_speed_1s_within(time, dist, alt, max_fill_gap)
 
@@ -3736,20 +3736,39 @@ Metrics :: [].{
 	detect_pace_params : DetectParams
 	detect_pace_params = { smooth_w: 30, hold: 90, shift_frac: 0.20, min_shift: 0.3, single_contrast: 0.75 }
 
-	# The pace detector's input: the grade-adjusted 1 Hz speed of a stream
-	# whose repeated distances are collapsed first. A watch's GPS moves its
-	# distance a few metres at a time, samples one to three seconds apart, so
-	# every sample that comes before the next step repeats the last distance.
-	# Such a sample carries nothing a missing sample would not, so it is
-	# bridged the way the resampler bridges a missing one: a stretch without
-	# distance gained up to `bound` seconds is motion, its next step spread
-	# over the whole stretch, and a longer one is a stop. The graded speed
-	# without the collapse drops every second without gain as a stop, which
-	# credits each step to its last second alone; the slower the pace, the
-	# more seconds pass between steps, so easy running reads nearly as fast
-	# as threshold and a block inside it is lost. Every stored number reads
-	# the stream as recorded; this series places edges and gives segment
-	# levels only.
+	# The graded 1 Hz speed every stored pace number reads: bests, the
+	# threshold derived from them, NGP and the load it scores, the pace
+	# split, decoupling. A watch's GPS moves its distance a few metres at a
+	# time, samples one to three seconds apart, so every sample that comes
+	# before the next step repeats the last distance. Such a sample carries
+	# nothing a missing sample would not, so it is bridged the way the
+	# resampler bridges a missing one: a stretch without distance gained up
+	# to the sport's still bound (pace_still_s) is motion, its next step
+	# spread over the whole stretch, and a longer one is a stop. The graded
+	# speed without the collapse drops every second without gain as a stop
+	# and credits each step to its last second alone, so it reads faster than
+	# the distance covered over the same seconds, the more so the slower the
+	# pace. Over the collapsed series a window's mean speed is the distance
+	# it covered over its seconds. Splits, distances and every value shown
+	# from the stream still read it as recorded.
+	pace_speed_1s : List(F64), List(F64), List(F64), Str -> List({ t : I64, v : F64 })
+	pace_speed_1s = |time, dist, alt, sport| {
+		still = collapse_still(time, dist, alt, pace_still_s(sport))
+		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(sport))
+	}
+
+	# The longest stretch without distance gained that a sport's pace series
+	# counts as motion. A 1 Hz stream's repeated distance is a GPS step not
+	# yet taken, up to the fill bound past which the resampler stops
+	# bridging. A swim's is a turn at most (swim_turn_s): a rest at the wall
+	# is a stretch without distance gained too, and bridging it would sell a
+	# set of fast lengths as one sustained swim at the set's average speed.
+	pace_still_s : Str -> I64
+	pace_still_s = |sport| if (Sports.canonical(sport) == "Swim") swim_turn_s else max_fill_gap
+
+	# The pace detector's input: the same collapse with one bound for both
+	# the stretch and the fill, so a swim's rests read as slow lengths and
+	# the detector sees its recoveries. Edges and segment levels read it.
 	pace_detect_1s : List(F64), List(F64), List(F64), I64 -> List({ t : I64, v : F64 })
 	pace_detect_1s = |time, dist, alt, bound| {
 		still = collapse_still(time, dist, alt, bound)
@@ -5752,12 +5771,13 @@ pool_lengths = |n, secs, len_m, rest_every, rest_s| {
 	{ time: walked.time, dist: walked.dist }
 }
 
-# a swim's pace stream and its best held for `secs`, under the swim bounds, or
-# under every other sport's when `swim` is false
+# a swim's pace series (Metrics.pace_speed_1s) and its best held for `secs`,
+# rolled with the swim's break, or with every other sport's when `swim` is
+# false
 swim_best : { time : List(F64), dist : List(F64) }, U64, Bool -> Try(F64, [TooShort])
 swim_best = |s, secs, swim| {
 	flat = List.repeat(0.0, List.len(s.time))
-	pairs = Metrics.graded_speed_1s_within(s.time, s.dist, flat, Metrics.pace_fill_gap("Swim"))
+	pairs = Metrics.pace_speed_1s(s.time, s.dist, flat, "Swim")
 	Metrics.best_rolling_mean_moving_within(pairs, secs, if (swim) Metrics.pace_break_s("Swim") else Metrics.pace_break_s("Run"))
 }
 
@@ -5810,8 +5830,8 @@ expect {
 }
 
 # only the swim family takes the length and turn bounds; every other sport keeps
-# the 1 Hz fill bound and the 30 s break
-expect Metrics.pace_fill_gap("Swim") == 120 and Metrics.pace_fill_gap("OpenWaterSwim") == 120 and Metrics.pace_fill_gap("Run") == Metrics.max_fill_gap and Metrics.pace_fill_gap("Rowing") == Metrics.max_fill_gap and Metrics.pace_break_s("Swim") == 6 and Metrics.pace_break_s("OpenWaterSwim") == 6 and Metrics.pace_break_s("Run") == Metrics.max_sample_gap_s
+# the 1 Hz fill bound, the 30 s break, and a still stretch up to the fill bound
+expect Metrics.pace_fill_gap("Swim") == 120 and Metrics.pace_fill_gap("OpenWaterSwim") == 120 and Metrics.pace_fill_gap("Run") == Metrics.max_fill_gap and Metrics.pace_fill_gap("Rowing") == Metrics.max_fill_gap and Metrics.pace_break_s("Swim") == 6 and Metrics.pace_break_s("OpenWaterSwim") == 6 and Metrics.pace_break_s("Run") == Metrics.max_sample_gap_s and Metrics.pace_still_s("Swim") == 5 and Metrics.pace_still_s("OpenWaterSwim") == 5 and Metrics.pace_still_s("Run") == Metrics.max_fill_gap and Metrics.pace_still_s("Rowing") == Metrics.max_fill_gap
 
 # resample_1s_linear interpolates a cumulative stream instead of holding it: two samples
 # 5 s apart, 20 m covered, must produce 4 m per second — not four zeros and a 20 m jump.
@@ -6089,6 +6109,68 @@ expect {
 	reps = |seed| gps_work(gps_run(seed, legs, gps_stops))
 	five = |works| List.len(works) == 5 and List.all(works, |w| w.dur_s >= 150 and w.dur_s <= 240 and (w.avg_signal - 3.6).abs() < 0.2)
 	five(reps(3)) and five(reps(11))
+}
+
+# A GPS run's 5-, 10- and 20-minute bests and its NGP, from the series the
+# stored numbers read, and the 20-minute best from the stream as recorded.
+gps_bests = |run| {
+	flat = List.repeat(0.0, List.len(run.time))
+	pairs = Metrics.pace_speed_1s(run.time, run.dist, flat, "Run")
+	recorded = Metrics.graded_speed_1s_within(run.time, run.dist, flat, Metrics.pace_fill_gap("Run"))
+	brk = Metrics.pace_break_s("Run")
+	{
+		b5: Metrics.best_rolling_mean_moving_within(pairs, 300, brk),
+		b10: Metrics.best_rolling_mean_moving_within(pairs, 600, brk),
+		b20: Metrics.best_rolling_mean_moving_within(pairs, 1200, brk),
+		ngp: Metrics.normalized_power(List.map(pairs, |p| p.v)),
+		recorded20: Metrics.best_rolling_mean_moving_within(recorded, 1200, brk),
+	}
+}
+
+# within `frac` of `want`, and false when there is no value
+near_frac = |r, want, frac|
+	match r {
+		Ok(v) => ((v - want) / want).abs() < frac
+		Err(_) => Bool.False
+	}
+
+# two stops, one recorded standing still and one paused
+two_stops : List({ at : I64, secs : I64, paused : Bool })
+two_stops = [{ at: 300, secs: 25, paused: Bool.False }, { at: 2400, secs: 30, paused: Bool.True }]
+
+# A steady run recorded by GPS, stops and all, holds its 5-, 10- and
+# 20-minute bests and its NGP within 3% of the speed it was run at, easy and
+# brisk, on several sample spacings. Read as recorded, an easy run with two
+# stops has a 20-minute best over 20% faster than it was run, and with every
+# stop it has none: its seconds without gain drop out, and no stretch
+# between the longer stops holds 20 moving minutes.
+expect {
+	steady = |seed, cms| {
+		b = gps_bests(gps_run(seed, [{ secs: 3600, cms }], gps_stops))
+		want = cms.to_f64() / 100.0
+		near_frac(b.b5, want, 0.03) and near_frac(b.b10, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03)
+	}
+	fast_as_recorded = |seed| {
+		b = gps_bests(gps_run(seed, [{ secs: 3600, cms: 245 }], two_stops))
+		near_frac(b.b20, 2.45, 0.03)
+			and (
+				match b.recorded20 {
+					Ok(v) => v > 2.45 * 1.2
+					Err(_) => Bool.False
+				}
+			)
+	}
+	none_as_recorded = |seed| absent(gps_bests(gps_run(seed, [{ secs: 3600, cms: 245 }], gps_stops)).recorded20)
+	steady(1, 245) and steady(7, 245) and steady(42, 320) and steady(3, 360) and fast_as_recorded(1) and fast_as_recorded(7) and none_as_recorded(1)
+}
+
+# A 20-minute threshold block inside an easy run recorded by GPS gives a
+# 20-minute and a 5-minute best within 3% of the block's speed, so the
+# threshold derived from it is the athlete's.
+expect {
+	block = |seed| gps_bests(gps_run(seed, [{ secs: 600, cms: 245 }, { secs: 1200, cms: 360 }, { secs: 1800, cms: 245 }], two_stops))
+	held = |b| near_frac(b.b20, 3.6, 0.03) and near_frac(b.b5, 3.6, 0.03)
+	held(block(1)) and held(block(7))
 }
 
 # reps AT the hold boundary: 60 s on / 60 s off is a real VO2 format sitting
