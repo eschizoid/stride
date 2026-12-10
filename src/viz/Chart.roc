@@ -19,8 +19,14 @@ Chart :: [].{
 
 	# ── colour: one per meaning ──────────────────────────────────────────
 	# What a series means, which picks its colour. A comparison (a before,
-	# a without, another session) and the load rug are the neutral ink.
-	Role : [Fitness, Fatigue, Form, Reward, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug]
+	# a without, another session) and the load rug are the neutral ink; a
+	# value with no verdict, one that held or fell short of a gain, is the
+	# muted ink. Volume is a step of the one volume ramp, how much was done,
+	# the darkest the least; a step past the ramp is its last. Speed is a
+	# step of playback's speed ramp, the one labelled exception (Theme's
+	# speed_ramp). Count is a heat pass's ink, which only a sum of passes
+	# shows; Focus is the ink of the one item picked out of many.
+	Role : [Fitness, Fatigue, Form, Reward, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug, Neutral, Volume(U64), Speed(U64), Count, Focus]
 
 	color : Role -> Color.Rgba
 	color = |role|
@@ -38,7 +44,16 @@ Chart :: [].{
 			Hard => Theme.hard_c
 			Compare => Theme.compare_c
 			Rug => Theme.ink_faint
+			Neutral => Theme.ink_muted
+			Volume(i) => ramp_step(Theme.volume_ramp, i)
+			Speed(i) => ramp_step(Theme.speed_ramp, i)
+			Count => Theme.count_c
+			Focus => Theme.ink
 		}
+
+	# a ramp's step, a step past its end the last
+	ramp_step : List(Color.Rgba), U64 -> Color.Rgba
+	ramp_step = |ramp, i| (List.get(ramp, U64.min(i, List.len(ramp) - 1))) ?? Theme.ink
 
 	# ── scales ───────────────────────────────────────────────────────────
 	Scale : { lo : F32, hi : F32 }
@@ -96,8 +111,9 @@ Chart :: [].{
 	# ── units ────────────────────────────────────────────────────────────
 	# One unit formatter for every chart: the unit always follows its number
 	# after a space, "271 W", "23 h", "2:20 /500m", "100 %". Points and a
-	# signed change carry no unit of their own; Named carries a word.
-	Unit : [Points, Signed, Watts, Hours, Bpm, Percent, Pace500, Kilograms, Tonnes, Named(Str)]
+	# signed change carry no unit of their own; Named carries a word, and
+	# Change a word after a signed change, "+4 fitness".
+	Unit : [Points, Signed, Watts, Hours, Bpm, Percent, Pace500, Kilograms, Tonnes, Named(Str), Change(Str)]
 
 	suffix : Unit -> Str
 	suffix = |u|
@@ -112,6 +128,7 @@ Chart :: [].{
 			Kilograms => "kg"
 			Tonnes => "t"
 			Named(w) => w
+			Change(w) => w
 		}
 
 	# a value's number in its unit's terms, without the unit: whole numbers,
@@ -120,8 +137,10 @@ Chart :: [].{
 	number : F32, Unit -> Str
 	number = |v, u| {
 		whole = F32.round_to_i64_try(v) ?? 0
+		signed = if (whole > 0) "+${I64.to_str(whole)}" else I64.to_str(whole)
 		match u {
-			Signed => if (whole > 0) "+${I64.to_str(whole)}" else I64.to_str(whole)
+			Signed => signed
+			Change(_) => signed
 			Tonnes => {
 				tenths = F32.round_to_i64_try(v * 10.0) ?? 0
 				sign = if (tenths < 0) "-" else ""
@@ -148,15 +167,20 @@ Chart :: [].{
 	# ── ticks ────────────────────────────────────────────────────────────
 	Tick : { v : F32, y : F32, label : Str }
 
-	# The ticks an axis reads, bottom up, at every step inside the scale: a
-	# tick whose number equals the one below it carries none (at a label's
-	# resolution two values can read as one), and only the top tick carries
-	# the unit, so the axis states it once.
+	# The ticks an axis reads, bottom up, at every step inside the scale.
 	ticks : Scale, Labels.Rect, F32, Unit -> List(Tick)
-	ticks = |s, box, step, u| {
+	ticks = |s, box, step, u| ticks_at(s, box, tick_values(s, step), u)
+
+	# The ticks at chosen values, given low to high, for an axis that names
+	# only some levels (a scale's ends, a reference): a tick whose number
+	# equals the one below it carries none (at a label's resolution two
+	# values can read as one), and only the top tick carries the unit, so
+	# the axis states it once.
+	ticks_at : Scale, Labels.Rect, List(F32), Unit -> List(Tick)
+	ticks_at = |s, box, vs, u| {
 		distinct = (
 			List.fold(
-				tick_values(s, step),
+				vs,
 				{ prev: "", out: [] },
 				|st, v| {
 					n = number(v, u)
@@ -167,6 +191,27 @@ Chart :: [].{
 		last = List.len(distinct)
 		List.map_with_index(distinct, |t, i| if (i + 1 == last) { ..t, label: with_unit(t.label, u) } else t)
 	}
+
+	# Ticks at values a view words itself, bottom up, as a pace read off a
+	# speed is: each at its value's height, and only the top one carries
+	# the unit word, spaced after its words.
+	worded : Scale, Labels.Rect, List({ v : F32, label : Str }), Str -> List(Tick)
+	worded = |s, box, vs, unit| {
+		last = List.len(vs)
+		List.map_with_index(vs, |t, i| { v: t.v, y: y_at(s, box, t.v), label: if (i + 1 == last) spaced(t.label, unit) else t.label })
+	}
+
+	# An axis running across names its unit once, on its rightmost label,
+	# the top of its values; the others stay bare.
+	across_unit : List({ x : F32, label : Str }), Str -> List({ x : F32, label : Str })
+	across_unit = |xs, unit| {
+		right = List.fold(xs, -1000000000.0, |a, t| F32.max(a, t.x))
+		List.map(xs, |t| if (t.x == right) { x: t.x, label: spaced(t.label, unit) } else t)
+	}
+
+	# words with a unit word spaced after them; no unit, the words alone
+	spaced : Str, Str -> Str
+	spaced = |text, unit| if (unit == "") text else "${text} ${unit}"
 
 	# the ticks' text: mono tick_size in faint ink, each right-aligned
 	# tick_gap left of the plot and centred on its rule. A tick has that one
@@ -212,11 +257,16 @@ Chart :: [].{
 		# a stretch that was not measured: a projection, a bridge, a period
 		# still running, dashed proj_on on and proj_off off
 		Unmeasured({ pts : List(Pt), role : Role }),
+		# a value held past its last measurement, or across months with none:
+		# the unmeasured dash, faded, so it reads as stale rather than drawn
+		Carried({ pts : List(Pt), role : Role }),
 		# the band under a primary line, at the one area opacity
 		Area({ pts : List(Pt), base : F32, role : Role, how : How }),
 		# a value that holds until it changes, as a threshold does
 		Steps({ pts : List(Pt), role : Role }),
 		Bars({ boxes : List(Labels.Rect), role : Role }),
+		# bars for a period still running, faded
+		RunningBars({ boxes : List(Labels.Rect), role : Role }),
 		# bars for what is planned, outlined and unfilled
 		Planned({ boxes : List(Labels.Rect), role : Role }),
 		Stacked({ box : Labels.Rect, parts : List({ len : F32, role : Role }), dir : [Up, Right] }),
@@ -225,7 +275,8 @@ Chart :: [].{
 		Hollow({ pts : List(Pt), role : Role }),
 		# the horizontal grid at each tick's height
 		Grid({ ys : List(F32), x0 : F32, x1 : F32 }),
-		# the upright rules a time axis keeps
+		# the upright rules of an axis running across: time on the trace,
+		# value on the power chart
 		TimeGrid({ xs : List(F32), y0 : F32, y1 : F32 }),
 		# a reference level (zero, 80 %), dashed dash_on on and dash_off off
 		Reference({ y : F32, x0 : F32, x1 : F32, spans : List({ x0 : F32, x1 : F32 }) }),
@@ -233,7 +284,39 @@ Chart :: [].{
 		Marker({ x : F32, y0 : F32, y1 : F32 }),
 		# the crosshair on the day in focus
 		Cursor({ x : F32, y0 : F32, y1 : F32 }),
+		# the spans a detector found behind a trace: a worked block in the
+		# form colour at a_work, a rest in the neutral ink at a_rest, any
+		# other block, a warm-up or a cool-down, at a_block
+		Blocks({ spans : List({ box : Labels.Rect, kind : [Work, Rest, Other] }) }),
+		# another session drawn under the one shown, on the same scale:
+		# straight, in the neutral ink at the ghost opacity, never a colour
+		# of its own
+		Ghost({ pts : List(Pt) }),
+		# one row of a before-and-now comparison on a scale running across:
+		# the before an open ring in the neutral ink, now a disc in its
+		# role's colour, both of the Track size, joined edge to edge by the
+		# hair connector in the link ink when both are there
+		Dumbbell({ y : F32, ends : Ends, role : Role }),
+		# one bar per period, each of its own meaning and Stress, growing Up
+		# or Down from its baseline on the bar gradient
+		Columns({ cols : List({ box : Labels.Rect, role : Role, stress : Stress, dir : [Up, Down] }) }),
+		# one stack per period, its parts base first, each part on the bar
+		# gradient and the whole stack at its period's Stress
+		Stacks({ stacks : List({ box : Labels.Rect, parts : List({ len : F32, role : Role }), stress : Stress }) }),
+		# the stub a period with nothing to show keeps at its baseline
+		Stubs({ boxes : List(Labels.Rect) }),
+		# the line bars stand on, its top at y
+		Baseline({ x0 : F32, x1 : F32, y : F32 }),
+		# the chip under a bar's value label, tinted in the bar's meaning and
+		# brighter on the period in focus
+		Chips({ chips : List({ box : Labels.Rect, role : Role, focus : Bool }) }),
+		# a direction mark ten wide from x, centred on y, in its direction's
+		# meaning (trend_role)
+		Trend({ x : F32, y : F32, dir : [Up, Down, Flat] }),
 	]
+
+	# which ends of a dumbbell a row holds, each by its x
+	Ends : [Both({ before : F32, now : F32 }), Before(F32), Now(F32)]
 
 	dot_size : DotSize -> [Data, Mid, End]
 	dot_size = |s|
@@ -271,6 +354,8 @@ Chart :: [].{
 		match s {
 			Line(l) => Marks.line(path(l.pts, l.how), color(l.role))
 			Unmeasured(u) => Marks.dashed(u.pts, color(u.role))
+			Carried(c) => Marks.dashed(c.pts, Color.with_alpha(color(c.role), Theme.a_dim))
+			RunningBars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, Color.with_alpha(color(b.role), Theme.a_running), Up))))
 			Area(a) => Marks.area(path(a.pts, a.how), a.base, Color.with_alpha(color(a.role), Theme.a_area))
 			Steps(st) => Marks.line(stepped(st.pts), color(st.role))
 			Bars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, bar_color(b.role), Up))))
@@ -283,7 +368,68 @@ Chart :: [].{
 			Reference(r) => Marks.ref(r.y, r.x0, r.x1, r.spans)
 			Marker(m) => Marks.marker_v(m.x, m.y0, m.y1)
 			Cursor(c) => Marks.cursor_v(c.x, c.y0, c.y1)
+			Blocks(b) => List.join(List.map(b.spans, |sp| Marks.shade(sp.box, block_color(sp.kind))))
+			Ghost(gh) => Marks.line(gh.pts, Color.with_alpha(color(Compare), Theme.a_ghost))
+			Dumbbell(d) => dumbbell(d.y, d.ends, color(d.role))
+			Columns(c) => Marks.batched(List.join(List.map(c.cols, |b| Marks.bar(b.box, stressed(color(b.role), b.stress), b.dir))))
+			Stacks(st) => List.join(List.map(st.stacks, |k| Marks.stack(k.box, List.map(k.parts, |p| { len: p.len, color: stressed(color(p.role), k.stress) }), Up)))
+			Stubs(u) => List.join(List.map(u.boxes, Marks.stub))
+			Baseline(b) => Marks.baseline(b.x0, b.x1, b.y)
+			Chips(c) => List.join(List.map(c.chips, |k| Marks.chip(k.box, color(k.role), k.focus)))
+			Trend(t) => Marks.trend(t.x, t.y, t.dir, color(trend_role(t.dir)))
 		}
+
+	block_color : [Work, Rest, Other] -> Color.Rgba
+	block_color = |kind|
+		match kind {
+			Work => Color.with_alpha(color(Form), Theme.a_work)
+			Rest => Color.with_alpha(color(Compare), Theme.a_rest)
+			Other => Color.with_alpha(color(Compare), Theme.a_block)
+		}
+
+	dumbbell : F32, Ends, Color.Rgba -> List(Marks.Shape)
+	dumbbell = |y, ends, now_c| {
+		r = Marks.dot_r(Track)
+		ring = |x| Marks.ring_dot({ x, y }, r, color(Compare))
+		disc = |x| Marks.dot({ x, y }, Track, now_c)
+		match ends {
+			Both(b) => List.join([Marks.range(y, { x: b.before, r }, { x: b.now, r }, Theme.link_c), ring(b.before), disc(b.now)])
+			Before(x) => ring(x)
+			Now(x) => disc(x)
+		}
+	}
+
+	# a line's points cut to the plot's span, so nothing drawn past a
+	# panned or zoomed plot's edge shows
+	clip : List(Pt), F32, F32 -> List(Pt)
+	clip = Marks.clip_x
+
+	# How a period's bar stands among the bars beside it: the one in focus
+	# at full strength, a period still running faded, any other at the
+	# mark's opacity.
+	Stress : [Plain, Focus, Running]
+
+	stressed : Color.Rgba, Stress -> Color.Rgba
+	stressed = |c, s| Color.with_alpha(c, if (s == Focus) Theme.a_focus else if (s == Running) Theme.a_running else Theme.a_mark)
+
+	# a direction's meaning: up is improved, down is the alarm, level has no
+	# verdict
+	trend_role : [Up, Down, Flat] -> Role
+	trend_role = |d|
+		match d {
+			Up => Form
+			Down => Alarm
+			Flat => Neutral
+		}
+
+	# A value chip around a text at value_size, centred on cx, its edge at
+	# `edge`: Above puts the chip's bottom there, Below its top.
+	chip_box : Scene.Measure, Str, F32, F32, [Above, Below] -> Labels.Rect
+	chip_box = |measure, text, cx, edge, side| Marks.chip_box(cx, measure(text, Theme.value_size, Data), Theme.value_size, edge, side)
+
+	# a chip's value: the ink at value_size, centred in its chip
+	chip_text : Scene.Measure, Str, Labels.Rect -> Labels.Label(Scene.Item)
+	chip_text = |measure, text, box| Scene.fixed(measure, value_item(text), { x: box.x + box.w / 2.0, y: box.y + Theme.chip_py, align: Center }, box)
 
 	# a bar's colour: the rug's quiet ink at its own opacity, any other role
 	# in full
@@ -293,6 +439,29 @@ Chart :: [].{
 			Rug => Color.with_alpha(color(Rug), Theme.a_rug)
 			_ => color(role)
 		}
+
+	# The carries between runs of measured points and past the last of them:
+	# from each run's last point level to the next run's first x and then to
+	# its value, and from the last run's last point level to `end_x` when
+	# the axis runs on past it. A value holds until a measurement moves it,
+	# so the carry is the step the data would draw, marked as not measured.
+	carries : List(List(Pt)), F32 -> List(List(Pt))
+	carries = |runs, end_x| {
+		ends = List.keep_oks(
+			runs,
+			|r| match (List.first(r), List.last(r)) {
+				(Ok(a), Ok(b)) => Ok({ a, b })
+				_ => Err(Empty)
+			},
+		)
+		gaps = List.map2(List.drop_last(ends, 1), List.drop_first(ends, 1), |p, q| [p.b, { x: q.a.x, y: p.b.y }, q.a])
+		tail =
+			match List.last(ends) {
+				Ok(e) if end_x > e.b.x + 0.5 => [[e.b, { x: end_x, y: e.b.y }]]
+				_ => []
+			}
+		List.concat(gaps, tail)
+	}
 
 	# every series' shapes, in the order given: the first drawn lowest
 	shapes : List(Series) -> List(Marks.Shape)
@@ -359,25 +528,45 @@ Chart :: [].{
 	same_pt : Pt, Pt -> Bool
 	same_pt = |a, b| (a.x - b.x).abs() < 0.5 and (a.y - b.y).abs() < 0.5
 
-	# The one placement rule for a value label: centred above its dot,
-	# label_gap clear of the dot's edge; then below; then to the right;
-	# then to the left. The placer takes the first spot clear of every
-	# mark and label placed before it.
+	# The one placement rule for a value label: above its dot, label_gap
+	# clear of the dot's edge, centred, then ending or starting label_gap
+	# past the dot's centre, so a dot by the plot's edge keeps its label
+	# inside; then below, centred, ending or starting past the centre.
+	# Beside the dot, where the line through it runs, is value_texts' last
+	# resort.
 	value_spots : Pt -> List(Scene.Anchor)
 	value_spots = |at| {
 		r = Marks.dot_r(Mid) + Theme.label_gap
+		g = Theme.label_gap
 		h = Theme.value_size
-		[
-			{ x: at.x, y: at.y - r - h, align: Center },
-			{ x: at.x, y: at.y + r, align: Center },
-			{ x: at.x + r, y: at.y - h / 2.0, align: Left },
-			{ x: at.x - r, y: at.y - h / 2.0, align: Right },
-		]
+		List.join(
+			List.map(
+				[at.y - r - h, at.y + r],
+				|y| [{ x: at.x, y, align: Center }, { x: at.x + g, y, align: Right }, { x: at.x - g, y, align: Left }],
+			),
+		)
 	}
 
-	# the value labels at their dots, kept, at one priority
-	value_texts : Scene.Measure, List(Stated), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
-	value_texts = |measure, ss, prio, region| List.map(ss, |s| Scene.kept(measure, value_item(s.text), value_spots(s.at), prio, region))
+	# The value labels at their dots, kept, at one priority. The spots no
+	# line of the chart crosses come first, so a label sits on a line or a
+	# step only when every clear spot meets another label or a mark; then
+	# the crossed spots above and below; and last, beside the dot, for a
+	# dot so close to the plot's edge or its neighbours that nothing above
+	# or below fits.
+	value_texts : Scene.Measure, List(Stated), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	value_texts = |measure, ss, segs, prio, region|
+		List.map(
+			ss,
+			|s| {
+				it = value_item(s.text)
+				w = Scene.width(measure, it)
+				all = value_spots(s.at)
+				crossed = |a| List.any(segs, |sg| Labels.crosses({ x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }, sg))
+				r = Marks.dot_r(Mid) + Theme.label_gap
+				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
+				Scene.kept(measure, it, List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside]), prio, region)
+			},
+		)
 
 	value_item : Str -> Scene.Item
 	value_item = |text| Scene.data(text, Theme.value_size, Theme.ink)
@@ -463,10 +652,11 @@ Chart :: [].{
 	# A view that draws through Chart draws every series, rule and fill
 	# through it: outside comment lines it calls none of the Marks
 	# primitives a chart is made of, so its strokes, smoothing, fills,
-	# grid and dashes are the module's. Cards, chips, toggles and chrome
-	# dots stay Marks'.
+	# grid, baselines, stubs, value chips, direction marks and dashes are
+	# the module's. Cards, toggles, key swatches and chrome dots stay
+	# Marks'.
 	series_marks : List(Str)
-	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow("]
+	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow(", "Marks.baseline(", "Marks.stub(", "Marks.chip(", "Marks.trend(", "Marks.range(", "Marks.ring_dot("]
 
 	findings : Str, Str -> List(Str)
 	findings = |name, src| {
@@ -515,6 +705,52 @@ expect {
 		and List.map(Chart.ticks({ lo: -3.0, hi: 6.0 }, box, 3.0, Named("fitness")), |t| t.label) == ["-3", "0", "3", "6 fitness"]
 }
 
+# An axis that names chosen levels reads them by the same rule: the unit
+# once, on the top tick, spaced; a signed change with a named unit keeps
+# its sign. Each tick sits at its value's height on the scale.
+expect {
+	box = { x: 104.0, y: 168.0, w: 800.0, h: 336.0 }
+	shares = Chart.ticks_at({ lo: 0.0, hi: 100.0 }, box, [0.0, 80.0, 100.0], Percent)
+	change = Chart.ticks_at({ lo: -3.0, hi: 4.0 }, box, [-3.0, 4.0], Change("fitness"))
+	List.map(shares, |t| t.label) == ["0", "80", "100 %"]
+		and List.all(shares, |t| near(t.y, Chart.y_at({ lo: 0.0, hi: 100.0 }, box, t.v)))
+		and List.map(change, |t| t.label) == ["-3", "+4 fitness"]
+		and List.map(Chart.ticks_at({ lo: -4.0, hi: 0.0 }, box, [-4.0], Change("fitness")), |t| t.label) == ["-4 fitness"]
+		and Chart.value_text(0.0, Change("fitness")) == "0 fitness"
+}
+
+# A period's bar, stack, stub, baseline, chip and direction mark draw
+# through their own marks: a bar on the gradient in its meaning at its
+# stress (the mark's opacity, full in focus, faded while running), a
+# stack's every part at its stack's stress, a direction teal up, coral
+# down and the muted ink level, and a chip tinted in its meaning.
+expect {
+	box = { x: 0.0, y: 0.0, w: 10.0, h: 40.0 }
+	low = { x: 20.0, y: 40.0, w: 10.0, h: 20.0 }
+	Chart.shapes([Columns({ cols: [{ box, role: Fitness, stress: Plain, dir: Up }, { box: low, role: Neutral, stress: Running, dir: Down }] })])
+		== Marks.batched(List.concat(Marks.bar(box, Color.with_alpha(Theme.ctl_c, Theme.a_mark), Up), Marks.bar(low, Color.with_alpha(Theme.ink_muted, Theme.a_running), Down)))
+		and Chart.shapes([Stacks({ stacks: [{ box, parts: [{ len: 30.0, role: Easy }, { len: 10.0, role: Hard }], stress: Focus }] })])
+			== Marks.stack(box, [{ len: 30.0, color: Color.with_alpha(Theme.easy_c, Theme.a_focus) }, { len: 10.0, color: Color.with_alpha(Theme.hard_c, Theme.a_focus) }], Up)
+		and Chart.shapes([Stubs({ boxes: [low] }), Baseline({ x0: 0.0, x1: 50.0, y: 60.0 })]) == List.concat(Marks.stub(low), Marks.baseline(0.0, 50.0, 60.0))
+		and Chart.shapes([Chips({ chips: [{ box: low, role: Alarm, focus: Bool.True }] })]) == Marks.chip(low, Theme.alarm_c, Bool.True)
+		and Chart.shapes([Trend({ x: 5.0, y: 9.0, dir: Up }), Trend({ x: 5.0, y: 9.0, dir: Down }), Trend({ x: 5.0, y: 9.0, dir: Flat })])
+			== List.join([Marks.trend(5.0, 9.0, Up, Theme.tsb_c), Marks.trend(5.0, 9.0, Down, Theme.alarm_c), Marks.trend(5.0, 9.0, Flat, Theme.ink_muted)])
+		and Chart.color(Neutral) == Theme.ink_muted
+}
+
+# a value chip holds its text at value_size, chip_px either side and
+# chip_py over and under, its text the ink centred in it
+expect {
+	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
+	up = Chart.chip_box(m, "+3.5", 100.0, 50.0, Above)
+	down = Chart.chip_box(m, "-1.5", 100.0, 50.0, Below)
+	t = Chart.chip_text(m, "+3.5", up)
+	near(up.y + up.h, 50.0) and near(down.y, 50.0)
+		and near(up.w, 4.0 * Theme.value_size * 0.6 + 2.0 * Theme.chip_px) and near(up.h, Theme.value_size + 2.0 * Theme.chip_py)
+		and t.item.color == Theme.ink and t.item.size == Theme.value_size
+		and t.spots == [{ x: up.x + Theme.chip_px, y: up.y + Theme.chip_py }]
+}
+
 # one unit formatter: the unit spaced after the number, a pace in
 # minutes and seconds, a signed change with its sign
 expect Chart.value_text(271.4, Watts) == "271 W"
@@ -552,12 +788,27 @@ expect {
 }
 
 # a value label is the ink at value_size in the data face, its first spot
-# centred above its dot clear of the dot's edge, then below, right, left
+# centred above its dot clear of the dot's edge, then above ending and
+# starting at it, then the same three below; the spots a line crosses
+# come after the clear ones, and beside the dot last
+expect {
+	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
+	region = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
+	s = { at: { x: 200.0, y: 100.0 }, value: "1", text: "best 1", dot: Theme.gold_c }
+	flat = [{ x0: 0.0, y0: 100.0, x1: 400.0, y1: 100.0 }]
+	over = [{ x0: 0.0, y0: 82.0, x1: 400.0, y1: 82.0 }]
+	free = Chart.value_texts(m, [s], [], 1, region)
+	under = Chart.value_texts(m, [s], over, 1, region)
+	List.map(free, |l| List.len(l.spots)) == [8] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [8]
+		and List.all(under, |l| List.all(List.take_first(l.spots, 3), |p| p.y > 100.0))
+}
 expect {
 	at = { x: 200.0, y: 100.0 }
 	r = Marks.dot_r(Mid) + Theme.label_gap
 	it = Chart.value_item("now 32")
-	Chart.value_spots(at) == [{ x: 200.0, y: 100.0 - r - Theme.value_size, align: Center }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + r, y: 100.0 - Theme.value_size / 2.0, align: Left }, { x: 200.0 - r, y: 100.0 - Theme.value_size / 2.0, align: Right }]
+	over = 100.0 - r - Theme.value_size
+	g = Theme.label_gap
+	Chart.value_spots(at) == [{ x: 200.0, y: over, align: Center }, { x: 200.0 + g, y: over, align: Right }, { x: 200.0 - g, y: over, align: Left }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + g, y: 100.0 + r, align: Right }, { x: 200.0 - g, y: 100.0 + r, align: Left }]
 		and it.color == Theme.ink and it.size == Theme.value_size and it.face == Data
 }
 
@@ -573,6 +824,37 @@ expect Chart.end_tops([100.0, 100.0, 100.0], 15.0) == [100.0, 115.0, 130.0]
 expect Chart.state(0, 2) == Empty and Chart.state(1, 2) == Sparse and Chart.state(2, 2) == Plot
 expect Chart.share_text(0.0, 0.0) == "not measured" and Chart.share_text(5.0, 0.0) == "not measured" and Chart.share_text(1.0, 4.0) == "25 %" and Chart.share_text(4.0, 4.0) == "100 %"
 
+# Ticks a view words itself stand at their values' heights, and the top
+# one alone carries the unit; an axis running across carries it on its
+# rightmost label, wherever that label sits in the list
+expect {
+	box = { x: 64.0, y: 0.0, w: 100.0, h: 100.0 }
+	ts = Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "8:20" }, { v: 4.0, label: "4:10" }], "/mi")
+	List.map(ts, |t| t.label) == ["8:20", "4:10 /mi"]
+		and List.all(List.map2(ts, [60.0, 20.0], |t, y| near(t.y, y)), |b| b)
+		and List.map(Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "2" }], ""), |t| t.label) == ["2"]
+		and List.map(Chart.across_unit([{ x: 300.0, label: "3:45" }, { x: 100.0, label: "4:15" }], "/mi"), |t| t.label) == ["3:45 /mi", "4:15"]
+}
+
+# A dumbbell draws the hair connector in the link ink from dot edge to dot
+# edge, the before an open ring in the neutral ink and now a disc in its
+# role's colour, both of the Track size; one end alone draws that end.
+# Blocks shade a worked span in the form colour and every other span in
+# the neutral ink, and a ghost is the neutral ink at the ghost opacity.
+expect {
+	r = Marks.dot_r(Track)
+	at = |x| { x, y: 40.0 }
+	link = Marks.range(40.0, { x: 100.0, r }, { x: 60.0, r }, Theme.link_c)
+	box = { x: 0.0, y: 0.0, w: 10.0, h: 40.0 }
+	pts = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 20.0 }]
+	Chart.shapes([Dumbbell({ y: 40.0, ends: Both({ before: 100.0, now: 60.0 }), role: Sport("Ride") })]) == List.join([link, Marks.ring_dot(at(100.0), r, Theme.ink_faint), Marks.disc(at(60.0), r, Theme.sport_color("Ride"))])
+		and List.all(List.map(link, Marks.bounds), |b| near(b.h, Theme.hair_w))
+		and Chart.shapes([Dumbbell({ y: 40.0, ends: Before(100.0), role: Fitness })]) == Marks.ring_dot(at(100.0), r, Theme.ink_faint)
+		and Chart.shapes([Dumbbell({ y: 40.0, ends: Now(60.0), role: Fitness })]) == Marks.disc(at(60.0), r, Theme.ctl_c)
+		and Chart.shapes([Blocks({ spans: [{ box, kind: Work }, { box, kind: Rest }, { box, kind: Other }] })]) == List.join([Marks.shade(box, Color.with_alpha(Theme.tsb_c, Theme.a_work)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_rest)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_block))])
+		and Chart.shapes([Ghost({ pts: pts })]) == Marks.line(pts, Color.with_alpha(Theme.ink_faint, Theme.a_ghost))
+}
+
 # Each kind draws through its own mark: a straight line through its
 # points, a smooth one through Marks.smooth, an area at the one area
 # opacity, steps holding each value to the next point, the rug in its
@@ -587,6 +869,8 @@ expect {
 		and Chart.shapes([Bars({ boxes: [box], role: Rug })]) == Marks.batched(Marks.bar(box, Color.with_alpha(Theme.ink_faint, Theme.a_rug), Up))
 		and List.len(Chart.shapes([Stacked({ box, parts: [{ len: 20.0, role: Easy }, { len: 20.0, role: Hard }], dir: Up })])) == 2 * Theme.bar_bands
 		and Chart.shapes([Unmeasured({ pts, role: Form })]) == Marks.dashed(pts, Theme.tsb_c)
+		and Chart.shapes([Carried({ pts, role: Sport("Rowing") })]) == Marks.dashed(pts, Color.with_alpha(Theme.sport_color("Rowing"), Theme.a_dim))
+		and Chart.shapes([RunningBars({ boxes: [box], role: Fitness })]) == Marks.batched(Marks.bar(box, Color.with_alpha(Theme.ctl_c, Theme.a_running), Up))
 		and Theme.a_area == 32
 }
 
@@ -595,3 +879,16 @@ expect {
 expect Chart.color(HeartRate) == Theme.hr_c and Theme.hr_c != Theme.alarm_c and Chart.color(Hard) == Theme.alarm_c
 expect Chart.color(Compare) == Theme.ink_faint and Chart.color(Rug) == Theme.ink_faint and Chart.color(Sport("Swim")) == Theme.ink_faint
 expect Chart.color(Strength) == Chart.color(Sport("WeightTraining"))
+
+# A value carries across a gap between measured runs as the step the data
+# would draw, level to the next run's first point and then to its value,
+# and past the last run to the axis's end; no carry is drawn past an axis
+# that ends on the last measurement, and one run alone carries only to
+# the end
+expect {
+	runs = [[{ x: 0.0, y: 50.0 }, { x: 10.0, y: 40.0 }], [{ x: 40.0, y: 30.0 }, { x: 50.0, y: 35.0 }]]
+	Chart.carries(runs, 80.0) == [[{ x: 10.0, y: 40.0 }, { x: 40.0, y: 40.0 }, { x: 40.0, y: 30.0 }], [{ x: 50.0, y: 35.0 }, { x: 80.0, y: 35.0 }]]
+		and Chart.carries(runs, 50.0) == [[{ x: 10.0, y: 40.0 }, { x: 40.0, y: 40.0 }, { x: 40.0, y: 30.0 }]]
+		and Chart.carries([[{ x: 5.0, y: 9.0 }]], 30.0) == [[{ x: 5.0, y: 9.0 }, { x: 30.0, y: 9.0 }]]
+		and Chart.carries([], 30.0) == []
+}

@@ -1,9 +1,9 @@
-import rr.Color
 import rr.Draw
 import rr.Text
 import core.Fmt
 import core.Sports
 import core.Units
+import Chart
 import Chrome
 import Db
 import Labels
@@ -230,14 +230,23 @@ Trace :: [].{
 	bare_hint_text = "TAB plan   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the plot on screen and the ceiling both traces are judged against: one
-	# scale, or the comparison lies
+	# scale, or the comparison lies. The plot starts pad_l in, or further
+	# right when the top tick, the one carrying the unit, needs more room
+	# than that leaves between tick_floor and the plot.
 	Geom : { left : F32, top : F32, pw : F32, ph : F32, hi : F32 }
 
-	geom : Ui.Model -> Geom
-	geom = |model| {
+	geom : Ui.Model, Scene.Measure -> Geom
+	geom = |model, measure| {
 		hi = F32.max(List.fold(model.trace, 1.0, |a, v| F32.max(a, v)), List.fold(model.ghost, 1.0, |a, v| F32.max(a, v))) * 1.1
-		{ left: Theme.pad_l, top: Theme.pad_t, pw: model.win.w - Theme.pad_l - right_pad(model), ph: model.win.h - Theme.pad_t - Theme.pad_b, hi }
+		top_w = List.fold(worded_grid(model, hi), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
+		left = F32.max(Theme.pad_l, tick_floor + top_w + Theme.tick_gap)
+		{ left, top: Theme.pad_t, pw: model.win.w - left - right_pad(model), ph: model.win.h - Theme.pad_t - Theme.pad_b, hi }
 	}
+
+	# the leftmost a value tick may start: inside the panel, clear of the
+	# XP rail's column
+	tick_floor : F32
+	tick_floor = 32.0
 
 	y_at : Geom, F32 -> F32
 	y_at = |g, w| g.top + g.ph * (1.0 - w / g.hi)
@@ -276,11 +285,11 @@ Trace :: [].{
 	# read off the plot instead of guessed. The axis starts at zero, the same
 	# origin the trace itself is scaled against. A pace gridline says the
 	# pace, not the raw m/s the samples are stored in.
-	y_grid : Ui.Model, Geom -> List({ v : F32, label : Str })
-	y_grid = |model, g| {
+	y_grid : Ui.Model, F32 -> List({ v : F32, label : Str })
+	y_grid = |model, hi| {
 		is_pace = pace_axis(model.trace_unit)
-		ystep = if (is_pace) (y_step_pace(g.hi)) else y_step(g.hi)
-		ycount = (F32.round_to_u64_try(F32.div_floor_by(g.hi, ystep))) ?? 0
+		ystep = if (is_pace) (y_step_pace(hi)) else y_step(hi)
+		ycount = (F32.round_to_u64_try(F32.div_floor_by(hi, ystep))) ?? 0
 		# the step reaches F64 through a millimetre integer - exact for every
 		# step this file chooses, and the label math wants F64
 		ystep64 = (F32.round_to_u64_try(ystep * 1000.0) ?? 0).to_f64() / 1000.0
@@ -289,19 +298,36 @@ Trace :: [].{
 			|k| {
 				gv = (U64.to_f32(k) + 1.0) * ystep
 				lbl = if (is_pace) (trace_pace(model.trace_unit, model.units, ((k).to_f64() + 1.0) * ystep64)) else (F32.round_to_u64_try(gv) ?? 0).to_str()
-				if (gv < g.hi) Ok({ v: gv, label: lbl }) else Err(Above)
+				if (gv < hi) Ok({ v: gv, label: lbl }) else Err(Above)
 			},
 		)
 	}
 
-	# the unit's row: one line over the top value label, or over the plot
-	# when the axis carries no value
-	unit_y : Ui.Model, Geom -> F32
-	unit_y = |model, g|
-		match List.last(y_grid(model, g)) {
-			Ok(top) => y_at(g, top.v) - 6.0 - 14.0
-			Err(_) => g.top - 15.0
-		}
+	# the plot as the chart reads it: its box, and the scale from zero to
+	# the ceiling both traces are judged against
+	box : Geom -> Labels.Rect
+	box = |g| { x: g.left, y: g.top, w: g.pw, h: g.ph }
+
+	scale : Geom -> Chart.Scale
+	scale = |g| { lo: 0.0, hi: g.hi }
+
+	# The value axis's ticks, bottom up, one per y gridline, the unit once
+	# on the top one: "300 W", "150 bpm", and on a pace axis the unit
+	# after the pace it reads, "4:10 /km".
+	y_ticks : Ui.Model, Geom -> List(Chart.Tick)
+	y_ticks = |model, g| Chart.worded(scale(g), box(g), y_grid(model, g.hi), unit_word(model.trace_unit))
+
+	# the value ticks' words as Chart writes them, the unit on the top one,
+	# which the plot's left edge makes room for
+	worded_grid : Ui.Model, F32 -> List({ v : F32, label : Str })
+	worded_grid = |model, hi| List.map(Chart.worded({ lo: 0.0, hi }, { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, y_grid(model, hi), unit_word(model.trace_unit)), |t| { v: t.v, label: t.label })
+
+	# the unit as the top tick says it: a pace's minutes are already in the
+	# tick's m:ss, so "min/km" reads "/km"; watts and heart rate as named
+	unit_word : Str -> Str
+	unit_word = |unit| if (pace_axis(unit)) Str.drop_prefix(unit, "min") else unit
+
+	expect unit_word(Units.pace_unit(Metric)) == "/km" and unit_word(Db.swim_pace_unit) == "/100m" and unit_word("W") == "W" and unit_word("bpm") == "bpm"
 
 	# The x grid: elapsed time. Every tick runs through the same camera as
 	# the trace, so a panned or zoomed view stays labelled correctly; ticks
@@ -328,12 +354,13 @@ Trace :: [].{
 	}
 
 	# ── every string the view writes, placed ───────────────────────────────
-	# Everything is fixed text but three labels. The channel's unit keeps:
-	# right-aligned above the value column, else from the plot's left edge.
-	# The camera's zoom note keeps: at the top of the right column, else
-	# inside the plot's top-left corner, since the sets and splits panels
-	# start just below it. The keys every view shares are free and drop
-	# when the footer row has no room for them.
+	# Everything is fixed text but the chart's ticks and two labels. The
+	# value ticks are Chart's: each right-aligned left of the plot on its
+	# rule, the unit once on the top one, and a tick that meets the chrome
+	# drops while its rule still draws. The camera's zoom note keeps: at the
+	# top of the right column, else inside the plot's top-left corner, since
+	# the sets and splits panels start just below it. The keys every view
+	# shares are free and drop when the footer row has no room for them.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
 
@@ -428,13 +455,7 @@ Trace :: [].{
 					[fix(Scene.prose(empty_text(model), 15.0, ink_muted), 36.0, 110.0, Left)]
 				}
 			} else {
-				g = geom(model)
-				# the unit names itself once, on the row over the top value of
-				# the column it governs, rather than repeating on every rule:
-				# right-aligned to the column, or over the plot from its left
-				# edge when a long unit would reach the XP rail
-				uy = unit_y(model, g)
-				unit = Scene.kept(measure, Scene.data(model.trace_unit, 10.0, ink_muted), [{ x: g.left - 8.0, y: uy, align: Right }, { x: g.left, y: g.top - 15.0, align: Left }], 1, panel)
+				g = geom(model, measure)
 				zoom =
 					if model.trace_zoom > 1.01 {
 						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: right, y: 130.0, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }], 2, panel)]
@@ -442,9 +463,8 @@ Trace :: [].{
 						[]
 					}
 				List.join([
-					List.map(y_grid(model, g), |gr| fix(Scene.data(gr.label, 10.0, ink_faint), g.left - 8.0, y_at(g, gr.v) - 6.0, Right)),
-					[unit],
-					List.map(x_grid(model, g), |gx| fix(Scene.data(fmt_clock(gx.s), 10.0, ink_faint), gx.x, g.top + g.ph + 6.0, Center)),
+					Chart.tick_texts(measure, y_ticks(model, g), box(g), 0, panel),
+					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), panel),
 					zoom,
 				])
 			}
@@ -465,7 +485,7 @@ Trace :: [].{
 		List.join([head, picker, splits, sets, plot, hint])
 	}
 
-	# what the unit, the zoom note and the shared keys keep off: the chrome
+	# what the ticks, the zoom note and the shared keys keep off: the chrome
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| { boxes: Chrome.boxes(model, measure), segs: [] }
 
@@ -475,19 +495,20 @@ Trace :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		Marks.draw!(frame, shapes(model))
-		Scene.draw!(frame, model, scene(model, Scene.measure_of(model)))
+		measure = Scene.measure_of(model)
+		Marks.draw!(frame, shapes(model, measure))
+		Scene.draw!(frame, model, scene(model, measure))
 		Ok({})
 	}
 
-	# the marks under the text: the session's blocks, the grid, the ghost
+	# the chart under the text: the session's blocks, the grid, the ghost
 	# and the live trace, each line clipped to the plot
-	shapes : Ui.Model -> List(Marks.Shape)
-	shapes = |model|
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure|
 		if List.is_empty(model.trace) {
 			[]
 		} else {
-			g = geom(model)
+			g = geom(model, measure)
 			x_min = g.left
 			x_max = g.left + g.pw
 			total_s = model.trace_dur
@@ -498,22 +519,19 @@ Trace :: [].{
 			sx = |sec| cam(model, g, sec / total_s)
 			tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
 			ty = |w| y_at(g, w)
-			blocks = List.join(
-				List.map(
-					model.segs,
-					|sg| {
-						col = if (sg.kind == "work") (Color.with_alpha(Theme.tsb_c, Theme.a_work)) else if (sg.kind == "recovery") (Color.with_alpha(Theme.ink_faint, Theme.a_rest)) else Color.with_alpha(Theme.ink_faint, Theme.a_block)
-						# blocks clamp to the plot edges; one fully outside draws nothing
-						x0 = F32.max(x_min, sx(I64.to_f32(sg.start_s)))
-						x1 = F32.min(x_max, sx(I64.to_f32(sg.start_s + sg.dur_s)))
-						if (x1 > x0) Marks.shade({ x: x0, y: g.top, w: F32.max(x1 - x0, 1.0), h: g.ph }, col) else []
-					},
-				),
+			# blocks clamp to the plot edges; one fully outside draws nothing
+			spans = List.keep_oks(
+				model.segs,
+				|sg| {
+					x0 = F32.max(x_min, sx(I64.to_f32(sg.start_s)))
+					x1 = F32.min(x_max, sx(I64.to_f32(sg.start_s + sg.dur_s)))
+					if (x1 > x0) Ok({ box: { x: x0, y: g.top, w: F32.max(x1 - x0, 1.0), h: g.ph }, kind: block_kind(sg.kind) }) else Err(Outside)
+				},
 			)
-			grid = List.concat(
-				List.join(List.map(y_grid(model, g), |gr| Marks.grid_h(x_min, x_max, ty(gr.v)))),
-				List.join(List.map(x_grid(model, g), |gx| Marks.grid_v(gx.x, g.top, g.top + g.ph))),
-			)
+			grid = [
+				Grid({ ys: List.map(y_ticks(model, g), |t| t.y), x0: x_min, x1: x_max }),
+				TimeGrid({ xs: List.map(x_grid(model, g), |gx| gx.x), y0: g.top, y1: g.top + g.ph }),
+			]
 			# The ghost rides the SAME seconds-per-pixel as the live trace, so
 			# a shorter session honestly ends early instead of stretching to
 			# fit, and a longer one stops at the edge: the part past the plot
@@ -522,25 +540,30 @@ Trace :: [].{
 				if List.len(model.ghost) > 1 {
 					gn = List.len(model.ghost) - 1
 					gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
-					Marks.line(Marks.clip_x(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max), Color.with_alpha(Theme.compare_c, Theme.a_ghost))
+					[Ghost({ pts: Chart.clip(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max) })]
 				} else {
 					[]
 				}
 			sport = ((List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: "", name: "", sport: "", chan: "" }).sport
-			live = Marks.line(Marks.clip_x(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), line_c(model.trace_unit, sport))
-			List.join([blocks, grid, ghost, live])
+			live = Line({ pts: Chart.clip(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), role: line_role(model.trace_unit, sport), how: Straight })
+			Chart.shapes(List.join([[Blocks({ spans: spans })], grid, ghost, [live]]))
 		}
 
-	# The live trace's colour: heart rate in the heart-rate red on every
+	# a detected block's kind as the chart shades it
+	block_kind : Str -> [Work, Rest, Other]
+	block_kind = |kind| if (kind == "work") Work else if (kind == "recovery") Rest else Other
+
+	# The live trace's role: heart rate in the heart-rate red on every
 	# sport, lifting included; power and pace in the session's sport colour.
-	line_c : Str, Str -> Color.Rgba
-	line_c = |unit, sport| if (unit == "bpm") Theme.hr_c else Theme.sport_color(sport)
+	# Raw samples run straight, each point a measurement.
+	line_role : Str, Str -> Chart.Role
+	line_role = |unit, sport| if (unit == "bpm") HeartRate else Sport(sport)
 }
 
 # heart rate is red whatever the sport; power and pace wear the sport's
 # colour
-expect Trace.line_c("bpm", "WeightTraining") == Theme.hr_c and Trace.line_c("bpm", "Ride") == Theme.hr_c and Trace.line_c("bpm", "Run") == Theme.hr_c
-expect Trace.line_c("W", "Ride") == Theme.sport_color("Ride") and Trace.line_c("W", "Ride") != Theme.hr_c and Trace.line_c("s/km", "Run") == Theme.sport_color("Run")
+expect Chart.color(Trace.line_role("bpm", "WeightTraining")) == Theme.hr_c and Chart.color(Trace.line_role("bpm", "Ride")) == Theme.hr_c and Chart.color(Trace.line_role("bpm", "Run")) == Theme.hr_c
+expect Chart.color(Trace.line_role("W", "Ride")) == Theme.sport_color("Ride") and Chart.color(Trace.line_role("W", "Ride")) != Theme.hr_c and Chart.color(Trace.line_role("min/km", "Run")) == Theme.sport_color("Run")
 
 # the family gate matches the engine's: WeightTraining and Workout hold sets;
 # a ride, and a yoga class the engine's strength class covers but its sets

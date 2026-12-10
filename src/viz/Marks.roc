@@ -42,6 +42,28 @@ Marks :: [].{
 	icon! : Draw.Frame, Texture.Texture, Rect, Color.Rgba => {}
 	icon! = |frame, tex, b, tint| frame.texture!({ texture: tex, placement: Into({ x: b.x, y: b.y, width: b.w, height: b.h }), tint })
 
+	# ── the map's native paths ───────────────────────────────────────────
+	# Two things the map draws stay the frame's own, each behind one call
+	# here so a marked view names no frame method: a picture already
+	# painted into a render target, laid whole into a box, and a street
+	# map tile's lines, thousands to a tile, as the frame's line strips at
+	# the width and colour the street map's style gives each kind. A
+	# street line is the map's ground, not data, and wears no cap; every
+	# data line on the map is a tessellated line like any chart's.
+	picture! : Draw.Frame, Draw.RenderTexture, Rect => {}
+	picture! = |frame, rt, b| frame.texture!({ texture: rt.texture(), source: Region(rt.source()), placement: Into({ x: b.x, y: b.y, width: b.w, height: b.h }) })
+
+	street! : Draw.Frame, List(Pt), F32, Color.Rgba => {}
+	street! = |frame, pts, w, color| frame.line_strip!({ points: pts, stroke: Draw.stroke(color, w) })
+
+	# the scissor a view cuts its drawing to, in the target's pixels
+	Clip : Draw.Rect
+
+	# Triangles already wound the way the window fills, such as a street
+	# map tile's fills, which arrive tessellated: one shape in one colour.
+	mesh : List(Pt), Color.Rgba -> List(Shape)
+	mesh = |points, color| if (List.is_empty(points)) [] else [Tris({ points, color })]
+
 	# ── tessellation ─────────────────────────────────────────────────────
 	pi : F32
 	pi = 3.14159265
@@ -762,7 +784,7 @@ Marks :: [].{
 	# ── dots ─────────────────────────────────────────────────────────────
 	disc : Pt, F32, Color.Rgba -> List(Shape)
 	disc = |c, r, color| {
-		n = U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
+		n = disc_sides(r)
 		ring = List.map(
 			upto(n),
 			|i| {
@@ -772,6 +794,10 @@ Marks :: [].{
 		)
 		if (r <= 0.0) [] else [Tris({ points: fan(ring), color })]
 	}
+
+	# the sides of a disc's polygon: four a pixel of radius, from 12 to 48
+	disc_sides : F32 -> U64
+	disc_sides = |r| U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
 
 	# a data point, the two emphasis sizes, the small dot ending a
 	# sparkline, which sits on its line rather than over it, and the one
@@ -1289,13 +1315,13 @@ expect {
 		and List.all(Marks.dot({ x: 50.0, y: 50.0 }, Mid, Theme.ctl_c), Marks.wound)
 }
 
-# a range's connector runs from one dot's edge to the other's, whichever
-# side each is on, and is not drawn when the dots touch
+# a range's connector, one hair tall, runs from one dot's edge to the
+# other's, whichever side each is on, and is not drawn when the dots touch
 expect {
 	a = { x: 100.0, r: 6.0 }
 	b = { x: 140.0, r: 8.0 }
-	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 49.0, w: 26.0, h: 2.0 })
-		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 49.0, w: 26.0, h: 2.0 })
+	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 49.5, w: 26.0, h: 1.0 })
+		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 49.5, w: 26.0, h: 1.0 })
 		and Marks.range_span(50.0, a, { x: 110.0, r: 4.0 }) == Err(Touching)
 }
 

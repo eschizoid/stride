@@ -2803,26 +2803,30 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
-# The trace's unit sits with its axis: in both faces, wherever a trace
-# draws its value labels, the unit's line is the row over the top value,
-# aligned to the same column, or over the plot from its left edge when it
-# is too long for the column.
+# The trace's unit sits on its value axis's top tick: in both faces,
+# wherever a trace has value ticks, the top tick names the unit spaced
+# after its value and is placed left of the plot, no other tick names it,
+# and no label names the unit on its own. The fixtures hold a pace trace.
 expect {
 	ok = |measure|
 		List.all(
 			List.keep_if(Gate.trace_models, |f| !(List.is_empty(f.model.trace))),
 			|f| {
-				g = Trace.geom(f.model)
+				g = Trace.geom(f.model, measure)
 				placed = Trace.scene(f.model, measure)
-				labels = List.keep_if(placed, |p| List.any(Trace.y_grid(f.model, g), |gr| gr.label == p.item.text and p.box.x + p.box.w <= g.left - 7.0))
-				top = List.fold(labels, { y: 100000.0, x1: 0.0 }, |a, p| if (p.box.y < a.y) { y: p.box.y, x1: p.box.x + p.box.w } else a)
-				units = List.keep_if(placed, |p| p.item.text == f.model.trace_unit)
-				List.is_empty(labels)
-					or (List.len(units) == 1
-						and List.all(units, |u| (top.y - (u.box.y + u.box.h) <= 6.0 and top.y >= u.box.y + u.box.h and (u.box.x + u.box.w - top.x1).abs() < 0.6) or ((u.box.x - g.left).abs() < 0.6 and u.box.y + u.box.h <= g.top)))
+				ticks = Trace.y_ticks(f.model, g)
+				word = Trace.unit_word(f.model.trace_unit)
+				top = (List.last(ticks) ?? { v: 0.0, y: 0.0, label: "" }).label
+				left = g.left
+				List.is_empty(ticks)
+					or (Str.ends_with(top, " ${word}")
+						and List.len(List.keep_if(placed, |p| p.item.text == top and p.box.x + p.box.w <= left)) == 1
+						and List.all(List.drop_last(ticks, 1), |t| !(Str.contains(t.label, word)))
+						and !(List.any(placed, |p| p.item.text == f.model.trace_unit or p.item.text == word)))
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure)
+		and List.any(Gate.trace_models, |f| Trace.pace_axis(f.model.trace_unit) and !(List.is_empty(f.model.trace)))
 }
 
 # The zones chart's 80/20 line never crosses a bar's body: at every size,
@@ -2839,11 +2843,11 @@ expect List.all(
 )
 
 # The map's overlays sit on chips no place name enters: in both faces, the
-# corner's chip and the heat key's chip lie inside the map and share no
-# area with any place name the view draws, the clock and the key's words
-# lie on their chips, and heat mode draws its key over routes, beside the
-# corner's chip when the corner holds a note, and none over a map with no
-# route.
+# corner's chip and the key's chip lie inside the map and share no area
+# with any place name the view draws, the clock and the key's words lie
+# on their chips, and heat and playback draw their keys over routes,
+# "less" to "more" and "slower" to "faster", beside the corner's chip when
+# the corner holds one, and none over a map with no route.
 expect {
 	ok = |measure|
 		List.all(
@@ -2853,7 +2857,9 @@ expect {
 				r = Map.rect(m.win)
 				chips = Map.overlay_chips(m, measure)
 				names = MapNames.owned(Map.names(m, Map.cam(m), measure))
-				words = List.keep_if(Map.scene(m, measure), |p| List.contains(["less", "more"], p.item.text) or Str.ends_with(p.item.text, "into each session"))
+				placed = Map.scene(m, measure)
+				key_words = List.keep_if(placed, |p| List.contains(["less", "more", "slower", "faster"], p.item.text))
+				words = List.concat(key_words, List.keep_if(placed, |p| Str.ends_with(p.item.text, "into each session")))
 				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
 				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
 				held = List.all(words, |w| List.any(chips, |c| Labels.inside(w.box, c)))
@@ -2861,7 +2867,8 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				keyed = m.view != 11 or (if (List.is_empty(m.map.routes)) (List.is_empty(words) and List.len(chips) == corner) else (List.len(words) == 2 and List.len(chips) == 1 + corner))
+				pair = if (List.is_empty(m.map.routes)) [] else if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
+				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == U64.min(List.len(pair), 1) + corner
 				inside and clear and held and keyed
 			},
 		)
@@ -3014,24 +3021,56 @@ expect {
 }
 expect {
 	marked = List.map(Gate.marked, |f| f.name)
-	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Heat", "Map", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
 }
 
 # the map's gate, over every map fixture
 expect Gate.failures(|m| Gate.judge(Map.owned(m, Gate.measure), Map.marks(m, Gate.measure)), Gate.map_models) == []
 
-# the heat key keys routes, so a map with none draws no key; the empty
-# map's note names why it is empty, a sentence of its own for each gap,
-# and the one an indoor athlete's synced sessions leave never says a sync
-# will fetch a route
+# The map's data lines draw through Chart, each a chart line: a route in
+# its sport's colour, a heat pass in the counting ink, and a playback
+# strip in its band's step of the speed ramp, the one labelled exception,
+# a band past the ramp on its last step.
+expect {
+	m = ((List.first(Gate.map_models)) ?? { name: "", model: Gate.empty_model({ w: 980.0, h: 600.0 }) }).model
+	c = Map.cam(m)
+	role = |s|
+		match s {
+			Line(l) => Ok(l.role)
+			_ => Err(NotLine)
+		}
+	routes = Map.route_series(m, c, Map.route_role)
+	passes = Map.route_series(m, c, |_l| Count)
+	speed = Map.speed_series(m, c)
+	!(List.is_empty(routes)) and List.all(routes, |s| role(s) == Ok(Sport("Ride")))
+		and List.len(passes) == List.len(routes) and List.all(passes, |s| role(s) == Ok(Count)) and Chart.color(Count) == Theme.count_c
+		and !(List.is_empty(speed)) and List.all(speed, |s| role(s) == Ok(Speed(2)) or role(s) == Ok(Speed(3)))
+		and List.map([0, 1, 2, 3, 4, 9], |i| Chart.color(Speed(i))) == List.append(Theme.speed_ramp, Theme.ember_c)
+		and Chart.color(Sport("Ride")) == Theme.sport_color("Ride")
+}
+
+# a playback marker's polygon departs from its circle by under half a
+# pixel at the largest UI scale the window takes, for the halo and for
+# both heads
+expect {
+	k = (DisplayScale.layout(DisplayScale.adjust(DisplayScale.default_percent + 1000, Larger), { w: 99999.0, h: 99999.0 })).scale
+	(Map.strays(1.0, 2, 4.0) - 4.9348).abs() < 0.001 and k >= 2.0 and List.all([Theme.head_halo_r, Theme.head_r, Theme.head_done_r], |r| Map.strays(r, Marks.disc_sides(r), k) < 0.5)
+}
+
+# the map's keys key routes, so a map with none draws neither heat's nor
+# playback's; the empty map's note names why it is empty, a sentence of
+# its own for each gap, and the one an indoor athlete's synced sessions
+# leave never says a sync will fetch a route
 expect {
 	base = { ..Gate.athlete_model(Gate.first_athlete, Gate.default_size), view: 11, map: Gate.map_fixture }
 	keys = |m| List.map(Map.owned(m, Gate.measure), |o| o.key)
 	empty_with = |gap| keys({ ..base, view: 10, map: { ..Db.no_map, gap } })
 	gaps = [NothingSynced, Owed, Unread, NoGps]
 	texts = List.map(gaps, Map.no_routes_text)
+	key_words = ["'less'", "'more'", "'slower'", "'faster'"]
+	keyless = |m| List.all(key_words, |w| !(List.contains(keys(m), w)))
 	List.contains(keys(base), "'less'") and List.contains(keys(base), "'more'")
-		and !(List.contains(keys({ ..base, map: Db.no_map }), "'less'")) and !(List.contains(keys({ ..base, map: Db.no_map }), "'more'"))
+		and keyless({ ..base, map: Db.no_map }) and keyless({ ..base, view: 12, map: Db.no_map })
 		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
 		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)
 		and !(Str.contains(Map.no_routes_text(NoGps), "fetches"))
@@ -3139,15 +3178,28 @@ expect List.all(
 )
 
 # wherever the load chart draws, the card's change and the newest week's
-# chip read one number, in one color
+# chip read one number: the chip's text in the ink at the value size, and
+# the chip under it tinted in the colour the card writes the change in
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks)) and Ramp.charted(e.model)),
 	|e| {
 		placed = Ramp.scene(e.model, Gate.measure)
 		last = Ramp.newest(e.model)
 		card = List.keep_if(placed, |p| p.item.size == 28.0 and p.box.x > (Weeks.card_box(e.model.win.w)).x + 100.0)
-		chips = List.keep_if(placed, |p| p.item.size == 11.0 and List.any(List.take_last(Ramp.drawn_bars(e.model), 1), |b| b.w.wk == last.wk and (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
-		List.len(card) == 1 and List.all(card, |c| List.all(chips, |k| k.item.text == c.item.text and k.item.color == c.item.color) and c.item.text == Ramp.change_text(last))
+		newest_bar = List.keep_if(List.take_last(Ramp.drawn_bars(e.model), 1), |b| b.w.wk == last.wk)
+		chips = List.keep_if(placed, |p| p.item.size == Theme.value_size and List.any(newest_bar, |b| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
+		tints = List.join(
+			List.map(
+				Ramp.series(e.model.ramp_weeks, e.model.win, Weeks.focus_week(e.model), Gate.measure),
+				|s| match s {
+					Chips(k) => List.map(List.take_last(k.chips, 1), |c| Chart.color(c.role))
+					_ => []
+				},
+			),
+		)
+		List.len(card) == 1
+			and List.len(chips) == List.len(newest_bar)
+			and List.all(card, |c| List.all(chips, |k| k.item.text == c.item.text and k.item.color == Theme.ink) and c.item.text == Ramp.change_text(last) and (List.is_empty(newest_bar) or tints == [c.item.color]))
 	},
 )
 
@@ -3179,9 +3231,9 @@ expect {
 			},
 		)
 		and List.len(pick("gains alone")) > 0
-		and List.all(pick("gains alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)}"))
+		and List.all(pick("gains alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)} fitness"))
 		and List.len(pick("losses alone")) > 0
-		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| I64.to_str(s.lo)))
+		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "${I64.to_str(s.lo)} fitness"))
 }
 
 # the lifts tab's gate: every athlete who lifts, in kilograms, and in pounds
@@ -3805,18 +3857,61 @@ expect List.all(
 
 # ── the chart module (Chart) ──────────────────────────────────────────
 # The views that draw through Chart are found by their imports, and the
-# form board is pinned among them; none of them calls a Marks series
+# form board and the career view are pinned among them; none of them calls a Marks series
 # primitive itself, so every line, fill, bar, grid and dash they draw is
 # the module's. The guard finds a primitive in code and passes one named
 # in a comment.
 expect {
 	charted = List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n"))
-	List.contains(List.map(charted, |f| f.name), "Board")
+	List.contains(List.map(charted, |f| f.name), "Board") and List.contains(List.map(charted, |f| f.name), "Career")
 		and List.join(List.map(charted, |f| Chart.findings(f.name, f.src))) == []
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
 		and Chart.findings("V", "# Marks.area( in a comment\nx = Marks.card(b)") == []
 }
+
+# The power view and the session trace draw through Chart too, so the
+# guard above holds them; it finds a dumbbell's connector or its ring
+# drawn outside the module.
+expect {
+	charted = List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
+	List.contains(charted, "Curve") and List.contains(charted, "Trace")
+		and Chart.findings("V", "s = Marks.range(y, a, b, Theme.link_c)") == ["V draws a chart outside Chart: Marks.range("]
+		and Chart.findings("V", "s = Marks.ring_dot(p, 5.5, Theme.ink_faint)") == ["V draws a chart outside Chart: Marks.ring_dot("]
+}
+
+# The weeks and lifts views draw through Chart too: zones' stacks and
+# 80/20 line, load's bars, chips and zero line, and the lifts' sparklines,
+# session stacks and tonnage, so none of them sets its own texture.
+expect {
+	charted = List.map(List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
+	List.all(["Zones", "Ramp", "Strength"], |n| List.contains(charted, n))
+		and Chart.findings("V", "s = Marks.chip(b, c, Bool.False)\nt = Marks.baseline(0.0, 1.0, 2.0)") == ["V draws a chart outside Chart: Marks.baseline(", "V draws a chart outside Chart: Marks.chip("]
+		and Chart.findings("V", "s = Marks.stub(b)\nt = Marks.trend(0.0, 1.0, Up, c)") == ["V draws a chart outside Chart: Marks.stub(", "V draws a chart outside Chart: Marks.trend("]
+}
+
+# The plan, the year's heat calendar and the map draw through Chart too,
+# so the guard above holds each of them; the heat calendar's steps are
+# the volume ramp's, read through Chart.
+expect {
+	charted = List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
+	List.all(["Heat", "Map", "Plan"], |n| List.contains(charted, n))
+		and Heat.levels == Theme.volume_ramp
+		and List.map([0, 1, 2, 3, 7], |i| Chart.color(Volume(i))) == List.append(Theme.volume_ramp, (List.last(Theme.volume_ramp)) ?? Theme.ink)
+}
+
+# On every year with history, an event day on screen draws one gold ring
+# under its cell, and the legend's swatch joins the grid's shapes; a year
+# with no event day draws neither.
+expect List.all(
+	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat)) and !(List.is_empty(e.model.heat_events))),
+	|e| {
+		lay = Heat.layout(e.model)
+		on = List.count_if(lay.cells, |c| List.contains(e.model.heat_events, c.h.day))
+		plain = { ..e.model, heat_events: [] }
+		on > 0 and List.len(Heat.shapes(e.model)) == List.len(Heat.shapes(plain)) + on + 1
+	},
+)
 
 # On every board that plots, in both faces: the value axis states each
 # number once, bottom up, every tick inside the plot; the board's values
@@ -3875,4 +3970,127 @@ expect {
 	!(List.is_empty(none)) and !(List.is_empty(runs))
 		and List.all(none, |e| List.contains(keys(e), "'none for this sport'") and !(List.contains(keys(e), "'not measured'")))
 		and List.all(runs, |e| List.contains(keys(e), "'not measured'"))
+}
+
+# A threshold that stops being measured carries on as the faded dash of a
+# value not measured, from its last measured month to the axis's end; the
+# panel's title row says since when and what effort would measure it
+# again, in the sport's words, and from the default window size up a
+# label on the line names the value and that month; a month with
+# no threshold between measured ones carries the value across the gap as
+# the step the data would draw. A threshold measured through the axis's
+# last month is not stale.
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| ((Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power") or (Str.starts_with(e.name, "Rowing only career at ") and (cur(e.model)).kind == "pace")) and Career.p_done(Career.geom(e.model)))
+	stale = |m| {
+		n = List.len((cur(m)).rows)
+		{ ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i + 3 >= n) { ..r, spine_v: 0 } else r) }) }
+	}
+	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else r) }) }
+	keys = |m| List.map(Career.owned(m, Gate.measure), |o| o.key)
+	stale_ok = |m| {
+		g = Career.geom(m)
+		c = cur(m)
+		match Career.stale_of(g) {
+			Ok(st) => {
+				last_x = Career.xf(g, g.n - 1)
+				tail = List.last(Career.carry_runs(g)) ?? []
+				(m.win.w < 1470.0 or List.contains(keys(m), "'${Career.stale_text(m.units, c.kind, c.fam, st)}'"))
+					and List.contains(keys(m), "'${Career.stale_note(c.fam, c.kind, st.month)}'")
+					and List.last(tail) == Ok({ x: last_x, y: st.y }) and List.first(tail) == Ok({ x: st.x, y: st.y })
+			}
+			Err(_) => Bool.False
+		}
+	}
+	gap_ok = |m| {
+		g = Career.geom(m)
+		List.any(Career.carry_runs(g), |c| List.len(c) == 3 and (List.get(c, 1) ?? { x: 0.0, y: 0.0 }).x == Career.xf(g, 3))
+	}
+	!(List.is_empty(pages))
+		and List.all(pages, |e| stale_ok(stale(e.model)) and gap_ok(gapped(e.model)))
+		and List.all(pages, |e| Career.stale_of(Career.geom(e.model)) == Err(Current))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })) == []
+}
+
+# the note names the sport's own effort, a pace one unbroken
+expect Career.stale_note("Rowing", "power", "2025-10") == "no hard 20-minute row since Oct 2025 - row 20 minutes hard to update it"
+expect Career.stale_note("Rowing", "pace", "2025-10") == "no hard unbroken 20-minute row since Oct 2025 - row 20 minutes hard without stopping to update it"
+expect Career.stale_note("Ride", "power", "2026-03") == "no hard 20-minute ride since Mar 2026 - ride 20 minutes hard to update it" and Str.starts_with(Career.stale_note("Run", "pace", "2026-03"), "no hard unbroken 20-minute run since Mar 2026 - run 20")
+
+# A sport with sessions and no scored load (every month's fitness reads 0)
+# draws no fitness line, states no peak or now anywhere on the page, and
+# says in the panel what would score it, in a page the gate passes
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	zero = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map(sp.rows, |r| { ..r, fit: 0 }) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		keys = List.map(Career.owned(m, Gate.measure), |o| o.key)
+		!(g.scored) and List.is_empty(Career.spine_segs(g)) and List.is_empty(Career.page_ticks(m, g))
+			and List.contains(keys, "'${Career.unscored_text((cur(m)).fam)}'")
+			and !(List.any(keys, |k| Str.starts_with(k, "'now ") or Str.starts_with(k, "'peak ") or k == "'peak fitness'" or k == "'now'"))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(zero(e.model)))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: zero(e.model) })) == []
+}
+
+# A history shorter than the eight-month axis stands in its middle: its
+# first and last months are as far from the plot's centre on either side
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
+	short = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) }
+	centred = |m| {
+		g = Career.geom(m)
+		mid = g.plot_l + g.plot_w / 2.0
+		g.n == 3 and ((Career.xf(g, 0) + Career.xf(g, g.n - 1)) / 2.0 - mid).abs() < 0.5
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| centred(short(e.model)))
+}
+
+# A threshold that resumes after months with none marks the month it
+# resumes in with a dot, a new best or not
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else if (i == 3) { ..r, spine_v: 1 } else r) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		p = { x: Career.xf(g, 3), y: Career.yf(g, 1) }
+		List.contains(Career.resume_dots(g), p)
+			and List.any(Career.marks(m, Gate.measure), |k| Str.starts_with(k.key, "the resumed threshold dot"))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(gapped(e.model)))
+}
+
+# On every settled career page the best's label stands clear of the
+# threshold's line and its carries: no segment of them crosses its text
+expect List.all(
+	Gate.career_models,
+	|e| {
+		g = Career.geom(e.model)
+		segs = Career.step_segs(g)
+		best = List.keep_if(Career.scene(e.model, Gate.measure), |p| Str.starts_with(p.item.text, "best "))
+		!(Career.p_done(g)) or List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
+	},
+)
+
+# A best at the first month, the line running on at its height, labels
+# above or below its dot and never along the line: on every size, the
+# label's box meets no segment of the threshold's steps, and the page
+# passes the gate
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	firstbest = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i < 3) { ..r, spine_v: 2470 } else if (i < 6) { ..r, spine_v: 2050 } else { ..r, spine_v: 2470 }) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		segs = Career.step_segs(g)
+		best = List.keep_if(Career.scene(m, Gate.measure), |p| Str.starts_with(p.item.text, "best "))
+		List.len(best) == 1 and List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(firstbest(e.model)))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: firstbest(e.model) })) == []
 }
