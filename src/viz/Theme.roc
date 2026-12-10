@@ -208,6 +208,70 @@ Theme :: [].{
 	volume_ramp : List(Color.Rgba)
 	volume_ramp = [Color.from_hex_rgb(0x2c5a86), Color.from_hex_rgb(0x3384c6), Color.from_hex_rgb(0x3cb6f5), Color.from_hex_rgb(0xa6e2fb)]
 
+	# A deliberate exception: the map's playback colours each stretch of a
+	# route by its speed against that route's own moving speed, slowest
+	# first, in a ramp of its own rather than a meaning's: azure, an azure
+	# leaning teal, teal, gold and ember. It is the one data colour that
+	# names no meaning, and only playback wears it.
+	speed_ramp : List(Color.Rgba)
+	speed_ramp = [ctl_c, Color.rgb(62, 177, 219), tsb_c, gold_c, ember_c]
+
+	# a heat pass's ink: one 255th of white, so passes drawn with added
+	# colours sum to a count per pixel, which the heat's shader tone-maps
+	# into the volume ramp
+	count_c : Color.Rgba
+	count_c = Color.rgba(1, 1, 1, 255)
+
+	# the plan's weather icons: sun in the gold, wet skies in the map's
+	# water blue rather than fitness azure, a storm in the alarm coral, and
+	# the grey skies in the inks
+	sun_c : Color.Rgba
+	sun_c = gold_c
+	wet_c : Color.Rgba
+	wet_c = water_c
+	storm_c : Color.Rgba
+	storm_c = alarm_c
+
+	# ── the street map: the map's ground, not data ───────────────────────
+	# The street map under the routes wears colours of its own: water a
+	# steel blue and parks a green, apart from every sport's, zone's and the
+	# volume ramp's colour, each filled over the card at a fixed strength
+	# and opaque, so where neighbouring tiles meet nothing shows doubled;
+	# the water's lines wear the same blue. Its streets wear the neutral
+	# inks and cycleways the fatigue violet, each kind at its own opacity.
+	# The street map's lines are the one stroke Marks leaves to the frame's
+	# own line strip (Marks.street!): a tile carries thousands, and no
+	# chart reads them.
+	water_c : Color.Rgba
+	water_c = Color.from_hex_rgb(0x5b7c99)
+	park_c : Color.Rgba
+	park_c = Color.from_hex_rgb(0x6abf69)
+
+	# a hue laid `t` of the way over the ground, opaque
+	over : Color.Rgba, Color.Rgba, F32 -> Color.Rgba
+	over = |ground, hue, t| {
+		mix = |a, b| U64.to_u8_wrap((F32.round_to_u64_try(U8.to_f32(a) * (1.0 - t) + U8.to_f32(b) * t)) ?? 0)
+		Color.rgba(mix(ground.r, hue.r), mix(ground.g, hue.g), mix(ground.b, hue.b), 255)
+	}
+
+	water_fill_c : Color.Rgba
+	water_fill_c = over(card, water_c, 0.26)
+	park_fill_c : Color.Rgba
+	park_fill_c = over(card, park_c, 0.14)
+
+	a_water : U8
+	a_water = 150
+	a_street : U8
+	a_street = 85
+	a_cycleway : U8
+	a_cycleway = 110
+	a_arterial : U8
+	a_arterial = 130
+	a_motorway : U8
+	a_motorway = 150
+	a_route : U8
+	a_route = 190
+
 	# ── the marks' one style: every chart draws through Marks, and Marks
 	# reads every size and opacity here ─────────────────────────────────
 	# opacities, out of 255
@@ -264,6 +328,22 @@ Theme :: [].{
 	# the faint glow around a moving head
 	a_halo : U8
 	a_halo = 26
+	# the map: the backing under its overlay text, the route card over it,
+	# the dark casing under the route a card is up for, and in playback a
+	# moving marker's halo and a finished marker
+	a_backing : U8
+	a_backing = 225
+	a_card_over : U8
+	a_card_over = 245
+	a_casing : U8
+	a_casing = 200
+	a_head_halo : U8
+	a_head_halo = 70
+	a_head_done : U8
+	a_head_done = 150
+	# the gold ring around an event day on the heat calendar
+	a_ring : U8
+	a_ring = 200
 	# a year's name under the career chart, fully risen
 	a_year : U8
 	a_year = 200
@@ -357,6 +437,23 @@ Theme :: [].{
 	key_dot_r = 5
 	card_r : F32
 	card_r = 8
+	# the heat calendar's day cells and the gold ring around an event day
+	cell_r : F32
+	cell_r = 3
+	ring_r : F32
+	ring_r = 4
+	# the map: its panel's corners, the casing under the route a card is
+	# up for, and in playback a moving marker, its halo, and a finished one
+	map_r : F32
+	map_r = 10
+	casing_w : F32
+	casing_w = 5
+	head_r : F32
+	head_r = 2.4
+	head_halo_r : F32
+	head_halo_r = 5
+	head_done_r : F32
+	head_done_r = 2
 	# the plan view's quest pips, the stripe down today's card and the
 	# ladder's type pills
 	pip_r : F32

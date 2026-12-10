@@ -5,11 +5,13 @@ import rr.Text
 import core.Fmt
 import core.Sports
 import core.Units
+import Chart
 import Chrome
 import Db
 import Geo
 import Labels
 import MapNames
+import Marks
 import Motion
 import Mvt
 import Scene
@@ -84,20 +86,23 @@ Map :: [].{
 	title_x = Theme.run_end(Theme.edge_l, List.map(modes, |m| m.label)) + Theme.group_gap
 
 	draw_chips! : Ui.Model, Draw.Frame => {}
-	draw_chips! = |model, frame|
-		List.for_each!(
-			List.map_with_index(modes, |m, i| { m, i }),
-			|e| {
-				b = chip_box(e.i)
-				on = e.m.v == model.view
-				hov = model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y and model.mouse_y <= b.y + b.h
-				look = if (on) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
-				frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 6.0, segments: 6, style: look })
-			},
+	draw_chips! = |model, frame| Marks.draw!(frame, chip_shapes(model))
+
+	# each mode chip a toggle: lit on its mode, lifted under the pointer
+	chip_shapes : Ui.Model -> List(Marks.Shape)
+	chip_shapes = |model|
+		List.join(
+			List.map_with_index(
+				modes,
+				|m, i| {
+					b = chip_box(i)
+					Marks.toggle(b, if (m.v == model.view) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
+				},
+			),
 		)
 
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Color.white else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
 
 	chip_marks : List(Labels.Mark)
 	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
@@ -158,22 +163,24 @@ Map :: [].{
 	cam : Ui.Model -> Geo.Cam
 	cam = |model| if (model.map_moved) model.map_cam else Geo.opening(model.map.fit, model.map.focus, rect(model.win))
 
-	# how each kind draws, by Mvt.line_kinds' codes: its colour and opacity,
-	# its width in logical pixels, and the zooms, in metres per pixel, where
-	# it starts to show and where it is fully drawn. Streets and cycleways
-	# fade in only once the view is close enough that the grid stops being a
-	# grey wash; water, the arterials, the motorways and the routes draw at
-	# every zoom.
-	Style : { color : Color.Rgba, alpha : F32, width : F32, appear : F32, full : F32 }
+	# how each kind draws, by Mvt.line_kinds' codes: its colour and opacity
+	# (the street map's tokens in Theme), its width in logical pixels, and
+	# the zooms, in metres per pixel, where it starts to show and where it
+	# is fully drawn. Streets and cycleways fade in only once the view is
+	# close enough that the grid stops being a grey wash; water, the
+	# arterials, the motorways and the routes draw at every zoom. A route
+	# draws at the chart line's width in its sport's colour (paint_routes!),
+	# so only its zooms are read here.
+	Style : { color : Color.Rgba, alpha : U8, width : F32, appear : F32, full : F32 }
 
 	style : U8 -> Style
 	style = |kind|
-		if (kind == 0) { color: water_hue, alpha: 150.0, width: 1.4, appear: Geo.max_mpp, full: Geo.max_mpp }
-		else if (kind == 1) { color: Theme.ink_faint, alpha: 85.0, width: 1.0, appear: 24.0, full: 10.0 }
-		else if (kind == 2) { color: Theme.atl_c, alpha: 110.0, width: 1.0, appear: 24.0, full: 10.0 }
-		else if (kind == 3) { color: Theme.ink_faint, alpha: 130.0, width: 1.6, appear: Geo.max_mpp, full: Geo.max_mpp }
-		else if (kind == 4) { color: Theme.ink_muted, alpha: 150.0, width: 2.4, appear: Geo.max_mpp, full: Geo.max_mpp }
-		else { color: Theme.ink_muted, alpha: 190.0, width: 1.6, appear: Geo.max_mpp, full: Geo.max_mpp }
+		if (kind == 0) { color: Theme.water_c, alpha: Theme.a_water, width: 1.4, appear: Geo.max_mpp, full: Geo.max_mpp }
+		else if (kind == 1) { color: Theme.ink_faint, alpha: Theme.a_street, width: 1.0, appear: 24.0, full: 10.0 }
+		else if (kind == 2) { color: Theme.atl_c, alpha: Theme.a_cycleway, width: 1.0, appear: 24.0, full: 10.0 }
+		else if (kind == 3) { color: Theme.ink_faint, alpha: Theme.a_arterial, width: 1.6, appear: Geo.max_mpp, full: Geo.max_mpp }
+		else if (kind == 4) { color: Theme.ink_muted, alpha: Theme.a_motorway, width: 2.4, appear: Geo.max_mpp, full: Geo.max_mpp }
+		else { color: Theme.ink_muted, alpha: Theme.a_route, width: Theme.line_w, appear: Geo.max_mpp, full: Geo.max_mpp }
 
 	# how much of a kind's opacity shows at a zoom: none past where it
 	# appears, all of it closer than where it is full, and a straight ramp
@@ -193,25 +200,10 @@ Map :: [].{
 	far_mpp : F32
 	far_mpp = 8.0
 
-	# the fills' colours: for water a steel blue and for parks a green, both
-	# the map's own, apart from every sport's and zone's colour and from the
-	# volume ramp the heat draws in, each laid over the map's ground at a
-	# fixed strength and opaque, so where neighbouring tiles meet nothing
-	# shows doubled; the water's lines wear the same blue
-	park_hue : Color.Rgba
-	park_hue = Color.from_hex_rgb(0x6abf69)
-
-	water_hue : Color.Rgba
-	water_hue = Color.from_hex_rgb(0x5b7c99)
-
-	over : Color.Rgba, Color.Rgba, F32 -> Color.Rgba
-	over = |ground, hue, t| {
-		mix = |a, b| U64.to_u8_wrap((F32.round_to_u64_try(U8.to_f32(a) * (1.0 - t) + U8.to_f32(b) * t)) ?? 0)
-		Color.rgba(mix(ground.r, hue.r), mix(ground.g, hue.g), mix(ground.b, hue.b), 255)
-	}
-
+	# the fills' colours, the street map's own (Theme's water and park
+	# fills)
 	fill_colour : U8 -> Color.Rgba
-	fill_colour = |k| if (k == Mvt.water_fill) over(Theme.card, water_hue, 0.26) else over(Theme.card, park_hue, 0.14)
+	fill_colour = |k| if (k == Mvt.water_fill) Theme.water_fill_c else Theme.park_fill_c
 
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
@@ -273,15 +265,14 @@ Map :: [].{
 	draw_tile! : Draw.Frame, Mvt.Tile, Tiles.Place, F32 => {}
 	draw_tile! = |frame, t, at, mpp| {
 		to = |p| { x: at.x + p.x * at.k, y: at.y + p.y * at.k }
-		List.for_each!(t.fills, |f| frame.triangles!({ points: List.map(f.tris, to), color: fill_colour(f.kind) }))
+		Marks.draw!(frame, List.join(List.map(t.fills, |f| Marks.mesh(List.map(f.tris, to), fill_colour(f.kind)))))
 		List.for_each!(
 			t.lines,
 			|l| {
 				s = style(l.kind)
 				k = fade(s, mpp)
 				if k > 0.0 {
-					a = (F32.round_to_u64_try(s.alpha * k)) ?? 0
-					frame.line_strip!({ points: Geo.thin(List.map(l.pts, to), 1.0), stroke: Draw.stroke(Color.with_alpha(s.color, U64.to_u8_wrap(a)), s.width) })
+					Marks.street!(frame, Geo.thin(List.map(l.pts, to), 1.0), s.width, Marks.fade_in(s.color, s.alpha, k))
 				}
 			},
 		)
@@ -290,7 +281,7 @@ Map :: [].{
 	# a cell's square in the picture's pixels, cut to the map's rectangle,
 	# its edges pushed out to whole pixels so that neighbouring squares meet
 	# with no gap between them
-	cut : Tiles.Place, Geo.Rect, F32 -> Try(Draw.Rect, [Outside])
+	cut : Tiles.Place, Geo.Rect, F32 -> Try(Marks.Clip, [Outside])
 	cut = |p, r, sc| {
 		side = p.k * Mvt.extent_units
 		x0 = F32.max(p.x, r.x) * sc
@@ -410,7 +401,7 @@ Map :: [].{
 	# unit: what the picture and heat's texture are cut to as they are
 	# painted, so the map's clip rests on the targets' own scissor, which is
 	# measured in the target's pixels, and not on the screen's alone.
-	clip_px : Geo.Rect, F32 -> Draw.Rect
+	clip_px : Geo.Rect, F32 -> Marks.Clip
 	clip_px = |r, k| { x: r.x * k, y: r.y * k, width: r.w * k, height: r.h * k }
 
 	# the picture's pixels to a logical unit: its width over the window's
@@ -443,17 +434,22 @@ Map :: [].{
 		if model.view == 12 {
 			paint_speed!(model, c, frame)
 		} else if model.view != 11 or !(heat_ready(model)) {
-			s = style(Db.route_kind)
-			paint_routes!(model, c, |l| Color.with_alpha(Theme.sport_color(l.session.sport), 190), s.width, frame)
+			paint_routes!(model, c, route_role, frame)
 		}
 	}
+
+	# a route means its sport, whose colour it wears
+	route_role : Db.MapLine -> Chart.Role
+	route_role = |l| Sport(l.session.sport)
 
 	# ── the map's overlays ─────────────────────────────────────────────────
 	# Text the view writes over the picture sits on a backing chip, and no
 	# place name is drawn under one: in every mode the note in the map's
 	# top-left corner, or in playback with no note the clock there, and in
-	# heat mode a key in its bottom-left corner, from "less" through the
-	# heat ramp to "more".
+	# heat and playback a key in its bottom-left corner: heat's from "less"
+	# through the volume ramp to "more", playback's from "slower" through
+	# the speed ramp's steps to "faster", so the speed colours read as the
+	# speeds they are and borrow no chart meaning.
 
 	chip_pad : F32
 	chip_pad = 6.0
@@ -495,33 +491,42 @@ Map :: [].{
 		Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad })
 	}
 
-	# the heat key: "less", heat_key_n swatches along the ramp, "more"
+	# the heat key's swatches along its ramp
 	heat_key_n : U64
 	heat_key_n = 8
 
-	heat_key : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, less_x : F32, swatch_x : F32, more_x : F32, y : F32 }, [NoKey])
-	heat_key = |model, measure|
-		if model.view == 11 {
-			r = rect(model.win)
-			y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
-			x = r.x + 8.0
-			less_w = measure("less", 11.0, Data)
-			swatch_x = x + chip_pad + less_w + 8.0
-			more_x = swatch_x + U64.to_f32(heat_key_n) * 12.0 + 6.0
-			w = more_x + measure("more", 11.0, Data) + chip_pad - x
-			Ok({ box: { x, y, w, h: 14.0 + 2.0 * chip_pad }, less_x: x + chip_pad, swatch_x, more_x, y: y + chip_pad })
+	# A mode's key: the word at its low end, its swatches' colours low to
+	# high, and the word at its high end. Heat's samples the ramp the shader
+	# tone-maps through, playback's is the speed ramp's steps, slowest first.
+	Key : { lo : Str, steps : List(Color.Rgba), hi : Str }
+
+	key_of : U8 -> Try(Key, [NoKey])
+	key_of = |view|
+		if view == 11 {
+			Ok({ lo: "less", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more" })
+		} else if view == 12 {
+			Ok({ lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
 		} else {
 			Err(NoKey)
 		}
 
-	# a heat key swatch's square and its colour, the ramp at its share
-	heat_swatch : Labels.Rect, F32, U64 -> { box : Labels.Rect, c : Color.Rgba }
-	heat_swatch = |key_box, sx, i| {
-		v = U64.to_f32(i) / U64.to_f32(heat_key_n - 1)
-		hc = Motion.heat_colour(v)
-		ch = |x| (F32.round_to_u64_try(x * 255.0) ?? 0).to_u8_try() ?? 255
-		{ box: { x: sx + U64.to_f32(i) * 12.0, y: key_box.y + chip_pad + 2.0, w: 10.0, h: 10.0 }, c: Color.rgba(ch(hc.r), ch(hc.g), ch(hc.b), 255) }
+	# the key's chip in the map's bottom-left corner, where its low word,
+	# its swatches and its high word start, and the row they sit on
+	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lo_x : F32, swatch_x : F32, hi_x : F32, y : F32, key : Key }, [NoKey])
+	key_chip = |model, measure| {
+		key = key_of(model.view)?
+		r = rect(model.win)
+		y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
+		x = r.x + 8.0
+		swatch_x = x + chip_pad + measure(key.lo, 11.0, Data) + 8.0
+		hi_x = swatch_x + U64.to_f32(List.len(key.steps)) * 12.0 + 6.0
+		w = hi_x + measure(key.hi, 11.0, Data) + chip_pad - x
+		Ok({ box: { x, y, w, h: 14.0 + 2.0 * chip_pad }, lo_x: x + chip_pad, swatch_x, hi_x, y: y + chip_pad, key })
 	}
+
+	# a key swatch's square, the i-th from the low end
+	key_swatch : Labels.Rect, F32, U64 -> Labels.Rect
+	key_swatch = |key_box, sx, i| { x: sx + U64.to_f32(i) * 12.0, y: key_box.y + chip_pad + 2.0, w: 10.0, h: 10.0 }
 
 	# every overlay chip the view draws over the picture
 	overlay_chips : Ui.Model, Scene.Measure -> List(Labels.Rect)
@@ -531,30 +536,26 @@ Map :: [].{
 				Ok(b) => [b]
 				Err(_) => []
 			},
-			match heat_key(model, measure) {
+			match key_chip(model, measure) {
 				Ok(k) => [k.box]
 				Err(_) => []
 			},
 		])
 
-	draw_overlays! : Ui.Model, Scene.Measure, Draw.Frame => {}
-	draw_overlays! = |model, measure, frame| {
-		List.for_each!(
-			overlay_chips(model, measure),
-			|b| frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 6.0, segments: 6, style: Draw.filled(Color.with_alpha(Theme.panel, 225)) }),
-		)
-		match heat_key(model, measure) {
-			Ok(k) =>
-				List.for_each!(
-					List.map_with_index(List.repeat(0, heat_key_n), |_z, i| i),
-					|i| {
-						s = heat_swatch(k.box, k.swatch_x, i)
-						frame.rounded_rectangle!({ x: s.box.x, y: s.box.y, width: s.box.w, height: s.box.h, radius: 2.0, segments: 3, style: Draw.filled(s.c) })
-					},
-				)
-			Err(_) => {}
-		}
+	# the overlay chips' backings, then the key's swatches
+	overlay_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	overlay_shapes = |model, measure| {
+		backings = List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
+		swatches =
+			match key_chip(model, measure) {
+				Ok(k) => List.join(List.map_with_index(k.key.steps, |c, i| Marks.round(key_swatch(k.box, k.swatch_x, i), Theme.swatch_r, c)))
+				Err(_) => []
+			}
+		List.concat(backings, swatches)
 	}
+
+	draw_overlays! : Ui.Model, Scene.Measure, Draw.Frame => {}
+	draw_overlays! = |model, measure, frame| Marks.draw!(frame, overlay_shapes(model, measure))
 
 	# ── the street map's names ─────────────────────────────────────────────
 	# Every name of the tiles the view shows (each tile once, a coarse
@@ -653,53 +654,53 @@ Map :: [].{
 	halo : List({ x : F32, y : F32 })
 	halo = [{ x: -1.0, y: 0.0 }, { x: 1.0, y: 0.0 }, { x: 0.0, y: -1.0 }, { x: 0.0, y: 1.0 }]
 
-	# every route the camera shows at one width, each in the colour its
-	# function gives it
-	paint_routes! : Ui.Model, Geo.Cam, (Db.MapLine -> Color.Rgba), F32, Draw.Frame => {}
-	paint_routes! = |model, c, color_of, width, frame| {
+	# every route the camera shows as a chart line, 2 px with round caps,
+	# each in the colour its role gives it, the lines of one colour drawn
+	# together
+	paint_routes! : Ui.Model, Geo.Cam, (Db.MapLine -> Chart.Role), Draw.Frame => {}
+	paint_routes! = |model, c, role_of, frame| Marks.draw!(frame, Marks.batched(Chart.shapes(route_series(model, c, role_of))))
+
+	route_series : Ui.Model, Geo.Cam, (Db.MapLine -> Chart.Role) -> List(Chart.Series)
+	route_series = |model, c, role_of| {
 		r = rect(model.win)
-		List.for_each!(
-			model.map.routes,
-			|l|
-				if Geo.visible(c, r, l.box) {
-					frame.line_strip!({ points: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), stroke: Draw.stroke(color_of(l), width) })
-				},
-		)
+		List.keep_oks(model.map.routes, |l| if (Geo.visible(c, r, l.box)) Ok(Line({ pts: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), role: role_of(l), how: Straight })) else Err(Hidden))
 	}
 
 	# every route the camera shows, in strips of one speed band each from
-	# the bands of the list this zoom draws (Motion.strips)
+	# the bands of the list this zoom draws (Motion.strips), each a chart
+	# line in its band's step of the speed ramp
 	paint_speed! : Ui.Model, Geo.Cam, Draw.Frame => {}
-	paint_speed! = |model, c, frame| {
+	paint_speed! = |model, c, frame| Marks.draw!(frame, Marks.batched(Chart.shapes(speed_series(model, c))))
+
+	speed_series : Ui.Model, Geo.Cam -> List(Chart.Series)
+	speed_series = |model, c| {
 		r = rect(model.win)
 		wide = c.mpp > far_mpp
-		List.for_each!(
-			model.map.routes,
-			|l|
-				if Geo.visible(c, r, l.box) {
-					ss = if (wide) Motion.strips(l.far, l.fbands, |p| Geo.to_screen(c, r, p), 1.0) else Motion.strips(l.pts, l.bands, |p| Geo.to_screen(c, r, p), 1.0)
-					List.for_each!(ss, |s| frame.line_strip!({ points: s.pts, stroke: Draw.stroke(Color.with_alpha(Motion.band_colour(s.band), 220), 2.0) }))
-				},
+		List.join(
+			List.keep_oks(
+				model.map.routes,
+				|l|
+					if Geo.visible(c, r, l.box) {
+						ss = if (wide) Motion.strips(l.far, l.fbands, |p| Geo.to_screen(c, r, p), 1.0) else Motion.strips(l.pts, l.bands, |p| Geo.to_screen(c, r, p), 1.0)
+						Ok(List.map(ss, |s| Line({ pts: s.pts, role: Speed(U8.to_u64(s.band)), how: Straight })))
+					} else {
+						Err(Hidden)
+					},
+			),
 		)
 	}
 
-	# a route's ink in the heat texture: one 255th of white, so each segment
-	# drawn with added colours adds one count to every pixel it covers
-	heat_ink : Color.Rgba
-	heat_ink = Color.rgba(1, 1, 1, 255)
-
-	heat_width : F32
-	heat_width = 2.0
-
 	# The heat texture's passes, to be drawn with added colours into a
 	# cleared texture, cut to the map's rectangle in the texture's pixels
-	# (clip_px), so the texture holds nothing outside the map.
+	# (clip_px), so the texture holds nothing outside the map: every route
+	# a chart line in the counting ink, so each pass adds one count to every
+	# pixel it covers.
 	paint_heat! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_heat! = |model, c, frame| {
 		_ = frame.with_scissor!(
 			clip_px(rect(model.win), model.ui_scale),
 			|f| {
-				paint_routes!(model, c, |_l| heat_ink, heat_width, f)
+				paint_routes!(model, c, |_l| Count, f)
 				Ok({})
 			},
 		)
@@ -726,26 +727,14 @@ Map :: [].{
 	longest_of : Db.MapData -> F32
 	longest_of = |m| List.fold(m.routes, 0.0, |acc, l| F32.max(acc, (List.last(l.ts)) ?? 0.0))
 
-	# A marker is a disc a few pixels across, drawn as a polygon of this many
-	# sides rather than raylib's 36, since a frame draws one or two per
-	# route; strays bounds how far the polygon departs from its circle.
-	halo_sides : I32
-	halo_sides = 12
-
-	dot_sides : I32
-	dot_sides = 8
-
 	# how far a polygon of n sides departs from its circle of radius r, in
 	# pixels at UI scale k: r k (1 - cos x) for x = pi / n, bounded above by
-	# r k x^2 / 2
-	strays : F32, I32, F32 -> F32
+	# r k x^2 / 2; a marker's disc is a polygon of Marks.disc_sides
+	strays : F32, U64, F32 -> F32
 	strays = |r, n, k| {
-		x = 3.14159265 / I32.to_f32(n)
+		x = 3.14159265 / U64.to_f32(n)
 		r * k * x * x / 2.0
 	}
-
-	disc! : Draw.Frame, Geo.Pt, F32, I32, Color.Rgba => {}
-	disc! = |frame, at, radius, sides, color| frame.circle_sector!({ center: at, radius, start_angle: 0.0, end_angle: 360.0, segments: sides, style: Draw.filled(color) })
 
 	# every route's marker at the playback time
 	markers : Ui.Model -> List(Motion.Mark)
@@ -756,29 +745,29 @@ Map :: [].{
 
 	# One marker per route at the playback time, drawn every frame over the
 	# cached picture, which playback never repaints: a route still under way
-	# in white with a halo, one already finished dimmed at its end. Paused,
-	# the markers are the ones the window keeps (Motion.step_marks).
+	# in the ink with a halo, one already finished dimmed at its end, the
+	# halos first and the markers of one colour drawn together. Paused, the
+	# markers are the ones the window keeps (Motion.step_marks).
 	draw_markers! : Ui.Model, Geo.Cam, Draw.Frame => {}
-	draw_markers! = |model, c, frame| {
+	draw_markers! = |model, c, frame| Marks.draw!(frame, Marks.batched(marker_shapes(model, c)))
+
+	marker_shapes : Ui.Model, Geo.Cam -> List(Marks.Shape)
+	marker_shapes = |model, c| {
 		r = rect(model.win)
 		ms = match model.map_marks {
 			Held(kept) => kept
 			Stale => markers(model)
 		}
-		List.for_each!(
+		on = List.keep_oks(
 			ms,
 			|m| {
 				s = Geo.to_screen(c, r, m.at)
-				if s.x >= r.x and s.x <= r.x + r.w and s.y >= r.y and s.y <= r.y + r.h {
-					if m.live {
-						disc!(frame, s, 5.0, halo_sides, Color.with_alpha(Theme.tsb_c, 70))
-						disc!(frame, s, 2.4, dot_sides, Color.white)
-					} else {
-						disc!(frame, s, 2.0, dot_sides, Color.with_alpha(Theme.ink_faint, 150))
-					}
-				}
+				if (s.x >= r.x and s.x <= r.x + r.w and s.y >= r.y and s.y <= r.y + r.h) Ok({ s, live: m.live }) else Err(Off)
 			},
 		)
+		halos = List.join(List.map(List.keep_if(on, |m| m.live), |m| Marks.halo(m.s, Theme.head_halo_r, Color.with_alpha(Theme.tsb_c, Theme.a_head_halo))))
+		heads = List.join(List.map(on, |m| if (m.live) Marks.disc(m.s, Theme.head_r, Theme.ink) else Marks.disc(m.s, Theme.head_done_r, Color.with_alpha(Theme.ink_faint, Theme.a_head_done))))
+		List.concat(halos, heads)
 	}
 
 	# ── a click on a route, and the card it opens ──────────────────────────
@@ -900,16 +889,17 @@ Map :: [].{
 	picked_parts = |model, c, l| MapNames.clip(Geo.strip(c, rect(model.win), if (c.mpp > far_mpp) l.far else l.pts, 1.0), rect(model.win))
 
 	# The selected route drawn over every mode's picture: a dark casing under
-	# a white line, so it reads over the accent, the heat and the speed ramp.
-	# It draws straight to the screen, so it is cut to the map's rectangle
-	# by geometry (MapNames.clip) as well as by the view's scissor.
+	# a chart line in the focus ink, so it reads over the sport colours, the
+	# heat and the speed ramp. It draws straight to the screen, so it is cut
+	# to the map's rectangle by geometry (MapNames.clip) as well as by the
+	# view's scissor.
 	draw_picked! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	draw_picked! = |model, c, frame|
 		match picked(model) {
 			Ok(l) => {
 				parts = picked_parts(model, c, l)
-				List.for_each!(parts, |pts| frame.line_strip!({ points: pts, stroke: Draw.stroke(Color.with_alpha(Theme.bg, 200), 5.0) }))
-				List.for_each!(parts, |pts| frame.line_strip!({ points: pts, stroke: Draw.stroke(Color.white, 2.4) }))
+				casing = List.join(List.map(parts, |pts| Marks.stroke(pts, Theme.casing_w, Color.with_alpha(Theme.bg, Theme.a_casing))))
+				Marks.draw!(frame, List.concat(casing, Chart.shapes(List.map(parts, |pts| Line({ pts, role: Focus, how: Straight })))))
 			}
 			Err(_) => {}
 		}
@@ -1005,7 +995,7 @@ Map :: [].{
 				box = { x: left, y: top, w, h }
 				tone = |t|
 					match t {
-						Title => Color.white
+						Title => Theme.ink
 						Body => Theme.ink_muted
 						Muted => Theme.ink_faint
 					}
@@ -1026,7 +1016,7 @@ Map :: [].{
 	draw_card! = |model, frame|
 		match card(model, Scene.measure_of(model)) {
 			Ok(c) => {
-				frame.rounded_rectangle!({ x: c.box.x, y: c.box.y, width: c.box.w, height: c.box.h, radius: 6.0, segments: 6, style: Draw.filled(Color.with_alpha(Theme.card, 245)) })
+				Marks.draw!(frame, Marks.round(c.box, Theme.chip_r, Color.with_alpha(Theme.card, Theme.a_card_over)))
 				Scene.draw!(frame, model, Labels.place(c.lines, { boxes: [], segs: [] }))
 			}
 			Err(_) => {}
@@ -1156,8 +1146,8 @@ Map :: [].{
 				fix(Scene.prose(hint_text(model.view), 13.0, Theme.ink_faint), 36.0, model.win.h - 30.0, Left, panel),
 			],
 			corner,
-			match heat_key(model, measure) {
-				Ok(k) => [fix(Scene.data("less", 11.0, Theme.ink_muted), k.less_x, k.y, Left, r), fix(Scene.data("more", 11.0, Theme.ink_muted), k.more_x, k.y, Left, r)]
+			match key_chip(model, measure) {
+				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
 				Err(_) => []
 			},
 			chip_texts(model, measure),
@@ -1187,16 +1177,16 @@ Map :: [].{
 		c = cam(model)
 		measure = Scene.measure_of(model)
 		draw_chips!(model, frame)
-		frame.rounded_rectangle!({ x: r.x, y: r.y, width: r.w, height: r.h, radius: 10.0, segments: 8, style: Draw.filled(Theme.card) })
+		Marks.draw!(frame, Marks.round(r, Theme.map_r, Theme.card))
 		sc = model.ui_scale
 		px = { x: r.x * sc, y: r.y * sc, width: r.w * sc, height: r.h * sc }
 		off = Geo.to_screen(c, r, Geo.to_world(model.map_painted, r, r.x, r.y))
-		dest = { x: off.x - r.x, y: off.y - r.y, width: model.win.w, height: model.win.h }
+		dest = { x: off.x - r.x, y: off.y - r.y, w: model.win.w, h: model.win.h }
 		_ = frame.with_scissor!(
 			px,
 			|f| {
 				match model.map_rt {
-					Target(t) => f.texture!({ texture: t.rt.texture(), source: Region(t.rt.source()), placement: Into(dest) })
+					Target(t) => Marks.picture!(f, t.rt, dest)
 					_ => paint!(model, c, f)
 				}
 				if model.view == 11 {
@@ -1205,7 +1195,7 @@ Map :: [].{
 							_ = f.with_shader!(
 								h.shader,
 								|f2| {
-									f2.texture!({ texture: h.rt.texture(), source: Region(h.rt.source()), placement: Into(dest) })
+									Marks.picture!(f2, h.rt, dest)
 									Ok({})
 								},
 							)
@@ -1276,11 +1266,11 @@ expect {
 	}
 }
 
-# the parks' green is the map's own: no sport and no zone wears it
-expect !(List.contains(Theme.sport_palette, Map.park_hue)) and !(List.contains(Theme.zone_ramp, Map.park_hue))
-# the water's blue is the map's own too: neither the heat's ramp nor
-# fitness wears it
-expect !(List.contains(Theme.volume_ramp, Map.water_hue)) and Map.water_hue != Theme.ctl_c
+# the parks' green and the water's blue are the street map's own: no
+# sport and no zone wears the green, and neither the volume ramp nor
+# fitness wears the blue
+expect !(List.contains(Theme.sport_palette, Theme.park_c)) and !(List.contains(Theme.zone_ramp, Theme.park_c))
+expect !(List.contains(Theme.volume_ramp, Theme.water_c)) and Theme.water_c != Theme.ctl_c
 
 # a route as the hit test reads it: one list for every zoom, its session
 # named by id and start

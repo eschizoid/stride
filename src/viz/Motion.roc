@@ -179,16 +179,6 @@ Motion :: [].{
 			if (q < 0.7) 0 else if (q < 0.9) 1 else if (q < 1.1) 2 else if (q < 1.3) 3 else 4
 		}
 
-	# the speed ramp, slowest first, in the window's palette: blue, a blue
-	# leaning teal, the accent teal, gold and ember
-	band_colour : U8 -> Color.Rgba
-	band_colour = |b|
-		if (b == 0) Theme.ctl_c
-		else if (b == 1) Color.rgb(62, 177, 219)
-		else if (b == 2) Theme.tsb_c
-		else if (b == 3) Theme.gold_c
-		else Theme.ember_c
-
 	# the samples either side of a segment its speed is smoothed over
 	speed_reach : U64
 	speed_reach = 3
@@ -316,6 +306,14 @@ Motion :: [].{
 		k = if (hi.at > lo.at) (v - lo.at) / (hi.at - lo.at) else 0.0
 		ch = |a, b| (U8.to_f32(a) + (U8.to_f32(b) - U8.to_f32(a)) * k) / 255.0
 		{ r: ch(lo.c.r, hi.c.r), g: ch(lo.c.g, hi.c.g), b: ch(lo.c.b, hi.c.b) }
+	}
+
+	# a heat level's colour as the key draws it, opaque
+	heat_rgba : F32 -> Color.Rgba
+	heat_rgba = |v| {
+		hc = heat_colour(v)
+		ch = |x| (F32.round_to_u64_try(x * 255.0) ?? 0).to_u8_try() ?? 255
+		Color.rgba(ch(hc.r), ch(hc.g), ch(hc.b), 255)
 	}
 
 	# how opaque heat draws: nothing where no route passed, heat_floor plus
