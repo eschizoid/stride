@@ -216,3 +216,10 @@ expect {
 	near = |xs, ys| List.len(xs) == List.len(ys) and List.all(List.map2(xs, ys, |a, b| (a - b).abs() < 0.001), |ok| ok)
 	near(t.time, [0.0, 2.0]) and near(t.dist, [0.0, 3.0]) and near(t.alt, [0.0, 0.0])
 }
+
+# a body carrying the moving, grade and cadence streams decodes as before:
+# the metrics' streams are read and the others left in the stored body
+expect {
+	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1,2],\"series_type\":\"distance\",\"original_size\":3,\"resolution\":\"high\"},\"heartrate\":{\"data\":[120,121,122]},\"moving\":{\"data\":[true,false,true]},\"grade_smooth\":{\"data\":[0.5,-1.2,null]},\"cadence\":{\"data\":[80,0,82]}}"))
+	!(d.failed) and List.len(Streams.stream_pairs(d.streams.time, d.streams.heartrate)) == 3
+}
