@@ -597,26 +597,61 @@ Db :: [].{
 	focus_bindings : Focus -> List({ name : Str, value : Sqlite.Value })
 	focus_bindings = |f| [{ name: ":v", value: Integer(f.view) }, { name: ":rg", value: Integer(f.range) }, { name: ":cd", value: String(f.cursor_day) }, { name: ":td", value: String(f.trace_day) }, { name: ":gd", value: String(f.ghost_day) }, { name: ":ti", value: Integer(f.trace_id) }, { name: ":gi", value: Integer(f.ghost_id) }, { name: ":dd", value: String(f.detail_day) }, { name: ":sp", value: String(f.sport) }, { name: ":fm", value: String(f.family) }, { name: ":cf", value: String(f.curve_family) }, { name: ":cs", value: Integer(f.curve_short) }, { name: ":mi", value: Integer(f.map_id) }, { name: ":wx", value: String(f.weather) }, { name: ":ss", value: String(f.sync_state) }, { name: ":sn", value: Integer(f.sync_new) }]
 
-	write_focus! : Sqlite.Database, Focus => Try({}, [WriteFailed])
+	# a failed write in words: SQLite's own message for a refusal it names
+	# (a lock reads "database is locked"), printable ASCII, and fixed words
+	# for the refusals the platform makes before SQLite runs
+	write_why : Sqlite.ExecuteError -> Str
+	write_why = |err|
+		match err {
+			SqliteError(_, msg) => {
+				m = Str.trim(ascii_safe(msg))
+				if (m == "") "the database refused the write" else m
+			}
+			PermissionDenied => "no permission to write the database"
+			WorkerPoolFull => "too many database jobs at once"
+			_ => "the write failed"
+		}
+
+	write_focus! : Sqlite.Database, Focus => Try({}, [WriteFailed(Str)])
 	write_focus! = |db, f| {
 		ensure_bus!(db)
 		res = db.execute!(Bus.focus_upsert_sql, focus_bindings(f))
 		match res {
 			Ok(_) => Ok({})
-			Err(_) => Err(WriteFailed)
+			Err(e) => Err(WriteFailed(write_why(e)))
 		}
 	}
+
+	# the failed write's record, in its own table and its own statement,
+	# since the write that failed was the focus row's; whether it landed
+	record_focus_error! : Sqlite.Database, Str => Bool
+	record_focus_error! = |db, why|
+		match db.execute!(Bus.focus_error_record_sql, [{ name: ":e", value: String(why) }]) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+
+	# deletes the record; whether the delete ran
+	clear_focus_error! : Sqlite.Database => Bool
+	clear_focus_error! = |db|
+		match db.execute!(Bus.focus_error_clear_sql, []) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
 
 	# the window's last word on quitting: no row means "nobody is looking",
 	# which a coach can read without judging an age. Only the ESC path can
 	# reach this - the OS close button and a crash leave the last row behind,
-	# and the focus staleness window is what retires those.
+	# and the focus staleness window is what retires those. The record of a
+	# failed write goes first, since with no row a record reads as current.
 	clear_focus! : Sqlite.Database => Try({}, [WriteFailed])
-	clear_focus! = |db|
+	clear_focus! = |db| {
+		_ = clear_focus_error!(db)
 		match db.execute!(Bus.focus_clear_sql, []) {
 			Ok(_) => Ok({})
 			Err(_) => Err(WriteFailed)
 		}
+	}
 
 	# "today" for the calendar questions below (the plan strip's week, the
 	# plan rows' today flag): the athlete's civil day, resolved the way the
@@ -3137,3 +3172,8 @@ expect Db.stats_line({ secs: 2700, dist: "0.0 km", load: 1250, np: 0 }) == "45 m
 # a database only the window has opened holds its bus tables and no series;
 # one the engine wrote holds daily_load, whatever else it holds
 expect Db.unwritten([]) and Db.unwritten(["viz_capabilities", "viz_directives", "viz_focus", "viz_views", "viz_fields"]) and !(Db.unwritten(["activities", "daily_load", "viz_focus"]))
+
+# a failed write is said in SQLite's own words when SQLite refused it, in
+# printable ASCII, and in fixed words when the platform refused it first
+expect Db.write_why(SqliteError(Busy, "database is locked")) == "database is locked" and Db.write_why(SqliteError(Constraint, "focus refused\u(2014)by a trigger")) == "focus refused-by a trigger"
+expect Db.write_why(SqliteError(IOErr, "  ")) == "the database refused the write" and Db.write_why(PermissionDenied) == "no permission to write the database" and Db.write_why(WorkerPoolFull) == "too many database jobs at once" and Db.write_why(UnknownParameter(":e")) == "the write failed"

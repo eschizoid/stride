@@ -584,6 +584,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		sync: Idle,
 		last_sync: loaded.ls,
 		now_secs: 0,
+		focus_err: Clear,
 		scale_at: 0,
 		logo: load_logo!(acc, boot),
 		flame: load_flame!(acc, boot),
@@ -2204,15 +2205,27 @@ sync_task! = |acc| {
 	SyncDone({ outcome, last })
 }
 
-# The window's answer: upsert what the human is looking at
-focus_task! : Access, Db.Focus => Msg
-focus_task! = |acc, f|
-	if (acc.dir == "") FocusWriteFailed
+# The window's answer: upsert what the human is looking at. `known` is the
+# failure already on record (Sync.recorded_why), "" when none is. A write
+# that fails is recorded in viz_focus_error in its own statement, unless
+# its words are the ones on record; a record that cannot be written either
+# leaves the header chip as the only sign, which the answer says. A write
+# that lands after a recorded failure deletes the record, since within one
+# second a reader cannot tell which came last.
+focus_task! : Access, Db.Focus, Str => Msg
+focus_task! = |acc, f, known|
+	if (acc.dir == "") FocusWriteFailed({ why: "no database to write", recorded: Bool.False })
 	else match open_db!(acc) {
-		Err(_) => FocusWriteFailed
+		Err(_) => FocusWriteFailed({ why: "the database could not be opened", recorded: Bool.False })
 		Ok(db) => match Db.write_focus!(db, f) {
-			Ok(_) => FocusWritten
-			Err(_) => FocusWriteFailed
+			Ok(_) => {
+				_ = if (known == "") Bool.True else Db.clear_focus_error!(db)
+				FocusWritten
+			}
+			Err(WriteFailed(why)) => {
+				recorded = if (why == known) Bool.True else Db.record_focus_error!(db, why)
+				FocusWriteFailed({ why, recorded })
+			}
 		}
 	}
 
@@ -2286,7 +2299,9 @@ Msg : [
 	Polled(Db.BusNote),
 	DirectiveNone,
 	FocusWritten,
-	FocusWriteFailed,
+	# a focus write that failed: its words, and whether its record is on
+	# the bus for `stride viz` to read
+	FocusWriteFailed({ why : Str, recorded : Bool }),
 	FocusCleared,
 	DayDetail({ day : Str, lines : List(Db.DayLine) }),
 	# a sync's answer and the last sync on record after it, -1 when the
@@ -2454,14 +2469,16 @@ update! = |model0, program_input, io| {
 				GhostSwitched(gw) => if (gw.gen == acc.ghost_gen) ({ ..acc, ghost: gw.tr, ghost_dur: gw.du, ghost_day: gw.day, ghost_loading: Bool.False }) else acc
 				DirectiveNone => acc
 				Polled(note) => { ..acc, bus_note: note }
-				FocusWritten => acc
+				# a write that landed clears the header chip's failure
+				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
 				FocusCleared => { ..acc, focus_cleared: Bool.True }
 				# only the answer for the day still open lands; a result for a day
 				# the user closed or switched away from is dropped
 				DayDetail(dd) => if (dd.day == acc.detail_day) ({ ..acc, detail: dd.lines }) else acc
 				# a dropped write must not leave the coach stale: resetting
-				# last_focus makes the next throttle tick try again
-				FocusWriteFailed => { ..acc, last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 } }
+				# last_focus makes the next throttle tick try again, and the
+				# failure stays in the model for the header chip to say
+				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -2500,7 +2517,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, scale_at: acc.scale_at }
+					merged = { ..fresh, map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -3254,7 +3271,8 @@ update! = |model0, program_input, io| {
 		last_focus =
 			if model.stride_dir != "" and ((focus_now != model.last_focus and crossed(model.tick, tick, ticks_per_second / 2)) or crossed(model.tick, tick, focus_beat_ticks)) {
 				accf = { io, dir: model.stride_dir }
-				_ = Task.spawn!(program_input, || focus_task!(accf, focus_now))
+				known = Sync.recorded_why(model.focus_err)
+				_ = Task.spawn!(program_input, || focus_task!(accf, focus_now, known))
 				focus_now
 			} else model.last_focus
 		# the directive's outcome, reported by THIS frame - the one that

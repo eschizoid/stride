@@ -1989,6 +1989,12 @@ Render :: [].{
 			"focus: ${if (f.live) "live" else "stale"} - ${Str.join_with(parts, ", ")}"
 		}
 
+	# a focus write the window could not make, printed under the focus line
+	# only while it is current: the row above names the last screen a write
+	# landed for, which the athlete may have left
+	viz_write_error_line : { error : Str, at : Str } -> Str
+	viz_write_error_line = |w| "focus write failed at ${w.at}: ${w.error} - the focus above may be behind the window"
+
 	# the window's update under its focus: what its sync is doing, the new
 	# activities a finished run brought, and the last sync on record
 	viz_sync_line : { state : Str, new : I64, last_sync : Str } -> Str
@@ -3657,6 +3663,9 @@ expect List.map(["power_stream", "rtss", "hr_zones", "session_rpe", "relative_ef
 expect Render.viz_focus_line({ present: Bool.True, live: Bool.True, view: 6, view_name: "zones", trace_day: "", trace_id: -1, age_seconds: 24 }) == "focus: live - view 6 (zones), 24s ago"
 expect Render.viz_focus_line({ present: Bool.True, live: Bool.False, view: 2, view_name: "", trace_day: "2026-11-25", trace_id: 211, age_seconds: 95 }) == "focus: stale - view 2, trace 2026-11-25 (id 211), 95s ago"
 expect Render.viz_focus_line({ present: Bool.False, live: Bool.False, view: -1, view_name: "", trace_day: "", trace_id: -1, age_seconds: -1 }) == "focus: none - the window is not open"
+# a failed focus write is named with its time and words, and with what it
+# means for the line above
+expect Render.viz_write_error_line({ error: "database is locked", at: "2026-12-09 10:00:00" }) == "focus write failed at 2026-12-09 10:00:00: database is locked - the focus above may be behind the window"
 # a view is named by the id the window published it under, never by its
 # place in the list, and an id the list lacks has no name
 expect {

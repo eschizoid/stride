@@ -651,7 +651,7 @@ polls about once a second and every row reaches a status you can read back.
    row won; `stale` = nothing read it within the freshness window. A refused field is a
    fact about the data or the picker, not a reason to retry.
 4. **Observe with freshness.** `stride viz --json` serves `focus`
-   `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync}`
+   `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync, write_error_known, write_error, write_error_at}`
    (`view_name` is the name `views` gives `view`, empty when it names none, and is
    what tells you which screen the athlete has open; `family` is the career view's family, `curve_family` the power view's,
    `curve_short` always -1, since the power view folds nothing, `map_id` the
@@ -661,6 +661,12 @@ polls about once a second and every row reaches a status you can read back.
    `sync` is `{state, new, last_sync}`: the window's own update (U, or opening over an hour after the last sync), `state` one of `none`, `idle`, `running`, `synced` (`new` = new activities), `limited`, `daily_limited`, `not_authenticated`, `already_running`, `failed`, and `none` when no window reported one or the focus row is not `live` (a window killed mid-run leaves `running` behind, so the state is served only from a live row). While it is `running` with `live: true`, wait for it rather than running `stride sync` yourself; a sync started meanwhile answers `sync_running`.
    Read `live`, never the timestamp: a window closed by the OS leaves a row that is
    present but not live; `present: false` is a clean quit (ESC) or a window that never ran.
+   When `live` or `present` is false, read `write_error_known` before trusting `view`
+   or concluding the window is closed: true means the window's last focus write failed
+   (`write_error` says why, often `database is locked` while another program holds the
+   database; `write_error_at` says when), so the row names the last screen a write landed
+   for, which the athlete may have left. Ask what they see rather than naming the view.
+   A failure that could not be recorded either shows only in the window's header chip.
 5. **Focus is context, not evidence.** It tells you what the athlete is asking about,
    never anything about their training. Steer when seeing the thing helps; answer without
    steering when the numbers settle the question. The athlete's own clicks win.

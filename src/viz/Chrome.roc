@@ -25,7 +25,8 @@ Chrome :: [].{
 	wordmark = "Stride"
 
 	# ── the update chip ─────────────────────────────────────────────────────
-	# The window's sync (Sync), said in a small chip on the title row, right
+	# The window's sync (Sync), or a focus write that failed while no sync
+	# runs (Sync.header), said in a small chip on the title row, right
 	# of the wordmark: a dot in the chip's tone, then the words, and for a
 	# run that brought new activities a drawn middle dot before their count,
 	# since the atlases carry no middle dot. The chip claims a fixed slot
@@ -85,7 +86,7 @@ Chrome :: [].{
 
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
-		c = Sync.chip(model.sync, model.last_sync, model.now_secs, model.tick)
+		c = Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick)
 		slot = sync_slot(model.win)
 		scale_w = match scale_text(model) {
 			Ok(t) => measure(t, sync_size, Data) + scale_gap

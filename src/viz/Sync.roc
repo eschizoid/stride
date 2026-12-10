@@ -201,6 +201,61 @@ Sync :: [].{
 				}
 		}
 
+	# ── a failed focus write ────────────────────────────────────────────────
+	# The window publishes what the athlete sees in the focus row, and a
+	# coach reads that row; a write that fails leaves the row on the last
+	# screen it named. Clear while the last write landed; Failed with the
+	# failure's words, the wall clock in seconds since 1970 when that
+	# failure began, and whether its record reached viz_focus_error, where
+	# `stride viz` reads it. A failure with other words starts again.
+	FocusErr : [Clear, Failed({ why : Str, at : I64, recorded : Bool })]
+
+	# the state a focus write's answer leaves: a write that landed clears
+	# the failure; a refused one with the same words as the failure before
+	# keeps its start and its record, and other words begin anew
+	focus_answer : FocusErr, [Landed, Refused({ why : Str, recorded : Bool })], I64 -> FocusErr
+	focus_answer = |prior, answer, now|
+		match answer {
+			Landed => Clear
+			Refused(r) =>
+				match prior {
+					Failed(f) => if (f.why == r.why) Failed({ why: r.why, at: f.at, recorded: f.recorded or r.recorded }) else Failed({ why: r.why, at: now, recorded: r.recorded })
+					Clear => Failed({ why: r.why, at: now, recorded: r.recorded })
+				}
+		}
+
+	# the words already on record for the failure in force, "" when none
+	# is: a failure that repeats them writes no second record, and a write
+	# that lands deletes the record only when there is one
+	recorded_why : FocusErr -> Str
+	recorded_why = |fe|
+		match fe {
+			Failed(f) => if (f.recorded) f.why else ""
+			Clear => ""
+		}
+
+	# the chip's words for it: the failure's opening clause after a fixed
+	# lead, so the chip says what the window could not do and why; the lead
+	# is short enough that a lock's words fit the chip's slot whole
+	focus_text : Str -> Str
+	focus_text = |why| {
+		w = plain(why)
+		if (w == "") "focus not saved" else "focus not saved - ${w}"
+	}
+
+	# The header chip. A run in flight keeps it: the athlete asked for that
+	# run, and a sync is itself a writer that can hold the database the
+	# focus write wanted. Otherwise a failed focus write takes it in the
+	# alarm's coral, since it means the coach is reading a screen the
+	# athlete has left; once a write lands, the chip says the sync's state
+	# again.
+	header : State, FocusErr, I64, I64, U64 -> Chip
+	header = |s, fe, last, now, tick|
+		match fe {
+			Failed(f) => if (running(s)) chip(s, last, now, tick) else { text: focus_text(f.why), extra: "", tone: Alarm }
+			Clear => chip(s, last, now, tick)
+		}
+
 	# a span of seconds in plain words: just now under a minute, then whole
 	# minutes, hours and days; a clock that reads the sync as ahead of it is
 	# just now too
@@ -332,3 +387,42 @@ expect Sync.failure("sync_running", "a sync started at 14:02 is still running, o
 	and Sync.clears_of("another sync is running") == ""
 	and Sync.failure("sync_lock_lost", "this sync went quiet") == Held("")
 	and Sync.chip(Stopped({ at: 1, why: Held("14:15") }), 0, 0, 2) == { text: "already syncing, clears by 14:15", extra: "", tone: Quiet }
+
+# a failed focus write takes the chip in the alarm's tone, said in plain
+# ASCII words, over every sync state but a run in flight, which keeps it
+expect {
+	now = 1_000_000
+	locked = Failed({ why: "database is locked", at: now, recorded: Bool.True })
+	said = { text: "focus not saved - database is locked", extra: "", tone: Alarm }
+	Sync.header(Idle, locked, now - 7200, now, 0) == said
+		and Sync.header(Synced({ at: 1, new: 2 }), locked, now, now, 2) == said
+		and Sync.header(Stopped({ at: 1, why: Limit }), locked, now, now, 2) == said
+		and Sync.header(Running({ since: 4 }), locked, now, now, 9) == { text: "syncing...", extra: "", tone: Busy }
+		and Sync.header(Idle, Failed({ why: "", at: now, recorded: Bool.False }), now, now, 0) == { text: "focus not saved", extra: "", tone: Alarm }
+		and Sync.focus_text("NOT NULL constraint failed: viz_focus.view") == "focus not saved - NOT NULL constraint failed"
+}
+
+# a write that lands clears the failure, and the chip says the sync's own
+# words again
+expect {
+	now = 1_000_000
+	failed = Sync.focus_answer(Clear, Refused({ why: "database is locked", recorded: Bool.True }), now)
+	landed = Sync.focus_answer(failed, Landed, now + 5)
+	Sync.header(Idle, failed, now - 7200, now, 0) != Sync.chip(Idle, now - 7200, now, 0)
+		and landed == Clear
+		and Sync.header(Idle, landed, now - 7200, now, 0) == Sync.chip(Idle, now - 7200, now, 0)
+		and Sync.header(Synced({ at: 100, new: 2 }), Clear, now, now, 100) == { text: "synced just now", extra: "2 new", tone: Fresh }
+}
+
+# a failure repeating its words keeps its start and its record; other
+# words begin anew, and only a recorded failure names words already on
+# record
+expect {
+	first = Sync.focus_answer(Clear, Refused({ why: "database is locked", recorded: Bool.True }), 100)
+	again = Sync.focus_answer(first, Refused({ why: "database is locked", recorded: Bool.False }), 160)
+	other = Sync.focus_answer(again, Refused({ why: "disk I/O error", recorded: Bool.False }), 200)
+	first == Failed({ why: "database is locked", at: 100, recorded: Bool.True })
+		and again == Failed({ why: "database is locked", at: 100, recorded: Bool.True })
+		and other == Failed({ why: "disk I/O error", at: 200, recorded: Bool.False })
+		and Sync.recorded_why(again) == "database is locked" and Sync.recorded_why(other) == "" and Sync.recorded_why(Clear) == ""
+}
