@@ -3764,13 +3764,13 @@ expect List.all(
 
 # ── the chart module (Chart) ──────────────────────────────────────────
 # The views that draw through Chart are found by their imports, and the
-# form board is pinned among them; none of them calls a Marks series
+# form board and the career view are pinned among them; none of them calls a Marks series
 # primitive itself, so every line, fill, bar, grid and dash they draw is
 # the module's. The guard finds a primitive in code and passes one named
 # in a comment.
 expect {
 	charted = List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n"))
-	List.contains(List.map(charted, |f| f.name), "Board")
+	List.contains(List.map(charted, |f| f.name), "Board") and List.contains(List.map(charted, |f| f.name), "Career")
 		and List.join(List.map(charted, |f| Chart.findings(f.name, f.src))) == []
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
@@ -3835,3 +3835,49 @@ expect {
 		and List.all(none, |e| List.contains(keys(e), "'none for this sport'") and !(List.contains(keys(e), "'not measured'")))
 		and List.all(runs, |e| List.contains(keys(e), "'not measured'"))
 }
+
+# A threshold that stops being measured carries on as the faded dash of a
+# value not measured, from its last measured month to the axis's end; the
+# panel's title row says since when and what effort would measure it
+# again, in the sport's words, and from the default window size up a
+# label on the line names the value and that month; a month with
+# no threshold between measured ones carries the value across the gap as
+# the step the data would draw. A threshold measured through the axis's
+# last month is not stale.
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| ((Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power") or (Str.starts_with(e.name, "Rowing only career at ") and (cur(e.model)).kind == "pace")) and Career.p_done(Career.geom(e.model)))
+	stale = |m| {
+		n = List.len((cur(m)).rows)
+		{ ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i + 3 >= n) { ..r, spine_v: 0 } else r) }) }
+	}
+	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else r) }) }
+	keys = |m| List.map(Career.owned(m, Gate.measure), |o| o.key)
+	stale_ok = |m| {
+		g = Career.geom(m)
+		c = cur(m)
+		match Career.stale_of(g) {
+			Ok(st) => {
+				last_x = Career.xf(g, g.n - 1)
+				tail = List.last(Career.carry_runs(g)) ?? []
+				(m.win.w < 1470.0 or List.contains(keys(m), "'${Career.stale_text(m.units, c.kind, c.fam, st)}'"))
+					and List.contains(keys(m), "'${Career.stale_note(c.fam, c.kind, st.month)}'")
+					and List.last(tail) == Ok({ x: last_x, y: st.y }) and List.first(tail) == Ok({ x: st.x, y: st.y })
+			}
+			Err(_) => Bool.False
+		}
+	}
+	gap_ok = |m| {
+		g = Career.geom(m)
+		List.any(Career.carry_runs(g), |c| List.len(c) == 3 and (List.get(c, 1) ?? { x: 0.0, y: 0.0 }).x == Career.xf(g, 3))
+	}
+	!(List.is_empty(pages))
+		and List.all(pages, |e| stale_ok(stale(e.model)) and gap_ok(gapped(e.model)))
+		and List.all(pages, |e| Career.stale_of(Career.geom(e.model)) == Err(Current))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })) == []
+}
+
+# the note names the sport's own effort, a pace one unbroken
+expect Career.stale_note("Rowing", "power", "2025-10") == "no hard 20-minute row since Oct 2025 - row 20 minutes hard to update it"
+expect Career.stale_note("Rowing", "pace", "2025-10") == "no hard unbroken 20-minute row since Oct 2025 - row 20 minutes hard without stopping to update it"
+expect Career.stale_note("Ride", "power", "2026-03") == "no hard 20-minute ride since Mar 2026 - ride 20 minutes hard to update it" and Str.starts_with(Career.stale_note("Run", "pace", "2026-03"), "no hard unbroken 20-minute run since Mar 2026 - run 20")
