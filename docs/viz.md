@@ -389,12 +389,14 @@ each month: the same 42-day load average as the form board's fitness,
 computed from that sport's sessions alone, whatever scored them (power,
 pace, heart rate or an effort rating), so every sport with a session has
 a full line, on its own axis from zero, with its peak marked in gold and
-the latest month named. A month still running reads today's value. The
+the latest month named; a sport whose sessions carry no scored load
+(lifts unrated, runs with no heart rate) says so in the panel and in no
+chip, never a peak and a now of 0. A month still running reads today's value. The
 second is the sport's threshold on its own axis in the threshold's unit,
 watts or pace: a step line, since a threshold holds until a hard effort
-moves it, with a dot at each new best and the highest named on a gold dot; a
-month with no measured neighbour is a short level tick, so a dot always
-marks a best. Where months go unmeasured the value is carried as a faded
+moves it, with a dot at each new best and at each month it resumes in
+after months with none, the highest named on a gold dot; a month with no
+measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
 dash, across a gap between measured months and past the last measured
 one to the axis's end; a threshold not measured since an earlier month
 names that month on the carry (`151 W, last measured Mar 2026`) and its
