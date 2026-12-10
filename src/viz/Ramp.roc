@@ -21,9 +21,12 @@ Ramp :: [].{
 	# a week that held or lost fitness, fitness for one that gained, the
 	# alarm for one that gained more than ramp_limit. The chip sits at the
 	# bar's end and reads the change in the ink; the week's load sits under
-	# its date. The running week is faded, still filling in, with "so far"
-	# over it. A week before the athlete's history, with no load and no CTL
-	# yet, draws nothing. The chart draws through the chart module.
+	# its date, as Weeks.load_text writes it: unscored for a week whose
+	# sessions scored no load, never a 0. The running week is faded, still
+	# filling in, with "so far" over it. A week before the athlete's
+	# history, with no load and no CTL yet, draws no bar and no chip, and no
+	# load under its date unless it held a session. The chart draws through
+	# the chart module.
 
 	pad : F32
 	pad = 36.0
@@ -61,7 +64,7 @@ Ramp :: [].{
 
 	# a week before the athlete's history: no load and no CTL yet
 	before_history : Db.RampWeek -> Bool
-	before_history = |w| w.tss == 0 and w.ctl10 == 0 and w.ctl_start <= 0.0
+	before_history = Weeks.before_history
 
 	# the narrowest the scale may span, in CTL points, so a flat history
 	# does not stretch a tenth of a point across the plot
@@ -214,7 +217,7 @@ Ramp :: [].{
 	newest = |model| (List.last(model.ramp_weeks)) ?? blank
 
 	blank : Db.RampWeek
-	blank = { wk: "", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 }
+	blank = { wk: "", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
 
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -243,8 +246,9 @@ Ramp :: [].{
 				s = scale_of(model.ramp_weeks)
 				ly = line_y(win_h, s)
 				axis = Weeks.plot_left - Theme.tick_gap
-				# under every week its date and load; on each drawn bar its
-				# chip, and "so far" over the running week
+				# under every week its date, and under it the week's load
+				# when it has one to write; on each drawn bar its chip, and
+				# "so far" over the running week
 				per_bar = List.join(
 					List.map(
 						bars(model),
@@ -252,10 +256,8 @@ Ramp :: [].{
 							cb = chip_box(b, measure)
 							l = look(b)
 							List.join([
-								[
-									fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel),
-									fix(Scene.data(Db.grouped(b.w.tss), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel),
-								],
+								[fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel)],
+								if (Weeks.load_text(b.w) != "") [fix(Scene.data(Weeks.load_text(b.w), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel)] else [],
 								if (b.drawn) [Chart.chip_text(measure, l.text, cb)] else [],
 								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, panel)] else [],
 							])
@@ -347,18 +349,18 @@ Ramp :: [].{
 	# three days into its week
 	real_weeks : List(Db.RampWeek)
 	real_weeks = [
-		{ wk: "2026-09-07", days: 7, tss: 334, ctl10: 431, ramp10: 9, ctl_start: 42.2724 },
-		{ wk: "2026-09-14", days: 7, tss: 380, ctl10: 448, ramp10: 16, ctl_start: 43.1382 },
-		{ wk: "2026-09-21", days: 7, tss: 477, ctl10: 484, ramp10: 36, ctl_start: 44.7666 },
-		{ wk: "2026-09-28", days: 7, tss: 406, ctl10: 499, ramp10: 15, ctl_start: 48.4049 },
-		{ wk: "2026-10-05", days: 7, tss: 307, ctl10: 490, ramp10: -9, ctl_start: 49.8703 },
-		{ wk: "2026-10-12", days: 7, tss: 332, ctl10: 484, ramp10: -5, ctl_start: 48.9521 },
-		{ wk: "2026-10-19", days: 7, tss: 433, ctl10: 505, ramp10: 21, ctl_start: 48.4228 },
-		{ wk: "2026-10-26", days: 7, tss: 267, ctl10: 485, ramp10: -19, ctl_start: 50.4814 },
-		{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 497, ramp10: 12, ctl_start: 48.5465 },
-		{ wk: "2026-11-09", days: 7, tss: 531, ctl10: 538, ramp10: 40, ctl_start: 49.7299 },
-		{ wk: "2026-11-16", days: 7, tss: 278, ctl10: 516, ramp10: -22, ctl_start: 53.7752 },
-		{ wk: "2026-11-23", days: 3, tss: 275, ctl10: 543, ramp10: 27, ctl_start: 51.6078 },
+		{ wk: "2026-09-07", days: 7, tss: 334, ctl10: 431, ramp10: 9, ctl_start: 42.2724, sessions: 1 },
+		{ wk: "2026-09-14", days: 7, tss: 380, ctl10: 448, ramp10: 16, ctl_start: 43.1382, sessions: 1 },
+		{ wk: "2026-09-21", days: 7, tss: 477, ctl10: 484, ramp10: 36, ctl_start: 44.7666, sessions: 1 },
+		{ wk: "2026-09-28", days: 7, tss: 406, ctl10: 499, ramp10: 15, ctl_start: 48.4049, sessions: 1 },
+		{ wk: "2026-10-05", days: 7, tss: 307, ctl10: 490, ramp10: -9, ctl_start: 49.8703, sessions: 1 },
+		{ wk: "2026-10-12", days: 7, tss: 332, ctl10: 484, ramp10: -5, ctl_start: 48.9521, sessions: 1 },
+		{ wk: "2026-10-19", days: 7, tss: 433, ctl10: 505, ramp10: 21, ctl_start: 48.4228, sessions: 1 },
+		{ wk: "2026-10-26", days: 7, tss: 267, ctl10: 485, ramp10: -19, ctl_start: 50.4814, sessions: 1 },
+		{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 497, ramp10: 12, ctl_start: 48.5465, sessions: 1 },
+		{ wk: "2026-11-09", days: 7, tss: 531, ctl10: 538, ramp10: 40, ctl_start: 49.7299, sessions: 1 },
+		{ wk: "2026-11-16", days: 7, tss: 278, ctl10: 516, ramp10: -22, ctl_start: 53.7752, sessions: 1 },
+		{ wk: "2026-11-23", days: 3, tss: 275, ctl10: 543, ramp10: 27, ctl_start: 51.6078, sessions: 1 },
 	]
 }
 
@@ -379,8 +381,8 @@ expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness",
 expect {
 	win = { w: 980.0, h: 600.0 }
 	sep = (List.first(Ramp.real_weeks)) ?? Ramp.blank
-	six = { wk: "2026-11-16", days: 7, tss: 600, ctl10: 551, ramp10: 60, ctl_start: 49.04 }
-	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 11.3, 0.0) }
+	six = { wk: "2026-11-16", days: 7, tss: 600, ctl10: 551, ramp10: 60, ctl_start: 49.04, sessions: 1 }
+	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 11.3, 0.0), sessions: 1 }
 	reads = |w, text, color| Ramp.change_text(w) == text and List.all(Ramp.bars_of([w], win), |b| Ramp.look(b) == { text, color })
 	reads(sep, "+0.9", Theme.ctl_c)
 		and reads(six, "+6.0", Theme.ctl_c)
@@ -391,9 +393,9 @@ expect {
 # equal changes stand equal: a finished week and a running week three days
 # in, each +3.9, draw one height, and a -2.0 week draws 20/39 of it, down
 expect {
-	a = { wk: "2026-11-09", days: 7, tss: 531, ctl10: 539, ramp10: 39, ctl_start: 50.0 }
-	b = { wk: "2026-11-16", days: 3, tss: 210, ctl10: 600, ramp10: 39, ctl_start: 56.1 }
-	c = { wk: "2026-11-23", days: 7, tss: 200, ctl10: 580, ramp10: -20, ctl_start: 60.0 }
+	a = { wk: "2026-11-09", days: 7, tss: 531, ctl10: 539, ramp10: 39, ctl_start: 50.0, sessions: 1 }
+	b = { wk: "2026-11-16", days: 3, tss: 210, ctl10: 600, ramp10: 39, ctl_start: 56.1, sessions: 1 }
+	c = { wk: "2026-11-23", days: 7, tss: 200, ctl10: 580, ramp10: -20, ctl_start: 60.0, sessions: 1 }
 	match Ramp.bars_of([a, b, c], { w: 980.0, h: 600.0 }) {
 		[ba, bb, bc] => (ba.box.h - bb.box.h).abs() < 0.01 and (bc.box.h - ba.box.h * 20.0 / 39.0).abs() < 0.01 and Ramp.down(bc) and !(Ramp.down(ba))
 		_ => Bool.False
@@ -407,10 +409,10 @@ expect {
 expect {
 	win = { w: 980.0, h: 600.0 }
 	mixed = [
-		{ wk: "2026-10-26", days: 7, tss: 600, ctl10: 600, ramp10: 72, ctl_start: 52.8 },
-		{ wk: "2026-11-02", days: 7, tss: 300, ctl10: 580, ramp10: -20, ctl_start: 60.0 },
-		{ wk: "2026-11-09", days: 7, tss: 350, ctl10: 580, ramp10: 0, ctl_start: 58.0 },
-		{ wk: "2026-11-16", days: 4, tss: 150, ctl10: 570, ramp10: -10, ctl_start: 58.0 },
+		{ wk: "2026-10-26", days: 7, tss: 600, ctl10: 600, ramp10: 72, ctl_start: 52.8, sessions: 1 },
+		{ wk: "2026-11-02", days: 7, tss: 300, ctl10: 580, ramp10: -20, ctl_start: 60.0, sessions: 1 },
+		{ wk: "2026-11-09", days: 7, tss: 350, ctl10: 580, ramp10: 0, ctl_start: 58.0, sessions: 1 },
+		{ wk: "2026-11-16", days: 4, tss: 150, ctl10: 570, ramp10: -10, ctl_start: 58.0, sessions: 1 },
 	]
 	agree = |weeks| {
 		s = Ramp.scale_of(weeks)
@@ -436,7 +438,7 @@ expect {
 # points grows on the side of the larger change, gains taking a tie and a
 # flat history
 expect {
-	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1 }
 	Ramp.scale_of([wk(9), wk(40)]) == { hi: 4, lo: 0 }
 		and Ramp.scale_of([wk(-5), wk(-22)]) == { hi: 0, lo: -4 }
 		and Ramp.scale_of([wk(40), wk(-22), wk(11)]) == { hi: 4, lo: -3 }
@@ -448,7 +450,7 @@ expect {
 # with gains alone the zero line sits at the plot's foot, a chip's room
 # over its base; with losses alone at its head
 expect {
-	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1 }
 	(Ramp.line_y(600.0, Ramp.scale_of([wk(40)])) - (Weeks.bars_bot(600.0) - Ramp.chip_room)).abs() < 0.01
 		and (Ramp.line_y(600.0, Ramp.scale_of([wk(-40)])) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01
 }
@@ -458,9 +460,9 @@ expect {
 # its whole CTL as its change; the running week, and only it, is
 # marked running
 expect {
-	pre = { wk: "2026-09-07", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 }
-	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: 0.0 }
-	run = { wk: "2026-09-28", days: 3, tss: 200, ctl10: 150, ramp10: 37, ctl_start: 11.3 }
+	pre = { wk: "2026-09-07", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
+	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: 0.0, sessions: 1 }
+	run = { wk: "2026-09-28", days: 3, tss: 200, ctl10: 150, ramp10: 37, ctl_start: 11.3, sessions: 1 }
 	match Ramp.bars_of([pre, pre, first, run], { w: 980.0, h: 600.0 }) {
 		[a, b, c, d] => !(a.drawn) and !(b.drawn) and c.drawn and d.drawn and !(c.running) and d.running and !(a.running) and Ramp.scale_of([pre, first, run]) == Ramp.scale_of([first, run])
 		_ => Bool.False
@@ -471,7 +473,7 @@ expect {
 # prints its ramp with, and names the calendar week it covers, never the
 # bare "per week" the summary's rolling seven days could also claim
 expect {
-	running = { wk: "2026-11-23", days: 3, tss: 210, ctl10: 559, ramp10: 39, ctl_start: 52.0 }
+	running = { wk: "2026-11-23", days: 3, tss: 210, ctl10: 559, ramp10: 39, ctl_start: 52.0, sessions: 1 }
 	done = { ..running, wk: "2026-11-16", days: 7 }
 	Ramp.change_text(running) == "+3.9" and Ramp.card_span(running) == "fitness since Monday 11-23" and Ramp.card_span(done) == "fitness in the week of 11-16"
 }
@@ -508,7 +510,7 @@ expect {
 # meaning and the running week's bar is faded.
 expect {
 	win = { w: 980.0, h: 600.0 }
-	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1 }
 	labels = |weeks| List.map(Ramp.ticks(win, Ramp.scale_of(weeks)), |t| t.label)
 	s = Ramp.scale_of(Ramp.real_weeks)
 	at_ends = List.all(Ramp.ticks(win, s), |t| (t.y - Ramp.y_at(600.0, s, t.v)).abs() < 0.01)

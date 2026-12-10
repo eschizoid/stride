@@ -136,13 +136,31 @@ Weeks :: [].{
 	pick : Str, Str -> Str
 	pick = |current, clicked| if (clicked == "" or clicked == current) "" else clicked
 
+	# a week before the athlete's history: no load and no CTL yet, so
+	# nothing about it was measured
+	before_history : Db.RampWeek -> Bool
+	before_history = |w| w.tss == 0 and w.ctl10 == 0 and w.ctl_start <= 0.0
+
+	# a week's load as its column writes it: the whole load, or, under one
+	# point, unscored when the week held a session and rest when it held
+	# none, the rule core Load.day_load_text reads a day by; a week before
+	# the athlete's history that held no session writes nothing
+	load_text : Db.RampWeek -> Str
+	load_text = |w|
+		if (w.tss >= 1) Db.grouped(w.tss)
+		else if (w.sessions > 0) Db.load_text(0.0, Bool.True)
+		else if (before_history(w)) ""
+		else Db.load_text(0.0, Bool.False)
+
 	# the shared header line for a week: the hours of its polarized split and
 	# their easy share, its load beside the load that would have held CTL,
 	# and the fitness it gained, each part only when its mode has the week
+	# and the load part only for a week inside the athlete's history, its
+	# load read as the column reads it, a week with none a rest week
 	week_line : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> Str
 	week_line = |wk, zws, rws| {
 		z = List.first(List.keep_if(zws, |w| w.wk == wk))
-		r = List.first(List.keep_if(rws, |w| w.wk == wk))
+		r = List.first(List.keep_if(rws, |w| w.wk == wk and !(before_history(w))))
 		parts = List.join([
 			match z {
 				Ok(zw) => {
@@ -154,11 +172,11 @@ Weeks :: [].{
 				Err(_) => []
 			},
 			match r {
-				Ok(rw) => [Db.num_unit(rw.tss, "load"), "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"]
+				Ok(rw) => [if (rw.tss >= 1) Db.num_unit(rw.tss, "load") else if (rw.sessions > 0) "load ${load_text(rw)}" else "a rest week", "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"]
 				Err(_) => []
 			},
 		])
-		"wk of ${wk}   ${Str.join_with(parts, "   ")}"
+		Str.join_with(List.prepend(parts, "wk of ${wk}"), "   ")
 	}
 
 	hours : I64 -> Str
@@ -219,15 +237,36 @@ expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02",
 # only that mode's parts
 expect {
 	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0 }]
-	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6 }]
+	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6, sessions: 1 }]
 	Weeks.week_line("2026-11-02", zw, rw) == "wk of 2026-11-02   7.0 h, easy 85%   393 load   340 holds fitness   fitness +1.0/wk"
 		and Weeks.week_line("2026-11-02", [], rw) == "wk of 2026-11-02   393 load   340 holds fitness   fitness +1.0/wk"
 }
 # a week still running is held to its elapsed days, in the line as on the bar
 expect {
 	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
-	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0 }]
+	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0, sessions: 1 }]
 	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
+}
+# a week before the athlete's history reads no load, no holding load and no
+# fitness change, none of which was measured
+expect {
+	pre = { wk: "2026-11-02", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
+	Weeks.week_line("2026-11-02", [], [pre]) == "wk of 2026-11-02" and Weeks.before_history(pre) and !(Weeks.before_history({ ..pre, ctl10: 1 }))
+}
+# a week's load is never a measured-looking 0: a running week whose one
+# session scored no load, a new athlete's lift, reads unscored under its
+# date and "load unscored" in its header line; a week in history with no
+# session reads rest; a week before history writes nothing unless it held
+# a session; a scored week writes its load, grouped
+expect {
+	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1 }
+	Weeks.load_text(lift) == "unscored"
+		and Str.contains(Weeks.week_line("2026-12-07", [], [lift]), "load unscored")
+		and !(Str.contains(Weeks.week_line("2026-12-07", [], [lift]), "0 load"))
+		and Weeks.load_text({ ..lift, sessions: 0 }) == "rest"
+		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0, sessions: 0 }) == ""
+		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0 }) == "unscored"
+		and Weeks.load_text({ ..lift, tss: 1316 }) == "1,316"
 }
 # a week of lifting alone has no polarized time to share
 expect {
