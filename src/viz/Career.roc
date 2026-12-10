@@ -786,7 +786,9 @@ Career :: [].{
 
 	# What a threshold panel with too few months to draw says instead: the
 	# one month measured and its value, or that none was, and what would
-	# measure one. A tonnage arc says how many of its three months it has.
+	# measure one. A cycling page with none says rides have no threshold
+	# without power, since a ride's speed never sets one. A tonnage arc says
+	# how many of its three months it has.
 	strip_note : [Metric, Imperial], Db.CareerSpine -> Str
 	strip_note = |units, cur| {
 		how =
@@ -801,7 +803,7 @@ Career :: [].{
 		else
 			match one {
 				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
-				_ => "not measured yet - ${how}"
+				_ => if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one" else "not measured yet - ${how}"
 			}
 	}
 
@@ -1912,7 +1914,7 @@ expect {
 expect {
 	mo = |m, v| { month: m, load: 100, spine_v: v, fit: 100, partial: Bool.False }
 	Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
-		and Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold needs a power meter on two hard 20-minute efforts"
+		and Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one"
 		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold pace needs two hard 20-minute rows without stopping"
 		and Career.strip_note(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "strength has no threshold"
 }
