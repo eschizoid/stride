@@ -445,7 +445,7 @@
     },
     "strava_fields": {
       "type": "object",
-      "description": "How many activities carry each Strava field sync stores for the science fixes; no metric reads them yet. trainer, device_watts and workout_type come from the activity list: a row listed before stride stored them, or one whose answer leaves the field unset (device_watts is sent only with watts), carries none, and `stride sync --all` re-lists every activity. moving, grade_smooth and cadence count stored streams holding that stream type: a stream fetched before stride asked for it holds none, and a stored stream is not fetched again.",
+      "description": "How many activities carry each of these Strava fields: the list's indoor flag (trainer), power-meter flag (device_watts) and workout type, and the moving, grade and cadence streams. No metric reads trainer, workout_type or the three streams. trainer, device_watts and workout_type come from the activity list: a row listed before stride stored them, or one whose answer leaves the field unset (device_watts is sent only with watts), carries none, and `stride sync --all` re-lists every activity. moving, grade_smooth and cadence count stored streams holding that stream type: a stream fetched before stride asked for it holds none, and a stored stream is not fetched again.",
       "additionalKeys": false,
       "required": [
         "trainer",

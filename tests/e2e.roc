@@ -10160,8 +10160,8 @@ b_viz_tick! = |ctx| {
 	_ = strjq!(ctx, ["viz", "tick"], ".data.found")
 	fcols2 = Str.concat(" ", Str.trim(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_focus');")))
 	check!("a focus table with the ids but none of the identity columns gains all four on the next tick", Str.contains(fcols2, " trace_id") and Str.contains(fcols2, " detail_day") and Str.contains(fcols2, " sport") and Str.contains(fcols2, " family") and Str.contains(fcols2, " curve_family"))?
-	# a bus the previous build migrated - every column, no record table -
-	# gains the record table on the next tick: the sentinel counts it
+	# a bus with every column and no record table gains the record table
+	# on the next tick: the sentinel counts it
 	_ = sql!(ctx.db, "DROP TABLE IF EXISTS viz_focus_error;")
 	_ = strjq!(ctx, ["viz", "tick"], ".data.found")
 	check!("a bus without the focus error table gains it on the next tick", Str.trim(sql!(ctx.db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'viz_focus_error';")) == "1")?

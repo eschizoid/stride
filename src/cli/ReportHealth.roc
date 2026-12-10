@@ -219,15 +219,17 @@ ReportHealth :: [].{
 				Ok({ hi, med, lo, non })
 			},
 		})?
-		# How many activities carry each Strava field stored for the science
-		# fixes. A list field is NULL until a sync re-lists the row, so the gap to
-		# `activities` is what `sync --all` would fill for rows Strava still
-		# lists. A stream type counts where the stored body holds its key: a body
-		# fetched before the type was asked for never does, and a stored body is
-		# not fetched again. The only strings in a streams answer besides its
-		# keys are a series type (distance or time) and a resolution (low,
-		# medium or high), per the reference's stream models, so a quoted type
-		# name found in the body is its key, and no body is parsed to count it.
+		# How many activities carry each of these Strava fields: the list's
+		# indoor flag, power-meter flag and workout type, and the moving, grade
+		# and cadence streams. A list field is NULL until a sync re-lists the
+		# row, so the gap to `activities` is what `sync --all` would fill for
+		# rows Strava still lists. A stream type counts where the stored body
+		# holds its key: a body fetched before the type was asked for never
+		# does, and a stored body is not fetched again. The only strings in a
+		# streams answer besides its keys are a series type (distance or time)
+		# and a resolution (low, medium or high), per the reference's stream
+		# models, so a quoted type name found in the body is its key, and no
+		# body is parsed to count it.
 		fields = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(SUM(CASE WHEN a.trainer IS NOT NULL THEN 1 ELSE 0 END), 0) AS n_trainer,
@@ -453,7 +455,7 @@ ReportHealth :: [].{
 			pending_routes: pending_r,
 			streams_retry_capped: capped,
 			routes_retry_capped: capped_r,
-			# activities carrying each Strava field stored for the science fixes
+			# activities carrying each list flag and each moving, grade or cadence stream
 			strava_fields: fields,
 			# What `analyze` would recompute right now, beside `unanalyzed` (rows never scored):
 			# after a changed FTP or metrics_rev every row is due while `unanalyzed` stays 0.
