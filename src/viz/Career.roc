@@ -2004,20 +2004,22 @@ expect {
 }
 
 # A pace threshold axis marks round paces one step apart, evenly up the
-# panel, the fastest at the top, never the months' own fastest, middle and
-# slowest, and as many as the panel's height holds. On the threshold panel
-# of the smallest layout, 600 high, three: a rower from 3:15 to 2:20 per
-# 500 m reads 2:00 to 4:00 by minutes, a runner from 4:40 to 4:23 per km
-# 4:15 to 4:45 by quarter minutes, a swimmer from 1:21 to 1:16 per 100 m
-# 1:10 to 1:30 by ten seconds. A panel 200 high holds four, and the rower
-# reads 2:00 to 3:30 by half minutes.
+# panel, the fastest at the top, as many as the panel's height holds. On
+# the threshold panel of the smallest layout, 600 high, three that fit
+# the months: a rower from 3:15 to 2:20 per 500 m reads 2:15 to 3:15 by
+# half minutes, a runner from 5:02 to 4:06 per km 4:00 to 5:00 by half
+# minutes, a runner from 4:40 to 4:23 per km 4:20 to 4:40 by ten
+# seconds, a swimmer from 1:21 to 1:16 per 100 m 1:15 to 1:25 by five. A
+# panel 200 high holds four, and the rower reads 2:00 to 3:30 by half
+# minutes.
 expect {
 	rows = Career.panels_of(600.0, Bool.True)
 	short = Career.th_reach(rows.p2b - rows.p2t)
 	labels = |m, fmin, fmax, h| List.map(Career.pace_marks(Career.pace_axis_of(m, fmin, fmax, h)), |t| t.label)
-	labels(500.0, 2564, 3571, short) == ["4:00", "3:00", "2:00"]
-		and labels(1000.0, 3572, 3800, short) == ["4:45", "4:30", "4:15"]
-		and labels(100.0, 1235, 1320, short) == ["1:30", "1:20", "1:10"]
+	labels(500.0, 2564, 3571, short) == ["3:15", "2:45", "2:15"]
+		and labels(1000.0, 3311, 4065, short) == ["5:00", "4:30", "4:00"]
+		and labels(1000.0, 3572, 3800, short) == ["4:40", "4:30", "4:20"]
+		and labels(100.0, 1235, 1320, short) == ["1:25", "1:20", "1:15"]
 		and labels(500.0, 2564, 3571, 200.0) == ["3:30", "3:00", "2:30", "2:00"]
 		and labels(Career.pace_m_of(Metric, "pace", "Rowing"), 2564, 3571, short) == labels(500.0, 2564, 3571, short)
 		and Career.pace_m_of(Metric, "power", "Ride") == 0.0
@@ -2027,9 +2029,10 @@ expect {
 # every pace threshold axis, flat or wide, in every family's distance, on
 # a panel of any height: as many distinct marks as the height holds, three
 # on the threshold panel of the smallest layout, evenly spaced from the
-# panel's foot to its head, the fastest on top, and every measured month
-# inside the scale a twentieth of it clear of both end marks, so the best
-# and the carry after it never ride the top rule
+# panel's foot to its head, the fastest on top. The best month stands a
+# twentieth of the scale or more under the top mark, so it and the carry
+# after it never ride the top rule, and the slowest month no more than a
+# twentieth past the bottom mark.
 expect {
 	rows = Career.panels_of(600.0, Bool.True)
 	short = Career.th_reach(rows.p2b - rows.p2t)
@@ -2041,15 +2044,12 @@ expect {
 		n = List.len(ts)
 		gaps = List.map2(List.drop_first(qs, 1), List.drop_last(qs, 1), |a, b| a - b)
 		first_gap = (List.first(gaps)) ?? 0.0
-		clear = |v| {
-			q = Career.pace_q(ax, Career.spine_secs(v, c.m))
-			q > 0.05 and q < 0.95
-		}
+		q = |v| Career.pace_q(ax, Career.spine_secs(v, c.m))
 		n >= 3 and n <= Chart.pace_most(h)
 			and List.all(ts, |t| List.count_if(ts, |o| o.label == t.label) == 1)
 			and ((List.first(qs)) ?? 1.0).abs() < 0.001 and (((List.last(qs)) ?? 0.0) - 1.0).abs() < 0.001
 			and List.all(gaps, |gp| (gp - first_gap).abs() < 0.001)
-			and clear(c.lo) and clear(c.hi)
+			and q(c.hi) <= 0.951 and q(c.lo) >= -0.051
 	}
 	List.all(cases, |c| ok(c, short) and ok(c, 200.0) and ok(c, 400.0))
 		and List.all(cases, |c| List.len(Career.pace_marks(Career.pace_axis_of(c.m, c.lo, c.hi, short))) == 3)

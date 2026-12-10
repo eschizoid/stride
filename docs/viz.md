@@ -439,10 +439,15 @@ second is the sport's threshold on its own axis in the threshold's unit,
 watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50 W
 by its range, a pace axis drawn in pace itself, the fastest at the top,
 marked at round paces one step apart, as many as the panel's height holds
-and three on a panel of its usual height (the steps and the height rule
-every pace axis in the window takes), with the fastest and slowest months clear of
-its end marks, the unit in the panel's title (`threshold pace /500m -
-rowing`): a step line, since a threshold holds until a hard effort
+(the steps and the height rule every pace axis in the window takes). On
+a panel of its usual height that is three marks fitted to the months,
+starting on the step's half when that is a multiple of five seconds
+(`2:15`, `2:45`, `3:15` by half minutes), the best a twentieth of the
+axis below its top mark and the slowest no more than a twentieth past
+its bottom one; on a taller panel the marks fall on the step's multiples
+with the fastest and slowest months clear of its end marks. The unit is
+in the panel's title (`threshold pace /500m -
+rowing`). The threshold is a step line, since a threshold holds until a hard effort
 moves it, with a dot at each new best and at each month it resumes in
 after months with none, the highest named on a gold dot; a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded

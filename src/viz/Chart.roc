@@ -237,51 +237,99 @@ Chart :: [].{
 	pace_pitch = 48.0
 
 	# A pace axis that names round paces at its ends and between them: a
-	# scale and the step its ticks stand at, every multiple of the step from
-	# the scale's lo, the fastest, to its hi, the slowest. A scale with no
-	# span holds no pace and has no ticks.
+	# scale and the step its ticks stand at, one tick every step from the
+	# scale's lo, the fastest, to its hi, the slowest. A scale with no span
+	# holds no pace and has no ticks.
 	PaceAxis : { scale : Scale, step : F32 }
 
 	no_pace_axis : PaceAxis
 	no_pace_axis = { scale: { lo: 0.0, hi: 0.0 }, step: 0.0 }
 
-	# The pace axis around the values from `fast` to `slow` seconds: for each
-	# round pace step (pace_steps), smallest first, the range widened out to
-	# that step's multiples, and one step further at an end the values come
-	# within pace_clear of a step of; the first step that cuts the range into
-	# at most `most` - 1 intervals is the axis's. So each tick is a round
-	# pace, the ticks stand one step apart, and the fastest and slowest
-	# values sit inside the scale, clear of its end ticks. A range cut into a
-	# single interval grows a step at its slow end, so the axis names at
-	# least three paces. Values that are not a pace (none above zero, or a
-	# slowest faster than the fastest) give no axis.
+	# The pace axis around the values from `fast` to `slow` seconds. An axis
+	# of three ticks or fewer is a short one (short_pace_axis). Otherwise,
+	# for each round pace step (pace_steps), smallest first, the range
+	# widened out to that step's multiples, and one step further at an end
+	# the values come within pace_clear of a step of; the first step that
+	# cuts the range into at most `most` - 1 intervals is the axis's. So
+	# each tick is a round pace, the ticks stand one step apart, and the
+	# fastest and slowest values sit inside the scale, clear of its end
+	# ticks. A range cut into a single interval grows a step at its slow
+	# end, so the axis names at least three paces. Values that are not a
+	# pace (none above zero, or a slowest faster than the fastest) give no
+	# axis.
 	pace_axis : F32, F32, U64 -> PaceAxis
 	pace_axis = |fast, slow, most|
 		if fast <= 0.0 or slow < fast {
 			no_pace_axis
+		} else if most <= 3 {
+			(short_pace_axis(fast, slow)) ?? wide_pace_axis(fast, slow, most)
 		} else {
-			cut = |st| {
-				lo0 = F32.div_floor_by(fast, st) * st
-				hi0 = 0.0 - F32.div_floor_by(0.0 - slow, st) * st
-				lo = if (fast - lo0 < st * pace_clear) lo0 - st else lo0
-				hi = if (hi0 - slow < st * pace_clear) hi0 + st else hi0
-				{ lo: F32.max(0.0, lo), hi }
-			}
-			cap = U64.to_f32(U64.max(most, 3) - 1) + 0.001
-			step = (List.first(List.keep_if(pace_steps, |st| ((cut(st)).hi - (cut(st)).lo) / st <= cap))) ?? 600.0
-			s = cut(step)
-			{ scale: if ((s.hi - s.lo) / step < 1.999) { lo: s.lo, hi: s.hi + step } else s, step }
+			wide_pace_axis(fast, slow, most)
 		}
+
+	wide_pace_axis : F32, F32, U64 -> PaceAxis
+	wide_pace_axis = |fast, slow, most| {
+		cut = |st| {
+			lo0 = F32.div_floor_by(fast, st) * st
+			hi0 = 0.0 - F32.div_floor_by(0.0 - slow, st) * st
+			lo = if (fast - lo0 < st * pace_clear) lo0 - st else lo0
+			hi = if (hi0 - slow < st * pace_clear) hi0 + st else hi0
+			{ lo: F32.max(0.0, lo), hi }
+		}
+		cap = U64.to_f32(U64.max(most, 3) - 1) + 0.001
+		step = (List.first(List.keep_if(pace_steps, |st| ((cut(st)).hi - (cut(st)).lo) / st <= cap))) ?? 600.0
+		s = cut(step)
+		{ scale: if ((s.hi - s.lo) / step < 1.999) { lo: s.lo, hi: s.hi + step } else s, step }
+	}
 
 	# the share of a step the fastest and slowest values keep clear of the
 	# axis's end ticks
 	pace_clear : F32
 	pace_clear = 0.25
 
-	# A pace axis's values, fastest first: every multiple of its step from
-	# its scale's lo to its hi; none for an axis with no span
+	# A short pace axis: three ticks, two steps of a round pace step
+	# (pace_steps) apart, starting on the step's grid (pace_grid), so a
+	# half-minute step may read 2:15, 2:45, 3:15. Three ticks padded by a
+	# share of a step at each end would span far more than the values, so
+	# the ticks fit the values instead: the fastest stands a twentieth of
+	# the axis's span or more below its top tick, keeping the best off the
+	# top line, and the slowest no more than a twentieth past its bottom
+	# tick, inside the panel's own margin. The step is the smallest that
+	# fits, and of its starts the one that centres the values. A range no
+	# step fits has none.
+	short_pace_axis : F32, F32 -> Try(PaceAxis, [NoFit])
+	short_pace_axis = |fast, slow| {
+		mid = (fast + slow) / 2.0
+		fit = |st| {
+			g = pace_grid(st)
+			edge = st / 10.0
+			top = F32.div_floor_by(fast - edge, g)
+			bottom = F32.max(0.0, 0.0 - F32.div_floor_by(0.0 - (slow - edge - 2.0 * st), g))
+			k = F32.min(top, F32.max(bottom, F32.div_floor_by(mid - st + g / 2.0, g)))
+			if (bottom <= top) Ok({ scale: { lo: k * g, hi: k * g + 2.0 * st }, step: st }) else Err(NoFit)
+		}
+		(List.first(List.keep_oks(pace_steps, fit))).map_err(|_| NoFit)
+	}
+
+	# The paces a short axis's ticks may start on for a step: every half
+	# step when that is a whole multiple of 5 seconds (a 30-second step on
+	# the quarter minutes), else every step
+	pace_grid : F32 -> F32
+	pace_grid = |st| {
+		half = st / 2.0
+		if (F32.div_floor_by(half, 5.0) * 5.0 == half) half else st
+	}
+
+	# A pace axis's values, fastest first: one every step from its scale's
+	# lo to its hi; none for an axis with no span
 	pace_axis_values : PaceAxis -> List(F32)
-	pace_axis_values = |ax| if (ax.step > 0.0 and ax.scale.hi > ax.scale.lo) tick_values(ax.scale, ax.step) else []
+	pace_axis_values = |ax|
+		if ax.step > 0.0 and ax.scale.hi > ax.scale.lo {
+			n = F32.round_to_u64_try((ax.scale.hi - ax.scale.lo) / ax.step) ?? 0
+			List.map_with_index(List.repeat({}, n + 1), |_u, k| ax.scale.lo + U64.to_f32(k) * ax.step)
+		} else {
+			[]
+		}
 
 	# A pace axis's ticks, bottom up: every multiple of the step inside the
 	# scale, so each reads a round pace and stands one step's height from
@@ -1017,12 +1065,12 @@ expect {
 		and Chart.pace_ticks({ lo: 0.0, hi: 0.0 }, box, 7, "/mi") == []
 }
 
-# A pace axis around a range of paces: its ends and every tick between
-# are multiples of one round pace step, at least three ticks and at most
-# `most`, and the fastest and slowest values sit inside it a quarter step
-# or more clear of its end ticks. A pace that lands on a round value still
-# gets a tick beyond it, and a range of one value a step either side; no
-# pace gives no axis.
+# A pace axis of four ticks or more around a range of paces: its ends and
+# every tick between are multiples of one round pace step, at least three
+# ticks and at most `most`, and the fastest and slowest values sit inside
+# it a quarter step or more clear of its end ticks. A pace that lands on a
+# round value still gets a tick beyond it, and a range of one value a step
+# either side; no pace gives no axis.
 expect {
 	cases = [{ f: 134.0, s: 140.0 }, { f: 140.0, s: 195.0 }, { f: 246.0, s: 302.0 }, { f: 71.0, s: 87.0 }, { f: 300.0, s: 300.0 }, { f: 142.9, s: 142.9 }, { f: 180.0, s: 900.0 }, { f: 240.0, s: 245.0 }]
 	ok = |c, most| {
@@ -1035,13 +1083,36 @@ expect {
 			and c.f - ax.scale.lo >= ax.step * Chart.pace_clear and ax.scale.hi - c.s >= ax.step * Chart.pace_clear
 			and near((List.first(vs)) ?? 0.0, ax.scale.lo) and near((List.last(vs)) ?? 0.0, ax.scale.hi)
 	}
-	List.all(cases, |c| ok(c, 7) and ok(c, 5) and ok(c, 3))
-		and List.all(cases, |c| List.len(Chart.pace_axis_values(Chart.pace_axis(c.f, c.s, 3))) == 3)
+	List.all(cases, |c| ok(c, 7) and ok(c, 5) and ok(c, 4))
 		and Chart.pace_axis(134.0, 140.0, 7) == { scale: { lo: 130.0, hi: 145.0 }, step: 5.0 }
 		and Chart.pace_axis(140.0, 140.0, 7) == { scale: { lo: 135.0, hi: 145.0 }, step: 5.0 }
 		and Chart.pace_axis(0.0, 0.0, 7) == Chart.no_pace_axis
 		and Chart.pace_axis(300.0, 200.0, 7) == Chart.no_pace_axis
 		and Chart.pace_axis_values(Chart.no_pace_axis) == []
+}
+
+# A short pace axis names three paces two steps of the smallest round step
+# apart that fits, starting on the step's grid: the fastest value a
+# twentieth of the span or more under the top tick, the slowest no more
+# than a twentieth past the bottom one. A rower from 2:20 to 3:15 reads
+# 2:15, 2:45 and 3:15, a runner from 4:06 to 5:02 4:00, 4:30 and 5:00.
+expect {
+	cases = [{ f: 134.0, s: 140.0 }, { f: 140.0, s: 195.0 }, { f: 246.0, s: 302.0 }, { f: 71.0, s: 87.0 }, { f: 300.0, s: 300.0 }, { f: 142.9, s: 142.9 }, { f: 180.0, s: 900.0 }, { f: 240.0, s: 245.0 }, { f: 240.0, s: 262.0 }]
+	ok = |c| {
+		ax = Chart.pace_axis(c.f, c.s, 3)
+		vs = Chart.pace_axis_values(ax)
+		span = ax.scale.hi - ax.scale.lo
+		g = Chart.pace_grid(ax.step)
+		List.contains(Chart.pace_steps, ax.step)
+			and List.len(vs) == 3
+			and List.all(vs, |v| (v / g - I64.to_f32(F32.round_to_i64_try(v / g) ?? 0)).abs() < 0.001)
+			and c.f - ax.scale.lo >= span / 20.0 - 0.001 and c.s - ax.scale.hi <= span / 20.0 + 0.001
+	}
+	List.all(cases, ok)
+		and Chart.pace_axis(140.0, 195.0, 3) == { scale: { lo: 135.0, hi: 195.0 }, step: 30.0 }
+		and Chart.pace_axis_values(Chart.pace_axis(140.0, 195.0, 3)) == [135.0, 165.0, 195.0]
+		and Chart.pace_axis(246.0, 302.0, 3) == { scale: { lo: 240.0, hi: 300.0 }, step: 30.0 }
+		and Chart.pace_grid(30.0) == 15.0 and Chart.pace_grid(15.0) == 15.0 and Chart.pace_grid(60.0) == 30.0
 }
 
 # A pace axis holds a tick per pace_pitch of its height, three to nine:
