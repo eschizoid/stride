@@ -95,23 +95,45 @@ Curve :: [].{
 			Err(_) => 0
 		}
 
-	# the shared scale: from xl to xr across the rows, lo to hi in the
-	# curve's own units; the rows from top, pitch apart
-	CGeom : { xl : F32, xr : F32, top : F32, pitch : F32, rows : U64, lo : F32, hi : F32 }
+	# The shared scale: from xl to xr across the rows, lo to hi in the
+	# curve's own units, watts or millimetres per second; the rows from top,
+	# pitch apart. `pace_m` is the metres a pace curve reads its pace over,
+	# 0 on a power curve.
+	CGeom : { xl : F32, xr : F32, top : F32, pitch : F32, rows : U64, lo : F32, hi : F32, pace_m : F32 }
 
-	c_geom : List(Pair), F32, F32, F32 -> CGeom
-	c_geom = |ps, xr, top, bot| {
+	# A pace curve's scale starts above a tenth of its fastest speed, so the
+	# slow end of the axis is a pace and not a standstill.
+	c_geom : Str, [Metric, Imperial], List(Pair), F32, F32, F32 -> CGeom
+	c_geom = |curve, units, ps, xr, top, bot| {
 		span = value_span(List.join(List.map(ps, |p| [p.now, p.prev])))
 		n = List.len(ps)
-		{ xl: rows_left, xr, top, pitch: if (n <= 1) 0.0 else (bot - top) / U64.to_f32(n - 1), rows: n, lo: span.lo, hi: span.hi }
+		pace_m =
+			match Bus.curve_key(curve) {
+				Pace(sp) => F64.to_f32_wrap((pace_unit_for(units, sp)).m)
+				Power(_) => 0.0
+			}
+		lo = if (pace_m > 0.0) (F32.max(span.lo, span.hi / 10.0)) else span.lo
+		{ xl: rows_left, xr, top, pitch: if (n <= 1) 0.0 else (bot - top) / U64.to_f32(n - 1), rows: n, lo, hi: span.hi, pace_m }
 	}
 
 	# where the scale starts, right of the duration names
 	rows_left : F32
 	rows_left = 170.0
 
+	# A value's place across the scale. A power curve places watts in
+	# proportion. A pace curve places the pace a speed is, in proportion,
+	# the slowest pace the scale holds at xl and the fastest at xr: equal
+	# steps of pace are equal steps across, so round paces stand evenly
+	# apart, and the faster effort is still the dot further right.
 	c_xf : CGeom, F32 -> F32
-	c_xf = |g, v| g.xl + (v - g.lo) / (g.hi - g.lo) * (g.xr - g.xl)
+	c_xf = |g, v|
+		if g.pace_m > 0.0 {
+			slow = Chart.pace_of(g.pace_m * 1000.0, g.lo)
+			fast = Chart.pace_of(g.pace_m * 1000.0, g.hi)
+			g.xl + (slow - Chart.pace_of(g.pace_m * 1000.0, v)) / (slow - fast) * (g.xr - g.xl)
+		} else {
+			g.xl + (v - g.lo) / (g.hi - g.lo) * (g.xr - g.xl)
+		}
 
 	c_x : CGeom, I64 -> F32
 	c_x = |g, v| c_xf(g, I64.to_f32(v))
@@ -380,11 +402,15 @@ Curve :: [].{
 	prev_name : I64 -> Str
 	prev_name = |days| "the ${I64.to_str(days)} days before"
 
-	# what a window before with nothing in it lacked, named for the sport
+	# What a window before with nothing in it lacked, named for the sport
+	# and for what a best on this curve is read from: a power best from a
+	# power meter's stream, a pace best from a stream of distance over time.
+	# That window can hold sessions of the sport recorded without either.
 	no_sessions : Str -> Str
 	no_sessions = |curve| {
 		v = effort_verb(curve)
-		if (v == "ride") "no rides" else if (v == "row") "no rowing" else if (v == "run") "no runs" else if (v == "swim") "no swims" else "no sessions"
+		what = if (v == "ride") "no rides" else if (v == "row") "no rowing" else if (v == "run") "no runs" else if (v == "swim") "no swims" else "no sessions"
+		if (is_pace(curve)) "${what} with a recorded pace" else "${what} with a power meter"
 	}
 
 	# one effort of the curve's sport as a noun: a ride, a row, a run, a
@@ -540,7 +566,7 @@ Curve :: [].{
 			legend: legend_xs_of(legend_items(model.curve_family, model.curve_days, ps), measure, 36.0),
 			pairs: ps,
 			cols,
-			g: c_geom(ps, cols.track_end, legend_y + rows_gap, model.win.h - rows_floor),
+			g: c_geom(model.curve_family, model.units, ps, cols.track_end, legend_y + rows_gap, model.win.h - rows_floor),
 		}
 	}
 
@@ -884,9 +910,10 @@ Curve :: [].{
 	power_step = |lo, hi| List.fold([1000.0, 500.0, 250.0, 200.0, 100.0, 50.0, 25.0, 20.0, 10.0, 5.0], 1000.0, |best, s| if ((hi - lo) / s <= 6.0) s else best)
 
 	# The scale's rules strictly between lo and hi. A power scale rules every
-	# power_step watts. A pace scale rules round paces in its own unit, every
-	# 5, 10, 15, 20 or 30 seconds or every 1, 2 or 5 minutes - the smallest
-	# step that leaves at most six rules - placed at the speed each pace is.
+	# power_step watts. A pace scale rules round paces in its own unit, by
+	# the round step Chart's pace axes take (Chart.pace_step) that leaves at
+	# most six rules, each placed at the speed its pace is, which c_xf puts
+	# one step's width from the next.
 	grid_vals : Str, [Metric, Imperial], F32, F32 -> List(F32)
 	grid_vals = |curve, units, lo, hi|
 		match Bus.curve_key(curve) {
@@ -897,18 +924,10 @@ Curve :: [].{
 				List.keep_if(List.map_with_index(List.repeat({}, n), |_u, k| (first + U64.to_f32(k)) * step), |v| v > lo and v < hi)
 			}
 			Pace(sp) => {
-				m = (pace_unit_for(units, sp)).m
-				speed_of = |p| I64.to_f32(F64.round_to_i64_try(m * 1000.0 / I64.to_f64(p)) ?? 0)
-				fast = pace_secs(F32.round_to_i64_try(hi) ?? 0, m)
-				slow = pace_secs(F32.round_to_i64_try(lo) ?? 0, m)
-				if (fast <= 0 or slow <= fast) []
-				else {
-					step = List.fold([300, 120, 60, 30, 20, 15, 10, 5], 600, |best, s| if ((slow - fast) // s <= 6) s else best)
-					first = (fast + step - 1) // step
-					count = slow // step - first + 1
-					paces = if (count <= 0) [] else List.map_with_index(List.repeat({}, I64.to_u64_wrap(count)), |_u, k| (first + U64.to_i64_wrap(k)) * step)
-					List.keep_if(List.map(paces, speed_of), |v| v > lo and v < hi)
-				}
+				dist = F64.to_f32_wrap((pace_unit_for(units, sp)).m) * 1000.0
+				paces = { lo: Chart.pace_of(dist, hi), hi: Chart.pace_of(dist, lo) }
+				if (lo <= 0.0 or hi <= lo) []
+				else List.keep_if(List.map(Chart.tick_values(paces, Chart.pace_step(paces, 7)), |p| dist / p), |v| v > lo and v < hi)
 			}
 		}
 
@@ -981,7 +1000,7 @@ expect {
 # every dot sits at its own value on the shared scale, the window before's
 # and this window's the same size; an absent best draws no dot
 expect {
-	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0 }
 	both = Curve.row_dots(g, { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 })
 	near = |a, b| (a - b).abs() < 0.01
 	match both {
@@ -1028,7 +1047,7 @@ expect Theme.loss_c != Theme.alarm_c and Theme.loss_c != Theme.tsb_c
 # window's, in the sport's colour; a row with one best holds that end
 # alone, and a row with neither draws nothing
 expect {
-	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0 }
 	p = { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 }
 	y = Curve.c_y(g, 1)
 	role = Curve.now_role("Ride")
@@ -1090,7 +1109,7 @@ expect {
 
 # every scale rule is one piece from above the first row to below the last
 expect {
-	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0 }
 	rules = Curve.rules_of("Ride", Metric, g)
 	List.len(rules) == List.len(Curve.grid_vals("Ride", Metric, 200.0, 300.0)) and List.len(rules) > 1
 		and List.all(rules, |r| (r.a - (300.0 - Curve.rule_reach)).abs() < 0.01 and (r.b - (450.0 + Curve.rule_reach)).abs() < 0.01 and r.x >= 170.0 and r.x <= 1000.0)
@@ -1103,9 +1122,9 @@ expect {
 	with_prev = [{ secs: 300, now: 262, prev: 274, ever: Bool.False, i: 0 }]
 	no_prev = [{ secs: 300, now: 262, prev: 0, ever: Bool.False, i: 0 }, { secs: 600, now: 0, prev: 0, ever: Bool.False, i: 1 }]
 	Curve.legend_items("Ride", 90, with_prev) == [{ now: Bool.False, dot: Bool.True, label: "the 90 days before" }, { now: Bool.True, dot: Bool.True, label: "last 90 days" }]
-		and Curve.legend_items("Ride", 90, no_prev) == [{ now: Bool.False, dot: Bool.False, label: "the 90 days before: no rides" }, { now: Bool.True, dot: Bool.True, label: "last 90 days" }]
-		and Curve.legend_items("pace:Run", 30, no_prev) == [{ now: Bool.False, dot: Bool.False, label: "the 30 days before: no runs" }, { now: Bool.True, dot: Bool.True, label: "last 30 days" }]
-		and Curve.no_sessions("Rowing") == "no rowing" and Curve.no_sessions("pace:VirtualRow") == "no rowing" and Curve.no_sessions("pace:Swim") == "no swims"
+		and Curve.legend_items("Ride", 90, no_prev) == [{ now: Bool.False, dot: Bool.False, label: "the 90 days before: no rides with a power meter" }, { now: Bool.True, dot: Bool.True, label: "last 90 days" }]
+		and Curve.legend_items("pace:Run", 30, no_prev) == [{ now: Bool.False, dot: Bool.False, label: "the 30 days before: no runs with a recorded pace" }, { now: Bool.True, dot: Bool.True, label: "last 30 days" }]
+		and Curve.no_sessions("Rowing") == "no rowing with a power meter" and Curve.no_sessions("pace:VirtualRow") == "no rowing with a recorded pace" and Curve.no_sessions("pace:Swim") == "no swims with a recorded pace" and Curve.no_sessions("Run") == "no runs with a power meter"
 }
 
 # ── the top line ────────────────────────────────────────────────────────────
@@ -1337,9 +1356,25 @@ expect List.map(Curve.grid_vals("pace:Swim", Metric, 1200.0, 1500.0), |v| Curve.
 # of the scale: the most watts on a power curve, the fastest pace on a
 # pace curve
 expect {
-	g = |lo, hi| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi }
-	List.map(Curve.scale_labels("Ride", Metric, g(230.0, 290.0)), |t| t.label) == ["240", "250", "260", "270", "280 W"]
-		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0)), |t| t.label) == ["3:45 ${Curve.col_unit("pace:Run", Metric)}", "4:00", "4:15", "4:30", "4:45"]
+	g = |lo, hi, pace_m| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi, pace_m }
+	List.map(Curve.scale_labels("Ride", Metric, g(230.0, 290.0, 0.0)), |t| t.label) == ["240", "250", "260", "270", "280 W"]
+		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0, 1000.0)), |t| t.label) == ["3:45 ${Curve.col_unit("pace:Run", Metric)}", "4:00", "4:15", "4:30", "4:45"]
+}
+
+# A pace curve's scale places pace, not speed: its round paces stand one
+# step's width apart, the faster further right, and a pace curve's
+# geometry counts its pace over the sport's own distance
+expect {
+	g = Curve.c_geom("pace:Run", Metric, [], 1000.0, 300.0, 450.0)
+	wide = { ..g, lo: 2000.0, hi: 5000.0 }
+	xs = List.map(Curve.scale_labels("pace:Run", Metric, wide), |t| t.x)
+	gaps = List.map2(List.drop_first(xs, 1), List.drop_last(xs, 1), |a, b| b - a)
+	first_gap = (List.first(gaps)) ?? 0.0
+	g.pace_m == 1000.0 and (Curve.c_geom("pace:Rowing", Imperial, [], 1000.0, 300.0, 450.0)).pace_m == 500.0
+		and (Curve.c_geom("Ride", Metric, [], 1000.0, 300.0, 450.0)).pace_m == 0.0
+		and List.len(gaps) >= 3 and first_gap > 0.0
+		and List.all(gaps, |gp| (gp - first_gap).abs() < 0.05)
+		and List.map(Curve.scale_labels("pace:Run", Metric, wide), |t| t.label) == ["4:00 ${Curve.col_unit("pace:Run", Metric)}", "5:00", "6:00", "7:00", "8:00"]
 }
 
 # ── whether the fit is usable ──────────────────────────────────────────────

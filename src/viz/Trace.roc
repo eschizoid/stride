@@ -1,6 +1,6 @@
 import rr.Draw
-import rr.Text
 import core.Fmt
+import core.Series
 import core.Sports
 import core.Units
 import Chart
@@ -27,17 +27,21 @@ Trace :: [].{
 		else if (hi <= 1500.0) (250.0)
 		else 500.0
 
-	# The pace channel's samples are metres per second, spanning single
-	# digits where watts span hundreds - so it gets its own step, and its
-	# gridline labels render as pace through core.Units rather than as bare
-	# small integers nobody runs by. Higher on the axis is faster; the pace
-	# strings shrink going up, which is the direction a runner expects
-	# "better" to read.
-	y_step_pace : F32 -> F32
-	y_step_pace = |hi|
-		if (hi <= 2.0) (0.25)
-		else if (hi <= 4.0) (0.5)
-		else 1.0
+	# A pace trace is drawn in pace, seconds per the distance its axis
+	# names, on Chart's pace axis: round paces evenly spaced, the fastest
+	# at the top. That distance is 100 m on a swim's axis, 500 m on the
+	# erg's, and the athlete's kilometre or mile otherwise. A watch's GPS
+	# distance moves in steps of a few metres, so one second's speed swings
+	# between nothing and twice the pace held; the line is Db.pace_line's,
+	# each second the mean over ten of the stream's own distance moves,
+	# about half a minute on a watch and ten seconds on an erg. Splits and
+	# every number read the stream itself.
+	pace_dist : Str, [Metric, Imperial] -> F32
+	pace_dist = |unit, units| {
+		m = fixed_pace_m(unit)
+		# F64 reaches F32 through whole millimetres
+		if (m != 0) (I64.to_f32(m)) else I64.to_f32(F64.round_to_i64_try(Units.split_len(units) * 1000.0) ?? 0) / 1000.0
+	}
 
 	# the metres a fixed-distance pace axis counts per unit (100 for "min/100m",
 	# 500 for "min/500m"), 0 on the athlete's kilometre or mile axis
@@ -46,19 +50,7 @@ Trace :: [].{
 		List.fold(["Swim", "Rowing"], 0, |acc, fam| if (unit == Str.concat("min", Sports.pace_unit(fam).label)) Sports.pace_unit(fam).dist_m else acc)
 
 	expect fixed_pace_m(Db.swim_pace_unit) == 100 and fixed_pace_m("min/500m") == 500 and fixed_pace_m(Units.pace_unit(Metric)) == 0
-
-	# a speed on a pace trace read as the pace its axis names: per 100 m on
-	# a swim's axis, per 500 m on the erg's, the athlete's kilometre or mile
-	# otherwise
-	trace_pace : Str, [Metric, Imperial], F64 -> Str
-	trace_pace = |unit, units, mps| {
-		m = fixed_pace_m(unit)
-		if (m == 0) (Units.pace_from_speed(units, mps))
-		else if (mps <= 0.0) "-"
-		else Fmt.mmss(F64.round_to_i64_try(I64.to_f64(m) / mps) ?? 0)
-	}
-
-	expect trace_pace(Db.swim_pace_unit, Metric, 1.0) == "1:40" and trace_pace(Units.pace_unit(Metric), Metric, 4.0) == "4:10" and trace_pace("min/500m", Imperial, 4.0) == "2:05"
+	expect pace_dist(Db.swim_pace_unit, Imperial) == 100.0 and pace_dist("min/500m", Metric) == 500.0 and pace_dist(Units.pace_unit(Metric), Metric) == 1000.0 and (pace_dist(Units.pace_unit(Imperial), Imperial) - 1609.344).abs() < 0.01
 
 	# one split's pace on the trace's own axis, and the distance its header
 	# names: a 100 m swim split reads per 100 m, a 500 m erg split per 500 m
@@ -88,9 +80,6 @@ Trace :: [].{
 	# cannot drift from what Units actually emits
 	expect pace_axis(Units.pace_unit(Metric)) and pace_axis(Units.pace_unit(Imperial))
 	expect !pace_axis("W") and !pace_axis("bpm")
-	expect y_step_pace(3.5) == 0.5
-	expect y_step_pace(1.4) == 0.25
-	expect y_step_pace(6.0) == 1.0
 
 	# The x grid step in SECONDS. The visible span is the session divided by
 	# the zoom, so zooming in earns finer ticks instead of holding the
@@ -187,23 +176,73 @@ Trace :: [].{
 		else if (List.is_empty(model.trace_sets.rows)) [no_sets_note(model.trace_sets.pasted)]
 		else List.map(List.take_first(model.trace_sets.rows, 18), |r| set_line(model.strength.mass, r))
 
-	# the plot's right padding: a lifting session's sets panel takes its own
+	# the splits a pace session's panel prints, at most 14
+	shown_splits : Ui.Model -> List(Series.Split)
+	shown_splits = |model| if (pace_axis(model.trace_unit)) List.take_first(model.trace_splits, 14) else []
+
+	split_row : Ui.Model, Series.Split -> Str
+	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace_unit, model.units, r.distance_m, r.elapsed_s)}"
+
+	# what the right column prints at column_size, its heading first: a
+	# lifting session's sets or a pace session's splits, nothing otherwise
+	column_lines : Ui.Model -> List(Str)
+	column_lines = |model| {
+		sets = panel_lines(model)
+		splits = shown_splits(model)
+		if (!(List.is_empty(sets))) List.prepend(sets, "sets")
+		else if (List.is_empty(splits)) []
+		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace_unit, model.units))
+	}
+
+	column_size : F32
+	column_size = 11.0
+
+	# The plot's right padding: the sets or the splits take their own
 	# column, as wide as its longest line, so the trace never runs under the
 	# text. The pointer's zoom and pan read the same padding.
-	right_pad : Ui.Model -> F32
-	right_pad = |model| {
-		w = List.fold(panel_lines(model), 0.0, |acc, l| F32.max(acc, model.font.measure({ text: l, size: 11.0, spacing: Text.default_spacing }).width))
+	right_pad : Ui.Model, Scene.Measure -> F32
+	right_pad = |model, measure| {
+		w = List.fold(column_lines(model), 0.0, |acc, l| F32.max(acc, measure(l, column_size, Data)))
 		if (w > 0.0) (Theme.pad_r + panel_room(w + 24.0, model.win.w - Theme.pad_l - Theme.pad_r)) else Theme.pad_r
 	}
 
 	# the column never takes more than panel_share of the room the plot has,
-	# so the plot keeps a positive width at any window size; set_line caps a
-	# name's length so a line rarely needs more
+	# so the plot keeps a positive width at any window size; a line wider
+	# than the column is cut to it (fit_text)
 	panel_share : F32
 	panel_share = 0.45
 
 	panel_room : F32, F32 -> F32
 	panel_room = |want, room| F32.max(0.0, F32.min(want, room * panel_share))
+
+	# the width a column line may take: from column_gap right of the plot
+	# to the column's right edge
+	column_room : Ui.Model, Scene.Measure -> F32
+	column_room = |model, measure| right_pad(model, measure) - (model.win.w - text_right(model)) - column_gap
+
+	column_gap : F32
+	column_gap = 24.0
+
+	# the right edge every right-aligned line above and beside the plot
+	# ends at
+	text_right : Ui.Model -> F32
+	text_right = |model| model.win.w - 34.0
+
+	# Text in the data face cut to a width: whole when it fits, else the
+	# longest opening, cut on a code point, that fits with three dots after
+	# it, and the three dots alone at worst.
+	fit_text : Scene.Measure, Str, F32, F32 -> Str
+	fit_text = |measure, s, size, room| if (measure(s, size, Data) <= room) s else cut_text(measure, s, size, room)
+
+	cut_text : Scene.Measure, Str, F32, F32 -> Str
+	cut_text = |measure, s, size, room| {
+		bytes = Str.to_utf8(s)
+		shorter = (List.first(List.keep_oks([1.U64, 2, 3, 4], |k| Str.from_utf8(List.drop_last(bytes, k))))) ?? ""
+		cut = "${Str.trim_end(shorter)}..."
+		if (shorter == "") "..."
+		else if (measure(cut, size, Data) <= room) cut
+		else cut_text(measure, shorter, size, room)
+	}
 
 	# ── session trace view (TAB) ────────────────────────────────────────────
 	# One session's measured trace, with the detector's blocks shaded BEHIND it
@@ -229,27 +268,71 @@ Trace :: [].{
 	bare_hint_text : Str
 	bare_hint_text = "TAB plan   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
-	# the plot on screen and the ceiling both traces are judged against: one
+	# The plot on screen and the scale both traces are judged against: one
 	# scale, or the comparison lies. The plot starts pad_l in, or further
 	# right when the top tick, the one carrying the unit, needs more room
-	# than that leaves between tick_floor and the plot.
-	Geom : { left : F32, top : F32, pw : F32, ph : F32, hi : F32 }
+	# than that leaves between tick_floor and the plot. `pace` is the
+	# metres a pace axis counts per unit, 0 on a watts or heart-rate axis.
+	Geom : { left : F32, top : F32, pw : F32, ph : F32, s : Chart.Scale, pace : F32 }
 
 	geom : Ui.Model, Scene.Measure -> Geom
 	geom = |model, measure| {
-		hi = F32.max(List.fold(model.trace, 1.0, |a, v| F32.max(a, v)), List.fold(model.ghost, 1.0, |a, v| F32.max(a, v))) * 1.1
-		top_w = List.fold(worded_grid(model, hi), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
+		pace = if (pace_axis(model.trace_unit)) pace_dist(model.trace_unit, model.units) else 0.0
+		s = value_scale(model.trace, model.ghost, pace)
+		ph = model.win.h - Theme.pad_t - Theme.pad_b
+		top_w = List.fold(ticks_in(model.trace_unit, s, pace, { x: 0.0, y: Theme.pad_t, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
 		left = F32.max(Theme.pad_l, tick_floor + top_w + Theme.tick_gap)
-		{ left, top: Theme.pad_t, pw: model.win.w - left - right_pad(model), ph: model.win.h - Theme.pad_t - Theme.pad_b, hi }
+		{ left, top: Theme.pad_t, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
 	}
+
+	# The value scale of both traces. Watts and heart rate run from zero to
+	# a tenth over the higher trace's peak. A pace runs over the paces
+	# Chart.pace_fit keeps of both traces' speeds, so the plot is the
+	# session's paces rather than the slowest pace a stop implies.
+	value_scale : List(F32), List(F32), F32 -> Chart.Scale
+	value_scale = |trace, ghost, pace|
+		if (pace > 0.0) (Chart.pace_fit(List.concat(trace, ghost), pace))
+		else { lo: 0.0, hi: F32.max(List.fold(trace, 1.0, |a, v| F32.max(a, v)), List.fold(ghost, 1.0, |a, v| F32.max(a, v))) * 1.1 }
 
 	# the leftmost a value tick may start: inside the panel, clear of the
 	# XP rail's column
 	tick_floor : F32
 	tick_floor = 32.0
 
+	# A sample's height on the plot: a pace sample at its pace on the
+	# scale, a watts or heart-rate sample at its value.
 	y_at : Geom, F32 -> F32
-	y_at = |g, w| g.top + g.ph * (1.0 - w / g.hi)
+	y_at = |g, w| if (g.pace > 0.0) (Chart.pace_y(g.s, box(g), Chart.pace_of(g.pace, w))) else Chart.y_at(g.s, box(g), w)
+
+	# Whether a sample draws. A pace sample draws when it moves at a pace
+	# the scale holds; a stop, a pause or a spike past either end of the
+	# fitted range does not, and the line breaks there rather than running
+	# along the plot's edge. A watts or heart-rate scale holds every sample.
+	drawn : Geom, F32 -> Bool
+	drawn = |g, w|
+		if g.pace > 0.0 {
+			p = Chart.pace_of(g.pace, w)
+			w > 0.0 and p >= g.s.lo and p <= g.s.hi
+		} else {
+			w >= g.s.lo and w <= g.s.hi
+		}
+
+	# The runs of consecutive samples that draw, each as its points; a run
+	# of one point draws no line and is left out.
+	pieces : Geom, List(F32), (U64 -> F32) -> List(List(Labels.Pt))
+	pieces = |g, ws, x_of| {
+		walked = List.fold_with_index(
+			ws,
+			{ done: [], run: [] },
+			|st, w, i|
+				if drawn(g, w) {
+					{ done: st.done, run: List.append(st.run, { x: x_of(i), y: y_at(g, w) }) }
+				} else {
+					{ done: List.append(st.done, st.run), run: [] }
+				},
+		)
+		List.keep_if(List.append(walked.done, walked.run), |r| List.len(r) > 1)
+	}
 
 	# every x runs through the camera: the visible window is [pan, pan +
 	# 1/zoom] of the session, in session-fraction space
@@ -281,46 +364,44 @@ Trace :: [].{
 		if (List.is_empty(model.trace_ids)) "session trace" else "${what} trace${blocks}"
 	}
 
-	# The y grid: a value at each step under the ceiling, so a level can be
-	# read off the plot instead of guessed. The axis starts at zero, the same
-	# origin the trace itself is scaled against. A pace gridline says the
-	# pace, not the raw m/s the samples are stored in.
-	y_grid : Ui.Model, F32 -> List({ v : F32, label : Str })
-	y_grid = |model, hi| {
-		is_pace = pace_axis(model.trace_unit)
-		ystep = if (is_pace) (y_step_pace(hi)) else y_step(hi)
+	# The y grid of a watts or heart-rate axis: a value at each step under
+	# the ceiling, so a level can be read off the plot instead of guessed.
+	# The axis starts at zero, the same origin the trace itself is scaled
+	# against.
+	y_grid : F32 -> List({ v : F32, label : Str })
+	y_grid = |hi| {
+		ystep = y_step(hi)
 		ycount = (F32.round_to_u64_try(F32.div_floor_by(hi, ystep))) ?? 0
-		# the step reaches F64 through a millimetre integer - exact for every
-		# step this file chooses, and the label math wants F64
-		ystep64 = (F32.round_to_u64_try(ystep * 1000.0) ?? 0).to_f64() / 1000.0
 		List.keep_oks(
-			List.map_with_index(List.repeat({}, ycount), |_u, k| k),
-			|k| {
-				gv = (U64.to_f32(k) + 1.0) * ystep
-				lbl = if (is_pace) (trace_pace(model.trace_unit, model.units, ((k).to_f64() + 1.0) * ystep64)) else (F32.round_to_u64_try(gv) ?? 0).to_str()
-				if (gv < hi) Ok({ v: gv, label: lbl }) else Err(Above)
-			},
+			List.map_with_index(List.repeat({}, ycount), |_u, k| (U64.to_f32(k) + 1.0) * ystep),
+			|gv| if (gv < hi) Ok({ v: gv, label: (F32.round_to_u64_try(gv) ?? 0).to_str() }) else Err(Above),
 		)
 	}
 
-	# the plot as the chart reads it: its box, and the scale from zero to
-	# the ceiling both traces are judged against
+	# the plot as the chart reads it
 	box : Geom -> Labels.Rect
 	box = |g| { x: g.left, y: g.top, w: g.pw, h: g.ph }
 
-	scale : Geom -> Chart.Scale
-	scale = |g| { lo: 0.0, hi: g.hi }
-
 	# The value axis's ticks, bottom up, one per y gridline, the unit once
-	# on the top one: "300 W", "150 bpm", and on a pace axis the unit
-	# after the pace it reads, "4:10 /km".
+	# on the top one: "300 W", "150 bpm", and on a pace axis Chart's round
+	# paces with the unit after the fastest, "4:30 /km".
 	y_ticks : Ui.Model, Geom -> List(Chart.Tick)
-	y_ticks = |model, g| Chart.worded(scale(g), box(g), y_grid(model, g.hi), unit_word(model.trace_unit))
+	y_ticks = |model, g| ticks_in(model.trace_unit, g.s, g.pace, box(g))
 
-	# the value ticks' words as Chart writes them, the unit on the top one,
-	# which the plot's left edge makes room for
-	worded_grid : Ui.Model, F32 -> List({ v : F32, label : Str })
-	worded_grid = |model, hi| List.map(Chart.worded({ lo: 0.0, hi }, { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, y_grid(model, hi), unit_word(model.trace_unit)), |t| { v: t.v, label: t.label })
+	ticks_in : Str, Chart.Scale, F32, Labels.Rect -> List(Chart.Tick)
+	ticks_in = |unit, s, pace, b|
+		if (pace > 0.0) (Chart.pace_ticks(s, b, pace_most(b.h), unit_word(unit)))
+		else Chart.worded(s, b, y_grid(s.hi), unit_word(unit))
+
+	# the most ticks a pace axis carries: one per pace_pitch of plot height,
+	# from 3 to 9
+	pace_most : F32 -> U64
+	pace_most = |ph| U64.min(9, U64.max(3, F32.round_to_u64_try(F32.div_floor_by(F32.max(ph, 0.0), pace_pitch)) ?? 3))
+
+	pace_pitch : F32
+	pace_pitch = 48.0
+
+	expect pace_most(434.0) == 9 and pace_most(300.0) == 6 and pace_most(2000.0) == 9 and pace_most(-10.0) == 3
 
 	# the unit as the top tick says it: a pace's minutes are already in the
 	# tick's m:ss, so "min/km" reads "/km"; watts and heart rate as named
@@ -358,9 +439,11 @@ Trace :: [].{
 	# value ticks are Chart's: each right-aligned left of the plot on its
 	# rule, the unit once on the top one, and a tick that meets the chrome
 	# drops while its rule still draws. The camera's zoom note keeps: at the
-	# top of the right column, else inside the plot's top-left corner, since
-	# the sets and splits panels start just below it. The keys every view
-	# shares are free and drop when the footer row has no room for them.
+	# top of the right column, else inside the plot's top-left corner, else
+	# one row lower there, under a comparison row that runs across the
+	# plot's top, since the sets and splits panels start just below the first.
+	# The keys every view shares are free and drop when the footer row has no
+	# room for them.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
 
@@ -375,60 +458,70 @@ Trace :: [].{
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
-		right = win_w - 34.0
+		right = text_right(model)
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
 		head = [fix(Scene.data(heading(model), 15.0, ink_muted), 36.0, 70.0, Left)]
 		# Which session, said the way a human remembers one: its NAME first,
 		# then the date, sport and picker position, then the filter X is
-		# holding - a mode key with no visible mode reads as a dead key.
+		# holding - a mode key with no visible mode reads as a dead key. The
+		# name shares its row with the heading and is cut to the room right
+		# of it, and the picker row to the panel's width. The comparison row
+		# runs over the plot's top edge, so it is cut to the room right of the
+		# value ticks, whose top one can stand on that edge.
 		picker =
 			if List.is_empty(model.trace_ids) {
 				[]
 			} else {
 				sel = (List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: model.trace_day, name: "", sport: "", chan: "" }
 				filt = if (model.trace_sport == "") ("all sports") else "${model.trace_sport} only"
+				name_room = right - (36.0 + measure(heading(model), 15.0, Data) + column_gap)
+				row = |text, size, ink, y, room| fix(Scene.data(fit_text(measure, text, size, room), size, ink), right, y, Right)
+				plot_left = if (List.is_empty(model.trace)) 36.0 else (geom(model, measure)).left
 				ghost =
 					if model.ghost_day != "" {
 						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
-						[fix(Scene.data("compare (grey): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted), right, 110.0, Right)]
+						[row("compare (grey): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, 110.0, right - plot_left)]
 					} else {
 						[]
 					}
 				List.concat(
 					[
-						fix(Scene.data(sel.name, 13.0, Theme.ink), right, 70.0, Right),
-						fix(Scene.data("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted), right, 90.0, Right),
+						fix(Scene.data(fit_text(measure, sel.name, 13.0, name_room), 13.0, Theme.ink), right, 70.0, Right),
+						row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, right - 36.0),
 					],
 					ghost,
 				)
 			}
-		# the splits panel: the pace channel's companion, one row per pace
-		# unit's distance (100 m swimming, 500 m rowing, the athlete's
-		# kilometre or mile on foot), read on the trace's own axis. Capped to
-		# what fits beside the plot; the overflow line says how many rows it
-		# holds back rather than letting the session appear to end early.
+		# The right column, the plot narrowed to leave it clear: a pace
+		# session's splits, one row per pace unit's distance (100 m swimming,
+		# 500 m rowing, the athlete's kilometre or mile on foot) read on the
+		# trace's own axis, or a lifting session's stored sets in order,
+		# holds included. Each is capped to what fits beside the plot, and the
+		# overflow line says how many rows it holds back rather than letting
+		# the session appear to end early. A line wider than the column is
+		# cut to it.
+		col_room = column_room(model, measure)
+		col = |text, ink, y| fix(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), right, y, Right)
+		more = |n, y| if (n > 0) [fix(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), right, y, Right)] else []
 		splits =
-			if pace_axis(model.trace_unit) and !(List.is_empty(model.trace_splits)) {
-				shown = List.take_first(model.trace_splits, 14)
-				extra = List.len(model.trace_splits) - List.len(shown)
+			if !(List.is_empty(shown_splits(model))) {
+				shown = shown_splits(model)
 				List.join([
-					[fix(Scene.data(split_head(model.trace_unit, model.units), 11.0, ink_muted), right, 136.0, Right)],
-					List.map_with_index(shown, |r, i| fix(Scene.data("${I64.to_str(r.n)}  ${split_pace(model.trace_unit, model.units, r.distance_m, r.elapsed_s)}", 11.0, ink_faint), right, 154.0 + U64.to_f32(i) * 16.0, Right)),
-					if (extra > 0) [fix(Scene.data("+${U64.to_str(extra)} more", 10.0, ink_faint), right, 154.0 + 14.0 * 16.0, Right)] else [],
+					[col(split_head(model.trace_unit, model.units), ink_muted, 136.0)],
+					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, 154.0 + U64.to_f32(i) * 16.0)),
+					more(List.len(model.trace_splits) - List.len(shown), 154.0 + 14.0 * 16.0),
 				])
 			} else {
 				[]
 			}
-		# the sets panel: a lifting session's stored sets in order, holds
-		# included, capped to what fits beside the plot with an overflow line
 		sets =
 			if lifting_shown(model) {
 				lines = panel_lines(model)
 				extra = if (List.is_empty(model.trace_sets.rows)) 0 else List.len(model.trace_sets.rows) - List.len(lines)
 				List.join([
-					[fix(Scene.data("sets", 11.0, ink_muted), right, 136.0, Right)],
-					List.map_with_index(lines, |l, i| fix(Scene.data(l, 11.0, ink_faint), right, 154.0 + U64.to_f32(i) * 16.0, Right)),
-					if (extra > 0) [fix(Scene.data("+${U64.to_str(extra)} more", 10.0, ink_faint), right, 154.0 + 18.0 * 16.0, Right)] else [],
+					[col("sets", ink_muted, 136.0)],
+					List.map_with_index(lines, |l, i| col(l, ink_faint, 154.0 + U64.to_f32(i) * 16.0)),
+					more(extra, 154.0 + 18.0 * 16.0),
 				])
 			} else {
 				[]
@@ -458,7 +551,7 @@ Trace :: [].{
 				g = geom(model, measure)
 				zoom =
 					if model.trace_zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: right, y: 130.0, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }], 2, panel)]
+						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: right, y: 130.0, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, panel)]
 					} else {
 						[]
 					}
@@ -518,7 +611,6 @@ Trace :: [].{
 			# each other's index.
 			sx = |sec| cam(model, g, sec / total_s)
 			tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
-			ty = |w| y_at(g, w)
 			# blocks clamp to the plot edges; one fully outside draws nothing
 			spans = List.keep_oks(
 				model.segs,
@@ -540,13 +632,13 @@ Trace :: [].{
 				if List.len(model.ghost) > 1 {
 					gn = List.len(model.ghost) - 1
 					gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
-					[Ghost({ pts: Chart.clip(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max) })]
+					List.map(pieces(g, model.ghost, gx), |pts| Ghost({ pts: Chart.clip(pts, x_min, x_max) }))
 				} else {
 					[]
 				}
 			sport = ((List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: "", name: "", sport: "", chan: "" }).sport
-			live = Line({ pts: Chart.clip(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), role: line_role(model.trace_unit, sport), how: Straight })
-			Chart.shapes(List.join([[Blocks({ spans: spans })], grid, ghost, [live]]))
+			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sport), how: Straight }))
+			Chart.shapes(List.join([[Blocks({ spans: spans })], grid, ghost, live]))
 		}
 
 	# a detected block's kind as the chart shades it
@@ -581,3 +673,45 @@ expect Trace.panel_room(300.0, 1600.0) == 300.0
 expect Trace.panel_room(900.0, 1000.0) == 450.0
 expect Trace.panel_room(300.0, -50.0) == 0.0
 expect Trace.set_line(Metric, { exercise: "An Extremely Long Exercise Name That Keeps Going", sets: 3, reps: 8, kg: 10.0, hold_s: 0 }) == "An Extremely Long Exercise Na...  3x8 @ 10 kg"
+
+# a line cut to a width keeps the longest opening that fits with three
+# dots after it, cuts between code points and never inside one, and is
+# the three dots alone when nothing else fits
+expect {
+	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.5
+	Trace.fit_text(m, "Morning Run", 10.0, 100.0) == "Morning Run"
+		and Trace.fit_text(m, "Morning Run with friends", 10.0, 60.0) == "Morning R..."
+		and Trace.fit_text(m, "Caf\u(E9) Ride", 10.0, 35.0) == "Caf..."
+		and Trace.fit_text(m, "Morning Run", 10.0, 5.0) == "..."
+}
+
+# A pace sample stands at its pace, faster higher, inside the plot. A stop
+# and a GPS jump past the fitted range do not draw: the line breaks into
+# the runs between them, and no point of it lies on the plot's edge. A
+# watts or heart-rate trace draws every sample, nothing included.
+expect {
+	g = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([2.5, 3.7, 3.0], [], 1000.0), pace: 1000.0 }
+	w = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([150.0, 300.0], [], 0.0), pace: 0.0 }
+	runs = Trace.pieces(g, [0.0, 0.0, 2.5, 3.0, 3.7, 0.0, 3.0, 3.0, 50.0, 3.7], |i| U64.to_f32(i))
+	Trace.y_at(g, 3.7) < Trace.y_at(g, 3.0) and Trace.y_at(g, 3.0) < Trace.y_at(g, 2.5)
+		and Trace.y_at(g, 3.7) > 100.0 and Trace.y_at(g, 2.5) < 500.0
+		and List.map(runs, |r| List.map(r, |p| p.x)) == [[2.0, 3.0, 4.0], [6.0, 7.0]]
+		and List.all(List.join(runs), |p| p.y > 100.0 and p.y < 500.0)
+		and !(Trace.drawn(g, 0.0)) and !(Trace.drawn(g, 50.0))
+		and List.len(Trace.pieces(w, [0.0, 150.0, 300.0], |i| U64.to_f32(i))) == 1
+		and Trace.y_at(w, 0.0) == 500.0
+}
+
+# both traces share one pace scale: a slower compared session widens it
+expect {
+	alone = Trace.value_scale(List.repeat(3.5, 40), [], 1000.0)
+	both = Trace.value_scale(List.repeat(3.5, 40), List.repeat(2.5, 40), 1000.0)
+	both.hi > 1000.0 / 2.5 and alone.hi < 1000.0 / 2.5
+}
+
+# a pace trace's ticks are round paces, the fastest on top with the unit
+expect {
+	s = Trace.value_scale(List.join([List.repeat(2.5, 60), List.repeat(3.7, 30), List.repeat(0.0, 10)]), [], 1000.0)
+	ts = Trace.ticks_in(Units.pace_unit(Metric), s, 1000.0, { x: 0.0, y: 100.0, w: 500.0, h: 434.0 })
+	List.map(ts, |t| t.label) == ["6:30", "6:00", "5:30", "5:00", "4:30 ${Trace.unit_word(Units.pace_unit(Metric))}"]
+}

@@ -1178,8 +1178,30 @@ Gate :: [].{
 				},
 			),
 		)
-		List.concat(sessions, blank)
+		# every session of the athlete with every sport, each named longer
+		# than the panel is wide, laid over another so named: the heading,
+		# the name, the picker line and the comparison share the rows above
+		# the plot
+		long = List.join(
+			List.map(
+				sizes,
+				|sz| {
+					a = (List.last(athletes)) ?? { name: "", units: Metric, sports: [] }
+					List.map_with_index(
+						a.sports,
+						|s, sel| {
+							m = trace_model(athlete_model(a, sz), a, sel, 1)
+							{ name: "trace ${s.sport} with long session names at ${size_name(sz)}", model: { ..m, trace_ids: List.map(m.trace_ids, |e| { ..e, name: long_session_name }) } }
+						},
+					)
+				},
+			),
+		)
+		List.join([sessions, blank, long])
 	}
+
+	long_session_name : Str
+	long_session_name = "120 min Two for One Power Zone Endurance with Christian and Matt on the Lakefront, then the Long Way Home Along the River Path Past the Harbour and Back Up the Hill to the Car Park"
 
 	# ── the day tab's fixtures ──────────────────────────────────────────────
 	# the athlete's sport for a session slot, cycling through its families
@@ -1973,7 +1995,7 @@ expect {
 		and shows("Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out") and shows("Test due: too few hard 5 to 20-minute efforts in the last 90 days")
 		and List.any(all, |t| Str.contains(t, "set by your test on 10-27"))
 		and List.any(all, |t| Str.ends_with(t, "- no test due"))
-		and shows("the 90 days before: no runs")
+		and shows("the 90 days before: no runs with a recorded pace")
 		and shows("no 20 minutes without stopping yet")
 		and shows("no 60-minute ride yet")
 		and List.contains(all, "level")
