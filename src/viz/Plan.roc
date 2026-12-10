@@ -142,14 +142,17 @@ Plan :: [].{
 		else "${I64.to_str(p.det_reps)}x${Fmt.mmss(p.det_dur_s)} @ ${watts_str(p.det_watts)}W - ${pct_label(p.det_watts, p.tgt_watts)} of ${tgt}"
 	}
 
-	# what happened, in one line under the prescription
+	# what happened, in one line under the prescription: the linked
+	# activity's time in the window's duration form, and its load, or that
+	# it has none when analyze scored it with no load model
 	result_text : Db.PlanRow -> Str
 	result_text = |p| {
 		why = if (p.reason == "") "skipped" else "skipped: ${p.reason}"
 		match kind_of(p) {
 			Done => {
 				name = if (p.act_name == "") "linked activity" else p.act_name
-				base = "${name} - ${Fmt.mins(p.act_secs)} - load ${I64.to_str(p.act_load)}"
+				load = if (p.act_load_known) "load ${I64.to_str(p.act_load)}" else "load unscored"
+				base = "${name} - ${Db.duration_text(p.act_secs)} - ${load}"
 				tt = target_text(p)
 				if (tt == "") base else "${base} - ${tt}"
 			}
@@ -172,7 +175,7 @@ Plan :: [].{
 		plan = model.plan
 		win_w = model.win.w
 		none = if (Chrome.first_run(model)) Chrome.first_run_text else no_plan_text
-		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
+		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)
 		head = if (today.typ == "") "today" else if (outcome == "") "today - ${today.typ}" else "today - ${today.typ} - ${status_text(today)}"
@@ -316,12 +319,30 @@ Plan :: [].{
 		if (Scroll.px_last(s.heights, s.at.bottom - s.at.top) <= 0.0) Err(Fits) else Ok({ x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top })
 	}
 
-	# the load strip: this Monday-started week's load beside last week's. The
+	# The load strip: this Monday-started week's load beside last week's. The
 	# total blends TSS with session-RPE load, so it is named load. While an
-	# activity of the week is unscored the sum is not the week's load, so the
-	# strip says what is owed instead of a number.
-	strip_text : { this : I64, last : I64, scored : Bool } -> Str
-	strip_text = |wk| if (wk.scored) "${Db.num_unit(wk.this, "load")} this week (last ${Db.grouped(wk.last)})" else unscored_week_text
+	# activity of the week is not yet analyzed the sum is not the week's
+	# load, so the strip says what is owed instead of a number. A session
+	# analyze scored with no load model adds a 0 that measures nothing: the
+	# strip counts such sessions beside the sum, and when no session of the
+	# week has a load it names no number at all.
+	strip_text : Db.WeekLoad -> Str
+	strip_text = |wk| {
+		last = "(last ${Db.grouped(wk.last)})"
+		if !(wk.analyzed) {
+			unscored_week_text
+		} else if wk.unscored <= 0 {
+			"${Db.num_unit(wk.this, "load")} this week ${last}"
+		} else if wk.unscored >= wk.sessions {
+			"${count_of(wk.sessions, "session")} this week, load unscored ${last}"
+		} else {
+			"${Db.num_unit(wk.this, "load")} this week, ${count_of(wk.unscored, "session")} unscored ${last}"
+		}
+	}
+
+	# a count and its noun, plural past one
+	count_of : I64, Str -> Str
+	count_of = |n, noun| if (n == 1) "1 ${noun}" else "${Db.grouped(n)} ${noun}s"
 
 	unscored_week_text : Str
 	unscored_week_text = "this week's load is not scored yet - run stride analyze in a terminal, then press R"
@@ -620,6 +641,18 @@ Plan :: [].{
 			_ => Err(NoIcon)
 		}
 
+	# Whether the forecast's absence holds for every day alike: it could
+	# not be read, no place is set, or it was fetched for another place.
+	# Such a reason is the place's, not a day's, so today's card says it
+	# once and the ladder's rows carry no block.
+	place_wide : Db.Forecast -> Bool
+	place_wide = |fc| !(fc.readable) or (fc.today != "" and (!(fc.place_known) or (fc.fetched_known and !(fc.matches_config))))
+
+	# a ladder row's cell: the day's own, or none while the reason is the
+	# place's (place_wide)
+	row_cell : Db.Forecast, [Metric, Imperial], Str -> Cell
+	row_cell = |fc, units, date| if (place_wide(fc)) Blank else cell(fc, units, date)
+
 	# The ladder rows that carry a block: from today on, the first row of
 	# each day among those given, each with its cell.
 	wx_rows : Ui.Model, List(Row) -> List({ top : F32, day : Str, cell : Cell, whole : Bool })
@@ -634,7 +667,7 @@ Plan :: [].{
 					if r.p.past or List.contains(acc.seen, r.p.day) {
 						acc
 					} else {
-						c = cell(model.plan_wx, model.units, r.p.day)
+						c = row_cell(model.plan_wx, model.units, r.p.day)
 						{ seen: List.append(acc.seen, r.p.day), out: if (c == Blank) acc.out else List.append(acc.out, { top: r.top, day: r.p.day, cell: c, whole: r.whole }) }
 					},
 			)
@@ -875,7 +908,7 @@ Plan :: [].{
 		)
 
 	blank_row : Db.PlanRow
-	blank_row = { day: "2026-11-02", wi: 0, typ: "endurance", detail: "", rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.True, done_day: "", act_name: "", act_secs: 0, act_load: 0, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.True, day_load: 0.0 }
+	blank_row = { day: "2026-11-02", wi: 0, typ: "endurance", detail: "", rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.True, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.True, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.True, day_load: 0.0 }
 
 	# each pip is its weekday: Mon done, Tue skipped with a substitute, Wed
 	# done, Thu today and open, Fri ahead, Sat holds nothing, Sun rest ahead
@@ -909,21 +942,33 @@ Plan :: [].{
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-02" }) == "done"
 	expect status_text({ ..blank_row, past: Bool.False, today: Bool.True }) == ">>"
 
-	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }) == "Ride - 60m - load 62 - 2x15:05 @ 228W - 101% of 2x15:00 @ 225W"
-	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0 }) == "Ride - 60m - load 62 - target 2x15:00 @ 225W, no power intervals detected"
-	expect result_text({ ..blank_row, status: "done", act_name: "Trail run", act_secs: 3600, act_load: 55, tgt_lit: "5x4:00@4:10/km" }) == "Trail run - 60m - load 55 - target 5x4:00@4:10/km"
+	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }) == "Ride - 1 h - load 62 - 2x15:05 @ 228W - 101% of 2x15:00 @ 225W"
+	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0 }) == "Ride - 1 h - load 62 - target 2x15:00 @ 225W, no power intervals detected"
+	expect result_text({ ..blank_row, status: "done", act_name: "Trail run", act_secs: 3600, act_load: 55, tgt_lit: "5x4:00@4:10/km" }) == "Trail run - 1 h - load 55 - target 5x4:00@4:10/km"
 	# every other target kind states the result `complete` stored beside it
-	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 60, tgt_lit: "1x1:00:00@HR125-147", tgt_res: "HR in band 52:10, over 3:05, under 4:45, mean 138 bpm" }) == "Ride - 60m - load 60 - target 1x1:00:00@HR125-147; HR in band 52:10, over 3:05, under 4:45, mean 138 bpm"
-	expect result_text({ ..blank_row, status: "done", act_name: "Row", act_secs: 5400, act_load: 70, tgt_lit: "1x1:30:00@Z2", tgt_res: "in zone 1:10:00, above 5:00, below 15:00" }) == "Row - 90m - load 70 - target 1x1:30:00@Z2; in zone 1:10:00, above 5:00, below 15:00"
-	expect result_text({ ..blank_row, status: "done", act_name: "Pool swim", act_secs: 2700, act_load: 40, tgt_lit: "10x100m@1:40/100m", tgt_res: "whole session at 1:44/100m" }) == "Pool swim - 45m - load 40 - target 10x100m@1:40/100m; whole session at 1:44/100m"
-	expect result_text({ ..blank_row, status: "done", act_name: "Strength", act_secs: 2700, act_load: 45, tgt_lit: "1x45:00@RPE6", tgt_res: "rated 7.0" }) == "Strength - 45m - load 45 - target 1x45:00@RPE6; rated 7.0"
+	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 60, tgt_lit: "1x1:00:00@HR125-147", tgt_res: "HR in band 52:10, over 3:05, under 4:45, mean 138 bpm" }) == "Ride - 1 h - load 60 - target 1x1:00:00@HR125-147; HR in band 52:10, over 3:05, under 4:45, mean 138 bpm"
+	expect result_text({ ..blank_row, status: "done", act_name: "Row", act_secs: 5400, act_load: 70, tgt_lit: "1x1:30:00@Z2", tgt_res: "in zone 1:10:00, above 5:00, below 15:00" }) == "Row - 1 h 30 - load 70 - target 1x1:30:00@Z2; in zone 1:10:00, above 5:00, below 15:00"
+	expect result_text({ ..blank_row, status: "done", act_name: "Pool swim", act_secs: 2700, act_load: 40, tgt_lit: "10x100m@1:40/100m", tgt_res: "whole session at 1:44/100m" }) == "Pool swim - 45 min - load 40 - target 10x100m@1:40/100m; whole session at 1:44/100m"
+	expect result_text({ ..blank_row, status: "done", act_name: "Strength", act_secs: 2700, act_load: 45, tgt_lit: "1x45:00@RPE6", tgt_res: "rated 7.0" }) == "Strength - 45 min - load 45 - target 1x45:00@RPE6; rated 7.0"
 	expect result_text({ ..blank_row, status: "skipped", reason: "sick", sub_id: 7, sub_name: "Z2 Ride" }) == "skipped: sick -> Z2 Ride"
-	expect List.map([16470, 16499, 16500, 59, 0], |s| result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: s, act_load: 62 })) == ["Ride - 275m - load 62", "Ride - 275m - load 62", "Ride - 275m - load 62", "Ride - 1m - load 62", "Ride - 0m - load 62"]
+	expect List.map([16470, 16499, 16500, 59, 0], |s| result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: s, act_load: 62 })) == ["Ride - 4 h 35 - load 62", "Ride - 4 h 35 - load 62", "Ride - 4 h 35 - load 62", "Ride - 1 min - load 62", "Ride - 0 min - load 62"]
+	# a session analyze scored with no load model reads as unscored, never
+	# as a load of 0
+	expect result_text({ ..blank_row, status: "done", act_name: "Lift", act_secs: 2700, act_load: 0, act_load_known: Bool.False }) == "Lift - 45 min - load unscored"
+	expect result_text({ ..blank_row, status: "done", act_name: "Easy spin", act_secs: 1200, act_load: 0 }) == "Easy spin - 20 min - load 0"
 	expect result_text({ ..blank_row, status: "skipped" }) == "skipped"
 	expect result_text({ ..blank_row, past: Bool.False }) == ""
-	# the load strip names the week's blended total load, both weeks grouped
-	expect strip_text({ this: 74, last: 1702, scored: Bool.True }) == "74 load this week (last 1,702)"
-	expect strip_text({ this: 0, last: 1702, scored: Bool.False }) == "this week's load is not scored yet - run stride analyze in a terminal, then press R"
+	# the load strip names the week's blended total load, both weeks
+	# grouped; a week analyze has not reached names what is owed, and a
+	# session scored with no load model is counted beside the sum, or stands
+	# in for it when no session of the week has a load
+	expect strip_text({ ..Db.no_week_load, this: 74, last: 1702, sessions: 3 }) == "74 load this week (last 1,702)"
+	expect strip_text({ ..Db.no_week_load, last: 1702, analyzed: Bool.False, sessions: 1 }) == "this week's load is not scored yet - run stride analyze in a terminal, then press R"
+	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 2, unscored: 1 }) == "12 load this week, 1 session unscored (last 55)"
+	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 4, unscored: 2 }) == "12 load this week, 2 sessions unscored (last 55)"
+	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 }) == "1 session this week, load unscored (last 55)"
+	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 3, unscored: 3 }) == "3 sessions this week, load unscored (last 55)"
+	expect strip_text({ ..Db.no_week_load, last: 55 }) == "0 load this week (last 55)"
 	# the coach corner: no line until a directive exists, the directive's
 	# line once one does, and a failed read said as such
 	expect coach_lines(NoDirective) == []
