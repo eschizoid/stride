@@ -395,10 +395,13 @@ months it was trained. Under them three chips say the sport's peak fitness
 and its month, its fitness now, and its threshold's story: from the first
 to the latest with the best between, measured once, not measured, or none
 for a sport that has no threshold. The strip along the bottom splits
-every session by sport, widest first.
+every session by sport, widest first, each sport in its own colour:
+cycling orange, running pink, rowing green, swimming periwinkle, walking
+and hiking sage, strength olive, yoga and pilates orchid, and any other
+sport the neutral grey.
 
-Three panels share one month axis, every other year shaded and the years
-named under the last. The first is the sport's fitness at the close of
+Three panels share one month axis, a hairline of the grid's ink where
+one year meets the next and the years named under the last. The first is the sport's fitness at the close of
 each month: the same 42-day load average as the form board's fitness,
 computed from that sport's sessions alone, whatever scored them (power,
 pace, heart rate or an effort rating), so every sport with a session has
@@ -407,7 +410,8 @@ the latest month named; a sport whose sessions carry no scored load
 (lifts unrated, runs with no heart rate) says so in the panel and in no
 chip, never a peak and a now of 0. A month still running reads today's value. The
 second is the sport's threshold on its own axis in the threshold's unit,
-watts or pace: a step line, since a threshold holds until a hard effort
+watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50 W
+by its range: a step line, since a threshold holds until a hard effort
 moves it, with a dot at each new best and at each month it resumes in
 after months with none, the highest named on a gold dot; a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
@@ -418,7 +422,7 @@ title row says what would measure it again (`no hard 20-minute row since
 Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
 `not measured yet`, with what would measure one; a sport with no threshold
-at all, strength or yoga, says so, and strength's monthly tonnage is the
+at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
 its scale topped by the busiest month in whole hours, the month in progress fainter.
 Each panel names its quantity and the sport, as `fitness - cycling`. `F`
