@@ -427,7 +427,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 59
+	schema_version = 61
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -765,6 +765,10 @@ Db :: [].{
 		# spine to the pace sports
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_threshold_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_threshold, bindings: [] })?
+		# v61: each family's fitness by month, on the family-month keys above
+		# and the series clock; the career view's fitness panel
+		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_family_fitness_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_family_fitness, bindings: [] })?
 		# v55: what the unit system is resolved from, read by both binaries
 		Sql.execute!({ path: Path.utf8(path), query: Schema.units_evidence_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.units_evidence, bindings: [] })?
