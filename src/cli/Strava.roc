@@ -906,10 +906,9 @@ Strava :: [].{
 			Routes =>
 				Sql.query_many!({
 					path: Path.utf8(path),
-					query: \\SELECT a.id AS id FROM activities a
-						\\LEFT JOIN routes g ON g.activity_id = a.id
+					query: \\SELECT r.activity_id AS id FROM route_state r
 						\\${route_queue_where}
-						\\ORDER BY COALESCE(g.attempts, 0), ${Metrics.rank_ts_sql("a.start_local", Desc)}
+						\\ORDER BY r.attempts, ${Metrics.rank_ts_sql("r.start_local", Desc)}
 					,
 					bindings: [
 						{ name: ":all", value: Integer(if (all) 1 else 0) },
@@ -987,26 +986,21 @@ Strava :: [].{
 			Routes => store_route_response!(path, id, resp)
 		}
 
-	# THE routes queue: activities that covered ground outside a virtual world
-	# with no stored route, while their failed fetches are under :cap, or
-	# regardless of it when :all = 1. An indoor session with a distance (a
-	# rowing machine, a trainer ride) is asked once and stores the no-GPS
-	# marker. Virtual* sports are left out because their coordinates belong to
-	# a game map, not a street. Callers join `activities a` and `routes g` and
-	# bind :all and :cap.
+	# THE routes queue, over the route_state view (Schema.roc), which says
+	# which activities a route can be asked for: those not asked yet, and
+	# those whose answer would not decode while their failed fetches are
+	# under :cap, or regardless of it when :all = 1. Callers select from
+	# `route_state r` and bind :all and :cap.
 	route_queue_where : Str
 	route_queue_where =
-		\\WHERE (g.activity_id IS NULL OR (g.raw_json IS NULL AND (:all = 1 OR g.attempts < :cap)))
-		\\  AND a.moving_time > 0 AND a.distance > 0
-		\\  AND COALESCE(a.sport_type, '') NOT LIKE 'Virtual%'
+		\\WHERE r.asked = 0 OR (r.unread = 1 AND (:all = 1 OR r.attempts < :cap))
 
 	# the routes a plain `sync` still owes: its queue, counted
 	pending_routes! : Str => Try(I64, _)
 	pending_routes! = |path|
 		Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT COUNT(*) AS n FROM activities a
-				\\LEFT JOIN routes g ON g.activity_id = a.id
+			query: \\SELECT COUNT(*) AS n FROM route_state r
 				\\${route_queue_where}
 			,
 			bindings: [

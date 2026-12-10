@@ -1081,7 +1081,10 @@ Report :: [].{
 		# by request, so it says nothing about what the history holds.
 		no_history = List.is_empty(payload) and days > 0
 		empty = if (no_history) empty_line!(path, "no load history yet — run `stride analyze` to score your activities")? else "-"
-		Output.out!(payload, |p| if (no_history) empty else Render.load_screen(List.map(p, |r| { day: r.day, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
+		# the days an analyzed activity sits on, one that scored no load included,
+		# so the human table reads a zero-load day with a session as unscored, not rest
+		held_days = List.fold(fam_loads, Dict.empty(), |acc, r| Dict.insert(acc, r.day, {}))
+		Output.out!(payload, |p| if (no_history) empty else Render.load_screen(List.map(p, |r| { day: r.day, held: Dict.get(held_days, r.day).is_ok(), tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
 	}
 
 	# The athlete's CP/W' fit for ONE SPORT FAMILY as of a DATE, over the same

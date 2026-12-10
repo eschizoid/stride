@@ -92,11 +92,13 @@ Db :: [].{
 	reading = |v| Load.reading(F32.to_f64(v))
 
 	# a day's load, read the way the engine's load table prints it: a
-	# whole number, or rest (core Load.day_load_text)
-	load_text : F32 -> Str
-	load_text = |v| Load.day_load_text(F32.to_f64(v))
+	# whole number, or, under one point, unscored on a day that held a
+	# session (`held`) and rest on a day that held none (core
+	# Load.day_load_text)
+	load_text : F32, Bool -> Str
+	load_text = |v, had| Load.day_load_text(F32.to_f64(v), had)
 
-	expect reading(54.1) == "54.1" and reading(-3.9) == "-3.9" and reading(-5.0) == "-5.0" and load_text(48.2) == "48" and load_text(209.8) == "210" and load_text(0.0) == "rest"
+	expect reading(54.1) == "54.1" and reading(-3.9) == "-3.9" and reading(-5.0) == "-5.0" and load_text(48.2, Bool.False) == "48" and load_text(209.8, Bool.True) == "210" and load_text(0.0, Bool.False) == "rest" and load_text(0.0, Bool.True) == "unscored"
 
 	Loaded : { data : List(Point), days : List(Str), last : { c : I64, a : I64, t : I64 }, err : Str }
 
@@ -1544,6 +1546,13 @@ Db :: [].{
 	note_for = |notes, dy|
 		List.fold(notes, "rest day", |acc, x| if (x.day == dy) x.note else acc)
 
+	# whether the day held a session: load_day_notes! lists every day an
+	# activity sits on, scored or not
+	held : List({ day : Str, note : Str }), Str -> Bool
+	held = |notes, dy| List.any(notes, |x| x.day == dy)
+
+	expect held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-28") and !(held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-29"))
+
 	# a session's numbers line in the detail panel: minutes, distance, its
 	# load, and normalized power when a meter measured it. The load is the
 	# session's under whichever model scored it (power or HR TSS, session-RPE
@@ -2304,7 +2313,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 61
+	engine_schema = 62
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -2416,11 +2425,40 @@ Db :: [].{
 	# every route, all relative to one origin, and that origin in projected
 	# metres, which places the street map's tiles; the routes' extent, which
 	# the map opens on; where the routes gather, for when that extent is too
-	# wide to show (Geo.opening); and why a read failed, empty when none did
-	MapData : { routes : List(MapLine), origin : { x : F64, y : F64 }, fit : Geo.Bounds, focus : Geo.Focus, err : Str }
+	# wide to show (Geo.opening); why a read failed, empty when none did;
+	# and, for a map with no route to draw, why it has none (RouteGap)
+	MapData : { routes : List(MapLine), origin : { x : F64, y : F64 }, fit : Geo.Bounds, focus : Geo.Focus, err : Str, gap : RouteGap }
 
 	no_map : MapData
-	no_map = { routes: [], origin: { x: 0.0, y: 0.0 }, fit: Geo.no_box, focus: { box: Geo.no_box, anchor: { x: 0.0, y: 0.0 } }, err: "" }
+	no_map = { routes: [], origin: { x: 0.0, y: 0.0 }, fit: Geo.no_box, focus: { box: Geo.no_box, anchor: { x: 0.0, y: 0.0 } }, err: "", gap: Owed }
+
+	# Why a map holds no route, from the engine's route_state view: no
+	# activity synced at all; a candidate whose route sync has not asked for
+	# yet (Owed, which the next sync fetches); an answer that would not
+	# decode (Unread, which `stride sync --all` asks for again); or every
+	# candidate answered with no GPS, or no candidate at all, as an indoor
+	# or lifting athlete's sessions are (NoGps). A database the view cannot
+	# be read from reads as Owed.
+	RouteGap : [NothingSynced, Owed, Unread, NoGps]
+
+	route_gap : I64, I64, I64 -> RouteGap
+	route_gap = |activities, owed, unread|
+		if (activities == 0) NothingSynced
+		else if (owed > 0) Owed
+		else if (unread > 0) Unread
+		else NoGps
+
+	expect route_gap(0, 0, 0) == NothingSynced and route_gap(3, 1, 1) == Owed and route_gap(3, 0, 1) == Unread and route_gap(3, 0, 0) == NoGps
+
+	route_gap_sql : Str
+	route_gap_sql = "SELECT (SELECT COUNT(*) FROM activities) AS n, (SELECT COUNT(*) FROM route_state WHERE asked = 0) AS owed, (SELECT COUNT(*) FROM route_state WHERE unread = 1) AS unread"
+
+	load_route_gap! : Sqlite.Database => RouteGap
+	load_route_gap! = |db|
+		match db.query!(route_gap_sql, []) {
+			Ok(rows) => (List.first(rows)).map_ok(|r| route_gap(r.i64("n") ?? 0, r.i64("owed") ?? 0, r.i64("unread") ?? 0)).ok_or(Owed)
+			Err(_) => Owed
+		}
 
 	route_kind : U8
 	route_kind = 9
@@ -2532,10 +2570,10 @@ Db :: [].{
 		}
 
 	# A database without the routes table holds no route yet, and draws the
-	# empty-map note. Any other failed read is named on the map. The origin
-	# is the first route point: anything near the data keeps the F32 metres
-	# small. A route is unwrapped across the antimeridian before it is
-	# projected.
+	# empty-map note, which says why from the route gap (load_route_gap!).
+	# Any other failed read is named on the map. The origin is the first
+	# route point: anything near the data keeps the F32 metres small. A
+	# route is unwrapped across the antimeridian before it is projected.
 	load_map! : Sqlite.Database => MapData
 	load_map! = |db| {
 		has_routes = match db.query!("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'routes'", []) {
@@ -2557,12 +2595,14 @@ Db :: [].{
 			Err(e) => e
 			Ok(_) => ""
 		}
+		gap = load_route_gap!(db)
 		{
 			routes,
 			origin,
 			fit: List.fold(routes, Geo.no_box, |b, l| Geo.union(b, l.box)),
 			focus: Geo.focus(List.keep_oks(routes, |l| (List.first(l.pts)).map_ok(|p| { start: p, box: l.box }))),
 			err,
+			gap,
 		}
 	}
 

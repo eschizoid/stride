@@ -1239,9 +1239,10 @@ Render :: [].{
 	sync_note_fixture = { resume: "10:45", analysis: Settled, verdict: "", requested: True, again: False }
 
 	# ── load command screen ─────────────────────────────────────────────
-
-	# daily fitness table for short windows; Mon-aligned weekly rollup beyond 14 days
-	load_screen : List({ day : Str, tss : F64, ctl : F64, atl : F64, tsb : F64 }) -> Str
+	# daily fitness table for short windows; Mon-aligned weekly rollup beyond 14 days.
+	# `held` is whether the day had a session, which a zero load cannot say
+	# (core Load.day_load_text)
+	load_screen : List({ day : Str, held : Bool, tss : F64, ctl : F64, atl : F64, tsb : F64 }) -> Str
 	load_screen = |ordered| {
 		verdict =
 			match List.last(ordered) {
@@ -1308,7 +1309,7 @@ Render :: [].{
 					ordered,
 					|d| [
 						d.day,
-						Load.day_load_text(d.tss),
+						Load.day_load_text(d.tss, d.held),
 						Load.reading(d.ctl),
 						Load.reading(d.atl),
 						Load.reading(d.tsb),
@@ -2646,7 +2647,7 @@ expect {
 
 # short window: daily table, rest rows, verdict; long window: weekly rollup
 expect {
-	d = |day, tss| { day, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	d = |day, tss| { day, held: False, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	s = Render.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)])
 	# Both rows sit at tsb 5.0 (Fresh) on consecutive days, and the 2-row series is fully
 	# consumed by the streak — so this is the AtLeast path, and it must render the floor
@@ -2656,8 +2657,16 @@ expect {
 		and Str.contains(s, ", 2+ days in this band")
 }
 
+# a zero-load day that held a session reads unscored in the load column,
+# and the day with none beside it still reads rest
 expect {
-	d = |day, tss| { day, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	d = |day, held| { day, held, tss: 0.0, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	s = Render.load_screen([d("2025-01-01", True), d("2025-01-02", False)])
+	Str.contains(s, "2025-01-01 │ unscored") and Str.contains(s, "2025-01-02 │ rest")
+}
+
+expect {
+	d = |day, tss| { day, held: False, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Metrics.days_to_date_str(20000 + i), 30.0)))
 	Str.contains(Render.load_screen(many), "week of")
 }

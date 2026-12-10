@@ -128,7 +128,7 @@ left of the header: `week` (the plan view below, the default), `log` (the
 data table, its rows filling the height down to the hint row by their own
 heights, its fitness, fatigue, form and load right-aligned so the digits
 line up, walked a day at a time by the left and right arrows, the up and
-down arrows or a wheel notch) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
+down arrows or a wheel notch; a day under one point of load reads `unscored` when it held a session and `rest` when it held none, as `stride load` prints it) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
 log, 5 for year - so a directive for any of them lands on this tab in that
 mode, and a capture is named for its mode (`plan.png`, `data-table.png`,
 `heat.png`). Clicking the pill from another view opens `week`; clicking it
@@ -522,9 +522,9 @@ make room for it and take the room back. The text the view writes over the
 picture sits on a backing chip no name enters, sized to the text it backs:
 the note in the map's top-left corner in every mode, or in playback with
 no note the clock there, sized for the clock at the longest it reads; and
-in heat and playback a key in the bottom-left corner: heat's from "less"
-through the heat ramp's colours to "more", playback's from "slower" through
-the speed ramp's five steps to "faster".
+in heat and playback, while a route is drawn, a key in the bottom-left
+corner: heat's from "less" through the heat ramp's colours to "more",
+playback's from "slower" through the speed ramp's five steps to "faster".
 
 The map opens fitted to the routes. When they span more than the widest zoom
 shows, as a single trip abroad
@@ -581,7 +581,7 @@ names a read that failed. One map load runs at a time: R pressed while one
 runs reads the map once more after it lands, and keeps the tiles already
 drawn. A capture of the map view waits for the map and for its tiles: each on
 screen drawn, failed, or waiting on a TileJSON that cannot be read. A database
-with no routes table reads as having no routes yet. The window's SQLite
+with no routes table reads as having no routes yet. A map with no route says why, from the engine's `route_state` view (the activities a route can be asked for, and whether each has been): nothing synced yet, routes the next `stride sync` fetches, answers that would not read (which `stride sync --all` asks for again), or synced sessions that carry no GPS, as indoor sessions never do. The window's SQLite
 binding refuses a query whose result passes a byte budget rather than
 returning part of it, so routes are read in pages.
 
