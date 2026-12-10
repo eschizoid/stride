@@ -392,30 +392,42 @@ Chart :: [].{
 	# The one placement rule for a value label: above its dot, label_gap
 	# clear of the dot's edge, centred, then ending or starting label_gap
 	# past the dot's centre, so a dot by the plot's edge keeps its label
-	# inside; then below, centred or ending past the centre; then to the
-	# right; then to the left. The placer takes the first spot clear of
-	# every mark and label placed before it.
+	# inside; then below, centred, ending or starting past the centre.
+	# Beside the dot, where the line through it runs, is value_texts' last
+	# resort.
 	value_spots : Pt -> List(Scene.Anchor)
 	value_spots = |at| {
 		r = Marks.dot_r(Mid) + Theme.label_gap
 		g = Theme.label_gap
 		h = Theme.value_size
-		over = at.y - r - h
-		under = at.y + r
-		[
-			{ x: at.x, y: over, align: Center },
-			{ x: at.x + g, y: over, align: Right },
-			{ x: at.x - g, y: over, align: Left },
-			{ x: at.x, y: under, align: Center },
-			{ x: at.x + g, y: under, align: Right },
-			{ x: at.x + r, y: at.y - h / 2.0, align: Left },
-			{ x: at.x - r, y: at.y - h / 2.0, align: Right },
-		]
+		List.join(
+			List.map(
+				[at.y - r - h, at.y + r],
+				|y| [{ x: at.x, y, align: Center }, { x: at.x + g, y, align: Right }, { x: at.x - g, y, align: Left }],
+			),
+		)
 	}
 
-	# the value labels at their dots, kept, at one priority
-	value_texts : Scene.Measure, List(Stated), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
-	value_texts = |measure, ss, prio, region| List.map(ss, |s| Scene.kept(measure, value_item(s.text), value_spots(s.at), prio, region))
+	# The value labels at their dots, kept, at one priority. The spots no
+	# line of the chart crosses come first, so a label sits on a line or a
+	# step only when every clear spot meets another label or a mark; then
+	# the crossed spots above and below; and last, beside the dot, for a
+	# dot so close to the plot's edge or its neighbours that nothing above
+	# or below fits.
+	value_texts : Scene.Measure, List(Stated), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	value_texts = |measure, ss, segs, prio, region|
+		List.map(
+			ss,
+			|s| {
+				it = value_item(s.text)
+				w = Scene.width(measure, it)
+				all = value_spots(s.at)
+				crossed = |a| List.any(segs, |sg| Labels.crosses({ x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }, sg))
+				r = Marks.dot_r(Mid) + Theme.label_gap
+				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
+				Scene.kept(measure, it, List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside]), prio, region)
+			},
+		)
 
 	value_item : Str -> Scene.Item
 	value_item = |text| Scene.data(text, Theme.value_size, Theme.ink)
@@ -591,14 +603,26 @@ expect {
 
 # a value label is the ink at value_size in the data face, its first spot
 # centred above its dot clear of the dot's edge, then above ending and
-# starting at it, below, right, left
+# starting at it, then the same three below; the spots a line crosses
+# come after the clear ones, and beside the dot last
+expect {
+	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
+	region = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
+	s = { at: { x: 200.0, y: 100.0 }, value: "1", text: "best 1", dot: Theme.gold_c }
+	flat = [{ x0: 0.0, y0: 100.0, x1: 400.0, y1: 100.0 }]
+	over = [{ x0: 0.0, y0: 82.0, x1: 400.0, y1: 82.0 }]
+	free = Chart.value_texts(m, [s], [], 1, region)
+	under = Chart.value_texts(m, [s], over, 1, region)
+	List.map(free, |l| List.len(l.spots)) == [8] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [8]
+		and List.all(under, |l| List.all(List.take_first(l.spots, 3), |p| p.y > 100.0))
+}
 expect {
 	at = { x: 200.0, y: 100.0 }
 	r = Marks.dot_r(Mid) + Theme.label_gap
 	it = Chart.value_item("now 32")
 	over = 100.0 - r - Theme.value_size
 	g = Theme.label_gap
-	Chart.value_spots(at) == [{ x: 200.0, y: over, align: Center }, { x: 200.0 + g, y: over, align: Right }, { x: 200.0 - g, y: over, align: Left }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + g, y: 100.0 + r, align: Right }, { x: 200.0 + r, y: 100.0 - Theme.value_size / 2.0, align: Left }, { x: 200.0 - r, y: 100.0 - Theme.value_size / 2.0, align: Right }]
+	Chart.value_spots(at) == [{ x: 200.0, y: over, align: Center }, { x: 200.0 + g, y: over, align: Right }, { x: 200.0 - g, y: over, align: Left }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + g, y: 100.0 + r, align: Right }, { x: 200.0 - g, y: 100.0 + r, align: Left }]
 		and it.color == Theme.ink and it.size == Theme.value_size and it.face == Data
 }
 

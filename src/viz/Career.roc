@@ -677,8 +677,8 @@ Career :: [].{
 				Ok(first) if List.len(thr) == 1 => "${w(first.spine_v)}, measured once"
 				Ok(_) if List.all(thr, |m| m.spine_v == best) => "${w(best)}, unchanged"
 				# back where it started: the latest is the first, said once, with
-				# the best between or, when the first was the best, the dip
-				Ok(first) if (List.last(thr) ?? first).spine_v == first.spine_v => if (best == first.spine_v) "${w(best)} first and latest, lower between" else "${w(first.spine_v)} first and latest, best ${w(best)}"
+				# the best only when it was another value
+				Ok(first) if (List.last(thr) ?? first).spine_v == first.spine_v => if (best == first.spine_v) "${w(best)} now, as at the start" else "${w(first.spine_v)} now, as at the start, best ${w(best)}"
 				Ok(first) => "${w(first.spine_v)} to ${w((List.last(thr) ?? first).spine_v)}, best ${w(best)}"
 			},
 		}
@@ -1358,7 +1358,7 @@ Career :: [].{
 		# a threshold panel with too few months says what it has instead
 		note = if (g.ready) [] else [fix(Scene.data(strip_note(units, g.cur), 12.0, ink_muted), g.plot_l, g.th_top, Left, panel)]
 		# the labelled points (milestones), once the sweep settles
-		milestone_texts = if (p_done(g)) Chart.value_texts(measure, milestones(units, g), prio_milestone, chart) else []
+		milestone_texts = if (p_done(g)) Chart.value_texts(measure, milestones(units, g), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
 		# A threshold whose last months went unmeasured: the panel's title row
 		# says after the title since when and what would measure it again, and
 		# the carried value names the month it was measured in, over or under
@@ -1698,8 +1698,8 @@ expect {
 	many == { peak: "38 - Apr 2023", now: "33", threshold: "179 W to 235 W, best 271 W" }
 		and once.threshold == "77 W, measured once" and once.now == "15"
 		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2380)]))).threshold == "238 W, unchanged"
-		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2000), mo("2025-07", 150, 2380)]))).threshold == "238 W first and latest, lower between"
-		and (Career.story(Metric, ride([mo("2025-05", 120, 2470), mo("2025-06", 150, 2710), mo("2025-07", 150, 2470)]))).threshold == "247 W first and latest, best 271 W"
+		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2000), mo("2025-07", 150, 2380)]))).threshold == "238 W now, as at the start"
+		and (Career.story(Metric, ride([mo("2025-05", 120, 2470), mo("2025-06", 150, 2710), mo("2025-07", 150, 2470)]))).threshold == "247 W now, as at the start, best 271 W"
 		and none.threshold == "not measured"
 		and (Career.story(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 120, 0)] })).threshold == "none for this sport"
 }

@@ -3942,3 +3942,21 @@ expect List.all(
 		!(Career.p_done(g)) or List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
 	},
 )
+
+# A best at the first month, the line running on at its height, labels
+# above or below its dot and never along the line: on every size, the
+# label's box meets no segment of the threshold's steps, and the page
+# passes the gate
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	firstbest = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i < 3) { ..r, spine_v: 2470 } else if (i < 6) { ..r, spine_v: 2050 } else { ..r, spine_v: 2470 }) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		segs = Career.step_segs(g)
+		best = List.keep_if(Career.scene(m, Gate.measure), |p| Str.starts_with(p.item.text, "best "))
+		List.len(best) == 1 and List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(firstbest(e.model)))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: firstbest(e.model) })) == []
+}
