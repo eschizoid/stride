@@ -409,11 +409,12 @@ Db :: [].{
 	# a family's threshold SPEED (m/s) today, by the rules derive_sport_ftp! uses for
 	# power: the best 20-minute speed over the last 60 days × 0.95, once two sessions of
 	# the family carry one and the window holds threshold evidence, else 0, raised to a
-	# pace test in force. The projection prices a planned pace target with it. A cycling
-	# type has none (Sports.speed_scores), so its answer is 0 whatever its speeds.
+	# pace test in force. The projection prices a planned pace target with it. Only a
+	# family whose speed may stand for its effort has one (Sports.speed_scores): a
+	# ride, a walk or any other sport answers 0 whatever its speeds.
 	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, today, family|
-		if (Sports.is_cycling(Sports.family_head(family))) Ok(0.0) else derive_speed_threshold!(path, today, family)
+		if (Sports.speed_scores(Sports.family_head(family))) derive_speed_threshold!(path, today, family) else Ok(0.0)
 
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {

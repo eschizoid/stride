@@ -25,7 +25,9 @@
 #                 with each lift logged on one day
 #   phone-runner  runs paced by the phone's GPS: distance, no heart rate,
 #                 sampled unevenly in coarse steps, with stops, some runs
-#                 holding a threshold block and some five repeats
+#                 holding a threshold block and some five repeats; and
+#                 walks, hikes and ski days the phone records too, with
+#                 distance and no heart rate
 #   hr-only       rides, runs, swims and walks with heart rate alone
 #   strength-only lifting alone, rated, every lift progressing
 #   rower         rows on an erg with power, two years
@@ -66,11 +68,13 @@
 # the session was run and every derived threshold pace is the one the
 # shape was built with (pace_check).
 #
-# Every shape is held to scoring its rides on power, heart rate, a rating
-# or relative effort and never on speed (ride_check), after `stride
-# analyze` from this build; the nopower shape, analyzed by the older
-# release, is checked on a copy this build rescores, and must hold rides
-# that a speed rung would have scored.
+# Every shape is held to scoring every session but its runs, rows and
+# swims on power, heart rate, a rating or relative effort and never on
+# speed (speed_check), after `stride analyze` from this build; the nopower
+# shape, analyzed by the older release, is checked on a copy this build
+# rescores, and must hold rides that a speed rung would have scored, and
+# the phone-runner shape must hold walks, hikes and ski days with a
+# distance stream and no heart rate.
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -401,6 +405,16 @@ shape_phone_runner() {
   series 1000 Run 180 1 3 NULL 0 NULL "3.6 - i * 0.002" mixed
   echo "UPDATE sess SET reps = 5, rec = 120, hard_s = 180, secs = MAX(secs, 2700) WHERE kind = 'hard' AND (id / 4) % 4 = 3;"
   gps_streams "sport = 'Run'"
+  # the same phone on walks, hikes and a winter of ski days, with no strap.
+  # Strava's API reference lists Walk, Hike and AlpineSki among its sport
+  # types, and an activity recorded without a heart-rate monitor is listed
+  # without average_heartrate or max_heartrate; its streams hold distance,
+  # the moving flag and the grade, and no heartrate. A ski day's distance
+  # can count the lifts, so its speed is gravity's and the lift's.
+  series 3000 Walk 60 2 4 NULL 0 NULL 1.45 mixed
+  series 3200 Hike 20 5 14 NULL 0 NULL 1.2 mixed
+  series 3400 AlpineSki 12 40 7 NULL 0 NULL 5.0 mixed
+  streams "id BETWEEN 3000 AND 3499" "dist moving grade"
 }
 
 shape_hr_only() {
@@ -552,22 +566,27 @@ SELECT 'session ' || f.id || ': no stream stored' FROM streams_fx f WHERE f.id N
 EOF3
 }
 
-# What the engine must store for every ride, as SQL over the athlete's
-# database attached as `h`: no ride scored on pace, none carrying a
-# threshold speed, none without power split by its speed, and every ride
-# without power that has a heart rate scored from it. A ride is any sport
-# type ending in Ride, a velomobile or a handcycle. Prints one line per
-# ride that differs, nothing when all agree.
-ride_check() {
+# What the engine must store for every session of a sport that is not a
+# run, a row or a swim, as SQL over the athlete's database attached as
+# `h`: none scored on pace, none carrying a threshold speed, none without
+# power split by its speed, every endurance session without power that has
+# a heart rate scored from it, and every session with no power, heart
+# rate, rating or relative effort unscored. Prints one line per session
+# that differs, nothing when all agree.
+speed_check() {
   cat <<'EOF3'
 WITH r AS (
   SELECT a.id, a.sport_type AS sport, m.load_model AS model, COALESCE(m.threshold_pace_used, 0) AS thr,
          COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) AS split,
-         m.load_model IN ('power_stream', 'weighted_watts', 'avg_watts') AS powered, a.avg_hr IS NOT NULL AS has_hr
+         m.load_model IN ('power_stream', 'weighted_watts', 'avg_watts') AS powered, a.avg_hr IS NOT NULL AS has_hr,
+         a.sport_type IN ('WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining', 'Yoga', 'Pilates') AS strength,
+         EXISTS (SELECT 1 FROM h.ratings t WHERE t.activity_id = a.id) OR a.relative_effort IS NOT NULL AS judged
   FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id
-  WHERE a.sport_type LIKE '%Ride' OR a.sport_type IN ('Velomobile', 'Handcycle'))
-SELECT 'ride ' || id || ' (' || sport || '): scored ' || model || ', threshold speed ' || printf('%.3f', thr) || ', speed split ' || split || ' s'
-FROM r WHERE model = 'rtss' OR thr <> 0 OR (NOT powered AND split > 0) OR (NOT powered AND has_hr AND model NOT IN ('hr_zones', 'hr_avg'));
+  WHERE a.sport_type NOT IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim'))
+SELECT 'session ' || id || ' (' || sport || '): scored ' || model || ', threshold speed ' || printf('%.3f', thr) || ', speed split ' || split || ' s'
+FROM r WHERE model = 'rtss' OR thr <> 0 OR (NOT powered AND split > 0)
+   OR (NOT powered AND NOT strength AND has_hr AND model NOT IN ('hr_zones', 'hr_avg'))
+   OR (NOT powered AND NOT has_hr AND NOT judged AND model <> 'none');
 EOF3
 }
 
@@ -654,15 +673,19 @@ $unstored"
   scored="$db"
   if [ "$bin" != "$cli" ]; then
     sped="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type LIKE '%Ride' AND m.load_model = 'rtss'")"
-    [ "$sped" -gt 0 ] || fail "the older release scored no ride on speed, so its ride check would hold nothing"
+    [ "$sped" -gt 0 ] || fail "the older release scored no ride on speed, so its speed check would hold nothing"
     mkdir -p "$fx/rescore/.stride"
     sqlite3 "$db" ".backup '$fx/rescore/.stride/db.sqlite'"
     HOME="$fx/rescore" "$cli" analyze > "$fx/rescore.log" 2>&1 || fail "this build's analyze of the older release's database failed"
     scored="$fx/rescore/.stride/db.sqlite"
   fi
-  rides="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(ride_check)")" || fail "the ride check's SQL failed"
-  [ -z "$rides" ] || fail "a ride is scored on speed:
-$rides"
+  if [ "$s" = phone-runner ]; then
+    afoot="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN streams st ON st.activity_id = a.id WHERE a.sport_type IN ('Walk', 'Hike', 'AlpineSki') AND a.avg_hr IS NULL AND json_extract(st.raw_json, '\$.distance.data') IS NOT NULL ORDER BY a.sport_type)")"
+    [ "$afoot" = "AlpineSki Hike Walk" ] || fail "the shape holds no walk, hike and ski day with a distance stream and no heart rate (has: $afoot), so its speed check would hold nothing"
+  fi
+  offspeed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(speed_check)")" || fail "the speed check's SQL failed"
+  [ -z "$offspeed" ] || fail "a session that is not a run, a row or a swim is scored on speed:
+$offspeed"
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

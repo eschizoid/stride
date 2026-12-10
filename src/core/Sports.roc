@@ -6,10 +6,11 @@
 # it their own way, so gathering them here does NOT make them uniform:
 # only `families` is a table of rows, so adding a family or a synonym is editing one
 # row. (Adding a `sports` spelling also needs a schema_version bump — see the note on
-# `families` below. A `words` synonym does not: nothing stored reads it.) `class` and
-# `cycling_types` read list literals, and `pace_routed` and `pace_tss_exponent` are
-# name-substring predicates, so a pace-routed sport whose name lacks "run" or "swim"
-# means editing the predicate rather than adding a row.
+# `families` below. A `words` synonym does not: nothing stored reads it.) `class`
+# reads a list literal, `speed_scored_types` the run, rowing and swim families' rows,
+# and `pace_routed` and `pace_tss_exponent` are name-substring predicates, so a
+# pace-routed sport whose name lacks "run" or "swim" means editing the predicate
+# rather than adding a row.
 Sports :: [].{
 
 	# Human words and the Strava sport_type spellings they mean. The ride family
@@ -77,32 +78,39 @@ Sports :: [].{
 	cycling_types : List(Str)
 	cycling_types = List.concat(family("bike"), ["EBikeRide", "EMountainBikeRide", "Velomobile", "Handcycle"])
 
-	is_cycling : Str -> Bool
-	is_cycling = |sport| List.contains(cycling_types, sport)
+	# The sport types whose speed may stand for their effort: they score the
+	# pace rung of the load ladder, split their intensity by speed when heart
+	# rate cannot, and set the threshold speed both of those read. Running and
+	# swimming have published pace scores (rTSS, sTSS), and an erg's split is
+	# the stroke work the machine measures; Strava's Rowing type holds rows on
+	# the water as well as on an erg, and its indoor flag is what tells them
+	# apart. Every other type's speed depends on something besides the
+	# athlete's effort: wind, grade, drafting and surface on a ride and a motor
+	# on an e-bike, the ground on a walk or a hike, gravity and lifts on skis,
+	# wind on a sail, the game in a ball sport, and a watch left running in a
+	# strength session. Those score on power, then heart rate, then the
+	# athlete's rating, then relative effort, and a type outside this list,
+	# one Strava adds later included, does the same.
+	speed_scored_types : List(Str)
+	speed_scored_types = List.join([family("run"), family("row"), family("swim")])
 
-	# Whether a session's speed may stand for its effort: score the pace rung
-	# of the load ladder, split its intensity when heart rate cannot, and set
-	# the threshold speed both of those read. An endurance sport only, since a
-	# strength-like session's distance is a watch left running, and never a
-	# cycling type: a rider's speed depends on wind, grade, drafting and
-	# surface more than on effort, and on an e-bike on the motor, so a ride
-	# scores on power, then heart rate, then RPE, then relative effort.
 	speed_scores : Str -> Bool
-	speed_scores = |sport| class(sport) == Endurance and !(is_cycling(sport))
+	speed_scores = |sport| List.contains(speed_scored_types, sport)
 
-	# the SQL test for a sport type whose speed sets no threshold, the twin
-	# of `speed_scores`' cycling arm; names are our own literals, so the
-	# splice is safe
-	cycling_sql : Str -> Str
-	cycling_sql = |col| "${col} IN (${Str.join_with(List.map(cycling_types, |s| "'${s}'"), ", ")})"
+	# the SQL test for a sport type whose speed may set a threshold, the twin
+	# of `speed_scores`; names are our own literals, so the splice is safe
+	speed_scores_sql : Str -> Str
+	speed_scores_sql = |col| "${col} IN (${Str.join_with(List.map(speed_scored_types, |s| "'${s}'"), ", ")})"
 
-	# every cycling type, whatever the device or source, is kept off speed;
-	# runs, swims, rows and walks still score on it
-	expect List.all(cycling_types, |s| !(speed_scores(s)))
-	expect List.all(["Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "EBikeRide", "EMountainBikeRide", "Velomobile", "Handcycle"], is_cycling)
-	expect speed_scores("Run") and speed_scores("TrailRun") and speed_scores("VirtualRun") and speed_scores("Swim") and speed_scores("OpenWaterSwim") and speed_scores("Rowing") and speed_scores("Walk") and speed_scores("Hike")
-	expect !(speed_scores("Workout")) and !(speed_scores("WeightTraining")) and !(is_cycling("Run")) and !(is_cycling("Rowing"))
-	expect cycling_sql("a.sport_type") == "a.sport_type IN ('Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide', 'EBikeRide', 'EMountainBikeRide', 'Velomobile', 'Handcycle')"
+	expect speed_scored_types == ["Run", "VirtualRun", "TrailRun", "Rowing", "VirtualRow", "Swim", "OpenWaterSwim"]
+	expect List.all(["Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "EBikeRide", "EMountainBikeRide", "Velomobile", "Handcycle"], |s| List.contains(cycling_types, s))
+	# every cycling and strength-like type is kept off speed, and so are the
+	# foot, snow, water, ball and machine sports of Strava's list
+	expect List.all(cycling_types, |s| !(speed_scores(s))) and List.all(strength_like, |s| !(speed_scores(s)))
+	expect List.all(["Walk", "Hike", "AlpineSki", "BackcountrySki", "NordicSki", "Snowboard", "Snowshoe", "RollerSki", "IceSkate", "InlineSkate", "Skateboard", "Wheelchair", "Sail", "Windsurf", "Kitesurf", "Surfing", "Kayaking", "Canoeing", "StandUpPaddling", "Soccer", "Tennis", "Golf", "Pickleball", "Badminton", "Squash", "TableTennis", "Racquetball", "RockClimbing", "Elliptical", "StairStepper"], |s| !(speed_scores(s)))
+	# a sport type no table names takes the safe ladder
+	expect !(speed_scores("Hoverboarding")) and !(speed_scores("")) and !(speed_scores("run"))
+	expect speed_scores_sql("a.sport_type") == "a.sport_type IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim')"
 
 	# The family head a sport scores against: FTP derivation treats a family as
 	# ONE fitness pool: a gravel 20-min effort IS bike fitness, and a GravelRide

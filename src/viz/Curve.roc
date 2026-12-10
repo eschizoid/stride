@@ -485,7 +485,9 @@ Curve :: [].{
 	# stays in force for the engine's 90 days and stands in for the fit; a
 	# curve the engine answered with no threshold says how to get one: two
 	# 20-minute bests within 60 days set the derived one, and on foot a
-	# marked 5 km time trial sets it too.
+	# marked 5 km time trial sets it too. A pace curve of a sport whose speed
+	# never scores (Sports.speed_scores: a walk, a hike) has no threshold
+	# to get, and names what scores it instead.
 	TestNote : { text : Str, due : Bool }
 
 	top_line : Str, [Metric, Imperial], I64, Db.CurveInfo, List(I64) -> TestNote
@@ -496,8 +498,15 @@ Curve :: [].{
 		thr_v = F32.round_to_i64_try(if (pace) (info.thr * 1000.0) else info.thr) ?? 0
 		shown = v_text(curve, units, thr_v)
 		due = !(fit_usable_for(curve, info.fit)) and info.test.value <= 0.0
+		unscored_speed =
+			match Bus.curve_key(curve) {
+				Pace(sp) => if (Sports.speed_scores(sp)) "" else Sports.plain_name(sp)
+				Power(_) => ""
+			}
 		if !(info.thr_known) or !(info.fit.ok) {
 			{ text: "Your ${thr_name} could not be read from stride - press R to try again, or update stride", due: Bool.False }
+		} else if unscored_speed != "" {
+			{ text: "No threshold pace for ${unscored_speed} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		} else if thr_v <= 0 {
 			test_way = if (pace and verb == "run") ", or run 5 km as fast as you can and mark it as a test" else " to set one"
 			how_first = if (pace) "without stopping" else "hard"
@@ -1240,6 +1249,15 @@ expect {
 		and (Curve.top_line("pace:Run", Imperial, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:TrailRun", Metric, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:Rowing", Metric, 90, info, [])).text == "No threshold pace yet - row 20 minutes without stopping twice within 60 days to set one"
+}
+
+# a walk's or a hike's pace curve has no threshold to get, whatever the
+# engine answered, and asks for no test
+expect {
+	none = { value: 0.0, kind: "none", date: "none" }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False }
+	Curve.top_line("pace:Walk", Metric, 90, info, []) == { text: "No threshold pace for walking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
+		and (Curve.top_line("pace:Hike", Imperial, 90, { ..info, thr: 1.4 }, [])).text == "No threshold pace for hiking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"
 }
 
 # a pace curve's due line asks for the effort without stopping and reads
