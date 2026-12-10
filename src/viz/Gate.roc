@@ -1,4 +1,5 @@
 import rr.Text
+import core.Bus
 import core.Load
 import core.Series
 import core.Words
@@ -583,6 +584,8 @@ Gate :: [].{
 			units: Metric,
 			trace_splits: [],
 			trace_sets: { rows: [], pasted: Bool.False },
+			trace_hr: [],
+			layers: Bus.default_layers,
 			trace_sport: "",
 			ghost: [],
 			ghost_dur: 1.0,
@@ -608,7 +611,7 @@ Gate :: [].{
 			tick: 0,
 			last_active: 0,
 			view_anim: 0,
-			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0 },
+			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "" },
 			quitting: Bool.False,
 			quit_tick: 0,
 			focus_cleared: Bool.False,
@@ -1118,8 +1121,11 @@ Gate :: [].{
 	picker_of = |a| List.map_with_index(a.sports, |s, i| { id: 500 + U64.to_i64_wrap(i), day: "2026-11-${two(12 - U64.to_i64_wrap(i))}", name: "Evening ${s.sport} session on the lakefront", sport: s.sport, chan: chan_of(s.sport) })
 
 	# One trace per athlete, session and camera. `moved` 0 is the session at
-	# home with every sport offered; 1 zooms and pans it, filters the picker
-	# to its sport and lays the athlete's next session over it as a ghost.
+	# home with every sport offered and the default layers; 1 zooms and pans
+	# it, filters the picker to its sport, lays the athlete's next session
+	# over it as a ghost and turns heart rate on beside power or pace, so
+	# the toggles, the key and the heart-rate axis share the rows above and
+	# beside the plot with everything else.
 	trace_model : Ui.Model, Athlete, U64, U64 -> Ui.Model
 	trace_model = |base, a, sel, moved| {
 		ids = picker_of(a)
@@ -1133,6 +1139,8 @@ Gate :: [].{
 			trace_sel: sel,
 			trace_day: entry.day,
 			trace: samples_of(entry.sport),
+			trace_hr: if (entry.chan == Db.hr_chan) [] else List.map_with_index(List.repeat({}, 800), |_u, i| 110.0 + 50.0 * tri(i)),
+			layers: if (moved == 1) { blocks: Bool.True, hr: Bool.True } else Bus.default_layers,
 			trace_dur: 3600.0,
 			trace_unit: unit,
 			segs: if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
@@ -1913,7 +1921,7 @@ Gate :: [].{
 	view_marks = |m, face|
 		if (m.view == 0) Board.marks(m)
 		else if (m.view == 1) Curve.marks(m, face)
-		else if (m.view == 2) Trace.marks(m)
+		else if (m.view == 2) Trace.marks(m, face)
 		else if (m.view == 3) Table.marks(m)
 		else if (m.view == 4) Plan.marks(m)
 		else if (m.view == 5) Heat.marks(m)
@@ -2552,8 +2560,8 @@ expect {
 # the session trace's gate: every session of every athlete at home and
 # zoomed with a ghost, and the three blank plots, at every size, in the
 # brand faces and in the built-in face the window falls back to
-expect Gate.failures(|m| Gate.judge(Trace.owned(m, Gate.measure), Trace.marks(m)), Gate.trace_models) == []
-expect Gate.failures(|m| Gate.judge(Trace.owned(m, Gate.builtin_measure), Trace.marks(m)), Gate.trace_models) == []
+expect Gate.failures(|m| Gate.judge(Trace.owned(m, Gate.measure), Trace.marks(m, Gate.measure)), Gate.trace_models) == []
+expect Gate.failures(|m| Gate.judge(Trace.owned(m, Gate.builtin_measure), Trace.marks(m, Gate.builtin_measure)), Gate.trace_models) == []
 
 # the day tab's gates: the week with its card, ladder, scroll hints and
 # quest, the log with a day open and loading, and the year with and without
@@ -4362,3 +4370,116 @@ expect {
 	!(List.is_empty(pages)) and List.all(pages, |e| ok(firstbest(e.model)))
 		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: firstbest(e.model) })) == []
 }
+
+# ── the trace's layers ──────────────────────────────────────────────────
+# two rides with power, heart rate and blocks, the older one the newer's
+# ghost; a run with pace and heart rate; and a lifting session, whose
+# trace is heart rate
+layer_athlete : Gate.Athlete
+layer_athlete = { name: "layers", units: Metric, sports: [{ sport: "Ride", sessions: 10 }, { sport: "Ride", sessions: 10 }, { sport: "Run", sessions: 10 }, { sport: "WeightTraining", sessions: 10 }] }
+
+layer_model : U64, U64 -> Ui.Model
+layer_model = |sel, moved| Gate.trace_model(Gate.athlete_model(layer_athlete, Gate.default_size), layer_athlete, sel, moved)
+
+# Each toggle shows only while the session holds its layer's data: blocks
+# where the detector found any, heart rate where the stream carries it
+# beside power or pace. A heart-rate trace (a lifting session) offers no
+# heart-rate toggle and, its sets speaking for it, no blocks either.
+expect {
+	ride = layer_model(0, 0)
+	labels = |m| List.map((Trace.control(m, Gate.measure)).segs, |s| s.label)
+	Trace.offered(ride) == [Blocks, HeartRate] and labels(ride) == ["blocks", "heart rate"]
+		and Trace.offered(layer_model(2, 0)) == [Blocks, HeartRate]
+		and Trace.offered(layer_model(3, 0)) == [] and labels(layer_model(3, 0)) == []
+		and Trace.offered({ ..ride, trace_hr: [] }) == [Blocks] and labels({ ..ride, trace_hr: [] }) == ["blocks"]
+		and Trace.offered({ ..ride, trace_hr: List.repeat(0.0, 800) }) == [Blocks]
+		and Trace.offered({ ..ride, segs: [] }) == [HeartRate] and labels({ ..ride, segs: [] }) == ["heart rate"]
+		and Trace.offered({ ..ride, trace_unit: "bpm" }) == [Blocks]
+		and Trace.offered({ ..ride, trace: [] }) == []
+}
+
+# Before the athlete chooses, the blocks are on and heart rate off: the
+# ride shades its blocks, draws no heart rate, no key and no right axis,
+# and its control fills the blocks segment alone
+expect {
+	ride = { ..layer_model(0, 0), layers: (Gate.empty_model(Gate.default_size)).layers }
+	texts = List.map(Trace.scene(ride, Gate.measure), |p| p.item.text)
+	kinds = List.map(Trace.series(ride, Gate.measure), series_kind)
+	ride.layers == Bus.default_layers and Bus.default_layers == { blocks: Bool.True, hr: Bool.False }
+		and Trace.blocks_drawn(ride) and !(Trace.hr_drawn(ride))
+		and List.map((Trace.control(ride, Gate.measure)).segs, |s| s.on) == [Bool.True, Bool.False]
+		and List.contains(kinds, "blocks") and !(List.contains(kinds, "beside"))
+		and !(List.any(texts, |t| Str.contains(t, "bpm")))
+		and List.is_empty(Trace.keys(ride, Gate.measure))
+}
+
+# B and H turn a layer over only while its toggle shows; with blocks off
+# the heading still counts them and nothing is shaded
+expect {
+	ride = layer_model(0, 0)
+	lift = layer_model(3, 0)
+	off = { ..ride, layers: { blocks: Bool.False, hr: Bool.True } }
+	Trace.pressed(ride, { b: Bool.True, h: Bool.False }) == { blocks: Bool.False, hr: Bool.False }
+		and Trace.pressed(ride, { b: Bool.False, h: Bool.True }) == { blocks: Bool.True, hr: Bool.True }
+		and Trace.pressed(lift, { b: Bool.True, h: Bool.True }) == lift.layers
+		and Trace.pressed({ ..ride, trace_hr: [] }, { b: Bool.False, h: Bool.True }) == ride.layers
+		and Trace.heading(off) == Trace.heading(ride) and Str.ends_with(Trace.heading(off), "detected blocks")
+		and !(List.contains(List.map(Trace.series(off, Gate.measure), series_kind), "blocks"))
+}
+
+# Comparing with heart rate on, the plot carries three lines and no more:
+# this session's primary, the older session's primary as the ghost, and
+# this session's heart rate beside them; the ghost carries no heart rate.
+# The key names both of this session's lines with their units and sides.
+expect {
+	cmp = layer_model(0, 1)
+	ss = Trace.series(cmp, Gate.measure)
+	kinds = List.map(ss, series_kind)
+	lines = List.keep_if(["line", "ghost", "beside"], |k| List.contains(kinds, k))
+	beside = List.keep_oks(ss, beside_of)
+	alone = List.keep_oks(Trace.series({ ..cmp, ghost: [], ghost_day: "" }, Gate.measure), beside_of)
+	cmp.ghost_day != "" and Trace.hr_drawn(cmp)
+		and lines == ["line", "ghost", "beside"]
+		and !(List.is_empty(beside)) and beside == alone
+		and List.map(Trace.keys(cmp, Gate.measure), |k| k.text) == ["power (W, left)", "heart rate (bpm, right)"]
+		and List.any(Trace.scene(cmp, Gate.measure), |p| Str.starts_with(p.item.text, "compare (grey, power only): "))
+}
+
+# The heart-rate axis is at the plot's right while heart rate is drawn:
+# round ticks from the trace's own steps, the unit on the top one, each
+# label starting right of the plot, and none while heart rate is off
+expect {
+	cmp = { ..layer_model(0, 1), trace_hr: List.map_with_index(List.repeat({}, 800), |_u, i| 100.0 + U64.to_f32(i % 61)) }
+	g = Trace.geom(cmp, Gate.measure)
+	ts = Trace.hr_ticks(cmp, g)
+	placed = Trace.scene(cmp, Gate.measure)
+	right = List.keep_if(placed, |p| p.box.x >= g.left + g.pw)
+	List.map(ts, |t| t.label) == ["50", "100", "150 bpm"]
+		and List.all(["50", "100", "150 bpm"], |l| List.any(right, |p| p.item.text == l))
+		and !(List.any(Trace.scene({ ..cmp, layers: { blocks: Bool.True, hr: Bool.False } }, Gate.measure), |p| p.item.text == "150 bpm"))
+}
+
+# the footer's keys, B and H among them, end inside the panel at the
+# smallest window in the brand face and the face the window falls back to
+expect {
+	edge = (Gate.athlete_model(layer_athlete, Gate.default_size)).win.w - 16.0
+	List.all([Gate.measure, Gate.builtin_measure], |m| 36.0 + m(Trace.hint_text, 13.0, Prose) <= edge)
+		and Str.contains(Trace.hint_text, "B  blocks") and Str.contains(Trace.hint_text, "H  heart rate")
+}
+
+beside_of : Chart.Series -> Try(List(Labels.Pt), [Other])
+beside_of = |s|
+	match s {
+		Beside(b) => Ok(b.pts)
+		_ => Err(Other)
+	}
+
+series_kind : Chart.Series -> Str
+series_kind = |s|
+	match s {
+		Blocks(_) => "blocks"
+		Line(_) => "line"
+		Ghost(_) => "ghost"
+		Beside(_) => "beside"
+		_ => "other"
+	}

@@ -8,23 +8,25 @@ import Ramp
 import Scene
 import Strength
 import Theme
+import Trace
 import Ui
 import Zones
 
 Shapes :: [].{
 	# ── the shapes gate ─────────────────────────────────────────────────────
 	# The views that draw a history (the form board, the career view, the
-	# lifts tab and the weeks tab's two modes) laid out headless over one
-	# fake athlete per data shape, the same shapes tools/fake-athletes.sh
-	# builds as databases for the window itself: a new athlete, a cyclist
-	# with no power meter and one month of indoor power, a phone-only
-	# runner, heart rate alone, lifting alone, a rower, a flat history, a
-	# long break, one sport only and a long history of every sport. Beside
-	# the label gate (Gate.judge), every scene must hold four properties a
-	# degenerate shape breaks while every text still sits clear of the
-	# rest: no axis repeats a tick label, no value is written twice at one
-	# point, no number prints as NaN or infinity, and a view with nothing to
-	# draw says so in its own words with no measured-looking 0% or 100%.
+	# lifts tab and the weeks tab's two modes) and the session trace, laid
+	# out headless over one fake athlete per data shape, the same shapes
+	# tools/fake-athletes.sh builds as databases for the window itself: a
+	# new athlete, a cyclist with no power meter and one month of indoor
+	# power, a phone-only runner, heart rate alone, lifting alone, a rower,
+	# a flat history, a long break, one sport only and a long history of
+	# every sport. Beside the label gate (Gate.judge), every scene must
+	# hold four properties a degenerate shape breaks while every text still
+	# sits clear of the rest: no axis repeats a tick label, no value is
+	# written twice at one point, no number prints as NaN or infinity, and
+	# a view with nothing to draw says so in its own words with no
+	# measured-looking 0% or 100%.
 
 	Fixture : { name : Str, model : Ui.Model, empty : Str }
 
@@ -287,10 +289,30 @@ Shapes :: [].{
 			),
 		)
 
+	# ── the session trace ───────────────────────────────────────────────────
+	# every session of each shape zoomed, with a ghost and heart rate on
+	# beside power or pace (Gate.trace_model), so the toggles, the key and
+	# the heart-rate axis are judged over every shape. A heart-rate session
+	# offers no heart-rate layer and draws none. A lifting session is left
+	# to the label gate's trace models: its sets column is a list whose rows
+	# repeat, as the lifts tab's do, and it offers neither layer.
+	trace_fixtures : List(Fixture)
+	trace_fixtures =
+		List.join(
+			List.map(
+				shapes,
+				|s| {
+					a = athlete_of(s)
+					List.join(List.map(Gate.sizes, |sz| List.keep_oks(List.map_with_index(a.sports, |sp, sel| { sp, sel }), |x| if (Trace.strength_session(x.sp.sport)) Err(Lifting) else Ok({ name: "${s.name} trace ${x.sp.sport} at ${Gate.size_name(sz)}", model: Gate.trace_model(Gate.athlete_model(a, sz), a, x.sel, 1), empty: "" }))))
+				},
+			),
+		)
+
 	# ── the views and the checks ────────────────────────────────────────────
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
 		if (m.view == 0) Board.scene(m, face)
+		else if (m.view == 2) Trace.scene(m, face)
 		else if (m.view == 6) Zones.scene(m, face)
 		else if (m.view == 7) Ramp.scene(m, face)
 		else if (m.view == 8) Career.scene(m, face)
@@ -299,6 +321,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 0) Board.owned(m, face)
+		else if (m.view == 2) Trace.owned(m, face)
 		else if (m.view == 6) Zones.owned(m, face)
 		else if (m.view == 7) Ramp.owned(m, face)
 		else if (m.view == 8) Career.owned(m, face)
@@ -307,13 +330,14 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 0) Board.marks(m)
+		else if (m.view == 2) Trace.marks(m, face)
 		else if (m.view == 6) Zones.marks(m, face)
 		else if (m.view == 7) Ramp.marks(m, face)
 		else if (m.view == 8) Career.marks(m, face)
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7)])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), trace_fixtures])
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')

@@ -1,3 +1,4 @@
+import core.Bus
 import core.Series
 import rr.Capture
 import rr.Draw
@@ -115,6 +116,13 @@ Ui :: [].{
 		trace_splits : List(Series.Split),
 		# the selected strength session's stored sets, empty for any other
 		trace_sets : Db.StrengthLog,
+		# the selected session's heart rate beside its power or pace, drawn
+		# on the trace's own time base; empty when heart rate is the trace
+		# itself or the stream carries none
+		trace_hr : List(F32),
+		# the trace's layers as the athlete left them, kept in config across
+		# launches (core Bus.layers_key)
+		layers : Bus.Layers,
 		# the picker's sport filter; "" offers every sport. [ and ] step to
 		# the next session this filter admits, so the selection index still
 		# addresses the full menu and every cache lookup stays valid
@@ -141,7 +149,7 @@ Ui :: [].{
 		# the sessions whose samples are in memory, by picker index: the load
 		# caches the newest and a picker re-read empties it; a switch or ghost
 		# to a cached index answers without a fetch
-		trace_cache : List({ tr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), st : Db.StrengthLog }),
+		trace_cache : List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), st : Db.StrengthLog }),
 		curve_days : I64,
 		# the curve the power view draws, a Bus curve key: a family head for
 		# that family's power, or pace:<sport_type> for that sport's speed
@@ -170,7 +178,7 @@ Ui :: [].{
 		# the coach: the window keeps its full frame rate for a moment after it
 		last_active : U64,
 		view_anim : U64,
-		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64 },
+		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64, layers : Str },
 		# quitting is raised by the ESC frame, which spawns the focus-row clear;
 		# the frame that sees the clear land - or sees quit_tick fall half a
 		# second behind, so a stuck database can never trap the athlete in a

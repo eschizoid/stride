@@ -640,7 +640,8 @@ polls about once a second and every row reaches a status you can read back.
    fit, or `'pace:<sport_type>'` (`'pace:Run'`, `'pace:Swim'`) for that sport's pace
    curve and critical-speed fit; a curve the athlete has no data for is refused by name.
    The power view shows no duration under 5 minutes, so a `short` value is refused by
-   name.
+   name. `layers` sets the trace's layers exactly: `'blocks'`, `'heart_rate'`,
+   `'blocks,heart_rate'` or `'none'`; the window keeps them for its next launch.
 3. **Verify by id.** `stride viz --json` lists the last ten directives newest first in
    `history` and capture rows in `captures`, each
    `{id, created_at, status, error, applied_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}`
@@ -651,13 +652,14 @@ polls about once a second and every row reaches a status you can read back.
    row won; `stale` = nothing read it within the freshness window. A refused field is a
    fact about the data or the picker, not a reason to retry.
 4. **Observe with freshness.** `stride viz --json` serves `focus`
-   `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync, write_error_known, write_error, write_error_at}`
+   `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, layers, sync, write_error_known, write_error, write_error_at}`
    (`view_name` is the name `views` gives `view`, empty when it names none, and is
    what tells you which screen the athlete has open; `family` is the career view's family, `curve_family` the power view's,
    `curve_short` always -1, since the power view folds nothing, `map_id` the
    activity id of the session whose route card is up on the map, named while a map
    mode shows it, -1 otherwise, and `weather` what the plan view's weather column
-   says for today as the athlete sees it, named while the plan view shows it).
+   says for today as the athlete sees it, named while the plan view shows it, and
+   `layers` the trace layers the athlete has on, in the words a directive takes).
    `sync` is `{state, new, last_sync}`: the window's own update (U, or opening over an hour after the last sync), `state` one of `none`, `idle`, `running`, `synced` (`new` = new activities), `limited`, `daily_limited`, `not_authenticated`, `already_running`, `failed`, and `none` when no window reported one or the focus row is not `live` (a window killed mid-run leaves `running` behind, so the state is served only from a live row). While it is `running` with `live: true`, wait for it rather than running `stride sync` yourself; a sync started meanwhile answers `sync_running`.
    Read `live`, never the timestamp: a window closed by the OS leaves a row that is
    present but not live; `present: false` is a clean quit (ESC) or a window that never ran.

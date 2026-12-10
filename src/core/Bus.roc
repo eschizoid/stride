@@ -83,6 +83,10 @@ Bus :: [].{
 		# brought
 		"ALTER TABLE viz_focus ADD COLUMN sync_state TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN sync_new INTEGER",
+		# the trace's layers: asked for by a directive, reported in the
+		# focus row, in the words layers_text writes
+		"ALTER TABLE viz_directives ADD COLUMN layers TEXT",
+		"ALTER TABLE viz_focus ADD COLUMN layers TEXT",
 		# the window's last failed focus write, in a table of its own: the
 		# write that failed may be the focus row's, so the record of it
 		# cannot live in that row
@@ -97,15 +101,15 @@ Bus :: [].{
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers')) AS c"
 
 	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
-	# viz_focus_error) + ghost_day, ghost_id, capture, result, family and
-	# short on viz_directives (6) + ghost_day, ghost_id, detail_day, sport,
-	# family, curve_family, curve_short, map_id, weather, sync_state and
-	# sync_new on viz_focus (11)
+	# viz_focus_error) + ghost_day, ghost_id, capture, result, family,
+	# short and layers on viz_directives (7) + ghost_day, ghost_id,
+	# detail_day, sport, family, curve_family, curve_short, map_id,
+	# weather, sync_state, sync_new and layers on viz_focus (12)
 	sentinel_present : I64
-	sentinel_present = 21
+	sentinel_present = 23
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -120,7 +124,7 @@ Bus :: [].{
 
 	# the newest fresh unconsumed row; -1 and '' stand for NULL (field not set)
 	winner_sql : Str
-	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
+	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
 
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
@@ -207,7 +211,65 @@ Bus :: [].{
 	short_refusal = |v| if (v == -1) "" else "short ${v.to_str()} refused: the power view shows no duration under 5 minutes"
 
 	focus_upsert_sql : Str
-	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new"
+	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers"
+
+	# ── the trace's layers ───────────────────────────────────────────────
+	# The trace draws its primary signal always and two layers the athlete
+	# turns on and off: the detected blocks shaded behind it, and heart
+	# rate on its own axis beside power or pace. One spelling serves the
+	# directive that sets them, the focus row that reports them and the
+	# config row that keeps them across launches: the layers on, in the
+	# order layer_words names them and joined by commas, or "none".
+	Layers : { blocks : Bool, hr : Bool }
+
+	# what a trace shows before the athlete has chosen: the blocks, and no
+	# heart rate
+	default_layers : Layers
+	default_layers = { blocks: Bool.True, hr: Bool.False }
+
+	layer_words : List(Str)
+	layer_words = ["blocks", "heart_rate"]
+
+	no_layers : Str
+	no_layers = "none"
+
+	layers_text : Layers -> Str
+	layers_text = |l| {
+		on = List.keep_oks([(l.blocks, "blocks"), (l.hr, "heart_rate")], |p| if (p.0) Ok(p.1) else Err(Off))
+		if (List.is_empty(on)) no_layers else Str.join_with(on, ",")
+	}
+
+	# The layers a text names, set exactly: every layer it names is on and
+	# every other off. A word outside layer_words, a word named twice, an
+	# empty item or "none" beside a layer reads as nothing.
+	layers_of : Str -> Try(Layers, [Unread])
+	layers_of = |s|
+		if (s == no_layers) Ok({ blocks: Bool.False, hr: Bool.False })
+		else {
+			words = Str.split_on(s, ",")
+			known = List.all(words, |w| List.contains(layer_words, w))
+			once = List.all(layer_words, |w| List.count_if(words, |x| x == w) <= 1)
+			if (known and once and !(List.is_empty(words))) Ok({ blocks: List.contains(words, "blocks"), hr: List.contains(words, "heart_rate") }) else Err(Unread)
+		}
+
+	# the refusal a directive's layers earn: '' asks for no change, a text
+	# layers_of reads passes, anything else is named with the vocabulary
+	layers_refusal : Str -> Str
+	layers_refusal = |s|
+		if (s == "") ""
+		else match layers_of(s) {
+			Ok(_) => ""
+			Err(_) => "layers ${s} not a comma list of blocks/heart_rate, or none"
+		}
+
+	# The config key the window keeps the layers in, so a choice outlasts
+	# the session and the launch. Absent or unreadable reads as
+	# default_layers.
+	layers_key : Str
+	layers_key = "trace_layers"
+
+	layers_stored : Str -> Layers
+	layers_stored = |s| (layers_of(s)) ?? default_layers
 
 	# what the focus row's sync_state says, the window's own run of `stride
 	# sync`: idle (none run since the window opened), running, synced (the
@@ -258,7 +320,7 @@ expect {
 
 # the sentinel reads the catalog's column structure for both tables, not
 # the text of a CREATE statement, and its target is the four objects plus
-# the columns it names on each table: six on viz_directives, eleven on
+# the columns it names on each table: seven on viz_directives, twelve on
 # viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
 expect {
@@ -273,9 +335,9 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 4 + 6 + 11
-		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'"], |c| Str.contains(directives_part, c))
-		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'"], |c| Str.contains(focus_part, c))
+		and Bus.sentinel_present == 4 + 7 + 12
+		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'"], |c| Str.contains(directives_part, c))
+		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'"], |c| Str.contains(focus_part, c))
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
 }
 
@@ -291,7 +353,7 @@ expect Bus.mark_status("trace_day 2026-01-01 not in the picker") == "applied_par
 
 # the mark carries the capture's file beside the refusal, and the winner
 # reads what was asked for
-expect Str.contains(Bus.mark_sql, "result = NULLIF(:r, '')") and Str.contains(Bus.winner_sql, "AS cp FROM")
+expect Str.contains(Bus.mark_sql, "result = NULLIF(:r, '')") and Str.contains(Bus.winner_sql, "AS cp, ")
 
 # the capture vocabulary: nothing asked, the three kinds, and a misspelling
 expect Bus.capture_refusal("") == "" and Bus.capture_refusal("png") == "" and Bus.capture_refusal("webm_start") == "" and Bus.capture_refusal("webm_stop") == ""
@@ -314,3 +376,14 @@ expect Str.contains(Bus.winner_sql, "AS sh, ") and Str.contains(Bus.focus_upsert
 # the record replaces itself, one row, and a reader judges it current only
 # at or after the focus row's stamp, or with no row at all
 expect Str.contains(Bus.focus_error_record_sql, "ON CONFLICT(id) DO UPDATE SET failed_at = excluded.failed_at, error = excluded.error") and Str.contains(Bus.focus_error_read_sql, "f.updated_at IS NULL OR e.failed_at >= f.updated_at THEN 1 ELSE 0")
+
+# the layers' one spelling: each layer on in layer_words' order, or none;
+# a text names the layers on exactly, and a misspelling, a repeat or an
+# empty item reads as nothing and is refused by name
+expect Bus.layers_text({ blocks: Bool.True, hr: Bool.True }) == "blocks,heart_rate" and Bus.layers_text(Bus.default_layers) == "blocks" and Bus.layers_text({ blocks: Bool.False, hr: Bool.True }) == "heart_rate" and Bus.layers_text({ blocks: Bool.False, hr: Bool.False }) == "none"
+expect List.all([{ blocks: Bool.True, hr: Bool.True }, { blocks: Bool.True, hr: Bool.False }, { blocks: Bool.False, hr: Bool.True }, { blocks: Bool.False, hr: Bool.False }], |l| Bus.layers_of(Bus.layers_text(l)) == Ok(l))
+expect Bus.layers_of("heart_rate,blocks") == Ok({ blocks: Bool.True, hr: Bool.True }) and Bus.layers_of("hr") == Err(Unread) and Bus.layers_of("blocks,blocks") == Err(Unread) and Bus.layers_of("blocks,") == Err(Unread) and Bus.layers_of("none,blocks") == Err(Unread) and Bus.layers_of("") == Err(Unread)
+expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus.layers_refusal("blocks,heart_rate") == "" and Bus.layers_refusal("hr") == "layers hr not a comma list of blocks/heart_rate, or none"
+# a stored value nothing reads leaves the defaults: blocks on, heart rate off
+expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True } and Bus.layers_stored("HR") == Bus.default_layers
+expect Str.contains(Bus.winner_sql, "AS ly FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers")

@@ -660,6 +660,8 @@ config_unset! = |key| {
 				"${p.key} removed — the forecast is shown by its coordinates"
 			} else if p.key == "strength_log_weight" {
 				"${p.key} removed — Strava-log weights read as per hand again from the next analyze"
+			} else if p.key == "trace_layers" {
+				"${p.key} removed — the window's trace shows the blocks and no heart rate from its next launch"
 			} else if Config.is_bookkeeping(p.key) {
 				"${p.key} removed — stride recomputes or re-fetches this one as needed"
 			} else if Config.known_key(p.key) {
@@ -716,10 +718,11 @@ config_store! = |key, val|
 	# `Db.config_set!` directly and never pass through here.
 	else if (!(Config.known_key(key)))
 		Output.err_out!("unknown_key", unknown_key_message(key))
-	# The enum half of the rule numeric_refusal enforces for numbers: `units` and
-	# `strength_log_weight` take closed value sets. Refused here so a typo cannot be
-	# stored, because every read resolves an unrecognised value to its default (metric,
-	# per_hand), so a typo would echo back and then do nothing.
+	# The enum half of the rule numeric_refusal enforces for numbers: `units`,
+	# `strength_log_weight` and `trace_layers` take closed value sets. Refused here so a
+	# typo cannot be stored, because every read resolves an unrecognised value to its
+	# default (metric, per_hand, the blocks alone), so a typo would echo back and then
+	# do nothing.
 	else if (key == "units" and !(Config.is_unit_value(val)))
 		Output.err_out!(
 			"bad_value",
@@ -729,6 +732,11 @@ config_store! = |key, val|
 		Output.err_out!(
 			"bad_value",
 			"strength_log_weight takes per_hand or total — got '${val}'",
+		)
+	else if (key == "trace_layers" and !(Config.is_layers_value(val)))
+		Output.err_out!(
+			"bad_value",
+			"trace_layers takes blocks, heart_rate, both joined by a comma, or none — got '${val}'",
 		)
 	else if (numeric_refusal(key, val) != "")
 	# a stored value that parses nowhere is the same trap as one that is read

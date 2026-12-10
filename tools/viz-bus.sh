@@ -31,6 +31,9 @@
 #   own; one opened more than an hour after the last sync runs exactly one,
 #   as `stride sync --json`, reports it running and then synced in its focus
 #   row, and a run that brought new activities reloads every view.
+# - the trace's layers start as the blocks alone, a directive sets them,
+#   the focus row names them, config keeps them, and a relaunched window
+#   reads them back; a value outside their vocabulary is refused by name.
 # - a focus write the database refuses is recorded in viz_focus_error and
 #   served by `stride viz` beside the row it left behind; under a write lock
 #   another connection holds past the window's busy wait the window keeps
@@ -187,6 +190,23 @@ expect "focus on the plan view" "4"
 await "the plan's weather in focus" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
 expect "today's weather as the plan view draws it" "rain, 12° / 4° C, 60% rain, 25 km/h"
 
+# the trace's layers: the blocks alone before the athlete chooses, a
+# directive sets them exactly, the focus row names them and config keeps
+# them for the next launch, and a value outside the vocabulary is refused
+# by name
+await "the default layers in focus" "SELECT layers FROM viz_focus WHERE layers = 'blocks'"
+expect "the layers before any choice" "blocks"
+id="$(direct "view, layers" "2, 'heart_rate'")"
+closed "$id"
+expect "a directive setting the layers" "applied||"
+await "the layers in focus" "SELECT view || '|' || layers FROM viz_focus WHERE layers = 'heart_rate'"
+expect "the layers the directive set" "2|heart_rate"
+await "the layers kept for the next launch" "SELECT value FROM config WHERE key = 'trace_layers'"
+expect "the layers config keeps" "heart_rate"
+id="$(direct "layers" "'hr'")"
+closed "$id"
+expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate, or none|"
+
 # the window on a database an older engine left (schema 54: no
 # units_evidence view) with a `stride` that cannot run, so nothing migrates
 # it: the forecast still reads, in the units config names
@@ -205,6 +225,8 @@ launch
 await "the plan's weather on an unmigrated database" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
 expect "today's weather on schema 54, in the configured units" "rain, 54° / 39° F, 60% rain, 16 mph"
 [ "$(q "PRAGMA user_version")" = 54 ] || fail "the database migrated, so this run proved nothing about an unmigrated one"
+await "the layers kept across the launch" "SELECT layers FROM viz_focus WHERE layers IS NOT NULL"
+expect "the layers after a relaunch" "heart_rate"
 
 # a database whose forecast view does not answer: the column says so
 stop_window
@@ -281,4 +303,4 @@ await "the focus row to catch up after the lock" "SELECT view FROM viz_focus WHE
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view, .write_error_known, .write_error] | @tsv')"
 [ "$seen" = "$(printf 'true\t3\tfalse\t')" ] || fail "stride viz's focus after the lock: got '$seen'"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, and outlasted a held write lock"
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, and outlasted a held write lock"
