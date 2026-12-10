@@ -23,6 +23,7 @@ import Plan
 import Ramp
 import Scene
 import Scroll
+import Segmented
 import Strength
 import Sync
 import Table
@@ -55,6 +56,7 @@ import "Plan.roc" as plan_src : Str
 import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
+import "Segmented.roc" as segmented_src : Str
 import "Shapes.roc" as shapes_src : Str
 import "Strength.roc" as strength_src : Str
 import "Sync.roc" as sync_src : Str
@@ -766,6 +768,7 @@ Gate :: [].{
 		{ name: "Ramp", src: ramp_src },
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
+		{ name: "Segmented", src: segmented_src },
 		{ name: "Shapes", src: shapes_src },
 		{ name: "Strength", src: strength_src },
 		{ name: "Sync", src: sync_src },
@@ -1175,8 +1178,30 @@ Gate :: [].{
 				},
 			),
 		)
-		List.concat(sessions, blank)
+		# every session of the athlete with every sport, each named longer
+		# than the panel is wide, laid over another so named: the heading,
+		# the name, the picker line and the comparison share the rows above
+		# the plot
+		long = List.join(
+			List.map(
+				sizes,
+				|sz| {
+					a = (List.last(athletes)) ?? { name: "", units: Metric, sports: [] }
+					List.map_with_index(
+						a.sports,
+						|s, sel| {
+							m = trace_model(athlete_model(a, sz), a, sel, 1)
+							{ name: "trace ${s.sport} with long session names at ${size_name(sz)}", model: { ..m, trace_ids: List.map(m.trace_ids, |e| { ..e, name: long_session_name }) } }
+						},
+					)
+				},
+			),
+		)
+		List.join([sessions, blank, long])
 	}
+
+	long_session_name : Str
+	long_session_name = "120 min Two for One Power Zone Endurance with Christian and Matt on the Lakefront, then the Long Way Home Along the River Path Past the Harbour and Back Up the Hill to the Car Park"
 
 	# ── the day tab's fixtures ──────────────────────────────────────────────
 	# the athlete's sport for a session slot, cycling through its families
@@ -1998,7 +2023,7 @@ expect {
 		and shows("Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out") and shows("Test due: too few hard 5 to 20-minute efforts in the last 90 days")
 		and List.any(all, |t| Str.contains(t, "set by your test on 10-27"))
 		and List.any(all, |t| Str.ends_with(t, "- no test due"))
-		and shows("the 90 days before: no runs")
+		and shows("the 90 days before: no runs with a recorded pace")
 		and shows("no 20 minutes without stopping yet")
 		and shows("no 60-minute ride yet")
 		and List.contains(all, "level")
@@ -3108,7 +3133,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 35
+expect List.len(Gate.sources) == 36
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -3124,6 +3149,18 @@ expect {
 expect {
 	marked = List.map(Gate.marked, |f| f.name)
 	List.all(["Board", "Career", "Chrome", "Curve", "Days", "Heat", "Map", "Plan", "Ramp", "Scroll", "Strength", "Table", "Trace", "Weeks", "Zones"], |n| List.contains(marked, n)) and !(List.contains(marked, "main"))
+}
+
+# The choice-row guard: every module that draws through Marks draws its
+# choice rows through Segmented, which is pinned among them, so none names
+# a segment's width or the fill a chosen or hovered option wears; the
+# views with a choice row are pinned among the importers of Segmented.
+expect {
+	marked = List.map(Gate.marked, |f| f.name)
+	segmented = List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "\nimport Segmented\n")), |f| f.name)
+	List.contains(marked, "Segmented")
+		and List.join(List.map(Gate.marked, |f| Segmented.findings(f.name, f.src))) == []
+		and List.all(["Board", "Career", "Curve", "Days", "Map", "Weeks"], |n| List.contains(segmented, n))
 }
 
 # the map's gate, over every map fixture
