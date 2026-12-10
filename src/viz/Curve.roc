@@ -656,7 +656,7 @@ Curve :: [].{
 	}
 
 	hint_text : Str
-	hint_text = "1/2/3 or chips window   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "1/2/3 or click a window   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	loading_note : Str
 	loading_note = "loading..."
