@@ -307,6 +307,33 @@ verified on a real machine. A window-side behavior change still needs a
 live `just viz` run before it is called working: the start proof reads an
 empty database.
 
+**Every view runs against fake athletes, one per data shape.**
+`tools/fake-athletes.sh` builds each as a sandboxed home through the path
+an athlete's data takes: the e2e mock (`E2E_MODE=mock` with
+`E2E_FIXTURE_DIR`) serves the shape as Strava's activity list and streams
+on a loopback port, and `stride auth`, `sync`, `strength import`, `rate` and
+`analyze` store and score it; the mock's token is deleted afterwards. The
+nopower shape is built by the stride 0.29.0 release, so the window opens
+it on an older schema and must migrate before it reads. The shapes: a new
+athlete, a cyclist with no power meter and one month of indoor power, a
+phone-only runner, heart rate alone, lifting alone, a rower, a flat
+history, a six-month break, one sport only and a long history of every
+sport. Every shape but the flat one trains as most athletes do (sessions
+of 30 to 120 minutes, most of them easy, a hard one or two a week with 5
+to 20 minutes at threshold, some moderate); the flat one makes every
+session hard on purpose. `tools/viz-shapes.sh` starts the real window on
+each and captures views through the bus, every career page by pressing F;
+a directive that does not close `applied` with a fresh PNG fails it. `just
+viz-shapes` runs both on macOS into `captures/shapes/`; CI's linux viz job
+runs them under Xvfb for the form board, both weeks modes, every career
+page and the lifts tab, and uploads the PNGs as the `viz-shapes` artifact.
+The pure half is `src/viz/Shapes.roc`, run by `just viz-test`: the same
+shapes as models, held to the label gate and to four more properties (no
+axis repeats a tick label, no value is written twice over one point, no
+number prints as NaN or infinity, and a view with nothing to draw says so
+with no measured-looking 0% or 100%). A new view or mode joins both: its
+fixtures in `Shapes.roc` and its id in the CI step's view list.
+
 ## Idiomatic Roc (and the traps that actually bit us)
 
 Language- and toolchain-level, as opposed to the stride-specific conventions above.

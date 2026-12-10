@@ -585,6 +585,32 @@ viz-bus: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$out/stride-viz" --opt=dev
     sh tools/viz-bus.sh ./stride "$out/stride-viz"
 
+# Every view of the real window over one fake athlete per data shape
+# (tools/fake-athletes.sh builds them through `stride sync` against the e2e
+# mock, tools/viz-shapes.sh captures them through the bus), PNGs under
+# captures/shapes/<shape>/. The nopower shape is built by the stride 0.29.0
+# release, which `gh` downloads for this Mac. The window runs from a bundle
+# built into a temporary folder, never ~/Applications, and F reaches it
+# through System Events, which needs the terminal to hold the Accessibility
+# permission. CI's linux viz job runs the same two tools on its package
+# under a virtual display. Pass shapes to narrow the run.
+# capture every view against every fake athlete (macOS)
+viz-shapes *shapes: _roc-viz-pin build
+    #!/usr/bin/env sh
+    set -eu
+    [ "$(uname)" = Darwin ] || { echo "viz-shapes: this recipe builds a macOS bundle; on linux run tools/viz-shapes.sh on a package (see build.yml's viz-link-linux)" >&2; exit 2; }
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    # --no-cache for the reason the e2e-sync recipe gives
+    {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache >/dev/null
+    arch="$(uname -m)"; [ "$arch" = x86_64 ] || arch=arm64
+    gh release download v0.29.0 -R eschizoid/stride -p "stride-cli-macos-$arch" -O "$work/stride-0.29.0"
+    chmod +x "$work/stride-0.29.0"
+    VIZ_APP_DIR="$work/app" STRIDE_CLI="$PWD/stride" ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh >/dev/null
+    sh tools/fake-athletes.sh ./stride ./e2e "$work/homes" --old "$work/stride-0.29.0" {{shapes}}
+    rm -rf captures/shapes
+    bash tools/viz-shapes.sh "$work/app/Stride.app/Contents/MacOS/launcher" "$work/homes" captures/shapes "" {{shapes}}
+
 # ADR 0016: every engine import points down the layer table; viz stays behind the DB
 layer-check:
     bash tools/layer-check.sh
