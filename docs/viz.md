@@ -128,7 +128,7 @@ left of the header: `week` (the plan view below, the default), `log` (the
 data table, its rows filling the height down to the hint row by their own
 heights, its fitness, fatigue, form and load right-aligned so the digits
 line up, walked a day at a time by the left and right arrows, the up and
-down arrows or a wheel notch) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
+down arrows or a wheel notch; a day under one point of load reads `unscored` when it held a session and `rest` when it held none, as `stride load` prints it) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
 log, 5 for year - so a directive for any of them lands on this tab in that
 mode, and a capture is named for its mode (`plan.png`, `data-table.png`,
 `heat.png`). Clicking the pill from another view opens `week`; clicking it
@@ -395,10 +395,13 @@ months it was trained. Under them three chips say the sport's peak fitness
 and its month, its fitness now, and its threshold's story: from the first
 to the latest with the best between, measured once, not measured, or none
 for a sport that has no threshold. The strip along the bottom splits
-every session by sport, widest first.
+every session by sport, widest first, each sport in its own colour:
+cycling orange, running pink, rowing green, swimming periwinkle, walking
+and hiking sage, strength olive, yoga and pilates orchid, and any other
+sport the neutral grey.
 
-Three panels share one month axis, every other year shaded and the years
-named under the last. The first is the sport's fitness at the close of
+Three panels share one month axis, a hairline of the grid's ink where
+one year meets the next and the years named under the last. The first is the sport's fitness at the close of
 each month: the same 42-day load average as the form board's fitness,
 computed from that sport's sessions alone, whatever scored them (power,
 pace, heart rate or an effort rating), so every sport with a session has
@@ -407,7 +410,8 @@ the latest month named; a sport whose sessions carry no scored load
 (lifts unrated, runs with no heart rate) says so in the panel and in no
 chip, never a peak and a now of 0. A month still running reads today's value. The
 second is the sport's threshold on its own axis in the threshold's unit,
-watts or pace: a step line, since a threshold holds until a hard effort
+watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50 W
+by its range: a step line, since a threshold holds until a hard effort
 moves it, with a dot at each new best and at each month it resumes in
 after months with none, the highest named on a gold dot; a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
@@ -418,7 +422,7 @@ title row says what would measure it again (`no hard 20-minute row since
 Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
 `not measured yet`, with what would measure one; a sport with no threshold
-at all, strength or yoga, says so, and strength's monthly tonnage is the
+at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
 its scale topped by the busiest month in whole hours, the month in progress fainter.
 Each panel names its quantity and the sport, as `fitness - cycling`. `F`
@@ -522,9 +526,9 @@ make room for it and take the room back. The text the view writes over the
 picture sits on a backing chip no name enters, sized to the text it backs:
 the note in the map's top-left corner in every mode, or in playback with
 no note the clock there, sized for the clock at the longest it reads; and
-in heat and playback a key in the bottom-left corner: heat's from "less"
-through the heat ramp's colours to "more", playback's from "slower" through
-the speed ramp's five steps to "faster".
+in heat and playback, while a route is drawn, a key in the bottom-left
+corner: heat's from "less" through the heat ramp's colours to "more",
+playback's from "slower" through the speed ramp's five steps to "faster".
 
 The map opens fitted to the routes. When they span more than the widest zoom
 shows, as a single trip abroad
@@ -581,7 +585,7 @@ names a read that failed. One map load runs at a time: R pressed while one
 runs reads the map once more after it lands, and keeps the tiles already
 drawn. A capture of the map view waits for the map and for its tiles: each on
 screen drawn, failed, or waiting on a TileJSON that cannot be read. A database
-with no routes table reads as having no routes yet. The window's SQLite
+with no routes table reads as having no routes yet. A map with no route says why, from the engine's `route_state` view (the activities a route can be asked for, and whether each has been): nothing synced yet, routes the next `stride sync` fetches, answers that would not read (which `stride sync --all` asks for again), or synced sessions that carry no GPS, as indoor sessions never do. The window's SQLite
 binding refuses a query whose result passes a byte budget rather than
 returning part of it, so routes are read in pages.
 

@@ -1409,6 +1409,7 @@ Gate :: [].{
 			fit: Geo.box_of(route),
 			focus: Geo.focus([{ start: { x: 0.0, y: 0.0 }, box: Geo.box_of(route) }]),
 			err: "",
+			gap: Owed,
 		}
 	}
 
@@ -1425,6 +1426,7 @@ Gate :: [].{
 			fit: List.fold(lines, Geo.no_box, |b, l| Geo.union(b, l.box)),
 			focus: Geo.focus(List.keep_oks(lines, |l| (List.first(l.pts)).map_ok(|p| { start: p, box: l.box }))),
 			err: "",
+			gap: Owed,
 		}
 	}
 
@@ -1515,6 +1517,10 @@ Gate :: [].{
 								{ name: "${a.name} map heat at ${size_name(sz)}", model: { ..base, view: 11 } },
 								{ name: "${a.name} map playback at ${size_name(sz)}", model: { ..base, view: 12, map_play: { secs: 125.0, paused: Bool.False } } },
 								{ name: "${a.name} map playback with no routes at ${size_name(sz)}", model: { ..base, view: 12, map: Db.no_map } },
+								{ name: "${a.name} map heat with no routes at ${size_name(sz)}", model: { ..base, view: 11, map: Db.no_map } },
+								{ name: "${a.name} map with nothing synced at ${size_name(sz)}", model: { ..base, map: { ..Db.no_map, gap: NothingSynced } } },
+								{ name: "${a.name} map with routes that would not read at ${size_name(sz)}", model: { ..base, map: { ..Db.no_map, gap: Unread } } },
+								{ name: "${a.name} map heat with sessions that carry no GPS at ${size_name(sz)}", model: { ..base, view: 11, map: { ..Db.no_map, gap: NoGps } } },
 								{ name: "${a.name} map loading at ${size_name(sz)}", model: { ..base, map: Db.no_map, map_load: Loading } },
 								{ name: "${a.name} map with a failed read at ${size_name(sz)}", model: { ..base, map: { ..Db.no_map, err: Str.repeat("could not read the routes: ", 8) } } },
 							]
@@ -2072,6 +2078,27 @@ expect {
 	List.any(years, |y| y.year == "2024" and y.named) and List.all(years, |y| y.named == (y.x1 - y.x0 >= Career.year_gap))
 }
 
+# a year is structure, never a highlight: each year meets the next at a
+# hairline of the grid's ink up the fitness and hours panels, at the left
+# edge of the later year's span, and no page lays the ink over a year as a
+# band, however short its history; the fixtures hold histories of more
+# than one year
+expect {
+	band = |s|
+		match s {
+			Tris(t) => t.color.r == 255 and t.color.g == 255 and t.color.b == 255 and t.color.a == Theme.a_area
+		}
+	ruled = |e| {
+		g = Career.geom(e.model)
+		shapes = Career.chart_shapes(e.model, g)
+		xs = Career.year_rules(g)
+		xs == List.map(List.drop_first(Career.year_spans(g), 1), |y| y.x0)
+			and List.all(xs, |x| List.all(List.concat(Marks.grid_v(x, g.line_top, g.line_bot), Marks.grid_v(x, g.bars_top, g.bars_bot)), |r| List.contains(shapes, r)))
+			and !(List.any(shapes, band))
+	}
+	List.all(Gate.career_models, ruled) and List.any(Gate.career_models, |e| !(List.is_empty(Career.year_rules(Career.geom(e.model)))))
+}
+
 # every page whose threshold panel draws a line labels the panel's axis
 # with at least two distinct marks, every one written on the page, and no
 # mark there reads the same as one on the fitness axis
@@ -2384,6 +2411,21 @@ expect {
 		and Board.hovered(at_right, g) == Ok(36)
 		and List.contains(texts, "'2026-11-19 projected'")
 		and List.contains(texts, "'Planned load'")
+}
+
+# a measured day's card reads a zero load as unscored when the day held a
+# session, and as rest when it held none
+expect {
+	a = Gate.first_athlete
+	m = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 2)
+	g = Board.geom(m)
+	day = (List.get(g.days, 5)) ?? ""
+	hp = { ctl: 1.3, atl: 7.3, tsb: -6.0, tss: 0.0 }
+	texts_of = |notes| List.map(Scene.owned(Labels.place((Board.tip_card({ ..m, day_notes: notes }, g, 5, hp, Gate.measure)).lines, { boxes: [], segs: [] })), |o| o.key)
+	held = texts_of([{ day, note: "Run session 1" }])
+	rested = texts_of([])
+	day != "" and List.contains(held, "'unscored'") and !(List.contains(held, "'rest'"))
+		and List.contains(rested, "'rest'") and !(List.contains(rested, "'unscored'"))
 }
 
 # the arrow cursor walks on past the latest measured day into each
@@ -2846,9 +2888,9 @@ expect List.all(
 # The map's overlays sit on chips no place name enters: in both faces, the
 # corner's chip and the key's chip lie inside the map and share no area
 # with any place name the view draws, the clock and the key's words lie
-# on their chips, and heat and playback always draw their keys, "less" to
-# "more" and "slower" to "faster", beside the corner's chip when the
-# corner holds one.
+# on their chips, and heat and playback draw their keys over routes,
+# "less" to "more" and "slower" to "faster", beside the corner's chip when
+# the corner holds one, and none over a map with no route.
 expect {
 	ok = |measure|
 		List.all(
@@ -2868,7 +2910,7 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				pair = if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
+				pair = if (List.is_empty(m.map.routes)) [] else if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
 				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == U64.min(List.len(pair), 1) + corner
 				inside and clear and held and keyed
 			},
@@ -3056,6 +3098,25 @@ expect {
 expect {
 	k = (DisplayScale.layout(DisplayScale.adjust(DisplayScale.default_percent + 1000, Larger), { w: 99999.0, h: 99999.0 })).scale
 	(Map.strays(1.0, 2, 4.0) - 4.9348).abs() < 0.001 and k >= 2.0 and List.all([Theme.head_halo_r, Theme.head_r, Theme.head_done_r], |r| Map.strays(r, Marks.disc_sides(r), k) < 0.5)
+}
+
+# the map's keys key routes, so a map with none draws neither heat's nor
+# playback's; the empty map's note names why it is empty, a sentence of
+# its own for each gap, and the one an indoor athlete's synced sessions
+# leave never says a sync will fetch a route
+expect {
+	base = { ..Gate.athlete_model(Gate.first_athlete, Gate.default_size), view: 11, map: Gate.map_fixture }
+	keys = |m| List.map(Map.owned(m, Gate.measure), |o| o.key)
+	empty_with = |gap| keys({ ..base, view: 10, map: { ..Db.no_map, gap } })
+	gaps = [NothingSynced, Owed, Unread, NoGps]
+	texts = List.map(gaps, Map.no_routes_text)
+	key_words = ["'less'", "'more'", "'slower'", "'faster'"]
+	keyless = |m| List.all(key_words, |w| !(List.contains(keys(m), w)))
+	List.contains(keys(base), "'less'") and List.contains(keys(base), "'more'")
+		and keyless({ ..base, map: Db.no_map }) and keyless({ ..base, view: 12, map: Db.no_map })
+		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
+		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)
+		and !(Str.contains(Map.no_routes_text(NoGps), "fetches"))
 }
 
 # the weeks tab's gates: zones and load for every athlete at every size,
