@@ -956,8 +956,8 @@ Curve :: [].{
 				}
 				Pace(_) => {
 					dist = g.pace_m * 1000.0
-					paces = { scale: { lo: Chart.pace_of(dist, g.hi), hi: Chart.pace_of(dist, g.lo) }, step: g.step }
-					List.map(Chart.pace_axis_values(paces), |p| dist / p)
+					s = { lo: Chart.pace_of(dist, g.hi), hi: Chart.pace_of(dist, g.lo) }
+					if (g.step > 0.0) List.map(Chart.tick_values(s, g.step), |p| dist / p) else []
 				}
 			}
 		}
