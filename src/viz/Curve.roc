@@ -6,6 +6,7 @@ import core.Fmt
 import core.Sports
 import core.Units
 import Career
+import Chart
 import Chrome
 import Db
 import Labels
@@ -23,14 +24,15 @@ Curve :: [].{
 	# then one row per duration the curve has. Each row is its duration, a
 	# track that shows the shape alone, and three right-aligned columns of
 	# numbers, each naming its unit once in its header: this window's best
-	# in blue, the window before's in grey, and the change in the colour of
-	# its direction. On the track the window before is a grey ring and this
-	# window a blue dot of the same size on one shared scale, joined by a
-	# quiet grey line, with the scale's rules unbroken behind every row and
-	# its values once under the last. Each colour means one thing: blue this
-	# window, grey the window before, teal a gain, coral a loss. The shapes
-	# and the strings come from one layout (story), so the drawing, the
-	# label placer and the gate read the same positions.
+	# in the ink, the window before's in grey, and the change in the colour
+	# of its direction. The track is one Chart dumbbell per row on a scale
+	# the rows share: the window before a grey ring, this window a dot of
+	# the same size in the sport's colour, joined by the hair connector,
+	# with the scale's rules unbroken behind every row and its values once
+	# under the last, the unit on the rightmost. Each colour means one
+	# thing: the sport's this window, grey the window before, teal a gain,
+	# coral a loss. The shapes and the strings come from one layout (story),
+	# so the drawing, the label placer and the gate read the same positions.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
@@ -40,8 +42,8 @@ Curve :: [].{
 	}
 
 	# the marks under the text: the chips, the test card and its accent,
-	# the scale's rules, and each row's marks (row_shapes); the legend's
-	# marks are the rows' own
+	# then the chart: the scale's rules, each row's dumbbell (row_series)
+	# and the legend's marks, the rows' own
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure| {
 		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
@@ -52,17 +54,15 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			g = s.g
-			rules = List.join(List.map(rules_of(model.curve_family, model.units, g), |r| Marks.grid_v(r.x, r.a, r.b)))
-			now_col = now_c(model.curve_family)
-			rows = List.join(List.map(s.pairs, |p| row_shapes(g, p, now_col)))
-			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| dot_mark({ x: e.x + 8.0, y: s.legend_y + 9.0, r: track_r, now: e.now }, now_col)))
+			role = now_role(model.curve_family)
+			rules = TimeGrid({ xs: List.map(rules_of(model.curve_family, model.units, g), |r| r.x), y0: g.top - rule_reach, y1: c_bot(g) + rule_reach })
+			rows = List.join(List.map(s.pairs, |p| row_series(g, p, role)))
+			legend = List.map(List.keep_if(s.legend, |e| e.dot), |e| Dumbbell({ y: s.legend_y + 9.0, ends: if (e.now) Now(e.x + 8.0) else Before(e.x + 8.0), role }))
 			List.join([
 				chips,
 				Marks.card(s.card),
 				Marks.block({ x: s.card.x, y: s.card.y + 6.0, w: 4.0, h: s.card.h - 12.0 }, if (s.note.due) Theme.gold_c else Theme.ink_faint),
-				rules,
-				rows,
-				legend,
+				Chart.shapes(List.join([[rules], rows, legend])),
 			])
 		} else {
 			chips
@@ -141,25 +141,24 @@ Curve :: [].{
 	# absent best
 	Dot : { x : F32, y : F32, r : F32, now : Bool }
 
-	# a dot as drawn: this window's filled in the sport's colour, the window
-	# before's an open grey ring
-	dot_mark : Dot, Color.Rgba -> List(Marks.Shape)
-	dot_mark = |d, col| if (d.now) Marks.disc({ x: d.x, y: d.y }, d.r, col) else Marks.ring_dot({ x: d.x, y: d.y }, d.r, prev_c)
-
-	# this window's colour: the sport's, for a power family or a pace sport
-	now_c : Str -> Color.Rgba
-	now_c = |key| Theme.sport_color(Str.drop_prefix(key, "pace:"))
+	# this window's role: the sport's colour, for a power family or a pace
+	# sport
+	now_role : Str -> Chart.Role
+	now_role = |key| Sport(Str.drop_prefix(key, "pace:"))
 
 	# the window before's grey: its ring, its value and its legend swatch
 	prev_c : Color.Rgba
-	prev_c = Theme.ink_faint
+	prev_c = Chart.color(Compare)
 
-	# a row's marks: the quiet line joining its two dots edge to edge, when
-	# it has both, under the dots themselves
-	row_shapes : CGeom, Pair, Color.Rgba -> List(Marks.Shape)
-	row_shapes = |g, p, col| {
-		link = if (p.now > 0 and p.prev > 0) Marks.range(c_y(g, p.i), { x: c_x(g, p.prev), r: track_r }, { x: c_x(g, p.now), r: track_r }, Theme.link_c) else []
-		List.concat(link, List.join(List.map(row_dots(g, p), |d| dot_mark(d, col))))
+	# a row as the chart draws it: one dumbbell holding whichever of its two
+	# bests it has; none for a row with neither
+	row_series : CGeom, Pair, Chart.Role -> List(Chart.Series)
+	row_series = |g, p, role| {
+		y = c_y(g, p.i)
+		if (p.now > 0 and p.prev > 0) [Dumbbell({ y, ends: Both({ before: c_x(g, p.prev), now: c_x(g, p.now) }), role })]
+		else if (p.now > 0) [Dumbbell({ y, ends: Now(c_x(g, p.now)), role })]
+		else if (p.prev > 0) [Dumbbell({ y, ends: Before(c_x(g, p.prev)), role })]
+		else []
 	}
 
 	row_dots : CGeom, Pair -> List(Dot)
@@ -626,10 +625,7 @@ Curve :: [].{
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
 		note = List.map_with_index(s.lines, |l, k| Scene.fixed(measure, Scene.prose(l, note_size, if (s.note.due) Theme.gold_c else Theme.ink_muted), { x: s.card.x + card_inset, y: s.card.y + 9.0 + U64.to_f32(k) * note_pitch, align: Left }, s.card))
 		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, Theme.ink_muted), if (e.dot) (e.x + legend_swatch_w) else e.x, s.legend_y, Left))
-		grid = List.map(
-			grid_vals(curve, units, g.lo, g.hi),
-			|v| fix(Scene.data(axis_text(curve, units, F32.round_to_i64_try(v) ?? 0), 11.0, Theme.ink_faint), c_xf(g, v), c_bot(g) + 36.0, Center),
-		)
+		grid = Chart.x_texts(measure, scale_labels(curve, units, g), track_box(g), panel)
 		unit = col_unit(curve, units)
 		head = |name, x| fix(Scene.prose(col_head(name, unit), head_size, Theme.ink_faint), x, g.top - head_lift, Right)
 		heads = [head("now", c.now_x), head("before", c.prev_x), head("change", c.chg_x)]
@@ -883,6 +879,12 @@ Curve :: [].{
 			},
 		)
 
+	# the scale's values as its labels read them, each under the rule it
+	# names: round watts, or round paces without their unit, the unit once
+	# on the rightmost, the top of the scale
+	scale_labels : Str, [Metric, Imperial], CGeom -> List({ x : F32, label : Str })
+	scale_labels = |curve, units, g| Chart.across_unit(List.map(grid_vals(curve, units, g.lo, g.hi), |v| { x: c_xf(g, v), label: axis_text(curve, units, F32.round_to_i64_try(v) ?? 0) }), col_unit(curve, units))
+
 	# a scale label: plain watts, or the pace without its unit
 	axis_text : Str, [Metric, Imperial], I64 -> Str
 	axis_text = |curve, units, v|
@@ -1037,20 +1039,20 @@ expect Curve.change_col("Ride", Metric, 190, 200) == Theme.loss_c and Curve.chan
 expect Curve.change_col("pace:Run", Metric, 3000, 4000) == Theme.alarm_c and Curve.change_col("Ride", Metric, 230, 200) == Theme.tsb_c
 expect Theme.loss_c != Theme.alarm_c and Theme.loss_c != Theme.tsb_c
 
-# a row's marks: a line link_c and range_w thin from dot edge to dot edge,
-# then the window before's open grey ring and this window's dot, filled
-# in the sport's colour; the legend's before mark is the same ring
+# a row's chart: one dumbbell from the window before's best to this
+# window's, in the sport's colour; a row with one best holds that end
+# alone, and a row with neither draws nothing
 expect {
 	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
 	p = { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 }
 	y = Curve.c_y(g, 1)
-	at = |v| { x: Curve.c_x(g, v), y }
-	link = Marks.range(y, { x: Curve.c_x(g, 274), r: Curve.track_r }, { x: Curve.c_x(g, 262), r: Curve.track_r }, Theme.link_c)
-	Curve.row_shapes(g, p, Curve.now_c("Ride")) == List.join([link, Marks.ring_dot(at(274), Curve.track_r, Theme.ink_faint), Marks.disc(at(262), Curve.track_r, Theme.sport_color("Ride"))])
-		and Curve.now_c("pace:Run") == Theme.sport_color("Run")
-		and List.all(List.map(link, Marks.bounds), |b| (b.h - Theme.line_w).abs() < 0.001)
+	role = Curve.now_role("Ride")
+	Curve.row_series(g, p, role) == [Dumbbell({ y, ends: Both({ before: Curve.c_x(g, 274), now: Curve.c_x(g, 262) }), role: Sport("Ride") })]
+		and Chart.color(Curve.now_role("pace:Run")) == Theme.sport_color("Run")
 		and Curve.prev_c == Theme.ink_faint
-		and Curve.dot_mark({ x: 8.0, y: 9.0, r: Curve.track_r, now: Bool.False }, Theme.ink) == Marks.ring_dot({ x: 8.0, y: 9.0 }, Curve.track_r, Theme.ink_faint)
+		and Curve.row_series(g, { ..p, now: 0 }, role) == [Dumbbell({ y, ends: Before(Curve.c_x(g, 274)), role })]
+		and Curve.row_series(g, { ..p, prev: 0 }, role) == [Dumbbell({ y, ends: Now(Curve.c_x(g, 262)), role })]
+		and List.is_empty(Curve.row_series(g, { ..p, now: 0, prev: 0 }, role))
 }
 
 # a row with no best in either window says what it lacked: on a pace curve
@@ -1313,6 +1315,15 @@ expect Curve.power_step(200.0, 350.0) == 25.0 and Curve.power_step(0.0, 540.0) =
 expect List.len(Curve.grid_vals("Ride", Metric, 0.0, 540.0)) == 5
 expect List.map(Curve.grid_vals("pace:Run", Metric, 3465.0, 4689.0), |v| Curve.axis_text("pace:Run", Metric, F32.round_to_i64_try(v) ?? 0)) == ["3:45", "4:00", "4:15", "4:30", "4:45"]
 expect List.map(Curve.grid_vals("pace:Swim", Metric, 1200.0, 1500.0), |v| Curve.axis_text("pace:Swim", Metric, F32.round_to_i64_try(v) ?? 0)) == ["1:10", "1:15", "1:20"]
+
+# the scale's labels name the unit once, on the rightmost label, the top
+# of the scale: the most watts on a power curve, the fastest pace on a
+# pace curve
+expect {
+	g = |lo, hi| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi }
+	List.map(Curve.scale_labels("Ride", Metric, g(230.0, 290.0)), |t| t.label) == ["240", "250", "260", "270", "280 W"]
+		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0)), |t| t.label) == ["3:45 /km", "4:00", "4:15", "4:30", "4:45"]
+}
 
 # ── whether the fit is usable ──────────────────────────────────────────────
 # a fit is usable at the r2 floor with a W' inside the band, and not a hair

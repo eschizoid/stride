@@ -337,8 +337,9 @@ Theme :: [].{
 	# the two dots a period comparison sets on its track, one size for both
 	dot_track_r : F32
 	dot_track_r = 5.5
+	# the connector joining a range's two dots: a hair, as the grid is
 	range_w : F32
-	range_w = 2
+	range_w = 1
 	chip_r : F32
 	chip_r = 6
 	chip_px : F32

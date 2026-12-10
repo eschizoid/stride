@@ -168,6 +168,27 @@ Chart :: [].{
 		List.map_with_index(distinct, |t, i| if (i + 1 == last) { ..t, label: with_unit(t.label, u) } else t)
 	}
 
+	# Ticks at values a view words itself, bottom up, as a pace read off a
+	# speed is: each at its value's height, and only the top one carries
+	# the unit word, spaced after its words.
+	worded : Scale, Labels.Rect, List({ v : F32, label : Str }), Str -> List(Tick)
+	worded = |s, box, vs, unit| {
+		last = List.len(vs)
+		List.map_with_index(vs, |t, i| { v: t.v, y: y_at(s, box, t.v), label: if (i + 1 == last) spaced(t.label, unit) else t.label })
+	}
+
+	# An axis running across names its unit once, on its rightmost label,
+	# the top of its values; the others stay bare.
+	across_unit : List({ x : F32, label : Str }), Str -> List({ x : F32, label : Str })
+	across_unit = |xs, unit| {
+		right = List.fold(xs, -1000000000.0, |a, t| F32.max(a, t.x))
+		List.map(xs, |t| if (t.x == right) { x: t.x, label: spaced(t.label, unit) } else t)
+	}
+
+	# words with a unit word spaced after them; no unit, the words alone
+	spaced : Str, Str -> Str
+	spaced = |text, unit| if (unit == "") text else "${text} ${unit}"
+
 	# the ticks' text: mono tick_size in faint ink, each right-aligned
 	# tick_gap left of the plot and centred on its rule. A tick has that one
 	# spot, and a tick whose spot meets a mark or a label placed before it is
@@ -225,7 +246,8 @@ Chart :: [].{
 		Hollow({ pts : List(Pt), role : Role }),
 		# the horizontal grid at each tick's height
 		Grid({ ys : List(F32), x0 : F32, x1 : F32 }),
-		# the upright rules a time axis keeps
+		# the upright rules of an axis running across: time on the trace,
+		# value on the power chart
 		TimeGrid({ xs : List(F32), y0 : F32, y1 : F32 }),
 		# a reference level (zero, 80 %), dashed dash_on on and dash_off off
 		Reference({ y : F32, x0 : F32, x1 : F32, spans : List({ x0 : F32, x1 : F32 }) }),
@@ -233,7 +255,23 @@ Chart :: [].{
 		Marker({ x : F32, y0 : F32, y1 : F32 }),
 		# the crosshair on the day in focus
 		Cursor({ x : F32, y0 : F32, y1 : F32 }),
+		# the spans a detector found behind a trace: a worked block in the
+		# form colour at a_work, a rest in the neutral ink at a_rest, any
+		# other block, a warm-up or a cool-down, at a_block
+		Blocks({ spans : List({ box : Labels.Rect, kind : [Work, Rest, Other] }) }),
+		# another session drawn under the one shown, on the same scale:
+		# straight, in the neutral ink at the ghost opacity, never a colour
+		# of its own
+		Ghost({ pts : List(Pt) }),
+		# one row of a before-and-now comparison on a scale running across:
+		# the before an open ring in the neutral ink, now a disc in its
+		# role's colour, both of the Track size, joined edge to edge by the
+		# hair connector in the link ink when both are there
+		Dumbbell({ y : F32, ends : Ends, role : Role }),
 	]
+
+	# which ends of a dumbbell a row holds, each by its x
+	Ends : [Both({ before : F32, now : F32 }), Before(F32), Now(F32)]
 
 	dot_size : DotSize -> [Data, Mid, End]
 	dot_size = |s|
@@ -283,7 +321,35 @@ Chart :: [].{
 			Reference(r) => Marks.ref(r.y, r.x0, r.x1, r.spans)
 			Marker(m) => Marks.marker_v(m.x, m.y0, m.y1)
 			Cursor(c) => Marks.cursor_v(c.x, c.y0, c.y1)
+			Blocks(b) => List.join(List.map(b.spans, |sp| Marks.shade(sp.box, block_color(sp.kind))))
+			Ghost(gh) => Marks.line(gh.pts, Color.with_alpha(color(Compare), Theme.a_ghost))
+			Dumbbell(d) => dumbbell(d.y, d.ends, color(d.role))
 		}
+
+	block_color : [Work, Rest, Other] -> Color.Rgba
+	block_color = |kind|
+		match kind {
+			Work => Color.with_alpha(color(Form), Theme.a_work)
+			Rest => Color.with_alpha(color(Compare), Theme.a_rest)
+			Other => Color.with_alpha(color(Compare), Theme.a_block)
+		}
+
+	dumbbell : F32, Ends, Color.Rgba -> List(Marks.Shape)
+	dumbbell = |y, ends, now_c| {
+		r = Marks.dot_r(Track)
+		ring = |x| Marks.ring_dot({ x, y }, r, color(Compare))
+		disc = |x| Marks.dot({ x, y }, Track, now_c)
+		match ends {
+			Both(b) => List.join([Marks.range(y, { x: b.before, r }, { x: b.now, r }, Theme.link_c), ring(b.before), disc(b.now)])
+			Before(x) => ring(x)
+			Now(x) => disc(x)
+		}
+	}
+
+	# a line's points cut to the plot's span, so nothing drawn past a
+	# panned or zoomed plot's edge shows
+	clip : List(Pt), F32, F32 -> List(Pt)
+	clip = Marks.clip_x
 
 	# a bar's colour: the rug's quiet ink at its own opacity, any other role
 	# in full
@@ -466,7 +532,7 @@ Chart :: [].{
 	# grid and dashes are the module's. Cards, chips, toggles and chrome
 	# dots stay Marks'.
 	series_marks : List(Str)
-	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow("]
+	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow(", "Marks.range(", "Marks.ring_dot("]
 
 	findings : Str, Str -> List(Str)
 	findings = |name, src| {
@@ -572,6 +638,37 @@ expect Chart.end_tops([100.0, 100.0, 100.0], 15.0) == [100.0, 115.0, 130.0]
 # of nothing is words, never 0 % or 100 %
 expect Chart.state(0, 2) == Empty and Chart.state(1, 2) == Sparse and Chart.state(2, 2) == Plot
 expect Chart.share_text(0.0, 0.0) == "not measured" and Chart.share_text(5.0, 0.0) == "not measured" and Chart.share_text(1.0, 4.0) == "25 %" and Chart.share_text(4.0, 4.0) == "100 %"
+
+# Ticks a view words itself stand at their values' heights, and the top
+# one alone carries the unit; an axis running across carries it on its
+# rightmost label, wherever that label sits in the list
+expect {
+	box = { x: 64.0, y: 0.0, w: 100.0, h: 100.0 }
+	ts = Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "8:20" }, { v: 4.0, label: "4:10" }], "/km")
+	List.map(ts, |t| t.label) == ["8:20", "4:10 /km"]
+		and List.all(List.map2(ts, [60.0, 20.0], |t, y| near(t.y, y)), |b| b)
+		and List.map(Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "2" }], ""), |t| t.label) == ["2"]
+		and List.map(Chart.across_unit([{ x: 300.0, label: "3:45" }, { x: 100.0, label: "4:15" }], "/km"), |t| t.label) == ["3:45 /km", "4:15"]
+}
+
+# A dumbbell draws the hair connector in the link ink from dot edge to dot
+# edge, the before an open ring in the neutral ink and now a disc in its
+# role's colour, both of the Track size; one end alone draws that end.
+# Blocks shade a worked span in the form colour and every other span in
+# the neutral ink, and a ghost is the neutral ink at the ghost opacity.
+expect {
+	r = Marks.dot_r(Track)
+	at = |x| { x, y: 40.0 }
+	link = Marks.range(40.0, { x: 100.0, r }, { x: 60.0, r }, Theme.link_c)
+	box = { x: 0.0, y: 0.0, w: 10.0, h: 40.0 }
+	pts = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 20.0 }]
+	Chart.shapes([Dumbbell({ y: 40.0, ends: Both({ before: 100.0, now: 60.0 }), role: Sport("Ride") })]) == List.join([link, Marks.ring_dot(at(100.0), r, Theme.ink_faint), Marks.disc(at(60.0), r, Theme.sport_color("Ride"))])
+		and List.all(List.map(link, Marks.bounds), |b| near(b.h, Theme.hair_w))
+		and Chart.shapes([Dumbbell({ y: 40.0, ends: Before(100.0), role: Fitness })]) == Marks.ring_dot(at(100.0), r, Theme.ink_faint)
+		and Chart.shapes([Dumbbell({ y: 40.0, ends: Now(60.0), role: Fitness })]) == Marks.disc(at(60.0), r, Theme.ctl_c)
+		and Chart.shapes([Blocks({ spans: [{ box, kind: Work }, { box, kind: Rest }, { box, kind: Other }] })]) == List.join([Marks.shade(box, Color.with_alpha(Theme.tsb_c, Theme.a_work)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_rest)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_block))])
+		and Chart.shapes([Ghost({ pts: pts })]) == Marks.line(pts, Color.with_alpha(Theme.ink_faint, Theme.a_ghost))
+}
 
 # Each kind draws through its own mark: a straight line through its
 # points, a smooth one through Marks.smooth, an area at the one area

@@ -2999,8 +2999,9 @@ update! = |model0, program_input, io| {
 			if (view != 2) model.trace_pan
 			else if ((d.is_key_pressed(Key0) and !ctrl) or moving) 0.0
 			else {
-				pw9 = win.w - Theme.pad_l - Trace.right_pad(model)
-				u9 = F32.min(1.0, F32.max(0.0, (m.x - Theme.pad_l) / pw9))
+				tg9 = Trace.geom(model, Scene.measure_of(model))
+				pw9 = tg9.pw
+				u9 = F32.min(1.0, F32.max(0.0, (m.x - tg9.left) / pw9))
 				if trace_zoom2 != model.trace_zoom {
 					# hold the moment under the cursor still through the zoom
 					t9 = model.trace_pan + u9 / model.trace_zoom
