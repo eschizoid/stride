@@ -285,7 +285,11 @@ owns the scales and ticks, the unit formatter, each series kind's stroke,
 smoothing and fill, value labels and empty states, and every colour is a
 `Chart.Role`, one per meaning, read from `Theme`'s palette. A view that imports
 Chart calls no Marks series primitive itself (`Chart.findings`, run by the
-gate), so a chart on the module cannot set its own texture.
+gate), so a chart on the module cannot set its own texture. The map is on
+it too: routes, heat passes and playback's strips are Chart lines, and the
+two things it leaves to the frame, a painted picture laid into a box and a
+street tile's lines, go through `Marks.picture!` and `Marks.street!`, with
+the street map's colours stated as Theme tokens of their own.
 
 The window is steered and observed through bus tables in the same database —
 `viz_directives` (write), `viz_focus` (read) — and it self-publishes its
