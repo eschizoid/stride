@@ -391,20 +391,30 @@ direction mark teal up, coral down and muted level. Beside the lifts: the latest
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted, under a heading whose key puts a swatch
-in each part's colour before its name; and monthly tonnage as a small chart under
-the caption "volume, not strength". Tonnage rises and falls with how many
-sessions had their sets logged, so a month counts as measured only when at
-least half its sessions have sets: measured months join with a smoothed
-line, and a thin month is a hollow point joined dashed in the neutral grey.
-A measured month wears a dot where its tonnage reads differently from the
-month plotted before it, or with none before it. A month with no sets
-logged has no tonnage, so it has no point and breaks the line, never a
-zero; the month in progress is a part of a month and is left off the
-chart. The chart draws from the second finished month: before it, the
-chart's place says in words that no month, or one, has finished so far,
-as the career view says a one-month history. One fixed caption row names the last complete month and the month
-in progress "so far", each with its `covered/total` coverage, and a month
-with no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
+in each part's colour before its name, on a count axis from zero: a tick
+and a faint rule at every round count (steps of 1, 2 or 5 sessions, at most
+five ticks), so each part of a stack reads off the same scale; and monthly
+tonnage as a chart under the caption "volume, not strength". The tonnage
+chart runs the column's width, one equal slot per calendar month, newest
+on the right, as many months (up to twelve) as leave each slot room for its
+texts; a month with no strength session keeps its slot. Under each slot the
+axis names the month (`Sep`, the month in progress `Dec so far`, as the
+bars name `this week so far`) and, a row below, how many of its strength
+sessions had their sets logged (`5/9 logged`, or `no session`), and each
+plotted month states its tonnage at its point (`18.2 t`), on a scale from
+zero. Tonnage rises and falls with how many sessions had their sets logged,
+so a finished month with at least half its sessions logged is whole: whole
+months wear a dot and join with a smoothed line, and a month under half
+logged, like the month in progress, wears a hollow ring joined dashed in
+the neutral grey. A key under the axis names both marks, "half or more
+logged" and "under half, or so far", each after a swatch of its mark. A
+month with no sets logged has no tonnage, so it has no point and breaks
+the line, never a zero. The chart draws from the second finished month:
+before it, the chart's place says in words that no month, or one, has
+finished so far, as the career view says a one-month history, and under
+the words a line each names the last complete month and the month in
+progress "so far", each with its `covered/total` coverage, and a month with
+no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
 read as one, and the career view leaves the tonnage spine to this tab.
 With no strength session on record the tab is one line saying what fills
 it, and none of the charts above.

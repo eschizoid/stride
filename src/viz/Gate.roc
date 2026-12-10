@@ -3418,13 +3418,71 @@ expect List.all(
 expect {
 	pick = |tag| List.keep_if(Gate.lifts_models, |f| Str.contains(f.name, tag))
 	words = |f| List.any(Strength.scene(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "no finished month yet") or Str.starts_with(p.item.text, "one finished month so far"))
-	charted = |f| List.any(Strength.marks(f.model, Gate.measure), |m| m.key == "the tonnage chart")
+	charted = |f| List.any(Strength.marks(f.model, Gate.measure), |m| Str.ends_with(m.key, " tonnage point"))
 	short = List.concat(pick("in their first month"), pick("with one finished month"))
 	full = pick(" lifts at ")
 	List.len(short) > 0
 		and List.len(full) > 0
-		and List.all(short, |f| words(f) and !(charted(f)) and List.len(Strength.charts(f.model)) == 2)
+		and List.all(short, |f| words(f) and !(charted(f)) and List.len(Strength.charts(f.model, Gate.measure)) == 3)
 		and List.all(full, |f| !(words(f)) and charted(f))
+}
+
+# The tonnage chart says what it measures, at every size: under each month
+# shown its name, the month in progress "so far", centred on the month's
+# point, and a row below how many of its sessions have their sets logged;
+# each plotted month's tonnage at its point, inside its month's slot; the
+# key's words for the dot and the ring; and no line of months detached
+# under the chart. The weeks chart's count axis names each of its ticks.
+expect {
+	m = |mo, kg, cv, tt, pt| { month: mo, kg, covered: cv, total: tt, partial: pt }
+	tonnage = [m("2026-08", 14100.0, 3, 7, Bool.False), m("2026-09", 18000.0, 5, 9, Bool.False), m("2026-10", 20300.0, 6, 10, Bool.False), m("2026-11", 18200.0, 5, 9, Bool.False), m("2026-12", 2800.0, 1, 3, Bool.True)]
+	List.all(
+		Gate.sizes,
+		|sz| {
+			model = { ..Gate.athlete_model(Gate.first_athlete, sz), view: 9, strength: { ..Gate.strength_of(Metric), tonnage } }
+			placed = Strength.scene(model, Gate.measure)
+			texts = List.map(placed, |p| p.item.text)
+			at = |t| List.keep_if(placed, |p| p.item.text == t)
+			centre = |p| p.box.x + p.box.w / 2.0
+			weeks_top = (Strength.shown_last(model)).weeks_top
+			g = Strength.ton_geom(Gate.measure, model, weeks_top)
+			slot = g.box.w / U64.to_f32(List.len(g.slots))
+			bottom = g.box.y + g.box.h
+			month_ok = |s, i| {
+				x = Strength.slot_x(g, i)
+				names = at(Strength.month_label(s))
+				cover = at(Strength.coverage_label(s))
+				value = at(Strength.ton_label(Metric, s.kg))
+				List.any(names, |p| (centre(p) - x).abs() < 0.5 and p.box.y >= bottom)
+					and List.any(cover, |p| (centre(p) - x).abs() < 0.5 and List.any(names, |n| p.box.y >= n.box.y + n.box.h))
+					and List.any(value, |p| (centre(p) - x).abs() < slot / 2.0 and p.box.y + p.box.h <= bottom)
+			}
+			wa = Strength.weeks_axis(Gate.measure, model, weeks_top)
+			List.len(g.slots) >= 4
+				and List.all(List.map_with_index(g.slots, |s, i| { s, i }), |e| month_ok(e.s, e.i))
+				and List.contains(texts, "Dec so far")
+				and List.contains(texts, "5/9 logged")
+				and List.contains(texts, "half or more logged")
+				and List.contains(texts, "under half, or so far")
+				and !(List.any(texts, |t| Str.contains(t, "18.2 t,")))
+				and List.map(wa.ticks, |t| t.label) == ["0", "1", "2", "3", "4"]
+				and List.all(wa.ticks, |t| List.contains(texts, t.label))
+		},
+	)
+}
+
+# the tonnage key's swatches are the chart's own marks: a dot as a whole
+# month wears and a ring as a part month wears, each before its words
+expect {
+	model = { ..Gate.athlete_model(Gate.first_athlete, Gate.default_size), view: 9, strength: Gate.strength_of(Metric) }
+	g = Strength.ton_geom(Gate.measure, model, (Strength.shown_last(model)).weeks_top)
+	key = Strength.ton_key(Gate.measure, g.box)
+	series = Strength.charts(model, Gate.measure)
+	pts = |w| List.keep_oks(key, |k| if (k.whole == w) Ok(k.at) else Err(Other))
+	List.len(key) == 2
+		and List.contains(series, Dots({ pts: pts(Bool.True), size: Changed, role: Strength }))
+		and List.contains(series, Hollow({ pts: pts(Bool.False), role: Compare }))
+		and List.all(key, |k| k.at.x < k.text_x)
 }
 
 # No lift name is ever cut. In both faces at every size, every shown row's
