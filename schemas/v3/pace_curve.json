@@ -80,7 +80,7 @@
     },
     "threshold_speed": {
       "type": "number",
-      "description": "The named sport's family's threshold speed today in m/s, the one stride scores with: the 60-day derivation (best 20-minute speed x 0.95, once two sessions carry one) raised to a marked pace test in force. 0 when no sport is named or the family has none."
+      "description": "The named sport's family's threshold speed today in m/s, the one stride scores with: the 60-day derivation (best 20-minute speed x 0.95, once two sessions carry one) raised to a marked pace test in force. 0 when no sport is named, when the family has none, and for every cycling type, which never scores on speed."
     },
     "threshold_source": {
       "type": "string",
