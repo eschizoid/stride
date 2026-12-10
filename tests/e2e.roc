@@ -508,7 +508,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1702)?
+	checks_ran_exactly!(1710)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9817,6 +9817,7 @@ b_cross_surface! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO viz_directives (view) VALUES ('banana');")
 	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_focus (id INTEGER PRIMARY KEY CHECK (id = 1), updated_at TEXT NOT NULL, view INTEGER NOT NULL, range INTEGER NOT NULL, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER);")
 	_ = sql!(ctx.db, "INSERT OR REPLACE INTO viz_focus (id, updated_at, view, range) VALUES (1, 'not a timestamp', -7, 12345);")
+	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_focus_error (id INTEGER PRIMARY KEY CHECK (id = 1), failed_at TEXT NOT NULL, error TEXT NOT NULL); INSERT OR REPLACE INTO viz_focus_error (id, failed_at, error) VALUES (1, 'not a time', CAST(x'00ff' AS TEXT));")
 	check!("doctor is unmoved by a hostile bus", strjq!(ctx, ["doctor"], ".data.activities") == base_acts)?
 	check!("summary is unmoved by a hostile bus", strjq!(ctx, ["summary"], ".data | tojson") == base_ctl)?
 	check!("plan still answers over a hostile bus", strjq!(ctx, ["plan"], ".data | has(\"summary\") | tostring") == "true")?
@@ -9824,6 +9825,7 @@ b_cross_surface! = |ctx| {
 	# ...and with the bus tables deleted entirely
 	_ = sql!(ctx.db, "DROP TABLE viz_directives;")
 	_ = sql!(ctx.db, "DROP TABLE viz_focus;")
+	_ = sql!(ctx.db, "DROP TABLE viz_focus_error;")
 	check!("summary is unmoved by the bus tables vanishing", strjq!(ctx, ["summary"], ".data | tojson") == base_ctl)?
 	Ok({})
 }
@@ -9906,6 +9908,22 @@ b_viz_caps! = |ctx| {
 	# already pins the far side, and 90 exactly would flake, never lie
 	_ = sql!(ctx.db, "UPDATE viz_focus SET updated_at = datetime('now', '-89 seconds');")
 	check!("a row one second inside the staleness boundary is still live", strjq!(ctx, ["viz"], ".data.focus.live | tostring") == "true")?
+	# a focus write the window could not make: it records the failure in
+	# viz_focus_error, a table of its own since the write that failed may
+	# be the row's, and the command serves it while it is current - stamped
+	# at or after the row's last write - under a flag, never as a bare
+	# empty string
+	we_of = ".data.focus | (.write_error_known | tostring) + \"/\" + .write_error + \"/\" + .write_error_at"
+	check!("a database whose window predates the record serves no write error", strjq!(ctx, ["viz"], we_of) == "false//")?
+	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_focus_error (id INTEGER PRIMARY KEY CHECK (id = 1), failed_at TEXT NOT NULL, error TEXT NOT NULL); INSERT INTO viz_focus_error (id, failed_at, error) VALUES (1, datetime('now'), 'database is locked');")
+	we_at = Str.trim(sql!(ctx.db, "SELECT failed_at FROM viz_focus_error;"))
+	check!("a failure recorded after the row's last write is served beside the row, with its time (${we_at})", we_at != "" and strjq!(ctx, ["viz"], we_of) == "true/database is locked/${we_at}")?
+	check!("...and the human screen names it under the focus line", Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus write failed at ${we_at}: database is locked - the focus above may be behind the window"))?
+	_ = sql!(ctx.db, "UPDATE viz_focus_error SET failed_at = (SELECT updated_at FROM viz_focus WHERE id = 1);")
+	check!("a failure stamped in the row's own second is still served", strjq!(ctx, ["viz"], ".data.focus.write_error_known | tostring") == "true")?
+	_ = sql!(ctx.db, "UPDATE viz_focus_error SET failed_at = datetime('now', '-200 seconds');")
+	check!("a failure a later write overtook is not served", strjq!(ctx, ["viz"], we_of) == "false//")?
+	check!("...nor named on the human screen", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus write failed")))?
 	# a table a window from before the id columns created still reads: the
 	# row is present, its ids unknown, never reported absent
 	_ = sql!(ctx.db, "ALTER TABLE viz_focus DROP COLUMN trace_id;")
@@ -9918,6 +9936,11 @@ b_viz_caps! = |ctx| {
 	check!("a row with no readable timestamp is present, not live, age -1", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring) + \"/\" + (.age_seconds | tostring)") == "true/false/-1")?
 	_ = sql!(ctx.db, "DELETE FROM viz_focus;")
 	check!("a cleared row - the window quit - reads as no focus", strjq!(ctx, ["viz"], ".data.focus.present | tostring") == "false")?
+	# with no row at all - the window's first write failed - a record is
+	# current, so the coach reads why nothing is there
+	_ = sql!(ctx.db, "UPDATE viz_focus_error SET failed_at = datetime('now', '-200 seconds'), error = 'disk I/O error';")
+	check!("a failure recorded with no focus row is served", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.write_error_known | tostring) + \"/\" + .write_error") == "false/true/disk I/O error")?
+	_ = sql!(ctx.db, "DROP TABLE viz_focus_error;")
 	_ = sql!(ctx.db, "DROP TABLE viz_focus;")
 	# the NAMES the window publishes equal the directive columns the bus DDL
 	# creates (the CREATE TABLE and every ADD COLUMN in core.Bus), minus the
@@ -10037,6 +10060,11 @@ b_viz_tick! = |ctx| {
 	_ = strjq!(ctx, ["viz", "tick"], ".data.found")
 	fcols2 = Str.concat(" ", Str.trim(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_focus');")))
 	check!("a focus table with the ids but none of the identity columns gains all four on the next tick", Str.contains(fcols2, " trace_id") and Str.contains(fcols2, " detail_day") and Str.contains(fcols2, " sport") and Str.contains(fcols2, " family") and Str.contains(fcols2, " curve_family"))?
+	# a bus the previous build migrated - every column, no record table -
+	# gains the record table on the next tick: the sentinel counts it
+	_ = sql!(ctx.db, "DROP TABLE IF EXISTS viz_focus_error;")
+	_ = strjq!(ctx, ["viz", "tick"], ".data.found")
+	check!("a bus without the focus error table gains it on the next tick", Str.trim(sql!(ctx.db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'viz_focus_error';")) == "1")?
 	# stale: a row older than the window closes as stale, applied by nobody,
 	# and a fresh row beside it is the winner
 	_ = sql!(ctx.db, "INSERT INTO viz_directives (view, created_at) VALUES (3, datetime('now', '-1 hour'));")

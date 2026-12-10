@@ -198,6 +198,10 @@ Ui :: [].{
 		sync : Sync.State,
 		last_sync : I64,
 		now_secs : I64,
+		# the last focus write: Clear while it landed, Failed with its words,
+		# when the failure began and whether its record reached the bus
+		# (Sync.FocusErr); carried across reloads, and the header chip says it
+		focus_err : Sync.FocusErr,
 		# the tick a Ctrl +/- or Ctrl 0 press last changed the UI scale at, 0
 		# before any; the chip names the scale for a few seconds after it
 		scale_at : U64,

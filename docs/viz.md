@@ -1272,6 +1272,15 @@ SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
        sync_state, sync_new, updated_at
 FROM viz_focus;
+
+-- a focus write that failed: one row, in a table of its own because the
+-- write that failed may be the focus row's. The window replaces it when a
+-- failure has other words, and deletes it when a write lands after one it
+-- recorded or when it quits by ESC.
+CREATE TABLE IF NOT EXISTS viz_focus_error (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  failed_at TEXT NOT NULL,   -- datetime('now') when the record landed
+  error TEXT NOT NULL);      -- SQLite's message, e.g. database is locked
 ```
 
 The focus row has a liveness rule, and a reader must apply it: a row is
@@ -1289,6 +1298,21 @@ computes the age itself, and `view_name` beside `view`: the name the
 published `views` list gives that id, empty when the list names none. A
 view id is not the position of its tab in the nav, so a reader names the
 screen the athlete has open by `view_name`, never by counting tabs.
+
+A focus write can fail while the window runs: SQLite answers `database is
+locked` when another program holds a write on the database past the
+window's busy wait. The window keeps drawing, retries on its usual
+schedule, and says so in its header chip ("focus not saved - database is
+locked") for as long as its writes fail. A sync in flight keeps the chip, since a
+sync is itself a writer and the athlete asked for it; the failure shows
+once the sync ends, if writes still fail. The window also records the
+failure in `viz_focus_error`, and `stride viz --json` serves it in `focus`
+as `write_error_known`, `write_error` and `write_error_at` while it is
+current: stamped at or after the row's `updated_at`, or with no row at
+all. A reader that finds `live` false reads `write_error_known` before
+concluding the window is closed. The record is a write too, so while every
+write is refused the chip is the only sign, and the record lands on the
+first failed attempt whose second write gets through.
 
 The same payload carries `history`: the last ten directives, newest
 first, each with its `status`, `error`, `applied_at` and the `view_name`

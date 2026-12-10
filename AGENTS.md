@@ -499,7 +499,9 @@ These are measured toolchain behaviors, not style opinions.
   `viz_focus` are recreated by the window's next poll (about a second); a
   directive expires 600 s after it is written, and the focus row goes stale
   after 90 s — deleted at once when the window quits by ESC, left to age out
-  when the OS closes it. `viz_capabilities`, `viz_views` and `viz_fields` are
+  when the OS closes it. `viz_focus_error` holds the window's last failed focus
+  write, current only while no write has landed after it, and the next poll
+  recreates the table when it is deleted. `viz_capabilities`, `viz_views` and `viz_fields` are
   rewritten wholesale at every launch and only then. No analytics command
   reads the bus tables; `stride viz` relays capabilities and focus read-only,
   and `stride viz tick` drives the directive lifecycle headless, the same

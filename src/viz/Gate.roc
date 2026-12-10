@@ -618,6 +618,7 @@ Gate :: [].{
 			sync: Idle,
 			last_sync: 1_000_000 - 7200,
 			now_secs: 1_000_000,
+			focus_err: Clear,
 			scale_at: 0,
 			logo: NoLogo,
 			flame: NoFlame,
@@ -3674,6 +3675,34 @@ expect {
 	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |st| placed(model(sz, st), face) and whole(model(sz, st), face))))
 		and List.all(Gate.sizes, |sz| List.all(faces, |face| placed(model(sz, long), face)))
 		and List.any(faces, |face| Str.ends_with((Chrome.sync_chip(model({ w: 980.0, h: 600.0 }, long), face)).text, "..."))
+}
+
+# A failed focus write's chip, at every gate size in both faces: the
+# lock's words and a constraint's are placed as the sync's are, the lock's
+# are whole in the brand face at every size and in the fallback face from
+# the default window up, a run in flight keeps the chip, and a cleared
+# failure gives the sync's words back.
+expect {
+	now = 1_000_000
+	locked = "database is locked"
+	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
+	model = |sz, why| { ..Gate.empty_model(sz), sync: Idle, last_sync: now - 7200, now_secs: now, focus_err: Failed({ why, at: now, recorded: Bool.True }) }
+	placed = |m, face| {
+		c = Chrome.sync_chip(m, face)
+		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
+		words = (List.first(List.keep_if(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+		inside(c.box, c.slot) and inside(words.box, c.box) and words.key != ""
+			and c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01
+			and Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+	}
+	whole = |sz, face| (Chrome.sync_chip(model(sz, locked), face)).text == "focus not saved - database is locked"
+	faces = [Gate.measure, Gate.builtin_measure]
+	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all([locked, "NOT NULL constraint failed: viz_focus.view"], |why| placed(model(sz, why), face))))
+		and List.all(Gate.sizes, |sz| whole(sz, Gate.measure))
+		and List.all(List.keep_if(Gate.sizes, |sz| sz.w > 980.0), |sz| whole(sz, Gate.builtin_measure))
+		and (Chrome.sync_chip({ ..model({ w: 980.0, h: 600.0 }, locked), sync: Running({ since: 0 }) }, Gate.measure)).text == "syncing..."
+		and (Chrome.sync_chip({ ..model({ w: 980.0, h: 600.0 }, locked), focus_err: Clear }, Gate.measure)).text == "synced 2 h ago"
+		and (Chrome.sync_chip(model({ w: 980.0, h: 600.0 }, locked), Gate.measure)).tone == Alarm
 }
 
 # the middle dot stands in the middle space between the age and the count,

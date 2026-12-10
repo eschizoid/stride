@@ -52,7 +52,10 @@
         "map_id",
         "weather",
         "sync",
-        "view_name"
+        "view_name",
+        "write_error_known",
+        "write_error",
+        "write_error_at"
       ],
       "additionalKeys": false,
       "properties": {
@@ -154,6 +157,18 @@
         "view_name": {
           "description": "The name views gives the focused view's id, empty when views names no such id. A view id is not the position of its tab in the window's nav, so read the view by this name.",
           "type": "string"
+        },
+        "write_error_known": {
+          "type": "boolean",
+          "description": "true while the window's last focus write failed and none has landed since, so the focus fields name the last screen a write landed for, which the athlete may have left. The window records the failure in its own table, viz_focus_error, since the write that failed may be the focus row's; when that record cannot be written either (a database locked for every write), the window's header chip is the only sign. false when no failure is current, including a database whose window predates the record"
+        },
+        "write_error": {
+          "type": "string",
+          "description": "the failed write in words, SQLite's own message when SQLite refused it (a lock reads database is locked); empty unless write_error_known"
+        },
+        "write_error_at": {
+          "type": "string",
+          "description": "when the window recorded the failure, as the focus row's updated_at is written (UTC, YYYY-MM-DD HH:MM:SS); empty unless write_error_known"
         }
       }
     },
