@@ -1016,7 +1016,7 @@ Analyze :: [].{
 			if !(List.is_empty(watts_1s_pairs)) {
 				Detected("power", Metrics.detect_segments(watts_1s_pairs, Metrics.detect_power_params))
 			} else if Sports.pace_routed(row.sport) and !(List.is_empty(gas_1s_pairs)) {
-				Detected("pace", Metrics.detect_segments(gas_1s_pairs, Metrics.detect_pace_params))
+				Detected("pace", Metrics.detect_segments(Metrics.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, Metrics.pace_fill_gap(row.sport)), Metrics.detect_pace_params))
 			} else {
 				NoSegments
 			}
@@ -1405,5 +1405,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 43
+	metrics_rev = 44
 }
