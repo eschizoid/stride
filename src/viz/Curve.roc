@@ -1322,7 +1322,7 @@ expect List.map(Curve.grid_vals("pace:Swim", Metric, 1200.0, 1500.0), |v| Curve.
 expect {
 	g = |lo, hi| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi }
 	List.map(Curve.scale_labels("Ride", Metric, g(230.0, 290.0)), |t| t.label) == ["240", "250", "260", "270", "280 W"]
-		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0)), |t| t.label) == ["3:45 /km", "4:00", "4:15", "4:30", "4:45"]
+		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0)), |t| t.label) == ["3:45 ${Curve.col_unit("pace:Run", Metric)}", "4:00", "4:15", "4:30", "4:45"]
 }
 
 # ── whether the fit is usable ──────────────────────────────────────────────

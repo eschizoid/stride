@@ -644,11 +644,11 @@ expect Chart.share_text(0.0, 0.0) == "not measured" and Chart.share_text(5.0, 0.
 # rightmost label, wherever that label sits in the list
 expect {
 	box = { x: 64.0, y: 0.0, w: 100.0, h: 100.0 }
-	ts = Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "8:20" }, { v: 4.0, label: "4:10" }], "/km")
-	List.map(ts, |t| t.label) == ["8:20", "4:10 /km"]
+	ts = Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "8:20" }, { v: 4.0, label: "4:10" }], "/mi")
+	List.map(ts, |t| t.label) == ["8:20", "4:10 /mi"]
 		and List.all(List.map2(ts, [60.0, 20.0], |t, y| near(t.y, y)), |b| b)
 		and List.map(Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "2" }], ""), |t| t.label) == ["2"]
-		and List.map(Chart.across_unit([{ x: 300.0, label: "3:45" }, { x: 100.0, label: "4:15" }], "/km"), |t| t.label) == ["3:45 /km", "4:15"]
+		and List.map(Chart.across_unit([{ x: 300.0, label: "3:45" }, { x: 100.0, label: "4:15" }], "/mi"), |t| t.label) == ["3:45 /mi", "4:15"]
 }
 
 # A dumbbell draws the hair connector in the link ink from dot edge to dot
