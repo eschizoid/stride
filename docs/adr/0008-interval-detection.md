@@ -126,3 +126,7 @@ synthetic reproduced the false negative. The other two are synthetics built at 1
 3×12 must detect three reps of about 12 minutes, the progressive ride must report nothing,
 and the surge ride must stay detected. `metrics_rev` 31 rescores history under the new
 gates.
+
+## Update, 2026-12-10
+
+The single-effort contrast limit is now per signal: 0.65 for power and 0.75 for pace, as `single_contrast` in each signal's parameters. An easy run is commonly paced at two thirds of threshold speed or more, so on speed the power limit refused a single threshold block inside an easy run. The multi-rep limit stays 0.80 for both, a progressive session's levels still sit above either single limit, and `metrics_rev` 43 rescores history under it.
