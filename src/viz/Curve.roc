@@ -53,7 +53,7 @@ Curve :: [].{
 			s = story(model, measure)
 			g = s.g
 			role = now_role(model.curve_family)
-			rules = TimeGrid({ xs: List.map(rules_of(model.curve_family, model.units, g), |r| r.x), y0: g.top - rule_reach, y1: c_bot(g) + rule_reach })
+			rules = TimeGrid({ xs: List.map(rules_of(model.curve_family, g), |r| r.x), y0: g.top - rule_reach, y1: c_bot(g) + rule_reach })
 			rows = List.join(List.map(s.pairs, |p| row_series(g, p, role)))
 			legend = List.map(List.keep_if(s.legend, |e| e.dot), |e| Dumbbell({ y: s.legend_y + 9.0, ends: if (e.now) Now(e.x + 8.0) else Before(e.x + 8.0), role }))
 			List.join([
@@ -98,23 +98,41 @@ Curve :: [].{
 	# The shared scale: from xl to xr across the rows, lo to hi in the
 	# curve's own units, watts or millimetres per second; the rows from top,
 	# pitch apart. `pace_m` is the metres a pace curve reads its pace over,
-	# 0 on a power curve.
-	CGeom : { xl : F32, xr : F32, top : F32, pitch : F32, rows : U64, lo : F32, hi : F32, pace_m : F32 }
+	# 0 on a power curve, and `step` the round pace its rules stand apart
+	# (Chart.pace_axis), 0 on a power curve. A curve with no best in either
+	# window has a scale of no span.
+	CGeom : { xl : F32, xr : F32, top : F32, pitch : F32, rows : U64, lo : F32, hi : F32, pace_m : F32, step : F32 }
 
-	# A pace curve's scale starts above a tenth of its fastest speed, so the
-	# slow end of the axis is a pace and not a standstill.
+	# A pace curve's scale is a pace axis around its bests (Chart.pace_axis,
+	# at most pace_ticks rules), held as the speeds its ends are, so its
+	# ends and every rule between are round paces and the bests sit inside.
 	c_geom : Str, [Metric, Imperial], List(Pair), F32, F32, F32 -> CGeom
 	c_geom = |curve, units, ps, xr, top, bot| {
-		span = value_span(List.join(List.map(ps, |p| [p.now, p.prev])))
+		vals = List.join(List.map(ps, |p| [p.now, p.prev]))
 		n = List.len(ps)
 		pace_m =
 			match Bus.curve_key(curve) {
 				Pace(sp) => F64.to_f32_wrap((pace_unit_for(units, sp)).m)
 				Power(_) => 0.0
 			}
-		lo = if (pace_m > 0.0) (F32.max(span.lo, span.hi / 10.0)) else span.lo
-		{ xl: rows_left, xr, top, pitch: if (n <= 1) 0.0 else (bot - top) / U64.to_f32(n - 1), rows: n, lo, hi: span.hi, pace_m }
+		pitch = if (n <= 1) 0.0 else (bot - top) / U64.to_f32(n - 1)
+		if pace_m > 0.0 {
+			dist = pace_m * 1000.0
+			speeds = List.map(List.keep_if(vals, |v| v > 0), I64.to_f32)
+			fast = Chart.pace_of(dist, List.fold(speeds, 0.0, F32.max))
+			slow = Chart.pace_of(dist, List.fold(speeds, 1000000000.0, F32.min))
+			ax = if (List.is_empty(speeds)) Chart.no_pace_axis else Chart.pace_axis(fast, slow, pace_ticks)
+			if (ax.step > 0.0 and ax.scale.lo > 0.0) { xl: rows_left, xr, top, pitch, rows: n, pace_m, lo: dist / ax.scale.hi, hi: dist / ax.scale.lo, step: ax.step }
+			else { xl: rows_left, xr, top, pitch, rows: n, pace_m, lo: 0.0, hi: 0.0, step: 0.0 }
+		} else {
+			span = value_span(vals)
+			{ xl: rows_left, xr, top, pitch, rows: n, pace_m, lo: span.lo, hi: span.hi, step: 0.0 }
+		}
 	}
+
+	# the most rules a pace curve's scale names
+	pace_ticks : U64
+	pace_ticks = 7
 
 	# where the scale starts, right of the duration names
 	rows_left : F32
@@ -146,14 +164,19 @@ Curve :: [].{
 
 	# The value scale around the printed values: their spread's 15% plus 2%
 	# of the highest beyond each end, so every dot sits inside the scale with
-	# room for its value beside it; a single value is centred.
+	# room for its value beside it; a single value is centred. With no value
+	# the scale has no span, so it holds nothing to rule.
 	value_span : List(I64) -> { lo : F32, hi : F32 }
 	value_span = |vals| {
 		vs = List.map(List.keep_if(vals, |v| v > 0), I64.to_f32)
-		top = List.fold(vs, 1.0, F32.max)
-		low = List.fold(vs, top, F32.min)
-		pad = (top - low) * 0.15 + top * 0.02
-		{ lo: low - pad, hi: top + pad }
+		if List.is_empty(vs) {
+			{ lo: 0.0, hi: 0.0 }
+		} else {
+			top = List.fold(vs, 1.0, F32.max)
+			low = List.fold(vs, top, F32.min)
+			pad = (top - low) * 0.15 + top * 0.02
+			{ lo: low - pad, hi: top + pad }
+		}
 	}
 
 	# a row's dots as placed: the window before's and this window's, each at
@@ -197,8 +220,8 @@ Curve :: [].{
 	# The scale's rules: one per scale value, each a single piece from
 	# rule_reach above the first row to rule_reach below the last, since no
 	# text sits on the track to break around.
-	rules_of : Str, [Metric, Imperial], CGeom -> List({ x : F32, a : F32, b : F32 })
-	rules_of = |curve, units, g| List.map(grid_vals(curve, units, g.lo, g.hi), |v| { x: c_xf(g, v), a: g.top - rule_reach, b: c_bot(g) + rule_reach })
+	rules_of : Str, CGeom -> List({ x : F32, a : F32, b : F32 })
+	rules_of = |curve, g| List.map(grid_vals(curve, g), |v| { x: c_xf(g, v), a: g.top - rule_reach, b: c_bot(g) + rule_reach })
 
 	rule_reach : F32
 	rule_reach = 30.0
@@ -216,7 +239,7 @@ Curve :: [].{
 			Power(_) => Db.num_unit(v, "W")
 			Pace(sp) => {
 				u = pace_unit_for(units, sp)
-				"${Fmt.mmss(pace_secs(v, u.m))}${u.label}"
+				"${Fmt.mmss(pace_secs(v, u.m))} ${u.label}"
 			}
 		}
 
@@ -690,11 +713,14 @@ Curve :: [].{
 	# ── the chip row ────────────────────────────────────────────────────────
 	# Three segmented controls (Segmented) on the window's one chip row,
 	# ending on the content's right edge. Right to left, a group gap apart:
-	# power and pace, which switch between the two curves of the sport on
-	# screen, shown only when that sport has a curve of the other kind (a
-	# ride has no pace curve, so a bike curve shows none); the range; and,
-	# right-aligned, the sports (sports_for), as many as fit beside the
-	# title, the one on screen always among them. Clicks and hovers in
+	# the range; the sports (sports_for), as many as fit beside the title,
+	# the one on screen always among them; and power and pace, which switch
+	# between the two curves of the sport on screen, shown only when that
+	# sport has a curve of the other kind (a ride has no pace curve, so a
+	# bike curve shows none). The range and the sports keep their places
+	# whether the pair shows or not, and the pair's room beside the title is
+	# held whenever any sport on record has both kinds, so the sports that
+	# fit do not change with the sport on screen. Clicks and hovers in
 	# main.roc test the same Row the view draws.
 	mode_labels : List(Str)
 	mode_labels = ["power", "pace"]
@@ -741,15 +767,15 @@ Curve :: [].{
 		pace_on = is_pace(cur)
 		other = counterpart(keys, cur)
 		mode_keys = if (other == "") [] else if (pace_on) [other, cur] else [cur, other]
-		modes = Segmented.ending(Theme.right_edge(win_w), if (other == "") [] else mode_labels, if (pace_on) 1 else 0)
-		range_end = if (other == "") Theme.right_edge(win_w) else modes.box.x - Theme.group_gap
-		range = Segmented.ending(range_end, Theme.range_labels, Segmented.index_of(Theme.range_labels, "${I64.to_str(days)}d"))
-		# the sports that fit between the title and the range, in order,
-		# the one on screen always among them, ending a group gap short of
-		# the range
+		range = Segmented.ending(Theme.right_edge(win_w), Theme.range_labels, Segmented.index_of(Theme.range_labels, "${I64.to_str(days)}d"))
+		# the sports that fit between the title, and the pair's room after
+		# it, and the range, in order, the one on screen always among them,
+		# ending a group gap short of the range
 		right = range.box.x - Theme.group_gap
+		any_pair = List.any(keys.power, |k| counterpart(keys, k) != "")
+		pair_room = if (any_pair) Segmented.span(mode_labels) + Theme.group_gap else 0.0
 		all = sports_for(keys, cur)
-		fits = |ks| Segmented.span(List.map(ks, chip_label)) <= right - title_reserve
+		fits = |ks| Segmented.span(List.map(ks, chip_label)) <= right - title_reserve - pair_room
 		# the longest leading run of ks that fits with tail after it
 		lead = |ks, tail| (List.fold(ks, { out: [], open: Bool.True }, |acc, k| if (acc.open and fits(List.concat(List.append(acc.out, k), tail))) { out: List.append(acc.out, k), open: Bool.True } else { out: acc.out, open: Bool.False })).out
 		first_n = lead(all, [])
@@ -757,6 +783,8 @@ Curve :: [].{
 			if (List.contains(first_n, cur) or !(List.contains(all, cur)) or !(fits([cur]))) first_n
 			else List.append(lead(first_n, [cur]), cur)
 		sports = Segmented.ending(right, List.map(shown, chip_label), Segmented.index_of(shown, cur))
+		modes_end = if (List.is_empty(shown)) right else sports.box.x - Theme.group_gap
+		modes = Segmented.ending(modes_end, if (other == "") [] else mode_labels, if (pace_on) 1 else 0)
 		{ sports, sport_keys: shown, range, modes, mode_keys }
 	}
 
@@ -894,7 +922,7 @@ Curve :: [].{
 	# names: round watts, or round paces without their unit, the unit once
 	# on the rightmost, the top of the scale
 	scale_labels : Str, [Metric, Imperial], CGeom -> List({ x : F32, label : Str })
-	scale_labels = |curve, units, g| Chart.across_unit(List.map(grid_vals(curve, units, g.lo, g.hi), |v| { x: c_xf(g, v), label: axis_text(curve, units, F32.round_to_i64_try(v) ?? 0) }), col_unit(curve, units))
+	scale_labels = |curve, units, g| Chart.across_unit(List.map(grid_vals(curve, g), |v| { x: c_xf(g, v), label: axis_text(curve, units, F32.round_to_i64_try(v) ?? 0) }), col_unit(curve, units))
 
 	# a scale label: plain watts, or the pace without its unit
 	axis_text : Str, [Metric, Imperial], I64 -> Str
@@ -909,25 +937,28 @@ Curve :: [].{
 	power_step : F32, F32 -> F32
 	power_step = |lo, hi| List.fold([1000.0, 500.0, 250.0, 200.0, 100.0, 50.0, 25.0, 20.0, 10.0, 5.0], 1000.0, |best, s| if ((hi - lo) / s <= 6.0) s else best)
 
-	# The scale's rules strictly between lo and hi. A power scale rules every
-	# power_step watts. A pace scale rules round paces in its own unit, by
-	# the round step Chart's pace axes take (Chart.pace_step) that leaves at
-	# most six rules, each placed at the speed its pace is, which c_xf puts
-	# one step's width from the next.
-	grid_vals : Str, [Metric, Imperial], F32, F32 -> List(F32)
-	grid_vals = |curve, units, lo, hi|
-		match Bus.curve_key(curve) {
-			Power(_) => {
-				step = power_step(lo, hi)
-				first = F32.div_floor_by(lo, step) + 1.0
-				n = F32.round_to_u64_try((hi - lo) / step + 1.0) ?? 0
-				List.keep_if(List.map_with_index(List.repeat({}, n), |_u, k| (first + U64.to_f32(k)) * step), |v| v > lo and v < hi)
-			}
-			Pace(sp) => {
-				dist = F64.to_f32_wrap((pace_unit_for(units, sp)).m) * 1000.0
-				paces = { lo: Chart.pace_of(dist, hi), hi: Chart.pace_of(dist, lo) }
-				if (lo <= 0.0 or hi <= lo) []
-				else List.keep_if(List.map(Chart.tick_values(paces, Chart.pace_step(paces, 7)), |p| dist / p), |v| v > lo and v < hi)
+	# The scale's rules. A power scale rules every power_step watts strictly
+	# between its ends. A pace scale rules every round pace of its step
+	# (Chart.pace_axis) from end to end, each placed at the speed its pace
+	# is, which c_xf puts one step's width from the next. A scale of no
+	# span, a curve with no best in either window, rules nothing.
+	grid_vals : Str, CGeom -> List(F32)
+	grid_vals = |curve, g|
+		if g.hi <= g.lo {
+			[]
+		} else {
+			match Bus.curve_key(curve) {
+				Power(_) => {
+					step = power_step(g.lo, g.hi)
+					first = F32.div_floor_by(g.lo, step) + 1.0
+					n = F32.round_to_u64_try((g.hi - g.lo) / step + 1.0) ?? 0
+					List.keep_if(List.map_with_index(List.repeat({}, n), |_u, k| (first + U64.to_f32(k)) * step), |v| v > g.lo and v < g.hi)
+				}
+				Pace(_) => {
+					dist = g.pace_m * 1000.0
+					paces = { scale: { lo: Chart.pace_of(dist, g.hi), hi: Chart.pace_of(dist, g.lo) }, step: g.step }
+					List.map(Chart.pace_axis_values(paces), |p| dist / p)
+				}
 			}
 		}
 
@@ -1000,7 +1031,7 @@ expect {
 # every dot sits at its own value on the shared scale, the window before's
 # and this window's the same size; an absent best draws no dot
 expect {
-	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0 }
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0, step: 0.0 }
 	both = Curve.row_dots(g, { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 })
 	near = |a, b| (a - b).abs() < 0.01
 	match both {
@@ -1047,7 +1078,7 @@ expect Theme.loss_c != Theme.alarm_c and Theme.loss_c != Theme.tsb_c
 # window's, in the sport's colour; a row with one best holds that end
 # alone, and a row with neither draws nothing
 expect {
-	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0 }
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0, step: 0.0 }
 	p = { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 }
 	y = Curve.c_y(g, 1)
 	role = Curve.now_role("Ride")
@@ -1109,9 +1140,9 @@ expect {
 
 # every scale rule is one piece from above the first row to below the last
 expect {
-	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0 }
-	rules = Curve.rules_of("Ride", Metric, g)
-	List.len(rules) == List.len(Curve.grid_vals("Ride", Metric, 200.0, 300.0)) and List.len(rules) > 1
+	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0, pace_m: 0.0, step: 0.0 }
+	rules = Curve.rules_of("Ride", g)
+	List.len(rules) == List.len(Curve.grid_vals("Ride", g)) and List.len(rules) > 1
 		and List.all(rules, |r| (r.a - (300.0 - Curve.rule_reach)).abs() < 0.01 and (r.b - (450.0 + Curve.rule_reach)).abs() < 0.01 and r.x >= 170.0 and r.x <= 1000.0)
 }
 
@@ -1258,7 +1289,8 @@ expect {
 	List.map(r.sports.segs, |s| s.label) == ["bike", "run", "swim"]
 		and List.map(r.sports.segs, |s| Curve.family_at(r, s.box.x + 5.0, y)) == ["Ride", "pace:Run", "pace:Swim"]
 		and List.is_empty(rower.sports.segs)
-		and Curve.family_at(rower, Theme.right_edge(1470.0) - 5.0, y) == "pace:Rowing"
+		and Curve.family_at(rower, Segmented.end(rower.modes) - 5.0, y) == "pace:Rowing"
+		and (Segmented.end(rower.modes) + Theme.group_gap - rower.range.box.x).abs() < 0.01
 }
 expect List.map((Curve.row_beside(1400.0, { power: ["Rowing", "Ride"], pace: ["pace:Rowing", "pace:Run"] }, "pace:Run", 90, 340.0)).sports.segs, |s| s.label) == ["bike", "row", "run"]
 expect {
@@ -1266,12 +1298,14 @@ expect {
 	List.map(r.sports.segs, |s| s.label) == ["bike", "row", "run"] and List.map(r.modes.segs, |s| s.label) == ["power", "pace"]
 }
 
-# The row: the sports right-aligned against the range in the fixed order,
-# as many as fit beside the title, the one on screen always among them
-# and chosen. The power and pace pair appears only when the sport on
-# screen has a curve of the other kind, so a ride, which has no pace
-# curve, shows none. Each control ends a group gap short of the next, the
-# last on the right edge, and the range chosen is the curve's window.
+# The row: the range on the right edge, the sports right-aligned a group
+# gap short of it in the fixed order, as many as fit beside the title,
+# the one on screen always among them and chosen, and the power and pace
+# pair a group gap left of the sports. The pair appears only when the
+# sport on screen has a curve of the other kind, so a ride, which has no
+# pace curve, shows none, and the sports stand where they stood: a click
+# from the bike to the rower moves no sport segment. The range chosen is
+# the curve's window.
 expect {
 	keys = { power: ["Ride", "Rowing", "Run"], pace: ["pace:Rowing", "pace:Run", "pace:Swim", "pace:TrailRun", "pace:Walk"] }
 	labels = |c| List.map(c.segs, |s| s.label)
@@ -1283,19 +1317,31 @@ expect {
 		and List.map(List.keep_if(bike.sports.segs, |s| s.on), |s| s.label) == ["bike"]
 		and List.is_empty(bike.modes.segs)
 		and labels(row.modes) == ["power", "pace"]
-		and Curve.family_at(row, Theme.right_edge(1400.0) - 10.0, y) == "pace:Rowing"
-		and Curve.family_at(row, Theme.right_edge(1400.0) - Segmented.span(Curve.mode_labels) + 10.0, y) == "Rowing"
-		and Curve.family_at(bike, Theme.right_edge(1400.0) - 10.0, y) == ""
+		and bike.sports.box == row.sports.box
+		and Curve.family_at(row, Segmented.end(row.modes) - 10.0, y) == "pace:Rowing"
+		and Curve.family_at(row, row.modes.box.x + 10.0, y) == "Rowing"
+		and Curve.family_at(bike, row.modes.box.x + 10.0, y) == ""
 		and labels(narrow.sports) == ["bike", "row", "trail"]
 		and List.map(List.keep_if(List.concat(narrow.sports.segs, narrow.modes.segs), |s| s.on), |s| s.label) == ["trail", "pace"]
 		and narrow.mode_keys == ["Run", "pace:TrailRun"]
-		and narrow.sports.box.x >= 470.0
+		and narrow.modes.box.x >= 470.0
 		and Curve.family_at(bike, bike.range.box.x - 2.0, y) == ""
 		and (Segmented.end(bike.range) - Theme.right_edge(1400.0)).abs() < 0.01
-		and (Segmented.end(row.range) + Theme.group_gap - row.modes.box.x).abs() < 0.01
+		and (Segmented.end(row.range) - Theme.right_edge(1400.0)).abs() < 0.01
+		and (Segmented.end(row.modes) + Theme.group_gap - row.sports.box.x).abs() < 0.01
 		and (Segmented.end(bike.sports) + Theme.group_gap - bike.range.box.x).abs() < 0.01
 		and List.map(row.range.segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
 		and Curve.range_at(1400.0, keys, "Rowing", row.range.box.x + 5.0, y) == Ok(0)
+}
+
+# an athlete whose ride has no pace curve and whose row has both: the
+# sport segment stands at one place on the ride and on the row, with the
+# pair showing only on the row
+expect {
+	keys = { power: ["Ride", "Rowing"], pace: ["pace:Rowing", "pace:Run"] }
+	ride = Curve.row(1470.0, keys, "Ride", 90)
+	row = Curve.row(1470.0, keys, "Rowing", 90)
+	ride.sports.box == row.sports.box and ride.range.box == row.range.box and List.is_empty(ride.modes.segs) and List.len(row.modes.segs) == 2
 }
 # a pace sport's counterpart is its family's power curve, and a power
 # family's is its most-used pace sport; a ride and a pool swim have none
@@ -1345,20 +1391,53 @@ expect {
 expect Curve.chip_label("Ride") == "bike" and Curve.chip_label("Run") == "run" and Curve.chip_label("WeightTraining") == "strength" and Curve.chip_label("Kayaking") == "kayaking" and Curve.chip_label("pace:OpenWaterSwim") == "open"
 # speed reads as pace in the sport's own unit, the foot sports in the
 # athlete's units; power reads in watts
-expect Curve.v_text("pace:Run", Metric, 4000) == "4:10/km" and Curve.v_text("pace:Run", Imperial, 4000) == "6:42/mi" and Curve.v_text("pace:Swim", Imperial, 1000) == "1:40/100m" and Curve.v_text("pace:VirtualRow", Metric, 4000) == "2:05/500m"
+expect Curve.v_text("pace:Run", Metric, 4000) == "4:10 /km" and Curve.v_text("pace:Run", Imperial, 4000) == "6:42 /mi" and Curve.v_text("pace:Swim", Imperial, 1000) == "1:40 /100m" and Curve.v_text("pace:VirtualRow", Metric, 4000) == "2:05 /500m"
 expect Curve.v_text("Ride", Metric, 1234) == "1,234 W" and Curve.v_text("Ride", Metric, 262) == "262 W" and Curve.axis_text("Ride", Metric, 300) == "300" and Curve.axis_text("pace:Run", Metric, 4000) == "4:10"
 expect Curve.power_step(200.0, 350.0) == 25.0 and Curve.power_step(0.0, 540.0) == 100.0 and Curve.power_step(240.0, 260.0) == 5.0
-expect List.len(Curve.grid_vals("Ride", Metric, 0.0, 540.0)) == 5
-expect List.map(Curve.grid_vals("pace:Run", Metric, 3465.0, 4689.0), |v| Curve.axis_text("pace:Run", Metric, F32.round_to_i64_try(v) ?? 0)) == ["3:45", "4:00", "4:15", "4:30", "4:45"]
-expect List.map(Curve.grid_vals("pace:Swim", Metric, 1200.0, 1500.0), |v| Curve.axis_text("pace:Swim", Metric, F32.round_to_i64_try(v) ?? 0)) == ["1:10", "1:15", "1:20"]
+expect {
+	g = |lo, hi, pace_m, step| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi, pace_m, step }
+	paces = |curve, geo| List.map(Curve.grid_vals(curve, geo), |v| Curve.axis_text(curve, Metric, F32.round_to_i64_try(v) ?? 0))
+	List.len(Curve.grid_vals("Ride", g(0.0, 540.0, 0.0, 0.0))) == 5
+		and paces("pace:Run", g(3465.0, 4689.0, 1000.0, 15.0)) == ["3:45", "4:00", "4:15", "4:30", "4:45"]
+		and paces("pace:Swim", g(1200.0, 1500.0, 100.0, 5.0)) == ["1:10", "1:15", "1:20"]
+}
+
+# A pace curve's scale is a pace axis around its bests: its ends are round
+# paces and every rule between stands one step on, at least three of them,
+# and the fastest and slowest bests sit inside it, clear of the end rules.
+# A rower's bests a few seconds apart get rules every 5 seconds around
+# them, not one or two.
+expect {
+	pr = |secs, now, prev, i| { secs, now, prev, ever: Bool.True, i }
+	geo = |curve, ps| Curve.c_geom(curve, Metric, ps, 1000.0, 300.0, 450.0)
+	labels = |curve, ps| List.map(Curve.scale_labels(curve, Metric, geo(curve, ps)), |t| t.label)
+	rows = [pr(300, 3704, 3731, 0), pr(600, 3597, 3676, 1), pr(1200, 3571, 3623, 2)]
+	row = geo("pace:Rowing", rows)
+	run = geo("pace:Run", [pr(300, 4000, 3800, 0)])
+	inside = |g, ps| List.all(List.keep_if(List.join(List.map(ps, |p| [p.now, p.prev])), |v| v > 0), |v| I64.to_f32(v) > g.lo and I64.to_f32(v) < g.hi)
+	labels("pace:Rowing", rows) == ["2:10 /500m", "2:15", "2:20", "2:25"]
+		and row.step == 5.0 and inside(row, rows)
+		and labels("pace:Run", [pr(300, 4000, 3800, 0)]) == ["4:05 ${Curve.col_unit("pace:Run", Metric)}", "4:10", "4:15", "4:20", "4:25"]
+		and inside(run, [pr(300, 4000, 3800, 0)])
+}
+
+# a pace curve with no best in either window has a scale of no span and
+# rules nothing, however long its rows say it has been
+expect {
+	empty = [{ secs: 300, now: 0, prev: 0, ever: Bool.True, i: 0 }, { secs: 600, now: 0, prev: 0, ever: Bool.True, i: 1 }]
+	g = Curve.c_geom("pace:Run", Metric, empty, 1000.0, 300.0, 450.0)
+	p = Curve.c_geom("Ride", Metric, empty, 1000.0, 300.0, 450.0)
+	Curve.grid_vals("pace:Run", g) == [] and Curve.scale_labels("pace:Run", Metric, g) == [] and Curve.rules_of("pace:Run", g) == []
+		and Curve.grid_vals("Ride", p) == [] and Curve.scale_labels("Ride", Metric, p) == []
+}
 
 # the scale's labels name the unit once, on the rightmost label, the top
 # of the scale: the most watts on a power curve, the fastest pace on a
 # pace curve
 expect {
-	g = |lo, hi, pace_m| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi, pace_m }
-	List.map(Curve.scale_labels("Ride", Metric, g(230.0, 290.0, 0.0)), |t| t.label) == ["240", "250", "260", "270", "280 W"]
-		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0, 1000.0)), |t| t.label) == ["3:45 ${Curve.col_unit("pace:Run", Metric)}", "4:00", "4:15", "4:30", "4:45"]
+	g = |lo, hi, pace_m, step| { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo, hi, pace_m, step }
+	List.map(Curve.scale_labels("Ride", Metric, g(230.0, 290.0, 0.0, 0.0)), |t| t.label) == ["240", "250", "260", "270", "280 W"]
+		and List.map(Curve.scale_labels("pace:Run", Metric, g(3465.0, 4689.0, 1000.0, 15.0)), |t| t.label) == ["3:45 ${Curve.col_unit("pace:Run", Metric)}", "4:00", "4:15", "4:30", "4:45"]
 }
 
 # A pace curve's scale places pace, not speed: its round paces stand one
@@ -1366,7 +1445,7 @@ expect {
 # geometry counts its pace over the sport's own distance
 expect {
 	g = Curve.c_geom("pace:Run", Metric, [], 1000.0, 300.0, 450.0)
-	wide = { ..g, lo: 2000.0, hi: 5000.0 }
+	wide = { ..g, lo: 2000.0, hi: 5000.0, step: 60.0 }
 	xs = List.map(Curve.scale_labels("pace:Run", Metric, wide), |t| t.x)
 	gaps = List.map2(List.drop_first(xs, 1), List.drop_last(xs, 1), |a, b| b - a)
 	first_gap = (List.first(gaps)) ?? 0.0
@@ -1392,6 +1471,7 @@ expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.95, poi
 # implausible swim one, and an open-water swim takes the pool's band
 expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Swim", { cp: 1.2, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and Curve.fit_usable_for("pace:OpenWaterSwim", { cp: 1.2, w_prime: 30.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect Curve.d_prime_band("Rowing") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("VirtualRow") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("TrailRun") == { lo: 10.0, hi: 600.0 }
-# a row's best reads per 500 m in either unit system, the text `stride
-# pace-curve Rowing` prints for the same speed (core Units.pace_basis)
-expect Curve.v_text("pace:Rowing", Imperial, 3712) == "2:15/500m" and Curve.v_text("pace:Rowing", Metric, 3712) == "2:15/500m"
+# a row's best reads per 500 m in either unit system, at the pace `stride
+# pace-curve Rowing` prints for the same speed (core Units.pace_basis), its
+# unit spaced after it as every unit in the window is
+expect Curve.v_text("pace:Rowing", Imperial, 3712) == "2:15 /500m" and Curve.v_text("pace:Rowing", Metric, 3712) == "2:15 /500m"
