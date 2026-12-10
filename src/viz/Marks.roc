@@ -260,13 +260,13 @@ Marks :: [].{
 
 	# A box's outline, its corners by `c`, cut into bands across its length,
 	# its value end Up at its top, Down at its bottom or Right at its right
-	# edge. Each band is the outline between two band edges, an edge shared
-	# exactly by the bands on either side of it, so no band overlaps or
-	# leaves a gap beside the next, and each wears the colour of its middle
-	# on one gradient: full at the value end, mixed base_mix percent with
-	# the panel at the other. A band is tessellated across its length
-	# (sliced), never fanned. A Right box is cut as its mirror across the
-	# diagonal, whose bands run the other way, and mirrored back.
+	# edge. Each band is the outline between two band edges (band_edges),
+	# an edge shared exactly by the bands on either side of it, so no band
+	# overlaps or leaves a gap beside the next, and each wears the colour of
+	# its middle on one gradient: full at the value end, mixed base_mix
+	# percent with the panel at the other. A band is tessellated across its
+	# length (sliced), never fanned. A Right box is cut as its mirror across
+	# the diagonal, whose bands run the other way, and mirrored back.
 	graded : Rect, Corners, Color.Rgba, [Up, Down, Right] -> List(Shape)
 	graded = |b, c, color, dir|
 		if empty(b) {
@@ -277,7 +277,8 @@ Marks :: [].{
 			poly = if (dir == Right) List.map(outline(b, c), swap) else outline(b, c)
 			low = mix(color, Theme.panel, Theme.base_mix)
 			n = band_count(across.h)
-			edge = |i| if (i >= n) (across.y + across.h) else across.y + across.h * U64.to_f32(i) / U64.to_f32(n)
+			edges = band_edges(poly, across.y, across.h, n)
+			edge = |i| (List.get(edges, i)) ?? (across.y + across.h)
 			List.keep_oks(
 				upto(n),
 				|i| {
@@ -350,6 +351,38 @@ Marks :: [].{
 	# the thinnest slice `sliced` cuts, in pixels
 	slice_gap : F32
 	slice_gap = 0.001
+
+	# The n + 1 edges of a box's n bands, from y0 down a length h: evenly
+	# spaced, but an inner edge nearer than `reach` to a height one of the
+	# outline's points stands at moves onto that height. An edge falling
+	# just short of where a rounded corner ends leaves the band beyond it a
+	# slice a fraction of a pixel deep along the edge they share, and a
+	# rasterizer can drop a slice that thin, showing the ground through the
+	# shape as a hairline across it. `reach` is band_clear, or under half a
+	# band where bands are shorter than that, so no edge passes or meets
+	# its neighbour and every band keeps some length.
+	band_edges : List(Pt), F32, F32, U64 -> List(F32)
+	band_edges = |poly, y0, h, n| {
+		reach = F32.min(band_clear, h / U64.to_f32(n) / 2.0)
+		List.map(
+			upto(n + 1),
+			|i|
+				if i >= n {
+					y0 + h
+				} else if i == 0 {
+					y0
+				} else {
+					e = y0 + h * U64.to_f32(i) / U64.to_f32(n)
+					near = List.fold(poly, { y: e, d: reach }, |acc, p| if ((p.y - e).abs() < acc.d) { y: p.y, d: (p.y - e).abs() } else acc)
+					near.y
+				},
+		)
+	}
+
+	# how near a band edge may fall to a point of its outline, in logical
+	# units, before it moves onto the point's height
+	band_clear : F32
+	band_clear = 0.5
 
 	# where a convex outline crosses the height y: its leftmost and
 	# rightmost x there
@@ -1345,6 +1378,30 @@ expect {
 			and List.len(Marks.stack(b, [{ len: 30.0, color: Theme.tsb_c }], dir)) == Theme.bar_bands
 	}
 	part({ x: 0.0, y: 0.0, w: 10.0, h: 30.0 }, Up) and part({ x: 0.0, y: 0.0, w: 30.0, h: 8.0 }, Right)
+}
+
+# A band edge never falls a sliver short of a height the outline's points
+# stand at: every height a band's triangles reach is one of those points'
+# or at least band_clear from all of them. The two parts are a zones bar's
+# top and middle on a 600-unit window, whose even band edges land within
+# a tenth of a unit of where their corners end.
+expect {
+	clear = |b, c| {
+		heights = List.map(Marks.outline(b, c), |p| p.y)
+		reached = List.join(
+			List.map(
+				Marks.graded(b, c, Theme.tsb_c, Up),
+				|s|
+					match s {
+						Tris(t) => List.map(t.points, |p| p.y)
+					},
+			),
+		)
+		List.len(Marks.graded(b, c, Theme.tsb_c, Up)) == Theme.bar_bands
+			and List.all(reached, |y| List.contains(heights, y) or List.all(heights, |v| (y - v).abs() >= Marks.band_clear))
+	}
+	clear({ x: 0.0, y: 168.0, w: 42.0, h: 47.4 }, { tl: Theme.bar_r, tr: Theme.bar_r, br: Theme.seg_r, bl: Theme.seg_r })
+		and clear({ x: 0.0, y: 217.4, w: 42.0, h: 23.3 }, Marks.all(Theme.seg_r))
 }
 
 # a reference line ticks each bar it meets on both sides, ref_over long,
