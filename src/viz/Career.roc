@@ -12,6 +12,7 @@ import Hud
 import Labels
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 
@@ -263,40 +264,36 @@ Career :: [].{
 		else "career - ${page_word(cur)}${switch_note}"
 	}
 
-	# ── the kind chips. A family can carry more than one threshold kind (a
-	# run with a power meter has a power arc and a pace arc), and F cycles
-	# every arc in the list, so the family on screen gets one chip per kind it
-	# holds, right of the subtitle on the chip row: a click shows that kind's
-	# arc. A family with a single kind gets none.
-	KindChip : { label : Str, idx : U64, x : F32, w : F32, on : Bool }
+	# ── the kind control. A family can carry more than one threshold kind
+	# (a run with a power meter has a power arc and a pace arc), and F
+	# cycles every arc in the list, so the family on screen gets one
+	# segment per kind it holds, right of the subtitle on the chip row: a
+	# click shows that kind's arc. A family with a single kind gets none.
+	# `idxs` holds each segment's spine index, in the control's order.
+	Kinds : { control : Segmented.Control, idxs : List(U64) }
 
-	kind_chip_top : F32
-	kind_chip_top = Theme.chip_top
-
-	kind_chip_bottom : F32
-	kind_chip_bottom = Theme.chip_bottom
-
-	kind_chips_at : List(Db.CareerSpine), U64, F32 -> List(KindChip)
+	kind_chips_at : List(Db.CareerSpine), U64, F32 -> Kinds
 	kind_chips_at = |spines, spine_idx, x0| {
 		n = List.len(spines)
 		cur_i = if (n == 0) 0 else spine_idx % n
 		cur = spine_at(spines, spine_idx)
 		same = List.keep_if(List.map_with_index(spines, |s, i| { s, i }), |x| cur.fam != "" and x.s.fam == cur.fam)
-		if (List.len(same) < 2) []
-		else List.map2(same, Theme.chip_run(x0, List.map(same, |x| x.s.kind)), |x, c| { label: x.s.kind, idx: x.i, x: c.x, w: c.w, on: x.i == cur_i })
+		shown = if (List.len(same) < 2) [] else same
+		idxs = List.map(shown, |x| x.i)
+		{ control: Segmented.from(x0, List.map(shown, |x| x.s.kind), (List.find_first_index(idxs, |i| i == cur_i)) ?? List.len(idxs)), idxs }
 	}
 
-	kind_chips : Ui.Model -> List(KindChip)
+	kind_chips : Ui.Model -> Kinds
 	kind_chips = |model| {
 		w = model.font.measure({ text: subtitle(model), size: 14.0, spacing: Text.default_spacing }).width
 		kind_chips_at(model.career_spines, model.spine_idx, Theme.edge_l + w + Theme.group_gap)
 	}
 
-	# the spine index under x on the chip row, if a kind chip is there
-	kind_chip_at : List(KindChip), F32 -> Try(U64, [None])
-	kind_chip_at = |chips, x|
-		match List.find_first(chips, |c| x >= c.x and x <= c.x + c.w) {
-			Ok(c) => Ok(c.idx)
+	# the spine index under (x, y), if a kind segment is there
+	kind_chip_at : Kinds, F32, F32 -> Try(U64, [None])
+	kind_chip_at = |k, x, y|
+		match Segmented.hit(k.control, x, y) {
+			Ok(i) => (List.get(k.idxs, i)).map_err(|_| None)
 			Err(_) => Err(None)
 		}
 
@@ -810,7 +807,11 @@ Career :: [].{
 	# where the header row's left part ends: the subtitle, or the last kind
 	# chip after it
 	head_end : Ui.Model, Scene.Measure -> F32
-	head_end = |model, measure| List.fold(kind_chips(model), 36.0 + measure(subtitle(model), 14.0, Data), |a, kc| F32.max(a, kc.x + kc.w))
+	head_end = |model, measure| {
+		k = (kind_chips(model)).control
+		sub = 36.0 + measure(subtitle(model), 14.0, Data)
+		if (List.is_empty(k.segs)) sub else F32.max(sub, Segmented.end(k))
+	}
 
 	# The character sheet's chips share the header row with the subtitle and
 	# the kind chips, and yield to them: a chip shows only with sheet_gap of
@@ -1064,20 +1065,12 @@ Career :: [].{
 		Ok({})
 	}
 
-	# the header's marks: the kind chips, and the character sheet's level
+	# the header's marks: the kind control, and the character sheet's level
 	# card with its XP gauge, easing in with the sweep, and its streak card
 	sheet_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	sheet_shapes = |model, measure| {
+		chips = Segmented.shapes((kind_chips(model)).control, model.mouse_x, model.mouse_y)
 		win_w = model.win.w
-		chips = List.join(
-			List.map(
-				kind_chips(model),
-				|kc| {
-					b = { x: kc.x, y: kind_chip_top, w: kc.w, h: kind_chip_bottom - kind_chip_top }
-					Marks.toggle(b, if (kc.on) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
-				},
-			),
-		)
 		shown = sheet(model, measure)
 		lb = level_box(win_w)
 		level = if (shown.level) List.concat(Marks.card(lb), Marks.gauge({ x: lb.x + 118.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
@@ -1317,10 +1310,7 @@ Career :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		chips = List.map(
-			kind_chips(model),
-			|kc| fix(Scene.data(kc.label, 12.0, if (kc.on) Theme.ink else ink_muted), kc.x + kc.w / 2.0, 68.0, Center, { x: kc.x, y: kind_chip_top, w: kc.w, h: kind_chip_bottom - kind_chip_top }),
-		)
+		chips = Segmented.texts((kind_chips(model)).control, measure, [])
 		shown = sheet(model, measure)
 		sheet_texts =
 			if shown.level {
@@ -1520,7 +1510,7 @@ Career :: [].{
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
-		chips = List.map(kind_chips(model), |kc| { key: "the ${kc.label} chip", box: { x: kc.x, y: kind_chip_top, w: kc.w, h: kind_chip_bottom - kind_chip_top } })
+		chips = Segmented.marks((kind_chips(model)).control)
 		shown = sheet(model, measure)
 		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: level_box(model.win.w) }] else [], if (shown.streak) [{ key: "the streak chip", box: streak_box(model.win.w) }] else [])
 		shapes = List.join([Chrome.marks(model), chips, sheet_marks])
@@ -1658,20 +1648,23 @@ expect Career.strip_widths([], 400.0) == []
 expect Career.sport_word("WeightTraining") == "strength" and Career.sport_word("Workout") == "workout" and Career.sport_word("Hike") == "hiking" and Career.sport_word("EBikeRide") == "e-bike ride"
 expect Career.sport_word("Ride") == "cycling" and Career.sport_word("StandUpPaddling") == "stand up paddling" and Career.sport_word("other") == "other"
 
-# a family holding two threshold kinds gets one chip per kind, the arc on
-# screen lit; a family with one kind, or no family, gets none
+# a family holding two threshold kinds gets one segment per kind, the arc
+# on screen chosen, and a click on a segment names its arc; a family with
+# one kind, or no family, gets none
 expect {
 	run_pw = { fam: "Run", kind: "power", rows: [] }
 	run_pc = { fam: "Run", kind: "pace", rows: [] }
 	ride = { fam: "Ride", kind: "power", rows: [] }
-	chips = Career.kind_chips_at([ride, run_pw, run_pc], 2, 400.0)
-	List.map(chips, |c| c.label) == ["power", "pace"]
-		and List.map(chips, |c| c.idx) == [1, 2]
-		and List.map(List.keep_if(chips, |c| c.on), |c| c.label) == ["pace"]
-		and Career.kind_chip_at(chips, 400.0 + Theme.chip_w_for("power") + Theme.chip_gap + 10.0) == Ok(2)
-		and Career.kind_chip_at(chips, 380.0) == Err(None)
-		and Career.kind_chips_at([ride, run_pw, run_pc], 0, 400.0) == []
-		and Career.kind_chips_at([], 0, 400.0) == []
+	k = Career.kind_chips_at([ride, run_pw, run_pc], 2, 400.0)
+	y = Theme.chip_top + 5.0
+	List.map(k.control.segs, |s| s.label) == ["power", "pace"]
+		and k.idxs == [1, 2]
+		and List.map(List.keep_if(k.control.segs, |s| s.on), |s| s.label) == ["pace"]
+		and Career.kind_chip_at(k, 400.0 + Segmented.span(["power"]) + 10.0, y) == Ok(2)
+		and Career.kind_chip_at(k, 405.0, y) == Ok(1)
+		and Career.kind_chip_at(k, 380.0, y) == Err(None)
+		and List.is_empty((Career.kind_chips_at([ride, run_pw, run_pc], 0, 400.0)).control.segs)
+		and List.is_empty((Career.kind_chips_at([], 0, 400.0)).control.segs)
 }
 
 expect Career.marks_spine({ fam: "Run", month: "2026-11", kind: "ftp20", signal: "power" }, "Run", "power")

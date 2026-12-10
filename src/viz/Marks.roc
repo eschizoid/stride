@@ -221,19 +221,6 @@ Marks :: [].{
 	inside : F32, F32, Rect -> Bool
 	inside = |x, y, b| x >= b.x and x <= b.x + b.w and y >= b.y and y <= b.y + b.h
 
-	# a toggle: lit in its own colour when on, lifted under the pointer
-	toggle : Rect, [On(Color.Rgba), Hot, Off] -> List(Shape)
-	toggle = |b, state|
-		round(
-			b,
-			Theme.chip_r,
-			match state {
-				On(c) => Color.with_alpha(c, Theme.a_toggle_on)
-				Hot => Color.with_alpha(Theme.ink, Theme.a_toggle_hot)
-				Off => Theme.card
-			},
-		)
-
 	# A gauge: a track and the share of it filled, both fully rounded; a
 	# fill too short to round both ends is a sliver rounded only at its
 	# start, so any share of at least half a pixel shows.
@@ -277,7 +264,8 @@ Marks :: [].{
 	# exactly by the bands on either side of it, so no band overlaps or
 	# leaves a gap beside the next, and each wears the colour of its middle
 	# on one gradient: full at the value end, mixed base_mix percent with
-	# the panel at the other. A Right box is cut as its mirror across the
+	# the panel at the other. A band is tessellated across its length
+	# (sliced), never fanned. A Right box is cut as its mirror across the
 	# diagonal, whose bands run the other way, and mirrored back.
 	graded : Rect, Corners, Color.Rgba, [Up, Down, Right] -> List(Shape)
 	graded = |b, c, color, dir|
@@ -294,13 +282,94 @@ Marks :: [].{
 				upto(n),
 				|i| {
 					band = slab(poly, edge(i), edge(i + 1))
-					pts = if (dir == Right) List.map(band, swap) else band
+					flat = sliced(band)
+					pts = List.join(
+						List.map(
+							List.chunks_of(if (dir == Right) List.map(flat, swap) else flat, 3),
+							|t| match t {
+								[p, q, r] => tri(p, q, r)
+								_ => []
+							},
+						),
+					)
 					mid = (U64.to_f32(i) + 0.5) / U64.to_f32(n)
 					from_value = if (dir == Up) mid else 1.0 - mid
-					if (List.len(pts) < 3) Err(Empty) else Ok(Tris({ points: fan(pts), color: blend(color, low, from_value) }))
+					if (List.is_empty(pts)) Err(Empty) else Ok(Tris({ points: pts, color: blend(color, low, from_value) }))
 				},
 			)
 		}
+
+	# A convex outline's triangles, sliced across at every height one of
+	# its points stands at: each slice is the trapezoid between two
+	# neighbouring heights, its two triangles spanning the outline's width,
+	# so no triangle is a long sliver. A sliver's winding is what a
+	# rasterizer snapping corners to its subpixel grid can read the other
+	# way and cull, and a culled sliver along a fan's diagonal shows the
+	# panel through the shape as a dotted seam. The outline's top and
+	# bottom heights are kept exactly, since the bands beside it share
+	# them; a height inside slice_gap of a kept one joins it, so no slice
+	# is thinner than that, and a slice with no width draws nothing.
+	sliced : List(Pt) -> List(Pt)
+	sliced = |poly| {
+		ys = List.sort_with(List.map(poly, |p| p.y), |a, b| if (a < b) Before else if (a > b) After else Same)
+		match (List.first(ys), List.last(ys)) {
+			(Ok(top), Ok(bottom)) if bottom - top > 0.0 => {
+				inner = List.fold(
+					List.keep_if(ys, |y| y - top >= slice_gap and bottom - y >= slice_gap),
+					[top],
+					|acc, y|
+						match List.last(acc) {
+							Ok(prev) if y - prev < slice_gap => acc
+							_ => List.append(acc, y)
+						},
+				)
+				levels = List.append(inner, bottom)
+				List.join(
+					List.map2(
+						List.drop_last(levels, 1),
+						List.drop_first(levels, 1),
+						|ya, yb| {
+							a = span_at(poly, ya)
+							z = span_at(poly, yb)
+							la = { x: a.l, y: ya }
+							ra = { x: a.r, y: ya }
+							rz = { x: z.r, y: yb }
+							lz = { x: z.l, y: yb }
+							List.concat(
+								if (a.r - a.l > 0.0) [la, ra, rz] else [],
+								if (z.r - z.l > 0.0) [la, rz, lz] else [],
+							)
+						},
+					),
+				)
+			}
+			_ => []
+		}
+	}
+
+	# the thinnest slice `sliced` cuts, in pixels
+	slice_gap : F32
+	slice_gap = 0.001
+
+	# where a convex outline crosses the height y: its leftmost and
+	# rightmost x there
+	span_at : List(Pt), F32 -> { l : F32, r : F32 }
+	span_at = |poly, y| {
+		n = List.len(poly)
+		xs = List.join(
+			List.map_with_index(
+				poly,
+				|p, i| {
+					q = (List.get(poly, (i + 1) % n)) ?? p
+					if (p.y == q.y) (if (p.y == y) [p.x, q.x] else [])
+					else if ((p.y <= y and y <= q.y) or (q.y <= y and y <= p.y)) [p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y)]
+					else []
+				},
+			),
+		)
+		first = (List.first(xs)) ?? 0.0
+		List.fold(xs, { l: first, r: first }, |acc, x| { l: F32.min(acc.l, x), r: F32.max(acc.r, x) })
+	}
 
 	# A bar's bands: bar_bands of them, at the same fractions of every
 	# bar's length, so bars of one colour share their band colours and
@@ -1172,6 +1241,32 @@ expect {
 	}
 	boxes = [{ x: 10.0, y: 20.0, w: 20.0, h: 50.0 }, { x: 10.25, y: 20.3, w: 20.5, h: 47.37 }, { x: 3.5, y: 101.7, w: 31.3, h: 13.9 }, { x: 0.0, y: 0.0, w: 20.0, h: 2.6 }]
 	List.all(boxes, |b| tiles(b, Up) and tiles(b, Down))
+}
+
+# A bar's bands are sliced across, never fanned: every triangle has an
+# edge straight across the bar and spans at least slice_gap along it, so
+# none is a long thin sliver from one corner to the far side, whose
+# winding a rasterizer can read the other way and cull, showing the
+# panel through a short bar as a dotted seam. Held for both directions,
+# at whole and fractional positions, for tall bars and bars only a few
+# pixels long.
+expect {
+	boxes = [{ x: 10.0, y: 20.0, w: 20.0, h: 50.0 }, { x: 10.25, y: 20.3, w: 20.5, h: 47.37 }, { x: 237.3, y: 466.2, w: 44.0, h: 16.7 }, { x: 237.3, y: 466.2, w: 44.0, h: 3.4 }, { x: 0.0, y: 0.0, w: 20.0, h: 2.6 }]
+	sliced = |s|
+		match s {
+			Tris(t) => List.all(
+				List.chunks_of(t.points, 3),
+				|c| match c {
+					[a, b, d] => {
+						lo = F32.min(a.y, F32.min(b.y, d.y))
+						hi = F32.max(a.y, F32.max(b.y, d.y))
+						(a.y == b.y or b.y == d.y or a.y == d.y) and hi - lo >= Marks.slice_gap
+					}
+					_ => Bool.False
+				},
+			)
+		}
+	List.all(boxes, |b| List.all(Marks.bar(b, Theme.ctl_c, Up), sliced) and List.all(Marks.bar(b, Theme.ctl_c, Down), sliced))
 }
 
 # a bar shorter than its radius is rounded to its height, its bands

@@ -7,6 +7,7 @@ import Db
 import Labels
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 
@@ -33,36 +34,26 @@ Weeks :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 6 and is_week(current)) current else pill
 
-	# the mode chips from the content's left edge, on the window's one chip
-	# geometry (Theme's chip tokens)
-	chip_run : List({ x : F32, w : F32 })
-	chip_run = Theme.chip_run(Theme.edge_l, List.map(modes, |m| m.label))
+	# the mode control from the content's left edge, the mode on screen
+	# chosen (Segmented)
+	control : U8 -> Segmented.Control
+	control = |view| Segmented.from(Theme.edge_l, List.map(modes, |m| m.label), (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
 
-	chip_x : U64 -> F32
-	chip_x = |i| (chip_box(i)).x
-
-	chip_top : F32
-	chip_top = Theme.chip_top
-
+	# the control's foot: a click below it lands on the bars
 	chip_bottom : F32
 	chip_bottom = Theme.chip_bottom
 
-	# the view a click at (x, y) picks, or -1 when it misses every chip
+	# the view a click at (x, y) picks, or -1 when it misses every mode
 	mode_at : F32, F32 -> I64
 	mode_at = |x, y|
-		if y < chip_top or y > chip_bottom {
-			-1
-		} else {
-			List.fold(
-				List.map_with_index(modes, |m, i| { m, i }),
-				-1,
-				|acc, e| if (x >= (chip_box(e.i)).x and x <= (chip_box(e.i)).x + (chip_box(e.i)).w) (U8.to_i64(e.m.v)) else acc,
-			)
+		match Segmented.hit(control(6), x, y) {
+			Ok(i) => (List.get(modes, i)).map_ok(|m| U8.to_i64(m.v)) ?? -1
+			Err(_) => -1
 		}
 
-	# each mode's title starts right of the chips, on the same row
+	# each mode's title starts right of the control, on the same row
 	title_x : F32
-	title_x = Theme.run_end(Theme.edge_l, List.map(modes, |m| m.label)) + Theme.group_gap
+	title_x = Segmented.end(control(6)) + Theme.group_gap
 
 	# ── the bar band both modes draw: twelve slots across the panel ──────
 	# A gutter at the band's left holds the scale's labels, so a label never
@@ -145,13 +136,31 @@ Weeks :: [].{
 	pick : Str, Str -> Str
 	pick = |current, clicked| if (clicked == "" or clicked == current) "" else clicked
 
+	# a week before the athlete's history: no load and no CTL yet, so
+	# nothing about it was measured
+	before_history : Db.RampWeek -> Bool
+	before_history = |w| w.tss == 0 and w.ctl10 == 0 and w.ctl_start <= 0.0
+
+	# a week's load as its column writes it: the whole load, or, under one
+	# point, unscored when the week held a session and rest when it held
+	# none, the rule core Load.day_load_text reads a day by; a week before
+	# the athlete's history that held no session writes nothing
+	load_text : Db.RampWeek -> Str
+	load_text = |w|
+		if (w.tss >= 1) Db.grouped(w.tss)
+		else if (w.sessions > 0) Db.load_text(0.0, Bool.True)
+		else if (before_history(w)) ""
+		else Db.load_text(0.0, Bool.False)
+
 	# the shared header line for a week: the hours of its polarized split and
 	# their easy share, its load beside the load that would have held CTL,
 	# and the fitness it gained, each part only when its mode has the week
+	# and the load part only for a week inside the athlete's history, its
+	# load read as the column reads it, a week with none a rest week
 	week_line : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> Str
 	week_line = |wk, zws, rws| {
 		z = List.first(List.keep_if(zws, |w| w.wk == wk))
-		r = List.first(List.keep_if(rws, |w| w.wk == wk))
+		r = List.first(List.keep_if(rws, |w| w.wk == wk and !(before_history(w))))
 		parts = List.join([
 			match z {
 				Ok(zw) => {
@@ -163,11 +172,11 @@ Weeks :: [].{
 				Err(_) => []
 			},
 			match r {
-				Ok(rw) => [Db.num_unit(rw.tss, "load"), "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"]
+				Ok(rw) => [if (rw.tss >= 1) Db.num_unit(rw.tss, "load") else if (rw.sessions > 0) "load ${load_text(rw)}" else "a rest week", "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"]
 				Err(_) => []
 			},
 		])
-		"wk of ${wk}   ${Str.join_with(parts, "   ")}"
+		Str.join_with(List.prepend(parts, "wk of ${wk}"), "   ")
 	}
 
 	hours : I64 -> Str
@@ -178,34 +187,16 @@ Weeks :: [].{
 	tenths_of_hour : I64 -> Str
 	tenths_of_hour = Fmt.hours_tenths
 
-	chip_box : U64 -> Labels.Rect
-	chip_box = |i| {
-		c = (List.get(chip_run, i)) ?? { x: 0.0, w: 0.0 }
-		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
-	}
-
-	# the chips' shapes; their labels are fixed text in each mode's scene
+	# the control's shapes; its labels are fixed text in each mode's scene
 	draw_chips! : Ui.Model, Draw.Frame => {}
-	draw_chips! = |model, frame|
-		Marks.draw!(
-			frame,
-			List.join(
-				List.map_with_index(
-					modes,
-					|m, i| {
-						b = chip_box(i)
-						Marks.toggle(b, if (m.v == model.view) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
-					},
-				),
-			),
-		)
+	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
 
-	# each chip's label inside its chip, the one on screen lit
+	# each mode's label inside its segment, the one on screen lit
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| Segmented.texts(control(model.view), measure, [])
 
 	chip_marks : List(Labels.Mark)
-	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
+	chip_marks = Segmented.marks(control(6))
 
 	# the header row under the chips: the week in focus, read from both
 	# modes, or nothing with no week in focus
@@ -230,9 +221,9 @@ expect Weeks.partial(6) and !Weeks.partial(7)
 expect Weeks.group(6) == 6 and Weeks.group(7) == 6 and Weeks.group(4) == 4
 expect Weeks.from_pill(6, 7) == 7 and Weeks.from_pill(6, 1) == 6 and Weeks.from_pill(8, 7) == 8
 expect Weeks.mode_at(40.0, 70.0) == 6 and Weeks.mode_at(100.0, 70.0) == 7
-expect Weeks.mode_at(40.0, 100.0) == -1 and Weeks.mode_at(93.0, 70.0) == -1 and Weeks.mode_at(150.0, 70.0) == -1
-# the titles clear the second chip
-expect Weeks.title_x > Weeks.chip_x(1) + (Weeks.chip_box(1)).w
+expect Weeks.mode_at(40.0, 100.0) == -1 and Weeks.mode_at(93.0, 70.0) == 7 and Weeks.mode_at(Segmented.end(Weeks.control(6)) + 1.0, 70.0) == -1
+# the titles clear the control, the mode on screen chosen
+expect Weeks.title_x > Segmented.end(Weeks.control(7)) and List.map((Weeks.control(7)).segs, |s| s.on) == [Bool.False, Bool.True]
 # twelve slots right of the gutter over a 980-wide panel, 70 wide: the
 # first and last slot, the gutter, the header, the rows under the band,
 # below them, and no weeks
@@ -246,15 +237,36 @@ expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02",
 # only that mode's parts
 expect {
 	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0 }]
-	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6 }]
+	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6, sessions: 1 }]
 	Weeks.week_line("2026-11-02", zw, rw) == "wk of 2026-11-02   7.0 h, easy 85%   393 load   340 holds fitness   fitness +1.0/wk"
 		and Weeks.week_line("2026-11-02", [], rw) == "wk of 2026-11-02   393 load   340 holds fitness   fitness +1.0/wk"
 }
 # a week still running is held to its elapsed days, in the line as on the bar
 expect {
 	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
-	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0 }]
+	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0, sessions: 1 }]
 	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
+}
+# a week before the athlete's history reads no load, no holding load and no
+# fitness change, none of which was measured
+expect {
+	pre = { wk: "2026-11-02", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
+	Weeks.week_line("2026-11-02", [], [pre]) == "wk of 2026-11-02" and Weeks.before_history(pre) and !(Weeks.before_history({ ..pre, ctl10: 1 }))
+}
+# a week's load is never a measured-looking 0: a running week whose one
+# session scored no load, a new athlete's lift, reads unscored under its
+# date and "load unscored" in its header line; a week in history with no
+# session reads rest; a week before history writes nothing unless it held
+# a session; a scored week writes its load, grouped
+expect {
+	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1 }
+	Weeks.load_text(lift) == "unscored"
+		and Str.contains(Weeks.week_line("2026-12-07", [], [lift]), "load unscored")
+		and !(Str.contains(Weeks.week_line("2026-12-07", [], [lift]), "0 load"))
+		and Weeks.load_text({ ..lift, sessions: 0 }) == "rest"
+		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0, sessions: 0 }) == ""
+		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0 }) == "unscored"
+		and Weeks.load_text({ ..lift, tss: 1316 }) == "1,316"
 }
 # a week of lifting alone has no polarized time to share
 expect {

@@ -58,6 +58,7 @@ import Labels
 import Gate
 import Shapes
 import Scene
+import Segmented
 import Theme
 import Tiles
 import Trace
@@ -2723,13 +2724,13 @@ update! = |model0, program_input, io| {
 				Err(_) => view_input
 			}
 		) else view_input
-		# the range chips are buttons: a left click inside one selects it,
-		# hit-tested against the frame-true view render will draw, through
-		# the geometry each view draws them from (Theme.range_box on the board,
-		# Curve.range_x0 on the power view)
+		# the range control is a button row: a left click on a segment selects
+		# it, hit-tested against the frame-true view render will draw, through
+		# the control each view draws (Board.range_control on the board,
+		# Curve.row on the power view)
 		clicked_chip =
 			if (view == 0 or view == 1) and d.mouse.is_button_pressed(Left) {
-				match (if (view == 0) Theme.range_at(win.w, m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_family, m0.x, m0.y)) {
+				match (if (view == 0) Segmented.hit(Board.range_control(win.w, model.range), m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_family, m0.x, m0.y)) {
 					Ok(0) => 30.U64
 					Ok(1) => 60.U64
 					Ok(2) => 90.U64
@@ -2836,7 +2837,7 @@ update! = |model0, program_input, io| {
 			else model.curve_days
 		# the power view's curve: a directive's (a refused one changes nothing),
 		# or the curve or mode chip clicked on the power view
-		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left) and m0.y >= Theme.chip_top and m0.y <= Theme.chip_bottom) (Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m0.x)) else ""
+		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left)) (Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_family, model.curve_days), m0.x, m0.y)) else ""
 		want_family =
 			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve_keys, directive.family)) directive.family
 			else if (clicked_family != "") clicked_family
@@ -3162,7 +3163,7 @@ update! = |model0, program_input, io| {
 		}
 		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 and Theme.range_at(win.w, m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(win.w, model.curve_keys, model.curve_family, m.x, m.y).is_ok() or (view2 == 1 and Curve.chip_at(Curve.chips_for(win.w, model.curve_keys, model.curve_family), m.x) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
+		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 and Segmented.hit(Board.range_control(win.w, model.range), m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(win.w, model.curve_keys, model.curve_family, m.x, m.y).is_ok() or (view2 == 1 and Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_family, model.curve_days), m.x, m.y) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True
@@ -3182,7 +3183,7 @@ update! = |model0, program_input, io| {
 		_ = Mouse.set_cursor!(if (over_chip or over_row or over_nav) PointingHand else Default)
 		# a click on a kind chip shows that kind's arc of the same family, and
 		# F cycles the career view's arc; both act on the career view only
-		clicked_kind = if (view == 8 and d.mouse.is_button_pressed(Left) and m.y >= Career.kind_chip_top and m.y <= Career.kind_chip_bottom) (Career.kind_chip_at(Career.kind_chips(model), m.x)) else Err(None)
+		clicked_kind = if (view == 8 and d.mouse.is_button_pressed(Left)) (Career.kind_chip_at(Career.kind_chips(model), m.x, m.y)) else Err(None)
 		spine_idx =
 			match clicked_kind {
 				Ok(i) => i

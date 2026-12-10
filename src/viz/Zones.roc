@@ -28,8 +28,8 @@ Zones :: [].{
 	# there was no heart rate and the split is power and pace, the key naming
 	# the classes alone; or, with none set, that the split comes from power
 	# and pace alone. Under each bar its date, its hours of polarized time
-	# and, for a finished week, how many of its sessions were easy; a week
-	# with none keeps an empty stub. The card reads the newest week with
+	# and how many of its sessions were easy, the running week's included; a
+	# week with none keeps an empty stub. The card reads the newest week with
 	# polarized time as easy against everything else, 81/19, in the verdict's
 	# color. The current week, until the series covers all seven of its days,
 	# is judged by neither: its bar is faded, "so far" sits over it, and the
@@ -141,15 +141,17 @@ Zones :: [].{
 	split_s : Db.ZoneWeek -> I64
 	split_s = |w| w.easy + w.moderate + w.hard
 
-	# a finished week's session count under its bar: how many of the
-	# sessions in its split had under five hard minutes. Nothing for the
-	# running week or a week with no session in its split.
+	# a week's session count under its bar: how many of the sessions in its
+	# split had under five hard minutes. The running week reads its count
+	# the way it reads its hours, plainly, the "so far" over its bar
+	# qualifying every figure in its column. Nothing for a week with no
+	# session in its split.
 	sessions_text : Db.ZoneWeek -> Str
 	sessions_text = |w|
-		if (Weeks.partial(w.days) or w.sessions <= 0) ""
+		if (w.sessions <= 0) ""
 		else "${I64.to_str(w.easy_sessions)}/${I64.to_str(w.sessions)} easy"
 
-	# the row under the hours: each finished week's session count
+	# the row under the hours: each week's session count
 	sessions_row : F32 -> F32
 	sessions_row = |win_h| Weeks.figure_row(win_h) + 16.0
 
@@ -284,8 +286,8 @@ Zones :: [].{
 				last = newest(model)
 				t = tile(last)
 				card = Weeks.card_box(win_w)
-				# under every bar its date, then its hours, then for a finished
-				# week its easy sessions; over the running week's bar, "so far"
+				# under every bar its date, then its hours, then its easy
+				# sessions; over the running week's bar, "so far"
 				per_bar = List.join(
 					List.map(
 						bars(model),
@@ -492,15 +494,16 @@ expect {
 		and Zones.sessions_text(ride) == "1/1 easy"
 }
 
-# a finished week reads how many of its sessions were easy, under five hard
-# minutes; the running week and a week with no session in its split read
-# nothing
+# a week reads how many of its sessions were easy, under five hard minutes,
+# the running week too, and a week with no session in its split reads
+# nothing; every real week reads its count, the running newest included
 expect {
 	w = { wk: "2026-11-16", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 8000, moderate: 1000, hard: 1000, sessions: 6, easy_sessions: 4 }
 	Zones.sessions_text(w) == "4/6 easy"
-		and Zones.sessions_text({ ..w, days: 4 }) == ""
+		and Zones.sessions_text({ ..w, days: 4 }) == "4/6 easy"
 		and Zones.sessions_text({ ..w, sessions: 0, easy_sessions: 0 }) == ""
-		and List.map(List.keep_if(Zones.real_weeks, |r| !(Weeks.partial(r.days))), Zones.sessions_text) == ["3/5 easy", "4/6 easy", "3/5 easy", "4/4 easy", "1/2 easy", "3/6 easy", "1/2 easy", "5/6 easy", "3/4 easy", "4/5 easy", "4/4 easy"]
+		and Zones.sessions_text({ ..w, days: 4, sessions: 0, easy_sessions: 0 }) == ""
+		and List.map(Zones.real_weeks, Zones.sessions_text) == ["3/5 easy", "4/6 easy", "3/5 easy", "4/4 easy", "1/2 easy", "3/6 easy", "1/2 easy", "5/6 easy", "3/4 easy", "4/5 easy", "4/4 easy", "3/4 easy"]
 }
 
 # the key names each class's zones and the beats the global zones bound it
