@@ -427,7 +427,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 61
+	schema_version = 62
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -772,6 +772,10 @@ Db :: [].{
 		# v55: what the unit system is resolved from, read by both binaries
 		Sql.execute!({ path: Path.utf8(path), query: Schema.units_evidence_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.units_evidence, bindings: [] })?
+		# v62: where each candidate activity's GPS route stands, read by sync's
+		# routes queue and the window's empty map
+		Sql.execute!({ path: Path.utf8(path), query: Schema.route_state_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.route_state, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_planned_sessions_date_id ON planned_sessions (target_date, id)", bindings: [] })
 	}
 
