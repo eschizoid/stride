@@ -221,19 +221,6 @@ Marks :: [].{
 	inside : F32, F32, Rect -> Bool
 	inside = |x, y, b| x >= b.x and x <= b.x + b.w and y >= b.y and y <= b.y + b.h
 
-	# a toggle: lit in its own colour when on, lifted under the pointer
-	toggle : Rect, [On(Color.Rgba), Hot, Off] -> List(Shape)
-	toggle = |b, state|
-		round(
-			b,
-			Theme.chip_r,
-			match state {
-				On(c) => Color.with_alpha(c, Theme.a_toggle_on)
-				Hot => Color.with_alpha(Theme.ink, Theme.a_toggle_hot)
-				Off => Theme.card
-			},
-		)
-
 	# A gauge: a track and the share of it filled, both fully rounded; a
 	# fill too short to round both ends is a sliver rounded only at its
 	# start, so any share of at least half a pixel shows.

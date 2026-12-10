@@ -31,12 +31,13 @@ Theme :: [].{
 	right_edge = |ww| ww - edge_r
 
 	# ── the chip row under the nav pills, one geometry on every view ──────
-	# Chips stand chip_gap apart inside a group and group_gap apart between
-	# groups, or between a group and the title beside it, so a group reads
-	# as one control. A chip is chip_w wide, or wider for a label that needs
+	# Every choice row on it is a segmented control (Segmented): one joined
+	# pill per group, group_gap apart from the next group or from the title
+	# beside it. A segment is chip_w wide, or wider for a label that needs
 	# it: chip_char_w per character (generous against the 12 px data face's
-	# advance) and chip_px either side. The content under the row starts
-	# row_gap below it.
+	# advance) and chip_px either side; the segments abut seg_inset inside
+	# an outline seg_line_w thick. The content under the row starts row_gap
+	# below it.
 	chip_top : F32
 	chip_top = 64
 	chip_bottom : F32
@@ -45,12 +46,14 @@ Theme :: [].{
 	chip_w = 46
 	chip_char_w : F32
 	chip_char_w = 7.5
-	chip_gap : F32
-	chip_gap = 8
 	group_gap : F32
 	group_gap = 24
 	row_gap : F32
 	row_gap = 14
+	seg_inset : F32
+	seg_inset = 2
+	seg_line_w : F32
+	seg_line_w = 1
 
 	body_top : F32
 	body_top = chip_bottom + row_gap
@@ -58,41 +61,9 @@ Theme :: [].{
 	chip_w_for : Str -> F32
 	chip_w_for = |label| F32.max(chip_w, U64.to_f32(Str.count_utf8_bytes(label)) * chip_char_w + 2.0 * chip_px)
 
-	# a group of chips laid left to right from x0: each chip's left edge and
-	# width, chip_gap apart
-	chip_run : F32, List(Str) -> List({ x : F32, w : F32 })
-	chip_run = |x0, labels| {
-		st = List.fold(
-			labels,
-			{ at: x0, out: [] },
-			|acc, l| {
-				w = chip_w_for(l)
-				{ at: acc.at + w + chip_gap, out: List.append(acc.out, { x: acc.at, w }) }
-			},
-		)
-		st.out
-	}
-
-	# where a run of chips ends: its last chip's right edge, x0 for none
-	run_end : F32, List(Str) -> F32
-	run_end = |x0, labels|
-		match List.last(chip_run(x0, labels)) {
-			Ok(c) => c.x + c.w
-			Err(_) => x0
-		}
-
-	# the chip of a run under x, by index
-	run_at : List({ x : F32, w : F32 }), F32 -> Try(U64, [Miss])
-	run_at = |run, x|
-		match List.find_first(List.map_with_index(run, |c, i| { c, i }), |e| x >= e.c.x and x <= e.c.x + e.c.w) {
-			Ok(e) => Ok(e.i)
-			Err(_) => Err(Miss)
-		}
-
-	# Every chip row ends on the right edge. The range chips are one group
-	# wherever they stand, from a left edge x0 their view picks: on the form
-	# board the status chip, status_w wide, ends on the right edge and the
-	# range group ends group_gap short of it (range_x0).
+	# Every chip row ends on the right edge. On the form board the status
+	# chip, status_w wide, ends on the right edge and the range control ends
+	# group_gap short of it.
 	status_w : F32
 	status_w = 216
 
@@ -101,29 +72,6 @@ Theme :: [].{
 
 	range_labels : List(Str)
 	range_labels = ["30d", "60d", "90d"]
-
-	range_span : F32
-	range_span = run_end(0, range_labels)
-
-	range_x0 : F32 -> F32
-	range_x0 = |ww| status_x(ww) - group_gap - range_span
-
-	range_box_at : F32, U64 -> { x : F32, y : F32, w : F32, h : F32 }
-	range_box_at = |x0, i| {
-		c = (List.get(chip_run(x0, range_labels), i)) ?? { x: 0, w: 0 }
-		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
-	}
-
-	# the range chip under a point, by index, for a group starting at x0
-	range_hit : F32, F32, F32 -> Try(U64, [Miss])
-	range_hit = |x0, x, y| if (y < chip_top or y > chip_bottom) Err(Miss) else run_at(chip_run(x0, range_labels), x)
-
-	# the form board's range chips
-	range_box : F32, U64 -> { x : F32, y : F32, w : F32, h : F32 }
-	range_box = |ww, i| range_box_at(range_x0(ww), i)
-
-	range_at : F32, F32, F32 -> Try(U64, [Miss])
-	range_at = |ww, x, y| range_hit(range_x0(ww), x, y)
 
 	# ── the palette: one colour per meaning (issue #825) ─────────────────
 	# The ground is near-black. The three load lines take the logo's colours:
@@ -300,6 +248,9 @@ Theme :: [].{
 	a_toggle_on = 60
 	a_toggle_hot : U8
 	a_toggle_hot = 18
+	# a segmented control's outline and the rules between its segments
+	a_seg_line : U8
+	a_seg_line = 48
 	a_row_hot : U8
 	a_row_hot = 10
 	# the plan view: an open or rested day's quest pip, a day the plan holds
@@ -798,17 +749,3 @@ Theme :: [].{
 		|e| List.contains(founding_sports, e.sport) and (List.contains(founding_sports, e.other) or List.any(meaning_colors, |m| m.name == e.other)),
 	)
 }
-
-# the range group ends a group gap short of the status chip, which ends on
-# the right edge, and its chips stand chip_gap apart, at every width
-expect List.all(
-	[980.0, 1470.0, 2560.0],
-	|w| {
-		last = Theme.range_box(w, 2)
-		(last.x + last.w + Theme.group_gap - Theme.status_x(w)).abs() < 0.01
-			and (Theme.status_x(w) + Theme.status_w - Theme.right_edge(w)).abs() < 0.01
-			and ((Theme.range_box(w, 1)).x - ((Theme.range_box(w, 0)).x + (Theme.range_box(w, 0)).w) - Theme.chip_gap).abs() < 0.01
-			and Theme.range_at(w, (Theme.range_box(w, 1)).x + 1.0, Theme.chip_top + 1.0) == Ok(1)
-			and Theme.range_at(w, last.x + last.w + 1.0, Theme.chip_top + 1.0) == Err(Miss)
-	},
-)
