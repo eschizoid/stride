@@ -329,7 +329,11 @@ history, a six-month break, one sport only and a long history of every
 sport. Every shape but the flat one trains as most athletes do (sessions
 of 30 to 120 minutes, most of them easy, a hard one or two a week with 5
 to 20 minutes at threshold, some moderate); the flat one makes every
-session hard on purpose. `tools/viz-shapes.sh` starts the real window on
+session hard on purpose. The phone-only runner's runs are recorded as a
+phone's GPS records them (samples 1 to 3 s apart, distance in 7 m steps,
+stops recorded and paused), some holding five repeats, and its build fails
+unless `analyze` finds each threshold block and each repeat where it is
+and nothing in a steady run. `tools/viz-shapes.sh` starts the real window on
 each and captures views through the bus, every career page by pressing F;
 a directive that does not close `applied` with a fresh PNG fails it. `just
 viz-shapes` runs both on macOS into `captures/shapes/`; CI's linux viz job

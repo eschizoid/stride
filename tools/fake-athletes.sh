@@ -22,7 +22,9 @@
 #                 indoor power rides in one month, two rows on an erg and
 #                 three timed runs in that month too, untimed runs, and
 #                 strength unrated with each lift logged on one day
-#   phone-runner  runs paced by the phone: distance, no heart rate
+#   phone-runner  runs paced by the phone's GPS: distance, no heart rate,
+#                 sampled unevenly in coarse steps, with stops, some runs
+#                 holding a threshold block and some five repeats
 #   hr-only       rides, runs, swims and walks with heart rate alone
 #   strength-only lifting alone, rated, every lift progressing
 #   rower         rows on an erg with power, two years
@@ -45,6 +47,11 @@
 # instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60% of
 # threshold power and 68% of threshold speed; moderate 152 (zone 3), 80%
 # and 85%; hard 174 (zone 5), 100% of each.
+#
+# A shape whose runs are recorded by GPS (gps_streams) is held to what
+# `stride analyze` detects in them (detect_check): its build fails unless
+# each threshold block and each repeat is found where it is, and nothing
+# in a steady run.
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -96,12 +103,16 @@ base="http://127.0.0.1:$port"
 # A shape writes its sessions into `sess`, one row each: the sport, the day,
 # the seconds, a cruising speed for the distance of a session with no
 # distance stream, the kind and its hard seconds, and the threshold power
-# and speed the session is ridden against (NULL where it has none). The
-# activity list, the streams, the logs and the ratings are all read from
-# it, into a scratch database whose rows the mock serves as files.
+# and speed the session is ridden against (NULL where it has none). A hard
+# session's hard seconds are one block, or each of `reps` repeats with
+# `rec` easy seconds between them; `stopped` is the seconds a session spent
+# standing still on top of its moving seconds. The activity list, the
+# streams, the logs and the ratings are all read from it, into a scratch
+# database whose rows the mock serves as files.
 prelude() {
   cat <<'EOF'
-CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER);
+CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE stops_fx (id INTEGER, j INTEGER, at_m INTEGER, dur INTEGER, start_e INTEGER, PRIMARY KEY (id, j));
 CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
        CASE kind WHEN 'hard' THEN 174 ELSE 152 END AS hb,
@@ -158,9 +169,16 @@ one() {
 }
 
 # the distance, in metres, a session with threshold speed v has covered
-# after t seconds: easy before and after the block, the block's own pace
-# through it
-dist_at() { echo "(0.68 * v * MIN($1, 600) + fv * v * MIN(MAX($1 - 600, 0), l) + 0.68 * v * MAX($1 - 600 - l, 0))"; }
+# after t moving seconds: easy before and after the block, the block's own
+# pace through it, and through each repeat after the first, `rec` easy
+# seconds apart
+dist_at() {
+  later=""
+  for k in 1 2 3 4; do
+    later="$later + CASE WHEN reps > $k THEN MIN(MAX($1 - 600 - $k * (l + rec), 0), l) ELSE 0 END"
+  done
+  echo "(0.68 * v * MIN($1, 600) + fv * v * MIN(MAX($1 - 600, 0), l) + 0.68 * v * MAX($1 - 600 - l, 0) + (fv - 0.68) * v * (0$later))"
+}
 
 # Writes what the mock serves for the shape into the directory `$1`: the
 # activity list, newest first, as Strava pages it (100 to a page), with
@@ -172,7 +190,7 @@ export_strava() {
 WITH a AS (
   SELECT id, day, json_object('id', id, 'name', sport || ' session ' || id, 'sport_type', sport,
            'start_date', day || 'T07:30:00Z', 'start_date_local', day || 'T07:30:00Z',
-           'moving_time', secs, 'elapsed_time', secs,
+           'moving_time', secs, 'elapsed_time', secs + stopped,
            'distance', CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise, 1) ELSE 0.0 END,
            'total_elevation_gain', 0.0) AS j,
          CASE WHEN hr = 1 THEN ROUND((128.0 * (secs - l) + hb * l) / secs, 1) END AS ahr,
@@ -207,8 +225,45 @@ streams() {
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv FROM s WHERE t < x.secs ORDER BY t))
+              FROM (SELECT t, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
+EOF
+}
+
+# A distance stream for every session the WHERE clause (over sess) picks,
+# as a phone's GPS records one: a sample every 1 to 3 seconds, the
+# distance in whole steps of 7 m, so a sample that comes before the next
+# step repeats the last distance (about a quarter of them, as a watch's
+# do), and four stops of 5 to 40 seconds (lights, turns) spread over the
+# session, each adding its seconds to the session's elapsed time. The
+# first and third stops are recorded, the distance standing still while
+# the samples go on; the second and fourth are paused, with no sample
+# inside them. The spacing and the stops are drawn from the session's id
+# and the sample's index, so a build is the same stream every time.
+gps_streams() {
+  where=$1
+  hash="(((id * 7919 + i * 104729 + 12345) * 2654435761) % 4294967296)"
+  cat <<EOF
+CREATE TABLE IF NOT EXISTS gps_fx (id INTEGER, i INTEGER, e INTEGER, d REAL, PRIMARY KEY (id, i));
+WITH RECURSIVE j(j) AS (SELECT 0 UNION ALL SELECT j + 1 FROM j WHERE j < 3),
+st AS (SELECT id, j, (j + 1) * secs / 5 + ((id * 37 + j * 11) % 121) - 60 AS at_m, 5 + ((id * 7 + j * 13) % 36) AS dur FROM sess, j WHERE $where)
+INSERT INTO stops_fx (id, j, at_m, dur, start_e)
+SELECT id, j, at_m, dur, at_m + COALESCE(SUM(dur) OVER (PARTITION BY id ORDER BY j ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) FROM st;
+UPDATE sess SET stopped = (SELECT SUM(dur) FROM stops_fx f WHERE f.id = sess.id) WHERE id IN (SELECT id FROM stops_fx);
+WITH RECURSIVE g(id, i, e, last) AS (
+  SELECT id, 0, 0, secs + stopped FROM sess WHERE $where
+  UNION ALL
+  SELECT id, i + 1, MIN(e + 1 + ($hash >> 20) % 3, last), last FROM g WHERE e < last),
+m AS (SELECT g.id, g.i, g.e - (SELECT COALESCE(SUM(MIN(MAX(g.e - f.start_e, 0), f.dur)), 0) FROM stops_fx f WHERE f.id = g.id) AS t, g.e FROM g),
+q AS (SELECT id, i, e, CAST($(dist_at t) / 7.0 AS INTEGER) * 7.0 AS q
+      FROM (SELECT m.*, x.v AS v, x.fv AS fv, x.l AS l, x.reps AS reps, x.rec AS rec FROM m JOIN sess_x x ON x.id = m.id))
+INSERT INTO gps_fx (id, i, e, d)
+SELECT id, i, e, q FROM q
+WHERE NOT EXISTS (SELECT 1 FROM stops_fx f WHERE f.id = q.id AND f.j % 2 = 1 AND q.e > f.start_e AND q.e < f.start_e + f.dur);
+INSERT OR REPLACE INTO streams_fx (id, body)
+SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(e)), 'distance', json_object('data', json_group_array(d)))
+              FROM (SELECT e, d FROM gps_fx g WHERE g.id = x.id ORDER BY i))
+FROM sess x WHERE $where;
 EOF
 }
 
@@ -284,9 +339,13 @@ shape_nopower() {
 }
 
 shape_phone_runner() {
-  # a run every three days for eighteen months, getting faster
+  # a run every three days for eighteen months, getting faster, each
+  # recorded by a phone's GPS; every fourth hard one is five repeats of
+  # three minutes with two minutes easy between, and lasts at least 45
+  # minutes, so all five fit after the warm-up
   series 1000 Run 180 1 3 NULL 0 NULL "3.6 - i * 0.002" mixed
-  streams "sport = 'Run'" dist
+  echo "UPDATE sess SET reps = 5, rec = 120, hard_s = 180, secs = MAX(secs, 2700) WHERE kind = 'hard' AND (id / 4) % 4 = 3;"
+  gps_streams "sport = 'Run'"
 }
 
 shape_hr_only() {
@@ -363,6 +422,28 @@ shape_rich() {
   series 70000 Walk 20 2 70 1.4 1 NULL NULL mixed
 }
 
+# What the engine must detect in a GPS-recorded session (gps_streams), as
+# SQL over the fixture with the athlete's database attached as `h`: a hard
+# session's block or each of its repeats as one work segment, starting
+# within half a minute of where its moving seconds put it on the clock and
+# lasting within a minute and a half of its seconds (each stop inside it is
+# credited at most 30 s), and an easy or moderate session none. Prints one
+# line per session that differs, nothing when all agree.
+detect_check() {
+  cat <<'EOF'
+WITH RECURSIVE k(k) AS (SELECT 0 UNION ALL SELECT k + 1 FROM k WHERE k < 4),
+want AS (SELECT x.id, k.k, 600 + k.k * (x.l + x.rec) AS m, x.l FROM sess_x x, k WHERE x.kind = 'hard' AND k.k < x.reps AND x.id IN (SELECT id FROM stops_fx)),
+want_e AS (SELECT id, k, m + (SELECT COALESCE(SUM(dur), 0) FROM stops_fx f WHERE f.id = want.id AND f.at_m <= want.m) AS e, l FROM want),
+got AS (SELECT activity_id AS id, row_number() OVER (PARTITION BY activity_id ORDER BY start_s) - 1 AS k, start_s, dur_s FROM h.activity_segments WHERE kind = 'work' AND activity_id IN (SELECT id FROM stops_fx)),
+n AS (SELECT x.id, x.kind, CASE WHEN x.kind = 'hard' THEN x.reps ELSE 0 END AS want_n, (SELECT COUNT(*) FROM got WHERE got.id = x.id) AS got_n FROM sess_x x WHERE x.id IN (SELECT id FROM stops_fx))
+SELECT 'session ' || id || ' (' || kind || '): ' || got_n || ' work segments, not ' || want_n FROM n WHERE got_n <> want_n
+UNION ALL
+SELECT 'session ' || w.id || ' work ' || (w.k + 1) || ': at ' || g.start_s || ' s for ' || g.dur_s || ' s, not ' || w.e || ' s for ' || w.l || ' s'
+FROM want_e w JOIN got g ON g.id = w.id AND g.k = w.k
+WHERE ABS(g.start_s - w.e) > 30 OR g.dur_s < w.l - 30 OR g.dur_s > w.l + 90;
+EOF
+}
+
 # ── build ─────────────────────────────────────────────────────────────────
 work="$(mktemp -d)"
 mpid=""
@@ -429,6 +510,9 @@ for s in $shapes; do
     done < "$fx/strava/rates.txt"
   fi
   run analyze > "$fx/analyze.log" 2>&1 || fail "stride analyze failed"
+  missed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(detect_check)")" || fail "the detection check's SQL failed"
+  [ -z "$missed" ] || fail "detected work differs from the shape's:
+$missed"
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

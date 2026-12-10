@@ -3736,6 +3736,52 @@ Metrics :: [].{
 	detect_pace_params : DetectParams
 	detect_pace_params = { smooth_w: 30, hold: 90, shift_frac: 0.20, min_shift: 0.3, single_contrast: 0.75 }
 
+	# The pace detector's input: the grade-adjusted 1 Hz speed of a stream
+	# whose repeated distances are collapsed first. A watch's GPS moves its
+	# distance a few metres at a time, samples one to three seconds apart, so
+	# every sample that comes before the next step repeats the last distance.
+	# Such a sample carries nothing a missing sample would not, so it is
+	# bridged the way the resampler bridges a missing one: a stretch without
+	# distance gained up to `bound` seconds is motion, its next step spread
+	# over the whole stretch, and a longer one is a stop. The graded speed
+	# without the collapse drops every second without gain as a stop, which
+	# credits each step to its last second alone; the slower the pace, the
+	# more seconds pass between steps, so easy running reads nearly as fast
+	# as threshold and a block inside it is lost. Every stored number reads
+	# the stream as recorded; this series places edges and gives segment
+	# levels only.
+	pace_detect_1s : List(F64), List(F64), List(F64), I64 -> List({ t : I64, v : F64 })
+	pace_detect_1s = |time, dist, alt, bound| {
+		still = collapse_still(time, dist, alt, bound)
+		graded_speed_1s_within(still.time, still.dist, still.alt, bound)
+	}
+
+	# the samples left when each stretch without distance gained, no longer
+	# than `bound` seconds from the sample that last gained to the one that
+	# next gains, keeps only its first sample; a longer stretch, and one the
+	# stream ends in, keeps every sample
+	collapse_still : List(F64), List(F64), List(F64), I64 -> { time : List(F64), dist : List(F64), alt : List(F64) }
+	collapse_still = |time, dist, alt, bound| {
+		samples = List.map2(List.map2(time, dist, |t, d| { t, d }), alt, |x, a| { t: x.t, d: x.d, a })
+		walked = List.fold(
+			samples,
+			{ out: [], anchor: Err(NoAnchor), held: [] },
+			|acc, s|
+				match acc.anchor {
+					Err(_) => { out: [s], anchor: Ok(s), held: [] }
+					Ok(p) =>
+						if s.d <= p.d {
+							{ out: acc.out, anchor: acc.anchor, held: List.append(acc.held, s) }
+						} else {
+							kept = if (s.t - p.t <= (bound).to_f64()) acc.out else List.concat(acc.out, acc.held)
+							{ out: List.append(kept, s), anchor: Ok(s), held: [] }
+						}
+				},
+		)
+		all = List.concat(walked.out, walked.held)
+		{ time: List.map(all, |s| s.t), dist: List.map(all, |s| s.d), alt: List.map(all, |s| s.a) }
+	}
+
 	SegmentKind : [Work, Recovery, Warmup, Cooldown]
 
 	# start_s/end_s are REAL stream timestamps (first/last recorded sample of the
@@ -5948,6 +5994,101 @@ expect {
 	steps = Iter.fold((0.I64..<3600).iter(), [], |acc, i| List.append(acc, { t: i, v: if (i < 1200) 2.8 else if (i < 2400) 3.1 else 3.4 }))
 	found(1200, |_| 0.0) and found(300, |_| 0.0) and found(1200, wobble) and found(300, wobble)
 		and List.is_empty(List.keep_if(Metrics.detect_segments(steps, Metrics.detect_pace_params), |s| s.kind == Work))
+}
+
+# A run as a phone's GPS records it: each moving second's speed from `legs`
+# (centimetres a second, for so many seconds), a sample every 1 to 3
+# seconds drawn from `seed`, the distance in whole steps of 7 m, and each
+# of `stops` standing still for its seconds before the moving second it
+# names, recorded (the distance repeating while the samples go on) or
+# paused (no sample inside it).
+gps_run : I64, List({ secs : I64, cms : I64 }), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
+gps_run = |seed, legs, stops| {
+	moving = List.join(List.map(legs, |l| List.repeat(l.cms, I64.to_u64_wrap(l.secs))))
+	clock = List.fold(
+		moving,
+		{ out: [], m: 0.I64 },
+		|acc, cms| {
+			halt = List.join(List.map(List.keep_if(stops, |s| s.at == acc.m), |s| List.repeat({ cms: 0.I64, rec: !(s.paused) }, I64.to_u64_wrap(s.secs))))
+			{ out: List.append(List.concat(acc.out, halt), { cms, rec: True }), m: acc.m + 1 }
+		},
+	).out
+	walked = List.fold(
+		clock,
+		{ time: [], dist: [], e: 0.I64, cum: 0.I64, next: 0.I64, x: seed },
+		|acc, s| {
+			take = acc.e == acc.next
+			x = if (take) (acc.x * 1103515245 + 12345) % 2147483648 else acc.x
+			kept = take and s.rec
+			{
+				time: if (kept) List.append(acc.time, acc.e.to_f64()) else acc.time,
+				dist: if (kept) List.append(acc.dist, ((acc.cum // 700) * 7).to_f64()) else acc.dist,
+				e: acc.e + 1,
+				cum: acc.cum + s.cms,
+				next: if (take) acc.e + 1 + (x // 65536) % 3 else acc.next,
+				x,
+			}
+		},
+	)
+	{ time: walked.time, dist: walked.dist }
+}
+
+# the work the engine's pace detection finds in a GPS run
+gps_work = |run| {
+	flat = List.repeat(0.0, List.len(run.time))
+	pairs = Metrics.pace_detect_1s(run.time, run.dist, flat, Metrics.pace_fill_gap("Run"))
+	List.keep_if(Metrics.detect_segments(pairs, Metrics.detect_pace_params), |s| s.kind == Work)
+}
+
+# stops at lights and turns, 5 to 40 seconds, some recorded standing still
+# and some paused
+gps_stops : List({ at : I64, secs : I64, paused : Bool })
+gps_stops = [
+	{ at: 400, secs: 25, paused: False },
+	{ at: 1000, secs: 15, paused: False },
+	{ at: 1400, secs: 30, paused: True },
+	{ at: 2100, secs: 5, paused: True },
+	{ at: 2400, secs: 40, paused: False },
+	{ at: 2800, secs: 8, paused: False },
+]
+
+# A stretch without distance gained keeps only its first sample when the
+# next gain comes within the bound, and every sample when it does not: two
+# seconds of a repeated 7 m step are one move, twenty are a stop.
+expect {
+	c = Metrics.collapse_still([0.0, 2.0, 3.0, 5.0, 6.0, 26.0, 28.0], [0.0, 7.0, 7.0, 14.0, 14.0, 14.0, 21.0], List.repeat(0.0, 7), 10)
+	c.time == [0.0, 2.0, 5.0, 6.0, 26.0, 28.0] and c.dist == [0.0, 7.0, 14.0, 14.0, 14.0, 21.0]
+}
+
+# A steady run recorded by GPS, easy or brisk, stops and all, holds no
+# work on any sample spacing.
+expect {
+	steady = |seed, cms| gps_work(gps_run(seed, [{ secs: 3600, cms }], gps_stops))
+	List.is_empty(steady(1, 245)) and List.is_empty(steady(7, 245)) and List.is_empty(steady(42, 320))
+}
+
+# One threshold block inside an easy run recorded by GPS, a stop standing
+# inside it, is found where it is: one work segment starting where the
+# block does on the clock, lasting the block and the stop, at the block's
+# speed, for a 20-minute and a 5-minute block on two sample spacings.
+expect {
+	block = |seed, secs| gps_work(gps_run(seed, [{ secs: 600, cms: 245 }, { secs, cms: 360 }, { secs: 3000 - secs, cms: 245 }], gps_stops))
+	found = |works, secs|
+		match works {
+			[w] => (w.start_s - 625).abs() <= 30 and w.dur_s >= secs - 30 and w.dur_s <= secs + 60 and (w.avg_signal - 3.6).abs() < 0.15
+			_ => False
+		}
+	found(block(1, 1200), 1200) and found(block(7, 1200), 1200) and found(block(1, 300), 300) and found(block(7, 300), 300)
+}
+
+# Five repeats of three minutes with two minutes easy between them,
+# recorded by GPS with a stop inside a repeat and one inside a recovery,
+# count as five work segments of about three minutes each.
+expect {
+	legs = List.join([[{ secs: 600, cms: 245 }], List.join(List.repeat([{ secs: 180, cms: 360 }, { secs: 120, cms: 245 }], 5)), [{ secs: 900, cms: 245 }]])
+	reps = |seed| gps_work(gps_run(seed, legs, gps_stops))
+	five = |works| List.len(works) == 5 and List.all(works, |w| w.dur_s >= 150 and w.dur_s <= 240 and (w.avg_signal - 3.6).abs() < 0.2)
+	five(reps(3)) and five(reps(11))
 }
 
 # reps AT the hold boundary: 60 s on / 60 s off is a real VO2 format sitting
