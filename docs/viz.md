@@ -206,7 +206,7 @@ rain and its showers (61 to 67, 80 to 82), snow and its showers (71 to 77,
 85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships as a
 white PNG under `img/weather/`, which every launcher seeds into
 `~/.stride/img/weather/`, and is tinted as it draws: the sun and the
-partly cloudy sky gold, drizzle and rain the fitness blue, a storm the
+partly cloudy sky gold, drizzle and rain the map's water blue, a storm the
 alarm red, overcast the muted ink, fog the faint ink and snow the
 brightest. A code outside the table draws no icon; its numbers still show.
 
@@ -427,7 +427,7 @@ capture names it: routes (view 10, captured as `map.png`), heat (11,
 `map-heat.png`) and play (12, `map-play.png`). The routes are the answers
 `stride sync` stores, one per outdoor session, each decoded by `core.Route`,
 the rule the engine uses to tell a route from the no-GPS marker, and they
-draw in the accent over the street map.
+draw over the street map in their sports' colours, each a chart line two pixels wide with round ends, drawn through the chart module.
 
 The street map is OpenStreetMap's data as OpenFreeMap serves it: vector tiles
 in the OpenMapTiles schema, which the window fetches itself as the view needs
@@ -508,8 +508,9 @@ make room for it and take the room back. The text the view writes over the
 picture sits on a backing chip no name enters, sized to the text it backs:
 the note in the map's top-left corner in every mode, or in playback with
 no note the clock there, sized for the clock at the longest it reads; and
-in heat mode a key in the bottom-left corner, from "less"
-through the heat ramp's colours to "more".
+in heat and playback a key in the bottom-left corner: heat's from "less"
+through the heat ramp's colours to "more", playback's from "slower" through
+the speed ramp's five steps to "faster".
 
 The map opens fitted to the routes. When they span more than the widest zoom
 shows, as a single trip abroad
@@ -580,8 +581,8 @@ distributed.
 Heat sums what was drawn. Every route is drawn once into a texture of its
 own with added colours, each segment adding one to every pixel it covers,
 so a pixel's count is the segments drawn over it: a road ridden out and
-back counts twice, and the overlapping ends of a line's segments add a
-little more. A shader tone-maps the count on a log scale through the
+back counts twice, and a line's joins are covered once, so only its
+round ends add a little more. A shader tone-maps the count on a log scale through the
 volume ramp, one azure hue rising from dark to light, a single segment faint
 and the busiest roads the lightest (`Motion.heat_level`, saturating at
 `Motion.heat_top`; the shader's ramp, alpha and saturation come from the
@@ -593,7 +594,7 @@ them.
 Play runs every route at once, each on its own clock from its own start, an
 hour of session in thirty seconds of play (`Motion.speedup`), so a faster
 session's marker outruns a slower one's. Each route is coloured by its speed
-against its own moving speed, slowest blue through the accent to ember, so a
+against its own moving speed, slowest azure through teal and gold to ember, a ramp of its own that only play wears, so a
 run and a ride share one ramp; a stretch of one colour fewer than four
 segments long takes a neighbour's colour (`Motion.min_run`), so a wide view is
 not flecked with single samples. The colours are worked out the first time
@@ -620,7 +621,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `week` / `log` / `year` chips (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` chips (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
 | click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
-| `routes` / `heat` / `play` chips (map tab) | switch the map tab between the routes in the accent, the summed segments as heat, and playback |
+| `routes` / `heat` / `play` chips (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
 | `P` (map playback) | pause and resume playback |
 | `1` / `2` / `3` or the chips (power view) | re-window the rows and the top line to 30/60/90 days |
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
