@@ -392,8 +392,6 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	# the event marker finds its day among the measured days and then the
 	# projected ones, so an event the plan reaches is marked where it falls
 	ev = Db.find_idx(List.concat(loaded.s.days, List.map(proj_days, |d| d.day)), loaded.e.day)
-	# the lines end on the last projected day each range draws, when there is one
-	line_data = |r| List.concat(loaded.s.data, List.map(Board.drawn(proj_days, r), Board.proj_point))
 	# Quicksand carries prose; JetBrains Mono carries data. Small labels
 	# use an atlas close to their displayed size: shrinking title-sized
 	# glyphs to captions loses thin strokes between samples. Titles and
@@ -408,20 +406,6 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	mkb! = |txt, sz| Text.Run.{ content: txt, font: mono_big, size: sz }.prepare!()
 	# a prose copy that keeps the string and size it was prepared from
 	mkt! = |txt, sz| mk!(txt, sz).map_ok(|p| { p, s: txt, size: sz })
-	ylabels = List.map_try!(
-		[-30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
-		|v| {
-			p = mkm!(Board.y_text(v), 12)?
-			Ok({ p, v: I64.to_f32(v) })
-		},
-	)?
-	ends = List.map_try!(
-		List.join(List.map(ranges, |r| List.map([0.U8, 1, 2], |k| { s: Board.end_text(line_data(r), k), k, r }))),
-		|e| {
-			p = mkm!(e.s, 13)?
-			Ok({ p, sel: e.k, r: e.r })
-		},
-	)?
 	as_of = Board.as_of(loaded.s.days)
 	# the event tile prefers the future; an event inside the last week still
 	# gets its "done" moment, in words that fit any sport; otherwise the slot
@@ -446,8 +430,6 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		leg_fit: mk!("Fitness", 15)?,
 		leg_fat: mk!("Fatigue", 15)?,
 		leg_form: mk!("Form", 15)?,
-		ylabels,
-		ends,
 		ev_label: mkt!(loaded.e.name, 13)?,
 		ev_found: ev.found,
 		ev_idx: ev.idx,
@@ -3481,10 +3463,13 @@ update! = |model0, program_input, io| {
 }
 
 # 12x12 vector marks, one per view: iconography drawn from primitives -
-# no sprite sheet to ship, crisp at any DPI, colored with its label. Each
-# arm tests for its own view number and the chain has no catch-all: the
-# caller paints and labels every pill, so a view with no arm shows a
-# labelled pill with an empty mark slot.
+# no sprite sheet to ship, crisp at any DPI, colored with its label, but
+# for the trace's heart, which wears the heart-rate red on every pill.
+# Strokes are 1.5 wide. The line icons (form, power, trace, map) are
+# outlines and the rest are filled; a fill's faded part reads a Theme
+# opacity. Each arm tests for its own view number and the chain has no
+# catch-all: the caller paints and labels every pill, so a view with no
+# arm shows a labelled pill with an empty mark slot.
 nav_icon! : Draw.Frame, U8, F32, F32, Color.Rgba => {}
 nav_icon! = |frame, v, x, y, c| {
 	if v == 0 {
@@ -3498,12 +3483,9 @@ nav_icon! = |frame, v, x, y, c| {
 		frame.line!({ start: { x: x + 3.0, y: y + 7.0 }, end: { x: x + 8.0, y: y + 7.0 }, stroke: Draw.stroke(c, 1.5) })
 		frame.line!({ start: { x: x + 8.0, y: y + 7.0 }, end: { x: x + 4.0, y: y + 12.0 }, stroke: Draw.stroke(c, 1.5) })
 	} else if v == 2 {
-		# trace: a square pulse
-		frame.line!({ start: { x: x, y: y + 9.0 }, end: { x: x + 4.0, y: y + 9.0 }, stroke: Draw.stroke(c, 1.5) })
-		frame.line!({ start: { x: x + 4.0, y: y + 9.0 }, end: { x: x + 4.0, y: y + 2.0 }, stroke: Draw.stroke(c, 1.5) })
-		frame.line!({ start: { x: x + 4.0, y: y + 2.0 }, end: { x: x + 8.0, y: y + 2.0 }, stroke: Draw.stroke(c, 1.5) })
-		frame.line!({ start: { x: x + 8.0, y: y + 2.0 }, end: { x: x + 8.0, y: y + 9.0 }, stroke: Draw.stroke(c, 1.5) })
-		frame.line!({ start: { x: x + 8.0, y: y + 9.0 }, end: { x: x + 12.0, y: y + 9.0 }, stroke: Draw.stroke(c, 1.5) })
+		# trace: a heart's outline, one closed strip from its point, in the
+		# heart-rate red
+		frame.line_strip!({ points: List.map(heart_outline, |p| { x: x + p.x, y: y + p.y }), stroke: Draw.stroke(Theme.hr_c, 1.5) })
 	} else if v == 3 {
 		# table: three rows
 		frame.rectangle!({ x: x, y: y + 1.0, width: 12.0, height: 2.0, style: Draw.filled(c) })
@@ -3511,7 +3493,7 @@ nav_icon! = |frame, v, x, y, c| {
 		frame.rectangle!({ x: x, y: y + 9.0, width: 12.0, height: 2.0, style: Draw.filled(c) })
 	} else if v == 4 {
 		# plan: a calendar - a faint page under a solid header bar
-		frame.rounded_rectangle!({ x: x, y: y + 1.0, width: 12.0, height: 11.0, radius: 2.0, segments: 3, style: Draw.filled(Color.with_alpha(c, 70)) })
+		frame.rounded_rectangle!({ x: x, y: y + 1.0, width: 12.0, height: 11.0, radius: 2.0, segments: 3, style: Draw.filled(Color.with_alpha(c, Theme.a_track)) })
 		frame.rectangle!({ x: x, y: y + 1.0, width: 12.0, height: 3.0, style: Draw.filled(c) })
 	} else if v == 5 {
 		# heat: four cells
@@ -3522,7 +3504,7 @@ nav_icon! = |frame, v, x, y, c| {
 	} else if v == 6 {
 		# zones: three stacked bars
 		frame.rectangle!({ x: x + 1.0, y: y + 7.0, width: 3.0, height: 5.0, style: Draw.filled(c) })
-		frame.rectangle!({ x: x + 5.0, y: y + 3.0, width: 3.0, height: 9.0, style: Draw.filled(Color.with_alpha(c, 150)) })
+		frame.rectangle!({ x: x + 5.0, y: y + 3.0, width: 3.0, height: 9.0, style: Draw.filled(Color.with_alpha(c, Theme.a_dim)) })
 		frame.rectangle!({ x: x + 9.0, y: y + 5.0, width: 3.0, height: 7.0, style: Draw.filled(c) })
 	} else if v == 7 {
 		# ramp: the climb and its rider
@@ -3539,11 +3521,28 @@ nav_icon! = |frame, v, x, y, c| {
 		frame.rectangle!({ x: x, y: y + 3.0, width: 3.0, height: 7.0, style: Draw.filled(c) })
 		frame.rectangle!({ x: x + 9.0, y: y + 3.0, width: 3.0, height: 7.0, style: Draw.filled(c) })
 	} else if v == 10 {
-		# map: a route wandering to its pin, the only mark that ends on a dot
-		frame.line_strip!({ points: [{ x: x, y: y + 11.0 }, { x: x + 4.0, y: y + 6.0 }, { x: x + 7.0, y: y + 9.0 }, { x: x + 10.0, y: y + 4.0 }], stroke: Draw.stroke(c, 1.5) })
-		frame.circle!({ center: { x: x + 10.0, y: y + 3.0 }, radius: 2.2, style: Draw.filled(c) })
+		# map: a map pin, a teardrop's outline from its point with a dot at
+		# its centre, so it shares no shape with form's spark line
+		frame.line_strip!({ points: List.map(pin_outline, |p| { x: x + p.x, y: y + p.y }), stroke: Draw.stroke(c, 1.5) })
+		frame.circle!({ center: { x: x + 6.0, y: y + 4.5 }, radius: 1.3, style: Draw.filled(c) })
 	}
 }
+
+# the trace icon's heart in its 12x12 box, from the point at its foot
+# round both lobes and back
+heart_outline : List({ x : F32, y : F32 })
+heart_outline = [{ x: 6.0, y: 10.5 }, { x: 1.81, y: 6.19 }, { x: 1.13, y: 5.09 }, { x: 1.04, y: 3.81 }, { x: 1.54, y: 2.62 }, { x: 2.53, y: 1.79 }, { x: 3.78, y: 1.5 }, { x: 5.03, y: 1.82 }, { x: 6.0, y: 2.67 }, { x: 6.97, y: 1.82 }, { x: 8.22, y: 1.5 }, { x: 9.47, y: 1.79 }, { x: 10.46, y: 2.62 }, { x: 10.96, y: 3.81 }, { x: 10.87, y: 5.09 }, { x: 10.19, y: 6.19 }, { x: 6.0, y: 10.5 }]
+
+# the map icon's pin in its 12x12 box: a circle of radius 3.5 about
+# (6, 4.5) from where the lines from the point at (6, 11.5) meet it,
+# thirty degrees a step over the top
+pin_outline : List({ x : F32, y : F32 })
+pin_outline = [{ x: 6.0, y: 11.5 }, { x: 2.97, y: 6.25 }, { x: 2.5, y: 4.5 }, { x: 2.97, y: 2.75 }, { x: 4.25, y: 1.47 }, { x: 6.0, y: 1.0 }, { x: 7.75, y: 1.47 }, { x: 9.03, y: 2.75 }, { x: 9.5, y: 4.5 }, { x: 9.03, y: 6.25 }, { x: 6.0, y: 11.5 }]
+
+# the heart is one closed strip of seventeen points, and the pin closes on
+# its point
+expect List.len(heart_outline) == 17 and List.first(heart_outline) == List.last(heart_outline)
+expect List.first(pin_outline) == List.last(pin_outline)
 
 scene! : Model, Draw.Frame => Try({}, [Exit(I64)])
 scene! = |model, frame| {
@@ -3569,7 +3568,7 @@ scene! = |model, frame| {
 			pill = Chrome.nav_pill(model.win.w, List.len(model.nav), x.ni)
 			on2 = x.nv.v == Map.group(Weeks.group(Days.group(model.view)))
 			hov2 = model.mouse_x >= pill.x and model.mouse_x <= pill.x + pill.w and model.mouse_y >= pill.y and model.mouse_y <= pill.y + pill.h
-			style2 = if (on2) (Draw.filled(Color.with_alpha(Theme.ctl_c, 60))) else if (hov2) (Draw.filled(Color.with_alpha(Color.white, 18))) else Draw.filled(Theme.card)
+			style2 = if (on2) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov2) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
 			frame.rounded_rectangle!({ x: pill.x, y: pill.y, width: pill.w, height: pill.h, radius: 7.0, segments: 6, style: style2 })
 			nav_icon!(frame, x.nv.v, pill.x + 7.0, 36.0, if (on2) Color.white else Theme.ink_muted)
 		},

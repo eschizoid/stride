@@ -122,7 +122,7 @@ Chrome :: [].{
 	sync_color = |tone|
 		match tone {
 			Quiet => Theme.ink_muted
-			Busy => Theme.ctl_c
+			Busy => Theme.ink
 			Fresh => Theme.tsb_c
 			Alarm => Theme.loss_c
 		}
@@ -188,8 +188,8 @@ Chrome :: [].{
 	nav_pill : F32, U64, U64 -> Labels.Rect
 	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_width, h: nav_h }
 
-	# the form board's legend: a swatch and a name per line, on the row the
-	# other views put their titles in
+	# the form board's legend: per line a swatch in its colour and its name
+	# in the muted ink, on the row the other views put their titles in
 	legend : List({ x : F32, c : Color.Rgba, name : Str })
 	legend = [{ x: 36.0, c: Theme.ctl_c, name: "Fitness" }, { x: 128.0, c: Theme.atl_c, name: "Fatigue" }, { x: 226.0, c: Theme.tsb_c, name: "Form" }]
 
@@ -306,7 +306,7 @@ Chrome :: [].{
 		}
 		leg =
 			if legend_shown(model) {
-				List.map2(legend, [model.leg_fit, model.leg_fat, model.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, 15.0, Prose, l.c), { x: l.x + 20.0, y: 70.0, align: Left }, panel))
+				List.map2(legend, [model.leg_fit, model.leg_fat, model.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, 15.0, Prose, Theme.ink_muted), { x: l.x + 20.0, y: 70.0, align: Left }, panel))
 			} else {
 				[]
 			}
