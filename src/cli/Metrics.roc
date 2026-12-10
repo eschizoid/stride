@@ -724,7 +724,8 @@ Metrics :: [].{
 	#   HR — it moves above BOTH HR rungs, which are one slot here (hr_zones falls back
 	#   to hr_avg internally), with relative_effort last in either class. HR-based load
 	#   systematically underestimates lifting: the aerobic model doesn't see bar weight.
-	#   `Sports.class` decides which order applies.
+	#   `Sports.class` decides which order applies, and `Sports.speed_scores` whether
+	#   the pace rung is on it at all: a cycling type's ladder has no pace rung.
 	# Returns the tss and the power figure used (Err NoPower if HR/RE path).
 	# The highest session-wide intensity factor a real athlete can produce. FTP and
 	# threshold pace are 20-minute-best-derived, hour-scale limits, so a WHOLE session
@@ -843,19 +844,21 @@ Metrics :: [].{
 					},
 			)
 		# pace rung, slotting in as power -> PACE -> HR -> RPE -> RE. Scores when the
-		# sport is endurance class (a distance the athlete covered on purpose), a
-		# normalized graded pace SPEED was computed (graded when altitude exists, flat
-		# otherwise), a threshold speed exists, AND the implied intensity is one a
-		# human can produce (max_plausible_if); otherwise falls through to HR/RPE/RE.
-		# The class gate is what keeps a strength-like session with a distance from
-		# scoring as a run: a generic Workout whose watch kept recording covers
-		# kilometres at a walk, its per-sport threshold pace derives from that same
-		# session, and the ratio scores hours of walking at threshold intensity.
+		# sport's speed may stand for its effort (Sports.speed_scores), a normalized
+		# graded pace SPEED was computed (graded when altitude exists, flat otherwise),
+		# a threshold speed exists, AND the implied intensity is one a human can
+		# produce (max_plausible_if); otherwise falls through to HR/RPE/RE.
+		# The gate keeps two kinds of session off speed. A strength-like session with
+		# a distance would score as a run: a generic Workout whose watch kept
+		# recording covers kilometres at a walk, its per-sport threshold pace derives
+		# from that same session, and the ratio scores hours of walking at threshold
+		# intensity. A ride's speed follows wind, grade, drafting and surface more
+		# than effort, so every cycling type goes from power straight to HR.
 		# rTSS/sTSS is IF^exp * hours * 100 with IF = ngp_speed / threshold_speed; the
 		# exponent is per-sport (running 2, swimming 3 — see Sports.pace_tss_exponent).
 		pace_or_fallback =
-			match (Sports.class(input.sport_type), input.ngp) {
-				(Endurance, Ok(ngp_speed)) =>
+			match input.ngp {
+				Ok(ngp_speed) if Sports.speed_scores(input.sport_type) =>
 					if (input.threshold_speed > 0.0 and ngp_speed / input.threshold_speed <= max_plausible_if)
 						{ t: pace_tss({ ngp_speed, threshold_speed: input.threshold_speed, dur_s: input.dur_s, exponent: Sports.pace_tss_exponent(input.sport_type) }), m: "rtss" }
 					else
@@ -4751,25 +4754,25 @@ expect {
 
 # pace rung: an NGP speed + a threshold speed, no power -> rTSS (IF^exp * hours * 100)
 expect {
-	r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0 })
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(3.0), threshold_speed: 3.0 })
 	(r.tss - 100.0).abs() < 0.001 and r.model == "rtss"
 }
 
 # power still beats pace (the ladder is power -> pace -> HR -> ...)
 expect {
-	r = Metrics.tss_ladder({ ..Metrics.ladder_base, weighted_watts: Ok(200.0), ngp: Ok(3.5), threshold_speed: 3.0 })
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", weighted_watts: Ok(200.0), ngp: Ok(3.5), threshold_speed: 3.0 })
 	r.model == "weighted_watts"
 }
 
 # pace beats HR when there is no usable power
 expect {
-	r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(3.0), threshold_speed: 3.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 	r.model == "rtss"
 }
 
 # an NGP with no threshold speed does NOT fire pace — falls through to HR
 expect {
-	r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 0.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(3.0), threshold_speed: 0.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 	(r.tss - 55.0).abs() < 0.001 and r.model == "hr_zones"
 }
 
@@ -4782,15 +4785,15 @@ expect {
 # a threshold anchored by a stroll makes a real run's implied IF 7 — the
 # pace rung refuses and the hour of Z2 HR scores instead, 55 not ~4900
 expect {
-	r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(4.0), threshold_speed: 0.57, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(4.0), threshold_speed: 0.57, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 	(r.tss - 55.0).abs() < 0.001 and r.model == "hr_zones"
 }
 
 # the plausibility bound from both sides: exactly max_plausible_if still scores
 # the pace rung, a hair beyond refuses it
 expect {
-	at = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(1.5), threshold_speed: 1.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
-	over = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(1.51), threshold_speed: 1.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	at = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(1.5), threshold_speed: 1.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	over = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(1.51), threshold_speed: 1.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 	at.model == "rtss" and over.model == "hr_zones"
 }
 
@@ -4814,7 +4817,7 @@ expect {
 # an implausible power intensity falls THROUGH the pace rung, not past it: with a
 # sane pace beside the broken FTP, pace scores rather than HR
 expect {
-	r = Metrics.tss_ladder({ ..Metrics.ladder_base, weighted_watts: Ok(400.0), ngp: Ok(3.0), threshold_speed: 3.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", weighted_watts: Ok(400.0), ngp: Ok(3.0), threshold_speed: 3.0, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 	r.model == "rtss"
 }
 
@@ -7396,6 +7399,52 @@ expect {
 expect {
 	r = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Run", ngp: Ok(3.0), threshold_speed: 3.0 })
 	r.model == "rtss"
+}
+
+# A ride never scores on speed. Every cycling type, holding an NGP speed and a
+# threshold speed that would score a run at threshold, takes the rung below
+# power: an hour of Z2 heart rate scores 55 hrTSS, an average heart rate alone
+# its zone's rate, estimated watts change nothing, and the same inputs on a run
+# still score rTSS.
+expect {
+	by_zones = |s| Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	by_avg = |s| Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, avg_hr: Ok(150.0) })
+	estimated = |s| Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, device_watts: False, avg_watts: Ok(120.0), zones: { ..Metrics.test_zeroz, z2: 3600 } })
+	List.all(
+		Sports.cycling_types,
+		|s|
+			by_zones(s).model == "hr_zones" and (by_zones(s).tss - 55.0).abs() < 0.001
+				and by_avg(s).model == "hr_avg" and (by_avg(s).tss - 55.0).abs() < 0.001
+				and estimated(s).model == "hr_zones",
+	)
+		and Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: "Run", zones: { ..Metrics.test_zeroz, z2: 3600 } }).model == "rtss"
+}
+
+# a ride with neither power nor heart rate falls to the athlete's rating, then
+# to Strava's relative effort, and with neither to an unscored 0, never to speed
+expect {
+	rated = |s| Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, rpe: Ok(6.0), relative_effort: Ok(40.0) })
+	re_only = |s| Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, relative_effort: Ok(40.0) })
+	bare = |s| Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s })
+	List.all(
+		Sports.cycling_types,
+		|s|
+			rated(s).model == "session_rpe" and (rated(s).tss - 60.0).abs() < 0.001
+				and re_only(s).model == "relative_effort" and (re_only(s).tss - 40.0).abs() < 0.001
+				and bare(s).model == "none" and bare(s).tss.abs() < 0.001,
+	)
+}
+
+# a ride's measured power still scores first; a power ride with no FTP yet (an
+# athlete's first rides) or an implausible one falls past speed to heart rate
+expect {
+	List.all(
+		Sports.cycling_types,
+		|s|
+			Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 }, weighted_watts: Ok(200.0) }).model == "weighted_watts"
+				and Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 }, weighted_watts: Ok(200.0), ftp: 0.0 }).model == "hr_zones"
+				and Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 }, weighted_watts: Ok(400.0) }).model == "hr_zones",
+	)
 }
 
 # Sunday is the last day of a running week, not a past one

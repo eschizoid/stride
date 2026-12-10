@@ -537,7 +537,10 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   with `derived_key`. Interpret the trajectory: a falling estimate is detraining or a
   power-data gap; check `doctor` coverage first.
 - **Load ladder**, endurance sports: stream NP → Strava weighted watts → average watts →
-  pace (`rtss`) → HR zones → average HR → session-RPE → relative effort. Strength-class
+  pace (`rtss`) → HR zones → average HR → session-RPE → relative effort. Rides of every
+  kind skip the pace rung, since a rider's speed follows wind, grade and drafting more than
+  effort: a ride without power scores on heart rate, else a rating, else relative effort,
+  and carries no threshold speed. Strength-class
   sports put session-RPE above heart rate. `load_model` on each row names the rung
   (`power_stream`, `weighted_watts`, `avg_watts`, `rtss`, `hr_zones`, `hr_avg`,
   `session_rpe`, `relative_effort`, `none`). It is a mixed model, not pure TSS.
