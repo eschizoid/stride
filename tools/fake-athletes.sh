@@ -1,10 +1,20 @@
 #!/usr/bin/env sh
-# Builds one fake athlete per data shape, each a sandboxed home whose
-# database holds synthetic activities, streams, strength logs and ratings
-# that `stride analyze` then scores, so every table the window reads is the
-# engine's own answer to that shape. No network, no real data, no token: a
-# home never holds Strava credentials, and each records a sync as of the
-# build so a window opened on it right away runs none.
+# Builds one fake athlete per data shape, each a sandboxed home filled the
+# way an athlete's is: through `stride sync` against a Strava that serves
+# the shape, then `stride strength import` for the lifting logs and `stride
+# rate` for the ratings, then `stride analyze`. The Strava is the e2e
+# mock (tests/e2e.roc, E2E_MODE=mock) on a loopback port, answering from
+# files this script writes (E2E_FIXTURE_DIR): the activity list's pages,
+# each activity's streams, and a 404 for every route and description. It
+# reports a read limit as high as stride accepts, so a shape syncs in one
+# quarter-hour. No real network, no real data: the token is the mock's, and
+# it and the app's credentials are deleted once the shape is built, leaving
+# a sync recorded as of the build, so a window opened on the home right
+# away runs none.
+#
+# The nopower shape is built entirely by the stride 0.29.0 release passed
+# as --old, so its database is on that release's schema, and the window
+# opened on it migrates it before it reads.
 #
 # The shapes:
 #   new           two weeks, three sessions: a run, a ride, a logged lift
@@ -42,41 +52,65 @@
 # on any day it is built. Neither binary takes a fixed today, so the
 # calendar under a shape moves with the build day and nothing else does.
 #
-# usage: sh tools/fake-athletes.sh <stride command> <out dir> [shape ...]
+# usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
 #   With no shape, builds every one. Each lands in <out dir>/<shape>, a home
 #   whose .stride/db.sqlite the window opens; an existing one is replaced.
+#   The mock listens on FAKE_MOCK_PORT, 8769 unless set.
 set -eu
 
 all_shapes="new nopower phone-runner hr-only strength-only rower flat gaps single-sport rich"
+usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]"
 
-[ $# -ge 2 ] || { echo "usage: sh tools/fake-athletes.sh <stride command> <out dir> [shape ...]" >&2; exit 2; }
-command -v sqlite3 >/dev/null 2>&1 || { echo "fake-athletes: needs sqlite3" >&2; exit 2; }
+[ $# -ge 3 ] || { echo "$usage" >&2; exit 2; }
+for t in sqlite3 curl jq; do
+  command -v "$t" >/dev/null 2>&1 || { echo "fake-athletes: needs $t" >&2; exit 2; }
+done
 abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"); }
 cli="$(abs "$1")"
+mock="$(abs "$2")"
 [ -x "$cli" ] || { echo "fake-athletes: $cli is not an executable" >&2; exit 2; }
-mkdir -p "$2"
-out="$(cd "$2" && pwd -P)"
-shift 2
+[ -x "$mock" ] || { echo "fake-athletes: $mock is not an executable (build tests/e2e.roc)" >&2; exit 2; }
+mkdir -p "$3"
+out="$(cd "$3" && pwd -P)"
+shift 3
+old=""
+if [ "${1:-}" = --old ]; then
+  [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+  old="$(abs "$2")"
+  [ -x "$old" ] || { echo "fake-athletes: $old is not an executable" >&2; exit 2; }
+  shift 2
+fi
 shapes="${*:-$all_shapes}"
 for s in $shapes; do
   case " $all_shapes " in *" $s "*) ;; *) echo "fake-athletes: no shape '$s' (have: $all_shapes)" >&2; exit 2 ;; esac
 done
+case " $shapes " in
+  *" nopower "*)
+    [ -n "$old" ] || { echo "fake-athletes: nopower is built by the stride 0.29.0 release; pass it as --old" >&2; exit 2; }
+    ;;
+esac
+port="${FAKE_MOCK_PORT:-8769}"
+base="http://127.0.0.1:$port"
 
 # ── the SQL every shape is written in ─────────────────────────────────────
 # A shape writes its sessions into `sess`, one row each: the sport, the day,
 # the seconds, a cruising speed for the distance of a session with no
 # distance stream, the kind and its hard seconds, and the threshold power
 # and speed the session is ridden against (NULL where it has none). The
-# activities, their streams and their ratings are all read from it.
+# activity list, the streams, the logs and the ratings are all read from
+# it, into a scratch database whose rows the mock serves as files.
 prelude() {
   cat <<'EOF'
-CREATE TEMP TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER);
-CREATE TEMP VIEW sess_x AS
+CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER);
+CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
        CASE kind WHEN 'hard' THEN 174 ELSE 152 END AS hb,
        CASE kind WHEN 'hard' THEN 1.0 ELSE 0.8 END AS fp,
        CASE kind WHEN 'hard' THEN 1.0 ELSE 0.85 END AS fv
 FROM sess;
+CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
+CREATE TABLE logs_fx (id INTEGER PRIMARY KEY, body TEXT);
+CREATE TABLE rates_fx (id INTEGER PRIMARY KEY, rpe INTEGER);
 EOF
 }
 
@@ -128,23 +162,40 @@ one() {
 # through it
 dist_at() { echo "(0.68 * v * MIN($1, 600) + fv * v * MIN(MAX($1 - 600, 0), l) + 0.68 * v * MAX($1 - 600 - l, 0))"; }
 
-# turns every session into an activity
-materialize() {
+# Writes what the mock serves for the shape into the directory `$1`: the
+# activity list, newest first, as Strava pages it (100 to a page), with
+# each field Strava sends only when the session has it; every stream
+# body; the lifting logs as one list of the connector's workouts; and the
+# ratings, one "id rpe" per line.
+export_strava() {
   cat <<EOF
-INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance, avg_hr, avg_watts, weighted_avg_watts, device_watts, synced_at)
-SELECT id, sport || ' session ' || id, sport, day || 'T07:30:00Z', secs,
-       CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise) END,
-       CASE WHEN hr = 1 THEN ROUND((128.0 * (secs - l) + hb * l) / secs) END,
-       CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs) END,
-       CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs * 1.05) END,
-       CASE WHEN p IS NOT NULL THEN 1 END, 0
-FROM sess_x;
+WITH a AS (
+  SELECT id, day, json_object('id', id, 'name', sport || ' session ' || id, 'sport_type', sport,
+           'start_date', day || 'T07:30:00Z', 'start_date_local', day || 'T07:30:00Z',
+           'moving_time', secs, 'elapsed_time', secs,
+           'distance', CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise, 1) ELSE 0.0 END,
+           'total_elevation_gain', 0.0) AS j,
+         CASE WHEN hr = 1 THEN ROUND((128.0 * (secs - l) + hb * l) / secs, 1) END AS ahr,
+         CASE WHEN hr = 1 THEN CASE WHEN l > 0 THEN hb ELSE 135 END END AS mhr,
+         CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs, 1) END AS aw
+  FROM sess_x),
+b AS (
+  SELECT id, day,
+         CASE WHEN aw IS NULL THEN j2 ELSE json_set(j2, '\$.average_watts', aw, '\$.weighted_average_watts', ROUND(aw * 1.05, 1), '\$.device_watts', json('true')) END AS j
+  FROM (SELECT id, day, aw, CASE WHEN ahr IS NULL THEN j ELSE json_set(j, '\$.average_heartrate', ahr, '\$.max_heartrate', mhr + 0.0) END AS j2 FROM a)),
+r AS (SELECT (row_number() OVER (ORDER BY day DESC, id DESC) - 1) / 100 + 1 AS page, row_number() OVER (ORDER BY day DESC, id DESC) AS ord, j FROM b)
+SELECT writefile('$1/page-' || page || '.json', (SELECT json_group_array(json(j)) FROM (SELECT j FROM r r2 WHERE r2.page = r1.page ORDER BY ord)))
+FROM (SELECT DISTINCT page FROM r) r1;
+SELECT writefile('$1/streams/' || id || '.json', body) FROM streams_fx;
+SELECT writefile('$1/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
+SELECT writefile('$1/rates.txt', (SELECT group_concat(id || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
 EOF
 }
 
 # A 1 Hz stream over the whole of every session the WHERE clause (over
-# sess) picks: power, heart rate and distance, each easy outside the
-# session's block and at the block's own level through it.
+# sess) picks, as Strava keys it by type: power, heart rate and distance,
+# each easy outside the session's block and at the block's own level
+# through it.
 streams() {
   where=$1 kinds=$2
   fields=""
@@ -154,7 +205,7 @@ streams() {
   case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND($(dist_at t), 1)))" ;; esac
   cat <<EOF
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
-INSERT OR REPLACE INTO streams (activity_id, raw_json)
+INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
               FROM (SELECT t, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
@@ -171,7 +222,7 @@ log() {
     one_set="{\"exercise_name\":\"$name\",\"weight\":{\"value\":\"$kg kg\",\"unit\":\"Volume\"},\"reps\":{\"value\":\"$reps\",\"unit\":\"Steps\"}}"
     sets="$sets${sets:+,}$one_set,$one_set,$one_set"
   done
-  printf "INSERT OR REPLACE INTO strength_logs (activity_id, payload, imported_at) VALUES (%s, '{\"activity_id\":\"%s\",\"exercise_sets\":[%s]}', datetime('now'));\n" "$aid" "$aid" "$sets"
+  printf "INSERT OR REPLACE INTO logs_fx (id, body) VALUES (%s, '{\"activity_id\":\"%s\",\"exercise_sets\":[%s]}');\n" "$aid" "$aid" "$sets"
 }
 
 # Logs every lifting session of a series, the weights rising by `rise` kg a
@@ -189,7 +240,7 @@ logs() {
 
 # rates every session the WHERE clause (over sess) picks by its kind:
 # easy 4, moderate 6, hard 8
-rate() { printf "INSERT OR REPLACE INTO ratings (activity_id, rpe, rated_at) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE 4 END, datetime('now') FROM sess WHERE %s;\n" "$1"; }
+rate() { printf "INSERT OR REPLACE INTO rates_fx (id, rpe) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE 4 END FROM sess WHERE %s;\n" "$1"; }
 
 # ── the shapes ─────────────────────────────────────────────────────────────
 # Each prints the SQL that fills its sessions, streams, logs and ratings.
@@ -294,41 +345,100 @@ shape_single_sport() {
   streams "sport = 'Ride'" watts
 }
 
+# four years of every sport, few enough sessions that the whole history
+# syncs inside one quarter-hour's reads
 shape_rich() {
-  series 10000 Ride 420 1 3 8.2 1 "260 - ((i / 30) % 5) * 9" NULL mixed
-  streams "sport = 'Ride' AND id % 3 = 0" "watts hr"
-  series 20000 Run 300 2 5 NULL 1 NULL "4.0 - ((i / 25) % 4) * 0.08" mixed
+  series 10000 Ride 130 1 11 8.2 1 "260 - ((i / 12) % 5) * 9" NULL sparse
+  streams "sport = 'Ride'" "watts hr"
+  series 20000 Run 90 2 16 NULL 1 NULL "4.0 - ((i / 10) % 4) * 0.08" sparse
   streams "sport = 'Run'" "dist hr"
-  series 30000 Rowing 120 4 12 3.5 0 "200 + ((i / 15) % 3) * 6" NULL sparse
+  series 30000 Rowing 60 4 24 3.5 0 "200 + ((i / 8) % 3) * 6" NULL sparse
   streams "sport = 'Rowing'" watts
-  series 40000 Swim 100 6 14 NULL 0 NULL "1.30 + ((i / 12) % 4) * 0.03" sparse
+  series 40000 Swim 52 6 28 NULL 0 NULL "1.30 + ((i / 6) % 4) * 0.03" sparse
   streams "sport = 'Swim'" dist
-  series 50000 WeightTraining 200 3 7 NULL 1 NULL NULL mixed
-  logs 50000 60 1
+  series 50000 WeightTraining 60 3 24 NULL 1 NULL NULL mixed
+  logs 50000 40 1
   rate "sport = 'WeightTraining'"
-  series 60000 Yoga 60 5 20 NULL 1 NULL NULL mixed
-  series 70000 Walk 80 2 15 1.4 1 NULL NULL mixed
+  series 60000 Yoga 15 5 90 NULL 1 NULL NULL mixed
+  series 70000 Walk 20 2 70 1.4 1 NULL NULL mixed
 }
 
 # ── build ─────────────────────────────────────────────────────────────────
+work="$(mktemp -d)"
+mpid=""
+cleanup() {
+  if [ -n "$mpid" ]; then kill "$mpid" 2>/dev/null || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+# the schema this build's stride creates, which --old must be older than
+mkdir -p "$work/probe"
+HOME="$work/probe" "$cli" init > /dev/null
+current="$(sqlite3 "$work/probe/.stride/db.sqlite" "PRAGMA user_version")"
+
 for s in $shapes; do
   home="$out/$s"
   rm -rf "$home"
   mkdir -p "$home"
-  HOME="$home" "$cli" init >/dev/null
   db="$home/.stride/db.sqlite"
-  # heart-rate zones, so a heart-rate stream judges its hard minutes
+  bin="$cli"
+  [ "$s" = nopower ] && bin="$old"
+  fx="$work/$s"
+  mkdir -p "$fx/strava/streams"
+  fail() {
+    echo "fake-athletes: $s: $1" >&2
+    for l in "$fx"/*.log; do [ -s "$l" ] && { echo "--- $l" >&2; tail -n 20 "$l" >&2; }; done
+    exit 1
+  }
+  run() { HOME="$home" STRIDE_API_BASE="$base" "$bin" "$@"; }
+
+  # the shape's Strava, written out for the mock
+  fn="shape_$(printf %s "$s" | tr - _)"
+  { prelude; "$fn"; export_strava "$fx/strava"; } > "$fx/shape.sql"
+  sqlite3 -bail "$fx/fixture.sqlite" < "$fx/shape.sql" > /dev/null || fail "the fixture's SQL failed"
+
+  # the mock, started in its own folder so the reads it reports start at none
+  (cd "$fx" && E2E_MODE=mock MOCK_PORT="$port" E2E_FIXTURE_DIR="$fx/strava" E2E_RATE_HEADERS=1 E2E_LIMIT_HEADER=1000,10000 exec "$mock") > "$fx/mock.log" 2>&1 &
+  mpid=$!
+  waited=0
+  until curl -s -o /dev/null "$base/api/v3/athlete"; do
+    kill -0 "$mpid" 2>/dev/null || fail "the mock ended before it listened on $base"
+    [ "$waited" -lt 30 ] || fail "the mock did not listen on $base within 30s"
+    sleep 1; waited=$((waited + 1))
+  done
+
+  # the athlete's own steps: a database, heart-rate zones (so a heart-rate
+  # stream judges its hard minutes), an authorization, a sync, the lifting
+  # logs, the ratings and an analyze
+  run init > /dev/null || fail "stride init failed"
   for kv in "hr_z1_max 125" "hr_z2_max 145" "hr_z3_max 158" "hr_z4_max 168"; do
     # shellcheck disable=SC2086
-    HOME="$home" "$cli" config set $kv >/dev/null
+    run config set $kv > /dev/null || fail "stride config set $kv failed"
   done
-  fn="shape_$(printf %s "$s" | tr - _)"
-  { prelude; "$fn"; materialize; } > "$home/shape.sql"
-  sqlite3 -bail "$db" < "$home/shape.sql"
-  HOME="$home" "$cli" analyze > "$home/analyze.log" 2>&1 || { cat "$home/analyze.log" >&2; echo "fake-athletes: $s: stride analyze failed" >&2; exit 1; }
-  # a sync as of now: the window runs its own only an hour after the last
-  sqlite3 "$db" "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', CAST(strftime('%s', 'now') AS TEXT));"
+  echo fakecode | STRAVA_CLIENT_ID=fake-athletes STRAVA_CLIENT_SECRET=fake-athletes run auth > "$fx/auth.log" 2>&1 || fail "stride auth failed"
+  run sync --json > "$fx/sync.json" 2> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
+  got="$(jq -r '.data | [.stopped, .pending_streams, .pending_routes, .pending_notes] | @tsv' "$fx/sync.json")"
+  [ "$got" = "$(printf 'complete\t0\t0\t0')" ] || fail "the sync did not finish its drain: $got"
+  if [ -f "$fx/strava/logs.json" ]; then
+    run strength import "$fx/strava/logs.json" > "$fx/import.log" 2>&1 || fail "stride strength import failed"
+  fi
+  if [ -f "$fx/strava/rates.txt" ]; then
+    while read -r id rpe; do
+      run rate "$id" "$rpe" > /dev/null 2>> "$fx/rate.log" || fail "stride rate $id $rpe failed"
+    done < "$fx/strava/rates.txt"
+  fi
+  run analyze > "$fx/analyze.log" 2>&1 || fail "stride analyze failed"
+  kill "$mpid" 2>/dev/null || true
+  wait "$mpid" 2>/dev/null || true
+  mpid=""
+
+  # the mock's token and the app's credentials go; the sync's time stays,
+  # so a window opened now runs no sync of its own
+  sqlite3 "$db" "DELETE FROM config WHERE key IN ('strava_access_token', 'strava_refresh_token', 'strava_expires_at', 'strava_client_id', 'strava_client_secret'); INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', CAST(strftime('%s', 'now') AS TEXT));"
   n="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities")"
+  v="$(sqlite3 "$db" "PRAGMA user_version")"
   t="$(sqlite3 "$db" "SELECT COALESCE(group_concat(fam || ' ' || kind || ' ' || n, ', '), 'none') FROM (SELECT fam, kind, COUNT(*) AS n FROM monthly_threshold GROUP BY fam, kind ORDER BY fam, kind)")"
-  echo "fake-athletes: $s: $n activities; months of each trend: $t"
+  if [ "$s" = nopower ] && [ "$v" -ge "$current" ]; then fail "--old left schema $v, not one older than this build's $current"; fi
+  echo "fake-athletes: $s: $n activities, schema $v; months of each trend: $t"
 done

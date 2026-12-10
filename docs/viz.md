@@ -1100,10 +1100,11 @@ a six-month break, one sport only and a long history of every sport. Beside
 the label gate, no axis may repeat a tick label, no value may be written
 twice over one point, no number may print as NaN or infinity, and a view
 with nothing to draw must say so in its own words with no measured-looking
-0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases
-and `tools/viz-shapes.sh` captures the real window over each through the
-bus (`just viz-shapes` on macOS; CI's linux viz job under Xvfb, uploading
-the PNGs as its `viz-shapes` artifact).
+0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases,
+synced by `stride` from the e2e mock serving each as Strava would, and
+`tools/viz-shapes.sh` captures the real window over each through the bus
+(`just viz-shapes` on macOS; CI's linux viz job under Xvfb, uploading the
+PNGs as its `viz-shapes` artifact).
 
 For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
