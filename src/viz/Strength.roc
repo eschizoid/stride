@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import core.Units
 import Career
+import Chart
 import Chrome
 import Db
 import Labels
@@ -270,39 +271,31 @@ Strength :: [].{
 		List.map(kgs, |k| mid - (f32((k - lo) / span) - top / 2.0) * spark_h)
 	}
 
-	# A lift row's marks: its sparkline from spark_x to spark_right in
-	# lifting's colour, a small dot of the same on its last point, and the
-	# direction mark at arrow_x centred on the row's midline, the height its
-	# weights text is centred on: teal up, red down, grey level. A lift
-	# logged on one day is its one point alone, at spark_right on the
-	# midline where every other lift's newest point sits, a data-sized dot
-	# so it reads as a point and not the end of a missing line.
-	lift_shapes : F32, Row -> List(Marks.Shape)
-	lift_shapes = |spark_x, r| {
+	# A lift row's chart: its sparkline from spark_x to spark_right in
+	# lifting's colour, straight from day to day since each point is a
+	# day's heaviest weight, the small end dot of a sparkline on its last
+	# point, and the direction mark at arrow_x centred on the row's
+	# midline, the height its weights text is centred on: up improved, down
+	# the alarm, level no verdict (Chart.trend_role). A lift logged on one
+	# day is its one point alone, at spark_right on the midline where every
+	# other lift's newest point sits, a data-sized dot so it reads as a
+	# point and not the end of a missing line.
+	lift_series : F32, Row -> List(Chart.Series)
+	lift_series = |spark_x, r| {
 		kgs = List.map(r.l.points, |p| p.kg)
 		n = List.len(kgs)
 		sw = spark_right - spark_x
 		px = |i| spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
 		pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
-		dir = direction(r.l.points)
-		if (n == 0) [] else if (first_day(r.l)) Marks.dot(lone_pt(r.mid), Data, Theme.strength_c) else List.join([
-			Marks.line(pts, Theme.strength_c),
-			match List.last(pts) {
-				Ok(p) => Marks.dot(p, End, Theme.strength_c)
-				Err(_) => []
-			},
-			Marks.trend(
-				arrow_x,
-				r.mid,
-				dir,
-				match dir {
-					Up => Theme.tsb_c
-					Down => Theme.alarm_c
-					Flat => Theme.ink_muted
-				},
-			),
-		])
+		if (n == 0) [] else if (first_day(r.l)) [Dots({ pts: [lone_pt(r.mid)], size: Changed, role: Strength })] else [
+			Line({ pts, role: Strength, how: Straight }),
+			Dots({ pts: List.take_last(pts, 1), size: End, role: Strength }),
+			Trend({ x: arrow_x, y: r.mid, dir: direction(r.l.points) }),
+		]
 	}
+
+	lift_shapes : F32, Row -> List(Marks.Shape)
+	lift_shapes = |spark_x, r| Chart.shapes(lift_series(spark_x, r))
 
 	# every lift's row height, in order
 	# every lift's name on its lines, wrapped once for the column they share
@@ -629,15 +622,20 @@ Strength :: [].{
 	}
 
 	# the marks under the text: each shown lift's sparkline, its newest
-	# point and its direction; the weeks as stacks, sessions with sets at
-	# the base, the running week faded; and the tonnage of each plotted
-	# month, measured months a dot joined by a line, a thin month a hollow
-	# point joined dashed, a month that is not plotted a gap
+	# point and its direction; then the weeks and tonnage charts
 	shapes : Ui.Model, Shown -> List(Marks.Shape)
-	shapes = |model, s| {
+	shapes = |model, s| List.concat(List.join(List.map(s.rows, |r| lift_shapes(s.spark_x, r))), Chart.shapes(charts(model)))
+
+	# The right column's charts as the chart module draws them: the weeks as
+	# stacks, sessions with sets in lifting's colour at the base and those
+	# without in the neutral ink, the running week faded; and the tonnage of
+	# each plotted month, a month's dot where its value changed, measured
+	# months joined by a smoothed line, a thin month a hollow point joined
+	# dashed, a month that is not plotted a gap.
+	charts : Ui.Model -> List(Chart.Series)
+	charts = |model| {
 		win_w = model.win.w
 		sv = model.strength
-		lifts = List.join(List.map(s.rows, |r| lift_shapes(s.spark_x, r)))
 		rx = right_x(win_w)
 		rw = right_w(win_w)
 		sl = shown_last(model)
@@ -649,20 +647,12 @@ Strength :: [].{
 				top_n = List.fold(sv.weeks, 3, |a, w| I64.max(a, w.total))
 				unit_h = bars_h / I64.to_f32(top_n)
 				base = bars_top(sl.weeks_top) + bars_h
-				List.concat(
-					List.join(
-						List.map_with_index(
-							sv.weeks,
-							|w, i| {
-								running = i + 1 == n_w
-								with_h = I64.to_f32(w.with_sets) * unit_h
-								without_h = I64.to_f32(w.total - w.with_sets) * unit_h
-								Marks.stack({ x: rx + U64.to_f32(i) * (bw + gap), y: base - with_h - without_h, w: bw, h: with_h + without_h }, [{ len: with_h, color: Color.with_alpha(strength_c, if (running) Theme.a_running else Theme.a_mark) }, { len: without_h, color: Color.with_alpha(Theme.ink_faint, if (running) Theme.a_running else Theme.a_mark) }], Up)
-							},
-						),
-					),
-					Marks.baseline(rx, rx + rw, base),
-				)
+				stack = |w, i| {
+					with_h = I64.to_f32(w.with_sets) * unit_h
+					without_h = I64.to_f32(w.total - w.with_sets) * unit_h
+					{ box: { x: rx + U64.to_f32(i) * (bw + gap), y: base - with_h - without_h, w: bw, h: with_h + without_h }, parts: [{ len: with_h, role: Strength }, { len: without_h, role: Compare }], stress: if (i + 1 == n_w) Running else Plain }
+				}
+				[Stacks({ stacks: List.map_with_index(sv.weeks, stack) }), Baseline({ x0: rx, x1: rx + rw, y: base })]
 			} else {
 				[]
 			}
@@ -673,28 +663,60 @@ Strength :: [].{
 			if n_m > 0 and ton.drawn and !(bare(model)) {
 				hi = List.fold(List.keep_if(ms, plotted), 1.0, |a, m| F64.max(a, m.kg))
 				at = |i, kg| { x: rx + (if (n_m <= 1) (rw / 2.0) else U64.to_f32(i) * rw / U64.to_f32(n_m - 1)), y: ton.bottom - f32(kg / hi) * (ton.bottom - ton.top) }
-				joins = List.join(
-					List.map(
-						join_runs(ms, at),
-						|run|
-							match run.kind {
-								Solid => Marks.line(run.pts, Color.with_alpha(strength_c, Theme.a_mark))
-								Thin => Marks.dashed(run.pts, Color.with_alpha(Theme.ink_faint, Theme.a_dim))
-							},
-					),
-				)
-				points = List.join(List.map(ton_points(ms, at), |p| if (p.measured) Marks.dot(p.at, Data, strength_c) else Marks.hollow(p.at, Color.with_alpha(Theme.ink_faint, Theme.a_mark))))
-				List.concat(joins, points)
+				ton_series(sv.mass, ms, at)
 			} else {
 				[]
 			}
-		List.join([lifts, weeks, tonnage])
+		List.concat(weeks, tonnage)
 	}
 
-	# the tonnage chart's points: one per plotted month, in its month's slot,
-	# and whether the month is measured (a dot) or thin (a hollow point)
-	ton_points : List(Db.TonMonth), (U64, F64 -> Labels.Pt) -> List({ at : Labels.Pt, measured : Bool })
-	ton_points = |ms, at| List.keep_oks(List.map_with_index(ms, |m, i| if (plotted(m)) Ok({ at: at(i, m.kg), measured: measured(m) }) else Err(Unplotted)), |r| r)
+	# the tonnage chart's series: each run of measured months a smoothed
+	# line, each run with a thin month dashed in the neutral ink, a dot on
+	# each measured month whose value changed, and a hollow point on each
+	# thin month
+	ton_series : [Metric, Imperial], List(Db.TonMonth), (U64, F64 -> Labels.Pt) -> List(Chart.Series)
+	ton_series = |units, ms, at| {
+		pts = ton_points(units, ms, at)
+		List.join([
+			List.map(
+				join_runs(ms, at),
+				|run|
+					match run.kind {
+						Solid => Line({ pts: run.pts, role: Strength, how: Smooth })
+						Thin => Unmeasured({ pts: run.pts, role: Compare })
+					},
+			),
+			[
+				Dots({ pts: List.keep_oks(pts, |p| if (p.measured and p.changed) Ok(p.at) else Err(Same)), size: Changed, role: Strength }),
+				Hollow({ pts: List.keep_oks(pts, |p| if (p.measured) Err(Measured) else Ok(p.at)), role: Compare }),
+			],
+		])
+	}
+
+	# The tonnage chart's points: one per plotted month, in its month's
+	# slot; whether the month is measured (a dot) or thin (a hollow point);
+	# and whether its value changed, reading differently in the view's unit
+	# from the month before it, or stands with no plotted month before it.
+	ton_points : [Metric, Imperial], List(Db.TonMonth), (U64, F64 -> Labels.Pt) -> List({ at : Labels.Pt, measured : Bool, changed : Bool })
+	ton_points = |units, ms, at|
+		List.keep_oks(
+			List.map_with_index(
+				ms,
+				|m, i| {
+					changed =
+						if i == 0 {
+							Bool.True
+						} else {
+							match List.get(ms, i - 1) {
+								Ok(p) if plotted(p) => ton_label(units, p.kg) != ton_label(units, m.kg)
+								_ => Bool.True
+							}
+						}
+					if (plotted(m)) Ok({ at: at(i, m.kg), measured: measured(m), changed }) else Err(Unplotted)
+				},
+			),
+			|r| r,
+		)
 }
 
 expect Strength.direction([{ day: "a", kg: 22.68 }, { day: "b", kg: 27.22 }]) == Up
@@ -783,24 +805,24 @@ expect {
 		and ranged == [100.0 + Strength.spark_h / 2.0, 100.0 - Strength.spark_h / 2.0, 100.0]
 }
 
-# a sparkline ends on a dot small enough to sit on its line, wider than
-# the line and at most half again its width, in the line's colour, at the
-# line's last point; the direction mark sits at arrow_x on the row's
-# midline, where its weights text is centred, wherever the line ends
+# a sparkline is a straight line in lifting's one colour ending on a dot
+# small enough to sit on it, wider than the line and at most half again
+# its width, at the line's last point; the direction mark sits at arrow_x
+# on the row's midline, where its weights text is centred, wherever the
+# line ends, up improved, down the alarm and level no verdict
 expect {
 	row = |kgs| { l: { exercise: "Curl", points: List.map(kgs, |kg| { day: "d", kg }) }, y: 90.0, lines: ["Curl"], mid: 100.0 }
-	up = Strength.lift_shapes(200.0, row([20.0, 30.0]))
-	down = Strength.lift_shapes(200.0, row([30.0, 20.0]))
-	level = Strength.lift_shapes(200.0, row([25.0, 25.0]))
 	pts = [{ x: 200.0, y: 107.0 }, { x: Strength.spark_right, y: 93.0 }]
-	glyph = |dir| List.map(Marks.trend(Strength.arrow_x, 100.0, dir, Theme.ink_muted), Marks.bounds)
+	trend = |dir| Trend({ x: Strength.arrow_x, y: 100.0, dir })
+	glyph = |dir| List.map(Chart.shapes([trend(dir)]), Marks.bounds)
 	centre = |bs| List.map(bs, |b| b.y + b.h / 2.0)
 	span = List.join([glyph(Up), glyph(Down)])
 	lo = List.fold(span, 1000.0, |a, b| F32.min(a, b.y))
 	hi = List.fold(span, 0.0, |a, b| F32.max(a, b.y + b.h))
-	up == List.join([Marks.line(pts, Theme.strength_c), Marks.dot({ x: Strength.spark_right, y: 93.0 }, End, Theme.strength_c), Marks.trend(Strength.arrow_x, 100.0, Up, Theme.tsb_c)])
-		and List.drop_first(down, 2) == (Marks.trend(Strength.arrow_x, 100.0, Down, Theme.alarm_c))
-		and List.drop_first(level, 2) == (Marks.trend(Strength.arrow_x, 100.0, Flat, Theme.ink_muted))
+	Strength.lift_series(200.0, row([20.0, 30.0])) == [Line({ pts, role: Strength, how: Straight }), Dots({ pts: [{ x: Strength.spark_right, y: 93.0 }], size: End, role: Strength }), trend(Up)]
+		and List.drop_first(Strength.lift_series(200.0, row([30.0, 20.0])), 2) == [trend(Down)]
+		and List.drop_first(Strength.lift_series(200.0, row([25.0, 25.0])), 2) == [trend(Flat)]
+		and Chart.color(Strength) == Theme.strength_c
 		and ((lo + hi) / 2.0 - 100.0).abs() < 0.01
 		and List.all(centre(glyph(Flat)), |c| (c - 100.0).abs() < 0.01)
 		and Marks.dot_r(End) > Theme.line_w and Marks.dot_r(End) <= 1.5 * Theme.line_w
@@ -820,16 +842,31 @@ expect {
 
 # the tonnage chart plots a finished month with sets logged: a month with
 # none is a gap, never a point at zero, and breaks the line; the month in
-# progress is left to the caption row, which reads it so far
+# progress is left to the caption row, which reads it so far. Measured
+# months join smoothed and a thin month dashed; a measured month wears a
+# dot where its value changed from the plotted month before it, or with
+# none before it, and a thin month is a hollow point.
 expect {
 	m = |mo, kg, cv, pt| { month: mo, kg, covered: cv, total: 4, partial: pt }
 	ms = [m("2026-08", 9000.0, 4, Bool.False), m("2026-09", 0.0, 0, Bool.False), m("2026-10", 8000.0, 1, Bool.False), m("2026-11", 9500.0, 2, Bool.False), m("2026-12", 1200.0, 1, Bool.True)]
 	at : U64, F64 -> Labels.Pt
 	at = |i, kg| { x: U64.to_f32(i), y: Strength.f32(kg) }
-	Strength.ton_points(ms, at) == [{ at: at(0, 9000.0), measured: Bool.True }, { at: at(2, 8000.0), measured: Bool.False }, { at: at(3, 9500.0), measured: Bool.True }]
+	Strength.ton_points(Metric, ms, at) == [{ at: at(0, 9000.0), measured: Bool.True, changed: Bool.True }, { at: at(2, 8000.0), measured: Bool.False, changed: Bool.True }, { at: at(3, 9500.0), measured: Bool.True, changed: Bool.True }]
 		and Strength.join_runs(ms, at) == [{ kind: Thin, pts: [at(2, 8000.0), at(3, 9500.0)] }]
 		and Strength.tonnage_caption(Metric, ms) == ["nov 9.5 t, 2/4 logged", "dec 1.2 t so far, 1/4 logged"]
 		and Strength.tonnage_caption(Metric, List.take_first(ms, 2)) == ["sep no tonnage, 0/4 logged"]
+		and Strength.ton_series(Metric, ms, at) == [Unmeasured({ pts: [at(2, 8000.0), at(3, 9500.0)], role: Compare }), Dots({ pts: [at(0, 9000.0), at(3, 9500.0)], size: Changed, role: Strength }), Hollow({ pts: [at(2, 8000.0)], role: Compare })]
+}
+
+# a measured month that reads the same as the one before it in the view's
+# unit sits on the smoothed line without a dot; one that reads differently
+# wears one
+expect {
+	m = |mo, kg| { month: mo, kg, covered: 4, total: 4, partial: Bool.False }
+	at : U64, F64 -> Labels.Pt
+	at = |i, kg| { x: U64.to_f32(i), y: Strength.f32(kg) }
+	ms = [m("2026-09", 9000.0), m("2026-10", 9020.0), m("2026-11", 9600.0)]
+	Strength.ton_series(Metric, ms, at) == [Line({ pts: [at(0, 9000.0), at(1, 9020.0), at(2, 9600.0)], role: Strength, how: Smooth }), Dots({ pts: [at(0, 9000.0), at(2, 9600.0)], size: Changed, role: Strength }), Hollow({ pts: [], role: Compare })]
 }
 
 # a lift logged on one day draws its one point alone: a data dot at
@@ -837,7 +874,7 @@ expect {
 # values name its weight and that it is the first day
 expect {
 	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }] }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
-	Strength.lift_shapes(200.0, one) == Marks.dot({ x: Strength.spark_right, y: 100.0 }, Data, Theme.strength_c)
+	Strength.lift_series(200.0, one) == [Dots({ pts: [{ x: Strength.spark_right, y: 100.0 }], size: Changed, role: Strength })]
 		and Strength.lift_values(Imperial, one.l.points) == "30 lb, first day"
 		and Strength.lift_values(Metric, one.l.points) == "13.6 kg, first day"
 		and Strength.first_day(one.l)
