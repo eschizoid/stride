@@ -91,7 +91,7 @@ Map :: [].{
 				b = chip_box(e.i)
 				on = e.m.v == model.view
 				hov = model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y and model.mouse_y <= b.y + b.h
-				look = if (on) (Draw.filled(Color.with_alpha(Theme.ctl_c, 60))) else if (hov) (Draw.filled(Color.with_alpha(Color.white, 18))) else Draw.filled(Theme.card)
+				look = if (on) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
 				frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 6.0, segments: 6, style: look })
 			},
 		)
@@ -168,12 +168,12 @@ Map :: [].{
 
 	style : U8 -> Style
 	style = |kind|
-		if (kind == 0) { color: Theme.ctl_c, alpha: 150.0, width: 1.4, appear: Geo.max_mpp, full: Geo.max_mpp }
+		if (kind == 0) { color: water_hue, alpha: 150.0, width: 1.4, appear: Geo.max_mpp, full: Geo.max_mpp }
 		else if (kind == 1) { color: Theme.ink_faint, alpha: 85.0, width: 1.0, appear: 24.0, full: 10.0 }
 		else if (kind == 2) { color: Theme.atl_c, alpha: 110.0, width: 1.0, appear: 24.0, full: 10.0 }
 		else if (kind == 3) { color: Theme.ink_faint, alpha: 130.0, width: 1.6, appear: Geo.max_mpp, full: Geo.max_mpp }
 		else if (kind == 4) { color: Theme.ink_muted, alpha: 150.0, width: 2.4, appear: Geo.max_mpp, full: Geo.max_mpp }
-		else { color: Theme.tsb_c, alpha: 190.0, width: 1.6, appear: Geo.max_mpp, full: Geo.max_mpp }
+		else { color: Theme.ink_muted, alpha: 190.0, width: 1.6, appear: Geo.max_mpp, full: Geo.max_mpp }
 
 	# how much of a kind's opacity shows at a zoom: none past where it
 	# appears, all of it closer than where it is full, and a straight ramp
@@ -193,12 +193,16 @@ Map :: [].{
 	far_mpp : F32
 	far_mpp = 8.0
 
-	# the fills' colours: the theme's blue for water and, for parks, a green
-	# of the map's own, apart from every sport's and zone's colour, each laid
-	# over the map's ground at a fixed strength and opaque, so where
-	# neighbouring tiles meet nothing shows doubled
+	# the fills' colours: for water a steel blue and for parks a green, both
+	# the map's own, apart from every sport's and zone's colour and from the
+	# volume ramp the heat draws in, each laid over the map's ground at a
+	# fixed strength and opaque, so where neighbouring tiles meet nothing
+	# shows doubled; the water's lines wear the same blue
 	park_hue : Color.Rgba
 	park_hue = Color.from_hex_rgb(0x6abf69)
+
+	water_hue : Color.Rgba
+	water_hue = Color.from_hex_rgb(0x5b7c99)
 
 	over : Color.Rgba, Color.Rgba, F32 -> Color.Rgba
 	over = |ground, hue, t| {
@@ -207,7 +211,7 @@ Map :: [].{
 	}
 
 	fill_colour : U8 -> Color.Rgba
-	fill_colour = |k| if (k == Mvt.water_fill) over(Theme.card, Theme.ctl_c, 0.26) else over(Theme.card, park_hue, 0.14)
+	fill_colour = |k| if (k == Mvt.water_fill) over(Theme.card, water_hue, 0.26) else over(Theme.card, park_hue, 0.14)
 
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
@@ -440,7 +444,7 @@ Map :: [].{
 			paint_speed!(model, c, frame)
 		} else if model.view != 11 or !(heat_ready(model)) {
 			s = style(Db.route_kind)
-			paint_routes!(model, c, Color.with_alpha(s.color, 190), s.width, frame)
+			paint_routes!(model, c, |l| Color.with_alpha(Theme.sport_color(l.session.sport), 190), s.width, frame)
 		}
 	}
 
@@ -649,15 +653,16 @@ Map :: [].{
 	halo : List({ x : F32, y : F32 })
 	halo = [{ x: -1.0, y: 0.0 }, { x: 1.0, y: 0.0 }, { x: 0.0, y: -1.0 }, { x: 0.0, y: 1.0 }]
 
-	# every route the camera shows in one colour and width
-	paint_routes! : Ui.Model, Geo.Cam, Color.Rgba, F32, Draw.Frame => {}
-	paint_routes! = |model, c, color, width, frame| {
+	# every route the camera shows at one width, each in the colour its
+	# function gives it
+	paint_routes! : Ui.Model, Geo.Cam, (Db.MapLine -> Color.Rgba), F32, Draw.Frame => {}
+	paint_routes! = |model, c, color_of, width, frame| {
 		r = rect(model.win)
 		List.for_each!(
 			model.map.routes,
 			|l|
 				if Geo.visible(c, r, l.box) {
-					frame.line_strip!({ points: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), stroke: Draw.stroke(color, width) })
+					frame.line_strip!({ points: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), stroke: Draw.stroke(color_of(l), width) })
 				},
 		)
 	}
@@ -694,7 +699,7 @@ Map :: [].{
 		_ = frame.with_scissor!(
 			clip_px(rect(model.win), model.ui_scale),
 			|f| {
-				paint_routes!(model, c, heat_ink, heat_width, f)
+				paint_routes!(model, c, |_l| heat_ink, heat_width, f)
 				Ok({})
 			},
 		)
@@ -1273,6 +1278,9 @@ expect {
 
 # the parks' green is the map's own: no sport and no zone wears it
 expect !(List.contains(Theme.sport_palette, Map.park_hue)) and !(List.contains(Theme.zone_ramp, Map.park_hue))
+# the water's blue is the map's own too: neither the heat's ramp nor
+# fitness wears it
+expect !(List.contains(Theme.volume_ramp, Map.water_hue)) and Map.water_hue != Theme.ctl_c
 
 # a route as the hit test reads it: one list for every zoom, its session
 # named by id and start

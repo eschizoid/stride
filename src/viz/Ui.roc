@@ -14,14 +14,12 @@ Ui :: [].{
 	# one month as the career view draws it: screen position, and whether the
 	# month was measured at all - an unmeasured one breaks the curve
 	SpinePt : { x : F32, y : F32, ok : Bool }
-	YLabel : { p : Text.Prepared, v : F32 }
 	# one capture a directive asked for, while its mark waits on the host:
 	# the row to mark, what the directive's other fields refused, the absolute
 	# file the status will name, the name the host writes under ./captures,
 	# and the tick the wait began
 	CaptureWait : { id : I64, refused : Str, path : Str, name : Str, since : U64 }
 	PendingCapture : [NoCapture, ArmedShot(CaptureWait), AwaitingShot(CaptureWait), AwaitingStart(CaptureWait), AwaitingStop(CaptureWait)]
-	EndLabel : { p : Text.Prepared, sel : U8, r : U64 }
 	# a left press that began on the map: where the cursor was last, where
 	# the press began, and whether the cursor has since strayed past the
 	# distance a click allows, which makes the press a drag
@@ -41,8 +39,6 @@ Ui :: [].{
 		leg_fit : Text.Prepared,
 		leg_fat : Text.Prepared,
 		leg_form : Text.Prepared,
-		ylabels : List(YLabel),
-		ends : List(EndLabel),
 		ev_label : Txt,
 		ev_found : Bool,
 		ev_idx : U64,

@@ -270,13 +270,13 @@ Strength :: [].{
 		List.map(kgs, |k| mid - (f32((k - lo) / span) - top / 2.0) * spark_h)
 	}
 
-	# A lift row's marks: its sparkline from spark_x to spark_right, a small
-	# dot on the last point in the line's own blue, and the direction mark
-	# at arrow_x centred on the row's midline, the height its weights text
-	# is centred on, teal up, red down, grey level. A lift logged on one day
-	# is its one point alone, at spark_right on the midline where every
-	# other lift's newest point sits, a data-sized dot so it reads as a
-	# point and not the end of a missing line.
+	# A lift row's marks: its sparkline from spark_x to spark_right in
+	# lifting's colour, a small dot of the same on its last point, and the
+	# direction mark at arrow_x centred on the row's midline, the height its
+	# weights text is centred on: teal up, red down, grey level. A lift
+	# logged on one day is its one point alone, at spark_right on the
+	# midline where every other lift's newest point sits, a data-sized dot
+	# so it reads as a point and not the end of a missing line.
 	lift_shapes : F32, Row -> List(Marks.Shape)
 	lift_shapes = |spark_x, r| {
 		kgs = List.map(r.l.points, |p| p.kg)
@@ -285,10 +285,10 @@ Strength :: [].{
 		px = |i| spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
 		pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
 		dir = direction(r.l.points)
-		if (n == 0) [] else if (first_day(r.l)) Marks.dot(lone_pt(r.mid), Data, Theme.ctl_c) else List.join([
-			Marks.line(pts, Theme.ctl_c),
+		if (n == 0) [] else if (first_day(r.l)) Marks.dot(lone_pt(r.mid), Data, Theme.strength_c) else List.join([
+			Marks.line(pts, Theme.strength_c),
 			match List.last(pts) {
-				Ok(p) => Marks.dot(p, End, Theme.ctl_c)
+				Ok(p) => Marks.dot(p, End, Theme.strength_c)
 				Err(_) => []
 			},
 			Marks.trend(
@@ -784,7 +784,7 @@ expect {
 }
 
 # a sparkline ends on a dot small enough to sit on its line, wider than
-# the line and at most half again its width, in the line's blue, at the
+# the line and at most half again its width, in the line's colour, at the
 # line's last point; the direction mark sits at arrow_x on the row's
 # midline, where its weights text is centred, wherever the line ends
 expect {
@@ -798,7 +798,7 @@ expect {
 	span = List.join([glyph(Up), glyph(Down)])
 	lo = List.fold(span, 1000.0, |a, b| F32.min(a, b.y))
 	hi = List.fold(span, 0.0, |a, b| F32.max(a, b.y + b.h))
-	up == List.join([Marks.line(pts, Theme.ctl_c), Marks.dot({ x: Strength.spark_right, y: 93.0 }, End, Theme.ctl_c), Marks.trend(Strength.arrow_x, 100.0, Up, Theme.tsb_c)])
+	up == List.join([Marks.line(pts, Theme.strength_c), Marks.dot({ x: Strength.spark_right, y: 93.0 }, End, Theme.strength_c), Marks.trend(Strength.arrow_x, 100.0, Up, Theme.tsb_c)])
 		and List.drop_first(down, 2) == (Marks.trend(Strength.arrow_x, 100.0, Down, Theme.alarm_c))
 		and List.drop_first(level, 2) == (Marks.trend(Strength.arrow_x, 100.0, Flat, Theme.ink_muted))
 		and ((lo + hi) / 2.0 - 100.0).abs() < 0.01
@@ -837,7 +837,7 @@ expect {
 # values name its weight and that it is the first day
 expect {
 	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }] }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
-	Strength.lift_shapes(200.0, one) == Marks.dot({ x: Strength.spark_right, y: 100.0 }, Data, Theme.ctl_c)
+	Strength.lift_shapes(200.0, one) == Marks.dot({ x: Strength.spark_right, y: 100.0 }, Data, Theme.strength_c)
 		and Strength.lift_values(Imperial, one.l.points) == "30 lb, first day"
 		and Strength.lift_values(Metric, one.l.points) == "13.6 kg, first day"
 		and Strength.first_day(one.l)

@@ -363,7 +363,7 @@ Trace :: [].{
 				ghost =
 					if model.ghost_day != "" {
 						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
-						[fix(Scene.data("compare (purple): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.atl_c), right, 110.0, Right)]
+						[fix(Scene.data("compare (grey): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted), right, 110.0, Right)]
 					} else {
 						[]
 					}
@@ -522,14 +522,25 @@ Trace :: [].{
 				if List.len(model.ghost) > 1 {
 					gn = List.len(model.ghost) - 1
 					gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
-					Marks.line(Marks.clip_x(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max), Color.with_alpha(Theme.atl_c, Theme.a_ghost))
+					Marks.line(Marks.clip_x(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max), Color.with_alpha(Theme.compare_c, Theme.a_ghost))
 				} else {
 					[]
 				}
-			live = Marks.line(Marks.clip_x(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), Theme.ctl_c)
+			sport = ((List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: "", name: "", sport: "", chan: "" }).sport
+			live = Marks.line(Marks.clip_x(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), line_c(model.trace_unit, sport))
 			List.join([blocks, grid, ghost, live])
 		}
+
+	# The live trace's colour: heart rate in the heart-rate red on every
+	# sport, lifting included; power and pace in the session's sport colour.
+	line_c : Str, Str -> Color.Rgba
+	line_c = |unit, sport| if (unit == "bpm") Theme.hr_c else Theme.sport_color(sport)
 }
+
+# heart rate is red whatever the sport; power and pace wear the sport's
+# colour
+expect Trace.line_c("bpm", "WeightTraining") == Theme.hr_c and Trace.line_c("bpm", "Ride") == Theme.hr_c and Trace.line_c("bpm", "Run") == Theme.hr_c
+expect Trace.line_c("W", "Ride") == Theme.sport_color("Ride") and Trace.line_c("W", "Ride") != Theme.hr_c and Trace.line_c("s/km", "Run") == Theme.sport_color("Run")
 
 # the family gate matches the engine's: WeightTraining and Workout hold sets;
 # a ride, and a yoga class the engine's strength class covers but its sets

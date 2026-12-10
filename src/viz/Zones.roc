@@ -130,9 +130,9 @@ Zones :: [].{
 	# the three classes the bar stacks, base first, each with its color
 	classes : List({ name : Str, color : Color.Rgba })
 	classes = [
-		{ name: "easy", color: (List.get(Theme.zone_ramp, 1)) ?? Theme.ctl_c },
-		{ name: "moderate", color: (List.get(Theme.zone_ramp, 3)) ?? Theme.ink_muted },
-		{ name: "hard", color: (List.get(Theme.zone_ramp, 4)) ?? Theme.alarm_c },
+		{ name: "easy", color: Theme.easy_c },
+		{ name: "moderate", color: Theme.moderate_c },
+		{ name: "hard", color: Theme.hard_c },
 	]
 
 	# the seconds a week's bar and card both count
@@ -291,7 +291,7 @@ Zones :: [].{
 					[
 						fix(Scene.data(t.value, 28.0, t.color), card.x + 16.0, 68.0, Left, card),
 						fix(Scene.data(t.label, 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
-						fix(Scene.data(hours(split_s(last)), 28.0, Theme.ctl_c), card.x + card.w - 16.0, 68.0, Right, card),
+						fix(Scene.data(hours(split_s(last)), 28.0, Theme.ink), card.x + card.w - 16.0, 68.0, Right, card),
 						fix(Scene.data("in the split", 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
 						# the scale, in the gutter: the bar's top is the
 						# week's whole split, and the line is labelled

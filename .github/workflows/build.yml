@@ -37,6 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
       - name: Install Roc (new compiler)
         uses: ./.github/actions/setup-roc
 
@@ -101,6 +105,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
       - name: Install Roc (new compiler)
         uses: ./.github/actions/setup-roc
 
@@ -125,6 +133,10 @@ jobs:
       # at its size
       - name: The committed icons and splash mark are their master's by their transforms
         run: sh img/make-icons.sh --check
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
       - name: Install Roc (new compiler)
         uses: ./.github/actions/setup-roc
       # sqlite3/jq/awk/curl ship on the macOS runner; just does not
@@ -149,6 +161,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
       - name: Install Roc (new compiler)
         uses: ./.github/actions/setup-roc
       - name: Install just
@@ -190,6 +206,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
 
@@ -215,6 +235,10 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
+
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
 
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
@@ -314,6 +338,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
 
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
@@ -493,6 +521,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
 
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
