@@ -226,7 +226,7 @@ Ui :: [].{
 		detail_day : Str,
 		detail : List(Db.DayLine),
 		plan : List(Db.PlanRow),
-		week_tss : { this : I64, last : I64, scored : Bool },
+		week_tss : Db.WeekLoad,
 		plan_week : { done : I64, total : I64 },
 		# the stored forecast beside the plan (Db.load_forecast!)
 		plan_wx : Db.Forecast,
