@@ -432,7 +432,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 62
+	schema_version = 63
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -650,6 +650,12 @@ Db :: [].{
 		# v15: NULL = Strava never said (pre-flag rows, CSV imports); 1 = real meter; 0 =
 		# estimated. Estimated watts must not outrank honest fallbacks.
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN device_watts INTEGER")?
+		# v63: the activity list's indoor flag (1 = recorded on a training
+		# machine, 0 = not) and workout type, as Strava sends them. Mirror tier:
+		# NULL until a sync re-lists the row (its window, or `sync --all` for the
+		# whole history), and NULL where the answer leaves the field unset.
+		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN trainer INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN workout_type INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

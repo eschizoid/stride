@@ -50,7 +50,8 @@
     "units_unread_config",
     "database_path",
     "home_variable",
-    "other_database_path"
+    "other_database_path",
+    "strava_fields"
   ],
   "additionalKeys": false,
   "properties": {
@@ -440,6 +441,45 @@
     "other_database_path": {
       "type": "string",
       "description": "On Windows, when USERPROFILE decided the home and HOME names a different folder that holds .stride\\db.sqlite (where earlier versions kept it), that file's path; \"\" otherwise. This command does not read it; it is the athlete's to keep or move."
+    },
+    "strava_fields": {
+      "type": "object",
+      "description": "How many activities carry each Strava field sync stores for the science fixes; no metric reads them yet. trainer, device_watts and workout_type come from the activity list: a row listed before stride stored them, or one whose answer leaves the field unset (device_watts is sent only with watts), carries none, and `stride sync --all` re-lists every activity. moving, grade_smooth and cadence count stored streams holding that stream type: a stream fetched before stride asked for it holds none, and a stored stream is not fetched again.",
+      "additionalKeys": false,
+      "required": [
+        "trainer",
+        "device_watts",
+        "workout_type",
+        "moving",
+        "grade_smooth",
+        "cadence"
+      ],
+      "properties": {
+        "trainer": {
+          "type": "integer",
+          "description": "Activities with Strava's trainer flag (recorded on a training machine, true or false) stored."
+        },
+        "device_watts": {
+          "type": "integer",
+          "description": "Activities with Strava's device_watts flag (watts from a power meter, or estimated) stored."
+        },
+        "workout_type": {
+          "type": "integer",
+          "description": "Activities with Strava's workout type code stored."
+        },
+        "moving": {
+          "type": "integer",
+          "description": "Activities whose stored stream holds Strava's per-sample moving flag."
+        },
+        "grade_smooth": {
+          "type": "integer",
+          "description": "Activities whose stored stream holds Strava's smoothed grade, in percent."
+        },
+        "cadence": {
+          "type": "integer",
+          "description": "Activities whose stored stream holds a cadence, in rotations per minute."
+        }
+      }
     }
   }
 }

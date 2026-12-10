@@ -256,6 +256,12 @@ Strava :: [].{
 		weighted_average_watts : Try(F64, [Missing]),
 		# the session's highest heart rate, from which setup proposes zones
 		max_heartrate : Try(F64, [Missing]),
+		# SummaryActivity's `trainer` (boolean, "recorded on a training
+		# machine") and `workout_type` (integer) in Strava's API reference.
+		# Decoded apart from the fields above (decode_page), so either one
+		# missing or unreadable reads unknown and costs the row nothing else.
+		trainer : Try(Bool, [Missing]),
+		workout_type : Try(I64, [Missing]),
 	}
 
 	opt_real : Try(F64, [Missing]) -> [Real(F64), Null]
@@ -918,16 +924,27 @@ Strava :: [].{
 				})
 		}
 
+	# The stream types one streams read asks for. The streams endpoint takes
+	# its types as one `keys` list and answers with "the set of requested
+	# streams" in one response (getActivityStreams in Strava's API
+	# reference), so a type added here costs no read; a type the activity did
+	# not record is absent from the stored body, and reads unknown. altitude and
+	# distance feed grade-adjusted pace and NGP (ADR 0003). `moving` (Strava's
+	# per-sample moving flag, booleans), `grade_smooth` (smoothed grade, in
+	# percent) and `cadence` (rotations per minute) are the reference's
+	# MovingStream, SmoothGradeStream and CadenceStream, stored for the
+	# science fixes and read by no metric yet.
+	stream_keys : Str
+	stream_keys = "time,heartrate,watts,altitude,distance,moving,grade_smooth,cadence"
+
 	# ONE stream loop for the whole engine (#232). Separate loops drift, and every
 	# rate-limit inconsistency lives in that drift. No per-run cap: one drain walks
 	# its queue until a read window fills, and sync! decides whether the run waits
 	# for the next window or ends there.
 	#
-	# fetch time/HR/watts/altitude/distance streams for the activities
-	# stream_queue_where selects; pacing bounds the run (see read_limits!). altitude
-	# + distance are requested EXPLICITLY — they feed grade-adjusted pace / NGP (ADR
-	# 0003). To force a re-pull, DELETE FROM streams (mirror tier) and let the next
-	# sync refetch.
+	# fetch the stream_keys streams for the activities stream_queue_where
+	# selects; pacing bounds the run (see read_limits!). To force a re-pull,
+	# DELETE FROM streams (mirror tier) and let the next sync refetch.
 	#
 	# `base` is how many of this kind earlier rounds of the run already retired, so
 	# the bar counts the whole run rather than restarting each window; `asked` is
@@ -1633,7 +1650,7 @@ Strava :: [].{
 	# what one queue item asks Strava for, and what storing the answer means.
 	# ONE loop serves every kind — the pacing, refresh, 429 and skip policies
 	# are shared by construction, which is the anti-drift rule the loop's own
-	# comment states. Streams fetch the five analysis streams; Notes fetch the
+	# comment states. Streams fetch the stream_keys streams; Notes fetch the
 	# activity DETAIL for its description (the strength share text, #478);
 	# Routes fetch the GPS coordinates and their times (#700).
 	DrainKind : [Streams, Notes, Routes]
@@ -1659,7 +1676,7 @@ Strava :: [].{
 					Go => {
 						route =
 							match kind {
-								Streams => "/api/v3/activities/${I64.to_str(id)}/streams?keys=time,heartrate,watts,altitude,distance&key_by_type=true"
+								Streams => "/api/v3/activities/${I64.to_str(id)}/streams?keys=${stream_keys}&key_by_type=true"
 								Notes => "/api/v3/activities/${I64.to_str(id)}"
 								Routes => "/api/v3/activities/${I64.to_str(id)}/streams?keys=latlng,time&key_by_type=true"
 							}
@@ -1826,22 +1843,90 @@ Strava :: [].{
 	# that the rest of the engine does not, and a value the decoder cannot read
 	# (null, a string) fails the whole record, so a page that will not decode with
 	# it is decoded again without it: every activity on that page is kept, with
-	# its maximum heart rate absent.
+	# its maximum heart rate absent. The trainer flag and the workout type are
+	# read in a decode of their own (listed_flags) and joined by id, so a value
+	# there the decoder cannot read leaves those two unknown and never costs the
+	# page.
 	decode_page : Str -> Try(List(ActivitySummary), _)
 	decode_page = |text| {
-		full : Try(List(ActivitySummary), _)
+		full : Try(List(ListedCore), _)
 		full = Json.parse(text)
-		match full {
-			Ok(acts) => Ok(acts)
-			Err(_) => {
-				bare : Try(List(ActivitySummaryNoMaxHr), _)
-				bare = Json.parse(text)
-				bare.map_ok(|acts| List.map(acts, |a| with_no_max_hr(a)))
+		core =
+			match full {
+				Ok(acts) => Ok(acts)
+				Err(_) => {
+					bare : Try(List(ListedCoreNoMaxHr), _)
+					bare = Json.parse(text)
+					bare.map_ok(|acts| List.map(acts, |a| with_no_max_hr(a)))
+				}
 			}
+		flags = listed_flags(text)
+		core.map_ok(|acts| List.map(acts, |a| with_flags(a, flags)))
+	}
+
+	# The two summary fields kept for the science fixes, by activity id. Strava
+	# spells an unset workout type `null` (the reference's own list sample does),
+	# and the decoder refuses a null where it expects a number, so each such key
+	# is renamed before decoding and reads as absent. The rename cannot reach a
+	# name or description: inside a JSON string every quote is escaped, so the
+	# quoted key never appears there.
+	ListedFlags : { id : I64, trainer : Try(Bool, [Missing]), workout_type : Try(I64, [Missing]) }
+
+	listed_flags : Str -> List(ListedFlags)
+	listed_flags = |text| {
+		cleaned = List.fold(
+			["trainer", "workout_type"],
+			text,
+			|acc, key|
+				acc
+					.replace_each("\"${key}\":null", "\"${key}_unset\":null")
+					.replace_each("\"${key}\": null", "\"${key}_unset\":null"),
+		)
+		decoded : Try(List(ListedFlags), _)
+		decoded = Json.parse(cleaned)
+		decoded ?? []
+	}
+
+	with_flags : ListedCore, List(ListedFlags) -> ActivitySummary
+	with_flags = |a, flags| {
+		f = List.find_first(flags, |x| x.id == a.id)
+		{
+			id: a.id,
+			name: a.name,
+			sport_type: a.sport_type,
+			start_date_local: a.start_date_local,
+			moving_time: a.moving_time,
+			distance: a.distance,
+			total_elevation_gain: a.total_elevation_gain,
+			suffer_score: a.suffer_score,
+			average_watts: a.average_watts,
+			device_watts: a.device_watts,
+			average_heartrate: a.average_heartrate,
+			weighted_average_watts: a.weighted_average_watts,
+			max_heartrate: a.max_heartrate,
+			trainer: f.map_ok(|x| x.trainer) ?? Err(Missing),
+			workout_type: f.map_ok(|x| x.workout_type) ?? Err(Missing),
 		}
 	}
 
-	ActivitySummaryNoMaxHr : {
+	# the list's fields the engine scores from, the shape the page is decoded in
+	ListedCore : {
+		id : I64,
+		name : Str,
+		sport_type : Str,
+		start_date_local : Str,
+		moving_time : I64,
+		distance : F64,
+		total_elevation_gain : F64,
+		suffer_score : Try(F64, [Missing]),
+		average_watts : Try(F64, [Missing]),
+		device_watts : Try(Bool, [Missing]),
+		average_heartrate : Try(F64, [Missing]),
+		weighted_average_watts : Try(F64, [Missing]),
+		max_heartrate : Try(F64, [Missing]),
+	}
+
+	ListedCoreNoMaxHr : {
 		id : I64,
 		name : Str,
 		sport_type : Str,
@@ -1856,7 +1941,7 @@ Strava :: [].{
 		weighted_average_watts : Try(F64, [Missing]),
 	}
 
-	with_no_max_hr : ActivitySummaryNoMaxHr -> ActivitySummary
+	with_no_max_hr : ListedCoreNoMaxHr -> ListedCore
 	with_no_max_hr = |a| {
 		id: a.id,
 		name: a.name,
@@ -1931,7 +2016,8 @@ Strava :: [].{
 				\\     AND name IS :name AND sport_type IS :sport AND start_local IS :start
 				\\     AND moving_time IS :mt AND distance IS :dist AND elevation IS :elev
 				\\     AND relative_effort IS :re AND avg_watts IS :aw AND avg_hr IS :ahr
-				\\     AND weighted_avg_watts IS :waw AND device_watts IS :dw AND max_hr IS :mhr) AS same
+				\\     AND weighted_avg_watts IS :waw AND device_watts IS :dw AND max_hr IS :mhr
+				\\     AND trainer IS :tr AND workout_type IS :wt) AS same
 			,
 			bindings: activity_bindings(a),
 			rows: |cols| |stmt| {
@@ -1979,6 +2065,22 @@ Strava :: [].{
 				Err(_) => Null
 			},
 		},
+		# NULL = not in the list's answer, or listed before these were stored
+		{
+			name: ":tr",
+			value: match a.trainer {
+				Ok(True) => Integer(1)
+				Ok(False) => Integer(0)
+				Err(_) => Null
+			},
+		},
+		{
+			name: ":wt",
+			value: match a.workout_type {
+				Ok(w) => Integer(w)
+				Err(_) => Null
+			},
+		},
 	]
 	upsert_activity! : Str, I64, ActivitySummary => Try({}, _)
 	upsert_activity! = |path, stamp, a| {
@@ -1988,8 +2090,8 @@ Strava :: [].{
 		synced_val = if (stamp == 0) Null else Integer(stamp)
 		Sql.execute!({
 			path: Path.utf8(path),
-			query: \\INSERT OR REPLACE INTO activities (id, name, sport_type, start_local, moving_time, distance, elevation, relative_effort, avg_watts, avg_hr, weighted_avg_watts, device_watts, max_hr, synced_at)
-				\\VALUES (:id, :name, :sport, :start, :mt, :dist, :elev, :re, :aw, :ahr, :waw, :dw, :mhr, :synced)
+			query: \\INSERT OR REPLACE INTO activities (id, name, sport_type, start_local, moving_time, distance, elevation, relative_effort, avg_watts, avg_hr, weighted_avg_watts, device_watts, max_hr, trainer, workout_type, synced_at)
+				\\VALUES (:id, :name, :sport, :start, :mt, :dist, :elev, :re, :aw, :ahr, :waw, :dw, :mhr, :tr, :wt, :synced)
 			,
 			# the SAME values classify_activity! compared against, so the check and the
 			# write cannot disagree about what "changed" means. :synced is appended here
@@ -2080,3 +2182,34 @@ expect Strava.claim_kept("", 0) and Strava.claim_kept("7", 1) and !(Strava.claim
 # a sync that finds the database held says when the holder started and
 # when its hold clears
 expect Strava.running_message("14:02", "14:15") == "a sync started at 14:02 is still running, or stopped without finishing; it clears by 14:15"
+
+# The list's indoor flag and workout type as Strava sends them: a set value is
+# kept, and `null` (the reference's own sample spells an unset workout type
+# that way) and an absent key both read unknown, never false or 0
+expect {
+	page = "[{\"id\":1,\"name\":\"a\",\"sport_type\":\"VirtualRide\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":true,\"workout_type\":12},{\"id\":2,\"name\":\"b\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":false,\"workout_type\":null},{\"id\":3,\"name\":\"c\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0}]"
+	match Strava.decode_page(page) {
+		Ok([a, b, c]) =>
+			a.trainer == Ok(Bool.True)
+				and a.workout_type == Ok(12)
+				and b.trainer == Ok(Bool.False)
+				and b.workout_type.is_err()
+				and c.trainer.is_err()
+				and c.workout_type.is_err()
+		_ => Bool.False
+	}
+}
+
+# a value the flags decode cannot read costs the page nothing: every row is
+# kept with its scored fields, and the flags read unknown on that page
+expect {
+	page = "[{\"id\":1,\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"average_watts\":200.0,\"trainer\":\"yes\",\"workout_type\":12}]"
+	match Strava.decode_page(page) {
+		Ok([a]) => a.average_watts == Ok(200.0) and a.trainer.is_err() and a.workout_type.is_err()
+		_ => Bool.False
+	}
+}
+
+# one streams read asks for the moving, grade and cadence streams beside the
+# five the metrics read
+expect Strava.stream_keys == "time,heartrate,watts,altitude,distance,moving,grade_smooth,cadence"

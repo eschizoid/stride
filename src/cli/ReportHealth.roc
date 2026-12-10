@@ -219,6 +219,37 @@ ReportHealth :: [].{
 				Ok({ hi, med, lo, non })
 			},
 		})?
+		# How many activities carry each Strava field stored for the science
+		# fixes. A list field is NULL until a sync re-lists the row, so the gap to
+		# `activities` is what `sync --all` would fill for rows Strava still
+		# lists. A stream type counts where the stored body holds its key: a body
+		# fetched before the type was asked for never does, and a stored body is
+		# not fetched again. The only strings in a streams answer besides its
+		# keys are a series type (distance or time) and a resolution (low,
+		# medium or high), per the reference's stream models, so a quoted type
+		# name found in the body is its key, and no body is parsed to count it.
+		fields = Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(SUM(CASE WHEN a.trainer IS NOT NULL THEN 1 ELSE 0 END), 0) AS n_trainer,
+				\\       COALESCE(SUM(CASE WHEN a.device_watts IS NOT NULL THEN 1 ELSE 0 END), 0) AS n_device_watts,
+				\\       COALESCE(SUM(CASE WHEN a.workout_type IS NOT NULL THEN 1 ELSE 0 END), 0) AS n_workout_type,
+				\\       COALESCE(SUM(CASE WHEN instr(CAST(s.raw_json AS TEXT), '"moving"') > 0 THEN 1 ELSE 0 END), 0) AS n_moving,
+				\\       COALESCE(SUM(CASE WHEN instr(CAST(s.raw_json AS TEXT), '"grade_smooth"') > 0 THEN 1 ELSE 0 END), 0) AS n_grade,
+				\\       COALESCE(SUM(CASE WHEN instr(CAST(s.raw_json AS TEXT), '"cadence"') > 0 THEN 1 ELSE 0 END), 0) AS n_cadence
+				\\FROM activities a
+				\\LEFT JOIN streams s ON s.activity_id = a.id
+			,
+			bindings: [],
+			row: |cols| |stmt| {
+				trainer = Sql.i64("n_trainer")(cols)(stmt)?
+				device_watts = Sql.i64("n_device_watts")(cols)(stmt)?
+				workout_type = Sql.i64("n_workout_type")(cols)(stmt)?
+				moving = Sql.i64("n_moving")(cols)(stmt)?
+				grade_smooth = Sql.i64("n_grade")(cols)(stmt)?
+				cadence = Sql.i64("n_cadence")(cols)(stmt)?
+				Ok({ trainer, device_watts, workout_type, moving, grade_smooth, cadence })
+			},
+		})?
 		pending = Strava.pending_streams!(path)?
 		pending_r = Strava.pending_routes!(path)?
 		capped = Strava.capped_streams!(path)?
@@ -394,6 +425,8 @@ ReportHealth :: [].{
 			pending_routes: pending_r,
 			streams_retry_capped: capped,
 			routes_retry_capped: capped_r,
+			# activities carrying each Strava field stored for the science fixes
+			strava_fields: fields,
 			# What `analyze` would recompute right now, beside `unanalyzed` (rows never scored):
 			# after a changed FTP or metrics_rev every row is due while `unanalyzed` stays 0.
 			# Shares Analyze.pending_metrics_count! with `plan` and with `analyze` itself, so
@@ -497,6 +530,8 @@ ReportHealth :: [].{
 							"    with power from a power meter: ${(p.with_power).to_str()}",
 							"    ${Sports.estimated_power_only}: ${(p.with_estimated_power).to_str()}",
 							"    with streams: ${(p.with_streams).to_str()}",
+							"    with Strava's indoor flag: ${(p.strava_fields.trainer).to_str()} · power-meter flag: ${(p.strava_fields.device_watts).to_str()} · workout type: ${(p.strava_fields.workout_type).to_str()} — `stride sync --all` re-lists every activity, filling each where Strava sends it",
+							"    streams with the moving flag: ${(p.strava_fields.moving).to_str()} · grade: ${(p.strava_fields.grade_smooth).to_str()} · cadence: ${(p.strava_fields.cadence).to_str()} — streams fetched from now on carry them",
 							"    rated (session-RPE): ${(p.rated).to_str()}",
 							"",
 							"  load scored from:",
