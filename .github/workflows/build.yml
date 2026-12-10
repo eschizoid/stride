@@ -90,7 +90,7 @@ jobs:
           done
           # a module that imports a package resolves only through an app, so each
           # run names it with --main, which runs every expect the app reaches
-          for m in Metrics Render Drain Csv Command Config Streams OpenMeteo Strength; do
+          for m in Metrics Render Drain Csv Command Config Streams OpenMeteo Strava Strength; do
             echo "--- roc test --main=src/cli/main.roc src/cli/$m.roc ---"
             roc test --main=src/cli/main.roc "src/cli/$m.roc"
           done

@@ -232,8 +232,15 @@ mock_response! = |uri| {
 					recent = Str.trim(sh!("date -u -v-2d +%F 2>/dev/null || date -u -d '2 days ago' +%F"))
 					"[{\"id\":501,\"name\":\"Mock Power Ride\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":30000.0,\"total_elevation_gain\":100.0,\"average_watts\":200.0,\"weighted_average_watts\":205.0,\"max_heartrate\":209.0}, {\"id\":502,\"name\":\"Mock HR Row\",\"sport_type\":\"Rowing\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":5000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":150.0,\"max_heartrate\":175.0}, {\"id\":503,\"name\":\"Mock Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0}, {\"id\":504,\"name\":\"Mock Recent Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"${recent}T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0}, {\"id\":505,\"name\":\"Mock Class Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"2026-07-29T09:00:00Z\",\"moving_time\":2700,\"distance\":0.0,\"total_elevation_gain\":0.0}]"
 				} else {
-					\\[{"id":501,"name":"Mock Power Ride","sport_type":"Ride","start_date_local":"2026-07-28T10:00:00Z","moving_time":3600,"distance":30000.0,"total_elevation_gain":100.0,"average_watts":200.0,"weighted_average_watts":205.0,"max_heartrate":209.0},
-					\\ {"id":502,"name":"Mock HR Row","sport_type":"Rowing","start_date_local":"2026-07-29T10:00:00Z","moving_time":1800,"distance":5000.0,"total_elevation_gain":0.0,"average_heartrate":150.0,"max_heartrate":175.0}]
+					# trainer, device_watts and workout_type as SummaryActivity
+					# types them in Strava's API reference: two booleans and an
+					# integer, which the reference's own list sample sends as null.
+					# 501 sets all three (12 is a code the reference does not
+					# list); 502, an erg row, is on a training machine, sends its
+					# workout type as null and leaves device_watts out, so those
+					# two read unknown
+					\\[{"id":501,"name":"Mock Power Ride","sport_type":"Ride","start_date_local":"2026-07-28T10:00:00Z","moving_time":3600,"distance":30000.0,"total_elevation_gain":100.0,"average_watts":200.0,"weighted_average_watts":205.0,"device_watts":true,"max_heartrate":209.0,"trainer":false,"workout_type":12},
+					\\ {"id":502,"name":"Mock HR Row","sport_type":"Rowing","start_date_local":"2026-07-29T10:00:00Z","moving_time":1800,"distance":5000.0,"total_elevation_gain":0.0,"average_heartrate":150.0,"max_heartrate":175.0,"trainer":true,"workout_type":null}]
 				}
 			Ok(mock_json(body))
 		} else {
@@ -273,7 +280,7 @@ mock_response! = |uri| {
 			# and the stream-coverage gate refused it silently (501's assertions are all TSS).
 			# Lengthened the STREAM rather than shortening moving_time, which would move
 			# the pinned TSS.
-			Ok(mock_json(mock_power_stream_json(3600, 200)))
+			Ok(mock_json(with_requested_streams(uri, mock_power_stream_json(3600, 200), 3600)))
 		} else if Str.contains(uri, "/activities/509/") {
 			# a 200 whose body IS UTF-8 but is not stream JSON. 509 is in no
 			# listing; only run_skips! inserts it, so no other driver reads it.
@@ -389,12 +396,17 @@ fixture_response! = |dir, uri| {
 			Err(_) => mock_json("[]")
 		}
 	} else if Str.contains(uri, "/streams") and !(Str.contains(uri, "keys=latlng")) {
+		# the stream types the request names, and only those, as Strava answers
+		# with the set of requested streams; a name holds only lowercase letters
+		# and underscores before it reaches the shell
+		keys = (List.first(Str.split_on(after(uri, "keys="), "&"))) ?? ""
+		named = List.all(Str.to_utf8(keys), |b| (b >= 97 and b <= 122) or b == 95 or b == 44)
 		match I64.from_str(before_any(after(uri, "/activities/"))) {
-			Ok(id) => {
-				body = cat!("streams/${id.to_str()}.json")
-				if (Str.is_empty(Str.trim(body))) mock_not_found("{}") else mock_json(body)
+			Ok(id) if named => {
+				body = sh!("jq -c --arg k '${keys}' '($k | split(\",\")) as $ks | with_entries(select(.key as $x | $ks | index($x)))' '${dir}/streams/${id.to_str()}.json' 2>/dev/null")
+				if (Str.is_empty(Str.trim(body))) mock_not_found("{}") else mock_json(Str.trim(body))
 			}
-			Err(_) => mock_not_found("{}")
+			_ => mock_not_found("{}")
 		}
 	} else {
 		mock_not_found("{}")
@@ -508,7 +520,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1710)?
+	checks_ran_exactly!(1711)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -741,9 +753,25 @@ run_sync! = || {
 	# sync analyzes as data lands: no analyze call has run in this home yet
 	check!("the first sync analyzed everything it fetched, with no analyze call", Str.contains(first_sync, "\"analyzed\":true") and Str.trim(sql!(db, "SELECT COUNT(*) FROM activity_metrics;")) == "2")?
 	check!("...and owes nothing, so it names no time to continue", Str.contains(first_sync, "\"resume_at\":\"\""))?
+	# one read for the list's page and one for each stream and route asked
+	# for: the moving, grade and cadence streams ride the streams read
+	reads_first = Str.trim(sql!(db, "SELECT value FROM config WHERE key='strava_reads_today';"))
+	check!("the first sync spends one read on the list and one per stream and route, asking for no read of its own for the added stream types (${reads_first})", reads_first == "5")?
+	# the list's indoor flag, power-meter flag and workout type, as the mock
+	# lists them: set on 501; on 502 the flag is set, the workout type null
+	# and the power-meter flag left out, so those two read unknown
+	flags = Str.trim(sql!(db, "SELECT group_concat(COALESCE(trainer, 'null') || ',' || COALESCE(device_watts, 'null') || ',' || COALESCE(workout_type, 'null'), '/') FROM (SELECT * FROM activities ORDER BY id);"))
+	check!("sync stores the list's trainer, device_watts and workout_type, and reads a null or absent one as unknown (${flags})", flags == "0,1,12/1,null,null")?
+	# the streams read asks for the moving, grade and cadence types, which the
+	# mock answers only when asked, and the stored body keeps each as sent
+	extra = Str.trim(sql!(db, "SELECT json_array_length(raw_json, '$.moving.data') || ',' || json_extract(raw_json, '$.moving.data[1800]') || ',' || json_extract(raw_json, '$.moving.data[0]') || ',' || json_extract(raw_json, '$.grade_smooth.data[1]') || ',' || json_extract(raw_json, '$.cadence.data[3]') FROM streams WHERE activity_id = 501;"))
+	check!("sync stores the moving, grade_smooth and cadence streams beside the others (${extra})", extra == "3600,0,1,-0.5,88")?
+	fields_dr = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '[.data.strava_fields | .trainer, .device_watts, .workout_type, .moving, .grade_smooth, .cadence] | @csv'"))
+	check!("doctor counts the activities carrying each stored Strava field (${fields_dr})", fields_dr == "2,1,1,1,1,1")?
 	# with nothing pending, doctor gives the count and no instruction
 	dr_human = sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' doctor 2>/dev/null")
 	check!("doctor names no sync to run when no stream or route is pending", Str.contains(dr_human, "streams still pending: 0\n") and Str.contains(dr_human, "GPS routes still pending: 0") and !(Str.contains(dr_human, "keep draining")))?
+	check!("...and the human screen gives the same field counts", Str.contains(dr_human, "with Strava's indoor flag: 2 · power-meter flag: 1 · workout type: 1") and Str.contains(dr_human, "streams with the moving flag: 1 · grade: 1 · cadence: 1"))?
 
 	# ONE further sync, not two: each extra `sync` adds another exposure
 	# to a flaky mock round-trip, so this driver keeps to the fewest syncs it needs.
@@ -10695,7 +10723,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "62")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "63")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -10705,7 +10733,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/62")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/63")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -10714,7 +10742,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/62")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/63")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -10723,7 +10751,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/62")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/63")?
 	_ = sh!("rm -rf '${v54home}'")
 	# v58 records which power rung a row's NP came from, and fills it for the rows a
 	# v57 database already scored from their load model, so progress keeps a power
@@ -10734,8 +10762,18 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v57home, ["init"])
 	_ = sql!(v57db, "ALTER TABLE activity_metrics DROP COLUMN np_source; PRAGMA user_version = 57; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9871,'power row','Ride','2026-05-04T08:00:00Z',3600),(9872,'hr row','Ride','2026-05-05T08:00:00Z',3600); INSERT INTO activity_metrics (activity_id,tss,load_model,normalized_power) VALUES (9871,80.0,'power_stream',200.0),(9872,60.0,'hr_zones',200.0);")
 	_ = stride!(ctx.bin, v57home, ["config", "get", "timezone"])
-	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/62")?
+	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/63")?
 	_ = sh!("rm -rf '${v57home}'")
+	# v63 adds the activity list's indoor flag and workout type to the mirror:
+	# a v62 database gains both columns, and the rows it had read them unknown
+	# (NULL) until a sync re-lists them, never as an outdoor or untyped session
+	v62home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	v62db = "${v62home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v62home, ["init"])
+	_ = sql!(v62db, "ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
+	_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
+	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/63")?
+	_ = sh!("rm -rf '${v62home}'")
 	Ok({})
 }
 
@@ -11084,6 +11122,23 @@ mock_power_stream_json = |n, w| {
 	watts = Str.join_with(List.map(int_seq(n), |_| U64.to_str(w)), ",")
 	hrs = Str.join_with(List.map(int_seq(n), |i| U64.to_str(140 + (i % 40))), ",")
 	"{\"time\":{\"data\":[${times}]},\"watts\":{\"data\":[${watts}]},\"heartrate\":{\"data\":[${hrs}]}}"
+}
+
+# The moving, grade and cadence streams, each added to a streams answer only
+# when the request's `keys` names it, as Strava answers with the set of
+# requested streams. Shapes from the reference's MovingStream (booleans),
+# SmoothGradeStream (floats, percent) and CadenceStream (integers, rotations
+# per minute), each with the original_size, resolution and series_type every
+# stream model carries.
+with_requested_streams : Str, Str, U64 -> Str
+with_requested_streams = |uri, body, n| {
+	keys = (List.get(Str.split_on(uri, "keys="), 1)) ?? ""
+	asked = |k| List.contains(Str.split_on((List.first(Str.split_on(keys, "&"))) ?? "", ","), k)
+	stream = |name, f| ",\"${name}\":{\"data\":[${Str.join_with(List.map(int_seq(n), f), ",")}],\"series_type\":\"distance\",\"original_size\":${n.to_str()},\"resolution\":\"high\"}"
+	moving = if (asked("moving")) stream("moving", |i| if (i >= 1800 and i < 1830) "false" else "true") else ""
+	grade = if (asked("grade_smooth")) stream("grade_smooth", |i| if (i % 2 == 0) "1.5" else "-0.5") else ""
+	cadence = if (asked("cadence")) stream("cadence", |i| U64.to_str(85 + (i % 10))) else ""
+	"${Str.drop_suffix(body, "}")}${moving}${grade}${cadence}}"
 }
 
 stride! : Str, Str, List(Str) => Str

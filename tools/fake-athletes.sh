@@ -35,7 +35,17 @@
 #                 session at all, then both again
 #   single-sport  rides with power and nothing else, two years
 #   rich          four years of every sport: rides with power and heart
-#                 rate, timed runs, rows, swims, rated lifts, yoga, walks
+#                 rate, timed runs, rows, swims, rated lifts, yoga, walks,
+#                 and gravel rides on Strava's estimated power
+#
+# Every activity is listed with Strava's indoor flag and workout type, and
+# a session with watts with its power-meter flag; each stream body holds the
+# moving flag, and the grade and cadence where its sport records them
+# (export_strava, streams). The mock answers a streams read with only the
+# types it names, so the nopower shape, synced by a release that asked for
+# fewer, stores no indoor flag, workout type or added type, reading them unknown,
+# while every other shape's build fails unless its database holds them
+# (fields_check).
 #
 # Every shape but flat trains the way most athletes do. A session lasts 30
 # to 120 minutes, in 15-minute steps, and is one of three kinds, picked
@@ -113,7 +123,7 @@ base="http://127.0.0.1:$port"
 # database whose rows the mock serves as files.
 prelude() {
   cat <<'EOF'
-CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL);
 CREATE TABLE stops_fx (id INTEGER, j INTEGER, at_m INTEGER, dur INTEGER, start_e INTEGER, PRIMARY KEY (id, j));
 CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
@@ -153,7 +163,8 @@ secs_of="1800 + ((id * 37) % 7) * 900"
 # days ago, ids counting up from `id0`: `cruise` in m/s (NULL for no
 # distance), `hr` 1 for a heart rate, `p` and `v` the threshold power and
 # speed as SQL over `i` (0 is the newest; NULL for none), `mode` mixed,
-# sparse or hard (kind_of).
+# sparse or hard (kind_of). A session's `est_w`, set apart, is the average
+# watts Strava estimates for a ride with no power meter.
 series() {
   id0=$1 sport=$2 n=$3 from=$4 step=$5 cruise=$6 hr=$7 p=$8 v=$9 mode=${10}
   cat <<EOF
@@ -187,23 +198,40 @@ dist_at() {
 # each field Strava sends only when the session has it; every stream
 # body; the lifting logs as one list of the connector's workouts; and the
 # ratings, one "id rpe" per line.
+#
+# SummaryActivity in Strava's API reference types `trainer` as a boolean
+# ("recorded on a training machine"), `device_watts` as a boolean ("false
+# if estimated") and `workout_type` as an integer, which its list sample
+# sends as null. Here an erg row and a virtual ride are on a machine and
+# every other session is not; a ride with a power meter says device_watts
+# true and one with Strava's estimate false; a hard run carries workout
+# type 3 and a hard ride 12, and every other session null. The reference
+# lists no workout type codes: 3 and 12 are assumed to be a run and a ride
+# tagged as a workout, an assumption a real response confirms or corrects.
 export_strava() {
   cat <<EOF
+CREATE TABLE list_fx AS
 WITH a AS (
   SELECT id, day, json_object('id', id, 'name', sport || ' session ' || id, 'sport_type', sport,
            'start_date', day || 'T07:30:00Z', 'start_date_local', day || 'T07:30:00Z',
            'moving_time', secs, 'elapsed_time', secs + stopped,
            'distance', CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise, 1) ELSE 0.0 END,
-           'total_elevation_gain', 0.0) AS j,
+           'total_elevation_gain', 0.0,
+           'trainer', json(CASE WHEN sport IN ('Rowing', 'VirtualRide') THEN 'true' ELSE 'false' END),
+           'workout_type', CASE WHEN kind = 'hard' AND sport = 'Run' THEN 3 WHEN kind = 'hard' AND sport IN ('Ride', 'VirtualRide') THEN 12 END) AS j,
          CASE WHEN hr = 1 THEN ROUND((128.0 * (secs - l) + hb * l) / secs, 1) END AS ahr,
          CASE WHEN hr = 1 THEN CASE WHEN l > 0 THEN hb ELSE 135 END END AS mhr,
-         CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs, 1) END AS aw
+         CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs, 1) END AS aw,
+         est_w
   FROM sess_x),
 b AS (
   SELECT id, day,
-         CASE WHEN aw IS NULL THEN j2 ELSE json_set(j2, '\$.average_watts', aw, '\$.weighted_average_watts', ROUND(aw * 1.05, 1), '\$.device_watts', json('true')) END AS j
-  FROM (SELECT id, day, aw, CASE WHEN ahr IS NULL THEN j ELSE json_set(j, '\$.average_heartrate', ahr, '\$.max_heartrate', mhr + 0.0) END AS j2 FROM a)),
-r AS (SELECT (row_number() OVER (ORDER BY day DESC, id DESC) - 1) / 100 + 1 AS page, row_number() OVER (ORDER BY day DESC, id DESC) AS ord, j FROM b)
+         CASE WHEN aw IS NOT NULL THEN json_set(j2, '\$.average_watts', aw, '\$.weighted_average_watts', ROUND(aw * 1.05, 1), '\$.device_watts', json('true'))
+              WHEN est_w IS NOT NULL THEN json_set(j2, '\$.average_watts', est_w, '\$.device_watts', json('false'))
+              ELSE j2 END AS j
+  FROM (SELECT id, day, aw, est_w, CASE WHEN ahr IS NULL THEN j ELSE json_set(j, '\$.average_heartrate', ahr, '\$.max_heartrate', mhr + 0.0) END AS j2 FROM a))
+SELECT id, day, j FROM b;
+WITH r AS (SELECT (row_number() OVER (ORDER BY day DESC, id DESC) - 1) / 100 + 1 AS page, row_number() OVER (ORDER BY day DESC, id DESC) AS ord, j FROM list_fx)
 SELECT writefile('$1/page-' || page || '.json', (SELECT json_group_array(json(j)) FROM (SELECT j FROM r r2 WHERE r2.page = r1.page ORDER BY ord)))
 FROM (SELECT DISTINCT page FROM r) r1;
 SELECT writefile('$1/streams/' || id || '.json', body) FROM streams_fx;
@@ -215,7 +243,14 @@ EOF
 # A 1 Hz stream over the whole of every session the WHERE clause (over
 # sess) picks, as Strava keys it by type: power, heart rate and distance,
 # each easy outside the session's block and at the block's own level
-# through it.
+# through it, and the moving flag, grade and cadence where `kinds` names
+# them. The reference's stream models give the shapes: MovingStream is
+# booleans, SmoothGradeStream floats in percent, CadenceStream integers in
+# rotations per minute. The values are assumptions a real response
+# confirms or corrects: a session with no stop is moving throughout, every
+# shape is flat (no altitude, no elevation gain), so its grade is 0, and
+# cadence is 85 easy and 92 in the block for a ride's pedalling, 22 and 28
+# for a row's strokes and 82 and 88 for a run's steps per foot.
 streams() {
   where=$1 kinds=$2
   fields=""
@@ -223,11 +258,14 @@ streams() {
   case "$kinds" in *watts*) fields="$fields, 'watts', json_object('data', json_group_array(CAST(CASE WHEN $inblock THEN p * fp ELSE p * 0.6 END AS INTEGER)))" ;; esac
   case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE 128 END))" ;; esac
   case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND($(dist_at t), 1)))" ;; esac
+  case "$kinds" in *moving*) fields="$fields, 'moving', json_object('data', json_group_array(json('true')))" ;; esac
+  case "$kinds" in *grade*) fields="$fields, 'grade_smooth', json_object('data', json_group_array(0.0))" ;; esac
+  case "$kinds" in *cadence*) fields="$fields, 'cadence', json_object('data', json_group_array(CASE sport WHEN 'Rowing' THEN CASE WHEN $inblock THEN 28 ELSE 22 END WHEN 'Run' THEN CASE WHEN $inblock THEN 88 ELSE 82 END ELSE CASE WHEN $inblock THEN 92 ELSE 85 END END))" ;; esac
   cat <<EOF
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
+              FROM (SELECT t, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
 EOF
 }
@@ -241,7 +279,11 @@ EOF
 # first and third stops are recorded, the distance standing still while
 # the samples go on; the second and fourth are paused, with no sample
 # inside them. The spacing and the stops are drawn from the session's id
-# and the sample's index, so a build is the same stream every time.
+# and the sample's index, so a build is the same stream every time. The
+# moving flag is false on the samples inside a recorded stop and true on
+# every other, and the grade is 0 on a flat course, assumptions about how
+# Strava fills those streams that a real response confirms or corrects; a
+# phone records no cadence.
 gps_streams() {
   where=$1
   hash="(((id * 7919 + i * 104729 + 12345) * 2654435761) % 4294967296)"
@@ -263,8 +305,10 @@ INSERT INTO gps_fx (id, i, e, d)
 SELECT id, i, e, q FROM q
 WHERE NOT EXISTS (SELECT 1 FROM stops_fx f WHERE f.id = q.id AND f.j % 2 = 1 AND q.e > f.start_e AND q.e < f.start_e + f.dur);
 INSERT OR REPLACE INTO streams_fx (id, body)
-SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(e)), 'distance', json_object('data', json_group_array(d)))
-              FROM (SELECT e, d FROM gps_fx g WHERE g.id = x.id ORDER BY i))
+SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(e)), 'distance', json_object('data', json_group_array(d)),
+                                 'moving', json_object('data', json_group_array(json(mv))), 'grade_smooth', json_object('data', json_group_array(0.0)))
+              FROM (SELECT e, d, CASE WHEN EXISTS (SELECT 1 FROM stops_fx f WHERE f.id = g.id AND f.j % 2 = 0 AND g.e > f.start_e AND g.e < f.start_e + f.dur) THEN 'false' ELSE 'true' END AS mv
+                    FROM gps_fx g WHERE g.id = x.id ORDER BY i))
 FROM sess x WHERE $where;
 EOF
 }
@@ -305,7 +349,7 @@ shape_new() {
   one 1 Run "date('now', '-12 days')" 2400 NULL 0 NULL 3.2 easy 0
   one 2 Ride "date('now', '-7 days')" 3600 7.8 1 NULL NULL moderate 0
   one 3 WeightTraining "date('now', '-2 days')" 2700 NULL 0 NULL NULL easy 0
-  streams "id = 1" dist
+  streams "id = 1" "dist moving grade"
   log 3 "Back Squat:60:5" "Bench Press:40:8"
 }
 
@@ -322,16 +366,16 @@ shape_nopower() {
   one 1204 VirtualRide "date($nopower_month, '+4 days')" 2700 8.0 1 210 NULL hard 1200
   one 1211 VirtualRide "date($nopower_month, '+11 days')" 2700 8.0 1 210 NULL easy 0
   one 1218 VirtualRide "date($nopower_month, '+18 days')" 3600 8.0 1 210 NULL hard 1200
-  streams "id BETWEEN 1200 AND 1299" "watts hr"
+  streams "id BETWEEN 1200 AND 1299" "watts hr moving cadence"
   # two erg rows with power in the same month, and none again for months
   one 1306 Rowing "date($nopower_month, '+6 days')" 1800 3.3 0 170 NULL hard 1200
   one 1320 Rowing "date($nopower_month, '+20 days')" 2700 3.3 0 170 NULL easy 0
-  streams "id BETWEEN 1300 AND 1399" watts
+  streams "id BETWEEN 1300 AND 1399" "watts moving cadence"
   # timed runs in that month, then runs with no stream long after
   one 1402 Run "date($nopower_month, '+2 days')" 2400 NULL 0 NULL 3.4 hard 1200
   one 1409 Run "date($nopower_month, '+9 days')" 3600 NULL 0 NULL 3.4 easy 0
   one 1423 Run "date($nopower_month, '+23 days')" 2700 NULL 0 NULL 3.4 moderate 0
-  streams "id BETWEEN 1400 AND 1499" dist
+  streams "id BETWEEN 1400 AND 1499" "dist moving grade cadence"
   series 1500 Run 22 3 9 2.9 1 NULL NULL mixed
   # unrated strength, each session logging lifts no other session logs
   series 1600 WeightTraining 50 2 9 NULL 0 NULL NULL mixed
@@ -355,7 +399,7 @@ shape_hr_only() {
   series 1200 Run 100 3 7 2.8 1 NULL NULL mixed
   series 1400 Swim 60 5 10 0.8 1 NULL NULL mixed
   series 1600 Walk 80 2 8 1.4 1 NULL NULL mixed
-  streams "id BETWEEN 1000 AND 1799" hr
+  streams "id BETWEEN 1000 AND 1799" "hr moving"
 }
 
 shape_strength_only() {
@@ -366,14 +410,14 @@ shape_strength_only() {
 
 shape_rower() {
   series 1000 Rowing 200 1 4 3.4 0 "170 + (200 - i) / 5" NULL mixed
-  streams "sport = 'Rowing'" watts
+  streams "sport = 'Rowing'" "watts moving cadence"
 }
 
 # every ride hard on purpose, at one power: the flat threshold, and the
 # weeks tab's split with no easy time in it
 shape_flat() {
   series 1000 Ride 52 1 7 8.0 0 250 NULL hard
-  streams "sport = 'Ride'" watts
+  streams "sport = 'Ride'" "watts moving cadence"
   series 2000 WeightTraining 52 3 7 NULL 0 NULL NULL hard
   logs 2000 52 0
   rate "sport = 'WeightTraining'"
@@ -397,31 +441,35 @@ EOF
 shape_gaps() {
   gaps_side 1000 "date($gap_end, '+' || ((i + 1) * 4) || ' days') <= date('now')" "date($gap_end, '+' || (i * 4) || ' days')" "200 + i"
   gaps_side 2000 "i < 89" "date($gap_start, '-' || ((i + 1) * 4) || ' days')" "240 - i / 3"
-  streams "sport = 'Ride'" watts
-  streams "sport = 'Run'" dist
+  streams "sport = 'Ride'" "watts moving cadence"
+  streams "sport = 'Run'" "dist moving grade cadence"
 }
 
 shape_single_sport() {
   series 1000 Ride 220 1 3 8.0 0 "230 + ((i / 20) % 4) * 8" NULL mixed
-  streams "sport = 'Ride'" watts
+  streams "sport = 'Ride'" "watts moving cadence"
 }
 
 # four years of every sport, few enough sessions that the whole history
 # syncs inside one quarter-hour's reads
 shape_rich() {
   series 10000 Ride 130 1 11 8.2 1 "260 - ((i / 12) % 5) * 9" NULL sparse
-  streams "sport = 'Ride'" "watts hr"
+  streams "sport = 'Ride'" "watts hr moving cadence"
   series 20000 Run 90 2 16 NULL 1 NULL "4.0 - ((i / 10) % 4) * 0.08" sparse
-  streams "sport = 'Run'" "dist hr"
+  streams "sport = 'Run'" "dist hr moving grade cadence"
   series 30000 Rowing 60 4 24 3.5 0 "200 + ((i / 8) % 3) * 6" NULL sparse
-  streams "sport = 'Rowing'" watts
+  streams "sport = 'Rowing'" "watts moving cadence"
   series 40000 Swim 52 6 28 NULL 0 NULL "1.30 + ((i / 6) % 4) * 0.03" sparse
-  streams "sport = 'Swim'" dist
+  streams "sport = 'Swim'" "dist moving"
   series 50000 WeightTraining 60 3 24 NULL 1 NULL NULL mixed
   logs 50000 40 1
   rate "sport = 'WeightTraining'"
   series 60000 Yoga 15 5 90 NULL 1 NULL NULL mixed
   series 70000 Walk 20 2 70 1.4 1 NULL NULL mixed
+  # gravel rides with no power meter, whose watts are Strava's estimate
+  series 80000 GravelRide 12 9 60 6.5 1 NULL NULL mixed
+  echo "UPDATE sess SET est_w = 140.0 WHERE id BETWEEN 80000 AND 80099;"
+  streams "id BETWEEN 80000 AND 80099" "hr moving"
 }
 
 # What the engine must detect in a GPS-recorded session (gps_streams), as
@@ -471,6 +519,28 @@ SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95
 UNION ALL
 SELECT 'threshold pace averages ' || printf('%.3f', AVG(r)) || ' of 0.95 x the threshold speed' FROM thr HAVING ABS(AVG(r) - 1) > 0.05;
 EOF2
+}
+
+# What the athlete's database (attached as `h`) must hold of the Strava
+# fields the list and the streams carried, as SQL over the fixture: each
+# activity's indoor flag, power-meter flag and workout type as its listing
+# sent them (unknown where the listing sent null or nothing), and every
+# stream type its served body held. Prints one line per difference,
+# nothing when all agree.
+fields_check() {
+  cat <<'EOF3'
+SELECT 'session ' || l.id || ': stored trainer, device_watts, workout_type ' || COALESCE(a.trainer, 'unknown') || ', ' || COALESCE(a.device_watts, 'unknown') || ', ' || COALESCE(a.workout_type, 'unknown')
+FROM list_fx l JOIN h.activities a ON a.id = l.id
+WHERE a.trainer IS NOT json_extract(l.j, '$.trainer')
+   OR a.device_watts IS NOT json_extract(l.j, '$.device_watts')
+   OR a.workout_type IS NOT json_extract(l.j, '$.workout_type')
+UNION ALL
+SELECT 'session ' || f.id || ': the stored stream has no ' || k.key
+FROM streams_fx f JOIN json_each(f.body) k JOIN h.streams st ON st.activity_id = f.id
+WHERE json_type(CAST(st.raw_json AS TEXT), '$.' || k.key) IS NULL
+UNION ALL
+SELECT 'session ' || f.id || ': no stream stored' FROM streams_fx f WHERE f.id NOT IN (SELECT activity_id FROM h.streams);
+EOF3
 }
 
 # ── build ─────────────────────────────────────────────────────────────────
@@ -545,6 +615,14 @@ $missed"
   paced="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(pace_check)")" || fail "the pace check's SQL failed"
   [ -z "$paced" ] || fail "stored pace differs from the shape's:
 $paced"
+  if [ "$s" != nopower ]; then
+    unstored="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(fields_check)")" || fail "the fields check's SQL failed"
+    [ -z "$unstored" ] || fail "stored Strava fields differ from what the mock served:
+$unstored"
+  else
+    asked_old="$(sqlite3 "$db" "SELECT COUNT(*) FROM streams WHERE instr(CAST(raw_json AS TEXT), '\"moving\"') > 0")"
+    [ "$asked_old" = 0 ] || fail "$asked_old streams hold a type the release that synced them never asked for"
+  fi
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""
