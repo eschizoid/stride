@@ -206,7 +206,7 @@ rain and its showers (61 to 67, 80 to 82), snow and its showers (71 to 77,
 85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships as a
 white PNG under `img/weather/`, which every launcher seeds into
 `~/.stride/img/weather/`, and is tinted as it draws: the sun and the
-partly cloudy sky gold, drizzle and rain the fitness blue, a storm the
+partly cloudy sky gold, drizzle and rain the map's water blue, a storm the
 alarm red, overcast the muted ink, fog the faint ink and snow the
 brightest. A code outside the table draws no icon; its numbers still show.
 
@@ -277,8 +277,12 @@ heart rate cannot carry the split: no stream, or one covering under half the
 session (ADR 0025). It carries the same per-activity split `stride summary`
 computes, so the window and the CLI share one definition of easy and hard.
 The bar counts only the sessions the view marks `polarized`: a lifting
-session adds nothing. A reference marks 80% of the plot, labelled in the
-gutter: a short muted tick at each side of every bar, meeting its edge, and a
+session adds nothing. Each class wears its intensity's colour, easy a deep
+azure, moderate the grey of a neutral midpoint and hard the alarm coral, and
+each segment the bar gradient, drawn through the chart module
+(`src/viz/Chart.roc`). The gutter reads the scale `0`, `80` and `100 %`,
+the percent once, on the top. A reference marks 80% of the plot: a short
+muted tick at each side of every bar, meeting its edge, and a
 faint dashed line in the gaps between bars, never across a bar's body. The
 picture gives the verdict: an easy segment that reaches the line holds
 80/20, one that falls short breaks it. Under each bar, its date, the week's
@@ -317,14 +321,16 @@ directive with view 6 opens it.
 
 The overtraining early warning, also one chart on one scale: each bar is
 the CTL that week gained, its end-of-week CTL (now, for the running week)
-less the CTL it started from, drawn from a white zero line named "holds
+less the CTL it started from, drawn from a zero line named "holds
 fitness" in the gutter. A gain grows up and a loss grows down, every bar on
 one scale in CTL points, so two weeks that moved fitness alike stand alike
 whatever their load or how many days they have had. Bar and chip share the
-verdict's color: muted for a week that held or lost fitness, blue for one
-that gained, red for one that gained more than 6 CTL in the week
-(`Ramp.ramp_limit`, the one constant the colors and the key read). The chip
-sits at the bar's end, over a gain and under a loss, and reads the change.
+verdict's colour, drawn through the chart module: the muted ink for a week
+that held or lost fitness, the fitness azure for one that gained, the alarm
+coral for one that gained more than 6 CTL in the week (`Ramp.ramp_limit`,
+the one constant the colours and the key read), every bar on the bar
+gradient. The chip sits at the bar's end, over a gain and under a loss,
+tinted in that colour, and reads the change in the ink at the value size.
 The figure under each bar is the week's load. The card carries where
 fitness stands and how fast it is moving, captioned with the span the change
 covers ("ctl since Monday 11-23" for the running week, "ctl in the week of 11-16" for a finished one), since `stride summary`'s ramp counts a rolling seven days instead.
@@ -334,7 +340,9 @@ rounded outward to whole points and always holding zero, so gains alone
 put the line at the plot's foot and losses alone at its head; a span under
 four points grows on the side of the larger change, so a flat history does
 not stretch a tenth of a point across the plot. The gutter labels the
-scale's ends in CTL points where they differ from zero, and the line's 0.
+scale's ends in CTL points where they differ from zero, the unit once, on
+the top one (`+4 fitness`, or `-4 fitness` with losses alone), a faint
+grid rule at each, and the line's 0.
 The running week is an outline, still filling in, with "so far" over it.
 The weeks come from the `weekly_ramp` view - the one definition of weekly
 ramp; a week's start is its end-of-week CTL less its ramp, except a week
@@ -355,14 +363,20 @@ with a sparkline of the heaviest weight it moved per day, the first and
 latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
 of more than 2% either way). A lift logged on one day has no line and no
 direction yet: its row is its one weight, a dot where the other lifts'
-newest points sit, and `first day` after the weight. Beside the lifts: the latest strength session's
+newest points sit, and `first day` after the weight. Every chart on the tab
+draws through the chart module in lifting's one bronze (the sessions
+without sets in the neutral grey): the sparklines straight from day to day
+with a small dot on the newest point, the bars on the bar gradient, and the
+direction mark teal up, coral down and muted level. Beside the lifts: the latest strength session's
 sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted; and monthly tonnage as a small chart under
 the caption "volume, not strength". Tonnage rises and falls with how many
 sessions had their sets logged, so a month counts as measured only when at
-least half its sessions have sets: measured months join with a solid line,
-and a thin month is a hollow point joined dashed. A month with no sets
+least half its sessions have sets: measured months join with a smoothed
+line, and a thin month is a hollow point joined dashed in the neutral grey.
+A measured month wears a dot where its tonnage reads differently from the
+month plotted before it, or with none before it. A month with no sets
 logged has no tonnage, so it has no point and breaks the line, never a
 zero; the month in progress is a part of a month and is left off the
 chart. One fixed caption row names the last complete month and the month
@@ -420,7 +434,7 @@ capture names it: routes (view 10, captured as `map.png`), heat (11,
 `map-heat.png`) and play (12, `map-play.png`). The routes are the answers
 `stride sync` stores, one per outdoor session, each decoded by `core.Route`,
 the rule the engine uses to tell a route from the no-GPS marker, and they
-draw in the accent over the street map.
+draw over the street map in their sports' colours, each a chart line two pixels wide with round ends, drawn through the chart module.
 
 The street map is OpenStreetMap's data as OpenFreeMap serves it: vector tiles
 in the OpenMapTiles schema, which the window fetches itself as the view needs
@@ -501,8 +515,9 @@ make room for it and take the room back. The text the view writes over the
 picture sits on a backing chip no name enters, sized to the text it backs:
 the note in the map's top-left corner in every mode, or in playback with
 no note the clock there, sized for the clock at the longest it reads; and
-in heat mode a key in the bottom-left corner, from "less"
-through the heat ramp's colours to "more".
+in heat and playback a key in the bottom-left corner: heat's from "less"
+through the heat ramp's colours to "more", playback's from "slower" through
+the speed ramp's five steps to "faster".
 
 The map opens fitted to the routes. When they span more than the widest zoom
 shows, as a single trip abroad
@@ -573,8 +588,8 @@ distributed.
 Heat sums what was drawn. Every route is drawn once into a texture of its
 own with added colours, each segment adding one to every pixel it covers,
 so a pixel's count is the segments drawn over it: a road ridden out and
-back counts twice, and the overlapping ends of a line's segments add a
-little more. A shader tone-maps the count on a log scale through the
+back counts twice, and a line's joins are covered once, so only its
+round ends add a little more. A shader tone-maps the count on a log scale through the
 volume ramp, one azure hue rising from dark to light, a single segment faint
 and the busiest roads the lightest (`Motion.heat_level`, saturating at
 `Motion.heat_top`; the shader's ramp, alpha and saturation come from the
@@ -586,7 +601,7 @@ them.
 Play runs every route at once, each on its own clock from its own start, an
 hour of session in thirty seconds of play (`Motion.speedup`), so a faster
 session's marker outruns a slower one's. Each route is coloured by its speed
-against its own moving speed, slowest blue through the accent to ember, so a
+against its own moving speed, slowest azure through teal and gold to ember, a ramp of its own that only play wears, so a
 run and a ride share one ramp; a stretch of one colour fewer than four
 segments long takes a neighbour's colour (`Motion.min_run`), so a wide view is
 not flecked with single samples. The colours are worked out the first time
@@ -613,7 +628,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `week` / `log` / `year` chips (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` chips (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
 | click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
-| `routes` / `heat` / `play` chips (map tab) | switch the map tab between the routes in the accent, the summed segments as heat, and playback |
+| `routes` / `heat` / `play` chips (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
 | `P` (map playback) | pause and resume playback |
 | `1` / `2` / `3` or the chips (power view) | re-window the rows and the top line to 30/60/90 days |
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |

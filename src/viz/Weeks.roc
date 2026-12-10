@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import core.Fmt
 import core.Load
+import Chart
 import Db
 import Labels
 import Marks
@@ -116,6 +117,11 @@ Weeks :: [].{
 	# both modes draw it faded and mark it "so far"
 	partial : I64 -> Bool
 	partial = |days| days < 7
+
+	# a week's bar among the twelve: the week in focus at full strength, the
+	# running week faded, any other plain
+	stress : Str, Str, I64 -> Chart.Stress
+	stress = |wk, focus, days| if (wk == focus) Focus else if (partial(days)) Running else Plain
 
 	# the week a mode's bars are keyed by, for each slot
 	weeks_of : Ui.Model -> List(Str)
@@ -255,3 +261,6 @@ expect {
 	zw = [{ wk: "2026-11-16", days: 7, z1: 1800, z2: 1800, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
 	Weeks.week_line("2026-11-16", zw, []) == "wk of 2026-11-16   no easy, moderate or hard time"
 }
+# the week in focus stands at full strength whether or not it is running;
+# else the running week is faded and a finished one plain
+expect Weeks.stress("2026-11-30", "2026-11-30", 3) == Focus and Weeks.stress("2026-11-30", "", 3) == Running and Weeks.stress("2026-11-23", "2026-11-30", 7) == Plain

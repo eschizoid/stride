@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import Chart
 import Chrome
 import core.Fmt
 import Db
@@ -127,12 +128,13 @@ Zones :: [].{
 	hint_text : Str
 	hint_text = "zones / load modes   hover or click a week   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
-	# the three classes the bar stacks, base first, each with its color
-	classes : List({ name : Str, color : Color.Rgba })
+	# the three classes the bar stacks, base first, each with the intensity
+	# its colour means
+	classes : List({ name : Str, role : Chart.Role })
 	classes = [
-		{ name: "easy", color: Theme.easy_c },
-		{ name: "moderate", color: Theme.moderate_c },
-		{ name: "hard", color: Theme.hard_c },
+		{ name: "easy", role: Easy },
+		{ name: "moderate", role: Moderate },
+		{ name: "hard", role: Hard },
 	]
 
 	# the seconds a week's bar and card both count
@@ -203,6 +205,18 @@ Zones :: [].{
 	line_box : { w : F32, h : F32 } -> Labels.Rect
 	line_box = |win| { x: Weeks.plot_left - 2.0, y: line_y(win.h) - 1.0, w: win.w - pad - Weeks.plot_left + 2.0, h: 2.0 }
 
+	# The share scale: a bar's base is none of its week's split and its top
+	# the whole of it. The axis names the base, the 80/20 line and the top,
+	# the percent once, on the top.
+	share_scale : Chart.Scale
+	share_scale = { lo: 0.0, hi: 100.0 }
+
+	plot_box : { w : F32, h : F32 } -> Labels.Rect
+	plot_box = |win| { x: Weeks.plot_left, y: Weeks.bars_top, w: win.w - pad - Weeks.plot_left, h: plot_h(win.h) }
+
+	ticks : { w : F32, h : F32 } -> List(Chart.Tick)
+	ticks = |win| Chart.ticks_at(share_scale, plot_box(win), [0.0, I64.to_f32(easy_floor), 100.0], Percent)
+
 	Bar : { w : Db.ZoneWeek, i : U64, cx : F32, box : Labels.Rect }
 
 	# each week's bar on screen: its slot's centre and its body, the full
@@ -238,7 +252,7 @@ Zones :: [].{
 			{ x: pad, row: [] },
 			|acc, e| {
 				w = measure(e.t, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.c.name, text: e.t, color: e.c.color, swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.c.name, text: e.t, color: Chart.color(e.c.role), swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
@@ -270,8 +284,6 @@ Zones :: [].{
 				last = newest(model)
 				t = tile(last)
 				card = Weeks.card_box(win_w)
-				bot = Weeks.bars_bot(win_h)
-				axis = Weeks.plot_left - 6.0
 				# under every bar its date, then its hours, then for a finished
 				# week its easy sessions; over the running week's bar, "so far"
 				per_bar = List.join(
@@ -293,13 +305,9 @@ Zones :: [].{
 						fix(Scene.data(t.label, 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
 						fix(Scene.data(hours(split_s(last)), 28.0, Theme.ink), card.x + card.w - 16.0, 68.0, Right, card),
 						fix(Scene.data("in the split", 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
-						# the scale, in the gutter: the bar's top is the
-						# week's whole split, and the line is labelled
-						# where it crosses
-						fix(Scene.data("100 %", 10.0, ink_faint), axis, Weeks.bars_top - 5.0, Right, panel),
-						fix(Scene.data("${I64.to_str(easy_floor)} %", 10.0, ink_muted), axis, line_y(win_h) - 5.0, Right, panel),
-						fix(Scene.data("0", 10.0, ink_faint), axis, bot - 10.0, Right, panel),
 					],
+					# the share scale, in the gutter
+					Chart.tick_texts(measure, ticks(model.win), plot_box(model.win), 1, panel),
 					# which zones classified the split, on the row under the key
 					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, note_y, Left, panel)],
 					Weeks.focus_texts(model, measure),
@@ -340,29 +348,34 @@ Zones :: [].{
 		Ok({})
 	}
 
-	# the marks under the text: the card, the baseline, the key's swatches,
-	# each week's stack (its stub with no polarized time), and the 80/20
-	# line over them, ticked across every stack it crosses. The week in
-	# focus is brightest; the running week is faded.
+	# the marks under the text: the card and the key's swatches, then the
+	# chart: the baseline, each week's stack (its stub with no polarized
+	# time), and the 80/20 line over them, ticked across every stack it
+	# crosses. The week in focus is brightest; the running week is faded.
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
 		if charted(model) {
 			win_w = model.win.w
 			focus = Weeks.focus_week(model)
 			bs = bars(model)
-			stacked = |b| {
-				Marks.stack(b.box, List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, color: Color.with_alpha(c.color, if (b.w.wk == focus) Theme.a_focus else if (Weeks.partial(b.w.days)) Theme.a_running else Theme.a_mark) }), Up)
-			}
-			List.join([
-				Marks.card(Weeks.card_box(win_w)),
-				Marks.baseline(Weeks.plot_left, win_w - pad, Weeks.bars_bot(model.win.h)),
-				List.join(List.map(key_row(shown_zones(model), measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
-				List.join(List.map(bs, |b| if (split_s(b.w) > 0) stacked(b) else Marks.stub(b.box))),
-				Marks.ref(line_y(model.win.h), Weeks.plot_left, win_w - pad, List.keep_oks(bs, |b| if (split_s(b.w) > 0) Ok({ x0: b.box.x, x1: b.box.x + b.box.w }) else Err(NoSplit))),
-			])
+			split = List.keep_if(bs, |b| split_s(b.w) > 0)
+			List.concat(
+				List.concat(Marks.card(Weeks.card_box(win_w)), List.join(List.map(key_row(shown_zones(model), measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
+				Chart.shapes(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win)),
+			)
 		} else {
 			[]
 		}
+
+	# the chart as the chart module draws it, from the bars with polarized
+	# time and the bars without
+	series : List(Bar), List(Bar), Str, { w : F32, h : F32 } -> List(Chart.Series)
+	series = |split, none, focus, win| [
+		Baseline({ x0: Weeks.plot_left, x1: win.w - pad, y: Weeks.bars_bot(win.h) }),
+		Stacks({ stacks: List.map(split, |b| { box: b.box, parts: List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, role: c.role }), stress: Weeks.stress(b.w.wk, focus, b.w.days) }) }),
+		Stubs({ boxes: List.map(none, |b| b.box) }),
+		Reference({ y: line_y(win.h), x0: Weeks.plot_left, x1: win.w - pad, spans: List.map(split, |b| { x0: b.box.x, x1: b.box.x + b.box.w }) }),
+	]
 
 	# twelve Monday weeks of a real athlete's zone and polarized seconds and
 	# session counts, the newest five days into its week. Every polarized
@@ -525,4 +538,31 @@ expect {
 expect {
 	w = { wk: "2026-11-16", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 14054, moderate: 2845, hard: 345, sessions: 0, easy_sessions: 0 }
 	(Zones.tile(w)).value == "81/19" and Weeks.week_line("2026-11-16", [w], []) == "wk of 2026-11-16   4.8 h, easy 81%"
+}
+
+# The axis names the base, the 80/20 line and the top, the percent once,
+# on the top: the 80 at the line's height and the 100 % at the bars' top.
+expect {
+	win = { w: 980.0, h: 600.0 }
+	ts = Zones.ticks(win)
+	List.map(ts, |t| t.label) == ["0", "80", "100 %"]
+		and List.map2(List.map(ts, |t| t.y), [Weeks.bars_bot(600.0), Zones.line_y(600.0), Weeks.bars_top], |a, b| (a - b).abs() < 0.01) == [Bool.True, Bool.True, Bool.True]
+}
+
+# Each week with polarized time is one stack of easy, moderate and hard,
+# base first, through the chart module: the week in focus at full strength,
+# the running week faded, the rest plain; a week without is a stub, and the
+# 80/20 line is ticked across every stack.
+expect {
+	win = { w: 980.0, h: 600.0 }
+	bs = Zones.bars_of(Zones.real_weeks, win)
+	match Zones.series(bs, [], "2026-10-05", win) {
+		[Baseline(_), Stacks(st), Stubs(u), Reference(r)] =>
+			List.len(st.stacks) == 12
+				and List.all(st.stacks, |k| List.map(k.parts, |p| p.role) == [Easy, Moderate, Hard])
+				and List.map(st.stacks, |k| k.stress) == List.join([List.repeat(Plain, 3), [Focus], List.repeat(Plain, 7), [Running]])
+				and List.is_empty(u.boxes)
+				and List.len(r.spans) == 12
+		_ => Bool.False
+	}
 }
