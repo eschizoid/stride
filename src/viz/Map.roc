@@ -128,8 +128,17 @@ Map :: [].{
 		"${U64.to_str(m // 60)}:${pad} into each session"
 	}
 
-	no_routes_text : Str
-	no_routes_text = "no GPS routes yet - stride sync fetches one per outdoor session"
+	# the empty map's note, true to why it is empty (Db.RouteGap): nothing
+	# synced, routes the next sync fetches, answers that would not read, or
+	# sessions that carry no GPS at all
+	no_routes_text : Db.RouteGap -> Str
+	no_routes_text = |gap|
+		match gap {
+			NothingSynced => "nothing synced yet - stride sync fetches a GPS route per outdoor session"
+			Owed => "no GPS routes yet - stride sync fetches one per outdoor session"
+			Unread => "no GPS route would read - stride sync --all asks for them again"
+			NoGps => "no GPS routes - the synced sessions carry none (indoor sessions have no GPS)"
+		}
 
 	fetching_text : Str
 	fetching_text = "fetching the street map from OpenFreeMap..."
@@ -446,10 +455,11 @@ Map :: [].{
 	# Text the view writes over the picture sits on a backing chip, and no
 	# place name is drawn under one: in every mode the note in the map's
 	# top-left corner, or in playback with no note the clock there, and in
-	# heat and playback a key in its bottom-left corner: heat's from "less"
-	# through the volume ramp to "more", playback's from "slower" through
-	# the speed ramp's steps to "faster", so the speed colours read as the
-	# speeds they are and borrow no chart meaning.
+	# heat and playback, while there is a route for it to key, a key in
+	# its bottom-left corner: heat's from "less" through the volume ramp to
+	# "more", playback's from "slower" through the speed ramp's steps to
+	# "faster", so the speed colours read as the speeds they are and borrow
+	# no chart meaning. A map with no route draws no key.
 
 	chip_pad : F32
 	chip_pad = 6.0
@@ -466,7 +476,7 @@ Map :: [].{
 		} else if loading(model) and List.is_empty(model.map.routes) {
 			Ok(Scene.prose(loading_text, 13.0, Theme.ink_muted))
 		} else if List.is_empty(model.map.routes) {
-			Ok(Scene.prose(no_routes_text, 13.0, Theme.ink_muted))
+			Ok(Scene.prose(no_routes_text(model.map.gap), 13.0, Theme.ink_muted))
 		} else if base_note(model) != "" {
 			Ok(Scene.prose(base_note(model), 13.0, Theme.ink_muted))
 		} else {
@@ -500,11 +510,13 @@ Map :: [].{
 	# tone-maps through, playback's is the speed ramp's steps, slowest first.
 	Key : { lo : Str, steps : List(Color.Rgba), hi : Str }
 
-	key_of : U8 -> Try(Key, [NoKey])
-	key_of = |view|
-		if view == 11 {
+	key_of : Ui.Model -> Try(Key, [NoKey])
+	key_of = |model|
+		if List.is_empty(model.map.routes) {
+			Err(NoKey)
+		} else if model.view == 11 {
 			Ok({ lo: "less", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more" })
-		} else if view == 12 {
+		} else if model.view == 12 {
 			Ok({ lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
 		} else {
 			Err(NoKey)
@@ -514,7 +526,7 @@ Map :: [].{
 	# its swatches and its high word start, and the row they sit on
 	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lo_x : F32, swatch_x : F32, hi_x : F32, y : F32, key : Key }, [NoKey])
 	key_chip = |model, measure| {
-		key = key_of(model.view)?
+		key = key_of(model)?
 		r = rect(model.win)
 		y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
 		x = r.x + 8.0

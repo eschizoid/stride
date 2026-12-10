@@ -695,7 +695,7 @@ Board :: [].{
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, box)
 		load_row = match planned {
 			Ok(pd) => planned_load_row(pd)
-			Err(_) => { lbl: "Load", v: Db.load_text(hp.tss) }
+			Err(_) => { lbl: "Load", v: Db.load_text(hp.tss, Db.held(model.day_notes, day)) }
 		}
 		head = match planned {
 			Ok(_) => "${day} projected"
@@ -1234,6 +1234,6 @@ expect {
 	Board.kpi_value(data, 0) == "54.1" and Board.kpi_value(data, 1) == "58.0" and Board.kpi_value(data, 2) == "-5.0"
 		and Board.end_text(data, 2) == "-5.0"
 		and (Hud.form_band(today.tsb)).label == "modeled fatigue building"
-		and Db.load_text(yday.tss) == "210" and Db.load_text(today.tss) == "rest"
+		and Db.load_text(yday.tss, Bool.True) == "210" and Db.load_text(today.tss, Bool.False) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }

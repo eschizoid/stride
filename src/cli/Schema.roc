@@ -772,4 +772,27 @@ Schema :: [].{
 		\\       s.w AS w
 		\\FROM (SELECT 1) AS one
 		\\LEFT JOIN (SELECT CAST(weight_kg AS REAL) AS w FROM strength_sets WHERE weight_kg > 0) AS s ON 1 = 1
+
+	# Every activity a GPS route can be asked for, with where its route
+	# stands: the activities that covered ground outside a virtual world (a
+	# Virtual* sport's coordinates belong to a game map, not a street), each
+	# LEFT JOINed to its `routes` row. `asked` is 1 once sync has stored an
+	# answer row; `unread` is 1 for an answer whose body would not decode,
+	# with `attempts` its failed fetches. An indoor session with a distance
+	# (a rowing machine, a trainer ride) is a candidate too: it is asked
+	# once and stores the no-GPS marker. Sync's routes queue selects from
+	# it, and the window's empty map reads it to say why it has no route.
+	route_state_drop =
+		\\DROP VIEW IF EXISTS route_state
+	route_state =
+		\\CREATE VIEW route_state AS
+		\\SELECT a.id AS activity_id,
+		\\       a.start_local AS start_local,
+		\\       CASE WHEN g.activity_id IS NULL THEN 0 ELSE 1 END AS asked,
+		\\       CASE WHEN g.activity_id IS NOT NULL AND g.raw_json IS NULL THEN 1 ELSE 0 END AS unread,
+		\\       COALESCE(g.attempts, 0) AS attempts
+		\\FROM activities a
+		\\LEFT JOIN routes g ON g.activity_id = a.id
+		\\WHERE a.moving_time > 0 AND a.distance > 0
+		\\  AND COALESCE(a.sport_type, '') NOT LIKE 'Virtual%'
 }
