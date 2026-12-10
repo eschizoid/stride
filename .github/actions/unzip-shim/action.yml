@@ -1,0 +1,35 @@
+name: Provide unzip
+description: >-
+  setup-roc unpacks the Windows release with `unzip`, which some hosted
+  Windows runner images do not ship. Where it is missing, this puts a
+  stand-in first on the PATH that unpacks with 7-Zip, which every hosted
+  Windows image carries. The stand-in reads the `-d <dir>` destination and
+  ignores other flags. On a runner that has unzip it does nothing.
+
+runs:
+  using: composite
+  steps:
+    - name: Provide unzip when the runner lacks it
+      shell: bash
+      run: |
+        if command -v unzip >/dev/null 2>&1; then exit 0; fi
+        shim="$RUNNER_TEMP/unzip-shim"
+        mkdir -p "$shim"
+        cat > "$shim/unzip" <<'SHIM'
+        #!/usr/bin/env bash
+        set -eu
+        dest=.
+        archive=
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -d) dest="$2"; shift 2 ;;
+            -*) shift ;;
+            *) [ -z "$archive" ] && archive="$1"; shift ;;
+          esac
+        done
+        [ -n "$archive" ] || { echo "unzip shim: no archive named" >&2; exit 2; }
+        mkdir -p "$dest"
+        7z x -y -o"$dest" "$archive" >/dev/null
+        SHIM
+        chmod +x "$shim/unzip"
+        echo "$shim" >> "$GITHUB_PATH"
