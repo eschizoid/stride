@@ -30,8 +30,8 @@ Bus :: [].{
 	# The migration, in order. Every statement is safe to repeat: CREATE and
 	# INDEX carry IF NOT EXISTS, and an ALTER on a column that already exists
 	# fails and is discarded by the executor, by design. The LAST statement
-	# adds sync_new to viz_focus, and the sentinel below counts that column as
-	# proof the whole list ran - so a new column joins at the END and the
+	# creates viz_focus_error, and the sentinel below counts that table as
+	# proof the whole list ran - so a new statement joins at the END and the
 	# sentinel moves to it, or an existing database never gains it.
 	ddl : List(Str)
 	ddl = [
@@ -83,24 +83,29 @@ Bus :: [].{
 		# brought
 		"ALTER TABLE viz_focus ADD COLUMN sync_state TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN sync_new INTEGER",
+		# the window's last failed focus write, in a table of its own: the
+		# write that failed may be the focus row's, so the record of it
+		# cannot live in that row
+		"CREATE TABLE IF NOT EXISTS viz_focus_error (id INTEGER PRIMARY KEY CHECK (id = 1), failed_at TEXT NOT NULL, error TEXT NOT NULL)",
 	]
 
 	# The every-second fast path: one read of the catalog, no schema lock.
-	# Counts the three objects, then the appended COLUMNS it names on
+	# Counts the four objects, then the appended COLUMNS it names on
 	# each table as the catalog structures them - not as text in their
 	# CREATE statements, which a comment or a renamed column could satisfy
 	# without the column existing. Only a database that ran the whole list
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new')) AS c"
 
-	# 3 objects + ghost_day, ghost_id, capture, result, family and short on
-	# viz_directives (6) + ghost_day, ghost_id, detail_day, sport, family,
-	# curve_family, curve_short, map_id, weather, sync_state and sync_new on
-	# viz_focus (11)
+	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
+	# viz_focus_error) + ghost_day, ghost_id, capture, result, family and
+	# short on viz_directives (6) + ghost_day, ghost_id, detail_day, sport,
+	# family, curve_family, curve_short, map_id, weather, sync_state and
+	# sync_new on viz_focus (11)
 	sentinel_present : I64
-	sentinel_present = 20
+	sentinel_present = 21
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -215,21 +220,44 @@ Bus :: [].{
 
 	focus_clear_sql : Str
 	focus_clear_sql = "DELETE FROM viz_focus WHERE id = 1"
+
+	# The record of a focus write that failed: one row, the words the window
+	# has for the failure and when the record landed. A reader judges it
+	# against the focus row: a record stamped at or after the row's
+	# updated_at is current, an older one was overtaken by a write that
+	# landed. Both stamps are datetime('now') text on the database's one
+	# clock, so they compare as text; within one second the order is
+	# unknown, which the window settles by deleting the record when a write
+	# lands after one it recorded.
+	focus_error_record_sql : Str
+	focus_error_record_sql = "INSERT INTO viz_focus_error (id, failed_at, error) VALUES (1, datetime('now'), :e) ON CONFLICT(id) DO UPDATE SET failed_at = excluded.failed_at, error = excluded.error"
+
+	# what a reader serves: the record and whether it is current, 1 when it
+	# was stamped at or after the focus row's updated_at or there is no row,
+	# 0 when a write landed since. A table with no record reads no row.
+	focus_error_read_sql : Str
+	focus_error_read_sql = "SELECT CAST(e.error AS TEXT) AS we, CAST(e.failed_at AS TEXT) AS wa, CAST(CASE WHEN f.updated_at IS NULL OR e.failed_at >= f.updated_at THEN 1 ELSE 0 END AS INTEGER) AS wc FROM viz_focus_error e LEFT JOIN viz_focus f ON f.id = 1 WHERE e.id = 1"
+
+	# deletes the record: a write that lands after a failure the window
+	# recorded, and the window quitting by ESC, which takes the record
+	# before the row since with no row left a record would read as current
+	focus_error_clear_sql : Str
+	focus_error_clear_sql = "DELETE FROM viz_focus_error WHERE id = 1"
 }
 
-# the sentinel's proof is the migration's last statement: it ADDS
-# sync_new to viz_focus. A column appended after it would never be counted, so this
-# holds the two together.
+# the sentinel's proof is the migration's last statement: it CREATES
+# viz_focus_error. A statement appended after it would never be counted, so
+# this holds the two together.
 expect {
 	last = match List.last(Bus.ddl) {
 		Ok(s) => s
 		Err(_) => ""
 	}
-	Str.starts_with(last, "ALTER TABLE viz_focus ADD COLUMN sync_new")
+	Str.starts_with(last, "CREATE TABLE IF NOT EXISTS viz_focus_error (") and Str.contains(Bus.sentinel_sql, "'viz_focus_error')")
 }
 
 # the sentinel reads the catalog's column structure for both tables, not
-# the text of a CREATE statement, and its target is the three objects plus
+# the text of a CREATE statement, and its target is the four objects plus
 # the columns it names on each table: six on viz_directives, eleven on
 # viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
@@ -245,7 +273,7 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 3 + 6 + 11
+		and Bus.sentinel_present == 4 + 6 + 11
 		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'"], |c| Str.contains(directives_part, c))
 		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'"], |c| Str.contains(focus_part, c))
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
@@ -283,3 +311,6 @@ expect Str.contains(Bus.winner_sql, "AS fm, ")
 # a directive asking nothing of the short rungs passes; any value is refused
 expect Bus.short_refusal(-1) == "" and Bus.short_refusal(1) == "short 1 refused: the power view shows no duration under 5 minutes" and Bus.short_refusal(0) == "short 0 refused: the power view shows no duration under 5 minutes" and Bus.short_refusal(2) == "short 2 refused: the power view shows no duration under 5 minutes"
 expect Str.contains(Bus.winner_sql, "AS sh, ") and Str.contains(Bus.focus_upsert_sql, "curve_short = excluded.curve_short") and Str.contains(Bus.focus_upsert_sql, "map_id = excluded.map_id") and Str.contains(Bus.focus_upsert_sql, "weather = excluded.weather") and Str.contains(Bus.focus_upsert_sql, "sync_state = excluded.sync_state") and Str.contains(Bus.focus_upsert_sql, "sync_new = excluded.sync_new")
+# the record replaces itself, one row, and a reader judges it current only
+# at or after the focus row's stamp, or with no row at all
+expect Str.contains(Bus.focus_error_record_sql, "ON CONFLICT(id) DO UPDATE SET failed_at = excluded.failed_at, error = excluded.error") and Str.contains(Bus.focus_error_read_sql, "f.updated_at IS NULL OR e.failed_at >= f.updated_at THEN 1 ELSE 0")

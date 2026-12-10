@@ -31,6 +31,11 @@
 #   own; one opened more than an hour after the last sync runs exactly one,
 #   as `stride sync --json`, reports it running and then synced in its focus
 #   row, and a run that brought new activities reloads every view.
+# - a focus write the database refuses is recorded in viz_focus_error and
+#   served by `stride viz` beside the row it left behind; under a write lock
+#   another connection holds past the window's busy wait the window keeps
+#   running, and once the lock clears its next write lands and no failure
+#   is current.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -250,4 +255,30 @@ calls="$(grep -c '^sync' "$work/stride.log" || true)"
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus.sync | [.state, .new, (.last_sync != "")] | @tsv')"
 [ "$seen" = "$(printf 'synced\t2\ttrue')" ] || fail "stride viz's focus.sync: got '$seen'"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus"
+# a focus write the database refuses: two triggers fail every write to the
+# focus row while every other write lands, so the window records the
+# failure in viz_focus_error and `stride viz` serves it beside a row that
+# still names the screen before
+q "CREATE TRIGGER viz_bus_refuse_insert BEFORE INSERT ON viz_focus BEGIN SELECT RAISE(ABORT, 'focus refused by viz-bus'); END;
+   CREATE TRIGGER viz_bus_refuse_update BEFORE UPDATE ON viz_focus BEGIN SELECT RAISE(ABORT, 'focus refused by viz-bus'); END;"
+id="$(direct "view" "3")"
+closed "$id"
+await "the refused focus write's record" "SELECT error FROM viz_focus_error WHERE error = 'focus refused by viz-bus'"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.write_error_known, .write_error, (.write_error_at != ""), (.view != 3)] | @tsv')"
+[ "$seen" = "$(printf 'true\tfocus refused by viz-bus\ttrue\ttrue')" ] || fail "stride viz's write error while focus writes are refused: got '$seen'"
+
+# a real lock: another connection holds a write transaction past the
+# window's busy wait, twice over, so a focus write and its record both
+# meet it; the transaction drops the triggers, so once it commits the
+# next write lands. The window keeps running throughout, the row catches
+# up to the screen, and no failure is current. The lock's own words
+# cannot be read back here: recording them is a write the same lock refuses
+{ echo "BEGIN IMMEDIATE;"; echo "DROP TRIGGER viz_bus_refuse_insert;"; echo "DROP TRIGGER viz_bus_refuse_update;"; sleep 12; echo "COMMIT;"; } | sqlite3 -cmd '.timeout 5000' "$db" &
+holder=$!
+wait "$holder" || fail "the lock holder could not take or release its write transaction"
+kill -0 "$pid" 2>/dev/null || fail "the window ended while another connection held the database"
+await "the focus row to catch up after the lock" "SELECT view FROM viz_focus WHERE view = 3"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view, .write_error_known, .write_error] | @tsv')"
+[ "$seen" = "$(printf 'true\t3\tfalse\t')" ] || fail "stride viz's focus after the lock: got '$seen'"
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, and outlasted a held write lock"
