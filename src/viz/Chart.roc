@@ -426,6 +426,13 @@ Chart :: [].{
 	tick_texts : Scene.Measure, List(Tick), Labels.Rect, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	tick_texts = |measure, ts, box, prio, region| List.map(ts, |t| Scene.free(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), [{ x: box.x - Theme.tick_gap, y: t.y - Theme.tick_size / 2.0, align: Right }], prio, region))
 
+	# a side axis's ticks, the axis of a second signal at the plot's right:
+	# mono tick_size in faint ink, each starting tick_gap right of the plot
+	# and centred on its height, dropped like a left tick when its spot
+	# meets a mark or a label placed before it
+	side_texts : Scene.Measure, List(Tick), Labels.Rect, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	side_texts = |measure, ts, box, prio, region| List.map(ts, |t| Scene.free(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), [{ x: box.x + box.w + Theme.tick_gap, y: t.y - Theme.tick_size / 2.0, align: Left }], prio, region))
+
 	# a time axis's labels under the plot, each centred on its x, tick_gap
 	# below the plot, in the ticks' face
 	x_texts : Scene.Measure, List({ x : F32, label : Str }), Labels.Rect, Labels.Rect -> List(Labels.Label(Scene.Item))
@@ -498,6 +505,17 @@ Chart :: [].{
 		# straight, in the neutral ink at the ghost opacity, never a colour
 		# of its own
 		Ghost({ pts : List(Pt) }),
+		# a second signal on an axis of its own beside the primary line, as
+		# heart rate stands beside power or pace: straight, beside_w wide so
+		# the primary leads, in its role's colour
+		Beside({ pts : List(Pt), role : Role }),
+		# the short marks joining a side axis's labels to its line: one
+		# side_tick_w long at each tick's height, outward from the plot's
+		# edge at x, in the line's colour; the side axis adds no grid
+		SideTicks({ x : F32, ys : List(F32), role : Role }),
+		# a key's sample of a line, its top-left at (x, y): a primary line's
+		# swatch, or one as thin as the beside line it names
+		Key({ x : F32, y : F32, role : Role, beside : Bool }),
 		# one row of a before-and-now comparison on a scale running across:
 		# the before an open ring in the neutral ink, now a disc in its
 		# role's colour, both of the Track size, joined edge to edge by the
@@ -576,6 +594,9 @@ Chart :: [].{
 			Cursor(c) => Marks.cursor_v(c.x, c.y0, c.y1)
 			Blocks(b) => List.join(List.map(b.spans, |sp| Marks.shade(sp.box, block_color(sp.kind))))
 			Ghost(gh) => Marks.line(gh.pts, Color.with_alpha(color(Compare), Theme.a_ghost))
+			Beside(b) => Marks.beside_line(b.pts, color(b.role))
+			SideTicks(t) => List.join(List.map(t.ys, |y| Marks.block({ x: t.x, y: y - Theme.hair_w / 2.0, w: Theme.side_tick_w, h: Theme.hair_w }, color(t.role))))
+			Key(k) => if (k.beside) Marks.swatch_beside(k.x, k.y, color(k.role)) else Marks.swatch_line(k.x, k.y, color(k.role))
 			Dumbbell(d) => dumbbell(d.y, d.ends, color(d.role))
 			Columns(c) => Marks.batched(List.join(List.map(c.cols, |b| Marks.bar(b.box, stressed(color(b.role), b.stress), b.dir))))
 			Stacks(st) => List.join(List.map(st.stacks, |k| Marks.stack(k.box, List.map(k.parts, |p| { len: p.len, color: stressed(color(p.role), k.stress) }), Up)))
@@ -862,7 +883,7 @@ Chart :: [].{
 	# the module's. Cards, toggles, key swatches and chrome dots stay
 	# Marks'.
 	series_marks : List(Str)
-	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow(", "Marks.baseline(", "Marks.stub(", "Marks.chip(", "Marks.trend(", "Marks.range(", "Marks.ring_dot("]
+	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow(", "Marks.baseline(", "Marks.stub(", "Marks.chip(", "Marks.trend(", "Marks.range(", "Marks.ring_dot(", "Marks.beside_line(", "Marks.line_of("]
 
 	findings : Str, Str -> List(Str)
 	findings = |name, src| {
@@ -1207,4 +1228,30 @@ expect {
 		and Chart.carries(runs, 50.0) == [[{ x: 10.0, y: 40.0 }, { x: 40.0, y: 40.0 }, { x: 40.0, y: 30.0 }]]
 		and Chart.carries([[{ x: 5.0, y: 9.0 }]], 30.0) == [[{ x: 5.0, y: 9.0 }, { x: 30.0, y: 9.0 }]]
 		and Chart.carries([], 30.0) == []
+}
+
+# A second signal beside the primary draws thinner than a line, in its
+# role's colour, so the primary leads; its side axis marks each tick with
+# a short rule outward from the plot in the same colour and no grid; a
+# key's sample of each line is as thick as the line it names
+expect {
+	pts = [{ x: 0.0, y: 50.0 }, { x: 100.0, y: 50.0 }]
+	beside = Chart.shapes([Beside({ pts, role: HeartRate })])
+	line = Chart.shapes([Line({ pts, role: Sport("Ride"), how: Straight })])
+	h = |ss| List.fold(List.map(ss, Marks.bounds), 0.0, |a, b| F32.max(a, b.h))
+	beside == Marks.beside_line(pts, Theme.hr_c)
+		and h(beside) < h(line)
+		and Chart.shapes([SideTicks({ x: 500.0, ys: [100.0, 200.0], role: HeartRate })]) == List.concat(Marks.block({ x: 500.0, y: 100.0 - Theme.hair_w / 2.0, w: Theme.side_tick_w, h: Theme.hair_w }, Theme.hr_c), Marks.block({ x: 500.0, y: 200.0 - Theme.hair_w / 2.0, w: Theme.side_tick_w, h: Theme.hair_w }, Theme.hr_c))
+		and Chart.shapes([Key({ x: 10.0, y: 20.0, role: Sport("Ride"), beside: Bool.False })]) == Marks.swatch_line(10.0, 20.0, Theme.sport_color("Ride"))
+		and h(Chart.shapes([Key({ x: 10.0, y: 20.0, role: HeartRate, beside: Bool.True })])) < h(Chart.shapes([Key({ x: 10.0, y: 20.0, role: HeartRate, beside: Bool.False })]))
+}
+
+# a side axis's labels start tick_gap right of the plot, each centred on
+# its tick, in the ticks' face
+expect {
+	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
+	box = { x: 64.0, y: 100.0, w: 400.0, h: 300.0 }
+	ts = Chart.side_texts(m, [{ v: 50.0, y: 300.0, label: "50" }, { v: 100.0, y: 200.0, label: "100 bpm" }], box, 0, { x: 0.0, y: 0.0, w: 600.0, h: 600.0 })
+	List.map(ts, |t| t.spots) == [[{ x: 64.0 + 400.0 + Theme.tick_gap, y: 300.0 - Theme.tick_size / 2.0 }], [{ x: 64.0 + 400.0 + Theme.tick_gap, y: 200.0 - Theme.tick_size / 2.0 }]]
+		and List.all(ts, |t| t.item.size == Theme.tick_size and t.item.color == Theme.ink_faint)
 }

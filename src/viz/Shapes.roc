@@ -8,23 +8,25 @@ import Ramp
 import Scene
 import Strength
 import Theme
+import Trace
 import Ui
 import Zones
 
 Shapes :: [].{
 	# ── the shapes gate ─────────────────────────────────────────────────────
 	# The views that draw a history (the form board, the career view, the
-	# lifts tab and the weeks tab's two modes) laid out headless over one
-	# fake athlete per data shape, the same shapes tools/fake-athletes.sh
-	# builds as databases for the window itself: a new athlete, a cyclist
-	# with no power meter and one month of indoor power, a phone-only
-	# runner, heart rate alone, lifting alone, a rower, a flat history, a
-	# long break, one sport only and a long history of every sport. Beside
-	# the label gate (Gate.judge), every scene must hold four properties a
-	# degenerate shape breaks while every text still sits clear of the
-	# rest: no axis repeats a tick label, no value is written twice at one
-	# point, no number prints as NaN or infinity, and a view with nothing to
-	# draw says so in its own words with no measured-looking 0% or 100%.
+	# lifts tab and the weeks tab's two modes) and the session trace, laid
+	# out headless over one fake athlete per data shape, the same shapes
+	# tools/fake-athletes.sh builds as databases for the window itself: a
+	# new athlete, a cyclist with no power meter and one month of indoor
+	# power, a phone-only runner, heart rate alone, lifting alone, a rower,
+	# a flat history, a long break, one sport only and a long history of
+	# every sport. Beside the label gate (Gate.judge), every scene must
+	# hold four properties a degenerate shape breaks while every text still
+	# sits clear of the rest: no axis repeats a tick label, no value is
+	# written twice at one point, no number prints as NaN or infinity, and
+	# a view with nothing to draw says so in its own words with no
+	# measured-looking 0% or 100%.
 
 	Fixture : { name : Str, model : Ui.Model, empty : Str }
 
@@ -287,10 +289,29 @@ Shapes :: [].{
 			),
 		)
 
+	# ── the session trace ───────────────────────────────────────────────────
+	# every session of each shape zoomed, with a ghost and heart rate on
+	# beside power or pace (Gate.trace_model), so the toggles, the key and
+	# the heart-rate axis are judged over every shape. A heart-rate session,
+	# lifting among them, offers no heart-rate layer and draws none, and a
+	# lifting session's sets stand in a column beside its trace.
+	trace_fixtures : List(Fixture)
+	trace_fixtures =
+		List.join(
+			List.map(
+				shapes,
+				|s| {
+					a = athlete_of(s)
+					List.join(List.map(Gate.sizes, |sz| List.map_with_index(a.sports, |sp, sel| { name: "${s.name} trace ${sp.sport} at ${Gate.size_name(sz)}", model: Gate.trace_model(Gate.athlete_model(a, sz), a, sel, 1), empty: "" })))
+				},
+			),
+		)
+
 	# ── the views and the checks ────────────────────────────────────────────
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
 		if (m.view == 0) Board.scene(m, face)
+		else if (m.view == 2) Trace.scene(m, face)
 		else if (m.view == 6) Zones.scene(m, face)
 		else if (m.view == 7) Ramp.scene(m, face)
 		else if (m.view == 8) Career.scene(m, face)
@@ -299,6 +320,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 0) Board.owned(m, face)
+		else if (m.view == 2) Trace.owned(m, face)
 		else if (m.view == 6) Zones.owned(m, face)
 		else if (m.view == 7) Ramp.owned(m, face)
 		else if (m.view == 8) Career.owned(m, face)
@@ -307,13 +329,14 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 0) Board.marks(m)
+		else if (m.view == 2) Trace.marks(m, face)
 		else if (m.view == 6) Zones.marks(m, face)
 		else if (m.view == 7) Ramp.marks(m, face)
 		else if (m.view == 8) Career.marks(m, face)
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7)])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), trace_fixtures])
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
@@ -341,11 +364,14 @@ Shapes :: [].{
 		List.fold(repeats, [], |acc, p| if (List.contains(acc, "an axis repeats '${p.item.text}'")) acc else List.append(acc, "an axis repeats '${p.item.text}'"))
 	}
 
-	# A value written twice over one point: two equal numbers centred on one
-	# x within a dot's reach above and below it.
+	# A value written twice over one point: two equal numbers a chart states
+	# at its points, centred on one x within a dot's reach above and below
+	# it. Chart states every value it labels at value_size in the data face
+	# (Chart.value_item); a table's rows, such as a lifting session's sets
+	# beside its trace, are other text, and two rows may rightly read alike.
 	twice_at_a_point : List(Labels.Placed(Scene.Item)) -> List(Str)
 	twice_at_a_point = |placed| {
-		nums = List.keep_if(placed, |p| has_digit(p.item.text) and p.item.size >= 11.0)
+		nums = List.keep_if(placed, |p| has_digit(p.item.text) and stated(p.item))
 		List.join(
 			List.map_with_index(
 				nums,
@@ -356,6 +382,10 @@ Shapes :: [].{
 			),
 		)
 	}
+
+	# text in the face and size a chart states a value in
+	stated : Scene.Item -> Bool
+	stated = |it| it.size == Theme.value_size and it.face == Data
 
 	# a word that is a float's NaN or infinity, a sign, a unit or a percent
 	# after it included, and not a word that merely begins with the letters
@@ -423,15 +453,17 @@ expect Shapes.months_back(3) == ["2026-09", "2026-10", "2026-11"] and List.first
 
 # the checks catch what they name: a column of one repeated tick, one value
 # twice over a point, NaN and infinity in any spelling, and a percentage on
-# an empty view; plain words that begin with the same letters pass
+# an empty view; plain words that begin with the same letters pass, and so
+# do two table rows that read alike, which no chart states at a point
 expect {
 	at = |t, x, y, size| { box: { x, y, w: 30.0, h: 12.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.data(t, size, Theme.ink) }
 	axis = [at("77W", 10.0, 10.0, 10.0), at("77W", 10.0, 40.0, 10.0), at("77W", 10.0, 70.0, 10.0), at("77W", 10.0, 100.0, 10.0)]
 	fine = [at("70W", 10.0, 10.0, 10.0), at("80W", 10.0, 40.0, 10.0), at("90W", 10.0, 70.0, 10.0), at("100W", 10.0, 100.0, 10.0), at("50.0", 300.0, 10.0, 12.0), at("50.0", 300.0, 25.0, 12.0), at("0.0", 300.0, 40.0, 12.0)]
 	!(List.is_empty(Shapes.axis_repeats(axis)))
 		and List.is_empty(Shapes.axis_repeats(fine))
-		and !(List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, 13.0), at("77W", 50.0, 60.0, 13.0)])))
-		and List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, 13.0), at("77W", 300.0, 60.0, 13.0)]))
+		and !(List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, Theme.value_size), at("77W", 50.0, 60.0, Theme.value_size)])))
+		and List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, Theme.value_size), at("77W", 300.0, 60.0, Theme.value_size)]))
+		and List.is_empty(Shapes.twice_at_a_point([at("Jerk  1x8", 50.0, 10.0, 11.0), at("Jerk  1x8", 50.0, 26.0, 11.0)]))
 		and List.all(["NaN", "nan", "-inf", "infW", "NaN%", "Infinity"], Shapes.not_a_number)
 		and !(List.any(["info", "Nancy", "inflate", "nano"], Shapes.not_a_number))
 		and Shapes.measured_looking("0%") and Shapes.measured_looking("(100%)") and !(Shapes.measured_looking("10%"))

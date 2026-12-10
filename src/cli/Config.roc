@@ -1,3 +1,4 @@
+import core.Bus
 import core.Units
 import net.Seam
 
@@ -70,6 +71,7 @@ Config :: [].{
 		"weather_lat",
 		"weather_lon",
 		"weather_place",
+		"trace_layers",
 	]
 
 	known_key : Str -> Bool
@@ -103,7 +105,7 @@ Config :: [].{
 	# Pinned against `known_key` below: every literal that predicate accepts has an expect
 	# asserting it appears here, so the two cannot drift.
 	known_key_summary : Str
-	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret. FTP is derived, never set."
+	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, heart_rate, both joined by a comma, or none). FTP is derived, never set."
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would be
@@ -130,6 +132,13 @@ Config :: [].{
 
 	is_log_weight_value : Str -> Bool
 	is_log_weight_value = |v| List.contains(log_weight_values, v)
+
+	# `trace_layers` is the third closed set: the trace layers the window
+	# shows, written by the window when the athlete turns one on or off and
+	# read back at its next launch, in core Bus's one spelling. Gated at the
+	# write like `units`.
+	is_layers_value : Str -> Bool
+	is_layers_value = |v| Bus.layers_of(v).is_ok()
 
 	# Absent, empty or unrecognised all read as Metric. The write gate above rejects a bad
 	# value, so an unrecognised one here means a row written before this key existed or by
@@ -1067,3 +1076,7 @@ expect Str.contains(Config.elsewhere_note({ dir: "C:\\Users\\ath", other: "H:\\[
 # one folder however its separators and case are written, and a space is no separator
 expect Config.same_windows_dir("C:/Users//Ath\\", "c:\\users\\ath")
 expect !(Config.same_windows_dir("C:\\a b", "C:\\a\\b")) and !(Config.same_windows_dir("C:\\ab", "C:\\a\\b"))
+# the trace's layers are a key the window writes and the engine lists as its
+# own bookkeeping, not a person's setting, and take only Bus's spelling
+expect Config.known_key(Bus.layers_key) and !(Config.user_settable(Bus.layers_key)) and Str.contains(Config.known_key_summary, Bus.layers_key)
+expect Config.is_layers_value("blocks,heart_rate") and Config.is_layers_value("none") and !(Config.is_layers_value("hr")) and Config.numeric_key(Bus.layers_key) == Free

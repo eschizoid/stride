@@ -696,6 +696,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
 | `C` (trace view) | clear the ghost in one press, from any state |
 | `X` (trace view) | cycle the picker's sport filter (all / each sport the menu holds); the header names the active filter |
+| `B` / `H` or the `blocks` / `heart rate` segments (trace view) | turn the blocks shaded behind the trace, or heart rate on its own right-hand axis, on and off; each segment, and its key in the footer, shows only while the session has that layer, and the choice is kept for every session and the next launch |
 | wheel / drag / `0` (trace view) | zoom anchored at the cursor's moment, pan while held, reset - the window is [pan, pan+1/zoom] of the session |
 | wheel / drag / `0` (map view) | zoom at the cursor, pan while a drag that began on the map is held, return to the opening view |
 | click a route (map view, every mode) | open its session's card and highlight the route; where routes overlap, the session that started last; a click on no route closes the card |
@@ -1163,8 +1164,9 @@ sport no family holds. The fixtures per view:
   error and with no data, in the brand faces and in the built-in face;
 - session trace: every session in the athlete's picker, in its own channel
   (power, pace in the family's unit with its splits, heart rate with a
-  lifting session's sets), at home and zoomed and panned with a ghost, and
-  the plot loading, empty and with no session;
+  lifting session's sets), at home with the default layers and zoomed and
+  panned with a ghost and heart rate on beside power or pace, and the plot
+  loading, empty and with no session;
 - week: a planned week of sessions done, skipped with and without a
   substitute and two a day, a rest day, today's session open with a long
   prescription, and the days ahead, at the top and scrolled with the quest
@@ -1207,8 +1209,9 @@ sport no family holds. The fixtures per view:
 - the boot splash at every dot count, slow and not, and the XP rail's sheet.
 
 **The shapes gate** (`src/viz/Shapes.roc`, run by `just viz-test` beside
-the gate above) lays out the form board, the career view, the lifts tab and
-the weeks tab's two modes over one fake athlete per data shape: a new
+the gate above) lays out the form board, the career view, the lifts tab,
+the weeks tab's two modes and every session's trace, zoomed with a ghost
+and heart rate on, over one fake athlete per data shape: a new
 athlete, a cyclist with no power meter and one month of indoor power, a
 phone-only runner, heart rate alone, lifting alone, a rower, a flat history,
 a six-month break, one sport only and a long history of every sport. Beside
@@ -1296,6 +1299,11 @@ INSERT INTO viz_directives (view, capture) VALUES (1, 'png');
 -- vocabulary is refused by name, and so is a valid one the athlete has no
 -- data for.
 INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
+-- layers: the trace's layers, set exactly - 'blocks', 'heart_rate', both
+-- joined by a comma ('blocks,heart_rate'), or 'none'. They are kept for
+-- the next launch, and a layer the shown session has no data for draws on
+-- the next session that has it; anything else is refused by name.
+INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
 -- short: the power view shows no duration under 5 minutes, so any value is
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
@@ -1343,7 +1351,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
-  sync_state TEXT, sync_new INTEGER);
+  sync_state TEXT, sync_new INTEGER, layers TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -1354,10 +1362,11 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- plan view shows it (weather), each NULL when none, curve_short,
 -- always NULL since the power view folds nothing, and the window's own
 -- sync: what its run is doing (sync_state, one of core.Bus.sync_states)
--- and the new activities its last finished run brought (sync_new)
+-- and the new activities its last finished run brought (sync_new), and
+-- the trace's layers the athlete has on (layers, in the directive's words)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, updated_at
+       sync_state, sync_new, layers, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
@@ -1641,6 +1650,24 @@ channel is chosen per session by what the stream actually holds, watts where a
 power meter recorded them and heart rate otherwise, and the y axis names its
 unit once, on its top tick (`300 W`, `150 bpm`, `4:10 /km`), so the two can never be confused. Heart rate is drawn in the heart-rate red on every sport, power and pace in the sport's colour, and a compared session in the neutral grey. Both axes carry labelled gridlines, and
 the x step follows the VISIBLE span, so zooming in earns finer ticks.
+
+Beside its primary signal the trace draws two layers the athlete turns on
+and off, from one segmented control after the heading or with `B` and `H`:
+`blocks`, the detector's blocks shaded behind the trace, and `heart rate`,
+the session's heart rate as a thinner red line on an axis of its own at the
+right, in bpm from zero with round ticks and no gridlines of its own. Each
+segment shows only while the session has that layer: blocks where the
+detector found any, heart rate where the stream carries it and the primary
+signal is power or pace (a heart-rate trace, lifting included, offers no
+second heart-rate line). Both segments, either or neither may be filled.
+Blocks start on and heart rate off; the choice holds from one session to
+the next and is kept in config as `trace_layers` for the next launch. With
+blocks off the heading still counts them. While heart rate is drawn a key
+under the heading names both lines, their units and the side each axis
+reads on: `power (W, left)` and `heart rate (bpm, right)`. A compared
+session's ghost is its primary signal only, and heart rate is the shown
+session's alone, so the plot never carries more than three lines; the
+comparison row then says so, `compare (grey, power only)`.
 
 A lifting session (the WeightTraining family, the gate the engine's
 `strength_sets` rebuild uses) has no power or pace for the detector, so its

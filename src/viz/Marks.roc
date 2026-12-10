@@ -676,13 +676,21 @@ Marks :: [].{
 	# a data line: line_w wide, each end rounded by a half disc past its
 	# last point, so a line never stops on a square corner
 	line : List(Pt), Color.Rgba -> List(Shape)
-	line = |pts0, color| {
+	line = |pts0, color| line_of(pts0, Theme.line_w, color)
+
+	# a second signal's line beside a primary one: the same line, beside_w
+	# wide
+	beside_line : List(Pt), Color.Rgba -> List(Shape)
+	beside_line = |pts0, color| line_of(pts0, Theme.beside_w, color)
+
+	line_of : List(Pt), F32, Color.Rgba -> List(Shape)
+	line_of = |pts0, w, color| {
 		pts = distinct(pts0)
 		n = List.len(pts)
-		match stroke(pts, Theme.line_w, color) {
+		match stroke(pts, w, color) {
 			[Tris(t)] => {
-				first = cap(List.get(pts, 1) ?? nowhere, List.get(pts, 0) ?? nowhere, Theme.line_w)
-				last = cap(List.get(pts, n - 2) ?? nowhere, List.get(pts, n - 1) ?? nowhere, Theme.line_w)
+				first = cap(List.get(pts, 1) ?? nowhere, List.get(pts, 0) ?? nowhere, w)
+				last = cap(List.get(pts, n - 2) ?? nowhere, List.get(pts, n - 1) ?? nowhere, w)
 				[Tris({ points: List.join([t.points, first, last]), color })]
 			}
 			band => band
@@ -1038,6 +1046,12 @@ Marks :: [].{
 
 	swatch_line : F32, F32, Color.Rgba -> List(Shape)
 	swatch_line = |x, y, color| round(swatch_line_box(x, y), Theme.key_line_h / 2.0, color)
+
+	# a key's swatch for a line drawn beside another (beside_line): as
+	# long as a line's swatch and as thick as the line it names, centred
+	# on the same row
+	swatch_beside : F32, F32, Color.Rgba -> List(Shape)
+	swatch_beside = |x, y, color| block({ x, y: y + (Theme.key_line_h - Theme.beside_w) / 2.0, w: Theme.key_line_w, h: Theme.beside_w }, color)
 
 	# a key's swatch for a series of dots, centred on c
 	swatch_dot : Pt, Color.Rgba -> List(Shape)
