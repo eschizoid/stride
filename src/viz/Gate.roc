@@ -2782,26 +2782,30 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
-# The trace's unit sits with its axis: in both faces, wherever a trace
-# draws its value labels, the unit's line is the row over the top value,
-# aligned to the same column, or over the plot from its left edge when it
-# is too long for the column.
+# The trace's unit sits on its value axis's top tick: in both faces,
+# wherever a trace has value ticks, the top tick names the unit spaced
+# after its value and is placed left of the plot, no other tick names it,
+# and no label names the unit on its own. The fixtures hold a pace trace.
 expect {
 	ok = |measure|
 		List.all(
 			List.keep_if(Gate.trace_models, |f| !(List.is_empty(f.model.trace))),
 			|f| {
-				g = Trace.geom(f.model)
+				g = Trace.geom(f.model, measure)
 				placed = Trace.scene(f.model, measure)
-				labels = List.keep_if(placed, |p| List.any(Trace.y_grid(f.model, g), |gr| gr.label == p.item.text and p.box.x + p.box.w <= g.left - 7.0))
-				top = List.fold(labels, { y: 100000.0, x1: 0.0 }, |a, p| if (p.box.y < a.y) { y: p.box.y, x1: p.box.x + p.box.w } else a)
-				units = List.keep_if(placed, |p| p.item.text == f.model.trace_unit)
-				List.is_empty(labels)
-					or (List.len(units) == 1
-						and List.all(units, |u| (top.y - (u.box.y + u.box.h) <= 6.0 and top.y >= u.box.y + u.box.h and (u.box.x + u.box.w - top.x1).abs() < 0.6) or ((u.box.x - g.left).abs() < 0.6 and u.box.y + u.box.h <= g.top)))
+				ticks = Trace.y_ticks(f.model, g)
+				word = Trace.unit_word(f.model.trace_unit)
+				top = (List.last(ticks) ?? { v: 0.0, y: 0.0, label: "" }).label
+				left = g.left
+				List.is_empty(ticks)
+					or (Str.ends_with(top, " ${word}")
+						and List.len(List.keep_if(placed, |p| p.item.text == top and p.box.x + p.box.w <= left)) == 1
+						and List.all(List.drop_last(ticks, 1), |t| !(Str.contains(t.label, word)))
+						and !(List.any(placed, |p| p.item.text == f.model.trace_unit or p.item.text == word)))
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure)
+		and List.any(Gate.trace_models, |f| Trace.pace_axis(f.model.trace_unit) and !(List.is_empty(f.model.trace)))
 }
 
 # The zones chart's 80/20 line never crosses a bar's body: at every size,
@@ -3824,6 +3828,16 @@ expect {
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
 		and Chart.findings("V", "# Marks.area( in a comment\nx = Marks.card(b)") == []
+}
+
+# The power view and the session trace draw through Chart too, so the
+# guard above holds them; it finds a dumbbell's connector or its ring
+# drawn outside the module.
+expect {
+	charted = List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
+	List.contains(charted, "Curve") and List.contains(charted, "Trace")
+		and Chart.findings("V", "s = Marks.range(y, a, b, Theme.link_c)") == ["V draws a chart outside Chart: Marks.range("]
+		and Chart.findings("V", "s = Marks.ring_dot(p, 5.5, Theme.ink_faint)") == ["V draws a chart outside Chart: Marks.ring_dot("]
 }
 
 # The weeks and lifts views draw through Chart too: zones' stacks and

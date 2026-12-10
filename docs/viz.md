@@ -1431,7 +1431,7 @@ track shows the shape alone: this window's best as a dot in the sport's colour a
 before's as a grey ring of the same size, on one scale shared by every row,
 joined by a thin grey line, with no text on it. The scale's faint rules run
 unbroken behind every row, and carry round watts (round paces on a pace
-curve) once under the last row. The columns, right-aligned and each naming
+curve) once under the last row, the unit on the rightmost (`280 W`, `3:45 /km`). The columns, right-aligned and each naming
 its unit once in its header, print this window's best in the ink (`now W`), the
 window before's in grey (`before W`) and the change (`change W`): teal with a
 plus for a gain, coral with a minus for a drop, the alarm red for a drop of
@@ -1506,7 +1506,7 @@ recovery and warm-up/cool-down in grey. The picker offers the last 120 sessions
 carrying a stream this window can plot, whatever their sport; the plotted
 channel is chosen per session by what the stream actually holds, watts where a
 power meter recorded them and heart rate otherwise, and the y axis names its
-unit so the two can never be confused. Both axes carry labelled gridlines, and
+unit once, on its top tick (`300 W`, `150 bpm`, `4:10 /km`), so the two can never be confused. Heart rate is drawn in the heart-rate red on every sport, power and pace in the sport's colour, and a compared session in the neutral grey. Both axes carry labelled gridlines, and
 the x step follows the VISIBLE span, so zooming in earns finer ticks.
 
 A lifting session (the WeightTraining family, the gate the engine's
