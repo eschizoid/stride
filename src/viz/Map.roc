@@ -15,6 +15,7 @@ import Marks
 import Motion
 import Mvt
 import Scene
+import Segmented
 import Theme
 import Tiles
 import Ui
@@ -48,64 +49,31 @@ Map :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 10 and is_map(current)) current else pill
 
-	# the mode chips from the content's left edge, on the window's one chip
-	# geometry (Theme's chip tokens)
-	chip_run : List({ x : F32, w : F32 })
-	chip_run = Theme.chip_run(Theme.edge_l, List.map(modes, |m| m.label))
+	# the mode control from the content's left edge, the mode on screen
+	# chosen (Segmented)
+	control : U8 -> Segmented.Control
+	control = |view| Segmented.from(Theme.edge_l, List.map(modes, |m| m.label), (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
 
-	chip_x : U64 -> F32
-	chip_x = |i| (chip_box(i)).x
-
-	chip_top : F32
-	chip_top = Theme.chip_top
-
-	chip_bottom : F32
-	chip_bottom = Theme.chip_bottom
-
-	chip_box : U64 -> Labels.Rect
-	chip_box = |i| {
-		c = (List.get(chip_run, i)) ?? { x: 0.0, w: 0.0 }
-		{ x: c.x, y: chip_top, w: c.w, h: chip_bottom - chip_top }
-	}
-
-	# the mode a click at (x, y) picks, or -1 when it misses every chip
+	# the mode a click at (x, y) picks, or -1 when it misses every mode
 	mode_at : F32, F32 -> I64
 	mode_at = |x, y|
-		if y < chip_top or y > chip_bottom {
-			-1
-		} else {
-			List.fold(
-				List.map_with_index(modes, |m, i| { m, i }),
-				-1,
-				|acc, e| if (x >= (chip_box(e.i)).x and x <= (chip_box(e.i)).x + (chip_box(e.i)).w) (U8.to_i64(e.m.v)) else acc,
-			)
+		match Segmented.hit(control(10), x, y) {
+			Ok(i) => (List.get(modes, i)).map_ok(|m| U8.to_i64(m.v)) ?? -1
+			Err(_) => -1
 		}
 
-	# each mode's title starts right of the chips, on the same row
+	# each mode's title starts right of the control, on the same row
 	title_x : F32
-	title_x = Theme.run_end(Theme.edge_l, List.map(modes, |m| m.label)) + Theme.group_gap
+	title_x = Segmented.end(control(10)) + Theme.group_gap
 
 	draw_chips! : Ui.Model, Draw.Frame => {}
-	draw_chips! = |model, frame| Marks.draw!(frame, chip_shapes(model))
-
-	# each mode chip a toggle: lit on its mode, lifted under the pointer
-	chip_shapes : Ui.Model -> List(Marks.Shape)
-	chip_shapes = |model|
-		List.join(
-			List.map_with_index(
-				modes,
-				|m, i| {
-					b = chip_box(i)
-					Marks.toggle(b, if (m.v == model.view) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
-				},
-			),
-		)
+	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
 
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| List.map_with_index(modes, |m, i| Scene.fixed(measure, Scene.data(m.label, 12.0, if (m.v == model.view) Theme.ink else Theme.ink_muted), { x: (chip_box(i)).x + (chip_box(i)).w / 2.0, y: 68.0, align: Center }, chip_box(i)))
+	chip_texts = |model, measure| Segmented.texts(control(model.view), measure, [])
 
 	chip_marks : List(Labels.Mark)
-	chip_marks = List.map_with_index(modes, |m, i| { key: "the ${m.label} chip", box: chip_box(i) })
+	chip_marks = Segmented.marks(control(10))
 
 	title_text : U8 -> Str
 	title_text = |v|
@@ -1247,8 +1215,12 @@ expect List.all([0, 3, 4, Db.route_kind], |k| Map.fade(Map.style(k), Geo.max_mpp
 # the mode on screen while from elsewhere it opens the routes
 expect List.all([10, 11, 12], Map.is_map) and !(Map.is_map(9)) and !(Map.is_map(13)) and Map.group(12) == 10 and Map.group(8) == 8 and Map.from_pill(10, 11) == 11 and Map.from_pill(10, 4) == 10 and Map.from_pill(6, 12) == 6
 
-# a click on a chip picks its mode, and one beside the chips or off their row picks none
-expect Map.mode_at(Map.chip_x(1) + 10.0, 70.0) == 11 and Map.mode_at(Map.chip_x(2) + 1.0, 80.0) == 12 and Map.mode_at(Map.chip_x(0) + (Map.chip_box(0)).w + 2.0, 70.0) == -1 and Map.mode_at(Map.chip_x(0) + 10.0, 90.0) == -1
+# a click on a segment picks its mode, and one past the control or off its row picks none
+expect {
+	segs = (Map.control(10)).segs
+	x = |i| ((List.get(segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x
+	Map.mode_at(x(1) + 10.0, 70.0) == 11 and Map.mode_at(x(2) + 1.0, 80.0) == 12 and Map.mode_at(Segmented.end(Map.control(10)) + 2.0, 70.0) == -1 and Map.mode_at(x(0) + 10.0, 90.0) == -1
+}
 
 # the clock reads hours and minutes into each session
 expect Map.clock_text(0.0) == "0:00 into each session" and Map.clock_text(3725.0) == "1:02 into each session" and Map.clock_text(599.0) == "0:09 into each session"
