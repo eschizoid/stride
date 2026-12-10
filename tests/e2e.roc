@@ -184,6 +184,8 @@ mock_response! = |uri| {
 				\\{"access_token":"mock-access","refresh_token":"mock-refresh","expires_at":9999999999}
 			Ok(mock_json(body))
 		}
+	} else if env_or!("E2E_FIXTURE_DIR", "") != "" {
+		Ok(fixture_response!(env_or!("E2E_FIXTURE_DIR", ""), uri))
 	} else if Str.contains(uri, "/api/v3/athlete/activities") {
 		# 429 on the LISTING. Nothing exercised this before — the rate-limit arm
 		# below refuses a STREAM read only, which is how the list path could abort the run
@@ -365,6 +367,38 @@ mock_forecast! = |uri| {
 	dates = Str.trim(sh!("i=0; out=''; sep=''; while [ $i -lt 16 ]; do d=$(TZ='${zone}' date -v+\"$i\"d +%F 2>/dev/null || TZ='${zone}' date -d \"+$i days\" +%F); out=\"$out$sep\\\"$d\\\"\"; sep=','; i=$((i + 1)); done; printf '%s' \"$out\""))
 	series = |f| Str.join_with(List.map(int_seq(16), f), ",")
 	"{\"latitude\":41.875,\"longitude\":-87.625,\"generationtime_ms\":0.2,\"utc_offset_seconds\":-21600,\"timezone\":\"${zone}\",\"timezone_abbreviation\":\"GMT-6\",\"elevation\":181.0,\"daily_units\":{\"time\":\"iso8601\"},\"daily\":{\"time\":[${dates}],\"temperature_2m_max\":[${series(|i| if (i == 2) "null" else "${(10 + i).to_str()}.5")}],\"temperature_2m_min\":[${series(|i| "${(i.to_i64_wrap() - 2).to_str()}.0")}],\"apparent_temperature_max\":[${series(|i| "${(8 + i).to_str()}.0")}],\"apparent_temperature_min\":[${series(|i| "${(i.to_i64_wrap() - 5).to_str()}.0")}],\"precipitation_sum\":[${series(|i| if (i == 0) "6.0" else "0.0")}],\"precipitation_probability_max\":[${series(|i| if (i < 2) "60" else "0")}],\"wind_speed_10m_max\":[${series(|_| "6.9")}],\"wind_gusts_10m_max\":[${series(|_| "13.9")}],\"weather_code\":[${series(|i| if (i == 0) "61" else if (i == 1) "95" else "3")}]}}"
+}
+
+# ── a fake athlete's Strava, served from files (tools/fake-athletes.sh) ──
+# With E2E_FIXTURE_DIR set the mock answers the reads a sync makes from that
+# directory: page-<n>.json is the activity list's page n (none past the last
+# page answers an empty one), streams/<id>.json an activity's streams, and
+# every other read, a route's included, is Strava's 404 for nothing there.
+# The page and the id are parsed as numbers before they name a file.
+fixture_response! : Str, Str => Response.Response
+fixture_response! = |dir, uri| {
+	cat! = |path| sh!("cat '${dir}/${path}' 2>/dev/null")
+	after = |s, sep| (List.get(Str.split_on(s, sep), 1)) ?? ""
+	before_any = |s| (List.first(Str.split_on((List.first(Str.split_on(s, "&"))) ?? "", "/"))) ?? ""
+	if Str.contains(uri, "/api/v3/athlete/activities") {
+		match U64.from_str(before_any(after(uri, "&page="))) {
+			Ok(n) => {
+				body = cat!("page-${n.to_str()}.json")
+				mock_json(if (Str.is_empty(Str.trim(body))) "[]" else body)
+			}
+			Err(_) => mock_json("[]")
+		}
+	} else if Str.contains(uri, "/streams") and !(Str.contains(uri, "keys=latlng")) {
+		match I64.from_str(before_any(after(uri, "/activities/"))) {
+			Ok(id) => {
+				body = cat!("streams/${id.to_str()}.json")
+				if (Str.is_empty(Str.trim(body))) mock_not_found("{}") else mock_json(body)
+			}
+			Err(_) => mock_not_found("{}")
+		}
+	} else {
+		mock_not_found("{}")
+	}
 }
 
 mock_json : Str -> Response.Response
