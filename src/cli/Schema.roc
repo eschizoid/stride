@@ -1,3 +1,4 @@
+import core.Load
 import core.Sports
 
 Schema :: [].{
@@ -631,16 +632,19 @@ Schema :: [].{
 		\\       substr(CAST(start_local AS TEXT), 1, 7) AS month
 		\\FROM activities
 
-	# a family's load and session count per month, the window's career
-	# ground per family; `monthly_load` pools every sport for the same months
+	# a family's load, session count and moving seconds per month, the
+	# window's career ground per family; `monthly_load` pools every sport for
+	# the same months
 	monthly_family_load_drop =
 		\\DROP VIEW IF EXISTS monthly_family_load
 	monthly_family_load =
 		\\CREATE VIEW monthly_family_load AS
 		\\SELECT fm.fam AS fam, fm.month AS month,
 		\\       CAST(ROUND(COALESCE(SUM(m.tss), 0)) AS INTEGER) AS load,
-		\\       COUNT(*) AS sessions
+		\\       COUNT(*) AS sessions,
+		\\       CAST(COALESCE(SUM(a.moving_time), 0) AS INTEGER) AS secs
 		\\FROM activity_family_month fm JOIN activity_metrics m ON m.activity_id = fm.activity_id
+		\\JOIN activities a ON a.id = fm.activity_id
 		\\GROUP BY fm.fam, fm.month
 
 	monthly_threshold_drop =
@@ -703,6 +707,34 @@ Schema :: [].{
 		\\JOIN strength_coverage c ON c.month = fm.month AND c.fam = fm.fam
 		\\WHERE c.covered * 3 >= c.total
 		\\GROUP BY fm.fam, fm.month
+
+	# A family's fitness at the close of each month: the engine's CTL step
+	# (core.Load, the same factor daily_load is walked with) run over that
+	# family's sessions alone, whatever scored them. The walk starts from zero
+	# on the family's first session day and steps every calendar day through
+	# the series' today (series_clock), a day without a session stepping with
+	# zero load, exactly as rebuild_daily_load! walks every session. A month's
+	# value is its last day's, and the open month's is today's. The recurrence
+	# is linear, so the families' values on one day sum to daily_load's ctl on
+	# that day.
+	monthly_family_fitness_drop =
+		\\DROP VIEW IF EXISTS monthly_family_fitness
+	monthly_family_fitness =
+		\\CREATE VIEW monthly_family_fitness AS
+		\\WITH RECURSIVE fd AS (
+		\\  SELECT fm.fam AS fam, substr(CAST(a.start_local AS TEXT), 1, 10) AS day, SUM(COALESCE(m.tss, 0)) AS tss
+		\\  FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+		\\  JOIN activity_family_month fm ON fm.activity_id = a.id
+		\\  GROUP BY fm.fam, day),
+		\\walk(fam, day, ctl) AS (
+		\\  SELECT f.fam, f.day, f.tss * ${Load.ctl_alpha.to_str()} FROM fd f
+		\\  WHERE f.day = (SELECT MIN(x.day) FROM fd x WHERE x.fam = f.fam)
+		\\  UNION ALL
+		\\  SELECT w.fam, date(w.day, '+1 day'), w.ctl + (COALESCE(n.tss, 0) - w.ctl) * ${Load.ctl_alpha.to_str()}
+		\\  FROM walk w LEFT JOIN fd n ON n.fam = w.fam AND n.day = date(w.day, '+1 day')
+		\\  WHERE w.day < (SELECT today FROM series_clock))
+		\\SELECT fam, substr(day, 1, 7) AS month, ctl AS fitness FROM walk
+		\\WHERE substr(date(day, '+1 day'), 1, 7) <> substr(day, 1, 7) OR day = (SELECT today FROM series_clock)
 
 	# the FTP the engine scored each month's LAST power-scored Ride-family
 	# activity with: the threshold in force when the month closed. Not season's

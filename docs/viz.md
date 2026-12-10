@@ -33,15 +33,14 @@ ten hours more than the last), the rail fills with progress through the
 current level, and the level number sits at its foot under the word "level".
 Hovering the rail opens the sheet: the level and the hours trained, hours to the next level, and the current training
 streak in consecutive Mon–Sun weeks with any load. The detail lives where it
-belongs — the career view wears the level chip, XP bar and streak flame; the
-plan view turns the week into a row of seven pips (one per weekday,
-Monday first, colored by what became of that day, gold when done, pulsing
-when every session is done); the career view
-turns the spine's peak gold with a breathing "all-time high" halo when the
-peak is the current month, which celebrates a threshold record for EVERY
-family the athlete trains, not only ride power; and the form board wears
-the form verdict as a status chip in the words `stride summary` uses for the same value (high modeled fatigue / modeled fatigue building / balanced / fresh /
-very fresh, from the same TSB the teal line ends on).
+belongs — the career view wears the level chip, XP bar and streak flame, and
+marks each sport's peak fitness in gold with its month in a chip; the plan
+view turns the week into a row of seven pips (one per weekday, Monday
+first, colored by what became of that day, gold when done, pulsing when
+every session is done); and the form board wears the form verdict as a
+status chip in the words `stride summary` uses for the same value (high
+modeled fatigue / modeled fatigue building / balanced / fresh / very fresh,
+from the same TSB the teal line ends on).
 
 ## What the form board shows
 
@@ -372,29 +371,39 @@ it, and none of the charts above.
 ## The career view
 
 The `career` pill (view 8, captured as `career.png`) tells the whole story,
-one month at a time since the first session. Four cards count the sport on
-screen: moving time, distance, sessions and the months it was trained. The
-ground is monthly load over every sport, with the sport's own share filled
-in its colour, and the strip along the bottom splits every session by sport,
-widest first.
+one month at a time since the first session, one page per sport. Four
+cards count the sport on screen: moving time, distance, sessions and the
+months it was trained. Under them three chips say the sport's peak fitness
+and its month, its fitness now, and its threshold's story: from the first
+to the latest with the best between, measured once, not measured, or none
+for a sport that has no threshold. The strip along the bottom splits
+every session by sport, widest first.
 
-Above the ground, a sport with a threshold draws it month by month: watts
-for a power sport, pace for a pace sport, with the low, the high and the
-latest month marked, and a test's month marked in gold. `F` steps through
-every sport the athlete has sessions in. The sports with a threshold come
-first, the most months of it first, and a sport that holds both a power and
-a pace threshold gets one page for each, with a chip per kind beside the
-title. Then come the sports with sessions and no threshold, the most
-sessions first. Their page keeps the cards, the ground and the strip, and
-in place of the line it says there is no trend yet, why, and what would
-draw one: two sessions of 20 minutes or more within two months (without
-stopping for running, walking, swimming and rowing, with a power meter for
-cycling), or a marked test, `stride test <activity_id> 5k` for a run, `css`
-for a swim, `ftp20` for a ride. Any other sport (strength, yoga, a ball
-game, skiing) has no threshold to draw, so its page says so and promises
-nothing, and strength's page points at the lifts tab. The cards and the
-heading name the sport in plain words; a name too long for a card leaves
-the card's caption to the heading.
+Three panels share one month axis, every other year shaded and the years
+named under the last. The first is the sport's fitness at the close of
+each month: the same 42-day load average as the form board's fitness,
+computed from that sport's sessions alone, whatever scored them (power,
+pace, heart rate or an effort rating), so every sport with a session has
+a full line, on its own axis from zero, with its peak marked in gold and
+the latest month named. A month still running reads today's value. The
+second is the sport's threshold on its own axis in the threshold's unit,
+watts or pace: a step line, since a threshold holds until a hard effort
+moves it, broken where a month has none, with a dot at each new best and
+the highest named; a month with no measured neighbour is a short level
+tick, so a dot always marks a best. A threshold measured in fewer than two
+months is one line of text instead, `measured once: 77 W in May 2025` or
+`not measured yet`, with what would measure one; a sport with no threshold
+at all, strength or yoga, says so, and strength's monthly tonnage is the
+lifts tab's. The third is the sport's moving hours each month as bars,
+its scale topped by the busiest month in whole hours, the month in progress fainter.
+Each panel names its quantity and the sport, as `fitness - cycling`. `F`
+steps through every sport the athlete has sessions in. The sports with a
+threshold come first, the most months of it first, and a sport that holds
+both a power and a pace threshold gets one page for each, with a chip per
+kind beside the title. Then come the sports with sessions and no
+threshold, the most sessions first. The cards and the heading name the
+sport in plain words; a name too long for a card leaves the card's caption
+to the heading.
 
 ![The career view](img/career.png)
 
@@ -972,18 +981,20 @@ first spot and the gate below decides whether that was clear.
 text (titles, chips, tile and card text, axis labels, legends, table cells,
 footers, and every string of the power view) keeps one spot and never drops.
 Essential text with somewhere else to go keeps, trying its spots in order:
-the career view's milestone values, the all-time-high cheer, test kinds and
-withheld dot values; the form board's line-end values, its event warning,
-the zero rule's "fresh above" caption and the projection's key; and the session trace's unit label
-and zoom note. Text that another surface also shows may drop: the career view's year names and
-strip names (the strip's tooltip), the form board's event marker name (the
-event tile) and its key hint when the stale note needs the footer row (the controls section lists the keys), and the trace footer's shared keys (every other view's footer
-carries them). The map's place and street names may drop too, being the
-street map's own detail rather than anything the engine measured. The view's
-own placement rules are the candidate lists: a strip name tries under its segment, then beside the
-strip's end; the zero rule's caption tries the rule's right end, its left
-end, steps inward from the right, the column past the rule's end, and last
-the same row lifted to just above the tallest load bar.
+the career view's peak and latest fitness, the threshold's best and test
+kinds; the form board's line-end values, its event warning, the zero rule's
+"fresh above" caption and the projection's key; and the session trace's
+unit label and zoom note. Text that another surface also shows may drop: the
+career view's year names and strip names (the strip's tooltip), the form
+board's event marker name (the event tile) and its key hint when the stale
+note needs the footer row (the controls section lists the keys), and the
+trace footer's shared keys (every other view's footer carries them). The
+map's place and street names may drop too, being the street map's own
+detail rather than anything the engine measured. The view's own placement
+rules are the candidate lists: a strip name tries under its segment, then
+beside the strip's end; the zero rule's caption tries the rule's right end,
+its left end, steps inward from the right, the column past the rule's end,
+and last the same row lifted to just above the tallest load bar.
 
 Hover cards and tooltips (the form board's day card, the year's day line,
 the XP rail's sheet, the map's route card) draw over everything through
@@ -1084,12 +1095,17 @@ For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
 covers a shape other than the one it is written inside. Each view lists the
 shapes it draws in its `marks`: the nav pills and the XP rail on every view,
-the bars, chips, ticks, tiles and cards of the views that draw them, the power
-view's test card, dots and legend dots, and the career view's spine
-dots, load bars, legend swatches and composition strip. The boot splash, the XP rail's sheet, the form board's day card and the map's card run
-the first two checks alone; the day card must also lie inside the plot and clear of the projection key, and name its day, a measured day's with its note and a projected day's as projected, and the map's card must lie inside the map. `roc test` reports only that the expect failed;
-`Gate.failures` names each failure by fixture, size and the texts and
-shapes involved, so `dbg` it inside the expect to read them.
+the bars, chips, ticks, tiles and cards of the views that draw them, the
+power view's test card, dots and legend dots, and the career view's cards
+and story chips, its peak and latest fitness dots, its threshold's best and
+test dots, its hours bars and its composition strip. The boot splash, the XP
+rail's sheet, the form board's day card and the map's card run the first two
+checks alone; the day card must also lie inside the plot and clear of the
+projection key, and name its day, a measured day's with its note and a
+projected day's as projected, and the map's card must lie inside the map.
+`roc test` reports only that the expect failed; `Gate.failures` names each
+failure by fixture, size and the texts and shapes involved, so `dbg` it
+inside the expect to read them.
 
 ## The coach's seat (ADR 0015's bus)
 

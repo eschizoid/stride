@@ -304,6 +304,9 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			skeleton("")
 		}
 		Ok(db) => {
+			# the engine migrates a database an older engine wrote before the
+			# loaders read the views the migration creates
+			Db.migrate_first!(acc.io.commands(), db)
 			Db.publish_caps!(db, caps_views, caps_fields)
 			s = Db.load_series!(db)
 			e = Db.load_event!(db)
