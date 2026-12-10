@@ -470,6 +470,10 @@ These are measured toolchain behaviors, not style opinions.
 
 ## Product invariants (enforced by code and/or e2e — keep them true)
 
+- **Every number is the published method or a labelled best approximation, never a
+  convenience fallback; each value has one source; a change to a number is checked on every
+  fake-athlete shape plus real data; and data no history has is synthesized in the
+  fake-athlete generator.** ADR 0026 states the rule and what each part requires.
 - Machine JSON: **absence is FLAGGED or DISCRIMINATED, never silently zeroed** (ADR 0009,
   whose three classes this summarises — `src/cli/Output.roc`'s comment block is the contract of
   record). *Impossible-zero* fields keep 0 as the magnitude and ship a `_known`
