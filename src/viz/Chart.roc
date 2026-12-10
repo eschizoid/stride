@@ -201,6 +201,107 @@ Chart :: [].{
 		List.map_with_index(vs, |t, i| { v: t.v, y: y_at(s, box, t.v), label: if (i + 1 == last) spaced(t.label, unit) else t.label })
 	}
 
+	# ── pace axes ────────────────────────────────────────────────────────
+	# A pace axis is drawn in pace itself, seconds per the unit's distance,
+	# so a round pace sits at a round height and equal steps of pace are
+	# equal steps on screen. Its scale's lo is the fastest pace and hi the
+	# slowest, and the fastest stands at the top of the box: higher is
+	# faster, the direction a runner reads as better. A scale with no span
+	# holds no pace, and puts every value at the box's middle.
+	pace_y : Scale, Labels.Rect, F32 -> F32
+	pace_y = |s, box, secs| if (s.hi > s.lo) (box.y + box.h * (secs - s.lo) / (s.hi - s.lo)) else box.y + box.h / 2.0
+
+	# a speed in metres per second as seconds per `dist_m` metres; a speed
+	# of nothing, a stopped watch, is a pace slower than any axis holds
+	pace_of : F32, F32 -> F32
+	pace_of = |dist_m, mps| dist_m / F32.max(mps, 0.001)
+
+	# The round paces a pace axis may step by, in seconds: 5, 10, 15, 20
+	# and 30 seconds, then 1, 2, 5 and 10 minutes.
+	pace_steps : List(F32)
+	pace_steps = [5.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0, 300.0, 600.0]
+
+	# the smallest round pace step that puts at most `most` ticks on a pace
+	# scale whichever way its multiples fall, the longest when none does
+	pace_step : Scale, U64 -> F32
+	pace_step = |s, most| (List.first(List.keep_if(pace_steps, |st| (s.hi - s.lo) / st + 1.0 <= U64.to_f32(most)))) ?? 600.0
+
+	# A pace axis's ticks, bottom up: every multiple of the step inside the
+	# scale, so each reads a round pace and stands one step's height from
+	# the next. Bottom up is slowest first; the top tick, the fastest,
+	# carries the unit word after its minutes and seconds, "4:30 /km". A
+	# step is whole seconds, so no two ticks read alike. A scale with no
+	# span has none.
+	pace_ticks : Scale, Labels.Rect, U64, Str -> List(Tick)
+	pace_ticks = |s, box, most, unit| {
+		vs = if (s.hi > s.lo) List.fold(tick_values(s, pace_step(s, most)), [], |acc, v| List.prepend(acc, v)) else []
+		last = List.len(vs)
+		List.map_with_index(vs, |v, i| { v, y: pace_y(s, box, v), label: if (i + 1 == last) spaced(number(v, Pace500), unit) else number(v, Pace500) })
+	}
+
+	# The pace range a series of speeds is drawn on, robust to the samples
+	# a pace cannot honestly show. A sample under a third of the median
+	# speed is a stop, a pause or a watch left running, and is not moving;
+	# of the moving samples the range runs from the pace of the 98th
+	# percentile of speed to that of the 2nd, so a lone spike or a GPS
+	# jump past either end leaves the axis alone. The range spans at least
+	# a tenth of its middle pace, and at least pace_least_s, centred on the
+	# data, and is widened by pace_margin of its span at each end so the
+	# line never runs along the frame. With no moving sample there is no
+	# pace to show, and the scale has no span.
+	pace_fit : List(F32), F32 -> Scale
+	pace_fit = |speeds, dist_m| {
+		positive = List.keep_if(speeds, |v| v > 0.0)
+		floor = quantile(positive, 0.5) / 3.0
+		moving = List.keep_if(positive, |v| v >= floor)
+		if List.is_empty(moving) {
+			{ lo: 0.0, hi: 0.0 }
+		} else {
+			fast = pace_of(dist_m, quantile(moving, 0.98))
+			slow = pace_of(dist_m, quantile(moving, 0.02))
+			p = padded(fast, slow, F32.max(pace_least_s, (fast + slow) / 20.0))
+			margin = (p.hi - p.lo) * pace_margin
+			{ lo: F32.max(0.0, p.lo - margin), hi: p.hi + margin }
+		}
+	}
+
+	pace_least_s : F32
+	pace_least_s = 20.0
+
+	pace_margin : F32
+	pace_margin = 0.06
+
+	# The q-quantile of a list, 0 for none: the least value at or under
+	# which at least q of the values fall. Found by halving the range
+	# between the least and the greatest value rather than by sorting, so it
+	# costs a fixed number of passes whatever order the values arrive in.
+	quantile : List(F32), F32 -> F32
+	quantile = |xs, q|
+		if List.is_empty(xs) {
+			0.0
+		} else {
+			n = List.len(xs)
+			share = q * U64.to_f32(n)
+			near_share = F32.round_to_u64_try(share) ?? n
+			want = U64.max(1, if (U64.to_f32(near_share) < share) near_share + 1 else near_share)
+			least = List.fold(xs, 1000000000.0, |a, v| F32.min(a, v))
+			most = List.fold(xs, -1000000000.0, |a, v| F32.max(a, v))
+			if List.len(List.keep_if(xs, |v| v <= least)) >= want {
+				least
+			} else {
+				(
+					List.fold(
+						List.repeat({}, 24),
+						{ lo: least, hi: most },
+						|b, _u| {
+							mid = (b.lo + b.hi) / 2.0
+							if (List.count_if(xs, |v| v <= mid) >= want) { lo: b.lo, hi: mid } else { lo: mid, hi: b.hi }
+						},
+					)
+				).hi
+			}
+		}
+
 	# An axis running across names its unit once, on its rightmost label,
 	# the top of its values; the others stay bare.
 	across_unit : List({ x : F32, label : Str }), Str -> List({ x : F32, label : Str })
@@ -835,6 +936,56 @@ expect {
 		and List.map(Chart.worded({ lo: 0.0, hi: 5.0 }, box, [{ v: 2.0, label: "2" }], ""), |t| t.label) == ["2"]
 		and List.map(Chart.across_unit([{ x: 300.0, label: "3:45" }, { x: 100.0, label: "4:15" }], "/mi"), |t| t.label) == ["3:45 /mi", "4:15"]
 }
+
+# A pace axis ticks at round paces, one step apart on screen: the step is
+# the smallest round one that keeps the ticks to the most allowed, the
+# fastest tick stands highest and alone carries the unit, and no two
+# ticks read alike
+expect {
+	box = { x: 64.0, y: 100.0, w: 100.0, h: 300.0 }
+	s = { lo: 268.0, hi: 422.0 }
+	ts = Chart.pace_ticks(s, box, 7, "/mi")
+	gaps = List.map2(List.drop_first(ts, 1), List.drop_last(ts, 1), |a, b| b.y - a.y)
+	first_gap = (List.first(gaps)) ?? 0.0
+	Chart.pace_step(s, 7) == 30.0
+		and List.map(ts, |t| t.label) == ["7:00", "6:30", "6:00", "5:30", "5:00", "4:30 /mi"]
+		and List.all(gaps, |gp| near(gp, first_gap)) and first_gap > 0.0
+		and List.all(ts, |t| t.y >= box.y and t.y <= box.y + box.h)
+		and List.map(Chart.pace_ticks({ lo: 100.0, hi: 128.0 }, box, 7, "/500m"), |t| t.label) == ["2:05", "2:00", "1:55", "1:50", "1:45", "1:40 /500m"]
+		and Chart.pace_ticks({ lo: 0.0, hi: 0.0 }, box, 7, "/mi") == []
+}
+
+# The pace range leaves out what a pace cannot honestly show: a stopped
+# watch's zero speeds, a stroll under a third of the median speed and a
+# lone GPS jump past the 98th percentile all fall outside it, while the
+# work and the recovery both fall inside
+expect {
+	speeds = List.join([List.repeat(2.5, 60), List.repeat(3.7, 30), List.repeat(0.0, 10), [0.4, 9.0]])
+	s = Chart.pace_fit(speeds, 1000.0)
+	s.lo > 250.0 and s.lo < 1000.0 / 3.7 and s.hi > 400.0 and s.hi < 420.0
+}
+
+# A session that spends a fifth of its samples standing at lights or
+# walking under a third of its median speed keeps the axis on the
+# running: those samples fall past the percentile trim, and only the
+# moving floor leaves them out
+expect {
+	speeds = List.join([List.repeat(2.5, 60), List.repeat(3.7, 30), List.repeat(0.5, 20)])
+	s = Chart.pace_fit(speeds, 1000.0)
+	s.hi > 400.0 and s.hi < 450.0 and s.lo < 1000.0 / 3.7
+}
+
+# a flat pace still gets a range centred on it, and no moving sample gets
+# a scale with no span
+expect {
+	s = Chart.pace_fit(List.repeat(3.0, 50), 1000.0)
+	mid = 1000.0 / 3.0
+	near((s.lo + s.hi) / 2.0, mid) and s.hi - s.lo >= mid / 10.0
+		and Chart.pace_fit(List.repeat(0.0, 20), 1000.0) == { lo: 0.0, hi: 0.0 }
+		and Chart.pace_fit([], 1000.0) == { lo: 0.0, hi: 0.0 }
+}
+
+expect near(Chart.quantile([3.0, 1.0, 2.0, 4.0], 0.5), 2.0) and near(Chart.quantile([3.0, 1.0, 2.0, 4.0], 1.0), 4.0) and Chart.quantile([5.0, 1.0], 0.0) == 1.0 and Chart.quantile([], 0.5) == 0.0
 
 # A dumbbell draws the hair connector in the link ink from dot edge to dot
 # edge, the before an open ring in the neutral ink and now a disc in its

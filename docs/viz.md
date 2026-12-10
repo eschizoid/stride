@@ -660,15 +660,23 @@ engine scores with — pauses emit nothing — then bucket-meaned to the plot,
 so the line draws the pace held rather than GPS jitter); heart rate
 otherwise. Heart rate draws in its own red on every sport, lifting
 included; power and pace draw in the session's sport colour, and the ghost
-in the neutral grey. A pace axis labels its gridlines as pace in the athlete's units
-while the samples stay SI, and faster sits higher — "up is better" holds on
-every channel. The detector's blocks shade behind whichever channel draws,
+in the neutral grey. A pace trace is drawn in pace itself, the samples
+staying SI until they reach the plot: its gridlines sit at round paces, evenly spaced, stepping by the smallest round step
+(`Chart.pace_steps`) that keeps the axis to a readable few, and faster sits higher, so "up is
+better" holds on every channel. The axis spans the session's own paces: of the
+samples moving faster than a third of the median speed, from the 2nd to the
+98th percentile of speed, widened a little at each end. A stop, a pause or a
+GPS jump outside that range draws on the plot's bottom or top edge rather
+than stretching the axis to hold it. The detector's blocks shade behind whichever channel draws,
 and the ghost's same-kind rule compares channels, so a pace session ghosts
 only against pace. A pace session also carries its SPLITS panel on the
 right — the same `core.Series` rows the CLI's activity screen prints,
 segmented at the athlete's split length (km or mile) with each row's pace
 in their units; long runs cap at what fits and say how many rows they
-hold back.
+hold back. The plot narrows to leave the column clear, as it does for a
+lifting session's sets, and a line wider than the column is cut to it with
+three dots; the session's name is cut the same way to the room right of the
+heading, and the rows under it to the panel's width.
 
 ## The update chip
 
@@ -1428,8 +1436,9 @@ the card grows to hold it.
 Under the card a legend names the two windows with the marks the rows draw:
 a grey ring for `the 90 days before` and a dot in the sport's colour for `last 90 days`. A
 window before with no best at any duration is said once in the legend
-instead, with no mark (`the 90 days before: no rides`, `no runs`, `no
-rowing`), and its rows draw only the sport-coloured dot.
+instead, with no mark, naming what a best is read from (`the 90 days
+before: no rides with a power meter`, `no runs with a recorded
+pace`), and its rows draw only the sport-coloured dot.
 
 Then one row per duration the curve's ladder carries: 5, 10, 20 and 60
 minutes on a power curve, 5, 10 and 20 on a pace curve, whose ladder stops
@@ -1480,11 +1489,14 @@ last 90 days: its power curve when it has one, else its most-used pace sport.
 A directive's `family` field steers the same switch, and the focus row
 reports the curve on screen as `curve_family`, in the same vocabulary.
 
-A pace curve plots speed, so the faster effort is the dot further right, and
-reads it aloud as pace in the sport's own unit: per 500m for rowing, per 100m
-for swimming, per kilometre or mile (as `units` says) for the foot sports.
-Its rules and changes (seconds per unit, negative when the window got
-faster) speak pace.
+A pace curve plots pace, the slowest the scale holds on the left and the
+fastest on the right, so the faster effort is the dot further right and equal
+steps of pace are equal widths across. It reads pace in the sport's own unit:
+per 500m for rowing, per 100m for swimming, per kilometre or mile (as `units`
+says) for the foot sports. Its rules stand at round paces, stepping by one of
+the round steps every pace axis in the window takes (5, 10, 15, 20 or 30 seconds, or 1,
+2, 5 or 10 minutes, the smallest that leaves at most six rules), and its
+changes (seconds per unit, negative when the window got faster) speak pace.
 
 The ladder itself - which columns, which family, that zero and NULL both mean unrecorded - is
 the `activity_power_ladder` view's, shared with the record book and the
