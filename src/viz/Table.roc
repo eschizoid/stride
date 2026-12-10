@@ -351,7 +351,7 @@ Table :: [].{
 						List.map(
 							d.blocks,
 							|b| List.concat(
-								List.map_with_index(b.lines, |tl, ti| in_card(Scene.data(tl, 13.0, Theme.ctl_c), b.top + U64.to_f32(ti) * 16.0)),
+								List.map_with_index(b.lines, |tl, ti| in_card(Scene.data(tl, 13.0, Theme.ink_muted), b.top + U64.to_f32(ti) * 16.0)),
 								[in_card(Scene.data(b.ln.stats, 12.0, Theme.ink), body_y(b) + 19.0), in_card(Scene.data(b.ln.extra, 11.0, ink_muted), body_y(b) + 37.0)],
 							),
 						),

@@ -6,6 +6,7 @@ import core.Weather
 import core.Sports
 import Board
 import Career
+import Chart
 import Chrome
 import Curve
 import Db
@@ -33,6 +34,7 @@ import Weeks
 import Zones
 import "Board.roc" as board_src : Str
 import "Career.roc" as career_src : Str
+import "Chart.roc" as chart_src : Str
 import "Chrome.roc" as chrome_src : Str
 import "Curve.roc" as curve_src : Str
 import "Days.roc" as days_src : Str
@@ -496,8 +498,6 @@ Gate :: [].{
 			leg_fit: p,
 			leg_fat: p,
 			leg_form: p,
-			ylabels: [],
-			ends: [],
 			ev_label: t,
 			ev_found: Bool.False,
 			ev_idx: 0,
@@ -703,6 +703,7 @@ Gate :: [].{
 	sources = [
 		{ name: "Board", src: board_src },
 		{ name: "Career", src: career_src },
+		{ name: "Chart", src: chart_src },
 		{ name: "Chrome", src: chrome_src },
 		{ name: "Curve", src: curve_src },
 		{ name: "Days", src: days_src },
@@ -884,8 +885,6 @@ Gate :: [].{
 			data,
 			days: series_days,
 			day_notes: day_notes_of(a),
-			ylabels: List.map([-30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], |v| { p, v: I64.to_f32(v) }),
-			ends: List.join(List.map([30.U64, 60, 90], |r| List.map([0.U8, 1, 2], |sel| { p, sel, r }))),
 			kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
 			ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
 			ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
@@ -2856,7 +2855,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 33
+expect List.len(Gate.sources) == 34
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -3594,9 +3593,70 @@ expect List.all(
 	Gate.board_models,
 	|f| {
 		g = Board.geom(f.model)
-		idx = Board.date_idxs(g.n)
+		idx = Chart.date_idxs(g.n)
 		gaps = List.map2(List.drop_first(idx, 1), idx, |b, a| b - a)
 		!(Board.plotted(f.model))
 			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 4) and (List.first(idx) ?? 0) <= 2)
 	},
 )
+
+# ── the chart module (Chart) ──────────────────────────────────────────
+# The views that draw through Chart are found by their imports, and the
+# form board is pinned among them; none of them calls a Marks series
+# primitive itself, so every line, fill, bar, grid and dash they draw is
+# the module's. The guard finds a primitive in code and passes one named
+# in a comment.
+expect {
+	charted = List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n"))
+	List.contains(List.map(charted, |f| f.name), "Board")
+		and List.join(List.map(charted, |f| Chart.findings(f.name, f.src))) == []
+		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
+		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
+		and Chart.findings("V", "# Marks.area( in a comment\nx = Marks.card(b)") == []
+}
+
+# On every board that plots, in both faces: the value axis states each
+# number once, bottom up, every tick inside the plot; the board's values
+# are points, so no tick carries a unit; and every tick the scene keeps
+# sits tick_gap left of the plot, right-aligned, in the ticks' size and
+# faint ink.
+expect {
+	ok = |models, measure|
+		List.all(
+			List.keep_if(models, |f| Board.plotted(f.model)),
+			|f| {
+				g = Board.geom(f.model)
+				ts = Board.ticks(g)
+				labels = List.map(ts, |t| t.label)
+				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(labels, p.item.text) and p.item.size == Theme.tick_size)
+				List.len(ts) >= 3
+					and List.all(labels, |l| List.count_if(labels, |m| m == l) == 1)
+					and List.all(List.map2(List.drop_last(ts, 1), List.drop_first(ts, 1), |a, b| b.v > a.v and b.y < a.y), |x| x)
+					and List.all(ts, |t| t.y >= g.top - 0.5 and t.y <= g.top + g.ph + 0.5)
+					and List.all(labels, |l| !(Str.contains(l, " ")))
+					and List.all(placed, |p| (p.box.x + p.box.w - (g.left - Theme.tick_gap)).abs() < 0.5 and p.item.color == Theme.ink_faint)
+			},
+		)
+	ok(Gate.board_models, Gate.measure) and ok(Gate.board_models_in(Gate.builtin_font), Gate.builtin_measure)
+}
+
+# On every board that plots: the end values are ink at value_size, each
+# wearing its line's colour on the dot at the line's end, and no text the
+# board places is in the fatigue violet.
+expect {
+	plotted = List.keep_if(Gate.board_models, |f| Board.plotted(f.model))
+	List.all(
+		plotted,
+		|f| {
+			g = Board.geom(f.model)
+			ends = Board.end_values(g)
+			texts = List.map(ends, |e| e.text)
+			placed = List.keep_if(Board.scene(f.model, Gate.measure), |p| List.contains(texts, p.item.text) and p.item.size == Theme.value_size)
+			List.len(ends) >= 1
+				and List.all(placed, |p| p.item.color == Theme.ink)
+				and List.all(ends, |e| e.dot == Theme.ctl_c or e.dot == Theme.atl_c or e.dot == Theme.tsb_c)
+				and List.all(Board.scene(f.model, Gate.measure), |p| p.item.color != Theme.atl_c)
+		},
+	)
+		and List.any(plotted, |f| List.len(Board.end_values(Board.geom(f.model))) == 3)
+}
