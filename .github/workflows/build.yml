@@ -232,7 +232,7 @@ jobs:
   # latest release. Nothing is uploaded.
   viz-link-linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
 
@@ -244,7 +244,8 @@ jobs:
         uses: ./.github/actions/setup-roc
 
       # the X server, Mesa's software drivers and sqlite3 serve the start
-      # proof below
+      # proof and the shapes run below, and xdotool presses the career
+      # view's F there
       - name: raylib's link dependencies, and a virtual display
         run: |
           set -euo pipefail
@@ -255,7 +256,7 @@ jobs:
           sudo apt-get update -qq || sudo apt-get update -qq
           sudo apt-get install -y -qq libgl1-mesa-dev libx11-dev libxrandr-dev \
             libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
-            xvfb xauth libgl1-mesa-dri sqlite3
+            xvfb xauth libgl1-mesa-dri sqlite3 xdotool
 
       - name: Link the window
         run: |
@@ -283,6 +284,36 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/package-viz.sh linux start
+
+      # one fake athlete per data shape, each synced by the package's own
+      # command from the e2e mock serving the shape on a loopback port, the
+      # nopower one by the 0.29.0 release so the window meets an older
+      # schema; then the packaged window started on each under the virtual
+      # display: the form board, both weeks modes, every career page and the
+      # lifts tab are captured through the bus, and a directive that does
+      # not close applied with a fresh PNG fails it
+      - name: Build the fake athletes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
+          gh release download v0.29.0 -p stride-cli-linux-x86_64 -O stride-0.29.0
+          chmod +x stride-0.29.0
+          sh tools/fake-athletes.sh ./stage/stride-app/bin/stride ./e2e shapes-homes --old ./stride-0.29.0
+
+      - name: Capture the views every fake athlete draws
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,6,7,8,9
+
+      - name: Upload the captures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-shapes
+          path: shapes-captures
+          if-no-files-found: error
 
       - name: Install this checkout's command and app over the latest release with install.sh
         env:
