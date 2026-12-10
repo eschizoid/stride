@@ -635,7 +635,7 @@ Gate :: [].{
 			detail_day: "",
 			detail: [],
 			plan: [],
-			week_tss: { this: 0, last: 0, scored: Bool.True },
+			week_tss: Db.no_week_load,
 			plan_week: { done: 0, total: 0 },
 			plan_wx: Db.no_forecast,
 			bus_note: NoDirective,
@@ -1261,11 +1261,13 @@ Gate :: [].{
 					List.map(
 						sizes,
 						|sz| {
-							base = { ..athlete_model(a, sz), view: 4, plan: plan_rows(a), plan_wx: plan_forecast, week_tss: { this: 412, last: 1385, scored: Bool.True }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
+							base = { ..athlete_model(a, sz), view: 4, plan: plan_rows(a), plan_wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
 							[
 								{ name: "${a.name} week at ${size_name(sz)}", model: base },
 								{ name: "${a.name} week scrolled with the quest complete at ${size_name(sz)}", model: { ..Plan.at_row(base, 4), plan_week: { done: 6, total: 6 } } },
 								{ name: "${a.name} week no coach has steered at ${size_name(sz)}", model: { ..base, bus_note: NoDirective } },
+								{ name: "${a.name} week with a session unscored at ${size_name(sz)}", model: { ..base, week_tss: { ..base.week_tss, unscored: 1 } } },
+								{ name: "${a.name} week with no session scored at ${size_name(sz)}", model: { ..base, week_tss: { ..base.week_tss, this: 0, unscored: 6 } } },
 								{ name: "${a.name} week with the bus unreadable at ${size_name(sz)}", model: { ..base, bus_note: Unreadable } },
 								{ name: "${a.name} week scrolled to today at ${size_name(sz)}", model: Plan.at_row(base, List.count_if(base.plan, |p| p.past)) },
 								{ name: "${a.name} week with no weather place set at ${size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12" } } },
@@ -1789,6 +1791,8 @@ Gate :: [].{
 								[
 									{ name: "${a.name} lifts at ${size_name(sz)}", model: { ..base, strength: strength_of(Metric) } },
 									{ name: "${a.name} lifts in pounds, scrolled at ${size_name(sz)}", model: { ..base, strength: strength_of(Imperial), lifts_off: 10, last_off: 4 } },
+									{ name: "${a.name} lifts in their first month at ${size_name(sz)}", model: { ..base, strength: { ..strength_of(Metric), tonnage: [{ month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } },
+									{ name: "${a.name} lifts with one finished month at ${size_name(sz)}", model: { ..base, strength: { ..strength_of(Imperial), tonnage: [{ month: "2026-10", kg: 9000.0, covered: 4, total: 6, partial: Bool.False }, { month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } },
 								]
 							} else {
 								[{ name: "${a.name} lifts with no lifting at ${size_name(sz)}", model: base }]
@@ -1826,13 +1830,13 @@ Gate :: [].{
 				|sz| {
 					p = Text.Prepared.stub
 					base = { ..empty_model(sz), subs: [{ p, r: 30, chip: p }, { p, r: 60, chip: p }, { p, r: 90, chip: p }], strength: { ..Db.empty_strength_view, weeks } }
-					unscored = { ..base, career_sports: [{ sport: "Ride", sessions: 1, hours10: 46, dist_m: 101700.0 }], plan: [one_ride_row], week_tss: { this: 0, last: 0, scored: Bool.False } }
+					unscored = { ..base, career_sports: [{ sport: "Ride", sessions: 1, hours10: 46, dist_m: 101700.0 }], plan: [one_ride_row], week_tss: { ..Db.no_week_load, analyzed: Bool.False, sessions: 1 } }
 					scored = {
 						..unscored,
 						data: [{ ctl: 5.6, atl: 31.4, tsb: -25.8, tss: 235.0 }, { ctl: 5.5, atl: 27.5, tsb: -22.0, tss: 0.0 }, { ctl: 5.3, atl: 24.1, tsb: -18.8, tss: 0.0 }],
 						days: ["2026-11-24", "2026-11-25", "2026-11-26"],
 						heat: [{ day: "2026-11-24", tss: 235, dow: 2 }],
-						week_tss: { this: 235, last: 0, scored: Bool.True },
+						week_tss: { ..Db.no_week_load, this: 235, sessions: 1 },
 					}
 					List.join(
 						List.map(
@@ -2567,6 +2571,34 @@ expect Plan.cell({ ..Gate.plan_forecast, days: [{ date: "2026-11-13", day: { ..G
 expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
 expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
 expect Plan.cell({ ..Gate.plan_forecast, readable: Bool.False }, Metric, "2026-11-11") == Blank
+
+# A reason that holds for every day (no place set, a forecast fetched for
+# another place, a forecast that could not be read) is said once, in
+# today's card: with the ladder at today, no row carries a block and the
+# words are placed once, in both faces at every size. A reason a day has
+# of its own still shows on that day's row.
+expect {
+	at_today = |m| Plan.at_row(m, List.count_if(m.plan, |p| p.past))
+	pick = |tag| List.keep_if(Gate.plan_models, |e| Str.contains(e.name, tag))
+	once = |e, words|
+		List.all(
+			[Gate.measure, Gate.builtin_measure],
+			|face| {
+				m = at_today(e.model)
+				List.is_empty(Plan.wx_rows(m, (Plan.shown_rows(m)).rows))
+					and List.count_if(Plan.scene(m, face), |p| Ok(p.item.text) == (List.first(Plan.block_lines(Absent(words)))).map_ok(|l| l.text)) == 1
+			},
+		)
+	place = pick("no weather place set")
+	other = pick("for another place")
+	unread = pick("could not be read")
+	own = pick("could not be fetched")
+	List.len(place) > 0
+		and List.all(place, |e| once(e, "no weather place set"))
+		and List.all(other, |e| once(e, "forecast is for another place"))
+		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
+		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0)
+}
 
 # the focus row names what today's card shows: the sky in a word and the
 # parts as drawn, or the words of a day without a forecast
@@ -3318,6 +3350,42 @@ expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.builtin_measure), Str
 # and not, some shown row is a lift logged on one day
 expect List.all(List.keep_if(Gate.lifts_models, |f| !(List.is_empty(f.model.strength.lifts))), |f| List.any((Strength.shown_lifts(f.model, Gate.measure)).rows, |r| Strength.first_day(r.l)))
 
+# The weeks chart's key: beside its heading, a swatch for each part of a
+# week's stack, in the part's role as the stacks draw it and drawn among
+# the tab's shapes, before the part's name, in both faces at every size
+# the gate judges.
+expect List.all(
+	List.keep_if(Gate.lifts_models, |f| !(Strength.bare(f.model))),
+	|f| List.all(
+		[Gate.measure, Gate.builtin_measure],
+		|face| {
+			key = Strength.weeks_key(face, Strength.right_x(f.model.win.w), (Strength.shown_last(f.model)).weeks_top)
+			marks = List.map(Strength.marks(f.model, face), |m| m.key)
+			texts = List.map(Strength.scene(f.model, face), |p| p.item.text)
+			drawn = Strength.shapes(f.model, face, Strength.shown_lifts(f.model, face))
+			List.map(key, |k| k.name) == ["with sets", "without"]
+				and List.map(key, |k| k.role) == [Strength, Compare]
+				and List.all(key, |k| List.contains(marks, "the ${k.name} swatch") and List.contains(texts, k.name))
+				and List.all(key, |k| List.all(Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain)), |sh| List.contains(drawn, sh)))
+		},
+	),
+)
+
+# The tonnage chart draws from the second finished month: before it, the
+# chart's place says so in words and no chart is drawn; from it, the
+# chart draws and no words stand in for it.
+expect {
+	pick = |tag| List.keep_if(Gate.lifts_models, |f| Str.contains(f.name, tag))
+	words = |f| List.any(Strength.scene(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "no finished month yet") or Str.starts_with(p.item.text, "one finished month so far"))
+	charted = |f| List.any(Strength.marks(f.model, Gate.measure), |m| m.key == "the tonnage chart")
+	short = List.concat(pick("in their first month"), pick("with one finished month"))
+	full = pick(" lifts at ")
+	List.len(short) > 0
+		and List.len(full) > 0
+		and List.all(short, |f| words(f) and !(charted(f)) and List.len(Strength.charts(f.model)) == 2)
+		and List.all(full, |f| !(words(f)) and charted(f))
+}
+
 # No lift name is ever cut. In both faces at every size, every shown row's
 # lines rejoin into its name word for word, every line fits the name
 # column, and the column is the longest name's width up to its cap. Rows
@@ -3697,7 +3765,7 @@ expect {
 expect {
 	at = |state| List.keep_if(Gate.empty_models, |f| f.model.view == 4 and Str.contains(f.name, " with ${state} at "))
 	keys = |e| List.map(Plan.owned(e.model, Gate.measure), |o| o.key)
-	ride = |e| List.contains(keys(e), "'unlinked'") and List.contains(keys(e), "'Morning Ride - 274m, 235 load'") and List.contains(keys(e), "'today'")
+	ride = |e| List.contains(keys(e), "'unlinked'") and List.contains(keys(e), "'Morning Ride - 4 h 34, 235 load'") and List.contains(keys(e), "'today'")
 	List.all(at("a scored ride"), |e| ride(e) and List.contains(keys(e), "'235 load this week (last 0)'"))
 		and List.all(at("an unscored ride"), |e| ride(e) and List.contains(keys(e), "'${Plan.unscored_week_text}'") and !(List.any(keys(e), |k| Str.contains(k, "load this week"))))
 		and List.all(at("no activity"), |e| !(List.any(keys(e), |k| Str.contains(k, "this week"))))
