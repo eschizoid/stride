@@ -140,12 +140,19 @@ and refuses a per-job override.
   `Output.roc` (the envelope boundary — `emit_ok!`/`emit_err!`, `json_schema_version`);
   `main.roc` is a thin argv → dispatch shell. The report modules depend INWARD on
   `Report.roc` and it imports none of them (#196, ADR 0001).
-  Pure logic goes in `Metrics.roc` / `Sports.roc` (sport vocabulary: the four sport-varying policies — family filters, load-model class, pace routing, the pace-TSS exponent — gathered in one module rather than scattered through others; only the family filter is a table of rows, the class reads a list literal inside its own function, and the last two are name-substring predicates) / `Render.roc` / `Command.roc` (argv → typed
-  `Command` union, `parse` is pure + unit-tested; `main!` is thin parse-then-dispatch)
-  / `Config.roc` (`is_secret` secret-key policy) / `Csv.roc` / `Streams.roc` /
-  `Drain.roc`, with `expect` tests (`Schema.roc` is pure DDL and carries none). When adding logic: pure
-  function + expects first, thin effectful skin. Add new pure modules to the
-  `just test` recipe so their expects run.
+  Pure logic goes in `Metrics.roc` / `Sports.roc` (sport vocabulary: every policy
+  that varies by sport — the family filters, the load-model class, pace routing for
+  interval detection and decoupling, whether speed may score a session, and the
+  pace-TSS exponent — gathered in one module rather than scattered through others;
+  only the family filter is a table of rows, the class reads a list literal
+  (`strength_like`), the speed gate (`speed_scores`) reads the run, rowing and swim
+  families' rows, and pace routing and the exponent are name-substring predicates)
+  / `Render.roc` / `Command.roc` (argv → typed `Command` union, `parse` is pure +
+  unit-tested; `main!` is thin parse-then-dispatch) / `Config.roc` (`is_secret`
+  secret-key policy) / `Csv.roc` / `Streams.roc` / `Drain.roc`, with `expect` tests
+  (`Schema.roc` is pure DDL and carries none). When adding logic: pure function +
+  expects first, thin effectful skin. Add new pure modules to the `just test` recipe
+  so their expects run.
 - **Query-command output goes through `out!`** (payload + render fn): JSON is wrapped
   in the versioned envelope by `emit_ok!`/`emit_err!` (`{schema_version, data}` /
   `{schema_version, error:{code,message}}`), humans get a pure `Render.<cmd>_screen`

@@ -1911,10 +1911,10 @@ Db :: [].{
 	# differenced to per-second SPEED by the same core.Series discipline the
 	# engine scores with (gaps over max_fill_gap are pauses and emit
 	# nothing), then drawn as pace_line says. One json_each per query,
-	# zipped in Roc - the single-table shape is the one load_trace! has
-	# always run, so the pace channel adds no new query shape to the
-	# platform. Positional zip is correct because both arrays come from the
-	# same stream document: Strava emits them index-aligned, and a length
+	# zipped in Roc - the single-table shape load_trace! runs, so the pace
+	# channel puts no query shape of its own through the platform.
+	# Positional zip is correct because both arrays come from the same
+	# stream document: Strava emits them index-aligned, and a length
 	# mismatch truncates to the shorter side.
 	load_stream_arr! : Sqlite.Database, I64, Str => List(F64)
 	load_stream_arr! = |db, aid, path| {
