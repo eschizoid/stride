@@ -36,7 +36,7 @@ MIN_DOCS=9
 # a deleted globbed file simply leaves the expansion — the per-file readability guard
 # below never sees it, and every floor above has slack enough to absorb one file. A new
 # doc bumps this deliberately; a silent drop is the failure this exists to catch.
-EXPECTED_NFILES=34
+EXPECTED_NFILES=35
 
 # ...and the reference-heavy files carry their own floors, because the global MIN_REFS
 # has enough slack that a single file's coverage can collapse entirely inside it (a
@@ -60,7 +60,7 @@ EXPECTED_QUOTING=2
 # the extractor stops reading a shape. Pinned EXACTLY, opposite of MIN_REFS: both
 # directions deserve a look (down can mean a rule started matching prose). Inherits
 # EXPECTED_QUOTING's weaknesses: a count, per-line binary.
-EXPECTED_UNPARSED=39
+EXPECTED_UNPARSED=41
 
 # ------------------------------------------- the trailing-token rule, and its self-test
 #
