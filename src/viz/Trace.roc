@@ -258,9 +258,26 @@ Trace :: [].{
 	# The trace's own keys are fixed text and never drop, so the line must
 	# fit the minimum window in the widest face it can be drawn in, the
 	# platform's built-in one; the label gate judges it in both faces at
-	# every window size, and an expect holds it inside the panel there.
+	# every window size, and an expect holds its widest form, both layer
+	# keys in it, inside the panel there. A layer's key is named only while
+	# its segment shows, so the footer offers no key the control does not.
+	hint_for : List(Layer) -> Str
+	hint_for = |ls| {
+		layer_keys = Str.join_with(List.map(ls, |l| "   ${layer_key(l)}  ${layer_label(l)}"), "")
+		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  plan"
+	}
+
+	# the footer with every layer's key, the widest it is drawn
 	hint_text : Str
-	hint_text = "[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear   B  blocks   H  heart rate   wheel/drag/0  zoom/pan/reset   TAB  plan"
+	hint_text = hint_for([Blocks, HeartRate])
+
+	# the key that turns a layer over
+	layer_key : Layer -> Str
+	layer_key = |l|
+		match l {
+			Blocks => "B"
+			HeartRate => "H"
+		}
 
 	# the keys every view shares, after the trace's own on the footer row
 	keys_text : Str
@@ -734,8 +751,8 @@ Trace :: [].{
 				[fix(Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0, win_h - 30.0, Left)]
 			} else {
 				[
-					fix(Scene.prepared(model.trace_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left),
-					Scene.free(measure, Scene.prose(keys_text, 13.0, ink_faint), [{ x: 36.0 + measure("${hint_text}      ", 13.0, Prose), y: win_h - 30.0, align: Left }], 1, panel),
+					fix(Scene.prose(hint_for(offered(model)), 13.0, ink_faint), 36.0, win_h - 30.0, Left),
+					Scene.free(measure, Scene.prose(keys_text, 13.0, ink_faint), [{ x: 36.0 + measure("${hint_for(offered(model))}      ", 13.0, Prose), y: win_h - 30.0, align: Left }], 1, panel),
 				]
 			}
 		List.join([head, picker, splits, sets, plot, hint])

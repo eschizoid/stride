@@ -292,10 +292,9 @@ Shapes :: [].{
 	# ── the session trace ───────────────────────────────────────────────────
 	# every session of each shape zoomed, with a ghost and heart rate on
 	# beside power or pace (Gate.trace_model), so the toggles, the key and
-	# the heart-rate axis are judged over every shape. A heart-rate session
-	# offers no heart-rate layer and draws none. A lifting session is left
-	# to the label gate's trace models: its sets column is a list whose rows
-	# repeat, as the lifts tab's do, and it offers neither layer.
+	# the heart-rate axis are judged over every shape. A heart-rate session,
+	# lifting among them, offers no heart-rate layer and draws none, and a
+	# lifting session's sets stand in a column beside its trace.
 	trace_fixtures : List(Fixture)
 	trace_fixtures =
 		List.join(
@@ -303,7 +302,7 @@ Shapes :: [].{
 				shapes,
 				|s| {
 					a = athlete_of(s)
-					List.join(List.map(Gate.sizes, |sz| List.keep_oks(List.map_with_index(a.sports, |sp, sel| { sp, sel }), |x| if (Trace.strength_session(x.sp.sport)) Err(Lifting) else Ok({ name: "${s.name} trace ${x.sp.sport} at ${Gate.size_name(sz)}", model: Gate.trace_model(Gate.athlete_model(a, sz), a, x.sel, 1), empty: "" }))))
+					List.join(List.map(Gate.sizes, |sz| List.map_with_index(a.sports, |sp, sel| { name: "${s.name} trace ${sp.sport} at ${Gate.size_name(sz)}", model: Gate.trace_model(Gate.athlete_model(a, sz), a, sel, 1), empty: "" })))
 				},
 			),
 		)
@@ -365,11 +364,14 @@ Shapes :: [].{
 		List.fold(repeats, [], |acc, p| if (List.contains(acc, "an axis repeats '${p.item.text}'")) acc else List.append(acc, "an axis repeats '${p.item.text}'"))
 	}
 
-	# A value written twice over one point: two equal numbers centred on one
-	# x within a dot's reach above and below it.
+	# A value written twice over one point: two equal numbers a chart states
+	# at its points, centred on one x within a dot's reach above and below
+	# it. Chart states every value it labels at value_size in the data face
+	# (Chart.value_item); a table's rows, such as a lifting session's sets
+	# beside its trace, are other text, and two rows may rightly read alike.
 	twice_at_a_point : List(Labels.Placed(Scene.Item)) -> List(Str)
 	twice_at_a_point = |placed| {
-		nums = List.keep_if(placed, |p| has_digit(p.item.text) and p.item.size >= 11.0)
+		nums = List.keep_if(placed, |p| has_digit(p.item.text) and stated(p.item))
 		List.join(
 			List.map_with_index(
 				nums,
@@ -380,6 +382,10 @@ Shapes :: [].{
 			),
 		)
 	}
+
+	# text in the face and size a chart states a value in
+	stated : Scene.Item -> Bool
+	stated = |it| it.size == Theme.value_size and it.face == Data
 
 	# a word that is a float's NaN or infinity, a sign, a unit or a percent
 	# after it included, and not a word that merely begins with the letters
@@ -447,15 +453,17 @@ expect Shapes.months_back(3) == ["2026-09", "2026-10", "2026-11"] and List.first
 
 # the checks catch what they name: a column of one repeated tick, one value
 # twice over a point, NaN and infinity in any spelling, and a percentage on
-# an empty view; plain words that begin with the same letters pass
+# an empty view; plain words that begin with the same letters pass, and so
+# do two table rows that read alike, which no chart states at a point
 expect {
 	at = |t, x, y, size| { box: { x, y, w: 30.0, h: 12.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.data(t, size, Theme.ink) }
 	axis = [at("77W", 10.0, 10.0, 10.0), at("77W", 10.0, 40.0, 10.0), at("77W", 10.0, 70.0, 10.0), at("77W", 10.0, 100.0, 10.0)]
 	fine = [at("70W", 10.0, 10.0, 10.0), at("80W", 10.0, 40.0, 10.0), at("90W", 10.0, 70.0, 10.0), at("100W", 10.0, 100.0, 10.0), at("50.0", 300.0, 10.0, 12.0), at("50.0", 300.0, 25.0, 12.0), at("0.0", 300.0, 40.0, 12.0)]
 	!(List.is_empty(Shapes.axis_repeats(axis)))
 		and List.is_empty(Shapes.axis_repeats(fine))
-		and !(List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, 13.0), at("77W", 50.0, 60.0, 13.0)])))
-		and List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, 13.0), at("77W", 300.0, 60.0, 13.0)]))
+		and !(List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, Theme.value_size), at("77W", 50.0, 60.0, Theme.value_size)])))
+		and List.is_empty(Shapes.twice_at_a_point([at("77W", 50.0, 10.0, Theme.value_size), at("77W", 300.0, 60.0, Theme.value_size)]))
+		and List.is_empty(Shapes.twice_at_a_point([at("Jerk  1x8", 50.0, 10.0, 11.0), at("Jerk  1x8", 50.0, 26.0, 11.0)]))
 		and List.all(["NaN", "nan", "-inf", "infW", "NaN%", "Infinity"], Shapes.not_a_number)
 		and !(List.any(["info", "Nancy", "inflate", "nano"], Shapes.not_a_number))
 		and Shapes.measured_looking("0%") and Shapes.measured_looking("(100%)") and !(Shapes.measured_looking("10%"))

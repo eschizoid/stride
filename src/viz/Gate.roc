@@ -555,7 +555,6 @@ Gate :: [].{
 			curve_prev: [],
 			curve_title: p,
 			curve_hint: p,
-			trace_hint: p,
 			table_hint: p,
 			table_title: p,
 			table_head: [],
@@ -4465,6 +4464,22 @@ expect {
 	edge = (Gate.athlete_model(layer_athlete, Gate.default_size)).win.w - 16.0
 	List.all([Gate.measure, Gate.builtin_measure], |m| 36.0 + m(Trace.hint_text, 13.0, Prose) <= edge)
 		and Str.contains(Trace.hint_text, "B  blocks") and Str.contains(Trace.hint_text, "H  heart rate")
+}
+
+# The footer names a layer's key only while that layer's segment shows, so
+# it offers no key the control does not: a ride with both layers names B
+# and H, the same ride with no heart rate in its stream names B alone, one
+# with no block found H alone, and a lifting session, whose trace is heart
+# rate and which offers neither layer, names neither
+expect {
+	foot = |m| List.keep_if(List.map(Trace.scene(m, Gate.measure), |p| p.item.text), |t| Str.starts_with(t, "[ / ]"))
+	names = |m, k| List.any(foot(m), |t| Str.contains(t, k))
+	ride = layer_model(0, 0)
+	lift = layer_model(3, 0)
+	names(ride, "B  blocks") and names(ride, "H  heart rate")
+		and names({ ..ride, trace_hr: [] }, "B  blocks") and !(names({ ..ride, trace_hr: [] }, "H  heart rate"))
+		and !(names({ ..ride, segs: [] }, "B  blocks")) and names({ ..ride, segs: [] }, "H  heart rate")
+		and foot(lift) == [Trace.hint_for([])] and !(names(lift, "B  blocks")) and !(names(lift, "H  heart rate"))
 }
 
 beside_of : Chart.Series -> Try(List(Labels.Pt), [Other])

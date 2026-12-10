@@ -478,7 +478,6 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		units: loaded.un,
 		trace_sport: "",
 		curve_hint: mk!(Curve.hint_text, 13)?,
-		trace_hint: mk!(Trace.hint_text, 13)?,
 		table_hint: mk!(Table.hint_text, 13)?,
 		table_title: mk!(Table.title_text, 15)?,
 		table_head: List.map_try!(Table.head_texts, |t| mk!(t, 13))?,

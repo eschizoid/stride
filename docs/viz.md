@@ -696,7 +696,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
 | `C` (trace view) | clear the ghost in one press, from any state |
 | `X` (trace view) | cycle the picker's sport filter (all / each sport the menu holds); the header names the active filter |
-| `B` / `H` or the `blocks` / `heart rate` segments (trace view) | turn the blocks shaded behind the trace, or heart rate on its own right-hand axis, on and off; each segment shows only while the session has that layer, and the choice is kept for every session and the next launch |
+| `B` / `H` or the `blocks` / `heart rate` segments (trace view) | turn the blocks shaded behind the trace, or heart rate on its own right-hand axis, on and off; each segment, and its key in the footer, shows only while the session has that layer, and the choice is kept for every session and the next launch |
 | wheel / drag / `0` (trace view) | zoom anchored at the cursor's moment, pan while held, reset - the window is [pan, pan+1/zoom] of the session |
 | wheel / drag / `0` (map view) | zoom at the cursor, pan while a drag that began on the map is held, return to the opening view |
 | click a route (map view, every mode) | open its session's card and highlight the route; where routes overlap, the session that started last; a click on no route closes the card |

@@ -54,7 +54,6 @@ Ui :: [].{
 		curve_prev : List(Db.CurvePt),
 		curve_title : Text.Prepared,
 		curve_hint : Text.Prepared,
-		trace_hint : Text.Prepared,
 		table_hint : Text.Prepared,
 		table_title : Text.Prepared,
 		table_head : List(Text.Prepared),
