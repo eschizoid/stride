@@ -1315,13 +1315,13 @@ expect {
 		and List.all(Marks.dot({ x: 50.0, y: 50.0 }, Mid, Theme.ctl_c), Marks.wound)
 }
 
-# a range's connector runs from one dot's edge to the other's, whichever
-# side each is on, and is not drawn when the dots touch
+# a range's connector, one hair tall, runs from one dot's edge to the
+# other's, whichever side each is on, and is not drawn when the dots touch
 expect {
 	a = { x: 100.0, r: 6.0 }
 	b = { x: 140.0, r: 8.0 }
-	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 49.0, w: 26.0, h: 2.0 })
-		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 49.0, w: 26.0, h: 2.0 })
+	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 49.5, w: 26.0, h: 1.0 })
+		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 49.5, w: 26.0, h: 1.0 })
 		and Marks.range_span(50.0, a, { x: 110.0, r: 4.0 }) == Err(Touching)
 }
 
