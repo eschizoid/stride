@@ -1689,7 +1689,7 @@ Gate :: [].{
 				ctl10 = 480 + U64.to_i64_wrap(i) * 7
 				ramp10 = (List.get([75, -12, 18, 31, 0, -19, 42, 64, 25, 8, 12, -5], i)) ?? 0
 				ctl_start = if (i == 5 and k % 2 == 1) 150.0 else if (i == 11) I64.to_f64(ctl10 - ramp10) / 10.0 - 0.06 else I64.to_f64(ctl10 - ramp10) / 10.0
-				{ wk, days: if (i == 11) 4 else 7, tss, ctl10, ramp10, ctl_start }
+				{ wk, days: if (i == 11) 4 else 7, tss, ctl10, ramp10, ctl_start, sessions: if (tss > 0) 1 else 0 }
 			},
 		)
 
@@ -1703,7 +1703,7 @@ Gate :: [].{
 			weeks,
 			|w, i|
 				if i < 2 {
-					{ ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 }
+					{ ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
 				} else if i == 2 {
 					{ ..w, ctl10: 113, ramp10: 0, ctl_start: 0.0 }
 				} else if i == 11 {
@@ -3240,16 +3240,17 @@ expect List.any(
 
 # both modes read every week the same way under its bar, its date and
 # then its figure, except that in load a week before the athlete's history
-# has its date alone, no load having been measured; and both put "so far"
-# over the running week alone: over its bar in zones; in load over its
-# chip on a gain, and over the bar's top at the line on a loss
+# that held no session has its date alone, nothing having been measured;
+# and both put "so far" over the running week alone: over its bar in
+# zones; in load over its chip on a gain, and over the bar's top at the
+# line on a loss
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
 	|e| Gate.week_rows(Zones.scene(e.model, Gate.measure), List.map(Zones.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: b.box.y, running: Weeks.partial(b.w.days), figure: Bool.True }), e.model.win.h),
 )
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
-	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running, figure: b.drawn }), e.model.win.h),
+	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running, figure: Weeks.load_text(b.w) != "" }), e.model.win.h),
 )
 
 # wherever the load chart draws, one zero line crosses it and no chip

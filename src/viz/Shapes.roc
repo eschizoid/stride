@@ -242,9 +242,9 @@ Shapes :: [].{
 	# ── the weeks tab ───────────────────────────────────────────────────────
 	# twelve weeks of nothing (the break), the same week twelve times, lifting
 	# alone (zone time and no polarized time), a first fortnight after ten
-	# empty weeks, and a full history, each over a scored series, so a mode
-	# with nothing to chart owes the session that fills it rather than an
-	# analyze
+	# empty weeks whose running week holds one session that scored no load,
+	# and a full history, each over a scored series, so a mode with nothing
+	# to chart owes the session that fills it rather than an analyze
 	weeks_shapes : List({ name : Str, zones : List(Db.ZoneWeek), ramp : List(Db.RampWeek), empty6 : Str, empty7 : Str })
 	weeks_shapes = {
 		zw = Gate.zone_weeks_of(0)
@@ -255,7 +255,7 @@ Shapes :: [].{
 			{
 				name: "long break",
 				zones: List.map(zw, nothing),
-				ramp: List.map_with_index(rw, |w, i| { ..w, tss: 0, ctl10: 300 - U64.to_i64_wrap(i) * 20, ramp10: -20, ctl_start: I64.to_f64(320 - U64.to_i64_wrap(i) * 20) / 10.0 }),
+				ramp: List.map_with_index(rw, |w, i| { ..w, tss: 0, ctl10: 300 - U64.to_i64_wrap(i) * 20, ramp10: -20, ctl_start: I64.to_f64(320 - U64.to_i64_wrap(i) * 20) / 10.0, sessions: 0 }),
 				empty6: Gate.empty_line_for(6, "a scored ride"),
 				empty7: "",
 			},
@@ -264,7 +264,7 @@ Shapes :: [].{
 			{
 				name: "new",
 				zones: List.map_with_index(zw, |w, i| if (i < 10) nothing(w) else w),
-				ramp: List.map_with_index(rw, |w, i| if (i < 10) { ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 } else if (i == 10) { ..w, ctl10: 40, ramp10: 40, ctl_start: 0.0 } else w),
+				ramp: List.map_with_index(rw, |w, i| if (i < 10) { ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 } else if (i == 10) { ..w, ctl10: 40, ramp10: 40, ctl_start: 0.0 } else { ..w, tss: 0, sessions: 1 }),
 				empty6: "",
 				empty7: "",
 			},
@@ -455,3 +455,18 @@ expect Shapes.failures(|f| Gate.judge(Shapes.owned_of(f.model, Gate.measure), Sh
 # built-in face
 expect Shapes.failures(Shapes.shape_judge(Gate.measure), Shapes.fixtures) == []
 expect Shapes.failures(Shapes.shape_judge(Gate.builtin_measure), List.map(Shapes.fixtures, |f| { ..f, model: { ..f.model, font: Gate.builtin_font } })) == []
+
+# the new athlete's running week, whose one session scored no load, reads
+# unscored under its date in the load mode at every size, never a 0
+expect {
+	fs = List.keep_if(Shapes.weeks_fixtures(7), |f| Str.starts_with(f.name, "new load"))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f| {
+				placed = Ramp.scene(f.model, Gate.measure)
+				under = |cx| List.map(List.keep_if(placed, |p| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5), |p| p.item.text)
+				List.all(List.take_last(Ramp.bars(f.model), 1), |b| List.contains(under(b.cx), "unscored") and !(List.contains(under(b.cx), "0")))
+			},
+		)
+}

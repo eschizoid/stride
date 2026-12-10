@@ -343,8 +343,11 @@ coral for one that gained more than 6 CTL in the week (`Ramp.ramp_limit`,
 the one constant the colours and the key read), every bar on the bar
 gradient. The chip sits at the bar's end, over a gain and under a loss,
 tinted in that colour, and reads the change in the ink at the value size.
-The figure under each bar is the week's load; a week before the athlete's
-history has its date alone, since none was measured. The card carries where
+The figure under each bar is the week's load, never a measured-looking 0:
+`unscored` for a week whose sessions scored no load and `rest` for one that
+held none, the header line reading `load unscored` and `a rest week`; a
+week before the athlete's history that held no session has its date alone,
+since nothing was measured. The card carries where
 fitness stands and how fast it is moving, captioned with the span the change
 covers ("ctl since Monday 11-23" for the running week, "ctl in the week of 11-16" for a finished one), since `stride summary`'s ramp counts a rolling seven days instead.
 
