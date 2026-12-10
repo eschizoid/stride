@@ -291,6 +291,10 @@ two things it leaves to the frame, a painted picture laid into a box and a
 street tile's lines, go through `Marks.picture!` and `Marks.street!`, with
 the street map's colours stated as Theme tokens of their own.
 
+Sport colours live in `Theme`'s `sport_palette` (its rows are `sport_hues`); a
+new sport takes a row there, and the distance expects under it decide whether
+its colour is allowed.
+
 The window is steered and observed through bus tables in the same database —
 `viz_directives` (write), `viz_focus` (read) — and it self-publishes its
 capabilities at every launch; `stride viz --json` serves them and is the
