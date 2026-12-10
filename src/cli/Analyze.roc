@@ -819,7 +819,9 @@ Analyze :: [].{
 				Streams.dist_time(streams.time, streams.distance)
 			else
 				graded_triple
-		gas_1s_pairs = Metrics.graded_speed_1s_within(pace_triple.time, pace_triple.dist, pace_triple.alt, Metrics.pace_fill_gap(row.sport))
+		# Metrics.pace_speed_1s: a GPS stream's repeated distances are bridged as
+		# motion, so a window's mean speed is the distance it covered over its seconds
+		gas_1s_pairs = Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, row.sport)
 		# aerobic decoupling — computed HERE, below the graded-speed
 		# derivation, so the pace variant reuses it instead of duplicating it. Power
 		# wins when real watts exist; pace-routed sports (runs/swims) fall to graded
@@ -1405,5 +1407,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 44
+	metrics_rev = 45
 }
