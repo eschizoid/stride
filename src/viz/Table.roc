@@ -239,6 +239,12 @@ Table :: [].{
 	head_texts : List(Str)
 	head_texts = ["day", "fitness", "fatigue", "form", "load", "session"]
 
+	# a row's cells under the headers before the session: the day, its
+	# fitness, fatigue and form, and its load, which reads unscored rather
+	# than rest on a day whose notes hold a session (Db.load_text)
+	row_cells : List({ day : Str, note : Str }), Str, Db.Point -> List(Str)
+	row_cells = |notes, day, r| [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss, Db.held(notes, day))]
+
 	# The day-detail panel: it opens over the right half when a row is
 	# clicked, and the same row again closes it. Its left edge comes from
 	# the SAME edge the table clamps to, px = edge + 24 by construction, so
@@ -329,7 +335,7 @@ Table :: [].{
 				|row| {
 					day = (List.get(model.days, row.i)) ?? ""
 					r = (List.get(model.data, row.i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
-					cells = [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss)]
+					cells = row_cells(model.day_notes, day, r)
 					List.concat(
 						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), (col_anchor(e.j)).x, row.top, (col_anchor(e.j)).align, panel)) else Err(Hidden)),
 						# the session column: the day's names, wrapped through the
@@ -556,3 +562,14 @@ expect {
 # shorter one after it does not jump the gap; the first block always draws
 expect Table.blocks_fit([92.0, 92.0, 92.0, 108.0, 92.0], 382.0) == 3
 expect Table.blocks_fit([500.0], 382.0) == 1
+
+# a day with a session its metrics could not score reads unscored in the
+# load column, never rest; a day with no session still reads rest, and a
+# scored day its whole load
+expect {
+	notes = [{ day: "2026-11-28", note: "Run session 1" }, { day: "2026-12-03", note: "Ride session 2" }]
+	zero = Db.point_of(0.0, 0.0, 0.0, 0.0)
+	Table.row_cells(notes, "2026-11-28", zero) == ["2026-11-28", "0.0", "0.0", "0.0", "unscored"]
+		and Table.row_cells(notes, "2026-11-29", zero) == ["2026-11-29", "0.0", "0.0", "0.0", "rest"]
+		and Table.row_cells(notes, "2026-12-03", Db.point_of(1.3, 7.3, -6.0, 55.0)) == ["2026-12-03", "1.3", "7.3", "-6.0", "55"]
+}

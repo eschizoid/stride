@@ -2362,6 +2362,21 @@ expect {
 		and List.contains(texts, "'Planned load'")
 }
 
+# a measured day's card reads a zero load as unscored when the day held a
+# session, and as rest when it held none
+expect {
+	a = Gate.first_athlete
+	m = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 2)
+	g = Board.geom(m)
+	day = (List.get(g.days, 5)) ?? ""
+	hp = { ctl: 1.3, atl: 7.3, tsb: -6.0, tss: 0.0 }
+	texts_of = |notes| List.map(Scene.owned(Labels.place((Board.tip_card({ ..m, day_notes: notes }, g, 5, hp, Gate.measure)).lines, { boxes: [], segs: [] })), |o| o.key)
+	held = texts_of([{ day, note: "Run session 1" }])
+	rested = texts_of([])
+	day != "" and List.contains(held, "'unscored'") and !(List.contains(held, "'rest'"))
+		and List.contains(rested, "'rest'") and !(List.contains(rested, "'unscored'"))
+}
+
 # the arrow cursor walks on past the latest measured day into each
 # projected day the board draws, and past the last of them turns off; a
 # directive's day finds a measured day by days back and a projected one by

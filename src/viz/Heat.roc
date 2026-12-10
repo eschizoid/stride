@@ -241,13 +241,14 @@ Heat :: [].{
 	}
 
 	# a day told on one line: its date, its load, and its session note when
-	# it has one. The day's load blends TSS with session-RPE load, so it is
-	# named load; a day with none reads rest, as the engine's load table
-	# says it.
-	tip_text : Db.HeatDay, Str -> Str
-	tip_text = |h, note| {
-		head = "${h.day}   ${if (h.tss == 0) Load.day_load_text(0.0) else Db.num_unit(h.tss, "load")}"
-		if (note == "rest day") head else "${head}   ${note}"
+	# it held a session. The day's load blends TSS with session-RPE load, so
+	# it is named load; a day with none reads as the engine's load table
+	# says it, rest with no session and unscored with one.
+	tip_text : Db.HeatDay, List({ day : Str, note : Str }) -> Str
+	tip_text = |h, notes| {
+		held = Db.held(notes, h.day)
+		head = "${h.day}   ${if (h.tss == 0) Load.day_load_text(0.0, held) else Db.num_unit(h.tss, "load")}"
+		if (held) "${head}   ${Db.note_for(notes, h.day)}" else head
 	}
 
 	# the hovered cell's day, told on one line in a card under the grid
@@ -257,7 +258,7 @@ Heat :: [].{
 		side = lay.sz.cell
 		match List.find_first(lay.cells, |c| model.mouse_x >= c.x and model.mouse_x < c.x + side and model.mouse_y >= c.y and model.mouse_y < c.y + side) {
 			Ok(c) => {
-				line = tip_text(c.h, Db.note_for(model.day_notes, c.h.day))
+				line = tip_text(c.h, model.day_notes)
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
 				box = { x: grid_x, y: grid_bottom(lay.sz, lay.cells) + 18.0, w: model.win.w - 132.0, h: 26.0 }
 				Ok({ box, lines: [Scene.fixed(measure, Scene.data(short, 12.0, Color.white), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
@@ -386,12 +387,14 @@ expect Heat.day_labels == ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 expect Heat.first_monday("2026-11-02") and Heat.first_monday("2026-09-07") and !(Heat.first_monday("2026-11-09")) and !(Heat.first_monday("2026-10-31"))
 # a hovered day reads its date and its load as load, and its session note
 # only when it has one
-expect Heat.tip_text({ day: "2026-11-10", tss: 74, dow: 2 }, "rest day") == "2026-11-10   74 load"
-expect Heat.tip_text({ day: "2026-11-10", tss: 1250, dow: 2 }, "Morning Ride") == "2026-11-10   1,250 load   Morning Ride"
+expect Heat.tip_text({ day: "2026-11-10", tss: 74, dow: 2 }, []) == "2026-11-10   74 load"
+expect Heat.tip_text({ day: "2026-11-10", tss: 1250, dow: 2 }, [{ day: "2026-11-10", note: "Morning Ride" }]) == "2026-11-10   1,250 load   Morning Ride"
 # a day's load in the heat card is the whole number `stride load` prints
-# for the same stored value, and a day under one point reads rest
-expect Heat.tip_text({ day: "2026-11-24", tss: Load.day_load_whole(209.84), dow: 2 }, "Morning Ride") == "2026-11-24   210 load   Morning Ride"
-	and Heat.tip_text({ day: "2026-11-27", tss: Load.day_load_whole(0.4), dow: 5 }, "rest day") == "2026-11-27   rest"
+# for the same stored value; a day under one point reads rest with no
+# session and unscored with one
+expect Heat.tip_text({ day: "2026-11-24", tss: Load.day_load_whole(209.84), dow: 2 }, [{ day: "2026-11-24", note: "Morning Ride" }]) == "2026-11-24   210 load   Morning Ride"
+	and Heat.tip_text({ day: "2026-11-27", tss: Load.day_load_whole(0.4), dow: 5 }, [{ day: "2026-11-24", note: "Morning Ride" }]) == "2026-11-27   rest"
+	and Heat.tip_text({ day: "2026-11-28", tss: Load.day_load_whole(0.0), dow: 6 }, [{ day: "2026-11-28", note: "Run session 1" }]) == "2026-11-28   unscored   Run session 1"
 
 # a month tick names its month in words, with the year on a January and on
 # the grid's first tick

@@ -225,20 +225,28 @@ Load :: [].{
 	expect form_band(-4.96) == FatigueBuilding and form_band(-4.94) == Balanced and form_band(4.96) == Fresh and form_band(-14.96) == HighFatigue
 
 	# ── a day's load as a person reads it ───────────────────────────────
-	# A day's load is a whole number, rounded; a day under one point of
-	# load reads as rest, the line the plan's rest days are judged by (a
-	# rest day stays rested below 1.0). The engine reads the stored value
-	# and the window the same value it loads, so both print one number.
+	# A day's load is a whole number, rounded. A day under one point of
+	# load has no number to print, and what it reads as turns on whether it
+	# held a session. With none it reads rest, the line the plan's rest
+	# days are judged by (a rest day stays rested below 1.0). With one it
+	# reads unscored: its sessions added no whole point of load, most often
+	# because nothing could score them (no heart rate, no power or pace
+	# threshold, no rating), and a day with a session is never a rest day,
+	# so the zero is discriminated rather than read as rest (ADR 0009). The
+	# engine reads the stored value and the window the same value it loads,
+	# so both print one number.
 	day_load_whole : F64 -> I64
 	day_load_whole = |tss| if (tss < 1.0) 0 else tss.round_to_i64_try().ok_or(0)
 
-	day_load_text : F64 -> Str
-	day_load_text = |tss| {
+	day_load_text : F64, Bool -> Str
+	day_load_text = |tss, held| {
 		w = day_load_whole(tss)
-		if (w == 0) "rest" else w.to_str()
+		if (w > 0) w.to_str() else if (held) "unscored" else "rest"
 	}
 
-	expect day_load_text(48.2287) == "48" and day_load_text(209.84) == "210" and day_load_text(0.0) == "rest" and day_load_text(0.99) == "rest" and day_load_text(1.0) == "1"
+	expect day_load_text(48.2287, Bool.False) == "48" and day_load_text(209.84, Bool.True) == "210" and day_load_text(0.0, Bool.False) == "rest" and day_load_text(0.99, Bool.False) == "rest" and day_load_text(1.0, Bool.False) == "1"
+	# a day that held a session reads unscored below a whole point, never rest
+	expect day_load_text(0.0, Bool.True) == "unscored" and day_load_text(0.99, Bool.True) == "unscored" and day_load_text(1.0, Bool.True) == "1"
 	expect day_load_whole(48.5) == 49 and day_load_whole(48.49) == 48 and day_load_whole(0.6) == 0
 
 	# the band said in words: one set, read by the CLI's verdict line and
