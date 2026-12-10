@@ -23,7 +23,8 @@ Ramp :: [].{
 	# bar's end and reads the change in the ink; the week's load sits under
 	# its date. The running week is faded, still filling in, with "so far"
 	# over it. A week before the athlete's history, with no load and no CTL
-	# yet, draws nothing. The chart draws through the chart module.
+	# yet, draws no bar, no chip and no load under its date, since nothing
+	# about it was measured. The chart draws through the chart module.
 
 	pad : F32
 	pad = 36.0
@@ -61,7 +62,7 @@ Ramp :: [].{
 
 	# a week before the athlete's history: no load and no CTL yet
 	before_history : Db.RampWeek -> Bool
-	before_history = |w| w.tss == 0 and w.ctl10 == 0 and w.ctl_start <= 0.0
+	before_history = Weeks.before_history
 
 	# the narrowest the scale may span, in CTL points, so a flat history
 	# does not stretch a tenth of a point across the plot
@@ -243,8 +244,9 @@ Ramp :: [].{
 				s = scale_of(model.ramp_weeks)
 				ly = line_y(win_h, s)
 				axis = Weeks.plot_left - Theme.tick_gap
-				# under every week its date and load; on each drawn bar its
-				# chip, and "so far" over the running week
+				# under every week its date, and under each drawn week its
+				# load; on each drawn bar its chip, and "so far" over the
+				# running week
 				per_bar = List.join(
 					List.map(
 						bars(model),
@@ -252,10 +254,8 @@ Ramp :: [].{
 							cb = chip_box(b, measure)
 							l = look(b)
 							List.join([
-								[
-									fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel),
-									fix(Scene.data(Db.grouped(b.w.tss), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel),
-								],
+								[fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel)],
+								if (b.drawn) [fix(Scene.data(Db.grouped(b.w.tss), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel)] else [],
 								if (b.drawn) [Chart.chip_text(measure, l.text, cb)] else [],
 								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, panel)] else [],
 							])

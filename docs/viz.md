@@ -224,15 +224,17 @@ brightest. A code outside the table draws no icon; its numbers still show.
 The year mode is a year of training at a glance: a contributions-style
 calendar, one cell per day, Monday-started weeks as columns, cell intensity
 scaled to the biggest load day in the shown window. It shows the whole
-period, up to a year, in two stacked bands: the first half of the weeks
-on top, the rest under them, newest at the lower band's right end, each
+period, up to a year, its first week drawn from its first day even when
+that falls mid-week, in two stacked bands: the first half of the weeks on
+top, the rest under them, newest at the lower band's right end, each
 band with its own weekday names and month ticks, the block centred in the
 panel's content width. The square cells are as
 large as both the width leaves for a band's columns inside the panel's
 right margin and the height leaves for both bands, the gap between them,
 the hover card and the key, up to a cap. Month ticks name the month in
-words (Jan, Feb, ...), each band's first visible month too when its name
-fits, with the year on a January and on the upper band's first tick.
+words (Jan, Feb, ...) once each, over the month's first Monday, and the
+grid's first column too when it starts a month earlier and its name fits,
+with the year on a January and on the upper band's first tick.
 The hint row carries a load key, from "less" (a rest day's socket) through
 each intensity the grid draws to "more", beside the gold ring's "event
 day". Event days already ridden wear a gold ring (the grid is history; the
@@ -286,8 +288,9 @@ muted tick at each side of every bar, meeting its edge, and a
 faint dashed line in the gaps between bars, never across a bar's body. The
 picture gives the verdict: an easy segment that reaches the line holds
 80/20, one that falls short breaks it. Under each bar, its date, the week's
-hours of polarized time, and for a finished week how many of its sessions
-were easy, `4/6 easy`: a session is easy with under five hard minutes, the
+hours of polarized time, and how many of its sessions were easy, `4/6 easy`,
+the running week's count too, read under the "so far" over its bar: a
+session is easy with under five hard minutes, the
 rule `stride summary`'s hard days use; the count holds only sessions the
 view split, so one it could not split is in neither number. A week with no
 polarized time keeps an empty stub and reads 0.0 h. When no week holds any,
@@ -331,7 +334,8 @@ coral for one that gained more than 6 CTL in the week (`Ramp.ramp_limit`,
 the one constant the colours and the key read), every bar on the bar
 gradient. The chip sits at the bar's end, over a gain and under a loss,
 tinted in that colour, and reads the change in the ink at the value size.
-The figure under each bar is the week's load. The card carries where
+The figure under each bar is the week's load; a week before the athlete's
+history has its date alone, since none was measured. The card carries where
 fitness stands and how fast it is moving, captioned with the span the change
 covers ("ctl since Monday 11-23" for the running week, "ctl in the week of 11-16" for a finished one), since `stride summary`'s ramp counts a rolling seven days instead.
 

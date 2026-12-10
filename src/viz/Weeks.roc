@@ -145,13 +145,19 @@ Weeks :: [].{
 	pick : Str, Str -> Str
 	pick = |current, clicked| if (clicked == "" or clicked == current) "" else clicked
 
+	# a week before the athlete's history: no load and no CTL yet, so
+	# nothing about it was measured
+	before_history : Db.RampWeek -> Bool
+	before_history = |w| w.tss == 0 and w.ctl10 == 0 and w.ctl_start <= 0.0
+
 	# the shared header line for a week: the hours of its polarized split and
 	# their easy share, its load beside the load that would have held CTL,
 	# and the fitness it gained, each part only when its mode has the week
+	# and the load part only for a week inside the athlete's history
 	week_line : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> Str
 	week_line = |wk, zws, rws| {
 		z = List.first(List.keep_if(zws, |w| w.wk == wk))
-		r = List.first(List.keep_if(rws, |w| w.wk == wk))
+		r = List.first(List.keep_if(rws, |w| w.wk == wk and !(before_history(w))))
 		parts = List.join([
 			match z {
 				Ok(zw) => {
@@ -167,7 +173,7 @@ Weeks :: [].{
 				Err(_) => []
 			},
 		])
-		"wk of ${wk}   ${Str.join_with(parts, "   ")}"
+		Str.join_with(List.prepend(parts, "wk of ${wk}"), "   ")
 	}
 
 	hours : I64 -> Str
@@ -255,6 +261,12 @@ expect {
 	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
 	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0 }]
 	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
+}
+# a week before the athlete's history reads no load, no holding load and no
+# fitness change, none of which was measured
+expect {
+	pre = { wk: "2026-11-02", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0 }
+	Weeks.week_line("2026-11-02", [], [pre]) == "wk of 2026-11-02" and Weeks.before_history(pre) and !(Weeks.before_history({ ..pre, ctl10: 1 }))
 }
 # a week of lifting alone has no polarized time to share
 expect {

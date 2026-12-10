@@ -1371,6 +1371,23 @@ Gate :: [].{
 		List.map_with_index(days, |day, i| { day, tss: if (i % 7 == 4) 0 else 30 + U64.to_i64_wrap(i % 9) * 15, dow: U64.to_i64_wrap((i + 3) % 7) })
 	}
 
+	# a history that begins on a Thursday, its first session that day and
+	# none after it, two weeks before the as-of day
+	fresh_days : List(Db.HeatDay)
+	fresh_days = {
+		days = List.concat(List.map([26, 27, 28, 29, 30], |d| "2026-11-${two(d)}"), List.map(seq(9), |d| "2026-12-${two(d)}"))
+		List.map_with_index(days, |day, i| { day, tss: if (i == 0) 55 else 0, dow: U64.to_i64_wrap((i + 4) % 7) })
+	}
+
+	# a year of Monday weeks from 2025-12-01, whose lower band opens on the
+	# second Monday of June, June's first Monday closing the upper band
+	split_june_days : List(Db.HeatDay)
+	split_june_days = {
+		spans = [{ y: 2025, m: 12, n: 31 }, { y: 2026, m: 1, n: 31 }, { y: 2026, m: 2, n: 28 }, { y: 2026, m: 3, n: 31 }, { y: 2026, m: 4, n: 30 }, { y: 2026, m: 5, n: 31 }, { y: 2026, m: 6, n: 30 }, { y: 2026, m: 7, n: 31 }, { y: 2026, m: 8, n: 31 }, { y: 2026, m: 9, n: 30 }, { y: 2026, m: 10, n: 31 }, { y: 2026, m: 11, n: 30 }, { y: 2026, m: 12, n: 6 }]
+		days = List.join(List.map(spans, |mo| List.map(seq(mo.n), |d| "${I64.to_str(mo.y)}-${two(mo.m)}-${two(d)}")))
+		List.map_with_index(days, |day, i| { day, tss: if (i % 3 == 0) 40 + U64.to_i64_wrap(i % 5) * 10 else 0, dow: U64.to_i64_wrap((i + 1) % 7) })
+	}
+
 	# ── the map view's fixtures ────────────────────────────────────────────
 	# the session the fixture routes belong to: a ride its meter measured,
 	# named as long as the trace picker's cap lets a name be
@@ -1604,7 +1621,17 @@ Gate :: [].{
 			),
 		)
 		empty = List.map(sizes, |sz| { name: "year with no history at ${size_name(sz)}", model: { ..empty_model(sz), view: 5 } })
-		List.concat(per_athlete, empty)
+		# a history begun mid-week, and a year whose bands split a month
+		shapes = List.join(
+			List.map(
+				sizes,
+				|sz| [
+					{ name: "history begun on a Thursday at ${size_name(sz)}", model: { ..empty_model(sz), view: 5, heat: fresh_days } },
+					{ name: "year split in June at ${size_name(sz)}", model: { ..empty_model(sz), view: 5, heat: split_june_days } },
+				],
+			),
+		)
+		List.join([per_athlete, empty, shapes])
 	}
 
 	# ── the weeks tab's fixtures ────────────────────────────────────────────
@@ -1700,11 +1727,12 @@ Gate :: [].{
 	edge_zones = |weeks| List.map_with_index(weeks, |w, i| if (i == 11) { ..w, days: 2 } else w)
 
 	# Whether a weeks scene reads every week the same way under its bar:
-	# one date and one figure centred on each column, on the date and the
-	# figure rows, nothing else on the figure row, and "so far" over each
+	# one date centred on each column on the date row, one figure centred on
+	# each column with a `figure` on the figure row and none on a column
+	# without, nothing else on the figure row, and "so far" over each
 	# running week's column alone, its foot within 8 px over `under`, the
 	# top of what the column draws highest.
-	week_rows : List(Labels.Placed(Scene.Item)), List({ cx : F32, date : Str, under : F32, running : Bool }), F32 -> Bool
+	week_rows : List(Labels.Placed(Scene.Item)), List({ cx : F32, date : Str, under : F32, running : Bool, figure : Bool }), F32 -> Bool
 	week_rows = |placed, cols, win_h| {
 		centred = |p, cx| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5
 		on_row = |p, y| (p.box.y - y).abs() < 0.01
@@ -1712,8 +1740,8 @@ Gate :: [].{
 		figures = List.keep_if(placed, |p| on_row(p, Weeks.figure_row(win_h)))
 		!(List.is_empty(cols))
 			and List.all(cols, |c| List.count_if(placed, |p| p.item.text == c.date and centred(p, c.cx) and on_row(p, Weeks.date_row(win_h))) == 1)
-			and List.len(figures) == List.len(cols)
-			and List.all(cols, |c| List.count_if(figures, |p| centred(p, c.cx)) == 1)
+			and List.len(figures) == List.count_if(cols, |c| c.figure)
+			and List.all(cols, |c| List.count_if(figures, |p| centred(p, c.cx)) == (if (c.figure) 1 else 0))
 			and List.len(so_far) == List.count_if(cols, |c| c.running)
 			and List.all(so_far, |p| List.any(cols, |c| c.running and centred(p, c.cx) and p.box.y + p.box.h <= c.under and p.box.y + p.box.h >= c.under - 8.0))
 	}
@@ -2712,20 +2740,23 @@ expect {
 }
 
 # The heat grid shows the whole period and uses the view: at every size it
-# draws a column for every week of the period, up to a year, in two
-# stacked bands inside the panel's right margin, its square cells as large
-# as the tighter of the width and the height allows, up to their cap; each
-# band's month ticks name months in words, the upper band's first with its
-# year; and with any day on record the hint row carries the load key,
-# "less" to "more", whose swatches no text covers.
+# draws a column for every week the period touches, up to a year, the
+# period's first day among its cells unless a year's columns shed it, in
+# two stacked bands inside the panel's right margin, its square cells as
+# large as the tighter of the width and the height allows, up to their
+# cap; each band's month ticks name months in words, the upper band's
+# first with its year; and with any day on record the hint row carries
+# the load key, "less" to "more", whose swatches no text covers.
 expect List.all(
 	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
 		lay = Heat.layout(e.model)
 		bottom = Heat.grid_bottom(lay.sz, lay.cells)
 		right = List.fold(lay.cells, 0.0, |a, c| a.max(c.x + lay.sz.cell))
-		mondays = List.count_if(List.take_last(e.model.heat, Heat.max_weeks * 7), |h| h.dow == 1)
-		all_weeks = lay.cols == mondays and right <= e.model.win.w - Heat.right_margin + 0.01
+		begun_mid_week = List.any(List.take_first(e.model.heat, 1), |h| h.dow != 1)
+		touched = List.count_if(e.model.heat, |h| h.dow == 1) + (if (begun_mid_week) 1 else 0)
+		first_drawn = touched > Heat.max_weeks or List.map(List.take_first(lay.cells, 1), |c| c.h.day) == List.map(List.take_first(e.model.heat, 1), |h| h.day)
+		all_weeks = lay.cols == U64.min(touched, Heat.max_weeks) and first_drawn and right <= e.model.win.w - Heat.right_margin + 0.01
 		fills = all_weeks and (lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step or right >= e.model.win.w - Heat.right_margin - lay.sz.step)
 		owned = Heat.owned(e.model, Gate.measure)
 		keys = List.map(owned, |o| o.key)
@@ -2738,6 +2769,24 @@ expect List.all(
 			Err(_) => Bool.True
 		}
 		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model), |m| m.key == "the load key")
+	},
+)
+
+# The heat grid names each month once, in both faces at every size: no two
+# ticks in a row, across both bands, name the same month, so a month the
+# bands split is named over its first Monday alone, and a history begun in
+# the days before a month's first Monday names that month there and not
+# over its first column too.
+expect List.all(
+	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
+	|e| {
+		lay = Heat.layout(e.model)
+		once = |measure| {
+			ticks = List.join(List.map(Heat.bands_of(lay.cells), |b| Heat.month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0)))
+			names = List.map(ticks, |t| Str.from_utf8_lossy(List.take_first(Str.to_utf8(t.label), 3)))
+			!(List.is_empty(names)) and List.all(List.map2(List.drop_last(names, 1), List.drop_first(names, 1), |a, b| a != b), |d| d)
+		}
+		once(Gate.measure) and once(Gate.builtin_measure)
 	},
 )
 
@@ -3158,16 +3207,17 @@ expect List.any(
 )
 
 # both modes read every week the same way under its bar, its date and
-# then its figure, and put "so far" over the running week alone: over its
-# bar in zones; in load over its chip on a gain, and over the bar's top at
-# the line on a loss
+# then its figure, except that in load a week before the athlete's history
+# has its date alone, no load having been measured; and both put "so far"
+# over the running week alone: over its bar in zones; in load over its
+# chip on a gain, and over the bar's top at the line on a loss
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
-	|e| Gate.week_rows(Zones.scene(e.model, Gate.measure), List.map(Zones.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: b.box.y, running: Weeks.partial(b.w.days) }), e.model.win.h),
+	|e| Gate.week_rows(Zones.scene(e.model, Gate.measure), List.map(Zones.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: b.box.y, running: Weeks.partial(b.w.days), figure: Bool.True }), e.model.win.h),
 )
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
-	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running }), e.model.win.h),
+	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running, figure: b.drawn }), e.model.win.h),
 )
 
 # wherever the load chart draws, one zero line crosses it and no chip
@@ -3224,11 +3274,12 @@ expect List.all(
 	},
 )
 
-# at the edges the weeks before history draw no bar and no chip, the first
-# week of history stands as its whole CTL, and the running week, down so
-# far, is an outline under the line; with gains alone the line sits at the
-# plot's foot and with losses alone at its head, the scale's far end
-# labelled in the gutter and its near end not
+# at the edges the weeks before history draw no bar, no chip and no load,
+# their dates alone under their slots, the first week of history stands as
+# its whole CTL, and the running week, down so far, is an outline under
+# the line; with gains alone the line sits at the plot's foot and with
+# losses alone at its head, the scale's far end labelled in the gutter
+# and its near end not
 expect {
 	pick = |tag| List.keep_if(Gate.weeks_models(7), |e| Str.contains(e.name, tag))
 	# the plot's gutter reads the line's name, its 0 and the scale's far end alone
@@ -3246,7 +3297,7 @@ expect {
 				ly = Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks))
 				pre = List.take_first(bs, 2)
 				List.all(pre, |b| !(b.drawn) and !(List.contains(ks, "the ${b.w.wk} bar")) and !(List.contains(ks, "the ${b.w.wk} chip")))
-					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == 2)
+					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == 1)
 					and List.any(bs, |b| b.w.wk == "2026-09-07" and b.drawn and (ly - b.box.y - Ramp.unit(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) * 11.3).abs() < 0.01)
 					and List.all(List.take_last(bs, 1), |b| b.drawn and b.running and Ramp.down(b) and ((b.box.y - ly).abs() < 0.01 or (b.box.y + 1.5 - ly).abs() < 0.01))
 			},
