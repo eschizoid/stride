@@ -3100,15 +3100,28 @@ expect List.all(
 )
 
 # wherever the load chart draws, the card's change and the newest week's
-# chip read one number, in one color
+# chip read one number: the chip's text in the ink at the value size, and
+# the chip under it tinted in the colour the card writes the change in
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks)) and Ramp.charted(e.model)),
 	|e| {
 		placed = Ramp.scene(e.model, Gate.measure)
 		last = Ramp.newest(e.model)
 		card = List.keep_if(placed, |p| p.item.size == 28.0 and p.box.x > (Weeks.card_box(e.model.win.w)).x + 100.0)
-		chips = List.keep_if(placed, |p| p.item.size == 11.0 and List.any(List.take_last(Ramp.drawn_bars(e.model), 1), |b| b.w.wk == last.wk and (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
-		List.len(card) == 1 and List.all(card, |c| List.all(chips, |k| k.item.text == c.item.text and k.item.color == c.item.color) and c.item.text == Ramp.change_text(last))
+		newest_bar = List.keep_if(List.take_last(Ramp.drawn_bars(e.model), 1), |b| b.w.wk == last.wk)
+		chips = List.keep_if(placed, |p| p.item.size == Theme.value_size and List.any(newest_bar, |b| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
+		tints = List.join(
+			List.map(
+				Ramp.series(e.model.ramp_weeks, e.model.win, Weeks.focus_week(e.model), Gate.measure),
+				|s| match s {
+					Chips(k) => List.map(List.take_last(k.chips, 1), |c| Chart.color(c.role))
+					_ => []
+				},
+			),
+		)
+		List.len(card) == 1
+			and List.len(chips) == List.len(newest_bar)
+			and List.all(card, |c| List.all(chips, |k| k.item.text == c.item.text and k.item.color == Theme.ink) and c.item.text == Ramp.change_text(last) and (List.is_empty(newest_bar) or tints == [c.item.color]))
 	},
 )
 
@@ -3140,9 +3153,9 @@ expect {
 			},
 		)
 		and List.len(pick("gains alone")) > 0
-		and List.all(pick("gains alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)}"))
+		and List.all(pick("gains alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)} fitness"))
 		and List.len(pick("losses alone")) > 0
-		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| I64.to_str(s.lo)))
+		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "${I64.to_str(s.lo)} fitness"))
 }
 
 # the lifts tab's gate: every athlete who lifts, in kilograms, and in pounds
@@ -3777,6 +3790,16 @@ expect {
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
 		and Chart.findings("V", "# Marks.area( in a comment\nx = Marks.card(b)") == []
+}
+
+# The weeks and lifts views draw through Chart too: zones' stacks and
+# 80/20 line, load's bars, chips and zero line, and the lifts' sparklines,
+# session stacks and tonnage, so none of them sets its own texture.
+expect {
+	charted = List.map(List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
+	List.all(["Zones", "Ramp", "Strength"], |n| List.contains(charted, n))
+		and Chart.findings("V", "s = Marks.chip(b, c, Bool.False)\nt = Marks.baseline(0.0, 1.0, 2.0)") == ["V draws a chart outside Chart: Marks.baseline(", "V draws a chart outside Chart: Marks.chip("]
+		and Chart.findings("V", "s = Marks.stub(b)\nt = Marks.trend(0.0, 1.0, Up, c)") == ["V draws a chart outside Chart: Marks.stub(", "V draws a chart outside Chart: Marks.trend("]
 }
 
 # On every board that plots, in both faces: the value axis states each

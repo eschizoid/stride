@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import core.Fmt
 import core.Load
+import Chart
 import Chrome
 import Db
 import Labels
@@ -16,12 +17,13 @@ Ramp :: [].{
 	# week gained, its end (now, for the running week) less its start,
 	# drawn from a zero line named "holds fitness": a gain grows up, a loss
 	# grows down, every bar on one scale in CTL points, so equal changes
-	# stand equal. Bar and chip share the verdict's color: muted for a week
-	# that held or lost fitness, blue for one that gained, red for one that
-	# gained more than ramp_limit. The chip sits at the bar's end and reads
-	# the change; the week's load sits under its date. The running week is
-	# faded, still filling in, with "so far" over it. A week before the
-	# athlete's history, with no load and no CTL yet, draws nothing.
+	# stand equal. Bar and chip share the verdict's meaning: no verdict for
+	# a week that held or lost fitness, fitness for one that gained, the
+	# alarm for one that gained more than ramp_limit. The chip sits at the
+	# bar's end and reads the change in the ink; the week's load sits under
+	# its date. The running week is faded, still filling in, with "so far"
+	# over it. A week before the athlete's history, with no load and no CTL
+	# yet, draws nothing. The chart draws through the chart module.
 
 	pad : F32
 	pad = 36.0
@@ -31,11 +33,14 @@ Ramp :: [].{
 	ramp_limit : I64
 	ramp_limit = 6
 
-	# the verdict a week's change earns, in tenths of CTL, as its bar's and
-	# chip's color: a flat week is not a build, so it reads muted with the
-	# weeks that lost fitness
+	# the verdict a week's change earns, in tenths of CTL, as the meaning
+	# its bar and chip wear: a flat week is not a build, so it has no
+	# verdict, like the weeks that lost fitness
+	verdict_role : I64 -> Chart.Role
+	verdict_role = |d10| if (d10 > ramp_limit * 10) Alarm else if (d10 > 0) Fitness else Neutral
+
 	verdict : I64 -> Color.Rgba
-	verdict = |d10| if (d10 > ramp_limit * 10) (Theme.alarm_c) else if (d10 > 0) (Theme.ctl_c) else Theme.ink_muted
+	verdict = |d10| Chart.color(verdict_role(d10))
 
 	# the CTL a week gained, in tenths, rounded once from the unrounded
 	# difference: the view's ramp, the number the card and the CLI print;
@@ -84,12 +89,12 @@ Ramp :: [].{
 	hint_text : Str
 	hint_text = "zones / load modes   hover or click a week   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
-	# the key: the verdict's three colors, each a swatch and its name
-	classes : List({ name : Str, color : Color.Rgba })
+	# the key: the verdict's three meanings, each a swatch and its name
+	classes : List({ name : Str, role : Chart.Role })
 	classes = [
-		{ name: "loses fitness", color: verdict(0) },
-		{ name: "builds fitness", color: verdict(1) },
-		{ name: "past +${I64.to_str(ramp_limit)} fitness a week", color: verdict(ramp_limit * 10 + 1) },
+		{ name: "loses fitness", role: verdict_role(0) },
+		{ name: "builds fitness", role: verdict_role(1) },
+		{ name: "past +${I64.to_str(ramp_limit)} fitness a week", role: verdict_role(ramp_limit * 10 + 1) },
 	]
 
 	key_row : Scene.Measure -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
@@ -99,7 +104,7 @@ Ramp :: [].{
 			{ x: pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: c.color, swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
@@ -144,6 +149,19 @@ Ramp :: [].{
 	line_label : Str
 	line_label = "holds fitness"
 
+	# The box the scale spans, a chip's room inside the plot at either end,
+	# and the scale's ends in CTL points where they differ from zero, as the
+	# axis reads them: the unit once, on the top one, "+4 fitness". The zero
+	# line carries its own 0 and name.
+	value_box : { w : F32, h : F32 } -> Labels.Rect
+	value_box = |win| { x: Weeks.plot_left, y: plot_top + chip_room, w: win.w - pad - Weeks.plot_left, h: plot_h(win.h) - 2.0 * chip_room }
+
+	ticks : { w : F32, h : F32 }, { hi : I64, lo : I64 } -> List(Chart.Tick)
+	ticks = |win, s| {
+		ends = List.concat(if (s.lo < 0) [I64.to_f32(s.lo)] else [], if (s.hi > 0) [I64.to_f32(s.hi)] else [])
+		Chart.ticks_at({ lo: I64.to_f32(s.lo), hi: I64.to_f32(s.hi) }, value_box(win), ends, Change("fitness"))
+	}
+
 	# a week's bar with what it draws: nothing for a week before history,
 	# else its body from the zero line (a 3px stub across it for no change),
 	# drawn faded while the week runs
@@ -177,21 +195,15 @@ Ramp :: [].{
 	down : Bar -> Bool
 	down = |b| delta10(b.w) < 0
 
-	# what a bar and its chip both read: the change, signed, and its color
+	# what a bar and its chip both read: the change, signed, and its
+	# verdict's colour
 	look : Bar -> { text : Str, color : Color.Rgba }
 	look = |b| { text: change_text(b.w), color: verdict(delta10(b.w)) }
-
-	# the size the chip's change is written at
-	chip_size : F32
-	chip_size = 11.0
 
 	# a bar's chip around its change, centred over its slot, 4px past the
 	# bar's end: over a gain or no change, under a loss
 	chip_box : Bar, Scene.Measure -> Labels.Rect
-	chip_box = |b, measure| {
-		tw = measure((look(b)).text, chip_size, Data)
-		if (down(b)) Marks.chip_box(b.cx, tw, chip_size, b.box.y + b.box.h + 4.0, Below) else Marks.chip_box(b.cx, tw, chip_size, b.box.y - 4.0, Above)
-	}
+	chip_box = |b, measure| if (down(b)) Chart.chip_box(measure, (look(b)).text, b.cx, b.box.y + b.box.h + 4.0, Below) else Chart.chip_box(measure, (look(b)).text, b.cx, b.box.y - 4.0, Above)
 
 	# where "so far" sits over the running week: over its chip on a gain,
 	# over the bar's top at the line on a loss
@@ -230,7 +242,7 @@ Ramp :: [].{
 				card = Weeks.card_box(win_w)
 				s = scale_of(model.ramp_weeks)
 				ly = line_y(win_h, s)
-				axis = Weeks.plot_left - 6.0
+				axis = Weeks.plot_left - Theme.tick_gap
 				# under every week its date and load; on each drawn bar its
 				# chip, and "so far" over the running week
 				per_bar = List.join(
@@ -244,29 +256,24 @@ Ramp :: [].{
 									fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel),
 									fix(Scene.data(Db.grouped(b.w.tss), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel),
 								],
-								if (b.drawn) [fix(Scene.data(l.text, chip_size, l.color), b.cx, cb.y + Theme.chip_py, Center, cb)] else [],
+								if (b.drawn) [Chart.chip_text(measure, l.text, cb)] else [],
 								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, panel)] else [],
 							])
 						},
 					),
 				)
-				# the scale, in the gutter, in CTL points: its top and its
-				# bottom where they differ from zero, and the zero line named
-				# over its 0
-				ends = List.join([
-					if (s.hi > 0) [fix(Scene.data("+${I64.to_str(s.hi)}", 10.0, ink_faint), axis, y_at(win_h, s, I64.to_f32(s.hi)) - 5.0, Right, panel)] else [],
-					if (s.lo < 0) [fix(Scene.data(I64.to_str(s.lo), 10.0, ink_faint), axis, y_at(win_h, s, I64.to_f32(s.lo)) - 5.0, Right, panel)] else [],
-				])
+				# the scale, in the gutter, in CTL points: its ends where they
+				# differ from zero (ticks), and the zero line named over its 0
 				List.join([
 					[
 						fix(Scene.data(Fmt.tenths(last.ctl10), 28.0, Theme.ctl_c), card.x + 16.0, 68.0, Left, card),
 						fix(Scene.data("fitness now", 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
 						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), card.x + card.w - 16.0, 68.0, Right, card),
 						fix(Scene.data(card_span(last), 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
-						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 1, panel),
-						fix(Scene.data("0", 10.0, ink_muted), axis, ly - 5.0, Right, panel),
+						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 2, panel),
+						fix(Scene.data("0", Theme.tick_size, ink_muted), axis, ly - Theme.tick_size / 2.0, Right, panel),
 					],
-					ends,
+					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, panel),
 					Weeks.focus_texts(model, measure),
 					List.map(key_row(measure), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
 					per_bar,
@@ -303,38 +310,38 @@ Ramp :: [].{
 		Ok({})
 	}
 
-	# the marks under the text: the card, the key's swatches, each drawn
-	# week's bar (a stub for no change) and its chip, and the zero line the
-	# bars grow from, over them. The week in focus is brightest; the running
-	# week is faded.
+	# the marks under the text: the card and the key's swatches, then the
+	# chart: the grid at the scale's ends, each drawn week's bar (a stub
+	# for no change) and its chip, and the zero line the bars grow from,
+	# over them. The week in focus is brightest; the running week is faded.
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
 		if charted(model) {
-			focus = Weeks.focus_week(model)
-			l = line_box(model.win, scale_of(model.ramp_weeks))
-			List.join([
-				Marks.card(Weeks.card_box(model.win.w)),
-				List.join(List.map(key_row(measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
-				bar_shapes(model.ramp_weeks, model.win, focus),
-				List.join(List.map(drawn_bars(model), |b| Marks.chip(chip_box(b, measure), (look(b)).color, b.w.wk == focus))),
-				Marks.baseline(l.x, l.x + l.w, l.y + (l.h - Theme.hair_w) / 2.0),
-			])
+			List.concat(
+				List.concat(Marks.card(Weeks.card_box(model.win.w)), List.join(List.map(key_row(measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
+				Chart.shapes(series(model.ramp_weeks, model.win, Weeks.focus_week(model), measure)),
+			)
 		} else {
 			[]
 		}
 
-	# Every drawn week's bar (a stub for no change), batched: the bars never
-	# overlap, so each colour draws once for all of them.
-	bar_shapes : List(Db.RampWeek), { w : F32, h : F32 }, Str -> List(Marks.Shape)
-	bar_shapes = |weeks, win, focus|
-		Marks.batched(
-			List.join(
-				List.map(
-					List.keep_if(bars_of(weeks, win), |b| b.drawn),
-					|b| if (b.box.h > 3.0) Marks.bar(b.box, Color.with_alpha((look(b)).color, if (b.w.wk == focus) Theme.a_focus else if (b.running) Theme.a_running else Theme.a_mark), if (down(b)) Down else Up) else Marks.stub(b.box),
-				),
-			),
-		)
+	# The chart as the chart module draws it: every drawn week's bar in its
+	# verdict's meaning, grown up for a gain and down for a loss (a stub for
+	# no change), its chip in the same meaning, the grid at the scale's
+	# ends and the zero line.
+	series : List(Db.RampWeek), { w : F32, h : F32 }, Str, Scene.Measure -> List(Chart.Series)
+	series = |weeks, win, focus, measure| {
+		s = scale_of(weeks)
+		l = line_box(win, s)
+		drawn = List.keep_if(bars_of(weeks, win), |b| b.drawn)
+		[
+			Grid({ ys: List.map(ticks(win, s), |t| t.y), x0: l.x + 2.0, x1: l.x + l.w }),
+			Columns({ cols: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Ok({ box: b.box, role: verdict_role(delta10(b.w)), stress: Weeks.stress(b.w.wk, focus, b.w.days), dir: if (down(b)) Down else Up }) else Err(Flat)) }),
+			Stubs({ boxes: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Err(Grown) else Ok(b.box)) }),
+			Chips({ chips: List.map(drawn, |b| { box: chip_box(b, measure), role: verdict_role(delta10(b.w)), focus: b.w.wk == focus }) }),
+			Baseline({ x0: l.x, x1: l.x + l.w, y: l.y + (l.h - Theme.hair_w) / 2.0 }),
+		]
+	}
 
 	# twelve Monday weeks of a real athlete's weekly_ramp rows, the newest
 	# three days into its week
@@ -361,7 +368,7 @@ Ramp :: [].{
 expect Ramp.ramp_limit == 6
 expect Ramp.verdict(61) == Theme.alarm_c and Ramp.verdict(60) == Theme.ctl_c and Ramp.verdict(1) == Theme.ctl_c
 expect Ramp.verdict(0) == Theme.ink_muted and Ramp.verdict(-19) == Theme.ink_muted
-expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "past +6 fitness a week"] and List.map(Ramp.classes, |c| c.color) == [Theme.ink_muted, Theme.ctl_c, Theme.alarm_c]
+expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "past +6 fitness a week"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.alarm_c]
 
 # a week's change is rounded once, from the unrounded difference: the
 # first real week rose 0.866 from 42.27 to an end stored as 43.1, and its
@@ -469,18 +476,52 @@ expect {
 	Ramp.change_text(running) == "+3.9" and Ramp.card_span(running) == "fitness since Monday 11-23" and Ramp.card_span(done) == "fitness in the week of 11-16"
 }
 
-# Every bar is at most bar_bands bands, and batching draws each colour once,
-# so twelve real weeks draw their bars in at most bar_bands calls per
-# colour they wear, however tall the window; the union of the bars is
-# unchanged by the batching.
+# Every bar is at most bar_bands bands, and the chart module batches a
+# period's bars, drawing each colour once, so twelve real weeks draw their
+# bars in at most bar_bands calls per colour they wear, however tall the
+# window; the union of the bars is the same as drawing each bar alone.
 expect {
 	win = { w: 1707.0, h: 960.0 }
-	plain = List.join(List.map(List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn), |b| if (b.box.h > 3.0) Marks.bar(b.box, Color.with_alpha((Ramp.look(b)).color, Theme.a_mark), if (Ramp.down(b)) Down else Up) else Marks.stub(b.box)))
-	batched = Ramp.bar_shapes(Ramp.real_weeks, win, "")
-	looks = List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn and b.box.h > 3.0)
-	colours = List.len(List.fold(looks, [], |acc, b| if (List.contains(acc, { c: Ramp.verdict(Ramp.delta10(b.w)), r: b.running })) acc else List.append(acc, { c: Ramp.verdict(Ramp.delta10(b.w)), r: b.running })))
+	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
+	cols = List.join(
+		List.map(
+			Ramp.series(Ramp.real_weeks, win, "", m),
+			|s| match s {
+				Columns(c) => c.cols
+				_ => []
+			},
+		),
+	)
+	batched = Chart.shapes([Columns({ cols: cols })])
+	plain = List.join(List.map(cols, |c| Chart.shapes([Columns({ cols: [c] })])))
+	colours = List.len(List.fold(cols, [], |acc, c| if (List.contains(acc, { r: c.role, s: c.stress })) acc else List.append(acc, { r: c.role, s: c.stress })))
 	area = |shapes| List.fold(shapes, 0.0, |a, s| a + Marks.area_of(s))
-	List.len(batched) <= Theme.bar_bands * colours + 1
+	List.len(cols) == List.len(List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn and b.box.h > 3.0))
+		and List.len(batched) <= Theme.bar_bands * colours
 		and (area(batched) - area(plain)).abs() < 0.01 * area(plain)
 		and List.all(Ramp.bars_of(Ramp.real_weeks, win), |b| Marks.band_count(b.box.h) <= Theme.bar_bands)
+}
+
+# The axis names the scale's ends where they differ from zero, at the
+# heights the bars are drawn on, the unit once on the top one; the grid
+# rules stand at those ends; every drawn week's chip wears its bar's
+# meaning and the running week's bar is faded.
+expect {
+	win = { w: 980.0, h: 600.0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0 }
+	labels = |weeks| List.map(Ramp.ticks(win, Ramp.scale_of(weeks)), |t| t.label)
+	s = Ramp.scale_of(Ramp.real_weeks)
+	at_ends = List.all(Ramp.ticks(win, s), |t| (t.y - Ramp.y_at(600.0, s, t.v)).abs() < 0.01)
+	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
+	match Ramp.series(Ramp.real_weeks, win, "", m) {
+		[Grid(g), Columns(c), _, Chips(k), Baseline(_)] =>
+			labels([wk(40), wk(-22)]) == ["-3", "+4 fitness"]
+				and labels([wk(40)]) == ["+4 fitness"]
+				and labels([wk(-40)]) == ["-4 fitness"]
+				and at_ends
+				and g.ys == List.map(Ramp.ticks(win, s), |t| t.y)
+				and List.map(k.chips, |x| x.role) == List.map(List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn), |b| Ramp.verdict_role(Ramp.delta10(b.w)))
+				and List.map(List.take_last(c.cols, 1), |x| x.stress) == [Running]
+		_ => Bool.False
+	}
 }
