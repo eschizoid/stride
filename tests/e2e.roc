@@ -520,7 +520,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1711)?
+	checks_ran_exactly!(1712)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8027,6 +8027,19 @@ b_period_pace! = |ctx| {
 	)?
 	check!("...and its intensity comes from HR, not from hours at its own threshold", Str.trim(sql!(ctx.db, "SELECT COALESCE(hard_s, 0) FROM activity_intensity WHERE activity_id=817;")) == "0")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (817,821); DELETE FROM activity_metrics WHERE activity_id IN (817,821); DELETE FROM streams WHERE activity_id IN (817,821);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+
+	# A ride's speed follows wind, grade, drafting and surface more than effort, so
+	# no cycling type scores on it. Two meterless gravel rides with distance
+	# streams would derive a threshold speed and score each other on pace; they
+	# store no threshold, split nothing by speed, and score their heart rate.
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (825,'Meterless Gravel','GravelRide','2019-06-01T09:00:00Z',2400,16800,140),(826,'Meterless Gravel Again','GravelRide','2019-06-05T09:00:00Z',2400,16800,140);")
+	_ = seed_steady_pace_stream!(ctx.db, 825, 2400, 7, 1)
+	_ = seed_steady_pace_stream!(ctx.db, 826, 2400, 7, 1)
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	gravel = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) || '/' || (COALESCE(pi_easy_s, 0) + COALESCE(pi_moderate_s, 0) + COALESCE(pi_hard_s, 0)), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (825,826) ORDER BY activity_id);"))
+	check!("a meterless ride never scores on speed: no threshold speed, no speed split, its heart rate scores it (${gravel})", gravel == "hr_avg/0/0,hr_avg/0/0")?
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (825,826); DELETE FROM activity_metrics WHERE activity_id IN (825,826); DELETE FROM streams WHERE activity_id IN (825,826);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
 	# The power mirror of the same failure: an FTP anchored by soft-pedalled

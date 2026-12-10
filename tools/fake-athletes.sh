@@ -18,10 +18,11 @@
 #
 # The shapes:
 #   new           two weeks, three sessions: a run, a ride, a logged lift
-#   nopower       outdoor rides with heart rate and no power meter, three
-#                 indoor power rides in one month, two rows on an erg and
-#                 three timed runs in that month too, untimed runs, and
-#                 strength unrated with each lift logged on one day
+#   nopower       outdoor rides with distance and heart-rate streams and
+#                 no power meter, three indoor power rides in one
+#                 month, two rows on an erg and three timed runs in
+#                 that month too, untimed runs, and strength unrated
+#                 with each lift logged on one day
 #   phone-runner  runs paced by the phone's GPS: distance, no heart rate,
 #                 sampled unevenly in coarse steps, with stops, some runs
 #                 holding a threshold block and some five repeats
@@ -64,6 +65,12 @@
 # in a steady run (detect_check), and unless no pace best is faster than
 # the session was run and every derived threshold pace is the one the
 # shape was built with (pace_check).
+#
+# Every shape is held to scoring its rides on power, heart rate, a rating
+# or relative effort and never on speed (ride_check), after `stride
+# analyze` from this build; the nopower shape, analyzed by the older
+# release, is checked on a copy this build rescores, and must hold rides
+# that a speed rung would have scored.
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -358,9 +365,11 @@ shape_new() {
 # so no later session carries its threshold
 nopower_month="date('now', 'start of month', '-10 months')"
 shape_nopower() {
-  # outdoor rides with heart rate, weekly, either side of the quiet spell
-  series 1000 Ride 30 1 7 7.8 1 NULL NULL mixed
-  series 1100 Ride 60 420 7 7.6 1 NULL NULL mixed
+  # outdoor rides recorded with distance and heart rate, weekly, either
+  # side of the quiet spell
+  series 1000 Ride 30 1 7 NULL 1 NULL 7.8 mixed
+  series 1100 Ride 60 420 7 NULL 1 NULL 7.6 mixed
+  streams "id BETWEEN 1000 AND 1199" "hr dist moving grade"
   # three indoor rides on a trainer with power, in the one month: two
   # twenty-minute efforts and an easy spin
   one 1204 VirtualRide "date($nopower_month, '+4 days')" 2700 8.0 1 210 NULL hard 1200
@@ -543,6 +552,25 @@ SELECT 'session ' || f.id || ': no stream stored' FROM streams_fx f WHERE f.id N
 EOF3
 }
 
+# What the engine must store for every ride, as SQL over the athlete's
+# database attached as `h`: no ride scored on pace, none carrying a
+# threshold speed, none without power split by its speed, and every ride
+# without power that has a heart rate scored from it. A ride is any sport
+# type ending in Ride, a velomobile or a handcycle. Prints one line per
+# ride that differs, nothing when all agree.
+ride_check() {
+  cat <<'EOF3'
+WITH r AS (
+  SELECT a.id, a.sport_type AS sport, m.load_model AS model, COALESCE(m.threshold_pace_used, 0) AS thr,
+         COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) AS split,
+         m.load_model IN ('power_stream', 'weighted_watts', 'avg_watts') AS powered, a.avg_hr IS NOT NULL AS has_hr
+  FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id
+  WHERE a.sport_type LIKE '%Ride' OR a.sport_type IN ('Velomobile', 'Handcycle'))
+SELECT 'ride ' || id || ' (' || sport || '): scored ' || model || ', threshold speed ' || printf('%.3f', thr) || ', speed split ' || split || ' s'
+FROM r WHERE model = 'rtss' OR thr <> 0 OR (NOT powered AND split > 0) OR (NOT powered AND has_hr AND model NOT IN ('hr_zones', 'hr_avg'));
+EOF3
+}
+
 # ── build ─────────────────────────────────────────────────────────────────
 work="$(mktemp -d)"
 mpid=""
@@ -623,6 +651,18 @@ $unstored"
     asked_old="$(sqlite3 "$db" "SELECT COUNT(*) FROM streams WHERE instr(CAST(raw_json AS TEXT), '\"moving\"') > 0")"
     [ "$asked_old" = 0 ] || fail "$asked_old streams hold a type the release that synced them never asked for"
   fi
+  scored="$db"
+  if [ "$bin" != "$cli" ]; then
+    sped="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type LIKE '%Ride' AND m.load_model = 'rtss'")"
+    [ "$sped" -gt 0 ] || fail "the older release scored no ride on speed, so its ride check would hold nothing"
+    mkdir -p "$fx/rescore/.stride"
+    sqlite3 "$db" ".backup '$fx/rescore/.stride/db.sqlite'"
+    HOME="$fx/rescore" "$cli" analyze > "$fx/rescore.log" 2>&1 || fail "this build's analyze of the older release's database failed"
+    scored="$fx/rescore/.stride/db.sqlite"
+  fi
+  rides="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(ride_check)")" || fail "the ride check's SQL failed"
+  [ -z "$rides" ] || fail "a ride is scored on speed:
+$rides"
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

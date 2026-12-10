@@ -488,12 +488,13 @@ Analyze :: [].{
 	# whenever it is higher. Power pools by sport family and pace by sport type,
 	# the same populations the derivations use. Used verbatim in the SELECT and the
 	# recompute WHERE, so marking or removing a test rescores exactly the rows it
-	# moves.
+	# moves. A cycling type has no threshold speed (Sports.speed_scores): its rows
+	# store 0, so nothing downstream can read a ride's speed as its threshold.
 	period_ftp_sql : Str
 	period_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family")}, 0), ${derived_ftp_sql})"
 
 	period_threshold_sql : Str
-	period_threshold_sql = "MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql})"
+	period_threshold_sql = "(CASE WHEN ${Sports.cycling_sql("a.sport_type")} THEN 0 ELSE MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql}) END)"
 
 	# the newest test on `signal` in force for the outer `a`, NULL when none is;
 	# `key` is the activities column that names the population
@@ -902,23 +903,16 @@ Analyze :: [].{
 		# power sports use the power split — even mid-derivation, when pi_ftp is still 0 (the split
 		# is then all-zero, and corrects once FTP derives on the next pass). ONLY power-LESS
 		# activities fall to the pace split. Gate on actual power samples, not pi_ftp, so a power
-		# ride on the first analyze pass isn't mislabeled by pace. The pace split is for
-		# endurance-class sports only, the same gate as the pace rung: a strength-like
-		# session's threshold speed derives from its own sessions, so a Workout with the
-		# watch left running would read as hours of hard work.
+		# ride on the first analyze pass isn't mislabeled by pace. The pace split has the
+		# pace rung's gate (Sports.speed_scores): a strength-like session's threshold
+		# speed derives from its own sessions, so a Workout with the watch left running
+		# would read as hours of hard work, and a ride's speed follows the terrain, so a
+		# ride without power has no split here and the view reads its heart rate.
 		pintensity =
 			if (!(List.is_empty(watts_pairs)))
 				Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
 			else
-				Metrics.time_in_pace_intensity(
-					(
-						match Sports.class(row.sport) {
-							Endurance => gas_1s_pairs
-							StrengthLike => []
-						}
-					),
-					threshold_speed,
-				)
+				Metrics.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
 
 		# the fallback chain lives in Metrics.tss_ladder (pure, expect-tested)
 		nn = |x|
@@ -1407,5 +1401,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 45
+	metrics_rev = 46
 }
