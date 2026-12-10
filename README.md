@@ -49,7 +49,7 @@ The app syncs and analyzes by itself when you open it and your data is over an h
   </tr>
   <tr>
     <td><img src="docs/img/power-curve.png" alt="The power view" /></td>
-    <td><img src="docs/img/session-trace.png" alt="The session trace" /></td>
+    <td><img src="docs/img/session-trace.png" alt="The session trace: power with its detected blocks shaded and heart rate on its own axis" /></td>
   </tr>
   <tr>
     <td><img src="docs/img/plan.png" alt="The plan tab: the week and the days ahead, each day with its forecast" /></td>
