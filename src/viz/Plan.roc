@@ -21,11 +21,14 @@ Plan :: [].{
 	# with what happened on each, the week as a row of day pips, the load
 	# strip, and the coach corner - the bus made visible.
 
+	# a session type's colour: the intensity it is ridden at, easy for
+	# endurance, moderate for threshold, hard for vo2, and lifting's own
+	# colour for strength
 	type_color : Str -> Color.Rgba
 	type_color = |typ|
-		if (typ == "threshold") Theme.tsb_c
-		else if (typ == "vo2") Theme.atl_c
-		else if (typ == "endurance") Theme.ctl_c
+		if (typ == "threshold") Theme.moderate_c
+		else if (typ == "vo2") Theme.hard_c
+		else if (typ == "endurance") Theme.easy_c
 		else if (typ == "strength") (Theme.strength_c)
 		else Theme.ink_faint
 
@@ -64,9 +67,9 @@ Plan :: [].{
 	pip_color = |k| match k {
 		Done => Theme.gold_c
 		Substituted => Color.with_alpha(Theme.gold_c, Theme.a_running)
-		Skipped => Color.with_alpha(Theme.atl_c, Theme.a_dim)
+		Skipped => Color.with_alpha(Theme.alarm_c, Theme.a_dim)
 		Rested => Color.with_alpha(Theme.tsb_c, Theme.a_pip)
-		Open => Color.with_alpha(Theme.ctl_c, Theme.a_pip)
+		Open => Color.with_alpha(Theme.ink_muted, Theme.a_pip)
 		Future => Color.with_alpha(Theme.ink_faint, Theme.a_track)
 		NoSession => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
 		Unlinked => Color.with_alpha(Theme.ink_faint, Theme.a_pip_none)
@@ -749,7 +752,7 @@ Plan :: [].{
 					ink = if (r.p.today) Theme.ink else if (r.p.past) ink_faint else Theme.ink_muted
 					k = kind_of(r.p)
 					rcol = if (k == Done) Theme.tsb_c else ink_faint
-					scol = if (k == Done) Theme.tsb_c else if (k == Rested) Theme.tsb_c else if (k == Open and r.p.today) Theme.ctl_c else ink_faint
+					scol = if (k == Done) Theme.tsb_c else if (k == Rested) Theme.tsb_c else if (k == Open and r.p.today) Theme.ink else ink_faint
 					List.join([
 						[
 							fix(Scene.data(r.p.day, 12.0, ink), 44.0, r.top, Left, panel),

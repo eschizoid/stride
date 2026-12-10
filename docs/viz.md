@@ -7,10 +7,14 @@ the SQLite — no export step, no baked data, nothing the CLI has to prepare.
 
 ## What it shows
 
-- **Fitness** (CTL, blue, filled), **fatigue** (ATL, violet), **form** (TSB,
-  teal — the brand accent) over the selected range.
-- Daily load as a rug along the bottom, on its own scale.
-- Y-axis labels, current values at the line ends (each in its line's color, which the legend names), and the next planned event:
+- **Fitness** (CTL, azure, filled), **fatigue** (ATL, violet), **form** (TSB,
+  teal) over the selected range: the logo's three colours, drawn through the
+  chart module (`src/viz/Chart.roc`).
+- Daily load as a rug along the bottom, on its own scale, in the neutral grey.
+- Y-axis ticks (mono, faint, right-aligned just left of the plot, the unit on the top
+  tick only), current values at the line ends (each in the ink, beside a dot
+  in its line's colour, which the legend names; fatigue's violet colours
+  marks only, never text), and the next planned event:
   a dashed in-plot marker when its date is inside the plotted window, or the
   event tile's countdown (in the KPI row) when it is beyond it. A future event
   usually takes the tile form — the series ends on the last analyzed day, so
@@ -571,8 +575,8 @@ own with added colours, each segment adding one to every pixel it covers,
 so a pixel's count is the segments drawn over it: a road ridden out and
 back counts twice, and the overlapping ends of a line's segments add a
 little more. A shader tone-maps the count on a log scale through the
-window's blue, the accent teal and gold to white, a single segment faint and
-the busiest roads white-hot (`Motion.heat_level`, saturating at
+volume ramp, one azure hue rising from dark to light, a single segment faint
+and the busiest roads the lightest (`Motion.heat_level`, saturating at
 `Motion.heat_top`; the shader's ramp, alpha and saturation come from the
 same definitions). The texture is summed again only when the picture is
 repainted, so heat costs nothing while the map sits still. A GPU that
@@ -604,7 +608,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
-| nav pills (top right) | click any view directly; the active one is filled - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) |
+| nav pills (top right) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI): the trace's is a heart outline in the heart-rate red, the map's a map pin |
 | `TAB` | cycle the nav left to right: form board / power view / session trace / the day tab / lifts / the weeks tab / career / map; from any day mode it steps on to lifts, and from either weeks mode to career |
 | `week` / `log` / `year` chips (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` chips (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
@@ -632,7 +636,9 @@ when watts exist; PACE for a run, walk or swim carrying distance and time
 (per-second speed differenced by the same `core.Series` discipline the
 engine scores with — pauses emit nothing — then bucket-meaned to the plot,
 so the line draws the pace held rather than GPS jitter); heart rate
-otherwise. A pace axis labels its gridlines as pace in the athlete's units
+otherwise. Heart rate draws in its own red on every sport, lifting
+included; power and pace draw in the session's sport colour, and the ghost
+in the neutral grey. A pace axis labels its gridlines as pace in the athlete's units
 while the samples stay SI, and faster sits higher — "up is better" holds on
 every channel. The detector's blocks shade behind whichever channel draws,
 and the ghost's same-kind rule compares channels, so a pace session ghosts
@@ -668,7 +674,7 @@ button. Each state is a dot and plain words:
 | state | chip |
 |---|---|
 | fresh (nothing run since opening) | grey `synced 2 h ago` (`just now`, `N min`, `N h`, `N d ago`); `not synced yet` with no sync on record |
-| running | blue `syncing...`, the dot breathing |
+| running | white `syncing...`, the dot breathing |
 | finished with new activities | teal `synced just now`, a drawn middle dot, `2 new`, for a minute; then grey |
 | finished, nothing new | grey `synced just now` |
 | Strava's 15-minute limit (`rate_limited`, `budget_reached`, `list_rate_limited`, or the `rate_limited` error) | coral `Strava limit, try in ~15 min` |
@@ -1383,20 +1389,20 @@ The line wraps inside the card when the window is too narrow for it, and
 the card grows to hold it.
 
 Under the card a legend names the two windows with the marks the rows draw:
-a grey ring for `the 90 days before` and a blue dot for `last 90 days`. A
+a grey ring for `the 90 days before` and a dot in the sport's colour for `last 90 days`. A
 window before with no best at any duration is said once in the legend
 instead, with no mark (`the 90 days before: no rides`, `no runs`, `no
-rowing`), and its rows draw only the blue dot.
+rowing`), and its rows draw only the sport-coloured dot.
 
 Then one row per duration the curve's ladder carries: 5, 10, 20 and 60
 minutes on a power curve, 5, 10 and 20 on a pace curve, whose ladder stops
 at 20 minutes. Each row is its duration, a track, and three columns. The
-track shows the shape alone: this window's best as a blue dot and the window
+track shows the shape alone: this window's best as a dot in the sport's colour and the window
 before's as a grey ring of the same size, on one scale shared by every row,
 joined by a thin grey line, with no text on it. The scale's faint rules run
 unbroken behind every row, and carry round watts (round paces on a pace
 curve) once under the last row. The columns, right-aligned and each naming
-its unit once in its header, print this window's best in blue (`now W`), the
+its unit once in its header, print this window's best in the ink (`now W`), the
 window before's in grey (`before W`) and the change (`change W`): teal with a
 plus for a gain, coral with a minus for a drop, the alarm red for a drop of
 more than 5% of the window before's best, and `level` in the muted ink when

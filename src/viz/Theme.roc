@@ -125,8 +125,12 @@ Theme :: [].{
 	range_at : F32, F32, F32 -> Try(U64, [Miss])
 	range_at = |ww, x, y| range_hit(range_x0(ww), x, y)
 
-	# the stride brand palette: near-black ground, blue fitness, violet fatigue,
-	# teal form (the logo triad's accent)
+	# ── the palette: one colour per meaning (issue #825) ─────────────────
+	# The ground is near-black. The three load lines take the logo's colours:
+	# azure fitness from the S's middle, violet fatigue from the summit
+	# arrow, teal form from the S's foot. Fatigue's violet sits at 3.9:1 on
+	# the panel, so it marks lines and dots and never colours text. Every
+	# colour here clears 3:1 on the panel, the least a 2 px line needs.
 	bg : Color.Rgba
 	bg = Color.from_hex_rgb(0x0b0b0e)
 	panel : Color.Rgba
@@ -138,38 +142,71 @@ Theme :: [].{
 	ink_faint : Color.Rgba
 	ink_faint = Color.from_hex_rgb(0x8998aa)
 	ctl_c : Color.Rgba
-	ctl_c = Color.from_hex_rgb(0x4f8ef7)
+	ctl_c = Color.from_hex_rgb(0x3cb6f5)
 	atl_c : Color.Rgba
-	atl_c = Color.from_hex_rgb(0xa66bfa)
+	atl_c = Color.from_hex_rgb(0x8c47f8)
+	# form, and anything that improved
 	tsb_c : Color.Rgba
-	tsb_c = Color.from_hex_rgb(0x2dd4bf)
-	# the ramp's hot end, reused wherever something broke a rule
+	tsb_c = Color.from_hex_rgb(0x01e2c7)
+	# something that broke a rule or got worse
 	alarm_c : Color.Rgba
 	alarm_c = Color.from_hex_rgb(0xe0645b)
 	# a loss too small to alarm: the soft coral a period comparison writes a
 	# modest drop in, alarm_c kept for a large one
 	loss_c : Color.Rgba
 	loss_c = Color.from_hex_rgb(0xf0957f)
+	# heart rate, wherever it is drawn: a crimson apart from alarm's coral,
+	# so a heart-rate line never reads as "worse". Against coral it differs
+	# mostly in lightness (OKLab distance 12 in normal vision, 10 or more
+	# under protan and deutan simulation), which is what keeps the two apart
+	# for a red-blind reader; 3.4:1 on the panel
+	hr_c : Color.Rgba
+	hr_c = Color.from_hex_rgb(0xd0143f)
 	# the quiet grey of a line that only joins two marks and carries no
 	# meaning of its own
 	link_c : Color.Rgba
 	link_c = Color.from_hex_rgb(0x5a6372)
-	# the reward pair: gold for earned things (levels, records, a finished
-	# week), ember for the streak
+	# the reward pair: gold for earned things (a peak, a best, a record, a
+	# level, a test), ember for the streak
 	gold_c : Color.Rgba
 	gold_c = Color.from_hex_rgb(0xffc857)
 	ember_c : Color.Rgba
 	ember_c = Color.from_hex_rgb(0xff6b35)
-	# the brightest ink: headline text, a lit chip's label, the comet's head
+	# the brightest ink: headline text, a lit chip's label, a value label
 	ink : Color.Rgba
 	ink = Color.from_hex_rgb(0xffffff)
-	# lifting's own colour: the lifts view's sets and tonnage, the plan's
-	# lifting sessions
+	# lifting's one colour, on every view: the lifts, the plan's lifting
+	# sessions and the strength family's sport colour
 	strength_c : Color.Rgba
-	strength_c = Color.from_hex_rgb(0xd8c27a)
+	strength_c = Color.from_hex_rgb(0x857013)
 	# the faint violet the window's backdrop glows with at its top
 	glow_c : Color.Rgba
 	glow_c = Color.from_hex_rgb(0x232332)
+	# a series drawn for comparison (before, without, another session): the
+	# faint ink, never a colour of its own, so it borrows no meaning
+	compare_c : Color.Rgba
+	compare_c = ink_faint
+	# a sport with no colour of its own: the neutral grey
+	other_c : Color.Rgba
+	other_c = ink_faint
+	# a lit control (a nav pill, a toggle): the ink, faded by a_toggle_on, so
+	# chrome wears no data colour
+	on_c : Color.Rgba
+	on_c = ink
+
+	# intensity: easy a deep azure step, moderate the neutral grey, hard the
+	# alarm coral
+	easy_c : Color.Rgba
+	easy_c = Color.from_hex_rgb(0x2b6fa8)
+	moderate_c : Color.Rgba
+	moderate_c = Color.from_hex_rgb(0x8a8f99)
+	hard_c : Color.Rgba
+	hard_c = alarm_c
+
+	# volume, how much was done, as one hue rising in lightness: the heat
+	# calendar and the map's heat
+	volume_ramp : List(Color.Rgba)
+	volume_ramp = [Color.from_hex_rgb(0x2c5a86), Color.from_hex_rgb(0x3384c6), Color.from_hex_rgb(0x3cb6f5), Color.from_hex_rgb(0xa6e2fb)]
 
 	# ── the marks' one style: every chart draws through Marks, and Marks
 	# reads every size and opacity here ─────────────────────────────────
@@ -234,12 +271,12 @@ Theme :: [].{
 	# month's join, a ring around a point with no measured value
 	a_dim : U8
 	a_dim = 150
-	# the board's daily load under its lines, the fitness area under
-	# fitness, and the crosshair on the day in focus
+	# the board's daily load under its lines, the one opacity of every area
+	# under a primary line, and the crosshair on the day in focus
 	a_rug : U8
 	a_rug = 55
 	a_area : U8
-	a_area = 12
+	a_area = 32
 	a_cursor : U8
 	a_cursor = 60
 	# the comparison trace drawn behind the live one
@@ -251,6 +288,21 @@ Theme :: [].{
 	base_mix = 25
 
 	# sizes, in logical pixels
+	# a chart's text: its axis ticks, and the values its labels state
+	# (peak, now, best, a line's end), both in the data face; a tick stands
+	# tick_gap left of the plot it reads
+	tick_size : F32
+	tick_size = 10
+	value_size : F32
+	value_size = 12
+	tick_gap : F32
+	tick_gap = 8
+	# the room between a labelled dot's edge and its label
+	label_gap : F32
+	label_gap = 4
+	# the straight steps a smoothed segment is drawn in
+	smooth_steps : U64
+	smooth_steps = 8
 	bar_r : F32
 	bar_r = 4
 	stack_gap : F32
@@ -340,104 +392,58 @@ Theme :: [].{
 	a_breathe_hi : F32
 	a_breathe_hi = 90
 
-	# the intensity ramp for time-in-zone bars: easy cool to hard hot
+	# the five heart-rate zones, easy to hard: the recovery grey, then the
+	# intensity colours with a step between moderate and hard
 	zone_ramp : List(Color.Rgba)
-	zone_ramp = [Color.from_hex_rgb(0x4d5a68), Color.from_hex_rgb(0x4f8ef7), Color.from_hex_rgb(0x2dd4bf), Color.from_hex_rgb(0xd8c27a), Color.from_hex_rgb(0xe0645b)]
+	zone_ramp = [Color.from_hex_rgb(0x4d5a68), easy_c, moderate_c, Color.from_hex_rgb(0xb57a7a), hard_c]
 
-	# sport IDENTITY colours, deliberately a DIFFERENT hue set from zone_ramp:
-	# the composition bar used to recycle the intensity ramp by position, so a
-	# colour meant "this sport" in one place and "hard effort" in another, and
-	# two sports could share one colour. These are keyed to the sport's FAMILY
-	# (sport_color) so a sport wears the same colour every render and every
-	# view, and the set avoids the ramp's hues so the two scales never read as
-	# one.
-	#
-	# Each hue holds clear of ALL FIVE ramp stops - grey (0x4d5a68), blue
-	# (0x4f8ef7), teal (0x2dd4bf), tan (0xd8c27a) and red (0xe0645b): warm
-	# orange, violet, spring green, magenta-pink, orchid, indigo, sienna,
-	# olive - so no sport reads as a zone. The tan stop is why there is no
-	# gold/amber here: that hue is the ramp's, so a sport must not wear it.
-	sport_palette : List(Color.Rgba)
-	sport_palette = [
-		Color.from_hex_rgb(0xf2994a),
-		Color.from_hex_rgb(0x9b6cff),
-		Color.from_hex_rgb(0x54c98a),
-		Color.from_hex_rgb(0xe86ab0),
-		Color.from_hex_rgb(0xc678dd),
-		Color.from_hex_rgb(0x6a5acd),
-		Color.from_hex_rgb(0xb07d55),
-		Color.from_hex_rgb(0x8a9a3b),
+	# Sport IDENTITY colours, one per family that has one: Ride, Run, Rowing
+	# and Strength, in the order of their rows in the shared sports table.
+	# A sport wears its FAMILY's colour, so every member of a family shares
+	# one and the same sport matches on every view. A family without a row
+	# here (Swim and Walk) and a sport no family holds wear other_c, the
+	# neutral grey, rather than borrow a colour that means something else.
+	sport_hues : List({ sport : Str, color : Color.Rgba })
+	sport_hues = [
+		{ sport: "Ride", color: Color.from_hex_rgb(0xf27b28) },
+		{ sport: "Run", color: Color.from_hex_rgb(0xc25f98) },
+		{ sport: "Rowing", color: Color.from_hex_rgb(0x5cbf7f) },
+		{ sport: "WeightTraining", color: strength_c },
 	]
 
-	# the palette stays LONGER than the families table: its surplus slots are
-	# the only place a sport with no family row can go, and sport_color's
-	# fallback divides by exactly that surplus - an equal-length palette is a
-	# division by zero rather than a near miss, so the margin is asserted here
-	# instead of being left to the prose above
-	expect List.len(sport_palette) > List.len(Sports.families)
+	sport_palette : List(Color.Rgba)
+	sport_palette = List.map(sport_hues, |h| h.color)
 
-	# a stable colour for a sport, taken from its FAMILY's row in the shared
-	# sports table. Independent of what is drawn, so reordering a bar never
-	# re-colours a sport and the same sport matches across views; independent
-	# of the NAME, so every member of a family shares one colour and two
-	# different families can never share one. Every index is in range - the
-	# family's own row, or a surplus slot past the table's end - so the Err arm
-	# is the type-required fallback for List.get, not a reachable branch.
 	sport_color : Str -> Color.Rgba
 	sport_color = |sport| {
-		# the FAMILY'S position in the shared sports table, not a hash of the
-		# name: the table has six rows against eight colours, so every family
-		# the engine knows gets a distinct one. A byte-sum hash does not - it
-		# put Ride and WeightTraining on the same colour, which is the two
-		# sports a mixed athlete trains most. Position here is the table's own
-		# order, fixed in source, so it is stable across renders in a way the
-		# BAR's order (which sorts by volume) is not.
 		canon = Sports.canonical(sport)
-		rows = List.map_with_index(Sports.families, |f, i| { f, i })
-		slot = match List.first(List.keep_if(rows, |x| List.contains(x.f.sports, canon))) {
-			Ok(x) => x.i
-			# a sport with no family row is its own population, and it takes
-			# only the slots BEYOND the families' own: hashing it across the
-			# whole palette would let Yoga or Crossfit wear Ride's colour,
-			# which is the collision this function exists to prevent, moved
-			# rather than removed. Unknowns may still collide with each other.
-			# The spare range is the palette minus the table; keep the palette
-			# longer than `Sports.families` or there is nowhere safe to put them.
-			Err(_) => {
-				h = List.fold(Str.to_utf8(sport), 0, |a, b| a + U8.to_u64(b))
-				nfam = List.len(Sports.families)
-				nfam + (h % (List.len(sport_palette) - nfam))
-			}
-		}
-		match List.get(sport_palette, slot % List.len(sport_palette)) {
-			Ok(c) => c
-			Err(_) => ink_faint
+		match List.first(List.keep_if(Sports.families, |f| List.contains(f.sports, canon))) {
+			Ok(f) =>
+				match List.first(List.keep_if(sport_hues, |h| List.contains(f.sports, h.sport))) {
+					Ok(h) => h.color
+					Err(_) => other_c
+				}
+			Err(_) => other_c
 		}
 	}
 
-	# every sport's colour is a palette member (never the ink_faint fallback,
-	# which no in-range index reaches), and the map is FAMILY-keyed, so it is
-	# stable across calls and across any reordering of what is drawn
-	expect List.contains(sport_palette, sport_color("Ride"))
-	expect List.contains(sport_palette, sport_color("WeightTraining"))
-
-	# an unrecognised sport never wears a known family's colour: it draws from
-	# the slots past the table's end
-	expect sport_color("Yoga") != sport_color("Ride")
-	expect sport_color("Crossfit") != sport_color("WeightTraining")
-	expect List.contains(sport_palette, sport_color("Yoga"))
-
-	# DISTINCT families get distinct colours - the property a byte-sum hash
-	# did not hold, and the pair below is the one it collided on
-	expect sport_color("Ride") != sport_color("WeightTraining")
-	expect sport_color("Rowing") != sport_color("Ride")
-	expect sport_color("Rowing") != sport_color("WeightTraining")
-	expect sport_color("Run") != sport_color("Ride")
+	# every named family's colour is its row's, and the four are distinct
+	expect List.map(["Ride", "Run", "Rowing", "WeightTraining"], sport_color) == sport_palette
+	expect List.len(sport_palette) == 4 and List.all(sport_palette, |a| List.count_if(sport_palette, |b| b == a) == 1)
 
 	# a family's members share its colour, so a Workout and a WeightTraining
 	# session read as the same sport wherever both appear
 	expect sport_color("Workout") == sport_color("WeightTraining")
-	expect sport_color("GravelRide") == sport_color("Ride")
+	expect sport_color("GravelRide") == sport_color("Ride") and sport_color("VirtualRow") == sport_color("Rowing")
+
+	# strength is one colour everywhere: the family's sport colour is the
+	# lifting colour
+	expect sport_color("WeightTraining") == strength_c
+
+	# Swim, Walk and a sport no family holds are the neutral grey, never a
+	# colour another sport or a meaning wears
+	expect List.all(["Swim", "Walk", "Hike", "Yoga", "Crossfit"], |s| sport_color(s) == other_c)
+	expect !(List.contains(sport_palette, other_c))
 }
 
 # the range group ends a group gap short of the status chip, which ends on

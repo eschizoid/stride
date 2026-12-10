@@ -162,10 +162,10 @@ Heat :: [].{
 	swatch = |win_h| { x: 36.0, y: win_h - 27.0, w: 10.0, h: 10.0 }
 
 	# The load key on the hint row, after the event day's legend when there
-	# is one: "less", a swatch for a rest day and one per intensity the grid
-	# draws, then "more".
-	levels : List(U8)
-	levels = [60, 108, 156, 204, 255]
+	# is one: "less", a swatch for a rest day and one per step of the volume
+	# ramp the grid draws in, then "more".
+	levels : List(Color.Rgba)
+	levels = Theme.volume_ramp
 
 	key_x : Ui.Model -> F32
 	key_x = |model| if (List.is_empty(model.heat_events)) 36.0 else 128.0
@@ -175,21 +175,23 @@ Heat :: [].{
 
 	# the key's swatches together, the mark no text may cover
 	key_box : Ui.Model -> Labels.Rect
-	key_box = |model| { x: key_x(model) + 34.0, y: model.win.h - 27.0, w: 6.0 * 13.0 - 3.0, h: 10.0 }
+	key_box = |model| { x: key_x(model) + 34.0, y: model.win.h - 27.0, w: U64.to_f32(List.len(levels) + 1) * 13.0 - 3.0, h: 10.0 }
 
 	# where the hint starts, after the key's "more"
 	hint_x : Ui.Model -> F32
 	hint_x = |model| key_x(model) + 160.0
 
 	# the colour of a day's cell: a socket for a day with no load, else the
-	# brand blue at the intensity its share of the shown window's peak picks
+	# volume ramp's step for its share of the shown window's peak, a quarter
+	# of the peak a step, the peak itself on the last
 	shade : I64, I64 -> Color.Rgba
 	shade = |tss, peak|
 		if tss <= 0 {
 			Theme.card
 		} else {
-			q = (tss * 4 // peak).min(4)
-			Color.with_alpha(Theme.ctl_c, (List.get(levels, I64.to_u64_try(q) ?? 4)) ?? 255)
+			top = List.len(levels) - 1
+			q = I64.to_u64_try((tss * 4 // peak).min(3)) ?? top
+			(List.get(levels, q)) ?? Theme.ctl_c
 		}
 
 	# A month's name as a tick says it: its three letters, with the year
@@ -308,7 +310,7 @@ Heat :: [].{
 			if List.is_empty(model.heat) {
 				[]
 			} else {
-				[fix(Scene.data("less", 11.0, ink_faint), kx, win_h - 28.0, Left), fix(Scene.data("more", 11.0, ink_faint), kx + 115.0, win_h - 28.0, Left)]
+				[fix(Scene.data("less", 11.0, ink_faint), kx, win_h - 28.0, Left), fix(Scene.data("more", 11.0, ink_faint), kx + 37.0 + U64.to_f32(List.len(levels) + 1) * 13.0, win_h - 28.0, Left)]
 			}
 		foot = List.join([
 			if (List.is_empty(model.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), 52.0, win_h - 28.0, Left)],
@@ -340,7 +342,7 @@ Heat :: [].{
 			|c| {
 				h = c.h
 				side = lay.sz.cell
-				# five intensity buckets on the brand blue; zero stays a socket
+				# the volume ramp's steps; zero stays a socket
 				sty = Draw.filled(shade(h.tss, lay.peak))
 				# event days ringed in GOLD, the app's colour for earned/marked
 				# things (levels, records): it reads as "this day is marked",
@@ -353,7 +355,7 @@ Heat :: [].{
 		)
 		if !(List.is_empty(lay.cells)) {
 			List.for_each!(
-				List.map_with_index(List.prepend(List.map(levels, |a| Color.with_alpha(Theme.ctl_c, a)), Theme.card), |c, i| { c, i }),
+				List.map_with_index(List.prepend(levels, Theme.card), |c, i| { c, i }),
 				|k| {
 					b = key_swatch(key_x(model), model.win.h, k.i)
 					frame.rounded_rectangle!({ x: b.x, y: b.y, width: b.w, height: b.h, radius: 3.0, segments: 3, style: Draw.filled(k.c) })
@@ -396,8 +398,8 @@ expect Heat.tip_text({ day: "2026-11-24", tss: Load.day_load_whole(209.84), dow:
 expect Heat.month_tick("2026-01-05", Bool.False) == "Jan 2026" and Heat.month_tick("2026-03-02", Bool.False) == "Mar" and Heat.month_tick("2026-03-02", Bool.True) == "Mar 2026" and Heat.month_tick("2025-12-01", Bool.False) == "Dec"
 
 # a rest day is a socket, and a day's intensity climbs the key's levels to
-# the full blue at the window's peak
-expect Heat.shade(0, 100) == Theme.card and Heat.shade(100, 100) == Color.with_alpha(Theme.ctl_c, 255) and Heat.shade(1, 100) == Color.with_alpha(Theme.ctl_c, 60)
+# the volume ramp's lightest step at the window's peak
+expect Heat.shade(0, 100) == Theme.card and Heat.shade(100, 100) == ((List.last(Theme.volume_ramp)) ?? Theme.ink) and Heat.shade(1, 100) == ((List.first(Theme.volume_ramp)) ?? Theme.ink) and Heat.shade(50, 100) == ((List.get(Theme.volume_ramp, 2)) ?? Theme.ink)
 
 # the cells grow with the window's height, square, up to their cap, and
 # half a year of weeks, a band's, always fits the width inside the right

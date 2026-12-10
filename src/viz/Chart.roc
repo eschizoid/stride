@@ -1,0 +1,597 @@
+import rr.Color
+import Labels
+import Marks
+import Scene
+import Theme
+
+Chart :: [].{
+	# ── the one chart module ─────────────────────────────────────────────
+	# A view describes a chart instead of drawing it: the series it shows,
+	# each by its kind and the meaning its colour carries, and the values
+	# its labels state. Chart owns what every chart shares: the value scale
+	# and its ticks, the date steps, the unit formatter, how each kind of
+	# series draws (stroke, smoothing, fill, dots), where a value label
+	# stands and how labels at one point merge, and what a chart with too
+	# little data says. Every colour is a Role, every size and opacity a
+	# Theme token, and every shape goes through Marks.
+
+	Pt : Marks.Pt
+
+	# ── colour: one per meaning ──────────────────────────────────────────
+	# What a series means, which picks its colour. A comparison (a before,
+	# a without, another session) and the load rug are the neutral ink.
+	Role : [Fitness, Fatigue, Form, Reward, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug]
+
+	color : Role -> Color.Rgba
+	color = |role|
+		match role {
+			Fitness => Theme.ctl_c
+			Fatigue => Theme.atl_c
+			Form => Theme.tsb_c
+			Reward => Theme.gold_c
+			Alarm => Theme.alarm_c
+			HeartRate => Theme.hr_c
+			Sport(s) => Theme.sport_color(s)
+			Strength => Theme.strength_c
+			Easy => Theme.easy_c
+			Moderate => Theme.moderate_c
+			Hard => Theme.hard_c
+			Compare => Theme.compare_c
+			Rug => Theme.ink_faint
+		}
+
+	# ── scales ───────────────────────────────────────────────────────────
+	Scale : { lo : F32, hi : F32 }
+
+	# The range a series is drawn on: the data's own extent when it spans
+	# at least `least`, and otherwise `least` (one unit when `least` is
+	# none) centred on the data. A flat series then sits on the middle of
+	# the plot rather than on its floor, a one-point series has a range at
+	# all, and a nearly flat one is not stretched to the plot's height.
+	padded : F32, F32, F32 -> Scale
+	padded = |lo, hi, least| {
+		d = hi - lo
+		if d > 0.0 and d >= least {
+			{ lo, hi }
+		} else {
+			mid = (lo + hi) / 2.0
+			half = (if (least > 0.0) least else 1.0) / 2.0
+			{ lo: mid - half, hi: mid + half }
+		}
+	}
+
+	# a value's height in a plot box on a scale, the low end at the box's
+	# bottom
+	y_at : Scale, Labels.Rect, F32 -> F32
+	y_at = |s, box, v| box.y + box.h * (1.0 - (v - s.lo) / (s.hi - s.lo))
+
+	# The tick step for a scale: the smallest of 1, 2 and 5 times a power of
+	# ten that puts at most `most` ticks on it.
+	nice_step : Scale, U64 -> F32
+	nice_step = |s, most| {
+		span = F32.max(s.hi - s.lo, 0.000001)
+		want = span / U64.to_f32(U64.max(most, 2) - 1)
+		decades = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0]
+		steps = List.join(List.map(decades, |d| [d, 2.0 * d, 5.0 * d]))
+		(List.first(List.keep_if(steps, |st| st >= want))) ?? 100000.0
+	}
+
+	# every multiple of `step` inside a scale, low to high
+	tick_values : Scale, F32 -> List(F32)
+	tick_values = |s, step| {
+		lo = s.lo / step
+		hi = s.hi / step
+		near_lo = F32.round_to_i64_try(lo) ?? 0
+		near_hi = F32.round_to_i64_try(hi) ?? 0
+		first = if (I64.to_f32(near_lo) < lo - 0.0001) near_lo + 1 else near_lo
+		last = if (I64.to_f32(near_hi) > hi + 0.0001) near_hi - 1 else near_hi
+		if last < first or last - first > 200 {
+			[]
+		} else {
+			count = I64.to_u64_try(last - first + 1) ?? 0
+			List.map_with_index(List.repeat({}, count), |_u, k| I64.to_f32(first + (U64.to_i64_try(k) ?? 0)) * step)
+		}
+	}
+
+	# ── units ────────────────────────────────────────────────────────────
+	# One unit formatter for every chart: the unit always follows its number
+	# after a space, "271 W", "23 h", "2:20 /500m", "100 %". Points and a
+	# signed change carry no unit of their own; Named carries a word.
+	Unit : [Points, Signed, Watts, Hours, Bpm, Percent, Pace500, Kilograms, Tonnes, Named(Str)]
+
+	suffix : Unit -> Str
+	suffix = |u|
+		match u {
+			Points => ""
+			Signed => ""
+			Watts => "W"
+			Hours => "h"
+			Bpm => "bpm"
+			Percent => "%"
+			Pace500 => "/500m"
+			Kilograms => "kg"
+			Tonnes => "t"
+			Named(w) => w
+		}
+
+	# a value's number in its unit's terms, without the unit: whole numbers,
+	# a signed change with its sign, tonnes to a tenth, and a pace (seconds
+	# per 500 m) as minutes and seconds
+	number : F32, Unit -> Str
+	number = |v, u| {
+		whole = F32.round_to_i64_try(v) ?? 0
+		match u {
+			Signed => if (whole > 0) "+${I64.to_str(whole)}" else I64.to_str(whole)
+			Tonnes => {
+				tenths = F32.round_to_i64_try(v * 10.0) ?? 0
+				sign = if (tenths < 0) "-" else ""
+				a = if (tenths < 0) 0 - tenths else tenths
+				"${sign}${I64.to_str(a // 10)}.${I64.to_str(a % 10)}"
+			}
+			Pace500 => {
+				secs = I64.max(whole, 0)
+				ss = secs % 60
+				"${I64.to_str(secs // 60)}:${if (ss < 10) "0" else ""}${I64.to_str(ss)}"
+			}
+			_ => I64.to_str(whole)
+		}
+	}
+
+	# a number with its unit spaced after it; a unit with no word is the
+	# number alone
+	with_unit : Str, Unit -> Str
+	with_unit = |n, u| if (suffix(u) == "") n else "${n} ${suffix(u)}"
+
+	value_text : F32, Unit -> Str
+	value_text = |v, u| with_unit(number(v, u), u)
+
+	# ── ticks ────────────────────────────────────────────────────────────
+	Tick : { v : F32, y : F32, label : Str }
+
+	# The ticks an axis reads, bottom up, at every step inside the scale: a
+	# tick whose number equals the one below it carries none (at a label's
+	# resolution two values can read as one), and only the top tick carries
+	# the unit, so the axis states it once.
+	ticks : Scale, Labels.Rect, F32, Unit -> List(Tick)
+	ticks = |s, box, step, u| {
+		distinct = (
+			List.fold(
+				tick_values(s, step),
+				{ prev: "", out: [] },
+				|st, v| {
+					n = number(v, u)
+					if (n == st.prev) st else { prev: n, out: List.append(st.out, { v, y: y_at(s, box, v), label: n }) }
+				},
+			)
+		).out
+		last = List.len(distinct)
+		List.map_with_index(distinct, |t, i| if (i + 1 == last) { ..t, label: with_unit(t.label, u) } else t)
+	}
+
+	# the ticks' text: mono tick_size in faint ink, each right-aligned
+	# tick_gap left of the plot and centred on its rule. A tick has that one
+	# spot, and a tick whose spot meets a mark or a label placed before it is
+	# dropped; its rule still draws.
+	tick_texts : Scene.Measure, List(Tick), Labels.Rect, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	tick_texts = |measure, ts, box, prio, region| List.map(ts, |t| Scene.free(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), [{ x: box.x - Theme.tick_gap, y: t.y - Theme.tick_size / 2.0, align: Right }], prio, region))
+
+	# a time axis's labels under the plot, each centred on its x, tick_gap
+	# below the plot, in the ticks' face
+	x_texts : Scene.Measure, List({ x : F32, label : Str }), Labels.Rect, Labels.Rect -> List(Labels.Label(Scene.Item))
+	x_texts = |measure, xs, box, region| List.map(xs, |t| Scene.fixed(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), { x: t.x, y: box.y + box.h + Theme.tick_gap, align: Center }, region))
+
+	# The days a date axis names, oldest first, for n days: every day on
+	# seven or fewer; else four to seven labels the same number of whole
+	# days apart, the last on the last day, picking the count that leaves
+	# the fewest days unlabelled before the first, six first among equals,
+	# so the labels span the whole axis. A span with no such divisor, a
+	# prime number of days, leaves the first label that many days in.
+	date_idxs : U64 -> List(U64)
+	date_idxs = |n|
+		if n <= 7 {
+			List.map_with_index(List.repeat({}, n), |_u, i| i)
+		} else {
+			span = n - 1
+			fit = |c| { c, gap: span // (c - 1), left: span - (span // (c - 1)) * (c - 1) }
+			best = List.fold(List.map([5.U64, 4, 6, 3], |g| fit(g + 1)), fit(6), |a, f| if (f.left < a.left) f else a)
+			List.map_with_index(List.repeat({}, best.c), |_u, k| best.left + k * best.gap)
+		}
+
+	# ── series ───────────────────────────────────────────────────────────
+	# How a line runs between its points: Smooth for a series aggregated to
+	# weeks or months (Marks.smooth), Straight for daily values and raw
+	# samples, each point a measurement.
+	How : [Straight, Smooth]
+
+	# How big a dot is: an Event (a labelled peak, now, best or record), a
+	# Changed value on a sparse series, the End of a sparkline.
+	DotSize : [Event, Changed, End]
+
+	Series : [
+		Line({ pts : List(Pt), role : Role, how : How }),
+		# a stretch that was not measured: a projection, a bridge, a period
+		# still running, dashed proj_on on and proj_off off
+		Unmeasured({ pts : List(Pt), role : Role }),
+		# the band under a primary line, at the one area opacity
+		Area({ pts : List(Pt), base : F32, role : Role, how : How }),
+		# a value that holds until it changes, as a threshold does
+		Steps({ pts : List(Pt), role : Role }),
+		Bars({ boxes : List(Labels.Rect), role : Role }),
+		# bars for what is planned, outlined and unfilled
+		Planned({ boxes : List(Labels.Rect), role : Role }),
+		Stacked({ box : Labels.Rect, parts : List({ len : F32, role : Role }), dir : [Up, Right] }),
+		Dots({ pts : List(Pt), size : DotSize, role : Role }),
+		# a value missing or partial: a hollow ring of the Changed size
+		Hollow({ pts : List(Pt), role : Role }),
+		# the horizontal grid at each tick's height
+		Grid({ ys : List(F32), x0 : F32, x1 : F32 }),
+		# the upright rules a time axis keeps
+		TimeGrid({ xs : List(F32), y0 : F32, y1 : F32 }),
+		# a reference level (zero, 80 %), dashed dash_on on and dash_off off
+		Reference({ y : F32, x0 : F32, x1 : F32, spans : List({ x0 : F32, x1 : F32 }) }),
+		# an upright dashed marker at a day
+		Marker({ x : F32, y0 : F32, y1 : F32 }),
+		# the crosshair on the day in focus
+		Cursor({ x : F32, y0 : F32, y1 : F32 }),
+	]
+
+	dot_size : DotSize -> [Data, Mid, End]
+	dot_size = |s|
+		match s {
+			Event => Mid
+			Changed => Data
+			End => End
+		}
+
+	# the points a line of each kind runs through
+	path : List(Pt), How -> List(Pt)
+	path = |pts, how|
+		match how {
+			Straight => pts
+			Smooth => Marks.smooth(pts)
+		}
+
+	# a value held flat to the next point, then stepping there
+	stepped : List(Pt) -> List(Pt)
+	stepped = |pts|
+		match List.first(pts) {
+			Ok(p0) => List.fold(
+				List.drop_first(pts, 1),
+				[p0],
+				|acc, p| match List.last(acc) {
+					Ok(q) => List.concat(acc, [{ x: p.x, y: q.y }, p])
+					Err(_) => [p]
+				},
+			)
+			Err(_) => []
+		}
+
+	series_shapes : Series -> List(Marks.Shape)
+	series_shapes = |s|
+		match s {
+			Line(l) => Marks.line(path(l.pts, l.how), color(l.role))
+			Unmeasured(u) => Marks.dashed(u.pts, color(u.role))
+			Area(a) => Marks.area(path(a.pts, a.how), a.base, Color.with_alpha(color(a.role), Theme.a_area))
+			Steps(st) => Marks.line(stepped(st.pts), color(st.role))
+			Bars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, bar_color(b.role), Up))))
+			Planned(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar_outline(x, Color.with_alpha(color(b.role), Theme.a_dim)))))
+			Stacked(st) => Marks.stack(st.box, List.map(st.parts, |p| { len: p.len, color: color(p.role) }), st.dir)
+			Dots(d) => List.join(List.map(d.pts, |p| Marks.dot(p, dot_size(d.size), color(d.role))))
+			Hollow(h) => List.join(List.map(h.pts, |p| Marks.hollow(p, color(h.role))))
+			Grid(g) => List.join(List.map(g.ys, |y| Marks.grid_h(g.x0, g.x1, y)))
+			TimeGrid(g) => List.join(List.map(g.xs, |x| Marks.grid_v(x, g.y0, g.y1)))
+			Reference(r) => Marks.ref(r.y, r.x0, r.x1, r.spans)
+			Marker(m) => Marks.marker_v(m.x, m.y0, m.y1)
+			Cursor(c) => Marks.cursor_v(c.x, c.y0, c.y1)
+		}
+
+	# a bar's colour: the rug's quiet ink at its own opacity, any other role
+	# in full
+	bar_color : Role -> Color.Rgba
+	bar_color = |role|
+		match role {
+			Rug => Color.with_alpha(color(Rug), Theme.a_rug)
+			_ => color(role)
+		}
+
+	# every series' shapes, in the order given: the first drawn lowest
+	shapes : List(Series) -> List(Marks.Shape)
+	shapes = |ss| List.join(List.map(ss, series_shapes))
+
+	# ── value labels ─────────────────────────────────────────────────────
+	# A value a chart states at a point: a peak, the latest value (now), a
+	# best, or the value a line ends on. Its text is the ink and its colour
+	# sits on the dot beside it: gold for a peak or a best, the series'
+	# colour for now and an end.
+	Kind : [Peak, Now, Best, End]
+
+	Value : { kind : Kind, at : Pt, value : Str, role : Role }
+
+	kind_word : Kind -> Str
+	kind_word = |k|
+		match k {
+			Peak => "peak"
+			Now => "now"
+			Best => "best"
+			End => ""
+		}
+
+	# A value's words: "peak 38", "now 32", "best 271 W"; an end value is
+	# its number alone.
+	words : Kind, Str -> Str
+	words = |k, v| if (kind_word(k) == "") v else "${kind_word(k)} ${v}"
+
+	# A labelled point as it is drawn: its dot, its colour, its words.
+	Stated : { at : Pt, value : Str, text : Str, dot : Color.Rgba }
+
+	# The dot's colour: the reward gold for a peak or a best, else the
+	# series' colour.
+	dot_color : Kind, Role -> Color.Rgba
+	dot_color = |k, role| if (k == Peak or k == Best) Theme.gold_c else color(role)
+
+	# Values at one point state ONE label and draw one dot: two values at
+	# the same point with the same number read as the first's words and the
+	# second's kind, "peak 13, now"; the dot is gold when any of them is a
+	# peak or a best. Values at different points, or at one point with
+	# different numbers, keep their own labels.
+	stated : List(Value) -> List(Stated)
+	stated = |vs|
+		List.fold(
+			vs,
+			[],
+			|acc, v|
+				match List.find_first_index(acc, |s| same_pt(s.at, v.at) and s.value == v.value) {
+					Ok(i) =>
+						List.map_with_index(
+							acc,
+							|s, k|
+								if k == i {
+									gold = s.dot == Theme.gold_c or v.kind == Peak or v.kind == Best
+									{ ..s, text: if (kind_word(v.kind) == "") s.text else "${s.text}, ${kind_word(v.kind)}", dot: if (gold) Theme.gold_c else s.dot }
+								} else {
+									s
+								},
+						)
+					Err(_) => List.append(acc, { at: v.at, value: v.value, text: words(v.kind, v.value), dot: dot_color(v.kind, v.role) })
+				},
+		)
+
+	same_pt : Pt, Pt -> Bool
+	same_pt = |a, b| (a.x - b.x).abs() < 0.5 and (a.y - b.y).abs() < 0.5
+
+	# The one placement rule for a value label: centred above its dot,
+	# label_gap clear of the dot's edge; then below; then to the right;
+	# then to the left. The placer takes the first spot clear of every
+	# mark and label placed before it.
+	value_spots : Pt -> List(Scene.Anchor)
+	value_spots = |at| {
+		r = Marks.dot_r(Mid) + Theme.label_gap
+		h = Theme.value_size
+		[
+			{ x: at.x, y: at.y - r - h, align: Center },
+			{ x: at.x, y: at.y + r, align: Center },
+			{ x: at.x + r, y: at.y - h / 2.0, align: Left },
+			{ x: at.x - r, y: at.y - h / 2.0, align: Right },
+		]
+	}
+
+	# the value labels at their dots, kept, at one priority
+	value_texts : Scene.Measure, List(Stated), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	value_texts = |measure, ss, prio, region| List.map(ss, |s| Scene.kept(measure, value_item(s.text), value_spots(s.at), prio, region))
+
+	value_item : Str -> Scene.Item
+	value_item = |text| Scene.data(text, Theme.value_size, Theme.ink)
+
+	# a labelled point's dot: one, of the Event size
+	value_dots : List(Stated) -> List(Marks.Shape)
+	value_dots = |ss| List.join(List.map(ss, |s| Marks.dot(s.at, Mid, s.dot)))
+
+	# the box a labelled point's dot covers, for labels to keep clear of
+	dot_box : Stated -> Labels.Rect
+	dot_box = |s| {
+		r = Marks.dot_r(Mid)
+		{ x: s.at.x - r, y: s.at.y - r, w: 2.0 * r, h: 2.0 * r }
+	}
+
+	# The end values of lines that end side by side stand in a column: each
+	# label at its line's end height, spread so none overlaps the next
+	# (end_tops), right-aligned on `edge` when it clears `past` there, else
+	# starting at `past`, else ending on `outer`.
+	Column : { edge : F32, past : F32, outer : F32 }
+
+	end_texts : Scene.Measure, List(Stated), Column, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	end_texts = |measure, ss, col, prio, region| {
+		tops = end_tops(List.map(ss, |s| s.at.y - Theme.value_size / 2.0), Theme.value_size + 3.0)
+		List.map2(
+			ss,
+			tops,
+			|s, top| {
+				it = value_item(s.text)
+				past = [{ x: col.past, y: top, align: Left }, { x: col.outer, y: top, align: Right }]
+				spots = if (col.edge - Scene.width(measure, it) >= col.past) List.concat([{ x: col.edge, y: top, align: Right }], past) else past
+				Scene.kept(measure, it, spots, prio, region)
+			},
+		)
+	}
+
+	# The tops of labels `gap` tall, each wanting its own height: taken top
+	# to bottom, one starting less than `gap` below the label above it
+	# starts `gap` below instead, so none overlaps the next. The answer
+	# keeps the order the labels came in.
+	end_tops : List(F32), F32 -> List(F32)
+	end_tops = |wants, gap| {
+		by_y = List.sort_with(List.map_with_index(wants, |y, i| { i, y }), |a, b| if (a.y < b.y) Before else if (a.y > b.y) After else if (a.i < b.i) Before else After)
+		placed = List.fold(
+			by_y,
+			[],
+			|acc, w| {
+				y = match List.last(acc) {
+					Ok(p) => F32.max(w.y, p.y + gap)
+					Err(_) => w.y
+				}
+				List.append(acc, { i: w.i, y })
+			},
+		)
+		List.map_with_index(
+			wants,
+			|y, i| match List.find_first(placed, |p| p.i == i) {
+				Ok(p) => p.y
+				Err(_) => y
+			},
+		)
+	}
+
+	# ── too little to chart ──────────────────────────────────────────────
+	# A chart draws once its series holds `least` points. With none it is
+	# Empty and with fewer it is Sparse, and the view says which in words:
+	# an empty chart never draws a measured-looking axis or value.
+	State : [Plot, Empty, Sparse]
+
+	state : U64, U64 -> State
+	state = |n, least| if (n == 0) Empty else if (n < least) Sparse else Plot
+
+	# A share as a chart states it: the percent spaced after its number, or,
+	# when nothing was measured, the words saying so, so no share of nothing
+	# reads as a measured 0 % or 100 %.
+	share_text : F32, F32 -> Str
+	share_text = |part, whole| if (whole <= 0.0) unmeasured_text else value_text(100.0 * part / whole, Percent)
+
+	unmeasured_text : Str
+	unmeasured_text = "not measured"
+
+	# ── the chart guard ──────────────────────────────────────────────────
+	# A view that draws through Chart draws every series, rule and fill
+	# through it: outside comment lines it calls none of the Marks
+	# primitives a chart is made of, so its strokes, smoothing, fills,
+	# grid and dashes are the module's. Cards, chips, toggles and chrome
+	# dots stay Marks'.
+	series_marks : List(Str)
+	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow("]
+
+	findings : Str, Str -> List(Str)
+	findings = |name, src| {
+		code = Marks.code_of(src)
+		List.keep_oks(series_marks, |m| if (Str.contains(code, m)) Ok("${name} draws a chart outside Chart: ${m}") else Err(Clean))
+	}
+}
+
+near : F32, F32 -> Bool
+near = |a, b| (a - b).abs() < 0.001
+
+# a flat series is padded to `least` centred on its value, a one-point
+# series likewise, a series with no least gets one unit, and a series that
+# spans enough keeps its own range
+expect Chart.padded(77.0, 77.0, 10.0) == { lo: 72.0, hi: 82.0 }
+expect Chart.padded(10.0, 14.0, 10.0) == { lo: 7.0, hi: 17.0 }
+expect Chart.padded(5.0, 5.0, 0.0) == { lo: 4.5, hi: 5.5 }
+expect Chart.padded(-20.0, 70.0, 10.0) == { lo: -20.0, hi: 70.0 }
+
+# a value maps into its box, the low end at the bottom; a padded flat
+# series sits on the middle of the box
+expect {
+	box = { x: 0.0, y: 100.0, w: 50.0, h: 200.0 }
+	s = Chart.padded(42.0, 42.0, 8.0)
+	near(Chart.y_at(s, box, 42.0), 200.0) and near(Chart.y_at(s, box, s.lo), 300.0) and near(Chart.y_at(s, box, s.hi), 100.0)
+}
+
+# a step is 1, 2 or 5 of a decade, the smallest that keeps the ticks to
+# the most allowed; the ticks are its multiples inside the scale
+expect Chart.nice_step({ lo: -20.0, hi: 70.0 }, 10) == 10.0
+expect Chart.nice_step({ lo: 0.0, hi: 140.0 }, 10) == 20.0
+expect Chart.nice_step({ lo: 0.0, hi: 3.0 }, 5) == 1.0
+expect Chart.tick_values({ lo: -24.5, hi: 71.0 }, 10.0) == [-20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
+expect Chart.tick_values({ lo: 0.2, hi: 0.8 }, 1.0) == []
+
+# The axis states each number once and the unit once, on its top tick: a
+# step finer than the labels' resolution drops the repeats, and only the
+# top label carries the unit, spaced
+expect {
+	box = { x: 64.0, y: 0.0, w: 100.0, h: 100.0 }
+	watts = Chart.ticks({ lo: 260.0, hi: 290.0 }, box, 10.0, Watts)
+	fine = Chart.ticks({ lo: 0.0, hi: 2.0 }, box, 0.25, Points)
+	List.map(watts, |t| t.label) == ["260", "270", "280", "290 W"]
+		and List.map(fine, |t| t.label) == ["0", "1", "2"]
+		and List.map(Chart.ticks({ lo: 0.0, hi: 100.0 }, box, 50.0, Percent), |t| t.label) == ["0", "50", "100 %"]
+		and List.map(Chart.ticks({ lo: -3.0, hi: 6.0 }, box, 3.0, Named("fitness")), |t| t.label) == ["-3", "0", "3", "6 fitness"]
+}
+
+# one unit formatter: the unit spaced after the number, a pace in
+# minutes and seconds, a signed change with its sign
+expect Chart.value_text(271.4, Watts) == "271 W"
+expect Chart.value_text(23.0, Hours) == "23 h"
+expect Chart.value_text(140.0, Pace500) == "2:20 /500m" and Chart.value_text(65.0, Pace500) == "1:05 /500m"
+expect Chart.value_text(100.0, Percent) == "100 %"
+expect Chart.value_text(4.0, Signed) == "+4" and Chart.value_text(-3.0, Signed) == "-3" and Chart.value_text(0.0, Signed) == "0"
+expect Chart.value_text(18.24, Tonnes) == "18.2 t" and Chart.value_text(6.8, Kilograms) == "7 kg" and Chart.value_text(46.0, Points) == "46"
+
+# the date labels stand the same number of days apart, end on the last
+# day and start within two days of the first: a ten-day axis, two weeks,
+# and every range's span; a short axis labels every day
+expect Chart.date_idxs(10) == [0, 3, 6, 9]
+expect Chart.date_idxs(14) == [1, 4, 7, 10, 13]
+expect Chart.date_idxs(30) == [1, 8, 15, 22, 29]
+expect Chart.date_idxs(60) == [2, 21, 40, 59]
+expect Chart.date_idxs(90) == [1, 23, 45, 67, 89]
+expect Chart.date_idxs(91) == [0, 18, 36, 54, 72, 90]
+expect Chart.date_idxs(3) == [0, 1, 2] and Chart.date_idxs(1) == [0] and Chart.date_idxs(0) == []
+
+# a peak and now on the same point state one label and draw one gold dot;
+# a peak and now apart keep two, the peak's dot gold and now's the
+# series' colour; one point with two different numbers keeps both
+expect {
+	p = { x: 100.0, y: 50.0 }
+	q = { x: 300.0, y: 80.0 }
+	one = Chart.stated([{ kind: Peak, at: p, value: "13", role: Fitness }, { kind: Now, at: p, value: "13", role: Fitness }])
+	two = Chart.stated([{ kind: Peak, at: p, value: "38", role: Fitness }, { kind: Now, at: q, value: "32", role: Fitness }])
+	split = Chart.stated([{ kind: End, at: p, value: "12.0", role: Fitness }, { kind: End, at: p, value: "-3.0", role: Form }])
+	List.map(one, |s| s.text) == ["peak 13, now"] and List.map(one, |s| s.dot) == [Theme.gold_c]
+		and List.len(Chart.value_dots(one)) == 1
+		and List.map(two, |s| s.text) == ["peak 38", "now 32"] and List.map(two, |s| s.dot) == [Theme.gold_c, Theme.ctl_c]
+		and List.map(split, |s| s.text) == ["12.0", "-3.0"]
+		and Chart.words(Best, "271 W") == "best 271 W"
+}
+
+# a value label is the ink at value_size in the data face, its first spot
+# centred above its dot clear of the dot's edge, then below, right, left
+expect {
+	at = { x: 200.0, y: 100.0 }
+	r = Marks.dot_r(Mid) + Theme.label_gap
+	it = Chart.value_item("now 32")
+	Chart.value_spots(at) == [{ x: 200.0, y: 100.0 - r - Theme.value_size, align: Center }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + r, y: 100.0 - Theme.value_size / 2.0, align: Left }, { x: 200.0 - r, y: 100.0 - Theme.value_size / 2.0, align: Right }]
+		and it.color == Theme.ink and it.size == Theme.value_size and it.face == Data
+}
+
+# end labels: two that want nearly the same height are pushed apart by the
+# gap, the upper one keeping its place; labels already apart stay put; the
+# answer keeps the order the labels came in
+expect Chart.end_tops([100.0, 98.0, 200.0], 15.0) == [113.0, 98.0, 200.0]
+expect Chart.end_tops([50.0, 100.0, 150.0], 15.0) == [50.0, 100.0, 150.0]
+expect Chart.end_tops([100.0, 100.0, 100.0], 15.0) == [100.0, 115.0, 130.0]
+
+# a chart with no point is empty, with fewer than it needs sparse; a share
+# of nothing is words, never 0 % or 100 %
+expect Chart.state(0, 2) == Empty and Chart.state(1, 2) == Sparse and Chart.state(2, 2) == Plot
+expect Chart.share_text(0.0, 0.0) == "not measured" and Chart.share_text(5.0, 0.0) == "not measured" and Chart.share_text(1.0, 4.0) == "25 %" and Chart.share_text(4.0, 4.0) == "100 %"
+
+# Each kind draws through its own mark: a straight line through its
+# points, a smooth one through Marks.smooth, an area at the one area
+# opacity, steps holding each value to the next point, the rug in its
+# quiet ink, every bar on the gradient, and an unmeasured stretch dashed
+expect {
+	pts = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 20.0 }, { x: 20.0, y: 40.0 }]
+	box = { x: 0.0, y: 0.0, w: 10.0, h: 40.0 }
+	Chart.shapes([Line({ pts, role: Fitness, how: Straight })]) == Marks.line(pts, Theme.ctl_c)
+		and Chart.shapes([Line({ pts, role: Fitness, how: Smooth })]) == Marks.line(Marks.smooth(pts), Theme.ctl_c)
+		and Chart.shapes([Area({ pts, base: 60.0, role: Fitness, how: Smooth })]) == Marks.area(Marks.smooth(pts), 60.0, Color.with_alpha(Theme.ctl_c, Theme.a_area))
+		and Chart.stepped(pts) == [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 50.0 }, { x: 10.0, y: 20.0 }, { x: 20.0, y: 20.0 }, { x: 20.0, y: 40.0 }]
+		and Chart.shapes([Bars({ boxes: [box], role: Rug })]) == Marks.batched(Marks.bar(box, Color.with_alpha(Theme.ink_faint, Theme.a_rug), Up))
+		and List.len(Chart.shapes([Stacked({ box, parts: [{ len: 20.0, role: Easy }, { len: 20.0, role: Hard }], dir: Up })])) == 2 * Theme.bar_bands
+		and Chart.shapes([Unmeasured({ pts, role: Form })]) == Marks.dashed(pts, Theme.tsb_c)
+		and Theme.a_area == 32
+}
+
+# one colour per meaning: heart rate is its own red, apart from alarm's
+# coral, and a comparison and the rug wear the neutral ink
+expect Chart.color(HeartRate) == Theme.hr_c and Theme.hr_c != Theme.alarm_c and Chart.color(Hard) == Theme.alarm_c
+expect Chart.color(Compare) == Theme.ink_faint and Chart.color(Rug) == Theme.ink_faint and Chart.color(Sport("Swim")) == Theme.ink_faint
+expect Chart.color(Strength) == Chart.color(Sport("WeightTraining"))

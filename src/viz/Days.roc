@@ -90,7 +90,7 @@ Days :: [].{
 					modes,
 					|m, i| {
 						b = chip_box(i)
-						Marks.toggle(b, if (m.v == model.view) On(Theme.ctl_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
+						Marks.toggle(b, if (m.v == model.view) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, b)) Hot else Off)
 					},
 				),
 			),

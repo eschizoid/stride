@@ -46,15 +46,16 @@ Curve :: [].{
 	shapes = |model, measure| {
 		toggle = |box, on, lit| Marks.toggle(box, if (on) On(lit) else if (Marks.inside(model.mouse_x, model.mouse_y, box)) Hot else Off)
 		chips = List.concat(
-			List.join(List.map(range_chips(model), |c| toggle(c.box, c.on, Theme.ctl_c))),
-			List.join(List.map(curve_chip_boxes(model), |c| toggle(c.box, c.on, Theme.tsb_c))),
+			List.join(List.map(range_chips(model), |c| toggle(c.box, c.on, Theme.on_c))),
+			List.join(List.map(curve_chip_boxes(model), |c| toggle(c.box, c.on, Theme.on_c))),
 		)
 		if has_records(model) {
 			s = story(model, measure)
 			g = s.g
 			rules = List.join(List.map(rules_of(model.curve_family, model.units, g), |r| Marks.grid_v(r.x, r.a, r.b)))
-			rows = List.join(List.map(s.pairs, |p| row_shapes(g, p)))
-			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| dot_mark({ x: e.x + 8.0, y: s.legend_y + 9.0, r: track_r, now: e.now })))
+			now_col = now_c(model.curve_family)
+			rows = List.join(List.map(s.pairs, |p| row_shapes(g, p, now_col)))
+			legend = List.join(List.map(List.keep_if(s.legend, |e| e.dot), |e| dot_mark({ x: e.x + 8.0, y: s.legend_y + 9.0, r: track_r, now: e.now }, now_col)))
 			List.join([
 				chips,
 				Marks.card(s.card),
@@ -140,10 +141,14 @@ Curve :: [].{
 	# absent best
 	Dot : { x : F32, y : F32, r : F32, now : Bool }
 
-	# a dot as drawn: this window's filled blue, the window before's an open
-	# grey ring
-	dot_mark : Dot -> List(Marks.Shape)
-	dot_mark = |d| if (d.now) Marks.disc({ x: d.x, y: d.y }, d.r, Theme.ctl_c) else Marks.ring_dot({ x: d.x, y: d.y }, d.r, prev_c)
+	# a dot as drawn: this window's filled in the sport's colour, the window
+	# before's an open grey ring
+	dot_mark : Dot, Color.Rgba -> List(Marks.Shape)
+	dot_mark = |d, col| if (d.now) Marks.disc({ x: d.x, y: d.y }, d.r, col) else Marks.ring_dot({ x: d.x, y: d.y }, d.r, prev_c)
+
+	# this window's colour: the sport's, for a power family or a pace sport
+	now_c : Str -> Color.Rgba
+	now_c = |key| Theme.sport_color(Str.drop_prefix(key, "pace:"))
 
 	# the window before's grey: its ring, its value and its legend swatch
 	prev_c : Color.Rgba
@@ -151,10 +156,10 @@ Curve :: [].{
 
 	# a row's marks: the quiet line joining its two dots edge to edge, when
 	# it has both, under the dots themselves
-	row_shapes : CGeom, Pair -> List(Marks.Shape)
-	row_shapes = |g, p| {
+	row_shapes : CGeom, Pair, Color.Rgba -> List(Marks.Shape)
+	row_shapes = |g, p, col| {
 		link = if (p.now > 0 and p.prev > 0) Marks.range(c_y(g, p.i), { x: c_x(g, p.prev), r: track_r }, { x: c_x(g, p.now), r: track_r }, Theme.link_c) else []
-		List.concat(link, List.join(List.map(row_dots(g, p), dot_mark)))
+		List.concat(link, List.join(List.map(row_dots(g, p), |d| dot_mark(d, col))))
 	}
 
 	row_dots : CGeom, Pair -> List(Dot)
@@ -642,7 +647,7 @@ Curve :: [].{
 					chg = if (r.number) Scene.data(r.change, num_size, change_col(curve, units, p.now, p.prev)) else Scene.prose(r.change, note_cell_size, Theme.ink_faint)
 					List.join([
 						[fix(Scene.prose(rung_name(p), 18.0, Theme.ink_muted), 60.0, y - 10.0, Left)],
-						cell(Scene.data(r.now, num_size, ink(r.now, Theme.ctl_c)), c.now_x, y),
+						cell(Scene.data(r.now, num_size, ink(r.now, Theme.ink)), c.now_x, y),
 						cell(Scene.data(r.prev, num_size, ink(r.prev, prev_c)), c.prev_x, y),
 						cell(chg, c.chg_x, y),
 						cell(Scene.prose(r.sentence, empty_size, Theme.ink_faint), c.chg_x, y),
@@ -1033,18 +1038,19 @@ expect Curve.change_col("pace:Run", Metric, 3000, 4000) == Theme.alarm_c and Cur
 expect Theme.loss_c != Theme.alarm_c and Theme.loss_c != Theme.tsb_c
 
 # a row's marks: a line link_c and range_w thin from dot edge to dot edge,
-# then the window before's open grey ring and this window's filled blue
-# dot; the legend's before mark is the same ring
+# then the window before's open grey ring and this window's dot, filled
+# in the sport's colour; the legend's before mark is the same ring
 expect {
 	g = { xl: 170.0, xr: 1000.0, top: 300.0, pitch: 50.0, rows: 4, lo: 200.0, hi: 300.0 }
 	p = { secs: 300, now: 262, prev: 274, ever: Bool.False, i: 1 }
 	y = Curve.c_y(g, 1)
 	at = |v| { x: Curve.c_x(g, v), y }
 	link = Marks.range(y, { x: Curve.c_x(g, 274), r: Curve.track_r }, { x: Curve.c_x(g, 262), r: Curve.track_r }, Theme.link_c)
-	Curve.row_shapes(g, p) == List.join([link, Marks.ring_dot(at(274), Curve.track_r, Theme.ink_faint), Marks.disc(at(262), Curve.track_r, Theme.ctl_c)])
+	Curve.row_shapes(g, p, Curve.now_c("Ride")) == List.join([link, Marks.ring_dot(at(274), Curve.track_r, Theme.ink_faint), Marks.disc(at(262), Curve.track_r, Theme.sport_color("Ride"))])
+		and Curve.now_c("pace:Run") == Theme.sport_color("Run")
 		and List.all(List.map(link, Marks.bounds), |b| (b.h - Theme.line_w).abs() < 0.001)
 		and Curve.prev_c == Theme.ink_faint
-		and Curve.dot_mark({ x: 8.0, y: 9.0, r: Curve.track_r, now: Bool.False }) == Marks.ring_dot({ x: 8.0, y: 9.0 }, Curve.track_r, Theme.ink_faint)
+		and Curve.dot_mark({ x: 8.0, y: 9.0, r: Curve.track_r, now: Bool.False }, Theme.ink) == Marks.ring_dot({ x: 8.0, y: 9.0 }, Curve.track_r, Theme.ink_faint)
 }
 
 # a row with no best in either window says what it lacked: on a pace curve

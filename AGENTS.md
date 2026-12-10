@@ -280,6 +280,13 @@ QUERY semantics still live in SQL views (every `CREATE VIEW` in
 `src/cli/Schema.roc`; ADR 0017 says why): change
 semantics in the view, never by copying its SQL into a query.
 
+A chart in the window is described to `src/viz/Chart.roc` rather than drawn: it
+owns the scales and ticks, the unit formatter, each series kind's stroke,
+smoothing and fill, value labels and empty states, and every colour is a
+`Chart.Role`, one per meaning, read from `Theme`'s palette. A view that imports
+Chart calls no Marks series primitive itself (`Chart.findings`, run by the
+gate), so a chart on the module cannot set its own texture.
+
 The window is steered and observed through bus tables in the same database —
 `viz_directives` (write), `viz_focus` (read) — and it self-publishes its
 capabilities at every launch; `stride viz --json` serves them and is the

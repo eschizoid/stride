@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import Chart
 import Chrome
 import core.Load
 import Db
@@ -18,33 +19,6 @@ Board :: [].{
 	lo_of = |pts| List.fold(pts, 0.0, |acc, p| F32.min(acc, p.tsb)) - 6.0
 	hi_of : List(Db.Point) -> F32
 	hi_of = |pts| List.fold(pts, 1.0, |acc, p| F32.max(acc, F32.max(p.ctl, p.atl))) + 8.0
-
-	# the line-end labels' top edges: each wants its own height; taken top
-	# to bottom, one starting less than `gap` below the label above it
-	# starts `gap` below instead, so labels `gap` tall never overlap. The
-	# result keeps the input's order
-	end_tops : List(F32), F32 -> List(F32)
-	end_tops = |wants, gap| {
-		by_y = List.sort_with(List.map_with_index(wants, |y, i| { i, y }), |a, b| if (a.y < b.y) Before else if (a.y > b.y) After else if (a.i < b.i) Before else After)
-		placed = List.fold(
-			by_y,
-			[],
-			|acc, w| {
-				y = match List.last(acc) {
-					Ok(p) => F32.max(w.y, p.y + gap)
-					Err(_) => w.y
-				}
-				List.append(acc, { i: w.i, y })
-			},
-		)
-		List.map_with_index(
-			wants,
-			|y, i| match List.find_first(placed, |p| p.i == i) {
-				Ok(p) => p.y
-				Err(_) => y
-			},
-		)
-	}
 
 	# the KPI tile row: four cards of one width spanning the content's two
 	# edges (Theme.edge_l to Theme.right_edge), tile_gap apart, so the row
@@ -267,11 +241,12 @@ Board :: [].{
 	last_point : List(Db.Point) -> Db.Point
 	last_point = |data| (List.last(data)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
 
-	sel_color : U8 -> Color.Rgba
-	sel_color = |sel| if (sel == 0) Theme.ctl_c else if (sel == 1) Theme.atl_c else Theme.tsb_c
+	# a series' meaning, which picks its colour: 0 fitness, 1 fatigue, 2 form
+	sel_role : U8 -> Chart.Role
+	sel_role = |sel| if (sel == 0) Fitness else if (sel == 1) Fatigue else Form
 
 	# a KPI tile's number and caption, and a line's end label: the number
-	# alone, in the line's color, which the legend above names
+	# alone, in ink, the line's colour on the dot beside it
 	kpi_value : List(Db.Point), U8 -> Str
 	kpi_value = |data, sel| Db.reading(value_of(last_point(data), sel))
 
@@ -280,9 +255,6 @@ Board :: [].{
 
 	end_text : List(Db.Point), U8 -> Str
 	end_text = |data, sel| kpi_value(data, sel)
-
-	y_text : I64 -> Str
-	y_text = |v| I64.to_str(v)
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# the range shown: its measured days followed by the projected ones, how
@@ -525,8 +497,13 @@ Board :: [].{
 	x_at : Geom, U64 -> F32
 	x_at = |g, i| g.left + slot(g) * (U64.to_f32(i) + 0.5)
 
+	# the value scale: the range's extent, which lo_of and hi_of already
+	# hold to a span past any one value, so the padding never binds here
+	scale : Geom -> Chart.Scale
+	scale = |g| Chart.padded(g.lo, g.hi, 1.0)
+
 	y_at : Geom, F32 -> F32
-	y_at = |g, v| g.top + g.ph * (1.0 - (v - g.lo) / (g.hi - g.lo))
+	y_at = |g, v| Chart.y_at(scale(g), plot_box(g), v)
 
 	# The key rows' band between the tiles and the plot: a row for an event
 	# record the database could not read, one for the projection's key, one
@@ -573,6 +550,21 @@ Board :: [].{
 
 	plot_box : Geom -> Labels.Rect
 	plot_box = |g| { x: g.left, y: g.top, w: g.pw, h: g.ph }
+
+	# the value axis: a tick at every step inside the scale, the step the
+	# smallest that keeps the axis to twelve ticks; fitness, fatigue and form
+	# are points and carry no unit
+	ticks : Geom -> List(Chart.Tick)
+	ticks = |g| Chart.ticks(scale(g), plot_box(g), Chart.nice_step(scale(g), 12), Points)
+
+	# the values the three lines end on, fitness first, at the last day the
+	# board draws
+	end_values : Geom -> List(Chart.Stated)
+	end_values = |g| {
+		last = last_point(g.data)
+		x = x_at(g, if (g.n == 0) 0 else g.n - 1)
+		Chart.stated(List.map([0.U8, 1, 2], |sel| { kind: End, at: { x, y: y_at(g, value_of(last, sel)) }, value: end_text(g.data, sel), role: sel_role(sel) }))
+	}
 	# daily load as a rug in its OWN scale along the bottom band, never on
 	# the fitness/form axis: load peaks well above 50 and would rocket off
 	# the top if it shared the axis. One bar per day with load, centred on
@@ -681,7 +673,7 @@ Board :: [].{
 	# the cursor nears the right edge. A projected day says so in its
 	# header and names where its load came from (planned_load_row); it
 	# carries no done line, since nothing on it has been done yet.
-	tip_card : Ui.Model, Geom, U64, Db.Point, Scene.Measure -> { box : Labels.Rect, lines : List(Labels.Label(Scene.Item)) }
+	tip_card : Ui.Model, Geom, U64, Db.Point, Scene.Measure -> { box : Labels.Rect, lines : List(Labels.Label(Scene.Item)), dots : List({ at : Marks.Pt, role : Chart.Role }) }
 	tip_card = |model, g, i, hp, measure| {
 		hx = x_at(g, i)
 		day = (List.get(g.days, i)) ?? ""
@@ -710,23 +702,29 @@ Board :: [].{
 			Err(_) => day
 		}
 		rows = [
-			{ lbl: "Fitness", v: Db.reading(hp.ctl), c: Theme.ctl_c },
-			{ lbl: "Fatigue", v: Db.reading(hp.atl), c: Theme.atl_c },
-			{ lbl: "Form", v: Db.reading(hp.tsb), c: Theme.tsb_c },
-			{ lbl: load_row.lbl, v: load_row.v, c: Theme.ink_muted },
+			{ lbl: "Fitness", v: Db.reading(hp.ctl), role: Fitness },
+			{ lbl: "Fatigue", v: Db.reading(hp.atl), role: Fatigue },
+			{ lbl: "Form", v: Db.reading(hp.tsb), role: Form },
+			{ lbl: load_row.lbl, v: load_row.v, role: Rug },
 		]
 		row_lines = List.join(
 			List.map_with_index(
 				rows,
 				|r, ri| {
 					ry = tip_y + 28.0 + U64.to_f32(ri) * 19.0
-					[fix(Scene.data(r.lbl, 12.0, r.c), tip_x + 10.0, ry, Left), fix(Scene.data(r.v, 12.0, Theme.ink), tip_x + tip_w - 10.0, ry, Right)]
+					[fix(Scene.data(r.lbl, 12.0, Theme.ink_muted), tip_x + tip_key_x, ry, Left), fix(Scene.data(r.v, 12.0, Theme.ink), tip_x + tip_w - 10.0, ry, Right)]
 				},
 			),
 		)
 		notes = List.map_with_index(note_lines, |ln, li| fix(Scene.data(ln, 11.0, Theme.ink_faint), tip_x + 10.0, tip_y + 107.0 + U64.to_f32(li) * 14.0, Left))
-		{ box, lines: List.join([[fix(Scene.data(head, 12.0, Theme.ink), tip_x + 10.0, tip_y + 8.0, Left)], row_lines, notes]) }
+		dots = List.map_with_index(List.take_first(rows, 3), |r, ri| { at: { x: tip_x + 14.0, y: tip_y + 34.0 + U64.to_f32(ri) * 19.0 }, role: r.role })
+		{ box, lines: List.join([[fix(Scene.data(head, 12.0, Theme.ink), tip_x + 10.0, tip_y + 8.0, Left)], row_lines, notes]), dots }
 	}
+
+	# where a card row's name starts: right of the dot that carries its
+	# series' colour
+	tip_key_x : F32
+	tip_key_x = 24.0
 
 	# a projected day's load row as the card reads it, named by where the
 	# load came from: a target's planned load, an estimate from the
@@ -778,6 +776,10 @@ Board :: [].{
 	prio_check : U64
 	prio_check = 7
 
+	# a value tick, placed last: one that would meet the chrome is dropped
+	prio_tick : U64
+	prio_tick = 8
+
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
 		win_w = model.win.w
@@ -790,7 +792,7 @@ Board :: [].{
 		verdict = match List.last(model.data) {
 			Ok(lp) => {
 				band = Hud.form_band(lp.tsb)
-				[fix(Scene.data(band.label, 12.0, band.c), (verdict_box(win_w)).x + 26.0, 69.0, Left, verdict_box(win_w))]
+				[fix(Scene.data(band.label, 12.0, Theme.ink), (verdict_box(win_w)).x + 26.0, 69.0, Left, verdict_box(win_w))]
 			}
 			Err(_) => []
 		}
@@ -802,7 +804,7 @@ Board :: [].{
 			List.map_with_index(
 				if (List.is_empty(model.data)) [] else model.kpis,
 				|k, i| [
-					fix(Scene.prepared(k.v, kpi_value(model.data, k.sel), kpi_size, Data, sel_color(k.sel)), tile_text_x(win_w, i), tile_top + tile_pad, Left, tile_box(model, i)),
+					fix(Scene.prepared(k.v, kpi_value(model.data, k.sel), kpi_size, Data, Theme.ink), tile_text_x(win_w, i), tile_top + tile_pad, Left, tile_box(model, i)),
 					fix(Scene.prepared(k.cap, kpi_caption(k.sel), cap_size, Prose, ink_faint), tile_text_x(win_w, i), cap_y, Left, tile_box(model, i)),
 				],
 			),
@@ -821,7 +823,7 @@ Board :: [].{
 		# row, right first: the header rows belong to the pills and chips
 		warn =
 			if model.ev_warn_found {
-				[Scene.kept(measure, Scene.txt(model.ev_warn, Prose, Theme.atl_c), [{ x: Theme.right_edge(model.win.w), y: key_row_y(model, g, Warn), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Warn), align: Left }], prio_warn, key_box(model, g))]
+				[Scene.kept(measure, Scene.txt(model.ev_warn, Prose, Theme.alarm_c), [{ x: Theme.right_edge(model.win.w), y: key_row_y(model, g, Warn), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Warn), align: Left }], prio_warn, key_box(model, g))]
 			} else {
 				[]
 			}
@@ -829,82 +831,38 @@ Board :: [].{
 		stale = if (model.stale_found) [fix(Scene.prepared(model.stale, stale_text(model.days), 13.0, Prose, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
 		body =
 			if model.has_error {
-				[fix(Scene.txt(model.status, Prose, Theme.atl_c), 36.0, g.top + 20.0, Left, panel)]
+				[fix(Scene.txt(model.status, Prose, Theme.alarm_c), 36.0, g.top + 20.0, Left, panel)]
 			} else if Chrome.unscored(model) {
 				[fix(Scene.prose(Chrome.no_scored_text, 16.0, ink_muted), 36.0, g.top + 20.0, Left, panel)]
-			} else if List.is_empty(model.data) {
-				[fix(Scene.prepared(model.empty, empty_text, 16.0, Prose, ink_muted), 36.0, g.top + 20.0, Left, panel)]
-			} else if List.len(model.data) < 2 {
-				[fix(Scene.prose(one_day_text, 16.0, ink_muted), 36.0, g.top + 20.0, Left, panel)]
 			} else {
-				# the key hint shares the footer row with the stale note, and gives
-				# it the row in a face too wide for both
-				List.append(plot_texts(model, measure, g), Scene.free(measure, Scene.prepared(model.hint, hint_text, 13.0, Prose, ink_faint), [{ x: Theme.edge_l, y: win_h - 30.0, align: Left }], prio_hint, panel))
+				match Chart.state(List.len(model.data), 2) {
+					Empty => [fix(Scene.prepared(model.empty, empty_text, 16.0, Prose, ink_muted), 36.0, g.top + 20.0, Left, panel)]
+					Sparse => [fix(Scene.prose(one_day_text, 16.0, ink_muted), 36.0, g.top + 20.0, Left, panel)]
+					# the key hint shares the footer row with the stale note, and
+					# gives it the row in a face too wide for both
+					Plot => List.append(plot_texts(model, measure, g), Scene.free(measure, Scene.prepared(model.hint, hint_text, 13.0, Prose, ink_faint), [{ x: Theme.edge_l, y: win_h - 30.0, align: Left }], prio_hint, panel))
+				}
 			}
 		List.join([verdict, tiles, ev_tile, chips, sub, warn, stale, body])
 	}
-
-	# The days the date labels name, oldest first, for a board of n days:
-	# every day on a board of seven or fewer; else four to seven labels the
-	# same number of whole days apart, the last on the board's last day,
-	# picking the count that leaves the fewest days unlabelled before the
-	# first, six first among equals, so the labels span the whole board. A
-	# span with no such divisor, a prime number of days, leaves the first
-	# label that many days in, at most two on every range's board.
-	date_idxs : U64 -> List(U64)
-	date_idxs = |n|
-		if n <= 7 {
-			List.map_with_index(List.repeat({}, n), |_u, i| i)
-		} else {
-			span = n - 1
-			fit = |c| { c, gap: span // (c - 1), left: span - (span // (c - 1)) * (c - 1) }
-			best = List.fold(List.map([5.U64, 4, 6, 3], |g| fit(g + 1)), fit(6), |a, f| if (f.left < a.left) f else a)
-			List.map_with_index(List.repeat({}, best.c), |_u, k| best.left + k * best.gap)
-		}
 
 	plot_texts : Ui.Model, Scene.Measure, Geom -> List(Labels.Label(Scene.Item))
 	plot_texts = |model, measure, g| {
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
-		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
-		# only the gridlines the computed range contains: the prepared set
-		# spans -30..100, which covers the common PMC window; a value outside
-		# it plots fine but gets no gridline
-		ylabels = List.keep_oks(model.ylabels, |yl| if (yl.v >= g.lo and yl.v <= g.hi) Ok(fix(Scene.prepared(yl.p, y_text(F32.round_to_i64_try(yl.v) ?? 0), 12.0, Data, ink_faint), Theme.edge_l, y_at(g, yl.v) - 8.0, Left)) else Err(Off))
-		# the date labels under the plot, the same number of days apart (date_idxs)
-		date_idx = date_idxs(g.n)
-		dates = List.keep_oks(
-			date_idx,
-			|di| {
-				match List.get(g.days, di) {
-					Ok(d) => Ok(fix(Scene.data(Str.drop_first_bytes(d, 5) ?? d, 11.0, ink_faint), x_at(g, di), g.top + g.ph + 8.0, Center))
-					Err(_) => Err(NoDay)
-				}
-			},
-		)
-		# The values the lines end on, spread so none overlaps the next: the
+		# the value ticks beside their gridlines (ticks), and the date labels
+		# under the plot, the same number of days apart (Chart.date_idxs)
+		box = plot_box(g)
+		ylabels = Chart.tick_texts(measure, ticks(g), box, prio_tick, panel)
+		dates = Chart.x_texts(measure, List.keep_oks(Chart.date_idxs(g.n), |di| List.get(g.days, di).map_ok(|d| { x: x_at(g, di), label: Str.drop_first_bytes(d, 5) ?? d })), box, panel)
+		# The values the lines end on, in a column (Chart.end_texts): at the
 		# projection's last day when the board draws one, else the latest
-		# measured day. They stand in a column right-aligned on the content's
-		# right edge (Theme.right_edge), a value too wide to clear the plot
-		# there starts just past the plot instead, and in a face too wide for
-		# that it ends on the panel's edge. The labels are prepared per range,
-		# since each range draws its own share of the projection.
-		last = last_point(g.data)
-		range_ends = List.keep_if(model.ends, |e| e.r == model.range)
-		tops = end_tops(List.map(range_ends, |e| y_at(g, value_of(last, e.sel)) - 7.0), 15.0)
-		ex2 = g.left + g.pw + 8.0
-		edge = Theme.right_edge(model.win.w)
-		ends = List.map2(
-			range_ends,
-			tops,
-			|e, top| {
-				it = Scene.prepared(e.p, end_text(g.data, e.sel), 13.0, Data, sel_color(e.sel))
-				past = [{ x: ex2, y: top, align: Left }, { x: panel.x + panel.w, y: top, align: Right }]
-				spots = if (edge - Scene.width(measure, it) >= ex2) List.concat([{ x: edge, y: top, align: Right }], past) else past
-				Scene.kept(measure, it, spots, prio_end, panel)
-			},
-		)
+		# measured day, right-aligned on the content's right edge
+		# (Theme.right_edge); a value too wide to clear the plot there starts
+		# just past the plot instead, and in a face too wide for that ends on
+		# the panel's edge.
+		ends = Chart.end_texts(measure, end_values(g), { edge: Theme.right_edge(model.win.w), past: g.left + g.pw + 8.0, outer: panel.x + panel.w }, prio_end, panel)
 		zero = Scene.kept(measure, Scene.prepared(model.zero_note, zero_text, 11.0, Prose, ink_faint), zero_spots(g), prio_zero, panel)
 		# the projection's key in the band over the plot, naming the days the
 		# range being viewed draws: just past the last measured day, else the
@@ -951,7 +909,7 @@ Board :: [].{
 		shapes = List.join([Chrome.boxes(model, measure), List.map(range_chips(model), |c| c.box), [verdict_box(model.win.w)], List.map(tiles_shown(model), |i| tile_box(model, i))])
 		if plotted(model) {
 			g = geom(model)
-			{ boxes: List.concat(shapes, List.map(bars(g), |b| b.box)), segs: series_segs(g) }
+			{ boxes: List.join([shapes, List.map(bars(g), |b| b.box), List.map(end_values(g), Chart.dot_box)]), segs: series_segs(g) }
 		} else {
 			{ boxes: shapes, segs: [] }
 		}
@@ -1010,7 +968,7 @@ Board :: [].{
 					match List.get(g.data, i) {
 						Ok(hp) => {
 							card = tip_card(model, g, i, hp, measure)
-							Marks.draw!(frame, List.concat(focus_shapes(g, i, hp), Marks.card(card.box)))
+							Marks.draw!(frame, List.join([focus_shapes(g, i, hp), Marks.card(card.box), Chart.shapes(List.map(card.dots, |d| Dots({ pts: [d.at], size: Changed, role: d.role })))]))
 							Scene.draw!(frame, model, Labels.place(card.lines, { boxes: [], segs: [] }))
 						}
 						Err(_) => {}
@@ -1025,13 +983,13 @@ Board :: [].{
 	focus_shapes : Geom, U64, Db.Point -> List(Marks.Shape)
 	focus_shapes = |g, i, hp| {
 		hx = x_at(g, i)
-		List.join([
-			Marks.cursor_v(hx, g.top, g.top + g.ph),
-			Marks.dot({ x: hx, y: y_at(g, hp.ctl) }, Data, Theme.ctl_c),
-			Marks.dot({ x: hx, y: y_at(g, hp.atl) }, Data, Theme.atl_c),
-			Marks.dot({ x: hx, y: y_at(g, hp.tsb) }, Data, Theme.tsb_c),
-		])
+		Chart.shapes(List.prepend(List.map([0.U8, 1, 2], |sel| Dots({ pts: [{ x: hx, y: y_at(g, value_of(hp, sel)) }], size: Changed, role: sel_role(sel) })), Cursor({ x: hx, y0: g.top, y1: g.top + g.ph })))
 	}
+
+	# the dot a KPI tile's number wears its series' colour on: Event-sized,
+	# centred on the number's line, tile_pad in from the card's right edge
+	kpi_dot : Ui.Model, U64 -> Marks.Pt
+	kpi_dot = |model, i| { x: tile_x(model.win.w, i) + tile_w(model.win.w) - tile_pad - Marks.dot_r(Mid), y: tile_top + tile_pad + kpi_size / 2.0 }
 
 	# the board's marks under its text: the verdict card and its band's
 	# dot, the tile cards, the range chips, and with a plot its grid, the
@@ -1049,19 +1007,23 @@ Board :: [].{
 			Err(_) => []
 		}
 		tiles = List.join(List.map(tiles_shown(model), |i| Marks.card(tile_box(model, i))))
-		chips = List.join(List.map(range_chips(model), |c| Marks.toggle(c.box, if (c.on) On(Theme.ctl_c) else if (Marks.inside(model.mouse_x, model.mouse_y, c.box)) Hot else Off)))
-		List.join([verdict, tiles, chips, if (plotted(model)) plot_shapes(model, geom(model)) else []])
+		kpi_dots = if (List.is_empty(model.data)) [] else Chart.shapes(List.map_with_index(model.kpis, |k, i| Dots({ pts: [kpi_dot(model, i)], size: Event, role: sel_role(k.sel) })))
+		chips = List.join(List.map(range_chips(model), |c| Marks.toggle(c.box, if (c.on) On(Theme.on_c) else if (Marks.inside(model.mouse_x, model.mouse_y, c.box)) Hot else Off)))
+		List.join([verdict, tiles, kpi_dots, chips, if (plotted(model)) plot_shapes(model, geom(model)) else []])
 	}
 
+	# The plot as the chart module draws it: the grid at the ticks, the zero
+	# rule, the load rug (a measured day's bar filled, a planned one's
+	# outlined), the area under fitness over the measured days, the event
+	# marker, the three lines straight day to day, each solid over the
+	# measured days and dashed over the projection, and the dots the end
+	# values wear once the lines have swept in.
 	plot_shapes : Ui.Model, Geom -> List(Marks.Shape)
 	plot_shapes = |model, g| {
 		x_max = g.left + g.pw
 		zy = y_at(g, 0.0)
-		grid = List.join(List.map(List.keep_if(model.ylabels, |yl| yl.v >= g.lo and yl.v <= g.hi), |yl| Marks.grid_h(g.left, x_max, y_at(g, yl.v))))
-		rug = Marks.batched(List.join(List.map(bars(g), |b| if (b.planned) Marks.bar_outline(b.box, Color.with_alpha(Theme.ink_muted, Theme.a_dim)) else Marks.bar(b.box, Color.with_alpha(Theme.ink_muted, Theme.a_rug), Up))))
+		bs = bars(g)
 		measured = List.take_first(g.data, g.meas)
-		area = Marks.area(List.map_with_index(measured, |p, i| { x: x_at(g, i), y: y_at(g, p.ctl) }), zy, Color.with_alpha(Theme.ctl_c, Theme.a_area))
-		event = if (marks_event(model, g)) Marks.marker_v(x_at(g, model.ev_idx - g.off), g.top, g.top + g.ph) else []
 		# the draw-in: for half a second after arriving on this view, each
 		# series sweeps left to right, a segment drawn once the eased sweep
 		# reaches its start
@@ -1071,12 +1033,24 @@ Board :: [].{
 			1.0 - (1.0 - p) * (1.0 - p)
 		}
 		limit = sweep * U64.to_f32(g.n - 1)
-		series = |sel, col|
-			List.concat(
-				Marks.line(List.keep_oks(List.map_with_index(measured, |p, i| { p, i }), |e| if (e.i == 0 or U64.to_f32(e.i) - 1.0 < limit) Ok({ x: x_at(g, e.i), y: y_at(g, value_of(e.p, sel)) }) else Err(Unswept)), col),
-				Marks.dashed(proj_line(g, sel, limit), col),
-			)
-		List.join([grid, Marks.ref(zy, g.left, x_max, []), rug, area, event, series(2, Theme.tsb_c), series(1, Theme.atl_c), series(0, Theme.ctl_c)])
+		series = |sel| [
+			Line({ pts: List.keep_oks(List.map_with_index(measured, |p, i| { p, i }), |e| if (e.i == 0 or U64.to_f32(e.i) - 1.0 < limit) Ok({ x: x_at(g, e.i), y: y_at(g, value_of(e.p, sel)) }) else Err(Unswept)), role: sel_role(sel), how: Straight }),
+			Unmeasured({ pts: proj_line(g, sel, limit), role: sel_role(sel) }),
+		]
+		List.concat(
+			Chart.shapes(
+				List.join([
+					[Grid({ ys: List.map(ticks(g), |t| t.y), x0: g.left, x1: x_max }), Reference({ y: zy, x0: g.left, x1: x_max, spans: [] })],
+					[Bars({ boxes: List.keep_oks(bs, |b| if (b.planned) Err(Planned) else Ok(b.box)), role: Rug }), Planned({ boxes: List.keep_oks(bs, |b| if (b.planned) Ok(b.box) else Err(Measured)), role: Rug })],
+					[Area({ pts: List.map_with_index(measured, |p, i| { x: x_at(g, i), y: y_at(g, p.ctl) }), base: zy, role: Fitness, how: Straight })],
+					if (marks_event(model, g)) [Marker({ x: x_at(g, model.ev_idx - g.off), y0: g.top, y1: g.top + g.ph })] else [],
+					series(2),
+					series(1),
+					series(0),
+				]),
+			),
+			if (sweep >= 1.0) Chart.value_dots(end_values(g)) else [],
+		)
 	}
 }
 
@@ -1103,13 +1077,6 @@ expect {
 	word = Board.ev_line(Text.font_stub, "Supercalifragilisticexpialidocious", "", 10.0)
 	Str.ends_with(word, "...") and Text.font_stub.measure({ text: word, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room
 }
-
-# end labels: two that want nearly the same height are pushed apart by the
-# gap, the upper one keeping its place; labels already apart stay put; the
-# answer keeps the order the labels came in
-expect Board.end_tops([100.0, 98.0, 200.0], 15.0) == [113.0, 98.0, 200.0]
-expect Board.end_tops([50.0, 100.0, 150.0], 15.0) == [50.0, 100.0, 150.0]
-expect Board.end_tops([100.0, 100.0, 100.0], 15.0) == [100.0, 115.0, 130.0]
 
 # a name that fits stays one line; a longer one packs whole words into two
 # lines, each within ev_room, and only overflow past the second ends in "..."
@@ -1270,14 +1237,3 @@ expect {
 		and Db.load_text(yday.tss) == "210" and Db.load_text(today.tss) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }
-
-# the date labels stand the same number of days apart, end on the last
-# day and start within two days of the first: a ten-day board, two weeks,
-# and every range's span; a short board labels every day
-expect Board.date_idxs(10) == [0, 3, 6, 9]
-expect Board.date_idxs(14) == [1, 4, 7, 10, 13]
-expect Board.date_idxs(30) == [1, 8, 15, 22, 29]
-expect Board.date_idxs(60) == [2, 21, 40, 59]
-expect Board.date_idxs(90) == [1, 23, 45, 67, 89]
-expect Board.date_idxs(91) == [0, 18, 36, 54, 72, 90]
-expect Board.date_idxs(3) == [0, 1, 2] and Board.date_idxs(1) == [0] and Board.date_idxs(0) == []

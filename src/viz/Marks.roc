@@ -238,27 +238,41 @@ Marks :: [].{
 
 	# ── bars ─────────────────────────────────────────────────────────────
 	# A bar from its baseline to its value: one outline, rounded by bar_r
-	# at the value end and square at the baseline, cut into bands across
-	# its length. Each band is the outline between two band edges, an edge
-	# shared exactly by the bands on either side of it, so no band overlaps
-	# or leaves a gap beside the next, and each wears the colour of its
-	# middle on one gradient: full at the value end, mixed base_mix percent
-	# with the panel at the baseline. A bar that grows Down from its
-	# baseline mirrors one that grows Up.
+	# at the value end and square at the baseline, worn on the one gradient
+	# every bar and every stack part wears (graded).
 	bar : Rect, Color.Rgba, [Up, Down] -> List(Shape)
 	bar = |b, color, dir|
 		if empty(b) {
 			[]
 		} else {
 			r = F32.min(Theme.bar_r, F32.min(b.w / 2.0, b.h))
-			poly = outline(b, if (dir == Up) { tl: r, tr: r, br: 0.0, bl: 0.0 } else { tl: 0.0, tr: 0.0, br: r, bl: r })
+			graded(b, if (dir == Up) { tl: r, tr: r, br: 0.0, bl: 0.0 } else { tl: 0.0, tr: 0.0, br: r, bl: r }, color, if (dir == Up) Up else Down)
+		}
+
+	# A box's outline, its corners by `c`, cut into bands across its length,
+	# its value end Up at its top, Down at its bottom or Right at its right
+	# edge. Each band is the outline between two band edges, an edge shared
+	# exactly by the bands on either side of it, so no band overlaps or
+	# leaves a gap beside the next, and each wears the colour of its middle
+	# on one gradient: full at the value end, mixed base_mix percent with
+	# the panel at the other. A Right box is cut as its mirror across the
+	# diagonal, whose bands run the other way, and mirrored back.
+	graded : Rect, Corners, Color.Rgba, [Up, Down, Right] -> List(Shape)
+	graded = |b, c, color, dir|
+		if empty(b) {
+			[]
+		} else {
+			swap = |p| { x: p.y, y: p.x }
+			across = if (dir == Right) { x: b.y, y: b.x, w: b.h, h: b.w } else b
+			poly = if (dir == Right) List.map(outline(b, c), swap) else outline(b, c)
 			low = mix(color, Theme.panel, Theme.base_mix)
-			n = band_count(b.h)
-			edge = |i| if (i >= n) (b.y + b.h) else b.y + b.h * U64.to_f32(i) / U64.to_f32(n)
+			n = band_count(across.h)
+			edge = |i| if (i >= n) (across.y + across.h) else across.y + across.h * U64.to_f32(i) / U64.to_f32(n)
 			List.keep_oks(
 				upto(n),
 				|i| {
-					pts = slab(poly, edge(i), edge(i + 1))
+					band = slab(poly, edge(i), edge(i + 1))
+					pts = if (dir == Right) List.map(band, swap) else band
 					mid = (U64.to_f32(i) + 0.5) / U64.to_f32(n)
 					from_value = if (dir == Up) mid else 1.0 - mid
 					if (List.len(pts) < 3) Err(Empty) else Ok(Tris({ points: fan(pts), color: blend(color, low, from_value) }))
@@ -385,22 +399,24 @@ Marks :: [].{
 	ends = |p| { near: if (p.start <= 0.0) 0.0 else Theme.seg_r, far: if (p.last) Theme.bar_r else Theme.seg_r }
 
 	# A stack of parts in one box, base first, stack_gap of ground between
-	# parts, each part's corners by `ends`. Up stacks from the box's bottom,
-	# Right from its left edge.
-	stack : Rect, List(Part), [Up, Right] -> List(Shape)
-	stack = |b, parts, dir|
-		List.join(
-			List.map(
-				pieces(parts),
-				|p| {
-					e = ends({ start: p.start, last: p.last })
-					match dir {
-						Up => shaped({ x: b.x, y: b.y + b.h - p.start - p.len, w: b.w, h: p.len }, { tl: e.far, tr: e.far, br: e.near, bl: e.near }, p.color)
-						Right => shaped({ x: b.x + p.start, y: b.y, w: p.len, h: b.h }, { tl: e.near, tr: e.far, br: e.far, bl: e.near }, p.color)
-					}
-				},
-			),
+	# parts, each part's corners by `ends`: Up stacks from the box's bottom,
+	# Right from its left edge. Each part is graded on its own, full at its
+	# far end and faded toward its near one, as a bar is.
+	stack_parts : Rect, List(Part), [Up, Right] -> List({ box : Rect, corners : Corners, color : Color.Rgba })
+	stack_parts = |b, parts, dir|
+		List.map(
+			pieces(parts),
+			|p| {
+				e = ends({ start: p.start, last: p.last })
+				match dir {
+					Up => { box: { x: b.x, y: b.y + b.h - p.start - p.len, w: b.w, h: p.len }, corners: { tl: e.far, tr: e.far, br: e.near, bl: e.near }, color: p.color }
+					Right => { box: { x: b.x + p.start, y: b.y, w: p.len, h: b.h }, corners: { tl: e.near, tr: e.far, br: e.far, bl: e.near }, color: p.color }
+				}
+			},
 		)
+
+	stack : Rect, List(Part), [Up, Right] -> List(Shape)
+	stack = |b, parts, dir| List.join(List.map(stack_parts(b, parts, dir), |p| graded(p.box, p.corners, p.color, if (dir == Up) Up else Right)))
 
 	# ── rules ────────────────────────────────────────────────────────────
 	# A reference line at height y from x0 to x1 over bars spanning
@@ -666,6 +682,69 @@ Marks :: [].{
 		)
 		if (List.len(pts) < 2) [] else [Tris({ points: List.join(quads), color })]
 	}
+
+	# ── smoothing ────────────────────────────────────────────────────────
+	# A series aggregated to weeks or months draws as a MONOTONE cubic
+	# (Fritsch-Carlson) through its points; a daily series and raw samples
+	# stay straight, since each point is a measurement. A Catmull-Rom curve
+	# overshoots its own points, so a smooth line through two values can
+	# bulge above the higher one and draw a value the data never held. The
+	# tangent at a point is flattened at every local extremum and beside a
+	# flat segment, and held to three times the smaller neighbouring slope,
+	# which is the condition that keeps each segment between its two ends.
+	# Slopes are in y per unit of x, so the points need not be evenly
+	# spaced; an end point takes its one segment's slope.
+	smooth_tangent : List(Pt), U64 -> F32
+	smooth_tangent = |pts, i| {
+		at = |k| (List.get(pts, k)) ?? nowhere
+		n = List.len(pts)
+		slope = |a, b| if ((b.x - a.x).abs() < 0.0001) 0.0 else (b.y - a.y) / (b.x - a.x)
+		d_prev = if (i == 0) 0.0 else slope(at(i - 1), at(i))
+		d_next = if (i + 1 >= n) 0.0 else slope(at(i), at(i + 1))
+		if i == 0 {
+			d_next
+		} else if i + 1 >= n {
+			d_prev
+		} else if d_prev == 0.0 or d_next == 0.0 or d_prev * d_next < 0.0 {
+			0.0
+		} else {
+			m = (d_prev + d_next) / 2.0
+			lim = 3.0 * F32.min(d_prev.abs(), d_next.abs())
+			if (m.abs() > lim) (if (m < 0.0) (0.0 - lim) else lim) else m
+		}
+	}
+
+	# the points of a monotone cubic through pts, each segment drawn as
+	# smooth_steps straight steps of its Hermite curve; two points or fewer
+	# are the points themselves
+	smooth : List(Pt) -> List(Pt)
+	smooth = |pts|
+		if List.len(pts) < 3 {
+			pts
+		} else {
+			steps = Theme.smooth_steps
+			tangents = List.map_with_index(pts, |_p, i| smooth_tangent(pts, i))
+			segs = List.map_with_index(
+				List.drop_last(pts, 1),
+				|a, i| {
+					b = (List.get(pts, i + 1)) ?? a
+					ma = (List.get(tangents, i)) ?? 0.0
+					mb = (List.get(tangents, i + 1)) ?? 0.0
+					h = b.x - a.x
+					List.map(
+						upto(steps),
+						|k| {
+							t = U64.to_f32(k) / U64.to_f32(steps)
+							t2 = t * t
+							t3 = t2 * t
+							y = (2.0 * t3 - 3.0 * t2 + 1.0) * a.y + (t3 - 2.0 * t2 + t) * h * ma + (0.0 - 2.0 * t3 + 3.0 * t2) * b.y + (t3 - t2) * h * mb
+							{ x: a.x + h * t, y }
+						},
+					)
+				},
+			)
+			List.append(List.join(segs), (List.last(pts)) ?? nowhere)
+		}
 
 	# a direction glyph ten wide from x, centred on the height cy: a chevron
 	# up, a chevron down, each seven tall, or a level stroke
@@ -1103,24 +1182,48 @@ expect {
 expect {
 	b = { x: 0.0, y: 0.0, w: 10.0, h: 60.0 }
 	parts = [{ len: 30.0, color: Theme.ctl_c }, { len: 20.0, color: Theme.tsb_c }, { len: 10.0, color: Theme.alarm_c }, { len: 0.0, color: Theme.gold_c }]
-	shapes = Marks.stack(b, parts, Up)
-	top = (List.last(shapes)) ?? Tris({ points: [], color: Theme.ink })
-	List.map(shapes, Marks.bounds) == [{ x: 0.0, y: 32.0, w: 10.0, h: 28.0 }, { x: 0.0, y: 12.0, w: 10.0, h: 18.0 }, { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }]
-		and (
-			match top {
-				Tris(t) => holds(t.points, { x: 0.0, y: 4.0 }) and holds(t.points, { x: 4.0, y: 0.0 }) and holds(t.points, { x: 0.0, y: 8.0 }) and holds(t.points, { x: 2.0, y: 10.0 })
-			}
-		)
+	ps = Marks.stack_parts(b, parts, Up)
+	top = (List.last(ps)) ?? { box: b, corners: Marks.square, color: Theme.ink }
+	pts = Marks.outline(top.box, top.corners)
+	List.map(ps, |p| p.box) == [{ x: 0.0, y: 32.0, w: 10.0, h: 28.0 }, { x: 0.0, y: 12.0, w: 10.0, h: 18.0 }, { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }]
+		and holds(pts, { x: 0.0, y: 4.0 }) and holds(pts, { x: 4.0, y: 0.0 }) and holds(pts, { x: 0.0, y: 8.0 }) and holds(pts, { x: 2.0, y: 10.0 })
 		and List.map(Marks.pieces([{ len: 2.5, color: Theme.ink }, { len: 5.0, color: Theme.ink }]), |p| { start: p.start, len: p.len }) == [{ start: 0.0, len: 2.5 }, { start: 2.5, len: 5.0 }]
 		and List.map(Marks.pieces([{ len: 1.2, color: Theme.ink }, { len: 0.4, color: Theme.ink }, { len: 5.0, color: Theme.ink }]), |p| p.len) == [1.2, 5.0]
 		and Marks.pieces([]) == []
-		and List.all(shapes, Marks.wound)
+		and List.all(Marks.stack(b, parts, Up), Marks.wound)
 }
 
 # a stack to the right runs from the box's left edge, its far end on the right
 expect {
-	shapes = Marks.stack({ x: 100.0, y: 10.0, w: 50.0, h: 8.0 }, [{ len: 20.0, color: Theme.ctl_c }, { len: 30.0, color: Theme.tsb_c }], Right)
-	List.map(shapes, Marks.bounds) == [{ x: 100.0, y: 10.0, w: 18.0, h: 8.0 }, { x: 120.0, y: 10.0, w: 30.0, h: 8.0 }]
+	ps = Marks.stack_parts({ x: 100.0, y: 10.0, w: 50.0, h: 8.0 }, [{ len: 20.0, color: Theme.ctl_c }, { len: 30.0, color: Theme.tsb_c }], Right)
+	List.map(ps, |p| p.box) == [{ x: 100.0, y: 10.0, w: 18.0, h: 8.0 }, { x: 120.0, y: 10.0, w: 30.0, h: 8.0 }]
+}
+
+# Every stack part wears the bar's gradient: cut into bar_bands bands
+# whose area is its outline's, full colour at its far end and faded
+# base_mix percent toward the panel at its near end, for a stack up and
+# a stack to the right alike
+expect {
+	area = |shapes| List.fold(shapes, 0.0, |a, s| a + Marks.area_of(s))
+	colour = |s|
+		match s {
+			Tris(t) => t.color
+		}
+	low = Marks.mix(Theme.tsb_c, Theme.panel, Theme.base_mix)
+	part = |b, dir| {
+		ps = Marks.stack_parts(b, [{ len: 30.0, color: Theme.tsb_c }], dir)
+		p = (List.first(ps)) ?? { box: b, corners: Marks.square, color: Theme.ink }
+		bands = Marks.graded(p.box, p.corners, p.color, if (dir == Up) Up else Right)
+		far = if (dir == Up) List.first(bands) else List.last(bands)
+		base = if (dir == Up) List.last(bands) else List.first(bands)
+		half = 0.5 / U64.to_f32(Theme.bar_bands)
+		List.len(bands) == Theme.bar_bands
+			and (area(bands) - Marks.poly_area(Marks.outline(p.box, p.corners))).abs() < 0.001 * Marks.poly_area(Marks.outline(p.box, p.corners))
+			and List.all(bands, Marks.wound)
+			and far.map_ok(colour) == Ok(Marks.blend(Theme.tsb_c, low, half)) and base.map_ok(colour) == Ok(Marks.blend(Theme.tsb_c, low, 1.0 - half))
+			and List.len(Marks.stack(b, [{ len: 30.0, color: Theme.tsb_c }], dir)) == Theme.bar_bands
+	}
+	part({ x: 0.0, y: 0.0, w: 10.0, h: 30.0 }, Up) and part({ x: 0.0, y: 0.0, w: 30.0, h: 8.0 }, Right)
 }
 
 # a reference line ticks each bar it meets on both sides, ref_over long,
@@ -1300,13 +1403,43 @@ expect {
 	parts = [{ len: 30.0, color: Theme.ctl_c }, { len: 20.0, color: Theme.tsb_c }, { len: 10.0, color: Theme.alarm_c }]
 	ps = Marks.pieces(parts)
 	gaps = List.map2(List.drop_last(ps, 1), List.drop_first(ps, 1), |a, b| b.start - (a.start + a.len))
-	bottom = (List.first(Marks.stack({ x: 0.0, y: 0.0, w: 10.0, h: 60.0 }, parts, Up))) ?? Tris({ points: [], color: Theme.ink })
+	bottom = (List.first(Marks.stack_parts({ x: 0.0, y: 0.0, w: 10.0, h: 60.0 }, parts, Up))) ?? { box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, corners: Marks.square, color: Theme.ink }
 	List.map(ps, |p| Marks.ends({ start: p.start, last: p.last })) == [{ near: 0.0, far: 2.0 }, { near: 2.0, far: 2.0 }, { near: 2.0, far: 4.0 }]
 		and List.map(Marks.pieces([{ len: 10.0, color: Theme.ctl_c }]), |p| Marks.ends({ start: p.start, last: p.last })) == [{ near: 0.0, far: 4.0 }]
 		and gaps == [Theme.stack_gap, Theme.stack_gap] and Theme.stack_gap == 2.0 and Theme.seg_r == 2.0 and Theme.bar_r == 4.0
-		and (
-			match bottom {
-				Tris(t) => holds(t.points, { x: 0.0, y: 60.0 }) and holds(t.points, { x: 10.0, y: 60.0 })
-			}
-		)
+		and holds(Marks.outline(bottom.box, bottom.corners), { x: 0.0, y: 60.0 }) and holds(Marks.outline(bottom.box, bottom.corners), { x: 10.0, y: 60.0 })
+}
+
+# A smoothed line passes through every point it was given and keeps each
+# segment between its two ends, so it never draws a value the data never
+# held: at a peak, beside a plateau and on a steep climb. Two points are
+# the straight line itself.
+expect {
+	pts = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 20.0 }, { x: 20.0, y: 20.0 }, { x: 30.0, y: 60.0 }, { x: 40.0, y: 10.0 }, { x: 55.0, y: 12.0 }]
+	curve = Marks.smooth(pts)
+	steps = Theme.smooth_steps
+	inside = List.all(
+		List.map_with_index(List.drop_last(pts, 1), |a, i| { a, b: (List.get(pts, i + 1)) ?? a, i }),
+		|e| {
+			seg = List.sublist(curve, { start: e.i * steps, len: steps + 1 })
+			lo = F32.min(e.a.y, e.b.y) - 0.001
+			hi = F32.max(e.a.y, e.b.y) + 0.001
+			List.all(seg, |p| p.y >= lo and p.y <= hi)
+		},
+	)
+	List.len(curve) == (List.len(pts) - 1) * steps + 1
+		and List.all(pts, |p| holds(curve, p))
+		and inside
+		and List.all(List.sublist(curve, { start: steps, len: steps + 1 }), |p| near(p.y, 20.0))
+		and Marks.smooth([{ x: 0.0, y: 1.0 }, { x: 5.0, y: 3.0 }]) == [{ x: 0.0, y: 1.0 }, { x: 5.0, y: 3.0 }]
+}
+
+# the tangent is flat at a peak and beside a plateau, one-sided at an end,
+# and held to three times the smaller slope on a climb that steepens
+expect {
+	peak = [{ x: 0.0, y: 0.0 }, { x: 1.0, y: 5.0 }, { x: 2.0, y: 0.0 }]
+	climb = [{ x: 0.0, y: 0.0 }, { x: 1.0, y: 1.0 }, { x: 2.0, y: 21.0 }]
+	Marks.smooth_tangent(peak, 1) == 0.0 and Marks.smooth_tangent(peak, 0) == 5.0
+		and Marks.smooth_tangent([{ x: 0.0, y: 2.0 }, { x: 1.0, y: 2.0 }, { x: 2.0, y: 7.0 }], 1) == 0.0
+		and near(Marks.smooth_tangent(climb, 1), 3.0)
 }

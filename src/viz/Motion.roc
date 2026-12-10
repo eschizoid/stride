@@ -299,15 +299,19 @@ Motion :: [].{
 		}
 
 	# the heat ramp's stops, coolest first, and the levels they sit at: the
-	# views' blue, the accent teal, gold, and white for the busiest roads
+	# volume ramp's four steps, one hue rising in lightness, the lightest
+	# for the busiest roads
 	heat_stops : List({ at : F32, c : Color.Rgba })
-	heat_stops = [{ at: 0.0, c: Theme.ctl_c }, { at: 0.45, c: Theme.tsb_c }, { at: 0.8, c: Theme.gold_c }, { at: 1.0, c: Color.white }]
+	heat_stops = List.map2([0.0, 0.45, 0.8, 1.0], Theme.volume_ramp, |at, c| { at, c })
+
+	vol : U64 -> Color.Rgba
+	vol = |i| (List.get(Theme.volume_ramp, i)) ?? Theme.ink
 
 	# a heat level's colour, each channel 0 to 1, between the two stops
 	# around it
 	heat_colour : F32 -> { r : F32, g : F32, b : F32 }
 	heat_colour = |v| {
-		lo = List.fold(heat_stops, { at: 0.0, c: Theme.ctl_c }, |acc, s| if (s.at <= v) s else acc)
+		lo = List.fold(heat_stops, { at: 0.0, c: vol(0) }, |acc, s| if (s.at <= v) s else acc)
 		hi = (List.find_first(heat_stops, |s| s.at > v)) ?? lo
 		k = if (hi.at > lo.at) (v - lo.at) / (hi.at - lo.at) else 0.0
 		ch = |a, b| (U8.to_f32(a) + (U8.to_f32(b) - U8.to_f32(a)) * k) / 255.0
@@ -492,16 +496,16 @@ Motion :: [].{
 	# heat_top and held there past it, and every pass hotter than the last
 	expect heat_level(0.0) == 0.0 and heat_level(1.0) > 0.15 and heat_level(1.0) < 0.2 and near(heat_level(48.0), 1.0, 0.0001) and heat_level(500.0) == 1.0 and heat_level(2.0) < heat_level(3.0)
 
-	# the ramp runs from the blue through the accent and gold to white
+	# the ramp runs up the volume ramp's four steps, darkest to lightest
 	expect {
 		c0 = heat_colour(0.0)
 		ct = heat_colour(0.45)
 		c1 = heat_colour(1.0)
-		near(c0.b, U8.to_f32(Theme.ctl_c.b) / 255.0, 0.001) and near(ct.g, U8.to_f32(Theme.tsb_c.g) / 255.0, 0.001) and near(c1.r, 1.0, 0.001) and near(c1.g, 1.0, 0.001)
+		List.len(heat_stops) == 4 and near(c0.b, U8.to_f32(vol(0).b) / 255.0, 0.001) and near(ct.g, U8.to_f32(vol(1).g) / 255.0, 0.001) and near(c1.r, U8.to_f32(vol(3).r) / 255.0, 0.001) and near(c1.g, U8.to_f32(vol(3).g) / 255.0, 0.001)
 	}
 
 	# the shader carries the stops and its level and alpha lines, which spell
 	# heat_level and heat_alpha with heat_floor and heat_rise; one pass shows
 	# at level 0.178 and alpha 0.425
-	expect Str.contains(heat_frag, heat_level_glsl) and Str.contains(heat_frag, heat_alpha_glsl) and Str.contains(heat_level_glsl, "log(1.0 + n) / log(1.0 + top)") and Str.contains(heat_alpha_glsl, "ramp(v), 0.3") and Str.contains(heat_alpha_glsl, " + 0.7") and Str.contains(heat_frag, "if (v < 0.45)") and Str.contains(heat_frag, F32.to_str(U8.to_f32(Theme.tsb_c.g) / 255.0)) and heat_alpha(0.0) == 0.0 and near(heat_alpha(1.0), 1.0, 0.001) and near(heat_level(1.0), 0.1781, 0.0005) and near(heat_alpha(heat_level(1.0)), 0.4247, 0.0005)
+	expect Str.contains(heat_frag, heat_level_glsl) and Str.contains(heat_frag, heat_alpha_glsl) and Str.contains(heat_level_glsl, "log(1.0 + n) / log(1.0 + top)") and Str.contains(heat_alpha_glsl, "ramp(v), 0.3") and Str.contains(heat_alpha_glsl, " + 0.7") and Str.contains(heat_frag, "if (v < 0.45)") and Str.contains(heat_frag, F32.to_str(U8.to_f32(vol(1).g) / 255.0)) and heat_alpha(0.0) == 0.0 and near(heat_alpha(1.0), 1.0, 0.001) and near(heat_level(1.0), 0.1781, 0.0005) and near(heat_alpha(heat_level(1.0)), 0.4247, 0.0005)
 }
