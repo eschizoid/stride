@@ -1841,19 +1841,15 @@ Db :: [].{
 
 	trace_step : I64 -> I64
 	trace_step = |count| if (count <= trace_points) 1 else count // trace_points
-
 	# The pace channel's samples: (time, distance) pairs read together,
 	# differenced to per-second SPEED by the same core.Series discipline the
 	# engine scores with (gaps over max_fill_gap are pauses and emit
-	# nothing), then bucket-MEANED down to ~800 points. Meaning the bucket
-	# instead of picking every kth sample matters here and not on watts/HR:
-	# 1 Hz GPS speed jitters by whole m/s, and a picked sample aliases the
-	# jitter into the line where a mean draws the pace the athlete held.
-	# One json_each per query, zipped in Roc - the single-table shape is the
-	# one load_trace! has always run, so the pace channel adds no new query
-	# shape to the platform. Positional zip is correct because both arrays
-	# come from the same stream document: Strava emits them index-aligned,
-	# and a length mismatch truncates to the shorter side.
+	# nothing), then drawn as pace_line says. One json_each per query,
+	# zipped in Roc - the single-table shape is the one load_trace! has
+	# always run, so the pace channel adds no new query shape to the
+	# platform. Positional zip is correct because both arrays come from the
+	# same stream document: Strava emits them index-aligned, and a length
+	# mismatch truncates to the shorter side.
 	load_stream_arr! : Sqlite.Database, I64, Str => List(F64)
 	load_stream_arr! = |db, aid, path| {
 		q = "SELECT CAST(json_each.value AS REAL) AS v FROM streams, json_each(json_extract(streams.raw_json, :p)) WHERE streams.activity_id = :aid ORDER BY json_each.key"
@@ -1879,9 +1875,143 @@ Db :: [].{
 
 	load_trace_pace! : Sqlite.Database, I64 => List(F32)
 	load_trace_pace! = |db, aid| {
-		speeds = List.map(Series.speed_1s(load_dist_pairs!(db, aid)), |p| p.v)
-		bucket_mean(speeds, 800)
+		pairs = load_dist_pairs!(db, aid)
+		pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
 	}
+
+	# The pace line a trace draws, for the drawing alone: the splits and
+	# every computed number read the stream itself. A speed read from a
+	# distance that advances in steps is only as fine as its steps. A watch's
+	# GPS distance moves a few metres at a time, one or two seconds apart,
+	# and repeats its last value between moves, so the speed of one second
+	# swings between nothing and twice the pace held. An erg's distance moves
+	# every second by the stroke. Over a window of ten of the stream's own
+	# distance moves, one move more or less shifts the mean by about a tenth,
+	# so each second is drawn as the mean speed of the moving seconds within
+	# half that window of it: about half a minute on a watch, ten seconds on
+	# an erg, bounded by pace_window_least and pace_window_most. A second the
+	# stream holds no speed for, a pause, is 0 and draws as a gap.
+	pace_line : List({ t : I64, v : F64 }), I64, U64 -> List(F32)
+	pace_line = |speeds, window, cap| bucket_moving(rolling_moving(pace_seconds(speeds), window), cap)
+
+	# the window pace_line means over, in seconds: ten of the stream's
+	# distance moves, counted over its moving stretches
+	pace_window : List({ t : I64, v : F64 }) -> I64
+	pace_window = |pairs| {
+		steps = List.keep_if(List.map2(pairs, List.drop_first(pairs, 1), |a, b| { dt: b.t - a.t, dd: b.v - a.v }), |st| st.dt >= 1 and st.dt <= Series.max_fill_gap)
+		span = List.fold(steps, 0, |acc, st| acc + st.dt)
+		moves = U64.to_i64_wrap(List.count_if(steps, |st| st.dd > 0.0))
+		if (moves == 0) pace_window_least
+		else I64.min(pace_window_most, I64.max(pace_window_least, (pace_moves * span + moves // 2) // moves))
+	}
+
+	pace_moves : I64
+	pace_moves = 10
+
+	pace_window_least : I64
+	pace_window_least = 5
+
+	pace_window_most : I64
+	pace_window_most = 60
+
+	# one entry per second from the first second to the last speed, -1 for
+	# a second the stream holds no speed for
+	pace_seconds : List({ t : I64, v : F64 }) -> List(F64)
+	pace_seconds = |speeds|
+		(
+			List.fold(
+				speeds,
+				{ out: [], next: 1 },
+				|st, p| {
+					gap = if (p.t > st.next) List.repeat(-1.0, I64.to_u64_wrap(p.t - st.next)) else []
+					{ out: List.append(List.concat(st.out, gap), p.v), next: p.t + 1 }
+				},
+			)
+		).out
+
+	# Each second the mean of the seconds within half the window of it that
+	# hold a speed; a second holding none stays 0.
+	rolling_moving : List(F64), I64 -> List(F64)
+	rolling_moving = |xs, window| {
+		half = I64.to_u64_wrap(I64.max(0, window // 2))
+		n = List.len(xs)
+		pre = List.fold(
+			xs,
+			{ sums: [0.0.F64], counts: [0.U64], s: 0.0.F64, c: 0.U64 },
+			|st, x| {
+				s = if (x >= 0.0) st.s + x else st.s
+				c = if (x >= 0.0) st.c + 1 else st.c
+				{ sums: List.append(st.sums, s), counts: List.append(st.counts, c), s, c }
+			},
+		)
+		List.map_with_index(
+			xs,
+			|x, i|
+				if x < 0.0 {
+					0.0
+				} else {
+					lo = if (i > half) i - half else 0
+					hi = U64.min(n, i + half + 1)
+					sum = (List.get(pre.sums, hi) ?? 0.0) - (List.get(pre.sums, lo) ?? 0.0)
+					count = (List.get(pre.counts, hi) ?? 0) - (List.get(pre.counts, lo) ?? 0)
+					if (count == 0) 0.0 else sum / (count).to_f64()
+				},
+		)
+	}
+
+	# The line cut to at most `cap` points, each the mean of one run of
+	# consecutive seconds, so a noisy series keeps its level rather than a
+	# sampled second's jitter. A run mostly in a gap is 0, and any other the
+	# mean of its moving seconds, so a gap's edge draws no half-speed dip.
+	bucket_moving : List(F64), U64 -> List(F32)
+	bucket_moving = |xs, cap| {
+		n = List.len(xs)
+		if n == 0 or cap == 0 {
+			[]
+		} else {
+			size = (n + cap - 1) // cap
+			one = |b| {
+				moving = List.keep_if(b, |v| v > 0.0)
+				m = List.len(moving)
+				if (m * 2 < List.len(b) or m == 0) 0.0 else mean_mm(List.fold(moving, 0.0.F64, |a, v| a + v), m)
+			}
+			List.map(List.chunks_of(xs, size), one)
+		}
+	}
+
+	# a watch's distance moving 7 m every other second gives a twenty-second
+	# window; an erg's moving every second gives ten; a stream that never
+	# moves gives the least
+	expect pace_window(List.map(seconds(0, 300), |k| { t: k, v: 7.0 * (k // 2).to_f64() })) == 20
+		and pace_window(List.map(seconds(0, 300), |k| { t: k, v: 3.3 * k.to_f64() })) == 10
+		and pace_window([{ t: 0, v: 0.0 }, { t: 1, v: 0.0 }]) == pace_window_least
+
+	# GPS's alternating nothing and twice the pace draws as the pace held,
+	# a pause draws as a gap, and its seconds keep the line on the clock
+	expect {
+		jitter = List.map(seconds(1, 61), |k| { t: k, v: if (k % 2 == 0) 6.0 else 0.0 })
+		after = List.map(seconds(91, 151), |k| { t: k, v: 3.0 })
+		line = pace_line(List.concat(jitter, after), 20, 1000)
+		List.len(line) == 150
+			and List.all(List.sublist(line, { start: 10, len: 40 }), |v| (v - 3.0).abs() < 0.2)
+			and List.all(List.sublist(line, { start: 60, len: 30 }), |v| v == 0.0)
+			and List.all(List.sublist(line, { start: 100, len: 50 }), |v| (v - 3.0).abs() < 0.01)
+	}
+
+	# a minute on and a minute off at 1 Hz keeps both levels through a
+	# ten-second window, with only the changeovers softened
+	expect {
+		reps = List.map(seconds(1, 241), |k| { t: k, v: if ((k - 1) // 60 % 2 == 0) 4.5 else 3.0 })
+		line = pace_line(reps, 10, 1000)
+		List.all(List.sublist(line, { start: 10, len: 40 }), |v| (v - 4.5).abs() < 0.01)
+			and List.all(List.sublist(line, { start: 70, len: 40 }), |v| (v - 3.0).abs() < 0.01)
+	}
+
+	expect bucket_moving([2.0, 4.0, 0.0, 0.0, 0.0, 6.0], 3) == [3.0, 0.0, 6.0] and bucket_moving([], 800) == []
+
+	# the whole seconds from a up to b, b left out
+	seconds : I64, I64 -> List(I64)
+	seconds = |a, b| List.map_with_index(List.repeat({}, I64.to_u64_wrap(I64.max(0, b - a))), |_u, k| a + U64.to_i64_wrap(k))
 
 	# the same rows the CLI's activity screen prints, computed by the same
 	# core.Series body; the split length comes from the caller, who owns the
@@ -2075,42 +2205,12 @@ Db :: [].{
 	load_splits! = |db, aid, split_m|
 		Series.splits(load_dist_pairs!(db, aid), [], [], split_m)
 
-	# mean each consecutive bucket so n values become at most `cap` - the
-	# downsample that keeps a noisy series' LEVEL instead of sampling its
-	# jitter. Pure, so the property is pinned here rather than eyeballed.
-	bucket_mean : List(F64), U64 -> List(F32)
-	bucket_mean = |xs, cap| {
-		n = List.len(xs)
-		if n == 0 or cap == 0 {
-			[]
-		} else {
-			size = (n + cap - 1) // cap
-			walked = List.fold(
-				xs,
-				{ out: [], acc: 0.0.F64, m: 0.U64 },
-				|st, x|
-					if st.m + 1 == size {
-						{ out: List.append(st.out, mean_mm(st.acc + x, size)), acc: 0.0.F64, m: 0.U64 }
-					} else {
-						{ out: st.out, acc: st.acc + x, m: st.m + 1 }
-					},
-			)
-			if (walked.m > 0) (List.append(walked.out, mean_mm(walked.acc, walked.m))) else walked.out
-		}
-	}
-
 	# F64 reaches F32 through a millimetre-per-second integer - this
 	# toolchain has no direct narrowing, and mm/s sits far beneath what a
 	# 1 Hz GPS speed actually carries
 	mean_mm : F64, U64 -> F32
 	mean_mm = |s, m|
 		I64.to_f32(((s / (m).to_f64()) * 1000.0).round_to_i64_try().ok_or(0)) / 1000.0
-
-	expect bucket_mean([1.0, 3.0, 5.0, 7.0], 2) == [2.0, 6.0]
-	expect bucket_mean([1.0, 2.0], 800) == [1.0, 2.0]
-	expect bucket_mean([], 800) == []
-	# a partial tail bucket is meaned over ITS OWN length, not the full size
-	expect bucket_mean([2.0, 4.0, 9.0], 2) == [3.0, 9.0]
 
 	# The detector's blocks for the same activity, in seconds from the start.
 	load_segs! : Sqlite.Database, I64 => List(Seg)

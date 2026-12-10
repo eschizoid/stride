@@ -660,19 +660,27 @@ and resumes, and the clock starts over each time the mode opens.
 The trace picks each session's channel by what its stream carries: power
 when watts exist; PACE for a run, walk or swim carrying distance and time
 (per-second speed differenced by the same `core.Series` discipline the
-engine scores with — pauses emit nothing — then bucket-meaned to the plot,
-so the line draws the pace held rather than GPS jitter); heart rate
-otherwise. Heart rate draws in its own red on every sport, lifting
-included; power and pace draw in the session's sport colour, and the ghost
-in the neutral grey. A pace trace is drawn in pace itself, the samples
-staying SI until they reach the plot: its gridlines sit at round paces, evenly spaced, stepping by the smallest round step
-(`Chart.pace_steps`) that keeps the axis to a readable few, and faster sits higher, so "up is
-better" holds on every channel. The axis spans the session's own paces: of the
-samples moving faster than a third of the median speed, from the 2nd to the
-98th percentile of speed, widened a little at each end. A stop, a pause or a
-GPS jump outside that range draws on the plot's bottom or top edge rather
-than stretching the axis to hold it. The detector's blocks shade behind whichever channel draws,
-and the ghost's same-kind rule compares channels, so a pace session ghosts
+engine scores with, pauses emitting nothing); heart rate otherwise. Heart
+rate draws in its own red on every sport, lifting included; power and pace
+draw in the session's sport colour, and the ghost in the neutral grey.
+
+A pace trace is drawn in pace itself, the samples staying SI until they
+reach the plot: its gridlines sit at round paces, evenly spaced, stepping
+by the smallest round step (`Chart.pace_steps`) that keeps the axis to a
+readable few, and faster sits higher, so "up is better" holds on every
+channel. A watch's GPS distance moves in steps of a few metres, one or two
+seconds apart, so one second's speed swings between nothing and twice the
+pace held. The line therefore draws each second as the mean speed over a
+window of ten of the stream's own distance moves, centred on it: about
+half a minute on a watch, ten seconds on an erg, whose distance moves
+every second, and never under 5 or over 60 seconds. The line alone is
+smoothed; the splits and every number read the stream itself. The axis
+spans the line's own paces: of the samples moving faster than a third of
+the median speed, from the 2nd to the 98th percentile of speed, widened a
+little at each end. A pause, a stop and a pace outside that range are not
+drawn: the line breaks there rather than running along the plot's edge.
+The detector's blocks shade behind whichever channel draws, and the
+ghost's same-kind rule compares channels, so a pace session ghosts
 only against pace. A pace session also carries its SPLITS panel on the
 right — the same `core.Series` rows the CLI's activity screen prints,
 segmented at the athlete's split length (km or mile) with each row's pace
@@ -1498,7 +1506,7 @@ fastest on the right, so the faster effort is the dot further right and equal
 steps of pace are equal widths across. It reads pace in the sport's own unit:
 per 500m for rowing, per 100m for swimming, per kilometre or mile (as `units`
 says) for the foot sports. Its rules stand at round paces, stepping by one of
-the round steps every pace axis in the window takes (5, 10, 15, 20 or 30 seconds, or 1,
+the round steps every pace axis in the window takes (5, 10, 15 or 30 seconds, or 1,
 2, 5 or 10 minutes, the smallest that leaves at most six rules), and its
 changes (seconds per unit, negative when the window got faster) speak pace.
 

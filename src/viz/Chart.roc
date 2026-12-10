@@ -216,10 +216,10 @@ Chart :: [].{
 	pace_of : F32, F32 -> F32
 	pace_of = |dist_m, mps| dist_m / F32.max(mps, 0.001)
 
-	# The round paces a pace axis may step by, in seconds: 5, 10, 15, 20
-	# and 30 seconds, then 1, 2, 5 and 10 minutes.
+	# The round paces a pace axis may step by, in seconds: 5, 10, 15 and
+	# 30 seconds, then 1, 2, 5 and 10 minutes.
 	pace_steps : List(F32)
-	pace_steps = [5.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0, 300.0, 600.0]
+	pace_steps = [5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0]
 
 	# the smallest round pace step that puts at most `most` ticks on a pace
 	# scale whichever way its multiples fall, the longest when none does

@@ -30,7 +30,12 @@ Trace :: [].{
 	# A pace trace is drawn in pace, seconds per the distance its axis
 	# names, on Chart's pace axis: round paces evenly spaced, the fastest
 	# at the top. That distance is 100 m on a swim's axis, 500 m on the
-	# erg's, and the athlete's kilometre or mile otherwise.
+	# erg's, and the athlete's kilometre or mile otherwise. A watch's GPS
+	# distance moves in steps of a few metres, so one second's speed swings
+	# between nothing and twice the pace held; the line is Db.pace_line's,
+	# each second the mean over ten of the stream's own distance moves,
+	# about half a minute on a watch and ten seconds on an erg. Splits and
+	# every number read the stream itself.
 	pace_dist : Str, [Metric, Imperial] -> F32
 	pace_dist = |unit, units| {
 		m = fixed_pace_m(unit)
@@ -294,13 +299,39 @@ Trace :: [].{
 	tick_floor : F32
 	tick_floor = 32.0
 
-	# A sample's height on the plot. A pace sample stands at its pace on the
-	# scale, and one slower or faster than the scale holds, a stop or a
-	# spike, at the plot's bottom or top edge.
+	# A sample's height on the plot: a pace sample at its pace on the
+	# scale, a watts or heart-rate sample at its value.
 	y_at : Geom, F32 -> F32
-	y_at = |g, w| {
-		y = if (g.pace > 0.0) (Chart.pace_y(g.s, box(g), Chart.pace_of(g.pace, w))) else Chart.y_at(g.s, box(g), w)
-		F32.min(g.top + g.ph, F32.max(g.top, y))
+	y_at = |g, w| if (g.pace > 0.0) (Chart.pace_y(g.s, box(g), Chart.pace_of(g.pace, w))) else Chart.y_at(g.s, box(g), w)
+
+	# Whether a sample draws. A pace sample draws when it moves at a pace
+	# the scale holds; a stop, a pause or a spike past either end of the
+	# fitted range does not, and the line breaks there rather than running
+	# along the plot's edge. A watts or heart-rate scale holds every sample.
+	drawn : Geom, F32 -> Bool
+	drawn = |g, w|
+		if g.pace > 0.0 {
+			p = Chart.pace_of(g.pace, w)
+			w > 0.0 and p >= g.s.lo and p <= g.s.hi
+		} else {
+			w >= g.s.lo and w <= g.s.hi
+		}
+
+	# The runs of consecutive samples that draw, each as its points; a run
+	# of one point draws no line and is left out.
+	pieces : Geom, List(F32), (U64 -> F32) -> List(List(Labels.Pt))
+	pieces = |g, ws, x_of| {
+		walked = List.fold_with_index(
+			ws,
+			{ done: [], run: [] },
+			|st, w, i|
+				if drawn(g, w) {
+					{ done: st.done, run: List.append(st.run, { x: x_of(i), y: y_at(g, w) }) }
+				} else {
+					{ done: List.append(st.done, st.run), run: [] }
+				},
+		)
+		List.keep_if(List.append(walked.done, walked.run), |r| List.len(r) > 1)
 	}
 
 	# every x runs through the camera: the visible window is [pan, pan +
@@ -368,9 +399,9 @@ Trace :: [].{
 	pace_most = |ph| U64.min(9, U64.max(3, F32.round_to_u64_try(F32.div_floor_by(F32.max(ph, 0.0), pace_pitch)) ?? 3))
 
 	pace_pitch : F32
-	pace_pitch = 56.0
+	pace_pitch = 48.0
 
-	expect pace_most(434.0) == 7 and pace_most(2000.0) == 9 and pace_most(-10.0) == 3
+	expect pace_most(434.0) == 9 and pace_most(300.0) == 6 and pace_most(2000.0) == 9 and pace_most(-10.0) == 3
 
 	# the unit as the top tick says it: a pace's minutes are already in the
 	# tick's m:ss, so "min/km" reads "/km"; watts and heart rate as named
@@ -580,7 +611,6 @@ Trace :: [].{
 			# each other's index.
 			sx = |sec| cam(model, g, sec / total_s)
 			tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
-			ty = |w| y_at(g, w)
 			# blocks clamp to the plot edges; one fully outside draws nothing
 			spans = List.keep_oks(
 				model.segs,
@@ -602,13 +632,13 @@ Trace :: [].{
 				if List.len(model.ghost) > 1 {
 					gn = List.len(model.ghost) - 1
 					gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
-					[Ghost({ pts: Chart.clip(List.map_with_index(model.ghost, |w, i| { x: gx(i), y: ty(w) }), x_min, x_max) })]
+					List.map(pieces(g, model.ghost, gx), |pts| Ghost({ pts: Chart.clip(pts, x_min, x_max) }))
 				} else {
 					[]
 				}
 			sport = ((List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: "", name: "", sport: "", chan: "" }).sport
-			live = Line({ pts: Chart.clip(List.map_with_index(model.trace, |w, i| { x: tx(i), y: ty(w) }), x_min, x_max), role: line_role(model.trace_unit, sport), how: Straight })
-			Chart.shapes(List.join([[Blocks({ spans: spans })], grid, ghost, [live]]))
+			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sport), how: Straight }))
+			Chart.shapes(List.join([[Blocks({ spans: spans })], grid, ghost, live]))
 		}
 
 	# a detected block's kind as the chart shades it
@@ -655,17 +685,21 @@ expect {
 		and Trace.fit_text(m, "Morning Run", 10.0, 5.0) == "..."
 }
 
-# A pace sample stands at its pace, faster higher; a stopped watch lands
-# on the plot's bottom edge and a GPS jump on its top edge, never past
-# either. A watts sample of nothing stands on the bottom edge.
+# A pace sample stands at its pace, faster higher, inside the plot. A stop
+# and a GPS jump past the fitted range do not draw: the line breaks into
+# the runs between them, and no point of it lies on the plot's edge. A
+# watts or heart-rate trace draws every sample, nothing included.
 expect {
 	g = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([2.5, 3.7, 3.0], [], 1000.0), pace: 1000.0 }
 	w = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([150.0, 300.0], [], 0.0), pace: 0.0 }
-	Trace.y_at(g, 0.0) == 500.0
-		and Trace.y_at(g, 3.7) < Trace.y_at(g, 3.0) and Trace.y_at(g, 3.0) < Trace.y_at(g, 2.5)
+	runs = Trace.pieces(g, [0.0, 0.0, 2.5, 3.0, 3.7, 0.0, 3.0, 3.0, 50.0, 3.7], |i| U64.to_f32(i))
+	Trace.y_at(g, 3.7) < Trace.y_at(g, 3.0) and Trace.y_at(g, 3.0) < Trace.y_at(g, 2.5)
 		and Trace.y_at(g, 3.7) > 100.0 and Trace.y_at(g, 2.5) < 500.0
-		and Trace.y_at(g, 50.0) == 100.0
-		and Trace.y_at(w, 0.0) == 500.0 and Trace.y_at(w, 300.0) > 100.0
+		and List.map(runs, |r| List.map(r, |p| p.x)) == [[2.0, 3.0, 4.0], [6.0, 7.0]]
+		and List.all(List.join(runs), |p| p.y > 100.0 and p.y < 500.0)
+		and !(Trace.drawn(g, 0.0)) and !(Trace.drawn(g, 50.0))
+		and List.len(Trace.pieces(w, [0.0, 150.0, 300.0], |i| U64.to_f32(i))) == 1
+		and Trace.y_at(w, 0.0) == 500.0
 }
 
 # both traces share one pace scale: a slower compared session widens it
