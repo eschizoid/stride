@@ -73,6 +73,22 @@ Db :: [].{
 	num_unit : I64, Str -> Str
 	num_unit = |n, unit| "${grouped(n)} ${unit}"
 
+	# The window's one rule for a duration a person reads: whole minutes
+	# under an hour ("45 min"), then hours and two-digit minutes ("1 h 30",
+	# "4 h 05"), and the hours alone on the hour ("2 h"). The minute is core
+	# Fmt.minutes', so a session's time rounds as the engine's tables round
+	# it.
+	duration_text : I64 -> Str
+	duration_text = |secs| {
+		mins = Fmt.minutes(secs)
+		h = mins // 60
+		mm = mins % 60
+		if (h == 0) "${I64.to_str(mm)} min" else if (mm == 0) num_unit(h, "h") else "${grouped(h)} h ${if (mm < 10) "0" else ""}${I64.to_str(mm)}"
+	}
+
+	expect duration_text(2700) == "45 min" and duration_text(5400) == "1 h 30" and duration_text(3900) == "1 h 05" and duration_text(7200) == "2 h"
+	expect duration_text(59) == "1 min" and duration_text(0) == "0 min" and duration_text(3599) == "1 h" and duration_text(16470) == "4 h 35"
+
 	# A COUNT, not a magnitude: fmt_f would render 3 bests as "3.0".
 	fmt_i : F32 -> Str
 	fmt_i = |v| match F32.round_to_i64_try(v) {
@@ -810,6 +826,10 @@ Db :: [].{
 		act_name : Str,
 		act_secs : I64,
 		act_load : I64,
+		# whether the activity's load is a measurement: analyze scored it under
+		# a load model. Unscored, act_load is a 0 that measures nothing (ADR
+		# 0009: tss is read through load_model).
+		act_load_known : Bool,
 		sub_id : I64,
 		sub_name : Str,
 		tgt_reps : I64,
@@ -834,14 +854,14 @@ Db :: [].{
 	# The Monday is the one load_plan_week_at! and the engine's `week` use.
 	load_plan_at! : Sqlite.Database, Str => List(PlanRow)
 	load_plan_at! = |db, today_mod|
-		match db.query!("WITH anchor AS (SELECT date('now', '${today_mod}') AS today, date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon), seg AS (SELECT activity_id, COUNT(*) AS n, AVG(dur_s) AS du, AVG(avg_signal) AS w FROM activity_segments WHERE kind = 'work' AND signal = 'power' AND activity_id IN (SELECT pc.completed_activity_id FROM plan_current pc, anchor an WHERE pc.target_date >= an.mon AND pc.target_date <= date(an.today, '+6 days')) GROUP BY activity_id) SELECT CAST(p.target_date AS TEXT) AS d, CAST(julianday(p.target_date) - julianday(a.mon) AS INTEGER) AS wi, CAST(COALESCE(p.session_type, '') AS TEXT) AS t, CAST(COALESCE(p.detail, '') AS TEXT) AS dt, CAST(COALESCE(p.rationale, '') AS TEXT) AS ra, CAST(COALESCE(p.status, 'open') AS TEXT) AS pst, CAST(COALESCE(p.skipped_reason, '') AS TEXT) AS prs, (p.target_date = a.today) AS td, (p.target_date < a.today) AS pps, CAST(COALESCE(substr(ca.start_local, 1, 10), '') AS TEXT) AS cdd, CAST(COALESCE(ca.name, '') AS TEXT) AS can, CAST(COALESCE(ca.moving_time, 0) AS INTEGER) AS cam, CAST(ROUND(COALESCE(cm.tss, 0)) AS INTEGER) AS cal, CAST(COALESCE(sa.id, 0) AS INTEGER) AS sid, CAST(COALESCE(sa.name, '') AS TEXT) AS snm, CAST(COALESCE(p.target_reps, 0) AS INTEGER) AS ptr, CAST(COALESCE(p.target_dur_s, 0) AS INTEGER) AS ptd, CAST(COALESCE(p.target_watts, 0) AS REAL) AS ptw, CAST(COALESCE(p.target_literal, '') AS TEXT) AS ptl, CAST(COALESCE(p.target_result, '') AS TEXT) AS ptx, CAST(COALESCE(sg.n, 0) AS INTEGER) AS sgn, CAST(COALESCE(sg.du, 0) AS INTEGER) AS sgd, CAST(COALESCE(sg.w, 0) AS REAL) AS sgw, (dl.day IS NOT NULL) AS dlk, CAST(COALESCE(dl.tss, 0) AS REAL) AS dlt FROM plan_current p CROSS JOIN anchor a LEFT JOIN activities ca ON ca.id = p.completed_activity_id AND COALESCE(p.status, '') = 'done' LEFT JOIN activity_metrics cm ON cm.activity_id = ca.id LEFT JOIN seg sg ON sg.activity_id = ca.id LEFT JOIN activities sa ON sa.id = p.substitute_activity_id AND COALESCE(p.status, '') = 'skipped' LEFT JOIN daily_load dl ON dl.day = p.target_date WHERE p.target_date >= a.mon AND p.target_date <= date(a.today, '+6 days') ORDER BY p.target_date, p.id", []) {
+		match db.query!("WITH anchor AS (SELECT date('now', '${today_mod}') AS today, date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon), seg AS (SELECT activity_id, COUNT(*) AS n, AVG(dur_s) AS du, AVG(avg_signal) AS w FROM activity_segments WHERE kind = 'work' AND signal = 'power' AND activity_id IN (SELECT pc.completed_activity_id FROM plan_current pc, anchor an WHERE pc.target_date >= an.mon AND pc.target_date <= date(an.today, '+6 days')) GROUP BY activity_id) SELECT CAST(p.target_date AS TEXT) AS d, CAST(julianday(p.target_date) - julianday(a.mon) AS INTEGER) AS wi, CAST(COALESCE(p.session_type, '') AS TEXT) AS t, CAST(COALESCE(p.detail, '') AS TEXT) AS dt, CAST(COALESCE(p.rationale, '') AS TEXT) AS ra, CAST(COALESCE(p.status, 'open') AS TEXT) AS pst, CAST(COALESCE(p.skipped_reason, '') AS TEXT) AS prs, (p.target_date = a.today) AS td, (p.target_date < a.today) AS pps, CAST(COALESCE(substr(ca.start_local, 1, 10), '') AS TEXT) AS cdd, CAST(COALESCE(ca.name, '') AS TEXT) AS can, CAST(COALESCE(ca.moving_time, 0) AS INTEGER) AS cam, CAST(ROUND(COALESCE(cm.tss, 0)) AS INTEGER) AS cal, CASE WHEN COALESCE(CAST(cm.load_model AS TEXT), '') IN ('', 'none') THEN 0 ELSE 1 END AS clk, CAST(COALESCE(sa.id, 0) AS INTEGER) AS sid, CAST(COALESCE(sa.name, '') AS TEXT) AS snm, CAST(COALESCE(p.target_reps, 0) AS INTEGER) AS ptr, CAST(COALESCE(p.target_dur_s, 0) AS INTEGER) AS ptd, CAST(COALESCE(p.target_watts, 0) AS REAL) AS ptw, CAST(COALESCE(p.target_literal, '') AS TEXT) AS ptl, CAST(COALESCE(p.target_result, '') AS TEXT) AS ptx, CAST(COALESCE(sg.n, 0) AS INTEGER) AS sgn, CAST(COALESCE(sg.du, 0) AS INTEGER) AS sgd, CAST(COALESCE(sg.w, 0) AS REAL) AS sgw, (dl.day IS NOT NULL) AS dlk, CAST(COALESCE(dl.tss, 0) AS REAL) AS dlt FROM plan_current p CROSS JOIN anchor a LEFT JOIN activities ca ON ca.id = p.completed_activity_id AND COALESCE(p.status, '') = 'done' LEFT JOIN activity_metrics cm ON cm.activity_id = ca.id LEFT JOIN seg sg ON sg.activity_id = ca.id LEFT JOIN activities sa ON sa.id = p.substitute_activity_id AND COALESCE(p.status, '') = 'skipped' LEFT JOIN daily_load dl ON dl.day = p.target_date WHERE p.target_date >= a.mon AND p.target_date <= date(a.today, '+6 days') ORDER BY p.target_date, p.id", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.map(
 					rows,
 					|r| match decode_plan_row(r) {
 						Ok(row) => row
-						Err(_) => { day: "?", wi: -1, typ: "?", detail: "plan record unreadable", rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
+						Err(_) => { day: "?", wi: -1, typ: "?", detail: "plan record unreadable", rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 					},
 				)
 		}
@@ -853,7 +873,7 @@ Db :: [].{
 	# load_plan_at!.
 	load_unlinked_at! : Sqlite.Database, Str => List(PlanRow)
 	load_unlinked_at! = |db, today_mod|
-		match db.query!("WITH anchor AS (SELECT date('now', '${today_mod}') AS today, date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d, CAST(julianday(substr(a.start_local, 1, 10)) - julianday(an.mon) AS INTEGER) AS wi, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sp, CAST(COALESCE(a.name, '') AS TEXT) AS nm, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS mt, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS ld, (substr(a.start_local, 1, 10) = an.today) AS td, (substr(a.start_local, 1, 10) < an.today) AS pst FROM activities a CROSS JOIN anchor an LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.id IN (SELECT id FROM unclaimed_activities) AND a.start_local >= an.mon AND a.start_local < date(an.mon, '+7 days') ORDER BY a.start_local, a.id", []) {
+		match db.query!("WITH anchor AS (SELECT date('now', '${today_mod}') AS today, date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d, CAST(julianday(substr(a.start_local, 1, 10)) - julianday(an.mon) AS INTEGER) AS wi, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sp, CAST(COALESCE(a.name, '') AS TEXT) AS nm, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS mt, CAST(ROUND(COALESCE(m.tss, 0)) AS INTEGER) AS ld, CASE WHEN COALESCE(CAST(m.load_model AS TEXT), '') IN ('', 'none') THEN 0 ELSE 1 END AS lk, (substr(a.start_local, 1, 10) = an.today) AS td, (substr(a.start_local, 1, 10) < an.today) AS pst FROM activities a CROSS JOIN anchor an LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.id IN (SELECT id FROM unclaimed_activities) AND a.start_local >= an.mon AND a.start_local < date(an.mon, '+7 days') ORDER BY a.start_local, a.id", []) {
 			Err(_) => []
 			Ok(rows) => List.keep_oks(rows, decode_unlinked_row)
 		}
@@ -866,25 +886,27 @@ Db :: [].{
 		name = r.str("nm") ? |_| BadRow
 		secs = r.i64("mt") ? |_| BadRow
 		load = r.i64("ld") ? |_| BadRow
+		lk = r.i64("lk") ? |_| BadRow
 		td = r.i64("td") ? |_| BadRow
 		ps = r.i64("pst") ? |_| BadRow
-		Ok({ day, wi, typ: Str.with_ascii_lowercased(sport), detail: unlinked_detail(ascii_safe(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: ascii_safe(name), act_secs: secs, act_load: load, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
+		Ok({ day, wi, typ: Str.with_ascii_lowercased(sport), detail: unlinked_detail(ascii_safe(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: ascii_safe(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
 	}
 
-	# an unlinked activity's line in the form the engine's `week` row writes
-	# it: the name, whole minutes and, once scored, the load. The dash is
-	# ASCII, since the brand atlases carry no em dash.
+	# an unlinked activity's line, with what the engine's `week` row
+	# writes: the name, its time and, once scored, the load. The time reads
+	# in the window's duration form (duration_text). The dash is ASCII,
+	# since the brand atlases carry no em dash.
 	unlinked_detail : Str, I64, I64 -> Str
 	unlinked_detail = |name, secs, load| {
-		mins = Fmt.mins(secs)
-		if (load >= 1) "${name} - ${mins}, ${I64.to_str(load)} load" else "${name} - ${mins}"
+		time = duration_text(secs)
+		if (load >= 1) "${name} - ${time}, ${I64.to_str(load)} load" else "${name} - ${time}"
 	}
 
-	expect unlinked_detail("Morning Ride", 16440, 235) == "Morning Ride - 274m, 235 load"
-	expect unlinked_detail("Walk", 1790, 0) == "Walk - 30m"
+	expect unlinked_detail("Morning Ride", 16440, 235) == "Morning Ride - 4 h 34, 235 load"
+	expect unlinked_detail("Walk", 1790, 0) == "Walk - 30 min"
 	# the minute rule is core Fmt.minutes, which the engine's Render.mins
-	# shares, so both surfaces read a session's minutes alike
-	expect List.map([16470, 16499, 16500, 59, 0], |s| unlinked_detail("Ride", s, 0)) == ["Ride - 275m", "Ride - 275m", "Ride - 275m", "Ride - 1m", "Ride - 0m"]
+	# shares, so both surfaces round a session's minutes alike
+	expect List.map([16470, 16499, 16500, 59, 0], |s| unlinked_detail("Ride", s, 0)) == ["Ride - 4 h 35", "Ride - 4 h 35", "Ride - 4 h 35", "Ride - 1 min", "Ride - 0 min"]
 
 	decode_plan_row : Sqlite.Row -> Try(PlanRow, [BadRow])
 	decode_plan_row = |r| {
@@ -901,6 +923,7 @@ Db :: [].{
 		act_name = r.str("can") ? |_| BadRow
 		act_secs = r.i64("cam") ? |_| BadRow
 		act_load = r.i64("cal") ? |_| BadRow
+		clk = r.i64("clk") ? |_| BadRow
 		sub_id = r.i64("sid") ? |_| BadRow
 		sub_name = r.str("snm") ? |_| BadRow
 		tgt_reps = r.i64("ptr") ? |_| BadRow
@@ -913,35 +936,33 @@ Db :: [].{
 		det_watts = r.f64("sgw") ? |_| BadRow
 		dlk = r.i64("dlk") ? |_| BadRow
 		day_load = r.f64("dlt") ? |_| BadRow
-		Ok({ day, wi, typ, detail: ascii_safe(detail), rationale: ascii_safe(rationale), status, reason: ascii_safe(reason), today: td == 1, past: ps == 1, done_day, act_name: ascii_safe(act_name), act_secs, act_load, sub_id, sub_name: ascii_safe(sub_name), tgt_reps, tgt_dur_s, tgt_watts, tgt_lit, tgt_res: ascii_safe(tgt_res), det_reps, det_dur_s, det_watts, day_load_known: dlk == 1, day_load })
+		Ok({ day, wi, typ, detail: ascii_safe(detail), rationale: ascii_safe(rationale), status, reason: ascii_safe(reason), today: td == 1, past: ps == 1, done_day, act_name: ascii_safe(act_name), act_secs, act_load, act_load_known: clk == 1, sub_id, sub_name: ascii_safe(sub_name), tgt_reps, tgt_dur_s, tgt_watts, tgt_lit, tgt_res: ascii_safe(tgt_res), det_reps, det_dur_s, det_watts, day_load_known: dlk == 1, day_load })
 	}
 
-	# this week's load beside last week's - the progress strip's two numbers.
-	# The week is the civil Monday-to-Sunday the ladder above the strip lists
-	# and the engine's `week` and `review` read, so one tab never shows two
-	# weeks under the one name. `scored` is false while an activity of the
-	# week has no metrics row or its day has no daily_load row:
-	# analyze has not yet counted it, so the week's sum is not its load.
-	load_week_tss! : Sqlite.Database, Str => { this : I64, last : I64, scored : Bool }
+	# This week's load beside last week's, the progress strip's two numbers,
+	# with what the first one is made of. The week is the civil
+	# Monday-to-Sunday the ladder above the strip lists and the engine's
+	# `week` and `review` read, so one tab never shows two weeks under the
+	# one name. `analyzed` is false while an activity of the week has no
+	# metrics row or its day has no daily_load row: analyze has not yet
+	# counted it, so the week's sum is not its load. `sessions` counts the
+	# week's activities and `unscored` those analyze scored with no load
+	# model, whose 0 in the sum is no measurement (ADR 0009: tss 0 is read
+	# through load_model, and "" or "none" is unscored).
+	WeekLoad : { this : I64, last : I64, analyzed : Bool, sessions : I64, unscored : I64 }
+
+	no_week_load : WeekLoad
+	no_week_load = { this: 0, last: 0, analyzed: Bool.True, sessions: 0, unscored: 0 }
+
+	load_week_tss! : Sqlite.Database, Str => WeekLoad
 	load_week_tss! = |db, today_mod|
-		match db.query!("WITH anchor AS (SELECT date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(ROUND(SUM(CASE WHEN day >= mon AND day < date(mon, '+7 days') THEN tss ELSE 0 END)) AS INTEGER) AS tw, CAST(ROUND(SUM(CASE WHEN day >= date(mon, '-7 days') AND day < mon THEN tss ELSE 0 END)) AS INTEGER) AS lw, (SELECT COUNT(*) FROM activities a WHERE a.start_local >= mon AND a.start_local < date(mon, '+7 days') AND (a.id NOT IN (SELECT activity_id FROM activity_metrics) OR NOT EXISTS (SELECT 1 FROM daily_load dl WHERE dl.day = substr(a.start_local, 1, 10)))) AS un FROM anchor LEFT JOIN daily_load ON 1 = 1", []) {
-			Err(_) => { this: 0, last: 0, scored: Bool.True }
+		match db.query!("WITH anchor AS (SELECT date(date('now', '${today_mod}'), '-6 days', 'weekday 1') AS mon) SELECT CAST(ROUND(SUM(CASE WHEN day >= mon AND day < date(mon, '+7 days') THEN tss ELSE 0 END)) AS INTEGER) AS tw, CAST(ROUND(SUM(CASE WHEN day >= date(mon, '-7 days') AND day < mon THEN tss ELSE 0 END)) AS INTEGER) AS lw, (SELECT COUNT(*) FROM activities a WHERE a.start_local >= mon AND a.start_local < date(mon, '+7 days')) AS ns, (SELECT COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.start_local >= mon AND a.start_local < date(mon, '+7 days') AND COALESCE(CAST(m.load_model AS TEXT), '') IN ('', 'none')) AS nu, (SELECT COUNT(*) FROM activities a WHERE a.start_local >= mon AND a.start_local < date(mon, '+7 days') AND (a.id NOT IN (SELECT activity_id FROM activity_metrics) OR NOT EXISTS (SELECT 1 FROM daily_load dl WHERE dl.day = substr(a.start_local, 1, 10)))) AS un FROM anchor LEFT JOIN daily_load ON 1 = 1", []) {
+			Err(_) => no_week_load
 			Ok(rows) => match List.first(rows) {
-				Err(_) => { this: 0, last: 0, scored: Bool.True }
+				Err(_) => no_week_load
 				Ok(r) => {
-					tw = match r.i64("tw") {
-						Ok(x) => x
-						Err(_) => 0
-					}
-					lw = match r.i64("lw") {
-						Ok(x) => x
-						Err(_) => 0
-					}
-					un = match r.i64("un") {
-						Ok(x) => x
-						Err(_) => 0
-					}
-					{ this: tw, last: lw, scored: un == 0 }
+					int = |k| r.i64(k) ?? 0
+					{ this: int("tw"), last: int("lw"), analyzed: int("un") == 0, sessions: int("ns"), unscored: int("nu") }
 				}
 			}
 		}
@@ -1588,13 +1609,13 @@ Db :: [].{
 
 	expect held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-28") and !(held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-29"))
 
-	# a session's numbers line in the detail panel: minutes, distance, its
+	# a session's numbers line in the detail panel: its time, distance, its
 	# load, and normalized power when a meter measured it. The load is the
 	# session's under whichever model scored it (power or HR TSS, session-RPE
 	# for a rated lift), so the line names it load, never TSS.
 	stats_line : { secs : I64, dist : Str, load : I64, np : I64 } -> Str
 	stats_line = |s| {
-		head = "${Fmt.mins(s.secs)}  ${s.dist}  ${num_unit(s.load, "load")}"
+		head = "${duration_text(s.secs)}  ${s.dist}  ${num_unit(s.load, "load")}"
 		if (s.np > 0) "${head}  ${num_unit(s.np, "W")} normalized" else head
 	}
 
@@ -3041,8 +3062,8 @@ expect Db.directive_text({ at: "11-12 08:14", view: -1, range: -1, cursor_day: "
 
 # a session's numbers line names its load as load, and adds normalized
 # power only when a meter measured it
-expect Db.stats_line({ secs: 3720, dist: "42.1 km", load: 85, np: 230 }) == "62m  42.1 km  85 load  230 W normalized"
-expect Db.stats_line({ secs: 2700, dist: "0.0 km", load: 1250, np: 0 }) == "45m  0.0 km  1,250 load"
+expect Db.stats_line({ secs: 3720, dist: "42.1 km", load: 85, np: 230 }) == "1 h 02  42.1 km  85 load  230 W normalized"
+expect Db.stats_line({ secs: 2700, dist: "0.0 km", load: 1250, np: 0 }) == "45 min  0.0 km  1,250 load"
 
 # a database only the window has opened holds its bus tables and no series;
 # one the engine wrote holds daily_load, whatever else it holds
