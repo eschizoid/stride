@@ -438,8 +438,9 @@ chip, never a peak and a now of 0. A month still running reads today's value. Th
 second is the sport's threshold on its own axis in the threshold's unit,
 watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50 W
 by its range, a pace axis drawn in pace itself, the fastest at the top,
-marked at three to five round paces one step apart (the steps every pace
-axis in the window takes) with the fastest and slowest months clear of
+marked at round paces one step apart, as many as the panel's height holds
+and three on a panel of its usual height (the steps and the height rule
+every pace axis in the window takes), with the fastest and slowest months clear of
 its end marks, the unit in the panel's title (`threshold pace /500m -
 rowing`): a step line, since a threshold holds until a hard effort
 moves it, with a dot at each new best and at each month it resumes in

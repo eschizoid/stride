@@ -537,17 +537,6 @@ Career :: [].{
 		else shown_ticks(g.cur.kind, th_marks(model.units, g.cur.kind, g.cur.fam, g.th))
 
 	# ── the pace threshold's axis ─────────────────────────────────────────
-	# A pace threshold is drawn in pace itself, seconds over the family's
-	# distance in the athlete's units (core Units.pace_basis), the fastest
-	# at the top: a pace axis around the measured months (Chart.pace_axis,
-	# at most pace_ticks marks), so every mark is a round pace, the marks
-	# stand one step apart, and the best month and the carry after the last
-	# measured one sit inside the scale, clear of its top mark. The unit is
-	# in the panel's title (strip_title): a pace with its distance is wider
-	# than the axis's margin.
-	pace_ticks : U64
-	pace_ticks = 5
-
 	# the metres a kind's threshold reads its pace over; 0 for a kind that
 	# is not a pace
 	pace_m_of : [Metric, Imperial], Str, Str -> F32
@@ -558,10 +547,17 @@ Career :: [].{
 	spine_secs : I64, F32 -> F32
 	spine_secs = |v, m| if (v <= 0) 0.0 else m * I64.to_f32(Db.spine_scale("pace")) / I64.to_f32(v)
 
-	# the pace axis a family's measured months draw on, from the fastest
-	# month to the slowest; none for a kind that is not a pace
-	pace_axis_of : F32, I64, I64 -> Chart.PaceAxis
-	pace_axis_of = |m, fmin, fmax| if (m <= 0.0 or fmin <= 0) Chart.no_pace_axis else Chart.pace_axis(spine_secs(fmax, m), spine_secs(fmin, m), pace_ticks)
+	# A pace threshold is drawn in pace itself, seconds over the family's
+	# distance in the athlete's units (core Units.pace_basis), the fastest
+	# at the top: a pace axis around the measured months, from the fastest
+	# to the slowest, with as many marks as the `h` its marks span holds
+	# (Chart.pace_most), so every mark is a round pace, the marks stand one
+	# step apart, and the best month and the carry after the last measured
+	# one sit inside the scale, clear of its top mark. The unit is in the
+	# panel's title (strip_title): a pace with its distance is wider than
+	# the axis's margin. A kind that is not a pace has no pace axis.
+	pace_axis_of : F32, I64, I64, F32 -> Chart.PaceAxis
+	pace_axis_of = |m, fmin, fmax, h| if (m <= 0.0 or fmin <= 0) Chart.no_pace_axis else Chart.pace_axis(spine_secs(fmax, m), spine_secs(fmin, m), Chart.pace_most(h))
 
 	# a pace's share of the axis, 0 at its slowest end and 1 at its fastest
 	pace_q : Chart.PaceAxis, F32 -> F32
@@ -642,8 +638,8 @@ Career :: [].{
 		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
 		axis = th_axis(cur.kind, fmin, fmax)
 		pace_m = pace_m_of(model.units, cur.kind, cur.fam)
-		pace = pace_axis_of(pace_m, fmin, fmax)
 		rows = panels_of(model.win.h, ready)
+		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
 		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
 		hours = hours_axis(smax)
@@ -707,11 +703,19 @@ Career :: [].{
 	# the threshold panel's inner margin, so a dot at the scale's top or
 	# bottom keeps clear of the panel's edge
 	th_margin : Geom -> F32
-	th_margin = |g| (g.th_bot - g.th_top) * 0.14
+	th_margin = |g| (g.th_bot - g.th_top) * th_edge
+
+	th_edge : F32
+	th_edge = 0.14
+
+	# the height the threshold scale spans on a panel `h` high, inside its
+	# margin at either end
+	th_reach : F32 -> F32
+	th_reach = |h| h * (1.0 - 2.0 * th_edge)
 
 	# a height on the threshold panel by its share of the scale
 	th_q : Geom, F32 -> F32
-	th_q = |g, q| g.th_bot - th_margin(g) - q * (g.th_bot - g.th_top - 2.0 * th_margin(g))
+	th_q = |g, q| g.th_bot - th_margin(g) - q * th_reach(g.th_bot - g.th_top)
 
 	# a threshold's height on the threshold panel: a pace by its share of
 	# the pace axis, any other kind by its share of the scale
@@ -2001,28 +2005,37 @@ expect {
 
 # A pace threshold axis marks round paces one step apart, evenly up the
 # panel, the fastest at the top, never the months' own fastest, middle and
-# slowest: a rower from 3:15 to 2:20 per 500 m reads 2:00 to 3:30 by half
-# minutes, a runner from 5:02 to 4:06 per km 3:30 to 5:30, a swimmer from
-# 1:27 to 1:11 per 100 m 1:00 to 1:30
+# slowest, and as many as the panel's height holds. On the threshold panel
+# of the smallest layout, 600 high, three: a rower from 3:15 to 2:20 per
+# 500 m reads 2:00 to 4:00 by minutes, a runner from 4:40 to 4:23 per km
+# 4:15 to 4:45 by quarter minutes, a swimmer from 1:21 to 1:16 per 100 m
+# 1:10 to 1:30 by ten seconds. A panel 200 high holds four, and the rower
+# reads 2:00 to 3:30 by half minutes.
 expect {
-	labels = |m, fmin, fmax| List.map(Career.pace_marks(Career.pace_axis_of(m, fmin, fmax)), |t| t.label)
-	labels(500.0, 2564, 3571) == ["3:30", "3:00", "2:30", "2:00"]
-		and labels(1000.0, 3311, 4065) == ["5:30", "5:00", "4:30", "4:00", "3:30"]
-		and labels(100.0, 1149, 1408) == ["1:30", "1:20", "1:10", "1:00"]
-		and labels(Career.pace_m_of(Metric, "pace", "Rowing"), 2564, 3571) == labels(500.0, 2564, 3571)
+	rows = Career.panels_of(600.0, Bool.True)
+	short = Career.th_reach(rows.p2b - rows.p2t)
+	labels = |m, fmin, fmax, h| List.map(Career.pace_marks(Career.pace_axis_of(m, fmin, fmax, h)), |t| t.label)
+	labels(500.0, 2564, 3571, short) == ["4:00", "3:00", "2:00"]
+		and labels(1000.0, 3572, 3800, short) == ["4:45", "4:30", "4:15"]
+		and labels(100.0, 1235, 1320, short) == ["1:30", "1:20", "1:10"]
+		and labels(500.0, 2564, 3571, 200.0) == ["3:30", "3:00", "2:30", "2:00"]
+		and labels(Career.pace_m_of(Metric, "pace", "Rowing"), 2564, 3571, short) == labels(500.0, 2564, 3571, short)
 		and Career.pace_m_of(Metric, "power", "Ride") == 0.0
-		and List.is_empty(Career.pace_marks(Career.pace_axis_of(0.0, 2564, 3571)))
+		and List.is_empty(Career.pace_marks(Career.pace_axis_of(0.0, 2564, 3571, short)))
 }
 
-# every pace threshold axis, flat or wide, in every family's distance:
-# three to five distinct marks, evenly spaced from the panel's foot to its
-# head, the fastest on top, and every measured month inside the scale a
-# twentieth of it clear of both end marks, so the best and the carry after
-# it never ride the top rule
+# every pace threshold axis, flat or wide, in every family's distance, on
+# a panel of any height: as many distinct marks as the height holds, three
+# on the threshold panel of the smallest layout, evenly spaced from the
+# panel's foot to its head, the fastest on top, and every measured month
+# inside the scale a twentieth of it clear of both end marks, so the best
+# and the carry after it never ride the top rule
 expect {
+	rows = Career.panels_of(600.0, Bool.True)
+	short = Career.th_reach(rows.p2b - rows.p2t)
 	cases = [{ m: 500.0, lo: 2564, hi: 3571 }, { m: 500.0, lo: 3546, hi: 3571 }, { m: 500.0, lo: 3500, hi: 3500 }, { m: 1000.0, lo: 3311, hi: 4065 }, { m: 1000.0, lo: 3000, hi: 3000 }, { m: 1609.344, lo: 2500, hi: 3200 }, { m: 100.0, lo: 1149, hi: 1408 }, { m: 100.0, lo: 880, hi: 881 }, { m: 1000.0, lo: 2200, hi: 4500 }]
-	ok = |c| {
-		ax = Career.pace_axis_of(c.m, c.lo, c.hi)
+	ok = |c, h| {
+		ax = Career.pace_axis_of(c.m, c.lo, c.hi, h)
 		ts = Career.pace_marks(ax)
 		qs = List.map(ts, |t| t.q)
 		n = List.len(ts)
@@ -2032,13 +2045,14 @@ expect {
 			q = Career.pace_q(ax, Career.spine_secs(v, c.m))
 			q > 0.05 and q < 0.95
 		}
-		n >= 3 and n <= 5
+		n >= 3 and n <= Chart.pace_most(h)
 			and List.all(ts, |t| List.count_if(ts, |o| o.label == t.label) == 1)
 			and ((List.first(qs)) ?? 1.0).abs() < 0.001 and (((List.last(qs)) ?? 0.0) - 1.0).abs() < 0.001
 			and List.all(gaps, |gp| (gp - first_gap).abs() < 0.001)
 			and clear(c.lo) and clear(c.hi)
 	}
-	List.all(cases, ok)
+	List.all(cases, |c| ok(c, short) and ok(c, 200.0) and ok(c, 400.0))
+		and List.all(cases, |c| List.len(Career.pace_marks(Career.pace_axis_of(c.m, c.lo, c.hi, short))) == 3)
 }
 
 # the hours axis stands on round steps from a zero baseline, at most three

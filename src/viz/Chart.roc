@@ -226,6 +226,16 @@ Chart :: [].{
 	pace_step : Scale, U64 -> F32
 	pace_step = |s, most| (List.first(List.keep_if(pace_steps, |st| (s.hi - s.lo) / st + 1.0 <= U64.to_f32(most)))) ?? 600.0
 
+	# The most ticks a pace axis `h` high carries: one per pace_pitch of
+	# its height, from three to nine. A short panel names three round
+	# paces whatever its range, and a tall plot up to nine, each tick more
+	# than a label's height from the next.
+	pace_most : F32 -> U64
+	pace_most = |h| U64.min(9, U64.max(3, F32.round_to_u64_try(F32.div_floor_by(F32.max(h, 0.0), pace_pitch)) ?? 3))
+
+	pace_pitch : F32
+	pace_pitch = 48.0
+
 	# A pace axis that names round paces at its ends and between them: a
 	# scale and the step its ticks stand at, every multiple of the step from
 	# the scale's lo, the fastest, to its hi, the slowest. A scale with no
@@ -679,19 +689,19 @@ Chart :: [].{
 	# The one placement rule for a value label: above its dot, label_gap
 	# clear of the dot's edge, centred, then ending or starting label_gap
 	# past the dot's centre, so a dot by the plot's edge keeps its label
-	# inside; then below, centred, ending or starting past the centre.
-	# Beside the dot, where the line through it runs, is value_texts' last
-	# resort.
+	# inside; then below, centred, ending or starting past the centre; then
+	# above and below again, ending or starting label_gap clear of the dot's
+	# edge, so a label keeps off a step's riser through the dot. Beside the
+	# dot, where the line through it runs, is value_texts' last resort.
 	value_spots : Pt -> List(Scene.Anchor)
 	value_spots = |at| {
 		r = Marks.dot_r(Mid) + Theme.label_gap
 		g = Theme.label_gap
 		h = Theme.value_size
-		List.join(
-			List.map(
-				[at.y - r - h, at.y + r],
-				|y| [{ x: at.x, y, align: Center }, { x: at.x + g, y, align: Right }, { x: at.x - g, y, align: Left }],
-			),
+		rows = [at.y - r - h, at.y + r]
+		List.concat(
+			List.join(List.map(rows, |y| [{ x: at.x, y, align: Center }, { x: at.x + g, y, align: Right }, { x: at.x - g, y, align: Left }])),
+			List.join(List.map(rows, |y| [{ x: at.x - r, y, align: Right }, { x: at.x + r, y, align: Left }])),
 		)
 	}
 
@@ -937,18 +947,23 @@ expect {
 
 # a value label is the ink at value_size in the data face, its first spot
 # centred above its dot clear of the dot's edge, then above ending and
-# starting at it, then the same three below; the spots a line crosses
-# come after the clear ones, and beside the dot last
+# starting at it, then the same three below, then above and below clear
+# of the dot's edge either side; the spots a line crosses come after the
+# clear ones, and beside the dot last. With the line over the dot and a
+# riser down through it, the first clear spots are below and off the riser.
 expect {
 	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
 	region = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
 	s = { at: { x: 200.0, y: 100.0 }, value: "1", text: "best 1", dot: Theme.gold_c }
 	flat = [{ x0: 0.0, y0: 100.0, x1: 400.0, y1: 100.0 }]
 	over = [{ x0: 0.0, y0: 82.0, x1: 400.0, y1: 82.0 }]
+	riser = { x0: 200.0, y0: 100.0, x1: 200.0, y1: 140.0 }
 	free = Chart.value_texts(m, [s], [], 1, region)
 	under = Chart.value_texts(m, [s], over, 1, region)
-	List.map(free, |l| List.len(l.spots)) == [8] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [8]
+	past = Chart.value_texts(m, [s], List.append(over, riser), 1, region)
+	List.map(free, |l| List.len(l.spots)) == [12] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [12]
 		and List.all(under, |l| List.all(List.take_first(l.spots, 3), |p| p.y > 100.0))
+		and List.all(past, |l| List.all(List.take_first(l.spots, 2), |p| p.y > 100.0 and !(Labels.crosses({ x: p.x, y: p.y, w: l.w, h: l.h }, riser))))
 }
 expect {
 	at = { x: 200.0, y: 100.0 }
@@ -956,7 +971,7 @@ expect {
 	it = Chart.value_item("now 32")
 	over = 100.0 - r - Theme.value_size
 	g = Theme.label_gap
-	Chart.value_spots(at) == [{ x: 200.0, y: over, align: Center }, { x: 200.0 + g, y: over, align: Right }, { x: 200.0 - g, y: over, align: Left }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + g, y: 100.0 + r, align: Right }, { x: 200.0 - g, y: 100.0 + r, align: Left }]
+	Chart.value_spots(at) == [{ x: 200.0, y: over, align: Center }, { x: 200.0 + g, y: over, align: Right }, { x: 200.0 - g, y: over, align: Left }, { x: 200.0, y: 100.0 + r, align: Center }, { x: 200.0 + g, y: 100.0 + r, align: Right }, { x: 200.0 - g, y: 100.0 + r, align: Left }, { x: 200.0 - r, y: over, align: Right }, { x: 200.0 + r, y: over, align: Left }, { x: 200.0 - r, y: 100.0 + r, align: Right }, { x: 200.0 + r, y: 100.0 + r, align: Left }]
 		and it.color == Theme.ink and it.size == Theme.value_size and it.face == Data
 }
 
@@ -1020,13 +1035,18 @@ expect {
 			and c.f - ax.scale.lo >= ax.step * Chart.pace_clear and ax.scale.hi - c.s >= ax.step * Chart.pace_clear
 			and near((List.first(vs)) ?? 0.0, ax.scale.lo) and near((List.last(vs)) ?? 0.0, ax.scale.hi)
 	}
-	List.all(cases, |c| ok(c, 7) and ok(c, 5))
+	List.all(cases, |c| ok(c, 7) and ok(c, 5) and ok(c, 3))
+		and List.all(cases, |c| List.len(Chart.pace_axis_values(Chart.pace_axis(c.f, c.s, 3))) == 3)
 		and Chart.pace_axis(134.0, 140.0, 7) == { scale: { lo: 130.0, hi: 145.0 }, step: 5.0 }
 		and Chart.pace_axis(140.0, 140.0, 7) == { scale: { lo: 135.0, hi: 145.0 }, step: 5.0 }
 		and Chart.pace_axis(0.0, 0.0, 7) == Chart.no_pace_axis
 		and Chart.pace_axis(300.0, 200.0, 7) == Chart.no_pace_axis
 		and Chart.pace_axis_values(Chart.no_pace_axis) == []
 }
+
+# A pace axis holds a tick per pace_pitch of its height, three to nine:
+# a short panel names three round paces, a tall plot up to nine
+expect Chart.pace_most(434.0) == 9 and Chart.pace_most(300.0) == 6 and Chart.pace_most(100.0) == 3 and Chart.pace_most(2000.0) == 9 and Chart.pace_most(-10.0) == 3
 
 # The pace range leaves out what a pace cannot honestly show: a stopped
 # watch's zero speeds, a stroll under a third of the median speed and a

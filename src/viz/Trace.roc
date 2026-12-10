@@ -390,18 +390,8 @@ Trace :: [].{
 
 	ticks_in : Str, Chart.Scale, F32, Labels.Rect -> List(Chart.Tick)
 	ticks_in = |unit, s, pace, b|
-		if (pace > 0.0) (Chart.pace_ticks(s, b, pace_most(b.h), unit_word(unit)))
+		if (pace > 0.0) (Chart.pace_ticks(s, b, Chart.pace_most(b.h), unit_word(unit)))
 		else Chart.worded(s, b, y_grid(s.hi), unit_word(unit))
-
-	# the most ticks a pace axis carries: one per pace_pitch of plot height,
-	# from 3 to 9
-	pace_most : F32 -> U64
-	pace_most = |ph| U64.min(9, U64.max(3, F32.round_to_u64_try(F32.div_floor_by(F32.max(ph, 0.0), pace_pitch)) ?? 3))
-
-	pace_pitch : F32
-	pace_pitch = 48.0
-
-	expect pace_most(434.0) == 9 and pace_most(300.0) == 6 and pace_most(2000.0) == 9 and pace_most(-10.0) == 3
 
 	# the unit as the top tick says it: a pace's minutes are already in the
 	# tick's m:ss, so "min/km" reads "/km"; watts and heart rate as named
