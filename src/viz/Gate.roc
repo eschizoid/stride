@@ -3817,13 +3817,13 @@ expect List.all(
 
 # ── the chart module (Chart) ──────────────────────────────────────────
 # The views that draw through Chart are found by their imports, and the
-# form board is pinned among them; none of them calls a Marks series
+# form board and the career view are pinned among them; none of them calls a Marks series
 # primitive itself, so every line, fill, bar, grid and dash they draw is
 # the module's. The guard finds a primitive in code and passes one named
 # in a comment.
 expect {
 	charted = List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n"))
-	List.contains(List.map(charted, |f| f.name), "Board")
+	List.contains(List.map(charted, |f| f.name), "Board") and List.contains(List.map(charted, |f| f.name), "Career")
 		and List.join(List.map(charted, |f| Chart.findings(f.name, f.src))) == []
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
@@ -3930,4 +3930,127 @@ expect {
 	!(List.is_empty(none)) and !(List.is_empty(runs))
 		and List.all(none, |e| List.contains(keys(e), "'none for this sport'") and !(List.contains(keys(e), "'not measured'")))
 		and List.all(runs, |e| List.contains(keys(e), "'not measured'"))
+}
+
+# A threshold that stops being measured carries on as the faded dash of a
+# value not measured, from its last measured month to the axis's end; the
+# panel's title row says since when and what effort would measure it
+# again, in the sport's words, and from the default window size up a
+# label on the line names the value and that month; a month with
+# no threshold between measured ones carries the value across the gap as
+# the step the data would draw. A threshold measured through the axis's
+# last month is not stale.
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| ((Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power") or (Str.starts_with(e.name, "Rowing only career at ") and (cur(e.model)).kind == "pace")) and Career.p_done(Career.geom(e.model)))
+	stale = |m| {
+		n = List.len((cur(m)).rows)
+		{ ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i + 3 >= n) { ..r, spine_v: 0 } else r) }) }
+	}
+	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else r) }) }
+	keys = |m| List.map(Career.owned(m, Gate.measure), |o| o.key)
+	stale_ok = |m| {
+		g = Career.geom(m)
+		c = cur(m)
+		match Career.stale_of(g) {
+			Ok(st) => {
+				last_x = Career.xf(g, g.n - 1)
+				tail = List.last(Career.carry_runs(g)) ?? []
+				(m.win.w < 1470.0 or List.contains(keys(m), "'${Career.stale_text(m.units, c.kind, c.fam, st)}'"))
+					and List.contains(keys(m), "'${Career.stale_note(c.fam, c.kind, st.month)}'")
+					and List.last(tail) == Ok({ x: last_x, y: st.y }) and List.first(tail) == Ok({ x: st.x, y: st.y })
+			}
+			Err(_) => Bool.False
+		}
+	}
+	gap_ok = |m| {
+		g = Career.geom(m)
+		List.any(Career.carry_runs(g), |c| List.len(c) == 3 and (List.get(c, 1) ?? { x: 0.0, y: 0.0 }).x == Career.xf(g, 3))
+	}
+	!(List.is_empty(pages))
+		and List.all(pages, |e| stale_ok(stale(e.model)) and gap_ok(gapped(e.model)))
+		and List.all(pages, |e| Career.stale_of(Career.geom(e.model)) == Err(Current))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })) == []
+}
+
+# the note names the sport's own effort, a pace one unbroken
+expect Career.stale_note("Rowing", "power", "2025-10") == "no hard 20-minute row since Oct 2025 - row 20 minutes hard to update it"
+expect Career.stale_note("Rowing", "pace", "2025-10") == "no hard unbroken 20-minute row since Oct 2025 - row 20 minutes hard without stopping to update it"
+expect Career.stale_note("Ride", "power", "2026-03") == "no hard 20-minute ride since Mar 2026 - ride 20 minutes hard to update it" and Str.starts_with(Career.stale_note("Run", "pace", "2026-03"), "no hard unbroken 20-minute run since Mar 2026 - run 20")
+
+# A sport with sessions and no scored load (every month's fitness reads 0)
+# draws no fitness line, states no peak or now anywhere on the page, and
+# says in the panel what would score it, in a page the gate passes
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	zero = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map(sp.rows, |r| { ..r, fit: 0 }) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		keys = List.map(Career.owned(m, Gate.measure), |o| o.key)
+		!(g.scored) and List.is_empty(Career.spine_segs(g)) and List.is_empty(Career.page_ticks(m, g))
+			and List.contains(keys, "'${Career.unscored_text((cur(m)).fam)}'")
+			and !(List.any(keys, |k| Str.starts_with(k, "'now ") or Str.starts_with(k, "'peak ") or k == "'peak fitness'" or k == "'now'"))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(zero(e.model)))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: zero(e.model) })) == []
+}
+
+# A history shorter than the eight-month axis stands in its middle: its
+# first and last months are as far from the plot's centre on either side
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
+	short = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) }
+	centred = |m| {
+		g = Career.geom(m)
+		mid = g.plot_l + g.plot_w / 2.0
+		g.n == 3 and ((Career.xf(g, 0) + Career.xf(g, g.n - 1)) / 2.0 - mid).abs() < 0.5
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| centred(short(e.model)))
+}
+
+# A threshold that resumes after months with none marks the month it
+# resumes in with a dot, a new best or not
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else if (i == 3) { ..r, spine_v: 1 } else r) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		p = { x: Career.xf(g, 3), y: Career.yf(g, 1) }
+		List.contains(Career.resume_dots(g), p)
+			and List.any(Career.marks(m, Gate.measure), |k| Str.starts_with(k.key, "the resumed threshold dot"))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(gapped(e.model)))
+}
+
+# On every settled career page the best's label stands clear of the
+# threshold's line and its carries: no segment of them crosses its text
+expect List.all(
+	Gate.career_models,
+	|e| {
+		g = Career.geom(e.model)
+		segs = Career.step_segs(g)
+		best = List.keep_if(Career.scene(e.model, Gate.measure), |p| Str.starts_with(p.item.text, "best "))
+		!(Career.p_done(g)) or List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
+	},
+)
+
+# A best at the first month, the line running on at its height, labels
+# above or below its dot and never along the line: on every size, the
+# label's box meets no segment of the threshold's steps, and the page
+# passes the gate
+expect {
+	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	pages = List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
+	firstbest = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i < 3) { ..r, spine_v: 2470 } else if (i < 6) { ..r, spine_v: 2050 } else { ..r, spine_v: 2470 }) }) }
+	ok = |m| {
+		g = Career.geom(m)
+		segs = Career.step_segs(g)
+		best = List.keep_if(Career.scene(m, Gate.measure), |p| Str.starts_with(p.item.text, "best "))
+		List.len(best) == 1 and List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ok(firstbest(e.model)))
+		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: firstbest(e.model) })) == []
 }
