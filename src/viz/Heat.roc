@@ -110,21 +110,19 @@ Heat :: [].{
 	grid_bottom : Sizing, List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }) -> F32
 	grid_bottom = |sz, cells| band_top(sz, if (List.any(cells, |c| c.band == 1)) 1 else 0) + 7.0 * sz.step - sz.gap
 
-	# The cells on screen: the period's weeks, up to max_weeks, from the
-	# first Monday inside it so columns align, each with its corner, row and
-	# band; the week advances when the row wraps past Sunday, and the lower
-	# band takes the weeks after the upper band's half. `cols` is how many
-	# week columns the period takes, which sizes the cells so every one
-	# fits; `peak` is the shown window's largest load.
+	# The cells on screen: the period's weeks, up to max_weeks, each with its
+	# corner, row and band. A column is a Monday week, and the first starts
+	# on the period's first day, so a history that begins mid-week keeps its
+	# first week, the days before its first left empty; when the period
+	# spans more than max_weeks columns the oldest are shed. The week
+	# advances when the row wraps past Sunday, and the lower band takes the
+	# weeks after the upper band's half. `cols` is how many week columns the
+	# grid draws, which sizes the cells so every one fits; `peak` is the
+	# shown window's largest load.
 	layout : Ui.Model -> { cells : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }), peak : I64, sz : Sizing, cols : U64, x0 : F32 }
 	layout = |model| {
-		# a year of weeks at most, the period the load reads
-		max_days = max_weeks * 7
-		kept = if (List.len(model.heat) > max_days) (List.take_last(model.heat, max_days)) else model.heat
-		skip_to_monday = List.fold(List.map_with_index(kept, |h, i| { h, i }), 0.U64, |acc, x| if (acc == 0 and row_of(x.h.dow) == 0) (x.i + 1) else acc)
-		days = if (skip_to_monday > 0) (List.drop_first(kept, skip_to_monday - 1)) else kept
 		walk = List.fold(
-			days,
+			model.heat,
 			{ col: 0.U64, prev_row: -1, out: [] },
 			|acc, h| {
 				r = row_of(h.dow)
@@ -132,18 +130,22 @@ Heat :: [].{
 				{ col, prev_row: r, out: List.append(acc.out, { h, col, r }) }
 			},
 		)
-		cols = if (List.is_empty(walk.out)) 0 else walk.col + 1
+		all_cols = if (List.is_empty(walk.out)) 0 else walk.col + 1
+		shed = if (all_cols > max_weeks) (all_cols - max_weeks) else 0
+		shown = List.keep_if(walk.out, |c| c.col >= shed)
+		cols = all_cols - shed
 		sz = sizing(model.win, cols)
 		half = band_cols(cols)
 		x0 = origin_x(model.win, sz, cols)
 		cells = List.map(
-			walk.out,
+			shown,
 			|c| {
-				band = if (c.col < half) 0 else 1
-				{ h: c.h, x: x0 + U64.to_f32(c.col - band * half) * sz.step, y: band_top(sz, band) + I64.to_f32(c.r) * sz.step, r: c.r, band }
+				col = c.col - shed
+				band = if (col < half) 0 else 1
+				{ h: c.h, x: x0 + U64.to_f32(col - band * half) * sz.step, y: band_top(sz, band) + I64.to_f32(c.r) * sz.step, r: c.r, band }
 			},
 		)
-		{ cells, peak: List.fold(days, 1, |a, h| if (h.tss > a) h.tss else a), sz, cols, x0 }
+		{ cells, peak: List.fold(shown, 1, |a, c| if (c.h.tss > a) c.h.tss else a), sz, cols, x0 }
 	}
 
 	# a band's extent with the gold rings around event days
@@ -218,27 +220,27 @@ Heat :: [].{
 	}
 
 	# A band's month ticks over its top row: one over each month's first
-	# Monday, and one over the band's first column when its month starts
-	# before it and its name fits before the next tick, so the band's first
-	# visible month is named too. With `year_first`, the first tick carries
-	# the year; a January always does.
+	# Monday, so a month is named once however the bands split it, and, on
+	# the band that opens the grid, one over its first column when that
+	# column's month is not the next tick's and its name fits before that
+	# tick, so the grid's first visible month is named too. On the opening
+	# band the first tick carries the year; a January always does.
 	month_ticks : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }), Scene.Measure, Bool -> List({ x : F32, label : Str })
-	month_ticks = |cells, measure, year_first| {
-		tops = List.keep_if(cells, |c| c.r == 0)
-		firsts = List.keep_if(tops, |c| first_monday(c.h.day))
+	month_ticks = |cells, measure, opening| {
+		firsts = List.keep_if(cells, |c| c.r == 0 and first_monday(c.h.day))
 		lead =
-			match List.first(tops) {
-				Ok(c) if !(first_monday(c.h.day)) => {
-					label = month_tick(c.h.day, year_first)
-					room = match List.first(firsts) {
-						Ok(n) => n.x - c.x
-						Err(_) => 100000.0
+			match List.first(cells) {
+				Ok(c) if opening and !(c.r == 0 and first_monday(c.h.day)) => {
+					label = month_tick(c.h.day, Bool.True)
+					next = match List.first(firsts) {
+						Ok(n) => { room: n.x - c.x, same: month_tick(n.h.day, Bool.False) == month_tick(c.h.day, Bool.False) }
+						Err(_) => { room: 100000.0, same: Bool.False }
 					}
-					if (measure(label, 10.0, Data) + 8.0 <= room) [{ x: c.x, label }] else []
+					if (!(next.same) and measure(label, 10.0, Data) + 8.0 <= next.room) [{ x: c.x, label }] else []
 				}
 				_ => []
 			}
-		List.concat(lead, List.map_with_index(firsts, |c, i| { x: c.x, label: month_tick(c.h.day, year_first and i == 0 and List.is_empty(lead)) }))
+		List.concat(lead, List.map_with_index(firsts, |c, i| { x: c.x, label: month_tick(c.h.day, opening and i == 0 and List.is_empty(lead)) }))
 	}
 
 	# a day told on one line: its date, its load, and its session note when
