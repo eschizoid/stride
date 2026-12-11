@@ -9,6 +9,7 @@ import core.Units
 import Chart
 import Chrome
 import Db
+import DisplayScale
 import Labels
 import Marks
 import Scene
@@ -705,11 +706,18 @@ Trace :: [].{
 					} else {
 						[]
 					}
+				# on a window narrower than the smallest, a name with no room for
+				# a word of its own beside the heading and its toggles is left to
+				# the picker row under it
+				name_fit = fit_text(measure, sel.name, 13.0, name_room)
+				name_row = if (name_fit == "..." and model.win.w < I32.to_f32(DisplayScale.min_width)) [] else [fix(Scene.data(name_fit, 13.0, Theme.ink), right, 70.0, Right)]
 				List.concat(
-					[
-						fix(Scene.data(fit_text(measure, sel.name, 13.0, name_room), 13.0, Theme.ink), right, 70.0, Right),
-						row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, picker_room),
-					],
+					List.concat(
+						name_row,
+						[
+							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, picker_room),
+						],
+					),
 					ghost,
 				)
 			}
