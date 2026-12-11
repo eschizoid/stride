@@ -2344,12 +2344,12 @@ Metrics :: [].{
 	calibrated_load_model : Str
 	calibrated_load_model = "calibrated_hr"
 
-	# the days before a session whose rated sessions its ratio reads
-	calibration_window_days : I64
-	calibration_window_days = 90
+	# the most rated sessions with heart rate, nearest in date, that a ratio
+	# is read from
+	calibration_nearest : U64
+	calibration_nearest = 20
 
-	# the fewest rated sessions with heart rate in the window that a ratio is
-	# read from
+	# the fewest rated sessions with heart rate that a ratio is read from
 	calibration_min_sessions : U64
 	calibration_min_sessions = 5
 
@@ -2362,30 +2362,46 @@ Metrics :: [].{
 	calibration_open = |r| Sports.class(r.sport) == StrengthLike and (List.contains(hr_load_models, r.model) or r.model == calibrated_load_model) and r.hr_load > 0.0
 
 	## The ratio an open session's heart-rate load is scaled by: the median of
-	## (session-RPE load / heart-rate load) over the sessions of its sport
-	## family (Sports.canonical) that the athlete rated, that carry heart rate,
-	## and that started in the calibration_window_days before it. Fewer than
-	## calibration_min_sessions such sessions, an empty sport type or an
-	## undated session is Uncalibrated.
-	## A calibrated session is never a rated one, so one calibration never
-	## feeds another.
+	## (session-RPE load / heart-rate load) over the calibration_nearest
+	## sessions of its sport family (Sports.canonical) that the athlete rated
+	## and that carry heart rate, nearest to it in start time, earlier or
+	## later; of two at the same distance the earlier comes first, so the
+	## choice is the same in any order. Fewer than calibration_min_sessions
+	## such sessions, an empty sport type or an undated session is
+	## Uncalibrated. A calibrated session is never a rated one, so one
+	## calibration never feeds another.
 	calibration_ratio : List(CalRow), CalRow -> [Ratio(F64), Uncalibrated]
 	calibration_ratio = |rows, s| {
 		if Str.is_empty(s.sport) or !(s.dated) {
 			Uncalibrated
 		} else {
 			family = Sports.canonical(s.sport)
-			from = s.at - calibration_window_days * 86400
-			ratios = List.keep_oks(
+			nearer = |a, b| a.d < b.d or (a.d == b.d and a.at < b.at)
+			# the nearest so far, nearest first, never longer than
+			# calibration_nearest: each candidate goes in after every one
+			# nearer than it
+			nearest = List.fold(
 				rows,
-				|m|
-					if Sports.canonical(m.sport) == family and m.dated and m.at < s.at and m.at >= from and m.model == "session_rpe" and m.hr_load > 0.0 {
-						Ok(m.load / m.hr_load)
+				[],
+				|best, m|
+					if Sports.canonical(m.sport) == family and m.dated and m.model == "session_rpe" and m.hr_load > 0.0 {
+						c = { d: (m.at - s.at).abs(), at: m.at, k: m.load / m.hr_load }
+						full = List.len(best) >= calibration_nearest
+						beaten =
+							match List.last(best) {
+								Ok(l) => full and !(nearer(c, l))
+								Err(_) => False
+							}
+						if beaten {
+							best
+						} else {
+							List.take_first(List.join([List.keep_if(best, |b| nearer(b, c)), [c], List.drop_if(best, |b| nearer(b, c))]), calibration_nearest)
+						}
 					} else {
-						Err({})
+						best
 					},
 			)
-			if (List.len(ratios) < calibration_min_sessions) Uncalibrated else Ratio(median_of(ratios))
+			if (List.len(nearest) < calibration_min_sessions) Uncalibrated else Ratio(median_of(List.map(nearest, |n| n.k)))
 		}
 	}
 
@@ -8085,16 +8101,43 @@ expect {
 # its heart-rate load
 expect Metrics.calibration_ratio(List.drop_last(five_rated, 1), lift_open) == Uncalibrated
 
-# the window is the 90 days before the session, to the second: a rated lift
-# exactly 90 days earlier counts, one a second older does not, and neither
-# does one that starts with it or after it
+# the whole numbers 1 to n
+days_1_to : U64 -> List(I64)
+days_1_to = |n| List.map_with_index(List.repeat(0, n), |_, i| (i + 1).to_i64_wrap())
+
+# no window bounds the rated lifts a ratio reads: one a year after the
+# unrated lift counts as one a year before does
 expect {
 	four = List.drop_last(five_rated, 1)
-	edge = |ago| Metrics.calibration_ratio(List.append(four, rated_before(109, "WeightTraining", ago, 45.0, 30.0)), lift_open)
-	ratio_is(edge(90 * 86400), 1.5)
-		and edge(90 * 86400 + 1) == Uncalibrated
-		and edge(0) == Uncalibrated
-		and edge(-3600) == Uncalibrated
+	plus = |ago| Metrics.calibration_ratio(List.append(four, rated_before(109, "WeightTraining", ago, 45.0, 30.0)), lift_open)
+	ratio_is(plus(-365 * 86400), 1.5)
+		and ratio_is(plus(365 * 86400), 1.5)
+		and ratio_is(plus(0), 1.5)
+}
+
+# the ratio reads the 20 rated lifts nearest in date and no more: ten a
+# few days off at a ratio of 1 and twelve months off at 3 give twenty that
+# are ten 1s and ten 3s, median 2, in any order; a twenty-first would make
+# it 3
+expect {
+	near = List.map(days_1_to(10), |d| rated_before(200 + d, "WeightTraining", d * 86400, 30.0, 30.0))
+	far = List.map(days_1_to(12), |d| rated_before(300 + d, "WeightTraining", -(100 + d) * 86400, 90.0, 30.0))
+	rows = List.concat(far, near)
+	ratio_is(Metrics.calibration_ratio(rows, lift_open), 2.0)
+		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 2.0)
+}
+
+# of two rated lifts the same distance away, the earlier is nearer: ten
+# before at a ratio of 1 and nine after at 3, then one 20 days before at 1
+# and one 20 days after at 3 for the twentieth place; the earlier takes it,
+# so the median is 1 rather than 2, in either order
+expect {
+	before = List.map(days_1_to(10), |d| rated_before(400 + d, "WeightTraining", d * 86400, 30.0, 30.0))
+	after = List.map(days_1_to(9), |d| rated_before(500 + d, "WeightTraining", -d * 86400, 90.0, 30.0))
+	tie = [rated_before(601, "WeightTraining", -20 * 86400, 90.0, 30.0), rated_before(602, "WeightTraining", 20 * 86400, 30.0, 30.0)]
+	rows = List.join([after, tie, before])
+	ratio_is(Metrics.calibration_ratio(rows, lift_open), 1.0)
+		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 1.0)
 }
 
 # only a rated session with heart rate of the lift's own family feeds the

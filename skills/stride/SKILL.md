@@ -572,8 +572,8 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   form) and nothing else: no threshold, best, curve, split, interval or `top tss` rank
   reads it, and anything measured on the session replaces it. A strength-class session
   with heart rate and no rating scores its heart-rate load times the median of (rating
-  load / heart-rate load) over the athlete's rated sessions with heart rate of the same
-  family in the 90 days before it, once at least five of them fall in that window
+  load / heart-rate load) over the athlete's 20 rated sessions with heart rate of the same
+  family nearest to it in date, earlier or later, once at least five exist
   (`calibrated_hr`, low confidence); with fewer it keeps its heart-rate load (`hr_zones`
   or `hr_avg`). It too counts toward daily load and nothing else (`top tss` ranks it at
   the load its heart rate read), a rating on the session replaces it, and it is

@@ -91,14 +91,14 @@
 # athlete's own median for its sport exactly when at least five measured
 # sessions of that sport fall in the 90 days before it (fill_check), and to
 # scaling an unrated strength session's heart-rate load by the athlete's
-# own ratings exactly when at least five rated sessions with heart rate of
-# its family fall in the 90 days before it (calibration_check), after
+# own ratings on the 20 rated sessions with heart rate of its family
+# nearest to it exactly when at least five exist (calibration_check), after
 # `stride analyze` from this build; the nopower shape, analyzed by the
 # older release, is checked on a copy this build rescores, and must hold
 # rides that a speed rung would have scored, the phone-runner shape must
 # hold walks, hikes and ski days with a distance stream and no heart rate,
 # and filled ones of each, and the strength-only shape must hold rated
-# lifts, unrated lifts calibrated and not, and lifts with neither.
+# lifts, calibrated unrated lifts and lifts with neither.
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -504,7 +504,7 @@ shape_hr_only() {
 
 # Lifting logged in Strava every three days, with a chest strap on most
 # sessions and a rating on about half, so an unrated lift has rated ones
-# with heart rate before it to be calibrated by; and a class from a
+# with heart rate near it to be calibrated by; and a class from a
 # strength app every ninth day between them, rated and without a strap,
 # its sets pasted into the description. Strava's API reference lists an
 # activity recorded with a heart-rate monitor with average_heartrate and
@@ -1048,10 +1048,11 @@ EOF4
 # carries the heart-rate load the zones score (30, 55, 70, 80 and 100 an
 # hour in Z1 to Z5). A rated one scores its rating times its hours times
 # 10. One with heart rate, no rating and no power scores its heart-rate
-# load times the median of (rating load / heart-rate load) over the rated
-# sessions with heart rate of its family that started in the 90 days
-# before it, under `calibrated_hr`, when there are five or more of them,
-# and its heart-rate load under its heart-rate rung when there are fewer.
+# load times the median of (rating load / heart-rate load) over the 20
+# rated sessions with heart rate of its family nearest to it in start
+# time, earlier or later, the earlier first at an equal distance, under
+# `calibrated_hr`, when there are five or more of them, and its heart-rate
+# load under its heart-rate rung when there are fewer.
 # The median is computed here in SQL, apart from the engine's. Prints one
 # line per session that differs, nothing when all agree.
 calibration_check() {
@@ -1065,9 +1066,9 @@ WITH s AS (
   FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id
   WHERE a.sport_type IN ('WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining', 'Yoga', 'Pilates')),
 o AS (SELECT * FROM s WHERE rpe IS NULL AND np_source IS NULL AND hrl > 0),
-r AS (SELECT o.id, x.tss / x.hrl AS k FROM o JOIN s x
-      ON x.fam = o.fam AND x.at < o.at AND x.at >= o.at - 90 * 86400 AND x.rpe IS NOT NULL AND x.np_source IS NULL AND x.hrl > 0),
-q AS (SELECT id, k, row_number() OVER (PARTITION BY id ORDER BY k) AS rn, COUNT(*) OVER (PARTITION BY id) AS n FROM r),
+r AS (SELECT o.id, x.tss / x.hrl AS k, row_number() OVER (PARTITION BY o.id ORDER BY ABS(x.at - o.at), x.at) AS near FROM o JOIN s x
+      ON x.fam = o.fam AND x.rpe IS NOT NULL AND x.np_source IS NULL AND x.hrl > 0),
+q AS (SELECT id, k, row_number() OVER (PARTITION BY id ORDER BY k) AS rn, COUNT(*) OVER (PARTITION BY id) AS n FROM r WHERE near <= 20),
 med AS (SELECT id, n, AVG(k) AS med FROM q WHERE rn IN ((n + 1) / 2, (n + 2) / 2) GROUP BY id, n),
 want AS (SELECT o.*, CASE WHEN COALESCE(med.n, 0) >= 5 THEN o.hrl * med.med END AS cal FROM o LEFT JOIN med ON med.id = o.id)
 SELECT 'session ' || id || ' (' || sport || '): ' || model || ' ' || printf('%.2f', tss) || ', calibrated ' || COALESCE(printf('%.2f', cal), 'not at all') || ' from heart-rate load ' || printf('%.2f', hrl)
@@ -1201,7 +1202,7 @@ $unswum"
   fi
   if [ "$s" = strength-only ]; then
     lifts="$(sqlite3 "$db" "SELECT group_concat(load_model, ' ') FROM (SELECT DISTINCT load_model FROM activity_metrics ORDER BY load_model)")"
-    [ "$lifts" = "calibrated_hr hr_zones imputed session_rpe" ] || fail "the shape does not hold rated lifts, unrated lifts calibrated and not, and lifts with neither (has: $lifts), so its calibration check would hold too little"
+    [ "$lifts" = "calibrated_hr imputed session_rpe" ] || fail "the shape does not hold rated lifts, calibrated unrated lifts and lifts with neither (has: $lifts), so its calibration check would hold too little"
   fi
   offspeed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(speed_check)")" || fail "the speed check's SQL failed"
   [ -z "$offspeed" ] || fail "a session that is not a run, a row or a swim is scored on speed:

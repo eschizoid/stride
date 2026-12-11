@@ -8249,42 +8249,41 @@ b_period_pace! = |ctx| {
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
 	# An unrated lift with heart rate scores its heart-rate load times the
-	# median of (rating load / heart-rate load) over the athlete's rated lifts
-	# with heart rate in the 90 days before it, once five of them are there
-	# (ADR 0003). Every lift here is an hour at an average 100 bpm, Z1, so
-	# its heart-rate load is 30 and a rating of r scores 10r. A lift rated 10
-	# 91 days before the unrated one is outside its window; four inside it are
-	# under the floor.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (851,'Lift Four','WeightTraining','2019-09-01T09:00:00Z',3600,100),(852,'Lift Five','WeightTraining','2019-09-02T09:00:00Z',3600,100),(853,'Lift Six','Workout','2019-09-03T09:00:00Z',3600,100),(854,'Lift Nine','WeightTraining','2019-09-04T09:00:00Z',3600,100),(855,'Lift Seven','WeightTraining','2019-09-05T09:00:00Z',3600,100),(856,'Lift Long Ago','WeightTraining','2019-07-01T09:00:00Z',3600,100),(857,'Unrated Lift','WeightTraining','2019-09-30T09:00:00Z',3600,100);")
+	# median of (rating load / heart-rate load) over the athlete's 20 rated
+	# lifts with heart rate nearest to it in date, earlier or later, once at
+	# least five of them exist (ADR 0003). Every lift here is an hour at an
+	# average 100 bpm, Z1, so its heart-rate load is 30 and a rating of r
+	# scores 10r. Four rated lifts before the unrated one are under the floor.
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (851,'Lift Four','WeightTraining','2019-09-01T09:00:00Z',3600,100),(852,'Lift Five','WeightTraining','2019-09-02T09:00:00Z',3600,100),(853,'Lift Six','Workout','2019-09-03T09:00:00Z',3600,100),(854,'Lift Nine','WeightTraining','2019-09-04T09:00:00Z',3600,100),(856,'Lift A Year Later','WeightTraining','2020-09-30T09:00:00Z',3600,100),(857,'Unrated Lift','WeightTraining','2019-09-30T09:00:00Z',3600,100);")
 	_ = stride!(ctx.bin, ctx.home, ["rate", "851", "4"])
 	_ = stride!(ctx.bin, ctx.home, ["rate", "852", "5"])
 	_ = stride!(ctx.bin, ctx.home, ["rate", "853", "6"])
 	_ = stride!(ctx.bin, ctx.home, ["rate", "854", "9"])
-	_ = stride!(ctx.bin, ctx.home, ["rate", "856", "10"])
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	lift857! = |{}| Str.trim(sql!(ctx.db, "SELECT load_model || '/' || printf('%.2f', COALESCE(tss, 0)) FROM activity_metrics WHERE activity_id = 857;"))
 	cols857! = |{}| Str.trim(sql!(ctx.db, "SELECT COALESCE(best_20min_w, -1) || '/' || COALESCE(ftp_used, -1) || '/' || COALESCE(threshold_pace_used, -1) || '/' || COALESCE(pi_easy_s, -1) || '/' || COALESCE(decoupling_pct, -1) || '/' || COALESCE(z1_s, -1) || '/' || printf('%.2f', COALESCE(hr_load, -1)) FROM activity_metrics WHERE activity_id = 857;"))
 	under = lift857!({})
 	uncal857 = cols857!({})
-	check!("four rated lifts in the window leave an unrated lift on its heart-rate load, and one rated 91 days before counts for nothing (${under})", under == "hr_avg/30.00")?
-	# the fifth rated lift: ratios 4/3, 5/3, 2, 3 and 7/3, median 2, a Workout
+	check!("four rated lifts leave an unrated lift on its heart-rate load (${under})", under == "hr_avg/30.00")?
+	# a fifth rating, on a lift a year AFTER the unrated one, calibrates it at
+	# the next analyze: ratios 4/3, 5/3, 2, 3 and 7/3, median 2, a Workout
 	# among them as lifting
-	_ = stride!(ctx.bin, ctx.home, ["rate", "855", "7"])
+	_ = stride!(ctx.bin, ctx.home, ["rate", "856", "7"])
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	cal = lift857!({})
-	check!("a fifth rated lift calibrates the unrated one at its heart-rate load times the median ratio (${cal})", cal == "calibrated_hr/60.00")?
+	check!("a rating on a later lift calibrates the earlier unrated one at its heart-rate load times the median ratio (${cal})", cal == "calibrated_hr/60.00")?
 	day857 = Str.trim(sql!(ctx.db, "SELECT printf('%.2f', tss) FROM daily_load WHERE day = '2019-09-30';"))
 	check!("the calibrated lift's load is its day's load (${day857})", day857 == "60.00")?
 	cal857 = cols857!({})
 	check!("the calibration touches no best, threshold, split, decoupling, zone or heart-rate load column (${uncal857} / ${cal857})", cal857 == uncal857)?
 	ranked_lifts = Str.trim(strjq!(ctx, ["top", "tss", "1000", "lifting"], "[.data[].id | select(. >= 851 and . <= 857)] | map(tostring) | join(\",\")"))
-	check!("`top tss` ranks the calibrated lift by the load its heart rate read, below every rated lift (${ranked_lifts})", ranked_lifts == "856,854,855,853,852,851,857")?
-	# a rating that changes moves the ratio at the next analyze: 4/3, 4/3,
-	# 5/3, 2 and 3 have the median 5/3
-	_ = stride!(ctx.bin, ctx.home, ["rate", "855", "4"])
+	check!("`top tss` ranks the calibrated lift by the load its heart rate read, below every rated lift (${ranked_lifts})", ranked_lifts == "854,856,853,852,851,857")?
+	# a changed rating on the later lift moves the earlier one at the next
+	# analyze: 4/3, 4/3, 5/3, 2 and 3 have the median 5/3
+	_ = stride!(ctx.bin, ctx.home, ["rate", "856", "4"])
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	moved_cal = lift857!({})
-	check!("a changed rating on a rated lift moves the calibration at the next analyze (${moved_cal})", moved_cal == "calibrated_hr/50.00")?
+	check!("a changed rating on a later lift moves the earlier calibration at the next analyze (${moved_cal})", moved_cal == "calibrated_hr/50.00")?
 	# a rating on the lift itself replaces the calibration
 	_ = stride!(ctx.bin, ctx.home, ["rate", "857", "3"])
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])

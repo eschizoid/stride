@@ -1226,12 +1226,14 @@ Analyze :: [].{
 	# Metrics.calibration_writes over every scored strength-class session,
 	# written after the scoring passes and before the fill, which reads a
 	# calibrated session as one that recorded its heart rate. It runs on every
-	# analyze and every sync's settle, after every rescore, so a ratio always
-	# reads the rated sessions as they stand: one that enters or leaves a
-	# session's window, or is rated, rescored or deleted, moves its ratio at
-	# the next run. The calibration writes only `tss` and `load_model`; every
-	# other column of the row is the ladder's, so no threshold, best, curve,
-	# split, interval or decoupling reads it. The writes are one transaction.
+	# analyze and every sync's settle, after every rescore, and compares what
+	# it computes for every unrated session with what is stored, so a ratio
+	# always reads the rated sessions as they stand: a rating added, changed
+	# or removed on a lift earlier or later than an unrated one moves the
+	# unrated one's ratio at the next run, with no row deleted. The
+	# calibration writes only `tss` and `load_model`; every other column of
+	# the row is the ladder's, so no threshold, best, curve, split, interval
+	# or decoupling reads it. The writes are one transaction.
 	calibrate_unrated! : Str => Try({}, _)
 	calibrate_unrated! = |path| {
 		rows = Sql.query_many!({
