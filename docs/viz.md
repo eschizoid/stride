@@ -105,6 +105,13 @@ out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"),
 or that there is too little history yet to check it. Its distance is the
 check's, the same on every range, and not how far the dashed lines reach.
 It speaks for fitness only, and a check that could not run draws no line.
+When the measured days the range draws hold sessions whose load the engine
+filled from the athlete's usual load for their sport (load model
+`imputed`, ADR 0003), the band's last row counts them over every sport
+("includes 35 sessions scored from your usual effort"); with none, the row
+is not there. The career page's fitness panel and the weeks tab's load mode
+carry the same note, counting the page's family over its whole arc and
+every sport from the first drawn week on.
 The pointer and the arrow cursor read projected days too: → walks on past
 the last measured day into them, one day a press, and past the last drawn
 one turns the cursor off; the table, which shows measured days only, holds
