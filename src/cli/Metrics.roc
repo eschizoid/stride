@@ -4133,20 +4133,37 @@ Metrics :: [].{
 	Segment : { kind : SegmentKind, start_s : I64, end_s : I64, dur_s : I64, avg_signal : F64 }
 
 	# A swim whose laps mark a rest reports its laps as its segments, in
-	# order: each interval lap as work at its distance over its elapsed time,
-	# each rest lap as a recovery at no speed. The laps are the device's own
+	# order, each over its span (Laps.spans, the seconds the samples give it):
+	# each interval lap as work at its distance over its elapsed time, each
+	# rest lap as a recovery at no speed. The laps are the device's own
 	# account of where an interval starts and stops, so nothing is detected.
 	lap_segments : List(Laps.Lap) -> List(Segment)
 	lap_segments = |laps|
 		List.map(
-			laps,
-			|l| {
+			Laps.spans(laps),
+			|s| {
+				l = s.lap
 				kind : SegmentKind
 				kind = if (Laps.is_rest(l)) Recovery else Work
 				speed = if (Laps.is_rest(l) or l.elapsed_s <= 0) 0.0 else l.distance_m / I64.to_f64(l.elapsed_s)
-				{ kind, start_s: l.start_s, end_s: l.start_s + l.elapsed_s, dur_s: l.elapsed_s, avg_signal: speed }
+				{ kind, start_s: s.start_s, end_s: s.end_s, dur_s: s.end_s - s.start_s, avg_signal: speed }
 			},
 		)
+
+	# an interval starting a second before the rest before it ends: the
+	# shared second is the rest's in the segments as in the samples, so the
+	# segments meet without overlapping and the interval's segment lasts the
+	# seconds its samples hold
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 300, distance_m: 400.0, start_index: 0, end_index: 16 },
+			{ start_s: 300, elapsed_s: 30, distance_m: 0.0, start_index: 16, end_index: 17 },
+			{ start_s: 329, elapsed_s: 1200, distance_m: 1500.0, start_index: 17, end_index: 77 },
+		]
+		segs = lap_segments(laps)
+		samples = List.len(List.keep_if(Laps.speed_1s(laps), |p| p.t > 330))
+		List.map(segs, |s| (s.start_s, s.end_s, s.dur_s)) == [(0, 300, 300), (300, 330, 30), (330, 1529, 1199)] and samples == 1199
+	}
 
 	# A pool's length, from a stream recorded one sample per length: within
 	# every interval lap, each stream sample from the lap's start index to its

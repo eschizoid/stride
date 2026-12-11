@@ -43,28 +43,43 @@ Laps :: [].{
 	marks_rest : List(Lap) -> Bool
 	marks_rest = |laps| placed(laps) and List.any(laps, is_rest) and List.any(laps, |l| !(is_rest(l)))
 
-	# The swim's speed second by second from its laps: every second of an
-	# interval lap at that lap's distance over its elapsed time, each pair
-	# carrying the second it ends on, and no second inside a rest. A rest is
-	# a hole in the series, so a reader that breaks on a hole of more than
-	# one second ends every stretch at every rest.
-	# A second two laps share by rounding belongs to the earlier one.
-	speed_1s : List(Lap) -> List({ t : I64, v : F64 })
-	speed_1s = |laps|
+	# Each lap's own seconds on the session's clock, as (start, end]: a second
+	# two laps share by rounding (placed allows one) belongs to the earlier
+	# lap, so the later one starts where the earlier ends. The samples
+	# (speed_1s) and the engine's segments both read these spans, so they
+	# agree on every second.
+	spans : List(Lap) -> List({ lap : Lap, start_s : I64, end_s : I64 })
+	spans = |laps|
 		(
 			List.fold(
 				laps,
-				{ out: [], last: -1 },
-				|acc, l|
-					if is_rest(l) or l.elapsed_s <= 0 {
-						{ out: acc.out, last: I64.max(acc.last, l.start_s + l.elapsed_s) }
-					} else {
-						v = l.distance_m / I64.to_f64(l.elapsed_s)
-						secs = List.keep_if(List.map_with_index(List.repeat({}, I64.to_u64_wrap(l.elapsed_s)), |_u, k| l.start_s + 1 + U64.to_i64_wrap(k)), |t| t > acc.last)
-						{ out: List.concat(acc.out, List.map(secs, |t| { t, v })), last: I64.max(acc.last, l.start_s + l.elapsed_s) }
-					},
+				{ out: [], last: 0 },
+				|acc, l| {
+					end_s = l.start_s + l.elapsed_s
+					start_s = I64.min(end_s, I64.max(l.start_s, acc.last))
+					{ out: List.append(acc.out, { lap: l, start_s, end_s }), last: I64.max(acc.last, end_s) }
+				},
 			)
 		).out
+
+	# The swim's speed second by second from its laps: every second of an
+	# interval lap's span at that lap's distance over its elapsed time, each
+	# pair carrying the second it ends on, and no second inside a rest. A rest
+	# is a hole in the series, so a reader that breaks on a hole of more than
+	# one second ends every stretch at every rest.
+	speed_1s : List(Lap) -> List({ t : I64, v : F64 })
+	speed_1s = |laps|
+		List.fold(
+			spans(laps),
+			[],
+			|out, s|
+				if is_rest(s.lap) or s.lap.elapsed_s <= 0 {
+					out
+				} else {
+					v = s.lap.distance_m / I64.to_f64(s.lap.elapsed_s)
+					List.concat(out, List.map_with_index(List.repeat({}, I64.to_u64_wrap(s.end_s - s.start_s)), |_u, k| { t: s.start_s + 1 + U64.to_i64_wrap(k), v }))
+				},
+		)
 
 	# the longest hole between two seconds of one stretch of speed_1s
 	rest_break_s : I64

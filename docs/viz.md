@@ -761,7 +761,7 @@ lifting session's sets, and a line wider than the column is cut to it with
 three dots; the session's name is cut the same way to the room right of the
 heading, and the rows under it to the panel's width.
 
-A swim whose laps mark a rest is drawn from its laps instead: every second
+A swim whose rests analyze read from its laps (the `rests_from` it stored, never a reading of its own) is drawn from its laps instead: every second
 of an interval at that lap's pace, each second its own rather than a
 window's mean, and every rest a gap, so the intervals and rests sit where
 Strava marks them, and its laps are the blocks shaded behind the line. Its
