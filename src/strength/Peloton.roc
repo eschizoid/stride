@@ -34,14 +34,15 @@ Peloton :: [].{
 	# Weights are stored per hand (Adapter's convention): `W lbs/side` is one
 	# implement of W, whether both hands lift at once or alternate, so the
 	# same dumbbells read the same here as in a Strava log. Side semantics
-	# then decide only the rep count:
+	# then decide only the rep count, and the row's `per_side`:
 	#   reps/side, R/side → single-side work (alternating): R per side, so
-	#                       the rep count doubles.
-	#   total reps        → the stated count.
+	#                       the rep count doubles and `per_side` is set.
+	#   total reps        → the stated count, `per_side` unset.
 	#   no /side weight   → the stated weight (a barbell or machine total).
-	# This is a reading of how the app writes its pastes; no published contract
-	# backs it. Units: lbs (Peloton's default) converted through Units.lb_kg;
-	# kg as-is.
+	# A /side on the weight alone says nothing about the reps. This is a
+	# reading of how the app writes its pastes; no published contract backs
+	# it. Units: lbs (Peloton's default) converted through Units.lb_kg; kg
+	# as-is.
 	#
 	# A bodyweight exercise (`Adapter.is_bodyweight`) keeps its sets and
 	# reps, or its hold, at 0 kg whatever weight its set line names, which
@@ -92,7 +93,7 @@ Peloton :: [].{
 						if acc.exercise == "" {
 							{ ..acc, unread: List.append(acc.unread, line) }
 						} else {
-							{ ..acc, rows: List.append(acc.rows, { exercise: acc.exercise, sets: s.sets, reps: s.reps, hold_s: s.hold_s, weight_kg: if (Adapter.is_bodyweight(acc.exercise)) 0.0 else s.weight_kg }) }
+							{ ..acc, rows: List.append(acc.rows, { exercise: acc.exercise, sets: s.sets, reps: s.reps, hold_s: s.hold_s, weight_kg: if (Adapter.is_bodyweight(acc.exercise)) 0.0 else s.weight_kg, per_side: s.per_side }) }
 						}
 					Err(_) =>
 						if opens_like_set(set_line) {
@@ -200,7 +201,7 @@ Peloton :: [].{
 	# else: a set part, ` • `, and a weight part, each of which must read. A
 	# bullet alone does not make a set line (`Circuit • 3 rounds`). A timed
 	# line is a hold: 0 reps and the held seconds in `hold_s`.
-	parse_set_line : Str -> Try({ sets : I64, reps : I64, hold_s : I64, weight_kg : F64 }, [NotASetLine])
+	parse_set_line : Str -> Try({ sets : I64, reps : I64, hold_s : I64, weight_kg : F64, per_side : Bool }, [NotASetLine])
 	parse_set_line = |line|
 		match Str.split_on(line, " • ") {
 			[left, right] => {
@@ -212,10 +213,10 @@ Peloton :: [].{
 				if lr.timed {
 					hold_s = Adapter.read_seconds("${lr.reps.to_str()} ${lr.unit}").map_err(|_| NotASetLine)?
 					sets = if (lr.per_side) lr.sets * 2 else lr.sets
-					Ok({ sets, reps: 0, hold_s, weight_kg })
+					Ok({ sets, reps: 0, hold_s, weight_kg, per_side: lr.per_side })
 				} else {
 					reps = if (lr.per_side) lr.reps * 2 else lr.reps
-					Ok({ sets: lr.sets, reps, hold_s: 0, weight_kg })
+					Ok({ sets: lr.sets, reps, hold_s: 0, weight_kg, per_side: lr.per_side })
 				}
 			}
 			_ => Err(NotASetLine)
@@ -339,15 +340,28 @@ expect {
 			a.exercise == "Dumbbell Crush Press"
 				and a.sets == 3
 				and a.reps == 8
-				# 30 lbs/side, total reps: stored per hand, one 30 lb dumbbell
+				# 30 lbs/side, total reps: stored per hand, one 30 lb dumbbell,
+				# and a /side weight alone leaves the reps a plain count
 				and (a.weight_kg - 13.6077711).abs() < 0.001
+				and !(a.per_side)
 				and b.exercise == "Dumbbell Snatch Push Press"
 				and b.sets == 3
-				# 8 reps/side → 16 total, each moving one side's 25 lbs
+				# 8 reps/side → 16 total, each moving one side's 25 lbs, and
+				# the row says its reps are per side
 				and b.reps == 16
 				and (b.weight_kg - 11.33980925).abs() < 0.001
+				and b.per_side
 		_ => False
 	}
+}
+
+# every way the app writes per-side reps or holds sets `per_side`, and a
+# plain count, a /side weight alone and a plain hold leave it unset: the
+# maintainer's own lines "3 × 8 reps/side • 20 lbs/side" and
+# "1 × 8 • 25 lbs/side", then `R/side`, a hold per side and a plain hold
+expect {
+	text = "Lunge\n3 × 8 reps/side • 20 lbs/side\nRow\n1 × 8 • 25 lbs/side\nRenegade Row\n3 × 12/side • 15 lbs\nSuitcase Hold\n3 × 30 sec/side • 20 lbs\nFarmer Hold\n3 × 30 sec • 20 lbs"
+	List.map(Peloton.parse(text), |r| (r.reps, r.per_side)) == [(16, Bool.True), (8, Bool.False), (24, Bool.True), (0, Bool.True), (0, Bool.False)]
 }
 
 # kg passes through unconverted; decimal weights parse; ASCII x accepted

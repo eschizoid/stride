@@ -117,7 +117,7 @@ expect {
 # `total` halves a logged dumbbell weight, leaves whole implements and
 # per_hand alone, and never touches a paste
 expect {
-	rows = [{ exercise: "Curl", sets: 3, reps: 10, hold_s: 0, weight_kg: 22.68 }, { exercise: "Incline Barbell Bench Press", sets: 3, reps: 8, hold_s: 0, weight_kg: 54.4 }]
+	rows = [{ exercise: "Curl", sets: 3, reps: 10, hold_s: 0, weight_kg: 22.68, per_side: Bool.False }, { exercise: "Incline Barbell Bench Press", sets: 3, reps: 8, hold_s: 0, weight_kg: 54.4, per_side: Bool.False }]
 	halved = Strength.per_hand("total", "strava", rows)
 	match halved {
 		[a, b] => (a.weight_kg - 11.34).abs() < 0.001 and (b.weight_kg - 54.4).abs() < 0.001

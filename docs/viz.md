@@ -390,12 +390,18 @@ with a sparkline of the heaviest weight it moved per day, the first and
 latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move
 of more than 2% either way). A lift logged on one day has no line and no
 direction yet: its row is its one weight, a dot where the other lifts'
-newest points sit, and `first day` after the weight. Every chart on the tab
+newest points sit, and `first day` after the weight. Under the weights, in a
+smaller faint line, the lift's latest estimated one-rep max (`e1RM 75 lb`): the
+estimate of the newest day that gives one, by Epley on one side's reps for a set
+done per side, with a `~` before one made from 11 or 12 reps (ADR 0018). A lift
+without one says why: `no e1RM - every set over 12 reps`, `no e1RM - holds
+only`, or `no e1RM until the next analyze` for sets stored before the per-side
+flag was kept. Every chart on the tab
 draws through the chart module in lifting's one bronze (the sessions
 without sets in the neutral grey): the sparklines straight from day to day
 with a small dot on the newest point, the bars on the bar gradient, and the
 direction mark teal up, coral down and muted level. Beside the lifts: the latest strength session's
-sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
+sets, each as its source wrote it (a set done per side as `3x8/side`, a hold per side as `3x30s/side hold`; when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted, under a heading whose key puts a swatch
 in each part's colour before its name, on a count axis from zero: a tick

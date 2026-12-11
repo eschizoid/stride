@@ -38,7 +38,9 @@
                 "total_hold_s",
                 "e1rm_kg",
                 "e1rm_reps",
-                "e1rm_known"
+                "e1rm_known",
+                "e1rm_approx",
+                "top_per_side"
               ],
               "additionalKeys": false,
               "properties": {
@@ -53,11 +55,15 @@
                 },
                 "top_reps": {
                   "type": "integer",
-                  "description": "the most reps in one set that day"
+                  "description": "the most reps in one set that day, as the source wrote them: one side's on a set done per side (top_per_side)"
+                },
+                "top_per_side": {
+                  "type": "boolean",
+                  "description": "true when that day's top set was done per side: on a rep entry, a set with top_reps reps a side; on a hold entry, the longest hold held on each side in turn. False on a set stored before stride kept whether it was per side, until the next analyze."
                 },
                 "total_reps": {
                   "type": "integer",
-                  "description": "the day's summed reps for the exercise, sets times reps"
+                  "description": "the day's summed reps for the exercise, sets times reps, both sides counted on a set done per side"
                 },
                 "top_hold_s": {
                   "type": "integer",
@@ -69,15 +75,19 @@
                 },
                 "e1rm_kg": {
                   "type": "number",
-                  "description": "the day's estimated one-rep max in kg, by Epley (weight x (1 + reps / 30); a single is its own weight), from whichever of the day's rep sets gives the highest estimate. Per hand for a dumbbell pair, like top_kg, since logged weights are stored as entered. 0 whenever e1rm_known is false, which is not a measurement."
+                  "description": "the day's estimated one-rep max in kg, by Epley (weight x (1 + reps / 30); a single is its own weight), from whichever of the day's rep sets gives the highest estimate, a set done per side read on one side's reps. Per hand for a dumbbell pair, like top_kg, since logged weights are stored as entered. 0 whenever e1rm_known is false, which is not a measurement."
                 },
                 "e1rm_reps": {
                   "type": "integer",
-                  "description": "the reps of the set the estimate came from, 1 to 10; fewer reps make a closer estimate. 0 when e1rm_known is false."
+                  "description": "the reps the estimate was made from, 1 to 12, one side's for a set done per side; fewer reps make a closer estimate. 0 when e1rm_known is false."
                 },
                 "e1rm_known": {
                   "type": "boolean",
-                  "description": "false when no set that day can give an estimate: every set moved 0 kg (a bodyweight or weightless day, so always false on a measure \"reps\" entry), every set ran past 10 reps (where rep-max formulas stop tracking maximal strength), or the entry is a hold (always false on measure \"hold\")."
+                  "description": "false when no set that day can give an estimate: every set moved 0 kg (a bodyweight or weightless day, so always false on a measure \"reps\" entry), every set ran past 12 reps (one side's, on a set done per side), every set was stored before stride kept whether its reps were per side (until the next analyze), or the entry is a hold (always false on measure \"hold\")."
+                },
+                "e1rm_approx": {
+                  "type": "boolean",
+                  "description": "true when the estimate came from 11 or 12 reps, past the 10 reps or fewer the accuracy studies of rep-max equations advise, so it is an approximation; false when e1rm_known is false."
                 }
               }
             }

@@ -1123,7 +1123,10 @@ Gate :: [].{
 			|n| {
 				names = ["Wide Grip Chest Press", "Dumbbell Pass Through to Push Up", "Tall Kneeling Dumbbell Overhead Press", "Reverse Grip Tricep Kickback", "Plank"]
 				name = (List.get(names, I64.to_u64_wrap(n % 5))) ?? "Curl"
-				if (name == "Plank") { exercise: name, sets: 3, reps: 0, kg: 0.0, hold_s: 60 } else { exercise: name, sets: 3, reps: 8 + n % 9, kg: 11.3398 + I64.to_f64(n % 4) * 2.268, hold_s: 0 }
+				# the plank held per side and the pass through done per side, each
+				# stored with both sides counted
+				side = name == "Dumbbell Pass Through to Push Up"
+				if (name == "Plank") { exercise: name, sets: 6, reps: 0, kg: 0.0, hold_s: 60, per_side: Bool.True } else { exercise: name, sets: 3, reps: (if (side) 2 else 1) * (8 + n % 9), kg: 11.3398 + I64.to_f64(n % 4) * 2.268, hold_s: 0, per_side: side }
 			},
 		)
 
@@ -1805,7 +1808,17 @@ Gate :: [].{
 				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Single Arm Half Kneeling Landmine Press With Rotation"]
 				name = (List.get(names, I64.to_u64_wrap(n % 7))) ?? "Curl"
 				step = I64.to_f64(n % 3) - 1.0
-				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
+				# every e1RM state in turn: an estimate in range and one past it, a
+				# lift over the rep ceiling, one only held, one not yet re-read
+				e1rm =
+					match n % 5 {
+						0 => Est({ kg: 30.0 + I64.to_f64(n) * 1.75, reps: 8, approx: Bool.False })
+						1 => Est({ kg: 112.5 + I64.to_f64(n % 9) * 10.0, reps: 12, approx: Bool.True })
+						2 => OverCeiling
+						3 => HoldsOnly
+						_ => Unread
+					}
+				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }), e1rm }
 			},
 		)
 
