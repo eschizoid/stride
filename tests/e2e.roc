@@ -380,13 +380,20 @@ mock_forecast! = |uri| {
 # With E2E_FIXTURE_DIR set the mock answers the reads a sync makes from that
 # directory: page-<n>.json is the activity list's page n (none past the last
 # page answers an empty one), streams/<id>.json an activity's streams, and
-# every other read, a route's included, is Strava's 404 for nothing there.
+# laps/<id>.json its laps (`GET /activities/{id}/laps`, an array of Lap
+# objects in Strava's API reference). A streams read answers the types it
+# names, and only those, as Strava answers with the set of requested
+# streams. A route read (keys=latlng) is answered from the same file, and
+# only when that file holds a `latlng` stream: a session recorded without
+# GPS has no position to send, and the mock answers its route read, like
+# every read for something the directory does not hold, with Strava's 404.
 # The page and the id are parsed as numbers before they name a file.
 fixture_response! : Str, Str => Response.Response
 fixture_response! = |dir, uri| {
 	cat! = |path| sh!("cat '${dir}/${path}' 2>/dev/null")
 	after = |s, sep| (List.get(Str.split_on(s, sep), 1)) ?? ""
 	before_any = |s| (List.first(Str.split_on((List.first(Str.split_on(s, "&"))) ?? "", "/"))) ?? ""
+	activity_id = I64.from_str(before_any(after(uri, "/activities/")))
 	if Str.contains(uri, "/api/v3/athlete/activities") {
 		match U64.from_str(before_any(after(uri, "&page="))) {
 			Ok(n) => {
@@ -395,15 +402,23 @@ fixture_response! = |dir, uri| {
 			}
 			Err(_) => mock_json("[]")
 		}
-	} else if Str.contains(uri, "/streams") and !(Str.contains(uri, "keys=latlng")) {
-		# the stream types the request names, and only those, as Strava answers
-		# with the set of requested streams; a name holds only lowercase letters
-		# and underscores before it reaches the shell
+	} else if Str.contains(uri, "/laps") {
+		match activity_id {
+			Ok(id) => {
+				body = cat!("laps/${id.to_str()}.json")
+				if (Str.is_empty(Str.trim(body))) mock_not_found("{}") else mock_json(Str.trim(body))
+			}
+			Err(_) => mock_not_found("{}")
+		}
+	} else if Str.contains(uri, "/streams") {
+		# a name holds only lowercase letters and underscores before it
+		# reaches the shell
 		keys = (List.first(Str.split_on(after(uri, "keys="), "&"))) ?? ""
 		named = List.all(Str.to_utf8(keys), |b| (b >= 97 and b <= 122) or b == 95 or b == 44)
-		match I64.from_str(before_any(after(uri, "/activities/"))) {
+		gps = if (Str.contains(uri, "keys=latlng")) " | select(has(\"latlng\"))" else ""
+		match activity_id {
 			Ok(id) if named => {
-				body = sh!("jq -c --arg k '${keys}' '($k | split(\",\")) as $ks | with_entries(select(.key as $x | $ks | index($x)))' '${dir}/streams/${id.to_str()}.json' 2>/dev/null")
+				body = sh!("jq -c --arg k '${keys}' '($k | split(\",\")) as $ks | with_entries(select(.key as $x | $ks | index($x)))${gps}' '${dir}/streams/${id.to_str()}.json' 2>/dev/null")
 				if (Str.is_empty(Str.trim(body))) mock_not_found("{}") else mock_json(Str.trim(body))
 			}
 			_ => mock_not_found("{}")

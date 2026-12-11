@@ -1214,7 +1214,8 @@ the weeks tab's two modes and every session's trace, zoomed with a ghost
 and heart rate on, over one fake athlete per data shape: a new
 athlete, a cyclist with no power meter and one month of indoor power, a
 phone-only runner, heart rate alone, lifting alone, a rower, a flat history,
-a six-month break, one sport only and a long history of every sport. Beside
+a six-month break, one sport only, a long history of every sport and a
+swimmer in pools and open water. Beside
 the label gate, no axis may repeat a tick label, no value may be written
 twice over one point, no number may print as NaN or infinity, and a view
 with nothing to draw must say so in its own words with no measured-looking

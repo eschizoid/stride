@@ -336,22 +336,26 @@ empty database.
 **Every view runs against fake athletes, one per data shape.**
 `tools/fake-athletes.sh` builds each as a sandboxed home through the path
 an athlete's data takes: the e2e mock (`E2E_MODE=mock` with
-`E2E_FIXTURE_DIR`) serves the shape as Strava's activity list and streams
-on a loopback port, and `stride auth`, `sync`, `strength import`, `rate` and
-`analyze` store and score it; the mock's token is deleted afterwards. The
-nopower shape is built by the stride 0.29.0 release, so the window opens
-it on an older schema and must migrate before it reads. The shapes: a new
-athlete, a cyclist with no power meter and one month of indoor power, a
-phone-only runner, heart rate alone, lifting alone, a rower, a flat
-history, a six-month break, one sport only and a long history of every
-sport. Every shape but the flat one trains as most athletes do (sessions
-of 30 to 120 minutes, most of them easy, a hard one or two a week with 5
-to 20 minutes at threshold, some moderate); the flat one makes every
-session hard on purpose. The phone-only runner's runs are recorded as a
-phone's GPS records them (samples 1 to 3 s apart, distance in 7 m steps,
-stops recorded and paused), some holding five repeats, and its build fails
-unless `analyze` finds each threshold block and each repeat where it is
-and nothing in a steady run. `tools/viz-shapes.sh` starts the real window on
+`E2E_FIXTURE_DIR`) serves the shape as Strava's activity list, streams,
+routes and laps on a loopback port, and `stride auth`, `sync`,
+`strength import`, `rate` and `analyze` store and score it; the mock's
+token is deleted afterwards. The nopower shape is built by the stride 0.29.0
+release, so the window opens it on an older schema and must migrate before
+it reads. The shapes: a new athlete, a cyclist with no power meter and one
+month of indoor power, a phone-only runner, heart rate alone, lifting
+alone, a rower, a flat history, a six-month break, one sport only, a long
+history of every sport and a swimmer. Every shape but the flat one trains
+as most athletes do (sessions of 30 to 120 minutes, most of them easy, a
+hard one or two a week with 5 to 20 minutes at threshold, some moderate);
+the flat one makes every session hard on purpose. The phone-only runner's
+runs are recorded as a phone's GPS records them (samples 1 to 3 s apart,
+distance in 7 m steps, stops recorded and paused), some holding five
+repeats, and its build fails unless `analyze` finds each threshold block
+and each repeat where it is and nothing in a steady run. The swimmer swims
+in 25 m and 25 yd pools in sets with rests at the wall, one sample per
+length and a lap per interval and per rest, and in open water on a wrist's
+sparse, jumpy GPS; `shape_swimmer` in the script cites the source of each
+of those shapes. `tools/viz-shapes.sh` starts the real window on
 each and captures views through the bus, every career page by pressing F;
 a directive that does not close `applied` with a fresh PNG fails it. `just
 viz-shapes` runs both on macOS into `captures/shapes/`; CI's linux viz job
