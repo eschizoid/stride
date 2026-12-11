@@ -696,6 +696,16 @@ Career :: [].{
 		if (Sports.class(fam) == StrengthLike) "no scored load yet - rate lifting sessions to score them"
 		else "no scored load yet - wear a heart rate strap to score these sessions"
 
+	# The note the fitness panel writes after its title when the page's
+	# sessions include ones the engine filled from the athlete's usual load
+	# for the sport: their count over the page's family and the whole arc
+	# (Chrome.filled_note). A page of every sport counts every family.
+	filled_text : Ui.Model, Db.CareerSpine -> Str
+	filled_text = |model, cur| {
+		mine = if (cur.fam == "") model.filled else List.keep_if(model.filled, |f| Sports.canonical(f.sport) == cur.fam)
+		Chrome.filled_note(List.len(mine), page_word(cur))
+	}
+
 	# one month's slot on the axis
 	slot : Geom -> F32
 	slot = |g| g.plot_w / g.shown
@@ -1552,6 +1562,19 @@ Career :: [].{
 		# a sport whose sessions carry no scored load says so in the fitness
 		# panel, where its line would be
 		unscored = if (g.has_fit and !(g.scored)) [fix(Scene.data(unscored_text(g.cur.fam), 12.0, ink_muted), g.plot_l, g.line_top + 6.0, Left, panel)] else []
+		# a fitness line that carries sessions the engine filled from the
+		# athlete's usual load says how many: after the panel's title, else at
+		# the title row's right end, else at the end of the story row, the
+		# first of them clear of the line's dots
+		ft = filled_text(model, g.cur)
+		filled =
+			if ft == "" {
+				[]
+			} else {
+				title_end = g.plot_l + measure("fitness - ${word}", 13.0, Prose) + 16.0
+				spots = [{ x: title_end, y: g.titles.fit + 2.0, align: Left }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: Theme.right_edge(win_w), y: story_top + 5.0, align: Right }]
+				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, panel)]
+			}
 		# a threshold panel with too few months says what it has instead
 		note = if (g.ready) [] else [fix(Scene.data(strip_note(units, g.cur), 12.0, ink_muted), g.plot_l, g.th_top, Left, panel)]
 		# the labelled points (milestones), once the sweep settles
@@ -1620,7 +1643,7 @@ Career :: [].{
 				}
 			},
 		)
-		List.join([card_texts, chip_texts, titles, grid, unscored, note, milestone_texts, stale, tests, years, names])
+		List.join([card_texts, chip_texts, titles, grid, unscored, filled, note, milestone_texts, stale, tests, years, names])
 	}
 
 	# what the chart's labels keep off: the chrome, every shape the view

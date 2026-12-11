@@ -76,6 +76,7 @@
           "hr_avg",
           "session_rpe",
           "relative_effort",
+          "imputed",
           "none",
           ""
         ]

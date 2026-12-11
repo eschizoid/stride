@@ -2054,12 +2054,14 @@ Render :: [].{
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"
 		else if (m == "relative_effort") "Strava's relative effort"
+		else if (m == Metrics.imputed_load_model) "your median for the sport"
 		else if (m == "none") "not scored"
 		else if (Str.starts_with(m, "unknown")) "unknown"
 		else m
 
 	# one session's load, named by the rung that scored it: power, pace and
-	# heart rate score in TSS, while a session rating or relative effort does
+	# heart rate score in TSS, while a session rating, relative effort or the
+	# athlete's median for the sport does
 	# not, so those read as load. A load under 1 means no usable data.
 	session_load_text : F64, Str -> Str
 	session_load_text = |load, load_model| {
@@ -2922,6 +2924,7 @@ expect Render.session_load_text(55.0, "hr_zones") == "55 TSS"
 expect Render.session_load_text(48.0, "hr_avg") == "48 TSS"
 expect Render.session_load_text(52.5, "session_rpe") == "53 load"
 expect Render.session_load_text(30.0, "relative_effort") == "30 load"
+expect Render.session_load_text(24.0, "imputed") == "24 load"
 expect Render.session_load_text(0.0, "none") == "no usable data"
 
 # zero prior load must NOT read as "steady 0%" — it's a resumption. The
@@ -3656,7 +3659,7 @@ expect {
 expect Render.config_screen([]) == "no config set — `stride config set <key> <value>`"
 
 # doctor names each scoring step in words; a name the list lacks reads as stored
-expect List.map(["power_stream", "rtss", "hr_zones", "session_rpe", "relative_effort", "none", "unknown (pre-provenance)", "later_model"], Render.load_model_name) == ["power, second by second", "pace", "time in heart-rate zones", "your rating (session-RPE)", "Strava's relative effort", "not scored", "unknown", "later_model"]
+expect List.map(["power_stream", "rtss", "hr_zones", "session_rpe", "relative_effort", "imputed", "none", "unknown (pre-provenance)", "later_model"], Render.load_model_name) == ["power, second by second", "pace", "time in heart-rate zones", "your rating (session-RPE)", "Strava's relative effort", "your median for the sport", "not scored", "unknown", "later_model"]
 
 # the window's lines name a session only by what the row set, never by a
 # sentinel id
