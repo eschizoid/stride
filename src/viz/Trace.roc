@@ -9,6 +9,7 @@ import core.Units
 import Chart
 import Chrome
 import Db
+import DisplayScale
 import Labels
 import Marks
 import Scene
@@ -705,11 +706,18 @@ Trace :: [].{
 					} else {
 						[]
 					}
+				# on a window narrower than the smallest, a name with no room for
+				# a word of its own beside the heading and its toggles is left to
+				# the picker row under it
+				name_fit = fit_text(measure, sel.name, 13.0, name_room)
+				name_row = if (name_fit == "..." and model.win.w < I32.to_f32(DisplayScale.min_width)) [] else [fix(Scene.data(name_fit, 13.0, Theme.ink), right, 70.0, Right)]
 				List.concat(
-					[
-						fix(Scene.data(fit_text(measure, sel.name, 13.0, name_room), 13.0, Theme.ink), right, 70.0, Right),
-						row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, picker_room),
-					],
+					List.concat(
+						name_row,
+						[
+							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, picker_room),
+						],
+					),
 					ghost,
 				)
 			}
@@ -764,8 +772,8 @@ Trace :: [].{
 		# array passes that, and the CASE prefers watts, so an empty watts
 		# array blanks the plot while a full heart-rate array sits beside it;
 		# a failed query blanks the same way. That blank says why. An empty
-		# picker says what fills it: the first run while no activity exists,
-		# else a session synced with its stream.
+		# picker says what fills it, wrapped to the panel's width: the first run
+		# while no activity exists, else a session synced with its stream.
 		plot =
 			if List.is_empty(model.trace) {
 				if model.trace_loading {
@@ -773,7 +781,7 @@ Trace :: [].{
 				} else if !(List.is_empty(model.trace_ids)) {
 					[fix(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), win_w / 2.0, win_h / 2.0, Center)]
 				} else {
-					[fix(Scene.prose(empty_text(model), 15.0, ink_muted), 36.0, 110.0, Left)]
+					List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 15.0, Prose)), |ln, i| fix(Scene.prose(ln, 15.0, ink_muted), 36.0, 110.0 + U64.to_f32(i) * 19.0, Left))
 				}
 			} else {
 				g = geom(model, measure)
@@ -797,7 +805,9 @@ Trace :: [].{
 		# shared keys alone.
 		hint =
 			if List.is_empty(model.trace_ids) {
-				[fix(Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0, win_h - 30.0, Left)]
+				[fix(Chrome.hint(model, measure, Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
+			} else if model.coach_on or measure(hint_for(offered(model)), 13.0, Prose) > panel.x + panel.w - 36.0 {
+				[fix(Chrome.hint(model, measure, Scene.prose("${hint_for(offered(model))}   ${keys_text}", 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
 			} else {
 				[
 					fix(Scene.prose(hint_for(offered(model)), 13.0, ink_faint), 36.0, win_h - 30.0, Left),

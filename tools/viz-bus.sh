@@ -44,6 +44,14 @@
 #   another connection holds past the window's busy wait the window keeps
 #   running, and once the lock clears its next write lands and no failure
 #   is current.
+# - the coach panel: with its flag on and its open state kept in the
+#   window's own table, the window opens with the panel beside the views,
+#   reports it in its capabilities and through `stride viz`, starts the
+#   panel's helper at the size of the panel's grid, captures a view beside
+#   it, and applies a directive naming the panel; a directive's pane gives
+#   the coach the keyboard, a pane outside its vocabulary or sent while the
+#   panel is off is refused by name, the capabilities declare the field,
+#   and the window keeps only the open state and the split.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -229,6 +237,9 @@ expect "the layers config keeps" "heart_rate"
 id="$(direct "layers" "'hr'")"
 closed "$id"
 expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate, or none|"
+id="$(direct "pane" "'coach'")"
+closed "$id"
+expect "a pane while the coach panel is off" "applied_partial|pane coach refused: the coach panel is off|"
 
 # the rows on the water's power curve, named by its population key: the
 # window takes it as a family, draws it and writes it back in focus
@@ -341,4 +352,54 @@ await "the focus row to catch up after the lock" "SELECT view FROM viz_focus WHE
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view, .write_error_known, .write_error] | @tsv')"
 [ "$seen" = "$(printf 'true\t3\tfalse\t')" ] || fail "stride viz's focus after the lock: got '$seen'"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, and outlasted a held write lock"
+# the coach panel: with its flag on and its open state and split in the
+# window's own table, the window opens with the panel beside the views. Its
+# capabilities report the panel, it starts the panel's helper at the size
+# the panel's grid holds (this stride-term only records how it was run and
+# fails, so the terminal stops and the window runs on), a capture of a
+# view beside the panel closes as a headless capture does, and a directive
+# naming the panel's number is applied. The panel stays open: the window
+# rewrites none of its state while nothing moves it.
+stop_window
+termbin="$work/termbin"; mkdir -p "$termbin"
+cat > "$termbin/stride-term" <<EOF2
+#!/bin/sh
+printf '%s\\n' "\$*" >> "$work/term.log"
+exit 1
+EOF2
+chmod +x "$termbin/stride-term"
+HOME="$home" PATH="$bin:$PATH" stride config set coach_panel on >/dev/null
+q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1'), ('coach_split', '0.625'); DELETE FROM viz_focus;"
+HOME="$home" PATH="$termbin:$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+await "the capabilities to report the panel" "SELECT value FROM viz_capabilities WHERE key = 'coach_panel' AND value = 'on'"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.coach_panel')"
+[ "$seen" = on ] || fail "stride viz's coach_panel with the flag on: got '$seen'"
+waited=0
+until [ -s "$work/term.log" ]; do
+  [ "$waited" -lt "$limit" ] || fail "the open panel started no helper"
+  sleep 1; waited=$((waited + 1))
+done
+set -- $(head -n 1 "$work/term.log")
+[ "$#" -ge 7 ] && [ "$6" = sh ] || fail "the panel ran its helper as '$(head -n 1 "$work/term.log")'"
+[ "$4" -ge 60 ] && [ "$4" -lt 125 ] && [ "$5" -ge 20 ] || fail "the panel's terminal is ${4}x${5}, not the grid of a panel beside the views"
+id="$(direct "view, capture" "6, 'png'")"
+closed "$id"
+expect "a capture of the weeks view beside the coach panel" "applied_partial|capture png failed: the host answered but wrote no file|"
+await "focus on the weeks view beside the panel" "SELECT view FROM viz_focus WHERE view = 6"
+id="$(direct "view" "13")"
+closed "$id"
+expect "a directive naming the coach panel with its flag on" "applied||"
+id="$(direct "view, pane" "6, 'coach'")"
+closed "$id"
+expect "a directive giving the coach the keyboard" "applied||"
+id="$(direct "pane" "'Coach'")"
+closed "$id"
+expect "a pane outside the vocabulary" "applied_partial|pane Coach not coach or views|"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.fields[] | select(.name == "pane") | .kind')"
+[ "$seen" = text ] || fail "the capabilities do not declare the pane field: got '$seen'"
+[ "$(q "SELECT count(*) FROM viz_state WHERE key NOT IN ('coach_open', 'coach_split')")" = 0 ] || fail "the window kept more than the panel's open state and split: $(q "SELECT group_concat(key) FROM viz_state")"
+[ "$(q "SELECT value FROM viz_state WHERE key = 'coach_open'")" = 1 ] || fail "the panel's open state did not stay kept"
+kill -0 "$pid" 2>/dev/null || fail "the window ended with the panel's helper refused"
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it"

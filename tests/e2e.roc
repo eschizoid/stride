@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1770)?
+	checks_ran_exactly!(1774)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -10414,6 +10414,17 @@ b_viz_caps! = |ctx| {
 	check!("...and the staleness as one", strjq!(ctx, ["viz"], ".data.staleness_seconds | tojson") == "600")?
 	check!("...every view row, id-ordered", strjq!(ctx, ["viz"], "[.data.views[] | (.id | tostring) + \":\" + .name] | join(\",\")") == "0:form-board,1:power")?
 	check!("...and the field row verbatim", strjq!(ctx, ["viz"], ".data.fields[0] | .name + \"/\" + .kind + \"/\" + .accepts") == "view/integer/0..7")?
+	# the coach panel's flag as the window published it, and unpublished
+	# from a window that published none
+	check!("viz reports the coach panel unpublished when the window published no flag", strjq!(ctx, ["viz"], ".data.coach_panel") == "unpublished")?
+	_ = sql!(ctx.db, "INSERT INTO viz_capabilities (key, value) VALUES ('coach_panel','on');")
+	check!("...and the flag the window published once it did", strjq!(ctx, ["viz"], ".data.coach_panel") == "on")?
+	# a failed save of the window's layout, served from viz_state while the
+	# window keeps its record, and none when it keeps none
+	check!("viz reports no layout save failure when the window recorded none", strjq!(ctx, ["viz"], ".data | (.coach_panel_error_known | tojson) + \"/\" + .coach_panel_error + \"/\" + .coach_panel_error_at") == "false//")?
+	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_save_error', 'database is locked'), ('coach_save_error_at', '2026-12-11 10:00:00');")
+	check!("...and the failed save the window recorded, with its time", strjq!(ctx, ["viz"], ".data | (.coach_panel_error_known | tojson) + \"/\" + .coach_panel_error + \"/\" + .coach_panel_error_at") == "true/database is locked/2026-12-11 10:00:00")?
+	_ = sql!(ctx.db, "DROP TABLE viz_state;")
 	# the focus row, judged for the reader. Absent first: no table yet.
 	check!("viz reports no focus when the window never wrote one", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring) + \"/\" + (.age_seconds | tostring)") == "false/false/-1")?
 	check!("...and its human screen says so in words, and names a request as one", Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus: none - the window is not open") and Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "window protocol 1, published ") and !(Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "bus protocol")))?

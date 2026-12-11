@@ -7,6 +7,7 @@ import DisplayScale
 import Hud
 import Labels
 import Marks
+import Pane
 import Scene
 import Sync
 import Theme
@@ -51,11 +52,12 @@ Chrome :: [].{
 	sync_dot_gap : F32
 	sync_dot_gap = 5.0
 
-	# the slot, centred on the nav pills' row
+	# the slot, centred on the title row; on a stacked title row it may run
+	# to the content's right edge
 	sync_slot : { w : F32, h : F32 } -> Labels.Rect
 	sync_slot = |win| {
 		h = sync_size + 2.0 * Theme.chip_py
-		room = nav_x(win.w, List.len(nav_views), 0) - sync_gap - sync_x
+		room = if (stacked(win.w)) Theme.right_edge(win.w) - sync_x else row_nav_x(win.w, List.len(nav_views), 0) - sync_gap - sync_x
 		{ x: sync_x, y: nav_top + nav_h / 2.0 - h / 2.0, w: F32.max(0.0, F32.min(room, sync_max_w)), h }
 	}
 
@@ -86,7 +88,7 @@ Chrome :: [].{
 
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
-		c = Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick)
+		c = Sync.with_layout(Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick), model.sync, model.focus_err, model.pane_save.err)
 		slot = sync_slot(model.win)
 		scale_w = match scale_text(model) {
 			Ok(t) => measure(t, sync_size, Data) + scale_gap
@@ -159,11 +161,39 @@ Chrome :: [].{
 	nav_width : F32
 	nav_width = 70.0
 
+	nav_gap : F32
+	nav_gap = nav_pitch - nav_width
+
 	nav_top : F32
 	nav_top = 30.0
 
 	nav_h : F32
 	nav_h = 24.0
+
+	# the span a pill's mark takes at its left, inset included; the label
+	# centres in the rest
+	nav_mark_w : F32
+	nav_mark_w = 18.0
+
+	# ── the stacked title row ───────────────────────────────────────────────
+	# A window too narrow to hold the wordmark, the update chip and the
+	# pills on one row, as the views are beside the coach panel, gives the
+	# pills a row of their own under the wordmark, spread across the
+	# content's width, and moves the views down by stack_shift. A view is
+	# handed the window below the wordmark's row, so on its top row it finds
+	# the pills where a wide window has them, and the wordmark and the chip
+	# are the strip's, drawn above it (strip_placed).
+	#
+	# The title row stacks when the chip's slot would hold less than
+	# sync_min_w beside the pills.
+	sync_min_w : F32
+	sync_min_w = 100.0
+
+	stack_shift : F32
+	stack_shift = 34.0
+
+	stacked : F32 -> Bool
+	stacked = |win_w| row_nav_x(win_w, List.len(nav_views), 0) - sync_gap - sync_x < sync_min_w
 
 	# the views the nav offers, left to right, and each pill's label
 	nav_views : List(U8)
@@ -181,13 +211,26 @@ Chrome :: [].{
 		else if (v == 10) "map"
 		else ""
 
-	# the left edge of the i-th of n pills: the last pill ends on the
-	# content's right edge
+	# the left edge of the i-th of n pills on the title row: the last pill
+	# ends on the content's right edge
+	row_nav_x : F32, U64, U64 -> F32
+	row_nav_x = |win_w, n, i| Theme.right_edge(win_w) + nav_gap - U64.to_f32(n - i) * nav_pitch
+
+	# a stacked row's pitch: n pills and the gaps between them span the
+	# content's width exactly
+	stack_pitch : F32, U64 -> F32
+	stack_pitch = |win_w, n| (Theme.right_edge(win_w) - Theme.edge_l + nav_gap) / U64.to_f32(U64.max(1, n))
+
+	# the left edge of the i-th of n pills
 	nav_x : F32, U64, U64 -> F32
-	nav_x = |win_w, n, i| Theme.right_edge(win_w) + (nav_pitch - nav_width) - U64.to_f32(n - i) * nav_pitch
+	nav_x = |win_w, n, i| if (stacked(win_w)) Theme.edge_l + U64.to_f32(i) * stack_pitch(win_w, n) else row_nav_x(win_w, n, i)
+
+	# a pill's width: the title row's, or a stacked row's share
+	nav_w : F32, U64 -> F32
+	nav_w = |win_w, n| if (stacked(win_w)) stack_pitch(win_w, n) - nav_gap else nav_width
 
 	nav_pill : F32, U64, U64 -> Labels.Rect
-	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_width, h: nav_h }
+	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_w(win_w, n), h: nav_h }
 
 	# the form board's legend: per line a swatch in its colour and its name
 	# in the muted ink, on the row the other views put their titles in
@@ -312,13 +355,11 @@ Chrome :: [].{
 		if (hours <= 0) Err(NoHours) else Ok(I64.to_str(Hud.level_of(hours)))
 	}
 
-	# every chrome text as fixed labels; the nav labels belong inside their
-	# pills, everything else inside the panel
-	labels : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	labels = |model, measure| {
-		win = model.win
-		panel = Labels.panel(win)
-		n = List.len(model.nav)
+	# the title row's words: the wordmark, the update chip's words and the
+	# scale beside the chip while it shows
+	head_labels : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
+	head_labels = |model, measure| {
+		panel = Labels.panel(model.win)
 		title = Scene.fixed(measure, Scene.prepared(model.title, wordmark, 30.0, Prose, Theme.ink), { x: Theme.edge_l, y: 30.0, align: Left }, panel)
 		sc = sync_chip(model, measure)
 		sync = Scene.fixed(measure, Scene.prose(sc.text, sync_size, sync_color(sc.tone)), { x: sync_text_x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)
@@ -326,6 +367,32 @@ Chrome :: [].{
 			Ok(s) => [Scene.fixed(measure, Scene.data(s.text, sync_size, Theme.ink_muted), { x: s.x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)]
 			Err(_) => []
 		}
+		List.concat([title, sync], scale)
+	}
+
+	# the stacked title row's words where main.roc draws them, above the
+	# view, on the window's own rows
+	strip_placed : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
+	strip_placed = |model, measure| Labels.place(head_labels(model, measure), { boxes: [], segs: [] })
+
+	# the strip's shape its words keep off: the update chip's slot
+	strip_marks : Ui.Model -> List(Labels.Mark)
+	strip_marks = |model| [{ key: "the update chip", box: sync_slot(model.win) }]
+
+	# the title row's words where main.roc draws them: the view's own top
+	# row, or the strip above a stacked one
+	head_placed : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
+	head_placed = |model, measure| if (stacked(model.win.w)) strip_placed(model, measure) else placed(model, measure)
+
+	# every chrome text a view sees, as fixed labels; the nav labels belong
+	# inside their pills, everything else inside the panel. A stacked title
+	# row's words are the strip's, drawn above the view.
+	labels : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
+	labels = |model, measure| {
+		win = model.win
+		panel = Labels.panel(win)
+		n = List.len(model.nav)
+		head = if (stacked(win.w)) [] else head_labels(model, measure)
 		on_view = Weeks.group(Days.group(model.view))
 		pills = List.map_with_index(
 			model.nav,
@@ -334,7 +401,7 @@ Chrome :: [].{
 				color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
 				# the label centres in the span right of the mark, not on the pill,
 				# which would put it under the mark
-				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), 13.0, Prose, color), { x: pill.x + 44.0, y: 35.0, align: Center }, pill)
+				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), 13.0, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 35.0, align: Center }, pill)
 			},
 		)
 		rec = match rec_text(model) {
@@ -351,7 +418,7 @@ Chrome :: [].{
 			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
 			Err(_) => []
 		}
-		List.join([[title, sync], scale, pills, rec, leg, lvl])
+		List.join([head, pills, rec, leg, lvl])
 	}
 
 	# the boot splash's words, centred where they sit under the mark, and
@@ -391,16 +458,118 @@ Chrome :: [].{
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		n = List.len(model.nav)
-		pills = List.append(List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), { key: "the update chip", box: sync_slot(model.win) })
+		chip = if (stacked(model.win.w)) [] else [{ key: "the update chip", box: sync_slot(model.win) }]
+		pills = List.concat(List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), chip)
 		match Hud.rail_box(model) {
 			Ok(b) => List.concat(pills, [{ key: "the XP rail", box: b }, { key: "the level gauge's word", box: gauge_zone(model.win) }])
 			Err(_) => pills
 		}
 	}
+
+	# ── the hint line ───────────────────────────────────────────────────────
+	# A view's hint line names its own keys, then the window's, in groups
+	# three spaces apart. With the coach panel's flag on, the panel's keys
+	# join it after the view's own, and while the coach has the keyboard the
+	# line names only the ways back to the views and the key that hides the
+	# panel, the keys that work from there. A line wider than the room to the
+	# panel's right edge drops the window's keys from its end first, then
+	# the view's own; the panel's keys never drop. With the flag off a line
+	# that fits is the line the view wrote, in its own order, and keeps the
+	# copy the window prepared.
+	window_keys : List(Str)
+	window_keys = ["R reload", "U update", "S screenshot", "V record", "G glow", "Ctrl +/- resize", "ESC quit"]
+
+	hint_sep : Str
+	hint_sep = "   "
+
+	# the panel's keys for the hint line, by the panel's state
+	coach_hints : Bool, Pane.State -> { own : Bool, keys : List(Str) }
+	coach_hints = |on, pane|
+		if !(on) {
+			{ own: Bool.True, keys: [] }
+		} else if Pane.coach_keys(pane) {
+			{ own: Bool.False, keys: ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"] }
+		} else if pane.open {
+			{ own: Bool.True, keys: ["Ctrl+Tab coach", "Ctrl+` hide coach"] }
+		} else {
+			{ own: Bool.True, keys: ["Ctrl+` coach"] }
+		}
+
+	# a group's words with the runs of spaces between them closed up, so
+	# "R  reload" and "R reload" name the same key
+	key_words : Str -> Str
+	key_words = |g| Str.join_with(List.keep_if(Str.split_on(g, " "), |w| w != ""), " ")
+
+	is_window_key : Str -> Bool
+	is_window_key = |g| List.contains(window_keys, key_words(g))
+
+	# the line's text for a view's hint and the room it may take
+	hint_text : Bool, Pane.State, Scene.Measure, Str, F32, Scene.Face, F32 -> Str
+	hint_text = |on, pane, measure, text, size, face, room| {
+		groups = List.keep_if(Str.split_on(text, hint_sep), |g| g != "")
+		c = coach_hints(on, pane)
+		own = if (c.own) List.keep_if(groups, |g| !(is_window_key(g))) else []
+		win = if (c.own) List.keep_if(groups, |g| is_window_key(g)) else []
+		if (List.is_empty(c.keys) and measure(text, size, face) <= room) text else fit_hint(measure, size, face, room, own, c.keys, win)
+	}
+
+	fit_hint : Scene.Measure, F32, Scene.Face, F32, List(Str), List(Str), List(Str) -> Str
+	fit_hint = |measure, size, face, room, own, coach, win| {
+		line = Str.join_with(List.join([own, coach, win]), hint_sep)
+		if measure(line, size, face) <= room {
+			line
+		} else if !(List.is_empty(win)) {
+			fit_hint(measure, size, face, room, own, coach, List.drop_last(win, 1))
+		} else if !(List.is_empty(own)) {
+			fit_hint(measure, size, face, room, List.drop_last(own, 1), coach, win)
+		} else {
+			line
+		}
+	}
+
+	# A view's hint as drawn from x: the view's own Item while it is the
+	# line the view wrote and fits, else the composed line, fresh.
+	hint : Ui.Model, Scene.Measure, Scene.Item, F32 -> Scene.Item
+	hint = |model, measure, it, x| {
+		room = (Labels.panel(model.win)).x + (Labels.panel(model.win)).w - x
+		text = hint_text(model.coach_on, model.pane, measure, it.text, it.size, it.face, room)
+		if (text == it.text) it else { ..it, text, prep: Fresh }
+	}
 }
 
 expect Chrome.nav_x(980.0, 7, 0) == 980.0 - 34.0 - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) + Chrome.nav_width == Theme.right_edge(980.0)
 expect List.all(Chrome.nav_views, |v| Chrome.nav_name(v) != "")
+
+# a narrow window stacks the title row: the pills span the content's width
+# from its left edge, and the wordmark and the chip leave the view's text
+# for the strip above it; a window as wide as the smallest keeps one row
+expect {
+	n = List.len(Chrome.nav_views)
+	first = Chrome.nav_pill(632.0, n, 0)
+	last = Chrome.nav_pill(632.0, n, n - 1)
+	Chrome.stacked(632.0) and !(Chrome.stacked(980.0)) and !(Chrome.stacked(913.0))
+		and first.x == Theme.edge_l and (last.x + last.w - Theme.right_edge(632.0)).abs() < 0.01 and first.w > 60.0
+		and (Chrome.sync_slot({ w: 632.0, h: 566.0 })).w == Chrome.sync_max_w
+}
+
+# The hint line: the panel's keys after the view's own and before the
+# window's; the coach's keyboard replaces the view's keys; a narrow room
+# drops the window's keys from the end, then the view's own, and never the
+# panel's; with the flag off a line that fits is the line the view wrote.
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
+	text = "click a week   TAB career   R reload   ESC quit"
+	at = |on, pane, room| Chrome.hint_text(on, pane, m, text, 10.0, Prose, room)
+	open = { ..Pane.closed, open: Bool.True }
+	at(Bool.False, open, 1000.0) == text
+		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` coach   R reload   ESC quit"
+		and at(Bool.True, open, 1000.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach   R reload   ESC quit"
+		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
+		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"
+		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == "Ctrl+Tab or a click for the views   Ctrl+` hide coach"
+		and Chrome.hint_text(Bool.False, Pane.closed, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
+		and Chrome.is_window_key("R  reload") and !(Chrome.is_window_key("TAB  map"))
+}
 
 # the filled note: nothing for none, one session in the singular, more in
 # the plural, the sport's word on a view of one sport, the usual effort and

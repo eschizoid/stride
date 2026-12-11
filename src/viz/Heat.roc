@@ -10,6 +10,7 @@ import Marks
 import Scene
 import Theme
 import Ui
+import Wrap
 
 Heat :: [].{
 	# The contributions-style load calendar: one cell per day, columns are
@@ -297,7 +298,7 @@ Heat :: [].{
 		sz = lay.sz
 		grid =
 			if List.is_empty(model.heat) {
-				[fix(Scene.data(empty_text(model), 14.0, ink_muted), 36.0, 130.0, Left)]
+				List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), 36.0, 130.0 + U64.to_f32(i) * 18.0, Left))
 			} else {
 				# every weekday row named, each label centred on its row, and a
 				# month tick above each month's first Monday
@@ -310,6 +311,7 @@ Heat :: [].{
 		# swatch and its word, so the ring in the grid is never a mystery.
 		# Placed on the hint row, left of the keys, in the ring's own colour.
 		kx = key_x(model)
+		heat_hint_x = if (List.is_empty(model.heat)) 36.0 else hint_x(model)
 		key =
 			if List.is_empty(model.heat) {
 				[]
@@ -319,7 +321,7 @@ Heat :: [].{
 		foot = List.join([
 			if (List.is_empty(model.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), 52.0, win_h - 28.0, Left)],
 			key,
-			[fix(Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), if (List.is_empty(model.heat)) 36.0 else hint_x(model), win_h - 30.0, Left)],
+			[fix(Chrome.hint(model, measure, Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), heat_hint_x, win_h - 30.0, Left)],
 		])
 		List.join([head, grid, foot, Days.chip_texts(model, measure)])
 	}

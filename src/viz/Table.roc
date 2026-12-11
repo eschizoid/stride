@@ -304,31 +304,34 @@ Table :: [].{
 		# master-detail: with the panel open, the whole table lives left of
 		# it - no element draws underneath the card
 		edge = table_edge(win_w, model.detail_day)
-		head = List.join([
-			[fix(Scene.prepared(model.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)],
-			# the column headers head the rows, so with no row there are none and
-			# one line says what fills the table
-			if (List.is_empty(model.data)) [fix(Scene.data(empty_text(model), 13.0, ink_muted), 36.0, 108.0, Left, panel)] else List.keep_oks(
-				List.map_with_index(List.map3(model.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
-				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, 108.0, h.at.align, panel)) else Err(Hidden),
-			),
-		])
 		# the arrow cursor scrolls the window back through the whole series:
 		# cursor N shows the page ending N days before the latest. A page
 		# over data always holds its newest row, so the indicator speaks only
-		# over data.
+		# over data. The title shares its row and gives way to it where the
+		# row holds only one.
 		total = List.len(model.data)
 		page = page_for(model, model.cursor)
-		pos =
+		pos_text =
 			if total > 0 {
 				first = match List.first(page.rows) {
 					Ok(r) => r.i + 1
 					Err(_) => page.kept
 				}
-				[fix(Scene.data("days ${U64.to_str(first)}-${U64.to_str(page.kept)} of ${U64.to_str(total)}", 13.0, ink_muted), edge, 70.0, Right, panel)]
+				"days ${U64.to_str(first)}-${U64.to_str(page.kept)} of ${U64.to_str(total)}"
 			} else {
-				[]
+				""
 			}
+		pos = if (pos_text == "") [] else [fix(Scene.data(pos_text, 13.0, ink_muted), edge, 70.0, Right, panel)]
+		title_fits = pos_text == "" or Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= edge - measure(pos_text, 13.0, Data)
+		head = List.join([
+			if (title_fits) [fix(Scene.prepared(model.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [],
+			# the column headers head the rows, so with no row there are none and
+			# one line says what fills the table
+			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), 36.0, 108.0 + U64.to_f32(i) * 17.0, Left, panel)) else List.keep_oks(
+				List.map_with_index(List.map3(model.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
+				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, 108.0, h.at.align, panel)) else Err(Hidden),
+			),
+		])
 		rows = List.join(
 			List.map(
 				page.rows,
@@ -367,7 +370,7 @@ Table :: [].{
 			} else {
 				[]
 			}
-		foot = [fix(Scene.prepared(model.table_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left, panel)]
+		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.table_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)]
 		List.join([head, pos, rows, detail, foot, Days.chip_texts(model, measure)])
 	}
 

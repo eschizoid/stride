@@ -541,16 +541,23 @@ These are measured toolchain behaviors, not style opinions.
   after 90 s — deleted at once when the window quits by ESC, left to age out
   when the OS closes it. `viz_focus_error` holds the window's last failed focus
   write, current only while no write has landed after it, and the next poll
-  recreates the table when it is deleted. `viz_capabilities`, `viz_views` and `viz_fields` are
-  rewritten wholesale at every launch and only then. No analytics command
-  reads the bus tables; `stride viz` relays capabilities and focus read-only,
-  and `stride viz tick` drives the directive lifecycle headless, the same
-  writes the window makes. `sync_lock` holds the one sync running on the
-  database: the sync deletes its row when it ends, and a row whose holder
-  has not renewed it for `Strava.sync_lock_stale_secs` (a killed sync) is
-  claimed by the next sync, so deleting it by hand only lets a second sync
-  start beside a running one. None of these is judgment: nothing in them is
-  human input, and nothing in them survives its own freshness window.
+  recreates the table when it is deleted. `viz_capabilities`, `viz_views` and
+  `viz_fields` are rewritten wholesale at every launch and only then. No
+  analytics command reads the bus tables; `stride viz` relays capabilities and
+  focus read-only, and `stride viz tick` drives the directive lifecycle
+  headless, the same writes the window makes. `sync_lock` holds the one sync
+  running on the database: the sync deletes its row when it ends, and a row
+  whose holder has not renewed it for `Strava.sync_lock_stale_secs` (a killed
+  sync) is claimed by the next sync, so deleting it by hand only lets a second
+  sync start beside a running one. None of these is judgment: nothing in them
+  is human input, and nothing in them survives its own freshness window.
+  The window's layout sits outside the four: `viz_state` holds the coach
+  panel's open state and split as the athlete left them, and the reason and
+  time of a failed save until a later save succeeds. The layout is the athlete's
+  input and has no freshness window, so no sync, analyze or bus poll writes
+  it; it is not training judgment either, and losing the table costs only the
+  layout, which returns to its defaults (the panel closed, split 5/8 and 3/8).
+  It never belongs in `config`.
 - **Session-RPE load is `hours × RPE × 10`** (1h @ RPE 10 = 100, TSS-commensurate
   by construction). Never "simplify" to Foster's raw minutes — ~6× too large,
   corrupts CTL/ATL. Strength-class sports rank the athlete's rating above HR;
