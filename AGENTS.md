@@ -518,8 +518,9 @@ These are measured toolchain behaviors, not style opinions.
   the `load_confidence` column existed until v8 and was dropped for being derivable —
   and the mapping is high = measured power OR distance-measured pace (`rtss`), medium =
   HR/RPE, low = relative-effort OR `imputed` (a session with no signal, filled from the
-  athlete's own median for its sport, ADR 0003), none = unscored. `doctor` reports the
-  distribution.
+  athlete's own median for its sport, ADR 0003) OR `calibrated_hr` (an unrated
+  strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003),
+  none = unscored. `doctor` reports the distribution.
 - One **open** planned session per date; lifecycle open → done/skipped (never
   delete). Rest days complete WITHOUT an activity id; every other type requires
   one — done means evidence.

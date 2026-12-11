@@ -233,28 +233,35 @@ Chrome :: [].{
 	empty_line = |model, own| if (first_run(model)) first_run_text else if (unscored(model)) no_scored_text else own
 
 	# The note a view drawing load or fitness writes beside it when the
-	# sessions it draws include filled ones (Db.Filled): the engine scored
-	# them at the athlete's usual load for the sport, an approximation, so
-	# the view says how many of its sessions it holds; `word` names the
-	# sport on a view of one sport ("" on a view of all of them). A view
-	# holding none writes nothing.
-	filled_note : U64, Str -> Str
-	filled_note = |n, word| {
+	# sessions it draws include approximated ones (Db.Filled): the engine
+	# scored them at the athlete's usual load for the sport, or from an
+	# unrated lift's heart rate scaled by the athlete's own ratings. Either
+	# kind alone is named; both together are one count that names both
+	# sources, the longest of the three notes at a count, so the note stays
+	# one line. `word` names the sport on a view of one sport ("" on a view
+	# of all of them). A view holding none writes nothing.
+	filled_note : List(Db.Filled), Str -> Str
+	filled_note = |filled, word| {
 		what = if (word == "") "session" else "${word} session"
+		n = List.len(filled)
+		sessions = if (n == 1) "1 ${what}" else "${n.to_str()} ${what}s"
+		scaled = List.len(List.keep_if(filled, |f| f.scaled))
 		if n == 0 {
 			""
-		} else if n == 1 {
-			"includes 1 ${what} scored from your usual effort"
+		} else if scaled == 0 {
+			"includes ${sessions} scored from your usual effort"
+		} else if scaled == n {
+			"includes ${sessions} scored from heart rate and your ratings"
 		} else {
-			"includes ${n.to_str()} ${what}s scored from your usual effort"
+			"includes ${sessions} scored from your usual effort or ratings"
 		}
 	}
 
-	# how many filled sessions fall on or after `from` and on or before
-	# `to`, both canonical days (YYYY-MM-DD); an empty bound is open
-	filled_between : List(Db.Filled), Str, Str -> U64
+	# the filled sessions on or after `from` and on or before `to`, both
+	# canonical days (YYYY-MM-DD); an empty bound is open
+	filled_between : List(Db.Filled), Str, Str -> List(Db.Filled)
 	filled_between = |filled, from, to|
-		List.len(List.keep_if(filled, |f| (from == "" or day_key(f.day) >= day_key(from)) and (to == "" or day_key(f.day) <= day_key(to))))
+		List.keep_if(filled, |f| (from == "" or day_key(f.day) >= day_key(from)) and (to == "" or day_key(f.day) <= day_key(to)))
 
 	# a canonical day as a number that orders as the calendar does
 	# (2026-11-12 is 20261112), 0 when the text is not one
@@ -396,22 +403,29 @@ expect Chrome.nav_x(980.0, 7, 0) == 980.0 - 34.0 - 7.0 * Chrome.nav_pitch and Ch
 expect List.all(Chrome.nav_views, |v| Chrome.nav_name(v) != "")
 
 # the filled note: nothing for none, one session in the singular, more in
-# the plural, and the sport's word on a view of one sport
+# the plural, the sport's word on a view of one sport, the usual effort and
+# the scaled heart rate each alone, and both as one count naming both
 expect {
-	Chrome.filled_note(0, "") == ""
-		and Chrome.filled_note(0, "walking") == ""
-		and Chrome.filled_note(1, "") == "includes 1 session scored from your usual effort"
-		and Chrome.filled_note(35, "") == "includes 35 sessions scored from your usual effort"
-		and Chrome.filled_note(34, "walking") == "includes 34 walking sessions scored from your usual effort"
+	usual = |n| List.repeat({ sport: "Walk", day: "2026-11-10", scaled: False }, n)
+	scaled = |n| List.repeat({ sport: "WeightTraining", day: "2026-11-10", scaled: True }, n)
+	Chrome.filled_note([], "") == ""
+		and Chrome.filled_note([], "walking") == ""
+		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual effort"
+		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual effort"
+		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual effort"
+		and Chrome.filled_note(scaled(1), "lifting") == "includes 1 lifting session scored from heart rate and your ratings"
+		and Chrome.filled_note(scaled(12), "") == "includes 12 sessions scored from heart rate and your ratings"
+		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual effort or ratings"
 }
 
 # filled sessions count between their bounds, both inclusive, and an empty
 # bound is open
 expect {
-	f = [{ sport: "Walk", day: "2026-10-31" }, { sport: "Walk", day: "2026-11-01" }, { sport: "Hike", day: "2026-11-09" }, { sport: "Walk", day: "2026-11-10" }]
-	Chrome.filled_between(f, "2026-11-01", "2026-11-09") == 2
-		and Chrome.filled_between(f, "2026-11-01", "") == 3
-		and Chrome.filled_between(f, "", "2026-11-01") == 2
-		and Chrome.filled_between(f, "", "") == 4
-		and Chrome.filled_between([], "", "") == 0
+	f = [{ sport: "Walk", day: "2026-10-31", scaled: False }, { sport: "Walk", day: "2026-11-01", scaled: False }, { sport: "Hike", day: "2026-11-09", scaled: False }, { sport: "Walk", day: "2026-11-10", scaled: True }]
+	n = |from, to| List.len(Chrome.filled_between(f, from, to))
+	n("2026-11-01", "2026-11-09") == 2
+		and n("2026-11-01", "") == 3
+		and n("", "2026-11-01") == 2
+		and n("", "") == 4
+		and Chrome.filled_between([], "", "") == []
 }

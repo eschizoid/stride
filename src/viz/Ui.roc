@@ -262,9 +262,10 @@ Ui :: [].{
 		# ground bar. Every family is loaded once, so cycling the spine with F
 		# needs no round trip.
 		career_fam_months : List(Db.FamMonth),
-		# the sessions whose load the engine filled from the athlete's median for
-		# their sport (Db.load_filled!), which a view drawing load or fitness
-		# counts in a note beside it
+		# the sessions whose load the engine approximated, from the athlete's
+		# median for their sport or from heart rate scaled by their ratings
+		# (Db.load_filled!), which a view drawing load or fitness counts in a
+		# note beside it
 		filled : List(Db.Filled),
 		# which family's arc the career view is drawing; F cycles it
 		spine_idx : U64,
