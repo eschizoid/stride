@@ -51,7 +51,8 @@
     "database_path",
     "home_variable",
     "other_database_path",
-    "strava_fields"
+    "strava_fields",
+    "global_zones"
   ],
   "additionalKeys": false,
   "properties": {
@@ -478,6 +479,64 @@
         "cadence": {
           "type": "integer",
           "description": "Activities whose stored stream holds a cadence, in rotations per minute."
+        }
+      }
+    },
+    "global_zones": {
+      "type": "object",
+      "description": "The endurance families whose heart rate one shared set of global zones (hr_z1_max..hr_z4_max) judges, over the sessions with a usable heart rate in the last window_days days. A sport type reads zones of its own only when all four of its hr_z<n>_max_<sport> keys are set, so a session whose sport type misses any reads the global ceiling there. One set fits at most one sport's heart rate, so families is empty unless two or more families read it; a set only one family reads is that family's own. Strength-like sports, which rank the rating above heart rate, are left out.",
+      "additionalKeys": false,
+      "required": [
+        "window_days",
+        "families"
+      ],
+      "properties": {
+        "window_days": {
+          "type": "integer",
+          "description": "The days counted back from today."
+        },
+        "families": {
+          "type": "array",
+          "description": "Most refused first, then most sessions.",
+          "items": {
+            "type": "object",
+            "additionalKeys": false,
+            "required": [
+              "family",
+              "sports",
+              "sessions",
+              "refused",
+              "keys"
+            ],
+            "properties": {
+              "family": {
+                "type": "string",
+                "description": "The family head (Ride, Run, Rowing, Swim, Walk) or the sport type of a sport outside every family."
+              },
+              "sports": {
+                "type": "array",
+                "description": "The sport types of the counted sessions.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sessions": {
+                "type": "integer",
+                "description": "Sessions in the window with a usable heart rate whose sport type misses a zone key of its own."
+              },
+              "refused": {
+                "type": "integer",
+                "description": "Of those, the scored sessions left with no threshold because the threshold evidence rule (ADR 0024) found no session in their window whose heart rate stayed above the Z3 ceiling long enough; a threshold test in force keeps a session out of this count."
+              },
+              "keys": {
+                "type": "array",
+                "description": "The exact config keys that would give each of `sports` zones of its own, the ones not yet set: `stride config set <key> <bpm>` each, or `stride test <id> tt30 --apply-zones`, which sets all four for every sport type of the family.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     }

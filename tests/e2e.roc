@@ -562,7 +562,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1713)?
+	checks_ran_exactly!(1725)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -587,6 +587,7 @@ run_scenarios! = |ctx| {
 	b_period_ftp!(ctx)?
 	b_period_pace!(ctx)?
 	b_threshold_gate!(ctx)?
+	b_global_zones!(ctx)?
 	b_hr_split!(ctx)?
 	b_pool_swim!(ctx)?
 	b_progress_a!(ctx)?
@@ -8363,6 +8364,54 @@ b_threshold_gate! = |ctx| {
 	_ = stride!(ctx.bin, strapless.home, ["analyze"])
 	check!("runs with no HR anywhere in the window derive the threshold as they always did", gate_val!(strapless.db, "best_20min_z4_s", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "2.85")?
 	_ = sh!("rm -rf '${strapless.home}'")
+	Ok({})
+}
+
+# ── doctor names the families that share the global zones: rides hard at 165
+# bpm and rows at 150, which the global Z3 ceiling of 158 reads as easy, so the
+# rows' FTP is refused, the first row's by the cold-start arm and the second's
+# by its trailing window. A ride older than the window leaves the first
+# window ride alone in its 60 days and outside the family's first 60, so it
+# has no FTP for want of a second best, which is no refusal. A lift with
+# heart rate and a strapless run are beside them and counted nowhere. Dates
+# count back from today, since the window does.
+b_global_zones! : Ctx => Try({}, _)
+b_global_zones! = |ctx| {
+	g = gate_home!(ctx.bin)?
+	gctx = { ..ctx, home: g.home, db: g.db }
+	ftp! = |id| Str.trim(sql!(g.db, "SELECT COALESCE(CAST(CAST(ftp_used AS INTEGER) AS TEXT), 'null') FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
+	ago! = |n| Str.trim(sql!(g.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	_ = gate_session!(g.db, 9741, "Rowing", ago!(20), 200, 0, 150)
+	_ = gate_session!(g.db, 9742, "Rowing", ago!(15), 200, 0, 150)
+	_ = gate_session!(g.db, 9743, "Ride", ago!(20), 200, 0, 165)
+	_ = gate_session!(g.db, 9744, "Ride", ago!(15), 200, 0, 165)
+	_ = gate_session!(g.db, 9745, "Ride", ago!(120), 200, 0, 165)
+	_ = gate_session!(g.db, 9746, "WeightTraining", ago!(10), 0, 0, 120)
+	_ = gate_session!(g.db, 9747, "Run", ago!(10), 0, 3, 0)
+	_ = stride!(ctx.bin, g.home, ["analyze"])
+	fams! = || strjq!(gctx, ["doctor"], "[.data.global_zones.families[] | .family + \":\" + (.sports | join(\"+\")) + \":\" + (.sessions | tostring) + \":\" + (.refused | tostring) + \":\" + (.keys | length | tostring)] | join(\",\")")
+	conforms! = || Str.trim(sh!("HOME='${g.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor | jq '.data' | jq -r --slurpfile schema schemas/v3/doctor.json -f tools/validate.jq 2>&1")) == ""
+	check!("rows refused an FTP on the global zones while hard rides derive one", ftp!(9741) == "0" and ftp!(9742) == "0" and ftp!(9744) == "190")?
+	check!("...and a ride alone in its window has none either", ftp!(9743) == "0")?
+	check!("doctor names both families on the shared global zones, rows first with both sessions refused (${fams!()})", fams!() == "Rowing:Rowing:2:2:4,Ride:Ride:2:0:4")?
+	check!("...over its window, counted back from today", strjq!(gctx, ["doctor"], ".data.global_zones.window_days") == "90")?
+	check!("...naming the exact keys that give rowing zones of its own", strjq!(gctx, ["doctor"], ".data.global_zones.families[0].keys | join(\",\")") == "hr_z1_max_rowing,hr_z2_max_rowing,hr_z3_max_rowing,hr_z4_max_rowing")?
+	check!("...in a payload that conforms to its schema", conforms!())?
+	shown = stride_human!(ctx.bin, g.home, ["doctor"])
+	check!("...and to a human, with the counts, the keys and the test that sets them", Str.contains(shown, "    Rowing: 2 sessions with heart rate, 2 refused a threshold for too little time above Z3 · keys for zones of its own: hr_z1_max_rowing, hr_z2_max_rowing, hr_z3_max_rowing, hr_z4_max_rowing") and Str.contains(shown, "    Ride: 2 sessions with heart rate, none refused a threshold") and Str.contains(shown, "tt30 --apply-zones"))?
+	_ = stride!(ctx.bin, g.home, ["config", "set", "hr_z1_max_rowing", "125"])
+	_ = stride!(ctx.bin, g.home, ["config", "set", "hr_z2_max_rowing", "135"])
+	_ = stride!(ctx.bin, g.home, ["config", "set", "hr_z3_max_rowing", "145"])
+	_ = stride!(ctx.bin, g.home, ["config", "set", "hr_z4_max_rowing", "160"])
+	_ = stride!(ctx.bin, g.home, ["analyze"])
+	check!("rows on zones of their own derive the FTP", ftp!(9742) == "190")?
+	check!("...and leave the rides alone on the global zones, which makes them the rides' own: doctor names nothing (${fams!()})", fams!() == "")?
+	check!("...in a payload that still conforms", conforms!())?
+	check!("...and prints no line for it", !(Str.contains(stride_human!(ctx.bin, g.home, ["doctor"]), "sharing the global heart-rate zones")))?
+	_ = gate_session!(g.db, 9748, "Run", ago!(5), 0, 3, 165)
+	_ = stride!(ctx.bin, g.home, ["analyze"])
+	check!("a run with heart rate shares the global zones with the rides again, and both are named, not the rows (${fams!()})", fams!() == "Ride:Ride:2:0:4,Run:Run:1:0:4")?
+	_ = sh!("rm -rf '${g.home}'")
 	Ok({})
 }
 
