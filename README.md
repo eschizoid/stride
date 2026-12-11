@@ -126,14 +126,15 @@ Thresholds such as FTP and threshold pace are worked out from your own 20-minute
 
 | Sport | Load scored by |
 | --- | --- |
-| Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else pace, else heart rate |
-| Rowing | power against its own rowing FTP, else pace per 500 m, else heart rate |
-| Run, TrailRun, VirtualRun, Walk, Hike | grade adjusted pace against the sport's threshold pace, else heart rate |
-| Swim, OpenWaterSwim | pace against the swim threshold, else heart rate |
-| WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate |
-| Anything else | heart rate, else Strava's relative effort, else zero, marked as unscored |
+| Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else heart rate. A ride's speed never scores it, because wind, hills and drafting move speed without moving effort |
+| Rowing, VirtualRow on an erg | power against the rowing FTP, else pace per 500 m against the threshold pace, else heart rate |
+| Rowing on the water | power against its own on-water FTP, kept apart from the erg's, else heart rate. Speed on the water depends on wind and current, so it never scores a row |
+| Run, TrailRun, VirtualRun | grade adjusted pace against the sport's threshold pace, else heart rate. A treadmill run is scored against that threshold but never sets it |
+| Swim, OpenWaterSwim | pace against the swim threshold, else heart rate. A pool swim reads its rests from Strava's laps |
+| WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate scaled by your own ratings of that sport once five rated sessions with heart rate exist, else plain heart rate |
+| Walk, Hike and anything else | heart rate |
 
-A sport falls to the next measure when its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate.
+Every sport then falls back the same way: Strava's relative effort, then your own median load for that sport (marked as filled from your usual effort), and only then unscored. A sport falls to the next measure when its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate. The scaled heart rate, the relative effort and the median fill are approximations, so they carry low confidence, and they never set a threshold or a best.
 
 </details>
 
