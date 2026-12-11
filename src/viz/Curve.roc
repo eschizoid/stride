@@ -546,7 +546,7 @@ Curve :: [].{
 		} else if unscored_speed != "" {
 			{ text: "No threshold pace for ${unscored_speed} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		} else if thr_v <= 0 and swim {
-			{ text: "No ${thr_name} yet - swim a hard 400 m and a faster 200 m between rests in two swims within 60 days, or swim both as fast as you can and mark it as a css test", due: Bool.True }
+			{ text: "No ${thr_name} yet - ${Sports.css_how}", due: Bool.True }
 		} else if thr_v <= 0 {
 			test_way = if (pace and verb == "run") ", or run 5 km as fast as you can and mark it as a test" else " to set one"
 			how_first = if (pace) "without stopping" else "hard"
@@ -1336,7 +1336,7 @@ expect {
 		and (Curve.top_line("pace:Run", Imperial, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:TrailRun", Metric, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:Rowing", Metric, 90, info, [])).text == "No threshold pace yet - row 20 minutes without stopping twice within 60 days to set one"
-		and (Curve.top_line("pace:Swim", Metric, 90, info, [])).text == "No threshold pace yet - swim a hard 400 m and a faster 200 m between rests in two swims within 60 days, or swim both as fast as you can and mark it as a css test"
+		and (Curve.top_line("pace:Swim", Metric, 90, info, [])).text == "No threshold pace yet - ${Sports.css_how}"
 }
 
 # a walk's or a hike's pace curve has no threshold to get, whatever the

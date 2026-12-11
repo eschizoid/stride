@@ -1062,14 +1062,16 @@ Analyze :: [].{
 		best20_speed_binding = speed_best(best20_speed)
 		best300_speed_binding = speed_best(best300_speed)
 		best600_speed_binding = speed_best(best600_speed)
-		# A swim stores the fastest 400 m and 200 m it covered in the series its
-		# pace bests read, never across a break of that series, the covers its
-		# sport type's CSS is derived from (Metrics.css_window): one source for
-		# every swim, its laps when they mark a rest and else its stream, as for
-		# the bests. Any other sport stores none.
-		cover_binding = |d|
+		# A swim stores its fastest 400 m effort and its fastest 200 m effort,
+		# the efforts its sport type's CSS is derived from (Metrics.css_window),
+		# read from the series its pace bests read: its laps when they mark a
+		# rest, else its stream, one source for every swim. Neither crosses a
+		# break of that series, and a 200 m effort is a stretch shorter than
+		# 400 m, so it is never a part of a longer swim (Metrics.effort_cover_s).
+		# Any other sport stores none.
+		cover_binding = |d, longest|
 			if Sports.canonical(row.sport) == Sports.canonical("Swim") {
-				speed_best(Metrics.series_cover_s(gas_1s_pairs, brk, d))
+				speed_best(Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest))
 			} else {
 				Null
 			}
@@ -1142,8 +1144,8 @@ Analyze :: [].{
 							},
 						},
 						{ name: ":utrn", value: Integer(row.s_trn) },
-						{ name: ":c400", value: cover_binding(400.0) },
-						{ name: ":c200", value: cover_binding(200.0) },
+						{ name: ":c400", value: cover_binding(400.0, Metrics.any_length) },
+						{ name: ":c200", value: cover_binding(200.0, 400.0) },
 						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
 						# here (a perfectly steady session) and the two must stay distinguishable
 						{
@@ -1233,18 +1235,21 @@ Analyze :: [].{
 	# altitude, or one that is all null sentinels, the flat time and distance
 	# are read, so a swim or an indoor row still has a speed. A row on the water
 	# is never graded (Sports.on_water): water is flat, so its altitude stream
-	# holds only noise. The css test reads the same series (ThresholdTest).
+	# holds only noise. A swim's seconds that are recording faults are dropped
+	# (Metrics.swim_clean_1s). The css test reads the same series (ThresholdTest).
 	pace_input : Streams.StreamsResp, Bool, List(Laps.Lap), Str -> { graded : Bool, triple : { time : List(F64), dist : List(F64), alt : List(F64) }, swim : Metrics.SwimSeries }
 	pace_input = |streams, water, laps, sport| {
 		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, if (water) Err(Missing) else streams.altitude)
 		graded = !(List.is_empty(graded_triple.time))
 		triple = if (graded) graded_triple else Streams.dist_time(streams.time, streams.distance)
-		swim =
+		raw =
 			if Laps.marks_rest(laps) {
 				{ series: Laps.speed_1s(laps), brk: Laps.rest_break_s }
 			} else {
 				{ series: Metrics.pace_speed_1s(triple.time, triple.dist, triple.alt, sport), brk: Metrics.pace_break_s(sport) }
 			}
+		# a swim's recording faults are dropped before anything reads its speed
+		swim = if (Sports.canonical(sport) == Sports.canonical("Swim")) { ..raw, series: Metrics.swim_clean_1s(raw.series) } else raw
 		{ graded, triple, swim }
 	}
 

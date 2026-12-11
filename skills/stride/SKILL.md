@@ -389,7 +389,9 @@ afterwards: it rescores exactly the sessions the test moves. Refusals:
 `test_speed_not_counted` (a pace test on a treadmill run or a row on the water, whose
 speed sets no threshold pace),
 `test_needs_power`, `test_needs_hr`, `test_needs_distance` (the stream the kind
-reads is missing or too short), `test_implausible` (a 12-minute best not below the
+reads is missing or too short), `test_distance_not_covered` (a css test on a swim whose
+stream holds no 400 m and separate 200 m between rests, as a yards pool's 400 yd does not),
+`test_implausible` (a 12-minute best not below the
 3-minute one), `zones_need_lthr` (`--apply-zones` on a non-tt30 kind),
 `test_not_found` (removing a session that is not a test). One test per session:
 marking it again with another kind replaces it.
@@ -541,13 +543,15 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   sport's Z3 ceiling, or no HR in the window at all; with it the estimate is the
   highest best, whatever that session's HR (ADR 0024), and threshold pace follows the
   same rule, except for swims. A swim's threshold pace is critical swim speed (CSS),
-  200 / (t400 − t200), through the fastest 400 m and the fastest 200 m swum between
-  rests in the sport type's swims over the 60 days, read from the same series as the
-  swim pace bests; it needs two swims holding a 400 m, and a fastest 200 m faster per
-  metre than the fastest 400 m. Training sets are rarely all-out, so it reads at or
-  below the athlete's CSS; a `css` test is the published protocol. A swimmer who swims
-  only at one steady pace has no derived CSS (`threshold_pace_used` 0), and those
-  swims score on heart rate, session-RPE or relative effort, else are unscored. A family
+  200 / (t400 − t200), through the fastest 400 m effort and a separate 200 m effort
+  (a stretch between rests ending before 400 m, never part of a longer swim) in the
+  sport type's swims over the 60 days, read from the same series as the swim pace
+  bests with recording faults removed; it needs two swims holding a 400 m effort and
+  the 200 m faster per metre, and is never faster than the 400 m world record's pace.
+  Training sets are rarely all-out, so it reads at or below the athlete's CSS; a `css`
+  test is the published protocol. A swimmer who swims only continuously or at one
+  pace has no derived CSS (`threshold_pace_used` 0), and those swims score on heart
+  rate, session-RPE or relative effort, else are unscored. A family
   trained only easily therefore has no derived threshold: its
   `ftp_used` is 0 and its load and hard time come from HR, which is correct, not
   missing data. A marked test is the way to give it one. `summary.ftp` shows

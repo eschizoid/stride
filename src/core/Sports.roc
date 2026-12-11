@@ -244,6 +244,13 @@ Sports :: [].{
 	# Anything else passes through as typed. Only the database knows how Strava
 	# spells a sport outside every family, so matching such a word to a stored
 	# family regardless of case is the caller's job.
+	# What sets a swimmer's threshold pace, critical swim speed, as every
+	# surface that reports its absence says it: the engine derives one from a
+	# hard 400 m and a faster 200 m swum as separate efforts between rests,
+	# with a 400 m in two swims, inside 60 days, and a marked css test sets one.
+	css_how : Str
+	css_how = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one"
+
 	family_head : Str -> Str
 	family_head = |word| {
 		low = Str.with_ascii_lowercased(word)

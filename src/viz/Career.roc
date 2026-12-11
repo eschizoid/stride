@@ -790,14 +790,14 @@ Career :: [].{
 	swim_fam = Sports.family_head("swim")
 
 	swim_how : Str
-	swim_how = "a threshold pace needs a hard 400 m and a faster 200 m between rests"
+	swim_how = Sports.css_how
 
 	# A swim with no threshold pace and no heart rate, rating or relative
 	# effort has nothing the engine scores it on, so a swimming page with no
 	# threshold says its swims go unscored and what sets one, as the engine's
 	# `doctor` and `activity` say it.
 	swim_unscored_note : Str
-	swim_unscored_note = "no threshold: unrated strapless swims go unscored - a 400 m and faster 200 m, or a css test, sets one"
+	swim_unscored_note = "no threshold pace: unrated swims without heart rate go unscored - ${Sports.css_how}"
 
 	# one family's efforts, as the pace sentence counts them
 	efforts_of : Str -> Str
@@ -824,17 +824,18 @@ Career :: [].{
 	# measure one. A cycling page with none says rides have no threshold
 	# without power, since a ride's speed never sets one. A tonnage arc says
 	# how many of its three months it has.
-	# A threshold panel's note as the lines it is written in: one line on a
-	# window as wide as the smallest, and on a narrower one wrapped to the
-	# plot's width at note_char_w a character, no narrower than any glyph
-	# of the data face at the note's size.
+	# A threshold panel's note as the lines it is written in: one line where
+	# it fits the plot's width at note_char_w a character, no narrower than
+	# any glyph of the data face at the note's size, on a window as wide as
+	# the smallest, and otherwise wrapped to that width.
 	note_char_w : F32
 	note_char_w = 7.5
 
 	note_lines : [Metric, Imperial], Db.CareerSpine, F32 -> List(Str)
 	note_lines = |units, cur, plot_w| {
 		text = strip_note(units, cur)
-		if (plot_w + pad + Theme.pad_r >= I32.to_f32(DisplayScale.min_width)) [text] else Wrap.wrap(text, F32.floor_to_u64_try(plot_w / note_char_w) ?? 40)
+		fits = U64.to_f32(Str.count_utf8_bytes(text)) * note_char_w <= plot_w
+		if (plot_w + pad + Theme.pad_r >= I32.to_f32(DisplayScale.min_width) and fits) [text] else Wrap.wrap(text, F32.floor_to_u64_try(plot_w / note_char_w) ?? 40)
 	}
 
 	strip_note : [Metric, Imperial], Db.CareerSpine -> Str
@@ -1113,7 +1114,7 @@ Career :: [].{
 		noun = effort_noun(fam)
 		verb = if (noun == "effort") "go" else noun
 		match threshold_how(fam, kind) {
-			Pace if fam == swim_fam => "no hard 400 m and faster 200 m since ${month_name(month)} - swim them between rests to update it"
+			Pace if fam == swim_fam => "no threshold pace since ${month_name(month)} - ${Sports.css_how}"
 			Pace => "no hard unbroken 20-minute ${noun} since ${month_name(month)} - ${verb} 20 minutes hard without stopping to update it"
 			_ => "no hard 20-minute ${noun} since ${month_name(month)} - ${verb} 20 minutes hard to update it"
 		}
@@ -2187,7 +2188,7 @@ expect {
 		and Career.strip_note(Metric, page("Yoga")) == "yoga has no threshold"
 		and (Career.story(Metric, page("Walk"))).threshold == "none for this sport"
 		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
-		and Career.strip_note(Metric, page("Swim")) == "no threshold: unrated strapless swims go unscored - a 400 m and faster 200 m, or a css test, sets one"
+		and Career.strip_note(Metric, page("Swim")) == "no threshold pace: unrated swims without heart rate go unscored - ${Sports.css_how}"
 		and Career.strip_note(Metric, page("Run")) == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
 		and !(List.contains(Career.tested_pace_families, "Walk")) and List.len(Career.tested_pace_families) == 3
 }

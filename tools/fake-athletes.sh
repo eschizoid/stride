@@ -89,10 +89,11 @@
 # pool swim's laps as its segments, its stretches ending at every rest, its
 # split over swimming time alone and the pool it was built in (lap_check),
 # and every swim scored against the critical swim speed its sets and tests
-# hold (css_check). The rich shape's swims, steady and with no laps, heart
-# rate, rating or relative effort, hold no hard 400 m and 200 m, so no
-# threshold pace derives and they are unscored; its build fails unless
-# `doctor` and `activity` say so and name what sets one.
+# hold (css_check). The rich shape's swims, continuous, drifting in pace and
+# with no laps, heart rate, rating or relative effort, hold a 400 m effort
+# and no separate 200 m, so no threshold pace derives and they are
+# unscored; its build fails unless they store no 200 m effort and `doctor`
+# and `activity` say they are unscored and name what sets one.
 #
 # Every shape is held to scoring every session but its runs, rows and
 # swims on power, heart rate, a rating or relative effort and never on
@@ -653,6 +654,34 @@ shape_rich() {
   streams "sport = 'Rowing'" "watts moving cadence"
   series 40000 Swim 52 6 28 NULL 0 NULL "1.30 + ((i / 6) % 4) * 0.03" sparse
   streams "sport = 'Swim'" "dist moving"
+  # Its swims are continuous, as a swimmer swims who never stops at the
+  # wall: no laps, no rest, a 1 Hz distance stream, every other one holding
+  # a 20-minute block (sparse). Their pace drifts as a distance swim's
+  # does: Lipinska, Allen and Hopkins model 1500 m lap times with a
+  # quadratic term in lap number, the first, second, penultimate and last
+  # laps faster than the rest, and a lap-time variability of their own
+  # (doi.org/10.1123/ijspp.2015-0117). The sizes here are assumptions a
+  # real swim confirms or corrects: the start and the finish 4% faster than
+  # the middle along a parabola over the swim, and each 50 m within 1.5%
+  # either side of that.
+  cat <<'EOF'
+CREATE TABLE rich_swim AS
+WITH RECURSIVE g(id, t, d, secs, v, l, fv) AS (
+  SELECT id, 0, 0.0, secs, v, l, fv FROM sess_x WHERE sport = 'Swim'
+  UNION ALL
+  SELECT id, t + 1,
+         d + (CASE WHEN t >= 600 AND t < 600 + l THEN fv * v ELSE 0.68 * v END)
+           * (1.0 + 0.04 * (2.0 * t / secs - 1.0) * (2.0 * t / secs - 1.0))
+           * (0.985 + (((((id * 7919 + CAST(d / 50 AS INTEGER) * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 31) / 1000.0),
+         secs, v, l, fv
+  FROM g WHERE t + 1 < secs)
+SELECT id, t, d FROM g;
+INSERT OR REPLACE INTO streams_fx (id, body)
+SELECT id, json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(ROUND(d, 1))),
+                       'moving', json_object('data', json_group_array(json('true'))))
+FROM (SELECT id, t, d FROM rich_swim ORDER BY id, t) GROUP BY id;
+INSERT OR REPLACE INTO list_patch_fx (id, patch) SELECT id, json_object('distance', ROUND(MAX(d), 1)) FROM rich_swim GROUP BY id;
+EOF
   series 50000 WeightTraining 60 3 24 NULL 1 NULL NULL mixed
   logs 50000 40 1
   rate "sport = 'WeightTraining'"
@@ -1383,6 +1412,8 @@ $uncss"
   if [ "$s" = rich ]; then
     swims="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim'")"
     [ "$swims" -gt 0 ] || fail "the shape holds no swim, so its unscored-swim check would hold nothing"
+    efforts="$(sqlite3 "$db" "SELECT SUM(m.best_400m_s IS NOT NULL) || ' ' || SUM(m.best_200m_s IS NOT NULL) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim'")"
+    [ "${efforts#* }" = 0 ] || fail "the steady swims store a 200 m effort inside a longer swim (400 m and 200 m efforts: $efforts)"
     named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.swims_without_css')"
     [ "$named" = "$swims" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $swims steady swims"
     said="$(HOME="$home" "$cli" doctor 2>/dev/null)"

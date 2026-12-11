@@ -1703,11 +1703,12 @@ foot), and a marked test stays in force for the engine's 90 days. The lines:
 - no threshold, by the engine's own answer: `No FTP yet - ride 20 minutes
   hard twice within 60 days to set one`; on foot it adds the other way in,
   `or run 5 km as fast as you can and mark it as a test` (`stride test
-  <activity_id> 5k`); a swim's names the two distances its critical swim
-  speed is read from, `No threshold pace yet - swim a hard 400 m and a
-  faster 200 m between rests in two swims within 60 days, or swim both as
-  fast as you can and mark it as a css test` (`stride test <activity_id>
-  css`);
+  <activity_id> 5k`); a swim's names what sets its critical swim speed,
+  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in
+  two swims within 60 days, or a marked css test, sets one` (`stride test
+  <activity_id> css`), the text every surface that reports a swim's missing
+  threshold uses (`Sports.css_how`); a swimming page with no threshold says
+  its unrated swims without heart rate go unscored, with the same text;
 - an answer that could not be read (the command failed, or a `stride` that
   predates `ftp_w` answered without it): `Your FTP could not be read from
   stride - press R to try again, or update stride`, which asks for no test

@@ -581,7 +581,7 @@ ReportHealth :: [].{
 				# rides on estimated power are named above
 				no_css_line =
 					if (p.swims_without_css > 0)
-						["  swims unscored for want of a threshold pace (critical swim speed): ${(p.swims_without_css).to_str()} — ${Metrics.css_how_text}, then `stride analyze`"]
+						["  swims unscored for want of a threshold pace (critical swim speed): ${(p.swims_without_css).to_str()} — ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
 					else
 						[]
 				# silent when no set is shared, like the fault lines above
