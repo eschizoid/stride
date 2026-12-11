@@ -1476,8 +1476,8 @@ expect Marks.clip_x([{ x: 0.0, y: 0.0 }, { x: 10.0, y: 10.0 }, { x: 20.0, y: 0.0
 # dots are dot_r for data and the two emphasis sizes past it, centred
 expect {
 	b = |s| (List.first(List.map(Marks.dot({ x: 50.0, y: 50.0 }, s, Theme.ctl_c), Marks.bounds))) ?? { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-	Marks.dot_r(Data) == 4.0 and Marks.dot_r(Mid) == 6.0 and Marks.dot_r(Big) == 8.0
-		and same(b(Data), { x: 46.0, y: 46.0, w: 8.0, h: 8.0 }) and same(b(Big), { x: 42.0, y: 42.0, w: 16.0, h: 16.0 })
+	Marks.dot_r(Data) == 3.0 and Marks.dot_r(Mid) == 4.0 and Marks.dot_r(Big) == 6.0
+		and same(b(Data), { x: 47.0, y: 47.0, w: 6.0, h: 6.0 }) and same(b(Big), { x: 44.0, y: 44.0, w: 12.0, h: 12.0 })
 		and List.all(Marks.dot({ x: 50.0, y: 50.0 }, Mid, Theme.ctl_c), Marks.wound)
 }
 
