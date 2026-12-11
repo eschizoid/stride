@@ -721,6 +721,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `S` | save a PNG of the current view into `captures/` under the window's working directory |
 | mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
+| `Ctrl` + `` ` `` | with the coach panel's flag on, open the coach terminal's view and close it onto the form board (the coach terminal's section); with it off, nothing |
 
 The trace picks each session's channel by what its stream carries: power
 when watts exist; PACE for a run, walk or swim carrying distance and time
@@ -797,6 +798,78 @@ and `sync_new`, and `stride viz --json` serves them as `focus.sync`
 `{state, new, last_sync}`, `state` `none` when no window has reported one or the focus row is not live (a window killed mid-run leaves `running` behind, so the state is served only from a live row);
 `last_sync` is read from the engine's config, so it answers with the window
 closed. Every view's footer key list names `U update` and `Ctrl +/- resize`, and for three seconds after a `Ctrl +/-` or `Ctrl 0` press the scale the window now draws at (`125%`) stands beside the chip, inside its slot.
+
+## The coach terminal (behind the coach panel's flag)
+
+The coach panel (#821) puts the athlete's own Claude Code or Codex beside
+the views, on a terminal that `stride-term` holds (`term/`, ADR 0027). It is
+built behind one setting, off by default:
+
+```
+stride config set coach_panel on     # off, or `stride config unset coach_panel`, turns it off
+```
+
+The window reads the setting at launch and on `R`. With it off, the window
+is exactly the window without the panel: ``Ctrl+` `` does nothing, a directive
+naming view 13 is refused as `view 13 unknown`, and no helper starts. The
+grants for the helper and its port are declared either way, since declaring
+a facility does not use it.
+
+Until the panel is laid out beside the views, the terminal has a view of its
+own, view 13 (`coach-terminal`), which fills the window's panel: ``Ctrl+` ``
+opens it and closes it onto the form board, and a directive may name it
+while the flag is on (`INSERT INTO viz_directives (view, capture) VALUES
+(13, 'png')`). It is not a tab and is not among the views `stride viz`
+publishes. The terminal runs the system shell (`sh -i`); typing into it
+comes with the panel's keys.
+
+The first time the view opens, the window starts the helper: the build `just
+term` leaves at `term/zig-out/bin/stride-term` under the launch directory
+when there is one, and otherwise `stride-term` from the PATH. It creates a
+128-bit token from `/dev/urandom` (through the `sh` grant), passes it in the
+helper's environment, and launches the helper on port 47821, the one port
+its `HttpOrigin` grant names, with the size the view holds. A session file
+another window left (`~/.stride/term-session`) is reused instead when it
+names this port and protocol. Either way the window first sends a fresh
+nonce without the token and sends the token, or anything else, only to a
+process that answers with HMAC-SHA256 of the nonce keyed by the token
+(`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls the
+grid on every frame no poll is out, on every view, which is also the
+heartbeat that keeps the helper running; a window resize resizes the
+terminal. A poll whose connection is refused or dropped is sent once more
+before the terminal is called stopped, since the helper drops the oldest
+unauthenticated connection when many arrive at once. A stopped terminal
+says why on the view, in the helper's own sentence when it gave one (the
+port held by another program, say), and opening the view again starts it
+again. Once no window polls, the helper exits within its idle time and
+removes its session file. `src/viz/Term.roc` is the only code that talks to
+the helper.
+
+The grid is drawn in JetBrains Mono, one cell per character at 12 px on a
+17 px line, in Theme's colours: the sixteen ANSI colours are Theme tokens
+(`Theme.term_ansi`, held to its colours by an expect), text with no colour of its
+own is the muted ink, bold the bright ink and faint the faint ink, on the
+panel. A 256-colour or truecolour value is drawn as sent. Inverse arrives
+swapped from the helper. Underline and strike are lines under and through
+the cell, the cursor a block in the bright ink with its character in the
+panel colour, and bold is the face drawn twice half a pixel apart, the
+face having one weight; italic draws upright. The font holds printable
+ASCII only, so a box-drawing character (U+2500 to U+257F) is drawn as line
+segments, light, heavy, double, dashed, rounded and diagonal, and a block
+element (U+2580 to U+259F) as filled boxes and shades. Any other character
+is drawn as a hollow box, two cells wide for a wide character, so a glyph
+the font lacks always shows.
+
+`sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just
+viz-term`) runs the real window against the real helper in a fake home: the
+flag off refusing the view and starting nothing, a program holding the port
+hearing the challenge and never the token, the helper started at the view's
+size and kept past its idle time by the window's polls, a shell on it
+running `ls --color`, `git log --color` and a printf of box drawing, blocks,
+the ANSI colours, a 256-colour bar and a truecolour gradient, and the helper
+gone with its session file once the window is. With a capture directory the
+window runs on the display and writes a PNG of each state; without one it
+runs headless.
 
 ## Running it
 
@@ -1497,16 +1570,20 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), three programs and one network origin. The programs are
+  before they exec), four programs and two network origins. The programs are
   `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
-  the configured timezone and `pwd` for the working directory; and
+  the configured timezone, `pwd` for the working directory and `od` for the
+  coach terminal's token; `stride-term`, the coach terminal's helper, by name
+  and as the build `just term` leaves in a dev checkout, run only while the
+  coach panel's flag is on (see the coach terminal's section); and
   `powershell`, which asks Windows for that offset where there is no tz
   database to ask, after the zone's IANA name is mapped to its Windows id
   through CLDR's table (`core.Zone`). roc-ray names no operating system to
-  grant by, so all three are declared everywhere; the window runs
+  grant by, so all of them are declared everywhere; the window runs
   `powershell` only when the `sh` script yields no offset for a name that
-  table maps. The origin is OpenFreeMap's, for the map tab's street-map
-  tiles. Captures need no declaration: the platform writes them beneath
+  table maps. One origin is OpenFreeMap's, for the map tab's street-map
+  tiles; the other is `http://127.0.0.1:47821`, where the helper serves the
+  coach terminal. Captures need no declaration: the platform writes them beneath
   `captures/`, relative to the working directory, and a capture's status row
   names the file by that directory's absolute path. Nothing else: no
   environment, no other origin, no other program.

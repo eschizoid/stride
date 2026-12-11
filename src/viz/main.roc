@@ -60,6 +60,8 @@ import Shapes
 import Scene
 import Segmented
 import Theme
+import Term
+import TermView
 import Tiles
 import Trace
 import Ui
@@ -74,24 +76,30 @@ program = { init!, update!, render! }
 # run time, and a declaration is decided from the text of the path. So the
 # launcher resolves it and passes it as the first argument, and the config is
 # built from argv. Launched without one, the window still opens — it declares
-# nothing beyond the launch directory, the three programs and the tile origin,
-# and says on its face that it has no database.
+# nothing beyond the launch directory, the programs and the two origins, and
+# says on its face that it has no database.
 #
 # The launch-directory grant is read-only: for `just viz` that is the checkout
 # (the dev-run assets/fonts and img), and for the packaged launchers, which
 # change to the home directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
-# reports the working directory a capture's path is reported under.
+# reports the working directory a capture's path is reported under, and reads
+# the coach terminal's token and nonces from /dev/urandom (Term).
 # `powershell` asks Windows for that offset where the tz database is absent
 # (core.Zone). roc-ray names no operating system to grant by, so both
 # programs are declared on every system, and the window runs `powershell`
 # only when the `sh` script yields no offset for a name CLDR maps to a
-# Windows zone. Captures need no grant: the platform writes them beneath the
-# configured output directory, `capture_dir`, relative to the working
-# directory. The one network origin is OpenFreeMap's, which serves the street
-# map's TileJSON and its tiles (Tiles); a redirect to any other origin is
-# refused.
+# Windows zone. stride-term, the coach terminal's helper (ADR 0027), is
+# declared twice: as the build `just term` leaves in a dev checkout, which
+# the launch directory holds, and by name, which the PATH resolves. The
+# window runs it only while the coach panel's flag is on. Captures need no
+# grant: the platform writes them beneath the configured output directory,
+# `capture_dir`, relative to the working directory. One network origin is
+# OpenFreeMap's, which serves the street map's TileJSON and its tiles
+# (Tiles); a redirect to any other origin is refused. The other is the
+# loopback port stride-term serves the terminal on (Term.origin), which a
+# declaration names exactly, port included.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
@@ -117,6 +125,9 @@ config_for_args = |args| {
 		Command("sh"),
 		Command("powershell"),
 		HttpOrigin("https://tiles.openfreemap.org"),
+		Command("stride-term"),
+		Command("term/zig-out/bin/stride-term"),
+		HttpOrigin("http://127.0.0.1:47821"),
 	]
 	{
 		title: "Stride",
@@ -139,10 +150,12 @@ config_for_args = |args| {
 }
 
 # the launcher's two arguments land where the loaders read them, and the
-# config grants exactly the six facilities the window uses: the athlete's
-# directory read-write, the launch directory read-only, the three programs,
-# the Windows one by the very name core.Zone runs, and the tile origin, whose
-# URL is the one Tiles fetches from; launched with no directory it grants five
+# config grants exactly the nine facilities the window uses: the athlete's
+# directory read-write, the launch directory read-only, the five programs,
+# the Windows one by the very name core.Zone runs and stride-term by both
+# names Term runs it by, the tile origin, whose URL is the one Tiles fetches
+# from, and the loopback origin Term sends to; launched with no directory it
+# grants eight
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
@@ -151,7 +164,9 @@ expect {
 		and List.contains(p, Command("stride")) and List.contains(p, Command("sh")) and List.contains(p, Command(Zone.powershell))
 		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
-		and List.len(p) == 6 and List.len(config_for_args(["stride-viz"]).permissions) == 5
+		and List.contains(p, Command(Term.helper)) and List.contains(p, Command(Term.dev_helper)) and Term.helper == "stride-term" and Term.dev_helper == "term/zig-out/bin/stride-term"
+		and List.contains(p, HttpOrigin("http://127.0.0.1:47821")) and Term.origin == "http://127.0.0.1:47821"
+		and List.len(p) == 9 and List.len(config_for_args(["stride-viz"]).permissions) == 8
 }
 
 # the path a capture reports is the working directory joined to the very
@@ -286,7 +301,7 @@ load_wx_icons! = |acc, boot| {
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -368,7 +383,8 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			ep = Db.load_estimated_power!(db)
 			ls = Db.last_sync!(db)
 			ly = Db.load_layers!(db)
-			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly }
+			co = Db.load_coach!(db)
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly, co }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -572,6 +588,8 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		map_planned: { cam: Map.unpainted, tick: 0 },
 		map_plan_due: Bool.True,
 		map_cache_err: "",
+		coach_on: loaded.co,
+		coach: Idle,
 		ramp_title: mk!(Ramp.title_text, 15)?,
 		ramp_hint: mk!(Ramp.hint_text, 13)?,
 		zones_title: mk!(Zones.title_text, 15)?,
@@ -1706,6 +1724,27 @@ refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 	Str.join_with(segs, "; ")
 }
 
+# The coach terminal's view, which a directive may name while the coach
+# panel's flag is on; with the flag off it is a view number like any past
+# the last.
+coach_view : Bool, I64 -> Bool
+coach_view = |on, v| on and v == U8.to_i64(TermView.view)
+
+# a directive as refusals_for judges it: while the flag is on, one naming
+# the coach terminal's view names no view it refuses
+judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }
+judged = |dv, on| if (coach_view(on, dv.view)) { ..dv, view: -1 } else dv
+
+# the coach terminal's view is a directive's to name only while the flag
+# is on; off, it is refused as unknown, as it was before the view existed
+expect {
+	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	refusals_for(judged(dv, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == ""
+		and refusals_for(judged(dv, Bool.False), "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
+		and refusals_for(judged({ ..dv, view: 14 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 14 unknown"
+		and coach_view(Bool.True, 13) and !(coach_view(Bool.False, 13)) and !(coach_view(Bool.True, 12))
+}
+
 # a curve key the athlete has data for: one of the loaded power families or
 # pace keys
 curve_on_record : Db.CurveKeys, Str -> Bool
@@ -2332,6 +2371,10 @@ Msg : [
 	# a sync's answer and the last sync on record after it, -1 when the
 	# database could not be read
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
+	# the coach terminal's start, a session or why there is none, and a
+	# poll's answer (Term)
+	TermStarted(Try(Term.Session, Str)),
+	TermPolled(Term.Answer),
 ]
 
 # One cache entry per picker row it is given, in the same order: trace,
@@ -2363,13 +2406,13 @@ load_tcache! = |db, units, ids|
 # miscompiles, and a call compiles correctly
 focus_view_code : U8 -> I64
 focus_view_code = |v|
-	if (v == 0) (0) else if (v == 1) (1) else if (v == 2) (2) else if (v == 3) (3) else if (v == 4) (4) else if (v == 5) (5) else if (v == 6) (6) else if (v == 7) (7) else if (v == 8) (8) else if (v == 9) (9) else if (v == 10) (10) else if (v == 11) (11) else 12
+	if (v == 0) (0) else if (v == 1) (1) else if (v == 2) (2) else if (v == 3) (3) else if (v == 4) (4) else if (v == 5) (5) else if (v == 6) (6) else if (v == 7) (7) else if (v == 8) (8) else if (v == 9) (9) else if (v == 10) (10) else if (v == 11) (11) else if (v == 12) (12) else 13
 
 # ONE view->basename map for every capture format: png and webm derive
 # from it, so a capture is named for its view in both
 view_basename : U8 -> Str
 view_basename = |v|
-	if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else "map-play"
+	if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else if (v == 12) "map-play" else "coach-terminal"
 
 # The first load asks for no family, so load_model! opens the curve on the
 # athlete's most-trained family (Db.default_curve) rather than a fixed sport.
@@ -2383,6 +2426,11 @@ last_view : I64
 last_view = 12
 
 expect List.last(caps_views) == Ok({ id: last_view, name: "map-play" })
+
+# the coach terminal's view is past the last published view: its capture is
+# named for it and the focus row names its number, and no tab or published
+# view lists it
+expect view_basename(TermView.view) == "coach-terminal" and focus_view_code(TermView.view) == 13 and U8.to_i64(TermView.view) == last_view + 1 and !(List.any(caps_views, |cv| cv.id == 13))
 
 # every map mode is a view a directive may name, and the number past the
 # last is not
@@ -2545,7 +2593,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: (if (acc.view == TermView.view and !(fresh.coach_on)) 0 else acc.view), coach: acc.coach, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2589,6 +2637,9 @@ update! = |model0, program_input, io| {
 				# not be read at, after which it is asked for again
 				SourceRead(Ok(t)) => { ..acc, map_source: Known(t), map_plan_due: Bool.True }
 				SourceRead(Err(_)) => { ..acc, map_source: Unreachable(tick), map_plan_due: Bool.True }
+				# the coach terminal's start and its polls (Term.started, Term.landed)
+				TermStarted(st) => { ..acc, coach: Term.started(st) }
+				TermPolled(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
 			},
 	)
 	# the coach's word arrives beside the human's input and steers only what
@@ -2731,8 +2782,12 @@ update! = |model0, program_input, io| {
 		# the plan, table and heat views, and zones and load switch the weeks
 		# tab the same way, without leaving the tab
 		day_mode = if (Days.is_day(model.view) and d.mouse.is_button_pressed(Left)) (Days.mode_at(m0.x, m0.y)) else if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left)) (Weeks.mode_at(m0.x, m0.y)) else if (Map.is_map(model.view) and d.mouse.is_button_pressed(Left)) (Map.mode_at(m0.x, m0.y)) else -1
+		# With the coach panel's flag on, Ctrl+` opens the coach terminal's view
+		# and closes it onto the form board; with it off the key does nothing
+		coach_key = model.coach_on and ctrl and d.is_key_pressed(KeyGrave)
 		view_input =
-			if (nav_click >= 0) (
+			if (coach_key) (if (model.view == TermView.view) 0 else TermView.view)
+			else if (nav_click >= 0) (
 				match I64.to_u8_try(nav_click) {
 					Ok(v9) => if (v9 == 6) (Weeks.from_pill(v9, model.view)) else if (v9 == 10) (Map.from_pill(v9, model.view)) else Days.from_pill(v9, model.view)
 					Err(_) => model.view
@@ -2746,7 +2801,7 @@ update! = |model0, program_input, io| {
 			)
 			else if (map_open >= 0) 2
 			else if (d.is_key_pressed(KeyTab)) (Days.next_view(model.view)) else model.view
-		view = if (directive.has_d and directive.view >= 0 and directive.view <= last_view) (
+		view = if (directive.has_d and directive.view >= 0 and (directive.view <= last_view or coach_view(model.coach_on, directive.view))) (
 			match I64.to_u8_try(directive.view) {
 				Ok(v8) => v8
 				Err(_) => view_input
@@ -3187,6 +3242,44 @@ update! = |model0, program_input, io| {
 			Task.spawn!(program_input, || sync_task!(accy))
 		}
 		sync2 = if (sync_go) Running({ since: tick }) else model.sync
+		# The coach terminal, only while the coach panel's flag is on: its view
+		# starts it the first time it shows, and again when the view opens on
+		# a terminal that has stopped. A live terminal is polled whenever no
+		# poll is out, on every view, since the helper exits once it has heard
+		# nothing for its idle time. A poll asks for the size the view's area
+		# holds, so a resize of the window resizes the terminal.
+		coach_size = TermView.size_for(win, Scene.measure_of(model))
+		coach_starts = model.coach_on and view2 == TermView.view and model.stride_dir != "" and (
+			match model.coach {
+				Idle => Bool.True
+				Gone(_) => model.view != TermView.view
+				_ => Bool.False
+			}
+		)
+		_ = if coach_starts {
+			dirc = model.stride_dir
+			Task.spawn!(program_input, || TermStarted(Term.start!(io, dirc, coach_size, TermView.program)))
+		}
+		coach_poll = if (model.coach_on) Term.pollable(model.coach) else Err(NotPollable)
+		_ = match coach_poll {
+			Ok(p) => {
+				sess = p.session
+				genc = p.grid.gen
+				have = { cols: p.grid.cols, rows: p.grid.rows }
+				Task.spawn!(program_input, || TermPolled(Term.poll!(io, sess, genc, have, coach_size)))
+			}
+			Err(_) => {}
+		}
+		coach2 = if (coach_starts) Starting else if (coach_poll.is_ok()) Term.asking(model.coach) else model.coach
+		# a new screen keeps the window at its full frame rate for a moment
+		coach_fresh = List.any(
+			program_input.messages,
+			|msg|
+				match msg {
+					TermPolled(Fresh(_)) => Bool.True
+					_ => Bool.False
+				},
+		)
 		# a run that changed what the views read reloads them, as R does
 		sync_reload = sync_changed(program_input.messages)
 		reload_spawned = want_days != model.curve_days or want_family != model.curve_family or d.is_key_pressed(KeyR) or sync_reload
@@ -3342,7 +3435,7 @@ update! = |model0, program_input, io| {
 			_ => Bool.False
 		}
 		cap_pending = capture_is_pending(pending1)
-		refused9 = if (directive.has_d and directive.id >= 0) (join_refusal(refusals_for(directive, cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), curve_refusal(model.curve_keys, directive.family))) else ""
+		refused9 = if (directive.has_d and directive.id >= 0) (join_refusal(refusals_for(judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), curve_refusal(model.curve_keys, directive.family))) else ""
 		# a capture the refusals let through waits on the host for its mark;
 		# the test is the predicate that produced the refusal, so refusal text
 		# elsewhere in the row cannot suppress it. The file is named for the
@@ -3525,11 +3618,12 @@ update! = |model0, program_input, io| {
 		# running, or a street-map tile on its way
 		busy = (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace_loading or ghost_loading2 or rec_active or capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < view_anim_ticks)
 		# the athlete at work: any key, click, wheel notch or pointer move,
-		# a resize, or a directive from the coach
-		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d
+		# a resize, a directive from the coach, or a new screen on the coach
+		# terminal
+		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 
@@ -3703,6 +3797,10 @@ scene! = |model, frame| {
 	# then bottom-edge falloff - two gradient strips standing in for a vignette
 	frame.rectangle_gradient_v!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: (model.win.h - 32.0) * 0.4, color_top: Color.with_alpha(Theme.glow_c, 40), color_bottom: Color.with_alpha(Theme.panel, 0) })
 	frame.rectangle_gradient_v!({ x: 16.0, y: model.win.h - 96.0, width: model.win.w - 32.0, height: 80.0, color_top: Color.with_alpha(Theme.bg, 0), color_bottom: Color.with_alpha(Theme.bg, 90) })
+	# the coach terminal's view fills the panel alone: no nav, no chrome
+	if model.view == TermView.view {
+		return TermView.draw!(model, frame)
+	}
 	# the recording badge lives below the pills on every view: a red dot
 	# while filming, a quiet confirmation once the file is written
 	_ = match Chrome.rec_text(model) {

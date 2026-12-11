@@ -220,6 +220,57 @@ Theme :: [].{
 	a_route : U8
 	a_route = 190
 
+	# ── the coach's terminal ─────────────────────────────────────────────
+	# A program on the coach's terminal names its colours as the sixteen
+	# ANSI colours, and each is drawn in a palette colour of the same hue,
+	# so its output reads in the window's palette. Magenta takes the Run
+	# colour and bright magenta yoga's, since the fatigue violet never
+	# colours text; bright cyan is the volume ramp's lightest step. Text
+	# with no colour of its own is the muted ink, bold the bright ink and
+	# faint the faint ink, on the panel; the cursor is the bright ink. A
+	# 256-colour or truecolour value is drawn as the program sent it.
+	term_ansi : List(Color.Rgba)
+	term_ansi = [card, alarm_c, park_c, gold_c, swim_c, sport_color("Run"), tsb_c, ink_muted, ink_faint, loss_c, walk_c, gold_c, ctl_c, yoga_c, (List.get(volume_ramp, 3)) ?? ctl_c, ink]
+	term_text : Color.Rgba
+	term_text = ink_muted
+	term_bold : Color.Rgba
+	term_bold = ink
+	term_faint : Color.Rgba
+	term_faint = ink_faint
+	term_ground : Color.Rgba
+	term_ground = panel
+	term_cursor : Color.Rgba
+	term_cursor = ink
+
+	# a cell: the data face at term_size, term_line tall; the width is the
+	# face's advance at that size. A box-drawing line is term_light_w or
+	# term_heavy_w thick, and a double line is two light lines term_double
+	# either side of the cell's centre line. A glyph the font cannot draw is
+	# a box inset term_inset in the cell, at a_dim.
+	term_size : F32
+	term_size = 12
+	term_line : F32
+	term_line = 17
+	term_light_w : F32
+	term_light_w = 1
+	term_heavy_w : F32
+	term_heavy_w = 2
+	term_double : F32
+	term_double = 1.5
+	term_inset : F32
+	term_inset = 1.5
+	# the window's face has one weight, so a bold run is drawn twice, the
+	# second term_bold_dx to the right
+	term_bold_dx : F32
+	term_bold_dx = 0.5
+	# the three shade characters' opacities, light to dark
+	a_shade_light : U8
+	a_shade_light = 64
+	a_shade_mid : U8
+	a_shade_mid = 128
+	a_shade_dark : U8
+	a_shade_dark = 192
+
 	# ── the marks' one style: every chart draws through Marks, and Marks
 	# reads every size and opacity here ─────────────────────────────────
 	# opacities, out of 255
@@ -669,6 +720,11 @@ Theme :: [].{
 		lo = if (lum(c) > lum(d)) lum(d) else lum(c)
 		(hi + 0.05) / (lo + 0.05)
 	}
+
+	# the sixteen ANSI colours, black to white and then the bright eight, are
+	# these colours and no others
+	expect term_ansi == List.map([0x1b1b22, 0xe0645b, 0x6abf69, 0xffc857, 0x5a82ff, 0xc25f98, 0x01e2c7, 0xb1bccb, 0x8998aa, 0xf0957f, 0xc8e48c, 0xffc857, 0x3cb6f5, 0xf8bcf8, 0xa6e2fb, 0xffffff], Color.from_hex_rgb)
+	expect term_text == ink_muted and term_bold == ink and term_faint == ink_faint and term_ground == panel and term_cursor == ink
 
 	# every row's colour is its sport's, and the seven are distinct
 	expect List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Yoga"], sport_color) == sport_palette
