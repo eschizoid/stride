@@ -65,7 +65,7 @@ ThresholdTest :: [].{
 		Ok(n > 0)
 	}
 
-	Session : { id : I64, sport : Str, day : Str, dw : Bool, raw : Str }
+	Session : { id : I64, sport : Str, day : Str, dw : Bool, raw : Str, trn : I64 }
 
 	session! : Str, I64 => Try(Try(Session, [NotFound]), _)
 	session! = |path, activity_id| {
@@ -73,7 +73,8 @@ ThresholdTest :: [].{
 			path: Path.utf8(path),
 			query: \\SELECT a.id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 				\\       COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS day,
-				\\       COALESCE(a.device_watts, 1) AS dw, COALESCE(CAST(s.raw_json AS TEXT), '') AS raw
+				\\       COALESCE(a.device_watts, 1) AS dw, COALESCE(CAST(s.raw_json AS TEXT), '') AS raw,
+				\\       COALESCE(a.trainer, -1) AS trn
 				\\FROM activities a LEFT JOIN streams s ON s.activity_id = a.id
 				\\WHERE a.id = :id
 			,
@@ -84,7 +85,8 @@ ThresholdTest :: [].{
 				day = Sql.str("day")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
 				raw = Sql.str("raw")(cols)(stmt)?
-				Ok({ id, sport, day, dw: dw != 0, raw })
+				trn = Sql.i64("trn")(cols)(stmt)?
+				Ok({ id, sport, day, dw: dw != 0, raw, trn })
 			},
 		})?
 		Ok(List.first(rows).map_err(|_| NotFound))
@@ -94,8 +96,14 @@ ThresholdTest :: [].{
 	mark_session! = |path, s, kind, signal, apply_zones| {
 		family = Sports.canonical(s.sport)
 		wanted = Metrics.test_family(kind)
+		# where the session was recorded (Sports.setting): a pace test reads the
+		# session's speed, and a treadmill's belt or a boat on the water does not
+		# measure the speed its type's threshold is set from (Sports.speed_counts)
+		place = Sports.setting(s.sport, if (s.trn == 1) Ok(Bool.True) else if (s.trn == 0) Ok(Bool.False) else Err(Missing))
 		if wanted != "" and wanted != family {
 			Output.err_out!("test_wrong_sport", "a ${kind} test is a ${wanted} protocol; activity ${I64.to_str(s.id)} is ${s.sport}")
+		} else if signal == "pace" and !(Sports.speed_counts(s.sport, place)) {
+			Output.err_out!("test_speed_not_counted", "activity ${I64.to_str(s.id)} was ${if (Sports.on_water(s.sport, place)) "rowed on the water, where a boat's speed follows wind and stream" else "recorded on a training machine (Strava's indoor flag), whose belt does not measure the speed an outdoor session does"}, so its speed sets no threshold pace; mark a ${kind} test on a session recorded ${if (Sports.on_water(s.sport, place)) "on an erg" else "outdoors"}")
 		} else {
 			streams = if (s.raw == "") Streams.empty_streams else (Streams.decode_streams(NotNull(s.raw))).streams
 			# the filters analyze scores with: estimated watts are a model, not a

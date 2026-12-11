@@ -1727,6 +1727,22 @@ Metrics :: [].{
 	threshold_with_test : F64, F64 -> F64
 	threshold_with_test = |derived, test| if (test > derived) test else derived
 
+	# Whether a test in force sets the power threshold reported beside it rather
+	# than the derivation: the test is there (above 0) and, in the whole watts
+	# every surface shows, at least the derivation. The one rule `summary`,
+	# `power-curve`, `zones` and `doctor` read, so a tie names the test on
+	# every surface.
+	test_sets_threshold : F64, F64 -> Bool
+	test_sets_threshold = |test, derived| {
+		whole = |w| (w.round_to_i64_try().ok_or(0)).to_f64()
+		test > 0.0 and whole(test) >= whole(derived)
+	}
+
+	expect test_sets_threshold(200.4, 200.2) and test_sets_threshold(200.0, 199.6) and test_sets_threshold(230.0, 210.0)
+	# a tie in whole watts, and one only rounding makes, name the test
+	expect test_sets_threshold(209.0, 209.0) and test_sets_threshold(200.4, 200.45)
+	expect !(test_sets_threshold(0.0, 0.0)) and !(test_sets_threshold(199.0, 200.0)) and !(test_sets_threshold(200.2, 200.6))
+
 	# ramp test: 75% of the best one-minute power, the ratio ramp protocols publish
 	ramp_threshold : F64 -> F64
 	ramp_threshold = |best_1min| best_1min * 0.75

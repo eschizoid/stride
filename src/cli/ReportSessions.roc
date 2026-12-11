@@ -40,7 +40,7 @@ ReportSessions :: [].{
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       COALESCE(CAST(a.sport_family AS TEXT), CAST(a.sport_type AS TEXT), '') AS family, COALESCE(CAST(a.name AS TEXT), '') AS name,
+				\\       COALESCE(CAST(${Sports.power_population_sql("a")} AS TEXT), CAST(a.sport_type AS TEXT), '') AS family, COALESCE(CAST(a.name AS TEXT), '') AS name,
 				\\       a.moving_time AS moving_time, CAST(COALESCE(a.distance,0) AS REAL) AS distance_m,
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
 				\\       CAST(COALESCE(m.intensity_factor,0) AS REAL) AS intensity,

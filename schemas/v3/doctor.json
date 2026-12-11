@@ -14,6 +14,7 @@
     "config_error",
     "estimated_power_count_30d",
     "ftp_derived_sports",
+    "ftp_setting",
     "hr_missing_streak",
     "journal_mode",
     "junk_filtered_pct_30d",
@@ -90,7 +91,8 @@
       "type": "integer"
     },
     "ftp_derived_sports": {
-      "type": "number"
+      "type": "number",
+      "description": "How many power populations have a session scored against an FTP: each sport family, with the rows on the water counted apart from the rowing family's erg (`RowingOnWater`), the population `power-curve` reports their FTP under."
     },
     "hr_missing_streak": {
       "type": "number"
@@ -445,7 +447,7 @@
     },
     "strava_fields": {
       "type": "object",
-      "description": "How many activities carry each of these Strava fields: the list's indoor flag (trainer), power-meter flag (device_watts) and workout type, and the moving, grade and cadence streams. No metric reads trainer, workout_type or the three streams. trainer, device_watts and workout_type come from the activity list: a row listed before stride stored them, or one whose answer leaves the field unset (device_watts is sent only with watts), carries none, and `stride sync --all` re-lists every activity. moving, grade_smooth and cadence count stored streams holding that stream type: a stream fetched before stride asked for it holds none, and a stored stream is not fetched again.",
+      "description": "How many activities carry each of these Strava fields: the list's indoor flag (trainer), power-meter flag (device_watts) and workout type, and the moving, grade and cadence streams. Scoring reads trainer: an indoor session's speed stays out of its sport's speed bests and thresholds, and a row on the water is scored apart from the erg (ADR 0003); a session whose flag is unknown keeps its speed in those numbers, and a row with no flag is scored as an erg row. No metric reads workout_type or the three streams. trainer, device_watts and workout_type come from the activity list: a row listed before stride stored them, or one whose answer leaves the field unset (device_watts is sent only with watts), carries none, and `stride sync --all` re-lists every activity. moving, grade_smooth and cadence count stored streams holding that stream type: a stream fetched before stride asked for it holds none, and a stored stream is not fetched again.",
       "additionalKeys": false,
       "required": [
         "trainer",
@@ -537,6 +539,37 @@
               }
             }
           }
+        }
+      }
+    },
+    "ftp_setting": {
+      "type": "object",
+      "description": "Where the sessions behind the ride family's FTP today were recorded (the FTP `zones` and `power-curve` report), from Strava's trainer flag: `indoor` is on a training machine (the flag true, or a virtual ride), `outdoor` the flag false, `unknown` a ride listed without the flag. `set_by` is the setting of the session the FTP is read from: the marked test's session when a test in force is at least the derivation, else the ride holding the 60-day window's highest best 20-minute power, and `none` when there is no FTP. `indoor`, `outdoor` and `unknown` count the rides in those 60 days that carry a best 20-minute power, so an FTP set indoors beside outdoor rides with power reads as such.",
+      "required": [
+        "set_by",
+        "indoor",
+        "outdoor",
+        "unknown"
+      ],
+      "additionalKeys": false,
+      "properties": {
+        "set_by": {
+          "type": "string",
+          "enum": [
+            "indoor",
+            "outdoor",
+            "unknown",
+            "none"
+          ]
+        },
+        "indoor": {
+          "type": "integer"
+        },
+        "outdoor": {
+          "type": "integer"
+        },
+        "unknown": {
+          "type": "integer"
         }
       }
     }

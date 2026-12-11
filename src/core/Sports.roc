@@ -1,16 +1,17 @@
 # ── sport vocabulary (pure) ─────────────────────────────────────────
 #
-# One home for every "what kind of sport is this string" question. Five separate
+# One home for every "what kind of sport is this string" question. Six separate
 # policies (family filters, load-model class, pace routing for detection AND
-# decoupling, whether speed may score a session, the pace-TSS exponent) each answer
-# it their own way, so gathering them here does NOT make them uniform:
-# only `families` is a table of rows, so adding a family or a synonym is editing one
-# row. (Adding a `sports` spelling also needs a schema_version bump — see the note on
-# `families` below. A `words` synonym does not: nothing stored reads it.) `class`
-# reads a list literal, `speed_scored_types` the run, rowing and swim families' rows,
-# and `pace_routed` and `pace_tss_exponent` are name-substring predicates, so a
-# pace-routed sport whose name lacks "run" or "swim" means editing the predicate
-# rather than adding a row.
+# decoupling, whether speed may score a session, the pace-TSS exponent, and where a
+# session was recorded) each answer it their own way, so gathering them here does
+# NOT make them uniform: only `families` is a table of rows, so adding a family or a
+# synonym is editing one row. (Adding a `sports` spelling also needs a
+# schema_version bump — see the note on `families` below. A `words` synonym does
+# not: nothing stored reads it.) `class` reads a list literal, `speed_scored_types`
+# the run, rowing and swim families' rows, `setting` the virtual types and Strava's
+# trainer flag, and `pace_routed` and `pace_tss_exponent` are name-substring
+# predicates, so a pace-routed sport whose name lacks "run" or "swim" means editing
+# the predicate rather than adding a row.
 Sports :: [].{
 
 	# Human words and the Strava sport_type spellings they mean. The ride family
@@ -111,6 +112,119 @@ Sports :: [].{
 	# a sport type no table names takes the safe ladder
 	expect !(speed_scores("Hoverboarding")) and !(speed_scores("")) and !(speed_scores("run"))
 	expect speed_scores_sql("a.sport_type") == "a.sport_type IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim')"
+
+	# The sport types recorded on a machine by their name: Zwift's and the
+	# other virtual worlds' rides, runs and rows.
+	virtual_types : List(Str)
+	virtual_types = ["VirtualRide", "VirtualRun", "VirtualRow"]
+
+	# Where a session was recorded. Strava's activity list carries `trainer`,
+	# "whether this activity was recorded on a training machine": a treadmill,
+	# an erg, a trainer or an indoor bike. A virtual type is indoor by its
+	# name whatever the flag says; the flag decides every other type; a
+	# session listed without it is unknown, and each rule that reads the
+	# setting says what it does with an unknown one.
+	setting : Str, Try(Bool, [Missing]) -> [Indoor, Outdoor, Unknown]
+	setting = |sport, trainer|
+		if List.contains(virtual_types, sport) {
+			Indoor
+		} else {
+			match trainer {
+				Ok(True) => Indoor
+				Ok(False) => Outdoor
+				Err(_) => Unknown
+			}
+		}
+
+	# the SQL twin of `setting` over a table alias holding `sport_type` and
+	# `trainer`, as 'indoor', 'outdoor' or 'unknown'
+	setting_sql : Str -> Str
+	setting_sql = |a| "(CASE WHEN ${a}.sport_type IN (${Str.join_with(List.map(virtual_types, |s| "'${s}'"), ", ")}) OR ${a}.trainer IS 1 THEN 'indoor' WHEN ${a}.trainer IS 0 THEN 'outdoor' ELSE 'unknown' END)"
+
+	# Whether a session's speed counts toward its sport type's speed numbers:
+	# its speed bests, the threshold speed derived from them, the speed curve
+	# and the critical speed fitted to it. A treadmill's belt, a trainer's
+	# virtual road and a boat on wind and stream do not measure the speed the
+	# type's other sessions measure. A Rowing session counts unless it was on
+	# the water, since an erg's split is the machine's measure of stroke work.
+	# A VirtualRun or a VirtualRow counts: every session of the type is on a
+	# machine, so its population is machines alone. Every other type counts
+	# unless it was indoors, so no indoor ride's virtual speed and no
+	# treadmill run's belt speed reaches a speed number. A session whose flag
+	# is unknown counts: the rule acts only on a flag Strava sent.
+	speed_counts : Str, [Indoor, Outdoor, Unknown] -> Bool
+	speed_counts = |sport, place|
+		if (sport == "Rowing") place != Outdoor
+		else if (sport == "VirtualRun" or sport == "VirtualRow") Bool.True
+		else place != Indoor
+
+	# A row on the water: Strava's Rowing type with a flag saying it was not
+	# on a machine. Its speed follows wind, stream and boat as much as the
+	# rower, so it has no threshold speed and no pace rung, and water is
+	# flat, so its altitude is not graded. Its watts are read at the oarlock,
+	# on another scale than an erg's flywheel, so its power forms a
+	# population of its own. A Rowing session whose flag is unknown is
+	# scored as an erg row.
+	on_water : Str, [Indoor, Outdoor, Unknown] -> Bool
+	on_water = |sport, place| sport == "Rowing" and place == Outdoor
+
+	# the SQL twin of `on_water` over a table alias, 1 or 0, never NULL
+	on_water_sql : Str -> Str
+	on_water_sql = |a| "(${a}.sport_type = 'Rowing' AND ${a}.trainer IS 0)"
+
+	expect setting("VirtualRide", Ok(Bool.False)) == Indoor and setting("VirtualRun", Err(Missing)) == Indoor and setting("VirtualRow", Err(Missing)) == Indoor
+	expect setting("Run", Ok(Bool.True)) == Indoor and setting("Run", Ok(Bool.False)) == Outdoor and setting("Run", Err(Missing)) == Unknown
+	# a treadmill run, an indoor ride and a virtual ride keep their speed out;
+	# outdoor and unknown ones keep it in
+	expect !(speed_counts("Run", Indoor)) and !(speed_counts("TrailRun", Indoor)) and speed_counts("Run", Outdoor) and speed_counts("Run", Unknown)
+	expect !(speed_counts("Ride", Indoor)) and !(speed_counts("VirtualRide", setting("VirtualRide", Ok(Bool.False)))) and speed_counts("Ride", Outdoor) and speed_counts("Ride", Unknown)
+	# an erg row and a virtual run or row count; a row on the water does not
+	expect speed_counts("Rowing", Indoor) and speed_counts("Rowing", Unknown) and !(speed_counts("Rowing", Outdoor))
+	expect speed_counts("VirtualRun", Indoor) and speed_counts("VirtualRow", Indoor)
+	# only a Rowing session the flag puts outdoors is on the water
+	expect on_water("Rowing", Outdoor) and !(on_water("Rowing", Indoor)) and !(on_water("Rowing", Unknown)) and !(on_water("VirtualRow", setting("VirtualRow", Ok(Bool.False)))) and !(on_water("Run", Outdoor))
+	expect on_water_sql("a") == "(a.sport_type = 'Rowing' AND a.trainer IS 0)"
+	expect setting_sql("b") == "(CASE WHEN b.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR b.trainer IS 1 THEN 'indoor' WHEN b.trainer IS 0 THEN 'outdoor' ELSE 'unknown' END)"
+
+	# the SQL twin of `speed_counts` over a table alias, 1 or 0, never NULL
+	speed_counts_sql : Str -> Str
+	speed_counts_sql = |a| "(CASE WHEN ${a}.sport_type = 'Rowing' THEN ${a}.trainer IS NOT 0 WHEN ${a}.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE NOT (${a}.sport_type IN (${Str.join_with(List.map(virtual_types, |s| "'${s}'"), ", ")}) OR ${a}.trainer IS 1) END)"
+
+	# The power population of the rows on the water, named apart from the
+	# rowing family's erg population: a population key, not a Strava sport
+	# type, read aloud as "rowing on water".
+	on_water_population : Str
+	on_water_population = "RowingOnWater"
+
+	# the power population a session belongs to, over a table alias holding
+	# `sport_type`, `trainer` and `sport_family`: its family, or
+	# `on_water_population` for a row on the water
+	power_population_sql : Str -> Str
+	power_population_sql = |a| "(CASE WHEN ${on_water_sql(a)} THEN '${on_water_population}' ELSE ${a}.sport_family END)"
+
+	# The power population a word names: `on_water_population` in any case,
+	# else the family head the word names (`family_head`).
+	power_population : Str -> Str
+	power_population = |word|
+		if (Str.with_ascii_lowercased(word) == Str.with_ascii_lowercased(on_water_population)) on_water_population else family_head(word)
+
+	# the sport family a power population belongs to, the family it is drawn,
+	# coloured and worded as: rows on the water are rowing
+	population_family : Str -> Str
+	population_family = |population| if (population == on_water_population) "Rowing" else population
+
+	expect population_family("RowingOnWater") == "Rowing" and population_family("Ride") == "Ride"
+
+	# a power population as the stored columns that select it: the family
+	# column's value, and whether the rows are on the water (1) or not (0)
+	population_columns : Str -> { family : Str, water : I64 }
+	population_columns = |population|
+		if (population == on_water_population) ({ family: "Rowing", water: 1 }) else { family: population, water: 0 }
+
+	expect speed_counts_sql("a") == "(CASE WHEN a.sport_type = 'Rowing' THEN a.trainer IS NOT 0 WHEN a.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE NOT (a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1) END)"
+	expect power_population_sql("a") == "(CASE WHEN (a.sport_type = 'Rowing' AND a.trainer IS 0) THEN 'RowingOnWater' ELSE a.sport_family END)"
+	expect power_population("rowingonwater") == "RowingOnWater" and power_population("rowing") == "Rowing" and power_population("VirtualRow") == "Rowing" and power_population("bike") == "Ride"
+	expect population_columns("RowingOnWater") == { family: "Rowing", water: 1 } and population_columns("Rowing") == { family: "Rowing", water: 0 }
 
 	# The family head a sport scores against: FTP derivation treats a family as
 	# ONE fitness pool: a gravel 20-min effort IS bike fitness, and a GravelRide

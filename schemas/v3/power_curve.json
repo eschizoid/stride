@@ -16,6 +16,7 @@
     "test_date",
     "ftp_w",
     "ftp_source",
+    "ftp_setting",
     "durability",
     "estimated_sessions"
   ],
@@ -125,6 +126,37 @@
           "sessions": {
             "type": "integer"
           }
+        }
+      }
+    },
+    "ftp_setting": {
+      "type": "object",
+      "description": "Where the sessions behind the FTP were recorded, from Strava's trainer flag: `indoor` is on a training machine (the flag true, or a virtual sport type), `outdoor` the flag false, `unknown` a session listed without the flag. `set_by` is the setting of the session the FTP is read from: the marked test's session when a test sets it, else the session holding the window's highest best 20-minute power, and `none` when there is no FTP. `indoor`, `outdoor` and `unknown` count the family's sessions in the derivation's 60 days that carry a best 20-minute power, so an FTP set indoors beside outdoor sessions with power reads as such. Rows on the water form their own population and are not counted.",
+      "required": [
+        "set_by",
+        "indoor",
+        "outdoor",
+        "unknown"
+      ],
+      "additionalKeys": false,
+      "properties": {
+        "set_by": {
+          "type": "string",
+          "enum": [
+            "indoor",
+            "outdoor",
+            "unknown",
+            "none"
+          ]
+        },
+        "indoor": {
+          "type": "integer"
+        },
+        "outdoor": {
+          "type": "integer"
+        },
+        "unknown": {
+          "type": "integer"
         }
       }
     }
