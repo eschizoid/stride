@@ -57,23 +57,40 @@ keep: the agents' own prompts, slash commands, sessions, permission prompts and 
    with the same sentence. A window from one release therefore never drives a helper from
    another, which is the case when an update installs a new release while a helper from the
    last one still runs.
-4. **Only the window's process can drive the helper, and the window can tell the helper
+4. **The token keeps out other users and web pages, and the window can tell the helper
    from an impostor.** The window creates a 128-bit token and passes it in the helper's
-   environment, where `ps` does not show it to other users as it would an argument; the
-   helper removes it before starting the program. Every route but the challenge requires it
-   as a bearer token, so another user's process, or a web page that makes a browser send a
-   request to 127.0.0.1, gets 401. The challenge closes the other direction: if the helper
-   died and another process took the port, a window reusing the session file would type, and
-   perhaps type a password, into that process. Before sending the token or a keystroke the
-   window sends a fresh nonce, and only a holder of the token can answer with HMAC-SHA256 of
-   the nonce keyed by the token; the answer reveals nothing about the token, and asking needs
-   none. A launch that finds the port held by another program says so in words and exits
-   with its own code, before any program starts.
-5. **Nothing outlives the window.** The helper exits when no authenticated request has
-   arrived for its idle time, removing its session file and hanging up its program; a
-   challenge needs no token, so it keeps nobody alive. A second window reuses a running
-   helper through the session file, which the helper writes under the session directory the
-   window passes (the window's granted `~/.stride`), mode 0600, and removes when it exits.
+   environment, where `ps` does not show it to other users as it would an argument. The
+   helper overwrites the value in its own environment, which `ps eww` would otherwise still
+   show, and removes it before starting the program. Every route but the challenge requires
+   the token as a bearer token, so another user's process, or a web page that makes a browser
+   send a request to 127.0.0.1, gets 401. The challenge closes the other direction: if the
+   helper died and another process took the port, a window reusing the session file would
+   type, and perhaps type a password, into that process. Before sending the token or a
+   keystroke the window sends a fresh nonce, and only a holder of the token can answer with
+   HMAC-SHA256 of the nonce keyed by the token; the answer reveals nothing about the token,
+   and asking needs none. A launch that finds the port held by another program, on
+   127.0.0.1 or on 0.0.0.0, says so in words and exits with its own code, before any
+   program starts.
+
+   **The boundary is the user, not the window.** The session file is mode 0600, so any
+   process of the same user can read the token, the program on the terminal included, and
+   can then drive the helper. That is accepted because such a process already holds what
+   the token guards: it runs as the athlete, can start the same coach program itself, and
+   reads and writes `~/.stride` directly. Narrowing the boundary to the window alone would
+   need a secret that never reaches the disk, which gives up reuse by a second window, and
+   an operating system that keeps one user's processes from reading that user's files,
+   which macOS and Linux do not by default.
+5. **Nothing outlives the window, and no connection holds up another.** The helper exits
+   when no authenticated request has arrived for its idle time, removing its session file
+   if the file still names it and hanging up its program unless the program has already
+   been reaped, since a reaped process's pid may belong to another process. A challenge
+   needs no token, so it keeps nobody alive. Each connection is served on its own thread,
+   with one deadline for its whole request, and the connections that have not yet shown
+   the token are capped, the oldest dropped to admit a new one, so connections that send
+   nothing, or trickle bytes, delay neither the window's requests nor the heartbeat. A
+   second window reuses a running helper through the session file, which the helper writes
+   under the session directory the window passes (the window's granted `~/.stride`) and
+   removes when it exits.
 6. **The build is pinned in one place.** The Zig release and the ghostty commit
    libghostty-vt comes from are both in `term/build.zig.zon`; `term/build.zig` refuses any
    other Zig, because ghostty's Zig API follows the compiler release it is written for and

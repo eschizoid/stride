@@ -605,3 +605,110 @@ test "the program on the terminal sees a terminal's environment and never the to
     const g = try h.waitForText("env:[xterm-256color][truecolor][][]");
     g.deinit();
 }
+
+fn connectIdle(port: u16) !sys.fd_t {
+    const fd = sys.socket(sys.AF_INET, sys.SOCK_STREAM, 0);
+    if (fd < 0) return error.Socket;
+    const addr = sys.loopbackAddr(port);
+    if (sys.connect(fd, &addr, @sizeOf(sys.SockAddrIn)) != 0) return error.ConnectionRefused;
+    return fd;
+}
+
+/// Whether the helper has closed its end: readable, with nothing to read.
+fn closedByPeer(fd: sys.fd_t) bool {
+    var fds = [_]sys.PollFd{.{ .fd = fd, .events = sys.POLLIN }};
+    if (sys.poll(&fds, 1, 0) <= 0) return false;
+    var buf: [256]u8 = undefined;
+    return sys.read(fd, &buf, buf.len) <= 0;
+}
+
+test "connections that send nothing or trickle bytes without the token hold up neither the window nor the heartbeat" {
+    // A write to a connection the helper closed must fail, not end the test.
+    _ = sys.signal(sys.SIGPIPE, sys.SIG_IGN);
+    const h = try Helper.start(.{ .idle_ms = "800" }, &sleeper);
+    defer h.stop();
+
+    var idle: [40]sys.fd_t = undefined;
+    for (&idle) |*fd| fd.* = try connectIdle(h.port);
+    defer for (idle) |fd| {
+        _ = sys.close(fd);
+    };
+    // Past the cap on connections without the token, the oldest are dropped
+    // to admit new ones; the cap is 32, so the first 8 of these 40 go.
+    sys.sleepMs(200);
+    for (idle[0..8]) |fd| try std.testing.expect(closedByPeer(fd));
+    for (idle[8..]) |fd| try std.testing.expect(!closedByPeer(fd));
+    var trickle: [4]sys.fd_t = undefined;
+    for (&trickle) |*fd| fd.* = try connectIdle(h.port);
+    defer for (trickle) |fd| {
+        _ = sys.close(fd);
+    };
+
+    // Polled through three idle times while the others hold their
+    // connections open and the tricklers send a byte every round.
+    const start = sys.monotonicNs();
+    while (sys.monotonicNs() - start < 3 * std.time.ns_per_s) {
+        for (trickle) |fd| _ = sys.write(fd, "G", 1);
+        const before = sys.monotonicNs();
+        try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
+        try std.testing.expect(sys.monotonicNs() - before < 500 * std.time.ns_per_ms);
+        sys.sleepMs(150);
+    }
+    try std.testing.expect(h.alive());
+    // One deadline covers a whole request, so a trickle does not extend it.
+    for (trickle) |fd| try std.testing.expect(closedByPeer(fd));
+}
+
+test "the token does not stay in the helper's environment where ps reads it" {
+    const h = try Helper.start(.{}, &sleeper);
+    defer h.stop();
+    var pid_text: [16]u8 = undefined;
+    const argv = [_]?[*:0]const u8{ "/bin/ps", "eww", "-p", (try std.fmt.bufPrintSentinel(&pid_text, "{d}", .{h.pid}, 0)).ptr, null };
+    const envp = [_]?[*:0]const u8{null};
+    const l = try run(&argv, &envp);
+    defer l.deinit();
+    try std.testing.expectEqual(@as(u8, 0), l.status);
+    try std.testing.expect(std.mem.indexOf(u8, l.out, pid_text[0..std.mem.indexOfScalar(u8, &pid_text, 0).?]) != null);
+    try std.testing.expect(std.mem.indexOf(u8, l.out, token) == null);
+}
+
+test "a helper leaves the session file of another helper in the same directory" {
+    const a = try Helper.start(.{ .idle_ms = "800" }, &sleeper);
+    defer a.stop();
+    const port_b = try freePort();
+    const lb = try launch(.{ .token = other_token }, port_b, a.dir.path, &sleeper);
+    defer lb.deinit();
+    try std.testing.expectEqual(@as(u8, 0), lb.status);
+    var it = std.mem.tokenizeAny(u8, lb.out, " \n");
+    for (0..3) |_| _ = it.next();
+    const pid_b = try std.fmt.parseInt(sys.pid_t, it.next() orelse "", 10);
+    defer _ = sys.kill(pid_b, sys.SIGTERM);
+
+    // B is kept alive while A goes idle and exits.
+    const start = sys.monotonicNs();
+    while (a.alive() and sys.monotonicNs() - start < 3 * std.time.ns_per_s) {
+        try std.testing.expectEqual(@as(u16, 200), try sendStatus(port_b, .{ .target = "/grid", .token = other_token }));
+        sys.sleepMs(100);
+    }
+    try std.testing.expect(!a.alive());
+    const text = try a.dir.read(protocol.session_file);
+    defer alloc.free(text);
+    const s = protocol.parseSession(text) orelse return error.Unparsed;
+    try std.testing.expectEqual(pid_b, s.pid);
+}
+
+test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
+    const dir = try Dir.make();
+    defer dir.remove();
+    const port = try freePort();
+    const squatter = sys.socket(sys.AF_INET, sys.SOCK_STREAM, 0);
+    defer _ = sys.close(squatter);
+    const addr = sys.anyAddr(port);
+    try std.testing.expectEqual(@as(c_int, 0), sys.bind(squatter, &addr, @sizeOf(sys.SockAddrIn)));
+    try std.testing.expectEqual(@as(c_int, 0), sys.listen(squatter, 1));
+
+    const l = try launch(.{}, port, dir.path, &sleeper);
+    defer l.deinit();
+    try std.testing.expectEqual(@backingInt(protocol.Exit.port_taken), l.status);
+    try std.testing.expect(!dir.exists(protocol.session_file));
+}

@@ -34,6 +34,8 @@ pub const SOCK_STREAM = 1;
 pub const SOL_SOCKET: c_int = if (os == .macos) 0xffff else 1;
 pub const SO_REUSEADDR: c_int = if (os == .macos) 0x4 else 2;
 pub const loopback: u32 = 0x7f000001;
+pub const any_address: u32 = 0;
+pub const SHUT_RDWR = 2;
 
 pub const O_RDONLY = 0;
 pub const O_WRONLY = 1;
@@ -102,6 +104,7 @@ pub extern "c" fn getsockname(fd: fd_t, addr: *SockAddrIn, len: *u32) c_int;
 pub extern "c" fn mkdtemp(template: [*:0]u8) ?[*:0]u8;
 pub extern "c" fn rmdir(path: [*:0]const u8) c_int;
 pub extern "c" fn access(path: [*:0]const u8, mode: c_int) c_int;
+pub extern "c" fn shutdown(fd: fd_t, how: c_int) c_int;
 
 pub fn errno() c_int {
     return std.c._errno().*;
@@ -124,6 +127,10 @@ pub fn setCloexec(fd: fd_t) void {
 
 pub fn loopbackAddr(port: u16) SockAddrIn {
     return .{ .port = std.mem.nativeToBig(u16, port), .addr = std.mem.nativeToBig(u32, loopback) };
+}
+
+pub fn anyAddr(port: u16) SockAddrIn {
+    return .{ .port = std.mem.nativeToBig(u16, port), .addr = any_address };
 }
 
 /// Writes every byte unless the descriptor fails; a reader that went away

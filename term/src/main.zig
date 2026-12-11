@@ -24,8 +24,14 @@ const gpa = std.heap.c_allocator;
 const max_cells_side = 1000;
 /// The largest request, head and body together.
 const max_request = 64 * 1024;
-/// How long a connection may sit between two reads before it is dropped.
-const read_timeout_ms = 2000;
+/// How long a connection has, from its accept to its last byte, to send its
+/// whole request; one deadline, so a sender that trickles bytes gains nothing.
+const request_deadline_ms = 2000;
+/// Connections still sending a request that has not shown the token. Each
+/// is served on its own thread; past this many, the oldest is dropped.
+const max_unauthenticated = 32;
+/// Each connection's thread holds one request buffer on its stack.
+const connection_stack = 512 * 1024;
 
 var mutex: std.c.pthread_mutex_t = .{};
 var terminal: vt.Terminal = undefined;
@@ -35,7 +41,7 @@ var generation: u32 = 1;
 var child_state: grid.ChildState = .{};
 
 var master: sys.fd_t = -1;
-var child: sys.pid_t = -1;
+var child: Child = .{};
 var token: [protocol.token_len]u8 = undefined;
 var idle_ns: u64 = protocol.idle_ms_default * std.time.ns_per_ms;
 var last_seen: std.atomic.Value(u64) = .init(0);
@@ -95,8 +101,12 @@ fn readEnvironment() void {
     const given = std.mem.span(raw);
     if (!protocol.isLowerHex(given, protocol.token_len)) quit(.bad_token, "stride-term: {s} must be the window's 128-bit token as {d} lowercase hexadecimal characters\n", .{ protocol.token_env, protocol.token_len });
     @memcpy(&token, given);
-    // The program on the terminal inherits this environment; it gets
-    // neither the token nor the test seam.
+    // `ps eww` reads a process's environment from the memory it started
+    // with, which unsetenv only unlinks, so the value is overwritten in
+    // place first. The program on the terminal inherits neither the token
+    // nor the test seam. It can still read the session file, as can any
+    // process of this user: ADR 0027 states that boundary.
+    @memset(@constCast(raw)[0..given.len], 'x');
     _ = sys.unsetenv(protocol.token_env);
 
     if (sys.getenv(protocol.idle_env)) |idle_raw| {
@@ -122,15 +132,31 @@ fn listenLoopback(port: u16) sys.fd_t {
     // TIME_WAIT; it does not let two listeners share the port.
     const one: c_int = 1;
     _ = sys.setsockopt(fd, sys.SOL_SOCKET, sys.SO_REUSEADDR, &one, @sizeOf(c_int));
+    var buf: [512]u8 = undefined;
+    if (wildcardHeld(port)) quit(.port_taken, "{s}", .{protocol.portTakenMessage(&buf, port)});
     const addr = sys.loopbackAddr(port);
     if (sys.bind(fd, &addr, @sizeOf(sys.SockAddrIn)) != 0) {
         const e = sys.errno();
-        var buf: [512]u8 = undefined;
         if (e == sys.EADDRINUSE) quit(.port_taken, "{s}", .{protocol.portTakenMessage(&buf, port)});
         quit(.failed, "stride-term: cannot bind 127.0.0.1:{d} (errno {d})\n", .{ port, e });
     }
     if (sys.listen(fd, 16) != 0) quit(.failed, "stride-term: cannot listen on 127.0.0.1:{d} (errno {d})\n", .{ port, sys.errno() });
     return fd;
+}
+
+/// Whether another socket holds the port on 0.0.0.0. macOS lets a socket
+/// bind 127.0.0.1 beside such a listener, so the loopback bind alone does
+/// not show it; Linux refuses that bind as well. The probe binds the
+/// wildcard with SO_REUSEADDR, which a connection of an earlier helper
+/// lingering in TIME_WAIT does not refuse and a wildcard listener does.
+fn wildcardHeld(port: u16) bool {
+    const fd = sys.socket(sys.AF_INET, sys.SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    defer _ = sys.close(fd);
+    const one: c_int = 1;
+    _ = sys.setsockopt(fd, sys.SOL_SOCKET, sys.SO_REUSEADDR, &one, @sizeOf(c_int));
+    const addr = sys.anyAddr(port);
+    return sys.bind(fd, &addr, @sizeOf(sys.SockAddrIn)) != 0 and sys.errno() == sys.EADDRINUSE;
 }
 
 /// The launching process: relays the helper's verdict and exits. The
@@ -195,12 +221,65 @@ fn daemon(ready: sys.fd_t, listener: sys.fd_t, port: u16, cols: u16, rows: u16, 
 
     while (true) {
         const conn = sys.accept(listener, null, null);
-        if (conn < 0) continue;
+        if (conn < 0) {
+            // Out of descriptors or interrupted: wait rather than spin.
+            if (sys.errno() != sys.EINTR) sys.sleepMs(10);
+            continue;
+        }
         sys.setCloexec(conn);
-        serve(conn);
-        _ = sys.close(conn);
+        const slot = unauthenticated.admit(conn);
+        const thread = std.Thread.spawn(.{ .stack_size = connection_stack }, connection, .{ conn, slot }) catch {
+            unauthenticated.release(slot, conn);
+            _ = sys.close(conn);
+            continue;
+        };
+        thread.detach();
     }
 }
+
+/// One accepted connection, on its own thread, so a connection that sends
+/// slowly or not at all never holds up another.
+fn connection(conn: sys.fd_t, slot: usize) void {
+    serve(conn, slot, sys.monotonicNs() + request_deadline_ms * std.time.ns_per_ms);
+    unauthenticated.release(slot, conn);
+    _ = sys.close(conn);
+}
+
+/// The connections that have not yet shown the token. Admitting one past
+/// the cap shuts the oldest down, which wakes its thread to finish; a slot
+/// is released before its descriptor is closed, so the descriptor shut
+/// down is always the one admitted.
+const Unauthenticated = struct {
+    mutex: std.c.pthread_mutex_t = .{},
+    fds: [max_unauthenticated]sys.fd_t = @splat(-1),
+    since: [max_unauthenticated]u64 = @splat(0),
+
+    fn admit(self: *Unauthenticated, fd: sys.fd_t) usize {
+        _ = std.c.pthread_mutex_lock(&self.mutex);
+        defer _ = std.c.pthread_mutex_unlock(&self.mutex);
+        var pick: usize = 0;
+        for (self.fds, 0..) |held, i| {
+            if (held < 0) {
+                pick = i;
+                break;
+            }
+            if (self.since[i] < self.since[pick]) pick = i;
+        } else {
+            _ = sys.shutdown(self.fds[pick], sys.SHUT_RDWR);
+        }
+        self.fds[pick] = fd;
+        self.since[pick] = sys.monotonicNs();
+        return pick;
+    }
+
+    fn release(self: *Unauthenticated, slot: usize, fd: sys.fd_t) void {
+        _ = std.c.pthread_mutex_lock(&self.mutex);
+        defer _ = std.c.pthread_mutex_unlock(&self.mutex);
+        if (self.fds[slot] == fd) self.fds[slot] = -1;
+    }
+};
+
+var unauthenticated: Unauthenticated = .{};
 
 /// Written to a temporary name and renamed, so a reader sees the whole
 /// line or none; created 0600, so only the user can read the token.
@@ -238,8 +317,40 @@ fn spawn(ready: sys.fd_t, cols: u16, rows: u16, program: []const [:0]const u8) v
         sys._exit(127);
     }
     sys.setCloexec(master);
-    child = pid;
+    child.pid = pid;
 }
+
+/// The program on the terminal. Reaping it and signalling it take one
+/// lock, and a reaped pid is never signalled: the system may already have
+/// given that number to another process.
+const Child = struct {
+    mutex: std.c.pthread_mutex_t = .{},
+    pid: sys.pid_t = -1,
+    reaped: bool = false,
+
+    /// The child's wait status once it has ended, reaping it; null while
+    /// it runs.
+    fn tryReap(self: *Child) ?c_int {
+        _ = std.c.pthread_mutex_lock(&self.mutex);
+        defer _ = std.c.pthread_mutex_unlock(&self.mutex);
+        if (self.reaped or self.pid <= 0) return null;
+        var status: c_int = 0;
+        const r = sys.waitpid(self.pid, &status, sys.WNOHANG);
+        if (r == 0 or (r < 0 and sys.errno() == sys.EINTR)) return null;
+        self.reaped = true;
+        // A failed wait leaves no status to report; -1 reads as no exit code.
+        return if (r == self.pid) status else -1;
+    }
+
+    /// Sends SIGHUP unless the child has been reaped; true when sent.
+    fn hangUp(self: *Child) bool {
+        _ = std.c.pthread_mutex_lock(&self.mutex);
+        defer _ = std.c.pthread_mutex_unlock(&self.mutex);
+        if (self.reaped or self.pid <= 0) return false;
+        _ = sys.kill(self.pid, sys.SIGHUP);
+        return true;
+    }
+};
 
 fn writePty(_: *vt.TerminalStream.Handler, data: []const u8) void {
     sys.writeAll(master, data);
@@ -260,10 +371,15 @@ fn readLoop() void {
         generation +%= 1;
         unlock();
     }
-    var status: c_int = 0;
-    while (sys.waitpid(child, &status, 0) < 0 and sys.errno() == sys.EINTR) {}
+    // The terminal can close a moment before the child ends.
+    const status = while (true) {
+        if (child.tryReap()) |s| break s;
+        sys.sleepMs(20);
+    };
     lock();
-    child_state = if (status & 0x7f == 0)
+    child_state = if (status == -1)
+        .{ .state = .exited, .code = -1 }
+    else if (status & 0x7f == 0)
         .{ .state = .exited, .code = (status >> 8) & 0xff }
     else
         .{ .state = .signaled, .code = status & 0x7f };
@@ -278,11 +394,26 @@ fn watchdog() void {
     while (true) {
         sys.sleepMs(100);
         if (sys.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
-            _ = sys.unlink(session_path);
-            if (child > 0) _ = sys.kill(child, sys.SIGHUP);
+            removeOwnSession();
+            _ = child.hangUp();
             sys._exit(0);
         }
     }
+}
+
+/// Removes the session file only while it names this helper: another
+/// helper given the same directory replaces the file with its own, and
+/// that one stays.
+fn removeOwnSession() void {
+    const fd = sys.open(session_path, sys.O_RDONLY | sys.O_CLOEXEC);
+    if (fd < 0) return;
+    var buf: [128]u8 = undefined;
+    const n = sys.read(fd, &buf, buf.len);
+    _ = sys.close(fd);
+    if (n <= 0) return;
+    const s = protocol.parseSession(buf[0..@intCast(n)]) orelse return;
+    if (s.pid != sys.getpid() or !std.mem.eql(u8, &s.token, &token)) return;
+    _ = sys.unlink(session_path);
 }
 
 fn reply(conn: sys.fd_t, status: []const u8, content_type: []const u8, body: []const u8) void {
@@ -295,24 +426,27 @@ fn say(conn: sys.fd_t, status: []const u8, text: []const u8) void {
     reply(conn, status, "text/plain; charset=utf-8", text);
 }
 
-/// Reads into `buf` from `start` until `done` holds, the peer closes, or a
-/// read waits longer than the timeout.
-fn readMore(conn: sys.fd_t, buf: []u8, start: usize) usize {
+/// Reads what has arrived into `buf` from `start`; returns `start` when the
+/// peer has closed or the request's deadline has passed.
+fn readMore(conn: sys.fd_t, buf: []u8, start: usize, deadline: u64) usize {
+    const now = sys.monotonicNs();
+    if (now >= deadline) return start;
+    const wait_ms: c_int = @intCast((deadline - now + std.time.ns_per_ms - 1) / std.time.ns_per_ms);
     var fds = [_]sys.PollFd{.{ .fd = conn, .events = sys.POLLIN }};
-    const ready = sys.poll(&fds, 1, read_timeout_ms);
+    const ready = sys.poll(&fds, 1, wait_ms);
     if (ready <= 0) return start;
     const n = sys.read(conn, buf[start..].ptr, buf.len - start);
     if (n <= 0) return start;
     return start + @as(usize, @intCast(n));
 }
 
-fn serve(conn: sys.fd_t) void {
+fn serve(conn: sys.fd_t, slot: usize, deadline: u64) void {
     var buf: [max_request]u8 = undefined;
     var len: usize = 0;
     const head_end = while (true) {
         if (http.headEnd(buf[0..len])) |end| break end;
         if (len == buf.len) return say(conn, "431 Request Header Fields Too Large", "");
-        const more = readMore(conn, &buf, len);
+        const more = readMore(conn, &buf, len, deadline);
         if (more == len) return;
         len = more;
     };
@@ -337,6 +471,7 @@ fn serve(conn: sys.fd_t) void {
 
     const given = http.bearer(head) orelse "";
     if (!protocol.tokenMatches(&token, given)) return say(conn, "401 Unauthorized", "stride-term: this request does not carry the window's token\n");
+    unauthenticated.release(slot, conn);
     last_seen.store(sys.monotonicNs(), .release);
 
     if (std.mem.eql(u8, req.method, "GET") and std.mem.eql(u8, req.path, "/grid")) {
@@ -358,7 +493,7 @@ fn serve(conn: sys.fd_t) void {
         const want = http.contentLength(head) orelse return say(conn, "400 Bad Request", "stride-term: unreadable Content-Length\n");
         if (want > buf.len - head_end) return say(conn, "413 Content Too Large", std.fmt.bufPrint(&text, "stride-term: input arrives in pieces of at most {d} bytes\n", .{buf.len - head_end}) catch "");
         while (len < head_end + want) {
-            const more = readMore(conn, &buf, len);
+            const more = readMore(conn, &buf, len, deadline);
             if (more == len) return;
             len = more;
         }
@@ -384,4 +519,40 @@ test {
     _ = protocol;
     _ = http;
     _ = grid;
+}
+
+fn forkSleeper() !sys.pid_t {
+    const pid = sys.fork();
+    if (pid < 0) return error.Fork;
+    if (pid == 0) {
+        sys.sleepMs(5000);
+        sys._exit(0);
+    }
+    return pid;
+}
+
+fn reaped(c: *Child) c_int {
+    while (true) {
+        if (c.tryReap()) |s| return s;
+        sys.sleepMs(5);
+    }
+}
+
+test "a running child is hung up and its status read once it ends" {
+    var c: Child = .{ .pid = try forkSleeper() };
+    try std.testing.expect(c.tryReap() == null);
+    try std.testing.expect(c.hangUp());
+    const status = reaped(&c);
+    try std.testing.expectEqual(@as(c_int, sys.SIGHUP), status & 0x7f);
+}
+
+test "a reaped child is never signalled, since its pid may belong to another process now" {
+    const pid = sys.fork();
+    if (pid < 0) return error.Fork;
+    if (pid == 0) sys._exit(3);
+    var c: Child = .{ .pid = pid };
+    const status = reaped(&c);
+    try std.testing.expectEqual(@as(c_int, 3), (status >> 8) & 0xff);
+    try std.testing.expect(!c.hangUp());
+    try std.testing.expect(c.tryReap() == null);
 }
