@@ -200,7 +200,7 @@ ReportHealth :: [].{
 		conf = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- confidence tiers derived from load_model at read time (not stored): high =
-				\\-- measured power or distance-measured pace (rtss), medium = HR/RPE, low =
+				\\-- measured power or distance-measured pace (rtss, erg_pace), medium = HR/RPE, low =
 				\\-- relative_effort, imputed or calibrated_hr, none = unscored. The e2e cross-checks the high count against
 				\\-- this rung list with one fixture row per rung that survives to b_doctor!, so a
 				\\-- new rung here needs its own surviving fixture row or the guard stops covering it.

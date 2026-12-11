@@ -471,9 +471,11 @@ Analyze :: [].{
 	# `a`. The trailing arm reads the 60 days up to `a`; the cold-start arm, the
 	# population's first 60 days, and only for an `a` inside them. Each is NULL
 	# with fewer than two bests, 0 when it holds two and no threshold evidence,
-	# else 0.95 x the highest best. The derivations read them through COALESCE
-	# and NULLIF, and threshold_refused_sql reads the same text, so a session
-	# doctor counts as refused is one the derivation refused.
+	# else the highest best times its factor: 0.95 for power, and for speed
+	# Metrics.threshold_speed_factor_sql, 0.95 or for an erg the cube root of
+	# 0.95. The derivations read them through COALESCE and NULLIF, and
+	# threshold_refused_sql reads the same text, so a session doctor counts as
+	# refused is one the derivation refused.
 	trailing_ftp_sql : Str
 	trailing_ftp_sql =
 		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
@@ -494,7 +496,7 @@ Analyze :: [].{
 
 	trailing_threshold_sql : Str
 	trailing_threshold_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * ${Metrics.threshold_speed_factor_sql("a.sport_type")} ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
 		\\            AND b2.start_local <= a.start_local
@@ -502,7 +504,7 @@ Analyze :: [].{
 
 	cold_threshold_sql : Str
 	cold_threshold_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * ${Metrics.threshold_speed_factor_sql("a.sport_type")} ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
@@ -523,7 +525,8 @@ Analyze :: [].{
 		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
 
 	# The pace twin of derived_ftp_sql (ADR 0005, as amended): the sport's best 20-minute
-	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95, with a
+	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95 (× the
+	# cube root of 0.95 for an erg, Metrics.threshold_speed_factor), with a
 	# cold-start forward-fill gated to the sport's first 60 days, as power's is.
 	# ONE global number anchored to today would score a 2021 run against 2026 fitness
 	# and — because the window moves whenever a recent metrics row is deleted —
@@ -943,6 +946,17 @@ Analyze :: [].{
 			}
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
 		ngp_speed = Metrics.normalized_power(gas_speeds)
+		# an erg's speed series read as the Concept2 watts it restates, normalized
+		# as power is: what the pace rung scores an erg row by (Sports.erg_paced)
+		erg_np =
+			if Sports.erg_paced(row.sport) {
+				match Metrics.normalized_power(List.map(gas_speeds, Metrics.concept2_watts)) {
+					Ok(w) => Ok(w)
+					Err(_) => Err(Missing)
+				}
+			} else {
+				Err(Missing)
+			}
 		brk = if (by_laps) Laps.rest_break_s else Metrics.pace_break_s(row.sport)
 		best20_speed_win = Metrics.best_window_moving_within(gas_1s_pairs, 1200, brk)
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
@@ -983,7 +997,8 @@ Analyze :: [].{
 		# carry the split (no zones set, no HR stream, or one covering under half the
 		# session), so such a session still counts toward the weekly polarization and
 		# the "hard" column. Power sports use FTP; pace sports (no power, but a
-		# threshold speed) use the pace split on the same 1 Hz graded-speed stream.
+		# threshold speed) use the pace split on the same 1 Hz graded-speed stream,
+		# an erg's on the Concept2 watts of each speed (Metrics.time_in_speed_intensity).
 		# The FROZEN per-sport FTP/threshold keep it order-independent.
 		# ADR 0005: the FTP in force when this activity happened, carried on the row by the
 		# SELECT, not looked up from a single current-FTP map.
@@ -1003,7 +1018,7 @@ Analyze :: [].{
 			else if (by_laps)
 				Metrics.lap_pace_intensity(laps, threshold_speed)
 			else
-				Metrics.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
+				Metrics.time_in_speed_intensity(row.sport, if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
 
 		# the fallback chain lives in Metrics.tss_ladder (pure, expect-tested)
 		nn = |x|
@@ -1028,6 +1043,7 @@ Analyze :: [].{
 			# ladder falls through to HR — same shape as a no-power sport on the power rung.
 			ngp: ngp_for_ladder,
 			threshold_speed,
+			erg_np,
 			device_watts: row.dw,
 			dur_s: (row.mt).to_f64(),
 			moving_time: row.mt,
@@ -1631,5 +1647,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 51
+	metrics_rev = 52
 }

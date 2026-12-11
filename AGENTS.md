@@ -519,7 +519,8 @@ These are measured toolchain behaviors, not style opinions.
   session-RPE. Don't relabel the blended total "TSS"; each metrics row carries
   `load_model` (provenance). Confidence is DERIVED from it at read time, not stored —
   the `load_confidence` column existed until v8 and was dropped for being derivable —
-  and the mapping is high = measured power OR distance-measured pace (`rtss`), medium =
+  and the mapping is high = measured power OR distance-measured pace (`rtss`, or
+  `erg_pace`, an erg's pace scored as the Concept2 watts it restates, ADR 0003), medium =
   HR/RPE, low = relative-effort OR `imputed` (a session with no signal, filled from the
   athlete's own median for its sport, ADR 0003) OR `calibrated_hr` (an unrated
   strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003),

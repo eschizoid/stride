@@ -127,7 +127,7 @@ Thresholds such as FTP and threshold pace are worked out from your own 20-minute
 | Sport | Load scored by |
 | --- | --- |
 | Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else pace, else heart rate |
-| Rowing | power against its own rowing FTP, else pace per 500 m, else heart rate |
+| Rowing | power against its own rowing FTP, else the pace per 500 m read as the watts it stands for (Concept2's formula), else heart rate |
 | Run, TrailRun, VirtualRun, Walk, Hike | grade adjusted pace against the sport's threshold pace, else heart rate |
 | Swim, OpenWaterSwim | pace against the swim threshold, else heart rate |
 | WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate |

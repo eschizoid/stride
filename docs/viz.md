@@ -1671,8 +1671,10 @@ what to do about it, amber with an amber stripe when a test is due and muted
 otherwise. The threshold is the engine's own, the number it scores with and
 `stride zones` reports for rides: `stride power-curve` names it as `ftp_w`
 (`stride pace-curve` as `threshold_speed`), the 60-day derivation (the best
-20 minutes of the last 60 days times 0.95, once two sessions carry one)
-raised to a marked test in force, with `ftp_source` (`threshold_source`)
+20 minutes of the last 60 days times 0.95, or for a rowing pace the cube
+root of 0.95, the pace whose Concept2 watts are 0.95 of the best's, once
+two sessions carry one) raised to a marked test in force, with
+`ftp_source` (`threshold_source`)
 saying which of the two set it. A test is due by the rule the tab has always
 used: the window's critical power fit (critical speed on a pace curve, from
 the same command) is not usable and no marked test is in force. A usable fit

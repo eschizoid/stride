@@ -37,10 +37,12 @@
 #                 half, with rated classes from a strength app whose
 #                 pasted sets include per-side reps, sets past 12 reps
 #                 and holds
-#   rower         rows on an erg with power, two years; the last four
-#                 months of rows with a heart rate that sits lower than a
-#                 ride's at the same effort, beside weekly rides with
-#                 heart rate and no power meter
+#   rower         rows on an erg with power and the distance the erg's
+#                 monitor gives that power, two years, forty of them
+#                 recorded a second time with the distance alone; the
+#                 last four months of rows with a heart rate that sits
+#                 lower than a ride's at the same effort, beside weekly
+#                 rides with heart rate and no power meter
 #   flat          EVERY SESSION HARD: rides at the same power every week,
 #                 each holding it for twenty minutes, and lifts at the
 #                 same weight every session, a year of them
@@ -74,9 +76,11 @@
 # only every week or two makes every other session a twenty-minute effort
 # instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60% of
 # threshold power and 68% of threshold speed; moderate 152 (zone 3), 80%
-# and 85%; hard 174 (zone 5), 100% of each. A session's `hro` moves its
-# every heart rate by that many beats, for a sport whose heart rate sits
-# at another height for the same effort.
+# and 85%; hard 174 (zone 5), 100% of each. An erg row (`c2`) rows each of
+# those powers at the speed Concept2's formula gives it, 84.3% and 92.8% of
+# threshold speed. A session's `hro` moves its every heart rate by that
+# many beats, for a sport whose heart rate sits at another height for the
+# same effort.
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
 # `stride analyze` detects and stores for them: its build fails unless
@@ -93,16 +97,20 @@
 # swims on power, heart rate, a rating or relative effort and never on
 # speed (speed_check), to filling each session with none of them from the
 # athlete's own median for its sport exactly when at least five measured
-# sessions of that sport fall in the 90 days before it (fill_check), and to
+# sessions of that sport fall in the 90 days before it (fill_check), to
 # scaling an unrated strength session's heart-rate load by the athlete's
 # own ratings on the 20 rated sessions with heart rate of its family
-# nearest to it exactly when at least five exist (calibration_check), after
-# `stride analyze` from this build; the nopower shape, analyzed by the
-# older release, is checked on a copy this build rescores, and must hold
-# rides that a speed rung would have scored, the phone-runner shape must
-# hold walks, hikes and ski days with a distance stream and no heart rate,
-# and filled ones of each, and the strength-only shape must hold rated
-# lifts, calibrated unrated lifts and lifts with neither.
+# nearest to it exactly when at least five exist (calibration_check), and
+# to scoring an erg row's pace as the Concept2 watts it restates, a row
+# recorded with its distance alone within a few percent of the same row
+# recorded with power (erg_check), after `stride analyze` from this build;
+# the nopower shape, analyzed by the older release, is checked on a copy
+# this build rescores, and must hold rides that a speed rung would have
+# scored, the phone-runner shape must hold walks, hikes and ski days with a
+# distance stream and no heart rate, and filled ones of each, the
+# strength-only shape must hold rated lifts, calibrated unrated lifts and
+# lifts with neither, and the rower shape must hold erg rows scored from
+# their distance alone.
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -157,12 +165,20 @@ base="http://127.0.0.1:$port"
 # and speed the session is ridden against (NULL where it has none). A hard
 # session's hard seconds are one block, or each of `reps` repeats with
 # `rec` easy seconds between them; `stopped` is the seconds a session spent
-# standing still on top of its moving seconds. The activity list, the
-# streams, the logs and the ratings are all read from it, into a scratch
-# database whose rows the mock serves as files. A shape whose sessions are
-# not built from `sess` alone (the swimmer's) writes their streams and
-# laps itself, and patches each one's listing (`list_patch_fx`, merged
-# into the listing's JSON) with what its streams and laps fix.
+# standing still on top of its moving seconds. `c2` marks an erg row whose
+# distance is its monitor's restatement of its watts through Concept2's
+# formula, watts = 2.80 / (seconds per metre)^3
+# (concept2.com/training/watts-calculator): its threshold power is 2.80 v^3
+# for its threshold speed v, and each fraction of that power is rowed at the
+# cube root of the fraction of v (`fe` easy, `fv` in the block), so its
+# watts and distance streams record one effort. `twin` names the session a
+# row records again, the same effort with another set of streams. The
+# activity list, the streams, the logs and the ratings are all read from
+# it, into a scratch database whose rows the mock serves as files. A shape
+# whose sessions are not built from `sess` alone (the swimmer's) writes
+# their streams and laps itself, and patches each one's listing
+# (`list_patch_fx`, merged into the listing's JSON) with what its streams
+# and laps fix.
 #
 # A session's key in `sess` and in every fixture table is small, since the
 # shapes compute with it; the id Strava serves for it, everywhere the mock
@@ -174,14 +190,15 @@ base="http://127.0.0.1:$port"
 # the same offset.
 prelude() {
   cat <<'EOF'
-CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0, trn INTEGER);
+CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0, trn INTEGER, c2 INTEGER NOT NULL DEFAULT 0, twin INTEGER);
 CREATE TABLE stops_fx (id INTEGER, j INTEGER, at_m INTEGER, dur INTEGER, start_e INTEGER, PRIMARY KEY (id, j));
 CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
        CASE kind WHEN 'hard' THEN 174 ELSE 152 END + hro AS hb,
        128 + hro AS he,
        CASE kind WHEN 'hard' THEN 1.0 ELSE 0.8 END AS fp,
-       CASE kind WHEN 'hard' THEN 1.0 ELSE 0.85 END AS fv
+       CASE WHEN kind = 'hard' THEN 1.0 WHEN c2 = 1 THEN 0.928318 ELSE 0.85 END AS fv,
+       CASE WHEN c2 = 1 THEN 0.843433 ELSE 0.68 END AS fe
 FROM sess;
 CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE logs_fx (id INTEGER PRIMARY KEY, body TEXT);
@@ -247,7 +264,7 @@ dist_at() {
   for k in 1 2 3 4; do
     later="$later + CASE WHEN reps > $k THEN MIN(MAX($1 - 600 - $k * (l + rec), 0), l) ELSE 0 END"
   done
-  echo "(0.68 * v * MIN($1, 600) + fv * v * MIN(MAX($1 - 600, 0), l) + 0.68 * v * MAX($1 - 600 - l, 0) + (fv - 0.68) * v * (0$later))"
+  echo "(fe * v * MIN($1, 600) + fv * v * MIN(MAX($1 - 600, 0), l) + fe * v * MAX($1 - 600 - l, 0) + (fv - fe) * v * (0$later))"
 }
 
 # Writes what the mock serves for the shape into the directory `$1`: the
@@ -334,7 +351,7 @@ streams() {
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, x.id AS id, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
+              FROM (SELECT t, x.id AS id, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.fe AS fe, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
 EOF
 }
@@ -369,7 +386,7 @@ WITH RECURSIVE g(id, i, e, last) AS (
   SELECT id, i + 1, MIN(e + 1 + ($hash >> 20) % 3, last), last FROM g WHERE e < last),
 m AS (SELECT g.id, g.i, g.e - (SELECT COALESCE(SUM(MIN(MAX(g.e - f.start_e, 0), f.dur)), 0) FROM stops_fx f WHERE f.id = g.id) AS t, g.e FROM g),
 q AS (SELECT id, i, e, CAST($(dist_at t) / 7.0 AS INTEGER) * 7.0 AS q
-      FROM (SELECT m.*, x.v AS v, x.fv AS fv, x.l AS l, x.reps AS reps, x.rec AS rec FROM m JOIN sess_x x ON x.id = m.id))
+      FROM (SELECT m.*, x.v AS v, x.fv AS fv, x.fe AS fe, x.l AS l, x.reps AS reps, x.rec AS rec FROM m JOIN sess_x x ON x.id = m.id))
 INSERT INTO gps_fx (id, i, e, d)
 SELECT id, i, e, q FROM q
 WHERE NOT EXISTS (SELECT 1 FROM stops_fx f WHERE f.id = q.id AND f.j % 2 = 1 AND q.e > f.start_e AND q.e < f.start_e + f.dur);
@@ -566,12 +583,29 @@ shape_strength_only() {
 # minutes of rowing average about 157 bpm under that same ceiling); a
 # real athlete's rows confirm or correct it. Weekly rides with heart rate
 # and no power meter share the zones with the rows over those months.
+#
+# Every erg row carries a distance stream beside its watts, one sample a
+# second, as a real history's erg rows do, holding the distance the erg's
+# monitor gives its watts through Concept2's formula (`c2`), so each row's
+# threshold power is 2.80 v^3 for its threshold speed v, 170 to 212 W. An
+# erg of another make may restate its power with another constant; this
+# shape's ergs restate it with Concept2's.
+erg_v="(3.93 + (200 - i) * 0.0015)"
 shape_rower() {
-  series 1000 Rowing 200 1 4 3.4 0 "170 + (200 - i) / 5" NULL mixed
+  series 1000 Rowing 200 1 4 NULL 0 "2.8 * $erg_v * $erg_v * $erg_v" "$erg_v" mixed
+  echo "UPDATE sess SET c2 = 1 WHERE id BETWEEN 1000 AND 1199;"
   echo "UPDATE sess SET hr = 1, hro = -19 WHERE sport = 'Rowing' AND day >= date('now', '-120 days');"
   # every tenth erg row listed without the indoor flag, which stride reads
   # as unknown and scores as an erg row
   echo "UPDATE sess SET trn = -1 WHERE sport = 'Rowing' AND id % 10 = 3;"
+  # forty erg rows of the months before the strap, each recorded a second
+  # time with its distance and no power (`twin`): the same day, length,
+  # kind and distance stream, as an erg posts a row its power does not
+  # reach Strava with. Strava's API reference lists average_watts and
+  # device_watts on an activity with power, and a streams read holds only
+  # the streams the activity recorded, so such a row is listed with neither
+  # and its streams hold no watts.
+  echo "INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, trn, hro, c2, twin) SELECT id + 3000, sport, day, secs, cruise, hr, NULL, v, kind, hard_s, trn, hro, c2, id FROM sess WHERE id BETWEEN 1040 AND 1079;"
   # a row on the water every week for twenty weeks. Strava lists a boat row
   # as Rowing, the sport type an erg row has, with trainer false. A single
   # scull moves at about 4 m/s at threshold, its distance a GPS's and its
@@ -580,11 +614,13 @@ shape_rower() {
   # against a reference, oarlock meters read 8 to 48% low (Holt et al.
   # 2021, doi.org/10.3389/fphys.2021.758015). The speed and the 20% are
   # assumptions a real boat row confirms or corrects.
-  series 3000 Rowing 20 3 7 4.0 0 "0.8 * (170 + (200 - (2 + 7 * i) / 4) / 5)" 4.0 mixed
+  water_v="(3.93 + (200 - (2 + 7 * i) / 4) * 0.0015)"
+  series 3000 Rowing 20 3 7 4.0 0 "0.8 * 2.8 * $water_v * $water_v * $water_v" 4.0 mixed
   echo "UPDATE sess SET trn = 0 WHERE id BETWEEN 3000 AND 3099;"
   streams "id BETWEEN 3000 AND 3099" "watts dist alt moving cadence"
-  streams "sport = 'Rowing' AND hr = 0 AND id < 3000" "watts moving cadence"
-  streams "sport = 'Rowing' AND hr = 1 AND id < 3000" "watts hr moving cadence"
+  streams "sport = 'Rowing' AND hr = 0 AND id < 3000" "watts dist moving cadence"
+  streams "sport = 'Rowing' AND hr = 1 AND id < 3000" "watts hr dist moving cadence"
+  streams "id BETWEEN 4000 AND 4099" "dist moving cadence"
   series 2000 Ride 17 2 7 7.5 1 NULL NULL mixed
   streams "sport = 'Ride'" "hr moving cadence"
 }
@@ -932,10 +968,10 @@ pace_check() {
   cat <<'EOF2'
 WITH w(w) AS (SELECT 300 UNION ALL SELECT 1200),
 x AS (SELECT * FROM sess_x WHERE id IN (SELECT id FROM stops_fx)),
-f AS (SELECT x.id, w.w, x.v, x.fv,
+f AS (SELECT x.id, w.w, x.v, x.fv, x.fe,
              CASE WHEN x.l = 0 THEN 0 ELSE MIN(x.reps * x.l, (w.w / (x.l + x.rec)) * x.l + MIN(w.w % (x.l + x.rec), x.l)) END AS hs
       FROM x, w),
-best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * 0.68 * f.v) / f.w AS want,
+best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * f.fe * f.v) / f.w AS want,
                 CASE f.w WHEN 300 THEN m.best_300s_speed ELSE m.best_20min_speed END AS got
          FROM f JOIN h.activity_metrics m ON m.activity_id = f.id + (SELECT v FROM id_base)),
 thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
@@ -1229,6 +1265,46 @@ SELECT 'session ' || id || ' (' || sport || '): heart rate, no rating, scored ' 
 WHERE has_hr AND rpe IS NULL AND NOT powered AND hrl = 0;
 EOF5
 }
+# What the engine must store for every row of the rowing family that is not
+# on the water, as SQL over the fixture with the athlete's database attached
+# as `h`: a row with no power score, a threshold speed in force and a
+# distance stream scored as the Concept2 watts its pace restates
+# (`erg_pace`), and no row scored on the squared pace rule (`rtss`); the
+# Concept2 watts of a row's threshold speed within 2% of the FTP in force
+# wherever it carries both, since an erg's threshold speed is the power
+# rule read through the cube law and this shape's ergs restate their power
+# with Concept2's constant; and each row recorded a second time with its
+# distance alone (`twin`) scored as Concept2 watts within 3% of the load
+# its twin with power scored, its split within 1% of its moving time of
+# its twin's in each band. Prints one line per session that differs,
+# nothing when all agree.
+erg_check() {
+  cat <<'EOF6'
+WITH r AS (
+  SELECT a.id, a.sport_type AS sport, m.load_model AS model, COALESCE(m.tss, 0) AS tss,
+         COALESCE(m.threshold_pace_used, 0) AS thr, COALESCE(m.ftp_used, 0) AS ftp,
+         m.load_model IN ('power_stream', 'weighted_watts', 'avg_watts') AS powered, COALESCE(a.moving_time, 0) AS mt,
+         COALESCE(m.pi_easy_s, 0) AS e, COALESCE(m.pi_moderate_s, 0) AS mo, COALESCE(m.pi_hard_s, 0) AS hd,
+         EXISTS (SELECT 1 FROM h.streams st WHERE st.activity_id = a.id AND json_type(CAST(st.raw_json AS TEXT), '$.distance') IS NOT NULL) AS dist
+  FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id
+  WHERE a.sport_type IN ('Rowing', 'VirtualRow') AND NOT (a.sport_type = 'Rowing' AND a.trainer IS 0)),
+t AS (SELECT s.id, s.twin, p.model AS pm, p.tss AS pt, p.e AS pe, p.mo AS pmo, p.hd AS phd, q.model AS qm, q.tss AS qt, q.e AS qe, q.mo AS qmo, q.hd AS qhd, q.mt
+      FROM sess s JOIN r q ON q.id = s.id + (SELECT v FROM id_base) JOIN r p ON p.id = s.twin + (SELECT v FROM id_base)
+      WHERE s.twin IS NOT NULL)
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): scored ' || model || ' with no power score and a threshold speed of ' || printf('%.3f', thr) || ' m/s'
+FROM r WHERE NOT powered AND thr > 0 AND dist AND model <> 'erg_pace'
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): scored on the squared pace rule' FROM r WHERE model = 'rtss'
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): threshold speed ' || printf('%.3f', thr) || ' m/s is ' || printf('%.1f', 2.8 * thr * thr * thr) || ' W, FTP ' || printf('%.1f', ftp) || ' W'
+FROM r WHERE thr > 0 AND ftp > 0 AND ABS(2.8 * thr * thr * thr / ftp - 1) > 0.02
+UNION ALL
+SELECT 'session ' || id || ': recorded with distance alone, scored ' || qm || ' ' || printf('%.1f', qt) || ' (split ' || qe || '/' || qmo || '/' || qhd || ' s), its twin ' || twin || ' with power ' || pm || ' ' || printf('%.1f', pt) || ' (split ' || pe || '/' || pmo || '/' || phd || ' s)'
+FROM t
+WHERE pm NOT IN ('power_stream', 'weighted_watts', 'avg_watts') OR qm <> 'erg_pace' OR pt <= 0 OR ABS(qt / pt - 1) > 0.03
+   OR ABS(qe - pe) > 0.01 * mt OR ABS(qmo - pmo) > 0.01 * mt OR ABS(qhd - phd) > 0.01 * mt;
+EOF6
+}
 # ── build ─────────────────────────────────────────────────────────────────
 work="$(mktemp -d)"
 mpid=""
@@ -1375,6 +1451,13 @@ $misplaced"
   miscalibrated="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(calibration_check)")" || fail "the calibration check's SQL failed"
   [ -z "$miscalibrated" ] || fail "a strength session is not scored by its rating or its calibrated heart rate as the rule says:
 $miscalibrated"
+  if [ "$s" = rower ]; then
+    ergs="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE load_model = 'erg_pace'")"
+    [ "$ergs" -gt 0 ] || fail "the shape holds no erg row scored from its distance alone, so its erg check would hold nothing"
+  fi
+  misrowed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(erg_check)")" || fail "the erg check's SQL failed"
+  [ -z "$misrowed" ] || fail "an erg row is not scored as the Concept2 watts its pace restates:
+$misrowed"
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

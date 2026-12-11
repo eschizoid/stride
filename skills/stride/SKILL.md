@@ -570,10 +570,16 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   from: ask before changing it.
 - **Load ladder**, endurance sports: stream NP → Strava weighted watts → average watts →
   pace (`rtss`) → HR zones → average HR → session-RPE → relative effort. Only runs, rows
-  and swims have the pace rung. Every other sport skips it, since its speed follows
-  something besides effort (wind, grade and drafting on a ride, the ground on a walk or
-  hike, gravity and lifts on skis): a ride, walk, hike or ski day without power scores on
-  heart rate, else a rating, else relative effort, and carries no threshold speed.
+  and swims have the pace rung. An erg row's pace scores as the watts its split
+  restates through Concept2's formula (watts = 2.80 / (seconds per metre)³), with the
+  power formula against the watts of its threshold pace (`erg_pace`, high confidence),
+  so a row recorded without power scores as it would with it; a rowing threshold pace
+  is the pace whose watts are 0.95 of the best 20 minutes' (the cube root of 0.95 times
+  the best speed), and a `/500m` target prices the same way. Every other sport skips
+  the pace rung, since its speed follows something besides effort (wind, grade and
+  drafting on a ride, the ground on a walk or hike, gravity and lifts on skis): a ride,
+  walk, hike or ski day without power scores on heart rate, else a rating, else
+  relative effort, and carries no threshold speed.
   Strength-class sports put session-RPE above heart rate. A session of a sport with no
   pace rung and none of them is filled from the athlete's own median load per hour for
   that sport type over the 90 days before it, times its duration, once at least five
@@ -588,7 +594,7 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   or `hr_avg`). It too counts toward daily load and nothing else (`top tss` ranks it at
   the load its heart rate read), a rating on the session replaces it, and it is
   recomputed at every analyze. `load_model` on each row names the rung (`power_stream`,
-  `weighted_watts`, `avg_watts`, `rtss`, `hr_zones`, `hr_avg`, `session_rpe`,
+  `weighted_watts`, `avg_watts`, `rtss`, `erg_pace`, `hr_zones`, `hr_avg`, `session_rpe`,
   `relative_effort`, `imputed`, `calibrated_hr`, `none`). It is a mixed model, not pure
   TSS.
 - **Zones are HR-based, and so is the split.** Every easy/moderate/hard share and hard
