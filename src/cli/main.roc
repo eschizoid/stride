@@ -412,6 +412,11 @@ run_command! = |cmd|
 			} else {
 				Output.err_out!("strava_error", "Strava returned HTTP ${(status).to_str()}: ${clip_msg(body)}")
 			}
+		# Strava answered a page of the activity list with a body the decoder
+		# cannot read; the pages before it are stored, and the reason names
+		# the field where one is to blame
+		Err(ActivityDecodeFailed(page, why)) =>
+			Output.err_out!("strava_error", "Strava's activity list, page ${page.to_str()}, did not decode: ${clip_msg(why)}")
 		# Strava never answered: DNS, TLS, connection refused. Client.detail
 		# words the failure the way the weather fetch words its own.
 		Err(HttpErr(e)) =>

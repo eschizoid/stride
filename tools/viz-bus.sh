@@ -34,6 +34,9 @@
 # - the trace's layers start as the blocks alone, a directive sets them,
 #   the focus row names them, config keeps them, and a relaunched window
 #   reads them back; a value outside their vocabulary is refused by name.
+# - a trace_id above 2^53 selects exactly that session over the newer one
+#   at 2^53, the id a 64-bit float would round it to, and the focus row
+#   names it back unchanged.
 # - a focus write the database refuses is recorded in viz_focus_error and
 #   served by `stride viz` beside the row it left behind; under a write lock
 #   another connection holds past the window's busy wait the window keeps
@@ -104,6 +107,17 @@ HOME="$home" PATH="$bin:$PATH" stride event add "$(day 20)" "a race past the pla
 # one ride on record, so the window is past its first run and the plan view
 # draws its weather column
 q "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9001, 'an easy ride', 'Ride', date('now', 'localtime', '-10 day') || 'T09:00:00Z', 3600, 30000);"
+
+# two older rides with heart-rate streams, so the trace's picker holds them:
+# one at 2^53 + 1 and one at 2^53, the pair a 64-bit float cannot tell apart
+big=9007199254740993
+near=9007199254740992
+q "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES
+   ($big, 'a ride past 2^53', 'Ride', date('now', 'localtime', '-14 day') || 'T09:00:00Z', 3600, 30000),
+   ($near, 'a ride at 2^53', 'Ride', date('now', 'localtime', '-12 day') || 'T09:00:00Z', 3600, 30000);
+   INSERT INTO streams (activity_id, raw_json) VALUES
+   ($big, '{\"time\":{\"data\":[0,1,2,3]},\"heartrate\":{\"data\":[120,121,122,123]}}'),
+   ($near, '{\"time\":{\"data\":[0,1,2,3]},\"heartrate\":{\"data\":[130,131,132,133]}}');"
 
 # a place and a stored forecast for it, as a fetch would leave them: today
 # rain, tomorrow a storm, and a day with no values at all. The engine must
@@ -207,6 +221,13 @@ id="$(direct "layers" "'hr'")"
 closed "$id"
 expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate, or none|"
 
+# a session named by an id above 2^53
+id="$(direct "view, trace_id" "2, $big")"
+closed "$id"
+expect "a directive naming a session by its 64-bit id" "applied||"
+await "the 64-bit id in focus" "SELECT trace_id FROM viz_focus WHERE view = 2 AND trace_id = $big"
+expect "the trace_id the window wrote back" "$big"
+
 # the window on a database an older engine left (schema 54: no
 # units_evidence view) with a `stride` that cannot run, so nothing migrates
 # it: the forecast still reads, in the units config names
@@ -303,4 +324,4 @@ await "the focus row to catch up after the lock" "SELECT view FROM viz_focus WHE
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view, .write_error_known, .write_error] | @tsv')"
 [ "$seen" = "$(printf 'true\t3\tfalse\t')" ] || fail "stride viz's focus after the lock: got '$seen'"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, and outlasted a held write lock"
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, and outlasted a held write lock"

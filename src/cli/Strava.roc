@@ -1822,8 +1822,8 @@ Strava :: [].{
 					Ok({ ..read, refused: RefusedOn(Drain.charge(reads, usage)) })
 				} else {
 					body = ok_body(resp)?
-					text = Str.from_utf8(body).map_err(|_| ActivityDecodeFailed(page))?
-					acts = decode_page(text).map_err(|_| ActivityDecodeFailed(page))?
+					text = Str.from_utf8(body).map_err(|_| ActivityDecodeFailed(page, "it is not UTF-8"))?
+					acts = decode_page(text).map_err(|PageUnreadable(why)| ActivityDecodeFailed(page, why))?
 					counts = upsert_all!(path, stamp, acts, { new_n: acc.new_n, updated_n: acc.updated_n })?
 					got = List.len(acts)
 					next = { ..read, relisted: acc.relisted + got, new_n: counts.new_n, updated_n: counts.updated_n, page: page + 1 }
@@ -1839,15 +1839,20 @@ Strava :: [].{
 		}
 	}
 
-	# A page of the activity list. `max_heartrate` is the one field setup reads
-	# that the rest of the engine does not, and a value the decoder cannot read
-	# (null, a string) fails the whole record, so a page that will not decode with
-	# it is decoded again without it: every activity on that page is kept, with
-	# its maximum heart rate absent. The trainer flag and the workout type are
-	# read in a decode of their own (listed_flags) and joined by id, so a value
-	# there the decoder cannot read leaves those two unknown and never costs the
-	# page.
-	decode_page : Str -> Try(List(ActivitySummary), _)
+	# A page of the activity list. Three decodes read the same JSON array, so
+	# their rows line up by position: the fields the engine scores from, each
+	# activity's id, and the trainer flag and workout type.
+	#
+	# `max_heartrate` is the one field setup reads that the rest of the engine
+	# does not, and a value the decoder cannot read (null, a string) fails the
+	# whole record, so a page that will not decode with it is decoded again
+	# without it: every activity on that page is kept, with its maximum heart
+	# rate absent. The trainer flag and the workout type are read in a decode
+	# of their own (listed_flags), so a value there the decoder cannot read
+	# leaves those two unknown and never costs the page. An id that cannot be
+	# read fails the page, since a row cannot be stored without its id; the
+	# reason names `id_str`.
+	decode_page : Str -> Try(List(ActivitySummary), [PageUnreadable(Str)])
 	decode_page = |text| {
 		full : Try(List(ListedCore), _)
 		full = Json.parse(text)
@@ -1860,17 +1865,56 @@ Strava :: [].{
 					bare.map_ok(|acts| List.map(acts, |a| with_no_max_hr(a)))
 				}
 			}
-		flags = listed_flags(text)
-		core.map_ok(|acts| List.map(acts, |a| with_flags(a, flags)))
+		match core {
+			Err(_) => Err(PageUnreadable("its activities are not the list Strava's reference describes"))
+			Ok(acts) => {
+				ids = listed_ids(text)?
+				flags = listed_flags(text)
+				if List.len(ids) == List.len(acts) {
+					Ok(List.map_with_index(List.map2(acts, ids, |a, id| { a, id }), |p, i| summary_of(p.a, p.id, List.get(flags, i))))
+				} else {
+					Err(PageUnreadable("id_str: ${List.len(ids).to_str()} ids for ${List.len(acts).to_str()} activities"))
+				}
+			}
+		}
 	}
 
-	# The two summary fields no metric scores from, by activity id. Strava
-	# spells an unset workout type `null` (the reference's own list sample does),
-	# and the decoder refuses a null where it expects a number, so each such key
-	# is renamed before decoding and reads as absent. The rename cannot reach a
-	# name or description: inside a JSON string every quote is escaped, so the
-	# quoted key never appears there.
-	ListedFlags : { id : I64, trainer : Try(Bool, [Missing]), workout_type : Try(I64, [Missing]) }
+	# Every activity's id on a page, from `id_str`. Strava's reference types
+	# `id` as a 64-bit integer and adds `id_str`, the same id as a string, for
+	# a client that reads JSON numbers as 64-bit floats, which hold an integer
+	# exactly only up to 2^53. `id` is not read. A row without `id_str`, or
+	# with one that is not a string, fails the page with the decoder's reason;
+	# one that is not a decimal id within I64 fails it with the value.
+	listed_ids : Str -> Try(List(I64), [PageUnreadable(Str)])
+	listed_ids = |text| {
+		decoded : Try(List({ id_str : Str }), _)
+		decoded = Json.parse(text)
+		match decoded {
+			Ok(rows) => List.map_try(rows, |r| strava_id(r.id_str))
+			Err(InvalidJson(why)) => Err(PageUnreadable("id_str: ${why}"))
+			Err(_) => Err(PageUnreadable("id_str: not a string on every activity"))
+		}
+	}
+
+	# An `id_str` as the stored id: decimal digits and nothing else, within
+	# I64. A value I64 cannot hold is refused rather than wrapped or rounded.
+	strava_id : Str -> Try(I64, [PageUnreadable(Str)])
+	strava_id = |s| {
+		bytes = Str.to_utf8(s)
+		if !(List.is_empty(bytes)) and List.all(bytes, |b| b >= 48 and b <= 57) {
+			I64.from_str(s).map_err(|_| PageUnreadable("id_str \"${s}\" is larger than a 64-bit id"))
+		} else {
+			Err(PageUnreadable("id_str \"${s}\" is not a decimal id"))
+		}
+	}
+
+	# The two summary fields no metric scores from, one row per activity
+	# in the page's order. Strava spells an unset workout type `null` (the
+	# reference's own list sample does), and the decoder refuses a null where
+	# it expects a number, so each such key is renamed before decoding and
+	# reads as absent. The rename cannot reach a name or description: inside a
+	# JSON string every quote is escaped, so the quoted key never appears there.
+	ListedFlags : { trainer : Try(Bool, [Missing]), workout_type : Try(I64, [Missing]) }
 
 	listed_flags : Str -> List(ListedFlags)
 	listed_flags = |text| {
@@ -1887,31 +1931,28 @@ Strava :: [].{
 		decoded ?? []
 	}
 
-	with_flags : ListedCore, List(ListedFlags) -> ActivitySummary
-	with_flags = |a, flags| {
-		f = List.find_first(flags, |x| x.id == a.id)
-		{
-			id: a.id,
-			name: a.name,
-			sport_type: a.sport_type,
-			start_date_local: a.start_date_local,
-			moving_time: a.moving_time,
-			distance: a.distance,
-			total_elevation_gain: a.total_elevation_gain,
-			suffer_score: a.suffer_score,
-			average_watts: a.average_watts,
-			device_watts: a.device_watts,
-			average_heartrate: a.average_heartrate,
-			weighted_average_watts: a.weighted_average_watts,
-			max_heartrate: a.max_heartrate,
-			trainer: f.map_ok(|x| x.trainer) ?? Err(Missing),
-			workout_type: f.map_ok(|x| x.workout_type) ?? Err(Missing),
-		}
+	summary_of : ListedCore, I64, Try(ListedFlags, _) -> ActivitySummary
+	summary_of = |a, id, f| {
+		id,
+		name: a.name,
+		sport_type: a.sport_type,
+		start_date_local: a.start_date_local,
+		moving_time: a.moving_time,
+		distance: a.distance,
+		total_elevation_gain: a.total_elevation_gain,
+		suffer_score: a.suffer_score,
+		average_watts: a.average_watts,
+		device_watts: a.device_watts,
+		average_heartrate: a.average_heartrate,
+		weighted_average_watts: a.weighted_average_watts,
+		max_heartrate: a.max_heartrate,
+		trainer: f.map_ok(|x| x.trainer) ?? Err(Missing),
+		workout_type: f.map_ok(|x| x.workout_type) ?? Err(Missing),
 	}
 
-	# the list's fields the engine scores from, the shape the page is decoded in
+	# the list's fields the engine scores from, the shape the page is decoded
+	# in; the id is read apart (listed_ids)
 	ListedCore : {
-		id : I64,
 		name : Str,
 		sport_type : Str,
 		start_date_local : Str,
@@ -1927,7 +1968,6 @@ Strava :: [].{
 	}
 
 	ListedCoreNoMaxHr : {
-		id : I64,
 		name : Str,
 		sport_type : Str,
 		start_date_local : Str,
@@ -1943,7 +1983,6 @@ Strava :: [].{
 
 	with_no_max_hr : ListedCoreNoMaxHr -> ListedCore
 	with_no_max_hr = |a| {
-		id: a.id,
 		name: a.name,
 		sport_type: a.sport_type,
 		start_date_local: a.start_date_local,
@@ -2187,7 +2226,7 @@ expect Strava.running_message("14:02", "14:15") == "a sync started at 14:02 is s
 # kept, and `null` (the reference's own sample spells an unset workout type
 # that way) and an absent key both read unknown, never false or 0
 expect {
-	page = "[{\"id\":1,\"name\":\"a\",\"sport_type\":\"VirtualRide\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":true,\"workout_type\":12},{\"id\":2,\"name\":\"b\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":false,\"workout_type\":null},{\"id\":3,\"name\":\"c\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0}]"
+	page = "[{\"id\":1,\"id_str\":\"1\",\"name\":\"a\",\"sport_type\":\"VirtualRide\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":true,\"workout_type\":12},{\"id\":2,\"id_str\":\"2\",\"name\":\"b\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":false,\"workout_type\":null},{\"id\":3,\"id_str\":\"3\",\"name\":\"c\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0}]"
 	match Strava.decode_page(page) {
 		Ok([a, b, c]) =>
 			a.trainer == Ok(Bool.True)
@@ -2203,12 +2242,59 @@ expect {
 # a value the flags decode cannot read costs the page nothing: every row is
 # kept with its scored fields, and the flags read unknown on that page
 expect {
-	page = "[{\"id\":1,\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"average_watts\":200.0,\"trainer\":\"yes\",\"workout_type\":12}]"
+	page = "[{\"id\":1,\"id_str\":\"1\",\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"average_watts\":200.0,\"trainer\":\"yes\",\"workout_type\":12}]"
 	match Strava.decode_page(page) {
 		Ok([a]) => a.average_watts == Ok(200.0) and a.trainer.is_err() and a.workout_type.is_err()
 		_ => Bool.False
 	}
 }
+
+# The id is `id_str`, exactly, never `id`: here `id` names a different
+# number than `id_str` does, as a 64-bit float would round 2^53 + 1, and the
+# second row holds the largest I64. Each row keeps its own flags.
+expect {
+	page = "[{\"id\":9007199254740992,\"id_str\":\"9007199254740993\",\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":true},{\"id\":9223372036854775807,\"id_str\":\"9223372036854775807\",\"name\":\"b\",\"sport_type\":\"Run\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":1.0,\"total_elevation_gain\":0.0,\"workout_type\":3}]"
+	match Strava.decode_page(page) {
+		Ok([a, b]) =>
+			a.id == 9007199254740993
+				and a.id.to_str() == "9007199254740993"
+				and b.id == 9223372036854775807
+				and a.trainer == Ok(Bool.True)
+				and a.workout_type.is_err()
+				and b.trainer.is_err()
+				and b.workout_type == Ok(3)
+		_ => Bool.False
+	}
+}
+
+# a row without `id_str` fails the page, naming the field, though `id` is there
+expect {
+	page = "[{\"id\":5,\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0}]"
+	match Strava.decode_page(page) {
+		Err(PageUnreadable(why)) => Str.starts_with(why, "id_str: ") and Str.contains(why, "id_str")
+		_ => Bool.False
+	}
+}
+
+# ...and so does an `id_str` that is a number rather than a string
+expect {
+	page = "[{\"id_str\":5,\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0}]"
+	match Strava.decode_page(page) {
+		Err(PageUnreadable(why)) => Str.starts_with(why, "id_str: ")
+		_ => Bool.False
+	}
+}
+
+# an id one past the largest I64 is refused with its value, never wrapped
+expect {
+	page = "[{\"id_str\":\"9223372036854775808\",\"name\":\"a\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0}]"
+	Strava.decode_page(page) == Err(PageUnreadable("id_str \"9223372036854775808\" is larger than a 64-bit id"))
+}
+
+# an id_str is decimal digits and nothing else
+expect Strava.strava_id("9223372036854775807") == Ok(9223372036854775807)
+expect Strava.strava_id("0") == Ok(0)
+expect List.all(["", "-5", "+5", " 5", "5 ", "1e3", "1_000", "12a", "0x1f", "1.0"], |s| Strava.strava_id(s) == Err(PageUnreadable("id_str \"${s}\" is not a decimal id")))
 
 # one streams read asks for the moving, grade and cadence streams beside the
 # five the metrics read
