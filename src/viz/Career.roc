@@ -791,6 +791,13 @@ Career :: [].{
 	swim_how : Str
 	swim_how = "a threshold pace needs a hard 400 m and a faster 200 m between rests"
 
+	# A swim with no threshold pace and no heart rate, rating or relative
+	# effort has nothing the engine scores it on, so a swimming page with no
+	# threshold says its swims go unscored and what sets one, as the engine's
+	# `doctor` and `activity` say it.
+	swim_unscored_note : Str
+	swim_unscored_note = "no threshold pace, so swims without heart rate or a rating go unscored - a hard 400 m and a faster 200 m between rests, or a marked css test, sets one"
+
 	# one family's efforts, as the pace sentence counts them
 	efforts_of : Str -> Str
 	efforts_of = |fam|
@@ -843,7 +850,10 @@ Career :: [].{
 		else
 			match one {
 				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
-				_ => if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one" else "not measured yet - ${how}"
+				_ =>
+					if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one"
+					else if (cur.fam == swim_fam) swim_unscored_note
+					else "not measured yet - ${how}"
 			}
 	}
 
@@ -2176,7 +2186,7 @@ expect {
 		and Career.strip_note(Metric, page("Yoga")) == "yoga has no threshold"
 		and (Career.story(Metric, page("Walk"))).threshold == "none for this sport"
 		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
-		and Career.strip_note(Metric, page("Swim")) == "not measured yet - a threshold pace needs a hard 400 m and a faster 200 m between rests"
+		and Career.strip_note(Metric, page("Swim")) == "no threshold pace, so swims without heart rate or a rating go unscored - a hard 400 m and a faster 200 m between rests, or a marked css test, sets one"
 		and Career.strip_note(Metric, page("Run")) == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
 		and !(List.contains(Career.tested_pace_families, "Walk")) and List.len(Career.tested_pace_families) == 3
 }

@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1781)?
+	checks_ran_exactly!(1782)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8851,6 +8851,8 @@ b_pool_swim! = |ctx| {
 	check!("...a swim read from its stream stores its 400 m and 200 m from the same series, and two swims at one pace derive no threshold pace (${cm_s!("8202", "threshold_pace_used")}, ${covers})", cm_s!("8201", "threshold_pace_used") == "0" and cm_s!("8202", "threshold_pace_used") == "0" and covers == "448/224,448/224,none/none")?
 	models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 ORDER BY activity_id);"))
 	check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
+	why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason")
+	check!("...and activity says it is for want of a threshold pace (${why_unscored})", why_unscored == "no_css" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "unscored: no threshold pace yet"))?
 	check!("a wall rest breaks the 20 minutes, leaving the 5-minute best between rests", cm_s!("8203", "best_20min_speed") == "0" and cm_s!("8203", "best_300s_speed") == "89")?
 	check!("...while a turn's few seconds without distance do not", cm_s!("8204", "best_20min_speed") == "89")?
 	# 25 m in 20 s is 1.25 m/s; stitched across its rests it would set the threshold

@@ -55,7 +55,8 @@
     "home_variable",
     "other_database_path",
     "strava_fields",
-    "global_zones"
+    "global_zones",
+    "swims_without_css"
   ],
   "additionalKeys": false,
   "properties": {
@@ -582,6 +583,10 @@
           "type": "integer"
         }
       }
+    },
+    "swims_without_css": {
+      "type": "integer",
+      "description": "Swims with a distance left unscored for want of a threshold pace: no critical swim speed derives (a hard 400 m and a faster 200 m between rests in two swims within 60 days) and no css test is in force, and the swim has no heart rate, rating or relative effort. `activity` reports such a swim with `unscored_reason: no_css`."
     }
   }
 }

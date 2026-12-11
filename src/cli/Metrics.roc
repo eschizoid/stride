@@ -1848,6 +1848,32 @@ Metrics :: [].{
 	css_pace_gap_s : F64
 	css_pace_gap_s = 1.0
 
+	# Why a session carries no load, as SQL over its activity `a` and its
+	# metrics row `m` (LEFT JOINed): '' when the ladder scored it;
+	# 'not_analyzed' with no metrics row; 'no_css' for a swim with a distance
+	# and no threshold pace, which a hard 400 m and a faster 200 m (css_window)
+	# or a marked css test would give it, and with nothing else the ladder
+	# reads; 'no_signal' for any other session the ladder found nothing to
+	# score in. `doctor` counts the swims and `activity` reports the reason
+	# from this one expression.
+	unscored_reason_sql : Str, Str -> Str
+	unscored_reason_sql = |a, m|
+		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' ELSE '${unscored_no_signal}' END)"
+
+	unscored_not_analyzed : Str
+	unscored_not_analyzed = "not_analyzed"
+
+	unscored_no_css : Str
+	unscored_no_css = "no_css"
+
+	unscored_no_signal : Str
+	unscored_no_signal = "no_signal"
+
+	# what sets a swimmer's threshold pace, as the surfaces that report its
+	# absence say it
+	css_how_text : Str
+	css_how_text = "a hard 400 m and a faster 200 m between rests in two swims within 60 days derives one, or `stride test <id> css` on an all-out 400 m and 200 m"
+
 	# css_window as an aggregate over a window of sessions, for analyze's
 	# SELECT and its recompute WHERE: NULL with fewer than two 400 m covers,
 	# as every derivation arm is NULL with too few bests, 0 when the pair is

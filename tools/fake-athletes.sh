@@ -89,7 +89,10 @@
 # pool swim's laps as its segments, its stretches ending at every rest, its
 # split over swimming time alone and the pool it was built in (lap_check),
 # and every swim scored against the critical swim speed its sets and tests
-# hold (css_check).
+# hold (css_check). The rich shape's swims, steady and with no laps, heart
+# rate, rating or relative effort, hold no hard 400 m and 200 m, so no
+# threshold pace derives and they are unscored; its build fails unless
+# `doctor` and `activity` say so and name what sets one.
 #
 # Every shape is held to scoring every session but its runs, rows and
 # swims on power, heart rate, a rating or relative effort and never on
@@ -1372,6 +1375,21 @@ $uncss"
       strays="$(sqlite3 :memory: "SELECT COUNT(*) FROM json_each(readfile('$fx/strava/laps/$id.json')) WHERE json_extract(value, '\$.activity.id') IS NOT $id")"
       [ "$strays" = 0 ] || fail "$strays laps served for $id name another activity"
     done
+  fi
+  # the rich shape's swims are steady, with no laps, heart rate, rating or
+  # relative effort: no critical swim speed derives, so they are unscored,
+  # and doctor, activity and the human doctor screen say why and what sets
+  # one (Metrics.unscored_reason_sql)
+  if [ "$s" = rich ]; then
+    swims="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim'")"
+    [ "$swims" -gt 0 ] || fail "the shape holds no swim, so its unscored-swim check would hold nothing"
+    named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.swims_without_css')"
+    [ "$named" = "$swims" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $swims steady swims"
+    said="$(HOME="$home" "$cli" doctor 2>/dev/null)"
+    case "$said" in *"swims unscored for want of a threshold pace (critical swim speed): $swims"*"stride test <id> css"*) ;; *) fail "doctor's screen does not name the unscored swims and what sets a threshold pace" ;; esac
+    one="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Swim' ORDER BY start_local DESC LIMIT 1")"
+    why="$(HOME="$home" STRIDE_FORMAT=json "$cli" activity "$one" 2>/dev/null | jq -r '[.data.load_model, .data.unscored_reason] | join("/")')"
+    [ "$why" = "none/no_css" ] || fail "activity $one reports its load as $why, not none/no_css"
   fi
   if [ "$s" = phone-runner ]; then
     afoot="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN streams st ON st.activity_id = a.id WHERE a.sport_type IN ('Walk', 'Hike', 'AlpineSki') AND a.avg_hr IS NULL AND json_extract(st.raw_json, '\$.distance.data') IS NOT NULL ORDER BY a.sport_type)")"

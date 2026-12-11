@@ -651,6 +651,11 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   `pool_length_known` names its pool (22.86 is a 25-yard pool). `rests_from` says where a
   swim's rests were read: `laps`, or `stream` while its laps are not stored or would not
   read, which is an approximation (sets read as continuous swims); `""` for other sports.
+  `activity`'s `unscored_reason` says why a session has no load: `""` when it is scored,
+  `not_analyzed`, `no_css` (a swim with no threshold pace: no hard 400 m and faster 200 m
+  in two swims within 60 days and no `css` test, and no heart rate, rating or relative
+  effort to fall back to), or `no_signal`. `doctor`'s `swims_without_css` counts the
+  `no_css` swims; a `css` test or a hard 400 m and faster 200 m between rests fixes them.
 - **Units.** Human readouts use the `units` config when it reads as metric or imperial
   (case aside), else the unit the athlete's stored lifting weights show when enough of
   them agree, else metric. `doctor --json` names the result in `units`, what decided it
