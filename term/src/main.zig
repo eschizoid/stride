@@ -12,6 +12,7 @@
 //! window's run-to-completion command call therefore returns once the
 //! helper can answer, and never waits on the helper itself.
 const std = @import("std");
+const builtin = @import("builtin");
 const vt = @import("ghostty-vt");
 const sys = @import("sys.zig");
 const protocol = @import("protocol.zig");
@@ -312,9 +313,9 @@ fn spawn(ready: sys.fd_t, cols: u16, rows: u16, program: []const [:0]const u8) v
     const pid = sys.forkpty(&master, null, null, &ws);
     if (pid < 0) refuse(ready, "stride-term: cannot open a pseudo-terminal (errno {d})\n", .{sys.errno()});
     if (pid == 0) {
-        // The helper ignores SIGPIPE; an ignored signal survives exec,
-        // and the program expects the default.
-        _ = sys.signal(sys.SIGPIPE, sys.SIG_DFL);
+        // The helper ignores SIGPIPE, and its own launcher may have
+        // ignored or blocked others; the program gets every default.
+        sys.defaultSignals();
         _ = sys.setenv("TERM", "xterm-256color", 1);
         _ = sys.setenv("COLORTERM", "truecolor", 1);
         _ = sys.execvp(argvz[0].?, argvz);
@@ -561,4 +562,24 @@ test "a reaped child is never signalled, since its pid may belong to another pro
     try std.testing.expectEqual(@as(c_int, 3), (status >> 8) & 0xff);
     try std.testing.expect(!c.hangUp());
     try std.testing.expect(c.tryReap() == null);
+}
+
+test "a program starts with every signal at its default and none blocked, whatever the helper inherited" {
+    const pid = sys.fork();
+    if (pid < 0) return error.Fork;
+    if (pid == 0) {
+        _ = sys.signal(sys.SIGINT, sys.SIG_IGN);
+        var int_only: sys.SigSet = std.mem.zeroes(sys.SigSet);
+        if (builtin.os.tag == .macos) int_only = 1 << (sys.SIGINT - 1) else int_only[0] = 1 << (sys.SIGINT - 1);
+        _ = sys.sigprocmask(sys.SIG_BLOCK, &int_only, null);
+        sys.defaultSignals();
+        const was = sys.signal(sys.SIGINT, sys.SIG_DFL);
+        var mask: sys.SigSet = undefined;
+        _ = sys.sigprocmask(sys.SIG_BLOCK, null, &mask);
+        const clear = std.mem.allEqual(u8, std.mem.asBytes(&mask), 0);
+        sys._exit(if (was == sys.SIG_DFL and clear) 0 else 1);
+    }
+    var c: Child = .{ .pid = pid };
+    const status = reaped(&c);
+    try std.testing.expectEqual(@as(c_int, 0), status);
 }

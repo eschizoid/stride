@@ -727,7 +727,7 @@ and resumes, and the clock starts over each time the mode opens.
 | mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
 | `Ctrl` + `` ` `` | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing |
-| `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views |
+| `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section) |
 | drag the gap between the panels | move the split between the views and the coach, down to 600 points of views or 320 of coach; a double click puts it back at 5/8 and 3/8 |
 
 The trace picks each session's channel by what its stream carries: power
@@ -861,16 +861,43 @@ is refused by name. A ring in the lit ink round the panel shows which side
 has it, the coach's name is in the bright ink while it has the keyboard, and
 the terminal's cursor is a solid block then and a hollow box otherwise.
 While the coach has the keyboard the views see no key but the window's own:
-``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC reach no
-view and ESC quits only from the views. Typing into the shell comes with
-#852; until then those keys reach nothing, and from the coach the window's
-ways back, ``Ctrl+Tab``, ``Ctrl+` `` and a click on the views, always work.
+``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC go to the
+shell and ESC quits only from the views. From the coach the window's ways
+back, ``Ctrl+Tab``, ``Ctrl+` `` and a click on the views, always work.
 The mouse works on both sides whichever has the keyboard. The views' hint
 line names the panel's keys after the view's own (`Ctrl+Tab coach   Ctrl+`
 hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach
-has the keyboard both hint lines name only those ways back and the key that
-hides the panel; a line wider than the room drops the window's keys from its
-end first, and never the panel's.
+has the keyboard it names only those ways back and the key that hides the
+panel; a line wider than the room drops the window's keys from its end
+first, and never the panel's. The coach's own hint line names, while it has
+the keyboard, that keys type into the shell and, once the terminal is live,
+the paste chord, then the same ways back, which a narrow panel never drops.
+
+While the coach has the keyboard, every other key goes to the shell as
+xterm sends it (`src/viz/TermKeys.roc`). Typed text follows the keyboard
+layout and is sent as UTF-8, characters outside ASCII included. Enter, Tab,
+Backspace and ESC send their control bytes; the arrows, Home and End send
+CSI sequences, or SS3 while the program has set cursor keys mode; Insert,
+Delete, Page Up, Page Down and F1 to F12 send xterm's sequences; Shift, Alt
+and Control on those keys are xterm's modifier parameter (`ESC [1;5C` for
+Ctrl+Right); and a Control chord sends its control code, so Ctrl+C
+interrupts (the helper starts the shell with every signal at its default,
+whatever its own launcher ignored). Alt on a key that types sends ESC before it, except on macOS,
+where Option composes text as it does in Terminal.app by default. Command
+chords on macOS and Super chords elsewhere stay the window's, but for
+paste: Cmd+V on macOS and Ctrl+Shift+V elsewhere read the clipboard (the
+window's `ClipboardRead` grant) and send it as xterm pastes, with ESC and
+the control characters a terminal acts on replaced by spaces, framed by
+`ESC [200~` and `ESC [201~` while the program has asked for bracketed paste,
+and with each newline sent as Enter otherwise. The helper reports both
+modes, bracketed paste and cursor keys, in its grid's header. roc-ray
+reports a key's press and release but never its repeat, so the window
+repeats a held key itself at GNOME's default keyboard settings: the first
+repeat 500 ms after the press, then one every 30 ms. Keys typed while the
+terminal starts wait for it, and what was typed goes to the helper one
+request at a time, so the shell receives it in order. roc-ray passes on
+only the text an input method commits: composed input arrives, but what is
+being composed is not shown while it is typed.
 
 The window keeps whether the panel is open and where the split is in its
 own table, `viz_state` (keys `coach_open` and `coach_split`), written in one
@@ -897,17 +924,17 @@ sends a fresh nonce without the token and sends the token, or anything else,
 only to a process that answers with HMAC-SHA256 of the nonce keyed by the
 token (`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls
 the grid on every frame no poll is out, open or closed, which is also the
-heartbeat that keeps the helper running; resizing the window or dragging the
-divider resizes the terminal. A poll whose connection is refused or dropped
+heartbeat that keeps the helper running. Resizing the window or dragging the
+divider resizes the terminal to the rows and columns of the panel's cells
+once the new size has held for 200 ms, so a drag resizes it once, when it
+stops. A poll whose connection is refused or dropped
 is sent once more before the terminal is called stopped, since the helper
 drops the oldest unauthenticated connection when many arrive at once. A
 stopped terminal says why in the panel, in the helper's own sentence when it
 gave one (the port held by another program, say), and opening the panel
 again starts it again. Once no window polls, the helper exits within its idle
 time and removes its session file. `src/viz/Term.roc` is the only code that
-talks to the helper. The terminal runs the system shell (`sh -i`); the
-panel takes the keyboard from the views, and typing into the shell comes
-with #852.
+talks to the helper. The terminal runs the system shell (`sh -i`).
 
 The panel wears the views' chrome: the same rounded panel, a header with a
 prompt mark, the coach's name and a chip in the update chip's style naming
@@ -932,9 +959,16 @@ hearing the challenge and never the token, the panel opened by a directive
 starting the helper at its grid's size and keeping it past its idle time by
 the window's polls, a shell on it running `ls --color`, `git log --color`
 and a printf of box drawing, blocks, the ANSI colours, a 256-colour bar and
-a truecolour gradient, and the helper gone with its session file once the
-window is. With a capture directory the window runs on the display and
-writes a PNG of each state; without one it runs headless. `just viz-bus`
+a truecolour gradient, the window typing into the shell from scripted keys
+and text (non-ASCII text, a line edited with Left and Backspace, Ctrl+C
+interrupting `sleep`, a held Backspace repeating, a two-line paste run as
+typed lines and framed for a script that set bracketed paste), a window
+reopened at a wider split resizing the running terminal as `stty size`
+reports, and the helper gone with its session file once the window is.
+With a capture directory the window runs on the display and writes a PNG
+of each state; without one the first states run headless and the typing
+in a hidden window, which needs a display and sets the clipboard (put back
+afterwards) through `pbcopy` or `xclip`. `just viz-bus`
 opens the window with the panel kept open, reads `coach_panel` back through
 `stride viz`, checks the helper was asked for the panel's size, and captures
 a view beside the panel.
@@ -1640,10 +1674,11 @@ a reader who cares looks at focus, not at the losing row.
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), four programs and two network origins. The programs are
-  `stride` for the CP fit; `sh`, which asks `date` for the zone offset under
-  the configured timezone, `pwd` for the working directory and `od` for the
-  coach terminal's token; `stride-term`, the coach terminal's helper, by name
+  before they exec), four programs, two network origins and the clipboard's
+  read. The programs are `stride` for the CP fit; `sh`, which asks `date`
+  for the zone offset under the configured timezone, `pwd` for the working
+  directory, `od` for the coach terminal's token and `uname` for whether
+  the window runs on macOS, which decides the coach's paste chord; `stride-term`, the coach terminal's helper, by name
   and as the build `just term` leaves in a dev checkout, run only while the
   coach panel's flag is on (see the coach terminal's section); and
   `powershell`, which asks Windows for that offset where there is no tz
@@ -1653,10 +1688,11 @@ a reader who cares looks at focus, not at the losing row.
   `powershell` only when the `sh` script yields no offset for a name that
   table maps. One origin is OpenFreeMap's, for the map tab's street-map
   tiles; the other is `http://127.0.0.1:47821`, where the helper serves the
-  coach terminal. Captures need no declaration: the platform writes them beneath
+  coach terminal. The clipboard is read on the coach's paste chord and
+  never written. Captures need no declaration: the platform writes them beneath
   `captures/`, relative to the working directory, and a capture's status row
   names the file by that directory's absolute path. Nothing else: no
-  environment, no other origin, no other program.
+  environment, no other origin, no other program, no clipboard write.
   Launched with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 

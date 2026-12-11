@@ -615,7 +615,8 @@ viz-bus: _roc-viz-pin
 # Drive the coach terminal's view of the real window against the real
 # stride-term in a fake home (tools/viz-term.sh); needs ./stride from `just
 # build`. Pass a directory to run the window on the display and capture each
-# state there; without one it runs headless.
+# state there; without one it runs headless, and types in a hidden window
+# on the display, whose clipboard the paste checks set and put back.
 # the coach terminal, drawn from the real helper
 viz-term *shots: _roc-viz-pin term
     #!/usr/bin/env sh

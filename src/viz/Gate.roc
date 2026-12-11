@@ -70,6 +70,7 @@ import "Sync.roc" as sync_src : Str
 import "Table.roc" as table_src : Str
 import "Term.roc" as term_src : Str
 import "TermGrid.roc" as term_grid_src : Str
+import "TermKeys.roc" as term_keys_src : Str
 import "TermView.roc" as term_view_src : Str
 import "Theme.roc" as theme_src : Str
 import "Tiles.roc" as tiles_src : Str
@@ -751,6 +752,7 @@ Gate :: [].{
 			coach: Idle,
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
+			typing: Ui.no_typing,
 			full: sz,
 			shift: 0.0,
 			mouse_in: Bool.False,
@@ -871,6 +873,7 @@ Gate :: [].{
 		{ name: "Table", src: table_src },
 		{ name: "Term", src: term_src },
 		{ name: "TermGrid", src: term_grid_src },
+		{ name: "TermKeys", src: term_keys_src },
 		{ name: "TermView", src: term_view_src },
 		{ name: "Theme", src: theme_src },
 		{ name: "Tiles", src: tiles_src },
@@ -3264,7 +3267,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 41
+expect List.len(Gate.sources) == 42
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -4640,14 +4643,16 @@ series_kind = |s|
 # ── the coach panel ─────────────────────────────────────────────────────
 # The coach's panel writes its header, its chip, its hint and a stopped
 # terminal's reason; in the default and the smallest window, with the
-# keyboard on either side and in every state, they pass the placement
-# check and the wording rule, both measures.
+# keyboard on either side and in every state, a live terminal on macOS
+# and elsewhere among them since their paste chords differ, they pass the
+# placement check and the wording rule, both measures.
 expect {
-	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child })
+	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child }, Bool.False)
 	states = [
 		Idle,
 		Starting,
 		live(Running),
+		Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29 }, Bool.True),
 		live(Exited(127)),
 		live(Signaled(9)),
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
