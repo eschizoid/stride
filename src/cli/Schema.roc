@@ -231,6 +231,10 @@ Schema :: [].{
 	# are resolved at parse time — so tonnage is sets * reps * weight_kg. A hold
 	# (an isometric set) is a row with 0 reps and its held seconds in `hold_s`,
 	# a v41 ALTER in Db.roc, so it adds no tonnage; `hold_s` is 0 on a rep row.
+	# `per_side`, a v64 ALTER in Db.roc, is 1 when the source wrote the set for
+	# each side in turn, so `reps` (a hold's `sets`) counts both sides and one
+	# side did half, 0 when it wrote a plain count, and NULL on a row stored
+	# before the column existed, until the next rebuild reads its text again.
 	# `source` records provenance per row: the name of the ADAPTER that read the
 	# text ('strava' for a structured log, 'peloton' for a share summary) — the
 	# load_coverage discipline applied to sets, so a career of mixed apps and

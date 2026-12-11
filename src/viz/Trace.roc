@@ -1,6 +1,7 @@
 import rr.Draw
 import core.Bus
 import core.Fmt
+import core.RepMax
 import core.Series
 import core.Sports
 import core.Units
@@ -144,12 +145,14 @@ Trace :: [].{
 	strength_session = |sport| Sports.canonical(sport) == "WeightTraining"
 
 	# one stored row as the panel prints it: the exercise name cut to 32
-	# columns, sets x reps or sets x seconds for a hold, then the weight when
-	# one was moved, in the units the lifts tab uses (Db.units!), so
-	# the same set reads the same weight on both
+	# columns, the set as its source wrote it (RepMax.logged_shape: sets x
+	# reps or sets x seconds for a hold, one side's count marked /side on a
+	# set done per side), then the weight when one was moved, in the units
+	# the lifts tab uses (Db.units!), so the same set reads the same weight on
+	# both
 	set_line : [Metric, Imperial], Db.SetRow -> Str
 	set_line = |units, r| {
-		shape = if (r.hold_s > 0) "${I64.to_str(r.sets)}x${I64.to_str(r.hold_s)}s hold" else "${I64.to_str(r.sets)}x${I64.to_str(r.reps)}"
+		shape = RepMax.logged_shape(r.sets, r.reps, r.hold_s, r.per_side)
 		w = if (r.kg > 0.0) " @ ${Units.mass_label(units, r.kg)}" else ""
 		name = match List.first(Wrap.fit(r.exercise, 32, 1)) {
 			Ok(n) => n
@@ -885,9 +888,9 @@ expect Chart.color(Trace.line_role("W", "Ride")) == Theme.sport_color("Ride") an
 # rebuild does not, hold none
 expect Trace.strength_session("WeightTraining") and Trace.strength_session("Workout")
 expect !Trace.strength_session("Ride") and !Trace.strength_session("Yoga")
-expect Trace.set_line(Metric, { exercise: "Incline Barbell Bench Press", sets: 1, reps: 8, kg: 54.4, hold_s: 0 }) == "Incline Barbell Bench Press  1x8 @ 54.4 kg"
-expect Trace.set_line(Imperial, { exercise: "Curl", sets: 3, reps: 0, kg: 9.0718474, hold_s: 60 }) == "Curl  3x60s hold @ 20 lb"
-expect Trace.set_line(Metric, { exercise: "Push Up", sets: 3, reps: 12, kg: 0.0, hold_s: 0 }) == "Push Up  3x12"
+expect Trace.set_line(Metric, { exercise: "Incline Barbell Bench Press", sets: 1, reps: 8, kg: 54.4, hold_s: 0, per_side: Bool.False }) == "Incline Barbell Bench Press  1x8 @ 54.4 kg"
+expect Trace.set_line(Imperial, { exercise: "Curl", sets: 3, reps: 0, kg: 9.0718474, hold_s: 60, per_side: Bool.False }) == "Curl  3x60s hold @ 20 lb"
+expect Trace.set_line(Metric, { exercise: "Push Up", sets: 3, reps: 12, kg: 0.0, hold_s: 0, per_side: Bool.False }) == "Push Up  3x12"
 expect Trace.no_sets_note(Bool.True) == "no sets read - the description holds text no adapter parsed"
 expect Trace.no_sets_note(Bool.False) == "no sets logged"
 # the column takes what it wants up to its share of the plot's room, and
@@ -895,7 +898,7 @@ expect Trace.no_sets_note(Bool.False) == "no sets logged"
 expect Trace.panel_room(300.0, 1600.0) == 300.0
 expect Trace.panel_room(900.0, 1000.0) == 450.0
 expect Trace.panel_room(300.0, -50.0) == 0.0
-expect Trace.set_line(Metric, { exercise: "An Extremely Long Exercise Name That Keeps Going", sets: 3, reps: 8, kg: 10.0, hold_s: 0 }) == "An Extremely Long Exercise Na...  3x8 @ 10 kg"
+expect Trace.set_line(Metric, { exercise: "An Extremely Long Exercise Name That Keeps Going", sets: 3, reps: 8, kg: 10.0, hold_s: 0, per_side: Bool.False }) == "An Extremely Long Exercise Na...  3x8 @ 10 kg"
 
 # a line cut to a width keeps the longest opening that fits with three
 # dots after it, cuts between code points and never inside one, and is
@@ -938,3 +941,8 @@ expect {
 	ts = Trace.ticks_in(Units.pace_unit(Metric), s, 1000.0, { x: 0.0, y: 100.0, w: 500.0, h: 434.0 })
 	List.map(ts, |t| t.label) == ["6:30", "6:00", "5:30", "5:00", "4:30 ${Trace.unit_word(Units.pace_unit(Metric))}"]
 }
+
+# the trace's panel prints a per-side set as logged too: 1 × 8 reps/side,
+# stored as one set of 16, reads 1x8/side, and a hold per side its own holds
+expect Trace.set_line(Imperial, { exercise: "Concentrated Curl", sets: 1, reps: 16, kg: 11.3398, hold_s: 0, per_side: Bool.True }) == "Concentrated Curl  1x8/side @ 25 lb"
+expect Trace.set_line(Imperial, { exercise: "Plank", sets: 6, reps: 0, kg: 9.0718474, hold_s: 30, per_side: Bool.True }) == "Plank  3x30s/side hold @ 20 lb"
