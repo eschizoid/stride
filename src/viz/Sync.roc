@@ -243,6 +243,19 @@ Sync :: [].{
 		if (w == "") "focus not saved" else "focus not saved - ${w}"
 	}
 
+	# A failed save of the window's own layout (the coach panel's open state
+	# and split) takes the chip while no run is in flight and no focus write
+	# has failed, which take it first: the words say what was not kept and
+	# why, in the alarm's coral, until a later save succeeds.
+	layout_text : Str -> Str
+	layout_text = |why| {
+		w = plain(why)
+		if (w == "") "layout not saved" else "layout not saved - ${w}"
+	}
+
+	with_layout : Chip, State, FocusErr, Str -> Chip
+	with_layout = |c, s, fe, why| if (why == "" or running(s) or fe != Clear) c else { text: layout_text(why), extra: "", tone: Alarm }
+
 	# The header chip. A run in flight keeps it: the athlete asked for that
 	# run, and a sync is itself a writer that can hold the database the
 	# focus write wanted. Otherwise a failed focus write takes it in the
@@ -425,4 +438,15 @@ expect {
 		and again == Failed({ why: "database is locked", at: 100, recorded: Bool.True })
 		and other == Failed({ why: "disk I/O error", at: 200, recorded: Bool.False })
 		and Sync.recorded_why(again) == "database is locked" and Sync.recorded_why(other) == "" and Sync.recorded_why(Clear) == ""
+}
+
+# a failed layout save says so in the chip, after a run in flight and a
+# failed focus write, and gives the chip back once a save lands
+expect {
+	now = 1_000_000
+	base = Sync.header(Idle, Clear, now - 7200, now, 0)
+	Sync.with_layout(base, Idle, Clear, "database is locked") == { text: "layout not saved - database is locked", extra: "", tone: Alarm }
+		and Sync.with_layout(base, Idle, Clear, "") == base
+		and Sync.with_layout(base, Running({ since: 0 }), Clear, "database is locked") == base
+		and Sync.with_layout(base, Idle, Failed({ why: "x", at: now, recorded: Bool.True }), "database is locked") == base
 }

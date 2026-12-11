@@ -6,6 +6,10 @@
     "fields",
     "focus",
     "focus_staleness_seconds",
+    "coach_panel",
+    "coach_panel_error",
+    "coach_panel_error_at",
+    "coach_panel_error_known",
     "history",
     "protocol",
     "published_at",
@@ -28,6 +32,27 @@
     },
     "focus_staleness_seconds": {
       "type": "integer"
+    },
+    "coach_panel": {
+      "type": "string",
+      "enum": [
+        "on",
+        "off",
+        "unpublished"
+      ],
+      "description": "Whether the coach panel's flag (config coach_panel) read on when the window last published: on, the window lays the coach's terminal beside the views on Ctrl+` or on a directive naming view 13. unpublished when the window that published predates the panel."
+    },
+    "coach_panel_error_known": {
+      "type": "boolean",
+      "description": "Whether the window's last save of its layout (the coach panel's open state and split, kept in viz_state) failed and no save has landed since."
+    },
+    "coach_panel_error": {
+      "type": "string",
+      "description": "Why that save failed, in SQLite's words; empty when coach_panel_error_known is false."
+    },
+    "coach_panel_error_at": {
+      "type": "string",
+      "description": "When that save failed, as SQLite's datetime('now') wrote it; empty when coach_panel_error_known is false."
     },
     "focus": {
       "description": "The viz_focus row with its age judged for the reader: present says a row exists, live says it is younger than focus_staleness_seconds. A window closed by the OS button or crashed leaves its last row behind; live is what separates that history from what the athlete sees.",

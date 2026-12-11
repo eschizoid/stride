@@ -87,6 +87,9 @@ Bus :: [].{
 		# focus row, in the words layers_text writes
 		"ALTER TABLE viz_directives ADD COLUMN layers TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN layers TEXT",
+		# the side of the window with the keyboard while the coach panel is
+		# open, asked for by a directive
+		"ALTER TABLE viz_directives ADD COLUMN pane TEXT",
 		# the window's last failed focus write, in a table of its own: the
 		# write that failed may be the focus row's, so the record of it
 		# cannot live in that row
@@ -101,15 +104,15 @@ Bus :: [].{
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers')) AS c"
 
 	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
 	# viz_focus_error) + ghost_day, ghost_id, capture, result, family,
-	# short and layers on viz_directives (7) + ghost_day, ghost_id,
+	# short, layers and pane on viz_directives (8) + ghost_day, ghost_id,
 	# detail_day, sport, family, curve_family, curve_short, map_id,
 	# weather, sync_state, sync_new and layers on viz_focus (12)
 	sentinel_present : I64
-	sentinel_present = 23
+	sentinel_present = 24
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -124,7 +127,7 @@ Bus :: [].{
 
 	# the newest fresh unconsumed row; -1 and '' stand for NULL (field not set)
 	winner_sql : Str
-	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
+	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
 
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
@@ -267,6 +270,36 @@ Bus :: [].{
 			Err(_) => "layers ${s} not a comma list of blocks/heart_rate, or none"
 		}
 
+	# ── the window's own state ─────────────────────────────────────────
+	# The window keeps its layout in viz_state, a table of keys and values
+	# it creates. A save that fails leaves its reason and the time under
+	# two keys of their own, which `stride viz` serves, until a later save
+	# succeeds.
+	state_error_key : Str
+	state_error_key = "coach_save_error"
+
+	state_error_at_key : Str
+	state_error_at_key = "coach_save_error_at"
+
+	state_error_record_sql : Str
+	state_error_record_sql = "INSERT OR REPLACE INTO viz_state (key, value) VALUES ('${state_error_key}', :e), ('${state_error_at_key}', datetime('now'))"
+
+	state_error_clear_sql : Str
+	state_error_clear_sql = "DELETE FROM viz_state WHERE key IN ('${state_error_key}', '${state_error_at_key}')"
+
+	state_error_read_sql : Str
+	state_error_read_sql = "SELECT CAST(COALESCE((SELECT value FROM viz_state WHERE key = '${state_error_key}'), '') AS TEXT) AS se, CAST(COALESCE((SELECT value FROM viz_state WHERE key = '${state_error_at_key}'), '') AS TEXT) AS sa"
+
+	# ── the coach panel's keyboard ──────────────────────────────────────
+	# A directive may give the keyboard to one side of the window while the
+	# coach panel is open: coach or views. '' asks for no change; anything
+	# else is refused by name with the vocabulary.
+	pane_words : List(Str)
+	pane_words = ["coach", "views"]
+
+	pane_refusal : Str -> Str
+	pane_refusal = |s| if (s == "" or List.contains(pane_words, s)) "" else "pane ${s} not coach or views"
+
 	# The config key the window keeps the layers in, so a choice outlasts
 	# the session and the launch. Absent or unreadable reads as
 	# default_layers.
@@ -339,7 +372,7 @@ expect {
 
 # the sentinel reads the catalog's column structure for both tables, not
 # the text of a CREATE statement, and its target is the four objects plus
-# the columns it names on each table: seven on viz_directives, twelve on
+# the columns it names on each table: eight on viz_directives, twelve on
 # viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
 expect {
@@ -354,8 +387,8 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 4 + 7 + 12
-		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'"], |c| Str.contains(directives_part, c))
+		and Bus.sentinel_present == 4 + 8 + 12
+		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'"], |c| Str.contains(directives_part, c))
 		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'"], |c| Str.contains(focus_part, c))
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
 }
@@ -408,4 +441,8 @@ expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus
 expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True } and Bus.layers_stored("HR") == Bus.default_layers
 # the coach panel is on only when config says "on"
 expect Bus.coach_on("on") and !(Bus.coach_on("")) and !(Bus.coach_on("off")) and !(Bus.coach_on("ON")) and List.all(Bus.coach_values, |v| Bus.coach_on(v) == (v == "on"))
-expect Str.contains(Bus.winner_sql, "AS ly FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers")
+expect Str.contains(Bus.winner_sql, "AS ly, ") and Str.contains(Bus.winner_sql, "AS pn FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers")
+
+# a directive's pane names one side of the window or asks for no change,
+# and anything else is refused with the vocabulary
+expect Bus.pane_refusal("") == "" and Bus.pane_refusal("coach") == "" and Bus.pane_refusal("views") == "" and Bus.pane_refusal("Coach") == "pane Coach not coach or views"

@@ -9,6 +9,7 @@ import core.Weather
 import Chart
 import Chrome
 import Days
+import DisplayScale
 import Db
 import Labels
 import Scene
@@ -181,7 +182,8 @@ Plan :: [].{
 	# today's card: the prescription in full until the day has an outcome, then
 	# the outcome. It is bounded even though coach-written details are not:
 	# past these caps the last line ends in an ellipsis, so a long
-	# prescription cannot crowd the ladder off the screen. With no session
+	# prescription cannot crowd the ladder off the screen; a narrow window,
+	# which wraps it to more lines, caps it at fewer. With no session
 	# today the card says so, and with no activity on record at all it names
 	# the first run instead. An unlinked activity is never today's card: it
 	# lists in the ladder, as `week` lists it.
@@ -198,8 +200,8 @@ Plan :: [].{
 		note = if (outcome == "") today.rationale else today.detail
 		# the card's words stop short of its weather block when it shows one
 		cols = if (card_cell(model) == Blank) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
-		dlines = Wrap.fit(body, cols, 6)
-		rlines = Wrap.fit(note, cols + 8, 3)
+		dlines = Wrap.fit(body, cols, if (narrow(win_w)) 3 else 6)
+		rlines = Wrap.fit(note, cols + 8, if (narrow(win_w)) 1 else 3)
 		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + 14.0
 		{ today, head, dlines, rlines, h }
 	}
@@ -209,15 +211,32 @@ Plan :: [].{
 	row_lines : Db.PlanRow, U64 -> List(Str)
 	row_lines = |p, cols| Wrap.wrap(p.detail, cols)
 
-	# A row's height: its prescription and outcome lines and a gap, at least
-	# a line's, and for a day from today on room for the weather block's
-	# two lines.
-	row_height : Db.PlanRow, U64 -> F32
-	row_height = |p, cols| (U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(Wrap.wrap(result_text(p), cols))) * 16.0 + 12.0).max(if (p.past) 30.0 else wx_row_h)
+	# A row's height: the drop its prescription starts at, its prescription
+	# and outcome lines and a gap, at least a line's, and for a day from
+	# today on room for the weather block's two lines.
+	row_height : Db.PlanRow, U64, F32 -> F32
+	row_height = |p, cols, drop| (drop + U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(Wrap.wrap(result_text(p), cols))) * 16.0 + 12.0).max(if (p.past) 30.0 else wx_row_h)
 
 	# where a row's prescription starts
 	text_x : F32
 	text_x = 260.0
+
+	# A window narrower than the smallest, as the views are beside the coach
+	# panel, has no room for a prescription column right of the type pill:
+	# there a row's prescription starts on a line of its own under the day,
+	# at the day's x, and keeps a readable column beside the weather block.
+	narrow : F32 -> Bool
+	narrow = |win_w| win_w < I32.to_f32(DisplayScale.min_width)
+
+	text_at : F32 -> F32
+	text_at = |win_w| if (narrow(win_w)) day_x else text_x
+
+	text_drop : F32 -> F32
+	text_drop = |win_w| if (narrow(win_w)) 20.0 else 0.0
+
+	# where a row's day starts
+	day_x : F32
+	day_x = 44.0
 
 	# The status column's width: its longest word among the plan's rows, at
 	# the data face's advance with a margin, so the prescription and the
@@ -249,11 +268,11 @@ Plan :: [].{
 	# fills the window's height whatever its rows' heights.
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64 }
 	ladder = |model| {
-		cols = Wrap.cols_for(wx_x(model) - 16.0 - text_x, 7.2)
-		wide = Wrap.cols_for(status_x(model) - 16.0 - text_x, 7.2)
+		cols = Wrap.cols_for(wx_x(model) - 16.0 - text_at(model.win.w), 7.2)
+		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
 		top = 100.0 + (today_card(model)).h + 20.0
 		room = (model.win.h - list_foot - top).max(30.0)
-		{ heights: List.map(model.plan, |p| row_height(p, if (p.past) wide else cols)), top, room, cols, wide }
+		{ heights: List.map(model.plan, |p| row_height(p, if (p.past) wide else cols, text_drop(model.win.w))), top, room, cols, wide }
 	}
 
 	# the model with the ladder resting on a row's top, as a fixture asks
@@ -314,7 +333,7 @@ Plan :: [].{
 			{ out: [], y: w.shift },
 			|acc, p| {
 				cols = cols_of(lad.cols, lad.wide, p)
-				h = row_height(p, cols)
+				h = row_height(p, cols, text_drop(model.win.w))
 				{ out: List.append(acc.out, { p, top: lad.top + acc.y, h, cols, whole: Scroll.is_whole(acc.y, h, lad.room) }), y: acc.y + h }
 			},
 		)
@@ -322,7 +341,7 @@ Plan :: [].{
 			rows: walk.out,
 			pos,
 			heights: lad.heights,
-			at: { x: model.win.w - 30.0, top: lad.top, bottom: lad.top + lad.room, hint_x: text_x },
+			at: { x: model.win.w - 30.0, top: lad.top, bottom: lad.top + lad.room, hint_x: text_at(model.win.w) },
 			clip: { x: 30.0, y: lad.top - 4.0, w: model.win.w - 60.0, h: lad.room + 4.0 },
 		}
 	}
@@ -758,17 +777,15 @@ Plan :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = [fix(Scene.prepared(model.plan_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)]
-		# the quest label counts the done sessions beside the pips
+		# the quest label counts the done sessions beside the pips; the title
+		# shares their row and gives way to them where the row holds only one
 		qt = model.plan_week.total
 		qd = model.plan_week.done
-		quest =
-			if qt > 0 {
-				complete = qd >= qt
-				[fix(Scene.data(if (complete) "week complete" else "${I64.to_str(qd)} of ${I64.to_str(qt)} done", 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
-			} else {
-				[]
-			}
+		complete = qd >= qt
+		quest_text = if (qt <= 0) "" else if (complete) "week complete" else "${I64.to_str(qd)} of ${I64.to_str(qt)} done"
+		quest = if (quest_text == "") [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
+		title_fits = quest_text == "" or Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= pips_x(win_w) - 10.0 - measure(quest_text, 11.0, Data)
+		head = if (title_fits) [fix(Scene.prepared(model.plan_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else []
 		card = today_card(model)
 		cb = card_box(win_w, card.h)
 		nd = U64.to_f32(List.len(card.dlines))
@@ -787,7 +804,7 @@ Plan :: [].{
 		foot = List.join([
 			if (Chrome.first_run(model)) [] else [fix(Scene.data(strip_text(model.week_tss), 13.0, ink_muted), 36.0, win_h - 84.0, Left, panel)],
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
-			[fix(Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0, win_h - 30.0, Left, panel)],
+			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
 		])
 		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, panel), foot, Days.chip_texts(model, measure)])
 	}
@@ -799,6 +816,8 @@ Plan :: [].{
 	row_texts : Ui.Model, Scene.Measure, List(Row) -> List(Labels.Label(Scene.Item))
 	row_texts = |model, measure, rows| {
 		panel = Labels.panel(model.win)
+		tx = text_at(model.win.w)
+		drop = text_drop(model.win.w)
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		lines = List.join(
@@ -806,6 +825,7 @@ Plan :: [].{
 				rows,
 				|r| {
 					pl = row_lines(r.p, r.cols)
+					ty = r.top + drop
 					nl = U64.to_f32(List.len(pl))
 					ink = if (r.p.today) Theme.ink else if (r.p.past) ink_faint else Theme.ink_muted
 					k = kind_of(r.p)
@@ -813,11 +833,11 @@ Plan :: [].{
 					scol = if (k == Done or k == Rested) Chart.color(Form) else if (k == Open and r.p.today) Theme.ink else ink_faint
 					List.join([
 						[
-							fix(Scene.data(r.p.day, 12.0, ink), 44.0, r.top, Left, panel),
+							fix(Scene.data(r.p.day, 12.0, ink), day_x, r.top, Left, panel),
 							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
 						],
-						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), text_x, r.top + U64.to_f32(i) * 18.0, Left, panel)),
-						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), text_x, r.top + nl * 18.0 + U64.to_f32(i) * 16.0, Left, panel)),
+						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, panel)),
+						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, panel)),
 						[fix(Scene.data(status_text(r.p), 12.0, scol), model.win.w - 44.0, r.top, Right, panel)],
 					])
 				},

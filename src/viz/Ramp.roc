@@ -10,6 +10,7 @@ import Marks
 import Scene
 import Theme
 import Ui
+import Wrap
 import Weeks
 
 Ramp :: [].{
@@ -118,14 +119,14 @@ Ramp :: [].{
 		{ name: "past +${I64.to_str(ramp_limit)} fitness a week", role: verdict_role(ramp_limit * 10 + 1) },
 	]
 
-	key_row : Scene.Measure -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
-	key_row = |measure|
+	key_row : Scene.Measure, F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
+	key_row = |measure, win_w|
 		List.fold(
 			classes,
 			{ x: pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: Marks.swatch_box(acc.x, Weeks.key_y(win_w) + 2.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
@@ -251,12 +252,19 @@ Ramp :: [].{
 		}
 
 	# where the key row ends, so a note can follow it
-	key_end : Scene.Measure -> F32
-	key_end = |measure|
-		match List.last(key_row(measure)) {
+	key_end : Scene.Measure, F32 -> F32
+	key_end = |measure, win_w|
+		match List.last(key_row(measure, win_w)) {
 			Ok(k) => k.text_x + measure(k.name, 10.0, Data) + 14.0
 			Err(_) => pad
 		}
+
+	# where the filled note may sit: after the key on its row, else at the
+	# row's right, else on the row under the key; on a narrow window, the
+	# note row under the key
+	note_spots : Scene.Measure, F32 -> List(Scene.Anchor)
+	note_spots = |measure, win_w|
+		if (Weeks.narrow(win_w)) [{ x: pad, y: Weeks.note_y(win_w), align: Left }] else [{ x: key_end(measure, win_w), y: 118.0, align: Left }, { x: Theme.right_edge(win_w), y: 118.0, align: Right }, { x: pad, y: 134.0, align: Left }]
 
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -274,10 +282,10 @@ Ramp :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = [fix(Scene.prepared(model.ramp_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
+		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.ramp_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
 		chart =
 			if !(charted(model)) {
-				[fix(Scene.data(empty_text(model), 14.0, ink_muted), pad, 130.0, Left, panel)]
+				Weeks.empty_texts(model, measure, empty_text(model), 14.0, 130.0)
 			} else {
 				# where fitness stands and how fast it is moving
 				last = newest(model)
@@ -309,21 +317,21 @@ Ramp :: [].{
 					[
 						fix(Scene.data(Fmt.tenths(last.ctl10), 28.0, Theme.ctl_c), card.x + 16.0, 68.0, Left, card),
 						fix(Scene.data("fitness now", 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
-						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), card.x + card.w - 16.0, 68.0, Right, card),
-						fix(Scene.data(card_span(last), 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
 						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 2, panel),
 						fix(Scene.data("0", Theme.tick_size, ink_muted), axis, ly - Theme.tick_size / 2.0, Right, panel),
 					],
+					if (Weeks.tight(win_w)) [] else [
+						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), card.x + card.w - 16.0, 68.0, Right, card),
+						fix(Scene.data(card_span(last), 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
+					],
 					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, panel),
 					Weeks.focus_texts(model, measure),
-					List.map(key_row(measure), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
-					# the filled note after the key, else at the right edge on its row,
-					# else on the row under the key, where a narrow window has room
-					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), [{ x: key_end(measure), y: 118.0, align: Left }, { x: Theme.right_edge(win_w), y: 118.0, align: Right }, { x: pad, y: 134.0, align: Left }], 2, panel)],
+					List.map(key_row(measure, win_w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y(win_w), Left, panel)),
+					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), note_spots(measure, win_w), 2, panel)],
 					per_bar,
 				])
 			}
-		foot = [fix(Scene.prepared(model.ramp_hint, hint_text, 13.0, Prose, ink_faint), pad, win_h - 30.0, Left, panel)]
+		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.ramp_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
@@ -339,7 +347,7 @@ Ramp :: [].{
 				Chrome.marks(model),
 				Weeks.chip_marks,
 				[{ key: "the fitness card", box: Weeks.card_box(model.win.w) }, { key: "the holds-fitness line", box: line_box(model.win, scale_of(model.ramp_weeks)) }],
-				List.map(key_row(measure), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(key_row(measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.join(List.map(drawn_bars(model), |b| [{ key: "the ${b.w.wk} bar", box: b.box }, { key: "the ${b.w.wk} chip", box: chip_box(b, measure) }])),
 			])
 		} else {
@@ -362,7 +370,7 @@ Ramp :: [].{
 	shapes = |model, measure|
 		if charted(model) {
 			List.concat(
-				List.concat(Marks.card(Weeks.card_box(model.win.w)), List.join(List.map(key_row(measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
+				List.concat(Marks.card(Weeks.card_box(model.win.w)), List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
 				Chart.shapes(series(model.ramp_weeks, model.win, Weeks.focus_week(model), measure)),
 			)
 		} else {

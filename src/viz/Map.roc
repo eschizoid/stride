@@ -321,7 +321,7 @@ Map :: [].{
 	paint! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint! = |model, c, frame| {
 		paint_tiles!(model, c, Whole, frame)
-		draw_names!(frame, model, model.ui_scale, names(model, c, Scene.measure_of(model)))
+		draw_names!(frame, model, model.ui_scale, model.shift, names(model, c, Scene.measure_of(model)))
 		paint_over!(model, c, frame)
 	}
 
@@ -359,14 +359,14 @@ Map :: [].{
 							|g| g.with_shader!(
 								shader,
 								|s| {
-									draw_names!(s, model, k, placed)
+									draw_names!(s, model, k, 0.0, placed)
 									Ok({})
 								},
 							),
 						)
 						{}
 					}
-					NoText => draw_names!(frame, model, k, placed)
+					NoText => draw_names!(frame, model, k, 0.0, placed)
 				}
 				_ = frame.with_scissor!(clip_px(rect(model.win), k), |g| g.with_camera!(zoom, |h| Ok(paint_over!(model, c, h))))
 				{}
@@ -461,11 +461,28 @@ Map :: [].{
 			Err(_) => if (model.view == 12) Ok(Scene.data(clock_text(longest(model)), 12.0, Theme.ink_muted)) else Err(NoCorner)
 		}
 
+	# The corner's text as the map holds it: whole while it fits between the
+	# map's insets, else cut with three dots to the room, as a narrow window
+	# beside the coach panel leaves a long note.
+	fitted : Ui.Model, Scene.Measure, Scene.Item -> Scene.Item
+	fitted = |model, measure, it| {
+		room = (rect(model.win)).w - 28.0 - chip_pad
+		if (measure(it.text, it.size, it.face) <= room) it else { ..it, text: cut_to(measure, it, it.text, room) }
+	}
+
+	cut_to : Scene.Measure, Scene.Item, Str, F32 -> Str
+	cut_to = |measure, it, s, room| {
+		shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
+		if (shorter == "") "..."
+		else if (measure("${shorter}...", it.size, it.face) <= room) "${shorter}..."
+		else cut_to(measure, it, shorter, room)
+	}
+
 	# the corner's chip, sized to the text it backs
 	corner_chip : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoCorner])
 	corner_chip = |model, measure| {
 		r = rect(model.win)
-		it = corner_text(model)?
+		it = fitted(model, measure, corner_text(model)?)
 		Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad })
 	}
 
@@ -605,10 +622,12 @@ Map :: [].{
 	}
 
 	# Each name centred in its placed box and turned about its centre, at
-	# `sc` target pixels to a logical unit, in the layers name_layers
-	# orders: every name's plate, then every name's text.
-	draw_names! : Draw.Frame, Ui.Model, F32, List(Labels.Placed(MapNames.Item)) => {}
-	draw_names! = |frame, model, sc, placed| {
+	# `sc` target pixels to a logical unit and `dy` logical units below where
+	# the view placed it, in the layers name_layers orders: every name's
+	# plate, then every name's text. Drawn to the window, dy is the stacked
+	# title row's shift; painted into the picture, it is 0.
+	draw_names! : Draw.Frame, Ui.Model, F32, F32, List(Labels.Placed(MapNames.Item)) => {}
+	draw_names! = |frame, model, sc, dy, placed| {
 		List.for_each!(
 			name_layers(placed),
 			|layer| {
@@ -618,7 +637,7 @@ Map :: [].{
 						Name(q) => q
 					}
 				at = { x: p.box.x + p.box.w / 2.0, y: p.box.y + p.box.h / 2.0 }
-				turn = Camera.new({ target: at, offset: { x: at.x * sc, y: at.y * sc }, rotation: p.item.angle, zoom: sc }) ?? Camera.default
+				turn = Camera.new({ target: at, offset: { x: at.x * sc, y: (at.y + dy) * sc }, rotation: p.item.angle, zoom: sc }) ?? Camera.default
 				x = at.x - p.item.w / 2.0
 				y = at.y - p.item.item.size / 2.0
 				_ = frame.with_camera!(
@@ -1135,14 +1154,14 @@ Map :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		corner =
 			match note(model) {
-				Ok(it) => [fix(it, r.x + 14.0, r.y + 14.0, Left, r)]
+				Ok(it) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
 				Err(_) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map_play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
 			}
+		# the title gives way where its row cannot hold it beside the chips
+		title_fits = title_x + measure(title_text(model.view), 15.0, Prose) <= panel.x + panel.w
 		List.join([
-			[
-				fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), title_x, 70.0, Left, panel),
-				fix(Scene.prose(hint_text(model.view), 13.0, Theme.ink_faint), 36.0, model.win.h - 30.0, Left, panel),
-			],
+			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), title_x, 70.0, Left, panel)] else [],
+			[fix(Chrome.hint(model, measure, Scene.prose(hint_text(model.view), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
 			corner,
 			match key_chip(model, measure) {
 				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
@@ -1167,8 +1186,9 @@ Map :: [].{
 	# tone-mapping shader, with the same shift; then the route a card is up
 	# for, highlighted; in play the markers follow, placed this frame. The
 	# scissor keeps all of it inside the map's rectangle; it takes screen
-	# pixels, so the logical rectangle is scaled by the UI size. The card
-	# draws last, over the view's text.
+	# pixels, so the logical rectangle is moved down by the stacked title
+	# row's shift and scaled by the UI size. The card draws last, over the
+	# view's text.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		r = rect(model.win)
@@ -1177,7 +1197,7 @@ Map :: [].{
 		draw_chips!(model, frame)
 		Marks.draw!(frame, Marks.round(r, Theme.map_r, Theme.card))
 		sc = model.ui_scale
-		px = { x: r.x * sc, y: r.y * sc, width: r.w * sc, height: r.h * sc }
+		px = { x: r.x * sc, y: (r.y + model.shift) * sc, width: r.w * sc, height: r.h * sc }
 		off = Geo.to_screen(c, r, Geo.to_world(model.map_painted, r, r.x, r.y))
 		dest = { x: off.x - r.x, y: off.y - r.y, w: model.win.w, h: model.win.h }
 		_ = frame.with_scissor!(

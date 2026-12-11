@@ -4,6 +4,7 @@ import core.Fmt
 import core.Load
 import Chart
 import Db
+import DisplayScale
 import Labels
 import Marks
 import Scene
@@ -199,18 +200,99 @@ Weeks :: [].{
 	chip_marks = Segmented.marks(control(6))
 
 	# the header row under the chips: the week in focus, read from both
-	# modes, or nothing with no week in focus
+	# modes, or nothing with no week in focus; on a narrow window, the
+	# line's parts that fit left of the card
 	focus_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	focus_texts = |model, measure| {
 		wk = focus_week(model)
-		if (wk == "") [] else [Scene.fixed(measure, Scene.data(week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
+		line = week_line(wk, model.zone_weeks, model.ramp_weeks)
+		shown = if (narrow(model.win.w)) fit_parts(measure, line, 12.0, (card_box(model.win.w)).x - card_gap - pad) else line
+		if (wk == "") [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
+	}
+
+	# the longest run of a line's parts, three spaces apart, from its first,
+	# that fits a width; the first part alone when none more fits
+	fit_parts : Scene.Measure, Str, F32, F32 -> Str
+	fit_parts = |measure, line, size, room| {
+		parts = Str.split_on(line, "   ")
+		(
+			List.fold(
+				List.map_with_index(parts, |_p, i| i + 1),
+				{ t: (List.first(parts)) ?? "", open: Bool.True },
+				|acc, n| {
+					t = Str.join_with(List.take_first(parts, n), "   ")
+					if (acc.open and measure(t, size, Data) <= room) { t, open: Bool.True } else { ..acc, open: Bool.False }
+				},
+			)
+		).t
 	}
 
 	# the headline card at the header's right, ending on the content's right
 	# edge as every header row does: where the newest week stands, in the
-	# form board's KPI card style
+	# form board's KPI card style; on a tight window, narrowed to its first
+	# reading
 	card_box : F32 -> Labels.Rect
-	card_box = |win_w| { x: Theme.right_edge(win_w) - 260.0, y: 60.0, w: 260.0, h: 64.0 }
+	card_box = |win_w| {
+		w = if (tight(win_w)) tight_card_w else 260.0
+		{ x: Theme.right_edge(win_w) - w, y: 60.0, w, h: 64.0 }
+	}
+
+	# the room kept between the header line and the card
+	card_gap : F32
+	card_gap = 12.0
+
+	# ── the narrow layouts ─────────────────────────────────────────────────
+	# Beside the coach panel the tab can be narrower than the smallest
+	# window. Narrower than that, the header line keeps the parts that fit
+	# left of the card, an empty tab's line wraps to the panel, a row under
+	# the bars too wide for its slot drops, and a note after the key takes
+	# the row under it. Tight, the mode's title and the card's second
+	# reading drop, the card narrows, and the key and the note row move
+	# under the card.
+	narrow : F32 -> Bool
+	narrow = |win_w| win_w < I32.to_f32(DisplayScale.min_width)
+
+	tight : F32 -> Bool
+	tight = |win_w| win_w < tight_below
+
+	tight_below : F32
+	tight_below = 760.0
+
+	tight_card_w : F32
+	tight_card_w = 210.0
+
+	# the key's row, and the note row under it
+	key_y : F32 -> F32
+	key_y = |win_w| if (tight(win_w)) 130.0 else 118.0
+
+	note_y : F32 -> F32
+	note_y = |win_w| if (tight(win_w)) 146.0 else 138.0
+
+	# a line wrapped between words to a width in the data face: each line
+	# takes the most words that fit, and a word wider than the width stands
+	# on a line of its own
+	wrap_to : Scene.Measure, Str, F32, F32 -> List(Str)
+	wrap_to = |measure, s, size, room| {
+		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		last = List.fold(
+			words,
+			{ done: [], cur: "" },
+			|acc, w|
+				if (acc.cur == "") { ..acc, cur: w }
+				else if (measure("${acc.cur} ${w}", size, Data) <= room) { ..acc, cur: "${acc.cur} ${w}" }
+				else { done: List.append(acc.done, acc.cur), cur: w },
+		)
+		if (last.cur == "") last.done else List.append(last.done, last.cur)
+	}
+
+	# an empty tab's line at y: whole on a window at least the smallest
+	# window's width, else wrapped to the panel, a line under the last
+	empty_texts : Ui.Model, Scene.Measure, Str, F32, F32 -> List(Labels.Label(Scene.Item))
+	empty_texts = |model, measure, s, size, y| {
+		panel = Labels.panel(model.win)
+		lines = if (narrow(model.win.w)) wrap_to(measure, s, size, panel.x + panel.w - pad) else [s]
+		List.map_with_index(lines, |l, i| Scene.fixed(measure, Scene.data(l, size, Theme.ink_muted), { x: pad, y: y + U64.to_f32(i) * (size + 4.0), align: Left }, panel))
+	}
 
 	# the date a week's slot names under its bar, month and day
 	week_label : Str -> Str
@@ -276,3 +358,18 @@ expect {
 # the week in focus stands at full strength whether or not it is running;
 # else the running week is faded and a finished one plain
 expect Weeks.stress("2026-11-30", "2026-11-30", 3) == Focus and Weeks.stress("2026-11-30", "", 3) == Running and Weeks.stress("2026-11-23", "2026-11-30", 7) == Plain
+
+# a narrow window's header line keeps the parts that fit and its empty
+# line wraps between words; the smallest window is neither narrow nor
+# tight, the views beside the coach in the default window are narrow, and
+# beside it in the smallest window they are tight
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
+	line = "wk of 2026-11-09   7.0 h   393 load"
+	Weeks.fit_parts(m, line, 10.0, 100.0) == "wk of 2026-11-09"
+		and Weeks.fit_parts(m, line, 10.0, 130.0) == "wk of 2026-11-09   7.0 h"
+		and Weeks.fit_parts(m, line, 10.0, 1000.0) == line
+		and Weeks.wrap_to(m, "aa bb cc", 10.0, 25.0) == ["aa bb", "cc"]
+		and !(Weeks.narrow(980.0)) and !(Weeks.tight(980.0)) and Weeks.narrow(923.0) and !(Weeks.tight(923.0)) and Weeks.tight(632.0)
+		and (Weeks.card_box(980.0)).w == 260.0 and (Weeks.card_box(632.0)).w == Weeks.tight_card_w
+}
