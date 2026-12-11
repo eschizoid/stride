@@ -461,23 +461,32 @@ Db :: [].{
 		Ok({ set_by: List.first(top).ok_or("none"), indoor: counts.indoor, outdoor: counts.outdoor, unknown: counts.unknown })
 	}
 	# a family's threshold SPEED (m/s) today, by the rules derive_sport_ftp! uses for
-	# power: the best 20-minute speed over the last 60 days × 0.95 (× the cube root of
-	# 0.95 for an erg, Metrics.threshold_speed_factor), once two sessions of the family
-	# carry one and the window holds threshold evidence, else 0, raised to a pace test
-	# in force. The projection prices a planned pace target with it. Only a family
-	# whose speed may stand for its effort has one (Sports.speed_scores): a ride, a
-	# walk or any other sport answers 0 whatever its speeds.
+	# power: the best 20-minute speed over the last 60 days × 0.95, once two sessions of
+	# the family carry one and the window holds threshold evidence, else 0, raised to a
+	# pace test in force. The projection prices a planned pace target with it. Only a
+	# family whose speed may stand for its effort has one (Sports.speed_scores): a
+	# ride, a walk or any other sport answers 0 whatever its speeds. An erg's one
+	# threshold is its FTP (Sports.erg_paced), so its threshold speed is the speed
+	# whose Concept2 watts are its FTP today (Metrics.concept2_speed of sport_ftp!),
+	# in the whole watts analyze stores.
 	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, today, family|
-		if (Sports.speed_scores(Sports.family_head(family))) derive_speed_threshold!(path, today, family) else Ok(0.0)
+		if Sports.erg_paced(Sports.family_head(family)) {
+			ftp = sport_ftp!(path, today, Sports.family_head(family))?
+			Ok(Metrics.concept2_speed(ftp))
+		} else if Sports.speed_scores(Sports.family_head(family)) {
+			derive_speed_threshold!(path, today, family)
+		} else {
+			Ok(0.0)
+		}
 
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {
 		cutoff = Metrics.days_to_date_str(today - 60)
 		derived = Sql.query!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * :factor END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
-			bindings: [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }, { name: ":factor", value: Real(Metrics.threshold_speed_factor(Sports.family_head(family))) }],
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+			bindings: [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("s"),
 		})?
 		test = test_in_force_today!(path, today, "pace", Sports.canonical(family))?

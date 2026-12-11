@@ -866,7 +866,7 @@ Metrics :: [].{
 			ngp : Try(F64, [Missing]),
 			threshold_speed : F64,
 			# an erg's pace rung (Sports.erg_paced): the normalized power of the
-			# Concept2 watts its 1 Hz speed series restates (concept2_watts),
+			# Concept2 watts its 1 Hz speed series restates (erg_watts_pairs),
 			# Missing for any other sport or a series shorter than np_window
 			erg_np : Try(F64, [Missing]),
 			dur_s : F64,
@@ -973,18 +973,16 @@ Metrics :: [].{
 		# exponent is per-sport (running 2, swimming 3 — see Sports.pace_tss_exponent).
 		# An erg's pace (Sports.erg_paced) is its flywheel's power restated, so it
 		# scores by the power formula instead: the normalized power of its Concept2
-		# watts against the Concept2 watts of its threshold speed, under its own
-		# load model (erg_load_model), with the power rung's plausibility bound.
+		# watts against the erg's one threshold, its FTP, under its own load model
+		# (erg_load_model), with the power rung's plausibility bound.
 		pace_or_fallback =
 			if Sports.erg_paced(input.sport_type) {
 				match input.erg_np {
-					Ok(w) => {
-						thr_w = concept2_watts(input.threshold_speed)
-						if (thr_w > 0.0 and w / thr_w <= max_plausible_if)
-							{ t: tss_from_power({ np: w, ftp: thr_w, dur_s: input.dur_s }), m: erg_load_model }
+					Ok(w) =>
+						if (input.ftp > 0.0 and w / input.ftp <= max_plausible_if)
+							{ t: tss_from_power({ np: w, ftp: input.ftp, dur_s: input.dur_s }), m: erg_load_model }
 						else
 							fallback
-					}
 					Err(_) => fallback
 				}
 			} else {
@@ -4060,29 +4058,40 @@ Metrics :: [].{
 	# states watts = 2.80 / pace^3 and pace = (2.80 / watts)^(1/3), pace in
 	# seconds per metre, for its RowErg, SkiErg and BikeErg: the monitor
 	# measures the flywheel's power and displays the split that power
-	# implies. At a speed v in metres per second that is 2.80 * v^3, so the
-	# watts a second of split costs rise with the cube of speed, and a split
-	# scored by a squared speed ratio reads fast work as too easy and easy work
-	# as too hard. An erg of another make may restate its power with another
-	# constant; the constant cancels in every ratio scored here (a session's
-	# watts over its threshold speed's watts), so only the cube is read.
+	# implies. At a speed v in metres per second that is 2.80 * v^3, so an
+	# erg's power and its pace are one quantity, and an erg has one
+	# threshold, its FTP in watts: a row without watts reads its pace as
+	# watts, and the erg's threshold pace is the pace the formula gives its
+	# FTP. An erg of another make may restate its power with another
+	# constant, which reaches the FTP of a history holding both makes.
 	concept2_watts : F64 -> F64
 	concept2_watts = |speed| if (speed > 0.0) 2.80 * speed * speed * speed else 0.0
 
-	# The threshold speed of an erg-paced sport (Sports.erg_paced) is the speed
-	# whose Concept2 watts are 0.95 of the 20-minute best speed's, the power
-	# rule (ftp_from_best_20min) read through the cube law: the best times the
-	# cube root of 0.95. Every other sport's is 0.95 of its best.
-	erg_threshold_speed_factor : F64
-	erg_threshold_speed_factor = 0.983048
+	# the SQL twin of concept2_watts over a speed expression; the constant is
+	# our own, so the splice is safe
+	concept2_watts_sql : Str -> Str
+	concept2_watts_sql = |v| "(2.8 * (${v}) * (${v}) * (${v}))"
 
-	threshold_speed_factor : Str -> F64
-	threshold_speed_factor = |sport| if (Sports.erg_paced(sport)) erg_threshold_speed_factor else 0.95
+	# the speed whose Concept2 watts are `watts`, 0 for none
+	concept2_speed : F64 -> F64
+	concept2_speed = |watts| if (watts > 0.0) (watts / 2.80).pow(1.0 / 3.0) else 0.0
 
-	# the SQL twin of threshold_speed_factor over a sport-type column; the
-	# factors are our own constants, so the splice is safe
-	threshold_speed_factor_sql : Str -> Str
-	threshold_speed_factor_sql = |col| "(CASE WHEN ${Sports.erg_paced_sql(col)} THEN ${erg_threshold_speed_factor.to_str()} ELSE 0.95 END)"
+	# The fastest second an erg's speed series may hold, in metres per
+	# second; a faster one is a recording fault and is dropped before its
+	# speed becomes watts, as heart rate outside 35-220 bpm is (valid_hr).
+	# The fastest 100 m on Concept2's 2025 RowErg rankings took 12.4 s
+	# (log.concept2.com/rankings/2025/rower/100), 8.1 m/s from a standing
+	# start; 10 m/s, a 0:50 split and 2,800 W, leaves room for the fastest
+	# stroke inside such a sprint, and the cube makes one second past it
+	# outweigh an hour of rowing in a normalized power.
+	erg_max_speed : F64
+	erg_max_speed = 10.0
+
+	# An erg row's 1 Hz speed series as the Concept2 watts it restates, each
+	# second faster than erg_max_speed dropped.
+	erg_watts_pairs : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
+	erg_watts_pairs = |speed_pairs|
+		List.map(List.keep_if(speed_pairs, |p| p.v <= erg_max_speed), |p| { t: p.t, v: concept2_watts(p.v) })
 
 	# The intensity factor a steady speed carries against a sport's threshold
 	# speed: the ratio of their Concept2 watts for an erg-paced sport, the
@@ -4098,8 +4107,8 @@ Metrics :: [].{
 
 	# The load of a steady speed held for dur_s against a sport's threshold
 	# speed, as the pace rung scores it: an erg-paced sport's by the power
-	# formula on the Concept2 watts of both, every other sport's by its pace
-	# exponent.
+	# formula on the Concept2 watts of both (the threshold's being the FTP),
+	# every other sport's by its pace exponent.
 	steady_pace_load : Str, F64, F64, F64 -> F64
 	steady_pace_load = |sport, speed, threshold, dur_s|
 		if (Sports.erg_paced(sport))
@@ -4107,16 +4116,19 @@ Metrics :: [].{
 		else
 			pace_tss({ ngp_speed: speed, threshold_speed: threshold, dur_s, exponent: Sports.pace_tss_exponent(sport) })
 
-	# The speed split of a session against its sport's threshold speed: an
-	# erg-paced sport's on the Concept2 watts of each speed against the
-	# threshold speed's, so its bands are the power split's; every other
-	# sport's on the speed itself (time_in_pace_intensity).
-	time_in_speed_intensity : Str, List({ t : I64, v : F64 }), F64 -> PowerIntensity
-	time_in_speed_intensity = |sport, speed_pairs, threshold|
-		if (Sports.erg_paced(sport))
-			time_in_power_intensity(List.map(speed_pairs, |p| { t: p.t, v: concept2_watts(p.v) }), concept2_watts(threshold))
-		else
-			time_in_pace_intensity(speed_pairs, threshold)
+	# The signal a session's intensity split reads: the one its load was
+	# scored from. A session scored from an erg's pace (erg_load_model)
+	# splits on its Concept2 watts, a measured power stream on its watts, a
+	# pool swim with laps on its laps, an erg row without watts on its
+	# Concept2 watts, and any other session on its speed. Each power-like
+	# signal is split against the FTP in force.
+	split_source : { model : Str, measured_watts : Bool, erg : Bool, laps : Bool } -> [ErgWatts, Watts, Laps, Speed]
+	split_source = |s|
+		if (s.model == erg_load_model) ErgWatts
+		else if (s.measured_watts) Watts
+		else if (s.laps) Laps
+		else if (s.erg) ErgWatts
+		else Speed
 
 	# ── interval detection (ADR 0008) — reporting only, power/pace edges ──
 	#
@@ -8044,7 +8056,7 @@ expect {
 	List.all(
 		["Run", "TrailRun", "VirtualRun", "VirtualRow", "Rowing", "Swim", "OpenWaterSwim"],
 		|s| {
-			r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), erg_np: Ok(Metrics.concept2_watts(3.0)), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+			r = Metrics.tss_ladder({ ..Metrics.ladder_base, ftp: Metrics.concept2_watts(3.0), ngp: Ok(3.0), erg_np: Ok(Metrics.concept2_watts(3.0)), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 } })
 			r.model == (if (Sports.erg_paced(s)) "erg_pace" else "rtss") and (r.tss - 100.0).abs() < 0.001
 		},
 	)
@@ -8689,72 +8701,91 @@ expect {
 }
 
 # Concept2's watts calculator, two of its pairs: a 1:40.0 split per 500 m
-# (0.2 s/m) is 350.0 W, and a 2:00.0 split (0.24 s/m) is 202.5 W
+# (0.2 s/m) is 350.0 W, and a 2:00.0 split (0.24 s/m) is 202.5 W; its
+# inverse reads them back
 expect {
 	(Metrics.concept2_watts(500.0 / 100.0) - 350.0).abs() < 0.001
 		and (Metrics.concept2_watts(500.0 / 120.0) - 202.546).abs() < 0.001
+		and (Metrics.concept2_speed(350.0) - 5.0).abs() < 0.00001
+		and (500.0 / Metrics.concept2_speed(202.546) - 120.0).abs() < 0.001
 		and Metrics.concept2_watts(0.0) == 0.0
 		and Metrics.concept2_watts(-1.0) == 0.0
+		and Metrics.concept2_speed(0.0) == 0.0
 }
 
-# an erg's threshold speed is the speed whose Concept2 watts are 0.95 of
-# the best speed's: the cube root of 0.95; every other sport keeps 0.95
-expect {
-	f = Metrics.threshold_speed_factor("Rowing")
-	(f * f * f - 0.95).abs() < 0.00001
-		and Metrics.threshold_speed_factor("VirtualRow") == f
-		and Metrics.threshold_speed_factor("Run") == 0.95
-		and Metrics.threshold_speed_factor("Swim") == 0.95
-		and (Metrics.concept2_watts(4.0 * f) - 0.95 * Metrics.concept2_watts(4.0)).abs() < 0.01
-}
-expect Metrics.threshold_speed_factor_sql("a.sport_type") == "(CASE WHEN a.sport_type IN ('Rowing', 'VirtualRow') THEN 0.983048 ELSE 0.95 END)"
+# an erg's threshold pace is the pace the formula gives its FTP: 134 W is
+# 2:17.7 per 500 m
+expect (500.0 / Metrics.concept2_speed(134.0) - 137.72).abs() < 0.01
 
 # The same steady erg row scores the same load from its pace as from its
-# power. An hour at 3.5 m/s is 120.05 W; the power rung scores it against
-# 0.95 of a 4.0 m/s best's 179.2 W, and the pace rung against the speed
-# whose Concept2 watts are that FTP. The squared speed ratio against 0.95
-# of the best speed would score it 84.8, 1.7 times its power load.
+# power, against the one FTP. An hour at 3.5 m/s is 120.05 W; against an
+# FTP of 0.95 of a 4.0 m/s best's 179.2 W it scores 49.73. The squared
+# speed ratio against 0.95 of the best speed would score it 84.8, 1.7
+# times its power load.
 expect {
-	best_w = Metrics.concept2_watts(4.0)
 	w = Metrics.concept2_watts(3.5)
-	ftp = 0.95 * best_w
+	ftp = 0.95 * Metrics.concept2_watts(4.0)
 	powered = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", np_stream: Ok(w), ftp })
-	paced = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp: 0.0, ngp: Ok(3.5), erg_np: Ok(w), threshold_speed: 4.0 * Metrics.threshold_speed_factor("Rowing") })
+	paced = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, ngp: Ok(3.5), erg_np: Ok(w), threshold_speed: Metrics.concept2_speed(ftp) })
 	powered.model == "power_stream"
 		and paced.model == "erg_pace"
-		and (paced.tss / powered.tss - 1.0).abs() < 0.001
+		and (paced.tss / powered.tss - 1.0).abs() < 0.000001
 		and (paced.tss - 49.73).abs() < 0.01
 		and paced.np == Err(NoPower)
 		and paced.power_if == Err(NoPowerIf)
 }
 # a virtual row is erg-paced too; a run with the same inputs keeps rTSS
 expect {
-	base = { ..Metrics.ladder_base, ftp: 0.0, ngp: Ok(3.5), erg_np: Ok(Metrics.concept2_watts(3.5)), threshold_speed: 3.5 }
+	base = { ..Metrics.ladder_base, ftp: Metrics.concept2_watts(3.5), ngp: Ok(3.5), erg_np: Ok(Metrics.concept2_watts(3.5)), threshold_speed: 3.5 }
 	v = Metrics.tss_ladder({ ..base, sport_type: "VirtualRow" })
 	r = Metrics.tss_ladder({ ..base, sport_type: "Run" })
 	v.model == "erg_pace" and (v.tss - 100.0).abs() < 0.001 and r.model == "rtss" and (r.tss - 100.0).abs() < 0.001
 }
-# an erg row's watts past max_plausible_if of its threshold's fall through,
-# as the power rung's do: 1.15 x the threshold speed is 1.52 x its watts,
-# though only 1.15 x its speed
+# an erg row's watts past max_plausible_if of its FTP fall through, as the
+# power rung's do, and an erg row without an FTP or without a speed series
+# is not scored on its pace
 expect {
-	base = { ..Metrics.ladder_base, sport_type: "Rowing", ftp: 0.0, threshold_speed: 4.0, avg_hr: Ok(140.0) }
-	over = Metrics.tss_ladder({ ..base, ngp: Ok(4.6), erg_np: Ok(Metrics.concept2_watts(4.6)) })
-	under = Metrics.tss_ladder({ ..base, ngp: Ok(4.5), erg_np: Ok(Metrics.concept2_watts(4.5)) })
+	ftp = Metrics.concept2_watts(4.0)
+	base = { ..Metrics.ladder_base, sport_type: "Rowing", ftp, threshold_speed: 4.0, avg_hr: Ok(140.0) }
+	over = Metrics.tss_ladder({ ..base, ngp: Ok(4.6), erg_np: Ok(1.52 * ftp) })
+	under = Metrics.tss_ladder({ ..base, ngp: Ok(4.5), erg_np: Ok(1.42 * ftp) })
 	over.model == "hr_avg" and under.model == "erg_pace"
-		# an erg row with no Concept2 watts (no speed series) is not scored on pace
+		and Metrics.tss_ladder({ ..base, ftp: 0.0, ngp: Ok(4.0), erg_np: Ok(ftp) }).model == "hr_avg"
 		and Metrics.tss_ladder({ ..base, ngp: Ok(4.0) }).model == "hr_avg"
 }
 
-# An erg's speed split reads the Concept2 watts of each speed: 0.84 of the
-# threshold speed is 0.59 of its watts (easy), 0.93 is 0.80 (moderate). A
-# run's split reads the speeds themselves, so the same samples put 0.84 in
-# moderate and 0.93 in hard.
+# One second of a recording fault does not move an erg row off its pace.
+# An hour at 3.5 m/s holding a single 26 m/s second: cubed, that second is
+# 49,000 W and its normalized power would read four times the session's,
+# past the plausibility bound. The series drops it (erg_max_speed), so the
+# session scores within a whisker of the hour without it.
 expect {
-	pairs = [{ t: 0, v: 3.36 }, { t: 10, v: 3.36 }, { t: 20, v: 3.72 }, { t: 30, v: 4.0 }]
-	row = Metrics.time_in_speed_intensity("Rowing", pairs, 4.0)
-	run = Metrics.time_in_speed_intensity("Run", pairs, 4.0)
-	row == { easy_s: 10, moderate_s: 10, hard_s: 10 } and run == { easy_s: 0, moderate_s: 10, hard_s: 20 }
+	clean = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: 3.5.F64 }))
+	spiked = List.map(clean, |p| if (p.t == 1800) { t: p.t, v: 26.0 } else p)
+	np_of = |pairs| Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0
+	ftp = Metrics.concept2_watts(4.0) * 0.95
+	raw_np = np_of(List.map(spiked, |p| { t: p.t, v: Metrics.concept2_watts(p.v) }))
+	kept = Metrics.erg_watts_pairs(spiked)
+	scored = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, erg_np: Ok(np_of(kept)), avg_hr: Ok(140.0) })
+	raw_np / ftp > Metrics.max_plausible_if
+		and List.len(kept) == 3599
+		and scored.model == "erg_pace"
+		and (scored.tss - 49.73).abs() < 0.05
+}
+
+# The split reads the signal the load was scored from: a row scored from
+# its pace splits on its Concept2 watts though it carries a power stream,
+# a power-scored session on its watts, a pool swim on its laps, a row
+# without watts on its Concept2 watts whatever scored it, and any other
+# session on its speed.
+expect {
+	src = |model, measured_watts, erg, laps| Metrics.split_source({ model, measured_watts, erg, laps })
+	src("erg_pace", Bool.True, Bool.True, Bool.False) == ErgWatts
+		and src("power_stream", Bool.True, Bool.True, Bool.False) == Watts
+		and src("hr_zones", Bool.False, Bool.True, Bool.False) == ErgWatts
+		and src("rtss", Bool.False, Bool.False, Bool.True) == Laps
+		and src("rtss", Bool.False, Bool.False, Bool.False) == Speed
+		and src("hr_zones", Bool.True, Bool.False, Bool.False) == Watts
 }
 
 # A /500m target prices as Concept2 watts against the rowing threshold: an
@@ -8777,3 +8808,4 @@ expect {
 		and near(priced("1x1:00:00@2:10/500m"), (120.0.F64 / 130.0).pow(6.0) * 100.0)
 		and priced("1x1:00:00@1:40/500m") == Unprojected("no_threshold_pace")
 }
+expect Metrics.concept2_watts_sql("m.v") == "(2.8 * (m.v) * (m.v) * (m.v))"

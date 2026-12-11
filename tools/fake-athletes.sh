@@ -336,13 +336,27 @@ EOF
 # every 40 s with up to half a metre of jitter, and
 # cadence is 85 easy and 92 in the block for a ride's pedalling, 22 and 28
 # for a row's strokes and 82 and 88 for a run's steps per foot.
+#
+# An erg row's distance (`c2`) is the one its monitor records. Concept2's
+# Logbook API lists a row as strokes, each with its running time in tenths
+# of a second and its running distance in decimetres
+# (log.concept2.com/developers/documentation), so the distance steps once
+# a stroke, here every 2 or 3 s (24 a minute), holds between strokes and is
+# rounded to 0.1 m; each stroke's distance sits up to half a metre either
+# way of what the second's watts give, an assumption a real row's stroke
+# data confirms or corrects. One real history's erg rows read watts 1.079 to
+# 1.112 times Concept2's formula at their distance's pace over 30-second
+# stretches (the 10th and 90th percentiles), so a row's watts and distance
+# streams never agree second by second.
 streams() {
   where=$1 kinds=$2
   fields=""
   inblock="t >= 600 AND t < 600 + l"
   case "$kinds" in *watts*) fields="$fields, 'watts', json_object('data', json_group_array(CAST(CASE WHEN $inblock THEN p * fp ELSE p * 0.6 END AS INTEGER)))" ;; esac
   case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE he END))" ;; esac
-  case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND($(dist_at t), 1)))" ;; esac
+  stroke="((5 * (2 * t / 5) + 1) / 2)"
+  stroke_err="CASE WHEN 2 * t / 5 = 0 THEN 0 ELSE ((((id * 7919 + (2 * t / 5) * 104729 + 12345) * 2654435761) % 4294967296) >> 22) % 5 * 0.1 - 0.2 END"
+  case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(CASE WHEN c2 = 1 THEN ROUND($(dist_at "$stroke") + $stroke_err, 1) ELSE ROUND($(dist_at t), 1) END))" ;; esac
   case "$kinds" in *moving*) fields="$fields, 'moving', json_object('data', json_group_array(json('true')))" ;; esac
   case "$kinds" in *alt*) fields="$fields, 'altitude', json_object('data', json_group_array(ROUND(1.5 - ABS(t % 40 - 20) * 0.15 + ((((id * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) >> 22) % 11 * 0.1 - 0.5, 2)))" ;; esac
   case "$kinds" in *grade*) fields="$fields, 'grade_smooth', json_object('data', json_group_array(0.0))" ;; esac
@@ -351,7 +365,7 @@ streams() {
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, x.id AS id, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.fe AS fe, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
+              FROM (SELECT t, x.id AS id, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.fe AS fe, x.reps AS reps, x.rec AS rec, x.c2 AS c2 FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
 EOF
 }
@@ -586,7 +600,8 @@ shape_strength_only() {
 #
 # Every erg row carries a distance stream beside its watts, one sample a
 # second, as a real history's erg rows do, holding the distance the erg's
-# monitor gives its watts through Concept2's formula (`c2`), so each row's
+# monitor gives its watts through Concept2's formula (`c2`), stepped once a
+# stroke and off by up to half a metre a stroke (streams), so each row's
 # threshold power is 2.80 v^3 for its threshold speed v, 170 to 212 W. An
 # erg of another make may restate its power with another constant; this
 # shape's ergs restate it with Concept2's.
@@ -1267,17 +1282,18 @@ EOF5
 }
 # What the engine must store for every row of the rowing family that is not
 # on the water, as SQL over the fixture with the athlete's database attached
-# as `h`: a row with no power score, a threshold speed in force and a
-# distance stream scored as the Concept2 watts its pace restates
-# (`erg_pace`), and no row scored on the squared pace rule (`rtss`); the
-# Concept2 watts of a row's threshold speed within 2% of the FTP in force
-# wherever it carries both, since an erg's threshold speed is the power
-# rule read through the cube law and this shape's ergs restate their power
-# with Concept2's constant; and each row recorded a second time with its
-# distance alone (`twin`) scored as Concept2 watts within 3% of the load
-# its twin with power scored, its split within 1% of its moving time of
-# its twin's in each band. Prints one line per session that differs,
-# nothing when all agree.
+# as `h`: one threshold, the FTP, with the stored threshold speed the one
+# whose Concept2 watts are that FTP; a row with no power score, an FTP in
+# force and a distance stream scored as the Concept2 watts its pace
+# restates (`erg_pace`), and no row scored on the squared pace rule
+# (`rtss`); each row recorded a second time with its distance alone
+# (`twin`) scored as Concept2 watts within 3% of the load its twin with
+# power scored, though the twin's distance is stepped and off by the stroke
+# (streams) and its watts are not; and the easy share of those rows'
+# splits within 2 points of their twins'. The share is held over all of
+# them rather than each second, since the stroke's error moves single
+# seconds across a band and this shape's watts carry no such error.
+# Prints one line per session that differs, nothing when all agree.
 erg_check() {
   cat <<'EOF6'
 WITH r AS (
@@ -1291,18 +1307,20 @@ WITH r AS (
 t AS (SELECT s.id, s.twin, p.model AS pm, p.tss AS pt, p.e AS pe, p.mo AS pmo, p.hd AS phd, q.model AS qm, q.tss AS qt, q.e AS qe, q.mo AS qmo, q.hd AS qhd, q.mt
       FROM sess s JOIN r q ON q.id = s.id + (SELECT v FROM id_base) JOIN r p ON p.id = s.twin + (SELECT v FROM id_base)
       WHERE s.twin IS NOT NULL)
-SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): scored ' || model || ' with no power score and a threshold speed of ' || printf('%.3f', thr) || ' m/s'
-FROM r WHERE NOT powered AND thr > 0 AND dist AND model <> 'erg_pace'
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): threshold speed ' || printf('%.4f', thr) || ' m/s is ' || printf('%.2f', 2.8 * thr * thr * thr) || ' W, FTP ' || printf('%.1f', ftp) || ' W'
+FROM r WHERE ABS(2.8 * thr * thr * thr - ftp) > 0.01
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): scored ' || model || ' with no power score and an FTP of ' || printf('%.0f', ftp) || ' W'
+FROM r WHERE NOT powered AND ftp > 0 AND dist AND model <> 'erg_pace'
 UNION ALL
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): scored on the squared pace rule' FROM r WHERE model = 'rtss'
-UNION ALL
-SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || '): threshold speed ' || printf('%.3f', thr) || ' m/s is ' || printf('%.1f', 2.8 * thr * thr * thr) || ' W, FTP ' || printf('%.1f', ftp) || ' W'
-FROM r WHERE thr > 0 AND ftp > 0 AND ABS(2.8 * thr * thr * thr / ftp - 1) > 0.02
 UNION ALL
 SELECT 'session ' || id || ': recorded with distance alone, scored ' || qm || ' ' || printf('%.1f', qt) || ' (split ' || qe || '/' || qmo || '/' || qhd || ' s), its twin ' || twin || ' with power ' || pm || ' ' || printf('%.1f', pt) || ' (split ' || pe || '/' || pmo || '/' || phd || ' s)'
 FROM t
 WHERE pm NOT IN ('power_stream', 'weighted_watts', 'avg_watts') OR qm <> 'erg_pace' OR pt <= 0 OR ABS(qt / pt - 1) > 0.03
-   OR ABS(qe - pe) > 0.01 * mt OR ABS(qmo - pmo) > 0.01 * mt OR ABS(qhd - phd) > 0.01 * mt;
+UNION ALL
+SELECT 'the rows recorded with distance alone split ' || printf('%.1f', 100.0 * SUM(qe) / SUM(qe + qmo + qhd)) || '% easy, their twins with power ' || printf('%.1f', 100.0 * SUM(pe) / SUM(pe + pmo + phd)) || '%'
+FROM t HAVING SUM(qe + qmo + qhd) > 0 AND SUM(pe + pmo + phd) > 0 AND ABS(1.0 * SUM(qe) / SUM(qe + qmo + qhd) - 1.0 * SUM(pe) / SUM(pe + pmo + phd)) > 0.02;
 EOF6
 }
 # ── build ─────────────────────────────────────────────────────────────────

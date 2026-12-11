@@ -570,12 +570,13 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   from: ask before changing it.
 - **Load ladder**, endurance sports: stream NP → Strava weighted watts → average watts →
   pace (`rtss`) → HR zones → average HR → session-RPE → relative effort. Only runs, rows
-  and swims have the pace rung. An erg row's pace scores as the watts its split
-  restates through Concept2's formula (watts = 2.80 / (seconds per metre)³), with the
-  power formula against the watts of its threshold pace (`erg_pace`, high confidence),
-  so a row recorded without power scores as it would with it; a rowing threshold pace
-  is the pace whose watts are 0.95 of the best 20 minutes' (the cube root of 0.95 times
-  the best speed), and a `/500m` target prices the same way. Every other sport skips
+  and swims have the pace rung. On an erg, power and pace are one quantity through
+  Concept2's formula (watts = 2.80 / (seconds per metre)³), so an erg has one
+  threshold, its FTP: a row recorded without power feeds that FTP and scores with the
+  power formula from its pace read as watts (`erg_pace`, high confidence), as it would
+  with power, and the rowing threshold pace is the pace whose watts are the FTP (a
+  power test that raises the FTP raises it too), which `/500m` targets are priced
+  against. Every other sport skips
   the pace rung, since its speed follows something besides effort (wind, grade and
   drafting on a ride, the ground on a walk or hike, gravity and lifts on skis): a ride,
   walk, hike or ski day without power scores on heart rate, else a rating, else

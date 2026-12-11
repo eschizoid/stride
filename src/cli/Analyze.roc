@@ -471,11 +471,9 @@ Analyze :: [].{
 	# `a`. The trailing arm reads the 60 days up to `a`; the cold-start arm, the
 	# population's first 60 days, and only for an `a` inside them. Each is NULL
 	# with fewer than two bests, 0 when it holds two and no threshold evidence,
-	# else the highest best times its factor: 0.95 for power, and for speed
-	# Metrics.threshold_speed_factor_sql, 0.95 or for an erg the cube root of
-	# 0.95. The derivations read them through COALESCE and NULLIF, and
-	# threshold_refused_sql reads the same text, so a session doctor counts as
-	# refused is one the derivation refused.
+	# else 0.95 x the highest best. The derivations read them through COALESCE
+	# and NULLIF, and threshold_refused_sql reads the same text, so a session
+	# doctor counts as refused is one the derivation refused.
 	trailing_ftp_sql : Str
 	trailing_ftp_sql =
 		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
@@ -496,7 +494,7 @@ Analyze :: [].{
 
 	trailing_threshold_sql : Str
 	trailing_threshold_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * ${Metrics.threshold_speed_factor_sql("a.sport_type")} ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
 		\\            AND b2.start_local <= a.start_local
@@ -504,7 +502,7 @@ Analyze :: [].{
 
 	cold_threshold_sql : Str
 	cold_threshold_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * ${Metrics.threshold_speed_factor_sql("a.sport_type")} ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
@@ -519,14 +517,14 @@ Analyze :: [].{
 	# too few bests). A test in force raises the stored threshold above 0, so a
 	# session a test rescued is not counted; the pace arm counts only for a sport
 	# whose speed may score (Sports.speed_scores), the only sports given a
-	# threshold speed.
+	# threshold speed, and not for an erg, whose threshold speed is its FTP's
+	# (Sports.erg_paced).
 	threshold_refused_sql : Str
 	threshold_refused_sql =
-		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
+		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND NOT ${Sports.erg_paced_sql("a.sport_type")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
 
 	# The pace twin of derived_ftp_sql (ADR 0005, as amended): the sport's best 20-minute
-	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95 (× the
-	# cube root of 0.95 for an erg, Metrics.threshold_speed_factor), with a
+	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95, with a
 	# cold-start forward-fill gated to the sport's first 60 days, as power's is.
 	# ONE global number anchored to today would score a 2021 run against 2026 fitness
 	# and — because the window moves whenever a recent metrics row is deleted —
@@ -556,12 +554,16 @@ Analyze :: [].{
 	# row stores 0, so nothing downstream can read a ride's, a walk's, a ski
 	# day's or a boat's speed as its threshold. A speed best is stored only where
 	# the session's speed counts (Sports.speed_counts), so a treadmill run is out
-	# of the derivation it is scored against.
+	# of the derivation it is scored against. An erg (Sports.erg_paced, not on the
+	# water) has no threshold speed of its own here: its one threshold is its FTP,
+	# and analyze stores as its threshold speed the speed whose Concept2 watts are
+	# that FTP (Metrics.concept2_speed), which the recompute WHERE holds to the
+	# stored FTP.
 	period_ftp_sql : Str
 	period_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family")}, 0), ${derived_ftp_sql})"
 
 	period_threshold_sql : Str
-	period_threshold_sql = "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql}) ELSE 0 END)"
+	period_threshold_sql = "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND NOT ${Sports.erg_paced_sql("a.sport_type")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql}) ELSE 0 END)"
 
 	# the newest test on `signal` in force for the outer `a`, NULL when none is;
 	# `key` is the activities column that names the population, split by whether
@@ -644,7 +646,7 @@ Analyze :: [].{
 	pending_where = |zones_case|
 		\\WHERE m.activity_id IS NULL
 		\\      OR CAST(COALESCE(m.ftp_used, 0) AS INTEGER) <> CAST(ROUND(${period_ftp_sql}) AS INTEGER)
-		\\      OR CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${period_threshold_sql}) * 1000) AS INTEGER)
+		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Metrics.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} - COALESCE(m.ftp_used, 0)) > 0.01 ELSE CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${period_threshold_sql}) * 1000) AS INTEGER) END)
 		\\      OR COALESCE(m.zones_used, '') <> (${zones_case})
 		\\      OR COALESCE(m.metrics_rev, 0) <> :rev
 		\\      OR (${inputs_changed_sql})
@@ -874,24 +876,8 @@ Analyze :: [].{
 		zones = if (List.is_empty(hr_pairs)) zero_zones else Metrics.time_in_zones(hr_pairs, row_zb)
 
 		np_stream = Metrics.normalized_power(watts_1s)
-		best20_win = Metrics.best_window_1s(watts_1s_pairs, 1200)
-		best20 = best20_win.map_ok(|b| b.mean)
 
 		hr_1s_pairs = Metrics.resample_1s_pairs(hr_pairs, Hold)
-
-		# power-duration curve: best mean-max power at each ladder duration (5s..60min minus
-		# the 20-min point, which best_20min_w already carries). Stored per activity; the
-		# `power-curve` command takes MAX per duration across a window to draw the CP curve.
-		# 0 = not available (ride shorter than the window) per the numeric-0 invariant. Derive
-		# the stored ladder from the shared constant (drop 1200 — it lives in best_20min_w) so
-		# the columns and the curve command never drift.
-		curve_durations = List.keep_if(Metrics.power_curve_durations, |d| d != 1200)
-		curve = Metrics.mean_max_curve(watts_1s_pairs, curve_durations)
-		cw = |i|
-			match List.get(curve, i) {
-				Ok(c) => Real(c.watts)
-				Err(_) => Real(0.0)
-			}
 
 		# grade-adjusted pace: align time+dist(+alt) into a triple, resample to 1 Hz, grade-adjust
 		# ONCE. The NGP speed scores the pace rung (when the sport has a threshold); the best
@@ -946,16 +932,35 @@ Analyze :: [].{
 			}
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
 		ngp_speed = Metrics.normalized_power(gas_speeds)
-		# an erg's speed series read as the Concept2 watts it restates, normalized
-		# as power is: what the pace rung scores an erg row by (Sports.erg_paced)
+		# An erg row (Sports.erg_paced, not on the water) reads its speed series as
+		# the Concept2 watts it restates, each second past Metrics.erg_max_speed
+		# dropped: normalized as power is, that is what the pace rung scores it by.
+		# An erg's power and pace are one quantity, so a row with no measured watts
+		# takes its power bests (the 20-minute best its FTP derives from, the curve
+		# and the durability bests) from these watts, and joins the one population
+		# the erg's FTP is derived over.
+		erg_row = Sports.erg_paced(row.sport) and !water
+		erg_pairs = if (erg_row) Metrics.erg_watts_pairs(gas_1s_pairs) else []
 		erg_np =
-			if Sports.erg_paced(row.sport) {
-				match Metrics.normalized_power(List.map(gas_speeds, Metrics.concept2_watts)) {
-					Ok(w) => Ok(w)
-					Err(_) => Err(Missing)
-				}
-			} else {
-				Err(Missing)
+			match Metrics.normalized_power(List.map(erg_pairs, |p| p.v)) {
+				Ok(w) => Ok(w)
+				Err(_) => Err(Missing)
+			}
+		bests_pairs = if (List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
+		best20_win = Metrics.best_window_1s(bests_pairs, 1200)
+		best20 = best20_win.map_ok(|b| b.mean)
+		# power-duration curve: best mean-max power at each ladder duration (5s..60min minus
+		# the 20-min point, which best_20min_w already carries). Stored per activity; the
+		# `power-curve` command takes MAX per duration across a window to draw the CP curve.
+		# 0 = not available (ride shorter than the window) per the numeric-0 invariant. Derive
+		# the stored ladder from the shared constant (drop 1200 — it lives in best_20min_w) so
+		# the columns and the curve command never drift.
+		curve_durations = List.keep_if(Metrics.power_curve_durations, |d| d != 1200)
+		curve = Metrics.mean_max_curve(bests_pairs, curve_durations)
+		cw = |i|
+			match List.get(curve, i) {
+				Ok(c) => Real(c.watts)
+				Err(_) => Real(0.0)
 			}
 		brk = if (by_laps) Laps.rest_break_s else Metrics.pace_break_s(row.sport)
 		best20_speed_win = Metrics.best_window_moving_within(gas_1s_pairs, 1200, brk)
@@ -985,7 +990,9 @@ Analyze :: [].{
 		best600_speed = Metrics.best_rolling_mean_moving_within(gas_1s_pairs, 600, brk)
 		# ADR 0005 as amended: the threshold in force on THIS activity's date, carried on the
 		# row by the SELECT — not one global current threshold applied to all of history.
-		threshold_speed = row.pthr
+		# An erg's one threshold is its FTP; its threshold speed is the speed whose
+		# Concept2 watts are that FTP, never derived from its speeds apart.
+		threshold_speed = if (erg_row) Metrics.concept2_speed(row.pftp) else row.pthr
 		ngp_for_ladder =
 			match ngp_speed {
 				Ok(v) => Ok(v)
@@ -996,29 +1003,14 @@ Analyze :: [].{
 		# The activity_intensity view reads it for a session whose heart rate cannot
 		# carry the split (no zones set, no HR stream, or one covering under half the
 		# session), so such a session still counts toward the weekly polarization and
-		# the "hard" column. Power sports use FTP; pace sports (no power, but a
-		# threshold speed) use the pace split on the same 1 Hz graded-speed stream,
-		# an erg's on the Concept2 watts of each speed (Metrics.time_in_speed_intensity).
-		# The FROZEN per-sport FTP/threshold keep it order-independent.
-		# ADR 0005: the FTP in force when this activity happened, carried on the row by the
-		# SELECT, not looked up from a single current-FTP map.
+		# the "hard" column. The split reads the signal the load was scored from
+		# (Metrics.split_source): measured watts against the FTP, a pool swim's laps,
+		# an erg's Concept2 watts against its FTP, or a run's or a swim's 1 Hz
+		# graded speed against its threshold speed. The FROZEN per-sport
+		# FTP/threshold keep it order-independent. ADR 0005: the FTP in force when
+		# this activity happened, carried on the row by the SELECT, not looked up
+		# from a single current-FTP map.
 		pi_ftp = row.pftp
-		# power sports use the power split — even mid-derivation, when pi_ftp is still 0 (the split
-		# is then all-zero, and corrects once FTP derives on the next pass). ONLY power-LESS
-		# activities fall to the pace split. Gate on actual power samples, not pi_ftp, so a power
-		# ride on the first analyze pass isn't mislabeled by pace. The pace split has the
-		# pace rung's gate (Sports.speed_scores): only a run, a row or a swim is split by
-		# its speed. A Workout with the watch left running would read as hours of hard
-		# work, and a ride's, a walk's or a ski day's speed follows the terrain, so a
-		# session of any other sport without power has no split here and the view reads
-		# its heart rate.
-		pintensity =
-			if (!(List.is_empty(watts_pairs)))
-				Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
-			else if (by_laps)
-				Metrics.lap_pace_intensity(laps, threshold_speed)
-			else
-				Metrics.time_in_speed_intensity(row.sport, if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
 
 		# the fallback chain lives in Metrics.tss_ladder (pure, expect-tested)
 		nn = |x|
@@ -1049,6 +1041,21 @@ Analyze :: [].{
 			moving_time: row.mt,
 		})
 		tss = ladder.tss
+
+		# Power sessions split on their watts even mid-derivation, when pi_ftp is
+		# still 0 (the split is then all-zero, and corrects once FTP derives on the
+		# next pass). The speed split has the pace rung's gate (Sports.speed_scores):
+		# only a run, a row or a swim is split by its speed. A Workout with the watch
+		# left running would read as hours of hard work, and a ride's, a walk's or a
+		# ski day's speed follows the terrain, so a session of any other sport
+		# without power has no split here and the view reads its heart rate.
+		pintensity =
+			match Metrics.split_source({ model: ladder.model, measured_watts: !(List.is_empty(watts_pairs)), erg: erg_row, laps: by_laps }) {
+				ErgWatts => Metrics.time_in_power_intensity(erg_pairs, pi_ftp)
+				Watts => Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
+				Laps => Metrics.lap_pace_intensity(laps, threshold_speed)
+				Speed => Metrics.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
+			}
 
 		np_binding =
 			match ladder.np {

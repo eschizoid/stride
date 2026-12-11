@@ -8756,10 +8756,10 @@ b_indoor! = |ctx| {
 	_ = sh!("rm -rf '${run.home}'")
 	# ── rows: erg rows at 240 W with a 4 m/s distance, rows on the water at
 	# 200 W on their oarlocks with a 3 m/s distance, and a row listed without
-	# the flag at 200 W. The erg population derives 228 W and a threshold speed
-	# of 3.932 m/s (the cube root of 0.95 times 4 m/s), the water population
-	# 190 W and no threshold speed; the unflagged row is an erg row, scored
-	# against 228 W
+	# the flag at 200 W. The erg population derives 228 W, and its threshold
+	# speed is the speed whose Concept2 watts are 228 W, 4.334 m/s, whatever
+	# its rows' speeds; the water population derives 190 W and no threshold
+	# speed; the unflagged row is an erg row, scored against 228 W
 	row = gate_home!(ctx.bin)?
 	_ = gate_session!(row.db, 9711, "Rowing", "2026-03-02", 240, 4, 0)
 	_ = gate_session!(row.db, 9712, "Rowing", "2026-03-04", 240, 4, 0)
@@ -8771,7 +8771,7 @@ b_indoor! = |ctx| {
 	_ = stride!(ctx.bin, row.home, ["analyze"])
 	check!("rows on the water form their own power population (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9714)} W), apart from the erg's (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9712)} W)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9713) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9714) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9712) == "228")?
 	check!("...a row on the water has no threshold speed and no speed best, and scores on its power", val!(row.db, "ROUND(threshold_pace_used, 3)", 9714) == "0.0" and val!(row.db, "best_20min_speed", 9714) == "null" and val!(row.db, "load_model", 9714) == "power_stream")?
-	check!("...and a row listed without the flag is scored as an erg row (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9715)} W, ${val!(row.db, "ROUND(threshold_pace_used, 3)", 9715)} m/s)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9715) == "228" and val!(row.db, "ROUND(threshold_pace_used, 3)", 9715) == "3.932")?
+	check!("...and a row listed without the flag is scored as an erg row (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9715)} W, ${val!(row.db, "ROUND(threshold_pace_used, 3)", 9715)} m/s)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9715) == "228" and val!(row.db, "ROUND(threshold_pace_used, 3)", 9715) == "4.334")?
 	_ = sh!("rm -rf '${row.home}'")
 	# ── rides inside today's 60 days: an indoor class posted as Ride at 200 W
 	# with a virtual 9 m/s, a road ride at 180 W and 6 m/s, a virtual ride the
@@ -10830,6 +10830,12 @@ b_doctor! = |ctx| {
 	# rather than silently weakening the check above.
 	covered = strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.n > 0) | .model] | sort | join(\",\")")
 	check!("every power rung the mapping names exists by the time doctor measures it", Str.contains(covered, "power_stream") and Str.contains(covered, "weighted_watts") and Str.contains(covered, "avg_watts") and Str.contains(covered, "rtss") and Str.contains(covered, "erg_pace"))?
+	# the erg rows b_device_watts! seeds for the mapping above go here, so the
+	# scenarios after this one run on the rows they were written against: an
+	# erg row carries both an FTP and a threshold speed, which the spine
+	# checks' one-kind-per-session definitions do not hold
+	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (405, 406); DELETE FROM streams WHERE activity_id IN (405, 406); DELETE FROM activities WHERE id IN (405, 406);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	check!("doctor reports sports with a DERIVED ftp", sfloat(strjq!(ctx, ["doctor"], ".data.ftp_derived_sports")) >= 1.0)?
 	check!("doctor zones_set true", strjq!(ctx, ["doctor"], ".data.zones_set") == "true")?
 	_ = stride!(ctx.bin, ctx.home, ["config", "set", "timezone", ctx.tz])
@@ -10909,17 +10915,19 @@ b_device_watts! = |ctx| {
 	check!("a pace-scored activity survives to doctor", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=403;")) == "rtss")?
 	# one erg row scored from its pace alone that survives to b_doctor!, the
 	# only guard on 'erg_pace' in high_models_sql, with a mate two days earlier
-	# for its threshold. Both row at 4 m/s; the threshold speed is the speed
-	# whose Concept2 watts are 0.95 of 4 m/s's, the cube root of 0.95 times it,
-	# in the stored row and in pace-curve's figure for the family today.
+	# for its FTP. Both row at 4 m/s with no watts: their pace read as
+	# Concept2 watts (179.2 W) feeds the erg's one population, so the FTP is
+	# 0.95 of it, 170 W in whole watts, and the threshold speed, in the stored
+	# row and in pace-curve's figure for the family today, is the speed whose
+	# Concept2 watts are that FTP.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (406,'doctor erg row mate','Rowing',date('${ctx.d1}', '-2 days') || 'T05:30:00Z',1300,5200),(405,'doctor erg row','Rowing','${ctx.d1}T05:30:00Z',1300,5200);")
 	_ = seed_pace_stream!(ctx.db, 406, 1300, 4)
 	_ = seed_pace_stream!(ctx.db, 405, 1300, 4)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
-	erg = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || printf('%.3f', threshold_pace_used) FROM activity_metrics WHERE activity_id=405;"))
-	check!("an erg row with pace alone scores as Concept2 watts against the cube-law threshold speed (${erg})", erg == "erg_pace/3.932")?
+	erg = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ftp_used AS INTEGER) || '/' || printf('%.3f', threshold_pace_used) FROM activity_metrics WHERE activity_id=405;"))
+	check!("an erg row with pace alone scores as Concept2 watts against the FTP its pace feeds, and its threshold speed is that FTP's (${erg})", erg == "erg_pace/170/3.930")?
 	erg_thr = strjq!(ctx, ["pace-curve", "60", "Rowing"], ".data.threshold_speed * 1000 | round")
-	check!("pace-curve reports the erg's cube-law threshold speed today (${erg_thr})", erg_thr == "3932")?
+	check!("pace-curve reports the speed of the erg's FTP as its threshold speed today (${erg_thr})", erg_thr == "3930")?
 	Ok({})
 }
 

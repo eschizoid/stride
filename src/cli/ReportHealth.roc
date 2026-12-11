@@ -1538,9 +1538,18 @@ ReportHealth :: [].{
 		test_known : Bool
 		test_known = test.value > 0.0
 		# the family's threshold speed today, the one stride scores with: the
-		# 60-day derivation raised to a test in force, and which of the two set it
+		# 60-day derivation raised to a test in force, and which of the two set it.
+		# An erg's is the speed of its FTP (Sports.erg_paced), so the power test
+		# that sets its FTP sets it.
 		threshold_speed = if (Str.is_empty(sport)) 0.0 else Db.derive_family_threshold_speed!(path, today, sport)?
-		threshold_source = if (test_known and test.value >= threshold_speed) "test" else "derived"
+		erg_test_sets =
+			if !(Str.is_empty(sport)) and Sports.erg_paced(Sports.family_head(sport)) {
+				power_test = Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
+				Metrics.test_sets_threshold(power_test.value, Db.derive_sport_ftp!(path, today, Sports.canonical(sport))?)
+			} else {
+				Bool.False
+			}
+		threshold_source = if ((test_known and test.value >= threshold_speed) or erg_test_sets) "test" else "derived"
 		# durability for the named sport: the best speed any session held
 		# after its first 30/60/90 moving minutes, beside the window's fresh
 		# best at that duration. Refused with the fit when no sport is named,
