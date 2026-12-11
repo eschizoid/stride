@@ -797,7 +797,7 @@ Career :: [].{
 	# threshold says its swims go unscored and what sets one, as the engine's
 	# `doctor` and `activity` say it.
 	swim_unscored_note : Str
-	swim_unscored_note = "no threshold pace, so swims without heart rate or a rating go unscored - a hard 400 m and a faster 200 m between rests, or a marked css test, sets one"
+	swim_unscored_note = "no threshold: unrated strapless swims go unscored - a 400 m and faster 200 m, or a css test, sets one"
 
 	# one family's efforts, as the pace sentence counts them
 	efforts_of : Str -> Str
@@ -2187,7 +2187,7 @@ expect {
 		and Career.strip_note(Metric, page("Yoga")) == "yoga has no threshold"
 		and (Career.story(Metric, page("Walk"))).threshold == "none for this sport"
 		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
-		and Career.strip_note(Metric, page("Swim")) == "no threshold pace, so swims without heart rate or a rating go unscored - a hard 400 m and a faster 200 m between rests, or a marked css test, sets one"
+		and Career.strip_note(Metric, page("Swim")) == "no threshold: unrated strapless swims go unscored - a 400 m and faster 200 m, or a css test, sets one"
 		and Career.strip_note(Metric, page("Run")) == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
 		and !(List.contains(Career.tested_pace_families, "Walk")) and List.len(Career.tested_pace_families) == 3
 }
