@@ -49,11 +49,13 @@ fail=0
 # ── the gate scans five homes, one folder each: src/cli/*.roc (the engine),
 # src/viz/*.roc (the window), src/core/*.roc (the package BOTH apps import),
 # src/net/*.roc (the HTTP package BOTH apps import) and src/strength/*.roc
-# (the engine's strength-notes parser package). A .roc anywhere else — src/
-# itself included — means the layout changed under the gate: fail loudly
-# rather than let an unscanned file ride along. Only DIRECT children of the
-# five folders count; a nested src/cli/sub/X.roc is outside the scan and must
-# trip like any other stray.
+# (the engine's strength-notes parser package). A .roc anywhere else under
+# src/ — src/ itself included — or under term/ means the layout changed under
+# the gate: fail loudly rather than let an unscanned file ride along. Only
+# DIRECT children of the five folders count; a nested src/cli/sub/X.roc is
+# outside the scan and must trip like any other stray. term/ is stride-term,
+# a Zig program the window reaches over loopback HTTP and never by import
+# (ADR 0027), so it has no layer row and holds no Roc.
 #
 # The packages are scanned for STRAYS but have no layer rows: each sits
 # beneath the app that declares it by construction, since a package cannot
@@ -64,7 +66,7 @@ fail=0
 # sits beneath the io layer: its header may declare only http and core, so it
 # names no platform and can reach the network only through a send function an
 # app hands it, and its modules import only one another (checked below).
-stray=$(find src -name '*.roc' ! \( -path 'src/cli/*' ! -path 'src/cli/*/*' \) ! \( -path 'src/viz/*' ! -path 'src/viz/*/*' \) ! \( -path 'src/core/*' ! -path 'src/core/*/*' \) ! \( -path 'src/net/*' ! -path 'src/net/*/*' \) ! \( -path 'src/strength/*' ! -path 'src/strength/*/*' \))
+stray=$(find src term -name '*.roc' ! \( -path 'src/cli/*' ! -path 'src/cli/*/*' \) ! \( -path 'src/viz/*' ! -path 'src/viz/*/*' \) ! \( -path 'src/core/*' ! -path 'src/core/*/*' \) ! \( -path 'src/net/*' ! -path 'src/net/*/*' \) ! \( -path 'src/strength/*' ! -path 'src/strength/*/*' \))
 if [ -n "$stray" ]; then
   echo "layer-check: .roc files outside the scanned homes:" >&2
   echo "$stray" >&2

@@ -67,13 +67,24 @@ just viz-check             # type-check the window on the pinned release, throug
 just viz-test              # the window's expects + assertion-count pins, on the pinned release
 just viz-bus               # the window run headless through its bus against a fake home (needs ./stride)
 just issue-claims          # issue-state claims in comments (needs `gh` auth)
+just term-pin-check        # stride-term's Zig release and ghostty commit live in term/build.zig.zon alone
+just term-test             # stride-term's unit tests and driver (the pinned Zig, set by ZIG; the first build fetches ghostty)
 ```
 
 The engine's modules live in `src/cli/` beside its `main.roc` — one folder per
 app, as `src/viz/` — and `src/core`, `src/net` and `src/strength` are packages,
 each with a `package.roc` header. `tools/layer-check.sh` scans exactly those five
-folders and fails on a `.roc` anywhere else, `src/` itself included; it also holds
-`src/net`'s header to `http` and `core` and its modules to one another.
+folders and fails on a `.roc` anywhere else in `src/`, `src/` itself included, or
+in `term/`; it also holds `src/net`'s header to `http` and `core` and its modules
+to one another.
+
+`term/` is `stride-term`, the coach panel's terminal helper: a Zig package (its
+own `build.zig`, `build.zig.zon`, sources and tests) that owns a pseudo-terminal
+and libghostty-vt's screen state and serves them to the window on loopback (ADR
+0027). The window reaches it over HTTP and never by import, so it has no layer
+row. `term/src/protocol.zig` is the one source of every value the two sides
+share. `just term` builds it and `just term-test` runs its tests, both with the
+Zig release `term/build.zig.zon` pins, which `term/build.zig` holds exactly.
 
 A NEW MODULE needs a row in `tools/layer-check.sh`'s table before CI will take it —
 `roc check` and the whole suite pass without one, so the layer gate is the check

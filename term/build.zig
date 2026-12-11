@@ -1,0 +1,59 @@
+const std = @import("std");
+const builtin = @import("builtin");
+const manifest = @import("build.zig.zon");
+
+// zig build                  the helper, at zig-out/bin/stride-term
+// zig build test             the unit tests, then the driver against the built helper
+pub fn build(b: *std.Build) void {
+    // The manifest's minimum_zig_version is the pin, and it is exact:
+    // ghostty's Zig API follows the compiler release it was written for.
+    if (!std.mem.eql(u8, builtin.zig_version_string, manifest.minimum_zig_version)) {
+        std.process.fatal("stride-term builds with Zig {s}, the version pinned in term/build.zig.zon; this is Zig {s}", .{ manifest.minimum_zig_version, builtin.zig_version_string });
+    }
+
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    // glibc keeps forkpty in libutil before 2.34 and in libc from then on;
+    // naming libutil links on either.
+    if (target.result.os.tag == .linux) mod.linkSystemLibrary("util", .{});
+    // simd off: ghostty's SIMD paths are C++, and the helper links no C++.
+    if (b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false })) |dep| {
+        mod.addImport("ghostty-vt", dep.module("ghostty-vt"));
+    }
+    const exe = b.addExecutable(.{ .name = "stride-term", .root_module = mod });
+    b.installArtifact(exe);
+
+    const test_step = b.step("test", "Run the unit tests, then drive the built helper");
+    const unit = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
+    // A run step's result is cached by its inputs; these always run, so a
+    // log that says they passed means they ran.
+    unit.has_side_effects = true;
+    test_step.dependOn(&unit.step);
+
+    const sys = b.createModule(.{ .root_source_file = b.path("src/sys.zig"), .target = target, .optimize = optimize, .link_libc = true });
+    const protocol = b.createModule(.{ .root_source_file = b.path("src/protocol.zig"), .target = target, .optimize = optimize });
+    const options = b.addOptions();
+    options.addOptionPath("helper", exe.getEmittedBin());
+    const driver_mod = b.createModule(.{
+        .root_source_file = b.path("test/driver.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    driver_mod.addImport("sys", sys);
+    driver_mod.addImport("protocol", protocol);
+    driver_mod.addOptions("build_options", options);
+    const driver = b.addRunArtifact(b.addTest(.{ .root_module = driver_mod }));
+    // The driver starts helpers that hold ports and children, so it runs
+    // after the unit tests rather than beside them.
+    driver.step.dependOn(&unit.step);
+    driver.has_side_effects = true;
+    test_step.dependOn(&driver.step);
+}

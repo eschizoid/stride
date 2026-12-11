@@ -1,0 +1,243 @@
+//! The contract between stride-term and the window that drives it: every
+//! value the two sides must agree on is defined here and nowhere else.
+//!
+//! Launch:
+//!
+//!   STRIDE_TERM_TOKEN=<token> stride-term <protocol> <port> <session-dir> <cols> <rows> <program> [args...]
+//!
+//! The window creates the token, 32 lowercase hexadecimal characters
+//! (128 bits), and passes it in the environment, where `ps` does not show
+//! it to other users as it would an argument. `<protocol>` is the version
+//! the window speaks and `<port>` the loopback port its network grant
+//! names; the helper keeps no port of its own. On success the launching
+//! process prints the ready line and exits 0 while the helper keeps
+//! running in its own session; on failure it prints one sentence to
+//! stderr and exits with one of the codes in `Exit`.
+//!
+//! Every request carries `Stride-Term-Protocol: <version>`, and every
+//! reply carries the helper's. Every route but `/challenge` also requires
+//! `Authorization: Bearer <token>`:
+//!
+//!   GET  /grid?gen=N        200 with the grid, or 204 when generation N is current
+//!   POST /input             the body is written to the terminal as typed bytes
+//!   POST /resize?cols=C&rows=R
+//!   GET  /challenge?nonce=X 200 with `challengeAnswer(token, X)`
+//!
+//! A request in another protocol version gets 409 and a sentence naming
+//! both versions; a missing or wrong token gets 401. Only an authenticated
+//! request counts as a heartbeat: the helper exits when none has arrived
+//! for `idle_ms_default`, so a window that quits or crashes leaves nothing
+//! running.
+//!
+//! The challenge lets a window confirm that the process on the port holds
+//! the token before it sends the token or a keystroke there: it sends a
+//! fresh nonce without the token, and only a holder of the token can
+//! answer with the HMAC. The answer reveals nothing about the token.
+const std = @import("std");
+
+/// Bumped whenever a route, a header, the grid layout or the session file
+/// changes shape; the two sides compare it before anything else.
+pub const version: u16 = 1;
+
+pub const version_header = "Stride-Term-Protocol";
+pub const token_env = "STRIDE_TERM_TOKEN";
+
+/// Shortens the idle exit for tests; it can only lower `idle_ms_default`.
+pub const idle_env = "STRIDE_TERM_IDLE_MS";
+pub const idle_ms_default: u64 = 5000;
+
+pub const token_len = 32;
+pub const nonce_len = 32;
+pub const answer_len = 64;
+
+/// The session file a second window reads to reuse a running helper. One
+/// line, mode 0600, removed when the helper exits:
+///
+///   stride-term <protocol> <port> <pid> <token>
+pub const session_file = "term-session";
+
+/// What the launching process prints on success: `stride-term <protocol> <port> <pid>`.
+pub const ready_word = "stride-term";
+
+pub const Exit = enum(u8) {
+    ready = 0,
+    failed = 1,
+    usage = 2,
+    port_taken = 3,
+    protocol_mismatch = 4,
+    bad_token = 5,
+};
+
+/// The grid, little-endian. A header:
+///
+///   0  u16 cols            2  u16 rows
+///   4  u16 cursor x        6  u16 cursor y
+///   8  u8  child state     (Child)
+///   9  u8  1 when the alternate screen is active
+///   10 u8  1 when the cursor is visible
+///   11 u8  zero
+///   12 u32 generation      16 i32 exit code, or the signal number, once the child has ended
+///
+/// then `cols * rows` cells of `cell_len` bytes, row by row:
+///
+///   0  u32 codepoint (0 for an empty cell)
+///   4  colour foreground   8  colour background   12 u8 flags (Flag)
+///
+/// A colour is four bytes, a kind (Colour) and three of data: the palette
+/// index in the first for `.palette`, red, green and blue for `.rgb`, zeros
+/// otherwise. The sixteen ANSI colours stay palette indices, so the window
+/// draws them in its own theme; every other palette entry arrives resolved.
+pub const header_len = 20;
+pub const cell_len = 13;
+
+pub const Child = enum(u8) { running = 0, exited = 1, signaled = 2 };
+
+pub const Colour = enum(u8) { default_fg = 0, default_bg = 1, palette = 2, rgb = 3 };
+
+pub const Flag = struct {
+    pub const bold: u8 = 1;
+    pub const italic: u8 = 2;
+    pub const underline: u8 = 4;
+    pub const wide: u8 = 8;
+    pub const spacer: u8 = 16;
+    pub const faint: u8 = 32;
+    pub const strikethrough: u8 = 64;
+};
+
+/// One cell of an encoded grid, read back.
+pub const Cell = struct {
+    cp: u32,
+    fg: [4]u8,
+    bg: [4]u8,
+    flags: u8,
+
+    pub fn at(grid: []const u8, x: usize, y: usize) Cell {
+        const cols = std.mem.readInt(u16, grid[0..2], .little);
+        const o = header_len + (y * cols + x) * cell_len;
+        return .{
+            .cp = std.mem.readInt(u32, grid[o..][0..4], .little),
+            .fg = grid[o + 4 ..][0..4].*,
+            .bg = grid[o + 8 ..][0..4].*,
+            .flags = grid[o + 12],
+        };
+    }
+};
+
+/// The text of row `y`, one byte per cell, `.` for an empty or non-ASCII cell.
+pub fn rowText(buf: []u8, grid: []const u8, y: usize) []const u8 {
+    const cols = std.mem.readInt(u16, grid[0..2], .little);
+    const n = @min(cols, buf.len);
+    for (0..n) |x| {
+        const cp = Cell.at(grid, x, y).cp;
+        buf[x] = if (cp >= 0x20 and cp < 0x7f) @intCast(cp) else '.';
+    }
+    return buf[0..n];
+}
+
+pub fn isLowerHex(text: []const u8, len: usize) bool {
+    if (text.len != len) return false;
+    for (text) |c| switch (c) {
+        '0'...'9', 'a'...'f' => {},
+        else => return false,
+    };
+    return true;
+}
+
+/// HMAC-SHA256 keyed by the token's characters over the nonce's
+/// characters, as lowercase hexadecimal.
+pub fn challengeAnswer(token: []const u8, nonce: []const u8) [answer_len]u8 {
+    const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+    var mac: [Hmac.mac_length]u8 = undefined;
+    Hmac.create(&mac, nonce, token);
+    return std.fmt.bytesToHex(mac, .lower);
+}
+
+/// Constant-time, so a reply's timing does not reveal how much of a wrong
+/// token matched.
+pub fn tokenMatches(want: *const [token_len]u8, got: []const u8) bool {
+    if (got.len != token_len) return false;
+    return std.crypto.timing_safe.eql([token_len]u8, want.*, got[0..token_len].*);
+}
+
+pub fn sessionLine(buf: []u8, port: u16, pid: i32, token: []const u8) ![]u8 {
+    return std.fmt.bufPrint(buf, "{s} {d} {d} {d} {s}\n", .{ ready_word, version, port, pid, token });
+}
+
+pub fn readyLine(buf: []u8, port: u16, pid: i32) ![]u8 {
+    return std.fmt.bufPrint(buf, "{s} {d} {d} {d}\n", .{ ready_word, version, port, pid });
+}
+
+pub const Session = struct { protocol: u16, port: u16, pid: i32, token: [token_len]u8 };
+
+pub fn parseSession(text: []const u8) ?Session {
+    var it = std.mem.tokenizeAny(u8, text, " \n");
+    const word = it.next() orelse return null;
+    if (!std.mem.eql(u8, word, ready_word)) return null;
+    const protocol = std.fmt.parseInt(u16, it.next() orelse return null, 10) catch return null;
+    const port = std.fmt.parseInt(u16, it.next() orelse return null, 10) catch return null;
+    const pid = std.fmt.parseInt(i32, it.next() orelse return null, 10) catch return null;
+    const token = it.next() orelse return null;
+    if (!isLowerHex(token, token_len) or it.next() != null) return null;
+    return .{ .protocol = protocol, .port = port, .pid = pid, .token = token[0..token_len].* };
+}
+
+pub fn portTakenMessage(buf: []u8, port: u16) []const u8 {
+    return std.fmt.bufPrint(buf, "stride-term: 127.0.0.1:{d} is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.\n", .{port}) catch buf;
+}
+
+pub fn launchMismatchMessage(buf: []u8, window: []const u8) []const u8 {
+    return std.fmt.bufPrint(buf, "stride-term: the window speaks protocol {s} and this stride-term speaks protocol {d}, so they come from different stride releases. Install one release of stride so the window and its stride-term match.\n", .{ window, version }) catch buf;
+}
+
+pub fn requestMismatchMessage(buf: []u8, window: ?[]const u8) []const u8 {
+    if (window) |w| {
+        return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request speaks protocol {s}: the window and the running stride-term come from different stride releases. Close the window; stride-term exits {d} seconds after its last request, and the next window starts its own.\n", .{ version, w, idle_ms_default / 1000 }) catch buf;
+    }
+    return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request names no protocol in its {s} header.\n", .{ version, version_header }) catch buf;
+}
+
+test "a token is 32 lowercase hexadecimal characters" {
+    try std.testing.expect(isLowerHex("0123456789abcdef0123456789abcdef", token_len));
+    try std.testing.expect(!isLowerHex("0123456789ABCDEF0123456789abcdef", token_len));
+    try std.testing.expect(!isLowerHex("0123456789abcdef0123456789abcde", token_len));
+    try std.testing.expect(!isLowerHex("0123456789abcdef0123456789abcdeg", token_len));
+}
+
+test "a token matches only itself" {
+    const want = "00112233445566778899aabbccddeeff";
+    try std.testing.expect(tokenMatches(want, want));
+    try std.testing.expect(!tokenMatches(want, "00112233445566778899aabbccddeefe"));
+    try std.testing.expect(!tokenMatches(want, "00112233445566778899aabbccddeef"));
+    try std.testing.expect(!tokenMatches(want, ""));
+}
+
+// RFC 4231 test case 2: key "Jefe", data "what do ya want for nothing?".
+// A window's own HMAC is checked against the same vector.
+test "the challenge answer is HMAC-SHA256 as RFC 4231 defines it" {
+    const got = challengeAnswer("Jefe", "what do ya want for nothing?");
+    try std.testing.expectEqualStrings("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", &got);
+}
+
+test "the challenge answer depends on the token and the nonce" {
+    const a = challengeAnswer("00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100");
+    const b = challengeAnswer("00112233445566778899aabbccddeefe", "ffeeddccbbaa99887766554433221100");
+    const c = challengeAnswer("00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221101");
+    try std.testing.expect(!std.mem.eql(u8, &a, &b));
+    try std.testing.expect(!std.mem.eql(u8, &a, &c));
+}
+
+test "the session line parses back to what was written" {
+    var buf: [128]u8 = undefined;
+    const line = try sessionLine(&buf, 40000, 4242, "00112233445566778899aabbccddeeff");
+    const s = parseSession(line) orelse return error.Unparsed;
+    try std.testing.expectEqual(version, s.protocol);
+    try std.testing.expectEqual(@as(u16, 40000), s.port);
+    try std.testing.expectEqual(@as(i32, 4242), s.pid);
+    try std.testing.expectEqualStrings("00112233445566778899aabbccddeeff", &s.token);
+}
+
+test "a session line with a bad token or extra fields does not parse" {
+    try std.testing.expect(parseSession("stride-term 1 40000 4242 0011\n") == null);
+    try std.testing.expect(parseSession("stride-term 1 40000 4242 00112233445566778899aabbccddeeff x\n") == null);
+    try std.testing.expect(parseSession("other 1 40000 4242 00112233445566778899aabbccddeeff\n") == null);
+}

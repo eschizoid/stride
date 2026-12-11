@@ -1,0 +1,17 @@
+.{
+    .name = .stride_term,
+    .version = "0.0.0",
+    .fingerprint = 0xfbdc66ab19600c24,
+    // The Zig pin. build.zig refuses any other release, so this is the
+    // exact version, and tools/term-pin-check.sh holds CI to it.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // libghostty-vt, from ghostty at one commit: its Zig API is not
+        // promised stable between commits.
+        .ghostty = .{
+            .url = "https://github.com/ghostty-org/ghostty/archive/2f1c682bc2443198540ddf5eca5e863b65489fb5.tar.gz",
+            .hash = "ghostty-1.4.1-dev-5UdBC0IrrwU8bSvRyocj_Cvm0e28-SIKAKGazYopqZEZ",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "test" },
+}
