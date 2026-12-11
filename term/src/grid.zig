@@ -43,6 +43,14 @@ fn styleColour(c: vt.Style.Color, default: Colour, palette: *const vt.color.Pale
     };
 }
 
+/// The input modes the program has set, as the header's modes byte.
+pub fn modes(terminal: *const vt.Terminal) u8 {
+    var m: u8 = 0;
+    if (terminal.modes.get(.bracketed_paste)) m |= protocol.Mode.bracketed_paste;
+    if (terminal.modes.get(.cursor_keys)) m |= protocol.Mode.cursor_keys;
+    return m;
+}
+
 /// The screen the render state last took, under the caller's lock on the
 /// terminal. The caller frees the result.
 pub fn encode(
@@ -65,6 +73,7 @@ pub fn encode(
     out[8] = @backingInt(child.state);
     out[9] = @intFromBool(r.screen == .alternate);
     out[10] = @intFromBool(r.cursor.visible);
+    out[11] = modes(terminal);
     std.mem.writeInt(u32, out[12..16], generation, .little);
     std.mem.writeInt(i32, out[16..20], child.code, .little);
 
@@ -225,4 +234,24 @@ test "the alternate screen is flagged" {
     const g = try f.grid();
     defer std.testing.allocator.free(g);
     try std.testing.expectEqual(@as(u8, 1), g[9]);
+}
+
+test "the modes byte carries bracketed paste and cursor keys as the program sets them" {
+    var f = try Fixture.init(4, 1);
+    defer f.deinit();
+    const before = try f.grid();
+    defer std.testing.allocator.free(before);
+    try std.testing.expectEqual(@as(u8, 0), before[11]);
+    f.feed("\x1b[?2004h");
+    const paste = try f.grid();
+    defer std.testing.allocator.free(paste);
+    try std.testing.expectEqual(protocol.Mode.bracketed_paste, paste[11]);
+    f.feed("\x1b[?1h");
+    const both = try f.grid();
+    defer std.testing.allocator.free(both);
+    try std.testing.expectEqual(protocol.Mode.bracketed_paste | protocol.Mode.cursor_keys, both[11]);
+    f.feed("\x1b[?2004l\x1b[?1l");
+    const off = try f.grid();
+    defer std.testing.allocator.free(off);
+    try std.testing.expectEqual(@as(u8, 0), off[11]);
 }
