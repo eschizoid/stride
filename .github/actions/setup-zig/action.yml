@@ -1,0 +1,24 @@
+name: Set up Zig
+description: >-
+  Installs the Zig release stride-term is pinned to: the minimum_zig_version
+  in term/build.zig.zon, read by tools/zig-release.sh. Every job that builds
+  stride-term calls this, so the manifest is the only place a Zig bump is
+  edited, and tools/term-pin-check.sh refuses any other way a workflow could
+  install Zig.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Zig pin
+      id: pin
+      shell: bash
+      run: echo "release=$(sh tools/zig-release.sh)" >> "$GITHUB_OUTPUT"
+
+    # Its cache stays off. A restored local cache can answer a test run for
+    # unchanged code, so a job's log could not show whether that job ran
+    # the tests on its own runner.
+    - name: Install Zig
+      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+      with:
+        version: ${{ steps.pin.outputs.release }}
+        use-cache: false

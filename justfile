@@ -621,6 +621,32 @@ layer-check:
 pin-check:
     sh tools/pin-check.sh
 
+# ── stride-term (term/, the coach panel's terminal helper) ─────────────────────
+# A Zig program, not a Roc module: the Zig release and the ghostty commit it
+# builds from are pinned in term/build.zig.zon, and term/build.zig refuses any
+# other Zig. ZIG names an explicit compiler; the PATH zig is the default.
+zig := env("ZIG", "zig")
+
+# Another Zig fails inside ghostty's build files before term/build.zig can
+# say why, so the recipes check the release first.
+_zig-pin:
+    #!/usr/bin/env sh
+    want=$(sh tools/zig-release.sh)
+    got=$("{{zig}}" version 2>/dev/null || echo none)
+    [ "$got" = "$want" ] || { echo "stride-term builds with Zig $want (term/build.zig.zon), and {{zig}} is $got; set ZIG to a Zig $want" >&2; exit 1; }
+
+# build stride-term into term/zig-out/bin
+term: _zig-pin
+    cd term && {{zig}} build -Doptimize=ReleaseFast
+
+# stride-term's unit tests, then the driver that runs the helper it builds
+term-test: _zig-pin
+    cd term && {{zig}} build test --summary all
+
+# stride-term's two pins live in term/build.zig.zon alone, and CI installs Zig only through setup-zig
+term-pin-check:
+    sh tools/term-pin-check.sh
+
 # build the viz window as a macOS app in ~/Applications (Launchpad/Dock/Spotlight)
 viz-app: _roc-viz-pin
     ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh
