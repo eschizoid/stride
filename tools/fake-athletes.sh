@@ -210,7 +210,9 @@ dist_at() {
 # body; the lifting logs as one list of the connector's workouts; and the
 # ratings, one "id rpe" per line.
 #
-# SummaryActivity in Strava's API reference types `trainer` as a boolean
+# SummaryActivity in Strava's API reference types `id` as a 64-bit integer
+# and `id_str` as the same id in a string; each row carries both, as Strava
+# sends them, and stride reads `id_str`. It types `trainer` as a boolean
 # ("recorded on a training machine"), `device_watts` as a boolean ("false
 # if estimated") and `workout_type` as an integer, which its list sample
 # sends as null. Here an erg row and a virtual ride are on a machine and
@@ -223,7 +225,7 @@ export_strava() {
   cat <<EOF
 CREATE TABLE list_fx AS
 WITH a AS (
-  SELECT id, day, json_object('id', id, 'name', sport || ' session ' || id, 'sport_type', sport,
+  SELECT id, day, json_object('id', id, 'id_str', CAST(id AS TEXT), 'name', sport || ' session ' || id, 'sport_type', sport,
            'start_date', day || 'T07:30:00Z', 'start_date_local', day || 'T07:30:00Z',
            'moving_time', secs, 'elapsed_time', secs + stopped,
            'distance', CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise, 1) ELSE 0.0 END,

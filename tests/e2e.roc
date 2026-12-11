@@ -11,6 +11,7 @@ app [Context, program] {
 #   • "skips"           drive the undecodable-stream skip path against a mock serving one
 #   • "stops"           drive the stop reasons and the remedies each one names
 #   • "notes"           drive the strength-description drain
+#   • "ids"             drive 64-bit activity ids from `id_str` through every surface
 #   • "weather"         drive the forecast fetch and the place search against
 #                       mocked Open-Meteo instances, one per answer shape
 #   • "pace"            drive the waiting first sync against mocks sending Strava's
@@ -101,6 +102,11 @@ init! = ||
 				Ok(_) => Err(Exit(0))
 				Err(_) => Err(Exit(1))
 			}
+		"ids" =>
+			match run_ids!() {
+				Ok(_) => Err(Exit(0))
+				Err(_) => Err(Exit(1))
+			}
 		# drive the weather fetch, the place search and their failure shapes
 		# against the mocked Open-Meteo instances
 		"weather" =>
@@ -186,6 +192,8 @@ mock_response! = |uri| {
 		}
 	} else if env_or!("E2E_FIXTURE_DIR", "") != "" {
 		Ok(fixture_response!(env_or!("E2E_FIXTURE_DIR", ""), uri))
+	} else if env_or!("E2E_IDS", "") != "" {
+		Ok(ids_response!(env_or!("E2E_IDS", ""), uri))
 	} else if Str.contains(uri, "/api/v3/athlete/activities") {
 		# 429 on the LISTING. Nothing exercised this before — the rate-limit arm
 		# below refuses a STREAM read only, which is how the list path could abort the run
@@ -227,10 +235,10 @@ mock_response! = |uri| {
 				# E2E_ODD_MAX_HR: the standard two rows with a maximum heart rate the
 				# decoder cannot read as a number, null on one and a string on the other
 				if env_or!("E2E_ODD_MAX_HR", "") == "1" {
-					"[{\"id\":501,\"name\":\"Mock Power Ride\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":30000.0,\"total_elevation_gain\":100.0,\"average_watts\":200.0,\"max_heartrate\":null}, {\"id\":502,\"name\":\"Mock HR Row\",\"sport_type\":\"Rowing\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":5000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":150.0,\"max_heartrate\":\"175\"}]"
+					"[{\"id\":501,\"id_str\":\"501\",\"name\":\"Mock Power Ride\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":30000.0,\"total_elevation_gain\":100.0,\"average_watts\":200.0,\"max_heartrate\":null}, {\"id\":502,\"id_str\":\"502\",\"name\":\"Mock HR Row\",\"sport_type\":\"Rowing\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":5000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":150.0,\"max_heartrate\":\"175\"}]"
 				} else if env_or!("E2E_STRENGTH", "") == "1" {
 					recent = Str.trim(sh!("date -u -v-2d +%F 2>/dev/null || date -u -d '2 days ago' +%F"))
-					"[{\"id\":501,\"name\":\"Mock Power Ride\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":30000.0,\"total_elevation_gain\":100.0,\"average_watts\":200.0,\"weighted_average_watts\":205.0,\"max_heartrate\":209.0}, {\"id\":502,\"name\":\"Mock HR Row\",\"sport_type\":\"Rowing\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":5000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":150.0,\"max_heartrate\":175.0}, {\"id\":503,\"name\":\"Mock Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0}, {\"id\":504,\"name\":\"Mock Recent Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"${recent}T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0}, {\"id\":505,\"name\":\"Mock Class Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"2026-07-29T09:00:00Z\",\"moving_time\":2700,\"distance\":0.0,\"total_elevation_gain\":0.0}]"
+					"[{\"id\":501,\"id_str\":\"501\",\"name\":\"Mock Power Ride\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":30000.0,\"total_elevation_gain\":100.0,\"average_watts\":200.0,\"weighted_average_watts\":205.0,\"max_heartrate\":209.0}, {\"id\":502,\"id_str\":\"502\",\"name\":\"Mock HR Row\",\"sport_type\":\"Rowing\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":1800,\"distance\":5000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":150.0,\"max_heartrate\":175.0}, {\"id\":503,\"id_str\":\"503\",\"name\":\"Mock Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0}, {\"id\":504,\"id_str\":\"504\",\"name\":\"Mock Recent Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"${recent}T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0}, {\"id\":505,\"id_str\":\"505\",\"name\":\"Mock Class Strength\",\"sport_type\":\"Workout\",\"start_date_local\":\"2026-07-29T09:00:00Z\",\"moving_time\":2700,\"distance\":0.0,\"total_elevation_gain\":0.0}]"
 				} else {
 					# trainer, device_watts and workout_type as SummaryActivity
 					# types them in Strava's API reference: two booleans and an
@@ -239,8 +247,8 @@ mock_response! = |uri| {
 					# list); 502, an erg row, is on a training machine, sends its
 					# workout type as null and leaves device_watts out, so those
 					# two read unknown
-					\\[{"id":501,"name":"Mock Power Ride","sport_type":"Ride","start_date_local":"2026-07-28T10:00:00Z","moving_time":3600,"distance":30000.0,"total_elevation_gain":100.0,"average_watts":200.0,"weighted_average_watts":205.0,"device_watts":true,"max_heartrate":209.0,"trainer":false,"workout_type":12},
-					\\ {"id":502,"name":"Mock HR Row","sport_type":"Rowing","start_date_local":"2026-07-29T10:00:00Z","moving_time":1800,"distance":5000.0,"total_elevation_gain":0.0,"average_heartrate":150.0,"max_heartrate":175.0,"trainer":true,"workout_type":null}]
+					\\[{"id":501,"id_str":"501","name":"Mock Power Ride","sport_type":"Ride","start_date_local":"2026-07-28T10:00:00Z","moving_time":3600,"distance":30000.0,"total_elevation_gain":100.0,"average_watts":200.0,"weighted_average_watts":205.0,"device_watts":true,"max_heartrate":209.0,"trainer":false,"workout_type":12},
+					\\ {"id":502,"id_str":"502","name":"Mock HR Row","sport_type":"Rowing","start_date_local":"2026-07-29T10:00:00Z","moving_time":1800,"distance":5000.0,"total_elevation_gain":0.0,"average_heartrate":150.0,"max_heartrate":175.0,"trainer":true,"workout_type":null}]
 				}
 			Ok(mock_json(body))
 		} else {
@@ -307,26 +315,26 @@ mock_response! = |uri| {
 		# sample (JSON \n escapes; the × and • are the real multibyte glyphs).
 		# Detail for any OTHER id falls to the 404 arm at the bottom, which is
 		# itself a path the notes drain must survive (the '' marker).
-		body = "{\"id\":503,\"description\":\"Block 1\\nDumbbell Crush Press\\n3 × 8 • 30 lbs/side\\nDumbbell Snatch Push Press\\n3 × 8 reps/side • 25 lbs/side\"}"
+		body = "{\"id\":503,\"id_str\":\"503\",\"description\":\"Block 1\\nDumbbell Crush Press\\n3 × 8 • 30 lbs/side\\nDumbbell Snatch Push Press\\n3 × 8 reps/side • 25 lbs/side\"}"
 		Ok(mock_json(body))
 	} else if Str.contains(uri, "/api/v3/activities/504") {
 		# the in-window strength session: a plain-total swing plus a HEAVIER
 		# repeat of 503's Crush Press. The repeat, on a second day, is what
 		# gives the strength report a progression pair to publish — a single
 		# day per exercise has no first-vs-latest to compare.
-		body = "{\"id\":504,\"description\":\"Kettlebell Swing\\n2 × 10 • 20 lbs\\nDumbbell Crush Press\\n3 × 8 • 35 lbs\"}"
+		body = "{\"id\":504,\"id_str\":\"504\",\"description\":\"Kettlebell Swing\\n2 × 10 • 20 lbs\\nDumbbell Crush Press\\n3 × 8 • 35 lbs\"}"
 		Ok(mock_json(body))
 	} else if Str.contains(uri, "/api/v3/activities/505") {
 		# Strava's spelling of a BLANK description — null, not absent, not "".
 		# The common real shape (most strength sessions have no paste), and the
 		# one that must store the '' marker rather than skip: a skip here would
 		# hold the id in pending forever with no error anywhere.
-		body = "{\"id\":505,\"description\":null}"
+		body = "{\"id\":505,\"id_str\":\"505\",\"description\":null}"
 		Ok(mock_json(body))
 	} else if Str.contains(uri, "/api/v3/athlete") {
 		# PUT ftp update (and GET athlete) — echo success
 		body =
-			\\{"id":1,"ftp":243}
+			\\{"id":1,"id_str":"1","ftp":243}
 		Ok(mock_json(body))
 	} else {
 		Ok(mock_not_found("not found"))
@@ -408,6 +416,40 @@ fixture_response! = |dir, uri| {
 			}
 			_ => mock_not_found("{}")
 		}
+	} else {
+		mock_not_found("{}")
+	}
+}
+
+# The ids driver's Strava (E2E_IDS): activity ids above 2^53, where a
+# 64-bit float stops holding every integer, and at the largest I64. `big`
+# lists a ride whose `id` key holds 2^53 and whose `id_str` holds 2^53 + 1,
+# the pair a float round-trip collapses, so a client reading `id`, or
+# reading `id_str` through a float, stores the wrong number; and a lift at
+# 9223372036854775807 in both keys. The ride serves a power stream and a
+# route under its `id_str`, the lift a description. `missing` lists a row
+# with `id` and no `id_str`, `overflow` one whose `id_str` is one past the
+# largest I64. Every other request is a 404.
+ids_response! : Str, Str => Response.Response
+ids_response! = |variant, uri| {
+	ride = "\"name\":\"Big Id Ride\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":30000.0,\"total_elevation_gain\":100.0,\"average_watts\":200.0,\"max_heartrate\":179.0"
+	lift = "\"name\":\"Max Id Lift\",\"sport_type\":\"WeightTraining\",\"start_date_local\":\"2026-07-30T10:00:00Z\",\"moving_time\":2400,\"distance\":0.0,\"total_elevation_gain\":0.0"
+	if Str.contains(uri, "/api/v3/athlete/activities") {
+		if !(page_is(uri, 1)) {
+			mock_json("[]")
+		} else if variant == "missing" {
+			mock_json("[{\"id\":11,\"id_str\":\"11\",${ride}},{\"id\":12,${lift}}]")
+		} else if variant == "overflow" {
+			mock_json("[{\"id\":11,\"id_str\":\"11\",${ride}},{\"id\":9223372036854775807,\"id_str\":\"9223372036854775808\",${lift}}]")
+		} else {
+			mock_json("[{\"id\":9007199254740992,\"id_str\":\"9007199254740993\",${ride}},{\"id\":9223372036854775807,\"id_str\":\"9223372036854775807\",${lift}}]")
+		}
+	} else if Str.contains(uri, "/api/v3/activities/9007199254740993/streams") and Str.contains(uri, "keys=latlng") {
+		mock_json("{\"latlng\":{\"data\":[[41.88,-87.63],[41.89,-87.64],[41.9,-87.65]]},\"time\":{\"data\":[0,5,10]},\"distance\":{\"data\":[0,120,240]}}")
+	} else if Str.contains(uri, "/api/v3/activities/9007199254740993/streams") {
+		mock_json(with_requested_streams(uri, mock_power_stream_json(3600, 200), 3600))
+	} else if Str.ends_with(uri, "/api/v3/activities/9223372036854775807") {
+		mock_json("{\"id\":9223372036854775807,\"id_str\":\"9223372036854775807\",\"description\":\"Kettlebell Swing\\n2 × 10 • 20 lbs\"}")
 	} else {
 		mock_not_found("{}")
 	}
@@ -1360,6 +1402,94 @@ run_notes! = || {
 	tally_is_scoped!({})?
 	checks_ran_at_least!(12)?
 	Stdout.line!("NOTES E2E CHECKS PASS")
+}
+
+# ── ids: 64-bit activity ids, from Strava's `id_str` to every surface ──────
+# Against the `big` mock (STRIDE_API_BASE) a ride listed with `id_str`
+# 9007199254740993 and `id` 9007199254740992, and a lift at
+# 9223372036854775807, are followed through sync, the database, every
+# command that takes or prints an activity id and the window's bus. Every id
+# assertion compares raw output text, never a jq number: jq releases before
+# 1.7 parse JSON numbers as 64-bit floats, which would round the very value
+# under test. E2E_IDS_MISSING_BASE and E2E_IDS_OVERFLOW_BASE name the
+# `missing` and `overflow` mocks, whose list pages must fail the sync.
+run_ids! : () => Try({}, _)
+run_ids! = || {
+	reset_checks!({})?
+	reset_sqlite_errors!({})
+	bin = env_or!("STRIDE_BIN", "./stride")
+	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8776")
+	missing_base = env_or!("E2E_IDS_MISSING_BASE", "http://127.0.0.1:8775")
+	overflow_base = env_or!("E2E_IDS_OVERFLOW_BASE", "http://127.0.0.1:8774")
+	ride = "9007199254740993"
+	lift = "9223372036854775807"
+	_ = wait_ready!(base, 50)
+	check!("the ids mock came up on ${base}", mock_up!(base))?
+	seed! = |h| {
+		_ = sync_stride!(bin, h, base, ["init"])
+		sql!("${h}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175');")
+	}
+	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	db = "${home}/.stride/db.sqlite"
+	_ = seed!(home)
+	synced = sync_stride!(bin, home, base, ["sync"])
+	check!("a sync of the 64-bit ids completes", Str.contains(synced, "\"stopped\":\"complete\"") and Str.contains(synced, "\"new_activities\":2"))?
+	check!("...fetching the ride's stream, route and the lift's description under their id_str", Str.contains(synced, "\"streams_fetched\":2") and Str.contains(synced, "\"notes_fetched\":1") and Str.contains(synced, "\"routes_fetched\":1"))?
+	check!("the database holds each id_str exactly, as an integer", Str.trim(sql!(db, "SELECT group_concat(id || ':' || typeof(id), ',') FROM (SELECT id FROM activities ORDER BY id);")) == "${ride}:integer,${lift}:integer")?
+	check!("...and the ride's stream, route and the lift's note under those ids", Str.trim(sql!(db, "SELECT (SELECT activity_id FROM streams WHERE json_extract(raw_json, '$.watts.data') IS NOT NULL) || ',' || (SELECT activity_id FROM routes) || ',' || (SELECT activity_id FROM strength_notes WHERE description LIKE 'Kettlebell%');")) == "${ride},${ride},${lift}")?
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' analyze >/dev/null 2>&1")
+	check!("analyze reads the power stream stored under the ride's id", Str.trim(sql!(db, "SELECT activity_id || ':' || watts_samples_total || ':' || CAST(best_20min_w AS INTEGER) FROM activity_metrics WHERE activity_id = ${ride};")) == "${ride}:3600:200")?
+	shown = stride!(bin, home, ["activity", ride])
+	check!("stride activity takes the id and prints it exactly", Str.contains(shown, "\"id\":${ride}") and Str.contains(shown, "Big Id Ride"))?
+	check!("...while the number the `id` key held names no activity", Str.contains(stride!(bin, home, ["activity", "9007199254740992"]), "\"code\":\"activity_not_found\""))?
+	listed = stride!(bin, home, ["activities"])
+	check!("stride activities prints both ids exactly", Str.contains(listed, "\"id\":${ride}") and Str.contains(listed, "\"id\":${lift}"))?
+	rated = stride!(bin, home, ["rate", lift, "7"])
+	check!("stride rate takes the largest id and echoes it", Str.contains(rated, "\"rated\":${lift}"))?
+	check!("...and stores the rating under it", Str.trim(sql!(db, "SELECT activity_id || ':' || CAST(rpe AS INTEGER) FROM ratings;")) == "${lift}:7")?
+	sid = Str.trim(sql!(db, "INSERT INTO planned_sessions (created_at, target_date, session_type, detail, rationale, status) VALUES ('0','2026-07-28','endurance','the big id ride','r','open'); SELECT last_insert_rowid();"))
+	completed = stride!(bin, home, ["complete", sid, ride])
+	check!("stride complete links the ride by its id", Str.contains(completed, "\"activity\":${ride}"))?
+	check!("...and the session stores it", Str.trim(sql!(db, "SELECT completed_activity_id || ':' || status FROM planned_sessions WHERE id = ${sid};")) == "${ride}:done")?
+	logs = "${home}/logs.json"
+	_ = sh!("printf '%s' '{\"activity_id\":\"${lift}\",\"exercise_sets\":[{\"exercise_name\":\"Back Squat\",\"weight\":{\"value\":\"60 kg\",\"unit\":\"Volume\"},\"reps\":{\"value\":\"5\",\"unit\":\"Steps\"}}]}' > '${logs}'")
+	imported = stride!(bin, home, ["strength", "import", logs])
+	check!("stride strength import places a log whose activity_id is the id as text", Str.contains(imported, "\"activity_id\":${lift}"))?
+	_ = sh!("printf '%s' '{\"activity_id\":${lift},\"exercise_sets\":[{\"exercise_name\":\"Back Squat\",\"weight\":{\"value\":\"62 kg\",\"unit\":\"Volume\"},\"reps\":{\"value\":\"5\",\"unit\":\"Steps\"}}]}' > '${logs}'")
+	imported_n = stride!(bin, home, ["strength", "import", logs])
+	check!("...and one whose activity_id is the id as a bare number", Str.contains(imported_n, "\"activity_id\":${lift}"))?
+	check!("...storing the log under the id", Str.trim(sql!(db, "SELECT activity_id || ':' || (instr(CAST(payload AS TEXT), '62 kg') > 0) FROM strength_logs;")) == "${lift}:1")?
+	_ = stride!(bin, home, ["viz", "tick"])
+	_ = sql!(db, "INSERT INTO viz_directives (view, trace_id, ghost_id) VALUES (2, ${lift}, ${ride});")
+	ticked = stride!(bin, home, ["viz", "tick"])
+	check!("stride viz tick carries a directive's trace_id and ghost_id exactly", Str.contains(ticked, "\"trace_id\":${lift}") and Str.contains(ticked, "\"ghost_id\":${ride}"))?
+	# the window's part, as it would write it: its capabilities and a focus
+	# row on the trace view naming both sessions
+	_ = sql!(db, "CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); INSERT OR REPLACE INTO viz_capabilities (key, value) VALUES ('protocol','1'),('staleness_seconds','600'),('focus_staleness_seconds','90'),('published_at',datetime('now'));")
+	_ = sql!(db, "INSERT OR REPLACE INTO viz_focus (id, updated_at, view, range, trace_id, ghost_id) VALUES (1, datetime('now'), 2, 90, ${lift}, ${ride});")
+	focus = stride!(bin, home, ["viz"])
+	check!("stride viz serves the focus row's ids exactly", Str.contains(focus, "\"trace_id\":${lift}") and Str.contains(focus, "\"ghost_id\":${ride}"))?
+	check!("...and the directive history beside it, so each id appears twice", List.len(Str.split_on(focus, "\"trace_id\":${lift}")) == 3 and List.len(Str.split_on(focus, "\"ghost_id\":${ride}")) == 3)?
+	# a list page that cannot give an id fails the sync, naming the field, and
+	# stores nothing from that page
+	mhome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	_ = seed!(mhome)
+	_ = wait_ready!(missing_base, 50)
+	no_id = Str.trim(sh!("HOME='${mhome}' STRIDE_FORMAT=json STRIDE_API_BASE='${missing_base}' '${bin}' sync 2>/dev/null; echo \" $?\""))
+	check!("a listed activity without id_str fails the sync as strava_error, naming the field", Str.contains(no_id, "\"code\":\"strava_error\"") and Str.contains(no_id, "Missing field: id_str") and Str.ends_with(no_id, " 1"))?
+	check!("...storing no row of that page, though `id` was there", Str.trim(sql!("${mhome}/.stride/db.sqlite", "SELECT COUNT(*) FROM activities;")) == "0")?
+	ohome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	_ = seed!(ohome)
+	_ = wait_ready!(overflow_base, 50)
+	too_big = Str.trim(sh!("HOME='${ohome}' STRIDE_FORMAT=json STRIDE_API_BASE='${overflow_base}' '${bin}' sync 2>/dev/null; echo \" $?\""))
+	check!("an id_str past the largest I64 fails the sync with its value", Str.contains(too_big, "\"code\":\"strava_error\"") and Str.contains(too_big, "9223372036854775808") and Str.contains(too_big, "larger than a 64-bit id") and Str.ends_with(too_big, " 1"))?
+	check!("...storing no row of that page", Str.trim(sql!("${ohome}/.stride/db.sqlite", "SELECT COUNT(*) FROM activities;")) == "0")?
+	_ = sh!("rm -rf '${home}' '${mhome}' '${ohome}'")
+	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
+	reset_sqlite_errors!({})
+	tally_is_scoped!({})?
+	checks_ran_exactly!(26)?
+	Stdout.line!("IDS E2E CHECKS PASS")
 }
 
 # ── weather (ADR 0023) ─────────────────────────────────────────────────
@@ -2596,7 +2726,7 @@ mock_page_two = "[${bulk_rows(20101, 20200)}]"
 
 bulk_rows : I64, I64 -> Str
 bulk_rows = |i, last| {
-	row = "{\"id\":${(i).to_str()},\"name\":\"bulk ${(i).to_str()}\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-06-01T10:00:00Z\",\"moving_time\":3600,\"distance\":20000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":140.0}"
+	row = "{\"id\":${(i).to_str()},\"id_str\":\"${(i).to_str()}\",\"name\":\"bulk ${(i).to_str()}\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-06-01T10:00:00Z\",\"moving_time\":3600,\"distance\":20000.0,\"total_elevation_gain\":0.0,\"average_heartrate\":140.0}"
 	if (i >= last) row else "${row},${bulk_rows(i + 1, last)}"
 }
 
