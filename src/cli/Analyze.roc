@@ -37,6 +37,7 @@ Analyze :: [].{
 				stream_errors = List.len(res.failed)
 				stream_errors_capped = Strava.count_capped_among!(path, res.failed)?
 				Output.say!("rebuilding daily load…")?
+				calibrate_unrated!(path)?
 				fill_unsignalled!(path)?
 				rebuild_daily_load!(path)?
 				rebuild_strength_sets!(path)?
@@ -122,6 +123,7 @@ Analyze :: [].{
 			Err(other) => Err(other)
 			Ok(zb) => {
 				res = score!(path, zb)?
+				calibrate_unrated!(path)?
 				fill_unsignalled!(path)?
 				rebuild_daily_load!(path)?
 				rebuild_strength_sets!(path)?
@@ -1078,8 +1080,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, trainer_used)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :utrn)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1151,6 +1153,15 @@ Analyze :: [].{
 						{ name: ":ds90b", value: after_moving_speed(5400, 1200) },
 						{ name: ":b20z4", value: effort_binding },
 						{ name: ":npsrc", value: if (Str.is_empty(ladder.np_source)) Null else String(ladder.np_source) },
+						# the heart-rate rung's load whichever rung scored the session,
+						# NULL without usable heart rate; the calibration reads it
+						{
+							name: ":hrl",
+							value: match ladder.hr_load {
+								Ok(h) => Real(h)
+								Err(_) => Null
+							},
+						},
 						# store the threshold the row was scored against — the pace twin of ftp_used,
 						# so a later threshold change invalidates via the recompute WHERE
 						{ name: ":thru", value: Real(threshold_speed) },
@@ -1224,6 +1235,54 @@ Analyze :: [].{
 				walk_segments!(run!, id, signal_name, segs, hr_pairs, ix + 1)
 			}
 		}
+	# ── the calibration: an unrated lift's heart rate, on its rating's scale ──
+	# Metrics.calibration_writes over every scored strength-class session,
+	# written after the scoring passes and before the fill, which reads a
+	# calibrated session as one that recorded its heart rate. It runs on every
+	# analyze and every sync's settle, after every rescore, and compares what
+	# it computes for every unrated session with what is stored, so a ratio
+	# always reads the rated sessions as they stand: a rating added, changed
+	# or removed on a lift earlier or later than an unrated one moves the
+	# unrated one's ratio at the next run, with no row deleted. The
+	# calibration writes only `tss` and `load_model`; every other column of
+	# the row is the ladder's, so no threshold, best, curve, split, interval
+	# or decoupling reads it. The writes are one transaction.
+	calibrate_unrated! : Str => Try({}, _)
+	calibrate_unrated! = |path| {
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT m.activity_id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
+				\\       COALESCE(a.moving_time, 0) AS mt,
+				\\       CAST(COALESCE(m.tss, 0) AS REAL) AS load, COALESCE(CAST(m.load_model AS TEXT), '') AS model,
+				\\       CAST(COALESCE(m.hr_load, 0) AS REAL) AS hrl,
+				\\       COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) AS zs
+				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+				\\WHERE a.sport_type IN (${Metrics.sql_names(Sports.strength_like)})
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				at = Sql.i64("at")(cols)(stmt)?
+				dated = Sql.i64("dated")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
+				model = Sql.str("model")(cols)(stmt)?
+				hr_load = Sql.f64("hrl")(cols)(stmt)?
+				zone_s = Sql.i64("zs")(cols)(stmt)?
+				moving_s = Sql.i64("mt")(cols)(stmt)?
+				Ok({ id, sport, at, dated: dated != 0, moving_s, load, model, hr_load, zone_s })
+			},
+		})?
+		writes = Metrics.calibration_writes(rows)
+		if List.is_empty(writes) {
+			Ok({})
+		} else {
+			Sql.transaction!(Path.utf8(path), |run!| write_loads!(run!, writes))
+		}
+	}
+
 	# ── the fill: a session with no signal, at the athlete's own median ──
 	# Metrics.fill_writes over every scored session of a sport with no pace
 	# rung, written after the scoring passes and before the daily load. It
@@ -1265,11 +1324,11 @@ Analyze :: [].{
 		if List.is_empty(writes) {
 			Ok({})
 		} else {
-			Sql.transaction!(Path.utf8(path), |run!| write_fills!(run!, writes))
+			Sql.transaction!(Path.utf8(path), |run!| write_loads!(run!, writes))
 		}
 	}
 	# `run!` is the statement runner of the caller's transaction
-	write_fills! = |run!, writes|
+	write_loads! = |run!, writes|
 		match writes {
 			[] => Ok({})
 			[w, .. as rest] => {
@@ -1281,7 +1340,7 @@ Analyze :: [].{
 						{ name: ":id", value: Integer(w.id) },
 					],
 				)?
-				write_fills!(run!, rest)
+				write_loads!(run!, rest)
 			}
 		}
 
@@ -1515,5 +1574,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 49
+	metrics_rev = 50
 }

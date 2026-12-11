@@ -521,8 +521,9 @@ These are measured toolchain behaviors, not style opinions.
   the `load_confidence` column existed until v8 and was dropped for being derivable —
   and the mapping is high = measured power OR distance-measured pace (`rtss`), medium =
   HR/RPE, low = relative-effort OR `imputed` (a session with no signal, filled from the
-  athlete's own median for its sport, ADR 0003), none = unscored. `doctor` reports the
-  distribution.
+  athlete's own median for its sport, ADR 0003) OR `calibrated_hr` (an unrated
+  strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003),
+  none = unscored. `doctor` reports the distribution.
 - One **open** planned session per date; lifecycle open → done/skipped (never
   delete). Rest days complete WITHOUT an activity id; every other type requires
   one — done means evidence.
@@ -582,7 +583,7 @@ These are measured toolchain behaviors, not style opinions.
   for power and `threshold_pace_used` for pace, both period-anchored and compared the
   same way (the pace one keys on exact `sport_type`, not family) — **HR zone
   change** (`zones_used` signature), **stream arrival** (store_streams! deletes
-  metrics), **activity-input change** (each metrics row stores the inputs it was scored from — `mt_used`, `aw_used`, `sport_used`, … — and analyze compares them value by value, like `ftp_used`. `sync` does NOT delete metrics: it re-lists a rolling 30-day window every run and cannot tell an edit from a no-op, so invalidating there wiped a month of metrics per sync), **rating change** (rate! deletes metrics). Any new metric
+  metrics), **activity-input change** (each metrics row stores the inputs it was scored from — `mt_used`, `aw_used`, `sport_used`, … — and analyze compares them value by value, like `ftp_used`. `sync` does NOT delete metrics: it re-lists a rolling 30-day window every run and cannot tell an edit from a no-op, so invalidating there wiped a month of metrics per sync), **rating change** (rate! deletes the rated session's metrics; a rating added or changed also moves every calibrated lift, earlier or later, whose 20 nearest rated lifts it is among, because `Analyze.calibrate_unrated!` recomputes every unrated strength-class session's calibration on every analyze and compares it with the stored load, as analyze compares the `*_used` columns, so that row is rewritten and never deleted). Any new metric
   input must join this story — `ftp_used`/`threshold_pace_used`/`zones_used`/`metrics_rev`/the `*_used`
   input columns are all compared in `compute_missing_metrics!`'s WHERE; only the
   stream-arrival and rating paths DELETE the row. An activity edit does NOT delete:
