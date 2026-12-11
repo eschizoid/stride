@@ -370,8 +370,10 @@ Db :: [].{
 			path: Path.utf8(path),
 			# family population: compare the STORED sport_family column —
 			# the canonical head is computed in Roc and bound, keeping the
-			# predicate sargable (same rule period_ftp_sql uses in Analyze)
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+			# predicate sargable (same rule period_ftp_sql uses in Analyze).
+			# Rows on the water are a population of their own there, so the
+			# family's figure leaves them out.
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND NOT ${Sports.on_water_sql("a")} AND a.start_local >= :cutoff",
 			bindings: [{ name: ":fam", value: String(Sports.canonical(sport)) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
@@ -383,7 +385,8 @@ Db :: [].{
 	# text fields empty when none is, so callers take the higher of it and their
 	# derivation without a branch. Family-wide for pace too: today's figures are
 	# family figures, while analyze scores each pace session against its own sport
-	# type's tests.
+	# type's tests. A test on a row on the water belongs to that population alone
+	# (Sports.on_water), so it never sets a family's figure.
 	test_in_force_today! : Str, I64, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
 	test_in_force_today! = |path, today, signal, family| {
 		cutoff = Metrics.days_to_date_str(today - Metrics.test_in_force_days)
@@ -392,7 +395,7 @@ Db :: [].{
 			query: \\SELECT CAST(tt.value AS REAL) AS v, COALESCE(substr(CAST(ta.start_local AS TEXT), 1, 10), '') AS d,
 				\\       COALESCE(CAST(tt.kind AS TEXT), '') AS k, tt.activity_id AS id
 				\\FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id
-				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND ta.start_local >= :cutoff
+				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND NOT ${Sports.on_water_sql("ta")} AND ta.start_local >= :cutoff
 				\\ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1
 			,
 			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(family) }, { name: ":cutoff", value: String(cutoff) }],
@@ -405,6 +408,53 @@ Db :: [].{
 			},
 		})?
 		Ok(List.first(rows).ok_or({ value: 0.0, date: "", kind: "", activity_id: 0 }))
+	}
+	# Where the sessions behind a family's FTP were recorded (Sports.setting), over
+	# the derivation's window (`cutoff` on) and population, rows on the water left
+	# out as the derivation leaves them. `set_by` is the setting of the session the
+	# FTP is read from: the marked test's session when a test sets it (`test_id`
+	# above 0), else the session holding the window's highest best 20-minute
+	# power, and `none` when the FTP is 0. `indoor`, `outdoor` and `unknown` count
+	# the window's sessions that carry a best, so a reader sees an FTP set indoors
+	# while outdoor sessions with power exist beside it.
+	ftp_setting! : Str, Str, Str, F64, I64 => Try({ set_by : Str, indoor : I64, outdoor : I64, unknown : I64 }, _)
+	ftp_setting! = |path, family, cutoff, ftp, test_id| {
+		window = "FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND NOT ${Sports.on_water_sql("a")} AND a.start_local >= :cutoff AND COALESCE(m.best_20min_w, 0) > 0"
+		binds = [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }]
+		counts = Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(SUM(CASE WHEN w.place = 'indoor' THEN 1 ELSE 0 END), 0) AS n_in,
+				\\       COALESCE(SUM(CASE WHEN w.place = 'outdoor' THEN 1 ELSE 0 END), 0) AS n_out,
+				\\       COALESCE(SUM(CASE WHEN w.place = 'unknown' THEN 1 ELSE 0 END), 0) AS n_unk
+				\\FROM (SELECT ${Sports.setting_sql("a")} AS place ${window}) w
+			,
+			bindings: binds,
+			row: |cols| |stmt| {
+				indoor = Sql.i64("n_in")(cols)(stmt)?
+				outdoor = Sql.i64("n_out")(cols)(stmt)?
+				unknown = Sql.i64("n_unk")(cols)(stmt)?
+				Ok({ indoor, outdoor, unknown })
+			},
+		})?
+		top =
+			if ftp <= 0.0 {
+				[]
+			} else if test_id > 0 {
+				Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT CAST(${Sports.setting_sql("a")} AS TEXT) AS s FROM activities a WHERE a.id = :id",
+					bindings: [{ name: ":id", value: Integer(test_id) }],
+					rows: Sql.str("s"),
+				})?
+			} else {
+				Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT CAST(${Sports.setting_sql("a")} AS TEXT) AS s ${window} ORDER BY m.best_20min_w DESC, a.start_local DESC, a.id DESC LIMIT 1",
+					bindings: binds,
+					rows: Sql.str("s"),
+				})?
+			}
+		Ok({ set_by: List.first(top).ok_or("none"), indoor: counts.indoor, outdoor: counts.outdoor, unknown: counts.unknown })
 	}
 	# a family's threshold SPEED (m/s) today, by the rules derive_sport_ftp! uses for
 	# power: the best 20-minute speed over the last 60 days × 0.95, once two sessions of
@@ -433,7 +483,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 64
+	schema_version = 65
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -660,6 +710,9 @@ Db :: [].{
 		# whole history), and NULL where the answer leaves the field unset.
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN trainer INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN workout_type INTEGER")?
+		# v65: the trainer flag a metrics row was scored from (1, 0, or -1 for
+		# none), one of the activity inputs analyze compares value by value
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

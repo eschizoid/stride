@@ -430,6 +430,12 @@ ReportHealth :: [].{
 		wx_local = OpenMeteo.fetched_local!(path, mode)?
 		# the unit system every human screen reads in, and what decided it
 		units_in = Db.units_resolved!(path)?
+		# where the ride family's FTP today was set, indoors or out, the FTP
+		# `zones` and `power-curve` report, read from a test by their rule
+		ride_ftp = Db.sport_ftp!(path, today, "Ride")?
+		ride_test = Db.test_in_force_today!(path, today, "power", "Ride")?
+		ride_from_test = ride_test.value > 0.0 and ((ride_test.value).round_to_i64_try().ok_or(0)).to_f64() >= ride_ftp
+		ftp_setting = Db.ftp_setting!(path, "Ride", Metrics.days_to_date_str(today - 60), ride_ftp, if (ride_from_test) ride_test.activity_id else 0)?
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
@@ -468,6 +474,7 @@ ReportHealth :: [].{
 			# `known: false`; "" when the count was computed
 			config_error: awaiting.problem,
 			ftp_derived_sports: cfg.derived_ftp_sports,
+			ftp_setting,
 			zones_set: cfg.zones_set >= 4,
 			sport_zone_overrides: cfg.sport_zone_overrides,
 			global_zones: {
@@ -621,6 +628,7 @@ ReportHealth :: [].{
 						capped_routes_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
+							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",
 						],
 						global_zone_lines,
 						[
@@ -1372,6 +1380,9 @@ ReportHealth :: [].{
 		# which of the two set it, by the rule `zones` uses
 		ftp = if (Str.is_empty(sport)) 0.0 else Db.sport_ftp!(path, today, sport)?
 		ftp_source = if (test_known and ((test.value).round_to_i64_try().ok_or(0)).to_f64() >= ftp) "test" else "derived"
+		# where the sessions behind that FTP were recorded, indoors or out
+		# (Db.ftp_setting!), over the derivation's 60 days
+		ftp_setting = if (Str.is_empty(sport)) ({ set_by: "none", indoor: 0, outdoor: 0, unknown: 0 }) else Db.ftp_setting!(path, sport, Metrics.days_to_date_str(today - 60), ftp, if (ftp_source == "test") test.activity_id else 0)?
 		# durability over the same window and population as the curve: the best
 		# any session held after its first 500/1000/2000 kJ, beside the curve's
 		# own point at that duration, which is the fresh best
@@ -1410,7 +1421,7 @@ ReportHealth :: [].{
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, durability, estimated_sessions },
+			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions },
 			|p| if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions }),
 		)
 	}

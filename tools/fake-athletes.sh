@@ -165,7 +165,7 @@ base="http://127.0.0.1:$port"
 # the same offset.
 prelude() {
   cat <<'EOF'
-CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0, trn INTEGER);
 CREATE TABLE stops_fx (id INTEGER, j INTEGER, at_m INTEGER, dur INTEGER, start_e INTEGER, PRIMARY KEY (id, j));
 CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
@@ -253,8 +253,11 @@ dist_at() {
 # sends them, and stride reads `id_str`. It types `trainer` as a boolean
 # ("recorded on a training machine"), `device_watts` as a boolean ("false
 # if estimated") and `workout_type` as an integer, which its list sample
-# sends as null. Here an erg row and a virtual ride are on a machine and
-# every other session is not; a ride with a power meter says device_watts
+# sends as null. A session's `trn` sets its flag: 1 on a machine, 0 not,
+# and -1 leaves the field out of the listing, which stride reads as
+# unknown, the state of a session it holds no flag for; with no `trn` an
+# erg row and a virtual ride are on a machine and every other session is
+# not. A ride with a power meter says device_watts
 # true and one with Strava's estimate false; a hard run carries workout
 # type 3 and a hard ride 12, and every other session null. The reference
 # lists no workout type codes: 3 and 12 are assumed to be a run and a ride
@@ -268,20 +271,20 @@ WITH a AS (
            'moving_time', secs, 'elapsed_time', secs + stopped,
            'distance', CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise, 1) ELSE 0.0 END,
            'total_elevation_gain', 0.0,
-           'trainer', json(CASE WHEN sport IN ('Rowing', 'VirtualRide') THEN 'true' ELSE 'false' END),
+           'trainer', json(CASE COALESCE(trn, CASE WHEN sport IN ('Rowing', 'VirtualRide') THEN 1 ELSE 0 END) WHEN 1 THEN 'true' ELSE 'false' END),
            'workout_type', CASE WHEN kind = 'hard' AND sport = 'Run' THEN 3 WHEN kind = 'hard' AND sport IN ('Ride', 'VirtualRide') THEN 12 END) AS j,
          CASE WHEN hr = 1 THEN ROUND((1.0 * he * (secs - l) + hb * l) / secs, 1) END AS ahr,
          CASE WHEN hr = 1 THEN CASE WHEN l > 0 THEN hb ELSE he + 7 END END AS mhr,
          CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs, 1) END AS aw,
-         est_w
+         est_w, trn
   FROM sess_x),
 b AS (
-  SELECT id, day,
+  SELECT id, day, trn,
          CASE WHEN aw IS NOT NULL THEN json_set(j2, '\$.average_watts', aw, '\$.weighted_average_watts', ROUND(aw * 1.05, 1), '\$.device_watts', json('true'))
               WHEN est_w IS NOT NULL THEN json_set(j2, '\$.average_watts', est_w, '\$.device_watts', json('false'))
               ELSE j2 END AS j
-  FROM (SELECT id, day, aw, est_w, CASE WHEN ahr IS NULL THEN j ELSE json_set(j, '\$.average_heartrate', ahr, '\$.max_heartrate', mhr + 0.0) END AS j2 FROM a))
-SELECT id, day, j FROM b;
+  FROM (SELECT id, day, aw, est_w, trn, CASE WHEN ahr IS NULL THEN j ELSE json_set(j, '\$.average_heartrate', ahr, '\$.max_heartrate', mhr + 0.0) END AS j2 FROM a))
+SELECT id, day, CASE WHEN trn = -1 THEN json_remove(j, '$.trainer') ELSE j END AS j FROM b;
 UPDATE list_fx SET j = json_patch(j, (SELECT patch FROM list_patch_fx p WHERE p.id = list_fx.id)) WHERE id IN (SELECT id FROM list_patch_fx);
 WITH r AS (SELECT (row_number() OVER (ORDER BY day DESC, id DESC) - 1) / 100 + 1 AS page, row_number() OVER (ORDER BY day DESC, id DESC) AS ord, j FROM list_fx)
 SELECT writefile('$1/page-' || page || '.json', (SELECT json_group_array(json(j)) FROM (SELECT j FROM r r2 WHERE r2.page = r1.page ORDER BY ord)))
@@ -302,7 +305,9 @@ EOF
 # booleans, SmoothGradeStream floats in percent, CadenceStream integers in
 # rotations per minute. The values are assumptions a real response
 # confirms or corrects: a session with no stop is moving throughout, every
-# shape is flat (no altitude, no elevation gain), so its grade is 0, and
+# shape is flat (no elevation gain), so its grade is 0, an altitude stream
+# (`alt`) is a GPS's reading of flat water, swinging 1.5 m either way
+# every 40 s with up to half a metre of jitter, and
 # cadence is 85 easy and 92 in the block for a ride's pedalling, 22 and 28
 # for a row's strokes and 82 and 88 for a run's steps per foot.
 streams() {
@@ -313,13 +318,14 @@ streams() {
   case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE he END))" ;; esac
   case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND($(dist_at t), 1)))" ;; esac
   case "$kinds" in *moving*) fields="$fields, 'moving', json_object('data', json_group_array(json('true')))" ;; esac
+  case "$kinds" in *alt*) fields="$fields, 'altitude', json_object('data', json_group_array(ROUND(1.5 - ABS(t % 40 - 20) * 0.15 + ((((id * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) >> 22) % 11 * 0.1 - 0.5, 2)))" ;; esac
   case "$kinds" in *grade*) fields="$fields, 'grade_smooth', json_object('data', json_group_array(0.0))" ;; esac
   case "$kinds" in *cadence*) fields="$fields, 'cadence', json_object('data', json_group_array(CASE sport WHEN 'Rowing' THEN CASE WHEN $inblock THEN 28 ELSE 22 END WHEN 'Run' THEN CASE WHEN $inblock THEN 88 ELSE 82 END ELSE CASE WHEN $inblock THEN 92 ELSE 85 END END))" ;; esac
   cat <<EOF
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
+              FROM (SELECT t, x.id AS id, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
 EOF
 }
@@ -469,7 +475,19 @@ shape_phone_runner() {
   # minutes, so all five fit after the warm-up
   series 1000 Run 180 1 3 NULL 0 NULL "3.6 - i * 0.002" mixed
   echo "UPDATE sess SET reps = 5, rec = 120, hard_s = 180, secs = MAX(secs, 2700) WHERE kind = 'hard' AND (id / 4) % 4 = 3;"
-  gps_streams "sport = 'Run'"
+  gps_streams "sport = 'Run' AND trn IS NULL"
+  # a treadmill run every twelve days, each a twenty-minute effort. Strava
+  # lists one as Run with trainer true (the reference's trainer: "whether
+  # this activity was recorded on a training machine"), its distance the
+  # belt's or a footpod's, one sample a second with no stop and no GPS. Its
+  # speed is 12% above the road's at the same effort, faster than any road
+  # run: an assumption standing for an uncalibrated belt and the air a belt
+  # does not push against, since a 1% incline is what matches the energy
+  # cost of running outdoors (Jones and Doust 1996,
+  # doi.org/10.1080/02640419608727729)
+  series 2000 Run 40 2 12 NULL 0 NULL "(3.6 - i * 0.008) * 1.12" hard
+  echo "UPDATE sess SET trn = 1 WHERE id BETWEEN 2000 AND 2099;"
+  streams "id BETWEEN 2000 AND 2099" "dist moving cadence"
   # the same phone on walks, hikes and a winter of ski days, some with a
   # chest strap paired and the rest without. Strava's API reference lists
   # Walk, Hike and AlpineSki among its sport types; an activity recorded
@@ -518,8 +536,22 @@ shape_strength_only() {
 shape_rower() {
   series 1000 Rowing 200 1 4 3.4 0 "170 + (200 - i) / 5" NULL mixed
   echo "UPDATE sess SET hr = 1, hro = -19 WHERE sport = 'Rowing' AND day >= date('now', '-120 days');"
-  streams "sport = 'Rowing' AND hr = 0" "watts moving cadence"
-  streams "sport = 'Rowing' AND hr = 1" "watts hr moving cadence"
+  # every tenth erg row listed without the indoor flag, which stride reads
+  # as unknown and scores as an erg row
+  echo "UPDATE sess SET trn = -1 WHERE sport = 'Rowing' AND id % 10 = 3;"
+  # a row on the water every week for twenty weeks. Strava lists a boat row
+  # as Rowing, the sport type an erg row has, with trainer false. A single
+  # scull moves at about 4 m/s at threshold, its distance a GPS's and its
+  # altitude the flat water's noise (streams' alt), and its watts an
+  # oarlock meter's, read here 20% below the erg's for the same effort:
+  # against a reference, oarlock meters read 8 to 48% low (Holt et al.
+  # 2021, doi.org/10.3389/fphys.2021.758015). The speed and the 20% are
+  # assumptions a real boat row confirms or corrects.
+  series 3000 Rowing 20 3 7 4.0 0 "0.8 * (170 + (200 - (2 + 7 * i) / 4) / 5)" 4.0 mixed
+  echo "UPDATE sess SET trn = 0 WHERE id BETWEEN 3000 AND 3099;"
+  streams "id BETWEEN 3000 AND 3099" "watts dist alt moving cadence"
+  streams "sport = 'Rowing' AND hr = 0 AND id < 3000" "watts moving cadence"
+  streams "sport = 'Rowing' AND hr = 1 AND id < 3000" "watts hr moving cadence"
   series 2000 Ride 17 2 7 7.5 1 NULL NULL mixed
   streams "sport = 'Ride'" "hr moving cadence"
 }
@@ -565,8 +597,19 @@ shape_single_sport() {
 # syncs inside one quarter-hour's reads
 shape_rich() {
   series 10000 Ride 130 1 11 8.2 1 "260 - ((i / 12) % 5) * 9" NULL sparse
-  streams "sport = 'Ride'" "watts hr moving cadence"
+  # every third ride indoors on a connected bike, listed as Ride with
+  # trainer true, the way an indoor bike's classes post, with the bike's
+  # virtual distance at 34 km/h, faster than any road ride; the road rides
+  # carry a GPS distance at 25 km/h
+  echo "UPDATE sess SET trn = 1, v = 9.4 WHERE sport = 'Ride' AND id % 3 = 0;"
+  echo "UPDATE sess SET v = 7.0 WHERE sport = 'Ride' AND trn IS NULL;"
+  streams "sport = 'Ride'" "watts hr dist moving cadence"
   series 20000 Run 90 2 16 NULL 1 NULL "4.0 - ((i / 10) % 4) * 0.08" sparse
+  # every fifth run on a treadmill, its belt 12% faster than the road at
+  # the same effort (shape_phone_runner says why), and every fifth run
+  # besides listed without the indoor flag, which stride reads as unknown
+  echo "UPDATE sess SET trn = 1, v = v * 1.12 WHERE sport = 'Run' AND id % 5 = 0;"
+  echo "UPDATE sess SET trn = -1 WHERE sport = 'Run' AND id % 5 = 1;"
   streams "sport = 'Run'" "dist hr moving grade cadence"
   series 30000 Rowing 60 4 24 3.5 0 "200 + ((i / 8) % 3) * 6" NULL sparse
   streams "sport = 'Rowing'" "watts moving cadence"
@@ -988,6 +1031,58 @@ FROM r WHERE model = 'rtss' OR thr <> 0 OR (NOT powered AND split > 0)
 EOF3
 }
 
+# What the engine must store for a session by where it was recorded, as SQL
+# over the athlete's database attached as `h`, where a session is indoors
+# when its type is virtual or its trainer flag is true, outdoors when the
+# flag is false, and unknown when it has none: no speed best of any length
+# for a session whose speed does not count (a row on the water, and any
+# other indoor session of a type that is not VirtualRun or VirtualRow); a
+# 5-minute speed best for every unknown session of a type that scores on
+# speed whose stored stream holds distance over five minutes or more, so
+# an unknown flag counts; no run scored against a threshold speed above
+# 0.95 of the best 20 minutes a counting run of its type ever stored, so a
+# treadmill cannot raise it; every treadmill run without power that has a
+# threshold in force scored on pace against it; no row on the water
+# carrying a threshold speed or a pace score; and every row scored against
+# an FTP no higher than 0.95 of the best 20-minute power its own
+# population ever stored (rows on the water, or every other row), so
+# oarlock watts and erg watts never share a MAX. Prints one line per
+# session that differs, nothing when all agree.
+indoor_check() {
+  cat <<'EOF5'
+WITH r AS (
+  SELECT a.id, a.sport_type AS sport,
+         CASE WHEN a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1 THEN 'indoor' WHEN a.trainer IS 0 THEN 'outdoor' ELSE 'unknown' END AS place,
+         a.moving_time AS mt, m.load_model AS model, COALESCE(m.threshold_pace_used, 0) AS thr, COALESCE(m.ftp_used, 0) AS ftp,
+         COALESCE(m.best_20min_w, 0) AS b20w, COALESCE(m.best_20min_speed, 0) AS b20s, COALESCE(m.best_300s_speed, 0) AS b5s,
+         MAX(COALESCE(m.best_300s_speed, 0), COALESCE(m.best_600s_speed, 0), COALESCE(m.best_20min_speed, 0),
+             COALESCE(m.after_30min_300s_speed, 0), COALESCE(m.after_30min_1200s_speed, 0), COALESCE(m.after_60min_300s_speed, 0),
+             COALESCE(m.after_60min_1200s_speed, 0), COALESCE(m.after_90min_300s_speed, 0), COALESCE(m.after_90min_1200s_speed, 0)) AS any_speed,
+         EXISTS (SELECT 1 FROM h.streams st WHERE st.activity_id = a.id AND json_type(CAST(st.raw_json AS TEXT), '$.distance') IS NOT NULL) AS dist
+  FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id),
+c AS (SELECT *, CASE WHEN sport = 'Rowing' THEN place <> 'outdoor' WHEN sport IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE place <> 'indoor' END AS counts,
+             sport = 'Rowing' AND place = 'outdoor' AS water,
+             sport IN ('Run', 'TrailRun') AND place = 'indoor' AS treadmill FROM r)
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', ' || place || '): a speed best of ' || printf('%.3f', any_speed) || ' m/s stored, though its speed does not count'
+FROM c WHERE NOT counts AND any_speed > 0
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', unknown): no 5-minute speed best from its distance stream'
+FROM c WHERE place = 'unknown' AND dist AND mt >= 300 AND b5s = 0 AND sport IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim')
+UNION ALL
+SELECT 'session ' || (c.id - (SELECT v FROM id_base)) || ' (' || c.sport || ', ' || c.place || '): threshold speed ' || printf('%.3f', c.thr) || ' m/s, above 0.95 of its type''s best counting 20 minutes'
+FROM c WHERE c.sport IN ('Run', 'VirtualRun', 'TrailRun') AND c.thr > 0.95 * COALESCE((SELECT MAX(c2.b20s) FROM c c2 WHERE c2.sport = c.sport AND c2.counts), 0) * 1.001
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (treadmill): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s in force'
+FROM c WHERE treadmill AND thr > 0 AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts', 'rtss')
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (on the water): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s'
+FROM c WHERE water AND (thr <> 0 OR model = 'rtss')
+UNION ALL
+SELECT 'session ' || (c.id - (SELECT v FROM id_base)) || ' (' || c.sport || ', ' || c.place || '): FTP ' || printf('%.0f', c.ftp) || ' W, above 0.95 of its population''s best 20 minutes'
+FROM c WHERE c.sport IN ('Rowing', 'VirtualRow') AND c.ftp > 0.95 * COALESCE((SELECT MAX(c2.b20w) FROM c c2 WHERE c2.sport IN ('Rowing', 'VirtualRow') AND c2.water = c.water), 0) + 1;
+EOF5
+}
+
 # What the engine must store for every session the ladder leaves with
 # nothing to read (no power number, and unscored or filled), of a sport
 # that is not a run, a row or a swim, as SQL over the athlete's database
@@ -1138,6 +1233,19 @@ $offspeed"
   misfilled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(fill_check)")" || fail "the fill check's SQL failed"
   [ -z "$misfilled" ] || fail "a session with nothing to read is not filled from the median as the rule says:
 $misfilled"
+  case "$s" in
+    phone-runner) held="SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer = 1" ;;
+    rower) held="SELECT MIN((SELECT COUNT(*) FROM activities WHERE sport_type = 'Rowing' AND trainer = 0), (SELECT COUNT(*) FROM activities WHERE sport_type = 'Rowing' AND trainer IS NULL))" ;;
+    rich) held="SELECT MIN((SELECT COUNT(*) FROM activities WHERE sport_type = 'Ride' AND trainer = 1), (SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer = 1), (SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer IS NULL))" ;;
+    *) held="" ;;
+  esac
+  if [ -n "$held" ]; then
+    n_held="$(sqlite3 "$db" "$held")"
+    [ "$n_held" -gt 0 ] || fail "the shape lacks the treadmill runs, rows on the water, indoor rides or unflagged sessions its indoor check reads"
+  fi
+  misplaced="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(indoor_check)")" || fail "the indoor check's SQL failed"
+  [ -z "$misplaced" ] || fail "a session is scored against the rule for where it was recorded:
+$misplaced"
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

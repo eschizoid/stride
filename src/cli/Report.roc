@@ -617,6 +617,9 @@ Report :: [].{
 		derived_ftp = Metrics.ftp_from_best_20min(ftp_best_row)
 		ride_test_known : Bool
 		ride_test_known = ride_test.value > 0.0
+		# where the sessions behind the estimate were recorded, indoors or out, over
+		# the estimate's own window (Db.ftp_setting!)
+		ride_setting = Db.ftp_setting!(path, Sports.canonical("Ride"), cutoff_ftp, Metrics.threshold_with_test(derived_ftp, ride_test.value), if (ride_test.value > derived_ftp) ride_test.activity_id else 0)?
 
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
@@ -950,6 +953,7 @@ Report :: [].{
 				test_ftp_w: ride_test.value,
 				test_kind: ride_test.kind,
 				test_date: ride_test.date,
+				setting: ride_setting,
 				# trajectory: the PRIOR 60d window's best beside the current —
 				# which way the demonstrated ceiling moved; known=false = no power
 				# in that window (a delta against nothing is not 0)

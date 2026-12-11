@@ -115,3 +115,7 @@ over the same window can.
   That is the circular derivation this ADR breaks.
 - Judging old sessions against the zones in force when they happened. Zones carry no
   history in the engine.
+
+## Update, 2026-12-10: the populations follow where a session was recorded (#878)
+
+The two populations this ADR judges are narrowed by where each session was recorded (ADR 0003, update of the same date). A session whose speed does not count toward its sport type's speed numbers (a treadmill run, an indoor ride, a row on the water) stores no speed best, so it is neither a best nor evidence in a pace window, and its best 20 minutes are judged on its power best alone. Rows on the water form a power population of their own, apart from every other row of the rowing family, in both arms of the derivation, in the cold-start arm's first 60 days, in the tests in force and in `Db.derive_sport_ftp!`, so their evidence judges only their own window. The evidence rule, the 0.95 factor, the 60-day window and the two-session rule are unchanged.

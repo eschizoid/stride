@@ -264,6 +264,8 @@ Analyze :: [].{
 		s_re : I64,
 		s_dw : I64,
 		s_slen : I64,
+		# Strava's trainer flag as stored: 1, 0, or -1 when the list did not send it
+		s_trn : I64,
 	}
 
 	# analyze runs compute_missing_metrics! to a FIXED POINT, not once. A batch can
@@ -376,7 +378,8 @@ Analyze :: [].{
 				s_re = Sql.i64("s_re")(cols)(stmt)?
 				s_dw = Sql.i64("s_dw")(cols)(stmt)?
 				s_slen = Sql.i64("s_slen")(cols)(stmt)?
-				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen })
+				s_trn = Sql.i64("s_trn")(cols)(stmt)?
+				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn })
 			},
 		})?
 		process_rows!(path, zb, cfg, rows, { computed: 0, failed: [] })
@@ -431,7 +434,8 @@ Analyze :: [].{
 	# it because its comparison runs the other way (>=), where the longer string still
 	# matches. Population is the sport FAMILY via the stored sport_family column, indexed
 	# by idx_activities_family_start (schema v23) — the column, not a CASE over
-	# sport_type, so the range seek survives.
+	# sport_type, so the range seek survives — split by whether the row was on the
+	# water (Sports.on_water_sql), a filter applied after the seek.
 	# An FTP needs TWO sessions with a best in its window, the power twin of the pace
 	# rule in period_threshold_sql: with one, the best is that session's own, the ratio
 	# is 1.05 by construction, and a lone soft-pedalled hour scores hours at threshold.
@@ -467,7 +471,7 @@ Analyze :: [].{
 	trailing_ftp_sql =
 		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
-		\\          WHERE a2.sport_family = a.sport_family
+		\\          WHERE a2.sport_family = a.sport_family AND ${Sports.on_water_sql("a2")} = ${Sports.on_water_sql("a")}
 		\\            AND a2.start_local <= a.start_local
 		\\            AND a2.start_local >= date(a.start_local, '-60 days'))
 
@@ -475,11 +479,11 @@ Analyze :: [].{
 	cold_ftp_sql =
 		\\(SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m3 JOIN activities a3 ON a3.id = m3.activity_id
-		\\          WHERE a3.sport_family = a.sport_family
+		\\          WHERE a3.sport_family = a.sport_family AND ${Sports.on_water_sql("a3")} = ${Sports.on_water_sql("a")}
 		\\            AND date(a3.start_local) <= date((SELECT MIN(a4.start_local) FROM activities a4
-		\\                                              WHERE a4.sport_family = a.sport_family), '+60 days')
+		\\                                              WHERE a4.sport_family = a.sport_family AND ${Sports.on_water_sql("a4")} = ${Sports.on_water_sql("a")}), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(a5.start_local) FROM activities a5
-		\\                                              WHERE a5.sport_family = a.sport_family), '+60 days'))
+		\\                                              WHERE a5.sport_family = a.sport_family AND ${Sports.on_water_sql("a5")} = ${Sports.on_water_sql("a")}), '+60 days'))
 
 	trailing_threshold_sql : Str
 	trailing_threshold_sql =
@@ -509,7 +513,7 @@ Analyze :: [].{
 	# threshold speed.
 	threshold_refused_sql : Str
 	threshold_refused_sql =
-		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
+		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
 
 	# The pace twin of derived_ftp_sql (ADR 0005, as amended): the sport's best 20-minute
 	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95, with a
@@ -533,22 +537,27 @@ Analyze :: [].{
 	# and inside Metrics.test_in_force_days of it; the newest such test wins, so a
 	# later, lower test replaces an earlier one, and the derivation still wins
 	# whenever it is higher. Power pools by sport family and pace by sport type,
-	# the same populations the derivations use. Used verbatim in the SELECT and the
+	# the same populations the derivations use, and rows on the water
+	# (Sports.on_water) form a population of their own on both, so oarlock watts
+	# and erg watts never meet in one MAX. Used verbatim in the SELECT and the
 	# recompute WHERE, so marking or removing a test rescores exactly the rows it
 	# moves. Only a sport whose speed may stand for its effort has a threshold
-	# speed (Sports.speed_scores): every other sport's rows store 0, so nothing
-	# downstream can read a ride's, a walk's or a ski day's speed as its threshold.
+	# speed (Sports.speed_scores), and a row on the water has none: every other
+	# row stores 0, so nothing downstream can read a ride's, a walk's, a ski
+	# day's or a boat's speed as its threshold. A speed best is stored only where
+	# the session's speed counts (Sports.speed_counts), so a treadmill run is out
+	# of the derivation it is scored against.
 	period_ftp_sql : Str
 	period_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family")}, 0), ${derived_ftp_sql})"
 
 	period_threshold_sql : Str
-	period_threshold_sql = "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql}) ELSE 0 END)"
+	period_threshold_sql = "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql}) ELSE 0 END)"
 
 	# the newest test on `signal` in force for the outer `a`, NULL when none is;
 	# `key` is the activities column that names the population
 	test_in_force_sql : Str, Str -> Str
 	test_in_force_sql = |signal, key|
-		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Metrics.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
+		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Metrics.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
 
 	derived_threshold_sql : Str
 	derived_threshold_sql =
@@ -574,12 +583,13 @@ Analyze :: [].{
 	e_sport = "COALESCE(a.sport_type,'')"
 	e_start = "COALESCE(a.start_local,'')"
 	e_slen = "(CASE WHEN s.raw_json IS NULL THEN 0 ELSE LENGTH(s.raw_json) END)"
+	e_trn = "COALESCE(a.trainer,-1)"
 
 	# The columns the SELECT adds so a scored row can record what it was scored from.
 	inputs_select_sql =
 		\\${e_mt} AS s_mt, ${e_dist} AS s_dist, ${e_elev} AS s_elev,
 		\\${e_aw} AS s_aw, ${e_ahr} AS s_ahr, ${e_waw} AS s_waw,
-		\\${e_re} AS s_re, ${e_dw} AS s_dw, ${e_slen} AS s_slen
+		\\${e_re} AS s_re, ${e_dw} AS s_dw, ${e_slen} AS s_slen, ${e_trn} AS s_trn
 
 	# The activity inputs a metrics row was computed from, compared VALUE BY
 	# VALUE — the same contract as `ftp_used`. A changed input rescores the row,
@@ -603,6 +613,7 @@ Analyze :: [].{
 		\\OR COALESCE(m.sport_used,'~') <> ${e_sport}
 		\\OR COALESCE(m.start_used,'~') <> ${e_start}
 		\\OR COALESCE(m.stream_len_used,-1) <> ${e_slen}
+		\\OR COALESCE(m.trainer_used,-2) <> ${e_trn}
 
 	# The "needs rescoring" predicate, shared by the batch SELECT and the COUNT
 	# that gives the progress bar its denominator. ONE definition: two copies
@@ -745,6 +756,12 @@ Analyze :: [].{
 	# analyze). Every stored stream is JSON.
 	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), ActivityRow => Try(Bool, _)
 	compute_one! = |path, zb, cfg, row| {
+		# where the session was recorded, from the trainer flag the list sent
+		# (Sports.setting): whether its speed counts toward its sport type's speed
+		# numbers, and whether it is a row on the water
+		place = Sports.setting(row.sport, if (row.s_trn == 1) Ok(Bool.True) else if (row.s_trn == 0) Ok(Bool.False) else Err(Missing))
+		speed_kept = Sports.speed_counts(row.sport, place)
+		water = Sports.on_water(row.sport, place)
 		decoded = Streams.decode_streams(row.raw)
 		streams = decoded.streams
 		# this sport's zone bounds: per-sport override or global, resolved purely from
@@ -851,8 +868,9 @@ Analyze :: [].{
 		# try the graded triple first; fall back to the flat time+dist path when it's empty —
 		# which covers BOTH no altitude stream AND an altitude stream that's all null sentinels
 		# (every graded sample dropped) but whose time+distance are still usable. A partially
-		# usable altitude yields a non-empty graded triple and wins.
-		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, streams.altitude)
+		# usable altitude yields a non-empty graded triple and wins. A row on the water is never
+		# graded (Sports.on_water): water is flat, so its altitude stream holds only noise.
+		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, if (water) Err(Missing) else streams.altitude)
 		pace_triple =
 			if (List.is_empty(graded_triple.time))
 				Streams.dist_time(streams.time, streams.distance)
@@ -899,11 +917,12 @@ Analyze :: [].{
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
 		# the session's effort over its best 20-minute window (Metrics.effort_seconds):
 		# one window for both derivations, the power best's when the session has one,
-		# else the speed best's. NULL when there is no best or no usable HR over it.
+		# else the speed best's when its speed counts (Sports.speed_counts). NULL when
+		# there is no such best or no usable HR over it.
 		effort_window =
 			match best20_win {
 				Ok(w) => Ok(w)
-				Err(_) => best20_speed_win
+				Err(_) => if (speed_kept) best20_speed_win else best20_win
 			}
 		effort_binding =
 			match effort_window {
@@ -1003,24 +1022,18 @@ Analyze :: [].{
 				Err(_) => Null
 
 			}
-		best20_speed_binding =
-			match best20_speed {
-				Ok(b) => Real(b)
-				Err(_) => Null
-
+		# a speed best is stored only for a session whose speed counts toward its
+		# sport type's speed numbers (Sports.speed_counts): a treadmill run, an indoor
+		# ride or a row on the water keeps its speed for its own load and split, and
+		# stores no best for a curve or a threshold to read
+		speed_best = |b|
+			match b {
+				Ok(v) if speed_kept => Real(v)
+				_ => Null
 			}
-		best300_speed_binding =
-			match best300_speed {
-				Ok(b) => Real(b)
-				Err(_) => Null
-
-			}
-		best600_speed_binding =
-			match best600_speed {
-				Ok(b) => Real(b)
-				Err(_) => Null
-
-			}
+		best20_speed_binding = speed_best(best20_speed)
+		best300_speed_binding = speed_best(best300_speed)
+		best600_speed_binding = speed_best(best600_speed)
 		# durability (Metrics.durability_kj / durability_moving_s): the best at
 		# each duration after the session's first 500/1000/2000 kJ of work, on
 		# the same 1 Hz watts the power bests read, and after its first 30/60/90
@@ -1032,11 +1045,7 @@ Analyze :: [].{
 				Ok(b) => Real(b)
 				Err(_) => Null
 			}
-		after_moving_speed = |secs, window|
-			match Metrics.post_moving_best_within(gas_1s_pairs, secs, window, brk) {
-				Ok(b) => Real(b)
-				Err(_) => Null
-			}
+		after_moving_speed = |secs, window| speed_best(Metrics.post_moving_best_within(gas_1s_pairs, secs, window, brk))
 		# ADR 0008: detected interval structure — same lifecycle as the metrics row
 		# (invalidate paths DELETE it; it recomputes here whenever the row recomputes).
 		# Power detects when real watts exist; pace only for pace-routed sports
@@ -1066,8 +1075,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, trainer_used)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :utrn)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1081,6 +1090,7 @@ Analyze :: [].{
 						{ name: ":usport", value: String(row.sport) },
 						{ name: ":ustart", value: String(row.start) },
 						{ name: ":uslen", value: Integer(row.s_slen) },
+						{ name: ":utrn", value: Integer(row.s_trn) },
 						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
 						# here (a perfectly steady session) and the two must stay distinguishable
 						{
@@ -1502,5 +1512,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 48
+	metrics_rev = 49
 }
