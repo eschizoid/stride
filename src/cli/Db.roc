@@ -460,12 +460,14 @@ Db :: [].{
 			}
 		Ok({ set_by: List.first(top).ok_or("none"), indoor: counts.indoor, outdoor: counts.outdoor, unknown: counts.unknown })
 	}
-	# a family's threshold SPEED (m/s) today, by the rules derive_sport_ftp! uses for
-	# power: the best 20-minute speed over the last 60 days × 0.95, once two sessions of
-	# the family carry one and the window holds threshold evidence, else 0, raised to a
-	# pace test in force. The projection prices a planned pace target with it. Only a
-	# family whose speed may stand for its effort has one (Sports.speed_scores): a
-	# ride, a walk or any other sport answers 0 whatever its speeds.
+	# a family's threshold SPEED (m/s) today over the last 60 days, raised to a pace test
+	# in force, else 0. For swimming it is critical swim speed through the window's
+	# fastest 400 m and 200 m swum between rests (Metrics.css_window); for every other
+	# family, by the rules derive_sport_ftp! uses for power, the best 20-minute speed
+	# × 0.95, once two sessions of the family carry one and the window holds threshold
+	# evidence. The projection prices a planned pace target with it. Only a family
+	# whose speed may stand for its effort has one (Sports.speed_scores): a ride, a
+	# walk or any other sport answers 0 whatever its speeds.
 	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, today, family|
 		if (Sports.speed_scores(Sports.family_head(family))) derive_speed_threshold!(path, today, family) else Ok(0.0)
@@ -473,12 +475,30 @@ Db :: [].{
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {
 		cutoff = Metrics.days_to_date_str(today - 60)
-		derived = Sql.query!({
-			path: Path.utf8(path),
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
-			bindings: [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }],
-			row: Sql.f64("s"),
-		})?
+		binds = [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }]
+		derived =
+			if Sports.canonical(family) == "Swim" {
+				# critical swim speed through the window's fastest 400 m and 200 m
+				# swum between rests, by the rule analyze derives a swim's by
+				covers = Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+					bindings: binds,
+					rows: |cols| |stmt| {
+						c400 = Sql.f64("c400")(cols)(stmt)?
+						c200 = Sql.f64("c200")(cols)(stmt)?
+						Ok({ c400, c200 })
+					},
+				})?
+				Metrics.css_window(List.map(covers, |c| c.c400), List.map(covers, |c| c.c200)) ?? 0.0
+			} else {
+				Sql.query!({
+					path: Path.utf8(path),
+					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+					bindings: binds,
+					row: Sql.f64("s"),
+				})?
+			}
 		test = test_in_force_today!(path, today, "pace", Sports.canonical(family))?
 		Ok(Metrics.threshold_with_test(derived, test.value))
 	}
@@ -487,7 +507,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 67
+	schema_version = 68
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -734,6 +754,11 @@ Db :: [].{
 		# v66: the trainer flag a metrics row was scored from (1, 0, or -1 for
 		# none), one of the activity inputs analyze compares value by value
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
+		# v68: a swim read from its laps stores the fastest 400 m and 200 m it swam
+		# between rests, in seconds, which its sport type's critical swim speed is
+		# derived from (Metrics.css_window); NULL on every other row
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_200m_s REAL")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

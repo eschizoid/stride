@@ -517,16 +517,21 @@ Curve :: [].{
 	# threshold or the fit, is said as such and claims nothing else. A test
 	# stays in force for the engine's 90 days and stands in for the fit; a
 	# curve the engine answered with no threshold says how to get one: two
-	# 20-minute bests within 60 days set the derived one, and on foot a
-	# marked 5 km time trial sets it too. A pace curve of a sport whose speed
-	# never scores (Sports.speed_scores: a walk, a hike) has no threshold
-	# to get, and names what scores it instead.
+	# 20-minute bests within 60 days set the derived one, on foot a marked
+	# 5 km time trial sets it too, and a swimmer's is critical swim speed,
+	# set by a hard 400 m and a faster 200 m between rests in two swims
+	# within 60 days or by a marked css test. A pace curve of a sport whose
+	# speed never scores (Sports.speed_scores: a walk, a hike) has no
+	# threshold to get, and names what scores it instead.
 	TestNote : { text : Str, due : Bool }
 
 	top_line : Str, [Metric, Imperial], I64, Db.CurveInfo, List(I64) -> TestNote
 	top_line = |curve, units, days, info, bests| {
 		pace = is_pace(curve)
 		verb = effort_verb(curve)
+		# a swimmer's threshold pace is critical swim speed, read from a 400 m
+		# and a 200 m rather than from 20 minutes
+		swim = pace and verb == "swim"
 		thr_name = if (pace) "threshold pace" else "FTP"
 		thr_v = F32.round_to_i64_try(if (pace) (info.thr * 1000.0) else info.thr) ?? 0
 		shown = v_text(curve, units, thr_v)
@@ -540,6 +545,8 @@ Curve :: [].{
 			{ text: "Your ${thr_name} could not be read from stride - press R to try again, or update stride", due: Bool.False }
 		} else if unscored_speed != "" {
 			{ text: "No threshold pace for ${unscored_speed} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
+		} else if thr_v <= 0 and swim {
+			{ text: "No ${thr_name} yet - swim a hard 400 m and a faster 200 m between rests in two swims within 60 days, or swim both as fast as you can and mark it as a css test", due: Bool.True }
 		} else if thr_v <= 0 {
 			test_way = if (pace and verb == "run") ", or run 5 km as fast as you can and mark it as a test" else " to set one"
 			how_first = if (pace) "without stopping" else "hard"
@@ -548,13 +555,14 @@ Curve :: [].{
 			why =
 				if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
 				else "${bests_named(bests)} of the ${now_name(days)} ${if_one(bests, "was", "were")} not flat out"
-			how = if (pace) "as hard as you can without stopping" else "as hard as you can"
-			{ text: "Test due: ${why} - ${verb} 20 minutes ${how} to update your ${thr_name} (now ${shown})", due: Bool.True }
+			how = if (swim) "swim 400 m and 200 m as hard as you can" else if (pace) "${verb} 20 minutes as hard as you can without stopping" else "${verb} 20 minutes as hard as you can"
+			{ text: "Test due: ${why} - ${how} to update your ${thr_name} (now ${shown})", due: Bool.True }
 		} else if info.from_test {
 			{ text: "${thr_name} ${shown} - set by your test on ${short_day(info.test.date)}", due: Bool.False }
 		} else if info.test.value > 0.0 {
 			above = if (pace) "faster" else "higher"
-			{ text: "${thr_name} ${shown} - from your best 20 minutes of the last 60 days, ${above} than your test on ${short_day(info.test.date)}", due: Bool.False }
+			from = if (swim) "your fastest 400 m and 200 m" else "your best 20 minutes"
+			{ text: "${thr_name} ${shown} - from ${from} of the last 60 days, ${above} than your test on ${short_day(info.test.date)}", due: Bool.False }
 		} else {
 			{ text: "${thr_name} ${shown} - no test due", due: Bool.False }
 		}
@@ -1317,7 +1325,8 @@ expect {
 }
 
 # a curve with no threshold says how to get one, in the sport's own verb,
-# and on foot names the 5 km time trial too
+# on foot names the 5 km time trial too, and in the water the 400 m and
+# 200 m its critical swim speed is read from
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
 	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False }
@@ -1327,6 +1336,7 @@ expect {
 		and (Curve.top_line("pace:Run", Imperial, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:TrailRun", Metric, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:Rowing", Metric, 90, info, [])).text == "No threshold pace yet - row 20 minutes without stopping twice within 60 days to set one"
+		and (Curve.top_line("pace:Swim", Metric, 90, info, [])).text == "No threshold pace yet - swim a hard 400 m and a faster 200 m between rests in two swims within 60 days, or swim both as fast as you can and mark it as a css test"
 }
 
 # a walk's or a hike's pace curve has no threshold to get, whatever the

@@ -87,7 +87,9 @@
 #
 # The swimmer shape is held to what the engine reads from its laps: each
 # pool swim's laps as its segments, its stretches ending at every rest, its
-# split over swimming time alone and the pool it was built in (lap_check).
+# split over swimming time alone and the pool it was built in (lap_check),
+# and every swim scored against the critical swim speed its sets and tests
+# hold (css_check).
 #
 # Every shape is held to scoring every session but its runs, rows and
 # swims on power, heart rate, a rating or relative effort and never on
@@ -665,16 +667,24 @@ shape_rich() {
 # source. The swimmer's critical swim speed (CSS) is 1.10 m/s, 1:31 per
 # 100 m, the same in every pool and every week, and every pace below is an
 # offset from it in seconds per 100 m: easy CSS + 12, steady CSS + 6, pull
-# CSS + 8, the 200s of a set CSS + 4 and its 100s CSS - 2. Swim Smooth
-# defines CSS as the pace held over 1,500 m at maximal effort, tested by a
-# 400 m and a 200 m trial, with easy CSS + 8 to 10 s and steady CSS + 6 s
-# (blog.swimsmooth.com/p/understanding-training-zones). A test's two
-# all-out swims follow the critical speed model, speed = CS + D'/t, with CS
-# 1.10 m/s and D' 20 m, so a 400 m takes 345 s and a 200 m 164 s, and
-# TrainingPeaks' critical velocity, (400 - 200) / (t400 - t200), reads
-# 1.10 m/s back from them
-# (trainingpeaks.com/learn/articles/calculating-swimming-tss-score/). A
-# swim's speed in m/s is the same in a yards pool as in a metres one.
+# CSS + 8, and in a set the 100s CSS - 2, the 200s CSS - 3 and the 400s
+# CSS - 1. Swim Smooth defines CSS as "the pace you can sustain over 1500m
+# at max effort", calculated "using a 400m and 200m time trial", with
+# "Easy efforts (CSS +8-10s)", "Steady efforts (CSS +6s), e.g. 10x400m with
+# 30s rest" and "Hard zone work at CSS pace", such as a set of 100s, 200s,
+# 300s and a 400 (blog.swimsmooth.com/p/understanding-training-zones). The
+# set's paces faster than CSS, shorter repeats swum faster, are an
+# assumption that page does not settle; under the critical speed model
+# below each repeat is well inside what the swimmer can hold (a 200 at
+# CSS - 3 for 176 s of the 533 s it could last, a 400 at CSS - 1 for 360 s
+# of 1,634). A test's two all-out swims follow that model, speed = CS +
+# D'/t, with CS 1.10 m/s and D' 20 m, so a 400 m takes 345 s and a 200 m
+# 164 s, and TrainingPeaks' critical velocity, (400 - 200) / (t400 -
+# t200), reads 1.10 m/s back from them
+# (trainingpeaks.com/learn/articles/calculating-swimming-tss-score/). The
+# same formula through a set's fastest 400 and 200, 200 / (360 - 176),
+# reads 1.087 m/s. A swim's speed in m/s is the same in a yards pool as in
+# a metres one.
 #
 # Sport type. Strava's API reference lists `Swim` as the only swimming
 # value of SportType (developers.strava.com/swagger/sport_type.json), and
@@ -713,12 +723,13 @@ shape_rich() {
 #
 # Pool sessions, three a week for half a year, in 25 m and in 25 yd
 # (22.86 m) pools: sets (400 easy; 10 x 100 at CSS - 2 on 15 s rest; 4 x 200
-# at CSS + 4 on 20 s rest; 200 easy), an endurance swim (300 easy, 1,500
-# steady, 4 x 100 pull on 15 s rest, 200 easy), once a month a 1,500 at CSS
-# in its place, and every seventh week a CSS test in place of the yards
-# sets (400 easy, 60 s rest, 400 all-out, 300 s rest, 200 all-out, 200
-# easy), in metres and in yards in turn. Distances are in the pool's own
-# unit: a 100 in a yards pool is four lengths, 91.44 m.
+# at CSS - 3 on 20 s rest; 2 x 400 at CSS - 1 on 30 s rest; 200 easy), an
+# endurance swim (300 easy, 1,500 steady, 4 x 100 pull on 15 s rest, 200
+# easy), once a month a 1,500 at CSS in its place, and every seventh week a
+# CSS test in place of the yards sets (400 easy, 60 s rest, 400 all-out,
+# 300 s rest, 200 all-out, 200 easy), in metres and in yards in turn.
+# Distances are in the pool's own unit: a 100 in a yards pool is four
+# lengths, 91.44 m.
 #
 # Open water. Suunto: "GPS signal will be lost every time the watch is
 # underwater as the signal does not travel under the surface of the water"
@@ -753,7 +764,7 @@ shape_swimmer() {
   cat <<'EOF'
 CREATE TABLE plan_fx (plan TEXT, j INTEGER, reps INTEGER, lengths INTEGER, off REAL, maxeff INTEGER, rest INTEGER, after INTEGER, hb INTEGER);
 INSERT INTO plan_fx VALUES
-  ('sets', 0, 1, 16, 12, 0, 0, 30, 120), ('sets', 1, 10, 4, -2, 0, 15, 30, 150), ('sets', 2, 4, 8, 4, 0, 20, 30, 146), ('sets', 3, 1, 8, 12, 0, 0, 0, 118),
+  ('sets', 0, 1, 16, 12, 0, 0, 30, 120), ('sets', 1, 10, 4, -2, 0, 15, 30, 150), ('sets', 2, 4, 8, -3, 0, 20, 30, 160), ('sets', 3, 2, 16, -1, 0, 30, 30, 158), ('sets', 4, 1, 8, 12, 0, 0, 0, 118),
   ('steady', 0, 1, 12, 12, 0, 0, 30, 120), ('steady', 1, 1, 60, 6, 0, 0, 60, 142), ('steady', 2, 4, 4, 8, 0, 15, 30, 138), ('steady', 3, 1, 8, 12, 0, 0, 0, 118),
   ('tempo', 0, 1, 16, 12, 0, 0, 60, 120), ('tempo', 1, 1, 60, 0, 0, 0, 120, 160), ('tempo', 2, 1, 8, 12, 0, 0, 0, 118),
   ('css', 0, 1, 16, 12, 0, 0, 60, 120), ('css', 1, 1, 16, 0, 1, 0, 300, 164), ('css', 2, 1, 8, 0, 1, 0, 60, 166), ('css', 3, 1, 8, 12, 0, 0, 0, 118);
@@ -1078,6 +1089,27 @@ SELECT 'session ' || o.id || ': an open-water swim with pool length ' || m.pool 
 EOF5
 }
 
+# The swimmer's threshold, as SQL over the fixture with the athlete's
+# database attached as `h`: every swim scored against a critical swim speed
+# no more than 3% below the 1.10 m/s the shape is built at and no more than
+# 1% above it, which a set's fastest 400 and 200 read (1.087 m/s) and a
+# test's two all-out swims read to the second's rounding, where 0.95 of a
+# 20-minute best, the derivation of every other sport, reads 1.045 m/s
+# from the monthly 1,500 at CSS; and the fastest 400 m and 200 m stored on
+# a pool swim and on no open-water swim, whose rests no lap marks. Prints
+# one line per difference, nothing when all agree.
+css_check() {
+  cat <<'EOF6'
+WITH m AS (SELECT activity_id - (SELECT v FROM id_base) AS id, threshold_pace_used AS thr, best_400m_s AS c400, best_200m_s AS c200 FROM h.activity_metrics)
+SELECT 'session ' || m.id || ': threshold ' || COALESCE(m.thr, 'none') || ' m/s against a CSS of 1.10'
+FROM m WHERE m.id IN (SELECT id FROM pool_fx UNION ALL SELECT id FROM ow_fx) AND NOT (COALESCE(m.thr, 0) BETWEEN 1.10 * 0.97 AND 1.10 * 1.01)
+UNION ALL
+SELECT 'session ' || m.id || ': a metres pool swim with no 200 m stored' FROM m JOIN pool_fx p ON p.id = m.id WHERE p.pool_m = 25.0 AND m.c200 IS NULL
+UNION ALL
+SELECT 'session ' || m.id || ': an open-water swim with a 400 m or 200 m stored' FROM m JOIN ow_fx o ON o.id = m.id WHERE m.c400 IS NOT NULL OR m.c200 IS NOT NULL;
+EOF6
+}
+
 # What the engine must store for every session of a sport that is not a
 # run, a row or a swim, as SQL over the athlete's database attached as
 # `h`: none scored on pace, none carrying a threshold speed, none without
@@ -1332,6 +1364,9 @@ $unswum"
     unlapped="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(lap_check)")" || fail "the lap check's SQL failed"
     [ -z "$unlapped" ] || fail "the swims' laps are not what the engine read:
 $unlapped"
+    uncss="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(css_check)")" || fail "the css check's SQL failed"
+    [ -z "$uncss" ] || fail "the swims' threshold is not the critical swim speed their laps hold:
+$uncss"
     # the laps as the mock answers them, which sync stores as sent,
     # under the activity's served id, and each lap naming that activity
     for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id + (SELECT v FROM id_base) FROM laps_fx"); do

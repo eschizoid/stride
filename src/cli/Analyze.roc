@@ -492,9 +492,13 @@ Analyze :: [].{
 		\\            AND date(a.start_local) <= date((SELECT MIN(a5.start_local) FROM activities a5
 		\\                                              WHERE a5.sport_family = a.sport_family AND ${Sports.on_water_sql("a5")} = ${Sports.on_water_sql("a")}), '+60 days'))
 
+	# whether the outer `a` is a swim, whose pace arms derive critical swim speed
+	swim_family_sql : Str
+	swim_family_sql = "a.sport_family = '${Sports.canonical("Swim")}'"
+
 	trailing_threshold_sql : Str
 	trailing_threshold_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Metrics.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
 		\\            AND b2.start_local <= a.start_local
@@ -502,7 +506,7 @@ Analyze :: [].{
 
 	cold_threshold_sql : Str
 	cold_threshold_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Metrics.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
@@ -522,22 +526,28 @@ Analyze :: [].{
 	threshold_refused_sql =
 		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
 
-	# The pace twin of derived_ftp_sql (ADR 0005, as amended): the sport's best 20-minute
-	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95, with a
-	# cold-start forward-fill gated to the sport's first 60 days, as power's is.
+	# The pace twin of derived_ftp_sql (ADR 0005, as amended), over the 60 days ending
+	# on THIS activity's date, with a cold-start forward-fill gated to the sport's
+	# first 60 days, as power's is. For every sport but swimming the threshold is the
+	# sport's best 20-minute grade-adjusted SPEED × 0.95. For a swim it is critical
+	# swim speed through the window's fastest 400 m and fastest 200 m swum between
+	# rests (Metrics.css_window_sql, ADR 0020's update), since a pool swimmer trains
+	# in sets with rests at the wall and swims no 20 minutes between them.
 	# ONE global number anchored to today would score a 2021 run against 2026 fitness
 	# and — because the window moves whenever a recent metrics row is deleted —
 	# invalidate every activity of that sport at once.
 	# Speeds are metres per second, so the ×1000 comparisons downstream are mm/s.
-	# A threshold needs TWO sessions with a best in its window: with one,
-	# the best is that session's own, the ratio is 1.05 by construction, and a
-	# lone four-hour walk scores hours at threshold. With fewer the arm yields
-	# NULL. The cold-start arm fills only sessions inside the sport's first 60
-	# days, so a lone session later in the sport's history is not scored
-	# against that first period: both arms NULL, the COALESCE lands on 0, and
-	# the pace rung declines.
-	# Only a window holding threshold evidence derives, by the rule derived_ftp_sql
-	# states.
+	# A threshold needs TWO sessions with a best (for a swim, a 400 m cover) in its
+	# window: with one, the best is that session's own, the ratio is 1.05 by
+	# construction, and a lone four-hour walk scores hours at threshold. With fewer
+	# the arm yields NULL. The cold-start arm fills only sessions inside the sport's
+	# first 60 days, so a lone session later in the sport's history is not scored
+	# against that first period: both arms NULL, the COALESCE lands on 0, and the
+	# pace rung declines.
+	# Only a window holding threshold evidence derives: for every sport but swimming
+	# by the heart-rate rule derived_ftp_sql states, and for a swim by the covers'
+	# own rule, a fastest 200 m faster per metre than the fastest 400 m
+	# (Metrics.css_window), since no 20-minute window is read for heart rate to judge.
 	# The threshold in force when an activity happened (ADR 0005, ADR 0020): the
 	# derivation, raised to a marked test's threshold while that test is in force.
 	# A test is in force for the activities of its population dated on or after it
@@ -890,26 +900,11 @@ Analyze :: [].{
 				Err(_) => Real(0.0)
 			}
 
-		# grade-adjusted pace: align time+dist(+alt) into a triple, resample to 1 Hz, grade-adjust
-		# ONCE. The NGP speed scores the pace rung (when the sport has a threshold); the best
-		# 20-min speed feeds the DERIVED per-sport threshold (CSS for swim). With an altitude
-		# stream (outdoor run/trail) we grade-adjust; WITHOUT one (swim, indoor row/ride) we use a
-		# flat triple so raw speed still scores — pace works for any dist sport, not just graded
-		# ones. No dist stream at all → empty → pace falls through to HR, like a no-power sport on FTP.
-		# try the graded triple first; fall back to the flat time+dist path when it's empty —
-		# which covers BOTH no altitude stream AND an altitude stream that's all null sentinels
-		# (every graded sample dropped) but whose time+distance are still usable. A partially
-		# usable altitude yields a non-empty graded triple and wins. A row on the water is never
-		# graded (Sports.on_water): water is flat, so its altitude stream holds only noise.
-		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, if (water) Err(Missing) else streams.altitude)
-		pace_triple =
-			if (List.is_empty(graded_triple.time))
-				Streams.dist_time(streams.time, streams.distance)
-			else
-				graded_triple
-		# Metrics.pace_speed_1s: a GPS stream's repeated distances are bridged as
-		# motion, so a window's mean speed is the distance it covered over its seconds
-		gas_1s_pairs = if (by_laps) Laps.speed_1s(laps) else Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, row.sport)
+		# the pace series (pace_input): its 1 Hz speeds, the triple they were
+		# resampled from, and the longest hole inside one of its stretches
+		paced = pace_input(streams, water, laps, row.sport)
+		pace_triple = paced.triple
+		gas_1s_pairs = paced.swim.series
 		# aerobic decoupling — computed HERE, below the graded-speed
 		# derivation, so the pace variant reuses it instead of duplicating it. Power
 		# wins when real watts exist; pace-routed sports (runs/swims) fall to graded
@@ -929,7 +924,7 @@ Analyze :: [].{
 				Metrics.decoupling_pct(gas_1s_pairs, hr_pairs, row.s_mt)
 			else
 				Unknown
-		graded = !(List.is_empty(graded_triple.time)) or Str.contains(Str.with_ascii_lowercased(row.sport), "swim")
+		graded = paced.graded or Str.contains(Str.with_ascii_lowercased(row.sport), "swim")
 		decoupling_signal_val =
 			match decoupling {
 				Unknown => Null
@@ -943,7 +938,7 @@ Analyze :: [].{
 			}
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
 		ngp_speed = Metrics.normalized_power(gas_speeds)
-		brk = if (by_laps) Laps.rest_break_s else Metrics.pace_break_s(row.sport)
+		brk = paced.swim.brk
 		best20_speed_win = Metrics.best_window_moving_within(gas_1s_pairs, 1200, brk)
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
 		# the session's effort over its best 20-minute window (Metrics.effort_seconds):
@@ -1067,6 +1062,17 @@ Analyze :: [].{
 		best20_speed_binding = speed_best(best20_speed)
 		best300_speed_binding = speed_best(best300_speed)
 		best600_speed_binding = speed_best(best600_speed)
+		# A swim read from its laps stores the fastest 400 m and 200 m it swam
+		# between two rests, the covers its sport type's CSS is derived from
+		# (Metrics.css_window). A swim read from its stream stores none: a
+		# stream sampled once a length bridges its rests, so a cover there can
+		# run through one.
+		cover_binding = |d|
+			if by_laps {
+				speed_best(Metrics.series_cover_s(gas_1s_pairs, brk, d))
+			} else {
+				Null
+			}
 		# durability (Metrics.durability_kj / durability_moving_s): the best at
 		# each duration after the session's first 500/1000/2000 kJ of work, on
 		# the same 1 Hz watts the power bests read, and after its first 30/60/90
@@ -1110,8 +1116,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, best_400m_s, best_200m_s)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :c400, :c200)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1136,6 +1142,8 @@ Analyze :: [].{
 							},
 						},
 						{ name: ":utrn", value: Integer(row.s_trn) },
+						{ name: ":c400", value: cover_binding(400.0) },
+						{ name: ":c200", value: cover_binding(200.0) },
 						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
 						# here (a perfectly steady session) and the two must stay distinguishable
 						{
@@ -1210,6 +1218,34 @@ Analyze :: [].{
 				Ok(decoded.failed)
 			},
 		)
+	}
+
+	# The 1 Hz speed series every pace number of a session reads, the triple
+	# it was resampled from, and the longest hole inside one of its stretches.
+	# A swim whose laps mark a rest reads its laps (ADR 0003): each second of
+	# an interval lap at that lap's distance over its elapsed time, no second
+	# inside a rest, and a stretch ends at every rest (Laps.rest_break_s).
+	# Any other session reads its stream through Metrics.pace_speed_1s, where
+	# a GPS stream's repeated distances are bridged as motion, so a window's
+	# mean speed is the distance it covered over its seconds, and its stretches
+	# end by the sport's own rule (Metrics.pace_break_s). The stream is graded
+	# where it carries a usable altitude, which a partly usable one is; with no
+	# altitude, or one that is all null sentinels, the flat time and distance
+	# are read, so a swim or an indoor row still has a speed. A row on the water
+	# is never graded (Sports.on_water): water is flat, so its altitude stream
+	# holds only noise. The css test reads the same series (ThresholdTest).
+	pace_input : Streams.StreamsResp, Bool, List(Laps.Lap), Str -> { graded : Bool, triple : { time : List(F64), dist : List(F64), alt : List(F64) }, swim : Metrics.SwimSeries }
+	pace_input = |streams, water, laps, sport| {
+		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, if (water) Err(Missing) else streams.altitude)
+		graded = !(List.is_empty(graded_triple.time))
+		triple = if (graded) graded_triple else Streams.dist_time(streams.time, streams.distance)
+		swim =
+			if Laps.marks_rest(laps) {
+				{ series: Laps.speed_1s(laps), brk: Laps.rest_break_s }
+			} else {
+				{ series: Metrics.pace_speed_1s(triple.time, triple.dist, triple.alt, sport), brk: Metrics.pace_break_s(sport) }
+			}
+		{ graded, triple, swim }
 	}
 
 	# a swim's laps as the lap_rows view reads them, in Strava's order
@@ -1631,5 +1667,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 51
+	metrics_rev = 52
 }

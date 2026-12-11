@@ -375,7 +375,7 @@ rolling derivation: `stride test <activity_id> <kind> [--apply-zones] --json`. K
 `ftp20` (20 min all-out, × 0.95), `ramp` (75% of the best minute) and `cp3-12`
 (two-point CP from all-out 3- and 12-minute efforts) set a power threshold for the
 activity's sport family, any family with a power stream; `css` (400 m and 200 m
-all-out, swim only) and `5k`/`3k` (run only; threshold speed 94% and 90% of the
+all-out, each between rests, swim only) and `5k`/`3k` (run only; threshold speed 94% and 90% of the
 trial speed) set a pace threshold for that sport type; `tt30` (best 20-minute heart
 rate of a 30-minute time trial, any sport) measures a lactate-threshold heart rate.
 `stride test` returns `{activity_id, date, sport, kind, signal, value, unit, in_force_until, zones_applied, zones, zone_sports}`.
@@ -540,7 +540,14 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   the window whose HR spent at least five minutes of its best 20 minutes above the
   sport's Z3 ceiling, or no HR in the window at all; with it the estimate is the
   highest best, whatever that session's HR (ADR 0024), and threshold pace follows the
-  same rule. A family trained only easily therefore has no derived threshold: its
+  same rule, except for swims. A swim's threshold pace is critical swim speed (CSS),
+  200 / (t400 − t200), through the fastest 400 m and the fastest 200 m swum between
+  rests in the sport type's swims over the 60 days, read only from swims whose laps
+  mark their rests; it needs two swims holding a 400 m, and a fastest 200 m faster per
+  metre than the fastest 400 m. Training sets are rarely all-out, so it reads at or
+  below the athlete's CSS; a `css` test is the published protocol. A swimmer who swims
+  only steady, or only from a stream without laps, has no derived CSS. A family
+  trained only easily therefore has no derived threshold: its
   `ftp_used` is 0 and its load and hard time come from HR, which is correct, not
   missing data. A marked test is the way to give it one. `summary.ftp` shows
   `best_20min_w_60d` (every best), `derived_ftp_w` and `estimated_ftp_w` (0 until

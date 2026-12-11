@@ -1,3 +1,4 @@
+import Analyze
 import Db
 import Output
 import Sql
@@ -111,7 +112,11 @@ ThresholdTest :: [].{
 			watts = if (s.dw) List.keep_if(Streams.stream_pairs(streams.time, streams.watts), |p| Metrics.valid_watts(p.v)) else []
 			hr = List.keep_if(Streams.stream_pairs(streams.time, streams.heartrate), |p| Metrics.valid_hr(p.v))
 			td = Streams.dist_time(streams.time, streams.distance)
-			match Metrics.test_threshold(kind, watts, hr, td.time, td.dist) {
+			# a css test times its swims over the series analyze reads the swim
+			# by, its laps when they mark a rest, so a rest is inside neither
+			laps = if (kind == "css") Analyze.load_laps!(path, s.id)? else []
+			swim = (Analyze.pace_input(streams, Sports.on_water(s.sport, place), laps, s.sport)).swim
+			match Metrics.test_threshold(kind, swim, watts, hr, td.time, td.dist) {
 				Err(NeedsPower) => Output.err_out!("test_needs_power", "activity ${I64.to_str(s.id)} has no measured power stream long enough for a ${kind} test")
 				Err(NeedsHr) => Output.err_out!("test_needs_hr", "activity ${I64.to_str(s.id)} has no heart-rate stream holding 20 unbroken minutes, which a tt30 test reads")
 				Err(NeedsDistance) => Output.err_out!("test_needs_distance", "activity ${I64.to_str(s.id)} has no distance stream covering the ${kind} distance")
