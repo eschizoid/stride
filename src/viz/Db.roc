@@ -974,17 +974,20 @@ Db :: [].{
 			}
 		}
 
-	# A session whose load the engine filled from the athlete's own median
-	# for its sport rather than read from anything the session recorded
-	# (load_model `imputed`, ADR 0003): its sport type and its day. A view
-	# that draws load or fitness counts the ones it holds (Chrome.filled_note).
-	Filled : { sport : Str, day : Str }
+	# A session whose load the engine approximated rather than read whole
+	# from what the session recorded (ADR 0003): one filled from the
+	# athlete's own median for its sport (load_model `imputed`), or an
+	# unrated lift whose heart-rate load is scaled by the athlete's own
+	# ratings (`calibrated_hr`, `scaled` true). Its sport type and its day; a
+	# view that draws load or fitness counts the ones it holds
+	# (Chrome.filled_note).
+	Filled : { sport : Str, day : Str, scaled : Bool }
 
-	# every filled session, oldest first; a database with none, or one no
+	# every such session, oldest first; a database with none, or one no
 	# engine has scored, reads as none
 	load_filled! : Sqlite.Database => List(Filled)
 	load_filled! = |db|
-		match db.query!("SELECT CAST(COALESCE(a.sport_type, '') AS TEXT) AS s, CAST(substr(a.start_local, 1, 10) AS TEXT) AS d FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model = 'imputed' ORDER BY a.start_local", []) {
+		match db.query!("SELECT CAST(COALESCE(a.sport_type, '') AS TEXT) AS s, CAST(substr(a.start_local, 1, 10) AS TEXT) AS d, CASE WHEN m.load_model = 'calibrated_hr' THEN 1 ELSE 0 END AS c FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model IN ('imputed', 'calibrated_hr') ORDER BY a.start_local", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -992,7 +995,8 @@ Db :: [].{
 					|r| {
 						s = r.str("s") ? |_| "bad"
 						d = r.str("d") ? |_| "bad"
-						Ok({ sport: s, day: d })
+						c = r.i64("c") ? |_| "bad"
+						Ok({ sport: s, day: d, scaled: c == 1 })
 					},
 				)
 		}
@@ -2630,7 +2634,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 64
+	engine_schema = 65
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that

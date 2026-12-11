@@ -835,7 +835,10 @@ Metrics :: [].{
 		# power_if is the intensity the POWER rung actually scored with — absent
 		# whenever any other rung won, so a ratio the plausibility bound refused
 		# can never be published as a stored measurement beside an honest tss.
-		-> { tss : F64, np : Try(F64, [NoPower]), np_source : Str, model : Str, power_if : Try(F64, [NoPowerIf]) }
+		# hr_load is the heart-rate rung's load whichever rung scored the
+		# session, absent without usable heart rate: a rated lift still carries
+		# the load its heart rate reads, which the calibration compares.
+		-> { tss : F64, np : Try(F64, [NoPower]), np_source : Str, model : Str, power_if : Try(F64, [NoPowerIf]), hr_load : Try(F64, [NoHr]) }
 	tss_ladder = |input| {
 		power_rung =
 			if (!input.device_watts)
@@ -858,7 +861,7 @@ Metrics :: [].{
 		# measured HR load, when there is any usable HR at all
 		hr_scored =
 			if zone_total > 0 {
-				Ok({ t: hr_tss(input.zones), m: "hr_zones" })
+				Ok({ t: hr_tss(input.zones), m: hr_rung_model(zone_total) })
 			} else {
 				# `valid_hr`, because load is the consumer that propagates furthest — into CTL,
 				# ATL and every form verdict downstream. An out-of-band average would otherwise
@@ -873,7 +876,7 @@ Metrics :: [].{
 				# exactly as for a session that never carried HR, so the outcome is visible in
 				# `load_model` rather than a silent number.
 				match input.avg_hr {
-					Ok(hr) if valid_hr(hr) => Ok({ t: hr_tss(all_seconds_in_zone(input.moving_time, zone_of(hr, input.zb))), m: "hr_avg" })
+					Ok(hr) if valid_hr(hr) => Ok({ t: hr_tss(all_seconds_in_zone(input.moving_time, zone_of(hr, input.zb))), m: hr_rung_model(zone_total) })
 					_ => Err(NoHr)
 				}
 			}
@@ -954,8 +957,18 @@ Metrics :: [].{
 			},
 			model: scored.m,
 			power_if: scored.pif,
+			hr_load: match hr_scored {
+				Ok(h) => Ok(h.t)
+				Err(_) => Err(NoHr)
+			},
 		}
 	}
+
+	# The heart-rate rung's name for a session with `zone_seconds` of heart
+	# rate attributed to zones: time in zones when there is any, else its
+	# average heart rate placed in one zone.
+	hr_rung_model : I64 -> Str
+	hr_rung_model = |zone_seconds| if (zone_seconds > 0) "hr_zones" else "hr_avg"
 
 	all_seconds_in_zone : I64, U8 -> ZoneSeconds
 	all_seconds_in_zone = |secs, zone| {
@@ -2177,10 +2190,11 @@ Metrics :: [].{
 		}
 
 	# confidence tiers (high = measured power OR distance-measured pace, medium = HR/RPE,
-	# low = relative_effort or the athlete's own median (imputed), none = unscored) are
-	# derived from load_model at READ time in the doctor query (see the CASE there). Not
-	# stored — it's a pure function of a column that already exists, so a column would be
-	# redundant denormalization.
+	# low = relative_effort, the athlete's own median (imputed) or an unrated lift's heart
+	# rate scaled by the athlete's ratings (calibrated_hr), none = unscored) are derived
+	# from load_model at READ time in the doctor query (see the CASE there). Not stored —
+	# it's a pure function of a column that already exists, so a column would be redundant
+	# denormalization.
 
 	# Parse a POSIX `date +%z` offset ("+HHMM" / "-HHMM", ASCII digits) into signed
 	# minutes east of UTC: "-0500" -> -300, "+0530" -> 330. Used to turn a system
@@ -2214,12 +2228,14 @@ Metrics :: [].{
 	# The load_model names analyze writes, grouped three ways from one set of
 	# lists. By confidence: high is measured power, or pace against a threshold
 	# derived from measured speed (rtss); medium is heart rate or a session
-	# rating; low is relative effort, Strava's opaque estimate, and the fill
-	# from the athlete's own median for the sport (imputed_load_model). By
-	# unit: the power, pace and heart-rate rungs score in TSS, and a rating,
-	# relative effort or the fill scores load that is only TSS-commensurate.
-	# By source: every name but the fill's reads something the session itself
-	# recorded (recorded_load_models).
+	# rating; low is relative effort, Strava's opaque estimate, the fill from
+	# the athlete's own median for the sport (imputed_load_model), and an
+	# unrated lift's heart rate scaled by the athlete's own ratings
+	# (calibrated_load_model). By unit: the power, pace and heart-rate rungs
+	# score in TSS, and a rating, relative effort, the fill or the
+	# calibration scores load that is only TSS-commensurate. By source: every
+	# name but the fill's reads something the session itself recorded
+	# (recorded_load_models); the calibration reads the session's heart rate.
 	high_load_models : List(Str)
 	high_load_models = ["power_stream", "weighted_watts", "avg_watts", "rtss"]
 
@@ -2233,10 +2249,10 @@ Metrics :: [].{
 	imputed_load_model = "imputed"
 
 	low_load_models : List(Str)
-	low_load_models = ["relative_effort", imputed_load_model]
+	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model]
 
 	recorded_load_models : List(Str)
-	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort"])
+	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model])
 
 	tss_load_models : List(Str)
 	tss_load_models = List.concat(high_load_models, hr_load_models)
@@ -2309,6 +2325,103 @@ Metrics :: [].{
 						match fill_load(rows, r) {
 							Filled(t) => { id: r.id, load: t, model: imputed_load_model }
 							Unfilled => { id: r.id, load: 0.0, model: "none" }
+						}
+					if (want.model == r.model and (want.load - r.load).abs() < 0.000001) Err({}) else Ok(want)
+				} else {
+					Err({})
+				},
+		)
+
+	# ── the calibration: an unrated lift's heart rate, on its rating's scale ──
+	# One session as the calibration reads it: `sport` is its sport type, `at`
+	# its start in seconds (`dated` false when the start does not read as a
+	# time), `moving_s` its moving time, `load` and `model` what analyze
+	# stored for it, `hr_load` its heart-rate rung's load (0 without usable
+	# heart rate) and `zone_s` the heart-rate seconds it attributed to zones,
+	# which names that rung (hr_rung_model).
+	CalRow : { id : I64, sport : Str, at : I64, dated : Bool, moving_s : I64, load : F64, model : Str, hr_load : F64, zone_s : I64 }
+
+	calibrated_load_model : Str
+	calibrated_load_model = "calibrated_hr"
+
+	# the most rated sessions with heart rate, nearest in date, that a ratio
+	# is read from
+	calibration_nearest : U64
+	calibration_nearest = 20
+
+	# the fewest rated sessions with heart rate that a ratio is read from
+	calibration_min_sessions : U64
+	calibration_min_sessions = 5
+
+	# A session the calibration decides: a strength-class one (Sports.class)
+	# with heart rate that the heart-rate rung scored, or that the calibration
+	# did. Such a session reaches the heart-rate rung only without a rating,
+	# since the class puts session-RPE above it, so a rating takes the session
+	# out of this set when analyze rescores it.
+	calibration_open : CalRow -> Bool
+	calibration_open = |r| Sports.class(r.sport) == StrengthLike and (List.contains(hr_load_models, r.model) or r.model == calibrated_load_model) and r.hr_load > 0.0
+
+	## The ratio an open session's heart-rate load is scaled by: the median of
+	## (session-RPE load / heart-rate load) over the calibration_nearest
+	## sessions of its sport family (Sports.canonical) that the athlete rated,
+	## that carry heart rate and that have a moving time, nearest to it in
+	## start time, earlier or later. Of two at the same distance the earlier
+	## comes first, and of two that started in the same second the lower id,
+	## so the choice is the same in any order. A rated session with no moving
+	## time scores no load, so it is no evidence of the ratio. Fewer than
+	## calibration_min_sessions such sessions, an empty sport type or an
+	## undated session is Uncalibrated. A calibrated session is never a rated
+	## one, so one calibration never feeds another.
+	calibration_ratio : List(CalRow), CalRow -> [Ratio(F64), Uncalibrated]
+	calibration_ratio = |rows, s| {
+		if Str.is_empty(s.sport) or !(s.dated) {
+			Uncalibrated
+		} else {
+			family = Sports.canonical(s.sport)
+			nearer = |a, b| a.d < b.d or (a.d == b.d and (a.at < b.at or (a.at == b.at and a.id < b.id)))
+			# the nearest so far, nearest first, never longer than
+			# calibration_nearest: each candidate goes in after every one
+			# nearer than it
+			nearest = List.fold(
+				rows,
+				[],
+				|best, m|
+					if Sports.canonical(m.sport) == family and m.dated and m.moving_s > 0 and m.model == "session_rpe" and m.hr_load > 0.0 {
+						c = { d: (m.at - s.at).abs(), at: m.at, id: m.id, k: m.load / m.hr_load }
+						full = List.len(best) >= calibration_nearest
+						beaten =
+							match List.last(best) {
+								Ok(l) => full and !(nearer(c, l))
+								Err(_) => False
+							}
+						if beaten {
+							best
+						} else {
+							List.take_first(List.join([List.keep_if(best, |b| nearer(b, c)), [c], List.drop_if(best, |b| nearer(b, c))]), calibration_nearest)
+						}
+					} else {
+						best
+					},
+			)
+			if (List.len(nearest) < calibration_min_sessions) Uncalibrated else Ratio(median_of(List.map(nearest, |n| n.k)))
+		}
+	}
+
+	## The writes that bring every open session (calibration_open) to what the
+	## calibration says of it now: its heart-rate load times the ratio under
+	## calibrated_load_model, or its heart-rate load under its heart-rate rung
+	## when there is no ratio. A session already holding that load and model
+	## is left out, and a session that is not open is never written.
+	calibration_writes : List(CalRow) -> List({ id : I64, load : F64, model : Str })
+	calibration_writes = |rows|
+		List.keep_oks(
+			rows,
+			|r|
+				if calibration_open(r) {
+					want =
+						match calibration_ratio(rows, r) {
+							Ratio(k) => { id: r.id, load: r.hr_load * k, model: calibrated_load_model }
+							Uncalibrated => { id: r.id, load: r.hr_load, model: hr_rung_model(r.zone_s) }
 						}
 					if (want.model == r.model and (want.load - r.load).abs() < 0.000001) Err({}) else Ok(want)
 				} else {
@@ -7810,7 +7923,7 @@ expect Metrics.rescore_cap(0) == 64 and Metrics.rescore_cap(1000) == 8064
 # the SQL IN-lists the coverage and doctor queries splice, as text
 expect Metrics.sql_names(Metrics.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss'"
 expect Metrics.sql_names(Metrics.medium_load_models) == "'hr_zones','hr_avg','session_rpe'"
-expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed'"
+expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed','calibrated_hr'"
 
 # the fill's load is low confidence and only TSS-commensurate, and it is not a
 # rung that read the session: every other rung is, so a median reads them all
@@ -7918,6 +8031,178 @@ expect {
 		and rated == []
 		and powered == []
 		and List.all(Metrics.recorded_load_models, |m| !(Metrics.fill_open({ ..walk_open, model: m })))
+}
+
+# the calibration's load is low confidence and only TSS-commensurate, and a
+# session it scores still read something it recorded (its heart rate), so a
+# median fill reads it
+expect {
+	cal = Metrics.calibrated_load_model
+	List.contains(Metrics.low_load_models, cal)
+		and List.contains(Metrics.recorded_load_models, cal)
+		and !(List.contains(Metrics.high_load_models, cal))
+		and !(List.contains(Metrics.medium_load_models, cal))
+		and !(List.contains(Metrics.tss_load_models, cal))
+}
+
+# the ladder carries a session's heart-rate load whichever rung scored it: a
+# rated lift's rating wins the load, and its heart rate still reads; without
+# usable heart rate there is none
+expect {
+	lift = { ..Metrics.ladder_base, sport_type: "WeightTraining", ftp: 0.0, rpe: Ok(5.0) }
+	rated = Metrics.tss_ladder({ ..lift, zones: { z1: 3600, z2: 0, z3: 0, z4: 0, z5: 0 } })
+	avg = Metrics.tss_ladder({ ..lift, rpe: Err(Missing), avg_hr: Ok(150.0) })
+	none = Metrics.tss_ladder(lift)
+	rated.model == "session_rpe"
+		and (rated.hr_load == Ok(30.0))
+		and avg.model == "hr_avg"
+		and (avg.hr_load == Ok(avg.tss))
+		and none.hr_load == Err(NoHr)
+}
+
+# ── the calibration ──────────────────────────────────────────────────────
+# an unrated lift scored by heart rate at 30, and a rated lift `ago` seconds
+# before it, an hour long, whose rating scored `srpe` and whose heart rate
+# reads `hr`
+lift_open : Metrics.CalRow
+lift_open = { id: 1, sport: "WeightTraining", at: 1000 * 86400, dated: True, moving_s: 3600, load: 30.0, model: "hr_zones", hr_load: 30.0, zone_s: 3600 }
+
+rated_before : I64, Str, I64, F64, F64 -> Metrics.CalRow
+rated_before = |id, sport, ago, srpe, hr| { id, sport, at: lift_open.at - ago, dated: True, moving_s: 3600, load: srpe, model: "session_rpe", hr_load: hr, zone_s: 3600 }
+
+# five rated lifts a day apart, each with heart rate reading 30, whose
+# ratings score 1.2, 1.4, 1.5, 1.6 and 3.0 times that, so the median is not
+# the mean
+five_rated : List(Metrics.CalRow)
+five_rated = List.map([(1, 36.0), (2, 42.0), (3, 45.0), (4, 48.0), (5, 90.0)], |(d, l)| rated_before(100 + d, "WeightTraining", d * 86400, l, 30.0))
+
+ratio_is : [Ratio(F64), Uncalibrated], F64 -> Bool
+ratio_is = |got, want|
+	match got {
+		Ratio(k) => (k - want).abs() < 0.0001
+		Uncalibrated => False
+	}
+
+# the ratio is the median of rating load over heart-rate load: the middle one
+# of an odd count, the mean of the middle two of an even count, whatever
+# order the sessions arrive in, and the lift scores its heart-rate load times it
+expect {
+	six = List.append(five_rated, rated_before(106, "WeightTraining", 6 * 86400, 51.0, 30.0))
+	ratio_is(Metrics.calibration_ratio(five_rated, lift_open), 1.5)
+		and ratio_is(Metrics.calibration_ratio(List.fold(five_rated, [], |acc, r| List.prepend(acc, r)), lift_open), 1.5)
+		and ratio_is(Metrics.calibration_ratio(six, lift_open), 1.55)
+		and (
+			match Metrics.calibration_writes(List.append(five_rated, lift_open)) {
+				[w] => w.id == 1 and w.model == "calibrated_hr" and (w.load - 45.0).abs() < 0.0001
+				_ => False
+			}
+		)
+}
+
+# five rated sessions with heart rate are the floor: four leave the lift on
+# its heart-rate load
+expect Metrics.calibration_ratio(List.drop_last(five_rated, 1), lift_open) == Uncalibrated
+
+# the whole numbers 1 to n
+days_1_to : U64 -> List(I64)
+days_1_to = |n| List.map_with_index(List.repeat(0, n), |_, i| (i + 1).to_i64_wrap())
+
+# no window bounds the rated lifts a ratio reads: one a year after the
+# unrated lift counts as one a year before does
+expect {
+	four = List.drop_last(five_rated, 1)
+	plus = |ago| Metrics.calibration_ratio(List.append(four, rated_before(109, "WeightTraining", ago, 45.0, 30.0)), lift_open)
+	ratio_is(plus(-365 * 86400), 1.5)
+		and ratio_is(plus(365 * 86400), 1.5)
+		and ratio_is(plus(0), 1.5)
+}
+
+# the ratio reads the 20 rated lifts nearest in date and no more: ten a
+# few days off at a ratio of 1 and twelve months off at 3 give twenty that
+# are ten 1s and ten 3s, median 2, in any order; a twenty-first would make
+# it 3
+expect {
+	near = List.map(days_1_to(10), |d| rated_before(200 + d, "WeightTraining", d * 86400, 30.0, 30.0))
+	far = List.map(days_1_to(12), |d| rated_before(300 + d, "WeightTraining", -(100 + d) * 86400, 90.0, 30.0))
+	rows = List.concat(far, near)
+	ratio_is(Metrics.calibration_ratio(rows, lift_open), 2.0)
+		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 2.0)
+}
+
+# of two rated lifts that started in the same second, the lower id is
+# nearer: ten before at a ratio of 1 and nine after at 3, then two 20 days
+# before for the twentieth place, id 701 at 3 and id 702 at 1; 701 takes
+# it, so the median is 2, in either order
+expect {
+	before = List.map(days_1_to(10), |d| rated_before(400 + d, "WeightTraining", d * 86400, 30.0, 30.0))
+	after = List.map(days_1_to(9), |d| rated_before(500 + d, "WeightTraining", -d * 86400, 90.0, 30.0))
+	same = [rated_before(702, "WeightTraining", 20 * 86400, 30.0, 30.0), rated_before(701, "WeightTraining", 20 * 86400, 90.0, 30.0)]
+	rows = List.join([after, same, before])
+	ratio_is(Metrics.calibration_ratio(rows, lift_open), 2.0)
+		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 2.0)
+}
+
+# a rated lift with no moving time scored no load, so it is no evidence: it
+# neither makes the fifth session nor enters the median
+expect {
+	four = List.drop_last(five_rated, 1)
+	Metrics.calibration_ratio(List.append(four, { ..rated_before(116, "WeightTraining", 86400, 0.0, 30.0), moving_s: 0 }), lift_open) == Uncalibrated
+		and ratio_is(Metrics.calibration_ratio(List.append(five_rated, { ..rated_before(117, "WeightTraining", 86400, 0.0, 30.0), moving_s: 0 }), lift_open), 1.5)
+}
+
+# of two rated lifts the same distance away, the earlier is nearer: ten
+# before at a ratio of 1 and nine after at 3, then one 20 days before at 1
+# and one 20 days after at 3 for the twentieth place; the earlier takes it,
+# so the median is 1 rather than 2, in either order
+expect {
+	before = List.map(days_1_to(10), |d| rated_before(400 + d, "WeightTraining", d * 86400, 30.0, 30.0))
+	after = List.map(days_1_to(9), |d| rated_before(500 + d, "WeightTraining", -d * 86400, 90.0, 30.0))
+	tie = [rated_before(601, "WeightTraining", -20 * 86400, 90.0, 30.0), rated_before(602, "WeightTraining", 20 * 86400, 30.0, 30.0)]
+	rows = List.join([after, tie, before])
+	ratio_is(Metrics.calibration_ratio(rows, lift_open), 1.0)
+		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 1.0)
+}
+
+# only a rated session with heart rate of the lift's own family feeds the
+# ratio: a Workout is lifting, a rated yoga class is not, and neither is a
+# rated lift without heart rate, an unrated or calibrated one, or an undated
+# one; an undated lift or an empty sport type is never calibrated
+expect {
+	four = List.drop_last(five_rated, 1)
+	plus = |r| Metrics.calibration_ratio(List.append(four, r), lift_open)
+	ratio_is(plus(rated_before(110, "Workout", 86400, 45.0, 30.0)), 1.5)
+		and plus(rated_before(111, "Yoga", 86400, 45.0, 30.0)) == Uncalibrated
+		and plus(rated_before(112, "WeightTraining", 86400, 45.0, 0.0)) == Uncalibrated
+		and plus({ ..rated_before(113, "WeightTraining", 86400, 30.0, 30.0), model: "hr_zones" }) == Uncalibrated
+		and plus({ ..rated_before(114, "WeightTraining", 86400, 45.0, 30.0), model: "calibrated_hr" }) == Uncalibrated
+		and plus({ ..rated_before(115, "WeightTraining", 86400, 45.0, 30.0), dated: False }) == Uncalibrated
+		and Metrics.calibration_ratio(five_rated, { ..lift_open, dated: False }) == Uncalibrated
+		and Metrics.calibration_ratio(five_rated, { ..lift_open, sport: "" }) == Uncalibrated
+}
+
+# the writes: a lift its heart rate scored takes the calibration; one the
+# calibration scored keeps it unwritten while its ratio holds and returns to
+# its heart-rate load under its heart-rate rung when the ratio loses its
+# floor; a rating on the session, or no heart rate, or a sport outside the
+# strength class leaves it unwritten, so a rating always replaces the
+# calibration
+expect {
+	four = List.drop_last(five_rated, 1)
+	held = Metrics.calibration_writes(List.append(five_rated, { ..lift_open, load: 45.0, model: "calibrated_hr" }))
+	lost = Metrics.calibration_writes(List.append(four, { ..lift_open, load: 45.0, model: "calibrated_hr" }))
+	lost_avg = Metrics.calibration_writes(List.append(four, { ..lift_open, load: 45.0, model: "calibrated_hr", zone_s: 0 }))
+	under = Metrics.calibration_writes(List.append(four, lift_open))
+	rated = Metrics.calibration_writes(List.append(five_rated, { ..lift_open, load: 50.0, model: "session_rpe" }))
+	strapless = Metrics.calibration_writes(List.append(five_rated, { ..lift_open, load: 0.0, model: "none", hr_load: 0.0 }))
+	ride = Metrics.calibration_writes(List.append(List.map(five_rated, |r| { ..r, sport: "Ride" }), { ..lift_open, sport: "Ride" }))
+	held == []
+		and lost == [{ id: 1, load: 30.0, model: "hr_zones" }]
+		and lost_avg == [{ id: 1, load: 30.0, model: "hr_avg" }]
+		and under == []
+		and rated == []
+		and strapless == []
+		and ride == []
+		and List.all(List.concat(Metrics.high_load_models, ["session_rpe", "relative_effort", "imputed", "none"]), |m| !(Metrics.calibration_open({ ..lift_open, model: m })))
 }
 
 # ── the forecast check ───────────────────────────────────────────────────

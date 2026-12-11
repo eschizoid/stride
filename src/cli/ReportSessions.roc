@@ -707,9 +707,11 @@ ReportSessions :: [].{
 			# publishes at 100 bpm, while bare SQL comparison orders BLOB above every number
 			# and would exclude a row the rest of the engine accepts.
 			"hr" => Ok({ col: "a.avg_hr", header: "heart rate (hr)", bound: "CAST(@ AS REAL) >= 35 AND CAST(@ AS REAL) <= 220" })
-			# a load filled from the athlete's median for the sport ranks as 0, so
-			# no session is ranked a best on a load it did not record
-			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Metrics.imputed_load_model}' THEN 0 ELSE m.tss END)", header: "load", bound: "" })
+			# a load filled from the athlete's median for the sport ranks as 0, and
+			# an unrated lift's heart rate scaled by the athlete's ratings ranks at
+			# the load its heart rate read, so no session is ranked a best on a load
+			# it did not record
+			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Metrics.imputed_load_model}' THEN 0 WHEN m.load_model = '${Metrics.calibrated_load_model}' THEN COALESCE(m.hr_load, 0) ELSE m.tss END)", header: "load", bound: "" })
 			"power" => Ok({ col: "m.normalized_power", header: "power (np)", bound: "" })
 			"intensity" => Ok({ col: "m.intensity_factor", header: "intensity (if)", bound: "" })
 			"distance" => Ok({ col: "a.distance", header: "distance (km)", bound: "" })

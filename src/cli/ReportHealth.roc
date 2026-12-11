@@ -201,7 +201,7 @@ ReportHealth :: [].{
 			path: Path.utf8(path),
 			query: \\-- confidence tiers derived from load_model at read time (not stored): high =
 				\\-- measured power or distance-measured pace (rtss), medium = HR/RPE, low =
-				\\-- relative_effort or imputed, none = unscored. The e2e cross-checks the high count against
+				\\-- relative_effort, imputed or calibrated_hr, none = unscored. The e2e cross-checks the high count against
 				\\-- this rung list with one fixture row per rung that survives to b_doctor!, so a
 				\\-- new rung here needs its own surviving fixture row or the guard stops covering it.
 				\\SELECT COALESCE(SUM(CASE WHEN load_model IN (${Report.high_models_sql}) THEN 1 ELSE 0 END),0) AS hi,
@@ -592,7 +592,7 @@ ReportHealth :: [].{
 							"  confidence (how measured each load is):",
 							"    high (power/pace): ${(p.conf_high).to_str()}",
 							"    medium (HR / RPE): ${(p.conf_medium).to_str()}",
-							"    low (relative effort, your median): ${(p.conf_low).to_str()}",
+							"    low (relative effort, your median, scaled heart rate): ${(p.conf_low).to_str()}",
 							"    none (unscored): ${(p.conf_none).to_str()}",
 							"",
 							"  hr-less endurance sessions in a row: ${(p.hr_missing_streak).to_str()}",
