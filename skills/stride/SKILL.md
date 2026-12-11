@@ -563,11 +563,17 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   and swims have the pace rung. Every other sport skips it, since its speed follows
   something besides effort (wind, grade and drafting on a ride, the ground on a walk or
   hike, gravity and lifts on skis): a ride, walk, hike or ski day without power scores on
-  heart rate, else a rating, else relative effort, else nothing (`none`), and carries no
-  threshold speed. Strength-class
-  sports put session-RPE above heart rate. `load_model` on each row names the rung
-  (`power_stream`, `weighted_watts`, `avg_watts`, `rtss`, `hr_zones`, `hr_avg`,
-  `session_rpe`, `relative_effort`, `none`). It is a mixed model, not pure TSS.
+  heart rate, else a rating, else relative effort, and carries no threshold speed.
+  Strength-class sports put session-RPE above heart rate. A session of a sport with no
+  pace rung and none of them is filled from the athlete's own median load per hour for
+  that sport type over the 90 days before it, times its duration, once at least five
+  measured sessions of the sport fall in that window (`imputed`, low confidence); with
+  fewer it is unscored (`none`). The fill counts toward daily load (fitness, fatigue,
+  form) and nothing else: no threshold, best, curve, split, interval or `top tss` rank
+  reads it, and anything measured on the session replaces it. `load_model` on each row
+  names the rung (`power_stream`, `weighted_watts`, `avg_watts`, `rtss`, `hr_zones`,
+  `hr_avg`, `session_rpe`, `relative_effort`, `imputed`, `none`). It is a mixed model,
+  not pure TSS.
 - **Zones are HR-based, and so is the split.** Every easy/moderate/hard share and hard
   minute reads HR zones (Z1-Z2 easy, Z3 moderate, Z4-Z5 hard, per-sport zones where set)
   for a session with a usable HR stream, and its power or pace split only without one, so

@@ -974,6 +974,29 @@ Db :: [].{
 			}
 		}
 
+	# A session whose load the engine filled from the athlete's own median
+	# for its sport rather than read from anything the session recorded
+	# (load_model `imputed`, ADR 0003): its sport type and its day. A view
+	# that draws load or fitness counts the ones it holds (Chrome.filled_note).
+	Filled : { sport : Str, day : Str }
+
+	# every filled session, oldest first; a database with none, or one no
+	# engine has scored, reads as none
+	load_filled! : Sqlite.Database => List(Filled)
+	load_filled! = |db|
+		match db.query!("SELECT CAST(COALESCE(a.sport_type, '') AS TEXT) AS s, CAST(substr(a.start_local, 1, 10) AS TEXT) AS d FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model = 'imputed' ORDER BY a.start_local", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						s = r.str("s") ? |_| "bad"
+						d = r.str("d") ? |_| "bad"
+						Ok({ sport: s, day: d })
+					},
+				)
+		}
+
 	# The coach corner's state: no directive has ever been written, the
 	# newest one described, or a read of the bus that failed. Only the first
 	# draws nothing; a failed read is not an empty table.

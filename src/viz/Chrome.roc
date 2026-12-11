@@ -232,6 +232,35 @@ Chrome :: [].{
 	empty_line : Ui.Model, Str -> Str
 	empty_line = |model, own| if (first_run(model)) first_run_text else if (unscored(model)) no_scored_text else own
 
+	# The note a view drawing load or fitness writes beside it when the
+	# sessions it draws include filled ones (Db.Filled): the engine scored
+	# them at the athlete's usual load for the sport, an approximation, so
+	# the view says how many of its sessions it holds; `word` names the
+	# sport on a view of one sport ("" on a view of all of them). A view
+	# holding none writes nothing.
+	filled_note : U64, Str -> Str
+	filled_note = |n, word| {
+		what = if (word == "") "session" else "${word} session"
+		if n == 0 {
+			""
+		} else if n == 1 {
+			"includes 1 ${what} scored from your usual effort"
+		} else {
+			"includes ${n.to_str()} ${what}s scored from your usual effort"
+		}
+	}
+
+	# how many filled sessions fall on or after `from` and on or before
+	# `to`, both canonical days (YYYY-MM-DD); an empty bound is open
+	filled_between : List(Db.Filled), Str, Str -> U64
+	filled_between = |filled, from, to|
+		List.len(List.keep_if(filled, |f| (from == "" or day_key(f.day) >= day_key(from)) and (to == "" or day_key(f.day) <= day_key(to))))
+
+	# a canonical day as a number that orders as the calendar does
+	# (2026-11-12 is 20261112), 0 when the text is not one
+	day_key : Str -> I64
+	day_key = |s| I64.from_str(Str.replace_each(s, "-", "")) ?? 0
+
 	# the recording badge's dot and the text beside it, by status
 	rec_text : Ui.Model -> Try({ text : Str, at : Scene.Anchor, color : Color.Rgba, dot : Bool }, [Idle])
 	rec_text = |model| {
@@ -365,3 +394,24 @@ Chrome :: [].{
 
 expect Chrome.nav_x(980.0, 7, 0) == 980.0 - 34.0 - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) + Chrome.nav_width == Theme.right_edge(980.0)
 expect List.all(Chrome.nav_views, |v| Chrome.nav_name(v) != "")
+
+# the filled note: nothing for none, one session in the singular, more in
+# the plural, and the sport's word on a view of one sport
+expect {
+	Chrome.filled_note(0, "") == ""
+		and Chrome.filled_note(0, "walking") == ""
+		and Chrome.filled_note(1, "") == "includes 1 session scored from your usual effort"
+		and Chrome.filled_note(35, "") == "includes 35 sessions scored from your usual effort"
+		and Chrome.filled_note(34, "walking") == "includes 34 walking sessions scored from your usual effort"
+}
+
+# filled sessions count between their bounds, both inclusive, and an empty
+# bound is open
+expect {
+	f = [{ sport: "Walk", day: "2026-10-31" }, { sport: "Walk", day: "2026-11-01" }, { sport: "Hike", day: "2026-11-09" }, { sport: "Walk", day: "2026-11-10" }]
+	Chrome.filled_between(f, "2026-11-01", "2026-11-09") == 2
+		and Chrome.filled_between(f, "2026-11-01", "") == 3
+		and Chrome.filled_between(f, "", "2026-11-01") == 2
+		and Chrome.filled_between(f, "", "") == 4
+		and Chrome.filled_between([], "", "") == 0
+}

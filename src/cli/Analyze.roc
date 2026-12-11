@@ -37,6 +37,7 @@ Analyze :: [].{
 				stream_errors = List.len(res.failed)
 				stream_errors_capped = Strava.count_capped_among!(path, res.failed)?
 				Output.say!("rebuilding daily load…")?
+				fill_unsignalled!(path)?
 				rebuild_daily_load!(path)?
 				rebuild_strength_sets!(path)?
 				after!(path)?
@@ -121,6 +122,7 @@ Analyze :: [].{
 			Err(other) => Err(other)
 			Ok(zb) => {
 				res = score!(path, zb)?
+				fill_unsignalled!(path)?
 				rebuild_daily_load!(path)?
 				rebuild_strength_sets!(path)?
 				after!(path)?
@@ -1209,6 +1211,67 @@ Analyze :: [].{
 				walk_segments!(run!, id, signal_name, segs, hr_pairs, ix + 1)
 			}
 		}
+	# ── the fill: a session with no signal, at the athlete's own median ──
+	# Metrics.fill_writes over every scored session of a sport with no pace
+	# rung, written after the scoring passes and before the daily load. It
+	# runs on every analyze and every sync's settle, after every rescore, so
+	# a fill always reads the measured sessions as they stand: one that enters
+	# or leaves a session's window, or is rescored, moves its median at the
+	# next run. The fill writes only `tss` and `load_model`; every other
+	# column of the row is the ladder's, so no threshold, best, curve, split,
+	# interval or decoupling reads the fill. The writes are one transaction,
+	# so a reader never meets half the fill.
+	fill_unsignalled! : Str => Try({}, _)
+	fill_unsignalled! = |path| {
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT m.activity_id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
+				\\       COALESCE(a.moving_time, 0) AS mt, CAST(COALESCE(m.tss, 0) AS REAL) AS load,
+				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS model, COALESCE(CAST(m.np_source AS TEXT), '') AS npsrc
+				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+				\\WHERE NOT (${Sports.speed_scores_sql("COALESCE(a.sport_type, '')")})
+				\\  AND COALESCE(a.sport_type, '') IN (SELECT COALESCE(a2.sport_type, '') FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
+				\\                                    WHERE m2.load_model IN ('none', '${Metrics.imputed_load_model}') AND m2.np_source IS NULL)
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				at = Sql.i64("at")(cols)(stmt)?
+				dated = Sql.i64("dated")(cols)(stmt)?
+				moving_s = Sql.i64("mt")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
+				model = Sql.str("model")(cols)(stmt)?
+				np_source = Sql.str("npsrc")(cols)(stmt)?
+				Ok({ id, sport, at, dated: dated != 0, moving_s, load, model, np_source })
+			},
+		})?
+		writes = Metrics.fill_writes(rows)
+		if List.is_empty(writes) {
+			Ok({})
+		} else {
+			Sql.transaction!(Path.utf8(path), |run!| write_fills!(run!, writes))
+		}
+	}
+	# `run!` is the statement runner of the caller's transaction
+	write_fills! = |run!, writes|
+		match writes {
+			[] => Ok({})
+			[w, .. as rest] => {
+				_ = run!(
+					"UPDATE activity_metrics SET tss = :tss, load_model = :model WHERE activity_id = :id",
+					[
+						{ name: ":tss", value: Real(w.load) },
+						{ name: ":model", value: String(w.model) },
+						{ name: ":id", value: Integer(w.id) },
+					],
+				)?
+				write_fills!(run!, rest)
+			}
+		}
+
 	# ── daily load (CTL/ATL/TSB) ────────────────────────────────────────
 
 	rebuild_daily_load! : Str => Try({}, _)
@@ -1439,5 +1502,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 47
+	metrics_rev = 48
 }

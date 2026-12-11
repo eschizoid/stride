@@ -479,11 +479,12 @@ Gate :: [].{
 							athletes,
 							|a| {
 								m = career_model(athlete_model(a, sz), a)
-								List.concat(
+								List.join([
 									pages("${a.name} career at ${size_name(sz)}", m),
 									# no threshold anywhere: every family is a page without a trend
 									pages("${a.name} career with no threshold at ${size_name(sz)}", { ..m, career_spines: career_pages([], m.career_sports), career_tests: [] }),
-								)
+									pages("${a.name} career with filled sessions at ${size_name(sz)}", { ..m, filled: filled_of(a) }),
+								])
 							},
 						),
 					),
@@ -532,6 +533,13 @@ Gate :: [].{
 			subs: [{ p, r: 30, chip: p }, { p, r: 60, chip: p }, { p, r: 90, chip: p }],
 		}
 	}
+
+	# the filled sessions a fixture athlete carries where a view's filled
+	# note is judged: 104 of every sport it trains, on a day every board
+	# range and the load mode's weeks draw, so each view writes its widest
+	# count
+	filled_of : Athlete -> List(Db.Filled)
+	filled_of = |a| List.join(List.map(a.sports, |s| List.repeat({ sport: s.sport, day: "2026-11-10" }, 104)))
 
 	empty_model : { w : F32, h : F32 } -> Ui.Model
 	empty_model = |sz| {
@@ -659,6 +667,7 @@ Gate :: [].{
 			career_tests: [],
 			career_sports: [],
 			career_fam_months: [],
+			filled: [],
 			spine_idx: 0,
 			zones_title: p,
 			zones_hint: p,
@@ -966,7 +975,10 @@ Gate :: [].{
 						sizes,
 						|sz| {
 							base = athlete_model(a, sz)
-							List.join(List.map([30.U64, 60, 90], |r| List.map([0.U64, 1, 2], |ev| { name: "${a.name} form ${U64.to_str(r)}d event=${U64.to_str(ev)} at ${size_name(sz)}", model: board_model_in(face, base, a, k, r, ev) })))
+							List.concat(
+								List.join(List.map([30.U64, 60, 90], |r| List.map([0.U64, 1, 2], |ev| { name: "${a.name} form ${U64.to_str(r)}d event=${U64.to_str(ev)} at ${size_name(sz)}", model: board_model_in(face, base, a, k, r, ev) }))),
+								List.map([30.U64, 90], |r| { name: "${a.name} form ${U64.to_str(r)}d event=2 with filled sessions at ${size_name(sz)}", model: { ..board_model_in(face, base, a, k, r, 2), filled: filled_of(a) } }),
+							)
 						},
 					),
 				),
@@ -1998,6 +2010,7 @@ Gate :: [].{
 								{ name: "${a.name} ${mode} at its edges at ${size_name(sz)}", model: { ..base, zone_weeks: edge_zones(base.zone_weeks), ramp_weeks: edge_ramp(base.ramp_weeks) } },
 								{ name: "${a.name} ${mode} with gains alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, 1) } },
 								{ name: "${a.name} ${mode} with losses alone at ${size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, -1) } },
+								{ name: "${a.name} ${mode} with filled sessions at ${size_name(sz)}", model: { ..base, filled: filled_of(a) } },
 							]
 						},
 					),
@@ -4511,3 +4524,56 @@ series_kind = |s|
 		Beside(_) => "beside"
 		_ => "other"
 	}
+
+# The filled note, on every view that writes it. Three walks and a hike
+# filled on the board's last days and a walk filled in September: the
+# board counts every sport between the first and last day its range
+# draws, the career page counts its own family over the whole arc, the
+# load mode counts from its first drawn week, and each writes nothing when
+# it holds none.
+gate_filled : List(Db.Filled)
+gate_filled = [{ sport: "Walk", day: "2026-09-01" }, { sport: "Walk", day: "2026-11-10" }, { sport: "Walk", day: "2026-11-10" }, { sport: "Walk", day: "2026-11-11" }, { sport: "Hike", day: "2026-11-12" }]
+
+expect {
+	a = Gate.first_athlete
+	List.all(
+		Gate.sizes,
+		|sz| {
+			at = |r, filled| { ..Gate.board_model_in(Gate.prose_font, Gate.athlete_model(a, sz), a, 0, r, 0), filled }
+			says = |m, note| List.any(Board.owned(m, Gate.measure), |o| Str.contains(o.key, note))
+			Board.filled_text(at(30, gate_filled)) == "includes 4 sessions scored from your usual effort"
+				and Board.filled_text(at(90, gate_filled)) == "includes 5 sessions scored from your usual effort"
+				and says(at(30, gate_filled), "includes 4 sessions scored from your usual effort")
+				and Board.filled_text(at(30, [{ sport: "Walk", day: "2026-09-01" }])) == ""
+				and Board.filled_text(at(30, [])) == ""
+				and !(says(at(30, []), "usual effort"))
+				and List.all(List.keep_if(Board.owned(at(30, gate_filled), Gate.measure), |o| Str.contains(o.key, "usual effort")), |o| o.box.y + o.box.h <= (Board.geom(at(30, gate_filled))).top + 0.5)
+		},
+	)
+}
+
+expect {
+	m = { ..Gate.athlete_model(Gate.first_athlete, { w: 1280.0, h: 800.0 }), filled: gate_filled }
+	page = |fam| { fam, kind: Career.no_trend, rows: [] }
+	Career.filled_text(m, page("Walk")) == "includes 5 walking sessions scored from your usual effort"
+		and Career.filled_text(m, page("Run")) == ""
+		and Career.filled_text(m, page("")) == "includes 5 sessions scored from your usual effort"
+		and Career.filled_text({ ..m, filled: [] }, page("Walk")) == ""
+		and List.all(List.keep_if(Gate.career_models, |f| Str.contains(f.name, "with filled sessions")), |f| List.any(Career.owned(f.model, Gate.measure), |o| Str.contains(o.key, Career.filled_text(f.model, Career.spine_at(f.model.career_spines, f.model.spine_idx)))))
+		and !(List.any(List.keep_if(Gate.career_models, |f| !(Str.contains(f.name, "with filled sessions"))), |f| List.any(Career.owned(f.model, Gate.measure), |o| Str.contains(o.key, "usual effort"))))
+}
+
+expect {
+	base = { ..Gate.athlete_model(Gate.first_athlete, { w: 1280.0, h: 800.0 }), view: 7, ramp_weeks: Gate.ramp_weeks_of(0) }
+	first_wk =
+		match List.first(Ramp.drawn_bars(base)) {
+			Ok(b) => b.w.wk
+			Err(_) => ""
+		}
+	Ramp.filled_text({ ..base, filled: gate_filled }) == "includes 5 sessions scored from your usual effort"
+		and Ramp.filled_text({ ..base, filled: [{ sport: "Walk", day: first_wk }, { sport: "Walk", day: "2026-08-01" }] }) == "includes 1 session scored from your usual effort"
+		and Ramp.filled_text({ ..base, filled: [] }) == ""
+		and Ramp.filled_text({ ..base, filled: gate_filled, ramp_weeks: [] }) == ""
+		and List.any(Ramp.owned({ ..base, filled: gate_filled }, Gate.measure), |o| Str.contains(o.key, "includes 5 sessions scored from your usual effort"))
+		and !(List.any(Ramp.owned(base, Gate.measure), |o| Str.contains(o.key, "usual effort")))
+}
