@@ -21,7 +21,7 @@ that, both on x86_64 macOS.
   typed into it. Shipping it needs new `Host.roc` functions, regenerated glue, five libc
   symbols added to roc-ray's macOS interface tree, a ReleaseFast host (a Debug host fails at
   the app's link because ghostty's vendored C is built with UBSan), and either an upstream
-  pull request whose acceptance is unknown or a roc-ray fork that stride would pin. The
+  pull request whose acceptance is unknown or a roc-ray fork pinned in this repo. The
   spike estimated 1.5 to 2 weeks for the facility and 1 to 2 weeks of upstream review.
 - **A sidecar** (spike round 2). A Zig program owns the pseudo-terminal and libghostty-vt's
   state and serves them on 127.0.0.1; the stock, unpatched roc-ray 0.14.0 window starts it
@@ -54,9 +54,9 @@ keep: the agents' own prompts, slash commands, sessions, permission prompts and 
 3. **Versions refuse each other.** The window passes its protocol version at launch and
    names it on every request; the helper names its own on every reply. A mismatch at launch
    ends the helper with a sentence naming both versions, and a mismatched request gets 409
-   with the same sentence, so a window from one release never drives a helper from another,
-   which is what happens when stride is updated while a helper from the last release still
-   runs.
+   with the same sentence. A window from one release therefore never drives a helper from
+   another, which is the case when an update installs a new release while a helper from the
+   last one still runs.
 4. **Only the window's process can drive the helper, and the window can tell the helper
    from an impostor.** The window creates a 128-bit token and passes it in the helper's
    environment, where `ps` does not show it to other users as it would an argument; the
