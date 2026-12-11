@@ -8843,11 +8843,12 @@ b_pool_swim! = |ctx| {
 	cm_s! = |id, col| Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(COALESCE(${col}, 0) * 100) AS INTEGER) FROM activity_metrics WHERE activity_id=${id};"))
 	# 25 m every 28 s is 0.89 m/s
 	check!("a pool swim streamed length by length yields its 20-minute pace best (${cm_s!("8201", "best_20min_speed")})", cm_s!("8201", "best_20min_speed") == "89" and cm_s!("8202", "best_20min_speed") == "89")?
-	# a swim's threshold is critical swim speed through 400 m and 200 m swum
-	# between rests, which only laps mark: a stream sampled once a length
-	# bridges its rests
-	covers = Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 AND (best_400m_s IS NOT NULL OR best_200m_s IS NOT NULL);"))
-	check!("...but a swim read from its stream stores no 400 m or 200 m, so two 20-minute bests derive no threshold pace (${cm_s!("8202", "threshold_pace_used")}, ${covers} with covers)", cm_s!("8201", "threshold_pace_used") == "0" and cm_s!("8202", "threshold_pace_used") == "0" and covers == "0")?
+	# a swim's threshold is critical swim speed through its fastest 400 m and
+	# 200 m, read from the series its pace bests read; a swim at one pace puts
+	# both at that pace, 448 s and 224 s at 28 s a length, which is no hard
+	# pair, and a sprint set with a rest after every length covers neither
+	covers = Str.trim(sql!(ctx.db, "SELECT group_concat(COALESCE(CAST(ROUND(best_400m_s) AS INTEGER), 'none') || '/' || COALESCE(CAST(ROUND(best_200m_s) AS INTEGER), 'none'), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (8201, 8202, 8205) ORDER BY activity_id);"))
+	check!("...a swim read from its stream stores its 400 m and 200 m from the same series, and two swims at one pace derive no threshold pace (${cm_s!("8202", "threshold_pace_used")}, ${covers})", cm_s!("8201", "threshold_pace_used") == "0" and cm_s!("8202", "threshold_pace_used") == "0" and covers == "448/224,448/224,none/none")?
 	models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 ORDER BY activity_id);"))
 	check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
 	check!("a wall rest breaks the 20 minutes, leaving the 5-minute best between rests", cm_s!("8203", "best_20min_speed") == "0" and cm_s!("8203", "best_300s_speed") == "89")?

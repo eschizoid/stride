@@ -542,11 +542,12 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   highest best, whatever that session's HR (ADR 0024), and threshold pace follows the
   same rule, except for swims. A swim's threshold pace is critical swim speed (CSS),
   200 / (t400 − t200), through the fastest 400 m and the fastest 200 m swum between
-  rests in the sport type's swims over the 60 days, read only from swims whose laps
-  mark their rests; it needs two swims holding a 400 m, and a fastest 200 m faster per
+  rests in the sport type's swims over the 60 days, read from the same series as the
+  swim pace bests; it needs two swims holding a 400 m, and a fastest 200 m faster per
   metre than the fastest 400 m. Training sets are rarely all-out, so it reads at or
   below the athlete's CSS; a `css` test is the published protocol. A swimmer who swims
-  only steady, or only from a stream without laps, has no derived CSS. A family
+  only at one steady pace has no derived CSS (`threshold_pace_used` 0), and those
+  swims score on heart rate, session-RPE or relative effort, else are unscored. A family
   trained only easily therefore has no derived threshold: its
   `ftp_used` is 0 and its load and hard time come from HR, which is correct, not
   missing data. A marked test is the way to give it one. `summary.ftp` shows

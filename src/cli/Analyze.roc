@@ -1062,13 +1062,13 @@ Analyze :: [].{
 		best20_speed_binding = speed_best(best20_speed)
 		best300_speed_binding = speed_best(best300_speed)
 		best600_speed_binding = speed_best(best600_speed)
-		# A swim read from its laps stores the fastest 400 m and 200 m it swam
-		# between two rests, the covers its sport type's CSS is derived from
-		# (Metrics.css_window). A swim read from its stream stores none: a
-		# stream sampled once a length bridges its rests, so a cover there can
-		# run through one.
+		# A swim stores the fastest 400 m and 200 m it covered in the series its
+		# pace bests read, never across a break of that series, the covers its
+		# sport type's CSS is derived from (Metrics.css_window): one source for
+		# every swim, its laps when they mark a rest and else its stream, as for
+		# the bests. Any other sport stores none.
 		cover_binding = |d|
-			if by_laps {
+			if Sports.canonical(row.sport) == Sports.canonical("Swim") {
 				speed_best(Metrics.series_cover_s(gas_1s_pairs, brk, d))
 			} else {
 				Null

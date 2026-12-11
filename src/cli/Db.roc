@@ -754,9 +754,9 @@ Db :: [].{
 		# v66: the trainer flag a metrics row was scored from (1, 0, or -1 for
 		# none), one of the activity inputs analyze compares value by value
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
-		# v68: a swim read from its laps stores the fastest 400 m and 200 m it swam
-		# between rests, in seconds, which its sport type's critical swim speed is
-		# derived from (Metrics.css_window); NULL on every other row
+		# v68: a swim stores the fastest 400 m and 200 m it covered in the series
+		# its pace bests read, in seconds, which its sport type's critical swim
+		# speed is derived from (Metrics.css_window); NULL on every other row
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_200m_s REAL")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire

@@ -1095,18 +1095,15 @@ EOF5
 # 1% above it, which a set's fastest 400 and 200 read (1.087 m/s) and a
 # test's two all-out swims read to the second's rounding, where 0.95 of a
 # 20-minute best, the derivation of every other sport, reads 1.045 m/s
-# from the monthly 1,500 at CSS; and the fastest 400 m and 200 m stored on
-# a pool swim and on no open-water swim, whose rests no lap marks. Prints
-# one line per difference, nothing when all agree.
+# from the monthly 1,500 at CSS; and a fastest 200 m stored on every swim
+# in a metres pool. Prints one line per difference, nothing when all agree.
 css_check() {
   cat <<'EOF6'
 WITH m AS (SELECT activity_id - (SELECT v FROM id_base) AS id, threshold_pace_used AS thr, best_400m_s AS c400, best_200m_s AS c200 FROM h.activity_metrics)
 SELECT 'session ' || m.id || ': threshold ' || COALESCE(m.thr, 'none') || ' m/s against a CSS of 1.10'
 FROM m WHERE m.id IN (SELECT id FROM pool_fx UNION ALL SELECT id FROM ow_fx) AND NOT (COALESCE(m.thr, 0) BETWEEN 1.10 * 0.97 AND 1.10 * 1.01)
 UNION ALL
-SELECT 'session ' || m.id || ': a metres pool swim with no 200 m stored' FROM m JOIN pool_fx p ON p.id = m.id WHERE p.pool_m = 25.0 AND m.c200 IS NULL
-UNION ALL
-SELECT 'session ' || m.id || ': an open-water swim with a 400 m or 200 m stored' FROM m JOIN ow_fx o ON o.id = m.id WHERE m.c400 IS NOT NULL OR m.c200 IS NOT NULL;
+SELECT 'session ' || m.id || ': a metres pool swim with no 200 m stored' FROM m JOIN pool_fx p ON p.id = m.id WHERE p.pool_m = 25.0 AND m.c200 IS NULL;
 EOF6
 }
 
