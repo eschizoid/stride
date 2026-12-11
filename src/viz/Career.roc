@@ -230,69 +230,76 @@ Career :: [].{
 		}
 	}
 
-	# the width a label beside the strip's end may take: the right margin
-	# (Theme.pad_r) less the 6 px gap after the strip, the panel's 16 px
-	# inset from the window edge and 10 px clear of the panel's border
-	beside_room : F32
-	beside_room = Theme.pad_r - 32.0
+	# a strip name's inset from its segment's left edge
+	name_inset : F32
+	name_inset = 6.0
 
-	# a strip label's left edge: 6 px into its segment, and never nearer the
-	# rail's column than its gap
-	lead : F32 -> F32
-	lead = |x0| (x0 + 6.0).max(Chrome.gauge_col_w + Chrome.gauge_gap)
+	# the room between two names under the strip
+	name_gap : F32
+	name_gap = 10.0
 
-	# Where each strip segment's name draws, in strip order. A segment
-	# names itself under itself, from its left edge or a gap past the rail's
-	# column (Chrome.gauge_col_w) when the segment starts left of that, when
-	# the name fits inside the segment's width, so it never runs onto a
-	# neighbour nor reads as one line with the gauge's "level" on the same
-	# row. The segments too narrow for their names are named in one trailing
-	# run, in strip order, name_gap apart: beside the strip's end, in the
-	# right margin, which holds nothing else at the strip's height, when the
-	# run fits that margin; else under the strip, ending at its end, when
-	# that stays name_gap clear of the last name under a segment. A run that
-	# fits neither way names its last segment beside the end when that name
-	# fits the margin, since the families too small to label are the ones
-	# strip_segments puts last. A segment named nowhere keeps its meaning
-	# through the hover tooltip.
-	strip_names : List({ x0 : F32, seg : F32, lw : F32 }) -> List([Under(F32), Beside(F32), Unlabeled])
+	# the names one row under a strip room wide holds: every one when they
+	# all fit name_gap apart, else the smallest segment's name goes (the
+	# later of two equally wide), and again, until the rest fit
+	kept_names : List({ x0 : F32, seg : F32, lw : F32, i : U64 }), F32 -> List({ x0 : F32, seg : F32, lw : F32, i : U64 })
+	kept_names = |xs, room| {
+		need = List.fold(xs, 0.0, |a, x| a + x.lw) + name_gap * U64.to_f32(U64.max(List.len(xs), 1) - 1)
+		if need <= room or List.is_empty(xs) {
+			xs
+		} else {
+			first = (List.first(xs)) ?? { x0: 0.0, seg: 0.0, lw: 0.0, i: 0 }
+			smallest = List.fold(xs, first, |a, x| if (x.seg <= a.seg) x else a)
+			kept_names(List.keep_if(xs, |x| x.i != smallest.i), room)
+		}
+	}
+
+	# Where each strip segment's name draws, in strip order: one row under
+	# the strip, every name left-aligned and inside the strip's width. A name
+	# starts name_inset into its own segment; where that would run onto the
+	# name before it, it moves right to name_gap past that name, and where
+	# the names would then pass the strip's end they move left from the end,
+	# each name_gap clear of the next, so a segment narrower than its name is
+	# still named, under the strip near its segment. Only when the names
+	# cannot fit the strip's width name_gap apart at all does a name go, the
+	# smallest segment's first, as kept_names drops them; a segment named
+	# nowhere keeps its meaning through the hover tooltip.
+	strip_names : List({ x0 : F32, seg : F32, lw : F32 }) -> List([Under(F32), Unlabeled])
 	strip_names = |segs| {
-		fits = |s| lead(s.x0) + s.lw + 6.0 <= s.x0 + s.seg - 1.5
-		ix = List.map_with_index(segs, |s, i| { s, i })
-		narrow = List.keep_if(ix, |x| !(fits(x.s)))
+		start = (List.first(List.map(segs, |s| s.x0))) ?? 0.0
 		end = List.fold(segs, 0.0, |a, s| F32.max(a, s.x0 + s.seg))
-		under_end = List.fold(List.keep_if(segs, fits), 0.0, |a, s| F32.max(a, lead(s.x0) + s.lw))
-		run_w = List.fold(narrow, 0.0, |a, x| a + x.s.lw) + name_gap * U64.to_f32(U64.max(List.len(narrow), 1) - 1)
-		# the run's names left to right from x, each at its own left edge
-		lay = |x0| (List.fold(narrow, { x: x0, out: [] }, |st, n| { x: st.x + n.s.lw + name_gap, out: List.append(st.out, { i: n.i, x: st.x }) })).out
-		placed =
-			if run_w <= beside_room {
-				List.map(lay(end + 6.0), |p| { i: p.i, at: Beside(p.x) })
-			} else if end - run_w >= under_end + name_gap {
-				List.map(lay(end - run_w), |p| { i: p.i, at: Under(p.x) })
-			} else {
-				match List.last(narrow) {
-					Ok(n) if n.s.lw <= beside_room => [{ i: n.i, at: Beside(end + 6.0) }]
-					_ => []
-				}
-			}
-		List.map(
-			ix,
-			|x|
-				if fits(x.s) {
-					Under(lead(x.s.x0))
-				} else {
-					match List.find_first(placed, |p| p.i == x.i) {
-						Ok(p) => p.at
-						Err(_) => Unlabeled
+		kept = kept_names(List.map_with_index(segs, |s, i| { x0: s.x0, seg: s.seg, lw: s.lw, i }), end - start - name_inset)
+		fwd = List.fold(
+			kept,
+			[],
+			|acc, x| {
+				want = x.x0 + name_inset
+				at =
+					match List.last(acc) {
+						Ok(p) => F32.max(want, p.at + p.lw + name_gap)
+						Err(_) => want
 					}
+				List.append(acc, { i: x.i, lw: x.lw, at })
+			},
+		)
+		placed = (
+			List.fold_rev(
+				fwd,
+				{ lim: end, out: [] },
+				|p, st| {
+					at = F32.min(p.at, st.lim - p.lw)
+					{ lim: at - name_gap, out: List.prepend(st.out, { i: p.i, at }) }
+				},
+			)
+		).out
+		List.map_with_index(
+			segs,
+			|_s, i|
+				match List.find_first(placed, |p| p.i == i) {
+					Ok(p) => Under(p.at)
+					Err(_) => Unlabeled
 				},
 		)
 	}
-
-	# the room between two names in the strip's trailing run
-	name_gap : F32
-	name_gap = 10.0
 
 	# the page's heading: the sport it is about; its three panels name what
 	# each draws
@@ -1162,20 +1169,22 @@ Career :: [].{
 	threshold_dots : Geom -> List({ x : F32, y : F32, i : U64 })
 	threshold_dots = |g| List.map(best_dots(g), |d| { x: d.x, y: d.y, i: d.i })
 
-	# the composition strip's segments: each family, its left edge and its
-	# width at the sweep's progress
+	# the composition strip's top edge
 	comp_y : F32 -> F32
 	comp_y = |win_h| win_h - 66.0
 
+	# the composition strip's segments: each family, its left edge and its
+	# width at the sweep's progress. The settled strip spans the plots'
+	# width exactly, plot_l to plot_r, so it lines up with the panels above.
 	strip : Ui.Model, Geom -> List({ sport : Str, sessions : I64, x0 : F32, seg : F32, last : Bool })
 	strip = |model, g| {
 		fams = strip_segments(fold_families(model.career_sports))
-		ws = strip_widths(List.map(fams, |s| s.sessions), g.plot_r - 36.0)
+		ws = strip_widths(List.map(fams, |s| s.sessions), g.plot_w)
 		n = List.len(fams)
 		(
 			List.fold(
 				List.map_with_index(fams, |s, i| { s, i }),
-				{ x0: 36.0, out: [] },
+				{ x0: g.plot_l, out: [] },
 				|st, y| {
 					seg = (List.get(ws, y.i) ?? 0.0) * g.p
 					{ x0: st.x0 + seg, out: List.append(st.out, { sport: y.s.sport, sessions: y.s.sessions, x0: st.x0, seg, last: y.i + 1 == n }) }
@@ -1278,7 +1287,7 @@ Career :: [].{
 		# identity colour. Never a pie: an angle is harder to compare than a
 		# length.
 		parts = strip(model, g)
-		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? 36.0, y: comp_y(model.win.h), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
+		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model.win.h), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
 		List.join([cards, chips, Chart.shapes(series), dots, comet, comp])
 	}
 
@@ -1446,7 +1455,7 @@ Career :: [].{
 				pct = (I64.to_f32(s.sessions) / I64.to_f32(tot) * 100.0).round_to_i64_try().ok_or(0)
 				label = "${sport_word(s.sport)}  ${Db.grouped(s.sessions)} sessions  ${I64.to_str(pct)}%"
 				tw = 8.0 * U64.to_f32(Str.count_utf8_bytes(label)) + 20.0
-				tx = F32.max(36.0, F32.min(s.x0 + s.seg / 2.0 - tw / 2.0, g.plot_r - tw))
+				tx = F32.max(g.plot_l, F32.min(s.x0 + s.seg / 2.0 - tw / 2.0, g.plot_r - tw))
 				box = { x: tx, y: cy - 30.0, w: tw, h: 22.0 }
 				Ok({ box, sport: s.sport, text: Scene.fixed(measure, Scene.data(label, 11.0, Theme.ink), { x: tx + 24.0, y: cy - 25.0, align: Left }, box) })
 			}
@@ -1678,10 +1687,10 @@ Career :: [].{
 					Err(Unnamed)
 				},
 		)
-		# each strip segment's name where strip_names puts it: under the
-		# segment, in the trailing run beside or under the strip's end, or
-		# nowhere; a segment without one keeps its meaning through the hover
-		# tooltip. A segment not yet grown in the sweep is named nowhere.
+		# each strip segment's name where strip_names puts it, in the one row
+		# under the strip, or nowhere; a segment without one keeps its meaning
+		# through the hover tooltip. A segment not yet grown in the sweep is
+		# named nowhere.
 		cy = comp_y(model.win.h)
 		drawn = List.keep_if(strip(model, g), |s| s.seg > 1.0)
 		named = List.map(drawn, |s| { s, lbl: "${sport_word(s.sport)} ${Db.grouped(s.sessions)}" })
@@ -1692,7 +1701,6 @@ Career :: [].{
 				ink = Color.with_alpha(Theme.sport_color(x.n.s.sport), Theme.a_mark)
 				match x.at {
 					Under(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, panel))
-					Beside(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 1.0, align: Left }], prio_strip, panel))
 					Unlabeled => Err(Unlabeled)
 				}
 			},
@@ -1710,7 +1718,7 @@ Career :: [].{
 		if g.n < 2 {
 			{ boxes, segs: [] }
 		} else {
-			{ boxes: List.append(boxes, { x: 36.0, y: comp_y(model.win.h), w: g.plot_r - 36.0, h: 12.0 }), segs: List.concat(spine_segs(g), step_segs(g)) }
+			{ boxes: List.append(boxes, { x: g.plot_l, y: comp_y(model.win.h), w: g.plot_w, h: 12.0 }), segs: List.concat(spine_segs(g), step_segs(g)) }
 		}
 	}
 
@@ -1820,21 +1828,21 @@ expect {
 	Career.spine_at(two, 0).fam == "Ride" and Career.spine_at(two, 1).fam == "Rowing" and Career.spine_at(two, 2).fam == "Ride" and Career.spine_at(two, 7).fam == "Rowing" and Career.spine_at([], 3).fam == ""
 }
 
-# a segment names itself under its own width when the label fits there,
-# never nearer the rail's column than its gap; the segments too narrow for
-# their names are named in one trailing run in strip order, beside the
-# strip's end when the run fits the margin, else under the strip ending at
-# its end when that clears the names under segments: walking and yoga,
-# both too narrow, are both named. A run that fits neither way names its
-# last segment beside the end, and a narrow segment the run cannot hold
-# goes unlabeled and keeps the hover tooltip.
+# every strip name sits in one row under the strip, inside its width: a
+# name that fits starts its segment's inset in; a name that would run onto
+# the one before moves right of it, name_gap apart; names that would pass
+# the strip's end move left from it, so a narrow last segment (running 1
+# after cycling and strength) is named under the strip, never past its
+# end; names that cannot fit the width at all lose the smallest segment's
+# name first, the later of two equally wide; a name wider than the whole
+# strip is not drawn.
 expect {
-	gap = Chrome.gauge_col_w + Chrome.gauge_gap
-	Career.strip_names([{ x0: 100.0, seg: 80.0, lw: 40.0 }]) == [Under(106.0)]
-		and Career.strip_names([{ x0: 36.0, seg: 864.0, lw: 40.0 }, { x0: 900.0, seg: 8.0, lw: 30.0 }]) == [Under(gap), Beside(914.0)]
-		and Career.strip_names([{ x0: 100.0, seg: 500.0, lw: 60.0 }, { x0: 600.0, seg: 40.0, lw: 60.0 }, { x0: 640.0, seg: 30.0, lw: 42.0 }]) == [Under(106.0), Under(558.0), Under(628.0)]
-		and Career.strip_names([{ x0: 36.0, seg: 600.0, lw: 500.0 }, { x0: 636.0, seg: 10.0, lw: 60.0 }, { x0: 646.0, seg: 10.0, lw: 30.0 }]) == [Under(gap), Unlabeled, Beside(662.0)]
-		and Career.strip_names([{ x0: 36.0, seg: 864.0, lw: 40.0 }, { x0: 900.0, seg: 8.0, lw: Career.beside_room + 1.0 }]) == [Under(gap), Under(908.0 - Career.beside_room - 1.0)]
+	Career.strip_names([{ x0: 64.0, seg: 80.0, lw: 40.0 }]) == [Under(70.0)]
+		and Career.strip_names([{ x0: 64.0, seg: 600.0, lw: 60.0 }, { x0: 664.0, seg: 192.0, lw: 64.0 }, { x0: 856.0, seg: 8.0, lw: 50.0 }]) == [Under(70.0), Under(670.0), Under(814.0)]
+		and Career.strip_names([{ x0: 64.0, seg: 400.0, lw: 40.0 }, { x0: 464.0, seg: 8.0, lw: 50.0 }, { x0: 472.0, seg: 8.0, lw: 50.0 }, { x0: 480.0, seg: 384.0, lw: 40.0 }]) == [Under(70.0), Under(470.0), Under(530.0), Under(590.0)]
+		and Career.strip_names([{ x0: 64.0, seg: 150.0, lw: 100.0 }, { x0: 214.0, seg: 30.0, lw: 60.0 }, { x0: 244.0, seg: 20.0, lw: 50.0 }]) == [Under(70.0), Under(204.0), Unlabeled]
+		and Career.strip_names([{ x0: 64.0, seg: 184.0, lw: 100.0 }, { x0: 248.0, seg: 8.0, lw: 50.0 }, { x0: 256.0, seg: 8.0, lw: 50.0 }]) == [Under(70.0), Under(214.0), Unlabeled]
+		and Career.strip_names([{ x0: 64.0, seg: 50.0, lw: 60.0 }]) == [Unlabeled]
 		and Career.strip_names([]) == []
 }
 # two or more families under the strip's minimum share fold into one `other`

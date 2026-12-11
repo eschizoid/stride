@@ -7,6 +7,7 @@ import Pane
 import Scene
 import Term
 import TermGrid
+import TermKeys
 import Theme
 import Ui
 import Wrap
@@ -67,11 +68,23 @@ TermView :: [].{
 	title_text : Str
 	title_text = "coach"
 
-	# the hint line, by the side with the keyboard: how to give the coach
-	# the keyboard, or the ways back to the views and the key that hides the
-	# panel
-	hint_groups : Bool -> List(Str)
-	hint_groups = |focused| if (focused) ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] else ["Ctrl+Tab or a click for the coach"]
+	# The hint line, by the side with the keyboard. With the views: how to
+	# give the coach the keyboard. With the coach: that keys type into the
+	# shell and, once the terminal is live, the paste chord, then the ways
+	# back to the views and the key that hides the panel. A panel too narrow
+	# for the line drops its first groups from their end, and never the
+	# ways back.
+	hint_groups : Bool, Str -> { own : List(Str), keep : List(Str) }
+	hint_groups = |focused, paste|
+		if focused {
+			{ own: List.concat(["keys type into the shell"], if (paste == "") [] else ["${paste} paste"]), keep: ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] }
+		} else {
+			{ own: [], keep: ["Ctrl+Tab or a click for the coach"] }
+		}
+
+	# the paste chord's name once the terminal is live, and nothing before
+	paste_of : Term.Link -> Str
+	paste_of = |link| if (Term.session_of(link).is_ok()) TermKeys.paste_name(Term.on_mac(link)) else ""
 
 	# what the header's chip says the terminal is doing
 	status_text : Term.Link -> Str
@@ -115,15 +128,20 @@ TermView :: [].{
 	chip_size : F32
 	chip_size = Chrome.sync_size
 
+	# what the chip says: why the last input was lost, until input lands,
+	# and otherwise the terminal's state
+	chip_text : Str, Term.Link -> Str
+	chip_text = |lost, link| if (lost != "") lost else status_text(link)
+
 	# the chip's box, where its words start, and the words, cut with three
 	# dots to the room the panel leaves right of the name
-	chip_of : Labels.Rect, Scene.Measure, Term.Link -> { box : Labels.Rect, words_x : F32, words : Str }
-	chip_of = |p, measure, link| {
+	chip_of : Labels.Rect, Scene.Measure, Str -> { box : Labels.Rect, words_x : F32, words : Str }
+	chip_of = |p, measure, said| {
 		x = p.x + name_x + measure(title_text, name_size, Prose) + chip_gap
 		h = chip_size + 2.0 * Theme.chip_py
 		lead = Theme.chip_px + 2.0 * Theme.dot_end_r + Chrome.sync_dot_gap
 		room = F32.max(0.0, p.x + p.w - Pane.coach_pad - x - lead - Theme.chip_px)
-		words = Chrome.fit_words(measure, status_text(link), room)
+		words = Chrome.fit_words(measure, said, room)
 		{ box: { x, y: p.y + 24.0 - h / 2.0, w: lead + measure(words, chip_size, Prose) + Theme.chip_px, h }, words_x: x + lead, words }
 	}
 
@@ -133,11 +151,12 @@ TermView :: [].{
 		foot = { x: p.x, y: p.y + p.h - bottom, w: p.w, h: bottom }
 		a = area(p)
 		c = cell(measure)
-		cw = chip_of(p, measure, model.coach)
+		cw = chip_of(p, measure, chip_text(model.typing.err, model.coach))
 		chip = cw.box
 		words_x = cw.words_x
 		words = cw.words
-		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, hint_groups(focused), [], [])
+		groups = hint_groups(focused, paste_of(model.coach))
+		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, groups.own, groups.keep, [])
 		gone = List.map_with_index(
 			gone_lines(model.coach, a.w, measure),
 			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.alarm_c), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
@@ -161,7 +180,7 @@ TermView :: [].{
 	head_shapes : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Marks.Shape)
 	head_shapes = |model, p, focused, measure| {
 		ink = if (focused) Theme.ink else Theme.ink_muted
-		chip = (chip_of(p, measure, model.coach)).box
+		chip = (chip_of(p, measure, chip_text(model.typing.err, model.coach))).box
 		cy = p.y + 24.0
 		mx = p.x + mark_x
 		List.join([
@@ -309,8 +328,15 @@ expect {
 	List.len(h) == 4 and List.all(h, |s| (Marks.bounds(s)).x >= 20.0 and (Marks.bounds(s)).y >= 20.0) and TermView.hollow({ ..g, cursor_shown: Bool.False }, { x: 0.0, y: 0.0, w: 40.0, h: 40.0 }, { w: 10.0, h: 20.0 }) == []
 }
 
-# the hint line says how to reach the coach, or how to leave it
-expect TermView.hint_groups(Bool.False) == ["Ctrl+Tab or a click for the coach"] and TermView.hint_groups(Bool.True) == ["Ctrl+Tab or a click for the views", "Ctrl+` hide"]
+# the hint line says how to reach the coach, or that keys type into the
+# shell, the paste chord once the terminal is live, and how to leave it
+expect {
+	back = ["Ctrl+Tab or a click for the views", "Ctrl+` hide"]
+	TermView.hint_groups(Bool.False, "Cmd+V") == { own: [], keep: ["Ctrl+Tab or a click for the coach"] }
+		and TermView.hint_groups(Bool.True, "Cmd+V") == { own: ["keys type into the shell", "Cmd+V paste"], keep: back }
+		and TermView.hint_groups(Bool.True, "") == { own: ["keys type into the shell"], keep: back }
+		and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.True)) == "Cmd+V" and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.False)) == "Ctrl+Shift+V" and TermView.paste_of(Starting) == ""
+}
 
 # a run of one background colour along a row is one box; the panel shows
 # through a cell with no background of its own
@@ -341,3 +367,7 @@ expect {
 
 # the status names the terminal's state, and a stopped terminal its reason
 expect TermView.status_text(Starting) == "starting stride-term" and TermView.status_text(Gone("x")) == "stopped" and TermView.status_text(Idle) == "not started"
+
+# the chip says why input was lost until input lands, and otherwise the
+# terminal's state
+expect TermView.chip_text("", Starting) == "starting stride-term" and TermView.chip_text("typing was lost: x", Starting) == "typing was lost: x"

@@ -126,14 +126,15 @@ Thresholds such as FTP and threshold pace are worked out from your own 20-minute
 
 | Sport | Load scored by |
 | --- | --- |
-| Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else pace, else heart rate |
-| Rowing | power against its own rowing FTP, else the pace per 500 m read as the watts it stands for (Concept2's formula), else heart rate |
-| Run, TrailRun, VirtualRun, Walk, Hike | grade adjusted pace against the sport's threshold pace, else heart rate |
-| Swim, OpenWaterSwim | pace against the swim threshold, else heart rate |
-| WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate |
-| Anything else | heart rate, else Strava's relative effort, else zero, marked as unscored |
+| Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else heart rate. A ride's speed never scores it, because wind, hills and drafting move speed without moving effort |
+| Rowing, VirtualRow on an erg | power against the rowing FTP, else the pace per 500 m read as the watts it stands for (Concept2's formula, on your erg's own scale once five rows record both), against the same FTP, else heart rate |
+| Rowing on the water | power against its own on-water FTP, kept apart from the erg's, else heart rate. Speed on the water depends on wind and current, so it never scores a row |
+| Run, TrailRun, VirtualRun | grade adjusted pace against the sport's threshold pace, else heart rate. A treadmill run is scored against that threshold but never sets it |
+| Swim, OpenWaterSwim | pace against the swim threshold, else heart rate. A pool swim reads its rests from Strava's laps |
+| WeightTraining, Workout, Crossfit, HIIT, Yoga, Pilates | your effort rating, else heart rate scaled by your own ratings of that sport once five rated sessions with heart rate exist, else plain heart rate |
+| Walk, Hike and anything else | heart rate |
 
-A sport falls to the next measure when its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate.
+Every sport then falls back the same way: Strava's relative effort, then your own median load for that sport (marked as filled from your usual effort), and only then unscored. A sport falls to the next measure when its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate. The scaled heart rate, the relative effort and the median fill are approximations, so they carry low confidence, and they never set a threshold or a best.
 
 </details>
 
@@ -146,6 +147,56 @@ Everything Stride knows lives in one SQLite file, `~/.stride/db.sqlite`, so you 
 ### It works with the agent you already use
 
 Every command answers in plain text for you, or in versioned JSON for an agent when you add `--json`. When a value is missing, the JSON says so with a `_known` flag instead of reporting a zero. The coaching instructions ship with the repo as a plugin for Claude Code and for Codex, and any agent that can run a shell command can read the same instructions.
+
+## How it fits together
+
+Stride is one command and one desktop app around one SQLite file. The command brings your data in and scores it, the app draws it, and your AI coach reads the same numbers and writes its plan back. The data sits in four tiers, so you always know what a re-sync can rebuild and what only you can recreate.
+
+```mermaid
+flowchart TD
+    strava["Strava API<br>read only"]
+    export["Strava account export"]
+    logs["strength logs"]
+    meteo["Open Meteo forecast"]
+    tiles["OpenFreeMap street tiles"]
+
+    engine["Stride CLI<br>setup, sync, import, analyze"]
+
+    subgraph db["one SQLite file on your computer"]
+        direction LR
+        mirror["mirror tier<br>activities, streams, routes, laps<br>weather, map tiles<br>fetched again when deleted"]
+        computed["computed tier<br>activity metrics, segments, daily load<br>rebuilt by analyze"]
+        judgment["judgment tier<br>planned sessions, ratings, config<br>exists only here"]
+        bus["window bus<br>directives, focus, capabilities"]
+    end
+
+    window(["desktop app"])
+    term["terminal helper<br>for the coach panel, on loopback"]
+    coach(["AI coach<br>Claude Code, Codex or any agent"])
+    you(["you"])
+
+    strava --> engine
+    export -->|"import"| engine
+    logs -->|"strength import"| engine
+    meteo --> engine
+    engine --> mirror
+    mirror -->|"analyze"| computed
+    db -->|"JSON or tables"| coach
+    db -->|"shared SQL views"| window
+    tiles --> window
+    coach -->|"week add, complete, skip, rate"| judgment
+    coach -->|"viz directives"| bus
+    bus <--> window
+    window -->|"coach panel, behind a flag"| term
+    term --> coach
+    you --> window
+    you --> coach
+
+    classDef tier fill:#f6f8fa,stroke:#57606a,color:#24292f
+    classDef actor fill:#ddf4ff,stroke:#0969da,color:#0a3069
+    class mirror,computed,judgment,bus tier
+    class window,coach,you actor
+```
 
 ## Commands
 

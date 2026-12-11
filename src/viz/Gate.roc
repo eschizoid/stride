@@ -70,6 +70,7 @@ import "Sync.roc" as sync_src : Str
 import "Table.roc" as table_src : Str
 import "Term.roc" as term_src : Str
 import "TermGrid.roc" as term_grid_src : Str
+import "TermKeys.roc" as term_keys_src : Str
 import "TermView.roc" as term_view_src : Str
 import "Theme.roc" as theme_src : Str
 import "Tiles.roc" as tiles_src : Str
@@ -509,6 +510,30 @@ Gate :: [].{
 		}
 	}
 
+	# the career view's text on the composition strip's band: every
+	# 10-point text from just above the strip to below its name row
+	strip_band : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
+	strip_band = |m, face| {
+		row = Career.comp_y(m.win.h)
+		List.keep_if(Career.scene(m, face), |p| p.item.size == 10.0 and p.box.y >= row - 6.0 and p.box.y <= row + 30.0)
+	}
+
+	# the career strip lines up with the plots and names its sports under
+	# itself: its first segment starts at plot_l and its last ends the
+	# plots' width, at the sweep's progress, past it; every text on its band
+	# sits in the one row under the strip, inside the plots' width
+	strip_lined : Ui.Model, Scene.Measure -> Bool
+	strip_lined = |m, face| {
+		g = Career.geom(m)
+		segs = Career.strip(m, g)
+		start = (List.first(List.map(segs, |s| s.x0))) ?? g.plot_l
+		end = List.fold(segs, g.plot_l, |a, s| F32.max(a, s.x0 + s.seg))
+		row = Career.comp_y(m.win.h)
+		spans = List.is_empty(segs) or (start - g.plot_l).abs() < 0.01 and (end - (g.plot_l + g.plot_w * g.p)).abs() < 0.01
+		under = |p| (p.box.y - (row + 15.0)).abs() < 0.01 and p.box.x >= g.plot_l - 0.01 and p.box.x + p.box.w <= g.plot_l + g.plot_w + 0.01
+		spans and List.all(strip_band(m, face), under)
+	}
+
 	career_models : List({ name : Str, model : Ui.Model })
 	career_models = {
 		pages = |name, m| List.map_with_index(m.career_spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, spine_idx: i } })
@@ -751,6 +776,7 @@ Gate :: [].{
 			coach: Idle,
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
+			typing: Ui.no_typing,
 			full: sz,
 			shift: 0.0,
 			mouse_in: Bool.False,
@@ -871,6 +897,7 @@ Gate :: [].{
 		{ name: "Table", src: table_src },
 		{ name: "Term", src: term_src },
 		{ name: "TermGrid", src: term_grid_src },
+		{ name: "TermKeys", src: term_keys_src },
 		{ name: "TermView", src: term_view_src },
 		{ name: "Theme", src: theme_src },
 		{ name: "Tiles", src: tiles_src },
@@ -2927,6 +2954,17 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.career_models, |f| List.any(Career.scene(f.model, Gate.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
 }
 
+# On the career view the composition strip spans the plots' width and
+# every sport's name sits in one row under it: in both faces, at every
+# size and on every page, mid-sweep as well as settled, Gate.strip_lined
+# holds, and some page names its strip.
+expect {
+	sweep = |m| { ..m, view_anim: 1, tick: 21 }
+	models = List.join(List.map(Gate.career_models, |f| [f.model, sweep(f.model)]))
+	List.all(models, |m| Gate.strip_lined(m, Gate.measure) and Gate.strip_lined(m, Gate.builtin_measure))
+		and List.any(Gate.career_models, |f| !(List.is_empty(Gate.strip_band(f.model, Gate.measure))))
+}
+
 # The heat grid shows the whole period and uses the view: at every size it
 # draws a column for every week the period touches, up to a year, the
 # period's first day among its cells unless a year's columns shed it, in
@@ -3264,7 +3302,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 41
+expect List.len(Gate.sources) == 42
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -4640,19 +4678,25 @@ series_kind = |s|
 # ── the coach panel ─────────────────────────────────────────────────────
 # The coach's panel writes its header, its chip, its hint and a stopped
 # terminal's reason; in the default and the smallest window, with the
-# keyboard on either side and in every state, they pass the placement
-# check and the wording rule, both measures.
+# keyboard on either side and in every state, a live terminal on macOS
+# and elsewhere among them since their paste chords differ, and with the
+# chip naming input lost or not, they pass the placement check and the
+# wording rule, both measures.
 expect {
-	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child })
+	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child }, Bool.False)
 	states = [
 		Idle,
 		Starting,
 		live(Running),
+		Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29 }, Bool.True),
 		live(Exited(127)),
 		live(Signaled(9)),
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
+		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"]) ?? "")),
 	]
+	# what the chip says when input was lost, and when it was not
+	lost = ["", "a paste was cut short: stride-term did not take the input", "typing was lost: stride-term did not take the input", "nothing pasted: the clipboard holds no text"]
 	List.len(Gate.panel_windows) == 3
 		and List.all(
 			Gate.panel_windows,
@@ -4662,10 +4706,15 @@ expect {
 					|focused|
 						List.all(
 							states,
-							|st| {
-								m = { ..Gate.empty_model(pw.views), coach: st, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) } }
-								Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.measure)) == [] and Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.builtin_measure)) == []
-							},
+							|st|
+								List.all(
+									lost,
+									|why| {
+										m0 = Gate.empty_model(pw.views)
+										m = { ..m0, coach: st, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) }, typing: { ..m0.typing, err: why } }
+										Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.measure)) == [] and Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.builtin_measure)) == []
+									},
+								),
 						),
 				),
 		)

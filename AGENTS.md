@@ -273,13 +273,14 @@ config is built from argv (`App.init_for_args`). The grants are that
 directory read-write, the launch directory read-only (the checkout for `just
 viz`, the athlete's home for the packaged launchers, which change to it first),
 four programs: `stride` for the CP fit, `sh` for the zone offset `date` reports
-under the configured timezone and the coach terminal's token, `powershell` for that
+under the configured timezone and the coach terminal's token and paste chord, `powershell` for that
 offset on Windows (roc-ray names no operating system to grant by, so it is declared
 everywhere and run only when the `sh` script yields no offset), and `stride-term`,
 the coach terminal's helper (ADR 0027), by name and as a dev checkout's build,
 run only while the coach panel's flag (config `coach_panel`) is on; and two
 network origins, OpenFreeMap's for the map tab's street-map tiles (ADR 0015's
-2026-11-19 update) and the loopback port the helper serves; captures are allowed beneath
+2026-11-19 update) and the loopback port the helper serves; and the clipboard's
+read, for the coach panel's paste; captures are allowed beneath
 `./captures` without a declaration. Nothing else, so a new effect in the window is a new declaration, and an
 undeclared facility stops the app rather than failing quietly. Every launch
 path passes the directory, and the launch directory after it so a capture's status
