@@ -2,7 +2,7 @@ import rr.App
 import rr.Files
 import http.Request
 import http.Response
-import Sha256
+import Digest
 import TermGrid
 
 Term :: [].{
@@ -154,7 +154,7 @@ Term :: [].{
 
 	# the answer only a holder of the token can give to a nonce
 	answer_for : Str, Str -> Str
-	answer_for = |token, nonce| Sha256.hex(Sha256.hmac(Str.to_utf8(token), Str.to_utf8(nonce)))
+	answer_for = |token, nonce| Digest.hex(Digest.hmac(Str.to_utf8(token), Str.to_utf8(nonce)))
 
 	# A session file's line, `stride-term <protocol> <port> <pid> <token>`,
 	# as its token, when it names this window's protocol and port.

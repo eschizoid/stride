@@ -820,7 +820,7 @@ another window left (`~/.stride/term-session`) is reused instead when it
 names this port and protocol. Either way the window first sends a fresh
 nonce without the token and sends the token, or anything else, only to a
 process that answers with HMAC-SHA256 of the nonce keyed by the token
-(`Sha256`, held to FIPS 180-4's and RFC 4231's vectors). It then polls the
+(`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls the
 grid on every frame no poll is out, on every view, which is also the
 heartbeat that keeps the helper running; a window resize resizes the
 terminal. A poll whose connection is refused or dropped is sent once more

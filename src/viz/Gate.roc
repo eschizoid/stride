@@ -61,7 +61,7 @@ import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
 import "Segmented.roc" as segmented_src : Str
-import "Sha256.roc" as sha256_src : Str
+import "Digest.roc" as digest_src : Str
 import "Shapes.roc" as shapes_src : Str
 import "Strength.roc" as strength_src : Str
 import "Sync.roc" as sync_src : Str
@@ -781,7 +781,7 @@ Gate :: [].{
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
 		{ name: "Segmented", src: segmented_src },
-		{ name: "Sha256", src: sha256_src },
+		{ name: "Digest", src: digest_src },
 		{ name: "Shapes", src: shapes_src },
 		{ name: "Strength", src: strength_src },
 		{ name: "Sync", src: sync_src },
