@@ -274,7 +274,8 @@
         "test_known",
         "test_ftp_w",
         "test_kind",
-        "test_date"
+        "test_date",
+        "setting"
       ],
       "additionalKeys": false,
       "properties": {
@@ -300,7 +301,7 @@
             "test",
             "derived"
           ],
-          "description": "`test` when a marked test in force is higher than the derivation, so `estimated_ftp_w` is the test's threshold; `derived` otherwise."
+          "description": "`test` when a marked test in force is at least the derivation in whole watts, the rule power-curve, zones and doctor read, so `estimated_ftp_w` is the test's threshold; `derived` otherwise."
         },
         "test_known": {
           "type": "boolean",
@@ -314,6 +315,37 @@
         },
         "test_date": {
           "type": "string"
+        },
+        "setting": {
+          "type": "object",
+          "description": "Where the ride family's sessions behind `estimated_ftp_w` were recorded, from Strava's trainer flag: `indoor` is on a training machine (the flag true, or a virtual ride), `outdoor` the flag false, `unknown` a ride listed without the flag. `set_by` is the setting of the session the estimate is read from: the marked test's session when `source` is `test`, else the ride holding the window's highest best 20-minute power, and `none` when the estimate is 0. `indoor`, `outdoor` and `unknown` count the rides in the estimate's 60 days that carry a best 20-minute power, so an FTP set indoors beside outdoor rides with power reads as such.",
+          "required": [
+            "set_by",
+            "indoor",
+            "outdoor",
+            "unknown"
+          ],
+          "additionalKeys": false,
+          "properties": {
+            "set_by": {
+              "type": "string",
+              "enum": [
+                "indoor",
+                "outdoor",
+                "unknown",
+                "none"
+              ]
+            },
+            "indoor": {
+              "type": "integer"
+            },
+            "outdoor": {
+              "type": "integer"
+            },
+            "unknown": {
+              "type": "integer"
+            }
+          }
         }
       }
     },

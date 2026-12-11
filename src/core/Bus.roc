@@ -188,6 +188,11 @@ Bus :: [].{
 	family_heads : List(Str)
 	family_heads = List.keep_oks(Sports.families, |f| List.first(f.sports))
 
+	# the power populations a power curve can be drawn for: every family head,
+	# and the rows on the water, a population of their own (Sports.on_water_population)
+	power_populations : List(Str)
+	power_populations = List.append(family_heads, Sports.on_water_population)
+
 	pace_sport_types : List(Str)
 	pace_sport_types = List.keep_if(List.join(List.map(Sports.families, |f| f.sports)), |s| List.contains(Sports.pace_target_families, Sports.canonical(s)))
 
@@ -200,7 +205,7 @@ Bus :: [].{
 	family_refusal = |f|
 		if (f == "") ""
 		else match curve_key(f) {
-			Power(fam) => if (List.contains(family_heads, fam)) "" else "family ${f} not a sport family or pace:<sport>"
+			Power(fam) => if (List.contains(power_populations, fam)) "" else "family ${f} not a sport family or pace:<sport>"
 			Pace(sp) => if (List.contains(pace_sport_types, sp)) "" else "family ${f} not a pace sport"
 		}
 
@@ -376,6 +381,7 @@ expect Bus.capture_refusal("gif") == "capture gif not png/webm_start/webm_stop"
 # the family vocabulary: nothing asked, any family head, a pace key over a
 # pace sport, and anything else refused by name; the winner reads what was
 # asked for
+expect Bus.family_refusal("RowingOnWater") == "" and Bus.family_refusal("rowingonwater") == "family rowingonwater not a sport family or pace:<sport>"
 expect Bus.family_refusal("") == "" and Bus.family_refusal("Ride") == "" and Bus.family_refusal("Rowing") == "" and Bus.family_refusal("Run") == "" and Bus.family_refusal("Swim") == ""
 expect Bus.family_refusal("pace:Run") == "" and Bus.family_refusal("pace:OpenWaterSwim") == "" and Bus.family_refusal("pace:VirtualRow") == "" and Bus.family_refusal("pace:Hike") == ""
 expect Bus.family_refusal("Bike") == "family Bike not a sport family or pace:<sport>" and Bus.family_refusal("GravelRide") == "family GravelRide not a sport family or pace:<sport>"

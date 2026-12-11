@@ -258,7 +258,7 @@ ReportHealth :: [].{
 		capped_r = Strava.capped_routes!(path)?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT (SELECT COUNT(DISTINCT a.sport_family) FROM activity_metrics m
+			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
 				\\        JOIN activities a ON a.id = m.activity_id WHERE m.ftp_used > 0 AND a.sport_family IS NOT NULL AND a.sport_family <> '') AS derived_ftp_sports,
 				\\       COALESCE(SUM(CASE WHEN key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') THEN 1 ELSE 0 END),0) AS zones_set,
 				\\       COALESCE(SUM(CASE WHEN key GLOB 'hr_z[1-4]_max_?*' THEN 1 ELSE 0 END),0) AS sport_zone_overrides
@@ -430,6 +430,12 @@ ReportHealth :: [].{
 		wx_local = OpenMeteo.fetched_local!(path, mode)?
 		# the unit system every human screen reads in, and what decided it
 		units_in = Db.units_resolved!(path)?
+		# where the ride family's FTP today was set, indoors or out, the FTP
+		# `zones` and `power-curve` report, read from a test by their rule
+		ride_ftp = Db.sport_ftp!(path, today, "Ride")?
+		ride_test = Db.test_in_force_today!(path, today, "power", "Ride")?
+		ride_from_test = Metrics.test_sets_threshold(ride_test.value, ride_ftp)
+		ftp_setting = Db.ftp_setting!(path, "Ride", Metrics.days_to_date_str(today - 60), ride_ftp, if (ride_from_test) ride_test.activity_id else 0)?
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
@@ -468,6 +474,7 @@ ReportHealth :: [].{
 			# `known: false`; "" when the count was computed
 			config_error: awaiting.problem,
 			ftp_derived_sports: cfg.derived_ftp_sports,
+			ftp_setting,
 			zones_set: cfg.zones_set >= 4,
 			sport_zone_overrides: cfg.sport_zone_overrides,
 			global_zones: {
@@ -621,6 +628,7 @@ ReportHealth :: [].{
 						capped_routes_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
+							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",
 						],
 						global_zone_lines,
 						[
@@ -1109,7 +1117,7 @@ ReportHealth :: [].{
 		# which number the FTP is: a marked test in force at least as high as the
 		# derivation (ADR 0020), or the derivation
 		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"))?
-		source = if (test.value > 0.0 and ((test.value).round_to_i64_try().ok_or(0)).to_f64() >= ftp) "test" else "derived"
+		source = if (Metrics.test_sets_threshold(test.value, ftp)) "test" else "derived"
 		if (ftp <= 0.0)
 			Output.err_out!("no_power_data", Report.empty_line!(path, "no cycling FTP yet — power zones derive from your best 20-min ride power in the last 60 days, once two rides carry one and one of them was hard by heart rate (at least five minutes of its best 20 above your Z3 ceiling), or none of them recorded heart rate. Either those rides have no power, only one of them has a 20-min best, none was hard, or they haven't been analyzed: run `stride analyze` (and sync rides with a power meter), or mark a test with `stride test`.")?)
 		else {
@@ -1159,7 +1167,7 @@ ReportHealth :: [].{
 				} else {
 					path = Db.open_db!({})?
 					today = Metrics.days_to_date_str(Db.today_days!(Db.resolve_time_mode!(path)))
-					resolved = family_as_stored!(path, if (Str.is_empty(Str.trim(sport))) Sports.canonical("Ride") else Sports.family_head(Str.trim(sport)))?
+					resolved = family_as_stored!(path, if (Str.is_empty(Str.trim(sport))) Sports.canonical("Ride") else Sports.power_population(Str.trim(sport)))?
 					family = resolved.family
 					fit = Report.cp_fit_as_of!(path, family, today, 90.U64)?
 					if fit.cp <= 0.0 and !(resolved.known) {
@@ -1285,6 +1293,28 @@ ReportHealth :: [].{
 			}
 		}
 
+	# The power population a sport word names (Sports.power_population) as two
+	# filters over the alias `a`: `view` for activity_power_ladder, whose
+	# sport_family column is the population, and `table` for the activities
+	# table. A family word keeps its spellings (Report.sport_filter_sql) and
+	# leaves the rows on the water out; the water's key selects them alone.
+	power_filters = |sport| {
+		sf = Report.sport_filter_sql(sport)
+		if Str.is_empty(sport) {
+			{ view: sf, table: sf }
+		} else if Sports.power_population(sport) == Sports.on_water_population {
+			{
+				view: { frag: " AND a.sport_family = :pop", binds: [{ name: ":pop", value: String(Sports.on_water_population) }] },
+				table: { frag: " AND ${Sports.on_water_sql("a")}", binds: [] },
+			}
+		} else {
+			{
+				view: { frag: "${sf.frag} AND a.sport_family IS NOT :pop", binds: List.append(sf.binds, { name: ":pop", value: String(Sports.on_water_population) }) },
+				table: { frag: "${sf.frag} AND NOT ${Sports.on_water_sql("a")}", binds: sf.binds },
+			}
+		}
+	}
+
 	# power-duration curve: the best mean-max power sustained for each ladder duration,
 	# taken as the MAX across a window (per sport), plus a Critical Power / W' fit over the
 	# aerobic points. Reads the stored best_<dur>_w columns — no stream re-read. 0-power
@@ -1293,7 +1323,8 @@ ReportHealth :: [].{
 	power_curve! = |days, sport| {
 		path = Db.open_db!({})?
 		today = Db.today_days!(Db.resolve_time_mode!(path))
-		sf = Report.sport_filter_sql(sport)
+		pf = power_filters(sport)
+		sf = pf.table
 		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
 		r = Sql.query!({
 			path: Path.utf8(path),
@@ -1311,9 +1342,9 @@ ReportHealth :: [].{
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '60min' THEN a.watts END), 0) AS REAL) AS d3600
 				\\FROM activity_power_ladder a
-				\\WHERE a.start_local >= :cutoff${sf.frag}
+				\\WHERE a.start_local >= :cutoff${pf.view.frag}
 			,
-			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], sf.binds),
+			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], pf.view.binds),
 			row: |cols| |stmt| {
 				d5 = Sql.f64("d5")(cols)(stmt)?
 				d15 = Sql.f64("d15")(cols)(stmt)?
@@ -1371,7 +1402,10 @@ ReportHealth :: [].{
 		# the 60-day derivation raised to a test in force, in whole watts, and
 		# which of the two set it, by the rule `zones` uses
 		ftp = if (Str.is_empty(sport)) 0.0 else Db.sport_ftp!(path, today, sport)?
-		ftp_source = if (test_known and ((test.value).round_to_i64_try().ok_or(0)).to_f64() >= ftp) "test" else "derived"
+		ftp_source = if (Metrics.test_sets_threshold(test.value, ftp)) "test" else "derived"
+		# where the sessions behind that FTP were recorded, indoors or out
+		# (Db.ftp_setting!), over the derivation's 60 days
+		ftp_setting = if (Str.is_empty(sport)) ({ set_by: "none", indoor: 0, outdoor: 0, unknown: 0 }) else Db.ftp_setting!(path, sport, Metrics.days_to_date_str(today - 60), ftp, if (ftp_source == "test") test.activity_id else 0)?
 		# durability over the same window and population as the curve: the best
 		# any session held after its first 500/1000/2000 kJ, beside the curve's
 		# own point at that duration, which is the fresh best
@@ -1410,7 +1444,7 @@ ReportHealth :: [].{
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, durability, estimated_sessions },
+			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions },
 			|p| if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions }),
 		)
 	}
