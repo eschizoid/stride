@@ -663,19 +663,22 @@ ReportHealth :: [].{
 			# lands in the same refusal as a missing table, instead of a decode
 			# error. That covers the scalars-absent torn shape only: the window
 			# writes the whole publish in one transaction, so the other shapes
-			# last at most until its next launch republishes
-			query: "SELECT CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM viz_capabilities WHERE key = 'protocol'), 0) AS INTEGER) AS protocol, CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM viz_capabilities WHERE key = 'staleness_seconds'), 0) AS INTEGER) AS staleness, CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM viz_capabilities WHERE key = 'focus_staleness_seconds'), 0) AS INTEGER) AS fstale, CAST(COALESCE((SELECT value FROM viz_capabilities WHERE key = 'published_at'), '') AS TEXT) AS published",
+			# last at most until its next launch republishes. coach_panel reads
+			# 'unpublished' from a window built before it published one, so a
+			# reader never takes that window's silence for the flag off.
+			query: "SELECT CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM viz_capabilities WHERE key = 'protocol'), 0) AS INTEGER) AS protocol, CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM viz_capabilities WHERE key = 'staleness_seconds'), 0) AS INTEGER) AS staleness, CAST(COALESCE((SELECT CAST(value AS INTEGER) FROM viz_capabilities WHERE key = 'focus_staleness_seconds'), 0) AS INTEGER) AS fstale, CAST(COALESCE((SELECT value FROM viz_capabilities WHERE key = 'published_at'), '') AS TEXT) AS published, CAST(COALESCE((SELECT value FROM viz_capabilities WHERE key = 'coach_panel'), 'unpublished') AS TEXT) AS coach",
 			bindings: [],
 			row: |cols| |stmt| {
 				protocol = Sql.i64("protocol")(cols)(stmt)?
 				staleness = Sql.i64("staleness")(cols)(stmt)?
 				fstale = Sql.i64("fstale")(cols)(stmt)?
 				published = Sql.str("published")(cols)(stmt)?
-				Ok({ protocol, staleness, fstale, published })
+				coach = Sql.str("coach")(cols)(stmt)?
+				Ok({ protocol, staleness, fstale, published, coach })
 			},
 		})
 		s = match scalars {
-			Err(_) => { protocol: 0, staleness: 0, fstale: 0, published: "" }
+			Err(_) => { protocol: 0, staleness: 0, fstale: 0, published: "", coach: "unpublished" }
 			Ok(s0) => s0
 		}
 		if (s.protocol == 0)
@@ -950,7 +953,7 @@ ReportHealth :: [].{
 				Err(_) => []
 			}
 			if (Output.json_mode!({}))
-				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, focus, views, fields, history, captures, database_path: path, home_variable: home.variable })
+				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, coach_panel: s.coach, focus, views, fields, history, captures, database_path: path, home_variable: home.variable })
 			else {
 				Stdout.line!(Render.viz_head({ protocol: s.protocol, published: s.published, staleness: s.staleness, fstale: s.fstale }))?
 				Stdout.line!("database: ${path} (home from ${home.variable})")?

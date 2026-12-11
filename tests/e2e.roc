@@ -587,7 +587,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1769)?
+	checks_ran_exactly!(1771)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -10326,6 +10326,11 @@ b_viz_caps! = |ctx| {
 	check!("...and the staleness as one", strjq!(ctx, ["viz"], ".data.staleness_seconds | tojson") == "600")?
 	check!("...every view row, id-ordered", strjq!(ctx, ["viz"], "[.data.views[] | (.id | tostring) + \":\" + .name] | join(\",\")") == "0:form-board,1:power")?
 	check!("...and the field row verbatim", strjq!(ctx, ["viz"], ".data.fields[0] | .name + \"/\" + .kind + \"/\" + .accepts") == "view/integer/0..7")?
+	# the coach panel's flag as the window published it, and unpublished
+	# from a window that published none
+	check!("viz reports the coach panel unpublished when the window published no flag", strjq!(ctx, ["viz"], ".data.coach_panel") == "unpublished")?
+	_ = sql!(ctx.db, "INSERT INTO viz_capabilities (key, value) VALUES ('coach_panel','on');")
+	check!("...and the flag the window published once it did", strjq!(ctx, ["viz"], ".data.coach_panel") == "on")?
 	# the focus row, judged for the reader. Absent first: no table yet.
 	check!("viz reports no focus when the window never wrote one", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring) + \"/\" + (.age_seconds | tostring)") == "false/false/-1")?
 	check!("...and its human screen says so in words, and names a request as one", Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus: none - the window is not open") and Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "window protocol 1, published ") and !(Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "bus protocol")))?

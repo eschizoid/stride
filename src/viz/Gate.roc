@@ -20,6 +20,7 @@ import Map
 import Marks
 import MapNames
 import Mvt
+import Pane
 import Plan
 import Ramp
 import Scene
@@ -55,6 +56,7 @@ import "Marks.roc" as marks_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "Motion.roc" as motion_src : Str
 import "Mvt.roc" as mvt_src : Str
+import "Pane.roc" as pane_src : Str
 import "Pbf.roc" as pbf_src : Str
 import "Plan.roc" as plan_src : Str
 import "Ramp.roc" as ramp_src : Str
@@ -147,23 +149,51 @@ Gate :: [].{
 	builtin_measure = Scene.measure_with(builtin_font, builtin_font)
 
 	# the window's logical sizes: the minimum, the default window at the
-	# default scale and at 100%, and a wide display, each once
+	# default scale and at 100%, a wide display, and the views' share of
+	# the default and the smallest window with the coach panel open, each
+	# once
 	sizes : List({ w : F32, h : F32 })
 	sizes = {
 		at = |pct, w, h| {
 			l = DisplayScale.layout(pct, { w, h })
 			{ w: l.w, h: l.h }
 		}
-		all = [
-			at(100, I32.to_f32(DisplayScale.min_width), I32.to_f32(DisplayScale.min_height)),
-			at(DisplayScale.default_percent, I32.to_f32(Theme.win_w), I32.to_f32(Theme.win_h)),
-			at(100, I32.to_f32(Theme.win_w), I32.to_f32(Theme.win_h)),
-			at(100, 2560.0, 1440.0),
-		]
+		all = List.concat(
+			[
+				at(100, I32.to_f32(DisplayScale.min_width), I32.to_f32(DisplayScale.min_height)),
+				at(DisplayScale.default_percent, I32.to_f32(Theme.win_w), I32.to_f32(Theme.win_h)),
+				at(100, I32.to_f32(Theme.win_w), I32.to_f32(Theme.win_h)),
+				at(100, 2560.0, 1440.0),
+			],
+			panel_sizes,
+		)
 		# the default window at the default scale is the minimum layout, so a
 		# size listed twice is laid out once
 		List.fold(all, [], |acc, sz| if (List.any(acc, |a| (a.w - sz.w).abs() < 0.5 and (a.h - sz.h).abs() < 0.5)) acc else List.append(acc, sz))
 	}
+
+	# The windows the coach panel is gated in: the default window and the
+	# smallest, each at the scale the open panel draws it and split at the
+	# default, with the views' share of it, a stacked title row's shift
+	# taken off its height, and the coach's panel.
+	panel_windows : List({ full : { w : F32, h : F32 }, views : { w : F32, h : F32 }, coach : Labels.Rect })
+	panel_windows =
+		List.map(
+			[{ w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, { w: I32.to_f32(DisplayScale.min_width), h: I32.to_f32(DisplayScale.min_height) }],
+			|px| {
+				l = Pane.layout(DisplayScale.default_percent, Pane.default_split, px)
+				vw = Pane.views_w(l)
+				shift = if (Chrome.stacked(vw)) Chrome.stack_shift else 0.0
+				{ full: l.full, views: { w: vw, h: l.full.h - shift }, coach: l.coach }
+			},
+		)
+
+	panel_sizes : List({ w : F32, h : F32 })
+	panel_sizes = List.map(panel_windows, |p| p.views)
+
+	# a size the views take beside the open coach panel
+	beside : { w : F32, h : F32 } -> Bool
+	beside = |sz| List.any(panel_sizes, |p| (p.w - sz.w).abs() < 0.5 and (p.h - sz.h).abs() < 0.5)
 
 	# ── the athletes ────────────────────────────────────────────────────────
 	Athlete : { name : Str, units : [Metric, Imperial], sports : List({ sport : Str, sessions : I64 }) }
@@ -711,8 +741,11 @@ Gate :: [].{
 			map_planned: { cam: Map.unpainted, tick: 0 },
 			map_plan_due: Bool.True,
 			map_cache_err: "",
-			coach_on: Bool.False,
+			coach_on: beside(sz),
 			coach: Idle,
+			pane: { ..Pane.closed, open: beside(sz) },
+			full: sz,
+			shift: 0.0,
 			mouse_in: Bool.False,
 			cursor: -1,
 			pointer_seen: Bool.False,
@@ -758,8 +791,28 @@ Gate :: [].{
 
 	# the placement check and the wording rule, for a scene drawn over no
 	# shapes of its own
+	# the chrome's text and shapes clear of each other: the view's, and on a
+	# stacked title row the strip's apart, each in its own rows
+	chrome_clean : Ui.Model, Scene.Measure -> Bool
+	chrome_clean = |m, face|
+		judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+			and (!(Chrome.stacked(m.win.w)) or judge(Scene.owned(Chrome.strip_placed(m, face)), Chrome.strip_marks(m)) == [])
+
 	check_words : List(Labels.Owned) -> List(Str)
 	check_words = |texts| List.concat(Labels.check(texts), wording(texts))
+
+	# whether placed texts write a line: one of them, or the consecutive
+	# lines a narrow window wrapped it into, read back joined by spaces
+	writes : List(Labels.Owned), Str -> Bool
+	writes = |owned, t| {
+		words = List.map(owned, |o| Str.drop_suffix(Str.drop_prefix(o.key, "'"), "'"))
+		List.contains(words, t) or Str.contains(Str.join_with(words, " "), t)
+	}
+
+	# whether a placed text's key opens with a line: the line itself, or the
+	# line a narrow window cut after a word, with three dots
+	opens : Str, Str -> Bool
+	opens = |key, t| Str.starts_with(key, "'${t}") or (Str.ends_with(key, "...'") and Str.starts_with("'${t}", Str.drop_suffix(key, "...'")))
 
 	# The modules whose literals hold the window's words, as source text:
 	# every module of src/viz but this gate, whose literals are fixtures.
@@ -785,6 +838,7 @@ Gate :: [].{
 		{ name: "MapNames", src: map_names_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
+		{ name: "Pane", src: pane_src },
 		{ name: "Pbf", src: pbf_src },
 		{ name: "Plan", src: plan_src },
 		{ name: "Ramp", src: ramp_src },
@@ -1032,7 +1086,7 @@ Gate :: [].{
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
 					key_heads = List.concat(List.keep_oks(f.model.proj_keys, |k| if (k.r == f.model.range) Ok(k.t.s) else Err(Other)), List.map(f.model.proj_check, |t| t.s))
-					key = List.keep_if(Board.owned(f.model, face_measure), |o| List.any(key_heads, |h| Str.starts_with(o.key, "'${h}")))
+					key = List.keep_if(Board.owned(f.model, face_measure), |o| List.any(key_heads, |h| opens(o.key, h)))
 					cursors = List.concat(
 						List.map_with_index(List.repeat({}, g.meas), |_u, b| { back: U64.to_i64_wrap(b), ahead: 0, at: "day -${U64.to_str(b)}" }),
 						List.map_with_index(List.repeat({}, List.len(Board.shown_proj(f.model))), |_u, k| { back: 0, ahead: k + 1, at: "day +${U64.to_str(k + 1)}" }),
@@ -2131,7 +2185,7 @@ expect {
 	one_ok = |e| {
 		g = Career.geom(e.model)
 		!(g.ready) and List.is_empty(Career.threshold_dots(g)) and List.is_empty(Career.threshold_ticks(e.model, g))
-			and List.contains(keys(e), "'${Career.strip_note(e.model.units, cur(e))}'")
+			and Gate.writes(Career.owned(e.model, Gate.measure), Career.strip_note(e.model.units, cur(e)))
 			and Str.starts_with(Career.strip_note(e.model.units, cur(e)), "measured once: ")
 	}
 	lined = |e| {
@@ -2144,7 +2198,7 @@ expect {
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
-		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and List.contains(keys(e), "'${Career.strip_note(e.model.units, cur(e))}'"))
+		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and Gate.writes(Career.owned(e.model, Gate.measure), Career.strip_note(e.model.units, cur(e))))
 }
 
 # every hours bar is narrower than an eighth of the plot, however few
@@ -2214,7 +2268,7 @@ expect {
 	at = |fam| List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, Gate.short_runner.name) and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == fam)
 	runs = at("Run")
 	rides = List.keep_if(at("Ride"), |e| (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == "power")
-	says = |e, t| List.any(Career.owned(e.model, Gate.measure), |o| o.key == "'${t}'")
+	says = |e, t| Gate.writes(Career.owned(e.model, Gate.measure), t)
 	!(List.is_empty(runs)) and !(List.is_empty(rides))
 		and List.all(runs, |e| Career.subtitle(e.model) == "career - running   F  next sport" and says(e, "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
 		and List.all(rides, |e| Career.subtitle(e.model) == "career - cycling   F  next sport" and (Career.geom(e.model)).ready and says(e, "threshold watts - cycling"))
@@ -2223,7 +2277,7 @@ expect {
 # `stride setup` and the key that loads what it wrote; a board one day long
 # and a career one ride long say the history is short, not that it is empty
 expect {
-	says = |owned, t| List.any(owned, |o| o.key == "'${t}'")
+	says = Gate.writes
 	boards = |name| List.keep_if(Gate.board_models, |f| Str.starts_with(f.name, name))
 	careers = |name| List.keep_if(Gate.career_models, |e| Str.starts_with(e.name, name))
 	faces = [{ measure: Gate.measure, font: Gate.data_font }, { measure: Gate.builtin_measure, font: Gate.builtin_font }]
@@ -2290,7 +2344,7 @@ expect List.all(
 		cap = U64.min(Board.reach_cap(r), 18)
 		if Str.contains(f.name, "event=1") {
 			List.is_empty(drawn)
-				and List.any(texts, |t| Str.starts_with(t, "'${Board.no_plan_text}"))
+				and List.any(texts, |t| Gate.opens(t, Board.no_plan_text))
 				and !(List.any(keys, |k| Str.starts_with(k, "the planned load bar")))
 		} else {
 			reach =
@@ -2301,7 +2355,7 @@ expect List.all(
 				}
 			reach
 				and List.any(keys, |k| Str.starts_with(k, "the planned load bar on 2026-11-1"))
-				and List.any(texts, |t| Str.starts_with(t, "'${Board.proj_key_text(drawn)}"))
+				and List.any(texts, |t| Gate.opens(t, Board.proj_key_text(drawn)))
 		}
 	},
 )
@@ -2395,8 +2449,8 @@ expect {
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
 				List.is_empty(Board.shown_proj(f.model))
-					and List.any(texts, |t| Str.starts_with(t, "'${Board.no_forecast_text}"))
-					and !(List.any(texts, |t| Str.starts_with(t, "'${Board.no_plan_text}")))
+					and List.any(texts, |t| Gate.opens(t, Board.no_forecast_text))
+					and !(List.any(texts, |t| Gate.opens(t, Board.no_plan_text)))
 			},
 		)
 	brand = failed(Gate.prose_font)
@@ -2430,8 +2484,8 @@ expect {
 			|f| {
 				g = Board.geom(f.model)
 				owned = Board.owned(f.model, measure)
-				checks = List.keep_if(owned, |o| List.any(f.model.proj_check, |t| Str.starts_with(o.key, "'${t.s}")))
-				warns = List.keep_if(owned, |o| Str.starts_with(o.key, "'${warn}"))
+				checks = List.keep_if(owned, |o| List.any(f.model.proj_check, |t| Gate.opens(o.key, t.s)))
+				warns = List.keep_if(owned, |o| Gate.opens(o.key, warn))
 				Board.key_rows(f.model) == 3
 					and !(List.is_empty(checks))
 					and !(List.is_empty(warns))
@@ -2717,7 +2771,7 @@ expect List.all(
 	Gate.plan_models,
 	|e| {
 		m = e.model
-		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_x + measure(ln, 12.0, Data)))
+		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_at(m.win.w) + measure(ln, 12.0, Data)))
 		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
 		fits(Gate.measure) and fits(Gate.builtin_measure)
 	},
@@ -2969,7 +3023,7 @@ expect {
 				m = f.model
 				room = Strength.lift_room(m.win.h)
 				s = Strength.shown_lifts(m, measure)
-				hs = List.map((Strength.layout(measure, m.strength.lifts)).lines, |ls| Strength.row_height(List.len(ls)))
+				hs = List.map((Strength.layout(measure, m.strength.lifts, m.win.w)).lines, |ls| Strength.row_height(List.len(ls)))
 				used = List.fold(List.take_first(List.drop_first(hs, s.off), s.n_shown), 0.0, |a, h| a + h)
 				next = (List.get(hs, s.off + s.n_shown)) ?? 0.0
 				(Strength.lift_top + room - (m.win.h - Strength.lift_foot)).abs() < 0.01 and (next == 0.0 or used + next > room)
@@ -3181,7 +3235,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 40
+expect List.len(Gate.sources) == 41
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -3366,11 +3420,12 @@ expect List.all(
 	},
 )
 
-# wherever the load chart draws, the card's change and the newest week's
+# wherever the load chart draws on a window wide enough for the card's
+# second reading (Weeks.tight), the card's change and the newest week's
 # chip read one number: the chip's text in the ink at the value size, and
 # the chip under it tinted in the colour the card writes the change in
 expect List.all(
-	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks)) and Ramp.charted(e.model)),
+	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks)) and Ramp.charted(e.model) and !(Weeks.tight(e.model.win.w))),
 	|e| {
 		placed = Ramp.scene(e.model, Gate.measure)
 		last = Ramp.newest(e.model)
@@ -3447,7 +3502,7 @@ expect List.all(
 	|f| List.all(
 		[Gate.measure, Gate.builtin_measure],
 		|face| {
-			key = Strength.weeks_key(face, Strength.right_x(f.model.win.w), (Strength.shown_last(f.model)).weeks_top)
+			key = Strength.key_rows(face, f.model.win.w, (Strength.shown_last(f.model)).weeks_top)
 			marks = List.map(Strength.marks(f.model, face), |m| m.key)
 			texts = List.map(Strength.scene(f.model, face), |p| p.item.text)
 			drawn = Strength.shapes(f.model, face, Strength.shown_lifts(f.model, face))
@@ -3479,7 +3534,9 @@ expect {
 # point, and a row below how many of its sessions have their sets logged;
 # each plotted month's tonnage at its point, inside its month's slot; the
 # key's words for the dot and the ring; and no line of months detached
-# under the chart. The weeks chart's count axis names each of its ticks.
+# under the chart. It shows four months, two on a tight window, whose
+# column holds no more side by side. The weeks chart's count axis names
+# each of its ticks.
 expect {
 	m = |mo, kg, cv, tt, pt| { month: mo, kg, covered: cv, total: tt, partial: pt }
 	tonnage = [m("2026-08", 14100.0, 3, 7, Bool.False), m("2026-09", 18000.0, 5, 9, Bool.False), m("2026-10", 20300.0, 6, 10, Bool.False), m("2026-11", 18200.0, 5, 9, Bool.False), m("2026-12", 2800.0, 1, 3, Bool.True)]
@@ -3491,7 +3548,7 @@ expect {
 			texts = List.map(placed, |p| p.item.text)
 			at = |t| List.keep_if(placed, |p| p.item.text == t)
 			centre = |p| p.box.x + p.box.w / 2.0
-			weeks_top = (Strength.shown_last(model)).weeks_top
+			weeks_top = Strength.chart_top(model.win.w, (Strength.shown_last(model)).weeks_top)
 			g = Strength.ton_geom(Gate.measure, model, weeks_top)
 			slot = g.box.w / U64.to_f32(List.len(g.slots))
 			bottom = g.box.y + g.box.h
@@ -3505,7 +3562,7 @@ expect {
 					and List.any(value, |p| (centre(p) - x).abs() < slot / 2.0 and p.box.y + p.box.h <= bottom)
 			}
 			wa = Strength.weeks_axis(Gate.measure, model, weeks_top)
-			List.len(g.slots) >= 4
+			List.len(g.slots) >= (if (Strength.tight(sz.w)) 2 else 4)
 				and List.all(List.map_with_index(g.slots, |s, i| { s, i }), |e| month_ok(e.s, e.i))
 				and List.contains(texts, "Dec so far")
 				and List.contains(texts, "5/9 logged")
@@ -3544,10 +3601,10 @@ expect {
 			|f| {
 				s = Strength.shown_lifts(f.model, face)
 				lifts = f.model.strength.lifts
-				w = Strength.name_w(face, lifts)
+				w = Strength.name_w(face, lifts, f.model.win.w)
 				longest = List.fold(lifts, 0.0, |a, l| F32.max(a, face(l.exercise, Strength.name_size, Data)))
 				stacked = List.map2(List.drop_last(s.rows, 1), List.drop_first(s.rows, 1), |a, b| (b.y - a.y - Strength.row_height(List.len(a.lines))).abs() < 0.01)
-				(w - F32.min(longest, Strength.name_cap)).abs() < 0.01
+				(w - F32.min(longest, Strength.name_cap_at(f.model.win.w))).abs() < 0.01
 					and List.all(stacked, |ok| ok)
 					and List.all(
 						s.rows,
@@ -3562,7 +3619,7 @@ expect {
 
 # the frame's one-pass layout wraps each shown name exactly as wrapping it
 # alone in the shared column does, in both faces
-expect List.all([Gate.measure, Gate.builtin_measure], |face| List.all(Gate.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.strength.lifts)))))
+expect List.all([Gate.measure, Gate.builtin_measure], |face| List.all(Gate.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.strength.lifts, f.model.win.w)))))
 
 # the default window at the default scale lays out at the minimum size,
 # and its session card shows every exercise of an eight- or eleven-exercise
@@ -3880,15 +3937,16 @@ expect {
 expect Gate.failures(Gate.empty_judge(Gate.measure), Gate.empty_models) == []
 expect Gate.failures(Gate.empty_judge(Gate.builtin_measure), Gate.empty_models) == []
 
-# Each empty view writes the one line its state calls for (Gate.empty_line_for)
-# and none of the others: the first run, the form board's first run and the
-# analyze still owed are each written only where they are true, and a view
-# that draws its data writes none of them. No empty view writes a zero tile,
-# an as-of with no day, a legend or column headers over nothing, a tonnage or
-# weeks heading with no lift, or a channel heading with no session.
+# Each empty view writes the one line its state calls for (Gate.empty_line_for),
+# whole or wrapped into lines that read it in order, and none of the others:
+# the first run, the form board's first run and the analyze still owed are
+# each written only where they are true, and a view that draws its data
+# writes none of them. No empty view writes a zero tile, an as-of with no
+# day, a legend or column headers over nothing, a tonnage or weeks heading
+# with no lift, or a channel heading with no session.
 expect {
 	keys = |e| List.map(Gate.view_owned(e.model, Gate.measure), |o| o.key)
-	says = |e, t| List.contains(keys(e), "'${t}'")
+	says = |e, t| Gate.writes(Gate.view_owned(e.model, Gate.measure), t)
 	state_of = |e| (List.first(List.keep_if(Gate.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
 	generic = [Chrome.first_run_text, Board.empty_text, Chrome.no_scored_text]
 	right = |e| {
@@ -3919,9 +3977,12 @@ expect {
 }
 
 # The update chip on the title row, at every gate size in both faces, in
-# every state it words: its words are whole, inside the chip, the chip
-# inside its slot, the slot clear of the wordmark and a gap short of the
-# first nav pill, and the chrome's text and shapes clear of each other.
+# every state it words: its words are inside the chip and whole where the
+# views fill the window alone (beside the coach panel the slot is
+# narrower and a long state is cut with three dots), the chip inside its
+# slot, the slot clear of the wordmark and, on a title row the
+# pills share, a gap short of the first of them, and the chrome's text and
+# shapes clear of each other, the stacked strip's apart from the view's.
 # A message too long for the slot is cut with three dots and still fits.
 expect {
 	now = 1_000_000
@@ -3945,11 +4006,11 @@ expect {
 	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
 	ok = |m, face, c| {
 		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
-		words = (List.first(List.keep_if(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+		words = (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 		inside(c.box, c.slot) and inside(words.box, c.box) and words.key != ""
-			and c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01
+			and (Chrome.stacked(m.win.w) or c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01)
 			and c.slot.x >= 34.0 + face(Chrome.wordmark, 30.0, Prose) + 8.0
-			and Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+			and Gate.chrome_clean(m, face)
 	}
 	placed = |m, face| ok(m, face, Chrome.sync_chip(m, face))
 	whole = |m, face| {
@@ -3957,15 +4018,15 @@ expect {
 		(Chrome.sync_chip(m, face)).text == (if (c.extra == "") c.text else "${c.text}   ${c.extra}")
 	}
 	faces = [Gate.measure, Gate.builtin_measure]
-	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |st| placed(model(sz, st), face) and whole(model(sz, st), face))))
+	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |st| placed(model(sz, st), face) and (Gate.beside(sz) or whole(model(sz, st), face)))))
 		and List.all(Gate.sizes, |sz| List.all(faces, |face| placed(model(sz, long), face)))
 		and List.any(faces, |face| Str.ends_with((Chrome.sync_chip(model({ w: 980.0, h: 600.0 }, long), face)).text, "..."))
 }
 
 # A failed focus write's chip, at every gate size in both faces: the
 # lock's words and a constraint's are placed as the sync's are, the lock's
-# are whole in the brand face at every size and in the fallback face from
-# the default window up, a run in flight keeps the chip, and a cleared
+# are whole in the brand face at every size the views fill alone and in
+# the fallback face from the default window up, a run in flight keeps the chip, and a cleared
 # failure gives the sync's words back.
 expect {
 	now = 1_000_000
@@ -3975,15 +4036,15 @@ expect {
 	placed = |m, face| {
 		c = Chrome.sync_chip(m, face)
 		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
-		words = (List.first(List.keep_if(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+		words = (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 		inside(c.box, c.slot) and inside(words.box, c.box) and words.key != ""
-			and c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01
-			and Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+			and (Chrome.stacked(m.win.w) or c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01)
+			and Gate.chrome_clean(m, face)
 	}
 	whole = |sz, face| (Chrome.sync_chip(model(sz, locked), face)).text == "focus not saved - database is locked"
 	faces = [Gate.measure, Gate.builtin_measure]
 	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all([locked, "NOT NULL constraint failed: viz_focus.view"], |why| placed(model(sz, why), face))))
-		and List.all(Gate.sizes, |sz| whole(sz, Gate.measure))
+		and List.all(List.keep_if(Gate.sizes, |sz| !(Gate.beside(sz))), |sz| whole(sz, Gate.measure))
 		and List.all(List.keep_if(Gate.sizes, |sz| sz.w > 980.0), |sz| whole(sz, Gate.builtin_measure))
 		and (Chrome.sync_chip({ ..model({ w: 980.0, h: 600.0 }, locked), sync: Running({ since: 0 }) }, Gate.measure)).text == "syncing..."
 		and (Chrome.sync_chip({ ..model({ w: 980.0, h: 600.0 }, locked), focus_err: Clear }, Gate.measure)).text == "synced 2 h ago"
@@ -4021,11 +4082,17 @@ expect {
 }
 
 # and the footer is on screen with them: on every view a scored ride
-# fills, at every gate size in both faces, some placed text names U
+# fills, at every gate size the views fill alone, in both faces, some
+# placed text names U; beside the open coach panel the window's keys may
+# drop for room, and some placed text names the panel's keys instead
 expect {
 	scored = List.keep_if(Gate.empty_models, |e| Str.contains(e.name, " with a scored ride at "))
-	names_u = |e, face| List.any(Gate.view_owned(e.model, face), |o| Str.contains(o.key, "U update"))
-	!(List.is_empty(scored)) and List.all(scored, |e| names_u(e, Gate.measure) and names_u(e, Gate.builtin_measure))
+	names = |e, face, key| List.any(Gate.view_owned(e.model, face), |o| Str.contains(o.key, key))
+	alone = List.keep_if(scored, |e| !(Gate.beside(e.model.win)))
+	beside = List.keep_if(scored, |e| Gate.beside(e.model.win))
+	!(List.is_empty(alone)) and !(List.is_empty(beside))
+		and List.all(alone, |e| names(e, Gate.measure, "U update") and names(e, Gate.builtin_measure, "U update"))
+		and List.all(beside, |e| names(e, Gate.measure, "Ctrl+Tab coach") and names(e, Gate.builtin_measure, "Ctrl+` hide coach"))
 }
 
 # the scale beside the chip after a Ctrl +/- press, at every gate size in
@@ -4035,8 +4102,8 @@ expect {
 	now = 1_000_000
 	states = [Idle, Running({ since: 0 }), Synced({ at: 0, new: 1234 }), Stopped({ at: 0, why: DailyLimit }), Stopped({ at: 0, why: NoAuth }), Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") })]
 	model = |sz, s, tick| { ..Gate.empty_model(sz), sync: s, last_sync: now - 23 * 3600, now_secs: now, tick, scale_at: 400, ui_percent: 200, ui_scale: 2.0 }
-	shows = |m, face| List.any(Scene.owned(Chrome.placed(m, face)), |o| o.key == "'200%'")
-	clean = |m, face| Gate.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+	shows = |m, face| List.any(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'200%'")
+	clean = |m, face| Gate.chrome_clean(m, face)
 	faces = [Gate.measure, Gate.builtin_measure]
 	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
 		and !(shows({ ..Gate.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, Gate.measure))
@@ -4149,11 +4216,13 @@ expect {
 				_ => Bool.False
 			},
 	)
-	texts = |e| List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text)
+	# the view's words in reading order, so a line a narrow window wraps
+	# reads whole
+	words = |e| Str.join_with(List.map(Zones.scene(e.model, Gate.measure), |p| p.item.text), " ")
 	!(List.is_empty(set))
 		and !(List.is_empty(unset))
-		and List.all(set, |e| List.contains(texts(e), Zones.avg_only_text) and !(List.any(texts(e), |t| Str.contains(t, "with heart rate, power or pace fills it"))))
-		and List.all(unset, |e| !(List.contains(texts(e), Zones.avg_only_text)) and List.any(texts(e), |t| Str.contains(t, "no heart-rate zones set")))
+		and List.all(set, |e| Str.contains(words(e), Zones.avg_only_text) and !(Str.contains(words(e), "with heart rate, power or pace fills it")))
+		and List.all(unset, |e| !(Str.contains(words(e), Zones.avg_only_text)) and Str.contains(words(e), "no heart-rate zones set"))
 }
 
 # on every board fixture, the date labels under the plot stand the same
@@ -4312,7 +4381,7 @@ expect {
 				last_x = Career.xf(g, g.n - 1)
 				tail = List.last(Career.carry_runs(g)) ?? []
 				(m.win.w < 1470.0 or List.contains(keys(m), "'${Career.stale_text(m.units, c.kind, c.fam, st)}'"))
-					and List.contains(keys(m), "'${Career.stale_note(c.fam, c.kind, st.month)}'")
+					and List.any(keys(m), |k| Gate.opens(k, Career.stale_note(c.fam, c.kind, st.month)))
 					and List.last(tail) == Ok({ x: last_x, y: st.y }) and List.first(tail) == Ok({ x: st.x, y: st.y })
 			}
 			Err(_) => Bool.False
@@ -4539,10 +4608,11 @@ series_kind = |s|
 		_ => "other"
 	}
 
-# ── the coach terminal ──────────────────────────────────────────────────
-# The coach terminal's view writes its header, its hint and a stopped
-# terminal's reason; at every size and in every state they pass the
-# placement check and the wording rule, both measures.
+# ── the coach panel ─────────────────────────────────────────────────────
+# The coach's panel writes its header, its chip, its hint and a stopped
+# terminal's reason; in the default and the smallest window, with the
+# keyboard on either side and in every state, they pass the placement
+# check and the wording rule, both measures.
 expect {
 	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child })
 	states = [
@@ -4554,17 +4624,22 @@ expect {
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
 	]
-	List.all(
-		Gate.sizes,
-		|sz|
-			List.all(
-				states,
-				|st| {
-					m = { ..Gate.empty_model(sz), view: TermView.view, coach_on: Bool.True, coach: st }
-					Gate.check_words(TermView.owned(m, Gate.measure)) == [] and Gate.check_words(TermView.owned(m, Gate.builtin_measure)) == []
-				},
-			),
-	)
+	List.len(Gate.panel_windows) == 2
+		and List.all(
+			Gate.panel_windows,
+			|pw|
+				List.all(
+					[Bool.True, Bool.False],
+					|focused|
+						List.all(
+							states,
+							|st| {
+								m = { ..Gate.empty_model(pw.views), coach: st, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) } }
+								Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.measure)) == [] and Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.builtin_measure)) == []
+							},
+						),
+				),
+		)
 }
 
 # The filled note, on every view that writes it. Three walks and a hike
@@ -4610,7 +4685,7 @@ expect {
 		and Career.filled_text(m, page("Run")) == ""
 		and Career.filled_text(m, page("")) == "includes 6 sessions scored from your usual effort or ratings"
 		and Career.filled_text({ ..m, filled: [] }, page("Walk")) == ""
-		and List.all(List.keep_if(Gate.career_models, |f| Str.contains(f.name, "with filled sessions")), |f| List.any(Career.owned(f.model, Gate.measure), |o| Str.contains(o.key, Career.filled_text(f.model, Career.spine_at(f.model.career_spines, f.model.spine_idx)))))
+		and List.all(List.keep_if(Gate.career_models, |f| Str.contains(f.name, "with filled sessions")), |f| List.any(Career.owned(f.model, Gate.measure), |o| Gate.opens(o.key, Career.filled_text(f.model, Career.spine_at(f.model.career_spines, f.model.spine_idx)))))
 		and !(List.any(List.keep_if(Gate.career_models, |f| !(Str.contains(f.name, "with filled sessions"))), |f| List.any(Career.owned(f.model, Gate.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings"))))
 }
 

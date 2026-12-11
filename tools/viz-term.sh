@@ -1,24 +1,25 @@
 #!/usr/bin/env sh
-# Drives the coach terminal's view of the real window (src/viz/TermView,
-# Term) against the real stride-term, in a fake home, and reads back what
-# the window did:
+# Drives the coach panel of the real window (src/viz/TermView, Term, Pane)
+# against the real stride-term, in a fake home, and reads back what the
+# window did:
 #
-# - with the coach panel's flag off, a directive naming the terminal's view
+# - with the coach panel's flag off, a directive naming the panel's number
 #   is refused as an unknown view and no helper starts;
 # - a program holding the window's port, named by a session file the
 #   window finds, is asked the challenge without the token and never sent
 #   it; the helper the window then launches cannot bind the port, and the
 #   window stops the terminal with the helper's sentence;
-# - with the port free, the view starts the helper with the size its view
-#   holds, and the window keeps polling it past the helper's idle exit;
+# - with the port free, a directive naming the panel opens it beside the
+#   views, the panel starts the helper with the size its grid holds, and
+#   the window keeps polling it past the helper's idle exit;
 # - a shell on the terminal runs `ls --color`, `git log --color` and a
 #   printf of box drawing, block elements, the sixteen ANSI colours, a
 #   256-colour bar, a truecolour gradient, the attributes and characters
 #   the window's font lacks, and the screen the helper holds is the one the
 #   window asked for;
 # - with a capture directory, the window runs on the display and each
-#   state is captured as a PNG of the view; headless it captures nothing,
-#   since a headless host writes no file;
+#   state is captured as a PNG of the window with the panel open; headless
+#   it captures nothing, since a headless host writes no file;
 # - once the window is gone the helper exits and removes its session file.
 #
 # The shell is typed into through the helper's own route with the token
@@ -125,7 +126,7 @@ direct() {
   await "directive $id to close" "SELECT status || '|' || COALESCE(error, '') || '|' || COALESCE(result, '') FROM viz_directives WHERE id = $id AND status <> 'pending'"
 }
 
-# captures the terminal's view as <capture dir>/<name>.png
+# captures the window with the panel open as <capture dir>/<name>.png
 capture() {
   [ -n "$shots" ] || return 0
   sleep 1
@@ -182,7 +183,7 @@ sleep 0.5
 start_window
 direct "view" "13"
 [ "$answer" = "applied||" ] || fail "with the flag on a directive for view 13 closed '$answer'"
-await "the view to name the stopped terminal" "SELECT 1 FROM viz_focus WHERE view = 13"
+await "the window's focus row beside the opened panel" "SELECT 1 FROM viz_focus"
 sleep 6
 grep -q 'GET /challenge?nonce=' "$work/impostor.log" || fail "the program on the port was not asked the challenge"
 if grep -q "$impostor_token" "$work/impostor.log" || grep -qi 'authorization' "$work/impostor.log"; then
@@ -263,8 +264,8 @@ sleep 7
 helper_running || fail "the helper exited although the window was polling it"
 [ "$(grid)" = 200 ] || fail "the helper refused the session file's token"
 cols="$(header_u16 0)"; rows="$(header_u16 2)"
-[ "$cols" -gt 80 ] && [ "$rows" -gt 20 ] || fail "the terminal is ${cols}x${rows}, not the size the view holds"
-ok "the view started the helper at ${cols}x${rows}, and the window's polls keep it past its idle time"
+[ "$cols" -ge 40 ] && [ "$cols" -lt 125 ] && [ "$rows" -gt 20 ] || fail "the terminal is ${cols}x${rows}, not the size the panel's grid holds"
+ok "the panel started the helper at ${cols}x${rows}, and the window's polls keep it past its idle time"
 capture "coach-terminal-prompt"
 
 [ "$(type_text "clear; sh $work/show.sh $demo

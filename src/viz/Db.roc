@@ -12,6 +12,7 @@ import rr.Sqlite
 import rr.Cmd
 import Geo
 import Motion
+import Pane
 import Tiles
 
 Db :: [].{
@@ -443,8 +444,11 @@ Db :: [].{
 	# three tables are rewritten wholesale on every model load - they always
 	# describe the build that last ran - and the CLI serves them read-only,
 	# treating their absence as "the window never ran against this database".
-	publish_caps! : Sqlite.Database, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }) => {}
-	publish_caps! = |db, views, fields| {
+	# coach_panel says whether the coach panel's flag read on at that load:
+	# on, the window lays the coach beside the views on Ctrl+` and on a
+	# directive naming the panel's number.
+	publish_caps! : Sqlite.Database, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }), Bool => {}
+	publish_caps! = |db, views, fields, coach| {
 		_ = db.execute!("CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL)", [])
 		_ = db.execute!("BEGIN IMMEDIATE", [])
 		_ = db.execute!("CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
@@ -453,6 +457,7 @@ Db :: [].{
 		_ = db.execute!("DELETE FROM viz_views", [])
 		_ = db.execute!("DELETE FROM viz_fields", [])
 		_ = db.execute!("INSERT INTO viz_capabilities (key, value) VALUES ('protocol', '1'), ('staleness_seconds', '${(stale_secs).to_str()}'), ('focus_staleness_seconds', '${(focus_stale_secs).to_str()}'), ('published_at', datetime('now'))", [])
+		_ = db.execute!("INSERT INTO viz_capabilities (key, value) VALUES ('coach_panel', :c)", [{ name: ":c", value: String(if (coach) "on" else "off") }])
 		List.for_each!(
 			views,
 			|v| {
@@ -2018,6 +2023,50 @@ Db :: [].{
 	# when none is stored or it says anything but on
 	load_coach! : Sqlite.Database => Bool
 	load_coach! = |db| Bus.coach_on(config_value!(db, Bus.coach_key))
+
+	# ── the window's own state ──────────────────────────────────────────────
+	# viz_state holds what the window remembers of its own layout between
+	# launches: the coach panel's open state, split and keyboard (Pane). It
+	# is a coordination table, created by the window and read by nothing
+	# else: deleted, or unreadable, the panel opens closed at the default
+	# split, which costs the athlete one key and one drag. No human judgment
+	# lives in it, so it never belongs in config.
+	state_ddl : Str
+	state_ddl = "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+
+	state_value! : Sqlite.Database, Str => Str
+	state_value! = |db, key|
+		match db.query!("SELECT CAST(value AS TEXT) AS v FROM viz_state WHERE key = :k", [{ name: ":k", value: String(key) }]) {
+			Ok(rows) => match List.first(rows) {
+				Ok(r) => match r.str("v") {
+					Ok(v) => v
+					Err(_) => ""
+				}
+				Err(_) => ""
+			}
+			Err(_) => ""
+		}
+
+	load_pane! : Sqlite.Database => Pane.State
+	load_pane! = |db| Pane.stored(state_value!(db, Pane.open_key), state_value!(db, Pane.split_key), state_value!(db, Pane.focus_key))
+
+	# keeps the panel's open state, split and keyboard for the next launch;
+	# whether every write landed
+	store_pane! : Sqlite.Database, Pane.State => Bool
+	store_pane! = |db, s| {
+		_ = db.execute!(state_ddl, [])
+		a = put_state!(db, Pane.open_key, Pane.open_text(s))
+		b = put_state!(db, Pane.split_key, Pane.split_text(s))
+		c = put_state!(db, Pane.focus_key, Pane.focus_text(s))
+		a and b and c
+	}
+
+	put_state! : Sqlite.Database, Str, Str => Bool
+	put_state! = |db, k, v|
+		match db.execute!("INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(k) }, { name: ":v", value: String(v) }]) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
 
 	# keeps the layers for the next launch, in Bus's one spelling; whether
 	# the write landed

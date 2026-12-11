@@ -39,6 +39,7 @@ import Geo
 import Map
 import Motion
 import Mvt
+import Pane
 import Plan
 import Ramp
 import Zones
@@ -301,7 +302,7 @@ load_wx_icons! = |acc, boot| {
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -317,14 +318,14 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		Ok(db) if Db.unwritten((Db.table_names!(db)) ?? ["daily_load"]) => {
 			# before the first setup: the empty state, which names it, and the
 			# bus, so steering and captures work from the first launch
-			Db.publish_caps!(db, caps_views, caps_fields)
+			Db.publish_caps!(db, caps_views, caps_fields, Db.load_coach!(db))
 			skeleton("")
 		}
 		Ok(db) => {
 			# the engine migrates a database an older engine wrote before the
 			# loaders read the views the migration creates
 			Db.migrate_first!(acc.io.commands(), db)
-			Db.publish_caps!(db, caps_views, caps_fields)
+			Db.publish_caps!(db, caps_views, caps_fields, Db.load_coach!(db))
 			s = Db.load_series!(db)
 			e = Db.load_event!(db)
 			tm = Db.today_mod!(acc.io.commands(), db)
@@ -384,7 +385,8 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			ls = Db.last_sync!(db)
 			ly = Db.load_layers!(db)
 			co = Db.load_coach!(db)
-			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly, co }
+			pn = Db.load_pane!(db)
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly, co, pn }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -590,6 +592,9 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		map_cache_err: "",
 		coach_on: loaded.co,
 		coach: Idle,
+		pane: loaded.pn,
+		full: { w: initial_layout.w, h: initial_layout.h },
+		shift: 0.0,
 		ramp_title: mk!(Ramp.title_text, 15)?,
 		ramp_hint: mk!(Ramp.hint_text, 13)?,
 		zones_title: mk!(Zones.title_text, 15)?,
@@ -1047,6 +1052,19 @@ layers_task! = |acc, ls|
 			LayersStored
 		}
 		Err(_) => LayersStored
+	}
+
+# Same task lane: keeps the coach panel's open state and split in the
+# window's own table for the next launch (Db.store_pane!). A database that
+# cannot be opened or written keeps nothing, and the panel stays as it is.
+pane_task! : Access, Pane.State => Msg
+pane_task! = |acc, s|
+	match open_db!(acc) {
+		Ok(db) => {
+			_ = Db.store_pane!(db, s)
+			PaneStored
+		}
+		Err(_) => PaneStored
 	}
 
 # One day's story, fetched when a table row is clicked. Units come from the
@@ -1724,19 +1742,19 @@ refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 	Str.join_with(segs, "; ")
 }
 
-# The coach terminal's view, which a directive may name while the coach
-# panel's flag is on; with the flag off it is a view number like any past
-# the last.
+# The number a directive names to open the coach panel beside the view
+# showing, while the panel's flag is on (TermView.view, one past the last
+# view); with the flag off it is a view number like any past the last.
 coach_view : Bool, I64 -> Bool
 coach_view = |on, v| on and v == U8.to_i64(TermView.view)
 
 # a directive as refusals_for judges it: while the flag is on, one naming
-# the coach terminal's view names no view it refuses
+# the coach panel names no view it refuses
 judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }
 judged = |dv, on| if (coach_view(on, dv.view)) { ..dv, view: -1 } else dv
 
-# the coach terminal's view is a directive's to name only while the flag
-# is on; off, it is refused as unknown, as it was before the view existed
+# the coach panel is a directive's to open only while the flag is on; off,
+# its number is refused as an unknown view
 expect {
 	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
 	refusals_for(judged(dv, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == ""
@@ -2344,6 +2362,7 @@ Msg : [
 	# the layers kept in config for the next launch; a write that failed
 	# leaves the layers on screen as they are, and the next change writes again
 	LayersStored,
+	PaneStored,
 	Reloaded(Ui.Model),
 	ReloadFailed,
 	TraceSwitched({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, gen : U64, day : Str, un : Str, sp : List(Series.Split), st : Db.StrengthLog }),
@@ -2406,13 +2425,13 @@ load_tcache! = |db, units, ids|
 # miscompiles, and a call compiles correctly
 focus_view_code : U8 -> I64
 focus_view_code = |v|
-	if (v == 0) (0) else if (v == 1) (1) else if (v == 2) (2) else if (v == 3) (3) else if (v == 4) (4) else if (v == 5) (5) else if (v == 6) (6) else if (v == 7) (7) else if (v == 8) (8) else if (v == 9) (9) else if (v == 10) (10) else if (v == 11) (11) else if (v == 12) (12) else 13
+	if (v == 0) (0) else if (v == 1) (1) else if (v == 2) (2) else if (v == 3) (3) else if (v == 4) (4) else if (v == 5) (5) else if (v == 6) (6) else if (v == 7) (7) else if (v == 8) (8) else if (v == 9) (9) else if (v == 10) (10) else if (v == 11) (11) else 12
 
 # ONE view->basename map for every capture format: png and webm derive
 # from it, so a capture is named for its view in both
 view_basename : U8 -> Str
 view_basename = |v|
-	if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else if (v == 12) "map-play" else "coach-terminal"
+	if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else "map-play"
 
 # The first load asks for no family, so load_model! opens the curve on the
 # athlete's most-trained family (Db.default_curve) rather than a fixed sport.
@@ -2427,10 +2446,9 @@ last_view = 12
 
 expect List.last(caps_views) == Ok({ id: last_view, name: "map-play" })
 
-# the coach terminal's view is past the last published view: its capture is
-# named for it and the focus row names its number, and no tab or published
-# view lists it
-expect view_basename(TermView.view) == "coach-terminal" and focus_view_code(TermView.view) == 13 and U8.to_i64(TermView.view) == last_view + 1 and !(List.any(caps_views, |cv| cv.id == 13))
+# the coach panel's number is one past the last published view, and no tab
+# or published view lists it
+expect U8.to_i64(TermView.view) == last_view + 1 and !(List.any(caps_views, |cv| cv.id == U8.to_i64(TermView.view)))
 
 # every map mode is a view a directive may name, and the number past the
 # last is not
@@ -2499,7 +2517,11 @@ caps_fields = [
 
 update! : Model, App.Input(Msg), App.Io => Try(Model, [Exit(I64)])
 update! = |model0, program_input, io| {
-	d = program_input.devices
+	# While the coach has the keyboard the views see only the window's keys
+	# (Pane.gate); the raw input is kept for the panel's own handling.
+	d0 = program_input.devices
+	ctrl0 = d0.is_key_down(KeyLeftControl) or d0.is_key_down(KeyRightControl)
+	dk = if (model0.coach_on and Pane.coach_keys(model0.pane)) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
 	tick = U64.max(tick_at(program_input.time), model0.tick)
@@ -2544,6 +2566,7 @@ update! = |model0, program_input, io| {
 				GhostSwitched(gw) => if (gw.gen == acc.ghost_gen) ({ ..acc, ghost: gw.tr, ghost_dur: gw.du, ghost_day: gw.day, ghost_loading: Bool.False }) else acc
 				DirectiveNone => acc
 				LayersStored => acc
+				PaneStored => acc
 				Polled(note) => { ..acc, bus_note: note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
@@ -2593,7 +2616,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: (if (acc.view == TermView.view and !(fresh.coach_on)) 0 else acc.view), coach: acc.coach, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2704,7 +2727,7 @@ update! = |model0, program_input, io| {
 		_ = Window.set_target_fps!(Capped(full_fps))
 		if (exits_now(model.focus_cleared and model.quit_mark_pending < 0, tick, model.quit_tick)) (Err(Exit(0)))
 		else Ok({ ..model, tick, pending_capture: pending1, last_directive: last_directive1 })
-	} else if d.is_key_pressed(KeyEscape) and !(Map.card_up(model)) {
+	} else if dk.is_key_pressed(KeyEscape) and !(Map.card_up(model)) {
 		if (model.stride_dir == "") (Err(Exit(0)))
 		else {
 			accq = { io, dir: model.stride_dir }
@@ -2722,8 +2745,8 @@ update! = |model0, program_input, io| {
 		}
 	} else {
 		pixels = { w: I32.to_f32(program_input.window.size.width), h: I32.to_f32(program_input.window.size.height) }
-		ctrl = d.is_key_down(KeyLeftControl) or d.is_key_down(KeyRightControl)
-		ui_action = if (!ctrl) Keep else if (d.is_key_pressed(KeyEqual)) Larger else if (d.is_key_pressed(KeyMinus)) Smaller else if (d.is_key_pressed(Key0)) Reset else Keep
+		ctrl = ctrl0
+		ui_action = if (!ctrl) Keep else if (dk.is_key_pressed(KeyEqual)) Larger else if (dk.is_key_pressed(KeyMinus)) Smaller else if (dk.is_key_pressed(Key0)) Reset else Keep
 		ui_percent = DisplayScale.adjust(model.ui_percent, ui_action)
 		# a press that asks for a new scale stamps this tick, and the chip names
 		# the scale for a few seconds (Chrome.scale_text)
@@ -2732,11 +2755,46 @@ update! = |model0, program_input, io| {
 				Keep => model.scale_at
 				_ => U64.max(tick, 1)
 			}
-		layout = DisplayScale.layout(ui_percent, pixels)
-		win = { w: layout.w, h: layout.h }
+		# The coach panel, while its flag is on (Pane): Ctrl+` opens and closes
+		# it, Ctrl+Tab moves the keyboard between the views and the coach, a
+		# directive naming the coach's view opens it, a press on either panel
+		# gives that panel the keyboard, and the divider drags the split, a
+		# double click putting it back. Open, the window draws at the panel's
+		# scale and the views lay out in their share of it; a views share too
+		# narrow for one title row stacks it and moves the views down.
+		pane_key = if (model.coach_on and ctrl and dk.is_key_pressed(KeyGrave)) Pane.toggled(model.pane) else if (model.coach_on and ctrl and dk.is_key_pressed(KeyTab)) Pane.switched(model.pane) else model.pane
+		pane_dir = if (directive.has_d and coach_view(model.coach_on, directive.view)) { ..pane_key, open: Bool.True } else pane_key
+		panel_on = model.coach_on and pane_dir.open
+		at = Pane.layout(ui_percent, pane_dir.split, pixels)
+		scale = if (panel_on) at.scale else (DisplayScale.layout(ui_percent, pixels)).scale
+		raw = DisplayScale.point(d0.mouse.position(), scale)
+		pressed = d0.mouse.is_button_pressed(Left)
+		on_div = panel_on and Pane.on_divider(at, raw)
+		double = on_div and pressed and pane_dir.pressed_at > 0 and tick - pane_dir.pressed_at <= Pane.double_ticks
+		dragging = panel_on and !double and ((on_div and pressed) or (pane_dir.drag and d0.mouse.is_button_down(Left)))
+		split = if (double) Pane.default_split else if (dragging) Pane.split_at(at, raw.x) else pane_dir.split
+		focus = if (panel_on and pressed and !on_div) (if (Pane.on_coach(at, raw)) Coach else if (raw.x < at.coach.x - Pane.gap) Views else pane_dir.focus) else pane_dir.focus
+		pane2 = { ..pane_dir, split, focus, drag: dragging, pressed_at: (if (double) 0 else if (on_div and pressed) tick else pane_dir.pressed_at) }
+		lay = Pane.layout(ui_percent, split, pixels)
+		full = if (panel_on) lay.full else { w: pixels.w / scale, h: pixels.h / scale }
+		views_w = if (panel_on) Pane.views_w(lay) else full.w
+		shift = if (Chrome.stacked(views_w)) Chrome.stack_shift else 0.0
+		win = { w: views_w, h: full.h - shift }
+		layout = { scale, w: win.w, h: win.h }
+		# the views see the pointer, the mouse's buttons and its wheel only
+		# while it is over their side and the divider is not being dragged
+		on_views = !panel_on or (!dragging and raw.x < (Pane.divider(lay)).x - 3.0)
+		d = if (on_views) dk else { ..dk, mouse: { ..dk.mouse, buttons: List.map(dk.mouse.buttons, |_| 0), wheel_x: 0.0, wheel_y: 0.0 } }
 		pointer = d.mouse.delta()
 		seen = pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
-		m0 = pointer_at(seen, DisplayScale.point(d.mouse.position(), layout.scale))
+		m0 = if (on_views) pointer_at(seen, { x: raw.x, y: raw.y - shift }) else { x: -1.0, y: -1.0 }
+		# the open state, the keyboard and the split are kept once they
+		# settle: a key, a click, a directive or a double click, or the end of
+		# a drag
+		_ = if model.coach_on and model.stride_dir != "" and (pane2.open != model.pane.open or pane2.focus != model.pane.focus or double or (model.pane.drag and !dragging)) {
+			accp = { io, dir: model.stride_dir }
+			Task.spawn!(program_input, || pane_task!(accp, pane2))
+		}
 		# the map's press and what it does to the card (Map.press_step,
 		# Map.act), judged against the view the athlete was looking at. A
 		# session the picker holds opens on the trace this frame; one it
@@ -2774,7 +2832,7 @@ update! = |model0, program_input, io| {
 					-1,
 					|acc, x| {
 						nx2 = Chrome.nav_x(win.w, nav_n, x.vi)
-						if (m0.x >= nx2 and m0.x <= nx2 + Chrome.nav_width) (U8.to_i64(x.nv2.v)) else acc
+						if (m0.x >= nx2 and m0.x <= nx2 + Chrome.nav_w(win.w, nav_n)) (U8.to_i64(x.nv2.v)) else acc
 					},
 				)
 			} else -1
@@ -2782,12 +2840,8 @@ update! = |model0, program_input, io| {
 		# the plan, table and heat views, and zones and load switch the weeks
 		# tab the same way, without leaving the tab
 		day_mode = if (Days.is_day(model.view) and d.mouse.is_button_pressed(Left)) (Days.mode_at(m0.x, m0.y)) else if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left)) (Weeks.mode_at(m0.x, m0.y)) else if (Map.is_map(model.view) and d.mouse.is_button_pressed(Left)) (Map.mode_at(m0.x, m0.y)) else -1
-		# With the coach panel's flag on, Ctrl+` opens the coach terminal's view
-		# and closes it onto the form board; with it off the key does nothing
-		coach_key = model.coach_on and ctrl and d.is_key_pressed(KeyGrave)
 		view_input =
-			if (coach_key) (if (model.view == TermView.view) 0 else TermView.view)
-			else if (nav_click >= 0) (
+			if (nav_click >= 0) (
 				match I64.to_u8_try(nav_click) {
 					Ok(v9) => if (v9 == 6) (Weeks.from_pill(v9, model.view)) else if (v9 == 10) (Map.from_pill(v9, model.view)) else Days.from_pill(v9, model.view)
 					Err(_) => model.view
@@ -2800,8 +2854,8 @@ update! = |model0, program_input, io| {
 				}
 			)
 			else if (map_open >= 0) 2
-			else if (d.is_key_pressed(KeyTab)) (Days.next_view(model.view)) else model.view
-		view = if (directive.has_d and directive.view >= 0 and (directive.view <= last_view or coach_view(model.coach_on, directive.view))) (
+			else if (d.is_key_pressed(KeyTab) and !(model.coach_on and ctrl)) (Days.next_view(model.view)) else model.view
+		view = if (directive.has_d and directive.view >= 0 and directive.view <= last_view) (
 			match I64.to_u8_try(directive.view) {
 				Ok(v8) => v8
 				Err(_) => view_input
@@ -3242,17 +3296,18 @@ update! = |model0, program_input, io| {
 			Task.spawn!(program_input, || sync_task!(accy))
 		}
 		sync2 = if (sync_go) Running({ since: tick }) else model.sync
-		# The coach terminal, only while the coach panel's flag is on: its view
-		# starts it the first time it shows, and again when the view opens on
-		# a terminal that has stopped. A live terminal is polled whenever no
-		# poll is out, on every view, since the helper exits once it has heard
-		# nothing for its idle time. A poll asks for the size the view's area
-		# holds, so a resize of the window resizes the terminal.
-		coach_size = TermView.size_for(win, Scene.measure_of(model))
-		coach_starts = model.coach_on and view2 == TermView.view and model.stride_dir != "" and (
+		# The coach terminal, only while the coach panel's flag is on: the panel
+		# starts it the first time it opens, and again when it opens on a
+		# terminal that has stopped. A live terminal is polled whenever no poll
+		# is out, open or closed, since the helper exits once it has heard
+		# nothing for its idle time. A poll asks for the size the panel's grid
+		# holds, so resizing the window or dragging the divider resizes the
+		# terminal.
+		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
+		coach_starts = panel_on and model.stride_dir != "" and (
 			match model.coach {
 				Idle => Bool.True
-				Gone(_) => model.view != TermView.view
+				Gone(_) => !(model.pane.open)
 				_ => Bool.False
 			}
 		)
@@ -3323,11 +3378,11 @@ update! = |model0, program_input, io| {
 				Bool.False,
 				|acc, x| {
 					nx3 = Chrome.nav_x(win.w, List.len(model.nav), x.vi3)
-					if (m.x >= nx3 and m.x <= nx3 + Chrome.nav_width) Bool.True else acc
+					if (m.x >= nx3 and m.x <= nx3 + Chrome.nav_w(win.w, List.len(model.nav))) Bool.True else acc
 				},
 			)
 		)
-		_ = Mouse.set_cursor!(if (over_chip or over_row or over_nav) PointingHand else Default)
+		_ = Mouse.set_cursor!(if (on_div or dragging) ResizeEastWest else if (over_chip or over_row or over_nav) PointingHand else Default)
 		# a click on a kind chip shows that kind's arc of the same family, and
 		# F cycles the career view's arc; both act on the career view only
 		clicked_kind = if (view == 8 and d.mouse.is_button_pressed(Left)) (Career.kind_chip_at(Career.kind_chips(model), m.x, m.y)) else Err(None)
@@ -3620,10 +3675,10 @@ update! = |model0, program_input, io| {
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal
-		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh
+		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 
@@ -3791,16 +3846,6 @@ expect {
 
 scene! : Model, Draw.Frame => Try({}, [Exit(I64)])
 scene! = |model, frame| {
-	frame.rectangle!({ x: 0.0, y: 0.0, width: model.win.w, height: model.win.h, style: Draw.filled(Theme.bg) })
-	frame.rounded_rectangle!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: model.win.h - 32.0, radius: 14.0, segments: 10, style: Draw.filled(Theme.panel) })
-	# depth without shaders: a whisper of vertical gradient over the panel,
-	# then bottom-edge falloff - two gradient strips standing in for a vignette
-	frame.rectangle_gradient_v!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: (model.win.h - 32.0) * 0.4, color_top: Color.with_alpha(Theme.glow_c, 40), color_bottom: Color.with_alpha(Theme.panel, 0) })
-	frame.rectangle_gradient_v!({ x: 16.0, y: model.win.h - 96.0, width: model.win.w - 32.0, height: 80.0, color_top: Color.with_alpha(Theme.bg, 0), color_bottom: Color.with_alpha(Theme.bg, 90) })
-	# the coach terminal's view fills the panel alone: no nav, no chrome
-	if model.view == TermView.view {
-		return TermView.draw!(model, frame)
-	}
 	# the recording badge lives below the pills on every view: a red dot
 	# while filming, a quiet confirmation once the file is written
 	_ = match Chrome.rec_text(model) {
@@ -3824,8 +3869,11 @@ scene! = |model, frame| {
 	)
 	# the legend belongs to the form board only (Chrome.legend_marks)
 	Chrome.draw_legend!(model, frame)
-	# the update chip under its words, which the chrome's text below writes
-	Chrome.draw_sync!(model, frame)
+	# the update chip under its words, which the chrome's text below writes;
+	# a stacked title row's chip is the strip's (overlay!)
+	if !(Chrome.stacked(model.win.w)) {
+		Chrome.draw_sync!(model, frame)
+	}
 	# the chrome's text, over the shapes above, from the same definitions
 	# every view registers as fixed text
 	Scene.draw!(frame, model, Chrome.placed(model, Scene.measure_of(model)))
@@ -3872,7 +3920,7 @@ scene! = |model, frame| {
 			Ok(v) => v
 			Err(_) => 0
 		}
-		frame.rectangle!({ x: 16.0, y: 16.0, width: model.win.w - 32.0, height: model.win.h - 32.0, style: Draw.filled(Color.with_alpha(Theme.panel, a)) })
+		frame.rectangle!({ x: 16.0, y: 16.0 - model.shift, width: model.win.w - 32.0, height: model.win.h + model.shift - 32.0, style: Draw.filled(Color.with_alpha(Theme.panel, a)) })
 	}
 	drawn
 }
@@ -3933,8 +3981,56 @@ zoomed = |k| Camera.default.with_zoom(k) ?? Camera.default
 # bloom target uses window coordinates, with the same camera inside it;
 # only the additive halo is sampled from a texture, never the base text.
 scaled_scene! : Model, Draw.Frame => Try({}, [Exit(I64), ScopeLimit])
-scaled_scene! = |model, frame|
-	frame.with_camera!(zoomed(model.ui_scale), |f| scene!(model, f))
+scaled_scene! = |model, frame| {
+	_ = frame.with_camera!(zoomed(model.ui_scale), |f| Ok(backdrop!(model, f)))?
+	_ = frame.with_camera!(shifted(model.ui_scale, model.shift), |f| scene!(model, f))?
+	frame.with_camera!(zoomed(model.ui_scale), |f| Ok(overlay!(model, f)))
+}
+
+# the UI scale's camera with the views moved down by a stacked title row's
+# shift; with none it is the UI scale's camera
+shifted : F32, F32 -> Camera.Camera2D
+shifted = |k, dy| (zoomed(k).with_target({ x: 0.0, y: 0.0 - dy })) ?? zoomed(k)
+
+# The window's ground and the views' panel, in the whole window's units,
+# so a stacked title row's strip sits on the views' panel
+backdrop! : Model, Draw.Frame => {}
+backdrop! = |model, frame| {
+	frame.rectangle!({ x: 0.0, y: 0.0, width: model.full.w, height: model.full.h, style: Draw.filled(Theme.bg) })
+	panel!(frame, { x: 16.0, y: 16.0, w: model.win.w - 32.0, h: model.full.h - 32.0 })
+}
+
+# a panel of the window: its rounded ground, and depth without shaders, a
+# whisper of vertical gradient over it and a falloff at its bottom edge,
+# two gradient strips standing in for a vignette
+panel! : Draw.Frame, Labels.Rect => {}
+panel! = |frame, p| {
+	frame.rounded_rectangle!({ x: p.x, y: p.y, width: p.w, height: p.h, radius: 14.0, segments: 10, style: Draw.filled(Theme.panel) })
+	frame.rectangle_gradient_v!({ x: p.x, y: p.y, width: p.w, height: p.h * 0.4, color_top: Color.with_alpha(Theme.glow_c, 40), color_bottom: Color.with_alpha(Theme.panel, 0) })
+	frame.rectangle_gradient_v!({ x: p.x, y: p.y + p.h - 80.0, width: p.w, height: 80.0, color_top: Color.with_alpha(Theme.bg, 0), color_bottom: Color.with_alpha(Theme.bg, 90) })
+}
+
+# Over the views, in the whole window's units: a stacked title row's
+# wordmark and update chip, and while the coach panel is open, the coach's
+# panel, the divider's handle, brighter while it is dragged, and a ring in
+# the lit ink round the panel with the keyboard
+overlay! : Model, Draw.Frame => {}
+overlay! = |model, frame| {
+	if Chrome.stacked(model.win.w) {
+		Chrome.draw_sync!(model, frame)
+		Scene.draw!(frame, model, Chrome.strip_placed(model, Scene.measure_of(model)))
+	}
+	if model.coach_on and model.pane.open {
+		c = Pane.coach_of(model.full, model.win.w)
+		coach_focus = Pane.coach_keys(model.pane)
+		panel!(frame, c)
+		TermView.draw!(model, c, coach_focus, frame)
+		h = Pane.handle_of(model.full, model.win.w)
+		frame.rounded_rectangle!({ x: h.x, y: h.y, width: h.w, height: h.h, radius: 2.0, segments: 4, style: Draw.filled(Color.with_alpha(Theme.ink_faint, if (model.pane.drag) Theme.a_focus else Theme.a_base)) })
+		ring = if (coach_focus) c else { x: 16.0, y: 16.0, w: model.win.w - 32.0, h: model.full.h - 32.0 }
+		frame.rounded_rectangle!({ x: ring.x + 1.0, y: ring.y + 1.0, width: ring.w - 2.0, height: ring.h - 2.0, radius: 13.0, segments: 10, style: Draw.outlined(Color.with_alpha(Theme.on_c, Theme.a_toggle_on), 2.0) })
+	}
+}
 
 # The map's picture, repainted on the frames update! marks, before anything
 # draws to the screen: a scope opened inside the glow's own offscreen pass
@@ -3964,7 +4060,7 @@ paint_map! = |model, frame|
 					h.rt,
 					|f| {
 						f.clear!(Color.transparent)
-						f.with_blend_mode!(AddColors, |g| g.with_camera!(zoomed(model.ui_scale), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
+						f.with_blend_mode!(AddColors, |g| g.with_camera!(shifted(model.ui_scale, model.shift), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
 					},
 				)
 				{}

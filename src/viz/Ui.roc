@@ -9,6 +9,7 @@ import Db
 import Geo
 import Motion
 import Sync
+import Pane
 import Term
 import Tiles
 
@@ -375,5 +376,14 @@ Ui :: [].{
 		# the coach's terminal (Term.Link), started the first time its view
 		# shows with the flag on, and carried across reloads
 		coach : Term.Link,
+		# the coach panel beside the views (Pane): open or closed, the side
+		# with the keyboard, the split and the divider's drag
+		pane : Pane.State,
+		# the whole window in logical units; win is the views' share of it,
+		# all of it while the panel is closed
+		full : { w : F32, h : F32 },
+		# how far a stacked title row moves the views down (Chrome.stacked),
+		# 0 on a window wide enough for one title row
+		shift : F32,
 	}
 }

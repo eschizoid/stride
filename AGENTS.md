@@ -542,8 +542,10 @@ These are measured toolchain behaviors, not style opinions.
   when the OS closes it. `viz_focus_error` holds the window's last failed focus
   write, current only while no write has landed after it, and the next poll
   recreates the table when it is deleted. `viz_capabilities`, `viz_views` and `viz_fields` are
-  rewritten wholesale at every launch and only then. No analytics command
-  reads the bus tables; `stride viz` relays capabilities and focus read-only,
+  rewritten wholesale at every launch and only then. `viz_state` holds the
+  window's own layout, the coach panel's open state, split and keyboard, written when
+  they settle: deleted, the panel opens closed at the default split. No
+  analytics command reads the bus tables; `stride viz` relays capabilities and focus read-only,
   and `stride viz tick` drives the directive lifecycle headless, the same
   writes the window makes. `sync_lock` holds the one sync running on the
   database: the sync deletes its row when it ends, and a row whose holder

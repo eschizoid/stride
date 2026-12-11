@@ -428,6 +428,8 @@ Shapes :: [].{
 		t == "0%" or t == "100%"
 	}
 
+	# the line an empty view writes, read across the placed texts in their
+	# order so a line a narrow window wraps reads whole
 	empty_words : Str, List(Labels.Placed(Scene.Item)) -> List(Str)
 	empty_words = |want, placed|
 		if want == "" {
@@ -435,7 +437,7 @@ Shapes :: [].{
 		} else {
 			texts = List.map(placed, |p| p.item.text)
 			List.concat(
-				if (List.contains(texts, want)) [] else ["the view has nothing to draw and does not say '${want}'"],
+				if (Str.contains(Str.join_with(texts, " "), want)) [] else ["the view has nothing to draw and does not say '${want}'"],
 				List.keep_oks(texts, |t| if (List.any(words(t), measured_looking)) Ok("the view has nothing to draw and shows '${t}'") else Err(Fine)),
 			)
 		}

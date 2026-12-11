@@ -718,8 +718,8 @@ Trace :: [].{
 		# array passes that, and the CASE prefers watts, so an empty watts
 		# array blanks the plot while a full heart-rate array sits beside it;
 		# a failed query blanks the same way. That blank says why. An empty
-		# picker says what fills it: the first run while no activity exists,
-		# else a session synced with its stream.
+		# picker says what fills it, wrapped to the panel's width: the first run
+		# while no activity exists, else a session synced with its stream.
 		plot =
 			if List.is_empty(model.trace) {
 				if model.trace_loading {
@@ -727,7 +727,7 @@ Trace :: [].{
 				} else if !(List.is_empty(model.trace_ids)) {
 					[fix(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), win_w / 2.0, win_h / 2.0, Center)]
 				} else {
-					[fix(Scene.prose(empty_text(model), 15.0, ink_muted), 36.0, 110.0, Left)]
+					List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 15.0, Prose)), |ln, i| fix(Scene.prose(ln, 15.0, ink_muted), 36.0, 110.0 + U64.to_f32(i) * 19.0, Left))
 				}
 			} else {
 				g = geom(model, measure)
@@ -751,7 +751,9 @@ Trace :: [].{
 		# shared keys alone.
 		hint =
 			if List.is_empty(model.trace_ids) {
-				[fix(Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0, win_h - 30.0, Left)]
+				[fix(Chrome.hint(model, measure, Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
+			} else if model.coach_on or measure(hint_for(offered(model)), 13.0, Prose) > panel.x + panel.w - 36.0 {
+				[fix(Chrome.hint(model, measure, Scene.prose("${hint_for(offered(model))}   ${keys_text}", 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
 			} else {
 				[
 					fix(Scene.prose(hint_for(offered(model)), 13.0, ink_faint), 36.0, win_h - 30.0, Left),

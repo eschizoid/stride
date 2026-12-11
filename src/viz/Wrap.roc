@@ -83,6 +83,27 @@ Wrap :: [].{
 			Err(_) => 24
 		}
 
+	# A line of prose to a width in pixels: whole when the measure says it
+	# fits, else greedy word wrap, each line the most words that fit, a word
+	# wider than the width alone on its line. Bytes cannot stand in for width
+	# in a proportional face, so the caller's measure decides.
+	to_width : Str, F32, (Str -> F32) -> List(Str)
+	to_width = |s, room, width|
+		if width(s) <= room {
+			[s]
+		} else {
+			words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+			folded = List.fold(
+				words,
+				{ lines: [], cur: "" },
+				|acc, w|
+					if (acc.cur == "") { lines: acc.lines, cur: w }
+					else if (width("${acc.cur} ${w}") <= room) { lines: acc.lines, cur: "${acc.cur} ${w}" }
+					else { lines: List.append(acc.lines, acc.cur), cur: w },
+			)
+			if (folded.cur == "") folded.lines else List.append(folded.lines, folded.cur)
+		}
+
 	# the wrapped lines, at most k of them. Past the cap the last kept line
 	# is cut on a code point boundary and ends in "...", still within its
 	# columns when there are at least three, so the reader sees as much of
@@ -109,6 +130,12 @@ Wrap :: [].{
 }
 
 expect Wrap.wrap("", 10) == []
+# a line that fits stays whole; one that does not breaks between words at
+# the width the measure gives, a word wider than it alone on its line
+expect {
+	w = |s| U64.to_f32(Str.count_utf8_bytes(s)) * 10.0
+	Wrap.to_width("one two three", 130.0, w) == ["one two three"] and Wrap.to_width("one two three", 70.0, w) == ["one two", "three"] and Wrap.to_width("a supercalifragilistic b", 50.0, w) == ["a", "supercalifragilistic", "b"]
+}
 expect Wrap.wrap("one two three", 30) == ["one two three"]
 expect Wrap.wrap("one two three", 7) == ["one two", "three"]
 expect Wrap.wrap("abcdefghijkl", 5) == ["abcde", "fghij", "kl"]

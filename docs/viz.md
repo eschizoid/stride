@@ -703,7 +703,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
-| nav pills (top right) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) in its pill's ink alone: the trace's is a stepped wave, the map's a map pin |
+| nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) in its pill's ink alone: the trace's is a stepped wave, the map's a map pin |
 | `TAB` | cycle the nav left to right: form board / power view / session trace / the day tab / lifts / the weeks tab / career / map; from any day mode it steps on to lifts, and from either weeks mode to career |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` segments (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
@@ -722,11 +722,13 @@ and resumes, and the clock starts over each time the mode opens.
 | `[` / `]` (trace view) | older / newer session among those the active sport filter admits - every one is cached at load, so a switch is a memory read, not a query |
 | `←` / `→` (table view) | scroll the window through the whole series (rows fill the window height) |
 | click a date (table view) | open that day's detail panel: sessions, minutes, km, load, NP |
-| window edges | drag to resize; every view reflows live (980x600 floor) |
+| window edges | drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow down to 600 points wide) |
 | `S` | save a PNG of the current view into `captures/` under the window's working directory |
 | mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
-| `Ctrl` + `` ` `` | with the coach panel's flag on, open the coach terminal's view and close it onto the form board (the coach terminal's section); with it off, nothing |
+| `Ctrl` + `` ` `` | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing |
+| `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views |
+| drag the gap between the panels | move the split between the views and the coach, down to 600 points of views or 320 of coach; a double click puts it back at 5/8 and 3/8 |
 
 The trace picks each session's channel by what its stream carries: power
 when watts exist; PACE for a run, walk or swim carrying distance and time
@@ -804,7 +806,7 @@ and `sync_new`, and `stride viz --json` serves them as `focus.sync`
 `last_sync` is read from the engine's config, so it answers with the window
 closed. Every view's footer key list names `U update` and `Ctrl +/- resize`, and for three seconds after a `Ctrl +/-` or `Ctrl 0` press the scale the window now draws at (`125%`) stands beside the chip, inside its slot.
 
-## The coach terminal (behind the coach panel's flag)
+## The coach panel (behind its flag)
 
 The coach panel (#821) puts the athlete's own Claude Code or Codex beside
 the views, on a terminal that `stride-term` holds (`term/`, ADR 0027). It is
@@ -814,67 +816,107 @@ built behind one setting, off by default:
 stride config set coach_panel on     # off, or `stride config unset coach_panel`, turns it off
 ```
 
-The window reads the setting at launch and on `R`. With it off, the window
-is exactly the window without the panel: ``Ctrl+` `` does nothing, a directive
-naming view 13 is refused as `view 13 unknown`, and no helper starts. The
-grants for the helper and its port are declared either way, since declaring
-a facility does not use it.
+The window reads the setting at launch and on `R`, and publishes it in its
+capabilities as `coach_panel` (`on` or `off`), which `stride viz` serves.
+With it off, the window is exactly the window without the panel: ``Ctrl+` ``
+does nothing, no hint names it, a directive naming view 13 is refused as
+`view 13 unknown`, and no helper starts. The grants for the helper and its
+port are declared either way, since declaring a facility does not use it.
 
-Until the panel is laid out beside the views, the terminal has a view of its
-own, view 13 (`coach-terminal`), which fills the window's panel: ``Ctrl+` ``
-opens it and closes it onto the form board, and a directive may name it
-while the flag is on (`INSERT INTO viz_directives (view, capture) VALUES
-(13, 'png')`). It is not a tab and is not among the views `stride viz`
-publishes. The terminal runs the system shell (`sh -i`); typing into it
-comes with the panel's keys.
+With it on, ``Ctrl+` `` opens the panel beside the views and closes it, and a
+directive naming view 13 opens it beside the view showing (`INSERT INTO
+viz_directives (view, capture) VALUES (13, 'png')`); view 13 is not a tab and
+is not among the views `stride viz` publishes. The views take the left of
+the window and the coach the right, 5/8 and 3/8 of the width between the
+window's edges at first, with a 12-point gap between the two panels. The gap
+is the divider: dragging it moves the split, a double click puts it back,
+and it stops where the views would be narrower than 600 points or the coach
+narrower than 320. While the panel is open the window draws at the largest
+scale, between 100% and the one asked for (150% unless `Ctrl +/-` changed
+it), that gives the views their 600 points and the coach about seventy
+columns at the default split (`Pane.scale`): the default window lands at
+100%, a wide display keeps 150%, and closing the panel returns to the scale
+asked for. The views reflow to the width left to them, as at the smallest
+window; on a share too narrow for the wordmark, the update chip and the nav
+on one row, the pills take a row of their own under the wordmark and the
+views move down under it.
 
-The first time the view opens, the window starts the helper: the build `just
-term` leaves at `term/zig-out/bin/stride-term` under the launch directory
-when there is one, and otherwise `stride-term` from the PATH. It creates a
-128-bit token from `/dev/urandom` (through the `sh` grant), passes it in the
-helper's environment, and launches the helper on port 47821, the one port
-its `HttpOrigin` grant names, with the size the view holds. A session file
-another window left (`~/.stride/term-session`) is reused instead when it
-names this port and protocol. Either way the window first sends a fresh
-nonce without the token and sends the token, or anything else, only to a
-process that answers with HMAC-SHA256 of the nonce keyed by the token
-(`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls the
-grid on every frame no poll is out, on every view, which is also the
-heartbeat that keeps the helper running; a window resize resizes the
-terminal. A poll whose connection is refused or dropped is sent once more
-before the terminal is called stopped, since the helper drops the oldest
-unauthenticated connection when many arrive at once. A stopped terminal
-says why on the view, in the helper's own sentence when it gave one (the
-port held by another program, say), and opening the view again starts it
-again. Once no window polls, the helper exits within its idle time and
-removes its session file. `src/viz/Term.roc` is the only code that talks to
-the helper.
+One side has the keyboard. Opening the panel gives it to the coach and
+closing it gives it back to the views; ``Ctrl+Tab`` moves it between the two,
+and a click on either panel gives it to that panel. A ring in the lit ink
+round the panel shows which, the coach's name is in the bright ink while it
+has the keyboard, and the terminal's cursor is a solid block then and a
+hollow box otherwise. While the coach has the keyboard the views see no key
+but the window's own: ``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``. TAB, F, R,
+ESC and every other key go to the coach, so ESC quits only from the views.
+The mouse works on both sides whichever has the keyboard. The views' hint
+line names the panel's keys after the view's own (`Ctrl+Tab coach   Ctrl+`
+hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach
+has the keyboard it says that keys go to the coach and how to come back; a
+line wider than the room drops the window's keys from its end first, and
+never the panel's.
 
-The grid is drawn in JetBrains Mono, one cell per character at 12 px on a
-17 px line, in Theme's colours: the sixteen ANSI colours are Theme tokens
-(`Theme.term_ansi`, held to its colours by an expect), text with no colour of its
-own is the muted ink, bold the bright ink and faint the faint ink, on the
-panel. A 256-colour or truecolour value is drawn as sent. Inverse arrives
-swapped from the helper. Underline and strike are lines under and through
-the cell, the cursor a block in the bright ink with its character in the
-panel colour, and bold is the face drawn twice half a pixel apart, the
-face having one weight; italic draws upright. The font holds printable
-ASCII only, so a box-drawing character (U+2500 to U+257F) is drawn as line
-segments, light, heavy, double, dashed, rounded and diagonal, and a block
-element (U+2580 to U+259F) as filled boxes and shades. Any other character
-is drawn as a hollow box, two cells wide for a wide character, so a glyph
-the font lacks always shows.
+The window keeps whether the panel is open, where the split is and which
+side has the keyboard in its own table, `viz_state` (keys `coach_open`,
+`coach_split` and `coach_focus`), written when the panel opens or closes,
+when the keyboard moves and when a drag or a double click settles the
+split, and read at launch, so the window reopens as it was left. It is window state, not the athlete's judgment, so it is
+not in `config`: deleting the table, or a value it cannot read, opens the
+panel closed at the default split next launch.
+
+The first time the panel opens, the window starts the helper: the build
+`just term` leaves at `term/zig-out/bin/stride-term` under the launch
+directory when there is one, and otherwise `stride-term` from the PATH. It
+creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
+it in the helper's environment, and launches the helper on port 47821, the
+one port its `HttpOrigin` grant names, with the size the panel's grid holds.
+A session file another window left (`~/.stride/term-session`) is reused
+instead when it names this port and protocol. Either way the window first
+sends a fresh nonce without the token and sends the token, or anything else,
+only to a process that answers with HMAC-SHA256 of the nonce keyed by the
+token (`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls
+the grid on every frame no poll is out, open or closed, which is also the
+heartbeat that keeps the helper running; resizing the window or dragging the
+divider resizes the terminal. A poll whose connection is refused or dropped
+is sent once more before the terminal is called stopped, since the helper
+drops the oldest unauthenticated connection when many arrive at once. A
+stopped terminal says why in the panel, in the helper's own sentence when it
+gave one (the port held by another program, say), and opening the panel
+again starts it again. Once no window polls, the helper exits within its idle
+time and removes its session file. `src/viz/Term.roc` is the only code that
+talks to the helper. The terminal runs the system shell (`sh -i`); the
+panel takes the keyboard from the views, and typing into the shell comes
+with #852.
+
+The panel wears the views' chrome: the same rounded panel, a header with a
+prompt mark, the coach's name and a chip in the update chip's style naming
+the terminal's state, and a hint line at its foot. The grid is drawn in
+JetBrains Mono, one cell per character at 12 px on a 17 px line, in Theme's
+colours: the sixteen ANSI colours are Theme tokens (`Theme.term_ansi`, held
+to its colours by an expect), text with no colour of its own is the muted
+ink, bold the bright ink and faint the faint ink, on the panel. A 256-colour
+or truecolour value is drawn as sent. Inverse arrives swapped from the
+helper. Underline and strike are lines under and through the cell, and bold
+is the face drawn twice half a pixel apart, the face having one weight;
+italic draws upright. The font holds printable ASCII only, so a box-drawing
+character (U+2500 to U+257F) is drawn as line segments, light, heavy,
+double, dashed, rounded and diagonal, and a block element (U+2580 to U+259F)
+as filled boxes and shades. Any other character is drawn as a hollow box,
+two cells wide for a wide character, so a glyph the font lacks always shows.
 
 `sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just
 viz-term`) runs the real window against the real helper in a fake home: the
-flag off refusing the view and starting nothing, a program holding the port
-hearing the challenge and never the token, the helper started at the view's
-size and kept past its idle time by the window's polls, a shell on it
-running `ls --color`, `git log --color` and a printf of box drawing, blocks,
-the ANSI colours, a 256-colour bar and a truecolour gradient, and the helper
-gone with its session file once the window is. With a capture directory the
-window runs on the display and writes a PNG of each state; without one it
-runs headless.
+flag off refusing view 13 and starting nothing, a program holding the port
+hearing the challenge and never the token, the panel opened by a directive
+starting the helper at its grid's size and keeping it past its idle time by
+the window's polls, a shell on it running `ls --color`, `git log --color`
+and a printf of box drawing, blocks, the ANSI colours, a 256-colour bar and
+a truecolour gradient, and the helper gone with its session file once the
+window is. With a capture directory the window runs on the display and
+writes a PNG of each state; without one it runs headless. `just viz-bus`
+opens the window with the panel kept open, reads `coach_panel` back through
+`stride viz`, checks the helper was asked for the panel's size, and captures
+a view beside the panel.
 
 ## Running it
 

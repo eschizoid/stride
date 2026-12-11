@@ -9,6 +9,7 @@ import Marks
 import Scene
 import Theme
 import Ui
+import Wrap
 import Weeks
 
 Zones :: [].{
@@ -245,22 +246,26 @@ Zones :: [].{
 	newest : Ui.Model -> Db.ZoneWeek
 	newest = |model| List.fold(model.zone_weeks, { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }, |acc, w| if (split_s(w) > 0) (w) else acc)
 
-	# the class key on its own row over the plot: each swatch, and its text
-	# 4px right of it, the next swatch 14px past the text's end
-	key_row : Db.HrZones, Scene.Measure -> List({ name : Str, text : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
-	key_row = |hz, measure|
+	# the class key on its own row over the plot (Weeks.key_y): each swatch,
+	# and its text 4px right of it, the next swatch 14px past the text's end
+	key_row : Db.HrZones, Scene.Measure, F32 -> List({ name : Str, text : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
+	key_row = |hz, measure, win_w|
 		List.fold(
 			List.map2(classes, key_texts(hz), |c, t| { c, t }),
 			{ x: pad, row: [] },
 			|acc, e| {
 				w = measure(e.t, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.c.name, text: e.t, color: Chart.color(e.c.role), swatch: Marks.swatch_box(acc.x, 120.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.c.name, text: e.t, color: Chart.color(e.c.role), swatch: Marks.swatch_box(acc.x, Weeks.key_y(win_w) + 2.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
-	# the note row under the key: which zones classified the split
-	note_y : F32
-	note_y = 138.0
+	# the session counts under the bars, while every one fits its slot on a
+	# narrow window; on a wider one always
+	sessions_shown : Ui.Model, Scene.Measure -> Bool
+	sessions_shown = |model, measure| {
+		room = Weeks.slot_w(model.win.w, List.len(model.zone_weeks)) - 4.0
+		!(Weeks.narrow(model.win.w)) or List.all(model.zone_weeks, |w| measure(sessions_text(w), 10.0, Data) <= room)
+	}
 
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -278,14 +283,15 @@ Zones :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = [fix(Scene.prepared(model.zones_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
+		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.zones_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
 		chart =
 			if !(charted(model)) {
-				[fix(Scene.data(empty_text(model), 14.0, ink_muted), pad, 130.0, Left, panel)]
+				Weeks.empty_texts(model, measure, empty_text(model), 14.0, 130.0)
 			} else {
 				last = newest(model)
 				t = tile(last)
 				card = Weeks.card_box(win_w)
+				counts = sessions_shown(model, measure)
 				# under every bar its date, then its hours, then its easy
 				# sessions; over the running week's bar, "so far"
 				per_bar = List.join(
@@ -296,7 +302,7 @@ Zones :: [].{
 								fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel),
 								fix(Scene.data(hours(split_s(b.w)), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel),
 							],
-							if (Str.is_empty(sessions_text(b.w))) [] else [fix(Scene.data(sessions_text(b.w), 10.0, ink_faint), b.cx, sessions_row(win_h), Center, panel)],
+							if (!counts or Str.is_empty(sessions_text(b.w))) [] else [fix(Scene.data(sessions_text(b.w), 10.0, ink_faint), b.cx, sessions_row(win_h), Center, panel)],
 							if (Weeks.partial(b.w.days)) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, b.box.y - 14.0, Center, panel)] else [],
 						]),
 					),
@@ -305,19 +311,21 @@ Zones :: [].{
 					[
 						fix(Scene.data(t.value, 28.0, t.color), card.x + 16.0, 68.0, Left, card),
 						fix(Scene.data(t.label, 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
+					],
+					if (Weeks.tight(win_w)) [] else [
 						fix(Scene.data(hours(split_s(last)), 28.0, Theme.ink), card.x + card.w - 16.0, 68.0, Right, card),
 						fix(Scene.data("in the split", 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
 					],
 					# the share scale, in the gutter
 					Chart.tick_texts(measure, ticks(model.win), plot_box(model.win), 1, panel),
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, note_y, Left, panel)],
+					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, Weeks.note_y(win_w), Left, panel)],
 					Weeks.focus_texts(model, measure),
-					List.map(key_row(shown_zones(model), measure), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
+					List.map(key_row(shown_zones(model), measure, win_w), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, Weeks.key_y(win_w), Left, panel)),
 					per_bar,
 				])
 			}
-		foot = [fix(Scene.prepared(model.zones_hint, hint_text, 13.0, Prose, ink_faint), pad, win_h - 30.0, Left, panel)]
+		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.zones_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
@@ -335,7 +343,7 @@ Zones :: [].{
 				Chrome.marks(model),
 				Weeks.chip_marks,
 				[{ key: "the verdict card", box: Weeks.card_box(model.win.w) }, { key: "the 80/20 line", box: line_box(model.win) }],
-				List.map(key_row(shown_zones(model), measure), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(key_row(shown_zones(model), measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.map(bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
@@ -362,7 +370,7 @@ Zones :: [].{
 			bs = bars(model)
 			split = List.keep_if(bs, |b| split_s(b.w) > 0)
 			List.concat(
-				List.concat(Marks.card(Weeks.card_box(win_w)), List.join(List.map(key_row(shown_zones(model), measure), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
+				List.concat(Marks.card(Weeks.card_box(win_w)), List.join(List.map(key_row(shown_zones(model), measure, win_w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
 				Chart.shapes(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win)),
 			)
 		} else {

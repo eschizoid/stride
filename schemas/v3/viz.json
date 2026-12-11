@@ -6,6 +6,7 @@
     "fields",
     "focus",
     "focus_staleness_seconds",
+    "coach_panel",
     "history",
     "protocol",
     "published_at",
@@ -28,6 +29,15 @@
     },
     "focus_staleness_seconds": {
       "type": "integer"
+    },
+    "coach_panel": {
+      "type": "string",
+      "enum": [
+        "on",
+        "off",
+        "unpublished"
+      ],
+      "description": "Whether the coach panel's flag (config coach_panel) read on when the window last published: on, the window lays the coach's terminal beside the views on Ctrl+` or on a directive naming view 13. unpublished when the window that published predates the panel."
     },
     "focus": {
       "description": "The viz_focus row with its age judged for the reader: present says a row exists, live says it is younger than focus_staleness_seconds. A window closed by the OS button or crashed leaves its last row behind; live is what separates that history from what the athlete sees.",

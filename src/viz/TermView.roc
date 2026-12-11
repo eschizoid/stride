@@ -1,7 +1,9 @@
 import rr.Color
 import rr.Draw
+import Chrome
 import Labels
 import Marks
+import Pane
 import Scene
 import Term
 import TermGrid
@@ -10,26 +12,35 @@ import Ui
 import Wrap
 
 TermView :: [].{
-	# ── the coach terminal, drawn ──────────────────────────────────────────
+	# ── the coach panel, drawn ──────────────────────────────────────────────
 	# The terminal's grid in the window's data face, in the window's
-	# palette: each cell's background where it has one, its character in
-	# its ink, box-drawing and block characters as shapes, and the cursor
-	# as a block. It is reached only while the coach panel's flag is on,
-	# as its own view, which fills the window's panel until the coach panel
-	# lays it beside the views.
+	# palette, inside a panel of the views' own chrome beside them: a header
+	# naming the coach with its terminal's state in a chip, the grid, and a
+	# hint line. Each cell's background where it has one, its character in
+	# its ink, box-drawing and block characters as shapes, and the cursor as
+	# a block, solid while the coach has the keyboard and hollow while the
+	# views have it. It is drawn only while the coach panel's flag is on and
+	# the panel is open.
+	#
+	# The number a directive names to open the panel, one past the last
+	# view the window publishes.
 	view : U8
 	view = 13
 
-	# the program the view's terminal runs: the system shell, interactive
+	# the program the panel's terminal runs: the system shell, interactive
 	program : List(Str)
 	program = ["sh", "-i"]
 
-	# the grid's top and the room under it for the hint
+	# the header's height inside the panel, where its rule runs, and the
+	# room under the grid for the hint
+	head_h : F32
+	head_h = 48
+
 	top : F32
-	top = 64
+	top = 56
 
 	bottom : F32
-	bottom = 40
+	bottom = 36
 
 	# a cell: the pitch from one character of the data face to the next at
 	# the terminal's size, which a run of text advances by, spacing included,
@@ -37,28 +48,31 @@ TermView :: [].{
 	cell : Scene.Measure -> { w : F32, h : F32 }
 	cell = |measure| { w: (measure("00000000000", Theme.term_size, Data) - measure("0", Theme.term_size, Data)) / 10.0, h: Theme.term_line }
 
-	# the box the grid fills: the panel's content edges, under the header
-	area : { w : F32, h : F32 } -> Labels.Rect
-	area = |win| { x: Theme.edge_l, y: top, w: F32.max(0.0, win.w - Theme.edge_l - Theme.edge_r), h: F32.max(0.0, win.h - top - bottom) }
+	# the box the grid fills: the panel less its padding, under the header
+	# and above the hint
+	area : Labels.Rect -> Labels.Rect
+	area = |p| { x: p.x + Pane.coach_pad, y: p.y + top, w: F32.max(0.0, p.w - 2.0 * Pane.coach_pad), h: F32.max(0.0, p.h - top - bottom) }
 
 	# the most whole cells the area holds, at least one each way and at
 	# most the helper's thousand
-	size_for : { w : F32, h : F32 }, Scene.Measure -> Term.Size
-	size_for = |win, measure| {
+	size_for : Labels.Rect, Scene.Measure -> Term.Size
+	size_for = |p, measure| {
 		c = cell(measure)
-		a = area(win)
+		a = area(p)
 		fit = |room, side| U64.min(1000, U64.max(1, (F32.floor_to_u64_try(room / side)) ?? 1))
 		{ cols: fit(a.w, c.w), rows: fit(a.h, c.h) }
 	}
 
 	# ── the words around the grid ──────────────────────────────────────────
 	title_text : Str
-	title_text = "coach terminal"
+	title_text = "coach"
 
-	hint_text : Str
-	hint_text = "Ctrl+` views   R reload   ESC quit"
+	# the hint line, by the side with the keyboard: how to reach the coach,
+	# or how to leave it and what its keys now reach
+	hint_groups : Bool -> List(Str)
+	hint_groups = |focused| if (focused) ["Ctrl+Tab views", "Ctrl+` hide", "ESC goes to the coach"] else ["Ctrl+Tab or a click to type"]
 
-	# what the header's right side says the terminal is doing
+	# what the header's chip says the terminal is doing
 	status_text : Term.Link -> Str
 	status_text = |link|
 		match link {
@@ -82,31 +96,81 @@ TermView :: [].{
 			_ => []
 		}
 
-	labels : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	labels = |model, measure| {
-		win = model.win
-		head = { x: 0.0, y: 0.0, w: win.w, h: top }
-		foot = { x: 0.0, y: win.h - bottom, w: win.w, h: bottom }
-		a = area(win)
+	# the header's mark, a prompt: a chevron and the cursor's bar under it
+	mark_x : F32
+	mark_x = 20
+
+	name_x : F32
+	name_x = 40
+
+	name_size : F32
+	name_size = 15
+
+	# the chip: the update chip's style, a dot and the words, a gap after
+	# the name
+	chip_gap : F32
+	chip_gap = 10
+
+	chip_size : F32
+	chip_size = Chrome.sync_size
+
+	# the chip's box, where its words start, and the words, cut with three
+	# dots to the room the panel leaves right of the name
+	chip_of : Labels.Rect, Scene.Measure, Term.Link -> { box : Labels.Rect, words_x : F32, words : Str }
+	chip_of = |p, measure, link| {
+		x = p.x + name_x + measure(title_text, name_size, Prose) + chip_gap
+		h = chip_size + 2.0 * Theme.chip_py
+		lead = Theme.chip_px + 2.0 * Theme.dot_end_r + Chrome.sync_dot_gap
+		room = F32.max(0.0, p.x + p.w - Pane.coach_pad - x - lead - Theme.chip_px)
+		words = Chrome.fit_words(measure, status_text(link), room)
+		{ box: { x, y: p.y + 24.0 - h / 2.0, w: lead + measure(words, chip_size, Prose) + Theme.chip_px, h }, words_x: x + lead, words }
+	}
+
+	labels : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Labels.Label(Scene.Item))
+	labels = |model, p, focused, measure| {
+		head = { x: p.x, y: p.y, w: p.w, h: head_h }
+		foot = { x: p.x, y: p.y + p.h - bottom, w: p.w, h: bottom }
+		a = area(p)
 		c = cell(measure)
+		cw = chip_of(p, measure, model.coach)
+		chip = cw.box
+		words_x = cw.words_x
+		words = cw.words
+		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, hint_groups(focused), [], [])
 		gone = List.map_with_index(
 			gone_lines(model.coach, a.w, measure),
 			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.alarm_c), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
 		)
 		List.concat(
 			[
-				Scene.fixed(measure, Scene.prose(title_text, 15.0, Theme.ink), { x: Theme.edge_l, y: 30.0, align: Left }, head),
-				Scene.fixed(measure, Scene.data(status_text(model.coach), Theme.value_size, Theme.ink_muted), { x: Theme.right_edge(win.w), y: 32.0, align: Right }, head),
-				Scene.fixed(measure, Scene.prose(hint_text, 13.0, Theme.ink_faint), { x: Theme.edge_l, y: win.h - 30.0, align: Left }, foot),
+				Scene.fixed(measure, Scene.prose(title_text, name_size, if (focused) Theme.ink else Theme.ink_muted), { x: p.x + name_x, y: p.y + 24.0 - name_size / 2.0, align: Left }, head),
+				Scene.fixed(measure, Scene.prose(words, chip_size, Theme.ink_muted), { x: words_x, y: chip.y + Theme.chip_py, align: Left }, chip),
+				Scene.fixed(measure, Scene.prose(hint, 13.0, Theme.ink_faint), { x: p.x + Pane.coach_pad, y: p.y + p.h - 26.0, align: Left }, foot),
 			],
 			gone,
 		)
 	}
 
-	# the header's, the hint's and a stopped terminal's words, as the gate
-	# reads them
-	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
-	owned = |model, measure| Scene.owned(Labels.place(labels(model, measure), { boxes: [], segs: [] }))
+	# the panel's words, as the gate reads them
+	owned : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Labels.Owned)
+	owned = |model, p, focused, measure| Scene.owned(Labels.place(labels(model, p, focused, measure), { boxes: [], segs: [] }))
+
+	# the header's shapes: the prompt mark, the chip and its dot, and the
+	# rule under the header, in the name's ink
+	head_shapes : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Marks.Shape)
+	head_shapes = |model, p, focused, measure| {
+		ink = if (focused) Theme.ink else Theme.ink_muted
+		chip = (chip_of(p, measure, model.coach)).box
+		cy = p.y + 24.0
+		mx = p.x + mark_x
+		List.join([
+			Marks.stroke([{ x: mx, y: cy - 4.0 }, { x: mx + 5.0, y: cy }, { x: mx, y: cy + 4.0 }], 1.5, ink),
+			Marks.stroke([{ x: mx + 7.0, y: cy + 5.0 }, { x: mx + 12.0, y: cy + 5.0 }], 1.5, ink),
+			Marks.chip(chip, ink, Bool.False),
+			Marks.dot({ x: chip.x + Theme.chip_px + Theme.dot_end_r, y: chip.y + chip.h / 2.0 }, End, ink),
+			Marks.block({ x: p.x + Pane.coach_pad, y: p.y + head_h, w: F32.max(0.0, p.w - 2.0 * Pane.coach_pad), h: 1.0 }, Color.with_alpha(Theme.ink_faint, Theme.a_grid)),
+		])
+	}
 
 	# ── the grid ───────────────────────────────────────────────────────────
 	# the box of the cell at a column and row, `span` cells wide
@@ -191,30 +255,61 @@ TermView :: [].{
 		)
 	}
 
-	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
-	draw! = |model, frame| {
+	# the cursor's outline while the views have the keyboard: a hollow box
+	# the cell's glyph shows through in its own ink
+	hollow : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 } -> List(Marks.Shape)
+	hollow = |g, a, c|
+		if g.cursor_shown and g.cursor_x < g.cols and g.cursor_y < g.rows {
+			b = cell_box(a, c, g.cursor_x, g.cursor_y, 1)
+			t = Theme.term_light_w
+			List.join([
+				Marks.block({ ..b, h: t }, Theme.term_cursor),
+				Marks.block({ ..b, y: b.y + b.h - t, h: t }, Theme.term_cursor),
+				Marks.block({ ..b, w: t }, Theme.term_cursor),
+				Marks.block({ ..b, x: b.x + b.w - t, w: t }, Theme.term_cursor),
+			])
+		} else {
+			[]
+		}
+
+	# the panel's header, grid and words inside the panel at p; the cursor is
+	# solid while the coach has the keyboard
+	draw! : Ui.Model, Labels.Rect, Bool, Draw.Frame => {}
+	draw! = |model, p, focused, frame| {
 		measure = Scene.measure_of(model)
-		a = area(model.win)
+		a = area(p)
 		c = cell(measure)
+		Marks.draw!(frame, head_shapes(model, p, focused, measure))
 		match model.coach {
 			Live(l) => {
-				Marks.draw!(frame, shapes(l.grid, a, c))
-				Scene.draw!(frame, model, text(l.grid, a, c))
+				g = if (focused) l.grid else { ..l.grid, cursor_shown: Bool.False }
+				Marks.draw!(frame, List.concat(shapes(g, a, c), if (focused) [] else hollow(l.grid, a, c)))
+				Scene.draw!(frame, model, text(g, a, c))
 			}
 			_ => {}
 		}
-		Scene.draw!(frame, model, Labels.place(labels(model, measure), { boxes: [], segs: [] }))
-		Ok({})
+		Scene.draw!(frame, model, Labels.place(labels(model, p, focused, measure), { boxes: [], segs: [] }))
 	}
 }
 
-# the grid fills the area with whole cells: at the window's smallest size
-# a cell of 7.2 by 17 gives 125 columns and 29 rows, and a window too
-# small for one cell still asks for one
+# the grid fills the area with whole cells: in the smallest window's panel,
+# 336 by 568, a cell of 7.2 by 17 gives 42 columns and 28 rows, and a panel
+# too small for one cell still asks for one
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.6
-	TermView.size_for({ w: 980.0, h: 600.0 }, m) == { cols: 125, rows: 29 } and TermView.size_for({ w: 10.0, h: 10.0 }, m) == { cols: 1, rows: 1 }
+	TermView.size_for({ x: 628.0, y: 16.0, w: 336.0, h: 568.0 }, m) == { cols: 42, rows: 28 } and TermView.size_for({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, m) == { cols: 1, rows: 1 }
 }
+
+# the hollow cursor is four edges of the cursor's cell, and none where the
+# grid shows no cursor
+expect {
+	g = { ..TermGrid.empty, cols: 4, rows: 2, cursor_shown: Bool.True, cursor_x: 2, cursor_y: 1, cells: List.repeat({ cp: ' ', fg: DefaultFg, bg: DefaultBg, flags: 0 }, 8) }
+	h = TermView.hollow(g, { x: 0.0, y: 0.0, w: 40.0, h: 40.0 }, { w: 10.0, h: 20.0 })
+	List.len(h) == 4 and List.all(h, |s| (Marks.bounds(s)).x >= 20.0 and (Marks.bounds(s)).y >= 20.0) and TermView.hollow({ ..g, cursor_shown: Bool.False }, { x: 0.0, y: 0.0, w: 40.0, h: 40.0 }, { w: 10.0, h: 20.0 }) == []
+}
+
+# the hint line says how to reach the coach, or how to leave it
+expect TermView.hint_groups(Bool.False) == ["Ctrl+Tab or a click to type"] and List.contains(TermView.hint_groups(Bool.True), "Ctrl+Tab views")
 
 # a run of one background colour along a row is one box; the panel shows
 # through a cell with no background of its own
