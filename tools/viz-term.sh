@@ -173,7 +173,7 @@ st config set coach_panel on >/dev/null
 # ── an impostor on the port ──────────────────────────────────────────────────
 # a session file naming the port with a token, and a program on the port
 # that answers nothing; it must hear a challenge and never the token
-impostor_token=00112233445566778899aabbccddeeff
+impostor_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 printf 'stride-term 1 %s 1 %s\n' "$port" "$impostor_token" > "$session"
 chmod 600 "$session"
 nc -lk 127.0.0.1 "$port" > "$work/impostor.log" 2>/dev/null &
