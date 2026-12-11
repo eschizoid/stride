@@ -510,6 +510,30 @@ Gate :: [].{
 		}
 	}
 
+	# the career view's text on the composition strip's band: every
+	# 10-point text from just above the strip to below its name row
+	strip_band : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
+	strip_band = |m, face| {
+		row = Career.comp_y(m.win.h)
+		List.keep_if(Career.scene(m, face), |p| p.item.size == 10.0 and p.box.y >= row - 6.0 and p.box.y <= row + 30.0)
+	}
+
+	# the career strip lines up with the plots and names its sports under
+	# itself: its first segment starts at plot_l and its last ends the
+	# plots' width, at the sweep's progress, past it; every text on its band
+	# sits in the one row under the strip, inside the plots' width
+	strip_lined : Ui.Model, Scene.Measure -> Bool
+	strip_lined = |m, face| {
+		g = Career.geom(m)
+		segs = Career.strip(m, g)
+		start = (List.first(List.map(segs, |s| s.x0))) ?? g.plot_l
+		end = List.fold(segs, g.plot_l, |a, s| F32.max(a, s.x0 + s.seg))
+		row = Career.comp_y(m.win.h)
+		spans = List.is_empty(segs) or (start - g.plot_l).abs() < 0.01 and (end - (g.plot_l + g.plot_w * g.p)).abs() < 0.01
+		under = |p| (p.box.y - (row + 15.0)).abs() < 0.01 and p.box.x >= g.plot_l - 0.01 and p.box.x + p.box.w <= g.plot_l + g.plot_w + 0.01
+		spans and List.all(strip_band(m, face), under)
+	}
+
 	career_models : List({ name : Str, model : Ui.Model })
 	career_models = {
 		pages = |name, m| List.map_with_index(m.career_spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, spine_idx: i } })
@@ -2928,6 +2952,17 @@ expect {
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure) and List.any(Gate.career_models, |f| List.any(Career.scene(f.model, Gate.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
+}
+
+# On the career view the composition strip spans the plots' width and
+# every sport's name sits in one row under it: in both faces, at every
+# size and on every page, mid-sweep as well as settled, Gate.strip_lined
+# holds, and some page names its strip.
+expect {
+	sweep = |m| { ..m, view_anim: 1, tick: 21 }
+	models = List.join(List.map(Gate.career_models, |f| [f.model, sweep(f.model)]))
+	List.all(models, |m| Gate.strip_lined(m, Gate.measure) and Gate.strip_lined(m, Gate.builtin_measure))
+		and List.any(Gate.career_models, |f| !(List.is_empty(Gate.strip_band(f.model, Gate.measure))))
 }
 
 # The heat grid shows the whole period and uses the view: at every size it
