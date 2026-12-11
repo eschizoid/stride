@@ -67,10 +67,11 @@ TermView :: [].{
 	title_text : Str
 	title_text = "coach"
 
-	# the hint line, by the side with the keyboard: how to reach the coach,
-	# or how to leave it and what its keys now reach
+	# the hint line, by the side with the keyboard: how to give the coach
+	# the keyboard, or the ways back to the views and the key that hides the
+	# panel
 	hint_groups : Bool -> List(Str)
-	hint_groups = |focused| if (focused) ["Ctrl+Tab views", "Ctrl+` hide", "ESC goes to the coach"] else ["Ctrl+Tab or a click to type"]
+	hint_groups = |focused| if (focused) ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] else ["Ctrl+Tab or a click for the coach"]
 
 	# what the header's chip says the terminal is doing
 	status_text : Term.Link -> Str
@@ -309,7 +310,7 @@ expect {
 }
 
 # the hint line says how to reach the coach, or how to leave it
-expect TermView.hint_groups(Bool.False) == ["Ctrl+Tab or a click to type"] and List.contains(TermView.hint_groups(Bool.True), "Ctrl+Tab views")
+expect TermView.hint_groups(Bool.False) == ["Ctrl+Tab or a click for the coach"] and TermView.hint_groups(Bool.True) == ["Ctrl+Tab or a click for the views", "Ctrl+` hide"]
 
 # a run of one background colour along a row is one box; the panel shows
 # through a cell with no background of its own

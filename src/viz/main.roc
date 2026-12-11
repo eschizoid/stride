@@ -593,6 +593,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		coach_on: loaded.co,
 		coach: Idle,
 		pane: loaded.pn,
+		pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 		full: { w: initial_layout.w, h: initial_layout.h },
 		shift: 0.0,
 		ramp_title: mk!(Ramp.title_text, 15)?,
@@ -1055,16 +1056,32 @@ layers_task! = |acc, ls|
 	}
 
 # Same task lane: keeps the coach panel's open state and split in the
-# window's own table for the next launch (Db.store_pane!). A database that
-# cannot be opened or written keeps nothing, and the panel stays as it is.
+# window's own table for the next launch (Db.store_pane!), and answers
+# whether they were kept. A save that fails leaves its reason in the same
+# table for `stride viz`, and the answer carries it to the header chip; the
+# panel on screen stays as it is.
+# a save's answer as the header reads it: why it failed, "" once it landed
+save_why : Try({}, Str) -> Str
+save_why = |r|
+	match r {
+		Ok(_) => ""
+		Err(why) => why
+	}
+
+expect save_why(Ok({})) == "" and save_why(Err("database is locked")) == "database is locked"
+
 pane_task! : Access, Pane.State => Msg
 pane_task! = |acc, s|
 	match open_db!(acc) {
-		Ok(db) => {
-			_ = Db.store_pane!(db, s)
-			PaneStored
-		}
-		Err(_) => PaneStored
+		Ok(db) =>
+			match Db.store_pane!(db, s) {
+				Ok(_) => PaneStored(Ok({}))
+				Err(WriteFailed(why)) => {
+					_ = Db.record_pane_error!(db, why)
+					PaneStored(Err(why))
+				}
+			}
+		Err(_) => PaneStored(Err("the database could not be opened"))
 	}
 
 # One day's story, fetched when a table row is clicked. Units come from the
@@ -1671,7 +1688,7 @@ capture_refusal_for = |kind, rec_active, cap_pending|
 # inline block: on the pinned compiler, a large conditional binding captured
 # by a task closure compiles to its empty default, and a call compiles
 # correctly.
-refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }, Str, U64, U64, List(TraceId), Bool, Bool -> Str
+refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }, Str, U64, U64, List(TraceId), Bool, Bool -> Str
 refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 	segs = List.keep_if(
 		[
@@ -1736,11 +1753,19 @@ refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 			(Bus.family_refusal(dv.family)),
 			(Bus.short_refusal(dv.short)),
 			(Bus.layers_refusal(dv.layers)),
+			(Bus.pane_refusal(dv.pane)),
 		],
 		|s9| s9 != "",
 	)
 	Str.join_with(segs, "; ")
 }
+
+# a directive's pane while the coach panel's flag is off: a side of the
+# window there is no panel to give the keyboard to
+pane_off_refusal : Bool, Str -> Str
+pane_off_refusal = |on, p| if (on or p == "" or Bus.pane_refusal(p) != "") "" else "pane ${p} refused: the coach panel is off"
+
+expect pane_off_refusal(Bool.False, "coach") == "pane coach refused: the coach panel is off" and pane_off_refusal(Bool.True, "coach") == "" and pane_off_refusal(Bool.False, "") == "" and pane_off_refusal(Bool.False, "x") == ""
 
 # The number a directive names to open the coach panel beside the view
 # showing, while the panel's flag is on (TermView.view, one past the last
@@ -1750,13 +1775,13 @@ coach_view = |on, v| on and v == U8.to_i64(TermView.view)
 
 # a directive as refusals_for judges it: while the flag is on, one naming
 # the coach panel names no view it refuses
-judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }
+judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }
 judged = |dv, on| if (coach_view(on, dv.view)) { ..dv, view: -1 } else dv
 
 # the coach panel is a directive's to open only while the flag is on; off,
 # its number is refused as an unknown view
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	refusals_for(judged(dv, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == ""
 		and refusals_for(judged(dv, Bool.False), "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
 		and refusals_for(judged({ ..dv, view: 14 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 14 unknown"
@@ -2061,7 +2086,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	# naming the shown session as its own ghost is refused BY NAME - the kind
 	# test cannot catch it (a session trivially matches itself) and the
 	# dismissal downstream is silent
@@ -2070,7 +2095,7 @@ expect {
 		# these two differ by sport
 		and refusals_for(dv, "", 1, 1, m, Bool.False, Bool.False) == "ghost_day d1 is Ride, the session is Rowing"
 		# a clean directive refuses nothing
-		and refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
+		and refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 }
 
 # a session named by id is judged by identity: absent, the one on screen, or
@@ -2080,7 +2105,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	# an id no picker entry carries; the selection did not move, so it is
 	# judged against the shown session and refused by name
 	refusals_for({ ..blank, trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
@@ -2107,7 +2132,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	refusals_for({ ..blank, trace_day: "d9", trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
 		and refusals_for({ ..blank, trace_day: "d9" }, "", 0, 0, m, Bool.False, Bool.False) == "trace_day d9 not in the picker"
 		and refusals_for({ ..blank, trace_day: "d9", trace_id: 1 }, "", 0, 0, m, Bool.False, Bool.False) == ""
@@ -2127,7 +2152,7 @@ expect {
 	m = [
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	refusals_for({ ..blank, capture: "gif" }, "", 0, 0, m, Bool.False, Bool.False) == "capture gif not png/webm_start/webm_stop"
 		and refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 		and refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.True, Bool.False) == ""
@@ -2362,7 +2387,8 @@ Msg : [
 	# the layers kept in config for the next launch; a write that failed
 	# leaves the layers on screen as they are, and the next change writes again
 	LayersStored,
-	PaneStored,
+	# the panel's save, kept or why it was not
+	PaneStored(Try({}, Str)),
 	Reloaded(Ui.Model),
 	ReloadFailed,
 	TraceSwitched({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, gen : U64, day : Str, un : Str, sp : List(Series.Split), st : Db.StrengthLog }),
@@ -2453,7 +2479,7 @@ expect U8.to_i64(TermView.view) == last_view + 1 and !(List.any(caps_views, |cv|
 # every map mode is a view a directive may name, and the number past the
 # last is not
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }
+	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	List.all([10, 11, 12], |v| refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
 }
 
@@ -2513,6 +2539,7 @@ caps_fields = [
 	{ name: "family", kind: "text", accepts: "a sport family's head ('Ride', 'Rowing', 'Run', ...) switches the power view to that family's power curve, record book and CP fit; 'pace:' and a sport type ('pace:Run', 'pace:Swim', 'pace:Rowing') switches it to that sport's pace curve and critical-speed fit; 'RowingOnWater' switches it to the rows on the water's power curve and FTP, a power population apart from the rowing family's erg; refused by name when the athlete has no such data; omitted leaves it unchanged" },
 	{ name: "short", kind: "integer", accepts: "none: the power view shows no duration under 5 minutes, so any value is refused by name; the field stays so the request table keeps its shape" },
 	{ name: "layers", kind: "text", accepts: "the trace's layers, set exactly: 'blocks', 'heart_rate', both joined by a comma ('blocks,heart_rate'), or 'none'; kept for the next launch, and a layer the shown session has no data for draws on the next session that has it; omitted leaves them unchanged; anything else is refused by name" },
+	{ name: "pane", kind: "text", accepts: "the side of the window with the keyboard while the coach panel's flag is on: 'coach' opens the panel with the keyboard on the coach, 'views' gives it back to the views; it is never kept for the next launch, which starts on the views; omitted leaves it unchanged; refused while the flag is off, and anything else is refused by name" },
 ]
 
 update! : Model, App.Input(Msg), App.Io => Try(Model, [Exit(I64)])
@@ -2566,7 +2593,7 @@ update! = |model0, program_input, io| {
 				GhostSwitched(gw) => if (gw.gen == acc.ghost_gen) ({ ..acc, ghost: gw.tr, ghost_dur: gw.du, ghost_day: gw.day, ghost_loading: Bool.False }) else acc
 				DirectiveNone => acc
 				LayersStored => acc
-				PaneStored => acc
+				PaneStored(r) => { ..acc, pane_save: { ..acc.pane_save, busy: Bool.False, err: save_why(r) } }
 				Polled(note) => { ..acc, bus_note: note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
@@ -2616,7 +2643,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2669,10 +2696,10 @@ update! = |model0, program_input, io| {
 	# it names: view, range, a day for the crosshair, a session for the trace
 	directive0 = List.fold(
 		program_input.messages,
-		{ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" },
+		{ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" },
 		|acc, msg|
 			match msg {
-				Directive(d2) => { has_d: Bool.True, id: d2.dv.id, view: d2.dv.view, range: d2.dv.range, cursor_day: d2.dv.cursor_day, trace_day: d2.dv.trace_day, ghost_day: d2.dv.ghost_day, trace_id: d2.dv.trace_id, ghost_id: d2.dv.ghost_id, capture: d2.dv.capture, family: d2.dv.family, short: d2.dv.short, layers: d2.dv.layers }
+				Directive(d2) => { has_d: Bool.True, id: d2.dv.id, view: d2.dv.view, range: d2.dv.range, cursor_day: d2.dv.cursor_day, trace_day: d2.dv.trace_day, ghost_day: d2.dv.ghost_day, trace_id: d2.dv.trace_id, ghost_id: d2.dv.ghost_id, capture: d2.dv.capture, family: d2.dv.family, short: d2.dv.short, layers: d2.dv.layers, pane: d2.dv.pane }
 				_ => acc
 			},
 	)
@@ -2721,7 +2748,7 @@ update! = |model0, program_input, io| {
 	}
 	# the outcome a re-delivery re-reports, once the capture has answered
 	last_directive1 = last_directive_after(model.last_directive, cap_step.act)
-	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "" }) else directive0
+	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate
 		_ = Window.set_target_fps!(Capped(full_fps))
@@ -2763,7 +2790,7 @@ update! = |model0, program_input, io| {
 		# scale and the views lay out in their share of it; a views share too
 		# narrow for one title row stacks it and moves the views down.
 		pane_key = if (model.coach_on and ctrl and dk.is_key_pressed(KeyGrave)) Pane.toggled(model.pane) else if (model.coach_on and ctrl and dk.is_key_pressed(KeyTab)) Pane.switched(model.pane) else model.pane
-		pane_dir = if (directive.has_d and coach_view(model.coach_on, directive.view)) { ..pane_key, open: Bool.True } else pane_key
+		pane_dir = if (directive.has_d and model.coach_on) Pane.directed(pane_key, coach_view(model.coach_on, directive.view), directive.pane) else pane_key
 		panel_on = model.coach_on and pane_dir.open
 		at = Pane.layout(ui_percent, pane_dir.split, pixels)
 		scale = if (panel_on) at.scale else (DisplayScale.layout(ui_percent, pixels)).scale
@@ -2773,7 +2800,7 @@ update! = |model0, program_input, io| {
 		double = on_div and pressed and pane_dir.pressed_at > 0 and tick - pane_dir.pressed_at <= Pane.double_ticks
 		dragging = panel_on and !double and ((on_div and pressed) or (pane_dir.drag and d0.mouse.is_button_down(Left)))
 		split = if (double) Pane.default_split else if (dragging) Pane.split_at(at, raw.x) else pane_dir.split
-		focus = if (panel_on and pressed and !on_div) (if (Pane.on_coach(at, raw)) Coach else if (raw.x < at.coach.x - Pane.gap) Views else pane_dir.focus) else pane_dir.focus
+		focus = if (panel_on and pressed) (Pane.clicked(pane_dir, at, raw)).focus else pane_dir.focus
 		pane2 = { ..pane_dir, split, focus, drag: dragging, pressed_at: (if (double) 0 else if (on_div and pressed) tick else pane_dir.pressed_at) }
 		lay = Pane.layout(ui_percent, split, pixels)
 		full = if (panel_on) lay.full else { w: pixels.w / scale, h: pixels.h / scale }
@@ -2788,13 +2815,17 @@ update! = |model0, program_input, io| {
 		pointer = d.mouse.delta()
 		seen = pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
 		m0 = if (on_views) pointer_at(seen, { x: raw.x, y: raw.y - shift }) else { x: -1.0, y: -1.0 }
-		# the open state, the keyboard and the split are kept once they
-		# settle: a key, a click, a directive or a double click, or the end of
-		# a drag
-		_ = if model.coach_on and model.stride_dir != "" and (pane2.open != model.pane.open or pane2.focus != model.pane.focus or double or (model.pane.drag and !dragging)) {
+		# the open state and the split are kept once they settle: a key, a
+		# directive or a double click, or the end of a drag. One save is in
+		# flight at a time, and a change made while one is waits for its
+		# answer and is saved then, so the last change is the one kept.
+		pane_changed = model.coach_on and model.stride_dir != "" and (pane2.open != model.pane.open or double or (model.pane.drag and !dragging))
+		save_now = (pane_changed or model.pane_save.again) and !(model.pane_save.busy)
+		_ = if save_now {
 			accp = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || pane_task!(accp, pane2))
 		}
+		pane_save2 = Pane.saving(model.pane_save, pane_changed, save_now)
 		# the map's press and what it does to the card (Map.press_step,
 		# Map.act), judged against the view the athlete was looking at. A
 		# session the picker holds opens on the trace this frame; one it
@@ -3490,7 +3521,7 @@ update! = |model0, program_input, io| {
 			_ => Bool.False
 		}
 		cap_pending = capture_is_pending(pending1)
-		refused9 = if (directive.has_d and directive.id >= 0) (join_refusal(refusals_for(judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), curve_refusal(model.curve_keys, directive.family))) else ""
+		refused9 = if (directive.has_d and directive.id >= 0) (join_refusal(refusals_for(judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), join_refusal(curve_refusal(model.curve_keys, directive.family), pane_off_refusal(model.coach_on, directive.pane)))) else ""
 		# a capture the refusals let through waits on the host for its mark;
 		# the test is the predicate that produced the refusal, so refusal text
 		# elsewhere in the row cannot suppress it. The file is named for the
@@ -3678,7 +3709,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 

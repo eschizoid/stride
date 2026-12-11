@@ -48,7 +48,10 @@
 #   window's own table, the window opens with the panel beside the views,
 #   reports it in its capabilities and through `stride viz`, starts the
 #   panel's helper at the size of the panel's grid, captures a view beside
-#   it, and applies a directive naming the panel.
+#   it, and applies a directive naming the panel; a directive's pane gives
+#   the coach the keyboard, a pane outside its vocabulary or sent while the
+#   panel is off is refused by name, the capabilities declare the field,
+#   and the window keeps only the open state and the split.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -234,6 +237,9 @@ expect "the layers config keeps" "heart_rate"
 id="$(direct "layers" "'hr'")"
 closed "$id"
 expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate, or none|"
+id="$(direct "pane" "'coach'")"
+closed "$id"
+expect "a pane while the coach panel is off" "applied_partial|pane coach refused: the coach panel is off|"
 
 # the rows on the water's power curve, named by its population key: the
 # window takes it as a family, draws it and writes it back in focus
@@ -384,6 +390,15 @@ await "focus on the weeks view beside the panel" "SELECT view FROM viz_focus WHE
 id="$(direct "view" "13")"
 closed "$id"
 expect "a directive naming the coach panel with its flag on" "applied||"
+id="$(direct "view, pane" "6, 'coach'")"
+closed "$id"
+expect "a directive giving the coach the keyboard" "applied||"
+id="$(direct "pane" "'Coach'")"
+closed "$id"
+expect "a pane outside the vocabulary" "applied_partial|pane Coach not coach or views|"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.fields[] | select(.name == "pane") | .kind')"
+[ "$seen" = text ] || fail "the capabilities do not declare the pane field: got '$seen'"
+[ "$(q "SELECT count(*) FROM viz_state WHERE key NOT IN ('coach_open', 'coach_split')")" = 0 ] || fail "the window kept more than the panel's open state and split: $(q "SELECT group_concat(key) FROM viz_state")"
 [ "$(q "SELECT value FROM viz_state WHERE key = 'coach_open'")" = 1 ] || fail "the panel's open state did not stay kept"
 kill -0 "$pid" 2>/dev/null || fail "the window ended with the panel's helper refused"
 

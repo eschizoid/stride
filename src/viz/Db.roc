@@ -488,7 +488,7 @@ Db :: [].{
 	# -1 in an id field and "" in a day field mean "not set" (SQL NULL). An id
 	# names one session exactly; a day names whichever session on that day
 	# sorts first, and when both are given the id is the one that counts.
-	Directive : { id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str }
+	Directive : { id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }
 
 	# the newest fresh unconsumed directive. Rows past the freshness window are
 	# consumed as read (marked stale), and rows older than the winner are
@@ -576,6 +576,10 @@ Db :: [].{
 							Ok(x) => x
 							Err(_) => ""
 						}
+						pn = match r.str("pn") {
+							Ok(x) => x
+							Err(_) => ""
+						}
 						if (id < 0) None
 						else {
 							# older unconsumed rows are closed as superseded; the
@@ -583,7 +587,7 @@ Db :: [].{
 							# it reports back - a crash between read and apply
 							# leaves it retryable instead of silently lost
 							_ = db.execute!(Bus.supersede_sql, [{ name: ":id", value: Integer(id) }])
-							Some({ id, view: v, range: rg, cursor_day: cd, trace_day: td, ghost_day: gd, trace_id: ti, ghost_id: gi, capture: cp, family: fm, short: sh, layers: ly })
+							Some({ id, view: v, range: rg, cursor_day: cd, trace_day: td, ghost_day: gd, trace_id: ti, ghost_id: gi, capture: cp, family: fm, short: sh, layers: ly, pane: pn })
 						}
 					}
 				}
@@ -2025,12 +2029,13 @@ Db :: [].{
 	load_coach! = |db| Bus.coach_on(config_value!(db, Bus.coach_key))
 
 	# ── the window's own state ──────────────────────────────────────────────
-	# viz_state holds what the window remembers of its own layout between
-	# launches: the coach panel's open state, split and keyboard (Pane). It
-	# is a coordination table, created by the window and read by nothing
-	# else: deleted, or unreadable, the panel opens closed at the default
-	# split, which costs the athlete one key and one drag. No human judgment
-	# lives in it, so it never belongs in config.
+	# viz_state holds the window's layout as the athlete left it between
+	# launches, the coach panel's open state and split (Pane), and the
+	# reason and time of a failed save until a later save succeeds (core Bus). The
+	# window creates it and alone writes it; `stride viz` reads the failure.
+	# Deleted, or unreadable, the layout returns to its defaults, the panel
+	# closed at the default split. It is not training judgment, so it never
+	# belongs in config.
 	state_ddl : Str
 	state_ddl = "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
 
@@ -2048,25 +2053,57 @@ Db :: [].{
 		}
 
 	load_pane! : Sqlite.Database => Pane.State
-	load_pane! = |db| Pane.stored(state_value!(db, Pane.open_key), state_value!(db, Pane.split_key), state_value!(db, Pane.focus_key))
+	load_pane! = |db| Pane.stored(state_value!(db, Pane.open_key), state_value!(db, Pane.split_key))
 
-	# keeps the panel's open state, split and keyboard for the next launch;
-	# whether every write landed
-	store_pane! : Sqlite.Database, Pane.State => Bool
+	# Keeps the panel's open state and split for the next launch in one
+	# transaction, so two saves never interleave and a save that fails
+	# leaves the stored pair as it was. A save that lands deletes the
+	# record of an earlier failure in the same transaction.
+	store_pane! : Sqlite.Database, Pane.State => Try({}, [WriteFailed(Str)])
 	store_pane! = |db, s| {
 		_ = db.execute!(state_ddl, [])
-		a = put_state!(db, Pane.open_key, Pane.open_text(s))
-		b = put_state!(db, Pane.split_key, Pane.split_text(s))
-		c = put_state!(db, Pane.focus_key, Pane.focus_text(s))
-		a and b and c
+		step!(db, "BEGIN IMMEDIATE", [])?
+		wrote = put_pane!(db, s)
+		match wrote {
+			Ok(_) =>
+				match step!(db, "COMMIT", []) {
+					Ok(_) => Ok({})
+					Err(e) => {
+						_ = db.execute!("ROLLBACK", [])
+						Err(e)
+					}
+				}
+			Err(e) => {
+				_ = db.execute!("ROLLBACK", [])
+				Err(e)
+			}
+		}
 	}
 
-	put_state! : Sqlite.Database, Str, Str => Bool
-	put_state! = |db, k, v|
-		match db.execute!("INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(k) }, { name: ":v", value: String(v) }]) {
+	put_pane! : Sqlite.Database, Pane.State => Try({}, [WriteFailed(Str)])
+	put_pane! = |db, s| {
+		step!(db, "INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(Pane.open_key) }, { name: ":v", value: String(Pane.open_text(s)) }])?
+		step!(db, "INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(Pane.split_key) }, { name: ":v", value: String(Pane.split_text(s)) }])?
+		step!(db, Bus.state_error_clear_sql, [])
+	}
+
+	step! : Sqlite.Database, Str, List(Sqlite.Binding) => Try({}, [WriteFailed(Str)])
+	step! = |db, sql, binds|
+		match db.execute!(sql, binds) {
+			Ok(_) => Ok({})
+			Err(e) => Err(WriteFailed(write_why(e)))
+		}
+
+	# a failed save's record, in its own statement after the transaction
+	# has gone, where `stride viz` reads it; whether it landed
+	record_pane_error! : Sqlite.Database, Str => Bool
+	record_pane_error! = |db, why| {
+		_ = db.execute!(state_ddl, [])
+		match db.execute!(Bus.state_error_record_sql, [{ name: ":e", value: String(why) }]) {
 			Ok(_) => Bool.True
 			Err(_) => Bool.False
 		}
+	}
 
 	# keeps the layers for the next launch, in Bus's one spelling; whether
 	# the write landed

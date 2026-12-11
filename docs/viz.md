@@ -841,28 +841,40 @@ window; on a share too narrow for the wordmark, the update chip and the nav
 on one row, the pills take a row of their own under the wordmark and the
 views move down under it.
 
-One side has the keyboard. Opening the panel gives it to the coach and
-closing it gives it back to the views; ``Ctrl+Tab`` moves it between the two,
-and a click on either panel gives it to that panel. A ring in the lit ink
-round the panel shows which, the coach's name is in the bright ink while it
-has the keyboard, and the terminal's cursor is a solid block then and a
-hollow box otherwise. While the coach has the keyboard the views see no key
-but the window's own: ``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``. TAB, F, R,
-ESC and every other key go to the coach, so ESC quits only from the views.
+One side has the keyboard, and every launch starts with it on the views.
+Opening the panel gives it to the coach and closing it gives it back to the
+views; ``Ctrl+Tab`` moves it between the two, and a click on either panel
+gives it to that panel. A directive's `pane` field does the same from the
+bus: `coach` opens the panel with the keyboard on the coach, `views` gives
+it back (`INSERT INTO viz_directives (view, pane, capture) VALUES (6,
+'coach', 'png')`); it is refused while the flag is off, and any other value
+is refused by name. A ring in the lit ink round the panel shows which side
+has it, the coach's name is in the bright ink while it has the keyboard, and
+the terminal's cursor is a solid block then and a hollow box otherwise.
+While the coach has the keyboard the views see no key but the window's own:
+``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC reach no
+view and ESC quits only from the views. Typing into the shell comes with
+#852; until then those keys reach nothing, and from the coach the window's
+ways back, ``Ctrl+Tab``, ``Ctrl+` `` and a click on the views, always work.
 The mouse works on both sides whichever has the keyboard. The views' hint
 line names the panel's keys after the view's own (`Ctrl+Tab coach   Ctrl+`
 hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach
-has the keyboard it says that keys go to the coach and how to come back; a
-line wider than the room drops the window's keys from its end first, and
-never the panel's.
+has the keyboard both hint lines name only those ways back and the key that
+hides the panel; a line wider than the room drops the window's keys from its
+end first, and never the panel's.
 
-The window keeps whether the panel is open, where the split is and which
-side has the keyboard in its own table, `viz_state` (keys `coach_open`,
-`coach_split` and `coach_focus`), written when the panel opens or closes,
-when the keyboard moves and when a drag or a double click settles the
-split, and read at launch, so the window reopens as it was left. It is window state, not the athlete's judgment, so it is
-not in `config`: deleting the table, or a value it cannot read, opens the
-panel closed at the default split next launch.
+The window keeps whether the panel is open and where the split is in its
+own table, `viz_state` (keys `coach_open` and `coach_split`), written in one
+transaction when the panel opens or closes and when a drag or a double click
+settles the split, and read at launch; one save is in flight at a time, and
+a change made meanwhile is saved when it answers, so the last change is the
+one kept. A save that fails leaves the layout on screen as it is, says
+`layout not saved` and why in the header chip, and leaves its reason and time
+in the same table, which `stride viz` serves as `coach_panel_error_known`,
+`coach_panel_error` and `coach_panel_error_at` until a later save succeeds. The table
+is the athlete's layout, not training judgment, so it is not in `config`:
+deleting it, or a value it cannot read, opens the panel closed at the
+default split next launch.
 
 The first time the panel opens, the window starts the helper: the build
 `just term` leaves at `term/zig-out/bin/stride-term` under the launch

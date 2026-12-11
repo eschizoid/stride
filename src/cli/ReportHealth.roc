@@ -705,6 +705,23 @@ ReportHealth :: [].{
 					Ok({ name, kind, accepts })
 				},
 			})?
+			# a failed save of the window's layout (core Bus.state_error_key), in
+			# viz_state beside the layout it did not keep; a window that never
+			# saved one, or a table that is not there, has none on record
+			save_rows = Sql.query_many!({
+				path: Path.utf8(path),
+				query: Bus.state_error_read_sql,
+				bindings: [],
+				rows: |cols| |stmt| {
+					se = Sql.str("se")(cols)(stmt)?
+					sa = Sql.str("sa")(cols)(stmt)?
+					Ok({ se, sa })
+				},
+			})
+			save_err = match save_rows {
+				Ok(rows) => List.first(rows) ?? { se: "", sa: "" }
+				Err(_) => { se: "", sa: "" }
+			}
 			# the focus row, judged for the reader: `present` says a row exists,
 			# `live` that it is younger than the window's published focus
 			# staleness. A window closed by the OS button or crashed leaves its
@@ -953,7 +970,7 @@ ReportHealth :: [].{
 				Err(_) => []
 			}
 			if (Output.json_mode!({}))
-				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, coach_panel: s.coach, focus, views, fields, history, captures, database_path: path, home_variable: home.variable })
+				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, coach_panel: s.coach, coach_panel_error_known: save_err.se != "", coach_panel_error: save_err.se, coach_panel_error_at: save_err.sa, focus, views, fields, history, captures, database_path: path, home_variable: home.variable })
 			else {
 				Stdout.line!(Render.viz_head({ protocol: s.protocol, published: s.published, staleness: s.staleness, fstale: s.fstale }))?
 				Stdout.line!("database: ${path} (home from ${home.variable})")?
@@ -1061,7 +1078,8 @@ ReportHealth :: [].{
 						fam = or_str(Sql.str("fm")(cols)(stmt))
 						sh = or_int(Sql.i64("sh")(cols)(stmt), -1)
 						ly = or_str(Sql.str("ly")(cols)(stmt))
-						Ok({ id, v, rg, cd, td, gd, ti, gi, cp: cap, fm: fam, sh, ly })
+						pn = or_str(Sql.str("pn")(cols)(stmt))
+						Ok({ id, v, rg, cd, td, gd, ti, gi, cp: cap, fm: fam, sh, pane: pn, ly })
 					},
 				})?
 				match List.first(winners) {
@@ -1078,13 +1096,14 @@ ReportHealth :: [].{
 								vocab = Bus.capture_refusal(w.cp)
 								if (vocab != "") vocab else "capture ${w.cp} refused: the headless tick has no window to capture"
 							}
-						# a family or layers outside the vocabulary is refused by
-						# name, the window's rule; a valid one is model state the
+						# a family, layers or pane outside the vocabulary is refused
+						# by name, the window's rule; a valid one is model state the
 						# tick has none of, and passes like a trace_day does
 						fam_ref = Bus.family_refusal(w.fm)
 						short_ref = Bus.short_refusal(w.sh)
 						layers_ref = Bus.layers_refusal(w.ly)
-						cap_ref = Str.join_with(List.keep_if([cap_only, fam_ref, short_ref, layers_ref], |e| e != ""), "; ")
+						pane_ref = Bus.pane_refusal(w.pane)
+						cap_ref = Str.join_with(List.keep_if([cap_only, fam_ref, short_ref, layers_ref, pane_ref], |e| e != ""), "; ")
 						# the mark returns the id it closed; no row back means
 						# another executor closed the winner between this
 						# cycle's select and its mark, and the cycle reports

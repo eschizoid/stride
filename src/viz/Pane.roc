@@ -139,8 +139,32 @@ Pane :: [].{
 	switched : State -> State
 	switched = |s| if (s.open) { ..s, focus: (if (s.focus == Coach) Views else Coach) } else s
 
+	# a press on the coach's panel gives it the keyboard, a press on the
+	# views' side gives it back, and a press on the divider moves neither
+	clicked : State, Layout, { x : F32, y : F32 } -> State
+	clicked = |s, l, p|
+		if (!(s.open) or on_divider(l, p)) s
+		else if (on_coach(l, p)) { ..s, focus: Coach }
+		else if (p.x < l.coach.x - gap) { ..s, focus: Views }
+		else s
+
+	# A directive's word: one naming the panel's number opens it, a pane of
+	# coach opens it with the keyboard on the coach, a pane of views gives
+	# the keyboard back to the views; any other pane changes nothing.
+	directed : State, Bool, Str -> State
+	directed = |s, opens, pane|
+		if (pane == "coach") { ..s, open: Bool.True, focus: Coach }
+		else if (pane == "views") { ..s, focus: Views }
+		else if (opens) { ..s, open: Bool.True }
+		else s
+
 	coach_keys : State -> Bool
 	coach_keys = |s| s.open and s.focus == Coach
+
+	# the save queue after a frame: a save spawned is in flight; a change
+	# that could not be saved because one was waits for the next
+	saving : { busy : Bool, again : Bool, err : Str }, Bool, Bool -> { busy : Bool, again : Bool, err : Str }
+	saving = |q, changed, spawned| { ..q, busy: q.busy or spawned, again: (if (spawned) Bool.False else q.again or changed) }
 
 	# ── the key gate ───────────────────────────────────────────────────────
 	# While the coach has the keyboard, the views see no key but the
@@ -171,22 +195,15 @@ Pane :: [].{
 	}
 
 	# ── what the window keeps ──────────────────────────────────────────────
-	# The open state, the split and the side with the keyboard, as the
-	# window's own table (Db.viz_state) keeps them between launches: "1" for
-	# open, the split as a decimal share, "coach" for the coach's keyboard.
-	# What does not read keeps the panel closed at the default split with
-	# the keyboard on the views, so the window reopens as it was left.
+	# The open state and the split, as the window's own table (Db.viz_state)
+	# keeps them between launches: "1" for open, the split as a decimal
+	# share. The keyboard is not kept: every launch starts with it on the
+	# views. What does not read keeps the panel closed at the default split.
 	open_key : Str
 	open_key = "coach_open"
 
 	split_key : Str
 	split_key = "coach_split"
-
-	focus_key : Str
-	focus_key = "coach_focus"
-
-	focus_text : State -> Str
-	focus_text = |s| if (s.focus == Coach) "coach" else "views"
 
 	open_text : State -> Str
 	open_text = |s| if (s.open) "1" else "0"
@@ -200,13 +217,13 @@ Pane :: [].{
 		"${I64.to_str(whole)}.${pad}${I64.to_str(rest)}"
 	}
 
-	stored : Str, Str, Str -> State
-	stored = |open, split, focus| {
+	stored : Str, Str -> State
+	stored = |open, split| {
 		share = match F32.from_str(split) {
 			Ok(v) if v >= 0.0 and v <= 1.0 => v
 			_ => default_split
 		}
-		{ ..closed, open: open == "1", split: share, focus: (if (open == "1" and focus == "coach") Coach else Views) }
+		{ ..closed, open: open == "1", split: share }
 	}
 }
 
@@ -274,12 +291,50 @@ expect {
 		and !(h.is_key_pressed(KeyTab)) and h.events == []
 }
 
-# the open state, split and keyboard read back as they were kept, and what
-# does not read is the closed panel at the default split with the keyboard
-# on the views
+# the open state and split read back as they were kept with the keyboard
+# on the views, and what does not read is the closed panel at the default
+# split
 expect {
 	s = { ..Pane.closed, open: Bool.True, split: 0.5, focus: Coach }
-	back = Pane.stored(Pane.open_text(s), Pane.split_text(s), Pane.focus_text(s))
-	back.open and back.focus == Coach and Pane.stored("0", "0.5", "coach").focus == Views and (back.split - 0.5).abs() < 0.001 and Pane.split_text({ ..s, split: 0.625 }) == "0.625" and Pane.split_text({ ..s, split: 0.05 }) == "0.050"
-		and Pane.stored("", "", "") == Pane.closed and Pane.stored("1", "2.5", "").split == Pane.default_split and Pane.stored("yes", "0.7", "coach").open == Bool.False
+	back = Pane.stored(Pane.open_text(s), Pane.split_text(s))
+	back.open and back.focus == Views and (back.split - 0.5).abs() < 0.001 and Pane.split_text({ ..s, split: 0.625 }) == "0.625" and Pane.split_text({ ..s, split: 0.05 }) == "0.050"
+		and Pane.stored("", "") == Pane.closed and Pane.stored("1", "2.5").split == Pane.default_split and Pane.stored("yes", "0.7").open == Bool.False
+}
+
+# From the coach's keyboard the window's own ways back always work:
+# Ctrl+` closes onto the views, Ctrl+Tab moves the keyboard to them, the
+# key gate lets both keys through with Control held, and a press on the
+# views gives it back while a press on the divider does not
+expect {
+	l = Pane.layout(150, Pane.default_split, { w: 1470.0, h: 900.0 })
+	c = { ..Pane.closed, open: Bool.True, focus: Coach }
+	d = Devices.none.with_key_down(KeyLeftControl).with_key_pressed(KeyGrave).with_key_pressed(KeyTab)
+	g = Pane.gate(d, Bool.True)
+	(Pane.toggled(c)).focus == Views and !((Pane.toggled(c)).open)
+		and (Pane.switched(c)).focus == Views
+		and g.is_key_pressed(KeyGrave) and g.is_key_pressed(KeyTab)
+		and (Pane.clicked(c, l, { x: 400.0, y: 450.0 })).focus == Views
+		and (Pane.clicked(c, l, { x: 913.0, y: 450.0 })).focus == Coach
+		and (Pane.clicked({ ..c, focus: Views }, l, { x: 1100.0, y: 450.0 })).focus == Coach
+}
+
+# a directive's pane: coach opens the panel onto the coach, views gives
+# the keyboard back, the panel's number opens it and leaves the keyboard
+# where it is, and a word outside the vocabulary changes nothing
+expect {
+	o = { ..Pane.closed, open: Bool.True }
+	Pane.directed(Pane.closed, Bool.False, "coach") == { ..o, focus: Coach }
+		and Pane.directed({ ..o, focus: Coach }, Bool.False, "views") == o
+		and Pane.directed(Pane.closed, Bool.True, "") == o
+		and Pane.directed(Pane.closed, Bool.False, "Coach") == Pane.closed
+}
+
+# a change while a save is in flight waits for its answer; the next frame
+# after the answer saves it, so two saves are never in flight together
+expect {
+	idle = { busy: Bool.False, again: Bool.False, err: "" }
+	a = Pane.saving(idle, Bool.True, Bool.True)
+	b = Pane.saving(a, Bool.True, Bool.False)
+	c = Pane.saving({ ..b, busy: Bool.False }, Bool.False, Bool.True)
+	a.busy and !(a.again) and b.busy and b.again and c.busy and !(c.again)
 }

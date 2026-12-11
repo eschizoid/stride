@@ -88,7 +88,7 @@ Chrome :: [].{
 
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
-		c = Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick)
+		c = Sync.with_layout(Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick), model.sync, model.focus_err, model.pane_save.err)
 		slot = sync_slot(model.win)
 		scale_w = match scale_text(model) {
 			Ok(t) => measure(t, sync_size, Data) + scale_gap
@@ -470,11 +470,12 @@ Chrome :: [].{
 	# A view's hint line names its own keys, then the window's, in groups
 	# three spaces apart. With the coach panel's flag on, the panel's keys
 	# join it after the view's own, and while the coach has the keyboard the
-	# line says that keys go to the coach and how to come back. A line wider
-	# than the room to the panel's right edge drops the window's keys from
-	# its end first, then the view's own; the panel's keys never drop. With
-	# the flag off a line that fits is the line the view wrote, in its own
-	# order, and keeps the copy the window prepared.
+	# line names only the ways back to the views and the key that hides the
+	# panel, the keys that work from there. A line wider than the room to the
+	# panel's right edge drops the window's keys from its end first, then
+	# the view's own; the panel's keys never drop. With the flag off a line
+	# that fits is the line the view wrote, in its own order, and keeps the
+	# copy the window prepared.
 	window_keys : List(Str)
 	window_keys = ["R reload", "U update", "S screenshot", "V record", "G glow", "Ctrl +/- resize", "ESC quit"]
 
@@ -487,7 +488,7 @@ Chrome :: [].{
 		if !(on) {
 			{ own: Bool.True, keys: [] }
 		} else if Pane.coach_keys(pane) {
-			{ own: Bool.False, keys: ["keys go to the coach", "Ctrl+Tab or a click for the views", "Ctrl+` hide coach"] }
+			{ own: Bool.False, keys: ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"] }
 		} else if pane.open {
 			{ own: Bool.True, keys: ["Ctrl+Tab coach", "Ctrl+` hide coach"] }
 		} else {
@@ -565,7 +566,7 @@ expect {
 		and at(Bool.True, open, 1000.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach   R reload   ESC quit"
 		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"
-		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == "keys go to the coach   Ctrl+Tab or a click for the views   Ctrl+` hide coach"
+		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == "Ctrl+Tab or a click for the views   Ctrl+` hide coach"
 		and Chrome.hint_text(Bool.False, Pane.closed, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
 		and Chrome.is_window_key("R  reload") and !(Chrome.is_window_key("TAB  map"))
 }

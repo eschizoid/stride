@@ -174,14 +174,19 @@ Gate :: [].{
 
 	# The windows the coach panel is gated in: the default window and the
 	# smallest, each at the scale the open panel draws it and split at the
-	# default, with the views' share of it, a stacked title row's shift
+	# default, and the default window with the divider dragged to the views'
+	# minimum; each with the views' share of it, a stacked title row's shift
 	# taken off its height, and the coach's panel.
 	panel_windows : List({ full : { w : F32, h : F32 }, views : { w : F32, h : F32 }, coach : Labels.Rect })
 	panel_windows =
 		List.map(
-			[{ w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, { w: I32.to_f32(DisplayScale.min_width), h: I32.to_f32(DisplayScale.min_height) }],
-			|px| {
-				l = Pane.layout(DisplayScale.default_percent, Pane.default_split, px)
+			[
+				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, split: Pane.default_split },
+				{ px: { w: I32.to_f32(DisplayScale.min_width), h: I32.to_f32(DisplayScale.min_height) }, split: Pane.default_split },
+				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, split: 0.0 },
+			],
+			|w| {
+				l = Pane.layout(DisplayScale.default_percent, w.split, w.px)
 				vw = Pane.views_w(l)
 				shift = if (Chrome.stacked(vw)) Chrome.stack_shift else 0.0
 				{ full: l.full, views: { w: vw, h: l.full.h - shift }, coach: l.coach }
@@ -744,6 +749,7 @@ Gate :: [].{
 			coach_on: beside(sz),
 			coach: Idle,
 			pane: { ..Pane.closed, open: beside(sz) },
+			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			full: sz,
 			shift: 0.0,
 			mouse_in: Bool.False,
@@ -792,11 +798,23 @@ Gate :: [].{
 	# the placement check and the wording rule, for a scene drawn over no
 	# shapes of its own
 	# the chrome's text and shapes clear of each other: the view's, and on a
-	# stacked title row the strip's apart, each in its own rows
+	# stacked title row the strip and the view's chrome together, the view's
+	# moved down by the shift into the window's own rows, as they are drawn
 	chrome_clean : Ui.Model, Scene.Measure -> Bool
 	chrome_clean = |m, face|
 		judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
-			and (!(Chrome.stacked(m.win.w)) or judge(Scene.owned(Chrome.strip_placed(m, face)), Chrome.strip_marks(m)) == [])
+			and (!(Chrome.stacked(m.win.w)) or judge(title_row(m, face), title_marks(m)) == [])
+
+	# a stacked title row's text as drawn: the strip's words, and the view's
+	# chrome text moved down by the shift
+	title_row : Ui.Model, Scene.Measure -> List(Labels.Owned)
+	title_row = |m, face| {
+		down = |r| { ..r, y: r.y + Chrome.stack_shift }
+		List.concat(Scene.owned(Chrome.strip_placed(m, face)), List.map(Scene.owned(Chrome.placed(m, face)), |o| { ..o, box: down(o.box), region: down(o.region) }))
+	}
+
+	title_marks : Ui.Model -> List(Labels.Mark)
+	title_marks = |m| List.concat(Chrome.strip_marks(m), List.map(Chrome.marks(m), |k| { ..k, box: { ..k.box, y: k.box.y + Chrome.stack_shift } }))
 
 	check_words : List(Labels.Owned) -> List(Str)
 	check_words = |texts| List.concat(Labels.check(texts), wording(texts))
@@ -4624,7 +4642,7 @@ expect {
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
 	]
-	List.len(Gate.panel_windows) == 2
+	List.len(Gate.panel_windows) == 3
 		and List.all(
 			Gate.panel_windows,
 			|pw|
