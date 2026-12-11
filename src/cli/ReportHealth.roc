@@ -256,6 +256,8 @@ ReportHealth :: [].{
 		pending_r = Strava.pending_routes!(path)?
 		capped = Strava.capped_streams!(path)?
 		capped_r = Strava.capped_routes!(path)?
+		pending_l = Strava.pending_laps!(path)?
+		capped_l = Strava.capped_laps!(path)?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
@@ -461,6 +463,8 @@ ReportHealth :: [].{
 			pending_routes: pending_r,
 			streams_retry_capped: capped,
 			routes_retry_capped: capped_r,
+			pending_laps: pending_l,
+			laps_retry_capped: capped_l,
 			# activities carrying each list flag and each moving, grade or cadence stream
 			strava_fields: fields,
 			# What `analyze` would recompute right now, beside `unanalyzed` (rows never scored):
@@ -546,10 +550,10 @@ ReportHealth :: [].{
 							["  activities the engine cannot order in time: ${(p.unrankable_activities).to_str()} — a readable date with an unusable clock; `stride activities` lists them first; `stride sync --all` replaces each one Strava still lists"]
 					else
 						[]
-				# fault counts, so silent at zero like the date-health lines: streams
-				# and routes that failed Strava.stream_attempt_cap fetches leave
-				# `pending_streams` and `pending_routes`, and these lines are where they
-				# stay visible
+				# fault counts, so silent at zero like the date-health lines: streams,
+				# routes and laps that failed Strava.stream_attempt_cap fetches leave
+				# `pending_streams`, `pending_routes` and `pending_laps`, and these
+				# lines are where they stay visible
 				capped_line =
 					if (p.streams_retry_capped > 0)
 						["  streams that would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.streams_retry_capped).to_str()} — plain syncs stopped asking; `stride sync --all` fetches them again"]
@@ -558,6 +562,11 @@ ReportHealth :: [].{
 				capped_routes_line =
 					if (p.routes_retry_capped > 0)
 						["  GPS routes that would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.routes_retry_capped).to_str()} — plain syncs stopped asking; `stride sync --all` fetches them again"]
+					else
+						[]
+				capped_laps_line =
+					if (p.laps_retry_capped > 0)
+						["  swims whose laps would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.laps_retry_capped).to_str()} — their rests are read from their streams; `stride sync --all` fetches the laps again"]
 					else
 						[]
 				# silent when no set is shared, like the fault lines above
@@ -619,6 +628,7 @@ ReportHealth :: [].{
 							},
 							if (p.pending_streams > 0) "  streams still pending: ${(p.pending_streams).to_str()} — `stride sync` fetches them" else "  streams still pending: 0",
 							if (p.pending_routes > 0) "  GPS routes still pending: ${(p.pending_routes).to_str()} — `stride sync` fetches them after the streams and descriptions" else "  GPS routes still pending: 0",
+							if (p.pending_laps > 0) "  swims' laps still pending: ${(p.pending_laps).to_str()} — `stride sync` fetches them after the routes" else "  swims' laps still pending: 0",
 						],
 						# fault counts, printed only when non-zero: a zero here is the healthy case
 						# and a row of zeros on every run trains the eye to skip it
@@ -626,6 +636,7 @@ ReportHealth :: [].{
 						unrankable,
 						capped_line,
 						capped_routes_line,
+						capped_laps_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",

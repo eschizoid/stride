@@ -140,3 +140,7 @@ The detector's series collapses those repeats first: a stretch without distance 
 ## Update, 2026-12-10: the stored pace numbers collapse too (#863)
 
 The previous section's last rule no longer holds: every stored pace number, bests, derived thresholds and load included, now reads the stream with the same collapse (ADR 0003's update of the same day), and only splits, distances and the values displayed from the stream read it as recorded. The stored series bridges a swim's stretch without distance gained only up to a turn, so a rest at the wall stays a rest in its bests. The detector's series keeps the fill bound for both the stretch and the resampler, so to the detector a swim's rests still read as slow lengths.
+
+## Update, 2026-12-11: a pool swim's laps are its segments (#887)
+
+A swim whose Strava laps mark a rest is not detected: its laps are its segments, each interval lap as work at its distance over its elapsed time and each rest lap as a recovery, where the device put them (ADR 0003's update of the same day). The detector never found a pool set's intervals: a 100 m repeat is shorter than the pace hold, and the pool stream spreads each rest over the next length.

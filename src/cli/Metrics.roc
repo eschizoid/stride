@@ -1,3 +1,4 @@
+import core.Laps
 import core.Load
 import core.Series
 import core.Sports
@@ -544,11 +545,51 @@ Metrics :: [].{
 		if threshold <= 0.0 {
 			{ easy_s: 0, moderate_s: 0, hard_s: 0 }
 		} else {
-			mod_lo = threshold * 0.76
-			hard_lo = threshold * 0.91
-			time_in_bands(speed_pairs, |v|
-				if (v < mod_lo) Easy else if (v < hard_lo) Moderate else Hard)
+			time_in_bands(
+				speed_pairs,
+				|v|
+					match pace_band(v, threshold) {
+						Easy => Easy
+						Moderate => Moderate
+						Hard => Hard
+					},
+			)
 		}
+
+	# the band one speed falls in against a threshold speed
+	pace_band : F64, F64 -> [Easy, Moderate, Hard]
+	pace_band = |v, threshold| if (v < threshold * 0.76) Easy else if (v < threshold * 0.91) Moderate else Hard
+
+	# The pace split of a swim read from its laps: each interval lap's elapsed
+	# seconds in the band of its own speed, and nothing for a rest, so only
+	# swimming time is split.
+	lap_pace_intensity : List(Laps.Lap), F64 -> PowerIntensity
+	lap_pace_intensity = |laps, threshold|
+		List.fold(
+			laps,
+			{ easy_s: 0, moderate_s: 0, hard_s: 0 },
+			|i, l|
+				if threshold <= 0.0 or Laps.is_rest(l) or l.elapsed_s <= 0 {
+					i
+				} else {
+					match pace_band(l.distance_m / I64.to_f64(l.elapsed_s), threshold) {
+						Easy => { ..i, easy_s: i.easy_s + l.elapsed_s }
+						Moderate => { ..i, moderate_s: i.moderate_s + l.elapsed_s }
+						Hard => { ..i, hard_s: i.hard_s + l.elapsed_s }
+					}
+				},
+		)
+
+	# a 100 m interval at threshold, a rest and an easy 100 m split as 80 s
+	# hard and 140 s easy, the rest in neither
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 },
+			{ start_s: 80, elapsed_s: 30, distance_m: 0.0, start_index: 4, end_index: 5 },
+			{ start_s: 110, elapsed_s: 140, distance_m: 100.0, start_index: 5, end_index: 9 },
+		]
+		lap_pace_intensity(laps, 1.25) == { easy_s: 140, moderate_s: 0, hard_s: 80 } and lap_pace_intensity(laps, 0.0) == { easy_s: 0, moderate_s: 0, hard_s: 0 }
+	}
 
 	# The config key holding a sport's HR zone ceiling, per zone n (1..4). Per-sport
 	# `hr_z<n>_max_<sport>` (hr_z2_max_soccer, …), resolved with the global
@@ -4090,6 +4131,150 @@ Metrics :: [].{
 	# max_sample_gap_s, the same rule time_in_zones lives by — so a traffic stop
 	# inside a rep is bridged but never SOLD as sustained effort.
 	Segment : { kind : SegmentKind, start_s : I64, end_s : I64, dur_s : I64, avg_signal : F64 }
+
+	# A swim whose laps mark a rest reports its laps as its segments, in
+	# order, each over its span (Laps.spans, the seconds the samples give it):
+	# each interval lap as work at its distance over its elapsed time, each
+	# rest lap as a recovery at no speed. The laps are the device's own
+	# account of where an interval starts and stops, so nothing is detected.
+	lap_segments : List(Laps.Lap) -> List(Segment)
+	lap_segments = |laps|
+		List.map(
+			Laps.spans(laps),
+			|s| {
+				l = s.lap
+				kind : SegmentKind
+				kind = if (Laps.is_rest(l)) Recovery else Work
+				speed = if (Laps.is_rest(l) or l.elapsed_s <= 0) 0.0 else l.distance_m / I64.to_f64(l.elapsed_s)
+				{ kind, start_s: s.start_s, end_s: s.end_s, dur_s: s.end_s - s.start_s, avg_signal: speed }
+			},
+		)
+
+	# an interval starting a second before the rest before it ends: the
+	# shared second is the rest's in the segments as in the samples, so the
+	# segments meet without overlapping and the interval's segment lasts the
+	# seconds its samples hold
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 300, distance_m: 400.0, start_index: 0, end_index: 16 },
+			{ start_s: 300, elapsed_s: 30, distance_m: 0.0, start_index: 16, end_index: 17 },
+			{ start_s: 329, elapsed_s: 1200, distance_m: 1500.0, start_index: 17, end_index: 77 },
+		]
+		segs = lap_segments(laps)
+		samples = List.len(List.keep_if(Laps.speed_1s(laps), |p| p.t > 330))
+		List.map(segs, |s| (s.start_s, s.end_s, s.dur_s)) == [(0, 300, 300), (300, 330, 30), (330, 1529, 1199)] and samples == 1199
+	}
+
+	# A pool's length, from a stream recorded one sample per length: within
+	# every interval lap, each stream sample from the lap's start index to its
+	# end index that gains distance is the end of a length, and the lap's
+	# distance over those lengths is the pool. It is known only when every
+	# interval lap gives the same length to the centimetre and every length
+	# took longer than a turn (swim_turn_s), which a stream sampled every one
+	# to three seconds never does. `time` and `dist` are the stream's own
+	# arrays, index for index, a null as the -99999 sentinel.
+	pool_length : List(Laps.Lap), List(F64), List(F64) -> [Known(F64), Unknown]
+	pool_length = |laps, time, dist| {
+		intervals = List.keep_if(laps, |l| !(Laps.is_rest(l)))
+		per_lap = List.map(
+			intervals,
+			|l| {
+				ks = List.map_with_index(List.repeat({}, I64.to_u64_wrap(I64.max(0, l.end_index - l.start_index))), |_u, k| l.start_index + 1 + U64.to_i64_wrap(k))
+				at = |xs, i| if (i < 0) Err(OutOfBounds) else List.get(xs, I64.to_u64_wrap(i))
+				steps = List.keep_oks(
+					ks,
+					|k|
+						match (at(dist, k - 1), at(dist, k), at(time, k - 1), at(time, k)) {
+							(Ok(d0), Ok(d1), Ok(t0), Ok(t1)) if d0 >= 0.0 and d1 > d0 and t0 >= 0.0 => Ok(t1 - t0)
+							_ => Err(NoGain)
+						},
+				)
+				in_range = l.start_index >= 0 and l.end_index < U64.to_i64_wrap(List.len(dist))
+				if !in_range or List.is_empty(steps) or List.any(steps, |dt| dt <= I64.to_f64(swim_turn_s)) {
+					Err(NotPerLength)
+				} else {
+					Ok(l.distance_m / U64.to_f64(List.len(steps)))
+				}
+			},
+		)
+		match List.first(per_lap) {
+			Ok(Ok(first)) if List.all(
+				per_lap,
+				|r| match r {
+					Ok(m) => (m - first).abs() < 0.01
+					Err(_) => False
+				},
+			) =>
+				Known(I64.to_f64(F64.round_to_i64_try(first * 100.0) ?? 0) / 100.0)
+			_ => Unknown
+		}
+	}
+
+	# The pool length a swim reads: only a swim whose stored route holds no
+	# positions has one. A pool swim records no GPS, so its route is stored
+	# without positions, while an open-water swim's holds them; one whose route
+	# is not stored yet has no pool length until it is.
+	pool_reading : [NoPositions, Positions, NotStored], List(Laps.Lap), List(F64), List(F64) -> [Known(F64), Unknown]
+	pool_reading = |route, laps, time, dist|
+		match route {
+			NoPositions => pool_length(laps, time, dist)
+			_ => Unknown
+		}
+
+	# one open-water lap on a GPS stream sampled every 10 s, evenly enough
+	# that the per-length reading alone would call it a 25 m pool
+	expect {
+		ow = [{ start_s: 0, elapsed_s: 40, distance_m: 100.0, start_index: 0, end_index: 4 }]
+		time = [0.0, 10.0, 20.0, 30.0, 40.0]
+		dist = [0.0, 25.0, 50.0, 75.0, 100.0]
+		pool_length(ow, time, dist) == Known(25.0) and pool_reading(Positions, ow, time, dist) == Unknown and pool_reading(NotStored, ow, time, dist) == Unknown and pool_reading(NoPositions, ow, time, dist) == Known(25.0)
+	}
+
+	# a set in a 25 m pool streamed one sample per length: 100 m in four
+	# lengths, a rest, then 50 m in two after a sample half a length on a
+	# second after the rest, and the distance held at the end
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 },
+			{ start_s: 80, elapsed_s: 20, distance_m: 0.0, start_index: 4, end_index: 5 },
+			{ start_s: 100, elapsed_s: 52, distance_m: 50.0, start_index: 5, end_index: 8 },
+		]
+		time = [0.0, 20.0, 40.0, 60.0, 80.0, 101.0, 125.0, 140.0, 152.0]
+		dist = [0.0, 25.0, 50.0, 75.0, 100.0, 112.5, 125.0, 150.0, 150.0]
+		pool_length(laps, time, dist) == Known(25.0)
+			and lap_segments(laps) == [
+				{ kind: Work, start_s: 0, end_s: 80, dur_s: 80, avg_signal: 1.25 },
+				{ kind: Recovery, start_s: 80, end_s: 100, dur_s: 20, avg_signal: 0.0 },
+				{ kind: Work, start_s: 100, end_s: 152, dur_s: 52, avg_signal: 50.0 / 52.0 },
+			]
+	}
+
+	# a stream sampled every second gives a length per second, refused; so
+	# are laps that disagree on the length
+	expect {
+		one_hz = [{ start_s: 0, elapsed_s: 4, distance_m: 4.0, start_index: 0, end_index: 4 }]
+		pool_length(one_hz, [0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 2.0, 3.0, 4.0]) == Unknown
+			and pool_length(
+				[{ start_s: 0, elapsed_s: 40, distance_m: 50.0, start_index: 0, end_index: 2 }, { start_s: 40, elapsed_s: 40, distance_m: 50.0, start_index: 2, end_index: 3 }],
+				[0.0, 20.0, 40.0, 80.0],
+				[0.0, 25.0, 50.0, 100.0],
+			)
+				== Unknown
+	}
+
+	# a rest of three seconds still ends a stretch of the lap series at the
+	# laps' break, where a swim's turn bound would stitch the two intervals
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 10, distance_m: 12.0, start_index: 0, end_index: 1 },
+			{ start_s: 10, elapsed_s: 3, distance_m: 0.0, start_index: 1, end_index: 2 },
+			{ start_s: 13, elapsed_s: 10, distance_m: 12.0, start_index: 2, end_index: 3 },
+		]
+		s = Laps.speed_1s(laps)
+		at_laps = best_window_moving_within(s, 15, Laps.rest_break_s).is_ok()
+		at_turn = best_window_moving_within(s, 15, pace_break_s("Swim")).is_ok()
+		!at_laps and at_turn
+	}
 
 	# inclusive-prefix sums with a leading 0, so mean over [i, j) is O(1)
 	prefix_sums : List(F64) -> List(F64)

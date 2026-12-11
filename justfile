@@ -50,6 +50,8 @@ wx_dead_port := env("WX_DEAD_PORT", "9")
 ids_port := env("IDS_PORT", "8776")
 ids_missing_port := env("IDS_MISSING_PORT", "8775")
 ids_overflow_port := env("IDS_OVERFLOW_PORT", "8774")
+# the laps driver's mock: three pool swims served from tests/fixtures/pool-swim
+laps_port := env("LAPS_PORT", "8773")
 
 default: test
 
@@ -91,6 +93,7 @@ test: _roc-pin
     {{roc}} test src/core/Series.roc
     {{roc}} test src/core/Bus.roc
     {{roc}} test src/core/Route.roc
+    {{roc}} test src/core/Laps.roc
     {{roc}} test src/core/RepMax.roc
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
@@ -481,6 +484,12 @@ e2e-sync: build
     IDSOVER=$!
     trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER 2>/dev/null' EXIT
     E2E_MODE=ids STRIDE_API_BASE=http://127.0.0.1:{{ids_port}} E2E_IDS_MISSING_BASE=http://127.0.0.1:{{ids_missing_port}} E2E_IDS_OVERFLOW_BASE=http://127.0.0.1:{{ids_overflow_port}} ./e2e || exit 1
+    # a pool swim's laps (#887): a mock serving three swims from a fixture
+    # directory, two with laps that mark their rests and one without laps
+    E2E_MODE=mock E2E_FIXTURE_DIR="$PWD/tests/fixtures/pool-swim" MOCK_PORT={{laps_port}} ./e2e &
+    LAPSMOCK=$!
+    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK 2>/dev/null' EXIT
+    E2E_MODE=laps STRIDE_API_BASE=http://127.0.0.1:{{laps_port}} ./e2e || exit 1
     # the waiting first sync (ADR 0021), against five mocks that send Strava's
     # read-limit headers (three of them reporting limits other than the documented
     # one, one of those 429ing a stream read with the day spent), the main one,
@@ -504,7 +513,7 @@ e2e-sync: build
     DAY429MOCK=$!
     E2E_MODE=mock E2E_LIST_RATE_LIMIT=1 E2E_SLOW_READ_MS=1100 MOCK_PORT={{slow_list_port}} ./e2e &
     SLOWLISTMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}}' EXIT
+    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}}' EXIT
     E2E_MODE=pace STRIDE_API_BASE=http://127.0.0.1:{{pace_port}} E2E_HEADER_BASE=http://127.0.0.1:{{paced_port}} E2E_PLAIN_BASE=http://127.0.0.1:{{mock_port}} E2E_STRENGTH_BASE=http://127.0.0.1:{{strength_port}} E2E_HIGH_LIMIT_BASE=http://127.0.0.1:{{pace_hi_port}} E2E_LOW_LIMIT_BASE=http://127.0.0.1:{{pace_lo_port}} E2E_SLOW_BASE=http://127.0.0.1:{{slow_port}} E2E_DAY_429_BASE=http://127.0.0.1:{{day429_port}} E2E_SLOW_LIST_BASE=http://127.0.0.1:{{slow_list_port}} ./e2e || exit 1
     # the weather driver (ADR 0023): one mock per Open-Meteo answer shape, the
     # good one also serving Strava's endpoints so sync and setup run against it,
@@ -521,7 +530,7 @@ e2e-sync: build
     WXBADMOCK=$!
     E2E_MODE=mock E2E_WEATHER=slow MOCK_PORT={{wxslow_port}} ./e2e &
     WXSLOWMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK $WXMOCK $WX400MOCK $WX500MOCK $WXBADMOCK $WXSLOWMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}} .e2e-wx-requests.{{wx_port}} .e2e-wx-requests.{{wx400_port}} .e2e-wx-requests.{{wx500_port}} .e2e-wx-requests.{{wxbad_port}} .e2e-wx-requests.{{wxslow_port}}' EXIT
+    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK $WXMOCK $WX400MOCK $WX500MOCK $WXBADMOCK $WXSLOWMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}} .e2e-wx-requests.{{wx_port}} .e2e-wx-requests.{{wx400_port}} .e2e-wx-requests.{{wx500_port}} .e2e-wx-requests.{{wxbad_port}} .e2e-wx-requests.{{wxslow_port}}' EXIT
     E2E_MODE=weather STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_port}} E2E_WX_PORT={{wx_port}} E2E_WX_400_BASE=http://127.0.0.1:{{wx400_port}} E2E_WX_500_BASE=http://127.0.0.1:{{wx500_port}} E2E_WX_BAD_BASE=http://127.0.0.1:{{wxbad_port}} E2E_WX_SLOW_BASE=http://127.0.0.1:{{wxslow_port}} E2E_WX_DEAD_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e || exit 1
 
 # build + refresh the ~/.local/bin symlink
