@@ -932,8 +932,8 @@ Strava :: [].{
 	# distance feed grade-adjusted pace and NGP (ADR 0003). `moving` (Strava's
 	# per-sample moving flag, booleans), `grade_smooth` (smoothed grade, in
 	# percent) and `cadence` (rotations per minute) are the reference's
-	# MovingStream, SmoothGradeStream and CadenceStream, stored for the
-	# science fixes and read by no metric yet.
+	# MovingStream, SmoothGradeStream and CadenceStream; they are kept in the
+	# stored body, and no metric reads them.
 	stream_keys : Str
 	stream_keys = "time,heartrate,watts,altitude,distance,moving,grade_smooth,cadence"
 
@@ -1908,7 +1908,7 @@ Strava :: [].{
 		}
 	}
 
-	# The two summary fields kept for the science fixes, one row per activity
+	# The two summary fields no metric scores from, one row per activity
 	# in the page's order. Strava spells an unset workout type `null` (the
 	# reference's own list sample does), and the decoder refuses a null where
 	# it expects a number, so each such key is renamed before decoding and
