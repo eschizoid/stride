@@ -697,13 +697,13 @@ Career :: [].{
 		else "no scored load yet - wear a heart rate strap to score these sessions"
 
 	# The note the fitness panel writes after its title when the page's
-	# sessions include ones the engine filled from the athlete's usual load
-	# for the sport: their count over the page's family and the whole arc
+	# sessions include ones whose load the engine approximated (Db.Filled):
+	# their count over the page's family and the whole arc
 	# (Chrome.filled_note). A page of every sport counts every family.
 	filled_text : Ui.Model, Db.CareerSpine -> Str
 	filled_text = |model, cur| {
 		mine = if (cur.fam == "") model.filled else List.keep_if(model.filled, |f| Sports.canonical(f.sport) == cur.fam)
-		Chrome.filled_note(List.len(mine), page_word(cur))
+		Chrome.filled_note(mine, page_word(cur))
 	}
 
 	# one month's slot on the axis
@@ -1562,8 +1562,8 @@ Career :: [].{
 		# a sport whose sessions carry no scored load says so in the fitness
 		# panel, where its line would be
 		unscored = if (g.has_fit and !(g.scored)) [fix(Scene.data(unscored_text(g.cur.fam), 12.0, ink_muted), g.plot_l, g.line_top + 6.0, Left, panel)] else []
-		# a fitness line that carries sessions the engine filled from the
-		# athlete's usual load says how many: after the panel's title, else at
+		# a fitness line that carries sessions whose load the engine
+		# approximated says how many: after the panel's title, else at
 		# the title row's right end, else at the end of the story row, the
 		# first of them clear of the line's dots
 		ft = filled_text(model, g.cur)

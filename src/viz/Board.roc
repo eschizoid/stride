@@ -546,10 +546,10 @@ Board :: [].{
 		g.top - key_band(model) + 3.0 + before * key_row
 	}
 
-	# The note the board writes when the days it plots hold sessions the
-	# engine filled from the athlete's usual load for their sport: their
-	# count over every sport (Chrome.filled_note), between the first and
-	# the last measured day the range draws. A board with no plot writes none.
+	# The note the board writes when the days it plots hold sessions whose
+	# load the engine approximated (Db.Filled): their count over every sport
+	# (Chrome.filled_note), between the first and the last measured day the
+	# range draws. A board with no plot writes none.
 	filled_text : Ui.Model -> Str
 	filled_text = |model| {
 		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))

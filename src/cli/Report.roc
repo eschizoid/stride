@@ -617,6 +617,9 @@ Report :: [].{
 		derived_ftp = Metrics.ftp_from_best_20min(ftp_best_row)
 		ride_test_known : Bool
 		ride_test_known = ride_test.value > 0.0
+		# where the sessions behind the estimate were recorded, indoors or out, over
+		# the estimate's own window (Db.ftp_setting!)
+		ride_setting = Db.ftp_setting!(path, Sports.canonical("Ride"), cutoff_ftp, Metrics.threshold_with_test(derived_ftp, ride_test.value), if (Metrics.test_sets_threshold(ride_test.value, derived_ftp)) ride_test.activity_id else 0)?
 
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
@@ -945,11 +948,12 @@ Report :: [].{
 				derived_ftp_w: derived_ftp,
 				# which number the estimate is: a marked test in force that beats the
 				# derivation, or the derivation; test_known says whether one is in force
-				source: if (ride_test.value > derived_ftp) "test" else "derived",
+				source: if (Metrics.test_sets_threshold(ride_test.value, derived_ftp)) "test" else "derived",
 				test_known: ride_test_known,
 				test_ftp_w: ride_test.value,
 				test_kind: ride_test.kind,
 				test_date: ride_test.date,
+				setting: ride_setting,
 				# trajectory: the PRIOR 60d window's best beside the current —
 				# which way the demonstrated ceiling moved; known=false = no power
 				# in that window (a delta against nothing is not 0)
@@ -1099,20 +1103,23 @@ Report :: [].{
 	#
 	# The family is the CALLER's, never a hardcoded Ride: a rowing session scored
 	# against a cyclist's CP and flagged known is worse than having no number at
-	# all.
+	# all. It is read as a power population (Sports.power_population), so a row
+	# on the water is fitted from the water's bests and an erg row from the erg's.
 	cp_fit_as_of! = |path, family, on_date, days| {
+		pop = Sports.population_columns(Sports.power_population(family))
 		row = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(COALESCE(MAX(m.best_300s_w), 0) AS REAL) AS d300,
 				\\       CAST(COALESCE(MAX(m.best_600s_w), 0) AS REAL) AS d600,
 				\\       CAST(COALESCE(MAX(m.best_20min_w), 0) AS REAL) AS d1200
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
-				\\WHERE a.sport_family = :fam
+				\\WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water
 				\\  AND substr(a.start_local, 1, 10) < :on
 				\\  AND a.start_local >= date(:on, '-' || :days || ' days')
 			,
 			bindings: [
-				{ name: ":fam", value: String(family) },
+				{ name: ":fam", value: String(pop.family) },
+				{ name: ":water", value: Integer(pop.water) },
 				{ name: ":on", value: String(on_date) },
 				{ name: ":days", value: String((days).to_str()) },
 			],

@@ -41,7 +41,7 @@ ReportSessions :: [].{
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       COALESCE(CAST(a.sport_family AS TEXT), CAST(a.sport_type AS TEXT), '') AS family, COALESCE(CAST(a.name AS TEXT), '') AS name,
+				\\       COALESCE(CAST(${Sports.power_population_sql("a")} AS TEXT), CAST(a.sport_type AS TEXT), '') AS family, COALESCE(CAST(a.name AS TEXT), '') AS name,
 				\\       a.moving_time AS moving_time, CAST(COALESCE(a.distance,0) AS REAL) AS distance_m,
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
 				\\       CAST(COALESCE(m.intensity_factor,0) AS REAL) AS intensity,
@@ -725,9 +725,11 @@ ReportSessions :: [].{
 			# publishes at 100 bpm, while bare SQL comparison orders BLOB above every number
 			# and would exclude a row the rest of the engine accepts.
 			"hr" => Ok({ col: "a.avg_hr", header: "heart rate (hr)", bound: "CAST(@ AS REAL) >= 35 AND CAST(@ AS REAL) <= 220" })
-			# a load filled from the athlete's median for the sport ranks as 0, so
-			# no session is ranked a best on a load it did not record
-			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Metrics.imputed_load_model}' THEN 0 ELSE m.tss END)", header: "load", bound: "" })
+			# a load filled from the athlete's median for the sport ranks as 0, and
+			# an unrated lift's heart rate scaled by the athlete's ratings ranks at
+			# the load its heart rate read, so no session is ranked a best on a load
+			# it did not record
+			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Metrics.imputed_load_model}' THEN 0 WHEN m.load_model = '${Metrics.calibrated_load_model}' THEN COALESCE(m.hr_load, 0) ELSE m.tss END)", header: "load", bound: "" })
 			"power" => Ok({ col: "m.normalized_power", header: "power (np)", bound: "" })
 			"intensity" => Ok({ col: "m.intensity_factor", header: "intensity (if)", bound: "" })
 			"distance" => Ok({ col: "a.distance", header: "distance (km)", bound: "" })

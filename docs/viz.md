@@ -106,12 +106,17 @@ or that there is too little history yet to check it. Its distance is the
 check's, the same on every range, and not how far the dashed lines reach.
 It speaks for fitness only, and a check that could not run draws no line.
 When the measured days the range draws hold sessions whose load the engine
-filled from the athlete's usual load for their sport (load model
-`imputed`, ADR 0003), the band's last row counts them over every sport
-("includes 35 sessions scored from your usual effort"); with none, the row
-is not there. The career page's fitness panel and the weeks tab's load mode
-carry the same note, counting the page's family over its whole arc and
-every sport from the first drawn week on.
+approximated (ADR 0003), the band's last row counts them over every sport:
+sessions filled from the athlete's usual load for their sport (load model
+`imputed`, "includes 35 sessions scored from your usual effort"), unrated
+lifts whose heart-rate load is scaled by the athlete's own ratings
+(`calibrated_hr`, "includes 12 sessions scored from heart rate and your
+ratings"), or both, counted together as one number that names both
+sources ("includes 47 sessions scored from your usual effort or ratings");
+with none, the row is not there. The career page's fitness panel and the
+weeks tab's load mode carry the same note, counting the page's family over
+its whole arc and every sport from the first drawn week on; on a narrow
+window the load mode writes it on the row under its key.
 The pointer and the arrow cursor read projected days too: → walks on past
 the last measured day into them, one day a press, and past the last drawn
 one turns the cursor off; the table, which shows measured days only, holds
@@ -1390,6 +1395,8 @@ INSERT INTO viz_directives (trace_id, ghost_id) VALUES (20355183143, 20342052869
 INSERT INTO viz_directives (view, capture) VALUES (1, 'png');
 -- the power view's curve: a sport family's head ('Ride', 'Rowing', 'Run',
 -- ...) switches it to that family's power curve, record book and CP fit;
+-- 'RowingOnWater' to the rows on the water's, a power population apart from
+-- the rowing family's erg;
 -- 'pace:' and a sport type ('pace:Run', 'pace:Swim', 'pace:Rowing') to that
 -- sport's pace curve and critical-speed fit. A value outside that
 -- vocabulary is refused by name, and so is a valid one the athlete has no

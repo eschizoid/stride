@@ -34,6 +34,8 @@
 # - the trace's layers start as the blocks alone, a directive sets them,
 #   the focus row names them, config keeps them, and a relaunched window
 #   reads them back; a value outside their vocabulary is refused by name.
+# - a directive naming RowingOnWater, the rows on the water's power
+#   population, switches the power view to their curve and focus names it.
 # - a trace_id above 2^53 selects exactly that session over the newer one
 #   at 2^53, the id a 64-bit float would round it to, and the focus row
 #   names it back unchanged.
@@ -137,6 +139,13 @@ q "INSERT INTO weather_fetch (id, fetched_at, req_lat, req_lon, req_timezone, co
 wx="$(HOME="$home" PATH="$bin:$PATH" STRIDE_WEATHER_BASE=http://127.0.0.1:9 stride weather --json | jq -r '[.data.fetched, .data.fetch_reason, .data.matches_config, .data.days[0].forecast_known, .data.days[1].weather_code] | @tsv')"
 [ "$wx" = "$(printf 'false\tfresh\ttrue\ttrue\t95')" ] || fail "the seeded forecast as the engine reads it: got '$wx'"
 
+# two rows on the water with an oarlock's power: the power view lists their
+# curve as a population of its own, RowingOnWater, apart from the erg's
+q "INSERT INTO activities (id, name, sport_type, start_local, moving_time, trainer) VALUES
+   (9201, 'a row on the water', 'Rowing', date('now', 'localtime', '-6 day') || 'T07:00:00Z', 2400, 0),
+   (9202, 'a row on the water', 'Rowing', date('now', 'localtime', '-4 day') || 'T07:00:00Z', 2400, 0);
+   INSERT INTO activity_metrics (activity_id, tss, metrics_rev, best_300s_w, best_20min_w) VALUES (9201, 40, 1, 200, 180), (9202, 40, 1, 205, 182);"
+
 # the window creates the bus tables on its first poll; a coach writing before
 # that creates them the same way
 q "CREATE TABLE IF NOT EXISTS viz_directives (
@@ -220,6 +229,14 @@ expect "the layers config keeps" "heart_rate"
 id="$(direct "layers" "'hr'")"
 closed "$id"
 expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate, or none|"
+
+# the rows on the water's power curve, named by its population key: the
+# window takes it as a family, draws it and writes it back in focus
+id="$(direct "view, family" "1, 'RowingOnWater'")"
+closed "$id"
+expect "a directive naming the rows on the water's power curve" "applied||"
+await "the water's curve in focus" "SELECT curve_family FROM viz_focus WHERE view = 1 AND curve_family = 'RowingOnWater'"
+expect "the curve family the window wrote back" "RowingOnWater"
 
 # a session named by an id above 2^53
 id="$(direct "view, trace_id" "2, $big")"
