@@ -1532,7 +1532,7 @@ Analyze :: [].{
 				# so a career of mixed apps stays distinguishable and a reader
 				# can qualify a tonnage trend built on unequal sources
 				run!(
-					"INSERT OR REPLACE INTO strength_sets (activity_id, ordinal, exercise, sets, reps, hold_s, weight_kg, source) VALUES (:aid, :ord, :ex, :sets, :reps, :hold, :w, :src)",
+					"INSERT OR REPLACE INTO strength_sets (activity_id, ordinal, exercise, sets, reps, hold_s, weight_kg, per_side, source) VALUES (:aid, :ord, :ex, :sets, :reps, :hold, :w, :side, :src)",
 					[
 						{ name: ":aid", value: Integer(aid) },
 						{ name: ":ord", value: Integer(ord) },
@@ -1541,6 +1541,7 @@ Analyze :: [].{
 						{ name: ":reps", value: Integer(r.reps) },
 						{ name: ":hold", value: Integer(r.hold_s) },
 						{ name: ":w", value: Real(r.weight_kg) },
+						{ name: ":side", value: Integer(if (r.per_side) 1 else 0) },
 						{ name: ":src", value: String(source) },
 					],
 				)?

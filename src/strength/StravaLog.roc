@@ -70,6 +70,9 @@ StravaLog :: [].{
 	# any of them starts a new row, the shape strength_sets stores for every
 	# adapter.
 	#
+	# A logged set carries no field saying its reps were done per side, so
+	# every row's `per_side` is unset and its reps stand as entered.
+	#
 	# Every other weight is stored as Strava recorded it: the weight the
 	# athlete entered for the set, which is per hand (Adapter's convention).
 	# An athlete who enters the pair's total sets `strength_log_weight` to
@@ -308,7 +311,7 @@ StravaLog :: [].{
 	# hold and weight, and opens a new row otherwise
 	fold_in : List(Adapter.SetRow), { exercise : Str, reps : I64, hold_s : I64, weight_kg : F64 } -> List(Adapter.SetRow)
 	fold_in = |acc, one| {
-		fresh = List.append(acc, { exercise: one.exercise, sets: 1, reps: one.reps, hold_s: one.hold_s, weight_kg: one.weight_kg })
+		fresh = List.append(acc, { exercise: one.exercise, sets: 1, reps: one.reps, hold_s: one.hold_s, weight_kg: one.weight_kg, per_side: Bool.False })
 		match List.last(acc) {
 			Ok(prev) =>
 				if prev.exercise == one.exercise and prev.reps == one.reps and prev.hold_s == one.hold_s and (prev.weight_kg - one.weight_kg).abs() < 0.000001 {
@@ -552,7 +555,8 @@ StravaLog :: [].{
 }
 
 # the shipped sample folds nine sets into three rows, one per exercise: each
-# lift at its entered weight, the Push Up at 0 kg as bodyweight
+# lift at its entered weight, the Push Up at 0 kg as bodyweight, and no row
+# per side, since a logged set cannot say so
 expect {
 	rows = StravaLog.parse(StravaLog.sample)
 	match rows {
@@ -569,6 +573,7 @@ expect {
 				and c.sets == 3
 				and c.reps == 12
 				and (c.weight_kg - 5.9).abs() < 0.0001
+				and List.all(rows, |r| !(r.per_side))
 		_ => False
 	}
 }

@@ -6,12 +6,13 @@
 # mock (tests/e2e.roc, E2E_MODE=mock) on a loopback port, answering from
 # files this script writes (E2E_FIXTURE_DIR): the activity list's pages,
 # each activity's streams, a swim's laps, the route of a session whose
-# streams hold positions, and a 404 for every other route and every
+# streams hold positions, the detail of each activity the shape gave a
+# description, and a 404 for every other route and every other
 # description. It reports a read limit as high as stride accepts, so a
-# shape syncs in one quarter-hour. No real network, no real data: the token is the mock's, and
-# it and the app's credentials are deleted once the shape is built, leaving
-# a sync recorded as of the build, so a window opened on the home right
-# away runs none.
+# shape syncs in one quarter-hour. No real network, no real data: the token
+# is the mock's, and it and the app's credentials are deleted once the
+# shape is built, leaving a sync recorded as of the build, so a window
+# opened on the home right away runs none.
 #
 # The nopower shape is built entirely by the stride 0.29.0 release passed
 # as --old, so its database is on that release's schema, and the window
@@ -31,8 +32,11 @@
 #                 distance, some with a chest strap's heart rate and the
 #                 rest with none
 #   hr-only       rides, runs, swims and walks with heart rate alone
-#   strength-only lifting alone, every lift progressing, with heart rate
-#                 on most sessions and a rating on about half
+#   strength-only lifting alone, every lift progressing, logged in Strava
+#                 with heart rate on most sessions and a rating on about
+#                 half, with rated classes from a strength app whose
+#                 pasted sets include per-side reps, sets past 12 reps
+#                 and holds
 #   rower         rows on an erg with power, two years; the last four
 #                 months of rows with a heart rate that sits lower than a
 #                 ride's at the same effort, beside weekly rides with
@@ -177,6 +181,7 @@ SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0
 FROM sess;
 CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE logs_fx (id INTEGER PRIMARY KEY, body TEXT);
+CREATE TABLE notes_fx (id INTEGER PRIMARY KEY, description TEXT);
 CREATE TABLE rates_fx (id INTEGER PRIMARY KEY, rpe INTEGER);
 CREATE TABLE laps_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE list_patch_fx (id INTEGER PRIMARY KEY, patch TEXT);
@@ -289,6 +294,7 @@ FROM (SELECT DISTINCT page FROM r) r1;
 SELECT writefile('$1/streams/' || (id + (SELECT v FROM id_base)) || '.json', body) FROM streams_fx;
 SELECT writefile('$1/laps/' || (id + (SELECT v FROM id_base)) || '.json', (SELECT json_group_array(json_set(lap.value, '\$.activity.id', laps_fx.id + (SELECT v FROM id_base))) FROM (SELECT value FROM json_each(laps_fx.body) ORDER BY key) lap)) FROM laps_fx;
 SELECT writefile('$1/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT json_set(body, '\$.activity_id', CAST(id + (SELECT v FROM id_base) AS TEXT)) AS body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
+SELECT writefile('$1/detail/' || (id + (SELECT v FROM id_base)) || '.json', json_object('id', id + (SELECT v FROM id_base), 'description', description)) FROM notes_fx;
 SELECT writefile('$1/rates.txt', (SELECT group_concat((id + (SELECT v FROM id_base)) || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
 EOF
 }
@@ -392,6 +398,28 @@ logs() {
   done
 }
 
+# Pastes a strength app's share summary into the description of `n`
+# sessions from id `id0` (0 the newest), as an athlete does who logs
+# classes in Peloton's strength app: an exercise line, then a set line
+# `S × R • W lbs`, with `reps/side` and `lbs/side` for single-side work and
+# `sec/side` for a hold, the grammar src/strength/Peloton.roc pins with the
+# app's own pastes (its `sample` and expects). Each class holds lunges at 8 a
+# side with the dumbbell stepping up 5 lb every eighth class, rows at 12 a
+# side (past the 10 reps an estimate is reliable to), swings at 15 (past
+# the 12-rep ceiling) and a weighted plank held 30 s a side.
+pastes() {
+  id0=$1 n=$2
+  cat <<EOF2
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < $n)
+INSERT OR REPLACE INTO notes_fx (id, description)
+SELECT $id0 + i, 'Block 1' || char(10) || 'Dumbbell Reverse Lunge' || char(10) || '3 × 8 reps/side • ' || (20 + (($n - 1 - i) / 8) * 5) || ' lbs/side'
+  || char(10) || 'Dumbbell Iso Wide Grip Row' || char(10) || '3 × 12 reps/side • 30 lbs/side'
+  || char(10) || 'Block 2' || char(10) || 'Kettlebell Swing' || char(10) || '3 × 15 • 35 lbs'
+  || char(10) || 'Weighted Plank' || char(10) || '3 × 30 sec/side • 20 lbs'
+FROM k;
+EOF2
+}
+
 # rates every session the WHERE clause (over sess) picks by its kind:
 # easy 4, moderate 6, hard 8
 rate() { printf "INSERT OR REPLACE INTO rates_fx (id, rpe) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE 4 END FROM sess WHERE %s;\n" "$1"; }
@@ -474,29 +502,34 @@ shape_hr_only() {
   streams "id BETWEEN 1000 AND 1799" "hr moving"
 }
 
-# Lifting with a chest strap on most sessions and a rating on about half,
-# so an unrated lift has rated ones with heart rate before it to be
-# calibrated by. Strava's API reference lists an activity recorded with a
-# heart-rate monitor with average_heartrate and max_heartrate and its
-# streams holding heartrate in beats per minute; one recorded without
-# lists neither. Heart rate reads lifting low against a rating: it has
-# no input for the load on the bar, which a session rating rises with
-# even as total work falls (Sweet et al. 2004, J Strength Cond Res
-# 18(4):796), and on one real lifter's history the heart-rate rung
-# scored 0.69 of the load their own rating scored on the sessions
-# carrying both. The shape's lifts sit 25 beats under the other sports'
-# heart rate (easy 103, Z1; moderate 127, Z2; hard 149, Z3), and an easy
-# lift is rated 4, or 5 one time in three, a moderate one 6 and a hard
-# one 8, so heart rate scores 0.6 to 0.75 of an easy or moderate rating
-# and less of a hard one. The ratings come in runs, six sessions rated
-# and five not, whatever the kind; every twentieth lift, counted from the
-# seventh, has neither a strap nor a rating.
+# Lifting logged in Strava every three days, with a chest strap on most
+# sessions and a rating on about half, so an unrated lift has rated ones
+# with heart rate before it to be calibrated by; and a class from a
+# strength app every ninth day between them, rated and without a strap,
+# its sets pasted into the description. Strava's API reference lists an
+# activity recorded with a heart-rate monitor with average_heartrate and
+# max_heartrate and its streams holding heartrate in beats per minute;
+# one recorded without lists neither. Heart rate reads lifting low
+# against a rating: it has no input for the load on the bar, which a
+# session rating rises with even as total work falls (Sweet et al. 2004,
+# J Strength Cond Res 18(4):796), and on one real lifter's history the
+# heart-rate rung scored 0.69 of the load their own rating scored on the
+# sessions carrying both. The logged lifts sit 25 beats under the other
+# sports' heart rate (easy 103, Z1; moderate 127, Z2; hard 149, Z3), and
+# an easy lift is rated 4, or 5 one time in three, a moderate one 6 and a
+# hard one 8, so heart rate scores 0.6 to 0.75 of an easy or moderate
+# rating and less of a hard one. Their ratings come in runs, six sessions
+# rated and five not, whatever the kind; every twentieth logged lift,
+# counted from the seventh, has neither a strap nor a rating.
 shape_strength_only() {
   series 1000 WeightTraining 120 1 3 NULL 1 NULL NULL mixed
   echo "UPDATE sess SET hr = CASE WHEN id % 20 = 7 THEN 0 ELSE 1 END, hro = -25;"
   streams "sport = 'WeightTraining' AND hr = 1" "hr moving"
   logs 1000 120 1
-  printf "INSERT OR REPLACE INTO rates_fx (id, rpe) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE CASE WHEN id %% 3 = 0 THEN 5 ELSE 4 END END FROM sess WHERE sport = 'WeightTraining' AND id %% 11 < 6 AND id %% 20 <> 7;\n"
+  printf "INSERT OR REPLACE INTO rates_fx (id, rpe) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE CASE WHEN id %% 3 = 0 THEN 5 ELSE 4 END END FROM sess WHERE id BETWEEN 1000 AND 1199 AND id %% 11 < 6 AND id %% 20 <> 7;\n"
+  series 1200 WeightTraining 40 2 9 NULL 0 NULL NULL mixed
+  pastes 1200 40
+  rate "id BETWEEN 1200 AND 1299"
 }
 
 # The rows of the last four months carry a heart rate 19 beats below a
@@ -1073,7 +1106,7 @@ for s in $shapes; do
   bin="$cli"
   [ "$s" = nopower ] && bin="$old"
   fx="$work/$s"
-  mkdir -p "$fx/strava/streams" "$fx/strava/laps"
+  mkdir -p "$fx/strava/streams" "$fx/strava/laps" "$fx/strava/detail"
   fail() {
     echo "fake-athletes: $s: $1" >&2
     for l in "$fx"/*.log; do [ -s "$l" ] && { echo "--- $l" >&2; tail -n 20 "$l" >&2; }; done
@@ -1142,6 +1175,10 @@ $unstored"
     sqlite3 "$db" ".backup '$fx/rescore/.stride/db.sqlite'"
     HOME="$fx/rescore" "$cli" analyze > "$fx/rescore.log" 2>&1 || fail "this build's analyze of the older release's database failed"
     scored="$fx/rescore/.stride/db.sqlite"
+  fi
+  if [ "$s" = strength-only ]; then
+    sides="$(sqlite3 "$db" "SELECT COUNT(*) || ' ' || SUM(per_side = 1 AND hold_s = 0) || ' ' || SUM(per_side = 1 AND hold_s > 0) || ' ' || SUM(per_side = 0 AND reps > 12) FROM strength_sets WHERE source = 'peloton'")"
+    [ "$sides" = "160 80 40 40" ] || fail "the pasted classes did not store 160 rows (40 classes of four), 80 per-side rep rows, 40 per-side holds and 40 rows past 12 reps (stored: $sides)"
   fi
   if [ "$s" = swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"

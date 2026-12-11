@@ -1,5 +1,6 @@
 import core.Bus
 import core.Fmt
+import core.RepMax
 import core.Load
 import core.Series
 import core.Sports
@@ -2164,11 +2165,14 @@ Db :: [].{
 	# (one row per run of identical sets, as either adapter writes it), and
 	# whether its description holds text that yielded no rows: the fact
 	# `stride strength` counts as pasted_unparsed, distinct from never pasted.
-	SetRow : { exercise : Str, sets : I64, reps : I64, kg : F64, hold_s : I64 }
+	# `per_side` marks a set written for each side in turn, whose stored
+	# count covers both sides; a row stored before that was kept reads
+	# False, and prints as stored until the next analyze rebuilds it.
+	SetRow : { exercise : Str, sets : I64, reps : I64, kg : F64, hold_s : I64, per_side : Bool }
 	StrengthLog : { rows : List(SetRow), pasted : Bool }
 	load_sets! : Sqlite.Database, I64 => StrengthLog
 	load_sets! = |db, aid| {
-		rows = match db.query!("SELECT CAST(exercise AS TEXT) AS sx, CAST(COALESCE(sets, 0) AS INTEGER) AS sn, CAST(COALESCE(reps, 0) AS INTEGER) AS sr, CAST(COALESCE(weight_kg, 0) AS REAL) AS skg, CAST(COALESCE(hold_s, 0) AS INTEGER) AS shs FROM strength_sets WHERE activity_id = :a ORDER BY ordinal", [{ name: ":a", value: Integer(aid) }]) {
+		rows = match db.query!("SELECT CAST(exercise AS TEXT) AS sx, CAST(COALESCE(sets, 0) AS INTEGER) AS sn, CAST(COALESCE(reps, 0) AS INTEGER) AS sr, CAST(COALESCE(weight_kg, 0) AS REAL) AS skg, CAST(COALESCE(hold_s, 0) AS INTEGER) AS shs, CAST(COALESCE(per_side, 0) AS INTEGER) AS sps FROM strength_sets WHERE activity_id = :a ORDER BY ordinal", [{ name: ":a", value: Integer(aid) }]) {
 			Err(_) => []
 			Ok(rs) =>
 				List.keep_oks(
@@ -2179,7 +2183,8 @@ Db :: [].{
 						sr = r.i64("sr") ? |_| "bad sr"
 						kg = r.f64("skg") ? |_| "bad skg"
 						hs = r.i64("shs") ? |_| "bad shs"
-						Ok({ exercise: ascii_safe(ex), sets: sn, reps: sr, kg, hold_s: hs })
+						sps = r.i64("sps") ? |_| "bad sps"
+						Ok({ exercise: ascii_safe(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
 					},
 				)
 		}
@@ -2197,7 +2202,18 @@ Db :: [].{
 	# its head sport type, the same head activity_family_month files every
 	# strength session under, so Workout and WeightTraining read as one.
 	LiftPt : { day : Str, kg : F64 }
-	Lift : { exercise : Str, points : List(LiftPt) }
+
+	# A lift's latest estimated one-rep max (core.RepMax): the estimate of the
+	# newest day that gives one, with the reps it was made from and whether
+	# they are past the reliable range. With none: every rep set ran past
+	# the rep ceiling, the lift was only held, or a set's sides are unknown
+	# because it was stored before that was kept.
+	E1rm : [Est({ kg : F64, reps : I64, approx : Bool }), OverCeiling, HoldsOnly, Unread]
+
+	Lift : { exercise : Str, points : List(LiftPt), e1rm : E1rm }
+
+	# one loaded rep set of a lift on a day, as the estimate reads it
+	RepRow : { exercise : Str, day : Str, set : RepMax.Logged }
 	StrengthWeek : { mon : Str, total : I64, with_sets : I64 }
 	TonMonth : { month : Str, kg : F64, covered : I64, total : I64, partial : Bool }
 	LastLift : { id : I64, day : Str, name : Str, log : StrengthLog }
@@ -2230,24 +2246,63 @@ Db :: [].{
 	strength_head = (List.first(Sports.family("strength"))).ok_or("WeightTraining")
 
 	# rows of (exercise, day, heaviest weight that day), ordered by exercise
-	# then day, folded into one Lift per exercise. Every lift is kept, one
-	# logged on a single day among them: it has no direction yet, and the
-	# view draws it without one.
-	lifts_from_rows : List({ exercise : Str, day : Str, kg : F64 }) -> List(Lift)
-	lifts_from_rows = |rows| {
+	# then day, folded into one Lift per exercise, each with its latest
+	# estimated one-rep max from its loaded rep sets (`latest_e1rm`). Every
+	# lift is kept, one logged on a single day among them: it has no
+	# direction yet, and the view draws it without one.
+	lifts_from_rows : List({ exercise : Str, day : Str, kg : F64 }), List(RepRow) -> List(Lift)
+	lifts_from_rows = |rows, reps| {
 		by_lift = List.fold(
 			rows,
 			[],
 			|acc, r|
 				match List.last(acc) {
 					Ok(l) if l.exercise == r.exercise => List.append(List.take_first(acc, List.len(acc) - 1), { ..l, points: List.append(l.points, { day: r.day, kg: r.kg }) })
-					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }] })
+					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }], e1rm: HoldsOnly })
 				},
 		)
 		keyed = List.map_with_index(by_lift, |l, i| { l, rank: lift_rank(l, i) })
 		in_order = List.all(List.map2(keyed, List.drop_first(keyed, 1), |a, b| lift_order(a.rank, b.rank) != After), |ok| ok)
-		List.map(if (in_order) keyed else List.sort_with(keyed, |a, b| lift_order(a.rank, b.rank)), |e| e.l)
+		List.map(if (in_order) keyed else List.sort_with(keyed, |a, b| lift_order(a.rank, b.rank)), |e| { ..e.l, e1rm: latest_e1rm(List.keep_if(reps, |r| r.exercise == e.l.exercise)) })
 	}
+
+	# One lift's latest estimated one-rep max from its loaded rep sets, in
+	# any order: the newest day whose sets give an estimate (RepMax.best).
+	# With none, a set whose sides are unknown makes it Unread, any other
+	# rep set means every one ran past the ceiling, and no rep set at all
+	# means the lift was only held.
+	latest_e1rm : List(RepRow) -> E1rm
+	latest_e1rm = |reps| {
+		days = List.fold(reps, [], |acc, r| if (List.contains(acc, r.day)) acc else List.append(acc, r.day))
+		found = List.fold(
+			days,
+			Err(NoneYet),
+			|acc, d|
+				match RepMax.best(List.map(List.keep_if(reps, |r| r.day == d), |r| r.set)) {
+					Ok(b) =>
+						match acc {
+							Ok(prev) if day_key(prev.day) > day_key(d) => acc
+							_ => Ok({ day: d, best: b })
+						}
+					Err(_) => acc
+				},
+		)
+		match found {
+			Ok(f) => Est({ kg: f.best.kg, reps: f.best.reps, approx: f.best.approx })
+			Err(_) =>
+				if List.any(reps, |r| r.set.per_side == Unknown) {
+					Unread
+				} else if List.is_empty(reps) {
+					HoldsOnly
+				} else {
+					OverCeiling
+				}
+		}
+	}
+
+	# a YYYY-MM-DD day as the number YYYYMMDD, for ordering
+	day_key : Str -> I64
+	day_key = |d| I64.from_str(Str.replace_each(d, "-", "")) ?? 0
 
 	# what orders the lifts list: the days a lift was trained, the latest of
 	# them as YYYYMMDD, and its place in the rows, which arrive ordered by
@@ -2291,6 +2346,24 @@ Db :: [].{
 						d = r.str("ld") ? |_| "bad ld"
 						kg = r.f64("lkg") ? |_| "bad lkg"
 						Ok({ exercise: ascii_safe(ex), day: d, kg })
+					},
+				)
+		}
+		# every loaded rep set, for each lift's estimated one-rep max: a hold
+		# has no reps and a bodyweight set no weight to estimate from, and a
+		# row stored before per_side was kept reads its sides unknown
+		rep_rows = match db.query!("SELECT CAST(s.exercise AS TEXT) AS rx, CAST(substr(a.start_local, 1, 10) AS TEXT) AS rd, CAST(s.reps AS INTEGER) AS rr, CAST(s.weight_kg AS REAL) AS rkg, CAST(COALESCE(s.per_side, -1) AS INTEGER) AS rs FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.weight_kg > 0 AND s.reps > 0 AND COALESCE(s.hold_s, 0) = 0 ORDER BY s.exercise, substr(a.start_local, 1, 10)", []) {
+			Err(_) => []
+			Ok(rs) =>
+				List.keep_oks(
+					rs,
+					|r| {
+						ex = r.str("rx") ? |_| "bad rx"
+						d = r.str("rd") ? |_| "bad rd"
+						reps = r.i64("rr") ? |_| "bad rr"
+						kg = r.f64("rkg") ? |_| "bad rkg"
+						side = r.i64("rs") ? |_| "bad rs"
+						Ok({ exercise: ascii_safe(ex), day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
 					},
 				)
 		}
@@ -2341,7 +2414,7 @@ Db :: [].{
 					},
 				)
 		}
-		{ lifts: lifts_from_rows(lift_rows), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), mass: units!(db) }
+		{ lifts: lifts_from_rows(lift_rows, rep_rows), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), mass: units!(db) }
 	}
 
 	load_splits! : Sqlite.Database, I64, F64 => List(Series.Split)
@@ -2556,7 +2629,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 64
+	engine_schema = 65
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -3133,12 +3206,31 @@ expect Db.trace_step(0) == 1 and Db.trace_step(800) == 1 and Db.trace_step(1599)
 # tie goes to the lift trained on more days, then to the name
 expect {
 	row = |ex, d, kg| { exercise: ex, day: d, kg }
-	ls = Db.lifts_from_rows([row("Curl", "2026-10-01", 9.0), row("Curl", "2026-10-08", 11.0), row("Jerk", "2026-12-08", 13.6), row("Lunge", "2026-12-08", 10.0), row("Press", "2026-10-01", 20.0), row("Row", "2026-09-01", 13.0), row("Row", "2026-09-08", 13.0), row("Row", "2026-10-08", 15.0), row("Squat", "2026-10-01", 40.0), row("Squat", "2026-10-15", 45.0)])
+	ls = Db.lifts_from_rows([row("Curl", "2026-10-01", 9.0), row("Curl", "2026-10-08", 11.0), row("Jerk", "2026-12-08", 13.6), row("Lunge", "2026-12-08", 10.0), row("Press", "2026-10-01", 20.0), row("Row", "2026-09-01", 13.0), row("Row", "2026-09-08", 13.0), row("Row", "2026-10-08", 15.0), row("Squat", "2026-10-01", 40.0), row("Squat", "2026-10-15", 45.0)], [])
 	List.map(ls, |l| l.exercise) == ["Jerk", "Lunge", "Squat", "Row", "Curl", "Press"]
 		and List.map(ls, |l| List.len(l.points)) == [1, 1, 2, 3, 2, 1]
 		and List.map(ls, |l| l.points) == [[{ day: "2026-12-08", kg: 13.6 }], [{ day: "2026-12-08", kg: 10.0 }], [{ day: "2026-10-01", kg: 40.0 }, { day: "2026-10-15", kg: 45.0 }], [{ day: "2026-09-01", kg: 13.0 }, { day: "2026-09-08", kg: 13.0 }, { day: "2026-10-08", kg: 15.0 }], [{ day: "2026-10-01", kg: 9.0 }, { day: "2026-10-08", kg: 11.0 }], [{ day: "2026-10-01", kg: 20.0 }]]
 }
-expect List.map(Db.lifts_from_rows([{ exercise: "Jerk", day: "2026-12-08", kg: 13.6 }]), |l| l.exercise) == ["Jerk"]
+expect List.map(Db.lifts_from_rows([{ exercise: "Jerk", day: "2026-12-08", kg: 13.6 }], []), |l| l.exercise) == ["Jerk"]
+# a lift's e1RM is the newest day's that gives one, read on one side's reps
+# for a per-side set: the newer day's 8 a side at 30 kg (38 kg) stands over
+# the older day's 5 at 35 kg, and the newest day, all past 12 reps, gives
+# none
+expect {
+	r = |d, reps, kg, side| { exercise: "Lunge", day: d, set: { reps, weight_kg: kg, per_side: side } }
+	match Db.latest_e1rm([r("2026-10-01", 5, 35.0, No), r("2026-10-08", 16, 30.0, Yes), r("2026-10-15", 15, 25.0, No)]) {
+		Est(e) => (e.kg - 38.0).abs() < 0.001 and e.reps == 8 and !(e.approx)
+		_ => False
+	}
+}
+# with no day giving one: every set past 12 reps, a set whose sides are
+# unknown, or no rep set at all, each its own state; a lift's own sets are
+# the only ones read
+expect {
+	r = |ex, reps, side| { exercise: ex, day: "2026-10-01", set: { reps, weight_kg: 20.0, per_side: side } }
+	ls = Db.lifts_from_rows([{ exercise: "Curl", day: "2026-10-01", kg: 20.0 }, { exercise: "Hold", day: "2026-10-01", kg: 20.0 }, { exercise: "Lunge", day: "2026-10-01", kg: 20.0 }, { exercise: "Row", day: "2026-10-01", kg: 20.0 }], [r("Curl", 15, No), r("Lunge", 26, Yes), r("Row", 8, Unknown), r("Row", 20, No)])
+	List.map(ls, |l| l.e1rm) == [OverCeiling, HoldsOnly, OverCeiling, Unread]
+}
 # the lifts' order is strict: a rank is Same only to itself, and any two
 # ranks, equal latest day and equal days included, order one way each way
 expect {

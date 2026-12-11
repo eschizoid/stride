@@ -433,7 +433,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 64
+	schema_version = 65
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -481,6 +481,9 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN max_hr REAL")?
 		# v41: a hold's seconds; the next analyze rebuilds every row with it
 		alter_add_column!(path, "ALTER TABLE strength_sets ADD COLUMN hold_s INTEGER NOT NULL DEFAULT 0")?
+		# v64: whether a set was written per side; NULL on the rows already
+		# stored, which the next analyze rebuilds from their kept text
+		alter_add_column!(path, "ALTER TABLE strength_sets ADD COLUMN per_side INTEGER")?
 		# v38: structured strength logs imported from Strava's connector (mirror)
 		Sql.execute!({ path: Path.utf8(path), query: Schema.strength_logs, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.ratings, bindings: [] })?
@@ -657,7 +660,7 @@ Db :: [].{
 		# whole history), and NULL where the answer leaves the field unset.
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN trainer INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN workout_type INTEGER")?
-		# v64: the heart-rate rung's load whichever rung scored the session (NULL
+		# v65: the heart-rate rung's load whichever rung scored the session (NULL
 		# without usable heart rate), which the calibration of unrated lifts reads
 		# from the rated ones. Computed tier: a row scored before it reads NULL
 		# until analyze rescores the row.

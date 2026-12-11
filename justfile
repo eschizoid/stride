@@ -91,6 +91,7 @@ test: _roc-pin
     {{roc}} test src/core/Series.roc
     {{roc}} test src/core/Bus.roc
     {{roc}} test src/core/Route.roc
+    {{roc}} test src/core/RepMax.roc
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc
@@ -115,6 +116,7 @@ test: _roc-pin
     {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
     {{roc}} test --main=src/cli/main.roc src/cli/OpenMeteo.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Strava.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/ReportStrength.roc
     # Strength carries the src/strength package's expects too: a package
     # module that imports core resolves only through an app declaring both,
     # so a bare run of src/strength/Peloton.roc cannot find Units, and
