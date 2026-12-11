@@ -1241,6 +1241,7 @@ Analyze :: [].{
 			query: \\SELECT m.activity_id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
 				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
+				\\       COALESCE(a.moving_time, 0) AS mt,
 				\\       CAST(COALESCE(m.tss, 0) AS REAL) AS load, COALESCE(CAST(m.load_model AS TEXT), '') AS model,
 				\\       CAST(COALESCE(m.hr_load, 0) AS REAL) AS hrl,
 				\\       COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) AS zs
@@ -1257,7 +1258,8 @@ Analyze :: [].{
 				model = Sql.str("model")(cols)(stmt)?
 				hr_load = Sql.f64("hrl")(cols)(stmt)?
 				zone_s = Sql.i64("zs")(cols)(stmt)?
-				Ok({ id, sport, at, dated: dated != 0, load, model, hr_load, zone_s })
+				moving_s = Sql.i64("mt")(cols)(stmt)?
+				Ok({ id, sport, at, dated: dated != 0, moving_s, load, model, hr_load, zone_s })
 			},
 		})?
 		writes = Metrics.calibration_writes(rows)

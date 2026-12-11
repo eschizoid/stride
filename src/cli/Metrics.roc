@@ -2335,11 +2335,11 @@ Metrics :: [].{
 	# ── the calibration: an unrated lift's heart rate, on its rating's scale ──
 	# One session as the calibration reads it: `sport` is its sport type, `at`
 	# its start in seconds (`dated` false when the start does not read as a
-	# time), `load` and `model` what analyze stored for it, `hr_load` its
-	# heart-rate rung's load (0 without usable heart rate) and `zone_s` the
-	# heart-rate seconds it attributed to zones, which names that rung
-	# (hr_rung_model).
-	CalRow : { id : I64, sport : Str, at : I64, dated : Bool, load : F64, model : Str, hr_load : F64, zone_s : I64 }
+	# time), `moving_s` its moving time, `load` and `model` what analyze
+	# stored for it, `hr_load` its heart-rate rung's load (0 without usable
+	# heart rate) and `zone_s` the heart-rate seconds it attributed to zones,
+	# which names that rung (hr_rung_model).
+	CalRow : { id : I64, sport : Str, at : I64, dated : Bool, moving_s : I64, load : F64, model : Str, hr_load : F64, zone_s : I64 }
 
 	calibrated_load_model : Str
 	calibrated_load_model = "calibrated_hr"
@@ -2363,20 +2363,22 @@ Metrics :: [].{
 
 	## The ratio an open session's heart-rate load is scaled by: the median of
 	## (session-RPE load / heart-rate load) over the calibration_nearest
-	## sessions of its sport family (Sports.canonical) that the athlete rated
-	## and that carry heart rate, nearest to it in start time, earlier or
-	## later; of two at the same distance the earlier comes first, so the
-	## choice is the same in any order. Fewer than calibration_min_sessions
-	## such sessions, an empty sport type or an undated session is
-	## Uncalibrated. A calibrated session is never a rated one, so one
-	## calibration never feeds another.
+	## sessions of its sport family (Sports.canonical) that the athlete rated,
+	## that carry heart rate and that have a moving time, nearest to it in
+	## start time, earlier or later. Of two at the same distance the earlier
+	## comes first, and of two that started in the same second the lower id,
+	## so the choice is the same in any order. A rated session with no moving
+	## time scores no load, so it is no evidence of the ratio. Fewer than
+	## calibration_min_sessions such sessions, an empty sport type or an
+	## undated session is Uncalibrated. A calibrated session is never a rated
+	## one, so one calibration never feeds another.
 	calibration_ratio : List(CalRow), CalRow -> [Ratio(F64), Uncalibrated]
 	calibration_ratio = |rows, s| {
 		if Str.is_empty(s.sport) or !(s.dated) {
 			Uncalibrated
 		} else {
 			family = Sports.canonical(s.sport)
-			nearer = |a, b| a.d < b.d or (a.d == b.d and a.at < b.at)
+			nearer = |a, b| a.d < b.d or (a.d == b.d and (a.at < b.at or (a.at == b.at and a.id < b.id)))
 			# the nearest so far, nearest first, never longer than
 			# calibration_nearest: each candidate goes in after every one
 			# nearer than it
@@ -2384,8 +2386,8 @@ Metrics :: [].{
 				rows,
 				[],
 				|best, m|
-					if Sports.canonical(m.sport) == family and m.dated and m.model == "session_rpe" and m.hr_load > 0.0 {
-						c = { d: (m.at - s.at).abs(), at: m.at, k: m.load / m.hr_load }
+					if Sports.canonical(m.sport) == family and m.dated and m.moving_s > 0 and m.model == "session_rpe" and m.hr_load > 0.0 {
+						c = { d: (m.at - s.at).abs(), at: m.at, id: m.id, k: m.load / m.hr_load }
 						full = List.len(best) >= calibration_nearest
 						beaten =
 							match List.last(best) {
@@ -8063,10 +8065,10 @@ expect {
 # before it, an hour long, whose rating scored `srpe` and whose heart rate
 # reads `hr`
 lift_open : Metrics.CalRow
-lift_open = { id: 1, sport: "WeightTraining", at: 1000 * 86400, dated: True, load: 30.0, model: "hr_zones", hr_load: 30.0, zone_s: 3600 }
+lift_open = { id: 1, sport: "WeightTraining", at: 1000 * 86400, dated: True, moving_s: 3600, load: 30.0, model: "hr_zones", hr_load: 30.0, zone_s: 3600 }
 
 rated_before : I64, Str, I64, F64, F64 -> Metrics.CalRow
-rated_before = |id, sport, ago, srpe, hr| { id, sport, at: lift_open.at - ago, dated: True, load: srpe, model: "session_rpe", hr_load: hr, zone_s: 3600 }
+rated_before = |id, sport, ago, srpe, hr| { id, sport, at: lift_open.at - ago, dated: True, moving_s: 3600, load: srpe, model: "session_rpe", hr_load: hr, zone_s: 3600 }
 
 # five rated lifts a day apart, each with heart rate reading 30, whose
 # ratings score 1.2, 1.4, 1.5, 1.6 and 3.0 times that, so the median is not
@@ -8125,6 +8127,27 @@ expect {
 	rows = List.concat(far, near)
 	ratio_is(Metrics.calibration_ratio(rows, lift_open), 2.0)
 		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 2.0)
+}
+
+# of two rated lifts that started in the same second, the lower id is
+# nearer: ten before at a ratio of 1 and nine after at 3, then two 20 days
+# before for the twentieth place, id 701 at 3 and id 702 at 1; 701 takes
+# it, so the median is 2, in either order
+expect {
+	before = List.map(days_1_to(10), |d| rated_before(400 + d, "WeightTraining", d * 86400, 30.0, 30.0))
+	after = List.map(days_1_to(9), |d| rated_before(500 + d, "WeightTraining", -d * 86400, 90.0, 30.0))
+	same = [rated_before(702, "WeightTraining", 20 * 86400, 30.0, 30.0), rated_before(701, "WeightTraining", 20 * 86400, 90.0, 30.0)]
+	rows = List.join([after, same, before])
+	ratio_is(Metrics.calibration_ratio(rows, lift_open), 2.0)
+		and ratio_is(Metrics.calibration_ratio(List.fold(rows, [], |acc, r| List.prepend(acc, r)), lift_open), 2.0)
+}
+
+# a rated lift with no moving time scored no load, so it is no evidence: it
+# neither makes the fifth session nor enters the median
+expect {
+	four = List.drop_last(five_rated, 1)
+	Metrics.calibration_ratio(List.append(four, { ..rated_before(116, "WeightTraining", 86400, 0.0, 30.0), moving_s: 0 }), lift_open) == Uncalibrated
+		and ratio_is(Metrics.calibration_ratio(List.append(five_rated, { ..rated_before(117, "WeightTraining", 86400, 0.0, 30.0), moving_s: 0 }), lift_open), 1.5)
 }
 
 # of two rated lifts the same distance away, the earlier is nearer: ten
