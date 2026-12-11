@@ -612,6 +612,19 @@ viz-bus: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$out/stride-viz" --opt=dev
     sh tools/viz-bus.sh ./stride "$out/stride-viz"
 
+# Drive the coach terminal's view of the real window against the real
+# stride-term in a fake home (tools/viz-term.sh); needs ./stride from `just
+# build`. Pass a directory to run the window on the display and capture each
+# state there; without one it runs headless.
+# the coach terminal, drawn from the real helper
+viz-term *shots: _roc-viz-pin term
+    #!/usr/bin/env sh
+    set -eu
+    out="$(mktemp -d)"
+    trap 'rm -rf "$out"' EXIT
+    ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$out/stride-viz" --opt=dev
+    sh tools/viz-term.sh ./stride "$out/stride-viz" term/zig-out/bin/stride-term {{shots}}
+
 # Every view of the real window over one fake athlete per data shape
 # (tools/fake-athletes.sh builds them through `stride sync` against the e2e
 # mock, tools/viz-shapes.sh captures them through the bus), PNGs under

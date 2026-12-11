@@ -2070,6 +2070,11 @@ Db :: [].{
 	load_layers! : Sqlite.Database => Bus.Layers
 	load_layers! = |db| Bus.layers_stored(config_value!(db, Bus.layers_key))
 
+	# the coach panel's flag as config keeps it (core Bus.coach_key): off
+	# when none is stored or it says anything but on
+	load_coach! : Sqlite.Database => Bool
+	load_coach! = |db| Bus.coach_on(config_value!(db, Bus.coach_key))
+
 	# keeps the layers for the next launch, in Bus's one spelling; whether
 	# the write landed
 	store_layers! : Sqlite.Database, Bus.Layers => Bool
