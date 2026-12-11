@@ -417,11 +417,11 @@ Theme :: [].{
 	proj_off : F32
 	proj_off = 4
 	dot_r : F32
-	dot_r = 4
+	dot_r = 3
 	dot_mid_r : F32
-	dot_mid_r = 6
+	dot_mid_r = 4
 	dot_big_r : F32
-	dot_big_r = 8
+	dot_big_r = 6
 	# a sparkline's last point, small enough to sit on its line
 	dot_end_r : F32
 	dot_end_r = 3
