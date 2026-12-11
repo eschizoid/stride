@@ -132,6 +132,13 @@ base="http://127.0.0.1:$port"
 # standing still on top of its moving seconds. The activity list, the
 # streams, the logs and the ratings are all read from it, into a scratch
 # database whose rows the mock serves as files.
+#
+# A session's key in `sess` is small, since the shapes compute with it; the
+# id Strava serves for it, everywhere the mock names an activity, is that
+# key plus `id_base`, 2^53. Strava may send any 64-bit id, and past 2^53 a
+# 64-bit float holds only the even integers, so a float anywhere on an id's
+# path stores every other session under the wrong id. The checks below read
+# the athlete's database through the same offset.
 prelude() {
   cat <<'EOF'
 CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL);
@@ -145,6 +152,8 @@ FROM sess;
 CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE logs_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE rates_fx (id INTEGER PRIMARY KEY, rpe INTEGER);
+CREATE TABLE id_base (v INTEGER NOT NULL);
+INSERT INTO id_base (v) VALUES (9007199254740992);
 EOF
 }
 
@@ -225,7 +234,7 @@ export_strava() {
   cat <<EOF
 CREATE TABLE list_fx AS
 WITH a AS (
-  SELECT id, day, json_object('id', id, 'id_str', CAST(id AS TEXT), 'name', sport || ' session ' || id, 'sport_type', sport,
+  SELECT id, day, json_object('id', id + (SELECT v FROM id_base), 'id_str', CAST(id + (SELECT v FROM id_base) AS TEXT), 'name', sport || ' session ' || id, 'sport_type', sport,
            'start_date', day || 'T07:30:00Z', 'start_date_local', day || 'T07:30:00Z',
            'moving_time', secs, 'elapsed_time', secs + stopped,
            'distance', CASE WHEN v IS NOT NULL THEN ROUND($(dist_at secs), 1) WHEN cruise IS NOT NULL THEN ROUND(secs * cruise, 1) ELSE 0.0 END,
@@ -247,9 +256,9 @@ SELECT id, day, j FROM b;
 WITH r AS (SELECT (row_number() OVER (ORDER BY day DESC, id DESC) - 1) / 100 + 1 AS page, row_number() OVER (ORDER BY day DESC, id DESC) AS ord, j FROM list_fx)
 SELECT writefile('$1/page-' || page || '.json', (SELECT json_group_array(json(j)) FROM (SELECT j FROM r r2 WHERE r2.page = r1.page ORDER BY ord)))
 FROM (SELECT DISTINCT page FROM r) r1;
-SELECT writefile('$1/streams/' || id || '.json', body) FROM streams_fx;
-SELECT writefile('$1/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
-SELECT writefile('$1/rates.txt', (SELECT group_concat(id || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
+SELECT writefile('$1/streams/' || (id + (SELECT v FROM id_base)) || '.json', body) FROM streams_fx;
+SELECT writefile('$1/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT json_set(body, '\$.activity_id', CAST(id + (SELECT v FROM id_base) AS TEXT)) AS body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
+SELECT writefile('$1/rates.txt', (SELECT group_concat((id + (SELECT v FROM id_base)) || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
 EOF
 }
 
@@ -509,7 +518,7 @@ detect_check() {
 WITH RECURSIVE k(k) AS (SELECT 0 UNION ALL SELECT k + 1 FROM k WHERE k < 4),
 want AS (SELECT x.id, k.k, 600 + k.k * (x.l + x.rec) AS m, x.l FROM sess_x x, k WHERE x.kind = 'hard' AND k.k < x.reps AND x.id IN (SELECT id FROM stops_fx)),
 want_e AS (SELECT id, k, m + (SELECT COALESCE(SUM(dur), 0) FROM stops_fx f WHERE f.id = want.id AND f.at_m <= want.m) AS e, l FROM want),
-got AS (SELECT activity_id AS id, row_number() OVER (PARTITION BY activity_id ORDER BY start_s) - 1 AS k, start_s, dur_s FROM h.activity_segments WHERE kind = 'work' AND activity_id IN (SELECT id FROM stops_fx)),
+got AS (SELECT activity_id - (SELECT v FROM id_base) AS id, row_number() OVER (PARTITION BY activity_id ORDER BY start_s) - 1 AS k, start_s, dur_s FROM h.activity_segments WHERE kind = 'work' AND activity_id - (SELECT v FROM id_base) IN (SELECT id FROM stops_fx)),
 n AS (SELECT x.id, x.kind, CASE WHEN x.kind = 'hard' THEN x.reps ELSE 0 END AS want_n, (SELECT COUNT(*) FROM got WHERE got.id = x.id) AS got_n FROM sess_x x WHERE x.id IN (SELECT id FROM stops_fx))
 SELECT 'session ' || id || ' (' || kind || '): ' || got_n || ' work segments, not ' || want_n FROM n WHERE got_n <> want_n
 UNION ALL
@@ -536,8 +545,8 @@ f AS (SELECT x.id, w.w, x.v, x.fv,
       FROM x, w),
 best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * 0.68 * f.v) / f.w AS want,
                 CASE f.w WHEN 300 THEN m.best_300s_speed ELSE m.best_20min_speed END AS got
-         FROM f JOIN h.activity_metrics m ON m.activity_id = f.id),
-thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r FROM x JOIN h.activity_metrics m ON m.activity_id = x.id)
+         FROM f JOIN h.activity_metrics m ON m.activity_id = f.id + (SELECT v FROM id_base)),
+thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
 SELECT 'session ' || id || ': best ' || (w / 60) || '-minute speed ' || printf('%.3f', got) || ' m/s, run at most ' || printf('%.3f', want) FROM best WHERE got > want * 1.03
 UNION ALL
 SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE COALESCE(r, 0) = 0 OR r > 1.03
@@ -555,17 +564,38 @@ EOF2
 fields_check() {
   cat <<'EOF3'
 SELECT 'session ' || l.id || ': stored trainer, device_watts, workout_type ' || COALESCE(a.trainer, 'unknown') || ', ' || COALESCE(a.device_watts, 'unknown') || ', ' || COALESCE(a.workout_type, 'unknown')
-FROM list_fx l JOIN h.activities a ON a.id = l.id
+FROM list_fx l JOIN h.activities a ON a.id = l.id + (SELECT v FROM id_base)
 WHERE a.trainer IS NOT json_extract(l.j, '$.trainer')
    OR a.device_watts IS NOT json_extract(l.j, '$.device_watts')
    OR a.workout_type IS NOT json_extract(l.j, '$.workout_type')
 UNION ALL
 SELECT 'session ' || f.id || ': the stored stream has no ' || k.key
-FROM streams_fx f JOIN json_each(f.body) k JOIN h.streams st ON st.activity_id = f.id
+FROM streams_fx f JOIN json_each(f.body) k JOIN h.streams st ON st.activity_id = f.id + (SELECT v FROM id_base)
 WHERE json_type(CAST(st.raw_json AS TEXT), '$.' || k.key) IS NULL
 UNION ALL
-SELECT 'session ' || f.id || ': no stream stored' FROM streams_fx f WHERE f.id NOT IN (SELECT activity_id FROM h.streams);
+SELECT 'session ' || f.id || ': no stream stored' FROM streams_fx f WHERE f.id + (SELECT v FROM id_base) NOT IN (SELECT activity_id FROM h.streams);
 EOF3
+}
+
+# What the athlete's database (attached as `h`) must hold of the ids the
+# list served, as SQL over the fixture: every activity under the id its
+# `id_str` named, no activity under any other, and every rating and lifting
+# log under the id of the session it was written for. Prints one line per
+# difference, nothing when all agree.
+ids_check() {
+  cat <<'EOF4'
+SELECT 'session ' || l.id || ': listed as ' || json_extract(l.j, '$.id_str') || ', not stored under that id'
+FROM list_fx l WHERE CAST(json_extract(l.j, '$.id_str') AS INTEGER) NOT IN (SELECT id FROM h.activities)
+UNION ALL
+SELECT 'activity ' || a.id || ': stored under an id the list never served'
+FROM h.activities a WHERE a.id NOT IN (SELECT CAST(json_extract(l.j, '$.id_str') AS INTEGER) FROM list_fx l)
+UNION ALL
+SELECT 'session ' || r.id || ': its rating is not stored under ' || (r.id + (SELECT v FROM id_base))
+FROM rates_fx r WHERE r.id + (SELECT v FROM id_base) NOT IN (SELECT activity_id FROM h.ratings)
+UNION ALL
+SELECT 'session ' || g.id || ': its lifting log is not stored under ' || (g.id + (SELECT v FROM id_base))
+FROM logs_fx g WHERE g.id + (SELECT v FROM id_base) NOT IN (SELECT activity_id FROM h.strength_logs);
+EOF4
 }
 
 # What the engine must store for every session of a sport that is not a
@@ -664,6 +694,9 @@ $missed"
   paced="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(pace_check)")" || fail "the pace check's SQL failed"
   [ -z "$paced" ] || fail "stored pace differs from the shape's:
 $paced"
+  misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
+  [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:
+$misfiled"
   if [ "$s" != nopower ]; then
     unstored="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(fields_check)")" || fail "the fields check's SQL failed"
     [ -z "$unstored" ] || fail "stored Strava fields differ from what the mock served:

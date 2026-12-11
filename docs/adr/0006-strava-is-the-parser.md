@@ -97,4 +97,5 @@ change reaches activities alone; an athlete id read later is read from `id_str` 
 
 The e2e `ids` driver serves ids above 2^53 and at 2^63 - 1, one of them with an `id` that
 differs from its `id_str`, and follows them through sync, the database, every command that
-takes or prints an activity id and the window's bus.
+takes or prints an activity id and the window's bus. The fake athletes are served under ids
+offset by 2^53, so every shape the window is checked on holds ids that a 64-bit float rounds.
