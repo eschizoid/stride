@@ -4060,10 +4060,11 @@ Metrics :: [].{
 	# measures the flywheel's power and displays the split that power
 	# implies. At a speed v in metres per second that is 2.80 * v^3, so an
 	# erg's power and its pace are one quantity, and an erg has one
-	# threshold, its FTP in watts: a row without watts reads its pace as
-	# watts, and the erg's threshold pace is the pace the formula gives its
-	# FTP. An erg of another make may restate its power with another
-	# constant, which reaches the FTP of a history holding both makes.
+	# threshold, its FTP in watts, on the scale its measured watts read. An
+	# erg of another make restates its power with another constant, so a row
+	# with no watts reads its pace as Concept2 watts times the athlete's own
+	# erg scale (erg_scale), and the erg's threshold pace is the pace whose
+	# Concept2 watts are the FTP over that scale.
 	concept2_watts : F64 -> F64
 	concept2_watts = |speed| if (speed > 0.0) 2.80 * speed * speed * speed else 0.0
 
@@ -4087,11 +4088,83 @@ Metrics :: [].{
 	erg_max_speed : F64
 	erg_max_speed = 10.0
 
+	# A recording fault can also spread one jump of distance over a few
+	# seconds, each under erg_max_speed. A second faster than erg_jump times
+	# the median speed of the erg_jump_window seconds around it is dropped
+	# too. The fastest 100 m on record, 8.1 m/s, is 1.94 times a steady 2:00
+	# split, so a real sprint out of steady rowing stays under twice the pace
+	# around it, and twice a speed is eight times its watts. Half a minute of
+	# samples holds the median to the row's own pace through a spread jump of
+	# up to fifteen seconds.
+	erg_jump : F64
+	erg_jump = 2.0
+
+	erg_jump_window : U64
+	erg_jump_window = 31
+
 	# An erg row's 1 Hz speed series as the Concept2 watts it restates, each
-	# second faster than erg_max_speed dropped.
+	# second faster than erg_max_speed or than erg_jump times the median of
+	# the erg_jump_window seconds around it dropped.
 	erg_watts_pairs : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
-	erg_watts_pairs = |speed_pairs|
-		List.map(List.keep_if(speed_pairs, |p| p.v <= erg_max_speed), |p| { t: p.t, v: concept2_watts(p.v) })
+	erg_watts_pairs = |speed_pairs| {
+		capped = List.keep_if(speed_pairs, |p| p.v <= erg_max_speed)
+		half = erg_jump_window // 2
+		kept = List.keep_if(
+			List.map_with_index(capped, |p, i| { p, i }),
+			|x| {
+				lo = if (x.i > half) x.i - half else 0
+				window = List.map(List.sublist(capped, { start: lo, len: erg_jump_window }), |q| q.v)
+				x.p.v <= erg_jump * median_of(window)
+			},
+		)
+		List.map(kept, |x| { t: x.p.t, v: concept2_watts(x.p.v) })
+	}
+
+	# ── the athlete's own erg scale ─────────────────────────────────────
+	# One erg row that records both watts and distance, as the scale reads
+	# it: `at` its start in seconds and `ratio` its measured normalized power
+	# over the normalized power of the Concept2 watts its pace restates.
+	ErgRatioRow : { id : I64, at : I64, ratio : F64 }
+
+	# the rows nearest a session that its erg scale reads, and the fewest it
+	# reads one from
+	erg_scale_rows : U64
+	erg_scale_rows = 20
+
+	erg_scale_min : U64
+	erg_scale_min = 5
+
+	# The athlete's erg scale at a time: the median ratio of the erg_scale_rows
+	# rows with both watts and distance nearest it in start time, earlier or
+	# later, the earlier and then the lower id first at an equal distance,
+	# when at least erg_scale_min exist. With fewer, Concept2's formula stands
+	# as it is: every row's watts then come from the one formula, which is
+	# self-consistent when no row measures power.
+	erg_scale : List(ErgRatioRow), I64 -> Try(F64, [TooFew])
+	erg_scale = |rows, at| {
+		ordered = List.sort_with(
+			rows,
+			|a, b| {
+				da = (a.at - at).abs()
+				db = (b.at - at).abs()
+				if (da < db) Before
+				else if (da > db) After
+				else if (a.at < b.at) Before
+				else if (a.at > b.at) After
+				else if (a.id < b.id) Before
+				else if (a.id > b.id) After
+				else Same
+			},
+		)
+		near = List.take_first(ordered, erg_scale_rows)
+		if (List.len(near) < erg_scale_min) Err(TooFew) else Ok(median_of(List.map(near, |r| r.ratio)))
+	}
+
+	# the scale an erg row is scored with and stores: erg_scale at its start,
+	# 0 for none (a row whose start does not read as a time, or too few rows
+	# to read one from)
+	erg_scale_at : List(ErgRatioRow), I64 -> F64
+	erg_scale_at = |rows, at| if (at == 0) 0.0 else (erg_scale(rows, at) ?? 0.0)
 
 	# The intensity factor a steady speed carries against a sport's threshold
 	# speed: the ratio of their Concept2 watts for an erg-paced sport, the
@@ -8809,3 +8882,51 @@ expect {
 		and priced("1x1:00:00@1:40/500m") == Unprojected("no_threshold_pace")
 }
 expect Metrics.concept2_watts_sql("m.v") == "(2.8 * (m.v) * (m.v) * (m.v))"
+
+# A recording fault spread over three seconds: 26 m gained across them is
+# 8.7 m/s each, under erg_max_speed, and 2.5 times the 3.5 m/s around
+# them, so all three are dropped and the hour scores as it does without
+# them; kept, they would read the hour 15% harder.
+expect {
+	clean = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: 3.5.F64 }))
+	spread = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 8.7 } else p)
+	np_of = |pairs| Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0
+	ftp = Metrics.concept2_watts(4.0) * 0.95
+	kept = Metrics.erg_watts_pairs(spread)
+	raw = List.map(spread, |p| { t: p.t, v: Metrics.concept2_watts(p.v) })
+	tss_of = |np| Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, erg_np: Ok(np) }).tss
+	List.len(kept) == 3597
+		and (tss_of(np_of(kept)) - 49.73).abs() < 0.05
+		and tss_of(np_of(raw)) / tss_of(np_of(kept)) > 1.1
+}
+# a real change of pace stays: a minute at 1.9 times the speed around it
+# is a sprint, not a fault
+expect {
+	pairs = Iter.fold((0.I64..<600.I64).iter(), [], |acc, t| List.append(acc, { t, v: if (t >= 300 and t < 360) 6.6 else 3.5.F64 }))
+	List.len(Metrics.erg_watts_pairs(pairs)) == 600
+}
+
+# The athlete's erg scale: the median of the 20 nearest rows' ratios, the
+# earlier and then the lower id first at an equal distance, once 5 exist;
+# the ids here run against the days, so only the time decides a tie.
+# Thirty rows a day apart; the five farthest read 9.9 and are not among the
+# 20 nearest to day 0, so the median of those 20 is the steady 1.095.
+expect {
+	day = 86400
+	rows = Iter.fold((0.I64..<30.I64).iter(), [], |acc, i| List.append(acc, { id: 100 - i, at: i * day, ratio: if (i >= 25) 9.9 else if (i == 22) 1.20 else if (i % 2 == 0) 1.09 else 1.10 }))
+	at0 = Metrics.erg_scale(rows, 0)
+	# at day 12 the 20 nearest run from day 2 to day 21: at an equal distance
+	# the earlier one (day 2) is taken over the later (day 22, which reads 1.20)
+	mid = Metrics.erg_scale(rows, 12 * day)
+	few = Metrics.erg_scale(List.take_first(rows, 4), 0)
+	near = |r, x| ((r ?? 0.0) - x).abs() < 0.000001
+	near(at0, 1.095) and near(mid, 1.095) and few == Err(TooFew)
+		and near(Metrics.erg_scale(List.take_first(rows, 5), 0), 1.09)
+}
+# Seconds past the physical cap are dropped though they last longer than
+# the median window can see past: forty seconds at 12 m/s are their own
+# median, and erg_max_speed alone takes them out.
+expect {
+	pairs = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: if (t >= 1800 and t < 1840) 12.0 else 3.5.F64 }))
+	List.len(Metrics.erg_watts_pairs(pairs)) == 3560
+}

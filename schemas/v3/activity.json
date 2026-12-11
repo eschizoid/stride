@@ -28,6 +28,8 @@
     "np_w",
     "pool_length_known",
     "pool_length_m",
+    "erg_scale",
+    "erg_scale_known",
     "rests_from",
     "power_bests",
     "power_intensity",
@@ -174,6 +176,14 @@
     "pool_length_m": {
       "description": "the length of the pool a swim was swum in, in metres (22.86 for a 25-yard pool), read from its laps and its stream: each interval lap's distance over the stream samples within it that end a length, when the stream records one sample per length and every interval lap gives the same length. 0 when pool_length_known is false",
       "type": "number"
+    },
+    "erg_scale": {
+      "description": "the athlete's erg scale an erg row was scored with: the median, over their 20 erg rows nearest it that record both watts and distance (at least 5), of measured normalized power over the normalized power of the Concept2 watts their pace restates. A row with no watts reads its pace as Concept2 watts times this, so it scores on the scale its FTP is measured on. 0 when erg_scale_known is false",
+      "type": "number"
+    },
+    "erg_scale_known": {
+      "description": "true when the row is an erg row and the athlete has at least 5 erg rows with both watts and distance to read a scale from; false otherwise, when a row without watts reads its pace by Concept2's formula alone",
+      "type": "boolean"
     },
     "pool_length_known": {
       "description": "true when pool_length_m was read; false for every session that is not a pool swim streamed one sample per length, and for a swim whose laps sync has not fetched yet",

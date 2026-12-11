@@ -156,7 +156,8 @@ Analyze :: [].{
 		}
 		# CAPTURED, and the bar's line closed before it is unwrapped, so an error
 		# propagating out of the passes is not printed on top of a half-drawn frame
-		passes = converge_metrics!(path, zb, Metrics.rescore_cap((activities).max(0).to_u64_wrap()), { computed: 0, failed: [] }, goal)
+		cap = Metrics.rescore_cap((activities).max(0).to_u64_wrap())
+		passes = settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { computed: 0, failed: [] }, goal), erg_rescale_rounds)
 		_ = if goal > 0 {
 			Output.narrate_done!({})?
 		} else {
@@ -164,6 +165,67 @@ Analyze :: [].{
 		}
 		passes
 	}
+
+	# An erg row's scale reads other rows' ratios (Metrics.erg_scale), which a
+	# pass may store after the row was scored, so once the passes settle every
+	# erg row whose stored scale is not the one its nearest rows now give is
+	# marked for rescoring and the passes run again. Ratios are read from a
+	# row's own streams alone, so a second round finds every scale current;
+	# the rounds are bounded all the same.
+	erg_rescale_rounds : U64
+	erg_rescale_rounds = 3
+
+	settle_erg_scales! : Str, Metrics.ZoneBounds, U64, U64, Try({ computed : U64, failed : List(I64), converged : Bool }, _), U64 => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	settle_erg_scales! = |path, zb, cap, goal, passes, left|
+		match passes {
+			Ok(p) if p.converged and left > 0 => {
+				stale = erg_rescale!(path)?
+				if stale == 0 {
+					passes
+				} else {
+					settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { computed: p.computed, failed: p.failed }, goal), left - 1)
+				}
+			}
+			_ => passes
+		}
+
+	# marks every erg row whose stored erg_scale differs from the one the
+	# stored ratios give it now, through the metrics_rev the recompute compares;
+	# returns how many it marked
+	erg_rescale! : Str => Try(U64, _)
+	erg_rescale! = |path| {
+		ratios = Db.erg_ratio_rows!(path)?
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT m.activity_id AS id, CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at, CAST(COALESCE(m.erg_scale, 0) AS REAL) AS stored_scale FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")}",
+			bindings: [],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				at = Sql.i64("at")(cols)(stmt)?
+				s = Sql.f64("stored_scale")(cols)(stmt)?
+				Ok({ id, at, s })
+			},
+		})?
+		stale = List.keep_if(rows, |r| (Metrics.erg_scale_at(ratios, r.at) - r.s).abs() > 0.000000001)
+		if List.is_empty(stale) {
+			Ok(0)
+		} else {
+			_ = Sql.transaction!(
+				Path.utf8(path),
+				|run!| mark_stale!(run!, stale),
+			)?
+			Ok(List.len(stale))
+		}
+	}
+
+	mark_stale! = |run!, rows|
+		match rows {
+			[] => Ok({})
+			[r, .. as rest] => {
+				_ = run!("UPDATE activity_metrics SET metrics_rev = 0 WHERE activity_id = :id", [{ name: ":id", value: Integer(r.id) }])?
+				mark_stale!(run!, rest)
+			}
+		}
 
 	# the last ten days of form: today's TSB, and its change from a week ago
 	form_now! : Str => Try({ tsb : [Some(F64), None], delta : [Known(F64), Unknown] }, _)
@@ -250,6 +312,8 @@ Analyze :: [].{
 		raw : [NotNull(Str), Null],
 		# the FTP in force WHEN this activity happened (ADR 0005), not today's
 		pftp : F64,
+		# its start in seconds, 0 when it does not read as a time
+		at : I64,
 		# the same, for pace: the DERIVED threshold speed in force on this activity's date
 		# (ADR 0005 as amended). 0 when the sport has no pace history in that window.
 		pthr : F64,
@@ -348,6 +412,7 @@ Analyze :: [].{
 				\\       CAST(a.weighted_avg_watts AS REAL) AS waw, CAST(r.rpe AS REAL) AS rpe, CAST(s.raw_json AS TEXT) AS raw,
 				\\       COALESCE(a.device_watts, 1) AS dw,
 				\\       CAST(ROUND(${period_ftp_sql}) AS REAL) AS pftp,
+				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
 				\\       CAST(ROUND((${period_threshold_sql}) * 1000) AS REAL) / 1000.0 AS pthr,
 				\\       ${inputs_select_sql}
 				\\FROM activities a
@@ -372,6 +437,7 @@ Analyze :: [].{
 				rpe = Sql.nullable_f64("rpe")(cols)(stmt)?
 				raw = Sql.nullable_str("raw")(cols)(stmt)?
 				pftp = Sql.f64("pftp")(cols)(stmt)?
+				at = Sql.i64("at")(cols)(stmt)?
 				pthr = Sql.f64("pthr")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
 				s_mt = Sql.i64("s_mt")(cols)(stmt)?
@@ -386,17 +452,18 @@ Analyze :: [].{
 				s_trn = Sql.i64("s_trn")(cols)(stmt)?
 				s_llen = Sql.i64("s_llen")(cols)(stmt)?
 				s_rgps = Sql.i64("s_rgps")(cols)(stmt)?
-				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn, s_llen, s_rgps })
+				Ok({ id, start, at, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn, s_llen, s_rgps })
 			},
 		})?
-		process_rows!(path, zb, cfg, rows, { computed: 0, failed: [] })
+		ratios = Db.erg_ratio_rows!(path)?
+		process_rows!(path, zb, cfg, ratios, rows, { computed: 0, failed: [] })
 	}
-	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), List(ActivityRow), { computed : U64, failed : List(I64) } => Try({ computed : U64, failed : List(I64) }, _)
-	process_rows! = |path, zb, cfg, rows, acc|
+	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), List(Metrics.ErgRatioRow), List(ActivityRow), { computed : U64, failed : List(I64) } => Try({ computed : U64, failed : List(I64) }, _)
+	process_rows! = |path, zb, cfg, ratios, rows, acc|
 		match rows {
 			[] => Ok(acc)
 			[row, .. as rest] => {
-				failed = compute_one!(path, zb, cfg, row)?
+				failed = compute_one!(path, zb, cfg, ratios, row)?
 				# a STORED body that will not decode (an absent one decodes as no
 				# streams): give it a retry row if it has none, so the next sync
 				# fetches it; an existing row keeps its count, so the cap holds
@@ -405,7 +472,7 @@ Analyze :: [].{
 					computed: acc.computed + 1,
 					failed: if (failed and !(List.contains(acc.failed, row.id))) List.append(acc.failed, row.id) else acc.failed,
 				}
-				process_rows!(path, zb, cfg, rest, next)
+				process_rows!(path, zb, cfg, ratios, rest, next)
 			}
 		}
 	zero_zones : Metrics.ZoneSeconds
@@ -646,7 +713,7 @@ Analyze :: [].{
 	pending_where = |zones_case|
 		\\WHERE m.activity_id IS NULL
 		\\      OR CAST(COALESCE(m.ftp_used, 0) AS INTEGER) <> CAST(ROUND(${period_ftp_sql}) AS INTEGER)
-		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Metrics.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} - COALESCE(m.ftp_used, 0)) > 0.01 ELSE CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${period_threshold_sql}) * 1000) AS INTEGER) END)
+		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Metrics.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} * COALESCE(m.erg_scale, 1.0) - COALESCE(m.ftp_used, 0)) > 0.01 ELSE CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${period_threshold_sql}) * 1000) AS INTEGER) END)
 		\\      OR COALESCE(m.zones_used, '') <> (${zones_case})
 		\\      OR COALESCE(m.metrics_rev, 0) <> :rev
 		\\      OR (${inputs_changed_sql})
@@ -773,8 +840,8 @@ Analyze :: [].{
 	}
 	# returns Bool: did the stored stream JSON fail to decode? (surfaced by
 	# analyze). Every stored stream is JSON.
-	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), ActivityRow => Try(Bool, _)
-	compute_one! = |path, zb, cfg, row| {
+	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), List(Metrics.ErgRatioRow), ActivityRow => Try(Bool, _)
+	compute_one! = |path, zb, cfg, ratios, row| {
 		# where the session was recorded, from the trainer flag the list sent
 		# (Sports.setting): whether its speed counts toward its sport type's speed
 		# numbers, and whether it is a row on the water
@@ -933,19 +1000,34 @@ Analyze :: [].{
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
 		ngp_speed = Metrics.normalized_power(gas_speeds)
 		# An erg row (Sports.erg_paced, not on the water) reads its speed series as
-		# the Concept2 watts it restates, each second past Metrics.erg_max_speed
-		# dropped: normalized as power is, that is what the pace rung scores it by.
-		# An erg's power and pace are one quantity, so a row with no measured watts
-		# takes its power bests (the 20-minute best its FTP derives from, the curve
-		# and the durability bests) from these watts, and joins the one population
-		# the erg's FTP is derived over.
+		# the Concept2 watts it restates (Metrics.erg_watts_pairs drops the seconds
+		# a recording fault holds), times the athlete's erg scale: the median of
+		# measured over Concept2 watts on their nearest rows that record both
+		# (Metrics.erg_scale), 1 with too few, so these watts read on the scale
+		# the FTP is measured on. Normalized as power is, that is what the pace
+		# rung scores it by. An erg's power and pace are one quantity, so a row
+		# with no measured watts takes its power bests (the 20-minute best its FTP
+		# derives from, the curve and the durability bests) from these watts, and
+		# joins the one population the erg's FTP is derived over. A row that
+		# records both stores its own ratio, measured over Concept2 normalized
+		# power, for the scale to read.
 		erg_row = Sports.erg_paced(row.sport) and !water
-		erg_pairs = if (erg_row) Metrics.erg_watts_pairs(gas_1s_pairs) else []
+		erg_raw = if (erg_row) Metrics.erg_watts_pairs(gas_1s_pairs) else []
+		erg_raw_np = Metrics.normalized_power(List.map(erg_raw, |p| p.v))
+		erg_scale = if (erg_row) Metrics.erg_scale_at(ratios, row.at) else 0.0
+		scale = if (erg_scale > 0.0) erg_scale else 1.0
+		erg_pairs = List.map(erg_raw, |p| { t: p.t, v: p.v * scale })
 		erg_np =
-			match Metrics.normalized_power(List.map(erg_pairs, |p| p.v)) {
-				Ok(w) => Ok(w)
+			match erg_raw_np {
+				Ok(w) => Ok(w * scale)
 				Err(_) => Err(Missing)
 			}
+		erg_ratio_binding =
+			match (np_stream, erg_raw_np) {
+				(Ok(measured), Ok(converted)) if erg_row and row.dw and converted > 0.0 => Real(measured / converted)
+				_ => Null
+			}
+		erg_scale_binding = if (erg_scale > 0.0) Real(erg_scale) else Null
 		bests_pairs = if (List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
 		best20_win = Metrics.best_window_1s(bests_pairs, 1200)
 		best20 = best20_win.map_ok(|b| b.mean)
@@ -991,8 +1073,8 @@ Analyze :: [].{
 		# ADR 0005 as amended: the threshold in force on THIS activity's date, carried on the
 		# row by the SELECT — not one global current threshold applied to all of history.
 		# An erg's one threshold is its FTP; its threshold speed is the speed whose
-		# Concept2 watts are that FTP, never derived from its speeds apart.
-		threshold_speed = if (erg_row) Metrics.concept2_speed(row.pftp) else row.pthr
+		# Concept2 watts are that FTP over its erg scale, never derived from its speeds apart.
+		threshold_speed = if (erg_row) Metrics.concept2_speed(row.pftp / scale) else row.pthr
 		ngp_for_ladder =
 			match ngp_speed {
 				Ok(v) => Ok(v)
@@ -1133,8 +1215,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1159,6 +1241,8 @@ Analyze :: [].{
 							},
 						},
 						{ name: ":utrn", value: Integer(row.s_trn) },
+						{ name: ":ergr", value: erg_ratio_binding },
+						{ name: ":ergs", value: erg_scale_binding },
 						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
 						# here (a perfectly steady session) and the two must stay distinguishable
 						{
