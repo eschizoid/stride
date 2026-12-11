@@ -1302,7 +1302,7 @@ run_skips! = || {
 }
 
 # ── a pool swim's laps (#887) ───────────────────────────────────────
-# Against a mock serving tests/fixtures/pool-swim (E2E_FIXTURE_DIR): three
+# Against a mock serving tests/fixtures/pool-swim (E2E_FIXTURE_DIR): six
 # swims in the shape the swimmer fake athlete builds (tools/fake-athletes.sh,
 # shape_swimmer): one sample per length, no sample inside a rest, the sample
 # a second after a rest reading half a length on, and the distance held 12 s
@@ -1311,7 +1311,11 @@ run_skips! = || {
 # interval and one per rest; 603 carries 601's stream and no laps, so Strava
 # answers its laps read with a 404. 601's stream bridges every rest, since
 # each rest's interval gains half a length, so read as recorded its stretches
-# run the whole session; its laps end one at every rest.
+# run the whole session; its laps end one at every rest. 604, 605 and 606
+# carry 602's stream: 604's laps answer is a JSON error body, not laps, on
+# every read; 605's second interval starts two seconds before the rest
+# before it ends, and 606's one second, the most whole-second rounding of a
+# lap's start and its elapsed time can make.
 run_laps! : () => Try({}, _)
 run_laps! = || {
 	reset_checks!({})?
@@ -1327,9 +1331,9 @@ run_laps! = || {
 	so = "${home}/sync.out"
 	sq! = |filter| Str.trim(sh!("jq -r '${filter}' '${so}' 2>&1"))
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
-	check!("every swim's laps are read, one read each", sq!(".data.laps_fetched") == "3" and sq!(".data.pending_laps") == "0" and sq!(".data.laps_skipped") == "0")?
+	check!("every swim's laps are read, one read each, and a body that is not laps is counted and owed", sq!(".data.laps_fetched") == "5" and sq!(".data.pending_laps") == "1" and sq!(".data.laps_skipped") == "1")?
 	check!("the sync payload conforms to its schema with the laps keys", Str.trim(sh!("jq '.data' '${so}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
-	check!("the laps are stored as Strava sent them, and a 404 as the empty marker", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || json_array_length(raw_json), ',') FROM (SELECT * FROM laps ORDER BY activity_id);")) == "601:11,602:7,603:0")?
+	check!("the laps are stored as Strava sent them, and a 404 as the empty marker", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || json_array_length(raw_json), ',') FROM (SELECT * FROM laps WHERE activity_id IN (601, 602, 603) ORDER BY activity_id);")) == "601:11,602:7,603:0")?
 	check!("lap_rows places each lap on the session's clock", Str.trim(sql!(db, "SELECT group_concat(start_s || '/' || elapsed_s || '/' || CAST(distance_m AS INTEGER), ',') FROM (SELECT * FROM lap_rows WHERE activity_id = 601 AND ord < 3 ORDER BY ord);")) == "0/336/400,336/20/0,356/336/400")?
 	# the intervals are the segments, each lap where Strava put it
 	check!("each interval lap is a work segment and each rest a recovery", Str.trim(sql!(db, "SELECT group_concat(kind || '@' || start_s || '+' || dur_s, ',') FROM (SELECT * FROM activity_segments WHERE activity_id = 601 ORDER BY ordinal);")) == "work@0+336,recovery@336+20,work@356+336,recovery@692+20,work@712+336,recovery@1048+20,work@1068+336,recovery@1404+20,work@1424+336,recovery@1760+20,work@1780+348")?
@@ -1348,16 +1352,35 @@ run_laps! = || {
 	# a stored answer is final, and deleting it is the manual refresh
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
 	check!("a second sync reads no laps", sq!(".data.laps_fetched") == "0")?
+	# where the rests came from, said on every swim: from the laps where they
+	# mark rests, from the stream where the laps are absent, unreadable or
+	# overlap past the rounding of whole seconds
+	rests! = |id| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity ${id} 2>/dev/null | jq -r '.data.rests_from'"))
+	check!("`activity` says where each swim's rests were read from", rests!("601") == "laps" and rests!("603") == "stream" and rests!("604") == "stream")?
+	check!("...and a session that is not a swim says nothing", Str.trim(sql!(db, "SELECT COUNT(*) FROM activity_metrics WHERE rests_from IS NOT NULL AND activity_id NOT IN (SELECT id FROM activities WHERE sport_type = 'Swim');")) == "0")?
+	check!("the human screen says when a swim's rests come from its stream", Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 604 2>/dev/null"), "rests read from the stream") and !(Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 601 2>/dev/null"), "rests read from")))?
+	check!("laps a second apart by rounding are read; two seconds apart they are refused and the stream is read", rests!("606") == "laps" and rests!("605") == "stream" and Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || n, ',') FROM (SELECT activity_id, COUNT(*) AS n FROM activity_segments WHERE activity_id IN (605, 606) AND kind = 'recovery' AND dur_s = 15 GROUP BY activity_id ORDER BY activity_id);")) == "606:3")?
 	_ = sql!(db, "DELETE FROM laps WHERE activity_id = 601; DELETE FROM activity_segments WHERE activity_id = 601;")
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' analyze >/dev/null 2>&1")
 	check!("without its laps the swim reads its stream again", Str.trim(sql!(db, "SELECT (best_20min_speed IS NOT NULL) || '/' || COALESCE(pool_length_m, 'none') FROM activity_metrics WHERE activity_id = 601;")) == "1/none")?
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
+	# the third read of 604's laps reaches the cap: no longer owed, counted
+	# by doctor, and the swim keeps its stream's rests, flagged
+	do = "${home}/doctor.out"
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' doctor >'${do}' 2>/dev/null")
+	check!("laps that will not read stop being owed after three fetches, and doctor counts them", sq!(".data.pending_laps") == "0" and Str.trim(sh!("jq -r '[.data.pending_laps, .data.laps_retry_capped] | map(tostring) | join(\"/\")' '${do}' 2>&1")) == "0/1" and rests!("604") == "stream")?
+	check!("...in a doctor payload that conforms to its schema, with a line saying so", Str.trim(sh!("jq '.data' '${do}' 2>&1 | jq -r --slurpfile schema schemas/v3/doctor.json -f tools/validate.jq 2>&1")) == "" and Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' doctor 2>/dev/null"), "swims whose laps would not decode after 3 or more fetches: 1"))?
 	check!("...and the next sync reads them back, rescoring it", sq!(".data.laps_fetched") == "1" and Str.trim(sql!(db, "SELECT (best_20min_speed IS NULL) || '/' || pool_length_m || '/' || (SELECT COUNT(*) FROM activity_segments WHERE activity_id = 601) FROM activity_metrics WHERE activity_id = 601;")) == "1/25.0/11")?
+	# a swim retyped as another sport keeps its stored laps, and nothing reads
+	# them: lap_rows holds rows for swims alone, which both binaries read
+	_ = sql!(db, "UPDATE activities SET sport_type = 'Run' WHERE id = 602;")
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' analyze >/dev/null 2>&1")
+	check!("a swim retyped as a run keeps its laps row and reads none of it", Str.trim(sql!(db, "SELECT (SELECT COUNT(*) FROM laps WHERE activity_id = 602) || '/' || (SELECT COUNT(*) FROM lap_rows WHERE activity_id = 602) || '/' || COALESCE((SELECT rests_from FROM activity_metrics WHERE activity_id = 602), 'none') || '/' || (SELECT COUNT(*) FROM activity_segments WHERE activity_id = 602 AND kind = 'recovery');")) == "1/0/none/0")?
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_at_least!(17)?
+	checks_ran_at_least!(25)?
 	Stdout.line!("LAPS E2E CHECKS PASS")
 }
 

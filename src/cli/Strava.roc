@@ -1158,6 +1158,21 @@ Strava :: [].{
 			row: Sql.i64("n"),
 		})
 
+	# the capped_routes! twin for laps: swims whose laps failed
+	# stream_attempt_cap fetches, which pending_laps! leaves out and only
+	# `sync --all` asks for again
+	capped_laps! : Str => Try(I64, _)
+	capped_laps! = |path|
+		Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT COUNT(*) AS n FROM laps g
+				\\JOIN activities a ON a.id = g.activity_id
+				\\WHERE g.raw_json IS NULL AND g.attempts >= :cap
+			,
+			bindings: [{ name: ":cap", value: Integer(stream_attempt_cap) }],
+			row: Sql.i64("n"),
+		})
+
 	# THE laps-response policy, the route policy one endpoint over: a 404 stores
 	# the '[]' marker, since a swim without laps is a durable fact the queue
 	# must retire; a body that is a list of laps is stored as Strava sent it; a

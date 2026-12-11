@@ -16,17 +16,25 @@ Laps :: [].{
 	is_rest = |l| l.distance_m <= 0.0
 
 	# Laps that place every lap on the session's clock: each starts at or
-	# after the end of the one before it and lasts at least a second, so
-	# no second belongs to two laps.
+	# after the session's start, lasts at least a second, has no negative
+	# distance, and starts no earlier than a second before the one before it
+	# ends. A lap's start is a whole-second local date and its elapsed time
+	# whole seconds, each rounded on its own, so two laps that meet can
+	# overlap by a second; an overlap past that is not rounding, and such
+	# laps are refused.
 	placed : List(Lap) -> Bool
 	placed = |laps|
 		(
 			List.fold(
 				laps,
 				{ ok: !(List.is_empty(laps)), end: 0.I64 },
-				|acc, l| { ok: acc.ok and l.start_s >= acc.end and l.elapsed_s > 0 and l.distance_m >= 0.0, end: l.start_s + l.elapsed_s },
+				|acc, l| { ok: acc.ok and l.start_s >= 0 and l.start_s >= acc.end - overlap_s and l.elapsed_s > 0 and l.distance_m >= 0.0, end: l.start_s + l.elapsed_s },
 			)
 		).ok
+
+	# the overlap of two laps that whole-second rounding can make
+	overlap_s : I64
+	overlap_s = 1
 
 	# Whether the laps mark a rest: placed laps holding at least one rest and
 	# at least one interval. Such a swim is read from its laps, since a rest
@@ -40,19 +48,23 @@ Laps :: [].{
 	# carrying the second it ends on, and no second inside a rest. A rest is
 	# a hole in the series, so a reader that breaks on a hole of more than
 	# one second ends every stretch at every rest.
+	# A second two laps share by rounding belongs to the earlier one.
 	speed_1s : List(Lap) -> List({ t : I64, v : F64 })
 	speed_1s = |laps|
-		List.fold(
-			laps,
-			[],
-			|out, l|
-				if is_rest(l) or l.elapsed_s <= 0 {
-					out
-				} else {
-					v = l.distance_m / I64.to_f64(l.elapsed_s)
-					List.concat(out, List.map_with_index(List.repeat({}, I64.to_u64_wrap(l.elapsed_s)), |_u, k| { t: l.start_s + 1 + U64.to_i64_wrap(k), v }))
-				},
-		)
+		(
+			List.fold(
+				laps,
+				{ out: [], last: -1 },
+				|acc, l|
+					if is_rest(l) or l.elapsed_s <= 0 {
+						{ out: acc.out, last: I64.max(acc.last, l.start_s + l.elapsed_s) }
+					} else {
+						v = l.distance_m / I64.to_f64(l.elapsed_s)
+						secs = List.keep_if(List.map_with_index(List.repeat({}, I64.to_u64_wrap(l.elapsed_s)), |_u, k| l.start_s + 1 + U64.to_i64_wrap(k)), |t| t > acc.last)
+						{ out: List.concat(acc.out, List.map(secs, |t| { t, v })), last: I64.max(acc.last, l.start_s + l.elapsed_s) }
+					},
+			)
+		).out
 
 	# the longest hole between two seconds of one stretch of speed_1s
 	rest_break_s : I64
@@ -87,8 +99,18 @@ Laps :: [].{
 
 	expect marks_rest(set_laps)
 	expect !(marks_rest(List.keep_if(set_laps, |l| !(is_rest(l)))))
-	# a lap starting before the one before it ends places no second
-	expect !(marks_rest([{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 }, { start_s: 70, elapsed_s: 20, distance_m: 0.0, start_index: 4, end_index: 5 }]))
+	# a rest starting a second before the interval before it ends is the
+	# rounding of two whole-second clocks and still placed; two seconds is not
+	expect {
+		overlapping = |by| [{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 }, { start_s: 80 - by, elapsed_s: 20, distance_m: 0.0, start_index: 4, end_index: 5 }, { start_s: 100 - by, elapsed_s: 100, distance_m: 100.0, start_index: 5, end_index: 9 }]
+		marks_rest(overlapping(1)) and !(marks_rest(overlapping(2))) and !(marks_rest([{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 }, { start_s: 70, elapsed_s: 20, distance_m: 0.0, start_index: 4, end_index: 5 }]))
+	}
+
+	# two intervals sharing a second by rounding give it once, to the first
+	expect {
+		s = speed_1s([{ start_s: 0, elapsed_s: 4, distance_m: 4.0, start_index: 0, end_index: 1 }, { start_s: 3, elapsed_s: 4, distance_m: 8.0, start_index: 1, end_index: 2 }])
+		List.map(s, |p| p.t) == [1, 2, 3, 4, 5, 6, 7] and List.get(s, 3) == Ok({ t: 4, v: 1.0 }) and List.get(s, 4) == Ok({ t: 5, v: 2.0 })
+	}
 
 	# every interval second at its lap's speed, none inside the rest, so the
 	# series jumps from second 80 to second 101

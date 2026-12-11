@@ -1133,6 +1133,7 @@ Gate :: [].{
 	pool_laps : Db.LapPanel
 	pool_laps = {
 		pool: "25 yd",
+		rests: "laps",
 		laps: List.map(seq(20), |n| { start_s: (n - 1) // 2 * 103 + (if (n % 2 == 0) 88 else 0), elapsed_s: if (n % 2 == 1) 88 else 15, distance_m: if (n % 2 == 1) 91.44 else 0.0, start_index: n, end_index: n + 1 }),
 	}
 
@@ -1181,7 +1182,7 @@ Gate :: [].{
 			trace_unit: unit,
 			segs: if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
 			trace_splits: if (entry.chan == Db.pace_chan) splits_of(a.units, entry.sport) else [],
-			trace_laps: if (entry.chan == Db.pace_chan and Sports.canonical(entry.sport) == "Swim") pool_laps else Db.no_laps,
+			trace_laps: if (entry.chan == Db.pace_chan and Sports.canonical(entry.sport) == "Swim") (if (a.name == "swimmer") pool_laps else { ..Db.no_laps, rests: "stream" }) else Db.no_laps,
 			trace_sets: { rows: if (Trace.strength_session(entry.sport)) set_rows else [], pasted: Bool.False },
 			trace_sport: if (moved == 1) entry.sport else "",
 			trace_zoom: if (moved == 1) 2.5 else 1.0,

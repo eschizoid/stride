@@ -28,6 +28,7 @@
     "np_w",
     "pool_length_known",
     "pool_length_m",
+    "rests_from",
     "power_bests",
     "power_intensity",
     "power_known",
@@ -177,6 +178,15 @@
     "pool_length_known": {
       "description": "true when pool_length_m was read; false for every session that is not a pool swim streamed one sample per length, and for a swim whose laps sync has not fetched yet",
       "type": "boolean"
+    },
+    "rests_from": {
+      "description": "where a swim's rests were read from: `laps` when its Strava laps mark them (each rest lap ends a stretch and the laps are its segments), `stream` when its laps are not stored yet, will not read (doctor's laps_retry_capped), or mark no rest, which is the approximation the stream gives; \"\" for every session that is not a swim",
+      "type": "string",
+      "enum": [
+        "laps",
+        "stream",
+        ""
+      ]
     },
     "decoupling_signal": {
       "type": "string",

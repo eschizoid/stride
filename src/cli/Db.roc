@@ -645,6 +645,11 @@ Db :: [].{
 		# none is known)
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN laps_len_used INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pool_length_m REAL")?
+		# ...where a swim's rests were read from ('laps' or 'stream', NULL for
+		# any other sport), and whether its stored route holds positions (1),
+		# none (0) or is not stored (-1), compared like the other inputs
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN rests_from TEXT")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN route_gps_used INTEGER")?
 		# v19: aerobic decoupling / Pw:HR drift. NULLABLE: 0.0 is a legitimate
 		# PERFECT result (no drift), so a 0 default would make an ideal ride and a
 		# session with no power meter indistinguishable. NULL means "not computable

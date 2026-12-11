@@ -830,11 +830,13 @@ Schema :: [].{
 		\\WHERE a.moving_time > 0 AND a.distance > 0
 		\\  AND ${Sports.sql_canonical_case("a.sport_type")} = 'Swim'
 
-	# One row per stored lap, in the order Strava lists them, as both
-	# binaries read a swim's laps (core Laps.Lap): its start in seconds from
-	# the activity's start, both read from their local start dates, its
+	# One row per stored lap of a swim, in the order Strava lists them, as
+	# both binaries read a swim's laps (core Laps.Lap): its start in seconds
+	# from the activity's start, both read from their local start dates, its
 	# elapsed seconds and distance, and the stream indices it spans. A lap
-	# missing a field reads -1 there, which Laps.placed refuses.
+	# missing a field reads -1 there, which Laps.placed refuses. Only a
+	# session of the Swim family has rows, so a swim retyped as another sport
+	# keeps its stored laps and no reader of either binary reads them.
 	lap_rows_drop =
 		\\DROP VIEW IF EXISTS lap_rows
 	lap_rows =
@@ -849,4 +851,5 @@ Schema :: [].{
 		\\FROM laps l
 		\\JOIN activities a ON a.id = l.activity_id,
 		\\     json_each(CASE WHEN json_valid(l.raw_json) AND json_type(l.raw_json) = 'array' THEN l.raw_json ELSE '[]' END) j
+		\\WHERE ${Sports.sql_canonical_case("a.sport_type")} = 'Swim'
 }

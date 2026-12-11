@@ -22,6 +22,8 @@
     "pending_routes",
     "rated",
     "routes_retry_capped",
+    "pending_laps",
+    "laps_retry_capped",
     "scored_by",
     "sport_zone_overrides",
     "streams_retry_capped",
@@ -139,6 +141,14 @@
     "routes_retry_capped": {
       "type": "integer",
       "description": "Activities whose GPS route failed to decode on 3 or more fetches, so a plain sync stopped asking for it and pending_routes leaves it out. `stride sync --all` fetches them again."
+    },
+    "pending_laps": {
+      "type": "integer",
+      "description": "swims (the Swim family, with moving time and distance) a plain `sync` still owes a laps fetch, counting those whose earlier fetches failed fewer than 3 times. Until its laps are stored a swim's rests are read from its stream (`activity`'s `rests_from`)"
+    },
+    "laps_retry_capped": {
+      "type": "integer",
+      "description": "Swims whose laps failed to decode on 3 or more fetches, so a plain sync stopped asking and pending_laps leaves them out. Their rests are read from their streams (`activity`'s `rests_from: stream`). `stride sync --all` fetches them again."
     },
     "streams_retry_capped": {
       "type": "integer",

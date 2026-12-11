@@ -763,7 +763,7 @@ Strava marks them, and its laps are the blocks shaded behind the line. Its
 right column lists the laps in the splits' place, headed by the pool's
 length when analyze read one (`laps (pool 25 yd)`): each interval's
 distance in the pool's own unit with its pace on the axis, and each rest's
-length.
+length. A swim read from its stream instead, because its laps are not stored, would not read or mark no rest, says so in its heading (`rests from its stream`), as `stride activity`'s `rests_from` does.
 
 ## The update chip
 

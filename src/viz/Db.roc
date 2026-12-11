@@ -2001,32 +2001,26 @@ Db :: [].{
 
 	# The trace's lap column: a swim's laps when they mark a rest, and the
 	# pool's length as a swimmer names it when analyze read one ("" when it
-	# did not); no laps for any other session.
-	LapPanel : { pool : Str, laps : List(Laps.Lap) }
+	# did not); no laps for any other session. `rests` is where analyze read
+	# the session's rests from, as `stride activity` reports it: "laps",
+	# "stream" for a swim read from its stream, "" for any other sport.
+	LapPanel : { pool : Str, laps : List(Laps.Lap), rests : Str }
 
 	no_laps : LapPanel
-	no_laps = { pool: "", laps: [] }
+	no_laps = { pool: "", laps: [], rests: "" }
 
 	load_lap_panel! : Sqlite.Database, I64 => LapPanel
 	load_lap_panel! = |db, aid| {
-		laps = load_laps!(db, aid)
-		if Laps.marks_rest(laps) {
-			pool = match db.query!("SELECT CAST(pool_length_m AS REAL) AS p FROM activity_metrics WHERE activity_id = :aid AND pool_length_m IS NOT NULL", [{ name: ":aid", value: Integer(aid) }]) {
-				Ok(rows) =>
-					match List.first(rows) {
-						Ok(r) =>
-							match r.f64("p") {
-								Ok(m) => Laps.pool_label(m)
-								Err(_) => ""
-							}
-						Err(_) => ""
-					}
-				Err(_) => ""
-			}
-			{ pool, laps }
-		} else {
-			no_laps
+		stored = match db.query!("SELECT COALESCE(CAST(pool_length_m AS REAL), 0.0) AS p, (pool_length_m IS NOT NULL) AS pk, COALESCE(CAST(rests_from AS TEXT), '') AS rf FROM activity_metrics WHERE activity_id = :aid", [{ name: ":aid", value: Integer(aid) }]) {
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) => { pool: if ((r.i64("pk") ?? 0) == 1) Laps.pool_label(r.f64("p") ?? 0.0) else "", rests: r.str("rf") ?? "" }
+					Err(_) => { pool: "", rests: "" }
+				}
+			Err(_) => { pool: "", rests: "" }
 		}
+		laps = load_laps!(db, aid)
+		if (Laps.marks_rest(laps)) { pool: stored.pool, laps, rests: stored.rests } else { ..no_laps, rests: stored.rests }
 	}
 
 	# The heart rate drawn beside a trace's power or pace, on that trace's

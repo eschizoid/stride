@@ -190,8 +190,9 @@ Trace :: [].{
 	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace_unit, model.units, r.distance_m, r.elapsed_s)}"
 
 	# A swim whose laps mark a rest prints its laps in the splits' place, at
-	# most 14: each interval's distance in the pool's own unit and its pace on
-	# the trace's axis, each rest's length, numbered as Strava numbers them.
+	# most 14, numbered as Strava numbers them: each interval's distance in the
+	# pool's own unit and its pace on the trace's axis, the pace carrying the
+	# distance it is per, and each rest's length as a duration.
 	shown_laps : Ui.Model -> List(Laps.Lap)
 	shown_laps = |model| if (pace_axis(model.trace_unit)) List.take_first(model.trace_laps.laps, 14) else []
 
@@ -205,11 +206,15 @@ Trace :: [].{
 		else "${I64.to_str(F64.round_to_i64_try(m) ?? 0)} m"
 
 	lap_row : Ui.Model, U64, Laps.Lap -> Str
-	lap_row = |model, i, l| {
-		n = U64.to_str(i + 1)
-		if (Laps.is_rest(l)) "${n}  rest ${Fmt.mmss(l.elapsed_s)}"
-		else "${n}  ${lap_dist(model.trace_laps.pool, l.distance_m)}  ${split_pace(model.trace_unit, model.units, l.distance_m, l.elapsed_s)}"
-	}
+	lap_row = |model, i, l| lap_text(model.trace_laps.pool, model.trace_unit, model.units, i + 1, l)
+
+	lap_text : Str, Str, [Metric, Imperial], U64, Laps.Lap -> Str
+	lap_text = |pool, unit, units, n, l|
+		if (Laps.is_rest(l)) "${U64.to_str(n)}  rest ${Fmt.mmss(l.elapsed_s)}"
+		else "${U64.to_str(n)}  ${lap_dist(pool, l.distance_m)}  ${split_pace(unit, units, l.distance_m, l.elapsed_s)}${Str.drop_prefix(unit, "min")}"
+
+	expect lap_text("25 m", Db.swim_pace_unit, Metric, 1, { start_s: 0, elapsed_s: 412, distance_m: 400.0, start_index: 0, end_index: 16 }) == "1  400 m  1:43/100m"
+		and lap_text("25 m", Db.swim_pace_unit, Metric, 2, { start_s: 412, elapsed_s: 30, distance_m: 0.0, start_index: 16, end_index: 17 }) == "2  rest 0:30"
 
 	expect lap_head("25 yd") == "laps (pool 25 yd)" and lap_head("") == "laps"
 	expect lap_dist("25 yd", 91.44) == "100 yd" and lap_dist("25 m", 400.0) == "400 m" and lap_dist("", 100.0) == "100 m"
@@ -402,7 +407,8 @@ Trace :: [].{
 	# describes THIS session: both the channel it plots and whether the
 	# detector found any blocks in it vary from one session to the next. A
 	# swim read from its laps names its intervals as the laps', since nothing
-	# was detected. A lifting session has no power or pace for the detector
+	# was detected, and a swim read from its stream says its rests came from
+	# there, the approximation `stride activity` flags too. A lifting session has no power or pace for the detector
 	# to read, so its heading names the channel only and the sets panel speaks
 	# for it. With no session in the picker there is no channel to name. The
 	# count holds while the blocks layer is off: the blocks were found either
@@ -415,7 +421,8 @@ Trace :: [].{
 			else if (!(List.is_empty(model.trace_laps.laps))) (if (nsegs == 1) " - 1 interval from its laps" else " - ${U64.to_str(nsegs)} intervals from its laps")
 			else if (nsegs == 0) (" - no intervals detected")
 			else if (nsegs == 1) (" - 1 detected block") else " - ${U64.to_str(nsegs)} detected blocks"
-		if (List.is_empty(model.trace_ids)) "session trace" else "${primary_word(model.trace_unit)} trace${blocks}"
+		stream_rests = if (Str.is_empty(blocks) or !(List.is_empty(model.trace_laps.laps)) or model.trace_laps.rests != "stream") "" else ", rests from its stream"
+		if (List.is_empty(model.trace_ids)) "session trace" else "${primary_word(model.trace_unit)} trace${blocks}${stream_rests}"
 	}
 
 	# the primary signal in a word, by the unit its axis counts

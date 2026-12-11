@@ -266,6 +266,7 @@ Analyze :: [].{
 		s_dw : I64,
 		s_slen : I64,
 		s_llen : I64,
+		s_rgps : I64,
 	}
 
 	# analyze runs compute_missing_metrics! to a FIXED POINT, not once. A batch can
@@ -379,7 +380,8 @@ Analyze :: [].{
 				s_dw = Sql.i64("s_dw")(cols)(stmt)?
 				s_slen = Sql.i64("s_slen")(cols)(stmt)?
 				s_llen = Sql.i64("s_llen")(cols)(stmt)?
-				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_llen })
+				s_rgps = Sql.i64("s_rgps")(cols)(stmt)?
+				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_llen, s_rgps })
 			},
 		})?
 		process_rows!(path, zb, cfg, rows, { computed: 0, failed: [] })
@@ -578,12 +580,13 @@ Analyze :: [].{
 	e_start = "COALESCE(a.start_local,'')"
 	e_slen = "(CASE WHEN s.raw_json IS NULL THEN 0 ELSE LENGTH(s.raw_json) END)"
 	e_llen = "COALESCE((SELECT LENGTH(g.raw_json) FROM laps g WHERE g.activity_id = a.id), 0)"
+	e_rgps = "COALESCE((SELECT CASE WHEN g.raw_json IS NULL THEN -1 WHEN json_type(CAST(g.raw_json AS TEXT), '$.latlng') IS NOT NULL THEN 1 ELSE 0 END FROM routes g WHERE g.activity_id = a.id), -1)"
 
 	# The columns the SELECT adds so a scored row can record what it was scored from.
 	inputs_select_sql =
 		\\${e_mt} AS s_mt, ${e_dist} AS s_dist, ${e_elev} AS s_elev,
 		\\${e_aw} AS s_aw, ${e_ahr} AS s_ahr, ${e_waw} AS s_waw,
-		\\${e_re} AS s_re, ${e_dw} AS s_dw, ${e_slen} AS s_slen, ${e_llen} AS s_llen
+		\\${e_re} AS s_re, ${e_dw} AS s_dw, ${e_slen} AS s_slen, ${e_llen} AS s_llen, ${e_rgps} AS s_rgps
 
 	# The activity inputs a metrics row was computed from, compared VALUE BY
 	# VALUE — the same contract as `ftp_used`. A changed input rescores the row,
@@ -608,6 +611,7 @@ Analyze :: [].{
 		\\OR COALESCE(m.start_used,'~') <> ${e_start}
 		\\OR COALESCE(m.stream_len_used,-1) <> ${e_slen}
 		\\OR COALESCE(m.laps_len_used,-1) <> ${e_llen}
+		\\OR COALESCE(m.route_gps_used,-2) <> ${e_rgps}
 
 	# The "needs rescoring" predicate, shared by the batch SELECT and the COUNT
 	# that gives the progress bar its denominator. ONE definition: two copies
@@ -757,14 +761,18 @@ Analyze :: [].{
 		# distance over its elapsed time, no second inside a rest, and the laps
 		# themselves as the segments. A swim whose laps hold no rest was swum as
 		# one stretch, which its stream records, and reads its stream.
-		laps = if (Sports.canonical(row.sport) == "Swim") load_laps!(path, row.id)? else []
+		laps = load_laps!(path, row.id)?
 		by_laps = Laps.marks_rest(laps)
 		stream_data = |s|
 			match s {
 				Ok(seq) => seq.data
 				Err(_) => []
 			}
-		pool = if (Laps.placed(laps)) Metrics.pool_length(laps, stream_data(streams.time), stream_data(streams.distance)) else Unknown
+		route = if (row.s_rgps == 0) NoPositions else if (row.s_rgps == 1) Positions else NotStored
+		pool = if (Laps.placed(laps)) Metrics.pool_reading(route, laps, stream_data(streams.time), stream_data(streams.distance)) else Unknown
+		# a swim's rests come from its laps; read from its stream they are the
+		# labelled approximation, flagged on the row (ADR 0003)
+		rests_from = if (by_laps) String("laps") else if (Sports.canonical(row.sport) == "Swim") String("stream") else Null
 		# this sport's zone bounds: per-sport override or global, resolved purely from
 		# the in-memory config. No per-key DB hit, for the reason given where the config is
 		# loaded — an absent override is a missing row, not a missing value.
@@ -1088,8 +1096,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1104,6 +1112,8 @@ Analyze :: [].{
 						{ name: ":ustart", value: String(row.start) },
 						{ name: ":uslen", value: Integer(row.s_slen) },
 						{ name: ":ullen", value: Integer(row.s_llen) },
+						{ name: ":rests", value: rests_from },
+						{ name: ":urgps", value: Integer(row.s_rgps) },
 						{
 							name: ":pool",
 							value: match pool {

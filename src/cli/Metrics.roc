@@ -4064,6 +4064,26 @@ Metrics :: [].{
 		}
 	}
 
+	# The pool length a swim reads: only a swim whose stored route holds no
+	# positions has one. A pool swim records no GPS, so its route is stored
+	# without positions, while an open-water swim's holds them; one whose route
+	# is not stored yet has no pool length until it is.
+	pool_reading : [NoPositions, Positions, NotStored], List(Laps.Lap), List(F64), List(F64) -> [Known(F64), Unknown]
+	pool_reading = |route, laps, time, dist|
+		match route {
+			NoPositions => pool_length(laps, time, dist)
+			_ => Unknown
+		}
+
+	# one open-water lap on a GPS stream sampled every 10 s, evenly enough
+	# that the per-length reading alone would call it a 25 m pool
+	expect {
+		ow = [{ start_s: 0, elapsed_s: 40, distance_m: 100.0, start_index: 0, end_index: 4 }]
+		time = [0.0, 10.0, 20.0, 30.0, 40.0]
+		dist = [0.0, 25.0, 50.0, 75.0, 100.0]
+		pool_length(ow, time, dist) == Known(25.0) and pool_reading(Positions, ow, time, dist) == Unknown and pool_reading(NotStored, ow, time, dist) == Unknown and pool_reading(NoPositions, ow, time, dist) == Known(25.0)
+	}
+
 	# a set in a 25 m pool streamed one sample per length: 100 m in four
 	# lengths, a rest, then 50 m in two after a sample half a length on a
 	# second after the rest, and the distance held at the end
