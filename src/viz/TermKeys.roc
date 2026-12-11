@@ -397,17 +397,31 @@ TermKeys :: [].{
 	chunk : U64
 	chunk = 16384
 
-	# Where a request ends: a chunk, or before an ESC in a full chunk's last
-	# five bytes, so no paste bracket or key sequence is split between two
-	# requests (pasted text holds no ESC of its own).
+	# The keys `named` encodes, and the longest sequence any of them sends:
+	# every modifier held, Alt as the meta prefix, cursor keys mode set.
+	named_keys : List(Keys.Key)
+	named_keys = [KeyUp, KeyDown, KeyRight, KeyLeft, KeyHome, KeyEnd, KeyInsert, KeyDelete, KeyPageUp, KeyPageDown, KeyF1, KeyF2, KeyF3, KeyF4, KeyF5, KeyF6, KeyF7, KeyF8, KeyF9, KeyF10, KeyF11, KeyF12, KeyEnter, KeyKpEnter, KeyTab, KeyBackspace, KeyEscape]
+
+	longest_sequence : U64
+	longest_sequence = {
+		all = { ..none, shift: Bool.True, alt: Bool.True, ctrl: Bool.True }
+		keys = List.fold(named_keys, 0, |n, k| U64.max(n, List.len(named(k, all, { bracketed: Bool.False, cursor_keys: Bool.True }, Bool.True) ?? [])))
+		U64.max(keys, U64.max(List.len(paste_open), List.len(paste_close)))
+	}
+
+	# Where a request ends: a chunk, or before an ESC that starts within the
+	# longest sequence's reach of a full chunk's end, so no paste bracket or
+	# key sequence is split between two requests (pasted text holds no ESC
+	# of its own).
 	cut_at : List(U8) -> U64
 	cut_at = |q|
 		if List.len(q) <= chunk {
 			List.len(q)
 		} else {
-			tail = List.sublist(q, { start: chunk - 5, len: 5 })
+			back = longest_sequence - 1
+			tail = List.sublist(q, { start: chunk - back, len: back })
 			match List.find_first_index(tail, |b| b == esc) {
-				Ok(i) => chunk - 5 + i
+				Ok(i) => chunk - back + i
 				Err(_) => chunk
 			}
 		}
@@ -658,4 +672,16 @@ expect {
 		and at(lalt.with_key_down(KeyLeftShift), [KeyPressed(Key1), KeyReleased(Key1)]) == [27, '!']
 		and at(lalt.with_key_down(KeyLeftShift), [KeyPressed(KeySlash), KeyReleased(KeySlash)]) == [27, '?']
 		and TermKeys.base('1', Bool.False) == '1' and TermKeys.base('A', Bool.True) == 'A' and TermKeys.base(' ', Bool.True) == ' '
+}
+
+# The longest key sequence is Ctrl+Shift on F5 to F12, `ESC [15;6~`, seven
+# bytes; one queued a chunk's end away is sent whole in the next request,
+# never split across two
+expect {
+	key = TermKeys.named(KeyF5, { ..TermKeys.none, ctrl: Bool.True, shift: Bool.True }, { bracketed: Bool.False, cursor_keys: Bool.False }, Bool.False) ?? []
+	q = List.join([List.repeat('a', TermKeys.chunk - 6), key, ['b']])
+	a = TermKeys.next({ ..TermKeys.idle_out, queued: q })
+	b = TermKeys.next({ ..a.out, busy: Bool.False })
+	key == [27, '[', '1', '5', ';', '6', '~'] and TermKeys.longest_sequence == 7
+		and List.len(a.send) == TermKeys.chunk - 6 and List.take_first(b.send, 7) == key
 }
