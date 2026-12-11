@@ -28,6 +28,9 @@ import Segmented
 import Strength
 import Sync
 import Table
+import Term
+import TermGrid
+import TermView
 import Theme
 import Tiles
 import Trace
@@ -58,10 +61,14 @@ import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
 import "Segmented.roc" as segmented_src : Str
+import "Sha256.roc" as sha256_src : Str
 import "Shapes.roc" as shapes_src : Str
 import "Strength.roc" as strength_src : Str
 import "Sync.roc" as sync_src : Str
 import "Table.roc" as table_src : Str
+import "Term.roc" as term_src : Str
+import "TermGrid.roc" as term_grid_src : Str
+import "TermView.roc" as term_view_src : Str
 import "Theme.roc" as theme_src : Str
 import "Tiles.roc" as tiles_src : Str
 import "Trace.roc" as trace_src : Str
@@ -694,6 +701,8 @@ Gate :: [].{
 			map_planned: { cam: Map.unpainted, tick: 0 },
 			map_plan_due: Bool.True,
 			map_cache_err: "",
+			coach_on: Bool.False,
+			coach: Idle,
 			mouse_in: Bool.False,
 			cursor: -1,
 			pointer_seen: Bool.False,
@@ -772,10 +781,14 @@ Gate :: [].{
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
 		{ name: "Segmented", src: segmented_src },
+		{ name: "Sha256", src: sha256_src },
 		{ name: "Shapes", src: shapes_src },
 		{ name: "Strength", src: strength_src },
 		{ name: "Sync", src: sync_src },
 		{ name: "Table", src: table_src },
+		{ name: "Term", src: term_src },
+		{ name: "TermGrid", src: term_grid_src },
+		{ name: "TermView", src: term_view_src },
 		{ name: "Theme", src: theme_src },
 		{ name: "Tiles", src: tiles_src },
 		{ name: "Trace", src: trace_src },
@@ -3141,7 +3154,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 36
+expect List.len(Gate.sources) == 40
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -4498,3 +4511,31 @@ series_kind = |s|
 		Beside(_) => "beside"
 		_ => "other"
 	}
+
+# ── the coach terminal ──────────────────────────────────────────────────
+# The coach terminal's view writes its header, its hint and a stopped
+# terminal's reason; at every size and in every state they pass the
+# placement check and the wording rule, both measures.
+expect {
+	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child })
+	states = [
+		Idle,
+		Starting,
+		live(Running),
+		live(Exited(127)),
+		live(Signaled(9)),
+		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
+		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
+	]
+	List.all(
+		Gate.sizes,
+		|sz|
+			List.all(
+				states,
+				|st| {
+					m = { ..Gate.empty_model(sz), view: TermView.view, coach_on: Bool.True, coach: st }
+					Gate.check_words(TermView.owned(m, Gate.measure)) == [] and Gate.check_words(TermView.owned(m, Gate.builtin_measure)) == []
+				},
+			),
+	)
+}

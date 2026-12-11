@@ -1,0 +1,395 @@
+import rr.App
+import rr.Files
+import http.Request
+import http.Response
+import Sha256
+import TermGrid
+
+Term :: [].{
+	# ── the coach terminal's transport ─────────────────────────────────────
+	# The only code that talks to stride-term, the helper that holds the
+	# coach's terminal (term/, ADR 0027). The window sees a Session and four
+	# calls: start, poll, type and resize. How the helper is reached, the
+	# port, the token and the challenge stay here, so a terminal facility
+	# in the platform could replace the loopback hop without touching what
+	# draws the grid.
+	#
+	# The values the two sides share are term/src/protocol.zig's: the
+	# protocol version, its header, the variable the token travels in, the
+	# session file, the ready word and the exit codes. The port is the
+	# window's: its network grant names it, and the window passes it at
+	# launch.
+	protocol : Str
+	protocol = "1"
+
+	version_header : Str
+	version_header = "Stride-Term-Protocol"
+
+	token_env : Str
+	token_env = "STRIDE_TERM_TOKEN"
+
+	session_file : Str
+	session_file = "term-session"
+
+	ready_word : Str
+	ready_word = "stride-term"
+
+	exit_port_taken : I64
+	exit_port_taken = 3
+
+	port : Str
+	port = "47821"
+
+	# the origin the window's HttpOrigin grant names
+	origin : Str
+	origin = "http://127.0.0.1:47821"
+
+	# The helper, as the window's Command grants name it: the build in a
+	# dev checkout, which `just term` writes under the launch directory,
+	# and otherwise the `stride-term` the launcher puts on the PATH.
+	dev_helper : Str
+	dev_helper = "term/zig-out/bin/stride-term"
+
+	helper : Str
+	helper = "stride-term"
+
+	# How long one exchange may take. A grid is a few tens of kilobytes on
+	# loopback; an answer this late is a helper that has stopped.
+	request_ms : U64
+	request_ms = 2000
+
+	# How long the launch may take: the helper binds, forks, writes its
+	# session file and starts the program before it answers.
+	launch_ms : U64
+	launch_ms = 10000
+
+	Size : { cols : U64, rows : U64 }
+
+	# The window's terminal: not started, starting, live with the last
+	# screen the helper sent and whether a poll is out, or stopped, with the
+	# reason in words.
+	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, asking : Bool }), Gone(Str)]
+
+	# a helper the window has proven holds its token
+	Session :: { token : Str }.{
+		is_eq : Session, Session -> Bool
+		is_eq = |Session.(a), Session.(b)| a.token == b.token
+	}
+
+	# what a poll brought: the screen unchanged, a new one, or why the
+	# helper can no longer be reached
+	Answer : [Same, Fresh(TermGrid.Grid), Lost(Str)]
+
+	# the terminal once a start has answered
+	started : Try(Session, Str) -> Link
+	started = |st|
+		match st {
+			Ok(s) => Live({ session: s, grid: TermGrid.empty, asking: Bool.False })
+			Err(why) => Gone(why)
+		}
+
+	# the terminal once a poll has answered: a new screen replaces the
+	# last, the same screen keeps it, and a lost helper stops the terminal;
+	# an answer that finds the terminal no longer live changes nothing
+	landed : Link, Answer -> Link
+	landed = |link, ans|
+		match link {
+			Live(l) =>
+				match ans {
+					Same => Live({ ..l, asking: Bool.False })
+					Fresh(g) => Live({ ..l, grid: g, asking: Bool.False })
+					Lost(why) => Gone(why)
+				}
+			other => other
+		}
+
+	# a live terminal holding a screen with no helper behind it, whose empty
+	# token no helper takes: what the gate lays the view out over
+	drawn : TermGrid.Grid -> Link
+	drawn = |g| Live({ session: Session.({ token: "" }), grid: g, asking: Bool.False })
+
+	# the session a live terminal polls through, when it is live and no
+	# poll is out
+	pollable : Link -> Try({ session : Session, grid : TermGrid.Grid }, [NotPollable])
+	pollable = |link|
+		match link {
+			Live(l) if !(l.asking) => Ok({ session: l.session, grid: l.grid })
+			_ => Err(NotPollable)
+		}
+
+	# the terminal with a poll out
+	asking : Link -> Link
+	asking = |link|
+		match link {
+			Live(l) => Live({ ..l, asking: Bool.True })
+			other => other
+		}
+
+	is_token : Str -> Bool
+	is_token = |s| {
+		b = Str.to_utf8(s)
+		List.len(b) == 32 and List.all(b, |c| (c >= '0' and c <= '9') or (c >= 'a' and c <= 'f'))
+	}
+
+	# The 32 lowercase hexadecimal characters od printed for 16 bytes of
+	# /dev/urandom, or Unread when the output is anything else: a source
+	# that failed gives no token rather than a weak one.
+	hex_of : Str -> Try(Str, [Unread])
+	hex_of = |out| {
+		kept = Str.from_utf8_lossy(List.keep_if(Str.to_utf8(out), |c| c != ' ' and c != '\n' and c != '\t'))
+		if (is_token(kept)) Ok(kept) else Err(Unread)
+	}
+
+	# 128 bits from the operating system, as a token or a nonce
+	random_hex! : App.Io => Try(Str, Str)
+	random_hex! = |io|
+		match io.commands().run_utf8!({ program: "sh", args: ["-c", "od -An -tx1 -N16 /dev/urandom"], timeout_ms: 5000 }) {
+			Ok(o) if o.status == Exited(0) =>
+				match hex_of(o.stdout) {
+					Ok(h) => Ok(h)
+					Err(_) => Err("the window could not read 16 random bytes from /dev/urandom")
+				}
+			_ => Err("the window could not read 16 random bytes from /dev/urandom")
+		}
+
+	# the answer only a holder of the token can give to a nonce
+	answer_for : Str, Str -> Str
+	answer_for = |token, nonce| Sha256.hex(Sha256.hmac(Str.to_utf8(token), Str.to_utf8(nonce)))
+
+	# A session file's line, `stride-term <protocol> <port> <pid> <token>`,
+	# as its token, when it names this window's protocol and port.
+	session_token : Str -> Try(Str, [Unread])
+	session_token = |text|
+		match List.keep_if(Str.split_on(Str.trim(text), " "), |w| w != "") {
+			[w, p, pt, _, token] if w == ready_word and p == protocol and pt == port and is_token(token) => Ok(token)
+			_ => Err(Unread)
+		}
+
+	# the ready line the launching process prints, `stride-term <protocol>
+	# <port> <pid>`, read for this window's protocol and port
+	ready : Str -> Bool
+	ready = |out|
+		match List.keep_if(Str.split_on(Str.trim(out), " "), |w| w != "") {
+			[w, p, pt, _] => w == ready_word and p == protocol and pt == port
+			_ => Bool.False
+		}
+
+	request : Str, Str -> Request
+	request = |method_path, token| {
+		base = Request.from_method(GET).with_uri(Str.concat(origin, method_path)).with_timeout(TimeoutMilliseconds(request_ms)).add_header(version_header, protocol)
+		if (token == "") base else base.add_header("Authorization", "Bearer ${token}")
+	}
+
+	# One exchange, sent again once when the connection was refused or
+	# dropped: the helper drops the oldest of the connections still waiting
+	# to show the token when more arrive, so a burst of them can cost the
+	# window one request. Every exchange sent here is safe to send twice.
+	send_twice! : App.Io, Request => Try(Response, [Unreached])
+	send_twice! = |io, req|
+		match io.http().send!(req) {
+			Ok(r) => Ok(r)
+			Err(e) if again(e) =>
+				match io.http().send!(req) {
+					Ok(r) => Ok(r)
+					Err(_) => Err(Unreached)
+				}
+			Err(_) => Err(Unreached)
+		}
+
+	# a failure that is sent again: a connection refused or dropped, and not a
+	# deadline, which a helper that has stopped answering would only meet
+	# twice
+	again : [PermissionDenied, InvalidUrl(_), HttpError(_)] -> Bool
+	again = |e|
+		match e {
+			HttpError(NetworkError) => Bool.True
+			HttpError(MalformedResponse) => Bool.True
+			_ => Bool.False
+		}
+
+	# Whether the process on the port holds the token: it is asked with a
+	# fresh nonce and no token, and its answer is checked here.
+	proven! : App.Io, Str => Try({}, Str)
+	proven! = |io, token| {
+		nonce = random_hex!(io)?
+		match send_twice!(io, request("/challenge?nonce=${nonce}", "")) {
+			Ok(r) if Response.status(r) == 200 and Str.from_utf8_lossy(Response.body(r)) == answer_for(token, nonce) => Ok({})
+			Ok(_) => Err("the program on 127.0.0.1:${port} did not prove it is the window's stride-term, so the window sent it nothing")
+			Err(_) => Err("stride-term did not answer on 127.0.0.1:${port}")
+		}
+	}
+
+	# the session file's token, when the athlete's directory holds one
+	stored_token! : App.Io, Str => Try(Str, [Unread])
+	stored_token! = |io, dir|
+		match (io.files().open_dir_read!(dir), Files.RelativePath.from_str(session_file)) {
+			(Ok(d), Ok(p)) =>
+				match d.read_bytes!(p) {
+					Ok(b) => session_token(Str.from_utf8_lossy(b))
+					Err(_) => Err(Unread)
+				}
+			_ => Err(Unread)
+		}
+
+	# the helper this launch directory holds a build of, or the one on the
+	# PATH
+	helper_path! : App.Io => Str
+	helper_path! = |io|
+		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(dev_helper)) {
+			(Ok(d), Ok(p)) =>
+				match d.stat!(At(p)) {
+					Ok(md) if md.kind == File => dev_helper
+					_ => helper
+				}
+			_ => helper
+		}
+
+	# Starts the helper with `program` on a terminal `size` big, or reuses
+	# the one the session file in the athlete's directory names. Either way
+	# the window sends the token and a keystroke only to a helper that has
+	# answered its challenge. Err carries the reason in words.
+	start! : App.Io, Str, Size, List(Str) => Try(Session, Str)
+	start! = |io, dir, size, program|
+		match stored_token!(io, dir) {
+			Ok(t) if proven!(io, t).is_ok() => Ok(Session.({ token: t }))
+			_ => launch!(io, dir, size, program)
+		}
+
+	launch! : App.Io, Str, Size, List(Str) => Try(Session, Str)
+	launch! = |io, dir, size, program| {
+		token = random_hex!(io)?
+		path = helper_path!(io)
+		match io.commands().run_utf8!({ program: path, args: List.concat([protocol, port, dir, U64.to_str(size.cols), U64.to_str(size.rows)], program), envs: [{ name: token_env, value: token }], timeout_ms: launch_ms }) {
+			Ok(o) if o.status == Exited(0) and ready(o.stdout) => {
+				proven!(io, token)?
+				Ok(Session.({ token: token }))
+			}
+			Ok(o) =>
+				if (Str.trim(o.stderr) != "") Err(Str.trim(o.stderr))
+				else if (o.status == Exited(exit_port_taken)) Err("127.0.0.1:${port} is held by another program")
+				else Err("${path} ended without starting the terminal")
+			Err(CommandNotFound) => Err("${path} is not installed; `just term` builds it")
+			Err(PermissionDenied) => Err("the window does not declare ${path}")
+			Err(Timeout(_)) => Err("${path} did not start within ${U64.to_str(launch_ms // 1000)} seconds")
+			Err(_) => Err("${path} could not be run")
+		}
+	}
+
+	# Asks for the screen past generation `gen`. When the terminal is not
+	# `want` big, it is resized first and the whole screen asked for.
+	poll! : App.Io, Session, U32, Size, Size => Answer
+	poll! = |io, Session.(s), gen, have, want| {
+		resized = want != have and (resize!(io, Session.(s), want)).is_ok()
+		ask = if (resized) 0 else gen
+		match send_twice!(io, request("/grid?gen=${U32.to_str(ask)}", s.token)) {
+			Ok(r) => answer_of(Response.status(r), Response.body(r))
+			Err(_) => Lost("stride-term stopped answering on 127.0.0.1:${port}")
+		}
+	}
+
+	# what a grid request's reply means
+	answer_of : U16, List(U8) -> Answer
+	answer_of = |status, body|
+		if status == 204 {
+			Same
+		} else if status == 200 {
+			match TermGrid.decode(body) {
+				Ok(g) => Fresh(g)
+				Err(_) => Lost("stride-term sent a screen the window cannot read")
+			}
+		} else if status == 401 {
+			Lost("stride-term refused the window's token")
+		} else {
+			said = Str.trim(Str.from_utf8_lossy(body))
+			Lost(if (said == "") "stride-term answered ${U16.to_str(status)}" else said)
+		}
+
+	# Sends bytes to the terminal as typed. Not sent twice: a request that
+	# reached the helper before its connection dropped would type twice.
+	type! : App.Io, Session, List(U8) => Try({}, Str)
+	type! = |io, Session.(s), bytes| {
+		req = request("/input", s.token).with_method(POST).with_body(bytes)
+		match io.http().send!(req) {
+			Ok(r) if Response.status(r) == 204 => Ok({})
+			Ok(r) => Err(Str.trim(Str.from_utf8_lossy(Response.body(r))))
+			Err(_) => Err("stride-term did not take the input")
+		}
+	}
+
+	resize! : App.Io, Session, Size => Try({}, Str)
+	resize! = |io, Session.(s), size| {
+		req = request("/resize?cols=${U64.to_str(size.cols)}&rows=${U64.to_str(size.rows)}", s.token).with_method(POST)
+		match send_twice!(io, req) {
+			Ok(r) if Response.status(r) == 204 => Ok({})
+			Ok(r) => Err(Str.trim(Str.from_utf8_lossy(Response.body(r))))
+			Err(_) => Err("stride-term did not answer the resize")
+		}
+	}
+}
+
+# a token or nonce is 32 lowercase hexadecimal characters; od's spaced
+# output reads as one, and anything short, long or uppercase does not
+expect Term.hex_of(" 00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff\n") == Ok("00112233445566778899aabbccddeeff")
+expect Term.hex_of(" 00 11 22 33\n") == Err(Unread) and Term.hex_of("") == Err(Unread) and Term.hex_of("00112233445566778899AABBCCDDEEFF") == Err(Unread)
+
+# the challenge's answer is protocol.zig's: HMAC-SHA256 of the nonce's
+# characters keyed by the token's, as lowercase hexadecimal, which RFC
+# 4231's case 2 pins
+expect Term.answer_for("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+
+# a session file names this window's protocol and port, or it is not
+# reused
+expect {
+	t = "00112233445566778899aabbccddeeff"
+	Term.session_token("stride-term 1 47821 4242 ${t}\n") == Ok(t)
+		and Term.session_token("stride-term 2 47821 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term 1 40000 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term 1 47821 4242 0011\n") == Err(Unread)
+		and Term.session_token("stride-term 1 47821 4242 ${t} x\n") == Err(Unread)
+		and Term.session_token("") == Err(Unread)
+}
+expect Term.ready("stride-term 1 47821 4242\n") and !(Term.ready("stride-term 1 47822 4242\n")) and !(Term.ready("stride-term 2 47821 4242")) and !(Term.ready(""))
+
+# the origin the grant names is the port the helper is launched on
+expect Term.origin == "http://127.0.0.1:${Term.port}"
+
+# a grid request's reply: 204 is the same screen, 200 a new one, and
+# anything else ends the session with the helper's own sentence
+expect {
+	grid = List.concat([1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], ['x', 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
+	ok = match Term.answer_of(200, grid) {
+		Fresh(g) => g.cols == 1 and g.rows == 1
+		_ => Bool.False
+	}
+	ok and Term.answer_of(204, []) == Same
+		and Term.answer_of(401, []) == Lost("stride-term refused the window's token")
+		and Term.answer_of(409, Str.to_utf8("stride-term speaks protocol 2\n")) == Lost("stride-term speaks protocol 2")
+		and Term.answer_of(500, []) == Lost("stride-term answered 500")
+		and Term.answer_of(200, [1, 2]) == Lost("stride-term sent a screen the window cannot read")
+}
+
+# A start that answered with a session is live with no screen yet, one that
+# failed is stopped with its reason. A poll's new screen lands, the same
+# screen keeps the last, a lost helper stops the terminal, and an answer
+# to a terminal no longer live changes nothing.
+expect {
+	gone = Term.started(Err("no helper"))
+	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
+	gone == Gone("no helper")
+		and Term.landed(gone, Fresh(g)) == Gone("no helper")
+		and Term.landed(Idle, Same) == Idle
+		and Term.pollable(gone).is_err()
+}
+expect {
+	live = Term.started(Ok(Term.Session.({ token: "t" })))
+	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
+	out = Term.asking(live)
+	Term.pollable(out).is_err() and Term.pollable(live).is_ok()
+		and Term.landed(out, Fresh(g)) == Live({ session: Term.Session.({ token: "t" }), grid: g, asking: Bool.False })
+		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: Term.Session.({ token: "t" }), grid: g, asking: Bool.False })
+		and Term.landed(out, Lost("gone")) == Gone("gone")
+}
+
+# a refused or dropped connection is sent again once; a deadline, a
+# refused grant or a bad URL is not
+expect Term.again(HttpError(NetworkError)) and Term.again(HttpError(MalformedResponse)) and !(Term.again(HttpError(Timeout))) and !(Term.again(PermissionDenied)) and !(Term.again(HttpError(Busy)))

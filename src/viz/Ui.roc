@@ -9,6 +9,7 @@ import Db
 import Geo
 import Motion
 import Sync
+import Term
 import Tiles
 
 Ui :: [].{
@@ -362,5 +363,12 @@ Ui :: [].{
 		# why the last tile the window fetched could not be kept in the
 		# cache, "" once one has been
 		map_cache_err : Str,
+		# the coach panel's flag, config coach_panel as the last load read
+		# it (core Bus.coach_key): off, the window draws as it would without
+		# the panel and never starts its terminal
+		coach_on : Bool,
+		# the coach's terminal (Term.Link), started the first time its view
+		# shows with the flag on, and carried across reloads
+		coach : Term.Link,
 	}
 }
