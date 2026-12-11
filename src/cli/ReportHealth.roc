@@ -351,6 +351,34 @@ ReportHealth :: [].{
 				Ok({ pooled, worst })
 			},
 		})?
+		# The families whose heart rate one shared set of global zones judges
+		# (Metrics.global_zone_families): every session of the window with a usable
+		# heart rate, by the predicate `with_hr` counts with, and whether the
+		# evidence rule refused its threshold (Analyze.threshold_refused_sql), which
+		# only a scored session can say.
+		gz_cutoff = Metrics.days_to_date_str(today - Metrics.global_zone_window_days)
+		gz_sessions = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\       CASE WHEN m.activity_id IS NOT NULL AND ${Analyze.threshold_refused_sql} THEN 1 ELSE 0 END AS refused
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.start_local >= :cutoff
+				\\  AND ${Metrics.usable_hr_sql("a.avg_hr", "COALESCE(m.z1_s,0)+COALESCE(m.z2_s,0)+COALESCE(m.z3_s,0)+COALESCE(m.z4_s,0)+COALESCE(m.z5_s,0)")}
+				\\ORDER BY a.sport_family, a.sport_type, a.id
+			,
+			bindings: [{ name: ":cutoff", value: String(gz_cutoff) }],
+			rows: |cols| |stmt| {
+				sport = Sql.str("sport")(cols)(stmt)?
+				refused = Sql.i64("refused")(cols)(stmt)?
+				Ok({ sport, refused: refused == 1 })
+			},
+		})?
+		sport_zone_keys = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(key AS TEXT) AS k FROM config WHERE key GLOB 'hr_z[1-4]_max_?*'",
+			bindings: [],
+			rows: Sql.str("k"),
+		})?
 		jmode = Db.journal_mode!(path)?
 		time_desc =
 			match mode {
@@ -442,6 +470,10 @@ ReportHealth :: [].{
 			ftp_derived_sports: cfg.derived_ftp_sports,
 			zones_set: cfg.zones_set >= 4,
 			sport_zone_overrides: cfg.sport_zone_overrides,
+			global_zones: {
+				window_days: Metrics.global_zone_window_days,
+				families: Metrics.global_zone_families(sport_zone_keys, gz_sessions),
+			},
 			time: time_desc,
 			time_ok: time_ok,
 			timezone_known: Db.timezone_known(mode),
@@ -521,6 +553,22 @@ ReportHealth :: [].{
 						["  GPS routes that would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.routes_retry_capped).to_str()} — plain syncs stopped asking; `stride sync --all` fetches them again"]
 					else
 						[]
+				# silent when no set is shared, like the fault lines above
+				global_zone_lines =
+					if (List.is_empty(p.global_zones.families))
+						[]
+					else
+						List.join([
+							["  sports sharing the global heart-rate zones (last ${(p.global_zones.window_days).to_str()} days), a set that fits one sport's heart rate at most:"],
+							List.map(
+								p.global_zones.families,
+								|f| {
+									why = if (f.refused > 0) "${(f.refused).to_str()} refused a threshold for too little time above Z3" else "none refused a threshold"
+									"    ${f.family}: ${(f.sessions).to_str()} sessions with heart rate, ${why} · keys for zones of its own: ${Str.join_with(f.keys, ", ")}"
+								},
+							),
+							["  → `stride config set <key> <bpm>` sets one, or `stride test <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"],
+						])
 				Str.join_with(
 					List.join([
 						[
@@ -573,6 +621,9 @@ ReportHealth :: [].{
 						capped_routes_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
+						],
+						global_zone_lines,
+						[
 							"  time: ${p.time}",
 							"  units: ${Render.units_doctor_line(p.units, p.units_source, p.units_default_reason, p.units_unread_config)}",
 							"  forecast check: ${Render.check_line(p.forecast_check)}",

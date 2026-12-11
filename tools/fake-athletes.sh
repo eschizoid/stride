@@ -31,7 +31,10 @@
 #                 rest with none
 #   hr-only       rides, runs, swims and walks with heart rate alone
 #   strength-only lifting alone, rated, every lift progressing
-#   rower         rows on an erg with power, two years
+#   rower         rows on an erg with power, two years; the last four
+#                 months of rows with a heart rate that sits lower than a
+#                 ride's at the same effort, beside weekly rides with
+#                 heart rate and no power meter
 #   flat          EVERY SESSION HARD: rides at the same power every week,
 #                 each holding it for twenty minutes, and lifts at the
 #                 same weight every session, a year of them
@@ -60,7 +63,9 @@
 # only every week or two makes every other session a twenty-minute effort
 # instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60% of
 # threshold power and 68% of threshold speed; moderate 152 (zone 3), 80%
-# and 85%; hard 174 (zone 5), 100% of each.
+# and 85%; hard 174 (zone 5), 100% of each. A session's `hro` moves its
+# every heart rate by that many beats, for a sport whose heart rate sits
+# at another height for the same effort.
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
 # `stride analyze` detects and stores for them: its build fails unless
@@ -138,11 +143,12 @@ base="http://127.0.0.1:$port"
 # database whose rows the mock serves as files.
 prelude() {
   cat <<'EOF'
-CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL);
+CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE stops_fx (id INTEGER, j INTEGER, at_m INTEGER, dur INTEGER, start_e INTEGER, PRIMARY KEY (id, j));
 CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
-       CASE kind WHEN 'hard' THEN 174 ELSE 152 END AS hb,
+       CASE kind WHEN 'hard' THEN 174 ELSE 152 END + hro AS hb,
+       128 + hro AS he,
        CASE kind WHEN 'hard' THEN 1.0 ELSE 0.8 END AS fp,
        CASE kind WHEN 'hard' THEN 1.0 ELSE 0.85 END AS fv
 FROM sess;
@@ -234,8 +240,8 @@ WITH a AS (
            'total_elevation_gain', 0.0,
            'trainer', json(CASE WHEN sport IN ('Rowing', 'VirtualRide') THEN 'true' ELSE 'false' END),
            'workout_type', CASE WHEN kind = 'hard' AND sport = 'Run' THEN 3 WHEN kind = 'hard' AND sport IN ('Ride', 'VirtualRide') THEN 12 END) AS j,
-         CASE WHEN hr = 1 THEN ROUND((128.0 * (secs - l) + hb * l) / secs, 1) END AS ahr,
-         CASE WHEN hr = 1 THEN CASE WHEN l > 0 THEN hb ELSE 135 END END AS mhr,
+         CASE WHEN hr = 1 THEN ROUND((1.0 * he * (secs - l) + hb * l) / secs, 1) END AS ahr,
+         CASE WHEN hr = 1 THEN CASE WHEN l > 0 THEN hb ELSE he + 7 END END AS mhr,
          CASE WHEN p IS NOT NULL THEN ROUND(p * (0.6 * (secs - l) + fp * l) / secs, 1) END AS aw,
          est_w
   FROM sess_x),
@@ -271,7 +277,7 @@ streams() {
   fields=""
   inblock="t >= 600 AND t < 600 + l"
   case "$kinds" in *watts*) fields="$fields, 'watts', json_object('data', json_group_array(CAST(CASE WHEN $inblock THEN p * fp ELSE p * 0.6 END AS INTEGER)))" ;; esac
-  case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE 128 END))" ;; esac
+  case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE he END))" ;; esac
   case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(ROUND($(dist_at t), 1)))" ;; esac
   case "$kinds" in *moving*) fields="$fields, 'moving', json_object('data', json_group_array(json('true')))" ;; esac
   case "$kinds" in *grade*) fields="$fields, 'grade_smooth', json_object('data', json_group_array(0.0))" ;; esac
@@ -280,7 +286,7 @@ streams() {
 WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
-              FROM (SELECT t, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
+              FROM (SELECT t, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.reps AS reps, x.rec AS rec FROM s WHERE t < x.secs ORDER BY t))
 FROM sess_x x WHERE $where;
 EOF
 }
@@ -442,9 +448,21 @@ shape_strength_only() {
   rate "sport = 'WeightTraining'"
 }
 
+# The rows of the last four months carry a heart rate 19 beats below a
+# ride's at the same effort, so a hard row peaks at 155 while the zones,
+# set from the athlete's higher riding range, put Z3's ceiling at 158:
+# the shape mirrors rowing's lower heart rate at the same effort. 19 is
+# an assumption one real athlete's rows bear out (their hardest 20
+# minutes of rowing average about 157 bpm under that same ceiling); a
+# real athlete's rows confirm or correct it. Weekly rides with heart rate
+# and no power meter share the zones with the rows over those months.
 shape_rower() {
   series 1000 Rowing 200 1 4 3.4 0 "170 + (200 - i) / 5" NULL mixed
-  streams "sport = 'Rowing'" "watts moving cadence"
+  echo "UPDATE sess SET hr = 1, hro = -19 WHERE sport = 'Rowing' AND day >= date('now', '-120 days');"
+  streams "sport = 'Rowing' AND hr = 0" "watts moving cadence"
+  streams "sport = 'Rowing' AND hr = 1" "watts hr moving cadence"
+  series 2000 Ride 17 2 7 7.5 1 NULL NULL mixed
+  streams "sport = 'Ride'" "hr moving cadence"
 }
 
 # every ride hard on purpose, at one power: the flat threshold, and the

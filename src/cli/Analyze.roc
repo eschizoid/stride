@@ -452,19 +452,64 @@ Analyze :: [].{
 	derived_ftp_sql : Str
 	derived_ftp_sql =
 		\\COALESCE(
-		\\  (SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
+		\\  ${trailing_ftp_sql},
+		\\  NULLIF(${cold_ftp_sql}, 0),
+		\\  0)
+
+	# The two arms of each derivation, each a correlated subquery on the outer
+	# `a`. The trailing arm reads the 60 days up to `a`; the cold-start arm, the
+	# population's first 60 days, and only for an `a` inside them. Each is NULL
+	# with fewer than two bests, 0 when it holds two and no threshold evidence,
+	# else 0.95 x the highest best. The derivations read them through COALESCE
+	# and NULLIF, and threshold_refused_sql reads the same text, so a session
+	# doctor counts as refused is one the derivation refused.
+	trailing_ftp_sql : Str
+	trailing_ftp_sql =
+		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
 		\\          WHERE a2.sport_family = a.sport_family
 		\\            AND a2.start_local <= a.start_local
-		\\            AND a2.start_local >= date(a.start_local, '-60 days')),
-		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 END
+		\\            AND a2.start_local >= date(a.start_local, '-60 days'))
+
+	cold_ftp_sql : Str
+	cold_ftp_sql =
+		\\(SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m3 JOIN activities a3 ON a3.id = m3.activity_id
 		\\          WHERE a3.sport_family = a.sport_family
 		\\            AND date(a3.start_local) <= date((SELECT MIN(a4.start_local) FROM activities a4
 		\\                                              WHERE a4.sport_family = a.sport_family), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(a5.start_local) FROM activities a5
-		\\                                              WHERE a5.sport_family = a.sport_family), '+60 days')), 0),
-		\\  0)
+		\\                                              WHERE a5.sport_family = a.sport_family), '+60 days'))
+
+	trailing_threshold_sql : Str
+	trailing_threshold_sql =
+		\\(SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
+		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
+		\\          WHERE b2.sport_type = a.sport_type
+		\\            AND b2.start_local <= a.start_local
+		\\            AND b2.start_local >= date(a.start_local, '-60 days'))
+
+	cold_threshold_sql : Str
+	cold_threshold_sql =
+		\\(SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
+		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
+		\\          WHERE b3.sport_type = a.sport_type
+		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
+		\\                                              WHERE b4.sport_type = a.sport_type), '+60 days')
+		\\            AND date(a.start_local) <= date((SELECT MIN(b5.start_local) FROM activities b5
+		\\                                              WHERE b5.sport_type = a.sport_type), '+60 days'))
+
+	# Whether the evidence rule took the outer `a`'s threshold away: its stored
+	# metrics row `m` scored with none on a signal whose deciding arm held two
+	# bests and no session whose heart rate spent effort_hard_s above the Z3
+	# ceiling (the trailing arm, or the cold-start arm when the trailing one has
+	# too few bests). A test in force raises the stored threshold above 0, so a
+	# session a test rescued is not counted; the pace arm counts only for a sport
+	# whose speed may score (Sports.speed_scores), the only sports given a
+	# threshold speed.
+	threshold_refused_sql : Str
+	threshold_refused_sql =
+		"((COALESCE(m.ftp_used, 0) = 0 AND COALESCE(${trailing_ftp_sql}, ${cold_ftp_sql}) = 0) OR (${Sports.speed_scores_sql("a.sport_type")} AND COALESCE(m.threshold_pace_used, 0) = 0 AND COALESCE(${trailing_threshold_sql}, ${cold_threshold_sql}) = 0))"
 
 	# The pace twin of derived_ftp_sql (ADR 0005, as amended): the sport's best 20-minute
 	# grade-adjusted SPEED over the 60 days ending on THIS activity's date, × 0.95, with a
@@ -508,18 +553,8 @@ Analyze :: [].{
 	derived_threshold_sql : Str
 	derived_threshold_sql =
 		\\COALESCE(
-		\\  (SELECT CASE WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
-		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
-		\\          WHERE b2.sport_type = a.sport_type
-		\\            AND b2.start_local <= a.start_local
-		\\            AND b2.start_local >= date(a.start_local, '-60 days')),
-		\\  NULLIF((SELECT CASE WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 END
-		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
-		\\          WHERE b3.sport_type = a.sport_type
-		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
-		\\                                              WHERE b4.sport_type = a.sport_type), '+60 days')
-		\\            AND date(a.start_local) <= date((SELECT MIN(b5.start_local) FROM activities b5
-		\\                                              WHERE b5.sport_type = a.sport_type), '+60 days')), 0),
+		\\  ${trailing_threshold_sql},
+		\\  NULLIF(${cold_threshold_sql}, 0),
 		\\  0)
 	# Each activity input that feeds scoring, expressed ONCE as a SQL expression. The
 	# SELECT that stores the value (inputs_select_sql) and the predicate that compares it

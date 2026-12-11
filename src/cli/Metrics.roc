@@ -564,6 +564,71 @@ Metrics :: [].{
 	hr_zone_key_global = |n|
 		"hr_z${U64.to_str(n)}_max"
 
+	# the per-sport zone keys a sport has not set, among the config keys present;
+	# each missing one falls back to the global ceiling
+	missing_zone_keys : List(Str), Str -> List(Str)
+	missing_zone_keys = |keys_set, sport|
+		List.keep_if(List.map([1, 2, 3, 4], |n| hr_zone_key(n, sport)), |k| !(List.contains(keys_set, k)))
+
+	# The days doctor looks back over for sessions judged on the global zones.
+	global_zone_window_days : I64
+	global_zone_window_days = 90
+
+	GlobalZoneFamily : { family : Str, sports : List(Str), sessions : I64, refused : I64, keys : List(Str) }
+
+	# The endurance families whose heart rate is judged on one shared set of
+	# global zones, from the config keys present and the window's sessions with
+	# a usable heart rate (`refused`: the evidence rule took the session's
+	# threshold away). A sport type reads its own zones only through all four
+	# of its `hr_z<n>_max_<sport>` keys, so a session is on the global set when
+	# any of them is missing, and `keys` names those missing keys for each
+	# sport type the family's counted sessions used. A sport's heart rate sits
+	# at its own height for the same effort (a rower's and a swimmer's peak
+	# below a runner's), so one set of ceilings fits at most one of the
+	# families reading it: with two or more on it, each is named; a set only
+	# one family reads is that family's own, and nothing is named.
+	# Strength-like sports rank the athlete's rating above heart rate
+	# (Sports.class) and are left out. Most refused first, then most sessions.
+	global_zone_families : List(Str), List({ sport : Str, refused : Bool }) -> List(GlobalZoneFamily)
+	global_zone_families = |keys_set, sessions| {
+		on_global = List.keep_if(
+			sessions,
+			|s| !(Str.is_empty(s.sport)) and Sports.class(s.sport) == Endurance and !(List.is_empty(missing_zone_keys(keys_set, s.sport))),
+		)
+		fams = distinct_strs(List.map(on_global, |s| Sports.canonical(s.sport)))
+		if List.len(fams) < 2 {
+			[]
+		} else {
+			rows = List.map(
+				fams,
+				|fam| {
+					mine = List.keep_if(on_global, |s| Sports.canonical(s.sport) == fam)
+					sports = distinct_strs(List.map(mine, |s| s.sport))
+					{
+						family: fam,
+						sports,
+						sessions: List.len(mine).to_i64_wrap(),
+						refused: List.len(List.keep_if(mine, |s| s.refused)).to_i64_wrap(),
+						keys: List.join(List.map(sports, |sp| missing_zone_keys(keys_set, sp))),
+					}
+				},
+			)
+			List.sort_with(
+				rows,
+				|a, b|
+					if (a.refused > b.refused) Before
+					else if (a.refused < b.refused) After
+					else if (a.sessions > b.sessions) Before
+					else if (a.sessions < b.sessions) After
+					else Same,
+			)
+		}
+	}
+
+	# the strings of a list, each once, in the order they first appear
+	distinct_strs : List(Str) -> List(Str)
+	distinct_strs = |xs| List.fold(xs, [], |acc, x| if (List.contains(acc, x)) acc else List.append(acc, x))
+
 	# The config key name for a sport's threshold PACE, as a SPEED in m/s (the pace
 	# engine works in speeds): per-sport `threshold_pace_<sport>` (threshold_pace_run,
 	# ...), built from the sport name, no hardcoded list. No such config key is read:
@@ -5314,6 +5379,57 @@ expect Metrics.hr_zone_key(2, "Soccer") == "hr_z2_max_soccer"
 expect Metrics.hr_zone_key(4, "Ride") == "hr_z4_max_ride"
 expect Metrics.hr_zone_key(1, "StandUpPaddling") == "hr_z1_max_standuppaddling"
 expect Metrics.hr_zone_key_global(3) == "hr_z3_max"
+
+# ── the families doctor names as judged on the global zones ──
+gz_row : Str, Bool -> { sport : Str, refused : Bool }
+gz_row = |sport, refused| { sport, refused }
+
+rowing_keys : List(Str)
+rowing_keys = ["hr_z1_max_rowing", "hr_z2_max_rowing", "hr_z3_max_rowing", "hr_z4_max_rowing"]
+
+# rides and rows on one set: both named, the family with refusals first, each
+# with its counts and the exact keys that would give it zones of its own
+expect {
+	got = Metrics.global_zone_families(
+		["hr_z1_max", "hr_z2_max", "hr_z3_max", "hr_z4_max"],
+		[gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True), gz_row("VirtualRide", Bool.False), gz_row("Rowing", Bool.True), gz_row("Ride", Bool.False), gz_row("Rowing", Bool.False)],
+	)
+	got
+		== [
+			{ family: "Rowing", sports: ["Rowing"], sessions: 3, refused: 2, keys: rowing_keys },
+			{ family: "Ride", sports: ["Ride", "VirtualRide"], sessions: 3, refused: 0, keys: ["hr_z1_max_ride", "hr_z2_max_ride", "hr_z3_max_ride", "hr_z4_max_ride", "hr_z1_max_virtualride", "hr_z2_max_virtualride", "hr_z3_max_virtualride", "hr_z4_max_virtualride"] },
+		]
+}
+
+# rowing given all four of its own keys leaves the rides alone on the global
+# set, which makes it theirs, so nothing is named; a run beside them shares it
+# again, and both are named
+expect {
+	alone = Metrics.global_zone_families(rowing_keys, [gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True)])
+	shared = Metrics.global_zone_families(rowing_keys, [gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True), gz_row("Run", Bool.True)])
+	alone == [] and List.map(shared, |f| f.family) == ["Run", "Ride"]
+}
+
+# one key short is still the global set for that zone, and only the missing
+# key is named
+expect {
+	got = Metrics.global_zone_families(["hr_z1_max_rowing", "hr_z2_max_rowing", "hr_z4_max_rowing"], [gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True)])
+	List.map(got, |f| (f.family, f.keys)) == [("Rowing", ["hr_z3_max_rowing"]), ("Ride", ["hr_z1_max_ride", "hr_z2_max_ride", "hr_z3_max_ride", "hr_z4_max_ride"])]
+}
+
+# within a family, a sport type with its own zones drops out while its sibling
+# without them stays, keys and count alike
+expect {
+	virtual = ["hr_z1_max_virtualrow", "hr_z2_max_virtualrow", "hr_z3_max_virtualrow", "hr_z4_max_virtualrow"]
+	got = Metrics.global_zone_families(virtual, [gz_row("VirtualRow", Bool.True), gz_row("Rowing", Bool.True), gz_row("Run", Bool.False)])
+	List.map(got, |f| (f.family, f.sports, f.sessions, f.refused, f.keys)) == [("Rowing", ["Rowing"], 1, 1, rowing_keys), ("Run", ["Run"], 1, 0, ["hr_z1_max_run", "hr_z2_max_run", "hr_z3_max_run", "hr_z4_max_run"])]
+}
+
+# one endurance family on the global set reads it alone: lifting beside it is
+# strength-like and does not count, nor does an empty sport type, and no
+# sessions at all names nothing
+expect Metrics.global_zone_families([], [gz_row("Ride", Bool.True), gz_row("GravelRide", Bool.False), gz_row("WeightTraining", Bool.False), gz_row("", Bool.False)]) == []
+expect Metrics.global_zone_families([], []) == []
 
 # per-sport pace-engine config keys (same data-driven shape as the FTP/zone keys)
 expect Metrics.threshold_pace_key("Run") == "threshold_pace_run"
