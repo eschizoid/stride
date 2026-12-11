@@ -4,6 +4,7 @@ import http.Request
 import http.Response
 import Digest
 import TermGrid
+import net.Headers
 
 Term :: [].{
 	# ── the coach terminal's transport ─────────────────────────────────────
@@ -20,7 +21,7 @@ Term :: [].{
 	# window's: its network grant names it, and the window passes it at
 	# launch.
 	protocol : Str
-	protocol = "1"
+	protocol = "2"
 
 	version_header : Str
 	version_header = "Stride-Term-Protocol"
@@ -70,10 +71,14 @@ Term :: [].{
 	# reason in words.
 	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, asking : Bool }), Gone(Str)]
 
-	# a helper the window has proven holds its token
-	Session :: { token : Str }.{
+	# a helper the window has proven holds its token, and whether the
+	# window runs on macOS, which decides the paste chord and what Alt sends
+	Session :: { token : Str, mac : Bool }.{
 		is_eq : Session, Session -> Bool
 		is_eq = |Session.(a), Session.(b)| a.token == b.token
+
+		is_mac : Session -> Bool
+		is_mac = |Session.(s)| s.mac
 	}
 
 	# what a poll brought: the screen unchanged, a new one, or why the
@@ -104,9 +109,34 @@ Term :: [].{
 		}
 
 	# a live terminal holding a screen with no helper behind it, whose empty
-	# token no helper takes: what the gate lays the view out over
-	drawn : TermGrid.Grid -> Link
-	drawn = |g| Live({ session: Session.({ token: "" }), grid: g, asking: Bool.False })
+	# token no helper takes, on macOS or elsewhere: what the gate lays the
+	# view out over
+	drawn : TermGrid.Grid, Bool -> Link
+	drawn = |g, mac| Live({ session: Session.({ token: "", mac }), grid: g, asking: Bool.False })
+
+	# the session a live terminal types through, whether or not a poll is out
+	session_of : Link -> Try(Session, [NotLive])
+	session_of = |link|
+		match link {
+			Live(l) => Ok(l.session)
+			_ => Err(NotLive)
+		}
+
+	# whether a live terminal's window runs on macOS; false until it is live
+	on_mac : Link -> Bool
+	on_mac = |link|
+		match link {
+			Live(l) => Session.is_mac(l.session)
+			_ => Bool.False
+		}
+
+	# the input modes the program on a live terminal has set
+	modes : Link -> TermGrid.Modes
+	modes = |link|
+		match link {
+			Live(l) => l.grid.modes
+			_ => TermGrid.empty.modes
+		}
 
 	# the session a live terminal polls through, when it is live and no
 	# poll is out
@@ -249,24 +279,42 @@ Term :: [].{
 	# the window sends the token and a keystroke only to a helper that has
 	# answered its challenge. Err carries the reason in words.
 	start! : App.Io, Str, Size, List(Str) => Try(Session, Str)
-	start! = |io, dir, size, program|
+	start! = |io, dir, size, program| {
+		mac = on_macos!(io)
 		match stored_token!(io, dir) {
-			Ok(t) if proven!(io, t).is_ok() => Ok(Session.({ token: t }))
-			_ => launch!(io, dir, size, program)
+			Ok(t) if proven!(io, t).is_ok() => Ok(Session.({ token: t, mac }))
+			_ => launch!(io, dir, size, program, mac)
+		}
+	}
+
+	# whether uname names the macOS kernel
+	is_darwin : Str -> Bool
+	is_darwin = |out| Str.trim(out) == "Darwin"
+
+	# whether the window runs on macOS; a system whose sh cannot say is not
+	on_macos! : App.Io => Bool
+	on_macos! = |io|
+		match io.commands().run_utf8!({ program: "sh", args: ["-c", "uname -s"], timeout_ms: 5000 }) {
+			Ok(o) => o.status == Exited(0) and is_darwin(o.stdout)
+			Err(_) => Bool.False
 		}
 
-	launch! : App.Io, Str, Size, List(Str) => Try(Session, Str)
-	launch! = |io, dir, size, program| {
+	launch! : App.Io, Str, Size, List(Str), Bool => Try(Session, Str)
+	launch! = |io, dir, size, program, mac| {
 		token = random_hex!(io)?
 		path = helper_path!(io)
 		match io.commands().run_utf8!({ program: path, args: List.concat([protocol, port, dir, U64.to_str(size.cols), U64.to_str(size.rows)], program), envs: [{ name: token_env, value: token }], timeout_ms: launch_ms }) {
 			Ok(o) if o.status == Exited(0) and ready(o.stdout) => {
 				proven!(io, token)?
-				Ok(Session.({ token: token }))
+				Ok(Session.({ token, mac }))
 			}
+			Ok(o) if o.status == Exited(exit_port_taken) =>
+				match other_release!(io) {
+					Ok(why) => Err(why)
+					Err(_) => Err(if (Str.trim(o.stderr) != "") Str.trim(o.stderr) else "127.0.0.1:${port} is held by another program")
+				}
 			Ok(o) =>
 				if (Str.trim(o.stderr) != "") Err(Str.trim(o.stderr))
-				else if (o.status == Exited(exit_port_taken)) Err("127.0.0.1:${port} is held by another program")
 				else Err("${path} ended without starting the terminal")
 			Err(CommandNotFound) => Err("${path} is not installed; `just term` builds it")
 			Err(PermissionDenied) => Err("the window does not declare ${path}")
@@ -274,6 +322,55 @@ Term :: [].{
 			Err(_) => Err("${path} could not be run")
 		}
 	}
+
+	# The size the panel asks of the terminal and when it last changed. The
+	# terminal is resized to it once it has held for settle_ms, so a drag of
+	# the divider or of the window's edge resizes the terminal when it
+	# stops, not on every frame of it.
+	Want : { size : Size, at : U64 }
+
+	settle_ms : U64
+	settle_ms = 200
+
+	wanted : Want, Size, U64 -> Want
+	wanted = |w, size, now| if (size == w.size) w else { size, at: now }
+
+	# the size a poll asks for: the one wanted once it has settled, and
+	# until then the size the terminal has
+	settled : Want, Size, U64 -> Size
+	settled = |w, have, now| if (now >= w.at + settle_ms) w.size else have
+
+	# A port another program holds may hold a stride-term from another
+	# release, which answers a request in this window's protocol with 409
+	# and its own version in the protocol header. Asked with a fresh nonce
+	# and no token, it says which.
+	other_release! : App.Io => Try(Str, [NotOther])
+	other_release! = |io|
+		match random_hex!(io) {
+			Ok(nonce) =>
+				match io.http().send!(request("/challenge?nonce=${nonce}", "")) {
+					Ok(r) => release_text(Response.status(r), List.map(Response.headers(r), |h| h.to_str()))
+					Err(_) => Err(NotOther)
+				}
+			Err(_) => Err(NotOther)
+		}
+
+	# the sentence for a 409 from the port: a stride-term of another
+	# protocol, older or newer, holds it, and how to stop it
+	release_text : U16, List(Str) -> Try(Str, [NotOther])
+	release_text = |status, lines|
+		if status != 409 {
+			Err(NotOther)
+		} else {
+			theirs = List.fold(lines, "", |found, l| if (found != "") found else (Headers.named(l, version_header) ?? ""))
+			age = match (U64.from_str(theirs), U64.from_str(protocol)) {
+				(Ok(t), Ok(w)) if t < w => "an older"
+				(Ok(t), Ok(w)) if t > w => "a newer"
+				_ => "another"
+			}
+			named = if (theirs == "") "" else " (protocol ${theirs}; this window speaks ${protocol})"
+			Ok("127.0.0.1:${port} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `pkill -f stride-term`, then open the panel again.")
+		}
 
 	# Asks for the screen past generation `gen`. When the terminal is not
 	# `want` big, it is resized first and the whole screen asked for.
@@ -341,14 +438,14 @@ expect Term.answer_for("Jefe", "what do ya want for nothing?") == "5bdcc146bf607
 # reused
 expect {
 	t = "00112233445566778899aabbccddeeff"
-	Term.session_token("stride-term 1 47821 4242 ${t}\n") == Ok(t)
-		and Term.session_token("stride-term 2 47821 4242 ${t}\n") == Err(Unread)
-		and Term.session_token("stride-term 1 40000 4242 ${t}\n") == Err(Unread)
-		and Term.session_token("stride-term 1 47821 4242 0011\n") == Err(Unread)
-		and Term.session_token("stride-term 1 47821 4242 ${t} x\n") == Err(Unread)
+	Term.session_token("stride-term 2 47821 4242 ${t}\n") == Ok(t)
+		and Term.session_token("stride-term 1 47821 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term 2 40000 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term 2 47821 4242 0011\n") == Err(Unread)
+		and Term.session_token("stride-term 2 47821 4242 ${t} x\n") == Err(Unread)
 		and Term.session_token("") == Err(Unread)
 }
-expect Term.ready("stride-term 1 47821 4242\n") and !(Term.ready("stride-term 1 47822 4242\n")) and !(Term.ready("stride-term 2 47821 4242")) and !(Term.ready(""))
+expect Term.ready("stride-term 2 47821 4242\n") and !(Term.ready("stride-term 2 47822 4242\n")) and !(Term.ready("stride-term 1 47821 4242")) and !(Term.ready(""))
 
 # the origin the grant names is the port the helper is launched on
 expect Term.origin == "http://127.0.0.1:${Term.port}"
@@ -363,7 +460,7 @@ expect {
 	}
 	ok and Term.answer_of(204, []) == Same
 		and Term.answer_of(401, []) == Lost("stride-term refused the window's token")
-		and Term.answer_of(409, Str.to_utf8("stride-term speaks protocol 2\n")) == Lost("stride-term speaks protocol 2")
+		and Term.answer_of(409, Str.to_utf8("stride-term speaks protocol 3\n")) == Lost("stride-term speaks protocol 3")
 		and Term.answer_of(500, []) == Lost("stride-term answered 500")
 		and Term.answer_of(200, [1, 2]) == Lost("stride-term sent a screen the window cannot read")
 }
@@ -381,15 +478,59 @@ expect {
 		and Term.pollable(gone).is_err()
 }
 expect {
-	live = Term.started(Ok(Term.Session.({ token: "t" })))
+	live = Term.started(Ok(Term.Session.({ token: "t", mac: Bool.False })))
 	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
 	out = Term.asking(live)
 	Term.pollable(out).is_err() and Term.pollable(live).is_ok()
-		and Term.landed(out, Fresh(g)) == Live({ session: Term.Session.({ token: "t" }), grid: g, asking: Bool.False })
-		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: Term.Session.({ token: "t" }), grid: g, asking: Bool.False })
+		and Term.landed(out, Fresh(g)) == Live({ session: Term.Session.({ token: "t", mac: Bool.False }), grid: g, asking: Bool.False })
+		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: Term.Session.({ token: "t", mac: Bool.False }), grid: g, asking: Bool.False })
 		and Term.landed(out, Lost("gone")) == Gone("gone")
 }
 
 # a refused or dropped connection is sent again once; a deadline, a
 # refused grant or a bad URL is not
 expect Term.again(HttpError(NetworkError)) and Term.again(HttpError(MalformedResponse)) and !(Term.again(HttpError(Timeout))) and !(Term.again(PermissionDenied)) and !(Term.again(HttpError(Busy)))
+
+# A resize waits until the size the panel asks for has held for settle_ms:
+# a size that keeps changing keeps the terminal's, and the last one is
+# sent once it settles
+expect {
+	a = { cols: 80, rows: 24 }
+	b = { cols: 90, rows: 24 }
+	c = { cols: 100, rows: 30 }
+	w0 = { size: a, at: 0 }
+	w1 = Term.wanted(w0, b, 1000)
+	w2 = Term.wanted(w1, c, 1100)
+	Term.settle_ms == 200 and Term.wanted(w0, a, 5000) == w0 and w1 == { size: b, at: 1000 }
+		and Term.settled(w1, a, 1100) == a and Term.settled(w2, a, 1100 + Term.settle_ms - 1) == a and Term.settled(w2, a, 1100 + Term.settle_ms) == c
+}
+
+# the window types through a live terminal whether or not a poll is out,
+# and reads its modes and system from it; a terminal not yet live has no
+# modes set and is not taken for macOS
+expect {
+	g = { ..TermGrid.empty, cols: 2, rows: 1, modes: { bracketed: Bool.True, cursor_keys: Bool.False } }
+	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", mac: Bool.True }))), Fresh(g)))
+	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.on_mac(Term.asking(live)) and !(Term.on_mac(Starting))
+		and Term.modes(live) == g.modes and Term.modes(Idle) == { bracketed: Bool.False, cursor_keys: Bool.False }
+		and Term.is_darwin("Darwin\n") and !(Term.is_darwin("Linux\n")) and !(Term.is_darwin(""))
+}
+
+# A 409 from the port names the other release's protocol and how to stop
+# it; any other answer is not a stride-term of another release
+expect {
+	older = Term.release_text(409, ["Content-Type: text/plain", "stride-term-protocol: 1"])
+	newer = Term.release_text(409, ["Stride-Term-Protocol: 3"])
+	match older {
+		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "pkill -f stride-term")
+		Err(_) => Bool.False
+	}
+		and (
+			match newer {
+				Ok(s) => Str.contains(s, "a newer stride-term")
+				Err(_) => Bool.False
+			}
+		)
+		and Term.release_text(200, ["Stride-Term-Protocol: 1"]) == Err(NotOther)
+		and Term.release_text(401, []) == Err(NotOther)
+}

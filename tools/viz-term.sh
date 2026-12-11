@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-# Drives the coach panel of the real window (src/viz/TermView, Term, Pane)
-# against the real stride-term, in a fake home, and reads back what the
-# window did:
+# Drives the coach panel of the real window (src/viz/TermView, Term,
+# TermKeys, Pane) against the real stride-term, in a fake home, and reads
+# back what the window did:
 #
 # - with the coach panel's flag off, a directive naming the panel's number
 #   is refused as an unknown view and no helper starts;
@@ -9,21 +9,33 @@
 #   window finds, is asked the challenge without the token and never sent
 #   it; the helper the window then launches cannot bind the port, and the
 #   window stops the terminal with the helper's sentence;
+# - a program on the port answering as a stride-term of protocol 1 does is
+#   asked the challenge and sent no token, and no helper runs (the capture
+#   shows the panel naming the older helper and how to stop it);
 # - with the port free, a directive naming the panel opens it beside the
 #   views, the panel starts the helper with the size its grid holds, and
 #   the window keeps polling it past the helper's idle exit;
 # - a shell on the terminal runs `ls --color`, `git log --color` and a
 #   printf of box drawing, block elements, the sixteen ANSI colours, a
 #   256-colour bar, a truecolour gradient, the attributes and characters
-#   the window's font lacks, and the screen the helper holds is the one the
+#   the window's font lacks, typed through the helper's own route with the
+#   session file's token, and the screen the helper holds is the one the
 #   window asked for;
+# - the window itself types into the shell from scripted keys and text:
+#   text with é and 中, a line edited with Left, a letter and Backspace,
+#   Ctrl+C interrupting `sleep`, a held Backspace repeating, a two-line
+#   paste run as typed lines, and the same paste framed for a script that
+#   set bracketed paste; paste reads a file the window's third argument
+#   names, so no run touches the system's clipboard;
+# - a window reopened at a wider split reuses the helper and resizes its
+#   terminal, which `stty size` in the shell reports;
 # - with a capture directory, the window runs on the display and each
-#   state is captured as a PNG of the window with the panel open; headless
-#   it captures nothing, since a headless host writes no file;
+#   state is captured as a PNG of the window with the panel open; without
+#   one it runs headless and captures nothing, since a headless host
+#   writes no file;
 # - once the window is gone the helper exits and removes its session file.
 #
-# The shell is typed into through the helper's own route with the token
-# from the session file, as the window's typing will. No AI program runs.
+# No AI program runs.
 #
 # usage: sh tools/viz-term.sh <stride command> <window binary> <stride-term binary> [capture dir]
 set -eu
@@ -32,6 +44,7 @@ set -eu
 for t in sqlite3 curl git nc od; do
   command -v "$t" >/dev/null 2>&1 || { echo "viz-term: needs $t" >&2; exit 2; }
 done
+repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"); }
 cli="$(abs "$1")"
 viz="$(abs "$2")"
@@ -45,7 +58,14 @@ for x in "$cli" "$viz" "$helper"; do
   [ -x "$x" ] || { echo "viz-term: $x is not an executable" >&2; exit 2; }
 done
 
+
+# the window's paste chord here: Cmd+V on macOS, Ctrl+Shift+V elsewhere
+if [ "$(uname -s)" = Darwin ]; then paste_keys="343+86"; else paste_keys="341+340+86"; fi
+
 port=47821
+# the protocol the window and this helper speak, from its one source
+proto="$(sed -n 's/^pub const version: u16 = \([0-9]*\);$/\1/p' "$repo_root/term/src/protocol.zig")"
+[ -n "$proto" ] || { echo "viz-term: cannot read the protocol version from term/src/protocol.zig" >&2; exit 2; }
 work="$(mktemp -d)"
 pid=""
 nc_pid=""
@@ -63,9 +83,8 @@ mkdir -p "$home" "$launch/term/zig-out/bin" "$bin" "$demo"
 command cp -f "$helper" "$launch/term/zig-out/bin/stride-term"
 # the brand fonts where a dev checkout holds them, so the grid draws in the
 # window's monospace face
-repo="$(cd "$(dirname "$0")/.." && pwd -P)"
 mkdir -p "$launch/assets"
-command cp -R "$repo/assets/fonts" "$launch/assets/fonts"
+command cp -R "$repo_root/assets/fonts" "$launch/assets/fonts"
 
 # the window runs `stride` from its PATH; this one refuses `sync`, so no
 # run of this suite can reach Strava
@@ -102,7 +121,7 @@ await() {
   fail "no answer within 30 s for $1"
 }
 
-helper_running() { pgrep -f "stride-term 1 $port " >/dev/null 2>&1; }
+helper_running() { pgrep -f "stride-term $proto $port " >/dev/null 2>&1; }
 
 start_window() {
   if [ -n "$shots" ]; then
@@ -110,6 +129,17 @@ start_window() {
   else
     (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
   fi
+  pid=$!
+  await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
+}
+
+# Starts the window with scripted input: roc-ray's --host-keys holds keys on
+# the cycles it names (a ~ taps one; codes are raylib's) and --host-text
+# types text on them. Paste reads the launch directory's paste.txt, which
+# the window's third argument names, in place of the system's clipboard.
+start_scripted() {
+  if [ -n "$shots" ]; then shown=""; else shown="--host-headless --host-headless-frames=1000000"; fi
+  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch" --paste-file=paste.txt) > "$work/window.log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
 }
@@ -140,7 +170,7 @@ capture() {
 # the helper's grid, fetched with the session file's token
 token() { cut -d' ' -f5 "$session"; }
 grid() {
-  curl -s -o "$work/grid.bin" -w '%{http_code}' -H "Authorization: Bearer $(token)" -H 'Stride-Term-Protocol: 1' "http://127.0.0.1:$port/grid?gen=0"
+  curl -s -o "$work/grid.bin" -w '%{http_code}' -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$port/grid?gen=0"
 }
 # a little-endian u16 of the grid's header
 header_u16() { od -An -tu2 -j "$1" -N2 "$work/grid.bin" | tr -d ' '; }
@@ -152,7 +182,7 @@ grid_text() {
     awk -v cols="$cols" '{ c = ($1 >= 32 && $1 < 127) ? sprintf("%c", $1) : "."; line = line c; if (NR % cols == 0) { print line; line = "" } }'
 }
 type_text() {
-  curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary "$1" -H "Authorization: Bearer $(token)" -H 'Stride-Term-Protocol: 1' "http://127.0.0.1:$port/input"
+  curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary "$1" -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$port/input"
 }
 
 if helper_running; then
@@ -175,7 +205,7 @@ st config set coach_panel on >/dev/null
 # a session file naming the port with a token, and a program on the port
 # that answers nothing; it must hear a challenge and never the token
 impostor_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-printf 'stride-term 1 %s 1 %s\n' "$port" "$impostor_token" > "$session"
+printf 'stride-term %s %s 1 %s\n' "$proto" "$port" "$impostor_token" > "$session"
 chmod 600 "$session"
 nc -lk 127.0.0.1 "$port" > "$work/impostor.log" 2>/dev/null &
 nc_pid=$!
@@ -196,6 +226,31 @@ stop_window
 kill "$nc_pid" 2>/dev/null || true
 wait "$nc_pid" 2>/dev/null || true
 nc_pid=""
+rm -f "$session"
+
+# ── a stride-term from another release on the port ──────────────────────────
+# a program on the port that answers every request as a protocol-1 helper
+# answers one in another protocol, 409 naming its version; the window's own
+# helper cannot bind the port, and the window asks the challenge, hears the
+# 409 and names the older helper rather than another program
+older_reply="HTTP/1.1 409 Conflict\r\nStride-Term-Protocol: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+( while :; do printf "$older_reply"; sleep 0.2; done ) | nc -lk 127.0.0.1 "$port" > "$work/older.log" 2>/dev/null &
+nc_pid=$!
+sleep 0.5
+start_window
+direct "view" "13"
+[ "$answer" = "applied||" ] || fail "with an older helper on the port a directive for view 13 closed '$answer'"
+sleep 6
+grep -q 'GET /challenge?nonce=' "$work/older.log" || fail "the older helper on the port was not asked the challenge"
+grep -qi 'authorization' "$work/older.log" && fail "the window sent the older helper a token"
+helper_running && fail "a helper runs although an older one held the port"
+ok "an older helper on the port is asked the challenge, sent no token, and no helper runs"
+capture "coach-terminal-older-helper"
+stop_window
+kill "$nc_pid" 2>/dev/null || true
+wait "$nc_pid" 2>/dev/null || true
+nc_pid=""
+pkill -f "nc -lk 127.0.0.1 $port" 2>/dev/null || true
 rm -f "$session"
 
 # ── the shell's fixtures: a directory to list and a repository to log ───────
@@ -278,6 +333,87 @@ for want in 'ls --color' 'notes.txt' 'run.sh*' 'git log --color' 'merge the inte
 done
 ok "the shell's output is on the screen the window polls"
 capture "coach-terminal-colour"
+stop_window
+
+# ── typing, paste and resize through the window ─────────────────────────────
+# The window types into the shell from scripted keys and text, with the
+# panel open (the window's own table) and the keyboard moved to the coach
+# by Ctrl+Tab. The cycles are spaced so each line reaches the shell before
+# the next: text typed before the terminal is live waits for it. Text is at
+# most 30 characters a cycle, under the host's 32 a cycle.
+q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1'), ('coach_split', '0.625');"
+# a script that sets bracketed paste, reads two lines and says whether the
+# paste arrived framed
+cat > "$work/bracket.sh" <<'EOF2'
+e=$(printf '\033')
+printf '%s[?2004h' "$e"
+IFS= read -r a; IFS= read -r b
+printf '%s[?2004l' "$e"
+case "$a" in "$e[200~"*) ;; *) echo bracketed-missing; exit 0 ;; esac
+case "$b" in *"$e[201~") echo bracketed-ok ;; *) echo bracketed-missing ;; esac
+EOF2
+# text as --host-text entries from a cycle on: 30 characters a cycle
+text_at() {
+  printf '%s' "$2" | awk -v c="$1" '{ n = 0; while (length($0) > 0) { printf "%s%d:%s", (n ? "," : ""), c + n, substr($0, 1, 30); $0 = substr($0, 31); n++ } }'
+}
+[ -z "$(printf '%s' "$work" | tr -d -c ',:')" ] || fail "the work directory's path holds a comma or colon, which --host-text cannot carry"
+printf 'echo pasted-one\necho pasted-two' > "$launch/paste.txt"
+enter=257; left=263; backspace=259; ctrl_tab="341+258"; ctrl_c="341+67"
+# cycle numbers past $o, the cycle Ctrl+Tab moves the keyboard to the
+# coach, which comes once the window's first load has landed: that load
+# sets the panel's state from the window's own table
+o=150
+at() { echo $((o + $1)); }
+held=""; c=$(at 680); while [ "$c" -lt "$(at 740)" ]; do held="$held,$c:$backspace"; c=$((c + 1)); done
+keys="$o:$ctrl_tab,$(at 50):$enter~,$(at 100):$enter~,$(at 140):$left~,$(at 230):$backspace~,$(at 260):$enter~,$(at 330):$enter~,$(at 540):$ctrl_c,$(at 610):$enter~$held,$(at 770):$enter~,$(at 810):$paste_keys,$(at 840):$enter~,$(at 910):$enter~,$(at 1040):$paste_keys,$(at 1070):$enter~,$(at 1140):$enter~"
+text="$(text_at "$(at 30)" clear),$(text_at "$(at 70)" 'echo typed-é-中'),$(text_at "$(at 110)" 'echo helo'),$(text_at "$(at 170)" l),$(text_at "$(at 200)" X),$(text_at "$(at 300)" 'sleep 30 && echo slept'),$(text_at "$(at 580)" 'echo after-interrupt'),$(text_at "$(at 650)" 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),$(text_at "$(at 880)" "sh $work/bracket.sh"),$(text_at "$(at 1110)" 'echo all-typed')"
+start_scripted "$keys" "$text"
+waited=0
+until grep -qx 'all-typed' "$work/screen.txt" 2>/dev/null; do
+  waited=$((waited + 1)); [ "$waited" -lt 300 ] || { cat "$work/screen.txt" >&2; fail "the typed lines did not reach the shell within 150 s"; }
+  kill -0 "$pid" 2>/dev/null || fail "the window ended while typing"
+  sleep 0.5
+  grid >/dev/null && grid_text | sed 's/\.*$//' > "$work/screen.txt"
+done
+helper_pid="$(cut -d' ' -f4 "$session")"
+# the screen's code points, one per cell, to find what the text grid
+# shows as dots
+od -An -v -tu1 -j20 "$work/grid.bin" | tr -s ' \n' '\n' | sed '/^$/d' | awk '{ i = (NR - 1) % 13; if (i < 4) cp += $1 * 256 ^ i; if (i == 3) { print cp; cp = 0 } }' > "$work/codepoints.txt"
+grep -qx 233 "$work/codepoints.txt" && grep -qx 20013 "$work/codepoints.txt" && grep -q '^typed-' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the typed é and 中 did not reach the screen"; }
+ok "typed text reaches the shell, é and 中 included"
+grep -qx 'hello' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Left, a typed letter and Backspace did not edit 'echo helo' into 'echo hello'"; }
+ok "Left, typing and Backspace edit the line"
+grep -qx 'after-interrupt' "$work/screen.txt" && ! grep -qx 'slept' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Ctrl+C did not interrupt sleep"; }
+ok "Ctrl+C interrupts the running program"
+left_a="$(grep -x 'a*' "$work/screen.txt" | awk '{ print length($0) }' | head -n 1)"
+[ -n "$left_a" ] && [ "$left_a" -ge 1 ] && [ "$left_a" -le 52 ] || { cat "$work/screen.txt" >&2; fail "a held Backspace did not repeat: ${left_a:-no} a's of 55 left"; }
+ok "a held Backspace repeats: $((55 - left_a)) of 55 a's deleted"
+grep -qx 'pasted-one' "$work/screen.txt" && grep -qx 'pasted-two' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the pasted lines did not run"; }
+ok "a two-line paste runs as typed lines when the shell has not asked for bracketed paste"
+grep -qx 'bracketed-ok' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "a paste into a program that set bracketed paste was not framed"; }
+ok "a paste is framed when the program has set bracketed paste"
+capture "coach-terminal-typed"
+cols1="$(header_u16 0)"; rows1="$(header_u16 2)"
+stop_window
+
+# the window reopens at a split that gives the coach more room and reuses
+# the running helper, which it resizes to the panel's new grid; the
+# shell's own terminal reports the new size
+q "UPDATE viz_state SET value = '0.400' WHERE key = 'coach_split';"
+start_scripted "$o:$ctrl_tab,$(at 70):$enter~,$(at 130):$enter~" "$(text_at "$(at 40)" 'stty size'),$(text_at "$(at 100)" 'echo resized')"
+waited=0
+until grep -qx 'resized' "$work/screen.txt" 2>/dev/null; do
+  waited=$((waited + 1)); [ "$waited" -lt 120 ] || { cat "$work/screen.txt" >&2; fail "the window did not type after reopening within 60 s"; }
+  kill -0 "$pid" 2>/dev/null || fail "the window ended after reopening"
+  sleep 0.5
+  grid >/dev/null && grid_text | sed 's/\.*$//' > "$work/screen.txt"
+done
+[ "$(cut -d' ' -f4 "$session")" = "$helper_pid" ] || fail "the reopened window started a new helper, so no resize was made"
+cols2="$(header_u16 0)"; rows2="$(header_u16 2)"
+[ "$cols2" -gt "$cols1" ] || fail "the terminal is ${cols2} columns at the wider split, as at the narrower (${cols1})"
+grep -qx "$rows2 $cols2" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "stty size does not report the panel's ${rows2}x${cols2}"; }
+ok "a wider panel resizes the terminal from ${cols1}x${rows1} to ${cols2}x${rows2}, and stty size reports it"
+capture "coach-terminal-resized"
 
 stop_window
 waited=0

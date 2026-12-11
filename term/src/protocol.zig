@@ -37,7 +37,7 @@ const std = @import("std");
 
 /// Bumped whenever a route, a header, the grid layout or the session file
 /// changes shape; the two sides compare it before anything else.
-pub const version: u16 = 1;
+pub const version: u16 = 2;
 
 pub const version_header = "Stride-Term-Protocol";
 pub const token_env = "STRIDE_TERM_TOKEN";
@@ -75,7 +75,7 @@ pub const Exit = enum(u8) {
 ///   8  u8  child state     (Child)
 ///   9  u8  1 when the alternate screen is active
 ///   10 u8  1 when the cursor is visible
-///   11 u8  zero
+///   11 u8  the input modes the program has set (Mode)
 ///   12 u32 generation      16 i32 exit code, or the signal number, once the child has ended
 ///
 /// then `cols * rows` cells of `cell_len` bytes, row by row:
@@ -89,6 +89,15 @@ pub const Exit = enum(u8) {
 /// draws them in its own theme; every other palette entry arrives resolved.
 pub const header_len = 20;
 pub const cell_len = 13;
+
+/// The bits of the header's modes byte: the modes that change what the
+/// window sends. Bracketed paste (mode 2004) frames a paste so the program
+/// can tell it from typing; cursor keys (DECCKM, mode 1) makes the arrows,
+/// Home and End send SS3 rather than CSI sequences.
+pub const Mode = struct {
+    pub const bracketed_paste: u8 = 1;
+    pub const cursor_keys: u8 = 2;
+};
 
 pub const Child = enum(u8) { running = 0, exited = 1, signaled = 2 };
 

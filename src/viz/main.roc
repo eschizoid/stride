@@ -62,6 +62,7 @@ import Scene
 import Segmented
 import Theme
 import Term
+import TermKeys
 import TermView
 import Tiles
 import Trace
@@ -77,30 +78,32 @@ program = { init!, update!, render! }
 # run time, and a declaration is decided from the text of the path. So the
 # launcher resolves it and passes it as the first argument, and the config is
 # built from argv. Launched without one, the window still opens — it declares
-# nothing beyond the launch directory, the programs and the two origins, and
-# says on its face that it has no database.
+# nothing beyond the launch directory, the programs, the two origins and the
+# clipboard's read, and says on its face that it has no database.
 #
 # The launch-directory grant is read-only: for `just viz` that is the checkout
 # (the dev-run assets/fonts and img), and for the packaged launchers, which
 # change to the home directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
-# reports the working directory a capture's path is reported under, and reads
-# the coach terminal's token and nonces from /dev/urandom (Term).
-# `powershell` asks Windows for that offset where the tz database is absent
-# (core.Zone). roc-ray names no operating system to grant by, so both
+# reports the working directory a capture's path is reported under, reads
+# the coach terminal's token and nonces from /dev/urandom, and asks `uname`
+# whether the window runs on macOS, which decides the coach's paste chord
+# (Term). `powershell` asks Windows for that offset where the tz database is
+# absent (core.Zone). roc-ray names no operating system to grant by, so both
 # programs are declared on every system, and the window runs `powershell`
 # only when the `sh` script yields no offset for a name CLDR maps to a
 # Windows zone. stride-term, the coach terminal's helper (ADR 0027), is
 # declared twice: as the build `just term` leaves in a dev checkout, which
 # the launch directory holds, and by name, which the PATH resolves. The
-# window runs it only while the coach panel's flag is on. Captures need no
-# grant: the platform writes them beneath the configured output directory,
-# `capture_dir`, relative to the working directory. One network origin is
-# OpenFreeMap's, which serves the street map's TileJSON and its tiles
-# (Tiles); a redirect to any other origin is refused. The other is the
-# loopback port stride-term serves the terminal on (Term.origin), which a
-# declaration names exactly, port included.
+# window runs it only while the coach panel's flag is on. The clipboard is
+# read only on the coach's paste chord, which only the flag's panel takes,
+# and never written. Captures need no grant: the platform writes them
+# beneath the configured output directory, `capture_dir`, relative to the
+# working directory. One network origin is OpenFreeMap's, which serves the
+# street map's TileJSON and its tiles (Tiles); a redirect to any other origin
+# is refused. The other is the loopback port stride-term serves the terminal
+# on (Term.origin), which a declaration names exactly, port included.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
@@ -129,6 +132,7 @@ config_for_args = |args| {
 		Command("stride-term"),
 		Command("term/zig-out/bin/stride-term"),
 		HttpOrigin("http://127.0.0.1:47821"),
+		ClipboardRead,
 	]
 	{
 		title: "Stride",
@@ -151,12 +155,12 @@ config_for_args = |args| {
 }
 
 # the launcher's two arguments land where the loaders read them, and the
-# config grants exactly the nine facilities the window uses: the athlete's
+# config grants exactly the ten facilities the window uses: the athlete's
 # directory read-write, the launch directory read-only, the five programs,
 # the Windows one by the very name core.Zone runs and stride-term by both
 # names Term runs it by, the tile origin, whose URL is the one Tiles fetches
-# from, and the loopback origin Term sends to; launched with no directory it
-# grants eight
+# from, the loopback origin Term sends to, and the clipboard's read and not
+# its write; launched with no directory it grants nine
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
@@ -167,7 +171,8 @@ expect {
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
 		and List.contains(p, Command(Term.helper)) and List.contains(p, Command(Term.dev_helper)) and Term.helper == "stride-term" and Term.dev_helper == "term/zig-out/bin/stride-term"
 		and List.contains(p, HttpOrigin("http://127.0.0.1:47821")) and Term.origin == "http://127.0.0.1:47821"
-		and List.len(p) == 9 and List.len(config_for_args(["stride-viz"]).permissions) == 8
+		and List.contains(p, ClipboardRead) and !(List.contains(p, ClipboardWrite))
+		and List.len(p) == 10 and List.len(config_for_args(["stride-viz"]).permissions) == 9
 }
 
 # the path a capture reports is the working directory joined to the very
@@ -190,7 +195,10 @@ init! = App.init_for_args(
 	|io| {
 		font = Draw.read_builtin_font!()
 		args = io.read_args!()
-		load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True)
+		match load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True) {
+			Ok(m) => Ok({ ..m, typing: { ..m.typing, paste_from: paste_from!(io, args) } })
+			Err(e) => Err(e)
+		}
 	},
 )
 
@@ -598,6 +606,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		coach: Idle,
 		pane: loaded.pn,
 		pane_save: { busy: Bool.False, again: Bool.False, err: "" },
+		typing: Ui.no_typing,
 		full: { w: initial_layout.w, h: initial_layout.h },
 		shift: 0.0,
 		ramp_title: mk!(Ramp.title_text, 15)?,
@@ -1765,6 +1774,82 @@ refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 	Str.join_with(segs, "; ")
 }
 
+# What the helper's answer to typed input leaves: input it took lets the
+# next request go and clears the reason the last was lost; a refusal
+# drops what was queued behind it but closes a paste it cut short
+# (TermKeys.failed), and the panel's chip says which was lost and why.
+typed_answer : Ui.Typing, Try({}, Str) -> Ui.Typing
+typed_answer = |t, r|
+	match r {
+		Ok(_) => { ..t, out: { ..t.out, busy: Bool.False }, err: "" }
+		Err(why) => {
+			f = TermKeys.failed(t.out)
+			{ ..t, out: f.out, err: (if (f.cut) "a paste was cut short: ${why}" else "typing was lost: ${why}") }
+		}
+	}
+
+expect {
+	t = { ..Ui.no_typing, out: { busy: Bool.True, queued: List.concat(['x'], TermKeys.paste_close), open: Bool.True } }
+	cut = typed_answer(t, Err("gone"))
+	took = typed_answer({ ..cut, out: { ..cut.out, busy: Bool.True } }, Ok({}))
+	cut.out.queued == TermKeys.paste_close and cut.err == "a paste was cut short: gone" and !(cut.out.busy)
+		and took.err == "" and took.out.queued == TermKeys.paste_close and !(took.out.busy)
+		and (typed_answer({ ..Ui.no_typing, out: { busy: Bool.True, queued: ['l'], open: Bool.False } }, Err("gone"))).err == "typing was lost: gone"
+}
+
+# The launcher's optional third argument, `--paste-file=<path>`: a file
+# under the launch directory whose text, read at launch, paste sends in
+# place of the clipboard, so a test pastes without touching the system's
+# clipboard. "" when the launcher names none, which is every launcher an
+# athlete runs.
+paste_file_of : List(Str) -> Str
+paste_file_of = |args|
+	match List.get(args, 3) {
+		Ok(a) =>
+			match Str.split_first(a, "--paste-file=") {
+				Ok({ before, after }) if before == "" => after
+				_ => ""
+			}
+		Err(_) => ""
+	}
+
+expect paste_file_of(["v", "/h/.stride", "/h", "--paste-file=paste.txt"]) == "paste.txt" and paste_file_of(["v", "/h/.stride", "/h"]) == "" and paste_file_of(["v", "/h/.stride", "/h", "paste.txt"]) == "" and paste_file_of(["v", "/h/.stride", "/h", "x--paste-file=y"]) == ""
+
+# Where paste reads from, as the launcher's arguments say: the clipboard,
+# or the paste file's text, read here at launch since a file may be read in
+# init! and never in update!.
+paste_from! : App.Io, List(Str) => Ui.PasteFrom
+paste_from! = |io, args| {
+	file = paste_file_of(args)
+	if file == "" {
+		Clipboard
+	} else {
+		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(file)) {
+			(Ok(d), Ok(p)) =>
+				match d.read_bytes!(p) {
+					Ok(b) => Fixed(Str.from_utf8_lossy(b))
+					Err(_) => Unreadable(file)
+				}
+			_ => Unreadable(file)
+		}
+	}
+}
+
+# What paste sends: the clipboard's text, or the paste file's. Err says
+# why there is nothing to paste.
+paste_text! : App.Io, Ui.PasteFrom => Try(Str, Str)
+paste_text! = |io, from|
+	match from {
+		Clipboard =>
+			match io.clipboard().read_text!() {
+				Ok(t) => Ok(t)
+				Err(TooLarge) => Err("the clipboard holds more than 64 KiB")
+				Err(_) => Err("the clipboard holds no text")
+			}
+		Fixed(t) => Ok(t)
+		Unreadable(file) => Err("${file} could not be read")
+	}
+
 # a directive's pane while the coach panel's flag is off: a side of the
 # window there is no panel to give the keyboard to
 pane_off_refusal : Bool, Str -> Str
@@ -2421,10 +2506,11 @@ Msg : [
 	# a sync's answer and the last sync on record after it, -1 when the
 	# database could not be read
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
-	# the coach terminal's start, a session or why there is none, and a
-	# poll's answer (Term)
+	# the coach terminal's start, a session or why there is none, a poll's
+	# answer, and whether the helper took what the window typed (Term)
 	TermStarted(Try(Term.Session, Str)),
 	TermPolled(Term.Answer),
+	TermTyped(Try({}, Str)),
 ]
 
 # One cache entry per picker row it is given, in the same order: trace,
@@ -2551,10 +2637,15 @@ caps_fields = [
 update! : Model, App.Input(Msg), App.Io => Try(Model, [Exit(I64)])
 update! = |model0, program_input, io| {
 	# While the coach has the keyboard the views see only the window's keys
-	# (Pane.gate); the raw input is kept for the panel's own handling.
+	# (Pane.gate); the raw input is kept for the panel's own handling. There
+	# Control with Right Alt is AltGr, which Windows reports as both, so it
+	# composes a character for the shell and makes no window chord
+	# (TermKeys.window_ctrl).
 	d0 = program_input.devices
-	ctrl0 = d0.is_key_down(KeyLeftControl) or d0.is_key_down(KeyRightControl)
-	dk = if (model0.coach_on and Pane.coach_keys(model0.pane)) Pane.gate(d0, ctrl0) else d0
+	coach_has_keys = model0.coach_on and Pane.coach_keys(model0.pane)
+	ctrl_down = d0.is_key_down(KeyLeftControl) or d0.is_key_down(KeyRightControl)
+	ctrl0 = if (coach_has_keys) TermKeys.window_ctrl({ ..TermKeys.none, ctrl: ctrl_down, right_alt: d0.is_key_down(KeyRightAlt) }) else ctrl_down
+	dk = if (coach_has_keys) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
 	tick = U64.max(tick_at(program_input.time), model0.tick)
@@ -2649,7 +2740,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2696,6 +2787,9 @@ update! = |model0, program_input, io| {
 				# the coach terminal's start and its polls (Term.started, Term.landed)
 				TermStarted(st) => { ..acc, coach: Term.started(st) }
 				TermPolled(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
+				# the next request may go; input the helper refused would land in a
+				# terminal that is no longer taking it, so the rest is dropped
+				TermTyped(r) => { ..acc, typing: typed_answer(acc.typing, r) }
 			},
 	)
 	# the coach's word arrives beside the human's input and steers only what
@@ -3350,8 +3444,8 @@ update! = |model0, program_input, io| {
 		# terminal that has stopped. A live terminal is polled whenever no poll
 		# is out, open or closed, since the helper exits once it has heard
 		# nothing for its idle time. A poll asks for the size the panel's grid
-		# holds, so resizing the window or dragging the divider resizes the
-		# terminal.
+		# holds once that size has settled (Term.settled), so resizing the
+		# window or dragging the divider resizes the terminal when it stops.
 		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
 		coach_starts = panel_on and model.stride_dir != "" and (
 			match model.coach {
@@ -3364,17 +3458,59 @@ update! = |model0, program_input, io| {
 			dirc = model.stride_dir
 			Task.spawn!(program_input, || TermStarted(Term.start!(io, dirc, coach_size, TermView.program)))
 		}
+		now_ms = program_input.time.simulation_nanos // 1_000_000
+		want2 = Term.wanted(model.typing.want, coach_size, now_ms)
 		coach_poll = if (model.coach_on) Term.pollable(model.coach) else Err(NotPollable)
 		_ = match coach_poll {
 			Ok(p) => {
 				sess = p.session
 				genc = p.grid.gen
 				have = { cols: p.grid.cols, rows: p.grid.rows }
-				Task.spawn!(program_input, || TermPolled(Term.poll!(io, sess, genc, have, coach_size)))
+				asked = Term.settled(want2, have, now_ms)
+				Task.spawn!(program_input, || TermPolled(Term.poll!(io, sess, genc, have, asked)))
 			}
 			Err(_) => {}
 		}
 		coach2 = if (coach_starts) Starting else if (coach_poll.is_ok()) Term.asking(model.coach) else model.coach
+		# The coach's keyboard (TermKeys), while the coach has it, as the key
+		# gate judged it: this frame's keys and the held key's repeats, and on
+		# the paste chord the clipboard, queued behind what is still on its
+		# way and sent to a live terminal one request at a time. Keys typed
+		# while the terminal starts wait for it; a terminal that has stopped
+		# takes nothing, so what was queued for it is dropped.
+		typing_on = model.coach_on and Pane.coach_keys(model0.pane)
+		typed = if (typing_on) TermKeys.step(d0, Term.modes(model.coach), Term.on_mac(model.coach), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False }
+		pasted =
+			if typed.paste and Term.session_of(model.coach).is_ok() {
+				match paste_text!(io, model.typing.paste_from) {
+					Ok(t) => Ok(TermKeys.paste_bytes(t, (Term.modes(model.coach)).bracketed))
+					Err(why) => Err(why)
+				}
+			} else {
+				Ok([])
+			}
+		out1 =
+			match model.coach {
+				Gone(_) => TermKeys.idle_out
+				_ => { ..model.typing.out, queued: List.join([model.typing.out.queued, typed.bytes, pasted ?? []]) }
+			}
+		sending =
+			match Term.session_of(model.coach) {
+				Ok(_) => TermKeys.next(out1)
+				Err(_) => { send: [], out: out1 }
+			}
+		_ = match Term.session_of(model.coach) {
+			Ok(sess) if !(List.is_empty(sending.send)) => {
+				bytes = sending.send
+				Task.spawn!(program_input, || TermTyped(Term.type!(io, sess, bytes)))
+			}
+			_ => {}
+		}
+		typing_err = match pasted {
+			Err(why) => "nothing pasted: ${why}"
+			Ok(_) => model.typing.err
+		}
+		typing2 = { ..model.typing, held: typed.held, out: sending.out, want: want2, err: typing_err }
 		# a new screen keeps the window at its full frame rate for a moment
 		coach_fresh = List.any(
 			program_input.messages,
@@ -3724,10 +3860,13 @@ update! = |model0, program_input, io| {
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal
-		used = !List.is_empty(d.events) or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
+		# a key typed into the coach, a key held for repeat or input still on
+		# its way to the helper counts as use as well
+		typing_used = (typing_on and !(List.is_empty(d0.events))) or TermKeys.holding(typed.held) or !(List.is_empty(sending.out.queued)) or sending.out.busy
+		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 

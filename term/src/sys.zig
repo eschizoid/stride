@@ -62,6 +62,20 @@ pub const SIGHUP = 1;
 pub const SIGKILL = 9;
 pub const SIGPIPE = 13;
 pub const SIGTERM = 15;
+pub const SIGINT = 2;
+pub const SIGSTOP: c_int = if (os == .macos) 17 else 19;
+/// The signals every system numbers below 32; Linux's real-time signals above
+/// them are no program's to inherit.
+pub const NSIG_CLASSIC = 32;
+pub const SIG_BLOCK: c_int = if (os == .macos) 1 else 0;
+pub const SIG_SETMASK: c_int = if (os == .macos) 3 else 2;
+/// `sigset_t`: one 32-bit word on macOS; on Linux glibc's 1024 bits, of
+/// which the kernel reads and writes only the first 64, one per signal, so
+/// the rest of a set read back is whatever the caller left there.
+pub const SigSet = if (os == .macos) u32 else [16]u64;
+/// One past the highest signal number: 31 signals on macOS, 64 on Linux
+/// with the real-time ones.
+pub const NSIG_ALL: c_int = if (os == .macos) 32 else 65;
 pub const SIG_DFL: usize = 0;
 pub const SIG_IGN: usize = 1;
 
@@ -100,6 +114,23 @@ pub extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
 pub extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
 pub extern "c" fn unsetenv(name: [*:0]const u8) c_int;
 pub extern "c" fn signal(sig: c_int, handler: usize) usize;
+pub extern "c" fn sigprocmask(how: c_int, set: ?*const SigSet, old: ?*SigSet) c_int;
+pub extern "c" fn sigismember(set: *const SigSet, sig: c_int) c_int;
+
+/// Every signal at its default disposition and none blocked, as a program
+/// started from a terminal expects. Dispositions set to ignore and the
+/// blocked mask both survive fork and exec, so a program would otherwise
+/// inherit whatever its launcher ignored: SIGINT ignored, Ctrl+C would
+/// reach the program and interrupt nothing.
+pub fn defaultSignals() void {
+    var sig: c_int = 1;
+    while (sig < NSIG_CLASSIC) : (sig += 1) {
+        if (sig == SIGKILL or sig == SIGSTOP) continue;
+        _ = signal(sig, SIG_DFL);
+    }
+    const none: SigSet = std.mem.zeroes(SigSet);
+    _ = sigprocmask(SIG_SETMASK, &none, null);
+}
 pub extern "c" fn getsockname(fd: fd_t, addr: *SockAddrIn, len: *u32) c_int;
 pub extern "c" fn mkdtemp(template: [*:0]u8) ?[*:0]u8;
 pub extern "c" fn rmdir(path: [*:0]const u8) c_int;
