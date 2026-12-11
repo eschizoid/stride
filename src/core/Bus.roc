@@ -271,6 +271,20 @@ Bus :: [].{
 	layers_stored : Str -> Layers
 	layers_stored = |s| (layers_of(s)) ?? default_layers
 
+	# ── the coach panel's flag ────────────────────────────────────────────
+	# The coach panel is built behind a setting the athlete turns on with
+	# `stride config set coach_panel on`. Only "on" turns it on: absent,
+	# "off" or unreadable, the window draws as it would without the panel
+	# and starts no terminal.
+	coach_key : Str
+	coach_key = "coach_panel"
+
+	coach_values : List(Str)
+	coach_values = ["on", "off"]
+
+	coach_on : Str -> Bool
+	coach_on = |s| s == "on"
+
 	# what the focus row's sync_state says, the window's own run of `stride
 	# sync`: idle (none run since the window opened), running, synced (the
 	# run finished; sync_new counts the new activities it brought), limited
@@ -386,4 +400,6 @@ expect Bus.layers_of("heart_rate,blocks") == Ok({ blocks: Bool.True, hr: Bool.Tr
 expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus.layers_refusal("blocks,heart_rate") == "" and Bus.layers_refusal("hr") == "layers hr not a comma list of blocks/heart_rate, or none"
 # a stored value nothing reads leaves the defaults: blocks on, heart rate off
 expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True } and Bus.layers_stored("HR") == Bus.default_layers
+# the coach panel is on only when config says "on"
+expect Bus.coach_on("on") and !(Bus.coach_on("")) and !(Bus.coach_on("off")) and !(Bus.coach_on("ON")) and List.all(Bus.coach_values, |v| Bus.coach_on(v) == (v == "on"))
 expect Str.contains(Bus.winner_sql, "AS ly FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers")
