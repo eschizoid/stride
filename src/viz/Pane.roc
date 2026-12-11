@@ -166,6 +166,21 @@ Pane :: [].{
 	saving : { busy : Bool, again : Bool, err : Str }, Bool, Bool -> { busy : Bool, again : Bool, err : Str }
 	saving = |q, changed, spawned| { ..q, busy: q.busy or spawned, again: (if (spawned) Bool.False else q.again or changed) }
 
+	# How long a statement the window sends waits for a database another
+	# writer holds (main.roc's open_db! opens every connection with it).
+	busy_ms : U64
+	busy_ms = 5_000
+
+	# On quit the window waits for the save in flight, then sends the one
+	# queued behind it, and leaves once neither is outstanding or the wait has
+	# run past what both can take at the busy wait. A save that fails in that
+	# time records its reason as any failed save does.
+	save_wait_secs : U64
+	save_wait_secs = 2 * (busy_ms // 1000) + 1
+
+	quit_save : { busy : Bool, again : Bool, err : Str }, U64 -> { send : Bool, settled : Bool }
+	quit_save = |q, waited_secs| { send: !(q.busy) and q.again, settled: (!(q.busy) and !(q.again)) or waited_secs >= save_wait_secs }
+
 	# ── the key gate ───────────────────────────────────────────────────────
 	# While the coach has the keyboard, the views see no key but the
 	# window's own: the Control keys, and with Control held the panel's two
@@ -337,4 +352,21 @@ expect {
 	b = Pane.saving(a, Bool.True, Bool.False)
 	c = Pane.saving({ ..b, busy: Bool.False }, Bool.False, Bool.True)
 	a.busy and !(a.again) and b.busy and b.again and c.busy and !(c.again)
+}
+
+# A change queued behind a save in flight is still written on quit: the
+# window waits for the first save's answer, then sends the queued one, and
+# leaves only once it has answered too, or once the wait passes what two
+# saves at the busy wait can take
+expect {
+	queued = { busy: Bool.True, again: Bool.True, err: "" }
+	answered = { ..queued, busy: Bool.False }
+	sent = { ..answered, busy: Bool.True, again: Bool.False }
+	done = { ..sent, busy: Bool.False }
+	Pane.quit_save(queued, 0) == { send: Bool.False, settled: Bool.False }
+		and Pane.quit_save(answered, 1) == { send: Bool.True, settled: Bool.False }
+		and Pane.quit_save(sent, 2) == { send: Bool.False, settled: Bool.False }
+		and Pane.quit_save(done, 3) == { send: Bool.False, settled: Bool.True }
+		and (Pane.quit_save(queued, Pane.save_wait_secs)).settled
+		and Pane.save_wait_secs * 1000 > 2 * Pane.busy_ms
 }

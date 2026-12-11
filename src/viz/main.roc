@@ -202,7 +202,7 @@ open_db! = |acc|
 	if (acc.dir == "") Err(NoStrideDir)
 	else match acc.io.files().open_dir!(acc.dir) {
 		Err(_) => Err(Unreachable)
-		Ok(d) => match acc.io.sqlite().open!(d, { path: "db.sqlite" }) {
+		Ok(d) => match acc.io.sqlite().open!(d, { path: "db.sqlite", busy_timeout_ms: Pane.busy_ms }) {
 			Ok(db) => Ok(db)
 			Err(_) => Err(Unreachable)
 		}
@@ -2756,10 +2756,18 @@ update! = |model0, program_input, io| {
 	last_directive1 = last_directive_after(model.last_directive, cap_step.act)
 	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }) else directive0
 	if model.quitting {
-		# the wait for the focus clear is short, and answered at full rate
+		# the wait for the focus clear is short, and answered at full rate; a
+		# panel change queued behind a save in flight is sent once that save
+		# answers, and the window waits for both (Pane.quit_save)
 		_ = Window.set_target_fps!(Capped(full_fps))
-		if (exits_now(model.focus_cleared and model.quit_mark_pending < 0, tick, model.quit_tick)) (Err(Exit(0)))
-		else Ok({ ..model, tick, pending_capture: pending1, last_directive: last_directive1 })
+		qs = Pane.quit_save(model.pane_save, (tick - model.quit_tick) // ticks_per_second)
+		sent = qs.send and model.stride_dir != ""
+		_ = if sent {
+			accp = { io, dir: model.stride_dir }
+			Task.spawn!(program_input, || pane_task!(accp, model.pane))
+		}
+		if (exits_now(model.focus_cleared and model.quit_mark_pending < 0, tick, model.quit_tick) and qs.settled) (Err(Exit(0)))
+		else Ok({ ..model, tick, pending_capture: pending1, last_directive: last_directive1, pane_save: Pane.saving(model.pane_save, Bool.False, sent) })
 	} else if dk.is_key_pressed(KeyEscape) and !(Map.card_up(model)) {
 		if (model.stride_dir == "") (Err(Exit(0)))
 		else {
