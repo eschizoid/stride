@@ -541,3 +541,12 @@ expect {
 			},
 		)
 }
+
+# on every shape's career pages the composition strip spans the plots'
+# width and every sport's name sits under it; the no power meter shape's
+# rowing, too narrow a segment for its name, is still named there
+expect {
+	rowing = |f| List.any(Gate.strip_band(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "rowing "))
+	List.all(Shapes.career_fixtures, |f| Gate.strip_lined(f.model, Gate.measure) and Gate.strip_lined(f.model, Gate.builtin_measure))
+		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)
+}
