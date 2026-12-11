@@ -20,13 +20,13 @@ Shapes :: [].{
 	# tools/fake-athletes.sh builds as databases for the window itself: a
 	# new athlete, a cyclist with no power meter and one month of indoor
 	# power, a phone-only runner, heart rate alone, lifting alone, a rower,
-	# a flat history, a long break, one sport only and a long history of
-	# every sport. Beside the label gate (Gate.judge), every scene must
-	# hold four properties a degenerate shape breaks while every text still
-	# sits clear of the rest: no axis repeats a tick label, no value is
-	# written twice at one point, no number prints as NaN or infinity, and
-	# a view with nothing to draw says so in its own words with no
-	# measured-looking 0% or 100%.
+	# a flat history, a long break, one sport only, a long history of every
+	# sport and a swimmer in pools and open water. Beside the label gate
+	# (Gate.judge), every scene must hold four properties a degenerate shape
+	# breaks while every text still sits clear of the rest: no axis repeats
+	# a tick label, no value is written twice at one point, no number prints
+	# as NaN or infinity, and a view with nothing to draw says so in its own
+	# words with no measured-looking 0% or 100%.
 
 	Fixture : { name : Str, model : Ui.Model, empty : Str }
 
@@ -81,6 +81,7 @@ Shapes :: [].{
 			],
 		},
 		{ name: "one sport", months: 23, rest: [], sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
+		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |_i| 1046) }] },
 		{
 			name: "long history",
 			months: 49,

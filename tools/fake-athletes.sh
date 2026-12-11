@@ -5,9 +5,10 @@
 # rate` for the ratings, then `stride analyze`. The Strava is the e2e
 # mock (tests/e2e.roc, E2E_MODE=mock) on a loopback port, answering from
 # files this script writes (E2E_FIXTURE_DIR): the activity list's pages,
-# each activity's streams, and a 404 for every route and description. It
-# reports a read limit as high as stride accepts, so a shape syncs in one
-# quarter-hour. No real network, no real data: the token is the mock's, and
+# each activity's streams, a swim's laps, the route of a session whose
+# streams hold positions, and a 404 for every other route and every
+# description. It reports a read limit as high as stride accepts, so a
+# shape syncs in one quarter-hour. No real network, no real data: the token is the mock's, and
 # it and the app's credentials are deleted once the shape is built, leaving
 # a sync recorded as of the build, so a window opened on the home right
 # away runs none.
@@ -44,6 +45,11 @@
 #   rich          four years of every sport: rides with power and heart
 #                 rate, timed runs, rows, swims, rated lifts, yoga, walks,
 #                 and gravel rides on Strava's estimated power
+#   swimmer       half a year of pool swims in 25 m and 25 yd pools,
+#                 trained in sets with rests at the wall, with CSS tests,
+#                 and twelve weeks of open-water swims on a wrist's GPS;
+#                 heart rate on half of them (shape_swimmer says where
+#                 each shape comes from)
 #
 # Every activity is listed with Strava's indoor flag and workout type, and
 # a session with watts with its power-meter flag; each stream body holds the
@@ -97,7 +103,7 @@
 #   The mock listens on FAKE_MOCK_PORT, 8769 unless set.
 set -eu
 
-all_shapes="new nopower phone-runner hr-only strength-only rower flat gaps single-sport rich"
+all_shapes="new nopower phone-runner hr-only strength-only rower flat gaps single-sport rich swimmer"
 usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]"
 
 [ $# -ge 3 ] || { echo "$usage" >&2; exit 2; }
@@ -140,7 +146,10 @@ base="http://127.0.0.1:$port"
 # `rec` easy seconds between them; `stopped` is the seconds a session spent
 # standing still on top of its moving seconds. The activity list, the
 # streams, the logs and the ratings are all read from it, into a scratch
-# database whose rows the mock serves as files.
+# database whose rows the mock serves as files. A shape whose sessions are
+# not built from `sess` alone (the swimmer's) writes their streams and
+# laps itself, and patches each one's listing (`list_patch_fx`, merged
+# into the listing's JSON) with what its streams and laps fix.
 prelude() {
   cat <<'EOF'
 CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0);
@@ -155,6 +164,8 @@ FROM sess;
 CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE logs_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE rates_fx (id INTEGER PRIMARY KEY, rpe INTEGER);
+CREATE TABLE laps_fx (id INTEGER PRIMARY KEY, body TEXT);
+CREATE TABLE list_patch_fx (id INTEGER PRIMARY KEY, patch TEXT);
 EOF
 }
 
@@ -216,7 +227,8 @@ dist_at() {
 
 # Writes what the mock serves for the shape into the directory `$1`: the
 # activity list, newest first, as Strava pages it (100 to a page), with
-# each field Strava sends only when the session has it; every stream
+# each field Strava sends only when the session has it and each listing
+# patched by its row in `list_patch_fx`; every stream body; every laps
 # body; the lifting logs as one list of the connector's workouts; and the
 # ratings, one "id rpe" per line.
 #
@@ -252,10 +264,12 @@ b AS (
               ELSE j2 END AS j
   FROM (SELECT id, day, aw, est_w, CASE WHEN ahr IS NULL THEN j ELSE json_set(j, '\$.average_heartrate', ahr, '\$.max_heartrate', mhr + 0.0) END AS j2 FROM a))
 SELECT id, day, j FROM b;
+UPDATE list_fx SET j = json_patch(j, (SELECT patch FROM list_patch_fx p WHERE p.id = list_fx.id)) WHERE id IN (SELECT id FROM list_patch_fx);
 WITH r AS (SELECT (row_number() OVER (ORDER BY day DESC, id DESC) - 1) / 100 + 1 AS page, row_number() OVER (ORDER BY day DESC, id DESC) AS ord, j FROM list_fx)
 SELECT writefile('$1/page-' || page || '.json', (SELECT json_group_array(json(j)) FROM (SELECT j FROM r r2 WHERE r2.page = r1.page ORDER BY ord)))
 FROM (SELECT DISTINCT page FROM r) r1;
 SELECT writefile('$1/streams/' || id || '.json', body) FROM streams_fx;
+SELECT writefile('$1/laps/' || id || '.json', body) FROM laps_fx;
 SELECT writefile('$1/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
 SELECT writefile('$1/rates.txt', (SELECT group_concat(id || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
 EOF
@@ -524,6 +538,245 @@ shape_rich() {
   streams "id BETWEEN 80000 AND 80099" "hr moving"
 }
 
+# ── the swimmer ────────────────────────────────────────────────────────────
+# Swims in a pool and in open water, built in the shapes Strava returns
+# them, each shape's assumption beside the SQL that builds it with its
+# source. The swimmer's critical swim speed (CSS) is 1.10 m/s, 1:31 per
+# 100 m, the same in every pool and every week, and every pace below is an
+# offset from it in seconds per 100 m: easy CSS + 12, steady CSS + 6, pull
+# CSS + 8, the 200s of a set CSS + 4 and its 100s CSS - 2. Swim Smooth
+# defines CSS as the pace held over 1,500 m at maximal effort, tested by a
+# 400 m and a 200 m trial, with easy CSS + 8 to 10 s and steady CSS + 6 s
+# (blog.swimsmooth.com/p/understanding-training-zones). A test's two
+# all-out swims follow the critical speed model, speed = CS + D'/t, with CS
+# 1.10 m/s and D' 20 m, so a 400 m takes 345 s and a 200 m 164 s, and
+# TrainingPeaks' critical velocity, (400 - 200) / (t400 - t200), reads
+# 1.10 m/s back from them
+# (trainingpeaks.com/learn/articles/calculating-swimming-tss-score/). A
+# swim's speed in m/s is the same in a yards pool as in a metres one.
+#
+# Sport type. Strava's API reference lists `Swim` as the only swimming
+# value of SportType (developers.strava.com/swagger/sport_type.json), and
+# its help centre's list of sport types names no other
+# (support.strava.com/en-us/articles/15402005), so a pool swim and an
+# open-water swim are both listed as `Swim`. What tells them apart is GPS:
+# "Indoor swims on Strava will not display a map; instead, a laps view will
+# be displayed", while an outdoor swim is recorded with GPS and shows a map
+# (support.strava.com/en-us/articles/15401830-swim-activities-on-strava). A
+# pool swim's route read here finds no `latlng` stream; an open-water
+# swim's finds one.
+#
+# Pool swims. Garmin calls a length "one trip down the pool" and an
+# interval "one or more consecutive lengths. A new interval starts after a
+# rest" (www8.garmin.com/manuals/webhelp/marqexpedition, swim terms). Strava
+# computes a pool swim's distance by "adding up the lap distances" and its
+# moving time by adding the timer time of each lap "more than zero yards"
+# (the swim article above), so the device's laps reach Strava with a rest
+# as a lap of no distance whose timer time is the rest's: here every
+# interval is one lap and every rest another, laps carrying the Lap model's
+# fields (developers.strava.com/swagger/lap.json; no cadence or pace zone,
+# since no stroke or zone data is built), and the listing's distance and
+# moving time are the laps' sums. The stream follows a pool swim's time and
+# distance streams quoted on Strava's developer forum
+# (communityhub.strava.com/developers-api-7/how-to-interpret-detailed-activity-data-from-activity-streams-1849):
+# time [0, 28, 57, 85, ...] and distance [0, 25, 50, 75, ...], one sample
+# per length; across a 41 s rest after 400 m it reads 400 at 404 s, 412.5
+# at 446 s and 425 at 479 s, so a rest has no sample of its own, and the
+# sample at its end reads half a length on; and it ends [..., 4287, 4299]
+# with [..., 3200, 3200], a last sample after the last length with the
+# distance held. That is one device's swim, and a real swim from another
+# device confirms or corrects it. The moving flag is true on every sample
+# that gains distance and on the first, and false on the last, an
+# assumption the reference does not settle: MovingStream is booleans and
+# says no more.
+#
+# Pool sessions, three a week for half a year, in 25 m and in 25 yd
+# (22.86 m) pools: sets (400 easy; 10 x 100 at CSS - 2 on 15 s rest; 4 x 200
+# at CSS + 4 on 20 s rest; 200 easy), an endurance swim (300 easy, 1,500
+# steady, 4 x 100 pull on 15 s rest, 200 easy), once a month a 1,500 at CSS
+# in its place, and every seventh week a CSS test in place of the yards
+# sets (400 easy, 60 s rest, 400 all-out, 300 s rest, 200 all-out, 200
+# easy), in metres and in yards in turn. Distances are in the pool's own
+# unit: a 100 in a yards pool is four lengths, 91.44 m.
+#
+# Open water. Suunto: "GPS signal will be lost every time the watch is
+# underwater as the signal does not travel under the surface of the water"
+# (suunto.com, how-to-get-more-accurate-open-water-swim-tracking). DC
+# Rainmaker's test: the watch regains a fix "for about 1 second" each time
+# the arm clears the water, raw points can be "perhaps 10 meters
+# incorrect", and recent watches read a swim's distance within 1 to 3%
+# while older ones were 15 to 20% out, partly from phantom out-and-back
+# trips (dcrainmaker.com/2021/08/massive-openwater-accuracy.html). So a
+# sample comes every 1 to 3 s; in every 30 s the fix is lost for 2 to 15 s,
+# the distance and position holding and then jumping on at the next fix;
+# each position is up to 8 m off the line swum; and half the swims read 3%
+# more distance than was swum, the zig-zag a track adds. The distance
+# stream is the device's, not recomputed from the positions, and the
+# moving flag is true throughout (Strava reads an outdoor swim's moving time
+# from GPS, the swim article above). Open water is swum weekly for twelve
+# weeks, a steady swim of 30 to 50 minutes at CSS + 6 or a varied one (10
+# minutes easy, five times 3 minutes at CSS and 2 easy, 10 minutes easy);
+# each is one lap, as the reference's sample lists one.
+#
+# Heart rate. A wrist sensor under water reads low: against a chest strap,
+# a Polar M600 at the wrist read maximal and mean heart rate significantly
+# lower, with limits of agreement of -53.0 to 33.9 bpm (Olstad and Zinner
+# 2020, doi.org/10.1371/journal.pone.0231522), and maximal heart rate
+# swimming was 6.7 +/- 5.3 bpm below running (Olstad et al. 2019,
+# doi.org/10.3390/sports7110235). Half the swims carry a heart rate, held
+# a little under the levels the other shapes' sessions on land hold (easy
+# 128, moderate 152, hard 174): easy 118 to 122, steady 134 to 142, sets
+# 146 to 150, efforts at CSS and faster 158 to 166, with up to 6 bpm of
+# noise on each sample; the rest carry none, and half of those are rated.
+shape_swimmer() {
+  cat <<'EOF'
+CREATE TABLE plan_fx (plan TEXT, j INTEGER, reps INTEGER, lengths INTEGER, off REAL, maxeff INTEGER, rest INTEGER, after INTEGER, hb INTEGER);
+INSERT INTO plan_fx VALUES
+  ('sets', 0, 1, 16, 12, 0, 0, 30, 120), ('sets', 1, 10, 4, -2, 0, 15, 30, 150), ('sets', 2, 4, 8, 4, 0, 20, 30, 146), ('sets', 3, 1, 8, 12, 0, 0, 0, 118),
+  ('steady', 0, 1, 12, 12, 0, 0, 30, 120), ('steady', 1, 1, 60, 6, 0, 0, 60, 142), ('steady', 2, 4, 4, 8, 0, 15, 30, 138), ('steady', 3, 1, 8, 12, 0, 0, 0, 118),
+  ('tempo', 0, 1, 16, 12, 0, 0, 60, 120), ('tempo', 1, 1, 60, 0, 0, 0, 120, 160), ('tempo', 2, 1, 8, 12, 0, 0, 0, 118),
+  ('css', 0, 1, 16, 12, 0, 0, 60, 120), ('css', 1, 1, 16, 0, 1, 0, 300, 164), ('css', 2, 1, 8, 0, 1, 0, 60, 166), ('css', 3, 1, 8, 12, 0, 0, 0, 118);
+CREATE TABLE pool_fx (id INTEGER PRIMARY KEY, day TEXT, pool_m REAL, hr INTEGER, plan TEXT);
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 78),
+x AS (SELECT i, i / 3 AS w, i % 3 AS s FROM k)
+INSERT INTO pool_fx (id, day, pool_m, hr, plan)
+SELECT 1000 + i, date('now', '-' || (1 + w * 7 + s * 2) || ' days'),
+       CASE WHEN s = 1 AND (w % 7 <> 3 OR (w / 7) % 2 = 1) THEN 22.86 ELSE 25.0 END,
+       CASE WHEN i % 2 = 0 THEN 1 ELSE 0 END,
+       CASE WHEN s = 1 AND w % 7 = 3 THEN 'css' WHEN s = 2 AND w % 4 = 1 THEN 'tempo' WHEN s = 2 THEN 'steady' ELSE 'sets' END
+FROM x;
+-- one row per interval, in order (k), with its speed, its seconds and the
+-- rest after it; t0 is when it starts and d0 the distance before it
+CREATE TABLE rep_fx AS
+WITH RECURSIVE n(r) AS (SELECT 0 UNION ALL SELECT r + 1 FROM n WHERE r < 9),
+a AS (SELECT p.id, p.pool_m, f.j, n.r, f.lengths, f.hb, f.lengths * p.pool_m AS dist,
+             CASE WHEN f.maxeff = 1 THEN f.lengths * p.pool_m * 1.10 / (f.lengths * p.pool_m - 20.0) ELSE 100.0 / (100.0 / 1.10 + f.off) END AS v,
+             CASE WHEN n.r = f.reps - 1 THEN f.after ELSE f.rest END AS rest_after
+      FROM pool_fx p JOIN plan_fx f ON f.plan = p.plan JOIN n ON n.r < f.reps),
+b AS (SELECT *, dist / v AS dur, row_number() OVER (PARTITION BY id ORDER BY j, r) AS k FROM a)
+SELECT *, COALESCE(SUM(dur + rest_after) OVER (PARTITION BY id ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS t0,
+       COALESCE(SUM(dist) OVER (PARTITION BY id ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS d0,
+       k = MAX(k) OVER (PARTITION BY id) AS last
+FROM b;
+-- the stream's samples: the start, the end of every length, half a length
+-- on a second after every rest, and the distance held 12 s after the last
+-- length
+CREATE TABLE pool_smp AS
+WITH RECURSIVE q(q) AS (SELECT 1 UNION ALL SELECT q + 1 FROM q WHERE q < 60),
+s AS (
+  SELECT id, 0 AS t, 0.0 AS d, hb, 'start' AS what FROM rep_fx WHERE k = 1
+  UNION ALL
+  SELECT r.id, CAST(ROUND(r.t0 + CASE WHEN q.q = r.lengths THEN r.dur ELSE q.q * r.pool_m / r.v END) AS INTEGER), r.d0 + q.q * r.pool_m, r.hb, 'length' FROM rep_fx r JOIN q ON q.q <= r.lengths
+  UNION ALL
+  SELECT id, CAST(ROUND(t0 + dur + rest_after) AS INTEGER) + 1, d0 + dist + pool_m / 2, hb - 10, 'rest' FROM rep_fx WHERE rest_after > 0 AND NOT last
+  UNION ALL
+  SELECT id, CAST(ROUND(t0 + dur) AS INTEGER) + 12, d0 + dist, hb - 10, 'end' FROM rep_fx WHERE last)
+SELECT id, row_number() OVER (PARTITION BY id ORDER BY t) - 1 AS i, t, d, what,
+       hb + ((((id * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 13 - 6 AS hr
+FROM s;
+-- the laps: each interval, then the rest after it as a lap of its own
+CREATE TABLE pool_lap AS
+WITH l AS (
+  SELECT id, 2 * k - 1 AS ord, CAST(ROUND(t0) AS INTEGER) AS ts, CAST(ROUND(t0 + dur) AS INTEGER) + CASE WHEN last THEN 12 ELSE 0 END AS te, dist, v FROM rep_fx
+  UNION ALL
+  SELECT id, 2 * k, CAST(ROUND(t0 + dur) AS INTEGER), CAST(ROUND(t0 + dur + rest_after) AS INTEGER), 0.0, 0.0 FROM rep_fx WHERE rest_after > 0 AND NOT last)
+SELECT l.id, row_number() OVER (PARTITION BY l.id ORDER BY l.ord) AS n, l.ts, l.te, l.dist, l.v,
+       (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.ts + CASE WHEN l.dist > 0 THEN 1 ELSE 0 END) AS si,
+       (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.te + CASE WHEN l.dist > 0 THEN 0 ELSE 1 END) AS ei
+FROM l;
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, stopped)
+SELECT p.id, 'Swim', p.day, (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0), NULL, 0, NULL, NULL,
+       CASE p.plan WHEN 'sets' THEN 'moderate' WHEN 'steady' THEN 'easy' ELSE 'hard' END, 0,
+       (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist = 0)
+FROM pool_fx p;
+
+CREATE TABLE ow_fx (id INTEGER PRIMARY KEY, day TEXT, secs INTEGER, varied INTEGER, zig REAL, hr INTEGER);
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 12)
+INSERT INTO ow_fx (id, day, secs, varied, zig, hr)
+SELECT 3000 + i, date('now', '-' || (62 + i * 7) || ' days'),
+       CASE WHEN i % 2 = 1 THEN 2700 ELSE 1800 + ((i / 2) % 3) * 600 END,
+       i % 2, CASE WHEN i % 4 IN (1, 2) THEN 1.03 ELSE 1.0 END, CASE WHEN (i / 2) % 2 = 0 THEN 1 ELSE 0 END
+FROM k;
+-- the swum distance after e seconds: steady at CSS + 6, or easy at CSS + 12
+-- with five 3-minute efforts at CSS from the tenth minute, 2 minutes apart
+CREATE TABLE ow_smp AS
+WITH RECURSIVE g(id, i, e, last) AS (
+  SELECT id, 0, 0, secs FROM ow_fx
+  UNION ALL
+  SELECT id, i + 1, MIN(e + 1 + ((((id * 7919 + i * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 3, last), last FROM g WHERE e < last),
+f AS (SELECT g.id, g.i, g.e, (g.e / 30) * 30 + ((((g.id * 131 + (g.e / 30) * 7177 + 99) * 2654435761) % 4294967296) >> 20) % 10 AS lo,
+             2 + ((((g.id * 977 + (g.e / 30) * 4513 + 7) * 2654435761) % 4294967296) >> 20) % 14 AS ln FROM g),
+h AS (SELECT f.id, f.i, f.e, CASE WHEN f.e > f.lo AND f.e <= f.lo + f.ln THEN f.lo ELSE f.e END AS fix FROM f),
+m AS (SELECT h.*, o.varied, o.zig, o.hr AS has_hr,
+             CASE WHEN o.varied = 1 THEN 100.0 / (100.0 / 1.10 + 12) * h.fix
+                    + (1.10 - 100.0 / (100.0 / 1.10 + 12)) * (MIN(MAX(h.fix - 600, 0), 180) + MIN(MAX(h.fix - 900, 0), 180) + MIN(MAX(h.fix - 1200, 0), 180) + MIN(MAX(h.fix - 1500, 0), 180) + MIN(MAX(h.fix - 1800, 0), 180))
+                  ELSE 100.0 / (100.0 / 1.10 + 6) * h.fix END AS swum,
+             CASE WHEN o.varied = 1 AND h.e >= 600 AND h.e < 2100 AND (h.e - 600) % 300 < 180 THEN 158 WHEN o.varied = 1 THEN 122 ELSE 134 END AS hb
+      FROM h JOIN ow_fx o ON o.id = h.id)
+SELECT id, i, e, ROUND(swum * zig, 1) AS d, swum, fix,
+       hb + ((((id * 7919 + e * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 13 - 6 AS hr,
+       ((((id * 313 + fix * 2731 + 5) * 2654435761) % 4294967296) >> 20) % 17 - 8 AS jx,
+       ((((id * 571 + fix * 1453 + 3) * 2654435761) % 4294967296) >> 20) % 17 - 8 AS jy
+FROM m;
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
+SELECT id, 'Swim', day, secs, NULL, 0, NULL, NULL, CASE WHEN varied = 1 THEN 'moderate' ELSE 'easy' END, 0 FROM ow_fx;
+
+-- the streams: a pool swim's time, distance and moving flag, an open-water
+-- swim's with its positions, swum out and back along a 500 m line 20 m
+-- apart in a lake, and the heart rate where the swim has one
+INSERT INTO streams_fx (id, body)
+SELECT p.id, (SELECT json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(d)),
+                                 'moving', json_object('data', json_group_array(json(CASE WHEN what = 'end' THEN 'false' ELSE 'true' END))))
+              FROM (SELECT t, d, what FROM pool_smp s WHERE s.id = p.id ORDER BY i))
+FROM pool_fx p;
+UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM pool_smp s WHERE s.id = streams_fx.id ORDER BY i))))
+WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
+INSERT INTO streams_fx (id, body)
+SELECT o.id, (SELECT json_object('time', json_object('data', json_group_array(e)), 'distance', json_object('data', json_group_array(d)),
+                                 'moving', json_object('data', json_group_array(json('true'))),
+                                 'latlng', json_object('data', json_group_array(json_array(
+                                    ROUND(41.9 + (CASE WHEN CAST(swum / 500 AS INTEGER) % 2 = 0 THEN 0 ELSE 20 END + jy) / 111320.0, 6),
+                                    ROUND(-87.59 + (CASE WHEN CAST(swum / 500 AS INTEGER) % 2 = 0 THEN swum - 500 * CAST(swum / 500 AS INTEGER) ELSE 500 - (swum - 500 * CAST(swum / 500 AS INTEGER)) END + jx) / 82920.0, 6)))))
+              FROM (SELECT e, d, swum, jx, jy FROM ow_smp s WHERE s.id = o.id ORDER BY i))
+FROM ow_fx o;
+UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM ow_smp s WHERE s.id = streams_fx.id ORDER BY i))))
+WHERE id IN (SELECT id FROM ow_fx WHERE hr = 1);
+
+-- the laps, as the reference's Lap model, and the listing's distance and
+-- heart rate, which the laps and the stream fix
+INSERT INTO laps_fx (id, body)
+SELECT p.id, (SELECT json_group_array(json(lap)) FROM (
+  SELECT json_object('id', l.id * 1000 + l.n, 'resource_state', 2, 'name', 'Lap ' || l.n,
+                     'activity', json_object('id', l.id, 'resource_state', 1), 'athlete', json_object('id', 1, 'resource_state', 1),
+                     'elapsed_time', l.te - l.ts, 'moving_time', l.te - l.ts,
+                     'start_date', strftime('%Y-%m-%dT%H:%M:%SZ', p.day || ' 07:30:00', '+' || l.ts || ' seconds'),
+                     'start_date_local', strftime('%Y-%m-%dT%H:%M:%SZ', p.day || ' 07:30:00', '+' || l.ts || ' seconds'),
+                     'distance', ROUND(l.dist, 2), 'start_index', l.si, 'end_index', l.ei, 'total_elevation_gain', 0.0,
+                     'average_speed', ROUND(l.dist / (l.te - l.ts), 3), 'max_speed', ROUND(l.v, 3), 'lap_index', l.n, 'split', l.n) AS lap
+  FROM pool_lap l WHERE l.id = p.id ORDER BY l.n))
+FROM pool_fx p;
+INSERT INTO laps_fx (id, body)
+SELECT o.id, json_array(json_object('id', o.id * 1000 + 1, 'resource_state', 2, 'name', 'Lap 1',
+                     'activity', json_object('id', o.id, 'resource_state', 1), 'athlete', json_object('id', 1, 'resource_state', 1),
+                     'elapsed_time', o.secs, 'moving_time', o.secs,
+                     'start_date', o.day || 'T07:30:00Z', 'start_date_local', o.day || 'T07:30:00Z',
+                     'distance', (SELECT d FROM ow_smp s WHERE s.id = o.id ORDER BY i DESC LIMIT 1),
+                     'start_index', 0, 'end_index', (SELECT MAX(i) FROM ow_smp s WHERE s.id = o.id), 'total_elevation_gain', 0.0,
+                     'average_speed', ROUND((SELECT d FROM ow_smp s WHERE s.id = o.id ORDER BY i DESC LIMIT 1) / o.secs, 3),
+                     'max_speed', ROUND(1.10 * o.zig, 3), 'lap_index', 1, 'split', 1))
+FROM ow_fx o;
+INSERT INTO list_patch_fx (id, patch)
+SELECT p.id, json_object('distance', ROUND((SELECT SUM(dist) FROM pool_lap l WHERE l.id = p.id), 1)) FROM pool_fx p;
+INSERT INTO list_patch_fx (id, patch)
+SELECT o.id, json_object('distance', (SELECT d FROM ow_smp s WHERE s.id = o.id ORDER BY i DESC LIMIT 1)) FROM ow_fx o;
+UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM pool_smp s WHERE s.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM pool_smp s WHERE s.id = list_patch_fx.id))
+WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
+UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM ow_smp s WHERE s.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM ow_smp s WHERE s.id = list_patch_fx.id))
+WHERE id IN (SELECT id FROM ow_fx WHERE hr = 1);
+EOF
+  rate "id IN (SELECT id FROM pool_fx WHERE hr = 0 AND id % 4 = 1 UNION ALL SELECT id FROM ow_fx WHERE hr = 0 AND id % 4 = 2)"
+}
+
 # What the engine must detect in a GPS-recorded session (gps_streams), as
 # SQL over the fixture with the athlete's database attached as `h`: a hard
 # session's block or each of its repeats as one work segment, starting
@@ -576,9 +829,10 @@ EOF2
 # What the athlete's database (attached as `h`) must hold of the Strava
 # fields the list and the streams carried, as SQL over the fixture: each
 # activity's indoor flag, power-meter flag and workout type as its listing
-# sent them (unknown where the listing sent null or nothing), and every
-# stream type its served body held. Prints one line per difference,
-# nothing when all agree.
+# sent them (unknown where the listing sent null or nothing), its
+# distance, every stream type its served body held but positions, which
+# are read as the route, and a route with positions wherever the body held
+# them. Prints one line per difference, nothing when all agree.
 fields_check() {
   cat <<'EOF3'
 SELECT 'session ' || l.id || ': stored trainer, device_watts, workout_type ' || COALESCE(a.trainer, 'unknown') || ', ' || COALESCE(a.device_watts, 'unknown') || ', ' || COALESCE(a.workout_type, 'unknown')
@@ -587,12 +841,60 @@ WHERE a.trainer IS NOT json_extract(l.j, '$.trainer')
    OR a.device_watts IS NOT json_extract(l.j, '$.device_watts')
    OR a.workout_type IS NOT json_extract(l.j, '$.workout_type')
 UNION ALL
+SELECT 'session ' || l.id || ': stored distance ' || a.distance || ', listed ' || json_extract(l.j, '$.distance')
+FROM list_fx l JOIN h.activities a ON a.id = l.id
+WHERE ABS(a.distance - json_extract(l.j, '$.distance')) > 0.05
+UNION ALL
 SELECT 'session ' || f.id || ': the stored stream has no ' || k.key
 FROM streams_fx f JOIN json_each(f.body) k JOIN h.streams st ON st.activity_id = f.id
-WHERE json_type(CAST(st.raw_json AS TEXT), '$.' || k.key) IS NULL
+WHERE k.key <> 'latlng' AND json_type(CAST(st.raw_json AS TEXT), '$.' || k.key) IS NULL
+UNION ALL
+SELECT 'session ' || f.id || ': no route stored with its positions'
+FROM streams_fx f WHERE json_type(f.body, '$.latlng') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM h.routes r WHERE r.activity_id = f.id AND json_type(CAST(r.raw_json AS TEXT), '$.latlng') IS NOT NULL)
 UNION ALL
 SELECT 'session ' || f.id || ': no stream stored' FROM streams_fx f WHERE f.id NOT IN (SELECT activity_id FROM h.streams);
 EOF3
+}
+
+# What the swimmer's Strava and database must hold, as SQL over the
+# fixture with the athlete's database attached as `h`: every swim's laps
+# summing to its listing (the distance, the elapsed time, and the moving
+# time as the laps with distance), a rest lap on every pool swim, the
+# listing's moving time stored; every step of a pool stream one length,
+# half a length (into and out of a rest) or none (the last sample), with
+# two half steps for each rest lap; no stored route with positions for a
+# pool swim; and every open-water stream sampled 1 to 3 s apart, with its
+# distance held across at least one lost fix. Prints one line per
+# difference, nothing when all agree.
+swim_check() {
+  cat <<'EOF4'
+WITH lap AS (SELECT f.id, json_extract(v.value, '$.distance') AS d, json_extract(v.value, '$.elapsed_time') AS el FROM laps_fx f, json_each(f.body) v),
+tot AS (SELECT id, SUM(d) AS d, SUM(el) AS el, SUM(CASE WHEN d > 0 THEN el ELSE 0 END) AS mv, SUM(d = 0) AS rests FROM lap GROUP BY id),
+step AS (SELECT s.id, s.d - LAG(s.d) OVER (PARTITION BY s.id ORDER BY s.i) AS st, p.pool_m FROM pool_smp s JOIN pool_fx p ON p.id = s.id),
+gap AS (SELECT id, e - LAG(e) OVER (PARTITION BY id ORDER BY i) AS g, d = LAG(d) OVER (PARTITION BY id ORDER BY i) AS held FROM ow_smp)
+SELECT 'session ' || t.id || ': laps sum to ' || ROUND(t.d, 1) || ' m, ' || t.el || ' s, ' || t.mv || ' s moving; listed ' || json_extract(l.j, '$.distance') || ' m, ' || json_extract(l.j, '$.elapsed_time') || ' s, ' || json_extract(l.j, '$.moving_time') || ' s'
+FROM tot t JOIN list_fx l ON l.id = t.id
+WHERE ABS(t.d - json_extract(l.j, '$.distance')) > 0.1 OR t.el <> json_extract(l.j, '$.elapsed_time') OR t.mv <> json_extract(l.j, '$.moving_time')
+UNION ALL
+SELECT 'session ' || id || ': no lap served' FROM list_fx WHERE id NOT IN (SELECT id FROM laps_fx)
+UNION ALL
+SELECT 'session ' || id || ': a pool swim with no rest lap' FROM tot WHERE id IN (SELECT id FROM pool_fx) AND rests = 0
+UNION ALL
+SELECT 'session ' || l.id || ': stored moving time ' || a.moving_time || ', listed ' || json_extract(l.j, '$.moving_time')
+FROM list_fx l JOIN h.activities a ON a.id = l.id WHERE a.moving_time IS NOT json_extract(l.j, '$.moving_time')
+UNION ALL
+SELECT 'session ' || id || ': a pool sample steps ' || st || ' m' FROM step WHERE st IS NOT NULL AND ABS(st - pool_m) > 0.001 AND ABS(st - pool_m / 2) > 0.001 AND st <> 0
+UNION ALL
+SELECT 'session ' || t.id || ': ' || COUNT(*) || ' half-length steps for ' || t.rests || ' rest laps' FROM tot t JOIN step s ON s.id = t.id
+WHERE ABS(s.st - s.pool_m / 2) < 0.001 GROUP BY t.id, t.rests HAVING COUNT(*) <> 2 * t.rests
+UNION ALL
+SELECT 'session ' || r.activity_id || ': a pool swim with a stored route' FROM h.routes r
+WHERE r.activity_id IN (SELECT id FROM pool_fx) AND json_type(CAST(r.raw_json AS TEXT), '$.latlng') IS NOT NULL
+UNION ALL
+SELECT 'session ' || id || ': open-water samples ' || MIN(g) || ' to ' || MAX(g) || ' s apart, ' || SUM(held) || ' held'
+FROM gap WHERE g IS NOT NULL GROUP BY id HAVING MIN(g) < 1 OR MAX(g) > 3 OR SUM(held) = 0;
+EOF4
 }
 
 # What the engine must store for every session of a sport that is not a
@@ -671,7 +973,7 @@ for s in $shapes; do
   bin="$cli"
   [ "$s" = nopower ] && bin="$old"
   fx="$work/$s"
-  mkdir -p "$fx/strava/streams"
+  mkdir -p "$fx/strava/streams" "$fx/strava/laps"
   fail() {
     echo "fake-athletes: $s: $1" >&2
     for l in "$fx"/*.log; do [ -s "$l" ] && { echo "--- $l" >&2; tail -n 20 "$l" >&2; }; done
@@ -737,6 +1039,16 @@ $unstored"
     sqlite3 "$db" ".backup '$fx/rescore/.stride/db.sqlite'"
     HOME="$fx/rescore" "$cli" analyze > "$fx/rescore.log" 2>&1 || fail "this build's analyze of the older release's database failed"
     scored="$fx/rescore/.stride/db.sqlite"
+  fi
+  if [ "$s" = swimmer ]; then
+    unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"
+    [ -z "$unswum" ] || fail "the swims differ from their shape:
+$unswum"
+    # the laps as the mock answers them, which no stride read asks for
+    for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id FROM laps_fx"); do
+      served="$(curl -s "$base/api/v3/activities/$id/laps" | jq -cS .)" || fail "the mock's laps for $id are not JSON"
+      [ "$served" = "$(jq -cS . "$fx/strava/laps/$id.json")" ] || fail "the mock served laps for $id that differ from the shape's"
+    done
   fi
   if [ "$s" = phone-runner ]; then
     afoot="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN streams st ON st.activity_id = a.id WHERE a.sport_type IN ('Walk', 'Hike', 'AlpineSki') AND a.avg_hr IS NULL AND json_extract(st.raw_json, '\$.distance.data') IS NOT NULL ORDER BY a.sport_type)")"
