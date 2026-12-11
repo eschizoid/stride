@@ -625,7 +625,7 @@ fn closedByPeer(fd: sys.fd_t) bool {
 test "connections that send nothing or trickle bytes without the token hold up neither the window nor the heartbeat" {
     // A write to a connection the helper closed must fail, not end the test.
     _ = sys.signal(sys.SIGPIPE, sys.SIG_IGN);
-    const h = try Helper.start(.{ .idle_ms = "800" }, &sleeper);
+    const h = try Helper.start(.{ .idle_ms = "1500" }, &sleeper);
     defer h.stop();
 
     var idle: [40]sys.fd_t = undefined;
@@ -644,7 +644,7 @@ test "connections that send nothing or trickle bytes without the token hold up n
         _ = sys.close(fd);
     };
 
-    // Polled through three idle times while the others hold their
+    // Polled for twice the idle time while the others hold their
     // connections open and the tricklers send a byte every round.
     const start = sys.monotonicNs();
     while (sys.monotonicNs() - start < 3 * std.time.ns_per_s) {

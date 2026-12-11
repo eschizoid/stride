@@ -30,8 +30,14 @@ const request_deadline_ms = 2000;
 /// Connections still sending a request that has not shown the token. Each
 /// is served on its own thread; past this many, the oldest is dropped.
 const max_unauthenticated = 32;
-/// Each connection's thread holds one request buffer on its stack.
-const connection_stack = 512 * 1024;
+/// A connection's thread holds its request buffer and, for a resize, the
+/// terminal's reflow, the deepest call a connection makes; a stack is
+/// reserved, not committed, so a generous one costs only address space.
+const connection_stack = 8 * 1024 * 1024;
+/// Connections the kernel completes before the helper accepts them. Past
+/// this many, a new connection waits for the kernel to retry its
+/// handshake, which a burst of connections without the token must not cause.
+const listen_backlog = 128;
 
 var mutex: std.c.pthread_mutex_t = .{};
 var terminal: vt.Terminal = undefined;
@@ -140,7 +146,7 @@ fn listenLoopback(port: u16) sys.fd_t {
         if (e == sys.EADDRINUSE) quit(.port_taken, "{s}", .{protocol.portTakenMessage(&buf, port)});
         quit(.failed, "stride-term: cannot bind 127.0.0.1:{d} (errno {d})\n", .{ port, e });
     }
-    if (sys.listen(fd, 16) != 0) quit(.failed, "stride-term: cannot listen on 127.0.0.1:{d} (errno {d})\n", .{ port, sys.errno() });
+    if (sys.listen(fd, listen_backlog) != 0) quit(.failed, "stride-term: cannot listen on 127.0.0.1:{d} (errno {d})\n", .{ port, sys.errno() });
     return fd;
 }
 
