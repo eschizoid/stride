@@ -1,5 +1,6 @@
 import core.Bus
 import core.Fmt
+import core.Laps
 import core.RepMax
 import core.Load
 import core.Series
@@ -1976,11 +1977,87 @@ Db :: [].{
 		List.map2(times, dists, |tt, dv| { t: (tt).round_to_i64_try().ok_or(0), v: dv })
 	}
 
+	# A swim whose laps mark a rest is drawn from its laps: every second of an
+	# interval at that lap's pace and every rest a gap, the intervals and
+	# rests as Strava marks them, one second each rather than a window's mean,
+	# since a lap's pace is already its mean. Any other session is drawn from
+	# its stream.
 	load_trace_pace! : Sqlite.Database, I64 => List(F32)
 	load_trace_pace! = |db, aid| {
-		pairs = load_dist_pairs!(db, aid)
-		pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
+		if draws_laps((load_stored!(db, aid)).rests) {
+			pace_line(Laps.speed_1s(load_laps!(db, aid)), 1, 800)
+		} else {
+			pairs = load_dist_pairs!(db, aid)
+			pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
+		}
 	}
+
+	# a swim's laps as the engine's lap_rows view reads them, in Strava's
+	# order; none when the view is absent or the swim has none stored
+	load_laps! : Sqlite.Database, I64 => List(Laps.Lap)
+	load_laps! = |db, aid|
+		match db.query!("SELECT start_s, elapsed_s, CAST(distance_m AS REAL) AS distance_m, start_index, end_index FROM lap_rows WHERE activity_id = :aid ORDER BY ord", [{ name: ":aid", value: Integer(aid) }]) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(
+				rows,
+				|r| {
+					s = r.i64("start_s") ? |_| "bad start"
+					e = r.i64("elapsed_s") ? |_| "bad elapsed"
+					d = r.f64("distance_m") ? |_| "bad distance"
+					si = r.i64("start_index") ? |_| "bad start index"
+					ei = r.i64("end_index") ? |_| "bad end index"
+					Ok({ start_s: s, elapsed_s: e, distance_m: d, start_index: si, end_index: ei })
+				},
+			)
+		}
+
+	# The trace's lap column: a swim's laps when analyze read its rests from
+	# them, and the pool's length as a swimmer names it when analyze read one
+	# ("" when it did not); no laps for any other session. `rests` is where
+	# analyze read the session's rests from, the stored value `stride
+	# activity` reports: "laps", "stream" for a swim read from its stream,
+	# "" for any other sport. The window decides nothing about the laps
+	# itself, so laps stored after the last analyze are not drawn until
+	# analyze reads them.
+	LapPanel : { pool : Str, laps : List(Laps.Lap), rests : Str }
+
+	no_laps : LapPanel
+	no_laps = { pool: "", laps: [], rests: "" }
+
+	load_lap_panel! : Sqlite.Database, I64 => LapPanel
+	load_lap_panel! = |db, aid| {
+		stored = load_stored!(db, aid)
+		lap_panel_of(stored, if (draws_laps(stored.rests)) load_laps!(db, aid) else [])
+	}
+
+	# whether the trace is drawn from the laps: only when analyze read the
+	# rests from them
+	draws_laps : Str -> Bool
+	draws_laps = |rests| rests == "laps"
+
+	lap_panel_of : { pool : Str, rests : Str }, List(Laps.Lap) -> LapPanel
+	lap_panel_of = |stored, laps| if (draws_laps(stored.rests) and !(List.is_empty(laps))) { pool: stored.pool, laps, rests: stored.rests } else { ..no_laps, rests: stored.rests }
+
+	# a swim whose laps sync stored after the last analyze still reads its
+	# stream there, so the window draws no laps for it however they read
+	expect {
+		laps = [{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 }, { start_s: 80, elapsed_s: 20, distance_m: 0.0, start_index: 4, end_index: 5 }, { start_s: 100, elapsed_s: 80, distance_m: 100.0, start_index: 5, end_index: 9 }]
+		Laps.marks_rest(laps) and lap_panel_of({ pool: "", rests: "stream" }, laps) == { pool: "", laps: [], rests: "stream" } and !(draws_laps("stream"))
+			and lap_panel_of({ pool: "25 m", rests: "laps" }, laps) == { pool: "25 m", laps, rests: "laps" } and draws_laps("laps")
+	}
+
+	# what analyze stored for the session: its pool as a swimmer names it and
+	# where its rests were read from
+	load_stored! : Sqlite.Database, I64 => { pool : Str, rests : Str }
+	load_stored! = |db, aid|
+		match db.query!("SELECT COALESCE(CAST(pool_length_m AS REAL), 0.0) AS p, (pool_length_m IS NOT NULL) AS pk, COALESCE(CAST(rests_from AS TEXT), '') AS rf FROM activity_metrics WHERE activity_id = :aid", [{ name: ":aid", value: Integer(aid) }]) {
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) => { pool: if ((r.i64("pk") ?? 0) == 1) Laps.pool_label(r.f64("p") ?? 0.0) else "", rests: r.str("rf") ?? "" }
+					Err(_) => { pool: "", rests: "" }
+				}
+			Err(_) => { pool: "", rests: "" }
+		}
 
 	# The heart rate drawn beside a trace's power or pace, on that trace's
 	# own time base, so a beat stands under the effort that raised it.
@@ -2720,7 +2797,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 66
+	engine_schema = 67
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that

@@ -115,6 +115,9 @@ Ui :: [].{
 		# channel - the same core.Series rows the CLI prints, segmented at
 		# the athlete's split length
 		trace_splits : List(Series.Split),
+		# the selected swim's laps and pool when its laps mark a rest, shown
+		# in the splits' place
+		trace_laps : Db.LapPanel,
 		# the selected strength session's stored sets, empty for any other
 		trace_sets : Db.StrengthLog,
 		# the selected session's heart rate beside its power or pace, drawn
@@ -150,7 +153,7 @@ Ui :: [].{
 		# the sessions whose samples are in memory, by picker index: the load
 		# caches the newest and a picker re-read empties it; a switch or ghost
 		# to a cached index answers without a fetch
-		trace_cache : List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), st : Db.StrengthLog }),
+		trace_cache : List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog }),
 		curve_days : I64,
 		# the curve the power view draws, a Bus curve key: a family head for
 		# that family's power, or pace:<sport_type> for that sport's speed

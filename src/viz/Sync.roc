@@ -86,7 +86,7 @@ Sync :: [].{
 			{ new: 0, changed: Bool.False, end: Ended(failure(Db.json_string(out, "code"), Db.json_string(out, "message"))) }
 		} else if Str.contains(out, "\"data\":{") and Str.contains(out, "\"stopped\":\"") {
 			count = |key| (I64.from_str(Db.json_number(out, key))) ?? 0
-			moved = List.any(["new_activities", "pruned", "streams_fetched", "notes_fetched", "routes_fetched", "computed"], |k| count(k) > 0)
+			moved = List.any(["new_activities", "pruned", "streams_fetched", "notes_fetched", "routes_fetched", "laps_fetched", "computed"], |k| count(k) > 0)
 			{ new: count("new_activities"), changed: moved, end: stop(Db.json_string(out, "stopped")) }
 		} else {
 			{ new: 0, changed: Bool.False, end: Ended(Other("stride gave no answer")) }

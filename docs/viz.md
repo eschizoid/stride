@@ -763,6 +763,15 @@ lifting session's sets, and a line wider than the column is cut to it with
 three dots; the session's name is cut the same way to the room right of the
 heading, and the rows under it to the panel's width.
 
+A swim whose rests analyze read from its laps (the `rests_from` it stored, never a reading of its own) is drawn from its laps instead: every second
+of an interval at that lap's pace, each second its own rather than a
+window's mean, and every rest a gap, so the intervals and rests sit where
+Strava marks them, and its laps are the blocks shaded behind the line. Its
+right column lists the laps in the splits' place, headed by the pool's
+length when analyze read one (`laps (pool 25 yd)`): each interval's
+distance in the pool's own unit with its pace on the axis, and each rest's
+length. A swim read from its stream instead, because its laps are not stored, would not read or mark no rest, says so in its heading (`rests from its stream`), as `stride activity`'s `rests_from` does.
+
 ## The update chip
 
 The window brings its data up to date with the engine's own sync: it runs

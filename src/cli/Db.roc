@@ -487,7 +487,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 66
+	schema_version = 67
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -517,6 +517,8 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.strength_sets, bindings: [] })?
 		# v47: GPS routes (mirror), drained after the notes
 		Sql.execute!({ path: Path.utf8(path), query: Schema.routes, bindings: [] })?
+		# v67: a swim's laps (mirror), drained after the routes
+		Sql.execute!({ path: Path.utf8(path), query: Schema.laps, bindings: [] })?
 		# v54: the weather forecast (ADR 0023), mirror tier, and the view every
 		# surface reads it through
 		Sql.execute!({ path: Path.utf8(path), query: Schema.weather_days, bindings: [] })?
@@ -692,6 +694,16 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN sport_used TEXT")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN start_used TEXT")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN stream_len_used INTEGER")?
+		# v67: the length of the laps body a row was scored from, compared like
+		# stream_len_used, and the pool length read from a swim's laps (NULL when
+		# none is known)
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN laps_len_used INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pool_length_m REAL")?
+		# ...where a swim's rests were read from ('laps' or 'stream', NULL for
+		# any other sport), and whether its stored route holds positions (1),
+		# none (0) or is not stored (-1), compared like the other inputs
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN rests_from TEXT")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN route_gps_used INTEGER")?
 		# v19: aerobic decoupling / Pw:HR drift. NULLABLE: 0.0 is a legitimate
 		# PERFECT result (no drift), so a 0 default would make an ideal ride and a
 		# session with no power meter indistinguishable. NULL means "not computable
@@ -853,6 +865,12 @@ Db :: [].{
 		# routes queue and the window's empty map
 		Sql.execute!({ path: Path.utf8(path), query: Schema.route_state_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.route_state, bindings: [] })?
+		# v67: where each swim's laps stand, read by sync's laps queue, and the
+		# laps one row each, read by analyze and the window
+		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_state_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_state, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_rows_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_rows, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_planned_sessions_date_id ON planned_sessions (target_date, id)", bindings: [] })
 	}
 

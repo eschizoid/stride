@@ -151,6 +151,19 @@ Schema :: [].{
 		\\  attempts    INTEGER NOT NULL DEFAULT 0
 		\\)
 
+	# mirror tier, the routes pattern: one row per swim whose laps sync has
+	# asked Strava for. raw_json is the laps answer (an array of Lap objects)
+	# as Strava sent it, or '[]' when Strava had none (a 404); either retires
+	# the id from the laps queue for good. A NULL raw_json is a fetch whose
+	# body would not decode, counted in `attempts` against the stream attempt
+	# cap. Absent means not yet asked. Analyze reads it through lap_rows.
+	laps =
+		\\CREATE TABLE IF NOT EXISTS laps (
+		\\  activity_id INTEGER PRIMARY KEY REFERENCES activities(id),
+		\\  raw_json    TEXT,
+		\\  attempts    INTEGER NOT NULL DEFAULT 0
+		\\)
+
 	# mirror tier (ADR 0023): the daily forecast Open-Meteo last returned, one
 	# row per local date from today on. Every value is nullable: a value the
 	# answer did not carry is NULL, never 0. Deleting the rows costs one fetch.
@@ -804,4 +817,44 @@ Schema :: [].{
 		\\LEFT JOIN routes g ON g.activity_id = a.id
 		\\WHERE a.moving_time > 0 AND a.distance > 0
 		\\  AND COALESCE(a.sport_type, '') NOT LIKE 'Virtual%'
+
+	# Every swim whose laps can be asked for, with where its laps stand, the
+	# route_state shape: a swim that covered distance, LEFT JOINed to its
+	# `laps` row. Sync's laps queue selects from it.
+	lap_state_drop =
+		\\DROP VIEW IF EXISTS lap_state
+	lap_state =
+		\\CREATE VIEW lap_state AS
+		\\SELECT a.id AS activity_id,
+		\\       a.start_local AS start_local,
+		\\       CASE WHEN l.activity_id IS NULL THEN 0 ELSE 1 END AS asked,
+		\\       CASE WHEN l.activity_id IS NOT NULL AND l.raw_json IS NULL THEN 1 ELSE 0 END AS unread,
+		\\       COALESCE(l.attempts, 0) AS attempts
+		\\FROM activities a
+		\\LEFT JOIN laps l ON l.activity_id = a.id
+		\\WHERE a.moving_time > 0 AND a.distance > 0
+		\\  AND ${Sports.sql_canonical_case("a.sport_type")} = 'Swim'
+
+	# One row per stored lap of a swim, in the order Strava lists them, as
+	# both binaries read a swim's laps (core Laps.Lap): its start in seconds
+	# from the activity's start, both read from their local start dates, its
+	# elapsed seconds and distance, and the stream indices it spans. A lap
+	# missing a field reads -1 there, which Laps.placed refuses. Only a
+	# session of the Swim family has rows, so a swim retyped as another sport
+	# keeps its stored laps and no reader of either binary reads them.
+	lap_rows_drop =
+		\\DROP VIEW IF EXISTS lap_rows
+	lap_rows =
+		\\CREATE VIEW lap_rows AS
+		\\SELECT l.activity_id AS activity_id,
+		\\       CAST(j.key AS INTEGER) AS ord,
+		\\       COALESCE(CAST(strftime('%s', json_extract(j.value, '$.start_date_local')) AS INTEGER) - CAST(strftime('%s', a.start_local) AS INTEGER), -1) AS start_s,
+		\\       COALESCE(CAST(json_extract(j.value, '$.elapsed_time') AS INTEGER), -1) AS elapsed_s,
+		\\       COALESCE(CAST(json_extract(j.value, '$.distance') AS REAL), -1.0) AS distance_m,
+		\\       COALESCE(CAST(json_extract(j.value, '$.start_index') AS INTEGER), -1) AS start_index,
+		\\       COALESCE(CAST(json_extract(j.value, '$.end_index') AS INTEGER), -1) AS end_index
+		\\FROM laps l
+		\\JOIN activities a ON a.id = l.activity_id,
+		\\     json_each(CASE WHEN json_valid(l.raw_json) AND json_type(l.raw_json) = 'array' THEN l.raw_json ELSE '[]' END) j
+		\\WHERE ${Sports.sql_canonical_case("a.sport_type")} = 'Swim'
 }
