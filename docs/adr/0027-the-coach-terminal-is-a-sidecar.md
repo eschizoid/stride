@@ -1,0 +1,109 @@
+# 0027. The coach's terminal is a sidecar
+
+Accepted 2026-12-10 (#849, from the spikes on #821). Applies to `stride-term`, the program in
+`term/` that holds the coach panel's terminal, and to the window's side of its protocol.
+
+## Context
+
+The coach panel runs the athlete's own Claude Code or Codex inside the window, beside the
+views (#821). Those programs are interactive terminal applications: they draw a full-screen
+interface, ask permission before they act, take slash commands and log in through their own
+prompts. Running one needs a pseudo-terminal, a terminal emulator that keeps its screen
+state, and a way for the window to draw that screen and type into it.
+
+roc-ray 0.14.0, the platform the window is built on, runs a child only to completion: its one
+process effect, `Cmd.run!`, closes the child's standard input and returns its output when the
+child exits. It has no pseudo-terminal and no streaming read. #821 measured two ways around
+that, both on x86_64 macOS.
+
+- **A roc-ray host change** (spike round 1). A patched 0.14.0 host with libghostty-vt linked
+  in and `forkpty` added ran a shell on a pseudo-terminal, and the window drew its grid and
+  typed into it. Shipping it needs new `Host.roc` functions, regenerated glue, five libc
+  symbols added to roc-ray's macOS interface tree, a ReleaseFast host (a Debug host fails at
+  the app's link because ghostty's vendored C is built with UBSan), and either an upstream
+  pull request whose acceptance is unknown or a roc-ray fork that stride would pin. The
+  spike estimated 1.5 to 2 weeks for the facility and 1 to 2 weeks of upstream review.
+- **A sidecar** (spike round 2). A Zig program owns the pseudo-terminal and libghostty-vt's
+  state and serves them on 127.0.0.1; the stock, unpatched roc-ray 0.14.0 window starts it
+  with `Cmd.run!`, polls its grid and posts keystrokes through its ordinary HTTP effect.
+  Polling every frame held 225 to 229 frames per second against 230.5 with no polling,
+  keystroke to echo had a median of 13 ms (8.7 to 21.4 ms over 23 keystrokes, 2 to 5
+  frames), and `curl` fetched a full 21 KB grid in 0.5 to 1.3 ms. The helper exited 5.09 s
+  after a simulated crash of the window, leaving neither its shell nor its session file.
+
+A third way needs no terminal at all: both CLIs have headless modes that take a prompt and
+stream their answer as structured output. The panel would then be a chat client stride
+draws itself, one per provider's output format, and it would lose what #821 sets out to
+keep: the agents' own prompts, slash commands, sessions, permission prompts and login.
+#821 lists a custom LLM client among its non-goals.
+
+## Decision
+
+1. **The coach's terminal is a sidecar.** `stride-term` owns one program on a
+   pseudo-terminal (`forkpty`) and that program's screen state (libghostty-vt), and serves
+   both on 127.0.0.1 to the window. The window stays on stock roc-ray; nothing in this design
+   waits on an upstream change.
+2. **The protocol has one source.** Every value the window and the helper must agree on,
+   from the launch arguments and routes to the grid layout, the session file's line, the
+   exit codes and the idle time, is defined once, in `term/src/protocol.zig`, whose header
+   comment is the protocol's reference. The port is the exception that proves the rule: the
+   window's network grant names it in the window's source, the window passes it at launch,
+   and the helper keeps no port of its own. A grid colour that is one of the sixteen ANSI
+   colours, or the default foreground or background, arrives as that name rather than as RGB,
+   so the window draws it in its own theme.
+3. **Versions refuse each other.** The window passes its protocol version at launch and
+   names it on every request; the helper names its own on every reply. A mismatch at launch
+   ends the helper with a sentence naming both versions, and a mismatched request gets 409
+   with the same sentence, so a window from one release never drives a helper from another,
+   which is what happens when stride is updated while a helper from the last release still
+   runs.
+4. **Only the window's process can drive the helper, and the window can tell the helper
+   from an impostor.** The window creates a 128-bit token and passes it in the helper's
+   environment, where `ps` does not show it to other users as it would an argument; the
+   helper removes it before starting the program. Every route but the challenge requires it
+   as a bearer token, so another user's process, or a web page that makes a browser send a
+   request to 127.0.0.1, gets 401. The challenge closes the other direction: if the helper
+   died and another process took the port, a window reusing the session file would type, and
+   perhaps type a password, into that process. Before sending the token or a keystroke the
+   window sends a fresh nonce, and only a holder of the token can answer with HMAC-SHA256 of
+   the nonce keyed by the token; the answer reveals nothing about the token, and asking needs
+   none. A launch that finds the port held by another program says so in words and exits
+   with its own code, before any program starts.
+5. **Nothing outlives the window.** The helper exits when no authenticated request has
+   arrived for its idle time, removing its session file and hanging up its program; a
+   challenge needs no token, so it keeps nobody alive. A second window reuses a running
+   helper through the session file, which the helper writes under the session directory the
+   window passes (the window's granted `~/.stride`), mode 0600, and removes when it exits.
+6. **The build is pinned in one place.** The Zig release and the ghostty commit
+   libghostty-vt comes from are both in `term/build.zig.zon`; `term/build.zig` refuses any
+   other Zig, because ghostty's Zig API follows the compiler release it is written for and
+   is not promised stable between commits. CI installs Zig only through the `setup-zig`
+   composite action, which reads the release through `tools/zig-release.sh`, and
+   `tools/term-pin-check.sh` refuses every other way a workflow could install Zig and any
+   second copy of the ghostty commit. It is a sibling of `tools/pin-check.sh` rather than an
+   extension of it: the Roc pin and these two share no file.
+7. **The helper lives in `term/`, outside `src/`.** `src/` holds Roc only, one folder per
+   app or package, and `tools/layer-check.sh` scans it by import. The helper is a separate
+   program in another language that the window reaches over HTTP and never by import, so it
+   has no layer row; the layer gate's stray scan covers `term/` too, so a `.roc` placed there
+   fails it rather than escaping every scan. The folder is named for the role and not the
+   binary because the repo ignores top-level `stride-*` paths as scratch builds. It is a
+   self-contained Zig package (its manifest, build script, sources and tests), so `zig build`
+   runs from it with no flags.
+
+## Consequences
+
+- The window's side (#850 onward) declares `Command` for the helper and an `HttpOrigin` for
+  the port, generates the token, and verifies the challenge with HMAC-SHA256 in pure Roc,
+  checked against the RFC 4231 vector `term/src/protocol.zig`'s own test uses. roc-ray's
+  `read_entropy!` is documented as falling back rather than failing, so the token is taken
+  from a source that fails closed.
+- Every package that carries the window also carries `stride-term` (#855), and the release
+  gains a Zig build per platform. The helper's tests run on macOS and Linux in CI; Windows,
+  which has ConPTY instead of `forkpty` and no `fork` to start a detached helper with, is
+  separate work.
+- An authenticated local port is attack surface the host change would not have; points 4 and
+  5 are its guards, and the driver in `term/test/` proves each of them against the built
+  helper.
+- If roc-ray gains a terminal facility, the window's grid decoding, drawing and key mapping
+  carry over unchanged; only the transport, the port, the token and the extra binary go.

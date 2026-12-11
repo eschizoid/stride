@@ -41,3 +41,9 @@
 
 # tools/package-viz.sh stages each package here, and its prove step runs from it
 /stage/
+
+# stride-term's build output, Zig's local cache and the packages Zig unpacks
+# beside the manifest (term/, the coach panel's helper)
+/term/zig-out/
+/term/.zig-cache/
+/term/zig-pkg/

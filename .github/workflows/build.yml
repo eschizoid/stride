@@ -190,6 +190,11 @@ jobs:
       # differs.
       - name: Check the viz roc pin agrees across every workflow site
         run: sh tools/pin-check.sh
+      # stride-term's Zig release and ghostty commit live in term/build.zig.zon
+      # alone, and every job installs Zig through the setup-zig action; the
+      # script's header lists what it refuses.
+      - name: Check stride-term's Zig and ghostty pins have one home
+        run: sh tools/term-pin-check.sh
       # Fails when a comment or doc says an issue is still open and the tracker says
       # it is closed. GITHUB_TOKEN is enough because the script only reads issue state.
       - name: Check issue-state claims in source comments
@@ -561,6 +566,36 @@ jobs:
 
       - name: Layer check (ADR 0016 — imports point down)
         run: bash tools/layer-check.sh
+
+  # stride-term (term/), the coach panel's terminal helper, is a Zig program
+  # built from the Zig release and ghostty commit term/build.zig.zon pins,
+  # on the two platforms it serves. The test step runs its unit tests, then
+  # a driver that starts the built helper on loopback ports in temporary
+  # directories and talks to it as the window does. Nothing is uploaded.
+  term:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
+      - name: Build stride-term
+        working-directory: term
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseFast
+          test -x zig-out/bin/stride-term
+          file zig-out/bin/stride-term
+
+      - name: Run its unit tests, then drive the built helper
+        working-directory: term
+        run: zig build test --summary all
 
   # The one-line installers, run against the published releases on every
   # platform they serve: tools/install-check.sh (install.sh, macOS and linux)
