@@ -528,8 +528,8 @@ These are measured toolchain behaviors, not style opinions.
   delete). Rest days complete WITHOUT an activity id; every other type requires
   one — done means evidence.
 - **Four data tiers, four recovery stories**: mirror tables (`activities`,
-  `streams`, `routes`, `map_tiles`, `weather_days`, `weather_fetch`) are re-pullable: sync rewrites an activity each time it is
-  listed, a deleted stream or route row is fetched again, the window fetches a deleted `map_tiles` tile again when its view next needs it, and a deleted forecast costs one fetch — design freely (`stream_retries`,
+  `streams`, `routes`, `laps`, `map_tiles`, `weather_days`, `weather_fetch`) are re-pullable: sync rewrites an activity each time it is
+  listed, a deleted stream, route or laps row is fetched again, the window fetches a deleted `map_tiles` tile again when its view next needs it, and a deleted forecast costs one fetch — design freely (`stream_retries`,
   sync's count of stream fetches that would not decode, is deletable too: deleting
   it costs at most three more reads per id); computed tables
   (`activity_metrics`, `activity_segments`, `daily_load`) rebuild from `analyze`; judgment tables

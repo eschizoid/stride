@@ -1,6 +1,6 @@
 {
   "title": "sync",
-  "description": "One sync run: what it re-listed, what it stored, why it stopped, and when the next read window opens. The only command that pulls data from Strava: it lists every page of the activity list, then fetches missing streams, strength descriptions and GPS routes paced against Strava's read limits, analyzing after each read window. A human run waits for the next window and for the next day until nothing is owed; a `--json` run never waits, and answers with `resume_at`. Read `resumable` and `resume_at` to decide when to call again.",
+  "description": "One sync run: what it re-listed, what it stored, why it stopped, and when the next read window opens. The only command that pulls data from Strava: it lists every page of the activity list, then fetches missing streams, strength descriptions and GPS routes, then swims' laps, paced against Strava's read limits, analyzing after each read window. A human run waits for the next window and for the next day until nothing is owed; a `--json` run never waits, and answers with `resume_at`. Read `resumable` and `resume_at` to decide when to call again.",
   "type": "object",
   "additionalKeys": false,
   "required": [
@@ -17,6 +17,9 @@
     "routes_fetched",
     "routes_skipped",
     "pending_routes",
+    "laps_fetched",
+    "laps_skipped",
+    "pending_laps",
     "stopped",
     "resumable",
     "resume_at",
@@ -73,6 +76,18 @@
       "description": "activities a plain `sync` still owes a route fetch: those with moving time and distance, outside the Virtual* sports, with no stored route, counting those whose earlier fetches failed fewer than 3 times",
       "type": "integer"
     },
+    "laps_fetched": {
+      "description": "swims whose laps were asked for and stored this run: Strava's laps answer as sent, or an empty marker when Strava has none (a 404), which retires the swim permanently. One read per swim, once. The laps drain runs only after the routes drain walked its queue, on what is left of the same read window",
+      "type": "integer"
+    },
+    "laps_skipped": {
+      "description": "laps reads whose body stride could not use: not UTF-8, or not a list of laps each carrying its elapsed time, distance, stream indices and local start. No laps were stored, only a count of the failed fetch; below the cap of 3 failed fetches the swim stays in pending_laps and the next sync asks again, and `stride sync --all` asks past it",
+      "type": "integer"
+    },
+    "pending_laps": {
+      "description": "swims (the Swim family, with moving time and distance) a plain `sync` still owes a laps fetch: those with no stored laps, counting those whose earlier fetches failed fewer than 3 times",
+      "type": "integer"
+    },
     "stopped": {
       "type": "string",
       "enum": [
@@ -83,11 +98,11 @@
         "list_rate_limited",
         "rate_limited"
       ],
-      "description": "Why the run ended. `complete` = every fetch queue was walked (streams, then strength descriptions, then GPS routes); `budget_reached` = the 15-minute read window is full, by this run or an earlier one, which every read shares (stride counts its reads in the database and refuses the read that would pass a limit); `rate_limited` = Strava returned 429 on a stream, description or route read; `daily_cap_reached` = today's reads reached Strava's daily allowance, by stride's own count or by the X-ReadRateLimit-Usage header, which also covers the PRE-FLIGHT refusal where no request was made at all; `list_rate_limited` = the read window ran out during the ACTIVITY LIST, by Strava's 429 or by stride's own count before a page, so the listing is incomplete and nothing was pruned (#235); `list_daily_cap_reached` = the ACTIVITY LIST was refused AND the day is already spent. The window stops clear at the next quarter-hour mark and the daily ones at midnight UTC; `resume_at` names the time. A human run waits out every window and daily stop and ends on one only when the period it waited for is still spent, as when another app on the token is spending it. All six arrive in a SUCCESS envelope at exit 0. Do not discriminate on this token against the `rate_limited` ERROR code, which is a different thing in a different envelope shape — discriminate on the envelope. The two `list_*` tokens are the ones that mean ROWS ARE MISSING: `synced` and `pruned` describe a partial run."
+      "description": "Why the run ended. `complete` = every fetch queue was walked (streams, then strength descriptions, then GPS routes, then swims' laps); `budget_reached` = the 15-minute read window is full, by this run or an earlier one, which every read shares (stride counts its reads in the database and refuses the read that would pass a limit); `rate_limited` = Strava returned 429 on a stream, description, route or laps read; `daily_cap_reached` = today's reads reached Strava's daily allowance, by stride's own count or by the X-ReadRateLimit-Usage header, which also covers the PRE-FLIGHT refusal where no request was made at all; `list_rate_limited` = the read window ran out during the ACTIVITY LIST, by Strava's 429 or by stride's own count before a page, so the listing is incomplete and nothing was pruned (#235); `list_daily_cap_reached` = the ACTIVITY LIST was refused AND the day is already spent. The window stops clear at the next quarter-hour mark and the daily ones at midnight UTC; `resume_at` names the time. A human run waits out every window and daily stop and ends on one only when the period it waited for is still spent, as when another app on the token is spending it. All six arrive in a SUCCESS envelope at exit 0. Do not discriminate on this token against the `rate_limited` ERROR code, which is a different thing in a different envelope shape — discriminate on the envelope. The two `list_*` tokens are the ones that mean ROWS ARE MISSING: `synced` and `pruned` describe a partial run."
     },
     "resumable": {
       "type": "boolean",
-      "description": "Whether anything is still owed, so another call will make progress. Usually `pending_streams > 0 or pending_notes > 0 or pending_routes > 0`, re-measured from the database in every arm. It is also true when `stopped` is `list_rate_limited` or `list_daily_cap_reached` even with an empty queue, because what was left undone there is the LISTING, and for `daily_cap_reached` reached through the pre-flight refusal, where no request was made at all. One scope caveat: under `--all` the description re-read covers the WHOLE history, and a run that stops on the read budget leaves the un-re-read remainder for the next `--all`, not the next plain sync."
+      "description": "Whether anything is still owed, so another call will make progress. Usually `pending_streams > 0 or pending_notes > 0 or pending_routes > 0 or pending_laps > 0`, re-measured from the database in every arm. It is also true when `stopped` is `list_rate_limited` or `list_daily_cap_reached` even with an empty queue, because what was left undone there is the LISTING, and for `daily_cap_reached` reached through the pre-flight refusal, where no request was made at all. One scope caveat: under `--all` the description re-read covers the WHOLE history, and a run that stops on the read budget leaves the un-re-read remainder for the next `--all`, not the next plain sync."
     },
     "resume_at": {
       "type": "string",

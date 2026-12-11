@@ -131,7 +131,7 @@ Setup :: [].{
 
 	# the fetches the first sync still owes: streams, descriptions and routes
 	owed! : Str => Try(I64, _)
-	owed! = |path| Ok(Strava.pending_streams!(path)? + Strava.pending_notes!(path)? + Strava.pending_routes!(path)?)
+	owed! = |path| Ok(Strava.pending_streams!(path)? + Strava.pending_notes!(path)? + Strava.pending_routes!(path)? + Strava.pending_laps!(path)?)
 
 	# ── one supplied value ─────────────────────────────────────────────
 	apply! : Str, Str, Str => Try({}, _)

@@ -102,6 +102,11 @@ init! = ||
 				Ok(_) => Err(Exit(0))
 				Err(_) => Err(Exit(1))
 			}
+		"laps" =>
+			match run_laps!() {
+				Ok(_) => Err(Exit(0))
+				Err(_) => Err(Exit(1))
+			}
 		"ids" =>
 			match run_ids!() {
 				Ok(_) => Err(Exit(0))
@@ -587,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1769)?
+	checks_ran_exactly!(1770)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -1295,6 +1300,89 @@ run_skips! = || {
 	tally_is_scoped!({})?
 	checks_ran_at_least!(31)?
 	Stdout.line!("SKIPS E2E CHECKS PASS")
+}
+
+# ── a pool swim's laps (#887) ───────────────────────────────────────
+# Against a mock serving tests/fixtures/pool-swim (E2E_FIXTURE_DIR): six
+# swims in the shape the swimmer fake athlete builds (tools/fake-athletes.sh,
+# shape_swimmer): one sample per length, no sample inside a rest, the sample
+# a second after a rest reading half a length on, and the distance held 12 s
+# after the last length. 601 is 6 x 400 m in a 25 m pool on 20 s rests,
+# 602 is 4 x 100 yd in a 25 yd pool on 15 s rests, each with one lap per
+# interval and one per rest; 603 carries 601's stream and no laps, so Strava
+# answers its laps read with a 404. 601's stream bridges every rest, since
+# each rest's interval gains half a length, so read as recorded its stretches
+# run the whole session; its laps end one at every rest. 604, 605 and 606
+# carry 602's stream: 604's laps answer is a JSON error body, not laps, on
+# every read; 605's second interval starts two seconds before the rest
+# before it ends, and 606's one second, the most whole-second rounding of a
+# lap's start and its elapsed time can make.
+run_laps! : () => Try({}, _)
+run_laps! = || {
+	reset_checks!({})?
+	reset_sqlite_errors!({})
+	bin = env_or!("STRIDE_BIN", "./stride")
+	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8773")
+	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	db = "${home}/.stride/db.sqlite"
+	_ = wait_ready!(base, 50)
+	check!("pool-swim mock came up on ${base}", mock_up!(base))?
+	_ = sync_stride!(bin, home, base, ["init"])
+	_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175');")
+	so = "${home}/sync.out"
+	sq! = |filter| Str.trim(sh!("jq -r '${filter}' '${so}' 2>&1"))
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
+	check!("every swim's laps are read, one read each, and a body that is not laps is counted and owed", sq!(".data.laps_fetched") == "5" and sq!(".data.pending_laps") == "1" and sq!(".data.laps_skipped") == "1")?
+	check!("the sync payload conforms to its schema with the laps keys", Str.trim(sh!("jq '.data' '${so}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+	check!("the laps are stored as Strava sent them, and a 404 as the empty marker", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || json_array_length(raw_json), ',') FROM (SELECT * FROM laps WHERE activity_id IN (601, 602, 603) ORDER BY activity_id);")) == "601:11,602:7,603:0")?
+	check!("lap_rows places each lap on the session's clock", Str.trim(sql!(db, "SELECT group_concat(start_s || '/' || elapsed_s || '/' || CAST(distance_m AS INTEGER), ',') FROM (SELECT * FROM lap_rows WHERE activity_id = 601 AND ord < 3 ORDER BY ord);")) == "0/336/400,336/20/0,356/336/400")?
+	# the intervals are the segments, each lap where Strava put it
+	check!("each interval lap is a work segment and each rest a recovery", Str.trim(sql!(db, "SELECT group_concat(kind || '@' || start_s || '+' || dur_s, ',') FROM (SELECT * FROM activity_segments WHERE activity_id = 601 ORDER BY ordinal);")) == "work@0+336,recovery@336+20,work@356+336,recovery@692+20,work@712+336,recovery@1048+20,work@1068+336,recovery@1404+20,work@1424+336,recovery@1760+20,work@1780+348")?
+	check!("...each work segment at its lap's speed", Str.trim(sql!(db, "SELECT COUNT(*) FROM activity_segments WHERE activity_id = 601 AND kind = 'work' AND ordinal < 10 AND ABS(avg_signal - 400.0 / 336.0) < 0.0001;")) == "5")?
+	# the rests end the stretches: the longest is one 336 s interval
+	check!("a rest lap ends a stretch: no 20- or 10-minute best, a 5-minute best at the intervals' speed", Str.trim(sql!(db, "SELECT (best_20min_speed IS NULL) || (best_600s_speed IS NULL) || '/' || CAST(ROUND(best_300s_speed * 10000) AS INTEGER) FROM activity_metrics WHERE activity_id = 601;")) == "11/11905")?
+	check!("...while the same stream without laps runs through every rest", Str.trim(sql!(db, "SELECT (best_20min_speed IS NOT NULL) FROM activity_metrics WHERE activity_id = 603;")) == "1" and Str.trim(sql!(db, "SELECT COUNT(*) FROM activity_segments WHERE activity_id = 603 AND kind = 'recovery' AND dur_s = 20;")) == "0")?
+	check!("the pool length is read from the laps and the per-length stream", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || COALESCE(pool_length_m, 'none'), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (601, 602, 603) ORDER BY activity_id);")) == "601:25.0,602:22.86,603:none")?
+	ao = "${home}/activity.out"
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity 602 >'${ao}' 2>/dev/null")
+	check!("`activity` reports the pool length and its flag", Str.trim(sh!("jq -r '[.data.pool_length_m, .data.pool_length_known] | map(tostring) | join(\"/\")' '${ao}' 2>&1")) == "22.86/true")?
+	check!("...in a payload that conforms to its schema", Str.trim(sh!("jq '.data' '${ao}' 2>&1 | jq -r --slurpfile schema schemas/v3/activity.json -f tools/validate.jq 2>&1")) == "")?
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity 603 >'${ao}' 2>/dev/null")
+	check!("...and a swim with no laps reports none, flagged", Str.trim(sh!("jq -r '[.data.pool_length_m, .data.pool_length_known] | map(tostring) | join(\"/\")' '${ao}' 2>&1")) == "0/false")?
+	check!("the human screen names a yards pool in yards", Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 602 2>/dev/null"), " · pool 25 yd") and Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 601 2>/dev/null"), " · pool 25 m"))?
+	# a stored answer is final, and deleting it is the manual refresh
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
+	check!("a second sync reads no laps", sq!(".data.laps_fetched") == "0")?
+	# where the rests came from, said on every swim: from the laps where they
+	# mark rests, from the stream where the laps are absent, unreadable or
+	# overlap past the rounding of whole seconds
+	rests! = |id| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity ${id} 2>/dev/null | jq -r '.data.rests_from'"))
+	check!("`activity` says where each swim's rests were read from", rests!("601") == "laps" and rests!("603") == "stream" and rests!("604") == "stream")?
+	check!("...and a session that is not a swim says nothing", Str.trim(sql!(db, "SELECT COUNT(*) FROM activity_metrics WHERE rests_from IS NOT NULL AND activity_id NOT IN (SELECT id FROM activities WHERE sport_type = 'Swim');")) == "0")?
+	check!("the human screen says when a swim's rests come from its stream", Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 604 2>/dev/null"), "rests read from the stream") and !(Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 601 2>/dev/null"), "rests read from")))?
+	check!("laps a second apart by rounding are read; two seconds apart they are refused and the stream is read", rests!("606") == "laps" and rests!("605") == "stream" and Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || n, ',') FROM (SELECT activity_id, COUNT(*) AS n FROM activity_segments WHERE activity_id IN (605, 606) AND kind = 'recovery' AND dur_s = 15 GROUP BY activity_id ORDER BY activity_id);")) == "606:3")?
+	_ = sql!(db, "DELETE FROM laps WHERE activity_id = 601; DELETE FROM activity_segments WHERE activity_id = 601;")
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' analyze >/dev/null 2>&1")
+	check!("without its laps the swim reads its stream again", Str.trim(sql!(db, "SELECT (best_20min_speed IS NOT NULL) || '/' || COALESCE(pool_length_m, 'none') FROM activity_metrics WHERE activity_id = 601;")) == "1/none")?
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
+	# the third read of 604's laps reaches the cap: no longer owed, counted
+	# by doctor, and the swim keeps its stream's rests, flagged
+	do = "${home}/doctor.out"
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' doctor >'${do}' 2>/dev/null")
+	check!("laps that will not read stop being owed after three fetches, and doctor counts them", sq!(".data.pending_laps") == "0" and Str.trim(sh!("jq -r '[.data.pending_laps, .data.laps_retry_capped] | map(tostring) | join(\"/\")' '${do}' 2>&1")) == "0/1" and rests!("604") == "stream")?
+	check!("...in a doctor payload that conforms to its schema, with a line saying so", Str.trim(sh!("jq '.data' '${do}' 2>&1 | jq -r --slurpfile schema schemas/v3/doctor.json -f tools/validate.jq 2>&1")) == "" and Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' doctor 2>/dev/null"), "swims whose laps would not decode after 3 or more fetches: 1"))?
+	check!("...and the next sync reads them back, rescoring it", sq!(".data.laps_fetched") == "1" and Str.trim(sql!(db, "SELECT (best_20min_speed IS NULL) || '/' || pool_length_m || '/' || (SELECT COUNT(*) FROM activity_segments WHERE activity_id = 601) FROM activity_metrics WHERE activity_id = 601;")) == "1/25.0/11")?
+	# a swim retyped as another sport keeps its stored laps, and nothing reads
+	# them: lap_rows holds rows for swims alone, which both binaries read
+	_ = sql!(db, "UPDATE activities SET sport_type = 'Run' WHERE id = 602;")
+	_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' analyze >/dev/null 2>&1")
+	check!("a swim retyped as a run keeps its laps row and reads none of it", Str.trim(sql!(db, "SELECT (SELECT COUNT(*) FROM laps WHERE activity_id = 602) || '/' || (SELECT COUNT(*) FROM lap_rows WHERE activity_id = 602) || '/' || COALESCE((SELECT rests_from FROM activity_metrics WHERE activity_id = 602), 'none') || '/' || (SELECT COUNT(*) FROM activity_segments WHERE activity_id = 602 AND kind = 'recovery');")) == "1/0/none/0")?
+	_ = sh!("rm -rf '${home}'")
+	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
+	reset_sqlite_errors!({})
+	tally_is_scoped!({})?
+	checks_ran_at_least!(25)?
+	Stdout.line!("LAPS E2E CHECKS PASS")
 }
 
 # ── the notes drain: a strength session's pasted set breakdown ────────
@@ -11165,8 +11253,18 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "66")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "67")?
 	_ = sh!("rm -rf '${v49home}'")
+	# v67 adds a swim's laps (mirror), the views both binaries read them
+	# through, and the metrics row's laps input, pool length, rests source and
+	# route input: a v66 database gains them and owes its swim a laps read
+	v66home = Str.trim(sh!("mktemp -d"))
+	v66db = "${v66home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v66home, ["init"])
+	_ = sql!(v66db, "DROP VIEW lap_rows; DROP VIEW lap_state; DROP TABLE laps; ALTER TABLE activity_metrics DROP COLUMN laps_len_used; ALTER TABLE activity_metrics DROP COLUMN pool_length_m; ALTER TABLE activity_metrics DROP COLUMN rests_from; ALTER TABLE activity_metrics DROP COLUMN route_gps_used; INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9861,'swim before laps','Swim','2026-05-04T08:00:00Z',2400,2000); PRAGMA user_version = 66;")
+	_ = stride!(ctx.bin, v66home, ["config", "get", "timezone"])
+	check!("migrating a v66 database creates the laps table, its views and columns, and owes its swim a laps read", Str.trim(sql!(v66db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('laps', 'lap_rows', 'lap_state')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('laps_len_used', 'pool_length_m', 'rests_from', 'route_gps_used')) || '/' || (SELECT COUNT(*) FROM lap_state WHERE asked = 0 AND activity_id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/4/1/67")?
+	_ = sh!("rm -rf '${v66home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
 	# reads as no heart-rate data for the zone proposal until the next sync
@@ -11175,7 +11273,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/66")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/67")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -11184,7 +11282,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/66")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/67")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -11193,7 +11291,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/66")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/67")?
 	_ = sh!("rm -rf '${v54home}'")
 	# v58 records which power rung a row's NP came from, and fills it for the rows a
 	# v57 database already scored from their load model, so progress keeps a power
@@ -11204,7 +11302,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v57home, ["init"])
 	_ = sql!(v57db, "ALTER TABLE activity_metrics DROP COLUMN np_source; PRAGMA user_version = 57; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9871,'power row','Ride','2026-05-04T08:00:00Z',3600),(9872,'hr row','Ride','2026-05-05T08:00:00Z',3600); INSERT INTO activity_metrics (activity_id,tss,load_model,normalized_power) VALUES (9871,80.0,'power_stream',200.0),(9872,60.0,'hr_zones',200.0);")
 	_ = stride!(ctx.bin, v57home, ["config", "get", "timezone"])
-	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/66")?
+	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/67")?
 	_ = sh!("rm -rf '${v57home}'")
 	# v63 adds the activity list's indoor flag and workout type to the mirror:
 	# a v62 database gains both columns, and the rows it had read them unknown
@@ -11216,7 +11314,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v62home, ["init"])
 	_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
 	_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
-	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/66")?
+	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/67")?
 	_ = sh!("rm -rf '${v62home}'")
 	# v64 adds whether a set was written per side to the computed set rows: a
 	# v63 database gains the column with its rows unknown (NULL), and the next
@@ -11226,7 +11324,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v63home, ["init"])
 	_ = sql!(v63db, "ALTER TABLE strength_sets DROP COLUMN per_side; PRAGMA user_version = 63; INSERT OR REPLACE INTO config (key,value) VALUES ('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175'); INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9891,'lift before the flag','WeightTraining','2026-05-04T08:00:00Z',2700); INSERT INTO strength_notes (activity_id, description) VALUES (9891, 'Lunge' || char(10) || '3 × 8 reps/side • 20 lbs/side'); INSERT INTO strength_sets (activity_id, ordinal, exercise, sets, reps, hold_s, weight_kg, source) VALUES (9891, 0, 'Lunge', 3, 16, 0, 9.0718474, 'peloton');")
 	_ = stride!(ctx.bin, v63home, ["config", "get", "timezone"])
-	check!("migrating a v63 database adds the per_side column, NULL on the set rows it had", Str.trim(sql!(v63db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('strength_sets') WHERE name = 'per_side') || '/' || (SELECT COALESCE(per_side, 'null') || ',' || reps FROM strength_sets WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,16/66")?
+	check!("migrating a v63 database adds the per_side column, NULL on the set rows it had", Str.trim(sql!(v63db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('strength_sets') WHERE name = 'per_side') || '/' || (SELECT COALESCE(per_side, 'null') || ',' || reps FROM strength_sets WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,16/67")?
 	_ = stride!(ctx.bin, v63home, ["analyze"])
 	check!("...and the next analyze reads the flag from the kept text, the reps still counting both sides", Str.trim(sql!(v63db, "SELECT group_concat(per_side || ',' || reps, ' ') FROM strength_sets WHERE activity_id = 9891;")) == "1,16")?
 	# v66 adds the trainer flag a metrics row was scored from and recreates
@@ -11241,7 +11339,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v65home, ["init"])
 	_ = sql!(v65db, "DROP VIEW activity_power_ladder; CREATE VIEW activity_power_ladder AS SELECT a.id AS activity_id, a.sport_family AS sport_family FROM activities a; ALTER TABLE activity_metrics DROP COLUMN trainer_used; PRAGMA user_version = 65; INSERT INTO activities (id,name,sport_type,start_local,moving_time,trainer) VALUES (9891,'run before the input','Run','2026-05-04T08:00:00Z',1800,1); INSERT INTO activity_metrics (activity_id,tss,metrics_rev) VALUES (9891,40,1);")
 	_ = stride!(ctx.bin, v65home, ["config", "get", "timezone"])
-	check!("migrating a v65 database adds trainer_used to the metrics rows, NULL on the rows it had", Str.trim(sql!(v65db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'trainer_used') || '/' || (SELECT COALESCE(trainer_used, 'null') FROM activity_metrics WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null/66")?
+	check!("migrating a v65 database adds trainer_used to the metrics rows, NULL on the rows it had", Str.trim(sql!(v65db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'trainer_used') || '/' || (SELECT COALESCE(trainer_used, 'null') FROM activity_metrics WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null/67")?
 	check!("...and recreates activity_power_ladder keyed by power population", Str.trim(sql!(v65db, "SELECT instr(sql, 'RowingOnWater') > 0 FROM sqlite_master WHERE type = 'view' AND name = 'activity_power_ladder';")) == "1")?
 	_ = sh!("rm -rf '${v65home}'")
 	_ = sh!("rm -rf '${v63home}'")
@@ -11252,7 +11350,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v64home, ["init"])
 	_ = sql!(v64db, "ALTER TABLE activity_metrics DROP COLUMN hr_load; PRAGMA user_version = 64; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9901,'lift before the heart-rate load','WeightTraining','2026-05-04T08:00:00Z',3600,100); INSERT INTO activity_metrics (activity_id, tss, load_model) VALUES (9901, 30, 'hr_avg');")
 	_ = stride!(ctx.bin, v64home, ["config", "get", "timezone"])
-	check!("migrating a v64 database adds the heart-rate load column, NULL on the rows it had", Str.trim(sql!(v64db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'hr_load') || '/' || (SELECT COALESCE(hr_load, 'null') || ',' || load_model FROM activity_metrics WHERE activity_id = 9901) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,hr_avg/66")?
+	check!("migrating a v64 database adds the heart-rate load column, NULL on the rows it had", Str.trim(sql!(v64db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'hr_load') || '/' || (SELECT COALESCE(hr_load, 'null') || ',' || load_model FROM activity_metrics WHERE activity_id = 9901) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,hr_avg/67")?
 	_ = sh!("rm -rf '${v64home}'")
 	Ok({})
 }

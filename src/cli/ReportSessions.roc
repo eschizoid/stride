@@ -15,6 +15,7 @@ import Output
 import Metrics
 import Render
 import core.Fmt
+import core.Laps
 import core.Sports
 import core.Units
 import Streams
@@ -57,7 +58,10 @@ ReportSessions :: [].{
 				\\       CASE WHEN m.intensity_factor IS NULL THEN 0 ELSE 1 END AS intensity_known,
 				\\       CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known,
 				\\       CASE WHEN COALESCE(m.hr_samples_total, 0) > 0 THEN 1 ELSE 0 END AS zones_known,
-				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model
+				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model,
+				\\       CAST(COALESCE(m.pool_length_m, 0) AS REAL) AS pool_length_m,
+				\\       CASE WHEN m.pool_length_m IS NULL THEN 0 ELSE 1 END AS pool_length_known,
+				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\WHERE a.id = :id LIMIT 1
 			,
@@ -92,8 +96,11 @@ ReportSessions :: [].{
 				hr_known = Sql.i64("hr_known")(cols)(stmt)?
 				zones_known = Sql.i64("zones_known")(cols)(stmt)?
 				load_model = Sql.str("load_model")(cols)(stmt)?
+				pool_length_m = Sql.f64("pool_length_m")(cols)(stmt)?
+				pool_length_known = Sql.i64("pool_length_known")(cols)(stmt)?
+				rests_from = Sql.str("rests_from")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, rests_from })
 			},
 		})?
 		match List.first(rows) {
@@ -388,6 +395,15 @@ ReportSessions :: [].{
 						# a re-derivation mislabels estimated-watts sessions and re-pull
 						# windows where streams are momentarily absent (#142 retro)
 						decoupling_signal: a.decoupling_signal,
+						# the pool a swim was swum in, read from its laps and its
+						# per-length stream by analyze; 0 with the flag false when
+						# nothing gives it (ADR 0009's impossible zero)
+						pool_length_m: a.pool_length_m,
+						pool_length_known: a.pool_length_known,
+						# where a swim's rests were read from: its laps, or its stream
+						# (the approximation, while its laps are not stored or will
+						# not read); "" for every other sport
+						rests_from: a.rests_from,
 						# detected structure (ADR 0008), ADDITIVE. Empty list + "" = none
 						# detected or no stream signal — reporting only, never a judgment.
 						segments: seg_rows,
@@ -422,7 +438,9 @@ ReportSessions :: [].{
 				else {
 					dist_str = if (a.distance_m >= 1000.0) " · ${Render.fmt1(Render.dist_value(units, a.distance_m))} ${Render.dist_unit(units)}" else ""
 					Stdout.line!(a.name)?
-					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}")?
+					pool_str = if (a.pool_length_known) " · pool ${Laps.pool_label(a.pool_length_m)}" else ""
+					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
+					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
 					load_str = Render.session_load_text(a.tss, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
