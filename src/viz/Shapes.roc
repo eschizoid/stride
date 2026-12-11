@@ -68,7 +68,7 @@ Shapes :: [].{
 		{ name: "phone-only runner", months: 19, rest: [], sports: [{ sport: "Run", sessions: 180 }], spines: [{ fam: "Run", kind: "pace", vals: vals(19, |i| 2900 + 15 * U64.to_i64_wrap(i)) }] },
 		{ name: "heart rate only", months: 24, rest: [], sports: [{ sport: "Ride", sessions: 100 }, { sport: "Run", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Swim", sessions: 60 }], spines: [] },
 		{ name: "strength only", months: 13, rest: [], sports: [{ sport: "WeightTraining", sessions: 120 }], spines: [] },
-		{ name: "rower", months: 27, rest: [], sports: [{ sport: "Rowing", sessions: 200 }], spines: [{ fam: "Rowing", kind: "power", vals: vals(27, |i| 1620 + 15 * U64.to_i64_wrap(i)) }] },
+		{ name: "rower", months: 27, rest: [], sports: [{ sport: "Rowing", sessions: 200 }, { sport: "Ride", sessions: 17 }], spines: [{ fam: "Rowing", kind: "power", vals: vals(27, |i| if (i >= 23) 0 else 1620 + 15 * U64.to_i64_wrap(i)) }] },
 		{ name: "flat", months: 13, rest: [], sports: [{ sport: "Ride", sessions: 52 }, { sport: "WeightTraining", sessions: 52 }], spines: [{ fam: "Ride", kind: "power", vals: vals(13, |_i| 2380) }] },
 		{
 			name: "long break",
