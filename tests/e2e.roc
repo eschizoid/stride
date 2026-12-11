@@ -520,7 +520,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1713)?
+	checks_ran_exactly!(1720)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8049,6 +8049,46 @@ b_period_pace! = |ctx| {
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	afoot = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) || '/' || (COALESCE(pi_easy_s, 0) + COALESCE(pi_moderate_s, 0) + COALESCE(pi_hard_s, 0)) || '/' || CAST(ROUND(COALESCE(tss, 0)) AS INTEGER), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id BETWEEN 825 AND 830 ORDER BY activity_id);"))
 	check!("a strapless walk, hike or ski day never scores on speed: no threshold speed, no speed split, unscored with nothing else (${afoot})", afoot == "none/0/0/0,none/0/0/0,none/0/0/0,none/0/0/0,none/0/0/0,none/0/0/0")?
+	# A session with nothing to read fills from the athlete's own median for its
+	# sport once five measured sessions of the sport started in the 90 days
+	# before it (ADR 0003). The measured walks score Strava's relative effort over
+	# an hour each, so each one's load per hour is its relative effort. One
+	# walk 91 days before the first strapless walk, at 1000 an hour, is outside
+	# every window; four inside it are under the floor.
+	cols825! = |{}| Str.trim(sql!(ctx.db, "SELECT COALESCE(best_20min_speed, -1) || '/' || COALESCE(best_300s_speed, -1) || '/' || COALESCE(threshold_pace_used, -1) || '/' || COALESCE(pi_easy_s, -1) || '/' || COALESCE(decoupling_pct, -1) || '/' || COALESCE(z1_s, -1) FROM activity_metrics WHERE activity_id=825;"))
+	unfilled825 = cols825!({})
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,relative_effort) VALUES (831,'Walk Ten','Walk','2019-05-01T09:00:00Z',3600,10),(832,'Walk Twenty','Walk','2019-05-08T09:00:00Z',3600,20),(833,'Walk Thirty','Walk','2019-05-15T09:00:00Z',3600,30),(834,'Walk Forty','Walk','2019-05-22T09:00:00Z',3600,40),(837,'Walk Long Ago','Walk','2019-03-02T09:00:00Z',3600,1000);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	fills! = |{}| Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || printf('%.2f', COALESCE(tss, 0)), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (825,826) ORDER BY activity_id);"))
+	four = fills!({})
+	check!("four measured walks in the window leave a strapless walk unscored, and one 91 days before counts for nothing (${four})", four == "none/0.00,none/0.00")?
+	# the fifth measured walk is a session the median reads at the next analyze:
+	# both strapless walks take 30 an hour over their 40 minutes. A walk between
+	# them, at 60, is before the second and after the first, so it moves only
+	# the second's median, to 35
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,relative_effort) VALUES (835,'Walk Fifty','Walk','2019-05-29T09:00:00Z',3600,50);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	five = fills!({})
+	check!("a fifth measured walk fills both strapless walks at the median per hour times their duration (${five})", five == "imputed/20.00,imputed/20.00")?
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,relative_effort) VALUES (836,'Walk Sixty','Walk','2019-06-03T09:00:00Z',3600,60);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	moved = fills!({})
+	check!("a measured walk entering only the second walk's window moves only its median (${moved})", moved == "imputed/20.00,imputed/23.33")?
+	# the fill is load and nothing else: the day's load carries it, every other
+	# column of the row is what the ladder stored before the fill, and no
+	# ranking of best sessions by load lists it
+	day825 = Str.trim(sql!(ctx.db, "SELECT printf('%.2f', tss) FROM daily_load WHERE day = '2019-06-01';"))
+	check!("the filled walk's load is its day's load (${day825})", day825 == "20.00")?
+	filled825 = cols825!({})
+	check!("the fill touches no best, threshold, split, decoupling or zone column (${unfilled825} / ${filled825})", filled825 == unfilled825)?
+	ranked = Str.trim(strjq!(ctx, ["top", "tss", "1000", "walk"], "[.data[].id | select(. >= 825 and . <= 837)] | sort | map(tostring) | join(\",\")"))
+	check!("`top tss` ranks the measured walks and never a filled one (${ranked})", ranked == "831,832,833,834,835,836,837")?
+	# anything measured on the session replaces the fill: a rating scores it
+	_ = stride!(ctx.bin, ctx.home, ["rate", "826", "5"])
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	rated = fills!({})
+	check!("a rating on a filled walk replaces the fill with session-RPE (${rated})", rated == "imputed/20.00,session_rpe/33.33")?
+	_ = sql!(ctx.db, "DELETE FROM ratings WHERE activity_id = 826; DELETE FROM activities WHERE id BETWEEN 831 AND 837; DELETE FROM activity_metrics WHERE activity_id BETWEEN 831 AND 837;")
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 825 AND 830; DELETE FROM activity_metrics WHERE activity_id BETWEEN 825 AND 830; DELETE FROM streams WHERE activity_id BETWEEN 825 AND 830;")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
