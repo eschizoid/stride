@@ -574,9 +574,17 @@ test "a program starts with every signal at its default and none blocked, whatev
         _ = sys.sigprocmask(sys.SIG_BLOCK, &int_only, null);
         sys.defaultSignals();
         const was = sys.signal(sys.SIGINT, sys.SIG_DFL);
+        // The set starts with every bit on, so a signal the call does not
+        // report reads as blocked rather than clear; each signal is then
+        // asked about by number.
         var mask: sys.SigSet = undefined;
+        @memset(std.mem.asBytes(&mask), 0xff);
         _ = sys.sigprocmask(sys.SIG_BLOCK, null, &mask);
-        const clear = std.mem.allEqual(u8, std.mem.asBytes(&mask), 0);
+        var clear = true;
+        var s: c_int = 1;
+        while (s < sys.NSIG_ALL) : (s += 1) {
+            if (sys.sigismember(&mask, s) != 0) clear = false;
+        }
         sys._exit(if (was == sys.SIG_DFL and clear) 0 else 1);
     }
     var c: Child = .{ .pid = pid };

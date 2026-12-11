@@ -69,8 +69,13 @@ pub const SIGSTOP: c_int = if (os == .macos) 17 else 19;
 pub const NSIG_CLASSIC = 32;
 pub const SIG_BLOCK: c_int = if (os == .macos) 1 else 0;
 pub const SIG_SETMASK: c_int = if (os == .macos) 3 else 2;
-/// `sigset_t`: one 32-bit word on macOS, 1024 bits on Linux.
+/// `sigset_t`: one 32-bit word on macOS; on Linux glibc's 1024 bits, of
+/// which the kernel reads and writes only the first 64, one per signal, so
+/// the rest of a set read back is whatever the caller left there.
 pub const SigSet = if (os == .macos) u32 else [16]u64;
+/// One past the highest signal number: 31 signals on macOS, 64 on Linux
+/// with the real-time ones.
+pub const NSIG_ALL: c_int = if (os == .macos) 32 else 65;
 pub const SIG_DFL: usize = 0;
 pub const SIG_IGN: usize = 1;
 
@@ -110,6 +115,7 @@ pub extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c
 pub extern "c" fn unsetenv(name: [*:0]const u8) c_int;
 pub extern "c" fn signal(sig: c_int, handler: usize) usize;
 pub extern "c" fn sigprocmask(how: c_int, set: ?*const SigSet, old: ?*SigSet) c_int;
+pub extern "c" fn sigismember(set: *const SigSet, sig: c_int) c_int;
 
 /// Every signal at its default disposition and none blocked, as a program
 /// started from a terminal expects. Dispositions set to ignore and the
