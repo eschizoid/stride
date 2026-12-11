@@ -665,9 +665,10 @@ Career :: [].{
 			bars_bot: rows.p3b,
 			titles: { fit: rows.t1, th: rows.t2, hours: rows.t3 },
 			shown,
-			# the head crosses the months on the axis: a career shorter than the
-			# axis ends where its last month does
-			head_x: plot_l + (if (shown >= nf) ((led + p * nf) / shown) else 1.0) * plot_w,
+			# the head crosses the months on the axis, from the first month's
+			# centre to the last one's, where the line ends: a career shorter
+			# than the axis ends where its last month does
+			head_x: plot_l + (if (shown >= nf) ((led + 0.5 + p * (nf - 1.0)) / shown) else 1.0) * plot_w,
 			fmax,
 			lo: axis.lo,
 			frange: I64.to_f32(axis.span),
