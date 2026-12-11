@@ -32,7 +32,9 @@ Adapter :: [].{
 	# lift at one weight reads the same whichever source logged it. Per-side
 	# bookkeeping changes the rep or hold count, never the weight, and
 	# tonnage is sets × reps × weight_kg on that per-hand weight: training
-	# volume, not the total mass both hands moved.
+	# volume, not the total mass both hands moved. A per-side set's reps
+	# count both sides, so its tonnage counts every rep performed, the
+	# definition of volume load (sets × reps × load over all repetitions).
 	#
 	# Everything downstream (the notes drain, the strength_sets rebuild, the
 	# tonnage view, the career spine) is format-blind: supporting another
@@ -43,8 +45,13 @@ Adapter :: [].{
 	# `weight_kg` per rep, so tonnage is their product. A HOLD (an isometric
 	# set: a weight held still for a time) is a row with 0 reps and its
 	# held seconds in `hold_s`, so it adds no tonnage and a duration never
-	# counts as reps; `hold_s` is 0 on every rep row.
-	SetRow : { exercise : Str, sets : I64, reps : I64, hold_s : I64, weight_kg : F64 }
+	# counts as reps; `hold_s` is 0 on every rep row. `per_side` says the
+	# source wrote the set for each side in turn: `reps` (or, on a hold,
+	# `sets`) then counts both sides, and one side did half of it, which
+	# is what an estimated one-rep max reads (core.RepMax). It is False for
+	# a set written as a plain count and for a source with no way to say
+	# per side.
+	SetRow : { exercise : Str, sets : I64, reps : I64, hold_s : I64, weight_kg : F64, per_side : Bool }
 
 	# ── durations: how long a hold was held ─────────────────────────────
 	# Numbers, whole or fractional, each followed by a unit, spaces

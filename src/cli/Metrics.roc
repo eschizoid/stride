@@ -4320,51 +4320,6 @@ Metrics :: [].{
 		}
 	}
 
-	# ── estimated one-rep max ───────────────────────────────────────────
-	# Epley: 1RM = w x (1 + reps / 30). A single is its own one-rep max, so one
-	# rep returns the weight itself rather than Epley's 3% markup. Rep-max
-	# formulas lose accuracy as the rep count rises, and past about ten reps a
-	# set measures muscular endurance more than maximal strength, so a set of
-	# more than e1rm_max_reps yields no estimate. A set that moved no weight
-	# yields none either: a bodyweight move stored at 0 kg would otherwise
-	# estimate a 0 kg max. The weight is the stored one, per hand for a
-	# dumbbell pair, so an estimate is in the same units as the top_kg beside it.
-	e1rm_max_reps : I64
-	e1rm_max_reps = 10
-
-	e1rm_epley : F64, I64 -> Try(F64, [NoWeight, NoReps, TooManyReps])
-	e1rm_epley = |weight_kg, reps|
-		if !(weight_kg > 0.0) {
-			Err(NoWeight)
-		} else if reps < 1 {
-			Err(NoReps)
-		} else if reps > e1rm_max_reps {
-			Err(TooManyReps)
-		} else if reps == 1 {
-			Ok(weight_kg)
-		} else {
-			Ok(weight_kg * (1.0 + (reps).to_f64() / 30.0))
-		}
-
-	# A day's estimate is the highest any one of its sets gives, carried with
-	# the reps of that set. A day whose every set is unweighted or above the
-	# rep ceiling has no estimate, never a 0 that reads as a measurement.
-	best_e1rm : List({ reps : I64, weight_kg : F64 }) -> Try({ kg : F64, reps : I64 }, [NoReliableSet])
-	best_e1rm = |sets|
-		List.fold(
-			sets,
-			Err(NoReliableSet),
-			|acc, s|
-				match e1rm_epley(s.weight_kg, s.reps) {
-					Ok(e) =>
-						match acc {
-							Ok(b) if b.kg >= e => acc
-							_ => Ok({ kg: e, reps: s.reps })
-						}
-					Err(_) => acc
-				},
-		)
-
 	# ── durability: bests after prior work ──────────────────────────────
 	# How much of a fresh best an athlete still holds once a session has
 	# already cost them a fixed amount of work. Power sports count that work
@@ -7686,54 +7641,6 @@ expect {
 # Sunday is the last day of a running week, not a past one
 expect Metrics.week_in_progress(20410, 20404, 20410)
 expect Metrics.week_in_progress(20404, 20404, 20410) and !(Metrics.week_in_progress(20411, 20404, 20410)) and !(Metrics.week_in_progress(20403, 20404, 20410))
-
-# ── estimated one-rep max ───────────────────────────────────────────
-
-# Epley at 5 reps adds a sixth; a single is the weight itself
-expect {
-	five = Metrics.e1rm_epley(100.0, 5)
-	one = Metrics.e1rm_epley(100.0, 1)
-	ten = Metrics.e1rm_epley(60.0, 10)
-	(
-		match five {
-			Ok(v) => (v - 116.6667).abs() < 0.001
-			Err(_) => False
-		}
-	)
-		and (
-			match one {
-				Ok(v) => (v - 100.0).abs() < 0.001
-				Err(_) => False
-			}
-		)
-		and (
-			match ten {
-				Ok(v) => (v - 80.0).abs() < 0.001
-				Err(_) => False
-			}
-		)
-}
-
-# past the rep ceiling, at 0 kg, and at 0 reps there is no estimate
-expect Metrics.e1rm_epley(60.0, 11) == Err(TooManyReps)
-expect Metrics.e1rm_epley(0.0, 8) == Err(NoWeight)
-expect Metrics.e1rm_epley(40.0, 0) == Err(NoReps)
-
-# the day's best set is the one with the highest estimate, not the heaviest
-# weight or the most reps: 85 kg x 3 (93.5) beats 80 kg x 5 (93.33), and the
-# 12-rep set gives nothing at all
-expect {
-	r = Metrics.best_e1rm([{ reps: 12, weight_kg: 60.0 }, { reps: 5, weight_kg: 80.0 }, { reps: 3, weight_kg: 85.0 }])
-	match r {
-		Ok(b) => (b.kg - 93.5).abs() < 0.001 and b.reps == 3
-		Err(_) => False
-	}
-}
-
-# a bodyweight day (every set at 0 kg) and a high-rep day have no estimate
-expect Metrics.best_e1rm([{ reps: 15, weight_kg: 0.0 }, { reps: 12, weight_kg: 0.0 }]) == Err(NoReliableSet)
-expect Metrics.best_e1rm([{ reps: 15, weight_kg: 20.0 }, { reps: 20, weight_kg: 10.0 }]) == Err(NoReliableSet)
-expect Metrics.best_e1rm([]) == Err(NoReliableSet)
 
 # ── durability ──────────────────────────────────────────────────────
 
