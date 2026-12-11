@@ -75,3 +75,27 @@ The compiler constraint named in the third context fact has weakened further. Bo
 now build on `nightly-2026-09-16`, so the engine and the window share one compiler, and ADR
 0017 records that measurement. The decision is unaffected, because the case for it never
 rested on the compiler alone.
+
+## Update, 2026-12-10: Strava's ids are read from `id_str`
+
+Strava told API developers that after June 1, 2027 the `id` of an activity or an athlete
+may be any 64-bit integer. Its API reference types `id` as a long on SummaryActivity,
+DetailedActivity and the athlete models, and its changelog entry of November 13, 2026 adds
+`id_str`, typed as a string, to activities and athletes "in case your app cannot handle
+64-bit integers". The reference's samples carry both keys with the same value. MetaActivity
+documents no `id_str`, and no MetaActivity is read.
+
+Stride reads `id_str` and never `id`. Every activity id in the activity list is decoded from
+`id_str` and parsed as decimal digits into the I64 that SQLite's INTEGER column stores, which
+holds every id up to 2^63 - 1. A row without `id_str`, with one that is not a string, or with
+one that is not a decimal integer within I64, fails that list page with a `strava_error` whose
+message names `id_str`, the way any page that does not decode fails. There is no fallback to
+`id`, so one source decides every id. A JSON number is the less certain of the two keys: a
+client that reads numbers as 64-bit floats holds integers exactly only up to 2^53, and the
+string carries the id with no number type in between. Stride decodes no athlete id, so the
+change reaches activities alone; an athlete id read later is read from `id_str` too.
+
+The e2e `ids` driver serves ids above 2^53 and at 2^63 - 1, one of them with an `id` that
+differs from its `id_str`, and follows them through sync, the database, every command that
+takes or prints an activity id and the window's bus. The fake athletes are served under ids
+offset by 2^53, so every shape the window is checked on holds ids that a 64-bit float rounds.
