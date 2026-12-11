@@ -433,7 +433,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 64
+	schema_version = 65
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -660,6 +660,11 @@ Db :: [].{
 		# whole history), and NULL where the answer leaves the field unset.
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN trainer INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN workout_type INTEGER")?
+		# v65: the heart-rate rung's load whichever rung scored the session (NULL
+		# without usable heart rate), which the calibration of unrated lifts reads
+		# from the rated ones. Computed tier: a row scored before it reads NULL
+		# until analyze rescores the row.
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN hr_load REAL")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

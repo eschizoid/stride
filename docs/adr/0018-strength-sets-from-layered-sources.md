@@ -167,3 +167,7 @@ first layer wins whenever it has rows.
 The sync stores descriptions for strength-class activities; that schema change
 landed with the #478 implementation. `stride strength import` stores logs in
 `strength_logs`, a mirror table of their own, keyed by activity.
+
+## Update, 2026-12-10: an unrated session's heart rate, on the athlete's rating scale (#903)
+
+A strength session's load is the athlete's rating, session-RPE, whenever one is stored, and sets and tonnage never score it. A session without a rating scores from heart rate, and heart rate reads lifting low: it has no input for the load on the bar, which a session rating rises with even as total work falls (Sweet et al. 2004), and a lift spends most of its time in the lowest zones. So an unrated strength-class session with heart rate scores its heart-rate load times the median of (session-RPE load / heart-rate load) over the athlete's own 20 rated sessions with heart rate of the same sport family nearest to it in date, earlier or later, once at least five exist, under its own `load_model`, `calibrated_hr`, at low confidence; with fewer it keeps its heart-rate load. The pool is the session's own family because the relation between heart rate and rating is specific to the kind of session. A session with neither a rating nor heart rate falls to the median fill. ADR 0003 states the rule, its invalidation and its measurements. Tonnage, sets and every strength view stay as this ADR describes them.

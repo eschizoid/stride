@@ -240,9 +240,9 @@ Ramp :: [].{
 	blank = { wk: "", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
 
 	# The note the load mode writes after its key when the weeks it draws
-	# hold sessions the engine filled from the athlete's usual load for
-	# their sport: their count over every sport from the first drawn week's
-	# Monday on (Chrome.filled_note). A chart with no week drawn writes none.
+	# hold sessions whose load the engine approximated (Db.Filled): their
+	# count over every sport from the first drawn week's Monday on
+	# (Chrome.filled_note). A chart with no week drawn writes none.
 	filled_text : Ui.Model -> Str
 	filled_text = |model|
 		match List.first(drawn_bars(model)) {
@@ -317,7 +317,9 @@ Ramp :: [].{
 					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, panel),
 					Weeks.focus_texts(model, measure),
 					List.map(key_row(measure), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, 118.0, Left, panel)),
-					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), [{ x: key_end(measure), y: 118.0, align: Left }, { x: Theme.right_edge(win_w), y: 118.0, align: Right }], 2, panel)],
+					# the filled note after the key, else at the right edge on its row,
+					# else on the row under the key, where a narrow window has room
+					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), [{ x: key_end(measure), y: 118.0, align: Left }, { x: Theme.right_edge(win_w), y: 118.0, align: Right }, { x: pad, y: 134.0, align: Left }], 2, panel)],
 					per_bar,
 				])
 			}
