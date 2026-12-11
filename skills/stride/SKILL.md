@@ -455,7 +455,7 @@ plank, a dead hang) is kept as a hold, from either source: its sets and weight, 
 and the seconds held. A hold adds no tonnage, and its seconds never count as reps.
 
 `stride strength --json` reads both:
-`{exercises: [{exercise, measure, points: [{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known, e1rm_approx}]}], monthly: [{month, kg, tonnage_known, covered, total}], sessions: {total, with_sets, pasted_unparsed}}`.
+`{exercises: [{exercise, measure, points: [{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known, e1rm_approx, top_per_side}]}], monthly: [{month, kg, tonnage_known, covered, total}], sessions: {total, with_sets, pasted_unparsed}}`.
 Exercises match by exact name; points are per day. `measure: "hold"` is an exercise's
 holds, a separate entry from its rep sets of the same name: it progresses in `top_hold_s`
 (the longest hold) and `total_hold_s` (the day's summed hold time) at `top_kg` (that
@@ -465,7 +465,9 @@ every other entry. `measure: "kg"` exercises progress in
 "reps"` means every point moved 0 kg (a bodyweight move or a weightless set from an
 imported log), so its kg figures are 0 by construction and it progresses in `top_reps`
 (most reps in one set) and `total_reps`; any loaded point makes the exercise "kg", and its
-rep change then shows only in the rep fields. `tonnage_known: false` means the month is
+rep change then shows only in the rep fields. `top_reps` is as the athlete logged it: on
+a set done per side (`top_per_side: true`) it is one side's count, so quote it as "8 a
+side", while `total_reps` and `kg_reps` count both sides, like tonnage. `tonnage_known: false` means the month is
 under the coverage bar and its `kg` is not a measurement; quote monthly tonnage only with
 `covered`/`total`, so a coverage change does not read as a training trend.
 `pasted_unparsed` counts sessions whose description yielded nothing, a different fact

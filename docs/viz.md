@@ -394,7 +394,7 @@ draws through the chart module in lifting's one bronze (the sessions
 without sets in the neutral grey): the sparklines straight from day to day
 with a small dot on the newest point, the bars on the bar gradient, and the
 direction mark teal up, coral down and muted level. Beside the lifts: the latest strength session's
-sets (when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
+sets, each as its source wrote it (a set done per side as `3x8/side`, a hold per side as `3x30s/side hold`; when the newest session has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started
 weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted, under a heading whose key puts a swatch
 in each part's colour before its name, on a count axis from zero: a tick

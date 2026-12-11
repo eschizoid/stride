@@ -61,10 +61,11 @@ Strength :: [].{
 	ton_label : [Metric, Imperial], F64 -> Str
 	ton_label = Units.tonnage_label
 
-	# one stored set run, the trace's set line in this view's unit
+	# one stored set run, the trace's set line in this view's unit: the set
+	# as its source wrote it (RepMax.logged_shape), then its weight
 	set_text : [Metric, Imperial], Db.SetRow -> Str
 	set_text = |mass, r| {
-		shape = if (r.hold_s > 0) "${I64.to_str(r.sets)}x${I64.to_str(r.hold_s)}s hold" else "${I64.to_str(r.sets)}x${I64.to_str(r.reps)}"
+		shape = RepMax.logged_shape(r.sets, r.reps, r.hold_s, r.per_side)
 		w = if (r.kg > 0.0) " @ ${weight_label(mass, r.kg)}" else ""
 		name = (List.first(Wrap.fit(r.exercise, 28, 1))).ok_or("")
 		"${name}  ${shape}${w}"
@@ -1052,8 +1053,8 @@ expect Strength.lift_values(Imperial, [{ day: "a", kg: 22.6796185 }, { day: "b",
 # pounds round to whole pounds; kilograms keep one decimal
 expect Strength.weight_label(Imperial, 11.3398) == "25 lb" and Strength.weight_label(Metric, 11.3398) == "11.3 kg"
 expect Strength.ton_label(Imperial, 8346.0) == "18.4k lb" and Strength.ton_label(Metric, 18400.0) == "18.4 t"
-expect Strength.set_text(Imperial, { exercise: "Curl", sets: 3, reps: 8, kg: 11.3398, hold_s: 0 }) == "Curl  3x8 @ 25 lb"
-expect Strength.set_text(Imperial, { exercise: "Curl", sets: 3, reps: 0, kg: 9.0718474, hold_s: 60 }) == "Curl  3x60s hold @ 20 lb"
+expect Strength.set_text(Imperial, { exercise: "Curl", sets: 3, reps: 8, kg: 11.3398, hold_s: 0, per_side: Bool.False }) == "Curl  3x8 @ 25 lb"
+expect Strength.set_text(Imperial, { exercise: "Curl", sets: 3, reps: 0, kg: 9.0718474, hold_s: 60, per_side: Bool.False }) == "Curl  3x60s hold @ 20 lb"
 # the newer unlogged sessions are named on one muted line
 expect Strength.unlogged_note([]) == "" and Strength.unlogged_note([{ day: "2026-11-07", name: "a" }]) == "newer, no sets logged: 2026-11-07"
 expect Strength.unlogged_note([{ day: "2026-11-07", name: "a" }, { day: "2026-11-04", name: "b" }]) == "newer, no sets logged: 2026-11-07, 2026-11-04"
@@ -1271,3 +1272,7 @@ expect {
 # the e1RM line starts under the weights and ends inside a one-line row,
 # above the next row's weights
 expect Strength.e1rm_drop >= Strength.name_size and Strength.e1rm_drop + Strength.e1rm_size <= Strength.row_h
+
+# a set done per side prints as its source wrote it, one side's reps marked
+# /side, though it is stored with both sides counted
+expect Strength.set_text(Imperial, { exercise: "Dumbbell Pass Through to Push Up", sets: 3, reps: 16, kg: 9.0718474, hold_s: 0, per_side: Bool.True }) == "Dumbbell Pass Through to...  3x8/side @ 20 lb"

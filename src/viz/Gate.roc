@@ -1111,7 +1111,10 @@ Gate :: [].{
 			|n| {
 				names = ["Wide Grip Chest Press", "Dumbbell Pass Through to Push Up", "Tall Kneeling Dumbbell Overhead Press", "Reverse Grip Tricep Kickback", "Plank"]
 				name = (List.get(names, I64.to_u64_wrap(n % 5))) ?? "Curl"
-				if (name == "Plank") { exercise: name, sets: 3, reps: 0, kg: 0.0, hold_s: 60 } else { exercise: name, sets: 3, reps: 8 + n % 9, kg: 11.3398 + I64.to_f64(n % 4) * 2.268, hold_s: 0 }
+				# the plank held per side and the pass through done per side, each
+				# stored with both sides counted
+				side = name == "Dumbbell Pass Through to Push Up"
+				if (name == "Plank") { exercise: name, sets: 6, reps: 0, kg: 0.0, hold_s: 60, per_side: Bool.True } else { exercise: name, sets: 3, reps: (if (side) 2 else 1) * (8 + n % 9), kg: 11.3398 + I64.to_f64(n % 4) * 2.268, hold_s: 0, per_side: side }
 			},
 		)
 

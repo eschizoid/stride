@@ -39,7 +39,8 @@
                 "e1rm_kg",
                 "e1rm_reps",
                 "e1rm_known",
-                "e1rm_approx"
+                "e1rm_approx",
+                "top_per_side"
               ],
               "additionalKeys": false,
               "properties": {
@@ -54,7 +55,11 @@
                 },
                 "top_reps": {
                   "type": "integer",
-                  "description": "the most reps in one set that day, both sides counted on a set done per side"
+                  "description": "the most reps in one set that day, as the source wrote them: one side's on a set done per side (top_per_side)"
+                },
+                "top_per_side": {
+                  "type": "boolean",
+                  "description": "true when that day's top set was done per side: on a rep entry, a set with top_reps reps a side; on a hold entry, the longest hold held on each side in turn. False on a set stored before stride kept whether it was per side, until the next analyze."
                 },
                 "total_reps": {
                   "type": "integer",

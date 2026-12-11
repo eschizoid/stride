@@ -1,4 +1,5 @@
-# stride-core: the estimated one-rep max both binaries state for a lift.
+# stride-core: a stored strength set as both binaries state it, its shape
+# as logged and the estimated one-rep max it gives.
 #
 # Epley's equation (Epley 1985, a poundage chart): 1RM = w x (1 + reps / 30).
 # A single is its own one-rep max, so one rep returns the weight itself
@@ -11,9 +12,10 @@
 # 0 kg would otherwise estimate a 0 kg max.
 #
 # A per-side set's stored reps count both sides, and each side lifted the
-# weight its own reps, so the estimate reads one side's reps (`side_reps`).
-# The equation is a ratio on the weight, so the estimate is in the unit and
-# on the per-hand convention of the weight it is given.
+# weight its own reps, so the estimate reads one side's reps (`side_reps`),
+# and a printed set shows that count marked per side (`logged_shape`). The
+# equation is a ratio on the weight, so the estimate is in the unit and on
+# the per-hand convention of the weight it is given.
 RepMax :: [].{
 	max_reps : I64
 	max_reps = 12
@@ -38,6 +40,20 @@ RepMax :: [].{
 	# one side's reps of a set whose stored reps count both sides
 	side_reps : I64, Bool -> I64
 	side_reps = |reps, per_side| if (per_side) reps // 2 else reps
+
+	# A stored set's shape as its source wrote it: sets x reps, or sets x
+	# seconds for a hold, with `/side` on a set done per side. A per-side
+	# set is stored with both sides counted (its reps doubled, a hold's sets
+	# doubled), so the shape halves that count back to one side's.
+	logged_shape : I64, I64, I64, Bool -> Str
+	logged_shape = |sets, reps, hold_s, per_side| {
+		side = if (per_side) "/side" else ""
+		if hold_s > 0 {
+			"${I64.to_str(side_reps(sets, per_side))}x${I64.to_str(hold_s)}s${side} hold"
+		} else {
+			"${I64.to_str(sets)}x${I64.to_str(side_reps(reps, per_side))}${side}"
+		}
+	}
 
 	# A stored set: its reps as stored, its weight, and whether those reps
 	# are split over two sides, Unknown when the row predates the flag.
@@ -130,3 +146,9 @@ expect RepMax.best([{ reps: 8, weight_kg: 0.0, per_side: No }]) == Err(NoReliabl
 expect RepMax.best([{ reps: 15, weight_kg: 20.0, per_side: No }, { reps: 20, weight_kg: 10.0, per_side: No }]) == Err(NoReliableSet)
 expect RepMax.best([{ reps: 8, weight_kg: 20.0, per_side: Unknown }]) == Err(NoReliableSet)
 expect RepMax.best([]) == Err(NoReliableSet)
+
+# a set prints as its source wrote it: 3 × 8 reps/side, stored as 3 sets of
+# 16, prints 3x8/side; 3 × 30 sec/side, stored as 6 holds of 30 s, prints
+# 3x30s/side hold; a plain set and a plain hold print as stored
+expect RepMax.logged_shape(3, 16, 0, Bool.True) == "3x8/side" and RepMax.logged_shape(6, 0, 30, Bool.True) == "3x30s/side hold"
+expect RepMax.logged_shape(3, 16, 0, Bool.False) == "3x16" and RepMax.logged_shape(3, 0, 60, Bool.False) == "3x60s hold"

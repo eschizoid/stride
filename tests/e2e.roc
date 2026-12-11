@@ -545,7 +545,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1729)?
+	checks_ran_exactly!(1730)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9194,7 +9194,7 @@ b_strength_import! = |ctx| {
 	# second with more reps. Both store 0 kg, so only reps can show the gain.
 	pu = |aid, reps| "{\"activity_id\":\"${aid}\",\"exercise_sets\":[{\"exercise_name\":\"Push Up\",\"weight\":{\"value\":\"79.4 kg\"},\"reps\":{\"value\":\"${reps}\"}},{\"exercise_name\":\"Push Up\",\"weight\":{\"value\":\"79.4 kg\"},\"reps\":{\"value\":\"${reps}\"}},{\"exercise_name\":\"Push Up\",\"weight\":{\"value\":\"79.4 kg\"},\"reps\":{\"value\":\"${reps}\"}}]}"
 	_ = sh!("printf '%s' '[${pu("9721", "8")},${pu("9722", "12")}]' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - >/dev/null")
-	check!("a bodyweight exercise progresses in reps: top set and total per day, its kg figures 0", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Push Up\")] | tojson") == "[{\"exercise\":\"Push Up\",\"measure\":\"reps\",\"points\":[{\"date\":\"2018-07-01\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_reps\":8,\"total_hold_s\":0,\"total_reps\":24},{\"date\":\"2018-07-04\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_reps\":12,\"total_hold_s\":0,\"total_reps\":36}]}]")?
+	check!("a bodyweight exercise progresses in reps: top set and total per day, its kg figures 0", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Push Up\")] | tojson") == "[{\"exercise\":\"Push Up\",\"measure\":\"reps\",\"points\":[{\"date\":\"2018-07-01\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_per_side\":false,\"top_reps\":8,\"total_hold_s\":0,\"total_reps\":24},{\"date\":\"2018-07-04\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_per_side\":false,\"top_reps\":12,\"total_hold_s\":0,\"total_reps\":36}]}]")?
 	check!("...while a weighted exercise keeps its kg measure", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .measure] | unique | join(\",\")") == "kg")?
 	# 22 lb is 9.979 kg, and Epley at 10 reps adds a third: 13.305 kg
 	check!("...and carries an Epley one-rep max from its best set, with that set's reps", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .points[] | [.date, .e1rm_known, (.e1rm_kg * 1000 | round), .e1rm_reps]] | tojson") == "[[\"2018-06-04\",true,13305,10]]")?
@@ -9222,6 +9222,7 @@ b_strength_import! = |ctx| {
 	_ = sh!("printf '[]' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - >/dev/null")
 	check!("a per-side set is stored with both sides' reps and the flag, a plain one without", Str.trim(sql!(ctx.db, "SELECT group_concat(exercise || ':' || sets || 'x' || reps || ':' || per_side, '|') FROM (SELECT * FROM strength_sets WHERE activity_id = 9727 ORDER BY ordinal);")) == "Lunge:3x16:1|Kettlebell Swing:3x15:0")?
 	check!("...and its one-rep max is estimated on one side's reps, while sets past 12 reps give none", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Lunge\" or .exercise == \"Kettlebell Swing\") | .points[] | select(.date == \"2018-07-20\") | [.e1rm_known, (.e1rm_kg * 1000 | round), .e1rm_reps, .total_reps]] | tojson") == "[[false,0,0,45],[true,11491,8,48]]")?
+	check!("...its top set reads as logged, one side's 8 marked per side, beside a plain 15", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Lunge\" or .exercise == \"Kettlebell Swing\") | .points[] | select(.date == \"2018-07-20\") | [.top_reps, .top_per_side]] | tojson") == "[[15,false],[8,true]]")?
 	_ = sql!(ctx.db, "DELETE FROM strength_notes WHERE activity_id = 9727;")
 	_ = sh!("printf '[]' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - >/dev/null")
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 9727;")

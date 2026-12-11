@@ -9,7 +9,7 @@ import` and the `strength_logs` table, read by a `strava` adapter at the top of
 the table, because Strava's public API does not return a workout's sets.
 Amended: 2026-11-18 — every adapter reports the pieces of its own format it
 could not read (`unread`), and `stride doctor` counts them for recent sessions.
-Amended: 2026-12-10 — a set keeps whether its reps were written per side,
+Amended: 2026-12-10 — a set keeps whether its reps were written per side and prints them so,
 and every surface estimates a lift's one-rep max by Epley up to 12 reps,
 flagging an estimate from more than 10 as an approximation.
 
@@ -114,7 +114,10 @@ every rep performed, both sides, so 8 a side is stored as 16 reps, and
 tonnage counts both sides. That is the definition of volume load, sets ×
 reps × load summed over every repetition performed (McBride et al. 2009,
 https://doi.org/10.1519/JSC.0b013e31818efdfe), and it leaves every tonnage
-reader as it was. A Strava log has no field for sides, so its rows are never
+reader as it was. Wherever a set is printed it reads as its source wrote
+it, one side's count marked per side (`3x8/side`, `3x30s/side hold`), and
+`stride strength` publishes a day's most reps in one set the same way, with
+`top_per_side` saying so. A Strava log has no field for sides, so its rows are never
 per side. A row stored before the flag existed holds NULL there, read as
 unknown (ADR 0009) until the next analyze rebuilds it from the kept text;
 `strength_sets` is computed tier, so nothing is lost.

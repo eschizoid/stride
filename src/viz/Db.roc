@@ -2138,11 +2138,14 @@ Db :: [].{
 	# (one row per run of identical sets, as either adapter writes it), and
 	# whether its description holds text that yielded no rows: the fact
 	# `stride strength` counts as pasted_unparsed, distinct from never pasted.
-	SetRow : { exercise : Str, sets : I64, reps : I64, kg : F64, hold_s : I64 }
+	# `per_side` marks a set written for each side in turn, whose stored
+	# count covers both sides; a row stored before that was kept reads
+	# False, and prints as stored until the next analyze rebuilds it.
+	SetRow : { exercise : Str, sets : I64, reps : I64, kg : F64, hold_s : I64, per_side : Bool }
 	StrengthLog : { rows : List(SetRow), pasted : Bool }
 	load_sets! : Sqlite.Database, I64 => StrengthLog
 	load_sets! = |db, aid| {
-		rows = match db.query!("SELECT CAST(exercise AS TEXT) AS sx, CAST(COALESCE(sets, 0) AS INTEGER) AS sn, CAST(COALESCE(reps, 0) AS INTEGER) AS sr, CAST(COALESCE(weight_kg, 0) AS REAL) AS skg, CAST(COALESCE(hold_s, 0) AS INTEGER) AS shs FROM strength_sets WHERE activity_id = :a ORDER BY ordinal", [{ name: ":a", value: Integer(aid) }]) {
+		rows = match db.query!("SELECT CAST(exercise AS TEXT) AS sx, CAST(COALESCE(sets, 0) AS INTEGER) AS sn, CAST(COALESCE(reps, 0) AS INTEGER) AS sr, CAST(COALESCE(weight_kg, 0) AS REAL) AS skg, CAST(COALESCE(hold_s, 0) AS INTEGER) AS shs, CAST(COALESCE(per_side, 0) AS INTEGER) AS sps FROM strength_sets WHERE activity_id = :a ORDER BY ordinal", [{ name: ":a", value: Integer(aid) }]) {
 			Err(_) => []
 			Ok(rs) =>
 				List.keep_oks(
@@ -2153,7 +2156,8 @@ Db :: [].{
 						sr = r.i64("sr") ? |_| "bad sr"
 						kg = r.f64("skg") ? |_| "bad skg"
 						hs = r.i64("shs") ? |_| "bad shs"
-						Ok({ exercise: ascii_safe(ex), sets: sn, reps: sr, kg, hold_s: hs })
+						sps = r.i64("sps") ? |_| "bad sps"
+						Ok({ exercise: ascii_safe(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
 					},
 				)
 		}
