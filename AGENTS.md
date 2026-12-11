@@ -520,7 +520,9 @@ These are measured toolchain behaviors, not style opinions.
   `load_model` (provenance). Confidence is DERIVED from it at read time, not stored —
   the `load_confidence` column existed until v8 and was dropped for being derivable —
   and the mapping is high = measured power OR distance-measured pace (`rtss`), medium =
-  HR/RPE, low = relative-effort, none = unscored. `doctor` reports the distribution.
+  HR/RPE, low = relative-effort OR `imputed` (a session with no signal, filled from the
+  athlete's own median for its sport, ADR 0003), none = unscored. `doctor` reports the
+  distribution.
 - One **open** planned session per date; lifecycle open → done/skipped (never
   delete). Rest days complete WITHOUT an activity id; every other type requires
   one — done means evidence.

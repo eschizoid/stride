@@ -508,7 +508,8 @@ Board :: [].{
 
 	# The key rows' band between the tiles and the plot: a row for an event
 	# record the database could not read, one for the projection's key, one
-	# for the forecast check when the board draws one, in that order. The
+	# for the forecast check when the board draws one, and one for the
+	# filled sessions the drawn days hold (filled_text), in that order. The
 	# plot starts under it, so no line the plot draws crosses their text.
 	key_row : F32
 	key_row = 18.0
@@ -516,18 +517,23 @@ Board :: [].{
 	key_rows : Ui.Model -> U64
 	key_rows = |model| {
 		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1 else 0
-		check =
-			match model.proj_check {
-				[_] if !(List.is_empty(shown_proj(model))) => 1
-				_ => 0
-			}
 		warn = if (model.ev_warn_found) 1 else 0
-		warn + key + check
+		filled = if (filled_text(model) == "") 0 else 1
+		warn + key + check_rows(model) + filled
 	}
 
+	# the forecast check's rows: one when the board draws a projection and
+	# the check has a line, else none
+	check_rows : Ui.Model -> U64
+	check_rows = |model|
+		match model.proj_check {
+			[_] if !(List.is_empty(shown_proj(model))) => 1
+			_ => 0
+		}
+
 	# the top of a key row: the warning's first, then the key's, then the
-	# check's, each on the next row the band holds
-	key_row_y : Ui.Model, Geom, [Warn, Key, Check] -> F32
+	# check's, then the filled note's, each on the next row the band holds
+	key_row_y : Ui.Model, Geom, [Warn, Key, Check, Filled] -> F32
 	key_row_y = |model, g, row| {
 		warn = if (model.ev_warn_found) 1.0 else 0.0
 		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1.0 else 0.0
@@ -535,8 +541,22 @@ Board :: [].{
 			Warn => 0.0
 			Key => warn
 			Check => warn + key
+			Filled => warn + key + U64.to_f32(check_rows(model))
 		}
 		g.top - key_band(model) + 3.0 + before * key_row
+	}
+
+	# The note the board writes when the days it plots hold sessions the
+	# engine filled from the athlete's usual load for their sport: their
+	# count over every sport (Chrome.filled_note), between the first and
+	# the last measured day the range draws. A board with no plot writes none.
+	filled_text : Ui.Model -> Str
+	filled_text = |model| {
+		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
+		match (List.first(plotted_days), List.last(plotted_days)) {
+			(Ok(from), Ok(to)) if plotted(model) => Chrome.filled_note(Chrome.filled_between(model.filled, from, to), "")
+			_ => ""
+		}
 	}
 
 	key_band : Ui.Model -> F32
@@ -895,6 +915,15 @@ Board :: [].{
 				}
 				_ => []
 			}
+		# the filled sessions' note on the band's last row, at the content's
+		# right edge, else from the plot's left
+		ft = filled_text(model)
+		filled =
+			if ft == "" {
+				[]
+			} else {
+				[Scene.kept(measure, Scene.prose(ft, 11.0, ink_faint), [{ x: Theme.right_edge(model.win.w), y: key_row_y(model, g, Filled), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Filled), align: Left }], prio_check, kb)]
+			}
 		# the event marker's name beside its dashed line, left first. ev_idx
 		# indexes the full series, so it shifts by the days the range cut,
 		# and an event past the days the range draws has no marker.
@@ -905,7 +934,7 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, [zero], key, check, event])
+		List.join([ylabels, dates, ends, [zero], key, check, filled, event])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and

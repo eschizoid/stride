@@ -2176,10 +2176,11 @@ Metrics :: [].{
 			}
 		}
 
-	# confidence tiers (high = measured power OR distance-measured pace, medium = HR/RPE, low = relative_effort,
-	# none = unscored) are derived from load_model at READ time in the doctor query
-	# (see the CASE there). Not stored — it's a pure function of a column that already
-	# exists, so a column would be redundant denormalization.
+	# confidence tiers (high = measured power OR distance-measured pace, medium = HR/RPE,
+	# low = relative_effort or the athlete's own median (imputed), none = unscored) are
+	# derived from load_model at READ time in the doctor query (see the CASE there). Not
+	# stored — it's a pure function of a column that already exists, so a column would be
+	# redundant denormalization.
 
 	# Parse a POSIX `date +%z` offset ("+HHMM" / "-HHMM", ASCII digits) into signed
 	# minutes east of UTC: "-0500" -> -300, "+0530" -> 330. Used to turn a system
@@ -2210,12 +2211,15 @@ Metrics :: [].{
 	# that lens is lower-is-better. Chosen by what data the group actually carries.
 	Lens : [Ef, SpeedHr, Rpe]
 
-	# The load_model names the ladder writes, grouped two ways from one set of
+	# The load_model names analyze writes, grouped three ways from one set of
 	# lists. By confidence: high is measured power, or pace against a threshold
 	# derived from measured speed (rtss); medium is heart rate or a session
-	# rating; low is relative effort, Strava's opaque estimate. By unit: the
-	# power, pace and heart-rate rungs score in TSS, and a rating or relative
-	# effort scores load that is only TSS-commensurate.
+	# rating; low is relative effort, Strava's opaque estimate, and the fill
+	# from the athlete's own median for the sport (imputed_load_model). By
+	# unit: the power, pace and heart-rate rungs score in TSS, and a rating,
+	# relative effort or the fill scores load that is only TSS-commensurate.
+	# By source: every name but the fill's reads something the session itself
+	# recorded (recorded_load_models).
 	high_load_models : List(Str)
 	high_load_models = ["power_stream", "weighted_watts", "avg_watts", "rtss"]
 
@@ -2225,11 +2229,92 @@ Metrics :: [].{
 	medium_load_models : List(Str)
 	medium_load_models = List.concat(hr_load_models, ["session_rpe"])
 
+	imputed_load_model : Str
+	imputed_load_model = "imputed"
+
 	low_load_models : List(Str)
-	low_load_models = ["relative_effort"]
+	low_load_models = ["relative_effort", imputed_load_model]
+
+	recorded_load_models : List(Str)
+	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort"])
 
 	tss_load_models : List(Str)
 	tss_load_models = List.concat(high_load_models, hr_load_models)
+
+	# ── the fill: a session with no signal, at the athlete's own median ──
+	# One scored session as the fill reads it: `at` is its start in seconds
+	# (`dated` false when the start does not read as a time), so "before" and
+	# the window are exact to the second; `moving_s` is its moving time, and
+	# `load`, `model` and `np_source` are what analyze stored for it ("" when
+	# no power rung read a power number).
+	FillRow : { id : I64, sport : Str, at : I64, dated : Bool, moving_s : I64, load : F64, model : Str, np_source : Str }
+
+	# the days before a session whose measured sessions its median reads
+	fill_window_days : I64
+	fill_window_days = 90
+
+	# the fewest measured sessions in the window that a median is read from
+	fill_min_sessions : U64
+	fill_min_sessions = 5
+
+	# A session the fill decides: the ladder found no power, heart rate,
+	# rating or relative effort on it (`none` with no power number), or the
+	# fill scored it before. Anything the session recorded wins the ladder,
+	# so a session that gains one leaves this set when analyze rescores it.
+	fill_open : FillRow -> Bool
+	fill_open = |r| (r.model == "none" or r.model == imputed_load_model) and Str.is_empty(r.np_source)
+
+	## The load of an open session (fill_open) in a sport with no pace rung
+	## (Sports.speed_scores): the median load per hour of the athlete's
+	## sessions of the same sport type scored by a rung that read something
+	## they recorded (recorded_load_models), that started in the
+	## fill_window_days before it, times its moving time. Fewer than
+	## fill_min_sessions such sessions, a sport scored on speed, an empty
+	## sport type, an undated session or no moving time is Unfilled. A filled
+	## session is never a measured one, so one fill never feeds another.
+	fill_load : List(FillRow), FillRow -> [Filled(F64), Unfilled]
+	fill_load = |rows, s| {
+		if Str.is_empty(s.sport) or Sports.speed_scores(s.sport) or s.moving_s <= 0 or !(s.dated) {
+			Unfilled
+		} else {
+			from = s.at - fill_window_days * 86400
+			rates = List.keep_oks(
+				rows,
+				|m|
+					if m.sport == s.sport and m.dated and m.at < s.at and m.at >= from and m.moving_s > 0 and List.contains(recorded_load_models, m.model) {
+						Ok(m.load * 3600.0 / (m.moving_s).to_f64())
+					} else {
+						Err({})
+					},
+			)
+			if List.len(rates) < fill_min_sessions {
+				Unfilled
+			} else {
+				Filled(median_of(rates) * (s.moving_s).to_f64() / 3600.0)
+			}
+		}
+	}
+
+	## The writes that bring every open session to what the fill says of it
+	## now: the filled load under imputed_load_model, or an unscored 0 under
+	## `none`. A session already holding that load and model is left out, and
+	## a session that is not open is never written.
+	fill_writes : List(FillRow) -> List({ id : I64, load : F64, model : Str })
+	fill_writes = |rows|
+		List.keep_oks(
+			rows,
+			|r|
+				if fill_open(r) {
+					want =
+						match fill_load(rows, r) {
+							Filled(t) => { id: r.id, load: t, model: imputed_load_model }
+							Unfilled => { id: r.id, load: 0.0, model: "none" }
+						}
+					if (want.model == r.model and (want.load - r.load).abs() < 0.000001) Err({}) else Ok(want)
+				} else {
+					Err({})
+				},
+		)
 
 	# a list of names as the body of a SQL `IN (...)`, each single-quoted
 	sql_names : List(Str) -> Str
@@ -7818,7 +7903,115 @@ expect Metrics.rescore_cap(0) == 64 and Metrics.rescore_cap(1000) == 8064
 # the SQL IN-lists the coverage and doctor queries splice, as text
 expect Metrics.sql_names(Metrics.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss'"
 expect Metrics.sql_names(Metrics.medium_load_models) == "'hr_zones','hr_avg','session_rpe'"
-expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort'"
+expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed'"
+
+# the fill's load is low confidence and only TSS-commensurate, and it is not a
+# rung that read the session: every other rung is, so a median reads them all
+expect {
+	imp = Metrics.imputed_load_model
+	!(List.contains(Metrics.recorded_load_models, imp))
+		and !(List.contains(Metrics.high_load_models, imp))
+		and !(List.contains(Metrics.medium_load_models, imp))
+		and !(List.contains(Metrics.tss_load_models, imp))
+		and List.all(List.concat(Metrics.high_load_models, Metrics.medium_load_models), |m| List.contains(Metrics.recorded_load_models, m))
+		and List.contains(Metrics.recorded_load_models, "relative_effort")
+}
+
+# ── the fill ─────────────────────────────────────────────────────────────
+# a scored session `ago` seconds before the open walk walk_open, an hour long,
+# carrying `load` under `model`
+walk_open : Metrics.FillRow
+walk_open = { id: 1, sport: "Walk", at: 1000 * 86400, dated: True, moving_s: 2400, load: 0.0, model: "none", np_source: "" }
+
+scored_before : I64, Str, I64, F64, Str -> Metrics.FillRow
+scored_before = |id, sport, ago, load, model| { id, sport, at: walk_open.at - ago, dated: True, moving_s: 3600, load, model, np_source: "" }
+
+# five measured walks an hour each, a day apart, at 10, 20, 30, 40 and 100
+# an hour, so their median is not their mean
+walk_loads : List((I64, F64))
+walk_loads = [(1, 10.0), (2, 20.0), (3, 30.0), (4, 40.0), (5, 100.0)]
+
+five_walks : List(Metrics.FillRow)
+five_walks = List.map(walk_loads, |(d, l)| scored_before(100 + d, "Walk", d * 86400, l, "hr_zones"))
+
+filled_as : [Filled(F64), Unfilled], F64 -> Bool
+filled_as = |got, want|
+	match got {
+		Filled(t) => (t - want).abs() < 0.0001
+		Unfilled => False
+	}
+
+# the median per hour of the measured walks times the walk's own 40 minutes:
+# the middle one of an odd count, and the mean of the middle two of an even
+# count, whatever order the sessions arrive in
+expect {
+	six = List.append(five_walks, scored_before(106, "Walk", 6 * 86400, 60.0, "session_rpe"))
+	filled_as(Metrics.fill_load(five_walks, walk_open), 20.0)
+		and filled_as(Metrics.fill_load(List.fold(five_walks, [], |acc, r| List.prepend(acc, r)), walk_open), 20.0)
+		and filled_as(Metrics.fill_load(six, walk_open), 35.0 * 2400.0 / 3600.0)
+}
+
+# five measured sessions of the sport are the floor: four leave it unscored
+expect Metrics.fill_load(List.drop_last(five_walks, 1), walk_open) == Unfilled
+
+# the window is the 90 days before the session, to the second: a session
+# exactly 90 days earlier counts, one a second older does not, and neither
+# does one that starts with it or after it
+expect {
+	four = List.drop_last(five_walks, 1)
+	edge = |ago| Metrics.fill_load(List.append(four, scored_before(109, "Walk", ago, 50.0, "hr_avg")), walk_open)
+	filled_as(edge(90 * 86400), 20.0)
+		and edge(90 * 86400 + 1) == Unfilled
+		and edge(0) == Unfilled
+		and edge(-3600) == Unfilled
+}
+
+# an imputed or unscored session never feeds a median, and neither does a
+# session with no moving time or an undated one
+expect {
+	four = List.drop_last(five_walks, 1)
+	plus = |r| Metrics.fill_load(List.append(four, r), walk_open)
+	plus(scored_before(110, "Walk", 86400, 50.0, "imputed")) == Unfilled
+		and plus(scored_before(111, "Walk", 86400, 0.0, "none")) == Unfilled
+		and plus({ ..scored_before(112, "Walk", 86400, 50.0, "hr_zones"), moving_s: 0 }) == Unfilled
+		and plus({ ..scored_before(113, "Walk", 86400, 50.0, "hr_zones"), dated: False }) == Unfilled
+		and filled_as(plus(scored_before(114, "Walk", 86400, 50.0, "relative_effort")), 20.0)
+}
+
+# a sport type no table names fills from its own sessions and never from
+# another sport's; an empty sport type, an undated session and a sport that
+# scores on speed never fill
+expect {
+	as_sport = |s| List.map(five_walks, |r| { ..r, sport: s })
+	Metrics.fill_load(five_walks, { ..walk_open, sport: "Hoverboarding" }) == Unfilled
+		and filled_as(Metrics.fill_load(as_sport("Hoverboarding"), { ..walk_open, sport: "Hoverboarding" }), 20.0)
+		and Metrics.fill_load(as_sport(""), { ..walk_open, sport: "" }) == Unfilled
+		and Metrics.fill_load(five_walks, { ..walk_open, dated: False }) == Unfilled
+		and Metrics.fill_load(as_sport("Run"), { ..walk_open, sport: "Run" }) == Unfilled
+		and Metrics.fill_load(five_walks, { ..walk_open, moving_s: 0 }) == Unfilled
+}
+
+# the writes: an unscored walk takes the fill; a walk the fill scored keeps
+# it unwritten while its median holds and returns to an unscored 0 when the
+# median loses its floor; a session that recorded anything, power with no
+# FTP to score it included, is never written, so a measured session always
+# replaces the fill
+expect {
+	open = Metrics.fill_writes(List.append(five_walks, walk_open))
+	held = Metrics.fill_writes(List.append(five_walks, { ..walk_open, load: 20.0, model: "imputed" }))
+	lost = Metrics.fill_writes(List.append(List.drop_last(five_walks, 1), { ..walk_open, load: 20.0, model: "imputed" }))
+	rated = Metrics.fill_writes(List.append(five_walks, { ..walk_open, load: 30.0, model: "session_rpe" }))
+	powered = Metrics.fill_writes(List.append(five_walks, { ..walk_open, np_source: "avg_watts" }))
+	match open {
+		[w] => w.id == 1 and w.model == "imputed" and (w.load - 20.0).abs() < 0.0001
+		_ => False
+	}
+		and held == []
+		and lost == [{ id: 1, load: 0.0, model: "none" }]
+		and rated == []
+		and powered == []
+		and List.all(Metrics.recorded_load_models, |m| !(Metrics.fill_open({ ..walk_open, model: m })))
+}
 
 # ── the forecast check ───────────────────────────────────────────────────
 # a record walked by the load step from a steady 60 the day before
