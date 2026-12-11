@@ -5,6 +5,7 @@ import Sql
 import pf.Stdout
 import pf.Path
 import Metrics
+import core.Laps
 import core.Sports
 import Render
 import Streams
@@ -264,6 +265,7 @@ Analyze :: [].{
 		s_re : I64,
 		s_dw : I64,
 		s_slen : I64,
+		s_llen : I64,
 	}
 
 	# analyze runs compute_missing_metrics! to a FIXED POINT, not once. A batch can
@@ -376,7 +378,8 @@ Analyze :: [].{
 				s_re = Sql.i64("s_re")(cols)(stmt)?
 				s_dw = Sql.i64("s_dw")(cols)(stmt)?
 				s_slen = Sql.i64("s_slen")(cols)(stmt)?
-				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen })
+				s_llen = Sql.i64("s_llen")(cols)(stmt)?
+				Ok({ id, start, mt, sport, re, aw, ahr, waw, rpe, raw, pftp, pthr, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_llen })
 			},
 		})?
 		process_rows!(path, zb, cfg, rows, { computed: 0, failed: [] })
@@ -574,12 +577,13 @@ Analyze :: [].{
 	e_sport = "COALESCE(a.sport_type,'')"
 	e_start = "COALESCE(a.start_local,'')"
 	e_slen = "(CASE WHEN s.raw_json IS NULL THEN 0 ELSE LENGTH(s.raw_json) END)"
+	e_llen = "COALESCE((SELECT LENGTH(g.raw_json) FROM laps g WHERE g.activity_id = a.id), 0)"
 
 	# The columns the SELECT adds so a scored row can record what it was scored from.
 	inputs_select_sql =
 		\\${e_mt} AS s_mt, ${e_dist} AS s_dist, ${e_elev} AS s_elev,
 		\\${e_aw} AS s_aw, ${e_ahr} AS s_ahr, ${e_waw} AS s_waw,
-		\\${e_re} AS s_re, ${e_dw} AS s_dw, ${e_slen} AS s_slen
+		\\${e_re} AS s_re, ${e_dw} AS s_dw, ${e_slen} AS s_slen, ${e_llen} AS s_llen
 
 	# The activity inputs a metrics row was computed from, compared VALUE BY
 	# VALUE — the same contract as `ftp_used`. A changed input rescores the row,
@@ -603,6 +607,7 @@ Analyze :: [].{
 		\\OR COALESCE(m.sport_used,'~') <> ${e_sport}
 		\\OR COALESCE(m.start_used,'~') <> ${e_start}
 		\\OR COALESCE(m.stream_len_used,-1) <> ${e_slen}
+		\\OR COALESCE(m.laps_len_used,-1) <> ${e_llen}
 
 	# The "needs rescoring" predicate, shared by the batch SELECT and the COUNT
 	# that gives the progress bar its denominator. ONE definition: two copies
@@ -747,6 +752,19 @@ Analyze :: [].{
 	compute_one! = |path, zb, cfg, row| {
 		decoded = Streams.decode_streams(row.raw)
 		streams = decoded.streams
+		# A swim's laps, when they mark a rest, are what its speed and its
+		# segments read (ADR 0003): each second of an interval lap at that lap's
+		# distance over its elapsed time, no second inside a rest, and the laps
+		# themselves as the segments. A swim whose laps hold no rest was swum as
+		# one stretch, which its stream records, and reads its stream.
+		laps = if (Sports.canonical(row.sport) == "Swim") load_laps!(path, row.id)? else []
+		by_laps = Laps.marks_rest(laps)
+		stream_data = |s|
+			match s {
+				Ok(seq) => seq.data
+				Err(_) => []
+			}
+		pool = if (Laps.placed(laps)) Metrics.pool_length(laps, stream_data(streams.time), stream_data(streams.distance)) else Unknown
 		# this sport's zone bounds: per-sport override or global, resolved purely from
 		# the in-memory config. No per-key DB hit, for the reason given where the config is
 		# loaded — an absent override is a missing row, not a missing value.
@@ -860,7 +878,7 @@ Analyze :: [].{
 				graded_triple
 		# Metrics.pace_speed_1s: a GPS stream's repeated distances are bridged as
 		# motion, so a window's mean speed is the distance it covered over its seconds
-		gas_1s_pairs = Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, row.sport)
+		gas_1s_pairs = if (by_laps) Laps.speed_1s(laps) else Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, row.sport)
 		# aerobic decoupling — computed HERE, below the graded-speed
 		# derivation, so the pace variant reuses it instead of duplicating it. Power
 		# wins when real watts exist; pace-routed sports (runs/swims) fall to graded
@@ -894,7 +912,7 @@ Analyze :: [].{
 			}
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
 		ngp_speed = Metrics.normalized_power(gas_speeds)
-		brk = Metrics.pace_break_s(row.sport)
+		brk = if (by_laps) Laps.rest_break_s else Metrics.pace_break_s(row.sport)
 		best20_speed_win = Metrics.best_window_moving_within(gas_1s_pairs, 1200, brk)
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
 		# the session's effort over its best 20-minute window (Metrics.effort_seconds):
@@ -950,6 +968,8 @@ Analyze :: [].{
 		pintensity =
 			if (!(List.is_empty(watts_pairs)))
 				Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
+			else if (by_laps)
+				Metrics.lap_pace_intensity(laps, threshold_speed)
 			else
 				Metrics.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
 
@@ -1050,6 +1070,8 @@ Analyze :: [].{
 		detected =
 			if !(List.is_empty(watts_1s_pairs)) {
 				Detected("power", Metrics.detect_segments(watts_1s_pairs, Metrics.detect_power_params))
+			} else if by_laps {
+				Detected("pace", Metrics.lap_segments(laps))
 			} else if Sports.pace_routed(row.sport) and !(List.is_empty(gas_1s_pairs)) {
 				Detected("pace", Metrics.detect_segments(Metrics.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, Metrics.pace_fill_gap(row.sport)), Metrics.detect_pace_params))
 			} else {
@@ -1066,8 +1088,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1081,6 +1103,14 @@ Analyze :: [].{
 						{ name: ":usport", value: String(row.sport) },
 						{ name: ":ustart", value: String(row.start) },
 						{ name: ":uslen", value: Integer(row.s_slen) },
+						{ name: ":ullen", value: Integer(row.s_llen) },
+						{
+							name: ":pool",
+							value: match pool {
+								Known(m) => Real(m)
+								Unknown => Null
+							},
+						},
 						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
 						# here (a perfectly steady session) and the two must stay distinguishable
 						{
@@ -1147,6 +1177,23 @@ Analyze :: [].{
 			},
 		)
 	}
+
+	# a swim's laps as the lap_rows view reads them, in Strava's order
+	load_laps! : Str, I64 => Try(List(Laps.Lap), _)
+	load_laps! = |path, id|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT start_s, elapsed_s, CAST(distance_m AS REAL) AS distance_m, start_index, end_index FROM lap_rows WHERE activity_id = :id ORDER BY ord",
+			bindings: [{ name: ":id", value: Integer(id) }],
+			rows: |cols| |stmt| {
+				start_s = Sql.i64("start_s")(cols)(stmt)?
+				elapsed_s = Sql.i64("elapsed_s")(cols)(stmt)?
+				distance_m = Sql.f64("distance_m")(cols)(stmt)?
+				start_index = Sql.i64("start_index")(cols)(stmt)?
+				end_index = Sql.i64("end_index")(cols)(stmt)?
+				Ok({ start_s, elapsed_s, distance_m, start_index, end_index })
+			},
+		})
 
 	# write detected segments with per-WORK-rep HR enrichment; NULL HR columns are
 	# honest absence (no HR samples inside the rep), never zeros
@@ -1502,5 +1549,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 48
+	metrics_rev = 49
 }

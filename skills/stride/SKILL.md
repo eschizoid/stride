@@ -72,10 +72,10 @@ reason `--json` and still answers in JSON).
 1. **Sync** with `stride sync --json`, the only command that talks to Strava. It
    lists the activity list (every page on a first sync, a rolling 30-day window after,
    so recent edits heal), then fetches every activity still missing streams, then
-   strength descriptions, then GPS routes, paced against Strava's read limits, and
+   strength descriptions, then GPS routes, then each swim's laps (one read per swim), paced against Strava's read limits, and
    runs analyze to its fixed point after each batch. Progress narrates on stderr;
    stdout is the envelope
-   `{synced, new_activities, updated_activities, pruned, streams_fetched, streams_skipped, pending_streams, notes_fetched, notes_skipped, pending_notes, routes_fetched, routes_skipped, pending_routes, stopped, resumable, resume_at, analyzed, computed}`.
+   `{synced, new_activities, updated_activities, pruned, streams_fetched, streams_skipped, pending_streams, notes_fetched, notes_skipped, pending_notes, routes_fetched, routes_skipped, pending_routes, laps_fetched, laps_skipped, pending_laps, stopped, resumable, resume_at, analyzed, computed}`.
    - `--json` never waits: each call does what Strava's read window allows. `resumable:
      true` means work is still owed: a queue is pending, a `list_*` stop cut the listing
      short, or a pre-flight refusal on a spent day made no request at all
@@ -621,6 +621,9 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   peak and recovery drop), `hr_drift` + `hr_drift_known` (HR rising across reps at the
   same output means fatigue), and `detection_attempted` (false = no power or pace signal
   to look at, not "no structure"). Matching structure to a prescription is your judgment.
+  A pool swim whose laps mark rests reports its laps as `segments` (each interval as
+  `work`, each rest as `recovery`) rather than detected ones, and `pool_length_m` with
+  `pool_length_known` names its pool (22.86 is a 25-yard pool).
 - **Units.** Human readouts use the `units` config when it reads as metric or imperial
   (case aside), else the unit the athlete's stored lifting weights show when enough of
   them agree, else metric. `doctor --json` names the result in `units`, what decided it

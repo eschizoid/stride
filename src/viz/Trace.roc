@@ -1,6 +1,7 @@
 import rr.Draw
 import core.Bus
 import core.Fmt
+import core.Laps
 import core.RepMax
 import core.Series
 import core.Sports
@@ -188,13 +189,41 @@ Trace :: [].{
 	split_row : Ui.Model, Series.Split -> Str
 	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace_unit, model.units, r.distance_m, r.elapsed_s)}"
 
+	# A swim whose laps mark a rest prints its laps in the splits' place, at
+	# most 14: each interval's distance in the pool's own unit and its pace on
+	# the trace's axis, each rest's length, numbered as Strava numbers them.
+	shown_laps : Ui.Model -> List(Laps.Lap)
+	shown_laps = |model| if (pace_axis(model.trace_unit)) List.take_first(model.trace_laps.laps, 14) else []
+
+	lap_head : Str -> Str
+	lap_head = |pool| if (pool == "") "laps" else "laps (pool ${pool})"
+
+	# a lap's distance in yards when the pool is measured in yards, else metres
+	lap_dist : Str, F64 -> Str
+	lap_dist = |pool, m|
+		if (Str.ends_with(pool, " yd")) "${I64.to_str(F64.round_to_i64_try(m / 0.9144) ?? 0)} yd"
+		else "${I64.to_str(F64.round_to_i64_try(m) ?? 0)} m"
+
+	lap_row : Ui.Model, U64, Laps.Lap -> Str
+	lap_row = |model, i, l| {
+		n = U64.to_str(i + 1)
+		if (Laps.is_rest(l)) "${n}  rest ${Fmt.mmss(l.elapsed_s)}"
+		else "${n}  ${lap_dist(model.trace_laps.pool, l.distance_m)}  ${split_pace(model.trace_unit, model.units, l.distance_m, l.elapsed_s)}"
+	}
+
+	expect lap_head("25 yd") == "laps (pool 25 yd)" and lap_head("") == "laps"
+	expect lap_dist("25 yd", 91.44) == "100 yd" and lap_dist("25 m", 400.0) == "400 m" and lap_dist("", 100.0) == "100 m"
+
 	# what the right column prints at column_size, its heading first: a
-	# lifting session's sets or a pace session's splits, nothing otherwise
+	# lifting session's sets, a swim's laps or a pace session's splits,
+	# nothing otherwise
 	column_lines : Ui.Model -> List(Str)
 	column_lines = |model| {
 		sets = panel_lines(model)
+		laps = shown_laps(model)
 		splits = shown_splits(model)
 		if (!(List.is_empty(sets))) List.prepend(sets, "sets")
+		else if (!(List.is_empty(laps))) List.prepend(List.map_with_index(laps, |l, i| lap_row(model, i, l)), lap_head(model.trace_laps.pool))
 		else if (List.is_empty(splits)) []
 		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace_unit, model.units))
 	}
@@ -372,15 +401,18 @@ Trace :: [].{
 	# The heading is built per frame rather than prepared once, because it
 	# describes THIS session: both the channel it plots and whether the
 	# detector found any blocks in it vary from one session to the next. A
-	# lifting session has no power or pace for the detector to read, so its
-	# heading names the channel only and the sets panel speaks for it. With
-	# no session in the picker there is no channel to name. The count holds
-	# while the blocks layer is off: the blocks were found either way.
+	# swim read from its laps names its intervals as the laps', since nothing
+	# was detected. A lifting session has no power or pace for the detector
+	# to read, so its heading names the channel only and the sets panel speaks
+	# for it. With no session in the picker there is no channel to name. The
+	# count holds while the blocks layer is off: the blocks were found either
+	# way.
 	heading : Ui.Model -> Str
 	heading = |model| {
 		nsegs = List.len(List.keep_if(model.segs, |sg| sg.kind == "work"))
 		blocks =
 			if (List.is_empty(model.trace) or lifting_shown(model)) ("")
+			else if (!(List.is_empty(model.trace_laps.laps))) (if (nsegs == 1) " - 1 interval from its laps" else " - ${U64.to_str(nsegs)} intervals from its laps")
 			else if (nsegs == 0) (" - no intervals detected")
 			else if (nsegs == 1) (" - 1 detected block") else " - ${U64.to_str(nsegs)} detected blocks"
 		if (List.is_empty(model.trace_ids)) "session trace" else "${primary_word(model.trace_unit)} trace${blocks}"
@@ -686,7 +718,14 @@ Trace :: [].{
 		col = |text, ink, y| fix(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), right, y, Right)
 		more = |n, y| if (n > 0) [fix(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), right, y, Right)] else []
 		splits =
-			if !(List.is_empty(shown_splits(model))) {
+			if !(List.is_empty(shown_laps(model))) {
+				shown = shown_laps(model)
+				List.join([
+					[col(lap_head(model.trace_laps.pool), ink_muted, 136.0)],
+					List.map_with_index(shown, |l, i| col(lap_row(model, i, l), ink_faint, 154.0 + U64.to_f32(i) * 16.0)),
+					more(List.len(model.trace_laps.laps) - List.len(shown), 154.0 + 14.0 * 16.0),
+				])
+			} else if !(List.is_empty(shown_splits(model))) {
 				shown = shown_splits(model)
 				List.join([
 					[col(split_head(model.trace_unit, model.units), ink_muted, 136.0)],

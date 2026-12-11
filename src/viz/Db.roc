@@ -1,5 +1,6 @@
 import core.Bus
 import core.Fmt
+import core.Laps
 import core.RepMax
 import core.Load
 import core.Series
@@ -1963,10 +1964,69 @@ Db :: [].{
 		List.map2(times, dists, |tt, dv| { t: (tt).round_to_i64_try().ok_or(0), v: dv })
 	}
 
+	# A swim whose laps mark a rest is drawn from its laps: every second of an
+	# interval at that lap's pace and every rest a gap, the intervals and
+	# rests as Strava marks them, one second each rather than a window's mean,
+	# since a lap's pace is already its mean. Any other session is drawn from
+	# its stream.
 	load_trace_pace! : Sqlite.Database, I64 => List(F32)
 	load_trace_pace! = |db, aid| {
-		pairs = load_dist_pairs!(db, aid)
-		pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
+		laps = load_laps!(db, aid)
+		if Laps.marks_rest(laps) {
+			pace_line(Laps.speed_1s(laps), 1, 800)
+		} else {
+			pairs = load_dist_pairs!(db, aid)
+			pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
+		}
+	}
+
+	# a swim's laps as the engine's lap_rows view reads them, in Strava's
+	# order; none when the view is absent or the swim has none stored
+	load_laps! : Sqlite.Database, I64 => List(Laps.Lap)
+	load_laps! = |db, aid|
+		match db.query!("SELECT start_s, elapsed_s, CAST(distance_m AS REAL) AS distance_m, start_index, end_index FROM lap_rows WHERE activity_id = :aid ORDER BY ord", [{ name: ":aid", value: Integer(aid) }]) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(
+				rows,
+				|r| {
+					s = r.i64("start_s") ? |_| "bad start"
+					e = r.i64("elapsed_s") ? |_| "bad elapsed"
+					d = r.f64("distance_m") ? |_| "bad distance"
+					si = r.i64("start_index") ? |_| "bad start index"
+					ei = r.i64("end_index") ? |_| "bad end index"
+					Ok({ start_s: s, elapsed_s: e, distance_m: d, start_index: si, end_index: ei })
+				},
+			)
+		}
+
+	# The trace's lap column: a swim's laps when they mark a rest, and the
+	# pool's length as a swimmer names it when analyze read one ("" when it
+	# did not); no laps for any other session.
+	LapPanel : { pool : Str, laps : List(Laps.Lap) }
+
+	no_laps : LapPanel
+	no_laps = { pool: "", laps: [] }
+
+	load_lap_panel! : Sqlite.Database, I64 => LapPanel
+	load_lap_panel! = |db, aid| {
+		laps = load_laps!(db, aid)
+		if Laps.marks_rest(laps) {
+			pool = match db.query!("SELECT CAST(pool_length_m AS REAL) AS p FROM activity_metrics WHERE activity_id = :aid AND pool_length_m IS NOT NULL", [{ name: ":aid", value: Integer(aid) }]) {
+				Ok(rows) =>
+					match List.first(rows) {
+						Ok(r) =>
+							match r.f64("p") {
+								Ok(m) => Laps.pool_label(m)
+								Err(_) => ""
+							}
+						Err(_) => ""
+					}
+				Err(_) => ""
+			}
+			{ pool, laps }
+		} else {
+			no_laps
+		}
 	}
 
 	# The heart rate drawn beside a trace's power or pace, on that trace's
@@ -2625,7 +2685,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 64
+	engine_schema = 65
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that

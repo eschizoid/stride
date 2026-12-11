@@ -84,6 +84,10 @@
 # the session was run and every derived threshold pace is the one the
 # shape was built with (pace_check).
 #
+# The swimmer shape is held to what the engine reads from its laps: each
+# pool swim's laps as its segments, its stretches ending at every rest, its
+# split over swimming time alone and the pool it was built in (lap_check).
+#
 # Every shape is held to scoring every session but its runs, rows and
 # swims on power, heart rate, a rating or relative effort and never on
 # speed (speed_check), and to filling each session with none of them from
@@ -963,6 +967,45 @@ FROM gap WHERE g IS NOT NULL GROUP BY id HAVING MIN(g) < 1 OR MAX(g) > 3 OR SUM(
 EOF4
 }
 
+# What the engine must store for the swimmer's swims once sync has read
+# their laps, as SQL over the fixture with the athlete's database attached
+# as `h`: every swim's laps stored, one per lap served; each pool swim's segments
+# its laps, one per lap in order, an interval as work and a rest as a
+# recovery, each starting and lasting as its lap does; a 20-minute best on
+# a pool swim exactly when one of its intervals lasts 20 minutes, since a
+# rest lap ends a stretch; a pool swim scored against a threshold speed
+# split over its intervals' seconds and none of its rests; the pool
+# length the swim was built in; and no pool length on an open-water
+# swim. Prints one line per difference, nothing when all agree.
+lap_check() {
+  cat <<'EOF5'
+WITH seg AS (SELECT activity_id - (SELECT v FROM id_base) AS id, ordinal + 1 AS n, kind, start_s, dur_s FROM h.activity_segments),
+want AS (SELECT l.id, l.n, CASE WHEN l.dist > 0 THEN 'work' ELSE 'recovery' END AS kind, l.ts, l.te - l.ts AS dur FROM pool_lap l),
+m AS (SELECT activity_id - (SELECT v FROM id_base) AS id, best_20min_speed AS b20, pool_length_m AS pool, threshold_pace_used AS thr, pi_easy_s + pi_moderate_s + pi_hard_s AS split FROM h.activity_metrics)
+SELECT 'session ' || id || ': laps not stored as served' FROM laps_fx f
+WHERE NOT EXISTS (SELECT 1 FROM h.laps g WHERE g.activity_id = f.id + (SELECT v FROM id_base) AND json_array_length(CAST(g.raw_json AS TEXT)) = json_array_length(f.body))
+UNION ALL
+SELECT 'session ' || w.id || ': lap ' || w.n || ' is ' || w.kind || ' at ' || w.ts || ' s for ' || w.dur || ' s, segment ' || COALESCE(s.kind || ' at ' || s.start_s || ' s for ' || s.dur_s || ' s', 'none')
+FROM want w LEFT JOIN seg s ON s.id = w.id AND s.n = w.n
+WHERE s.kind IS NOT w.kind OR s.start_s IS NOT w.ts OR s.dur_s IS NOT w.dur
+UNION ALL
+SELECT 'session ' || s.id || ': ' || COUNT(*) || ' segments past its laps' FROM seg s
+WHERE s.id IN (SELECT id FROM pool_fx) AND s.n > (SELECT COUNT(*) FROM pool_lap l WHERE l.id = s.id) GROUP BY s.id
+UNION ALL
+SELECT 'session ' || p.id || ': a 20-minute best of ' || COALESCE(m.b20, 'none') || ' where its longest interval lasts ' || (SELECT MAX(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0) || ' s'
+FROM pool_fx p JOIN m ON m.id = p.id
+WHERE (m.b20 IS NOT NULL) <> ((SELECT MAX(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0) >= 1200)
+UNION ALL
+SELECT 'session ' || p.id || ': split over ' || m.split || ' s, its intervals last ' || (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0) || ' s'
+FROM pool_fx p JOIN m ON m.id = p.id WHERE m.thr > 0 AND m.split <> (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0)
+UNION ALL
+SELECT 'session ' || p.id || ': pool length ' || COALESCE(m.pool, 'none') || ', built in ' || p.pool_m
+FROM pool_fx p JOIN m ON m.id = p.id WHERE m.pool IS NULL OR ABS(m.pool - p.pool_m) > 0.005
+UNION ALL
+SELECT 'session ' || o.id || ': an open-water swim with pool length ' || m.pool FROM ow_fx o JOIN m ON m.id = o.id WHERE m.pool IS NOT NULL;
+EOF5
+}
+
 # What the engine must store for every session of a sport that is not a
 # run, a row or a swim, as SQL over the athlete's database attached as
 # `h`: none scored on pace, none carrying a threshold speed, none without
@@ -1117,7 +1160,10 @@ $unstored"
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"
     [ -z "$unswum" ] || fail "the swims differ from their shape:
 $unswum"
-    # the laps as the mock answers them, which no stride read asks for,
+    unlapped="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(lap_check)")" || fail "the lap check's SQL failed"
+    [ -z "$unlapped" ] || fail "the swims' laps are not what the engine read:
+$unlapped"
+    # the laps as the mock answers them, which sync stores as sent,
     # under the activity's served id, and each lap naming that activity
     for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id + (SELECT v FROM id_base) FROM laps_fx"); do
       served="$(curl -s "$base/api/v3/activities/$id/laps" | jq -cS .)" || fail "the mock's laps for $id are not JSON"
