@@ -195,7 +195,10 @@ init! = App.init_for_args(
 	|io| {
 		font = Draw.read_builtin_font!()
 		args = io.read_args!()
-		load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True)
+		match load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True) {
+			Ok(m) => Ok({ ..m, typing: { ..m.typing, paste_from: paste_from!(io, args) } })
+			Err(e) => Err(e)
+		}
 	},
 )
 
@@ -1771,6 +1774,82 @@ refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 	Str.join_with(segs, "; ")
 }
 
+# What the helper's answer to typed input leaves: input it took lets the
+# next request go and clears the reason the last was lost; a refusal
+# drops what was queued behind it but closes a paste it cut short
+# (TermKeys.failed), and the panel's chip says which was lost and why.
+typed_answer : Ui.Typing, Try({}, Str) -> Ui.Typing
+typed_answer = |t, r|
+	match r {
+		Ok(_) => { ..t, out: { ..t.out, busy: Bool.False }, err: "" }
+		Err(why) => {
+			f = TermKeys.failed(t.out)
+			{ ..t, out: f.out, err: (if (f.cut) "a paste was cut short: ${why}" else "typing was lost: ${why}") }
+		}
+	}
+
+expect {
+	t = { ..Ui.no_typing, out: { busy: Bool.True, queued: List.concat(['x'], TermKeys.paste_close), open: Bool.True } }
+	cut = typed_answer(t, Err("gone"))
+	took = typed_answer({ ..cut, out: { ..cut.out, busy: Bool.True } }, Ok({}))
+	cut.out.queued == TermKeys.paste_close and cut.err == "a paste was cut short: gone" and !(cut.out.busy)
+		and took.err == "" and took.out.queued == TermKeys.paste_close and !(took.out.busy)
+		and (typed_answer({ ..Ui.no_typing, out: { busy: Bool.True, queued: ['l'], open: Bool.False } }, Err("gone"))).err == "typing was lost: gone"
+}
+
+# The launcher's optional third argument, `--paste-file=<path>`: a file
+# under the launch directory whose text, read at launch, paste sends in
+# place of the clipboard, so a test pastes without touching the system's
+# clipboard. "" when the launcher names none, which is every launcher an
+# athlete runs.
+paste_file_of : List(Str) -> Str
+paste_file_of = |args|
+	match List.get(args, 3) {
+		Ok(a) =>
+			match Str.split_first(a, "--paste-file=") {
+				Ok({ before, after }) if before == "" => after
+				_ => ""
+			}
+		Err(_) => ""
+	}
+
+expect paste_file_of(["v", "/h/.stride", "/h", "--paste-file=paste.txt"]) == "paste.txt" and paste_file_of(["v", "/h/.stride", "/h"]) == "" and paste_file_of(["v", "/h/.stride", "/h", "paste.txt"]) == "" and paste_file_of(["v", "/h/.stride", "/h", "x--paste-file=y"]) == ""
+
+# Where paste reads from, as the launcher's arguments say: the clipboard,
+# or the paste file's text, read here at launch since a file may be read in
+# init! and never in update!.
+paste_from! : App.Io, List(Str) => Ui.PasteFrom
+paste_from! = |io, args| {
+	file = paste_file_of(args)
+	if file == "" {
+		Clipboard
+	} else {
+		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(file)) {
+			(Ok(d), Ok(p)) =>
+				match d.read_bytes!(p) {
+					Ok(b) => Fixed(Str.from_utf8_lossy(b))
+					Err(_) => Unreadable(file)
+				}
+			_ => Unreadable(file)
+		}
+	}
+}
+
+# What paste sends: the clipboard's text, or the paste file's. Err says
+# why there is nothing to paste.
+paste_text! : App.Io, Ui.PasteFrom => Try(Str, Str)
+paste_text! = |io, from|
+	match from {
+		Clipboard =>
+			match io.clipboard().read_text!() {
+				Ok(t) => Ok(t)
+				Err(TooLarge) => Err("the clipboard holds more than 64 KiB")
+				Err(_) => Err("the clipboard holds no text")
+			}
+		Fixed(t) => Ok(t)
+		Unreadable(file) => Err("${file} could not be read")
+	}
+
 # a directive's pane while the coach panel's flag is off: a side of the
 # window there is no panel to give the keyboard to
 pane_off_refusal : Bool, Str -> Str
@@ -2558,10 +2637,15 @@ caps_fields = [
 update! : Model, App.Input(Msg), App.Io => Try(Model, [Exit(I64)])
 update! = |model0, program_input, io| {
 	# While the coach has the keyboard the views see only the window's keys
-	# (Pane.gate); the raw input is kept for the panel's own handling.
+	# (Pane.gate); the raw input is kept for the panel's own handling. There
+	# Control with Right Alt is AltGr, which Windows reports as both, so it
+	# composes a character for the shell and makes no window chord
+	# (TermKeys.window_ctrl).
 	d0 = program_input.devices
-	ctrl0 = d0.is_key_down(KeyLeftControl) or d0.is_key_down(KeyRightControl)
-	dk = if (model0.coach_on and Pane.coach_keys(model0.pane)) Pane.gate(d0, ctrl0) else d0
+	coach_has_keys = model0.coach_on and Pane.coach_keys(model0.pane)
+	ctrl_down = d0.is_key_down(KeyLeftControl) or d0.is_key_down(KeyRightControl)
+	ctrl0 = if (coach_has_keys) TermKeys.window_ctrl({ ..TermKeys.none, ctrl: ctrl_down, right_alt: d0.is_key_down(KeyRightAlt) }) else ctrl_down
+	dk = if (coach_has_keys) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
 	tick = U64.max(tick_at(program_input.time), model0.tick)
@@ -2705,7 +2789,7 @@ update! = |model0, program_input, io| {
 				TermPolled(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
 				# the next request may go; input the helper refused would land in a
 				# terminal that is no longer taking it, so the rest is dropped
-				TermTyped(r) => { ..acc, typing: { ..acc.typing, out: { busy: Bool.False, queued: (if (r.is_ok()) acc.typing.out.queued else []) } } }
+				TermTyped(r) => { ..acc, typing: typed_answer(acc.typing, r) }
 			},
 	)
 	# the coach's word arrives beside the human's input and steers only what
@@ -3398,22 +3482,22 @@ update! = |model0, program_input, io| {
 		typed = if (typing_on) TermKeys.step(d0, Term.modes(model.coach), Term.on_mac(model.coach), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False }
 		pasted =
 			if typed.paste and Term.session_of(model.coach).is_ok() {
-				match io.clipboard().read_text!() {
-					Ok(t) => TermKeys.paste_bytes(t, (Term.modes(model.coach)).bracketed)
-					Err(_) => []
+				match paste_text!(io, model.typing.paste_from) {
+					Ok(t) => Ok(TermKeys.paste_bytes(t, (Term.modes(model.coach)).bracketed))
+					Err(why) => Err(why)
 				}
 			} else {
-				[]
+				Ok([])
 			}
-		queued =
+		out1 =
 			match model.coach {
-				Gone(_) => []
-				_ => List.join([model.typing.out.queued, typed.bytes, pasted])
+				Gone(_) => TermKeys.idle_out
+				_ => { ..model.typing.out, queued: List.join([model.typing.out.queued, typed.bytes, pasted ?? []]) }
 			}
 		sending =
 			match Term.session_of(model.coach) {
-				Ok(_) => TermKeys.next({ ..model.typing.out, queued })
-				Err(_) => { send: [], out: { ..model.typing.out, queued } }
+				Ok(_) => TermKeys.next(out1)
+				Err(_) => { send: [], out: out1 }
 			}
 		_ = match Term.session_of(model.coach) {
 			Ok(sess) if !(List.is_empty(sending.send)) => {
@@ -3422,7 +3506,11 @@ update! = |model0, program_input, io| {
 			}
 			_ => {}
 		}
-		typing2 = { held: typed.held, out: sending.out, want: want2 }
+		typing_err = match pasted {
+			Err(why) => "nothing pasted: ${why}"
+			Ok(_) => model.typing.err
+		}
+		typing2 = { ..model.typing, held: typed.held, out: sending.out, want: want2, err: typing_err }
 		# a new screen keeps the window at its full frame rate for a moment
 		coach_fresh = List.any(
 			program_input.messages,

@@ -882,22 +882,42 @@ Delete, Page Up, Page Down and F1 to F12 send xterm's sequences; Shift, Alt
 and Control on those keys are xterm's modifier parameter (`ESC [1;5C` for
 Ctrl+Right); and a Control chord sends its control code, so Ctrl+C
 interrupts (the helper starts the shell with every signal at its default,
-whatever its own launcher ignored). Alt on a key that types sends ESC before it, except on macOS,
-where Option composes text as it does in Terminal.app by default. Command
-chords on macOS and Super chords elsewhere stay the window's, but for
-paste: Cmd+V on macOS and Ctrl+Shift+V elsewhere read the clipboard (the
-window's `ClipboardRead` grant) and send it as xterm pastes, with ESC and
-the control characters a terminal acts on replaced by spaces, framed by
-`ESC [200~` and `ESC [201~` while the program has asked for bracketed paste,
-and with each newline sent as Enter otherwise. The helper reports both
-modes, bracketed paste and cursor keys, in its grid's header. roc-ray
-reports a key's press and release but never its repeat, so the window
-repeats a held key itself at GNOME's default keyboard settings: the first
-repeat 500 ms after the press, then one every 30 ms. Keys typed while the
-terminal starts wait for it, and what was typed goes to the helper one
-request at a time, so the shell receives it in order. roc-ray passes on
-only the text an input method commits: composed input arrives, but what is
-being composed is not shown while it is typed.
+whatever its own launcher ignored). A press the window system reports a
+character for sends that character whatever modifiers are held, so AltGr
+(which GLFW reports as Right Alt, and Windows as Control with Right Alt)
+types `@ { } [ ] \ | ~ €` on the layouts that put them there, and Option
+on macOS composes text as it does in Terminal.app by default. Alt on a key
+that composes nothing sends ESC before the character the key types on a US
+layout, shifted as Shift shifts it (`ESC !` for Alt+Shift+1); on macOS Alt
+is never that prefix. A Control chord takes its code from the key's
+position on a US layout, the only name roc-ray gives a key: it reports no
+character for a Control chord and does not expose the layout's character
+for a key, so on QWERTZ Ctrl+Y sends 26 and on AZERTY Ctrl+A sends 17
+(#919 names what the platform needs). Command chords on macOS and Super
+chords elsewhere stay the window's, and so do Control with the window's
+keys unless Right Alt is held with it, but for paste: Cmd+V on macOS and
+Ctrl+Shift+V elsewhere read the clipboard (the window's `ClipboardRead`
+grant) and send it as xterm pastes, with ESC and the control characters a
+terminal acts on replaced by spaces, framed by `ESC [200~` and `ESC [201~`
+while the program has asked for bracketed paste, and with each newline
+sent as Enter otherwise. The helper reports both modes, bracketed paste
+and cursor keys, in its grid's header. roc-ray reports a key's press and
+release but never its repeat, so the window repeats a held key itself at
+GNOME's default keyboard settings: the first repeat 500 ms after the
+press, then one every 30 ms. Keys typed while the terminal starts wait for
+it, and what was typed goes to the helper one request at a time, at most
+16 KiB and never splitting a bracket or a key's sequence, so the shell
+receives it in order. A request the helper does not take drops what was
+queued behind it, but a paste whose opening bracket went out is still
+closed, so the program does not read later keys as pasted; the header's
+chip says `a paste was cut short` or `typing was lost` and why until
+input lands again, and `nothing pasted` and why when the clipboard holds
+no text. A launcher may name `--paste-file=<path>` third, a file under
+the launch directory whose text, read at launch, paste sends in place of
+the clipboard, so a test pastes without touching the system's clipboard; no packaged launcher
+passes it. roc-ray passes on only the text an input method commits:
+composed input arrives, but what is being composed is not shown while it
+is typed.
 
 The window keeps whether the panel is open and where the split is in its
 own table, `viz_state` (keys `coach_open` and `coach_split`), written in one
@@ -931,8 +951,10 @@ stops. A poll whose connection is refused or dropped
 is sent once more before the terminal is called stopped, since the helper
 drops the oldest unauthenticated connection when many arrive at once. A
 stopped terminal says why in the panel, in the helper's own sentence when it
-gave one (the port held by another program, say), and opening the panel
-again starts it again. Once no window polls, the helper exits within its idle
+gave one (the port held by another program, say); when the program on the
+port is a stride-term from another release, which answers this window's
+protocol with 409, it names that helper's protocol and how to stop it. Opening
+the panel again starts the terminal again. Once no window polls, the helper exits within its idle
 time and removes its session file. `src/viz/Term.roc` is the only code that
 talks to the helper. The terminal runs the system shell (`sh -i`).
 
@@ -966,9 +988,10 @@ typed lines and framed for a script that set bracketed paste), a window
 reopened at a wider split resizing the running terminal as `stty size`
 reports, and the helper gone with its session file once the window is.
 With a capture directory the window runs on the display and writes a PNG
-of each state; without one the first states run headless and the typing
-in a hidden window, which needs a display and sets the clipboard (put back
-afterwards) through `pbcopy` or `xclip`. `just viz-bus`
+of each state; without one it runs headless. Paste reads a file the
+window's `--paste-file` argument names, so no run touches the system's
+clipboard, and a program on the port answering as a protocol-1 helper
+proves the window asks it the challenge and sends it no token. `just viz-bus`
 opens the window with the panel kept open, reads `coach_panel` back through
 `stride viz`, checks the helper was asked for the panel's size, and captures
 a view beside the panel.

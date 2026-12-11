@@ -9,6 +9,9 @@
 #   window finds, is asked the challenge without the token and never sent
 #   it; the helper the window then launches cannot bind the port, and the
 #   window stops the terminal with the helper's sentence;
+# - a program on the port answering as a stride-term of protocol 1 does is
+#   asked the challenge and sent no token, and no helper runs (the capture
+#   shows the panel naming the older helper and how to stop it);
 # - with the port free, a directive naming the panel opens it beside the
 #   views, the panel starts the helper with the size its grid holds, and
 #   the window keeps polling it past the helper's idle exit;
@@ -21,20 +24,18 @@
 # - the window itself types into the shell from scripted keys and text:
 #   text with é and 中, a line edited with Left, a letter and Backspace,
 #   Ctrl+C interrupting `sleep`, a held Backspace repeating, a two-line
-#   paste of the clipboard run as typed lines, and the same paste framed
-#   for a script that set bracketed paste;
+#   paste run as typed lines, and the same paste framed for a script that
+#   set bracketed paste; paste reads a file the window's third argument
+#   names, so no run touches the system's clipboard;
 # - a window reopened at a wider split reuses the helper and resizes its
 #   terminal, which `stty size` in the shell reports;
 # - with a capture directory, the window runs on the display and each
 #   state is captured as a PNG of the window with the panel open; without
-#   one the first states run headless and capture nothing, since a
-#   headless host writes no file, and the typing runs in a hidden window,
-#   since a headless host's clipboard is its own;
+#   one it runs headless and captures nothing, since a headless host
+#   writes no file;
 # - once the window is gone the helper exits and removes its session file.
 #
-# The typing states need a display and set the clipboard (pbcopy on
-# macOS, xclip on X11), which is put back as it was when the run ends. No
-# AI program runs.
+# No AI program runs.
 #
 # usage: sh tools/viz-term.sh <stride command> <window binary> <stride-term binary> [capture dir]
 set -eu
@@ -58,19 +59,8 @@ for x in "$cli" "$viz" "$helper"; do
 done
 
 
-# the clipboard the paste checks fill, and the window's paste chord there:
-# Cmd+V where pbcopy is (macOS), Ctrl+Shift+V where xclip is (X11)
-if command -v pbcopy >/dev/null 2>&1; then
-  clip_set() { pbcopy; }
-  clip_get() { pbpaste; }
-  paste_keys="343+86"
-elif command -v xclip >/dev/null 2>&1; then
-  clip_set() { xclip -selection clipboard; }
-  clip_get() { xclip -selection clipboard -o; }
-  paste_keys="341+340+86"
-else
-  echo "viz-term: needs pbcopy or xclip for the paste checks" >&2; exit 2
-fi
+# the window's paste chord here: Cmd+V on macOS, Ctrl+Shift+V elsewhere
+if [ "$(uname -s)" = Darwin ]; then paste_keys="343+86"; else paste_keys="341+340+86"; fi
 
 port=47821
 # the protocol the window and this helper speak, from its one source
@@ -82,8 +72,6 @@ nc_pid=""
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   [ -n "$nc_pid" ] && kill "$nc_pid" 2>/dev/null || true
-  # the athlete's clipboard as it was before the paste checks set it
-  [ -f "$work/clip.saved" ] && clip_set < "$work/clip.saved" || true
   # a helper this run started exits on its own once no window polls it
   rm -rf "$work"
 }
@@ -147,12 +135,11 @@ start_window() {
 
 # Starts the window with scripted input: roc-ray's --host-keys holds keys on
 # the cycles it names (a ~ taps one; codes are raylib's) and --host-text
-# types text on them. It runs on the display, hidden unless states are
-# captured, since a headless host has a clipboard of its own that nothing
-# else can fill.
+# types text on them. Paste reads the launch directory's paste.txt, which
+# the window's third argument names, in place of the system's clipboard.
 start_scripted() {
-  if [ -n "$shots" ]; then shown=""; else shown="--host-hidden"; fi
-  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
+  if [ -n "$shots" ]; then shown=""; else shown="--host-headless --host-headless-frames=1000000"; fi
+  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch" --paste-file=paste.txt) > "$work/window.log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
 }
@@ -239,6 +226,31 @@ stop_window
 kill "$nc_pid" 2>/dev/null || true
 wait "$nc_pid" 2>/dev/null || true
 nc_pid=""
+rm -f "$session"
+
+# ── a stride-term from another release on the port ──────────────────────────
+# a program on the port that answers every request as a protocol-1 helper
+# answers one in another protocol, 409 naming its version; the window's own
+# helper cannot bind the port, and the window asks the challenge, hears the
+# 409 and names the older helper rather than another program
+older_reply="HTTP/1.1 409 Conflict\r\nStride-Term-Protocol: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+( while :; do printf "$older_reply"; sleep 0.2; done ) | nc -lk 127.0.0.1 "$port" > "$work/older.log" 2>/dev/null &
+nc_pid=$!
+sleep 0.5
+start_window
+direct "view" "13"
+[ "$answer" = "applied||" ] || fail "with an older helper on the port a directive for view 13 closed '$answer'"
+sleep 6
+grep -q 'GET /challenge?nonce=' "$work/older.log" || fail "the older helper on the port was not asked the challenge"
+grep -qi 'authorization' "$work/older.log" && fail "the window sent the older helper a token"
+helper_running && fail "a helper runs although an older one held the port"
+ok "an older helper on the port is asked the challenge, sent no token, and no helper runs"
+capture "coach-terminal-older-helper"
+stop_window
+kill "$nc_pid" 2>/dev/null || true
+wait "$nc_pid" 2>/dev/null || true
+nc_pid=""
+pkill -f "nc -lk 127.0.0.1 $port" 2>/dev/null || true
 rm -f "$session"
 
 # ── the shell's fixtures: a directory to list and a repository to log ───────
@@ -345,8 +357,7 @@ text_at() {
   printf '%s' "$2" | awk -v c="$1" '{ n = 0; while (length($0) > 0) { printf "%s%d:%s", (n ? "," : ""), c + n, substr($0, 1, 30); $0 = substr($0, 31); n++ } }'
 }
 [ -z "$(printf '%s' "$work" | tr -d -c ',:')" ] || fail "the work directory's path holds a comma or colon, which --host-text cannot carry"
-clip_get > "$work/clip.saved" 2>/dev/null || true
-printf 'echo pasted-one\necho pasted-two' | clip_set
+printf 'echo pasted-one\necho pasted-two' > "$launch/paste.txt"
 enter=257; left=263; backspace=259; ctrl_tab="341+258"; ctrl_c="341+67"
 # cycle numbers past $o, the cycle Ctrl+Tab moves the keyboard to the
 # coach, which comes once the window's first load has landed: that load

@@ -392,17 +392,24 @@ Ui :: [].{
 		# all of it while the panel is closed
 		full : { w : F32, h : F32 },
 		# the coach's keyboard on its way to the terminal (TermKeys): the key
-		# held for repeat, the bytes typed and not yet taken, and the size the
-		# panel asks of the terminal and since when (Term.Want)
+		# held for repeat, the bytes typed and not yet taken, the size the panel
+		# asks of the terminal and since when (Term.Want), where paste reads
+		# from (the launcher's paste file is a test's seam), and why the last
+		# input was lost, "" once input lands
 		typing : Typing,
 		# how far a stacked title row moves the views down (Chrome.stacked),
 		# 0 on a window wide enough for one title row
 		shift : F32,
 	}
 
-	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want }
+	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str }
 
-	# nothing held, nothing on its way, and no size asked for yet
+	# where paste reads: the clipboard, the text of the file the launcher
+	# named, or that file's name when it could not be read
+	PasteFrom : [Clipboard, Fixed(Str), Unreadable(Str)]
+
+	# nothing held, nothing on its way, no size asked for yet, paste from the
+	# clipboard and nothing lost
 	no_typing : Typing
-	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 } }
+	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "" }
 }

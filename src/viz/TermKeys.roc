@@ -14,19 +14,25 @@ TermKeys :: [].{
 	# Down and the function keys as xterm's numbered sequences, and a
 	# Control chord as its control code, so Ctrl+C reaches the program as an
 	# interrupt. Shift, Alt and Control on a named key are xterm's modifier
-	# parameter, `CSI 1;m A` with m = 1 + shift + 2 alt + 4 control. Alt on
-	# a key that types is xterm's meta prefix, ESC before the key, except on
-	# macOS, where Option composes text (as Terminal.app sends it by
-	# default) and the text it composes is sent.
+	# parameter, `CSI 1;m A` with m = 1 + shift + 2 alt + 4 control.
+	#
+	# A press the window system reports a character for sends that
+	# character, whatever modifiers are held: AltGr, which GLFW reports as
+	# Right Alt (and Windows as Control with Right Alt), composes @ { [ ~ \
+	# and € on many layouts, and macOS's Option composes text as Terminal.app
+	# sends it by default. Alt on a key that types and composes nothing is
+	# xterm's meta prefix, ESC before the character the key types on a US
+	# layout, shifted as Shift shifts it; on macOS Alt is never the prefix.
 	#
 	# Control with the window's keys (`, Tab, +, - and 0) stays the window's
-	# (Pane.window_keys), and so does every Command or Super chord, but
-	# paste: Cmd+V on macOS, Ctrl+Shift+V elsewhere.
+	# (Pane.window_keys) unless Right Alt is held with it, and so does every
+	# Command or Super chord, but paste: Cmd+V on macOS, Ctrl+Shift+V
+	# elsewhere.
 	#
 	# roc-ray reports a key's press and release and never its repeat, so the
 	# window repeats a held key itself: GNOME's default keyboard settings,
 	# the first repeat 500 ms after the press and one every 30 ms after it.
-	Mods : { shift : Bool, alt : Bool, ctrl : Bool, super : Bool }
+	Mods : { shift : Bool, alt : Bool, ctrl : Bool, super : Bool, right_alt : Bool }
 
 	# the key whose press last typed, what it typed, when it was pressed and
 	# how many repeats have been sent since
@@ -51,10 +57,16 @@ TermKeys :: [].{
 		alt: d.is_key_down(KeyLeftAlt) or d.is_key_down(KeyRightAlt),
 		ctrl: d.is_key_down(KeyLeftControl) or d.is_key_down(KeyRightControl),
 		super: d.is_key_down(KeyLeftSuper) or d.is_key_down(KeyRightSuper),
+		right_alt: d.is_key_down(KeyRightAlt),
 	}
 
 	none : Mods
-	none = { shift: Bool.False, alt: Bool.False, ctrl: Bool.False, super: Bool.False }
+	none = { shift: Bool.False, alt: Bool.False, ctrl: Bool.False, super: Bool.False, right_alt: Bool.False }
+
+	# Control as the window's own chords read it: not with Right Alt, which
+	# is AltGr's Control on Windows
+	window_ctrl : Mods -> Bool
+	window_ctrl = |m| m.ctrl and !(m.right_alt)
 
 	# a key that only changes what another key sends
 	is_modifier : Keys.Key -> Bool
@@ -150,7 +162,11 @@ TermKeys :: [].{
 
 	# The control code a Control chord sends: Ctrl+A to Ctrl+Z are 1 to 26,
 	# and the keys xterm maps to the other five codes and NUL. A key outside
-	# the table sends what it types.
+	# the table sends what it types. The table reads the key's position on a
+	# US layout, the only name roc-ray gives a key: it reports no character
+	# for a Control chord and does not expose the layout's character for a
+	# key (GLFW's glfwGetKeyName), so on QWERTZ Ctrl+Y sends 26, the code of
+	# the key in Z's position, and on AZERTY Ctrl+A sends 17.
 	control : U64 -> Try(U8, [NoControl])
 	control = |code|
 		if code >= 'A' and code <= 'Z' {
@@ -178,9 +194,24 @@ TermKeys :: [].{
 	printable : U64 -> Bool
 	printable = |code| code >= 32 and code <= 96
 
-	# the character a key types under the meta prefix, where no text arrives
+	# the character a key types on a US layout under the meta prefix, where
+	# no text arrives: a letter in lower case, and with Shift a letter in
+	# upper case and a digit or punctuation mark as Shift turns it
 	base : U64, Bool -> U8
-	base = |code, shift| if (code >= 'A' and code <= 'Z' and !shift) U64.to_u8_wrap(code + 32) else U64.to_u8_wrap(code)
+	base = |code, shift|
+		if code >= 'A' and code <= 'Z' {
+			U64.to_u8_wrap(if (shift) code else code + 32)
+		} else if shift {
+			match List.find_first(us_shifted, |p| U8.to_u64(p.key) == code) {
+				Ok(p) => p.shifted
+				Err(_) => U64.to_u8_wrap(code)
+			}
+		} else {
+			U64.to_u8_wrap(code)
+		}
+
+	us_shifted : List({ key : U8, shifted : U8 })
+	us_shifted = [{ key: '1', shifted: '!' }, { key: '2', shifted: '@' }, { key: '3', shifted: '#' }, { key: '4', shifted: '$' }, { key: '5', shifted: '%' }, { key: '6', shifted: '^' }, { key: '7', shifted: '&' }, { key: '8', shifted: '*' }, { key: '9', shifted: '(' }, { key: '0', shifted: ')' }, { key: '-', shifted: '_' }, { key: '=', shifted: '+' }, { key: '[', shifted: '{' }, { key: ']', shifted: '}' }, { key: '\\', shifted: '|' }, { key: ';', shifted: ':' }, { key: '\'', shifted: '"' }, { key: ',', shifted: '<' }, { key: '.', shifted: '>' }, { key: '/', shifted: '?' }, { key: '`', shifted: '~' }]
 
 	paste_chord : Keys.Key, Mods, Bool -> Bool
 	paste_chord = |k, m, mac| Keys.key_code(k) == Keys.key_code(KeyV) and (if (mac) m.super and !(m.ctrl) else m.ctrl and m.shift and !(m.super))
@@ -189,23 +220,42 @@ TermKeys :: [].{
 	paste_name : Bool -> Str
 	paste_name = |mac| if (mac) "Cmd+V" else "Ctrl+Shift+V"
 
-	# What one press does: the bytes it sends, whether the text the window
-	# system reports for it is dropped (the press was encoded here or
-	# belongs to the window; text after the next release is not), and the
-	# key held after it.
+	# Whether the text reported for a press is a character the layout
+	# composed, which the press sends in place of its chord: any text, but
+	# with Control alone held the key's own letter is the chord's, not a
+	# composition.
+	composes : Str, U64, Mods -> Bool
+	composes = |text, code, m|
+		if text == "" {
+			Bool.False
+		} else if window_ctrl(m) {
+			Str.to_utf8(text) != [base(code, Bool.False)] and Str.to_utf8(text) != [U64.to_u8_wrap(code)]
+		} else {
+			Bool.True
+		}
+
+	# What one press does, given the text the window system reports for it
+	# (the next event's, "" when there is none): the bytes it sends,
+	# whether that text is dropped (the press was encoded here or belongs to
+	# the window; text after the next release is not), and the key held
+	# after it.
 	Press : { bytes : List(U8), swallow : Bool, held : Held, paste : Bool }
 
-	press : Keys.Key, Mods, TermGrid.Modes, Bool, U64, Held -> Press
-	press = |k, m, modes, mac, now, held| {
+	press : Keys.Key, Str, Mods, TermGrid.Modes, Bool, U64, Held -> Press
+	press = |k, text, m, modes, mac, now, held| {
 		code = Keys.key_code(k)
+		composed = composes(text, code, m)
 		meta = m.alt and !mac
 		hold = |b| { bytes: b, swallow: Bool.True, held: Holding({ key: k, bytes: b, at: now, sent: 0 }), paste: Bool.False }
+		plain = { bytes: [], swallow: Bool.False, held: Holding({ key: k, bytes: [], at: now, sent: 0 }), paste: Bool.False }
 		if is_modifier(k) {
 			{ bytes: [], swallow: Bool.False, held, paste: Bool.False }
 		} else if paste_chord(k, m, mac) {
 			{ bytes: [], swallow: Bool.True, held: Nothing, paste: Bool.True }
-		} else if Pane.kept_code(m.ctrl, code) or m.super {
+		} else if Pane.kept_code(window_ctrl(m), code) or m.super {
 			{ bytes: [], swallow: Bool.True, held: Nothing, paste: Bool.False }
+		} else if composed and printable(code) {
+			plain
 		} else {
 			match named(k, m, modes, meta) {
 				Ok(b) => hold(b)
@@ -213,8 +263,7 @@ TermKeys :: [].{
 					match control(code) {
 						Ok(c) if m.ctrl => hold(prefixed(meta, [c]))
 						_ =>
-							if (meta and printable(code)) hold([esc, base(code, m.shift)])
-							else { bytes: [], swallow: Bool.False, held: Holding({ key: k, bytes: [], at: now, sent: 0 }), paste: Bool.False }
+							if (meta and printable(code)) hold([esc, base(code, m.shift)]) else plain
 					}
 			}
 		}
@@ -267,13 +316,19 @@ TermKeys :: [].{
 	step : Devices.Snapshot, TermGrid.Modes, Bool, U64, Held -> Step
 	step = |d, modes, mac, now, held0| {
 		m = mods_of(d)
+		evs = key_events(d)
+		text_after = |i|
+			match List.get(evs, i + 1) {
+				Ok(Text(s)) => s
+				_ => ""
+			}
 		folded = List.fold(
-			key_events(d),
+			List.map_with_index(evs, |e, i| { e, text: text_after(i) }),
 			{ bytes: [], swallow: Bool.False, held: held0, paste: Bool.False },
-			|acc, e|
-				match e {
+			|acc, ev|
+				match ev.e {
 					KeyPressed(k) => {
-						p = press(k, m, modes, mac, now, acc.held)
+						p = press(k, ev.text, m, modes, mac, now, acc.held)
 						{ bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste }
 					}
 					KeyReleased(k) =>
@@ -318,28 +373,90 @@ TermKeys :: [].{
 	paste_bytes : Str, Bool -> List(U8)
 	paste_bytes = |text, bracketed| {
 		clean = List.map(Str.to_utf8(text), |b| if (List.contains(stripped, b)) ' ' else b)
-		if (bracketed) List.join([[esc, '[', '2', '0', '0', '~'], clean, [esc, '[', '2', '0', '1', '~']])
+		if (bracketed) List.join([paste_open, clean, paste_close])
 		else List.map(clean, |b| if (b == '\n') '\r' else b)
 	}
 
+	paste_open : List(U8)
+	paste_open = [esc, '[', '2', '0', '0', '~']
+
+	paste_close : List(U8)
+	paste_close = [esc, '[', '2', '0', '1', '~']
+
 	# ── the bytes on their way ─────────────────────────────────────────────
-	# What the window has typed and the helper has not yet taken. One
+	# What the window has typed and the helper has not yet taken, and
+	# whether the bytes sent so far leave a bracketed paste open. One
 	# request is out at a time, so the terminal receives the bytes in the
 	# order they were typed, and a request carries at most a chunk, well
 	# under the helper's largest request.
-	Out : { busy : Bool, queued : List(U8) }
+	Out : { busy : Bool, queued : List(U8), open : Bool }
 
 	idle_out : Out
-	idle_out = { busy: Bool.False, queued: [] }
+	idle_out = { busy: Bool.False, queued: [], open: Bool.False }
 
 	chunk : U64
 	chunk = 16384
 
+	# Where a request ends: a chunk, or before an ESC in a full chunk's last
+	# five bytes, so no paste bracket or key sequence is split between two
+	# requests (pasted text holds no ESC of its own).
+	cut_at : List(U8) -> U64
+	cut_at = |q|
+		if List.len(q) <= chunk {
+			List.len(q)
+		} else {
+			tail = List.sublist(q, { start: chunk - 5, len: 5 })
+			match List.find_first_index(tail, |b| b == esc) {
+				Ok(i) => chunk - 5 + i
+				Err(_) => chunk
+			}
+		}
+
+	# where a sequence starts in a list of bytes, the last place it does
+	last_index : List(U8), List(U8) -> Try(U64, [NotFound])
+	last_index = |l, pat| {
+		n = List.len(pat)
+		if List.len(l) < n {
+			Err(NotFound)
+		} else {
+			List.fold(
+				List.map_with_index(l, |_, i| i),
+				Err(NotFound),
+				|found, i| if (i + n <= List.len(l) and List.sublist(l, { start: i, len: n }) == pat) Ok(i) else found,
+			)
+		}
+	}
+
+	# whether a paste is open once these bytes follow the ones before
+	opened : Bool, List(U8) -> Bool
+	opened = |was, bytes|
+		match (last_index(bytes, paste_open), last_index(bytes, paste_close)) {
+			(Ok(o), Ok(c)) => o > c
+			(Ok(_), Err(_)) => Bool.True
+			(Err(_), Ok(_)) => Bool.False
+			(Err(_), Err(_)) => was
+		}
+
 	# the bytes to send now, if any, and the queue after sending them
 	next : Out -> { send : List(U8), out : Out }
 	next = |o|
-		if (o.busy or List.is_empty(o.queued)) { send: [], out: o }
-		else { send: List.take_first(o.queued, chunk), out: { busy: Bool.True, queued: List.drop_first(o.queued, chunk) } }
+		if o.busy or List.is_empty(o.queued) {
+			{ send: [], out: o }
+		} else {
+			n = cut_at(o.queued)
+			send = List.take_first(o.queued, n)
+			{ send, out: { busy: Bool.True, queued: List.drop_first(o.queued, n), open: opened(o.open, send) } }
+		}
+
+	# After a request the helper did not take: the rest of the queue is
+	# dropped, since it would land in a terminal that is not taking input,
+	# but a paste whose opening bracket went out is closed, or the program
+	# would read every later key as pasted. Whether a paste was cut short.
+	failed : Out -> { out : Out, cut : Bool }
+	failed = |o| {
+		cut = o.open or last_index(o.queued, paste_close).is_ok()
+		{ out: { busy: Bool.False, queued: (if (o.open) paste_close else []), open: Bool.False }, cut }
+	}
 }
 
 # the key encoding table: each key that types no text, unmodified, in
@@ -460,10 +577,10 @@ expect {
 # one request out at a time, in the order typed, at most a chunk each
 expect {
 	big = List.repeat('a', TermKeys.chunk + 5)
-	a = TermKeys.next({ busy: Bool.False, queued: big })
+	a = TermKeys.next({ ..TermKeys.idle_out, queued: big })
 	b = TermKeys.next(a.out)
 	c = TermKeys.next({ ..a.out, busy: Bool.False })
-	List.len(a.send) == TermKeys.chunk and a.out.busy and b.send == [] and List.len(c.send) == 5 and c.out.queued == []
+	TermKeys.chunk == 16384 and List.len(a.send) == TermKeys.chunk and a.out.busy and b.send == [] and List.len(c.send) == 5 and c.out.queued == []
 		and TermKeys.next(TermKeys.idle_out) == { send: [], out: TermKeys.idle_out }
 }
 
@@ -477,4 +594,68 @@ expect {
 	TermKeys.key_events(scripted) == [Text("ab"), KeyPressed(KeyEnter)]
 		and TermKeys.key_events(evented) == [Text("x")]
 		and (TermKeys.step(scripted, n, Bool.False, 0, Nothing)).bytes == ['a', 'b', 13]
+}
+
+# a request never splits a bracket: a full chunk whose last five bytes
+# hold an ESC ends before it, and what it sent says whether a paste is
+# open
+expect {
+	q = List.join([List.repeat('a', TermKeys.chunk - 3), TermKeys.paste_open, ['b']])
+	a = TermKeys.next({ ..TermKeys.idle_out, queued: q })
+	b = TermKeys.next({ ..a.out, busy: Bool.False })
+	List.len(a.send) == TermKeys.chunk - 3 and !(a.out.open) and List.take_first(b.send, 6) == TermKeys.paste_open and b.out.open
+		and TermKeys.opened(Bool.True, ['x']) and !(TermKeys.opened(Bool.True, TermKeys.paste_close)) and TermKeys.opened(Bool.False, List.concat(TermKeys.paste_close, TermKeys.paste_open))
+}
+
+# A request the helper did not take drops the rest of the queue, but a
+# paste whose opening bracket went out is still closed and reported cut;
+# a paste that never started is dropped whole and reported cut; plain
+# typing is dropped and nothing is cut
+expect {
+	mid = TermKeys.failed({ busy: Bool.True, queued: List.concat(['b', 'c'], TermKeys.paste_close), open: Bool.True })
+	whole = TermKeys.failed({ busy: Bool.True, queued: TermKeys.paste_bytes("x", Bool.True), open: Bool.False })
+	keys = TermKeys.failed({ busy: Bool.True, queued: ['l', 's'], open: Bool.False })
+	mid.out == { busy: Bool.False, queued: TermKeys.paste_close, open: Bool.False } and mid.cut
+		and whole.out == TermKeys.idle_out and whole.cut
+		and keys.out == TermKeys.idle_out and !(keys.cut)
+}
+
+# AltGr composes: a press the window system reports a character for
+# sends that character, with Right Alt alone (Linux) or with Control
+# (Windows); the text of Control's own letter is the chord's, not a
+# composition
+expect {
+	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	ralt = Devices.none.with_key_down(KeyRightAlt)
+	win = ralt.with_key_down(KeyLeftControl)
+	at = |d, evs| (TermKeys.step(d.with_events(evs), n, Bool.False, 0, Nothing)).bytes
+	at(ralt, [KeyPressed(KeyQ), Text("@"), KeyReleased(KeyQ)]) == ['@']
+		and at(win, [KeyPressed(KeyQ), Text("@"), KeyReleased(KeyQ)]) == ['@']
+		and at(win, [KeyPressed(KeyE), Text("€"), KeyReleased(KeyE)]) == Str.to_utf8("€")
+		and !(TermKeys.composes("c", 'C', { ..TermKeys.none, ctrl: Bool.True })) and !(TermKeys.composes("", 'Q', { ..TermKeys.none, alt: Bool.True }))
+		and TermKeys.composes("@", 'Q', { ..TermKeys.none, ctrl: Bool.True, alt: Bool.True, right_alt: Bool.True }) and TermKeys.composes("@", 'Q', { ..TermKeys.none, ctrl: Bool.True })
+}
+
+# Control with Right Alt is AltGr's, not the window's: AltGr on a key
+# Control alone makes the window's composes for the shell, and Control
+# alone on it still sends nothing
+expect {
+	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	win = Devices.none.with_key_down(KeyRightAlt).with_key_down(KeyLeftControl)
+	at = |d, evs| (TermKeys.step(d.with_events(evs), n, Bool.False, 0, Nothing)).bytes
+	at(win, [KeyPressed(Key0), Text("}"), KeyReleased(Key0)]) == ['}']
+		and at(Devices.none.with_key_down(KeyLeftControl), [KeyPressed(Key0), KeyReleased(Key0)]) == []
+		and !(TermKeys.window_ctrl({ ..TermKeys.none, ctrl: Bool.True, right_alt: Bool.True })) and TermKeys.window_ctrl({ ..TermKeys.none, ctrl: Bool.True })
+}
+
+# Alt with no character is the meta prefix before the key's US character,
+# shifted as Shift shifts it
+expect {
+	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	lalt = Devices.none.with_key_down(KeyLeftAlt)
+	at = |d, evs| (TermKeys.step(d.with_events(evs), n, Bool.False, 0, Nothing)).bytes
+	at(lalt, [KeyPressed(KeyQ), KeyReleased(KeyQ)]) == [27, 'q']
+		and at(lalt.with_key_down(KeyLeftShift), [KeyPressed(Key1), KeyReleased(Key1)]) == [27, '!']
+		and at(lalt.with_key_down(KeyLeftShift), [KeyPressed(KeySlash), KeyReleased(KeySlash)]) == [27, '?']
+		and TermKeys.base('1', Bool.False) == '1' and TermKeys.base('A', Bool.True) == 'A' and TermKeys.base(' ', Bool.True) == ' '
 }

@@ -4,6 +4,7 @@ import http.Request
 import http.Response
 import Digest
 import TermGrid
+import net.Headers
 
 Term :: [].{
 	# ── the coach terminal's transport ─────────────────────────────────────
@@ -307,9 +308,13 @@ Term :: [].{
 				proven!(io, token)?
 				Ok(Session.({ token, mac }))
 			}
+			Ok(o) if o.status == Exited(exit_port_taken) =>
+				match other_release!(io) {
+					Ok(why) => Err(why)
+					Err(_) => Err(if (Str.trim(o.stderr) != "") Str.trim(o.stderr) else "127.0.0.1:${port} is held by another program")
+				}
 			Ok(o) =>
 				if (Str.trim(o.stderr) != "") Err(Str.trim(o.stderr))
-				else if (o.status == Exited(exit_port_taken)) Err("127.0.0.1:${port} is held by another program")
 				else Err("${path} ended without starting the terminal")
 			Err(CommandNotFound) => Err("${path} is not installed; `just term` builds it")
 			Err(PermissionDenied) => Err("the window does not declare ${path}")
@@ -334,6 +339,38 @@ Term :: [].{
 	# until then the size the terminal has
 	settled : Want, Size, U64 -> Size
 	settled = |w, have, now| if (now >= w.at + settle_ms) w.size else have
+
+	# A port another program holds may hold a stride-term from another
+	# release, which answers a request in this window's protocol with 409
+	# and its own version in the protocol header. Asked with a fresh nonce
+	# and no token, it says which.
+	other_release! : App.Io => Try(Str, [NotOther])
+	other_release! = |io|
+		match random_hex!(io) {
+			Ok(nonce) =>
+				match io.http().send!(request("/challenge?nonce=${nonce}", "")) {
+					Ok(r) => release_text(Response.status(r), List.map(Response.headers(r), |h| h.to_str()))
+					Err(_) => Err(NotOther)
+				}
+			Err(_) => Err(NotOther)
+		}
+
+	# the sentence for a 409 from the port: a stride-term of another
+	# protocol, older or newer, holds it, and how to stop it
+	release_text : U16, List(Str) -> Try(Str, [NotOther])
+	release_text = |status, lines|
+		if status != 409 {
+			Err(NotOther)
+		} else {
+			theirs = List.fold(lines, "", |found, l| if (found != "") found else (Headers.named(l, version_header) ?? ""))
+			age = match (U64.from_str(theirs), U64.from_str(protocol)) {
+				(Ok(t), Ok(w)) if t < w => "an older"
+				(Ok(t), Ok(w)) if t > w => "a newer"
+				_ => "another"
+			}
+			named = if (theirs == "") "" else " (protocol ${theirs}; this window speaks ${protocol})"
+			Ok("127.0.0.1:${port} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `pkill -f stride-term`, then open the panel again.")
+		}
 
 	# Asks for the screen past generation `gen`. When the terminal is not
 	# `want` big, it is resized first and the whole screen asked for.
@@ -477,4 +514,23 @@ expect {
 	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.on_mac(Term.asking(live)) and !(Term.on_mac(Starting))
 		and Term.modes(live) == g.modes and Term.modes(Idle) == { bracketed: Bool.False, cursor_keys: Bool.False }
 		and Term.is_darwin("Darwin\n") and !(Term.is_darwin("Linux\n")) and !(Term.is_darwin(""))
+}
+
+# A 409 from the port names the other release's protocol and how to stop
+# it; any other answer is not a stride-term of another release
+expect {
+	older = Term.release_text(409, ["Content-Type: text/plain", "stride-term-protocol: 1"])
+	newer = Term.release_text(409, ["Stride-Term-Protocol: 3"])
+	match older {
+		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "pkill -f stride-term")
+		Err(_) => Bool.False
+	}
+		and (
+			match newer {
+				Ok(s) => Str.contains(s, "a newer stride-term")
+				Err(_) => Bool.False
+			}
+		)
+		and Term.release_text(200, ["Stride-Term-Protocol: 1"]) == Err(NotOther)
+		and Term.release_text(401, []) == Err(NotOther)
 }
