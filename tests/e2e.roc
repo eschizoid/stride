@@ -587,7 +587,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1752)?
+	checks_ran_exactly!(1758)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8614,6 +8614,13 @@ b_indoor! = |ctx| {
 	_ = flag!(run.db, "9704", "1")
 	_ = stride!(ctx.bin, run.home, ["analyze"])
 	check!("...a flag filled in later rescores it on the next analyze (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9704)})", val!(run.db, "best_20min_speed", 9704) == "null" and val!(run.db, "ROUND(threshold_pace_used, 3)", 9704) == "2.85")?
+	# a pace test reads the session's speed, so one on a treadmill run is
+	# refused, and one stored before the flag said treadmill sets nothing
+	refused = Str.trim(sh!("HOME='${run.home}' STRIDE_FORMAT=json '${ctx.bin}' test 9703 5k 2>/dev/null | jq -r '.error.code'"))
+	check!("a pace test on a treadmill run is refused (${refused})", refused == "test_speed_not_counted")?
+	_ = sql!(run.db, "INSERT INTO threshold_tests (activity_id, kind, signal, value, marked_at) VALUES (9703, '5k', 'pace', 5.0, '2026-03-06T10:00:00Z');")
+	_ = stride!(ctx.bin, run.home, ["analyze"])
+	check!("...and one stored on it sets no threshold pace (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9703)})", val!(run.db, "ROUND(threshold_pace_used, 3)", 9703) == "2.85")?
 	_ = sh!("rm -rf '${run.home}'")
 	# ── rows: erg rows at 240 W with a 4 m/s distance, rows on the water at
 	# 200 W on their oarlocks with a 3 m/s distance, and a row listed without
@@ -8659,6 +8666,29 @@ b_indoor! = |ctx| {
 	_ = flag!(ride.db, "9725", "0")
 	_ = stride!(ctx.bin, ride.home, ["analyze"])
 	check!("...and a road ride above the class sets it outdoors (${set_json!("power-curve 90 Ride", ".data.ftp_setting")})", set_json!("power-curve 90 Ride", ".data.ftp_setting") == "[\"outdoor\",1,2,1]")?
+	# a marked test tied with the derivation in whole watts sets the FTP on
+	# every surface: 0.95 x 220 W is 209 W, and the test says 209 W
+	_ = sql!(ride.db, "INSERT INTO threshold_tests (activity_id, kind, signal, value, marked_at) VALUES (9721, 'ftp20', 'power', 209.0, '2026-12-01T00:00:00Z');")
+	tie_pc = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' power-curve 90 Ride 2>/dev/null | jq -c '[.data.ftp_source, .data.ftp_setting.set_by]'"))
+	tie_su = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null | jq -c '[.data.ftp.source, .data.ftp.setting.set_by]'"))
+	tie_dr = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor 2>/dev/null | jq -c '[\"test\", .data.ftp_setting.set_by]'"))
+	check!("...a test tied with the derivation sets it in power-curve, summary and doctor alike (${tie_pc} ${tie_su} ${tie_dr})", tie_pc == "[\"test\",\"indoor\"]" and tie_su == tie_pc and tie_dr == tie_pc)?
+	# ── the water's power population on every surface that reads power, inside
+	# today's 60 days: erg rows at 240 W, rows on the water at 260 W
+	water = gate_home!(ctx.bin)?
+	_ = gate_session!(water.db, 9731, "Rowing", ago!("12"), 240, 0, 0)
+	_ = gate_session!(water.db, 9732, "Rowing", ago!("10"), 240, 0, 0)
+	_ = gate_session!(water.db, 9733, "Rowing", ago!("8"), 260, 3, 0)
+	_ = gate_session!(water.db, 9734, "Rowing", ago!("6"), 260, 3, 0)
+	_ = flag!(water.db, "9731, 9732", "1")
+	_ = flag!(water.db, "9733, 9734", "0")
+	_ = stride!(ctx.bin, water.home, ["analyze"])
+	curve! = |word| Str.trim(sh!("HOME='${water.home}' STRIDE_FORMAT=json '${ctx.bin}' power-curve 90 ${word} 2>/dev/null | jq -c '[(.data.points[] | select(.dur_s == 1200) | .watts), .data.ftp_w, .data.ftp_setting.set_by, .data.ftp_setting.outdoor]'"))
+	check!("the rowing family's curve and FTP are the erg's (${curve!("Rowing")})", curve!("Rowing") == "[240,228,\"indoor\",0]")?
+	check!("...the water's are their own, read by RowingOnWater (${curve!("rowingonwater")})", curve!("rowingonwater") == "[260,247,\"outdoor\",2]")?
+	spine = Str.trim(sql!(water.db, "SELECT group_concat(DISTINCT CAST(value AS INTEGER)) FROM monthly_threshold WHERE fam = 'Rowing' AND kind = 'power';"))
+	check!("...and the family's power spine carries the erg's FTP alone (${spine})", spine == "228")?
+	_ = sh!("rm -rf '${water.home}'")
 	_ = sh!("rm -rf '${ride.home}'")
 	Ok({})
 }
@@ -11128,11 +11158,13 @@ b_migration! = |ctx| {
 	_ = sh!("rm -rf '${v57home}'")
 	# v63 adds the activity list's indoor flag and workout type to the mirror:
 	# a v62 database gains both columns, and the rows it had read them unknown
-	# (NULL) until a sync re-lists them, never as an outdoor or untyped session
+	# (NULL) until a sync re-lists them, never as an outdoor or untyped session.
+	# SQLite refuses to drop a column a view reads, so the fixture drops the
+	# two views that read the flag first; the migration recreates every view.
 	v62home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	v62db = "${v62home}/.stride/db.sqlite"
 	_ = stride!(ctx.bin, v62home, ["init"])
-	_ = sql!(v62db, "ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
+	_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
 	_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
 	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/65")?
 	_ = sh!("rm -rf '${v62home}'")

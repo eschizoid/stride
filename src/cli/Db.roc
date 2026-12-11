@@ -366,39 +366,42 @@ Db :: [].{
 		# a window holding threshold evidence (ADR 0024), the rules period_ftp_sql
 		# scores by; without either the estimate reads 0, as ftp_used does.
 		cutoff = Metrics.days_to_date_str(today - 60)
+		pop = Sports.population_columns(Sports.power_population(sport))
 		best = Sql.query!({
 			path: Path.utf8(path),
-			# family population: compare the STORED sport_family column —
-			# the canonical head is computed in Roc and bound, keeping the
-			# predicate sargable (same rule period_ftp_sql uses in Analyze).
-			# Rows on the water are a population of their own there, so the
-			# family's figure leaves them out.
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND NOT ${Sports.on_water_sql("a")} AND a.start_local >= :cutoff",
-			bindings: [{ name: ":fam", value: String(Sports.canonical(sport)) }, { name: ":cutoff", value: String(cutoff) }],
+			# the power population (Sports.power_population): the STORED
+			# sport_family column, bound, keeping the predicate sargable (same
+			# rule period_ftp_sql uses in Analyze), and whether the rows are on
+			# the water, which period_ftp_sql scores as a population of its own
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water AND a.start_local >= :cutoff",
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
-		test = test_in_force_today!(path, today, "power", Sports.canonical(sport))?
+		test = test_in_force_today!(path, today, "power", sport)?
 		Ok(Metrics.threshold_with_test(Metrics.ftp_from_best_20min(best), test.value))
 	}
-	# The newest threshold test on `signal` in force today for a sport family: one
-	# whose session is no older than Metrics.test_in_force_days. `value` is 0 and the
-	# text fields empty when none is, so callers take the higher of it and their
-	# derivation without a branch. Family-wide for pace too: today's figures are
-	# family figures, while analyze scores each pace session against its own sport
-	# type's tests. A test on a row on the water belongs to that population alone
-	# (Sports.on_water), so it never sets a family's figure.
+	# The newest threshold test on `signal` in force today for the power population
+	# a word names (Sports.power_population): one whose session is no older than
+	# Metrics.test_in_force_days. `value` is 0 and the text fields empty when none
+	# is, so callers take the higher of it and their derivation without a branch.
+	# Family-wide for pace too: today's figures are family figures, while analyze
+	# scores each pace session against its own sport type's tests. A test on a row
+	# on the water belongs to the water's population alone, and a pace test on a
+	# session whose speed does not count (Sports.speed_counts_sql) sets nothing.
 	test_in_force_today! : Str, I64, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
 	test_in_force_today! = |path, today, signal, family| {
 		cutoff = Metrics.days_to_date_str(today - Metrics.test_in_force_days)
+		pop = Sports.population_columns(Sports.power_population(family))
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(tt.value AS REAL) AS v, COALESCE(substr(CAST(ta.start_local AS TEXT), 1, 10), '') AS d,
 				\\       COALESCE(CAST(tt.kind AS TEXT), '') AS k, tt.activity_id AS id
 				\\FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id
-				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND NOT ${Sports.on_water_sql("ta")} AND ta.start_local >= :cutoff
+				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND ${Sports.on_water_sql("ta")} = :water
+				\\  AND (tt.signal <> 'pace' OR ${Sports.speed_counts_sql("ta")}) AND ta.start_local >= :cutoff
 				\\ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1
 			,
-			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(family) }, { name: ":cutoff", value: String(cutoff) }],
+			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
 			rows: |cols| |stmt| {
 				value = Sql.f64("v")(cols)(stmt)?
 				date = Sql.str("d")(cols)(stmt)?
@@ -409,9 +412,9 @@ Db :: [].{
 		})?
 		Ok(List.first(rows).ok_or({ value: 0.0, date: "", kind: "", activity_id: 0 }))
 	}
-	# Where the sessions behind a family's FTP were recorded (Sports.setting), over
-	# the derivation's window (`cutoff` on) and population, rows on the water left
-	# out as the derivation leaves them. `set_by` is the setting of the session the
+	# Where the sessions behind a power population's FTP were recorded
+	# (Sports.setting), over the derivation's window (`cutoff` on) and population
+	# (Sports.power_population). `set_by` is the setting of the session the
 	# FTP is read from: the marked test's session when a test sets it (`test_id`
 	# above 0), else the session holding the window's highest best 20-minute
 	# power, and `none` when the FTP is 0. `indoor`, `outdoor` and `unknown` count
@@ -419,8 +422,9 @@ Db :: [].{
 	# while outdoor sessions with power exist beside it.
 	ftp_setting! : Str, Str, Str, F64, I64 => Try({ set_by : Str, indoor : I64, outdoor : I64, unknown : I64 }, _)
 	ftp_setting! = |path, family, cutoff, ftp, test_id| {
-		window = "FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND NOT ${Sports.on_water_sql("a")} AND a.start_local >= :cutoff AND COALESCE(m.best_20min_w, 0) > 0"
-		binds = [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }]
+		window = "FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water AND a.start_local >= :cutoff AND COALESCE(m.best_20min_w, 0) > 0"
+		pop = Sports.population_columns(Sports.power_population(family))
+		binds = [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }]
 		counts = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(SUM(CASE WHEN w.place = 'indoor' THEN 1 ELSE 0 END), 0) AS n_in,

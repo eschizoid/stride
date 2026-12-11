@@ -554,10 +554,13 @@ Analyze :: [].{
 	period_threshold_sql = "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_type")}, 0), ${derived_threshold_sql}) ELSE 0 END)"
 
 	# the newest test on `signal` in force for the outer `a`, NULL when none is;
-	# `key` is the activities column that names the population
+	# `key` is the activities column that names the population, split by whether
+	# the session was on the water; a pace test on a session whose speed does not
+	# count (Sports.speed_counts_sql: a treadmill run, a row on the water) sets
+	# nothing, the rule the derivation follows by storing no speed best for it
 	test_in_force_sql : Str, Str -> Str
 	test_in_force_sql = |signal, key|
-		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Metrics.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
+		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR ${Sports.speed_counts_sql("ta")}) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Metrics.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
 
 	derived_threshold_sql : Str
 	derived_threshold_sql =

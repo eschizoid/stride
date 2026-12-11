@@ -83,6 +83,7 @@
             "test_needs_power",
             "test_not_found",
             "test_wrong_sport",
+            "test_speed_not_counted",
             "unknown_command",
             "unknown_key",
             "unreadable_activity_date",

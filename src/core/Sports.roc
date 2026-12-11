@@ -186,6 +186,39 @@ Sports :: [].{
 	expect on_water_sql("a") == "(a.sport_type = 'Rowing' AND a.trainer IS 0)"
 	expect setting_sql("b") == "(CASE WHEN b.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR b.trainer IS 1 THEN 'indoor' WHEN b.trainer IS 0 THEN 'outdoor' ELSE 'unknown' END)"
 
+	# the SQL twin of `speed_counts` over a table alias, 1 or 0, never NULL
+	speed_counts_sql : Str -> Str
+	speed_counts_sql = |a| "(CASE WHEN ${a}.sport_type = 'Rowing' THEN ${a}.trainer IS NOT 0 WHEN ${a}.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE NOT (${a}.sport_type IN (${Str.join_with(List.map(virtual_types, |s| "'${s}'"), ", ")}) OR ${a}.trainer IS 1) END)"
+
+	# The power population of the rows on the water, named apart from the
+	# rowing family's erg population: a population key, not a Strava sport
+	# type, read aloud as "rowing on water".
+	on_water_population : Str
+	on_water_population = "RowingOnWater"
+
+	# the power population a session belongs to, over a table alias holding
+	# `sport_type`, `trainer` and `sport_family`: its family, or
+	# `on_water_population` for a row on the water
+	power_population_sql : Str -> Str
+	power_population_sql = |a| "(CASE WHEN ${on_water_sql(a)} THEN '${on_water_population}' ELSE ${a}.sport_family END)"
+
+	# The power population a word names: `on_water_population` in any case,
+	# else the family head the word names (`family_head`).
+	power_population : Str -> Str
+	power_population = |word|
+		if (Str.with_ascii_lowercased(word) == Str.with_ascii_lowercased(on_water_population)) on_water_population else family_head(word)
+
+	# a power population as the stored columns that select it: the family
+	# column's value, and whether the rows are on the water (1) or not (0)
+	population_columns : Str -> { family : Str, water : I64 }
+	population_columns = |population|
+		if (population == on_water_population) ({ family: "Rowing", water: 1 }) else { family: population, water: 0 }
+
+	expect speed_counts_sql("a") == "(CASE WHEN a.sport_type = 'Rowing' THEN a.trainer IS NOT 0 WHEN a.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE NOT (a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1) END)"
+	expect power_population_sql("a") == "(CASE WHEN (a.sport_type = 'Rowing' AND a.trainer IS 0) THEN 'RowingOnWater' ELSE a.sport_family END)"
+	expect power_population("rowingonwater") == "RowingOnWater" and power_population("rowing") == "Rowing" and power_population("VirtualRow") == "Rowing" and power_population("bike") == "Ride"
+	expect population_columns("RowingOnWater") == { family: "Rowing", water: 1 } and population_columns("Rowing") == { family: "Rowing", water: 0 }
+
 	# The family head a sport scores against: FTP derivation treats a family as
 	# ONE fitness pool: a gravel 20-min effort IS bike fitness, and a GravelRide
 	# scored against gravel-only history would have a near-empty derivation

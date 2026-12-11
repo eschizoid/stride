@@ -301,7 +301,7 @@
             "test",
             "derived"
           ],
-          "description": "`test` when a marked test in force is higher than the derivation, so `estimated_ftp_w` is the test's threshold; `derived` otherwise."
+          "description": "`test` when a marked test in force is at least the derivation in whole watts, the rule power-curve, zones and doctor read, so `estimated_ftp_w` is the test's threshold; `derived` otherwise."
         },
         "test_known": {
           "type": "boolean",

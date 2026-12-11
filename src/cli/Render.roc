@@ -1577,7 +1577,7 @@ Render :: [].{
 		if ftp.source == "test" {
 			[
 				"",
-				"  FTP: ~${fmt0(ftp.estimated_ftp_w)}W — from your ${ftp.test_kind} test on ${ftp.test_date}, above the 60-day estimate of ${fmt0(ftp.derived_ftp_w)}W",
+				"  FTP: ~${fmt0(ftp.estimated_ftp_w)}W — from your ${ftp.test_kind} test on ${ftp.test_date}, at or above the 60-day estimate of ${fmt0(ftp.derived_ftp_w)}W",
 				"             ${ftp_setting_line(ftp.setting)}",
 			]
 		} else if ftp.estimated_ftp_w > 0 {
