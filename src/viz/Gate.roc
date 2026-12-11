@@ -1793,7 +1793,17 @@ Gate :: [].{
 				names = ["Back Squat", "Romanian Deadlift", "Tall Kneeling Dumbbell Overhead Press", "Dumbbell Pass Through to Push Up", "Pull Up", "Reverse Grip Tricep Kickback", "Single Arm Half Kneeling Landmine Press With Rotation"]
 				name = (List.get(names, I64.to_u64_wrap(n % 7))) ?? "Curl"
 				step = I64.to_f64(n % 3) - 1.0
-				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }) }
+				# every e1RM state in turn: an estimate in range and one past it, a
+				# lift over the rep ceiling, one only held, one not yet re-read
+				e1rm =
+					match n % 5 {
+						0 => Est({ kg: 30.0 + I64.to_f64(n) * 1.75, reps: 8, approx: Bool.False })
+						1 => Est({ kg: 112.5 + I64.to_f64(n % 9) * 10.0, reps: 12, approx: Bool.True })
+						2 => OverCeiling
+						3 => HoldsOnly
+						_ => Unread
+					}
+				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }), e1rm }
 			},
 		)
 

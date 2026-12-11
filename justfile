@@ -86,6 +86,7 @@ test: _roc-pin
     {{roc}} test src/core/Series.roc
     {{roc}} test src/core/Bus.roc
     {{roc}} test src/core/Route.roc
+    {{roc}} test src/core/RepMax.roc
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc

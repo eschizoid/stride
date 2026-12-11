@@ -1,6 +1,6 @@
 import Db
 import Report
-import Metrics
+import core.RepMax
 import Output
 import Render
 import core.Units
@@ -20,8 +20,10 @@ ReportStrength :: [].{
 	#
 	# The heaviest weight one rep moved stays flat while an athlete adds reps
 	# at that weight, so each day of a rep exercise also carries an estimated
-	# one-rep max (Metrics.best_e1rm, Epley) from its best set, with a known
-	# flag for the days no set can give one.
+	# one-rep max (core.RepMax, Epley) from its best set, read on one side's
+	# reps for a per-side set, with a known flag for the days no set can give
+	# one and an approx flag for an estimate from more reps than the accuracy
+	# studies advise.
 	#
 	# Every figure rides with the fact that qualifies it. Monthly tonnage
 	# carries covered/total (strength_coverage — tracked sessions carry a
@@ -100,14 +102,16 @@ ReportStrength :: [].{
 		})?
 		# every rep set (holds excluded: a hold has no rep count to estimate
 		# from), keyed by exercise and day, for the day's estimated one-rep
-		# max. The day is ten characters and holds no tab, so the key splits
-		# back unambiguously.
+		# max, with whether its reps count both sides (-1 for a row stored
+		# before that was kept, which gives no estimate). The day is ten
+		# characters and holds no tab, so the key splits back unambiguously.
 		rep_sets = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(s.exercise AS TEXT) AS ex,
 				\\       CAST(substr(CAST(a.start_local AS TEXT), 1, 10) AS TEXT) AS day,
 				\\       COALESCE(s.reps, 0) AS reps,
-				\\       CAST(COALESCE(s.weight_kg, 0) AS REAL) AS weight_kg
+				\\       CAST(COALESCE(s.weight_kg, 0) AS REAL) AS weight_kg,
+				\\       COALESCE(s.per_side, -1) AS per_side
 				\\FROM strength_sets s JOIN activities a ON a.id = s.activity_id
 				\\WHERE COALESCE(s.hold_s, 0) = 0
 			,
@@ -117,21 +121,24 @@ ReportStrength :: [].{
 				day = Sql.str("day")(cols)(stmt)?
 				reps = Sql.i64("reps")(cols)(stmt)?
 				weight_kg = Sql.f64("weight_kg")(cols)(stmt)?
-				Ok({ key: "${ex}\t${day}", reps, weight_kg })
+				side = Sql.i64("per_side")(cols)(stmt)?
+				per_side = if (side == 1) Yes else if (side == 0) No else Unknown
+				Ok({ key: "${ex}\t${day}", reps, weight_kg, per_side })
 			},
 		})?
 		sets_by_day = List.fold(
 			rep_sets,
 			Dict.empty(),
-			|acc, s| Dict.insert(acc, s.key, List.append(Dict.get(acc, s.key).ok_or([]), { reps: s.reps, weight_kg: s.weight_kg })),
+			|acc, s| Dict.insert(acc, s.key, List.append(Dict.get(acc, s.key).ok_or([]), { reps: s.reps, weight_kg: s.weight_kg, per_side: s.per_side })),
 		)
+		none = { e1rm_kg: 0.0, e1rm_reps: 0, e1rm_known: Bool.False, e1rm_approx: Bool.False }
 		e1rm_of = |ex, held, day|
 			if held {
-				{ e1rm_kg: 0.0, e1rm_reps: 0, e1rm_known: Bool.False }
+				none
 			} else {
-				match Metrics.best_e1rm(Dict.get(sets_by_day, "${ex}\t${day}").ok_or([])) {
-					Ok(b) => { e1rm_kg: b.kg, e1rm_reps: b.reps, e1rm_known: Bool.True }
-					Err(_) => { e1rm_kg: 0.0, e1rm_reps: 0, e1rm_known: Bool.False }
+				match RepMax.best(Dict.get(sets_by_day, "${ex}\t${day}").ok_or([])) {
+					Ok(b) => { e1rm_kg: b.kg, e1rm_reps: b.reps, e1rm_known: Bool.True, e1rm_approx: b.approx }
+					Err(_) => none
 				}
 			}
 		# rows arrive sorted by (exercise, held, day); fold adjacent runs into
@@ -143,7 +150,7 @@ ReportStrength :: [].{
 			[],
 			|acc, p| {
 				e = e1rm_of(p.ex, p.held, p.day)
-				pt = { date: p.day, top_kg: p.top_kg, kg_reps: p.kg_reps, top_reps: p.top_reps, total_reps: p.total_reps, top_hold_s: p.top_hold_s, total_hold_s: p.total_hold_s, e1rm_kg: e.e1rm_kg, e1rm_reps: e.e1rm_reps, e1rm_known: e.e1rm_known }
+				pt = { date: p.day, top_kg: p.top_kg, kg_reps: p.kg_reps, top_reps: p.top_reps, total_reps: p.total_reps, top_hold_s: p.top_hold_s, total_hold_s: p.total_hold_s, e1rm_kg: e.e1rm_kg, e1rm_reps: e.e1rm_reps, e1rm_known: e.e1rm_known, e1rm_approx: e.e1rm_approx }
 				match acc {
 					[head, .. as rest] if head.exercise == p.ex and head.held == p.held =>
 						List.prepend(rest, { exercise: head.exercise, held: head.held, points: List.prepend(head.points, pt) })
@@ -213,7 +220,7 @@ ReportStrength :: [].{
 		})?
 		# ANNOTATED and closed: the renderer below infers an open record, and
 		# a new key would otherwise ship undeclared in schemas/v3 (ADR §9c)
-		payload : { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } }
+		payload : { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } }
 		payload = { exercises, monthly, sessions: counts }
 		# with no session of any kind on record the first run is what is missing
 		none_text = Report.empty_line!(path, "no strength sessions yet — they arrive with `stride sync` like every other activity")?
@@ -223,7 +230,7 @@ ReportStrength :: [].{
 	# numbers in tables, meaning in legends — and no verdict line at all:
 	# progression is exactly the number a coach must not have pre-judged.
 	# `none_text` is the whole screen while no strength session is on record.
-	screen : [Metric, Imperial], Str, { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } } -> Str
+	screen : [Metric, Imperial], Str, { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } } -> Str
 	screen = |units, none_text, p| {
 		if p.sessions.total == 0 {
 			none_text
@@ -235,7 +242,7 @@ ReportStrength :: [].{
 			prog_rows = List.map(
 				repeated,
 				|e| {
-					none = { date: "", top_kg: 0.0, kg_reps: 0.0, top_reps: 0, total_reps: 0, top_hold_s: 0, total_hold_s: 0, e1rm_kg: 0.0, e1rm_reps: 0, e1rm_known: Bool.False }
+					none = { date: "", top_kg: 0.0, kg_reps: 0.0, top_reps: 0, total_reps: 0, top_hold_s: 0, total_hold_s: 0, e1rm_kg: 0.0, e1rm_reps: 0, e1rm_known: Bool.False, e1rm_approx: Bool.False }
 					first = List.first(e.points).ok_or(none)
 					last = List.last(e.points).ok_or(none)
 					[
@@ -306,7 +313,7 @@ ReportStrength :: [].{
 	# a top set as its measure reads it: a mass for a weighted exercise, the
 	# most reps in one set for one measured in reps, and the longest hold,
 	# with that hold's weight when it carried one, for a hold
-	top_set : [Metric, Imperial], Str, { date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool } -> Str
+	top_set : [Metric, Imperial], Str, { date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool } -> Str
 	top_set = |units, measure, pt|
 		if measure == "reps" {
 			"${pt.top_reps.to_str()} ${if (pt.top_reps == 1) "rep" else "reps"}"

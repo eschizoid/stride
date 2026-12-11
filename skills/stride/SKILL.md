@@ -455,7 +455,7 @@ plank, a dead hang) is kept as a hold, from either source: its sets and weight, 
 and the seconds held. A hold adds no tonnage, and its seconds never count as reps.
 
 `stride strength --json` reads both:
-`{exercises: [{exercise, measure, points: [{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known}]}], monthly: [{month, kg, tonnage_known, covered, total}], sessions: {total, with_sets, pasted_unparsed}}`.
+`{exercises: [{exercise, measure, points: [{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known, e1rm_approx}]}], monthly: [{month, kg, tonnage_known, covered, total}], sessions: {total, with_sets, pasted_unparsed}}`.
 Exercises match by exact name; points are per day. `measure: "hold"` is an exercise's
 holds, a separate entry from its rep sets of the same name: it progresses in `top_hold_s`
 (the longest hold) and `total_hold_s` (the day's summed hold time) at `top_kg` (that
@@ -472,12 +472,17 @@ under the coverage bar and its `kg` is not a measurement; quote monthly tonnage 
 from never pasted. Tonnage is volume, not strength.
 `e1rm_kg` is the day's estimated one-rep max by Epley (weight × (1 + reps/30), a single
 counts as its own weight) from the rep set that gives the highest estimate, and
-`e1rm_reps` is that set's reps. It is the number that rises when the athlete adds reps at
-a fixed weight while `top_kg` stays flat, so answer "am I getting stronger?" from it,
-exercise by exercise, beside `top_kg`. It is per hand for dumbbells, like `top_kg`. With
-`e1rm_known: false` there is no estimate and `e1rm_kg` is 0: every set that day moved
-0 kg (always so on `measure: "reps"`), every set ran past 10 reps, or the entry is a hold.
-Fewer reps make a closer estimate, so weigh a 10-rep estimate below a 3-rep one.
+`e1rm_reps` is the reps it was made from: one side's for a set done per side (`8 reps/side`
+is stored as 16 reps, both sides counted for volume, and estimated at 8). It is the number
+that rises when the athlete adds reps at a fixed weight while `top_kg` stays flat, so
+answer "am I getting stronger?" from it, exercise by exercise, beside `top_kg`. It is per
+hand for dumbbells, like `top_kg`. With `e1rm_known: false` there is no estimate and
+`e1rm_kg` is 0: every set that day moved 0 kg (always so on `measure: "reps"`), every set
+ran past 12 reps, the sets predate the per-side flag (the next analyze fixes that), or the
+entry is a hold. `e1rm_approx: true` marks an estimate from 11 or 12 reps, past the 10
+the accuracy studies advise: say it is an approximation. Fewer reps make a closer
+estimate, so weigh a 10-rep estimate below a 3-rep one; the sets are rarely taken to
+failure, so every estimate is a lower bound.
 
 **Import missing sets on every check-in.** `stride plan --json` carries
 `data_freshness.strength_without_sets_ids`, and `stride doctor --json` carries the same

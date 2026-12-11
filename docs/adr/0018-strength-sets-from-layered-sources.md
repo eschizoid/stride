@@ -9,6 +9,9 @@ import` and the `strength_logs` table, read by a `strava` adapter at the top of
 the table, because Strava's public API does not return a workout's sets.
 Amended: 2026-11-18 — every adapter reports the pieces of its own format it
 could not read (`unread`), and `stride doctor` counts them for recent sessions.
+Amended: 2026-12-10 — a set keeps whether its reps were written per side,
+and every surface estimates a lift's one-rep max by Epley up to 12 reps,
+flagging an estimate from more than 10 as an approximation.
 
 ## Context
 
@@ -101,6 +104,47 @@ structured endpoint or the adapter that parsed it. `load_coverage` already
 states what CTL is built on so the coach can weigh it, and tonnage gets the
 same treatment: a trend built from parsed pastes is labeled as such instead
 of being flattened into equality with device-recorded rows.
+
+## Per-side reps and the estimated one-rep max
+
+A set written for each side in turn (`3 × 8 reps/side • 20 lbs/side`,
+`3 × 8/side`, a hold `30 sec/side`) keeps that fact: the parsed row and its
+`strength_sets` row carry `per_side`. The stored count stays the count of
+every rep performed, both sides, so 8 a side is stored as 16 reps, and
+tonnage counts both sides. That is the definition of volume load, sets ×
+reps × load summed over every repetition performed (McBride et al. 2009,
+https://doi.org/10.1519/JSC.0b013e31818efdfe), and it leaves every tonnage
+reader as it was. A Strava log has no field for sides, so its rows are never
+per side. A row stored before the flag existed holds NULL there, read as
+unknown (ADR 0009) until the next analyze rebuilds it from the kept text;
+`strength_sets` is computed tier, so nothing is lost.
+
+The estimated one-rep max (e1RM) is the published equation of Epley (1985,
+a poundage chart), `w × (1 + reps / 30)`, with a single counting as its own
+weight, defined once in `core.RepMax` and read by `stride strength` and the
+window's lifts tab alike. It reads one side's reps on a per-side set: each
+side lifted the weight that many times, and the doubled count would
+overestimate it (by 21% at 8 a side read as 16). The weight is the stored
+per-hand weight in kilograms, and the equation is a ratio on it, so the
+estimate is per hand too and every surface converts it to the athlete's
+unit at the last moment, as it does the weight beside it.
+
+Rep-max equations lose accuracy as the reps rise. In 70 adults, a 5RM
+predicted the 1RM best and a 20RM worst, and the authors advise no more than
+10 repetitions in linear equations (Reynolds et al. 2006,
+https://doi.org/10.1519/R-15304.1); in women's bench press the equations
+were more accurate below 10 repetitions to failure (Mayhew et al. 2008,
+https://pubmed.ncbi.nlm.nih.gov/18714230/). At
+10 reps Epley and Brzycki agree. A set of up to 12 reps gives an estimate,
+and one of 11 or 12 is past that advice, so its estimate is the best
+approximation the data supports and says so (`e1rm_approx`, and a `~` in
+the window), per ADR 0026. A set above 12 reps gives none, reported as
+unknown rather than as a number, as does a set at 0 kg or a hold. Twelve
+rather than ten because class programming writes sets of 12 and per-side
+sets of 8 a side: a ceiling of ten leaves most such lifts with no estimate
+at all, where an estimate flagged approximate still joins weight and reps.
+Every estimate assumes a set taken to failure; prescribed sets rarely are,
+so each is a lower bound.
 
 ## Consequences
 

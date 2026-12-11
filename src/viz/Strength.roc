@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import core.RepMax
 import core.Units
 import Career
 import Chart
@@ -17,11 +18,12 @@ import Wrap
 Strength :: [].{
 	# The strength view. Its headline is per lift, the heaviest weight each
 	# exercise moved on each day it was trained, because that is where getting
-	# stronger shows; tonnage counts volume, and it rises and falls with how
-	# many sessions had their sets logged, so it is a small secondary chart
-	# that always shows its coverage. Beside the lifts: the latest session's
-	# sets and twelve weeks of strength sessions split by whether their sets
-	# were logged.
+	# stronger shows, and beside it the lift's latest estimated one-rep max,
+	# which joins weight and reps, or why it has none. Tonnage counts volume,
+	# and it rises and falls with how many sessions had their sets logged, so
+	# it is a small secondary chart that always shows its coverage. Beside
+	# the lifts: the latest session's sets and twelve weeks of strength
+	# sessions split by whether their sets were logged.
 
 	Dir : [Up, Flat, Down]
 
@@ -114,6 +116,27 @@ Strength :: [].{
 					_ => ""
 				}
 		}
+
+	# a lift's latest estimated one-rep max in the view's unit, a `~` before
+	# one made from more reps than the reliable range, or why it has none
+	e1rm_text : [Metric, Imperial], Db.E1rm -> Str
+	e1rm_text = |units, e|
+		match e {
+			Est(x) => "e1RM ${if (x.approx) "~" else ""}${weight_label(units, x.kg)}"
+			OverCeiling => "no e1RM - every set over ${I64.to_str(RepMax.max_reps)} reps"
+			HoldsOnly => "no e1RM - holds only"
+			Unread => "no e1RM until the next analyze"
+		}
+
+	# The e1RM line sits under the weights, in a smaller size, inside the
+	# row's height: a one-line row is row_h tall and its weights fill the
+	# first name_size of it, so the e1RM line starts a pixel under them and
+	# ends above the next row's weights.
+	e1rm_size : F32
+	e1rm_size = 10.0
+
+	e1rm_drop : F32
+	e1rm_drop = name_size + 1.0
 
 	# a lift logged on one day: one point, so no line and no direction
 	first_day : Db.Lift -> Bool
@@ -309,7 +332,7 @@ Strength :: [].{
 		).runs
 
 	title_text : Str
-	title_text = "lifts - the heaviest weight each lift moved, newest on the right"
+	title_text = "lifts - heaviest weight a day, newest on the right; latest e1RM, Epley (~ from 11 or 12 reps)"
 
 	hint_text : Str
 	hint_text = "wheel or up/down scroll   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -779,13 +802,13 @@ Strength :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		txt = |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, panel)
-		# ── lifts, the headline
+		# ── lifts, the headline, each with its latest e1RM under its weights
 		lifts =
 			if List.is_empty(sv.lifts) {
 				[txt("no lift logged with its weight yet", 13.0, 36.0, lift_top, ink_muted)]
 			} else {
 				List.concat(
-					List.join(List.map(s.rows, |r| List.append(List.map_with_index(r.lines, |line, i| txt(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), txt(lift_values(units, r.l.points), name_size, values_x, r.mid - name_size / 2.0, ink_muted)))),
+					List.join(List.map(s.rows, |r| List.concat(List.map_with_index(r.lines, |line, i| txt(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), [txt(lift_values(units, r.l.points), name_size, values_x, r.mid - name_size / 2.0, ink_muted), txt(e1rm_text(units, r.l.e1rm), e1rm_size, values_x, r.mid - name_size / 2.0 + e1rm_drop, ink_faint)]))),
 					Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(sv.lifts), panel),
 				)
 			}
@@ -1105,7 +1128,7 @@ expect {
 # on the row's midline, where its weights text is centred, wherever the
 # line ends, up improved, down the alarm and level no verdict
 expect {
-	row = |kgs| { l: { exercise: "Curl", points: List.map(kgs, |kg| { day: "d", kg }) }, y: 90.0, lines: ["Curl"], mid: 100.0 }
+	row = |kgs| { l: { exercise: "Curl", points: List.map(kgs, |kg| { day: "d", kg }), e1rm: HoldsOnly }, y: 90.0, lines: ["Curl"], mid: 100.0 }
 	pts = [{ x: 200.0, y: 107.0 }, { x: Strength.spark_right, y: 93.0 }]
 	trend = |dir| Trend({ x: Strength.arrow_x, y: 100.0, dir })
 	glyph = |dir| List.map(Chart.shapes([trend(dir)]), Marks.bounds)
@@ -1126,8 +1149,8 @@ expect {
 # wider than the column wraps whole words onto more lines
 expect {
 	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
-	short = [{ exercise: "Curl", points: [] }, { exercise: "Back Squat", points: [] }]
-	long = List.append(short, { exercise: "Single Arm Half Kneeling Landmine Press With Rotation", points: [] })
+	short = [{ exercise: "Curl", points: [], e1rm: HoldsOnly }, { exercise: "Back Squat", points: [], e1rm: HoldsOnly }]
+	long = List.append(short, { exercise: "Single Arm Half Kneeling Landmine Press With Rotation", points: [], e1rm: HoldsOnly })
 	Strength.name_w(m, short) == 60.0
 		and Strength.name_w(m, long) == Strength.name_cap
 		and Strength.name_lines(m, "Back Squat", 60.0) == ["Back Squat"]
@@ -1226,9 +1249,25 @@ expect {
 # spark_right on the row's midline, no line and no direction mark, and its
 # values name its weight and that it is the first day
 expect {
-	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }] }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
+	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }], e1rm: HoldsOnly }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
 	Strength.lift_series(200.0, one) == [Dots({ pts: [{ x: Strength.spark_right, y: 100.0 }], size: Changed, role: Strength })]
 		and Strength.lift_values(Imperial, one.l.points) == "30 lb, first day"
 		and Strength.lift_values(Metric, one.l.points) == "13.6 kg, first day"
 		and Strength.first_day(one.l)
 }
+
+# a lift's e1RM reads in the view's unit, a `~` marking one from past the
+# reliable range, and each lift without one says why
+expect {
+	at = |kg, reps, approx| Strength.e1rm_text(Imperial, Est({ kg, reps, approx }))
+	at(34.0194278, 8, Bool.False) == "e1RM 75 lb"
+		and at(34.0194278, 12, Bool.True) == "e1RM ~75 lb"
+		and Strength.e1rm_text(Metric, Est({ kg: 38.0, reps: 8, approx: Bool.False })) == "e1RM 38 kg"
+		and Strength.e1rm_text(Metric, OverCeiling) == "no e1RM - every set over 12 reps"
+		and Strength.e1rm_text(Metric, HoldsOnly) == "no e1RM - holds only"
+		and Strength.e1rm_text(Metric, Unread) == "no e1RM until the next analyze"
+}
+
+# the e1RM line starts under the weights and ends inside a one-line row,
+# above the next row's weights
+expect Strength.e1rm_drop >= Strength.name_size and Strength.e1rm_drop + Strength.e1rm_size <= Strength.row_h

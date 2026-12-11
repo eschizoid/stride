@@ -211,20 +211,27 @@ Shapes :: [].{
 	}
 
 	# ── the lifts tab ───────────────────────────────────────────────────────
-	lift : Str, List({ day : Str, kg : F64 }) -> Db.Lift
-	lift = |exercise, points| { exercise, points }
+	lift : Str, List({ day : Str, kg : F64 }), Db.E1rm -> Db.Lift
+	lift = |exercise, points, e1rm| { exercise, points, e1rm }
+
+	# Epley's estimate at a weight and reps, as the fake athletes' logs
+	# carry them
+	est : F64, I64 -> Db.E1rm
+	est = |kg, reps| Est({ kg: kg * (1.0 + I64.to_f64(reps) / 30.0), reps, approx: reps > 10 })
 
 	# lifts each logged on one day, lifts never progressed, a first session,
-	# lifts that progress, and no lifting at all
+	# lifts that progress, lifts whose every set runs past the rep ceiling,
+	# and no lifting at all
 	lifts_shapes : List({ name : Str, strength : Db.StrengthView, empty : Str })
 	lifts_shapes = {
 		sv = Gate.strength_of(Metric)
 		zero_weeks = List.map(Gate.week_starts, |mon| { mon, total: 0, with_sets: 0 })
 		[
-			{ name: "no power meter", strength: { ..sv, lifts: [lift("Goblet Squat", [{ day: "2026-09-03", kg: 24.0 }]), lift("Dumbbell Row", [{ day: "2026-09-03", kg: 22.0 }]), lift("Kettlebell Swing", [{ day: "2026-10-14", kg: 20.0 }]), lift("Landmine Press", [{ day: "2026-11-09", kg: 15.0 }])] }, empty: "" },
-			{ name: "flat", strength: { ..sv, lifts: List.map(["Back Squat", "Romanian Deadlift", "Bench Press"], |e| lift(e, List.map(Gate.seq(6), |d| { day: "2026-10-${Gate.two(d * 4)}", kg: 60.0 }))) }, empty: "" },
-			{ name: "new", strength: { ..sv, lifts: [lift("Back Squat", [{ day: "2026-11-10", kg: 60.0 }]), lift("Bench Press", [{ day: "2026-11-10", kg: 40.0 }])], unlogged: [], weeks: List.map_with_index(zero_weeks, |w, i| if (i == 11) { ..w, total: 1, with_sets: 1 } else w), tonnage: [{ month: "2026-11", kg: 2700.0, covered: 1, total: 1, partial: Bool.True }] }, empty: "" },
+			{ name: "no power meter", strength: { ..sv, lifts: [lift("Goblet Squat", [{ day: "2026-09-03", kg: 24.0 }], est(24.0, 10)), lift("Dumbbell Row", [{ day: "2026-09-03", kg: 22.0 }], est(22.0, 10)), lift("Kettlebell Swing", [{ day: "2026-10-14", kg: 20.0 }], OverCeiling), lift("Landmine Press", [{ day: "2026-11-09", kg: 15.0 }], est(15.0, 8))] }, empty: "" },
+			{ name: "flat", strength: { ..sv, lifts: List.map(["Back Squat", "Romanian Deadlift", "Bench Press"], |e| lift(e, List.map(Gate.seq(6), |d| { day: "2026-10-${Gate.two(d * 4)}", kg: 60.0 }), est(60.0, 5))) }, empty: "" },
+			{ name: "new", strength: { ..sv, lifts: [lift("Back Squat", [{ day: "2026-11-10", kg: 60.0 }], est(60.0, 5)), lift("Bench Press", [{ day: "2026-11-10", kg: 40.0 }], est(40.0, 8))], unlogged: [], weeks: List.map_with_index(zero_weeks, |w, i| if (i == 11) { ..w, total: 1, with_sets: 1 } else w), tonnage: [{ month: "2026-11", kg: 2700.0, covered: 1, total: 1, partial: Bool.True }] }, empty: "" },
 			{ name: "strength only", strength: sv, empty: "" },
+			{ name: "high reps", strength: { ..sv, lifts: List.map(["Kettlebell Swing", "Goblet Squat", "Farmer Hold"], |e| lift(e, List.map(Gate.seq(4), |d| { day: "2026-10-${Gate.two(d * 6)}", kg: 16.0 }), if (e == "Farmer Hold") HoldsOnly else OverCeiling)) }, empty: "" },
 			{ name: "heart rate only", strength: { ..Db.empty_strength_view, weeks: zero_weeks }, empty: Strength.no_lifts_text },
 		]
 	}
@@ -499,6 +506,20 @@ expect {
 				placed = Ramp.scene(f.model, Gate.measure)
 				under = |cx| List.map(List.keep_if(placed, |p| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5), |p| p.item.text)
 				List.all(List.take_last(Ramp.bars(f.model), 1), |b| List.contains(under(b.cx), "unscored") and !(List.contains(under(b.cx), "0")))
+			},
+		)
+}
+
+# the lifts tab writes every shown lift's e1RM or why it has none: a lift
+# whose every set ran past the ceiling says so rather than showing a number
+expect {
+	fs = List.keep_if(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "high reps lifts"))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f| {
+				texts = List.map(Strength.scene(f.model, Gate.measure), |p| p.item.text)
+				List.contains(texts, "no e1RM - every set over 12 reps") and List.contains(texts, "no e1RM - holds only") and !(List.any(texts, |t| Str.starts_with(t, "e1RM ")))
 			},
 		)
 }
