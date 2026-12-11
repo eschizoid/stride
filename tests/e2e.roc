@@ -587,7 +587,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1758)?
+	checks_ran_exactly!(1760)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8676,13 +8676,19 @@ b_indoor! = |ctx| {
 	# ── the water's power population on every surface that reads power, inside
 	# today's 60 days: erg rows at 240 W, rows on the water at 260 W
 	water = gate_home!(ctx.bin)?
-	_ = gate_session!(water.db, 9731, "Rowing", ago!("12"), 240, 0, 0)
-	_ = gate_session!(water.db, 9732, "Rowing", ago!("10"), 240, 0, 0)
+	ftps! = |what| Str.trim(sh!("HOME='${water.home}' STRIDE_FORMAT=json '${ctx.bin}' ${what} 2>/dev/null | jq -c '.data.ftp_derived_sports // .data.ftp_w'"))
+	# a rower on the water alone: doctor counts one population with an FTP,
+	# the one power-curve reports it under, and none for the rowing family
 	_ = gate_session!(water.db, 9733, "Rowing", ago!("8"), 260, 3, 0)
 	_ = gate_session!(water.db, 9734, "Rowing", ago!("6"), 260, 3, 0)
-	_ = flag!(water.db, "9731, 9732", "1")
 	_ = flag!(water.db, "9733, 9734", "0")
 	_ = stride!(ctx.bin, water.home, ["analyze"])
+	check!("a rower on the water alone has one FTP, under RowingOnWater and not Rowing (${ftps!("doctor")}/${ftps!("power-curve 90 RowingOnWater")}/${ftps!("power-curve 90 Rowing")})", ftps!("doctor") == "1" and ftps!("power-curve 90 RowingOnWater") == "247" and ftps!("power-curve 90 Rowing") == "0")?
+	_ = gate_session!(water.db, 9731, "Rowing", ago!("12"), 240, 0, 0)
+	_ = gate_session!(water.db, 9732, "Rowing", ago!("10"), 240, 0, 0)
+	_ = flag!(water.db, "9731, 9732", "1")
+	_ = stride!(ctx.bin, water.home, ["analyze"])
+	check!("...and with erg rows beside them, doctor counts the two populations apart (${ftps!("doctor")})", ftps!("doctor") == "2")?
 	curve! = |word| Str.trim(sh!("HOME='${water.home}' STRIDE_FORMAT=json '${ctx.bin}' power-curve 90 ${word} 2>/dev/null | jq -c '[(.data.points[] | select(.dur_s == 1200) | .watts), .data.ftp_w, .data.ftp_setting.set_by, .data.ftp_setting.outdoor]'"))
 	check!("the rowing family's curve and FTP are the erg's (${curve!("Rowing")})", curve!("Rowing") == "[240,228,\"indoor\",0]")?
 	check!("...the water's are their own, read by RowingOnWater (${curve!("rowingonwater")})", curve!("rowingonwater") == "[260,247,\"outdoor\",2]")?

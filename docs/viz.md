@@ -1381,6 +1381,8 @@ INSERT INTO viz_directives (trace_id, ghost_id) VALUES (20355183143, 20342052869
 INSERT INTO viz_directives (view, capture) VALUES (1, 'png');
 -- the power view's curve: a sport family's head ('Ride', 'Rowing', 'Run',
 -- ...) switches it to that family's power curve, record book and CP fit;
+-- 'RowingOnWater' to the rows on the water's, a power population apart from
+-- the rowing family's erg;
 -- 'pace:' and a sport type ('pace:Run', 'pace:Swim', 'pace:Rowing') to that
 -- sport's pace curve and critical-speed fit. A value outside that
 -- vocabulary is refused by name, and so is a valid one the athlete has no

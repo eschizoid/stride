@@ -208,6 +208,13 @@ Sports :: [].{
 	power_population = |word|
 		if (Str.with_ascii_lowercased(word) == Str.with_ascii_lowercased(on_water_population)) on_water_population else family_head(word)
 
+	# the sport family a power population belongs to, the family it is drawn,
+	# coloured and worded as: rows on the water are rowing
+	population_family : Str -> Str
+	population_family = |population| if (population == on_water_population) "Rowing" else population
+
+	expect population_family("RowingOnWater") == "Rowing" and population_family("Ride") == "Ride"
+
 	# a power population as the stored columns that select it: the family
 	# column's value, and whether the rows are on the water (1) or not (0)
 	population_columns : Str -> { family : Str, water : I64 }

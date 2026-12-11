@@ -448,7 +448,7 @@ Curve :: [].{
 	effort_verb : Str -> Str
 	effort_verb = |curve| {
 		fam = match Bus.curve_key(curve) {
-			Power(f) => f
+			Power(f) => Sports.population_family(f)
 			Pace(sp) => Sports.canonical(sp)
 		}
 		if (fam == "Ride") "ride" else if (fam == "Rowing") "row" else if (fam == "Run" or fam == "Walk") "run" else if (fam == "Swim") "swim" else "go"
@@ -1246,6 +1246,7 @@ expect {
 	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False }
 	Curve.top_line("Ride", Metric, 90, info, []) == { text: "No FTP yet - ride 20 minutes hard twice within 60 days to set one", due: Bool.True }
 		and (Curve.top_line("Rowing", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
+		and (Curve.top_line("RowingOnWater", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
 		and (Curve.top_line("pace:Run", Imperial, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:TrailRun", Metric, 90, info, [])).text == "No threshold pace yet - run 20 minutes without stopping twice within 60 days, or run 5 km as fast as you can and mark it as a test"
 		and (Curve.top_line("pace:Rowing", Metric, 90, info, [])).text == "No threshold pace yet - row 20 minutes without stopping twice within 60 days to set one"

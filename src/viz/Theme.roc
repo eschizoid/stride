@@ -544,7 +544,7 @@ Theme :: [].{
 	# (Sports.canonical), or the row naming a sport no family holds
 	sport_color : Str -> Color.Rgba
 	sport_color = |sport| {
-		canon = Sports.canonical(sport)
+		canon = Sports.canonical(Sports.population_family(sport))
 		match List.first(List.keep_if(sport_hues, |h| List.contains(h.sports, canon))) {
 			Ok(h) => h.color
 			Err(_) => other_c
@@ -734,6 +734,7 @@ Theme :: [].{
 	# session read as the same sport wherever both appear, as a hike and a
 	# walk do; yoga and pilates share theirs
 	expect sport_color("Workout") == sport_color("WeightTraining")
+	expect sport_color("RowingOnWater") == sport_color("Rowing")
 	expect sport_color("GravelRide") == sport_color("Ride") and sport_color("VirtualRow") == sport_color("Rowing")
 	expect sport_color("Hike") == walk_c and sport_color("OpenWaterSwim") == swim_c and sport_color("Pilates") == yoga_c
 

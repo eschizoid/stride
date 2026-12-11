@@ -258,7 +258,7 @@ ReportHealth :: [].{
 		capped_r = Strava.capped_routes!(path)?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT (SELECT COUNT(DISTINCT a.sport_family) FROM activity_metrics m
+			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
 				\\        JOIN activities a ON a.id = m.activity_id WHERE m.ftp_used > 0 AND a.sport_family IS NOT NULL AND a.sport_family <> '') AS derived_ftp_sports,
 				\\       COALESCE(SUM(CASE WHEN key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') THEN 1 ELSE 0 END),0) AS zones_set,
 				\\       COALESCE(SUM(CASE WHEN key GLOB 'hr_z[1-4]_max_?*' THEN 1 ELSE 0 END),0) AS sport_zone_overrides

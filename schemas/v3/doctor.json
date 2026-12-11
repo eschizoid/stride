@@ -91,7 +91,8 @@
       "type": "integer"
     },
     "ftp_derived_sports": {
-      "type": "number"
+      "type": "number",
+      "description": "How many power populations have a session scored against an FTP: each sport family, with the rows on the water counted apart from the rowing family's erg (`RowingOnWater`), the population `power-curve` reports their FTP under."
     },
     "hr_missing_streak": {
       "type": "number"
