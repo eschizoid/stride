@@ -2,6 +2,7 @@ import core.Fmt
 import core.Load
 import core.Sports
 import core.Units
+import core.ZoneSource
 import Metrics
 import Config
 
@@ -382,16 +383,22 @@ Health :: [].{
 	Steady : { day : I64, row : Metrics.ProgressRow, place : Str }
 
 	# Watts or speed per heartbeat on steady sessions of the sport and place
-	# with the most of them, the earlier half of the window against the later
-	# half, each the median of its sessions. Indoor and outdoor sessions of
-	# one sport are read apart, so a season moving indoors is not a change in
-	# fitness. Known when each half holds two scored sessions. `lens` is
-	# "power" (normalized power per beat) or "speed" (metres per minute per
-	# beat), the richer one the sessions carry.
+	# with the most of them, the earlier half of the marker window against
+	# the later half, each the median of its sessions. Indoor and outdoor
+	# sessions of one sport are read apart, so a season moving indoors is not
+	# a change in fitness. Known when each half holds two scored sessions.
+	# `lens` is "power" (normalized power per beat) or "speed" (metres per
+	# minute per beat), the richer one the sessions carry.
 	Efficiency : { known : Bool, sport : Str, place : Str, name : Str, lens : Str, early : F64, late : F64, delta_pct : F64, early_sessions : I64, late_sessions : I64, since : Str }
 
 	efficiency : List(Steady), I64 -> Efficiency
-	efficiency = |sessions, today| {
+	efficiency = |sessions, today| efficiency_across(sessions, today - marker_days // 2)
+
+	# The same trend with the halves split at day `mid`: the sessions before
+	# it against those from it on, so a surface comparing two windows of its
+	# own (the power tab's) reads them with this one rule.
+	efficiency_across : List(Steady), I64 -> Efficiency
+	efficiency_across = |sessions, mid| {
 		none = { known: Bool.False, sport: "", place: "", name: "", lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "" }
 		keys = List.fold(sessions, [], |acc, s| if (List.contains(acc, { sport: s.row.sport, place: s.place })) acc else List.append(acc, { sport: s.row.sport, place: s.place }))
 		scored = List.map(
@@ -422,14 +429,13 @@ Health :: [].{
 		match best {
 			Err(_) => none
 			Ok(b) => {
-				mid = today - marker_days // 2
 				early = List.keep_if(b.values, |v| v.day < mid)
 				late = List.keep_if(b.values, |v| v.day >= mid)
 				e = Metrics.median_f64(List.map(early, |v| v.v))
 				l = Metrics.median_f64(List.map(late, |v| v.v))
 				known : Bool
 				known = List.len(early) >= 2 and List.len(late) >= 2 and e > 0.0
-				since = List.fold(early, { day: today + 1, date: "" }, |acc, v| if (v.day < acc.day) { day: v.day, date: v.date } else acc)
+				since = List.fold(early, { day: mid, date: "" }, |acc, v| if (v.day < acc.day) { day: v.day, date: v.date } else acc)
 				{
 					known,
 					sport: b.sport,
@@ -576,32 +582,65 @@ Health :: [].{
 			d.reason
 		}
 
-	# Tanaka, Monahan and Seals (2001): maximum heart rate is about
-	# 208 - 0.7 x age, a population estimate with a spread of about 10 bpm.
-	tanaka_max : I64 -> I64
-	tanaka_max = |age| ((208.0 - 0.7 * age.to_f64()).round_to_i64_try()).ok_or(0)
-
-	# Where the global zones came from, read from what is stored: a tt30
-	# test's Friel bounds (85, 89, 94 and 99 % of its threshold heart rate),
-	# Tanaka's maximum for the configured age, any one heart rate run through
-	# Config.zone_bounds (what `stride setup` stores), or set by hand.
-	zone_basis : List(I64), { lthr : List(I64), age : I64 } -> Str
-	zone_basis = |bounds, b| {
-		friel = |t| List.map([85, 89, 94, 99], |p| (t * p + 50) // 100)
-		z4 = (List.get(bounds, 3)).ok_or(0)
-		guess = (z4 * 100 + 49) // 99
-		if List.len(bounds) != 4 {
-			"missing"
-		} else if List.any(b.lthr, |t| friel(t) == bounds) {
-			"test"
-		} else if b.age > 0 and Config.zone_bounds(Max(tanaka_max(b.age))) == bounds {
-			"age_formula"
-		} else if List.any([guess - 2, guess - 1, guess, guess + 1, guess + 2], |t| Config.zone_bounds(Threshold(t)) == bounds) {
-			"heart_rate"
+	# The efficiency trend across two windows of `days` each, the later
+	# against the earlier, as the curve commands print it; "" when unknown.
+	window_efficiency_line : Efficiency, U64 -> Str
+	window_efficiency_line = |e, days|
+		if e.known {
+			per = if (e.lens == "power") "power" else "speed"
+			"${signed_pct(e.delta_pct)} ${per} per heartbeat on steady ${e.name} against the ${days.to_str()} days before"
 		} else {
-			"setting"
+			""
 		}
+
+	# How hard the sessions behind a curve's bests were, in one of the two
+	# windows the curve compares: the sessions holding a best, those the
+	# activity_intensity view could split none of, and those it calls hard.
+	WindowEffort : { sessions : I64, unsplit : I64, hard : I64 }
+
+	# What the two windows' bests can say, this window against the one
+	# before: "easy" when both hold sessions, every one split and none hard,
+	# so the bests are easy efforts and a change in them is no change in
+	# what the athlete can do; "hard_now_only" or "hard_before_only" when
+	# one window held a hard session and the other held only easy ones, so
+	# their bests do not compare; "compare" otherwise, the bests read as
+	# they are.
+	bests_reading : WindowEffort, WindowEffort -> Str
+	bests_reading = |now, before| {
+		easy = |w| w.sessions > 0 and w.unsplit == 0 and w.hard == 0
+		if (easy(now) and easy(before)) "easy"
+		else if (now.hard > 0 and easy(before)) "hard_now_only"
+		else if (easy(now) and before.hard > 0) "hard_before_only"
+		else "compare"
 	}
+
+	# An athlete who trains easily: endurance time in the 28 days (an
+	# easy/moderate/hard split, which lifting alone never holds), no hard
+	# session in them and no threshold set for any sport stride scores her
+	# by. Her time in zone 5 is then absent by how she trains, which is no
+	# gap in her data.
+	easy_only : List(Row), I64, Bool -> Bool
+	easy_only = |rows, hard_days_28, endurance| endurance and hard_days_28 == 0 and List.all(rows, |r| !r.known)
+
+	# What summary writes for an easy-only athlete where a zone gap would
+	# stand: why there is no zone 5 time, and what her easy training shows,
+	# the efficiency trend and durability when they can be read.
+	easy_line : Efficiency, Durability -> Str
+	easy_line = |e, d| {
+		shown = List.join([if (e.known) [efficiency_line(e)] else [], if (d.known) [durability_line(d)] else []])
+		head = "easy training: no hard session in 28 days and no threshold set, so no time in zone 5"
+		if (List.is_empty(shown)) "${head}; efficiency and durability need steady sessions of 20 minutes or more with heart rate"
+		else "${head}; it shows ${Str.join_with(shown, "; ")}"
+	}
+
+	# Tanaka's maximum heart rate for an age (core ZoneSource)
+	tanaka_max : I64 -> I64
+	tanaka_max = ZoneSource.tanaka_max
+
+	# Where the global zones came from, read from what is stored (core
+	# ZoneSource.of, the one rule the window's weeks view reads too).
+	zone_basis : List(I64), { lthr : List(I64), age : I64 } -> Str
+	zone_basis = ZoneSource.of
 
 	basis_text : Str, I64 -> Str
 	basis_text = |basis, age|
@@ -1255,3 +1294,41 @@ expect {
 # an erg with neither watts nor a distance series is told what gives an erg
 # its FTP, which its pace does as well as its power
 expect Health.next({ signal: "power", family: "Rowing", name: "rowing" }, { ..w0, signal_sessions: 0, bests: 0 }) == "an erg monitor recording power or distance gives rowing its FTP; heart rate scores it meanwhile"
+
+# an easy-only athlete is one with endurance time, no hard session in 28
+# days and no threshold set; lifting alone, one threshold or one hard day
+# makes her no longer one
+expect {
+	t0 = { value: 0.0, kind: "", date: "" }
+	set = Health.row(Metric, { sport: "Ride", signal: "power", value: 235.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, hard: 2 })
+	refused = Health.row(Metric, { sport: "Ride", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, w0)
+	Health.easy_only([refused, refused], 0, Bool.True) and Health.easy_only([], 0, Bool.True) and !(Health.easy_only([], 0, Bool.False))
+		and !(Health.easy_only([refused, set], 0, Bool.True)) and !(Health.easy_only([refused], 1, Bool.True))
+}
+
+# what summary writes in the zone gap's place, and the curve commands'
+# efficiency line, by full-string equality; each is state, never advice
+expect {
+	today = 20000
+	e = Health.efficiency([steady(today - 80, "Ride", 130.0), steady(today - 70, "Ride", 130.0), steady(today - 20, "Ride", 143.0), steady(today - 10, "Ride", 143.0)], today)
+	d = Health.durability([{ date: "2026-12-05", sport: "Ride", moving_time: 3600, drift_pct: 3.14, output_change_pct: 1.0, output_known: Bool.True }])
+	w = Health.efficiency_across([steady(today - 50, "Ride", 130.0), steady(today - 40, "Ride", 130.0), steady(today - 20, "Ride", 143.0), steady(today - 10, "Ride", 143.0)], today - 30)
+	full = Health.easy_line(e, d)
+	none = Health.easy_line(Health.efficiency([], today), Health.durability([]))
+	full == "easy training: no hard session in 28 days and no threshold set, so no time in zone 5; it shows ${Health.efficiency_line(e)}; ${Health.durability_line(d)}"
+		and Str.starts_with(Health.efficiency_line(e), "+10% power per heartbeat on steady cycling since ")
+		and none == "easy training: no hard session in 28 days and no threshold set, so no time in zone 5; efficiency and durability need steady sessions of 20 minutes or more with heart rate"
+		and Health.window_efficiency_line(w, 30) == "+10% power per heartbeat on steady cycling against the 30 days before"
+		and Health.window_efficiency_line(Health.efficiency_across([], today), 30) == ""
+		and List.all([full, none, Health.window_efficiency_line(w, 30)], |t| !(Metrics.has_coaching_language(t)))
+}
+
+# a curve's two windows read easy only when both hold split sessions and
+# none hard; one hard window beside an easy one does not compare; anything
+# else, an unsplit or an empty window included, reads the bests as they are
+expect {
+	easy = { sessions: 6, unsplit: 0, hard: 0 }
+	hard = { sessions: 6, unsplit: 0, hard: 2 }
+	List.map([(easy, easy), (hard, easy), (easy, hard), (hard, hard), ({ ..easy, unsplit: 1 }, easy), (easy, { sessions: 0, unsplit: 0, hard: 0 }), ({ ..hard, unsplit: 1 }, easy)], |p| Health.bests_reading(p.0, p.1))
+		== ["easy", "hard_now_only", "hard_before_only", "compare", "compare", "compare", "hard_now_only"]
+}
