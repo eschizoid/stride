@@ -73,7 +73,7 @@ for `best_20min_w`. Extending that primitive to a ladder of durations is the who
 
 - The additive schema change and the `metrics_rev` bump make the next `analyze` backfill
   the columns for every activity with a watts stream. There is no data transform, per the
-  three tiers in ADR 0000 §3.
+  data tiers in ADR 0000 §3.
 - The curve is only as good as the data behind it. A rider who never sprints has a weak
   short end, and a CP fit from too few points is an estimate. Caveat an estimated CP the
   way FTP is caveated, which is to trust the direction rather than the decimals, because

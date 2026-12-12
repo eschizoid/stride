@@ -182,6 +182,10 @@ jobs:
       # because that recipe rebuilds the binary the step above already built.
       - name: Check the commands the docs name against the command table
         run: sh tools/command-claims.sh
+      # Every repo path and ADR number the agent-facing docs name must exist, so a
+      # pointer cannot dangle. Reads the tree only.
+      - name: Check the paths and ADRs the docs point at exist
+        run: sh tools/doc-links.sh
       # Every job takes the setup-roc action's default release and runs the bare
       # roc it installs, so no workflow holds a copy of the compiler release. The
       # script's header lists what it refuses: any other way a workflow or action

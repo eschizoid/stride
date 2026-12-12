@@ -2,9 +2,9 @@
 
 Status: Accepted
 Date: 2026-08-09
-Note: Mariano approved the decision, and it unblocks #95. The parameters under
-"Parameters (initial, expect tuning)" are a starting point rather than settled
-numbers, and the validation bar below governs whether they ship.
+Note: it unblocks #95. The parameters under "Parameters (initial, expect tuning)"
+are a starting point rather than settled numbers, and the validation bar below
+governs whether they ship.
 
 ## Context
 
@@ -75,8 +75,8 @@ and every change to them bumps `metrics_rev`.
 The description above will meet conditions it does not cover, such as traffic stops
 mid-interval, Peloton resistance drift, and irregular fartlek noise. The acceptance bar is
 validation against sessions where the truth is known, meaning the athlete's own recent VO2
-and threshold rides, before the feature ships in any release. A detector that mislabels the
-maintainer's own workout removes the trust it exists to build.
+and threshold rides, before the feature ships in any release. A detector that mislabels an
+athlete's own workout removes the trust it exists to build.
 
 ## Not doing
 
@@ -90,8 +90,8 @@ maintainer's own workout removes the trust it exists to build.
 ## Amendment of 2026-08-16, structure gates replace the distribution gate (#170, PR pending)
 
 The v1 `min_spread` IQR gate judged the ride's global value distribution and failed in both
-directions on real rides. A textbook 3×12 threshold session, the maintainer's own on
-2026-08-16, is about 80% work samples, so its IQR sat inside the work band and the gate
+directions on real rides. A textbook 3×12 threshold session is about
+80% work samples, so its IQR sat inside the work band and the gate
 reported zero segments. A progressive endurance ride's ramp inflated IQR past the gate, and
 the ride's harder second half was sliced into seven consecutive pseudo-reps. The v1 work and
 recovery labeling threshold, which was the quantile midpoint, had the same fault. On the

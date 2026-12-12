@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-08-09
-Note: Mariano approved the decision, and the FIT track stays retired.
+Note: the FIT track stays retired.
 
 ADR 0006 refines ADR 0000's "Strava is one ingestion layer." It answers the question that
 ADR 0000 left open, which is which other ingestion layers stride will grow. The answer is

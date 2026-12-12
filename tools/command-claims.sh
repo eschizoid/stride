@@ -1,66 +1,52 @@
 #!/usr/bin/env sh
-# Every `stride <command>` a doc NAMES is a claim that the binary HAS it; the oracle is
-# the machine-readable command table (#219, #252). Sibling of issue-claims.sh:
-# fail-closed extraction, probe-must-speak assertions, own `just` recipe (needs a BUILT
-# binary). ONE DIRECTION: a doc naming a nonexistent command fails; a command no doc
-# mentions is a coverage question, deliberately unchecked.
+# command-claims: every `stride <command>` a doc names is a claim that the binary has
+# that command, and the oracle is the binary's own machine-readable table
+# (`stride --json --help`). One direction only: a doc naming a command the table lacks
+# fails; a command no doc mentions is a coverage question and is not checked. Needs a
+# built binary (STRIDE, default ./stride).
 #
-# POSIX sh on purpose: /bin/sh here is bash 3.2 in POSIX mode, where `<(...)` is a
-# syntax error yielding an EMPTY operand — two empty sides compare EQUAL, so a check can
-# pass having read nothing. Temp files + trap throughout; no pipefail in POSIX, so every
-# load-bearing extraction writes a file whose emptiness is asserted. No python (AGENTS.md).
+# Pins, and how to move each on purpose:
+#   MIN_REFS, MIN_DOCS   floors on the references extracted and the docs contributing.
+#                        Growth is somebody writing docs; lower one only when a doc
+#                        truly loses references, and say which in the commit.
+#   EXPECTED_NFILES      the exact count of files FILES expands to. A new doc moves it
+#                        up; a globbed file that vanished would otherwise drop out unseen.
+#   FILE_FLOORS          per-file floors for the reference-heavy docs, set about 15%
+#                        under their contribution, so one file's coverage cannot collapse
+#                        inside the global slack.
+#   EXPECTED_QUOTING     the exact count of `command-claims: quoting` markers. A marker
+#                        exempts its LINE, for a doc that truly names a command the
+#                        binary lacks; a new one is deliberate.
+#   EXPECTED_UNPARSED    the exact count of lines that mention `stride <lowercase-word>`
+#                        and yield no reference. Mostly prose; it moves when the extractor
+#                        stops reading a shape. On a mismatch the run lists the lines:
+#                        read each new one, then either teach the extractor or move the
+#                        pin.
+#
+# POSIX sh: under bash's POSIX mode `<(...)` is a syntax error that yields an empty
+# operand, and two empty sides compare equal, so a check could pass having read
+# nothing. Temp files and a trap throughout; with no pipefail, every load-bearing
+# extraction writes a file whose emptiness is asserted.
 set -u
 # Byte-wise, so substr() offsets are byte offsets: a mid-character slice makes macOS
-# awk FATAL and abandon its input, and the docs are full of em dashes. That failure is
-# LOUD (the floors trip); LC_ALL=C is defence in depth.
+# awk abandon its input, and the docs are full of em dashes.
 LC_ALL=C
 export LC_ALL
 
 STRIDE="${STRIDE:-./stride}"
 
-# Scope: everything in this repo that describes the CLI in prose. Globs are expanded by the
-# shell below, so an EMPTY directory leaves the literal pattern in place and trips the
-# per-file guard by name instead of silently contributing nothing.
+# Everything in this repo that describes the CLI in prose. An empty directory leaves
+# its glob unexpanded, which trips the per-file guard by name.
 FILES="README.md AGENTS.md docs/*.md docs/adr/*.md skills/stride/SKILL.md"
 
-# The corpus is PINNED: under a bare "> 0", any shrink short of total silence passed
-# (rule B alone is a quarter of the refs). FLOORS, not equalities — growth is somebody
-# writing docs; shrink is the failure. The floors measure extractor OUTPUT and are
-# structurally blind to references never counted at all — that direction is the
-# extractor rules plus the UNPARSED pin below. MIN_DOCS counts docs that CONTRIBUTED;
-# lower these only when a doc genuinely loses references, and say which in the commit.
 MIN_REFS=79
 MIN_DOCS=9
-
-# The file COUNT is pinned exactly: FILES reaches most of the corpus through globs, and
-# a deleted globbed file simply leaves the expansion — the per-file readability guard
-# below never sees it, and every floor above has slack enough to absorb one file. A new
-# doc bumps this deliberately; a silent drop is the failure this exists to catch.
-EXPECTED_NFILES=36
-
-# ...and the reference-heavy files carry their own floors, because the global MIN_REFS
-# has enough slack that a single file's coverage can collapse entirely inside it (a
-# de-fenced or de-backticked docs/commands.md leaves the gate green on the corpus
-# total). Floors, not equalities, same rationale as MIN_REFS; measured from extractor
-# output, set ~15% under the current contribution.
+EXPECTED_NFILES=37
 FILE_FLOORS='docs/commands.md=28
 skills/stride/SKILL.md=38
 README.md=14'
-
-# Every `command-claims: quoting` marker, pinned so a new one is deliberate — same
-# mechanism as issue-claims, but LINE-scoped (a reference is a line-level fact). A doc
-# truthfully saying a command does NOT exist needs the marker or it fails on a true
-# sentence. Over-applies by design (a genuine claim on an exempted line rides along);
-# the pin is a COUNT, not an identity — with two or more markers one could move.
 EXPECTED_QUOTING=2
-
-# Lines that MENTION `stride <lowercase-word>` and yielded no reference — the counter
-# for what the floors cannot see: a reference never counted leaves every total
-# unchanged. Mostly ordinary prose, not a quality signal; what it buys is MOVING when
-# the extractor stops reading a shape. Pinned EXACTLY, opposite of MIN_REFS: both
-# directions deserve a look (down can mean a rule started matching prose). Inherits
-# EXPECTED_QUOTING's weaknesses: a count, per-line binary.
-EXPECTED_UNPARSED=41
+EXPECTED_UNPARSED=45
 
 # ------------------------------------------- the trailing-token rule, and its self-test
 #

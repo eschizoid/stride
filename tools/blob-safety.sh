@@ -1,23 +1,27 @@
 #!/usr/bin/env sh
-# Every TEXT column decoded by `Sql.str` OR `Sql.nullable_str` must be
+# blob-safety: every TEXT column decoded by `Sql.str` or `Sql.nullable_str` is
 # projected through `CAST(... AS TEXT)`.
 #
-# TEXT affinity converts INTEGER and REAL but NOT blobs: a blob from a hand-edit or
-# bad import survives the column and a bare decode answers `UnexpectedType(Bytes)` ->
-# `internal_error` — a data fault reported as a bug (#296, #307). This lint pairs each
-# string decode with the projection producing its alias and fails on a bare column.
+# TEXT affinity converts INTEGER and REAL but not blobs: a blob from a hand-edit or a
+# bad import survives the column, and a bare decode answers `UnexpectedType(Bytes)`,
+# which the engine reports as `internal_error`, a data fault dressed as a bug. This
+# lint pairs each string decode with the projection producing its alias and fails on a
+# bare column.
 #
-# Known limits: a projection split across source lines is read only from the
-# line holding ` AS <alias>`, so a bare column on an earlier line of it
-# passes; a comment quoting an old bare form above a wrapped projection is
-# reported; `${Interpolated} AS alias` and `AS ${alias}` are not understood;
-# two projections for one alias on one line keep only the last (grep -o is
-# greedy). Each needs a real SQL parse.
+# Known limits: a projection split across source lines is read only from the line
+# holding ` AS <alias>`, so a bare column on an earlier line of it passes; a comment
+# quoting an old bare form above a wrapped projection is reported;
+# `${Interpolated} AS alias` and `AS ${alias}` are not understood; two projections for
+# one alias on one line keep only the last (grep -o is greedy). Each needs a real SQL
+# parse.
 #
-# Exactly two exemptions: `COUNT(` (integer) and `PRAGMA`
-# (SQLite-generated). A wider exemption (MAX/MIN/group_concat/CASE) is false
-# over a TEXT column: MAX over a mixed column PREFERS the blob (SQLite
-# orders BLOB above TEXT).
+# Exactly two exemptions: `COUNT(` (integer) and `PRAGMA` (SQLite-generated). A wider
+# exemption (MAX/MIN/group_concat/CASE) is false over a TEXT column: MAX over a mixed
+# column prefers the blob, since SQLite orders BLOB above TEXT.
+#
+# Pins: EXPECT_DECODES (the (file, alias) pairs inspected) and EXPECT_SITES (the
+# `... AS <alias>` projections matched), both exact. A change that adds or removes a
+# decode moves them in the same commit; a drop nobody made means the scan went blind.
 set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/.."

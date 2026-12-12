@@ -138,6 +138,11 @@ issue-claims:
 command-claims: build
     sh tools/command-claims.sh
 
+# every repo path and ADR number named in AGENTS.md, SKILL.md and docs/*.md exists.
+# Reads the tree only: no binary, no database, no network.
+doc-links:
+    sh tools/doc-links.sh
+
 # SKILL.md's payload literals against schemas/v3. Deliberately NOT dependent on `build`:
 # it reads source and schemas only, never runs the binary, so it cannot touch a database.
 skill-shapes:
@@ -533,9 +538,13 @@ e2e-sync: build
     trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK $WXMOCK $WX400MOCK $WX500MOCK $WXBADMOCK $WXSLOWMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}} .e2e-wx-requests.{{wx_port}} .e2e-wx-requests.{{wx400_port}} .e2e-wx-requests.{{wx500_port}} .e2e-wx-requests.{{wxbad_port}} .e2e-wx-requests.{{wxslow_port}}' EXIT
     E2E_MODE=weather STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_port}} E2E_WX_PORT={{wx_port}} E2E_WX_400_BASE=http://127.0.0.1:{{wx400_port}} E2E_WX_500_BASE=http://127.0.0.1:{{wx500_port}} E2E_WX_BAD_BASE=http://127.0.0.1:{{wxbad_port}} E2E_WX_SLOW_BASE=http://127.0.0.1:{{wxslow_port}} E2E_WX_DEAD_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e || exit 1
 
-# build + refresh the ~/.local/bin symlink
+# build, then COPY the binary to ~/.local/bin/stride. A copy, not a link, so a later
+# build in this checkout cannot change the command the shell runs. The old file or
+# link is removed first: a copy onto a symlink would write through it.
 install: build
-    ln -sf "$PWD/stride" "$HOME/.local/bin/stride"
+    mkdir -p "$HOME/.local/bin"
+    rm -f "$HOME/.local/bin/stride"
+    cp ./stride "$HOME/.local/bin/stride"
 
 # ── daily driving ────────────────────────────────────────────────────
 # these depend on `build` so a fresh clone's `just up` works without a
