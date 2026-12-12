@@ -572,7 +572,19 @@ Report :: [].{
 		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
 		dated = steady_sessions!(path, cutoff, { frag: "", binds: [] })?
 		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Metrics.lens_score(Ef, s.row).is_ok())
-		drifts = List.map(List.keep_if(dated, |s| s.row.decoupling_known), |s| { date: s.row.date, sport: s.row.sport, moving_time: s.row.moving_time, drift_pct: s.row.decoupling_pct })
+		# the sessions with a stored drift, longest first and the later of two
+		# equally long first, read one at a time until one held its output
+		# (Health.durability picks the longest that did)
+		readings = List.sort_with(
+			List.keep_if(dated, |s| s.row.decoupling_known),
+			|a, b|
+				if (a.row.moving_time > b.row.moving_time) Before
+				else if (a.row.moving_time < b.row.moving_time) After
+				else if (a.day > b.day) Before
+				else if (a.day < b.day) After
+				else Same,
+		)
+		drifts = held_drifts!(path, List.map(readings, |s| s.row), [])?
 		zc = Sql.query!({
 			path: Path.utf8(path),
 			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4 FROM hr_zone_config",
@@ -669,6 +681,26 @@ Report :: [].{
 			}
 		Ok(if (global.set == 1) ZoneSource.estimate(global.bounds, overrides, sports, { lthr, age }) else ZoneSource.none)
 	}
+
+	# Each session's drift and output change as the durability marker reads
+	# them (Analyze.durability_halves!, from its stored streams, after its
+	# warm-up), in the order given, up to and including the first whose output
+	# held.
+	held_drifts! : Str, List(Metrics.ProgressRow), List(Health.DriftSession) => Try(List(Health.DriftSession), _)
+	held_drifts! = |path, rows, acc|
+		match rows {
+			[] => Ok(acc)
+			[r, .. as rest] => {
+				halves = Analyze.durability_halves!(path, r.id)?
+				d =
+					match halves {
+						Known(h) => { date: r.date, sport: r.sport, moving_time: r.moving_time, drift_pct: h.drift_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }
+						Unknown => { date: r.date, sport: r.sport, moving_time: r.moving_time, drift_pct: 0.0, output_change_pct: 0.0, output_known: Bool.False }
+					}
+				read = List.append(acc, d)
+				if (Health.output_held(d)) Ok(read) else held_drifts!(path, rest, read)
+			}
+		}
 
 	# the whole-athlete report: form, 7d/28d zone split + polarization, derived FTP, per-sport 28d
 	summary! : {} => Try({}, _)
