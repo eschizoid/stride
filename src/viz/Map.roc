@@ -14,6 +14,7 @@ import MapNames
 import Marks
 import Motion
 import Mvt
+import Pane
 import Scene
 import Segmented
 import Theme
@@ -347,7 +348,7 @@ Map :: [].{
 	paint_picture! = |model, frame|
 		match model.map_rt {
 			Target(t) => {
-				k = picture_zoom(t.w, model.win.w, model.ui_scale)
+				k = picture_zoom(t.w, model.full.w, model.ui_scale)
 				zoom = Camera.default.with_zoom(k) ?? Camera.default
 				c = model.map_painted
 				_ = frame.with_camera!(zoom, |g| Ok(paint_tiles!(model, c, Squared(k), g)))
@@ -381,10 +382,25 @@ Map :: [].{
 	clip_px : Geo.Rect, F32 -> Marks.Clip
 	clip_px = |r, k| { x: r.x * k, y: r.y * k, width: r.w * k, height: r.h * k }
 
-	# the picture's pixels to a logical unit: its width over the window's
-	# logical width, or the UI scale while the window has none
+	# The picture and heat's texture each hold the whole window, the coach
+	# panel's share included, so both are painted and laid back at the
+	# whole window's logical size, never the views' share of it: a texture
+	# laid into the views' share alone is squeezed across and stretched
+	# down, and the route leaves the middle of the map. The picture's
+	# pixels to a logical unit are its width over the whole window's
+	# logical width, or the UI scale while the window has none.
 	picture_zoom : F32, F32, F32 -> F32
-	picture_zoom = |target_w, win_w, ui_scale| if (win_w > 0.0) target_w / win_w else ui_scale
+	picture_zoom = |target_w, full_w, ui_scale| if (full_w > 0.0) target_w / full_w else ui_scale
+
+	# where a texture painted at the whole window's size is laid back: its
+	# corner moved by how far the camera has moved since it was painted
+	picture_box : { w : F32, h : F32 }, { x : F32, y : F32 } -> Geo.Rect
+	picture_box = |full, off| { x: off.x, y: off.y, w: full.w, h: full.h }
+
+	# the coach panel opened, closed or moved its split since the last
+	# frame, which hands the views a different share of the window
+	refits : Pane.State, Pane.State -> Bool
+	refits = |was, now| was.open != now.open or (now.open and (was.split - now.split).abs() > 0.0001)
 
 	# the fragment shader that premultiplies a name's colour by its
 	# coverage, scaled by `gain`
@@ -1202,7 +1218,7 @@ Map :: [].{
 		sc = model.ui_scale
 		px = { x: r.x * sc, y: (r.y + model.shift) * sc, width: r.w * sc, height: r.h * sc }
 		off = Geo.to_screen(c, r, Geo.to_world(model.map_painted, r, r.x, r.y))
-		dest = { x: off.x - r.x, y: off.y - r.y, w: model.win.w, h: model.win.h }
+		dest = picture_box(model.full, { x: off.x - r.x, y: off.y - r.y })
 		_ = frame.with_scissor!(
 			px,
 			|f| {
@@ -1488,4 +1504,34 @@ expect {
 	kinds == ["plate Oak Park", "plate Berwyn", "Oak Park", "Berwyn"]
 		and pl.x <= 2.0 - MapNames.gap and pl.y <= 12.0 - MapNames.gap and pl.x + pl.w >= 42.0 + MapNames.gap and pl.y + pl.h >= 24.0 + MapNames.gap
 		and Map.plate_c.a >= Theme.a_backing
+}
+
+# Beside the open coach panel, at the default split and with the views at
+# their narrowest, a point the picture paints is laid back where the camera
+# put it, on both axes, on a display packing two pixels to a point: the
+# picture is painted and laid back at the whole window's size, whatever
+# share of it the views hold
+expect {
+	full = { w: 1470.0, h: 900.0 }
+	t = { w: full.w * 2.0, h: full.h * 2.0 }
+	back = |p| {
+		k = Map.picture_zoom(t.w, full.w, 1.0)
+		b = Map.picture_box(full, { x: 0.0, y: 0.0 })
+		{ x: b.x + p.x * k * b.w / t.w, y: b.y + p.y * k * b.h / t.h }
+	}
+	List.all(
+		[{ x: 480.0, y: 520.0 }, { x: 36.0, y: 96.0 }, { x: 700.0, y: 860.0 }],
+		|p| {
+			q = back(p)
+			(q.x - p.x).abs() < 0.01 and (q.y - p.y).abs() < 0.01
+		},
+	)
+}
+
+# the map fits its routes again when the panel opens, closes or moves its
+# split, and not while the panel stays as it was
+expect {
+	o = { ..Pane.closed, open: Bool.True }
+	Map.refits(Pane.closed, o) and Map.refits(o, Pane.closed) and Map.refits(o, { ..o, split: 0.5 })
+		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.5 }))
 }
