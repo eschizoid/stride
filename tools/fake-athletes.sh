@@ -173,7 +173,8 @@
 # usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
 #   With no shape, builds every one. Each lands in <out dir>/<shape>, a home
 #   whose .stride/db.sqlite the window opens; an existing one is replaced.
-#   The mock listens on FAKE_MOCK_PORT, 8769 unless set.
+#   The mock listens on a free port the system picks, or on FAKE_MOCK_PORT
+#   when it is set.
 #        sh tools/fake-athletes.sh --list
 #   Prints every shape's name, one per line, in the order a build with no
 #   shape builds them; CI's matrix of fake athletes is read from it.
@@ -216,8 +217,9 @@ case " $shapes " in
     [ -n "$old" ] || { echo "fake-athletes: nopower is built by the stride 0.29.0 release; pass it as --old" >&2; exit 2; }
     ;;
 esac
-port="${FAKE_MOCK_PORT:-8769}"
-base="http://127.0.0.1:$port"
+# 0 asks the system for a free port; each shape's mock reads back the one
+# it was given
+port="${FAKE_MOCK_PORT:-0}"
 
 # ── the SQL every shape is written in ─────────────────────────────────────
 # A shape writes its sessions into `sess`, one row each: the sport, the day,
@@ -1917,14 +1919,19 @@ for s in $shapes; do
   { prelude; "$fn"; export_strava "$fx/strava"; } > "$fx/shape.sql"
   sqlite3 -bail "$fx/fixture.sqlite" < "$fx/shape.sql" > /dev/null || fail "the fixture's SQL failed"
 
-  # the mock, started in its own folder so the reads it reports start at none
+  # the mock, started in its own folder so the reads it reports start at
+  # none. Its host prints the port it bound in its `Listening on` line,
+  # which is how a mock bound to port 0 names the one the system gave it.
   (cd "$fx" && E2E_MODE=mock MOCK_PORT="$port" E2E_FIXTURE_DIR="$fx/strava" E2E_RATE_HEADERS=1 E2E_LIMIT_HEADER=1000,10000 exec "$mock") > "$fx/mock.log" 2>&1 &
   mpid=$!
   waited=0
-  until curl -s -o /dev/null "$base/api/v3/athlete"; do
-    kill -0 "$mpid" 2>/dev/null || fail "the mock ended before it listened on $base"
-    [ "$waited" -lt 30 ] || fail "the mock did not listen on $base within 30s"
-    sleep 1; waited=$((waited + 1))
+  base=""
+  while [ -z "$base" ]; do
+    bound="$(sed -n 's|^Listening on <http://127\.0\.0\.1:\([0-9][0-9]*\)>.*|\1|p' "$fx/mock.log")"
+    if [ -n "$bound" ]; then base="http://127.0.0.1:$bound"; break; fi
+    kill -0 "$mpid" 2>/dev/null || fail "the mock ended before it listened"
+    [ "$waited" -lt 300 ] || fail "the mock did not listen within 30s"
+    sleep 0.1; waited=$((waited + 1))
   done
 
   # the athlete's own steps: a database, heart-rate zones (so a heart-rate

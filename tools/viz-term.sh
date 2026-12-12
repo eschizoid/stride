@@ -75,7 +75,12 @@ done
 # the window's paste chord here: Cmd+V on macOS, Ctrl+Shift+V elsewhere
 if [ "$(uname -s)" = Darwin ]; then paste_keys="343+86"; else paste_keys="341+340+86"; fi
 
-port=47821
+# the port the window launches its helper on and its network grant names,
+# read from the window's source. It is the window's own constant rather
+# than a port this suite picks, so two runs of it on one machine contend
+# for it.
+port="$(sed -n 's/^	port = "\([0-9]*\)"$/\1/p' "$repo_root/src/viz/Term.roc")"
+[ -n "$port" ] || { echo "viz-term: cannot read the helper's port from src/viz/Term.roc" >&2; exit 2; }
 # the protocol the window and this helper speak, from its one source
 proto="$(sed -n 's/^pub const version: u16 = \([0-9]*\);$/\1/p' "$repo_root/term/src/protocol.zig")"
 [ -n "$proto" ] || { echo "viz-term: cannot read the protocol version from term/src/protocol.zig" >&2; exit 2; }
