@@ -103,6 +103,7 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `tools/layer-check.sh` | `just layer-check` | every import points down its layer; viz stays behind the database | no |
 | `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and its expects run at their pinned counts | no |
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
+| `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits, and the map centres its routes | no |
 | `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
 | `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
 | `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |
@@ -113,9 +114,8 @@ Tools you run:
 
 | Script | Recipe | Does |
 |---|---|---|
-| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, one job per athlete |
+| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, a group of athletes per job |
 | `tools/viz-shapes.sh` | `just viz-shapes` (**network**: fetches an older release) | captures every view of every fake athlete through the bus |
-| `tools/viz-pane.sh` | `just viz-pane` | captures every view beside the open coach panel at two splits; checks the divider stays clear and the map centres its routes |
 | `tools/viz-term.sh` | `just viz-term` | drives the coach panel against the real stride-term |
 | `tools/make-viz-app.sh` | `just viz-app` | builds the macOS bundle |
 | `tools/package-viz.sh` | none | builds the linux and windows packages (docs/packaging.md) |
