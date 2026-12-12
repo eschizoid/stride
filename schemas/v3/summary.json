@@ -918,7 +918,8 @@
       "required": [
         "sports",
         "all",
-        "words"
+        "words",
+        "partial"
       ],
       "properties": {
         "sports": {
@@ -935,6 +936,10 @@
         "words": {
           "type": "string",
           "description": "What those zones came from, in words: `an age formula`, `one heart rate given at setup`, or both when the sports differ."
+        },
+        "partial": {
+          "type": "boolean",
+          "description": "For some named sport only the zone 2 ceiling, the easy/moderate boundary, came from the formula, its other ceilings set otherwise: the estimated part is the top of zone 2."
         }
       }
     }

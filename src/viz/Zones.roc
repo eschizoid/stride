@@ -112,8 +112,8 @@ Zones :: [].{
 	estimate_text = |hz|
 		match hz {
 			Set(z) if List.is_empty(z.estimate.sports) => ""
-			Set(z) if z.estimate.all => "The easy/moderate boundary is estimated: your zones come from ${z.estimate.words}, not a test."
-			Set(z) => "The easy/moderate boundary is estimated for ${ZoneSource.sports_named(z.estimate)}: their zones come from ${z.estimate.words}, not a test."
+			Set(z) if z.estimate.all => "The easy/moderate boundary is estimated: your ${if (z.estimate.partial) "zone 2 ceiling comes" else "zones come"} from ${z.estimate.words}, not a test."
+			Set(z) => "The easy/moderate boundary is estimated for ${ZoneSource.sports_named(z.estimate)}: their ${if (z.estimate.partial) "zone 2 ceilings come" else "zones come"} from ${z.estimate.words}, not a test."
 			_ => ""
 		}
 
@@ -768,8 +768,9 @@ expect {
 
 # zones built from one untested number name the estimated easy/moderate
 # boundary and its source, for every sport heart rate split or for the
-# sports named, by full-string equality; tested zones, zones set by hand
-# and no zones name none
+# sports named, the zone 2 ceiling alone when zones 3 and 4 were set by
+# hand, by full-string equality; tested zones, zones set by hand and no
+# zones name none
 expect {
 	g = ZoneSource.bounds_of_threshold(ZoneSource.threshold_from_max(180))
 	z = |est| Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: est })
@@ -778,6 +779,8 @@ expect {
 		and Zones.estimate_text(z(ZoneSource.estimate(g, [], ["Run"], { lthr: [], age: 0 }))) == "The easy/moderate boundary is estimated: your zones come from one heart rate given at setup, not a test."
 		and Zones.estimate_text(z(ZoneSource.estimate(g, hand, ["Run", "Ride", "Swim"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated for running and swimming: their zones come from an age formula, not a test."
 		and Zones.estimate_text(z(ZoneSource.estimate(g, hand, ["Ride"], { lthr: [], age: 40 }))) == ""
+		and Zones.estimate_text(z(ZoneSource.estimate(g, [{ n: 3, sport: "ride", v: 160 }, { n: 4, sport: "ride", v: 170 }], ["Ride"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated: your zone 2 ceiling comes from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, [{ n: 3, sport: "ride", v: 160 }, { n: 4, sport: "ride", v: 170 }], ["Ride", "Run"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated: your zone 2 ceiling comes from an age formula, not a test."
 		and Zones.estimate_text(z(ZoneSource.estimate(ZoneSource.bounds_of_threshold(160), [], ["Run"], { lthr: [160], age: 40 }))) == ""
 		and Zones.estimate_text(z(ZoneSource.none)) == ""
 		and Zones.estimate_text(NotSet) == ""

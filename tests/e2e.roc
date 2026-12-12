@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1817)?
+	checks_ran_exactly!(1818)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8820,6 +8820,11 @@ b_easy_verdicts! = |ctx| {
 	check!("pace-curve carries the same fields", conforms!("pace_curve", "pace-curve 30 Run") and strjq!(ectx, ["pace-curve", "30", "Run"], ".data.bests_reading") == "compare")?
 	_ = sql!(e.db, "UPDATE config SET value = '146' WHERE key = 'hr_z2_max';")
 	check!("zones set by hand name no estimate", strjq!(ectx, ["summary"], ".data.zones_estimated | tostring") == "false" and !(Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "easy/moderate boundary")))?
+	_ = sql!(e.db, age_zones)
+	# zones 3 and 4 set by hand over a zone 2 from the formula: the estimate
+	# is that zone 2 ceiling alone
+	_ = sql!(e.db, "UPDATE config SET value = '155' WHERE key = 'hr_z3_max'; UPDATE config SET value = '165' WHERE key = 'hr_z4_max';")
+	check!("zones 3 and 4 set by hand still name the zone 2 ceiling an estimate", strjq!(ectx, ["summary"], ".data.zones_estimate | [.all, .partial] | map(tostring) | join(\",\")") == "true,true" and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n    easy/moderate boundary: estimated, your zone 2 ceiling comes from an age formula, not a test\n"))?
 	_ = sql!(e.db, age_zones)
 	# runs on the global age-formula zones beside rides on zones of their own
 	# set by hand: only running's boundary is the estimate

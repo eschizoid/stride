@@ -1551,9 +1551,9 @@ Render :: [].{
 			if !(s.zones_estimated and z.hr_streams > 0 and z.polarization_known) {
 				[]
 			} else if s.zones_estimate.all {
-				["    easy/moderate boundary: estimated, your zones come from ${s.zones_estimate.words}, not a test"]
+				["    easy/moderate boundary: estimated, your ${if (s.zones_estimate.partial) "zone 2 ceiling comes" else "zones come"} from ${s.zones_estimate.words}, not a test"]
 			} else {
-				["    easy/moderate boundary: estimated for ${ZoneSource.sports_named(s.zones_estimate)}, whose zones come from ${s.zones_estimate.words}, not a test"]
+				["    easy/moderate boundary: estimated for ${ZoneSource.sports_named(s.zones_estimate)}, whose ${if (s.zones_estimate.partial) "zone 2 ceilings come" else "zones come"} from ${s.zones_estimate.words}, not a test"]
 			}
 		last7_line =
 			if (s.last_7d.intensity_streams > 0 and s.last_7d.polarization_known)
@@ -2896,9 +2896,10 @@ expect {
 	}
 	out = Render.summary_screen(Metric, s)
 	easy = Render.summary_screen(Metric, { ..s, easy_only: Bool.True })
-	aged = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula" } })
-	part = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run", "Swim"], all: Bool.False, words: "an age formula" } })
-	no_hr = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula" }, last_28d: { ..s.last_28d, hr_streams: 0 } })
+	aged = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.False } })
+	part = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run", "Swim"], all: Bool.False, words: "an age formula", partial: Bool.False } })
+	no_hr = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.False }, last_28d: { ..s.last_28d, hr_streams: 0 } })
+	upper = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.True } })
 	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
 		# a build and an unload each keep their sign in the same line
 		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
@@ -2920,6 +2921,8 @@ expect {
 		and Str.contains(part, "\n    easy/moderate boundary: estimated for running and swimming, whose zones come from an age formula, not a test\n")
 		# with no heart-rate stream the split holds no heart-rate boundary
 		and !(Str.contains(no_hr, "easy/moderate boundary"))
+		# zones 3 and 4 set by hand over a zone 2 from the formula name the top of zone 2
+		and Str.contains(upper, "\n    easy/moderate boundary: estimated, your zone 2 ceiling comes from an age formula, not a test\n")
 }
 
 # too little history says nothing about the trend rather than claiming form is level.
