@@ -707,7 +707,12 @@ Analyze :: [].{
 	e_dw = "COALESCE(a.device_watts,-1)"
 	e_sport = "COALESCE(a.sport_type,'')"
 	e_start = "COALESCE(a.start_local,'')"
-	e_slen = "(CASE WHEN s.raw_json IS NULL THEN 0 ELSE LENGTH(s.raw_json) END)"
+	# the stored stream body's size in bytes, which octet_length takes from the
+	# record header without loading the body; LENGTH counts a TEXT body's
+	# characters and so loads every body of the history on every comparison.
+	# A streams body holds numbers, booleans and ASCII names, so the two
+	# counts are equal on it.
+	e_slen = "(CASE WHEN s.raw_json IS NULL THEN 0 ELSE octet_length(s.raw_json) END)"
 	e_llen = "COALESCE((SELECT LENGTH(g.raw_json) FROM laps g WHERE g.activity_id = a.id), 0)"
 	e_rgps = "COALESCE((SELECT CASE WHEN g.raw_json IS NULL THEN -1 WHEN json_type(CAST(g.raw_json AS TEXT), '$.latlng') IS NOT NULL THEN 1 ELSE 0 END FROM routes g WHERE g.activity_id = a.id), -1)"
 	e_trn = "COALESCE(a.trainer,-1)"

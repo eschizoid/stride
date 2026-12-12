@@ -160,7 +160,10 @@ ReportHealth :: [].{
 				\\       -- estimate is Strava's model of speed and grade, which no curve or load reads
 				\\       COALESCE(SUM(CASE WHEN COALESCE(a.avg_watts, a.weighted_avg_watts, 0) > 0 AND ${Sports.measured_watts_sql("a.device_watts")} THEN 1 ELSE 0 END), 0) AS with_power,
 				\\       COALESCE(SUM(CASE WHEN COALESCE(a.avg_watts, a.weighted_avg_watts, 0) > 0 AND NOT (${Sports.measured_watts_sql("a.device_watts")}) THEN 1 ELSE 0 END), 0) AS with_estimated_power,
-				\\       COALESCE(SUM(CASE WHEN s.activity_id IS NOT NULL AND s.raw_json <> '{}' THEN 1 ELSE 0 END), 0) AS with_streams,
+				\\       -- a stored body other than '{}'. octet_length takes a value's size from
+				\\       -- its record header without loading the body, so only a two-byte body is
+				\\       -- loaded for the comparison: a body of any other size cannot equal '{}'
+				\\       COALESCE(SUM(CASE WHEN s.activity_id IS NOT NULL AND octet_length(s.raw_json) IS NOT NULL AND (octet_length(s.raw_json) <> 2 OR s.raw_json <> '{}') THEN 1 ELSE 0 END), 0) AS with_streams,
 				\\       COALESCE(SUM(CASE WHEN m.activity_id IS NULL THEN 1 ELSE 0 END), 0) AS unanalyzed,
 				\\       COALESCE(SUM(CASE WHEN COALESCE(m.tss, 0) = 0 AND m.activity_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS zero_load,
 				\\       -- two populations of rows the engine cannot place in time: `undateable`
@@ -519,8 +522,8 @@ ReportHealth :: [].{
 			# What `analyze` would recompute right now, beside `unanalyzed` (rows never scored):
 			# after a changed FTP or metrics_rev every row is due while `unanalyzed` stays 0.
 			# Shares Analyze.pending_metrics_count! with `plan` and with `analyze` itself, so
-			# the three cannot disagree; that predicate reads stream byte lengths, so its cost
-			# grows with stored streams.
+			# the three cannot disagree; that predicate parses each stored route for its
+			# positions, so its cost grows with stored routes.
 			awaiting_metrics: awaiting.count,
 			awaiting_metrics_known: awaiting.known,
 			# why the count is unknown, which `plan` cannot say because it degrades to
