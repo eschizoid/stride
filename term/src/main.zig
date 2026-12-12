@@ -323,6 +323,10 @@ fn watchdog() void {
         plat.sleepMs(100);
         if (plat.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
             removeOwnSession();
+            // shut down first: on Linux a listening socket closed while a
+            // thread waits in accept on it keeps listening until that
+            // accept returns, and shutdown is what wakes it
+            plat.shutdownSocket(listening);
             plat.closeSocket(listening);
             plat.hangUp();
             plat.exit(0);
