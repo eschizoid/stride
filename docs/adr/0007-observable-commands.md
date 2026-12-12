@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-08-09
-Note: Mariano approved the decision, and #91 implemented it.
+Note: #91 implemented it.
 
 ## Context
 

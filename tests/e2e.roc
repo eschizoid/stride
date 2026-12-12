@@ -21,6 +21,35 @@ app [Context, program] {
 # One binary — `just e2e` runs the offline suite; `just e2e-sync` starts the mock
 # instances and points each driver at the one it needs.
 #
+# The seams the drivers set, and humans never do:
+#   • STRIDE_API_BASE points stride at the mock Strava; STRIDE_WEATHER_BASE at a
+#     mocked Open-Meteo, one instance per answer shape, and STRIDE_WEATHER_TIMEOUT_MS
+#     shortens the forecast timeout. The offline suite points STRIDE_WEATHER_BASE at a
+#     loopback port nothing listens on, and asserts nothing does, so no run reaches the
+#     real API.
+#   • STRIDE_READS_PER_WINDOW and STRIDE_READS_PER_DAY shrink the rate-limit pacing, so
+#     an arm that would cost a full read window is reachable in milliseconds, and
+#     STRIDE_WINDOW_SECONDS shortens the read window and the wait a sync makes for the
+#     next one.
+#   • A limit seam can only LOWER a limit or SHORTEN the window: one able to raise it
+#     would let a typo or a copied command line exhaust the athlete's own Strava API
+#     app. A base seam set to a host its allow-list refuses fails the request loudly
+#     (`refused_api_base`, or a weather fetch failed with the reason) and never falls
+#     back to the real host.
+# `just e2e-sync` starts several mock instances, each on its own port, varied by E2E_*
+# flags; the recipe is the list. It needs no network and no credential (loopback mocks,
+# a fake token row in a sandboxed HOME), runs in CI, and runs single-shot with no
+# retries, so a flake is a defect to find.
+#
+# Every string the mock serves is short enough to live inline in a RocStr, so these
+# drivers cannot see a heap-string bug: a change to the sync decode or bind path is run
+# against real Strava data before it is called working.
+#
+# Scenario ids are positional: a `planned_sessions` row inserted mid-scenario shifts the
+# auto-increment under every later fixed-id check (find them with
+# `grep -nE '\["(complete|skip)", "[0-9]' tests/e2e.roc`). Add fixtures at the END of a
+# scenario, and delete what you insert.
+#
 # It shells out to the built `stride` binary plus `sqlite3`/`jq`/`mktemp`/`date`/`awk`
 # via Cmd. It deliberately does NO Roc-side JSON DECODING: every value assertion
 # extracts its field with `jq` in the same shell pipeline (`stride … | jq -r …`),
@@ -592,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1783)?
+	checks_ran_exactly!(1784)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -4634,13 +4663,17 @@ b_seed_analyze! = |ctx| {
 	check!("skill names the real ftp keys", Str.contains(skill_text, "best_20min_w_60d") and Str.contains(skill_text, "estimated_ftp_w"))?
 	check!("skill names the real pc/summary keys", Str.contains(skill_text, "dur_s") and !(Str.contains(skill_text, "duration_s")) and Str.contains(skill_text, "form_delta_known") and !(Str.contains(skill_text, "form_delta_7d_known")))?
 	check!("skill documents the envelope", Str.contains(skill_text, "schema_version"))?
-	# derived from the engine's own platform URL, never pinned here: a pinned
-	# string enforces whatever the skill said when the pin was written, so a
-	# platform bump would pass while the skill kept naming the old version.
-	# major.minor is the claim (a patch or rc suffix is not a different line).
+	# The platform version is a contributor's fact, so AGENTS.md states it and
+	# the coach skill does not. It is derived from the engine's own platform URL,
+	# never pinned here: a pinned string enforces whatever the doc said when the
+	# pin was written, so a platform bump would pass while AGENTS.md kept naming
+	# the old version. major.minor is the claim (a patch or rc suffix is not a
+	# different line).
+	agents_text = sh!("cat AGENTS.md")
+	check!("AGENTS.md is readable", !(Str.is_empty(agents_text)))?
 	platform_mm = Str.trim(sh!("grep -o 'basic-cli/releases/download/[^/]*' src/cli/main.roc | head -1 |  cut -d/ -f4 | cut -d. -f1-2"))
 	check!("the engine's platform version is readable at all", !(Str.is_empty(platform_mm)))?
-	check!("skill names the current platform", Str.contains(skill_text, "basic-cli ${platform_mm}"))?
+	check!("AGENTS.md names the current platform", Str.contains(agents_text, "basic-cli ${platform_mm}"))?
 	# ...and the commands it teaches exist: spot-check the ones this guard grew from
 	check!("skill documents the derived-key refusal", Str.contains(skill_text, "derived_key"))?
 	# The Codex plugin manifest carries its OWN version, which is a second place the

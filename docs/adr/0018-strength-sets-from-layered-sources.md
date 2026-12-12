@@ -22,14 +22,13 @@ whole problem.
 
 Strava's public API cannot receive per-exercise strength data. Its structured
 strength endpoint fills only when a workout is logged in Strava's own strength
-builder or arrives from a device that writes FIT set messages. Mariano's
-sessions come from the Peloton strength app, which records every set but does
-not use either path. He pastes Peloton's share summary into the Strava
-activity description by hand after each session, so the data reaches Strava as
-text in a regular grammar, one exercise name line followed by lines like
-"3 × 8 • 30 lbs/side". A parser for that grammar would fill the tonnage
-spine for him, and for nobody else. A parser tuned to one athlete's paste
-habit must not be the feature's primary path.
+builder or arrives from a device that writes FIT set messages. The Peloton
+strength app records every set but uses neither path. An athlete who pastes
+Peloton's share summary into the Strava activity description after a session
+gets the data into Strava as text in a regular grammar, one exercise name line
+followed by lines like "3 × 8 • 30 lbs/side". A parser for that grammar fills
+the tonnage spine only for athletes with that habit, so a parser tuned to one
+paste habit must not be the feature's primary path.
 
 ## Decision
 
