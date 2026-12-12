@@ -31,6 +31,14 @@ const programs = if (windows) struct {
     fn pidThenSleep(path: []const u8) ![]const []const u8 {
         return alloc.dupe([]const u8, &.{ probe, "pid", path });
     }
+    /// Starts a process that holds no console and ignores the hang-up, and
+    /// writes its pid to `path`.
+    fn tree(path: []const u8) ![]const []const u8 {
+        return alloc.dupe([]const u8, &.{ probe, "tree", path });
+    }
+    fn freeTree(argv: []const []const u8) void {
+        alloc.free(argv);
+    }
     fn freePidThenSleep(argv: []const []const u8) void {
         alloc.free(argv);
     }
@@ -53,11 +61,23 @@ const programs = if (windows) struct {
         alloc.free(argv[2]);
         alloc.free(argv);
     }
+    /// Starts a process in the background that ignores the hang-up, and
+    /// writes its pid to `path`.
+    fn tree(path: []const u8) ![]const []const u8 {
+        const script = try std.fmt.allocPrint(alloc, "nohup sleep 30 >/dev/null 2>&1 & echo $! > {s}; sleep 30", .{path});
+        errdefer alloc.free(script);
+        return alloc.dupe([]const u8, &.{ "/bin/sh", "-c", script });
+    }
+    fn freeTree(argv: []const []const u8) void {
+        alloc.free(argv[2]);
+        alloc.free(argv);
+    }
 };
 
-/// How long a program has to put its first text on the grid. A Windows
-/// console program starts behind a console host of its own.
-const first_text_ms: u64 = if (windows) 15000 else 5000;
+/// How long a program has to put its first text on the grid, on every
+/// system; a Windows console program starts behind a console host of its
+/// own, the slowest start of the three.
+const first_text_ms: u64 = 15000;
 
 const Launch = struct {
     status: u8,
@@ -470,6 +490,19 @@ const Win = struct {
         return bytes;
     }
 
+    /// A file's access list (DACL) in SDDL.
+    fn accessOf(path: [:0]const u8) ![]u8 {
+        const wpath = try w.wide(alloc, path);
+        defer alloc.free(wpath);
+        var sd: [4096]u8 align(8) = undefined;
+        var needed: w.DWORD = 0;
+        if (w.GetFileSecurityW(wpath, w.DACL_SECURITY_INFORMATION, &sd, sd.len, &needed) == 0) return error.Security;
+        var text: ?[*:0]u16 = null;
+        if (w.ConvertSecurityDescriptorToStringSecurityDescriptorW(&sd, 1, w.DACL_SECURITY_INFORMATION, &text, null) == 0) return error.Sddl;
+        defer _ = w.LocalFree(text);
+        return std.unicode.wtf16LeToWtf8Alloc(alloc, std.mem.span(text.?));
+    }
+
     fn readWord(h: w.HANDLE, at: usize) !usize {
         var v: usize = 0;
         if (w.ReadProcessMemory(h, at, std.mem.asBytes(&v).ptr, @sizeOf(usize), null) == 0) return error.Read;
@@ -836,9 +869,15 @@ test "a second client reuses the running helper through the session file" {
     const h = try Helper.start(.{}, &programs.sleeper);
     defer h.stop();
 
-    // Mode 0600 on macOS and Linux; on Windows the file takes its folder's
-    // access list, which no mode bits describe.
-    if (!windows) {
+    // Only its owner may read it: mode 0600 on macOS and Linux, and on
+    // Windows an access list of one entry, the owner's, taking nothing
+    // from its folder's.
+    if (windows) {
+        var path: [512]u8 = undefined;
+        const access = try Win.accessOf(h.dir.file(&path, protocol.session_file));
+        defer alloc.free(access);
+        try std.testing.expectEqualStrings(Win.w.session_access, access);
+    } else {
         var mode: [10]u8 = undefined;
         try std.testing.expectEqualStrings("-rw-------", try h.dir.mode(&mode, protocol.session_file));
     }
@@ -1121,23 +1160,20 @@ fn awaitPid(h: Helper, name: []const u8) !i32 {
     return error.ChildNeverStarted;
 }
 
-/// An agent starts processes of its own (node, its tools) that hold no
-/// console, so closing the pseudoconsole does not reach them; the job the
-/// program runs in does, when the helper ends, crashing included.
-fn windowsTree() !void {
+// An agent starts processes of its own (node, its tools); some hold no
+// console or ignore the hang-up. A helper that goes idle hangs its
+// program up and, two seconds later, ends every process it started.
+test "a helper that goes idle ends every process the program started" {
     const dir = try Dir.make();
     var buf: [512]u8 = undefined;
-    const program = [_][]const u8{ programs.probe, "tree", dir.file(&buf, "child.pid") };
-    const h = try Helper.startIn(dir, .{}, &program);
+    const program = try programs.tree(dir.file(&buf, "child.pid"));
+    defer programs.freeTree(program);
+    const h = try Helper.startIn(dir, .{ .idle_ms = "800" }, program);
     defer h.stop();
     const grandchild = try awaitPid(h, "child.pid");
     try std.testing.expect(processAlive(grandchild));
-    os.stop(h.pid);
+    try std.testing.expect(waitUntil(5000, h, gone));
     try std.testing.expect(waitUntil(3000, grandchild, childGone));
-}
-
-test "a helper that ends takes every process the program started with it" {
-    if (windows) try windowsTree() else return error.SkipZigTest;
 }
 
 test "a Kitty graphics image is consumed and leaves the text around it as it was" {

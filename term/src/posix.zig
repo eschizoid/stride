@@ -305,9 +305,18 @@ fn stateOf(status: c_int) grid.ChildState {
     return .{ .state = .signaled, .code = status & 0x7f };
 }
 
-/// Sends the program SIGHUP, as a terminal that closes does.
+/// Sends the program's process group SIGHUP, as a terminal that closes
+/// does, gives it two seconds to end, then sends SIGKILL to whatever of
+/// it is left, the processes it started included. forkpty makes the
+/// program a session leader, so its pid is its group's id, and a group's
+/// id is given to no new process while the group has a member, so the
+/// signals reach only the program and what it started.
 pub fn hangUp() void {
-    _ = child.hangUp();
+    if (!child.hangUp()) return;
+    const group = -child.pid;
+    var waited: u32 = 0;
+    while (waited < 2000 and sys.kill(group, 0) == 0) : (waited += 50) sys.sleepMs(50);
+    if (sys.kill(group, 0) == 0) _ = sys.kill(group, sys.SIGKILL);
 }
 
 /// The program on the terminal. Reaping it and signalling it take one
@@ -332,12 +341,13 @@ const Child = struct {
         return if (r == self.pid) status else -1;
     }
 
-    /// Sends SIGHUP unless the child has been reaped; true when sent.
+    /// Sends the child's process group SIGHUP unless the child has been
+    /// reaped; true when sent.
     fn hangUp(self: *Child) bool {
         self.mutex.lock();
         defer self.mutex.unlock();
         if (self.reaped or self.pid <= 0) return false;
-        _ = sys.kill(self.pid, sys.SIGHUP);
+        _ = sys.kill(-self.pid, sys.SIGHUP);
         return true;
     }
 };
@@ -346,9 +356,14 @@ fn forkSleeper() !sys.pid_t {
     const p = sys.fork();
     if (p < 0) return error.Fork;
     if (p == 0) {
+        // A group of its own, as forkpty gives the program.
+        _ = sys.setsid();
         sys.sleepMs(5000);
         sys._exit(0);
     }
+    // Its group exists once it has called setsid.
+    var waited: u32 = 0;
+    while (waited < 2000 and sys.kill(-p, 0) != 0) : (waited += 5) sys.sleepMs(5);
     return p;
 }
 

@@ -316,18 +316,24 @@ pub fn readFull(r: PipeRead, buf: []u8) usize {
     return w.readFull(r, buf);
 }
 
+const session_access_w = std.unicode.utf8ToUtf16LeStringLiteral(w.session_access);
+
 /// Written to `tmp` and renamed to `path`, so a reader sees the whole line
-/// or none. A file created under the athlete's profile takes its folder's
-/// access list, which grants the athlete, SYSTEM and the administrators:
-/// the same boundary, the user, that mode 0600 draws on macOS and Linux.
-/// The Windows error of the step that failed, or null.
+/// or none. Its access list is `win32.session_access` and nothing it would take
+/// from its folder: only its owner, the user, may open it, the boundary
+/// mode 0600 draws on macOS and Linux. The Windows error of the step that
+/// failed, or null.
 pub fn writeSessionFile(tmp: [:0]const u8, path: [:0]const u8, line: []const u8) ?c_int {
     const wtmp = w.wide(alloc, tmp) catch return 8;
     defer alloc.free(wtmp);
     const wpath = w.wide(alloc, path) catch return 8;
     defer alloc.free(wpath);
+    var sd: ?*anyopaque = null;
+    if (w.ConvertStringSecurityDescriptorToSecurityDescriptorW(session_access_w, 1, &sd, null) == 0) return @bitCast(w.GetLastError());
+    defer _ = w.LocalFree(sd);
+    const attrs: w.SECURITY_ATTRIBUTES = .{ .lpSecurityDescriptor = sd, .bInheritHandle = 0 };
     _ = w.DeleteFileW(wtmp);
-    const h = w.CreateFileW(wtmp, w.GENERIC_WRITE, 0, null, w.CREATE_NEW, w.FILE_ATTRIBUTE_NORMAL, null);
+    const h = w.CreateFileW(wtmp, w.GENERIC_WRITE, 0, &attrs, w.CREATE_NEW, w.FILE_ATTRIBUTE_NORMAL, null);
     if (h == w.invalid_handle) return @bitCast(w.GetLastError());
     w.writeAll(h, line);
     _ = w.CloseHandle(h);

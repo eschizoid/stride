@@ -210,6 +210,14 @@ pub extern "kernel32" fn GetTempPathW(size: DWORD, buf: [*]u16) callconv(.winapi
 pub extern "kernel32" fn AcquireSRWLockExclusive(lock: *SRWLOCK) callconv(.winapi) void;
 pub extern "kernel32" fn ReleaseSRWLockExclusive(lock: *SRWLOCK) callconv(.winapi) void;
 pub extern "kernel32" fn ReadProcessMemory(process: HANDLE, address: usize, buf: [*]u8, n: usize, got: ?*usize) callconv(.winapi) BOOL;
+pub extern "advapi32" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl: [*:0]const u16, revision: DWORD, sd: *?*anyopaque, size: ?*u32) callconv(.winapi) BOOL;
+pub extern "advapi32" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(sd: *anyopaque, revision: DWORD, info: DWORD, sddl: *?[*:0]u16, len: ?*u32) callconv(.winapi) BOOL;
+pub extern "advapi32" fn GetFileSecurityW(path: [*:0]const u16, info: DWORD, sd: ?*anyopaque, len: DWORD, needed: *DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn LocalFree(mem: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+pub const DACL_SECURITY_INFORMATION: DWORD = 4;
+/// The session file's access list, in SDDL: protected from its folder's
+/// (P), one entry allowing all access (FA) to the owner (OW), none else.
+pub const session_access = "D:P(A;;FA;;;OW)";
 pub extern "kernel32" fn GetModuleFileNameW(module: ?HANDLE, buf: [*]u16, size: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetCommandLineW() callconv(.winapi) [*:0]u16;
 pub extern "kernel32" fn GetConsoleMode(h: HANDLE, mode: *DWORD) callconv(.winapi) BOOL;
