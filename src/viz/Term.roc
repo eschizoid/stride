@@ -5,7 +5,7 @@ import http.Response
 import Digest
 import TermGrid
 import net.Headers
-import core.Zone
+import Platform
 
 Term :: [].{
 	# ── the coach terminal's transport ─────────────────────────────────────
@@ -61,9 +61,8 @@ Term :: [].{
 	request_ms : U64
 	request_ms = 2000
 
-	# How long the launch may take on macOS and linux: the helper binds,
-	# forks, writes its session file and starts the program before it
-	# answers. On Windows PowerShell starts first, and windows_ms applies.
+	# How long the launch may take: the helper binds, starts itself apart,
+	# writes its session file and starts the program before it answers.
 	launch_ms : U64
 	launch_ms = 10000
 
@@ -75,13 +74,14 @@ Term :: [].{
 	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, asking : Bool }), Gone(Str)]
 
 	# a helper the window has proven holds its token, and whether the
-	# window runs on macOS, which decides the paste chord and what Alt sends
-	Session :: { token : Str, mac : Bool }.{
+	# window's keyboard is the Command one (Platform.command_keys), which
+	# decides the paste chord and what Alt sends
+	Session :: { token : Str, command : Bool }.{
 		is_eq : Session, Session -> Bool
 		is_eq = |Session.(a), Session.(b)| a.token == b.token
 
-		is_mac : Session -> Bool
-		is_mac = |Session.(s)| s.mac
+		uses_command : Session -> Bool
+		uses_command = |Session.(s)| s.command
 	}
 
 	# what a poll brought: the screen unchanged, a new one, or why the
@@ -112,10 +112,10 @@ Term :: [].{
 		}
 
 	# a live terminal holding a screen with no helper behind it, whose empty
-	# token no helper takes, on macOS or elsewhere: what the gate lays the
-	# view out over
+	# token no helper takes, with the Command keyboard or the other: what
+	# the gate lays the view out over
 	drawn : TermGrid.Grid, Bool -> Link
-	drawn = |g, mac| Live({ session: Session.({ token: "", mac }), grid: g, asking: Bool.False })
+	drawn = |g, command| Live({ session: Session.({ token: "", command }), grid: g, asking: Bool.False })
 
 	# the session a live terminal types through, whether or not a poll is out
 	session_of : Link -> Try(Session, [NotLive])
@@ -125,11 +125,12 @@ Term :: [].{
 			_ => Err(NotLive)
 		}
 
-	# whether a live terminal's window runs on macOS; false until it is live
-	on_mac : Link -> Bool
-	on_mac = |link|
+	# whether a live terminal's window has the Command keyboard; false until
+	# it is live
+	command_keys : Link -> Bool
+	command_keys = |link|
 		match link {
-			Live(l) => Session.is_mac(l.session)
+			Live(l) => Session.uses_command(l.session)
 			_ => Bool.False
 		}
 
@@ -164,97 +165,28 @@ Term :: [].{
 		List.len(b) == 32 and List.all(b, |c| (c >= '0' and c <= '9') or (c >= 'a' and c <= 'f'))
 	}
 
-	# The 32 lowercase hexadecimal characters printed for 16 random bytes,
-	# by od on macOS and linux or by PowerShell on Windows, or Unread when
-	# the output is anything else: a source that failed gives no token
-	# rather than a weak one.
+	# The 32 lowercase hexadecimal characters printed for 16 random bytes
+	# (Platform.random_text!), or Unread when the output is anything else: a
+	# source that failed gives no token rather than a weak one.
 	hex_of : Str -> Try(Str, [Unread])
 	hex_of = |out| {
 		kept = Str.from_utf8_lossy(List.keep_if(Str.to_utf8(out), |c| c != ' ' and c != '\n' and c != '\r' and c != '\t'))
 		if (is_token(kept)) Ok(kept) else Err(Unread)
 	}
 
-	# The system the window runs on, which decides how it reads random
-	# bytes, starts the helper and finds the coach's agents. roc-ray names
-	# no operating system, so the window asks `uname -s` through its `sh`
-	# grant: macOS answers Darwin; Git for Windows' sh answers MINGW, MSYS
-	# or CYGWIN, and busybox-w32's Windows_NT; and a Windows with no sh on
-	# its PATH has no `sh` to run. Only that last, a command not found, is
-	# taken for Windows without an answer. A `sh` that ran and failed, or
-	# did not answer in time, is a macOS or linux one under load, so the
-	# window keeps their path and carries why in `note`, which a start that
-	# fails names.
-	System : [Mac, Posix, Windows]
-
-	Uname : [Answered(Str), NoShell, Failed(Str)]
-
-	system_of : Uname -> { system : System, note : Str }
-	system_of = |uname|
-		match uname {
-			NoShell => { system: Windows, note: "" }
-			Failed(why) => { system: Posix, note: why }
-			Answered(out) => {
-				name = Str.trim(out)
-				windows = name == "Windows_NT" or Str.starts_with(name, "MINGW") or Str.starts_with(name, "MSYS") or Str.starts_with(name, "CYGWIN")
-				{ system: if (name == "Darwin") Mac else if (windows) Windows else Posix, note: "" }
-			}
-		}
-
-	system! : App.Io => { system : System, note : Str }
-	system! = |io|
-		system_of(
-			match io.commands().run_utf8!({ program: "sh", args: ["-c", "uname -s"], timeout_ms: 5000 }) {
-				Ok(o) if o.status == Exited(0) => Answered(o.stdout)
-				Ok(_) => Failed("`uname -s` through sh ended with an error")
-				Err(CommandNotFound) => NoShell
-				Err(Timeout(_)) => Failed("`uname -s` through sh did not answer within 5 seconds")
-				Err(_) => Failed("`uname -s` through sh could not be run")
-			},
-		)
-
-	# a start's failure with why the window could not tell its system, when
-	# it could not
-	noted : Try(a, Str), Str -> Try(a, Str)
-	noted = |result, note|
-		match result {
-			Err(why) if note != "" => Err("${why} (the window took this for macOS or linux because ${note})")
-			other => other
-		}
-
-	# PowerShell, by the name the window's grant gives it (core.Zone), with
-	# a script. Data reaches a script through the environment, never as
-	# script text, and no script holds a double quote, so Windows passes
-	# each one to PowerShell as one argument with nothing to unquote.
-	powershell : Str -> { program : Str, args : List(Str) }
-	powershell = |script| { program: Zone.powershell, args: ["-NoProfile", "-NonInteractive", "-Command", script] }
-
-	random_script : Str
-	random_script = "$b=New-Object byte[] 16;[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);-join($b|ForEach-Object{$_.ToString('x2')})"
-
 	# 128 bits from the operating system, as a token or a nonce
-	random_hex! : App.Io, System => Try(Str, Str)
+	random_hex! : App.Io, Platform.System => Try(Str, Str)
 	random_hex! = |io, system| {
-		(source, out) = match system {
-			Windows => {
-				ps = powershell(random_script)
-				("Windows' random number generator", io.commands().run_utf8!({ program: ps.program, args: ps.args, timeout_ms: windows_ms }))
-			}
-			_ => ("/dev/urandom", io.commands().run_utf8!({ program: "sh", args: ["-c", "od -An -tx1 -N16 /dev/urandom"], timeout_ms: 5000 }))
-		}
-		match out {
-			Ok(o) if o.status == Exited(0) =>
-				match hex_of(o.stdout) {
+		failed = "the window could not read 16 random bytes from ${Platform.random_source(system)}"
+		match Platform.random_text!(io, system) {
+			Ok(out) =>
+				match hex_of(out) {
 					Ok(h) => Ok(h)
-					Err(_) => Err("the window could not read 16 random bytes from ${source}")
+					Err(_) => Err(failed)
 				}
-			_ => Err("the window could not read 16 random bytes from ${source}")
+			Err(_) => Err(failed)
 		}
 	}
-
-	# How long a PowerShell script may take: Windows starts PowerShell in
-	# seconds, more on a first run.
-	windows_ms : U64
-	windows_ms = 30000
 
 	# the answer only a holder of the token can give to a nonce
 	answer_for : Str, Str -> Str
@@ -313,7 +245,7 @@ Term :: [].{
 
 	# Whether the process on the port holds the token: it is asked with a
 	# fresh nonce and no token, and its answer is checked here.
-	proven! : App.Io, System, Str => Try({}, Str)
+	proven! : App.Io, Platform.System, Str => Try({}, Str)
 	proven! = |io, system, token| {
 		nonce = random_hex!(io, system)?
 		match send_twice!(io, request("/challenge?nonce=${nonce}", "")) {
@@ -347,36 +279,15 @@ Term :: [].{
 	helper_choice : Bool, Bool -> Str
 	helper_choice = |on_path, dev_built| if (on_path) helper else if (dev_built) dev_helper else helper
 
-	path_script : Str
-	path_script = "command -v stride-term >/dev/null 2>&1 && echo stride-term; true"
-
-	# `command -v`'s question on Windows, for a program Windows can start
-	path_windows_script : Str
-	path_windows_script = "if(Get-Command -Name stride-term -CommandType Application -ErrorAction SilentlyContinue){'stride-term'}"
-
 	# whether the window's PATH holds a stride-term; a search that cannot
 	# run finds none
-	on_path! : App.Io, System => Bool
-	on_path! = |io, system| {
-		ps = powershell(path_windows_script)
-		out = match system {
-			Windows => io.commands().run_utf8!({ program: ps.program, args: ps.args, timeout_ms: windows_ms })
-			_ => io.commands().run_utf8!({ program: "sh", args: ["-c", path_script], timeout_ms: 5000 })
-		}
-		match out {
-			Ok(o) if o.status == Exited(0) => Str.trim(o.stdout) == helper
-			_ => Bool.False
-		}
-	}
-
-	# where `just term` leaves the build on a system: an .exe on Windows
-	dev_file : System -> Str
-	dev_file = |system| if (system == Windows) "${dev_helper}.exe" else dev_helper
+	on_path! : App.Io, Platform.System => Bool
+	on_path! = |io, system| Str.trim(Platform.helper_search!(io, system)) == helper
 
 	# whether the launch directory holds the build `just term` leaves
-	dev_built! : App.Io, System => Bool
+	dev_built! : App.Io, Platform.System => Bool
 	dev_built! = |io, system|
-		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(dev_file(system))) {
+		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(Platform.program_file(system, dev_helper))) {
 			(Ok(d), Ok(p)) =>
 				match d.stat!(At(p)) {
 					Ok(md) if md.kind == File => Bool.True
@@ -385,7 +296,7 @@ Term :: [].{
 			_ => Bool.False
 		}
 
-	helper_path! : App.Io, System => Str
+	helper_path! : App.Io, Platform.System => Str
 	helper_path! = |io, system| helper_choice(on_path!(io, system), dev_built!(io, system))
 
 	# Starts the helper with `program` on a terminal `size` big, or reuses
@@ -394,12 +305,12 @@ Term :: [].{
 	# and a new one launched once it has. Either way the window sends the
 	# token and a keystroke only to a helper that has answered its
 	# challenge. Err carries the reason in words.
-	start! : App.Io, System, Str, Size, List(Str) => Try(Session, Str)
+	start! : App.Io, Platform.System, Str, Size, List(Str) => Try(Session, Str)
 	start! = |io, system, dir, size, program|
 		match stored_token!(io, dir) {
 			Ok(t) if proven!(io, system, t).is_ok() =>
 				if reused(stored_program!(io, dir), program) {
-					Ok(Session.({ token: t, mac: system == Mac }))
+					Ok(Session.({ token: t, command: Platform.command_keys(system) }))
 				} else {
 					outlived!(io, system, dir)?
 					launch!(io, system, dir, size, program)
@@ -454,36 +365,16 @@ Term :: [].{
 	wait_ms : U64
 	wait_ms = 10000
 
-	wait_script : Str
-	wait_script = "i=0; while [ -e \"$1\" ]; do [ \"$i\" -lt ${U64.to_str(wait_ms // 100)} ] || exit 1; sleep 0.1; i=$((i + 1)); done"
-
 	# why a helper running another program outlasted the wait: another
 	# window still polls it
 	replace_text : Str
 	replace_text = "The coach terminal still runs another program for another Stride window. Close that window, then close and reopen the panel."
 
-	# The wait on Windows, the session file's path in `path_env`.
-	wait_windows_script : Str
-	wait_windows_script = "$i=0;while(Test-Path -LiteralPath $env:${path_env}){if($i -ge ${U64.to_str(wait_ms // 100)}){exit 1};Start-Sleep -Milliseconds 100;$i++};exit 0"
+	outlived! : App.Io, Platform.System, Str => Try({}, Str)
+	outlived! = |io, system, dir|
+		if (Platform.gone!(io, system, "${dir}/${session_file}", wait_ms)) Ok({}) else Err(replace_text)
 
-	path_env : Str
-	path_env = "STRIDE_TERM_SESSION_PATH"
-
-	outlived! : App.Io, System, Str => Try({}, Str)
-	outlived! = |io, system, dir| {
-		path = "${dir}/${session_file}"
-		ps = powershell(wait_windows_script)
-		out = match system {
-			Windows => io.commands().run_utf8!({ program: ps.program, args: ps.args, envs: [{ name: path_env, value: path }], timeout_ms: wait_ms + windows_ms })
-			_ => io.commands().run_utf8!({ program: "sh", args: ["-c", wait_script, "sh", path], timeout_ms: wait_ms + 5000 })
-		}
-		match out {
-			Ok(o) if o.status == Exited(0) => Ok({})
-			_ => Err(replace_text)
-		}
-	}
-
-	launch! : App.Io, System, Str, Size, List(Str) => Try(Session, Str)
+	launch! : App.Io, Platform.System, Str, Size, List(Str) => Try(Session, Str)
 	launch! = |io, system, dir, size, program| {
 		token = random_hex!(io, system)?
 		path = helper_path!(io, system)
@@ -492,7 +383,7 @@ Term :: [].{
 			Ok(o) if o.status == Exited(0) and ready(o.stdout) => {
 				proven!(io, system, token)?
 				kept!(io, dir, program)
-				Ok(Session.({ token, mac: system == Mac }))
+				Ok(Session.({ token, command: Platform.command_keys(system) }))
 			}
 			Ok(o) if o.status == Exited(exit_port_taken) =>
 				match other_release!(io, system) {
@@ -530,25 +421,22 @@ Term :: [].{
 	# release, which answers a request in this window's protocol with 409
 	# and its own version in the protocol header. Asked with a fresh nonce
 	# and no token, it says which.
-	other_release! : App.Io, System => Try(Str, [NotOther])
+	other_release! : App.Io, Platform.System => Try(Str, [NotOther])
 	other_release! = |io, system|
 		match random_hex!(io, system) {
 			Ok(nonce) =>
 				match io.http().send!(request("/challenge?nonce=${nonce}", "")) {
-					Ok(r) => release_text(Response.status(r), List.map(Response.headers(r), |h| h.to_str()), system)
+					Ok(r) => release_text(Response.status(r), List.map(Response.headers(r), |h| h.to_str()), Platform.stop_command(system))
 					Err(_) => Err(NotOther)
 				}
 			Err(_) => Err(NotOther)
 		}
 
-	# how the athlete ends every stride-term by hand
-	stop_command : System -> Str
-	stop_command = |system| if (system == Windows) "Stop-Process -Name stride-term" else "pkill -f stride-term"
-
 	# the sentence for a 409 from the port: a stride-term of another
-	# protocol, older or newer, holds it, and how to stop it
-	release_text : U16, List(Str), System -> Try(Str, [NotOther])
-	release_text = |status, lines, system|
+	# protocol, older or newer, holds it, and how to stop it, by `stop`, the
+	# system's command that ends every stride-term (Platform.stop_command)
+	release_text : U16, List(Str), Str -> Try(Str, [NotOther])
+	release_text = |status, lines, stop|
 		if status != 409 {
 			Err(NotOther)
 		} else {
@@ -559,7 +447,7 @@ Term :: [].{
 				_ => "another"
 			}
 			named = if (theirs == "") "" else " (protocol ${theirs}; this window speaks ${protocol})"
-			Ok("127.0.0.1:${port} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `${stop_command(system)}`, then open the panel again.")
+			Ok("127.0.0.1:${port} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `${stop}`, then open the panel again.")
 		}
 
 	# Asks for the screen past generation `gen`. When the terminal is not
@@ -622,36 +510,6 @@ expect Term.hex_of(" 00 11 22 33\n") == Err(Unread) and Term.hex_of("") == Err(U
 # PowerShell's line, which ends in CRLF, reads as a token too
 expect Term.hex_of("00112233445566778899aabbccddeeff\r\n") == Ok("00112233445566778899aabbccddeeff")
 
-# uname names the system: Darwin is macOS; Git for Windows' sh names
-# MINGW, MSYS or CYGWIN and busybox-w32 Windows_NT; no sh at all is
-# Windows; any other answer is a POSIX system. A sh that failed or timed
-# out keeps the POSIX path, with why, which a failed start then names.
-expect {
-	sys = |u| Term.system_of(u).system
-	sys(Answered("Darwin\n")) == Mac and sys(Answered("Linux\n")) == Posix and sys(Answered("FreeBSD\n")) == Posix
-		and sys(Answered("MINGW64_NT-10.0-26100\n")) == Windows and sys(Answered("MSYS_NT-10.0\n")) == Windows and sys(Answered("CYGWIN_NT-10.0\n")) == Windows
-		and sys(Answered("Windows_NT\r\n")) == Windows
-		and sys(NoShell) == Windows and sys(Answered("")) == Posix
-		and Term.system_of(Failed("it timed out")) == { system: Posix, note: "it timed out" }
-		and Term.system_of(NoShell).note == "" and Term.system_of(Answered("Darwin")).note == ""
-		and Term.noted(Err("no helper"), "it timed out") == Err("no helper (the window took this for macOS or linux because it timed out)")
-		and Term.noted(Err("no helper"), "") == Err("no helper")
-		and Term.noted(Ok(1), "it timed out") == Ok(1)
-}
-
-# every PowerShell script runs through the grant's program, holds no
-# double quote, and takes its data from the environment; the PATH search
-# asks for a program Windows can start, and the dev build is an .exe there
-expect {
-	ps = Term.powershell(Term.random_script)
-	scripts = [Term.random_script, Term.wait_windows_script, Term.path_windows_script]
-	ps.program == "powershell" and List.last(ps.args) == Ok(Term.random_script)
-		and List.all(scripts, |s| !(Str.contains(s, "\"")))
-		and Str.contains(Term.wait_windows_script, "$env:${Term.path_env}")
-		and Str.contains(Term.path_windows_script, "-Name stride-term -CommandType Application")
-		and Term.dev_file(Windows) == "term/zig-out/bin/stride-term.exe" and Term.dev_file(Mac) == Term.dev_helper and Term.dev_file(Posix) == Term.dev_helper
-}
-
 # the challenge's answer is protocol.zig's: HMAC-SHA256 of the nonce's
 # characters keyed by the token's, as lowercase hexadecimal, which RFC
 # 4231's case 2 pins
@@ -704,12 +562,12 @@ expect {
 		and Term.pollable(gone).is_err()
 }
 expect {
-	live = Term.started(Ok(Term.Session.({ token: "t", mac: Bool.False })))
+	live = Term.started(Ok(Term.Session.({ token: "t", command: Bool.False })))
 	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
 	out = Term.asking(live)
 	Term.pollable(out).is_err() and Term.pollable(live).is_ok()
-		and Term.landed(out, Fresh(g)) == Live({ session: Term.Session.({ token: "t", mac: Bool.False }), grid: g, asking: Bool.False })
-		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: Term.Session.({ token: "t", mac: Bool.False }), grid: g, asking: Bool.False })
+		and Term.landed(out, Fresh(g)) == Live({ session: Term.Session.({ token: "t", command: Bool.False }), grid: g, asking: Bool.False })
+		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: Term.Session.({ token: "t", command: Bool.False }), grid: g, asking: Bool.False })
 		and Term.landed(out, Lost("gone")) == Gone("gone")
 }
 
@@ -732,40 +590,35 @@ expect {
 }
 
 # the window types through a live terminal whether or not a poll is out,
-# and reads its modes and system from it; a terminal not yet live has no
-# modes set and is not taken for macOS
+# and reads its modes and keyboard from it; a terminal not yet live has no
+# modes set and no Command keyboard
 expect {
 	g = { ..TermGrid.empty, cols: 2, rows: 1, modes: { bracketed: Bool.True, cursor_keys: Bool.False } }
-	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", mac: Bool.True }))), Fresh(g)))
-	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.on_mac(Term.asking(live)) and !(Term.on_mac(Starting))
+	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", command: Bool.True }))), Fresh(g)))
+	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.command_keys(Term.asking(live)) and !(Term.command_keys(Starting))
 		and Term.modes(live) == g.modes and Term.modes(Idle) == { bracketed: Bool.False, cursor_keys: Bool.False }
 }
 
 # A 409 from the port names the other release's protocol and how to stop
-# it on the window's system; any other answer is not a stride-term of
-# another release
+# it, with the stop command of every system; any other answer is not a
+# stride-term of another release
 expect {
-	older = Term.release_text(409, ["Content-Type: text/plain", "stride-term-protocol: 1"], Mac)
-	newer = Term.release_text(409, ["Stride-Term-Protocol: 3"], Posix)
-	on_windows = Term.release_text(409, ["Stride-Term-Protocol: 1"], Windows)
+	stop = "pkill -f stride-term"
+	older = Term.release_text(409, ["Content-Type: text/plain", "stride-term-protocol: 1"], stop)
+	newer = Term.release_text(409, ["Stride-Term-Protocol: 3"], stop)
 	match older {
-		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "pkill -f stride-term")
+		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "`${stop}`")
 		Err(_) => Bool.False
 	}
 		and (
 			match newer {
-				Ok(s) => Str.contains(s, "a newer stride-term") and Str.contains(s, "pkill -f stride-term")
+				Ok(s) => Str.contains(s, "a newer stride-term") and Str.contains(s, "`${stop}`")
 				Err(_) => Bool.False
 			}
 		)
-		and (
-			match on_windows {
-				Ok(s) => Str.contains(s, "Stop-Process -Name stride-term") and !(Str.contains(s, "pkill"))
-				Err(_) => Bool.False
-			}
-		)
-		and Term.release_text(200, ["Stride-Term-Protocol: 1"], Mac) == Err(NotOther)
-		and Term.release_text(401, [], Windows) == Err(NotOther)
+		and List.all(Platform.systems, |sys| Str.contains((Term.release_text(409, ["Stride-Term-Protocol: 1"], Platform.stop_command(sys))) ?? "", "`${Platform.stop_command(sys)}`"))
+		and Term.release_text(200, ["Stride-Term-Protocol: 1"], stop) == Err(NotOther)
+		and Term.release_text(401, [], stop) == Err(NotOther)
 }
 
 # a running helper is reused only for the very program it was launched

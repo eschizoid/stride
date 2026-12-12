@@ -1,0 +1,411 @@
+import rr.App
+import rr.Cmd
+import core.Platform as Shared
+
+Platform :: [].{
+	# ── the window's operating systems ─────────────────────────────────────
+	# Every way the window behaves differently on macOS, Linux and Windows is
+	# here, the way Theme holds every colour, and no other window module
+	# names a system (tools/platform-check.sh): which system the window runs
+	# on, where its random bytes come from, how it searches the PATH, waits
+	# for a file to go and names its programs, how the coach's agent and
+	# shell start, which keyboard's paste chord it reads, and how it asks a
+	# zone's offset. The other modules hold a System and pass it here.
+	#
+	# roc-ray names no operating system, so the window asks `uname -s`
+	# through its `sh` grant: macOS answers Darwin; Git for Windows' sh
+	# answers MINGW, MSYS or CYGWIN, and busybox-w32's Windows_NT; and a
+	# Windows with no sh on its PATH has no `sh` to run. Only that last, a
+	# command not found, is taken for Windows without an answer. A `sh` that
+	# ran and failed, or did not answer in time, is a macOS or linux one under
+	# load, so the window keeps their path and carries why in `note`, which a
+	# start that fails names.
+	System : [Mac, Posix, Windows]
+
+	# every system, for a check that holds on each
+	systems : List(System)
+	systems = [Mac, Posix, Windows]
+
+	Uname : [Answered(Str), NoShell, Failed(Str)]
+
+	system_of : Uname -> { system : System, note : Str }
+	system_of = |uname|
+		match uname {
+			NoShell => { system: Windows, note: "" }
+			Failed(why) => { system: Posix, note: why }
+			Answered(out) => {
+				name = Str.trim(out)
+				windows = name == "Windows_NT" or Str.starts_with(name, "MINGW") or Str.starts_with(name, "MSYS") or Str.starts_with(name, "CYGWIN")
+				{ system: if (name == "Darwin") Mac else if (windows) Windows else Posix, note: "" }
+			}
+		}
+
+	system! : App.Io => { system : System, note : Str }
+	system! = |io|
+		system_of(
+			match io.commands().run_utf8!({ program: "sh", args: ["-c", "uname -s"], timeout_ms: 5000 }) {
+				Ok(o) if o.status == Exited(0) => Answered(o.stdout)
+				Ok(_) => Failed("`uname -s` through sh ended with an error")
+				Err(CommandNotFound) => NoShell
+				Err(Timeout(_)) => Failed("`uname -s` through sh did not answer within 5 seconds")
+				Err(_) => Failed("`uname -s` through sh could not be run")
+			},
+		)
+
+	# a start's failure with why the window could not tell its system, when
+	# it could not
+	noted : Try(a, Str), Str -> Try(a, Str)
+	noted = |result, note|
+		match result {
+			Err(why) if note != "" => Err("${why} (the window took this for macOS or linux because ${note})")
+			other => other
+		}
+
+	# Whether the system's keyboard is the Command one: Command, not Control,
+	# holds the paste chord, and Option composes text rather than sending the
+	# meta prefix.
+	command_keys : System -> Bool
+	command_keys = |system| system == Mac
+
+	# ── programs and scripts ─────────────────────────────────────────────
+
+	# The programs the window runs for what its system offers, which its
+	# Command grants name: `sh` on macOS and linux, and PowerShell on
+	# Windows, which has no sh of its own. roc-ray names no operating system
+	# to grant by, so both are declared on every system.
+	programs : List(Str)
+	programs = ["sh", powershell]
+
+	# PowerShell, by the name the window's grant gives it (core.Platform).
+	powershell : Str
+	powershell = Shared.powershell
+
+	# PowerShell with a script. Data reaches a script through the
+	# environment, never as script text, and no script holds a double quote,
+	# so Windows passes each one to PowerShell as one argument with nothing to
+	# unquote.
+	ps : Str -> { program : Str, args : List(Str) }
+	ps = |script| { program: powershell, args: ["-NoProfile", "-NonInteractive", "-Command", script] }
+
+	# How long a PowerShell script may take: Windows starts PowerShell in
+	# seconds, more on a first run.
+	windows_ms : U64
+	windows_ms = 30000
+
+	# How long a `sh` script may take beyond its own wait.
+	sh_ms : U64
+	sh_ms = 5000
+
+	# what a PowerShell script printed when it ran and exited 0, and Failed
+	# otherwise
+	ps_out! : App.Io, Str => Try(Str, [Failed])
+	ps_out! = |io, script| {
+		p = ps(script)
+		match io.commands().run_utf8!({ program: p.program, args: p.args, timeout_ms: windows_ms }) {
+			Ok(o) if o.status == Exited(0) => Ok(o.stdout)
+			_ => Err(Failed)
+		}
+	}
+
+	# ── random bytes ─────────────────────────────────────────────────────
+
+	random_script : Str
+	random_script = "$b=New-Object byte[] 16;[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);-join($b|ForEach-Object{$_.ToString('x2')})"
+
+	# where a system's random bytes come from, as a failure names it
+	random_source : System -> Str
+	random_source = |system| if (system == Windows) "Windows' random number generator" else "/dev/urandom"
+
+	# 16 random bytes from the operating system, as the text its source
+	# printed: od's spaced hexadecimal on macOS and linux, PowerShell's line
+	# on Windows
+	random_text! : App.Io, System => Try(Str, [Failed])
+	random_text! = |io, system|
+		match system {
+			Windows => ps_out!(io, random_script)
+			_ =>
+				match io.commands().run_utf8!({ program: "sh", args: ["-c", "od -An -tx1 -N16 /dev/urandom"], timeout_ms: sh_ms }) {
+					Ok(o) if o.status == Exited(0) => Ok(o.stdout)
+					_ => Err(Failed)
+				}
+		}
+
+	# ── the coach terminal's helper ──────────────────────────────────────
+
+	path_script : Str
+	path_script = "command -v stride-term >/dev/null 2>&1 && echo stride-term; true"
+
+	# `command -v`'s question on Windows, for a program Windows can start
+	path_windows_script : Str
+	path_windows_script = "if(Get-Command -Name stride-term -CommandType Application -ErrorAction SilentlyContinue){'stride-term'}"
+
+	# what the search for stride-term on the window's PATH printed; a search
+	# that cannot run prints nothing
+	helper_search! : App.Io, System => Str
+	helper_search! = |io, system|
+		match system {
+			Windows => ps_out!(io, path_windows_script) ?? ""
+			_ =>
+				match io.commands().run_utf8!({ program: "sh", args: ["-c", path_script], timeout_ms: sh_ms }) {
+					Ok(o) if o.status == Exited(0) => o.stdout
+					_ => ""
+				}
+		}
+
+	# the file a build leaves for a program: an .exe on Windows
+	program_file : System, Str -> Str
+	program_file = |system, path| if (system == Windows) "${path}.exe" else path
+
+	# Waits until the file at a path is gone, for `wait_ms` at most, polling
+	# every 100 ms. The path reaches the script as its $1 on macOS and linux
+	# and through `path_env` on Windows.
+	wait_script : U64 -> Str
+	wait_script = |wait_ms| "i=0; while [ -e \"$1\" ]; do [ \"$i\" -lt ${U64.to_str(wait_ms // 100)} ] || exit 1; sleep 0.1; i=$((i + 1)); done"
+
+	wait_windows_script : U64 -> Str
+	wait_windows_script = |wait_ms| "$i=0;while(Test-Path -LiteralPath $env:${path_env}){if($i -ge ${U64.to_str(wait_ms // 100)}){exit 1};Start-Sleep -Milliseconds 100;$i++};exit 0"
+
+	path_env : Str
+	path_env = "STRIDE_TERM_SESSION_PATH"
+
+	# whether the file at `path` was gone within `wait_ms`
+	gone! : App.Io, System, Str, U64 => Bool
+	gone! = |io, system, path, wait_ms| {
+		out = match system {
+			Windows => {
+				p = ps(wait_windows_script(wait_ms))
+				io.commands().run_utf8!({ program: p.program, args: p.args, envs: [{ name: path_env, value: path }], timeout_ms: wait_ms + windows_ms })
+			}
+			_ => io.commands().run_utf8!({ program: "sh", args: ["-c", wait_script(wait_ms), "sh", path], timeout_ms: wait_ms + sh_ms })
+		}
+		match out {
+			Ok(o) => o.status == Exited(0)
+			Err(_) => Bool.False
+		}
+	}
+
+	# how the athlete ends every stride-term by hand
+	stop_command : System -> Str
+	stop_command = |system| if (system == Windows) "Stop-Process -Name stride-term" else "pkill -f stride-term"
+
+	# ── the coach's agent ────────────────────────────────────────────────
+
+	find_script : Str
+	find_script = "for a in claude codex; do command -v \"$a\" >/dev/null 2>&1 && echo \"$a\"; done; true"
+
+	# On Windows the search is PowerShell's, for programs Windows can start:
+	# an .exe, or the .cmd an npm install leaves, and never a .ps1, which
+	# PowerShell's execution policy may refuse to run.
+	find_windows_script : Str
+	find_windows_script = "foreach($a in 'claude','codex'){if(Get-Command -Name $a -CommandType Application -ErrorAction SilentlyContinue){$a}}"
+
+	# what the search for Claude Code and Codex on the window's PATH printed,
+	# one name per line; a search that cannot run prints nothing
+	agent_search! : App.Io, System => Str
+	agent_search! = |io, system|
+		match system {
+			Windows => ps_out!(io, find_windows_script) ?? ""
+			_ =>
+				match io.commands().run_utf8!({ program: "sh", args: ["-c", find_script], timeout_ms: sh_ms }) {
+					Ok(o) if o.status == Exited(0) => o.stdout
+					_ => ""
+				}
+		}
+
+	# Runs an agent in its directory: the arguments are that directory, the
+	# agent's name, then its command line. When the agent ends with a code
+	# other than 0, the terminal says how to choose another, under whatever
+	# the agent printed.
+	run_script : Str
+	run_script = "mkdir -p \"$1\" && cd \"$1\" || exit 1\nn=$2\nshift 2\n\"$@\"\ns=$?\n[ \"$s\" -eq 0 ] || printf '\\n%s ended with code %s. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.\\n' \"$n\" \"$s\"\nexit \"$s\""
+
+	# A PowerShell string literal holding `s`. Inside single quotes nothing
+	# is expanded, and a quote is written twice; PowerShell takes the
+	# typographic single quotes for quotes too, so they are doubled as well.
+	ps_quote : Str -> Str
+	ps_quote = |s| {
+		typographic = List.map([0x98, 0x99, 0x9a, 0x9b], |b| Str.from_utf8_lossy([0xe2, 0x80, b]))
+		doubled = List.fold(List.append(typographic, "'"), s, |acc, q| Str.replace_each(acc, q, Str.concat(q, q)))
+		"'${doubled}'"
+	}
+
+	# run_script's work on Windows, as one PowerShell script with its data
+	# in literals: make the directory and start there, run the agent Windows
+	# finds by that name, and when it ends with a code other than 0, say how
+	# to choose another under whatever it printed. An npm install leaves the
+	# agent as a .cmd shim, and Windows runs a .cmd through cmd.exe, which
+	# reads the arguments again and acts on & | < > ^ % and ! in them, as a
+	# checkout path may hold. So the script reads the shim for the
+	# JavaScript file it starts and runs node on that file with the
+	# arguments itself; a batch file it cannot read that way runs only when
+	# no argument holds one of those characters, and otherwise it says why.
+	windows_run : Str, Str, Str, List(Str) -> Str
+	windows_run = |d, n, cmd, args| {
+		listed = Str.join_with(List.map(args, ps_quote), ",")
+		"$d=${ps_quote(d)};$n=${ps_quote(n)};[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$p=$c.Source;$a=@(${listed});${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
+	}
+
+	# The part of windows_run that turns a batch file in $p, with the
+	# arguments in $a, into node and its script, or stops.
+	shim_script : Str
+	shim_script = "if($p -match '[.](cmd|bat)$'){$q=[char]34;$m=[regex]::Match([IO.File]::ReadAllText($p),$q+'%dp0%[\\\\]([^'+$q+']+[.][cm]?js)'+$q);if($m.Success){$h=Split-Path -Parent $p;$a=@(Join-Path $h $m.Groups[1].Value)+$a;$p=Join-Path $h 'node.exe';if(-not(Test-Path -LiteralPath $p)){$p=(Get-Command -Name 'node' -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}}elseif(@($a|Where-Object{$_ -match '[&|<>^%!]'}).Count -gt 0){Write-Host ($n+' is a batch file that cmd.exe would read its arguments through, and one of them holds a character cmd.exe acts on (& | < > ^ % !). Install it with npm, or move the stride checkout to a path without them.');exit 1}};"
+
+	# The command line that runs an agent named `n` by its command `cmd`
+	# with `args` in the directory `d`: run_script through `sh`, and on
+	# Windows, which has no sh, windows_run through PowerShell.
+	agent_line : System, Str, Str, Str, List(Str) -> List(Str)
+	agent_line = |system, d, n, cmd, args|
+		if system == Windows {
+			[powershell, "-NoLogo", "-NoProfile", "-Command", windows_run(d, n, cmd, args)]
+		} else {
+			List.concat(["sh", "-c", run_script, "sh", d, n, cmd], args)
+		}
+
+	# the system's interactive shell
+	shell_line : System -> List(Str)
+	shell_line = |system| if (system == Windows) [powershell, "-NoLogo"] else ["sh", "-i"]
+
+	# the interactive shell, after it prints `note` and a blank line
+	bare_line : System, Str -> List(Str)
+	bare_line = |system, note| if (system == Windows) [powershell, "-NoLogo", "-NoExit", "-Command", "Write-Host ${ps_quote(note)};Write-Host ''"] else ["sh", "-c", "printf '%s\\n\\n' \"$1\"; exec sh -i", "sh", note]
+
+	# ── time zones ───────────────────────────────────────────────────────
+
+	# The zone's offset right now, asked of the operating system as the CLI
+	# asks it. The window cannot name its system before the coach panel asks
+	# uname, so it tries the POSIX way first: the system tz db has the DST
+	# rules, and `date +%z` under TZ reports the offset in force, the zone
+	# name travelling as a positional argument so a hostile string cannot
+	# break out of the quoting (core.Platform). When that yields nothing (no
+	# `sh`, or no tz db, as on Windows) it asks Windows through core.Platform:
+	# a name CLDR does not map runs nothing, so a misspelt zone stays unknown
+	# on every system.
+	zone_offset_now! : Cmd.Runner, Str => Try(I64, [BadTz])
+	zone_offset_now! = |runner, tz| {
+		posix = match runner.run_utf8!({ program: "sh", args: ["-c", Shared.offset_script, "sh", tz] }) {
+			Ok(out) => parse_utc_offset(out.stdout)
+			Err(_) => Err(BadTz)
+		}
+		match posix {
+			Ok(off) => Ok(off)
+			Err(_) => windows_zone_offset!(runner, tz)
+		}
+	}
+
+	# only exit 0 with a readable number is an offset; PowerShell's error for
+	# an id this Windows lacks stays in the captured stderr
+	windows_zone_offset! : Cmd.Runner, Str => Try(I64, [BadTz])
+	windows_zone_offset! = |runner, tz| {
+		id = Shared.windows_id(tz).map_err(|_| BadTz)?
+		match runner.run_utf8!({ program: Shared.powershell, args: Shared.powershell_args, envs: [{ name: Shared.id_variable, value: id }] }) {
+			Ok(out) =>
+				match out.status {
+					Exited(0) => Shared.parse_minutes(out.stdout).map_err(|_| BadTz)
+					_ => Err(BadTz)
+				}
+			Err(_) => Err(BadTz)
+		}
+	}
+
+	# "+HHMM" / "-HHMM", what `date +%z` prints, to minutes east of UTC
+	parse_utc_offset : Str -> Try(I64, [BadTz])
+	parse_utc_offset = |raw|
+		match Str.trim(raw).to_utf8() {
+			[sign, h1, h2, m1, m2] => {
+				digit = |b| if (b >= 48 and b <= 57) Ok(b.to_i64() - 48) else Err(BadTz)
+				hh = (digit(h1)? * 10) + digit(h2)?
+				mm = (digit(m1)? * 10) + digit(m2)?
+				mag = (hh * 60) + mm
+				if (sign == 45) Ok(-mag) else if (sign == 43) Ok(mag) else Err(BadTz)
+			}
+			_ => Err(BadTz)
+		}
+}
+
+# uname names the system: Darwin is macOS; Git for Windows' sh names
+# MINGW, MSYS or CYGWIN and busybox-w32 Windows_NT; no sh at all is
+# Windows; any other answer is a POSIX system. A sh that failed or timed
+# out keeps the POSIX path, with why, which a failed start then names.
+expect {
+	sys = |u| Platform.system_of(u).system
+	sys(Answered("Darwin\n")) == Mac and sys(Answered("Linux\n")) == Posix and sys(Answered("FreeBSD\n")) == Posix
+		and sys(Answered("MINGW64_NT-10.0-26100\n")) == Windows and sys(Answered("MSYS_NT-10.0\n")) == Windows and sys(Answered("CYGWIN_NT-10.0\n")) == Windows
+		and sys(Answered("Windows_NT\r\n")) == Windows
+		and sys(NoShell) == Windows and sys(Answered("")) == Posix
+		and Platform.system_of(Failed("it timed out")) == { system: Posix, note: "it timed out" }
+		and Platform.system_of(NoShell).note == "" and Platform.system_of(Answered("Darwin")).note == ""
+		and Platform.noted(Err("no helper"), "it timed out") == Err("no helper (the window took this for macOS or linux because it timed out)")
+		and Platform.noted(Err("no helper"), "") == Err("no helper")
+		and Platform.noted(Ok(1), "it timed out") == Ok(1)
+}
+
+# every PowerShell script runs through the grant's program, holds no
+# double quote, and takes its data from the environment; the PATH search
+# asks for a program Windows can start, a build there is an .exe, and the
+# Command keyboard is macOS's alone
+expect {
+	ps = Platform.ps(Platform.random_script)
+	scripts = [Platform.random_script, Platform.wait_windows_script(10000), Platform.path_windows_script]
+	ps.program == "powershell" and List.last(ps.args) == Ok(Platform.random_script) and Platform.programs == ["sh", "powershell"]
+		and List.all(scripts, |s| !(Str.contains(s, "\"")))
+		and Str.contains(Platform.wait_windows_script(10000), "$env:${Platform.path_env}") and Str.contains(Platform.wait_windows_script(10000), "if($i -ge 100)")
+		and Str.contains(Platform.wait_script(10000), "[ \"$i\" -lt 100 ]")
+		and Str.contains(Platform.path_windows_script, "-Name stride-term -CommandType Application")
+		and Platform.program_file(Windows, "term/zig-out/bin/stride-term") == "term/zig-out/bin/stride-term.exe" and Platform.program_file(Mac, "a/b") == "a/b" and Platform.program_file(Posix, "a/b") == "a/b"
+		and Platform.command_keys(Mac) and !(Platform.command_keys(Posix)) and !(Platform.command_keys(Windows))
+}
+
+# every stride-term ends by `pkill` on macOS and linux and by
+# Stop-Process on Windows
+expect Platform.stop_command(Mac) == "pkill -f stride-term" and Platform.stop_command(Posix) == "pkill -f stride-term" and Platform.stop_command(Windows) == "Stop-Process -Name stride-term"
+
+# On macOS and linux an agent runs through run_script with its directory,
+# name, command and arguments after it, and the shell is sh's
+expect {
+	Platform.agent_line(Posix, "/h/.stride/coach", "claude code", "claude", ["hi", "--plugin-dir", "/src/stride"]) == ["sh", "-c", Platform.run_script, "sh", "/h/.stride/coach", "claude code", "claude", "hi", "--plugin-dir", "/src/stride"]
+		and Platform.agent_line(Mac, "/h/.stride/coach", "codex", "codex", ["hi"]) == ["sh", "-c", Platform.run_script, "sh", "/h/.stride/coach", "codex", "codex", "hi"]
+		and Platform.shell_line(Posix) == ["sh", "-i"] and Platform.shell_line(Mac) == ["sh", "-i"]
+		and Platform.bare_line(Posix, "note") == ["sh", "-c", "printf '%s\\n\\n' \"$1\"; exec sh -i", "sh", "note"]
+}
+
+# On Windows the agent runs through PowerShell, its directory, name, command
+# and arguments written into the script as single-quoted literals, a quote
+# inside one doubled; the shell is PowerShell's, and the bare shell prints
+# the note first. The search finds programs Windows can start.
+expect {
+	prompt = "You are my training coach, in the coach panel of Stride's window."
+	claude = Platform.agent_line(Windows, "C:\\Users\\A B\\.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "C:\\src\\stride"])
+	script = Platform.windows_run("C:\\Users\\A B\\.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "C:\\src\\stride"])
+	claude == ["powershell", "-NoLogo", "-NoProfile", "-Command", script]
+		and Str.contains(script, "$d='C:\\Users\\A B\\.stride/coach'") and Str.contains(script, "-Name 'claude' -CommandType Application")
+		and Str.contains(script, "Stride''s window") and Str.contains(script, "'--plugin-dir','C:\\src\\stride')") and Str.contains(script, Platform.shim_script) and Str.contains(script, "& $p @a")
+		and Platform.agent_line(Windows, "C:\\h/coach", "codex", "codex", ["hi"]) == ["powershell", "-NoLogo", "-NoProfile", "-Command", Platform.windows_run("C:\\h/coach", "codex", "codex", ["hi"])]
+		and Platform.shell_line(Windows) == ["powershell", "-NoLogo"]
+		and Platform.bare_line(Windows, "note") == ["powershell", "-NoLogo", "-NoExit", "-Command", "Write-Host ${Platform.ps_quote("note")};Write-Host ''"]
+		and Str.contains(Platform.find_windows_script, "-CommandType Application") and !(Str.contains(Platform.find_windows_script, "\""))
+}
+
+# a PowerShell literal doubles every quote PowerShell reads as one, the
+# typographic ones included, and leaves the rest as they are
+expect {
+	right = Str.from_utf8_lossy([0xe2, 0x80, 0x99])
+	Platform.ps_quote("it's") == "'it''s'" and Platform.ps_quote("") == "''" and Platform.ps_quote("a`b\"c$d") == "'a`b\"c$d'"
+		and Platform.ps_quote("it${right}s") == "'it${right}${right}s'"
+}
+
+# An agent installed as a batch file never has its arguments read by
+# cmd.exe: the script runs node on the JavaScript file an npm shim names,
+# with node.exe beside the shim when there is one, and otherwise refuses a
+# batch file when an argument holds a character cmd.exe acts on
+expect {
+	s = Platform.shim_script
+	Str.contains(s, "-match '[.](cmd|bat)$'") and Str.contains(s, "%dp0%") and Str.contains(s, "'node.exe'")
+		and Str.contains(s, "-Name 'node' -CommandType Application") and Str.contains(s, "'[&|<>^%!]'") and Str.contains(s, "exit 1")
+		and !(Str.contains(s, "\"")) and !(Str.contains(Platform.windows_run("C:\\h", "codex", "codex", ["a&b"]), "\""))
+}
+
+# `date +%z`'s offsets, and anything else is no offset
+expect Platform.parse_utc_offset("-0500") == Ok(-300)
+expect Platform.parse_utc_offset("+0530") == Ok(330)
+expect Platform.parse_utc_offset("+0000") == Ok(0)
+expect Platform.parse_utc_offset("INVALID") == Err(BadTz)

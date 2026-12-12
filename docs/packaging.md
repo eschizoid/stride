@@ -115,7 +115,7 @@ On every pull request, `.github/workflows/build.yml` runs:
 | `viz-build-linux` | links the window and builds the command and the e2e harness once, for `viz-link-linux` and `viz-shapes` |
 | `viz-helper-linux` | builds the helper for `x86_64-linux-gnu` once, for `viz-link-linux` and `viz-shapes` |
 | `viz-link-linux` | runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row |
-| `viz-shapes` | one job per fake athlete: packages the app, builds the athlete and captures its views under Xvfb |
+| `viz-shapes` | one job per group of fake athletes: packages the app, builds each athlete and captures its views under Xvfb; the group with the beginner also runs `tools/viz-pane.sh` on her home |
 | `viz-helper-windows` | builds the helper for `x86_64-windows-gnu` once, for `viz-link-windows` |
 | `viz-link-windows` | links the window, packages it with the helper, runs `tools/viz-term-windows.ps1` (the packaged window headless with its helper and an npm stand-in agent), seeds and installs the windows app with both PowerShells |
 | `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |

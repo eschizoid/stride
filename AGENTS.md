@@ -101,8 +101,10 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `tools/term-pin-check.sh` | `just term-pin-check` | one Zig and ghostty pin, read through `tools/zig-release.sh` | no |
 | `tools/issue-claims.sh` | `just issue-claims` | no comment or doc calls a closed issue open | **yes** |
 | `tools/layer-check.sh` | `just layer-check` | every import points down its layer; viz stays behind the database | no |
+| `tools/platform-check.sh` | `just platform-check` | no file outside the Platform modules and the helper's system files names or branches on an operating system | no |
 | `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and its expects run at their pinned counts | no |
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
+| `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits, and the map centres its routes | no |
 | `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
 | `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
 | `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |
@@ -113,9 +115,8 @@ Tools you run:
 
 | Script | Recipe | Does |
 |---|---|---|
-| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, one job per athlete |
+| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, a group of athletes per job |
 | `tools/viz-shapes.sh` | `just viz-shapes` (**network**: fetches an older release) | captures every view of every fake athlete through the bus |
-| `tools/viz-pane.sh` | `just viz-pane` | captures every view beside the open coach panel at two splits; checks the divider stays clear and the map centres its routes |
 | `tools/viz-term.sh` | `just viz-term` | drives the coach panel against the real stride-term |
 | `tools/make-viz-app.sh` | `just viz-app` | builds the macOS bundle |
 | `tools/package-viz.sh` | none | builds the linux and windows packages (docs/packaging.md) |
@@ -128,8 +129,8 @@ Tools you run:
 
 | Folder | What lives there | A new module needs |
 |---|---|---|
-| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), and pure logic (`Metrics`, `Render`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only) | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
-| `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Zone`, …) | a line in the `test` recipe; no layer row |
+| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), and pure logic (`Metrics`, `Render`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and `Platform`, every way the engine differs by operating system | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
+| `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …) | a line in the `test` recipe; no layer row |
 | `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
 | `src/viz/` | the window (docs/viz.md) | an entry in `Gate.sources` in `src/viz/Gate.roc`; new assertions move the counts `tools/roc-viz.sh` pins |
@@ -208,6 +209,10 @@ working (docs/viz.md, "Building on the window").
 - **Platforms differ only where one lacks the facility** (no `forkpty`, no `sh`, no POSIX
   mode bits). A difference justified by a failure lands only once that failure is
   reproduced on the platform itself; a CI runner counts, a cross-compile does not.
+  Every difference lives in its app's Platform module (`src/cli/Platform.roc`,
+  `src/viz/Platform.roc`, and `src/core/Platform.roc` for what both share) or in
+  stride-term's system files (`term/src/plat.zig` picks `posix.zig` or `windows.zig`);
+  every other module calls Platform and never names a system (`tools/platform-check.sh`).
 - **Some things that look decorative are guards**: a `: Bool` annotation (a bare
   `True` serializes as the string `"True"`), a row decoder beside its query (the only
   check on `AS x` aliases), the `CAST(... AS TEXT)` around a TEXT projection (it
