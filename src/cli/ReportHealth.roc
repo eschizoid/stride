@@ -160,7 +160,10 @@ ReportHealth :: [].{
 				\\       -- estimate is Strava's model of speed and grade, which no curve or load reads
 				\\       COALESCE(SUM(CASE WHEN COALESCE(a.avg_watts, a.weighted_avg_watts, 0) > 0 AND ${Sports.measured_watts_sql("a.device_watts")} THEN 1 ELSE 0 END), 0) AS with_power,
 				\\       COALESCE(SUM(CASE WHEN COALESCE(a.avg_watts, a.weighted_avg_watts, 0) > 0 AND NOT (${Sports.measured_watts_sql("a.device_watts")}) THEN 1 ELSE 0 END), 0) AS with_estimated_power,
-				\\       COALESCE(SUM(CASE WHEN s.activity_id IS NOT NULL AND s.raw_json <> '{}' THEN 1 ELSE 0 END), 0) AS with_streams,
+				\\       -- a stored body other than '{}'. octet_length takes a value's size from
+				\\       -- its record header without loading the body, so only a two-byte body is
+				\\       -- loaded for the comparison: a body of any other size cannot equal '{}'
+				\\       COALESCE(SUM(CASE WHEN s.activity_id IS NOT NULL AND octet_length(s.raw_json) IS NOT NULL AND (octet_length(s.raw_json) <> 2 OR s.raw_json <> '{}') THEN 1 ELSE 0 END), 0) AS with_streams,
 				\\       COALESCE(SUM(CASE WHEN m.activity_id IS NULL THEN 1 ELSE 0 END), 0) AS unanalyzed,
 				\\       COALESCE(SUM(CASE WHEN COALESCE(m.tss, 0) = 0 AND m.activity_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS zero_load,
 				\\       -- two populations of rows the engine cannot place in time: `undateable`
@@ -259,6 +262,13 @@ ReportHealth :: [].{
 		capped_r = Strava.capped_routes!(path)?
 		pending_l = Strava.pending_laps!(path)?
 		capped_l = Strava.capped_laps!(path)?
+		# swims left unscored for want of a threshold pace (Metrics.unscored_reason_sql)
+		no_css = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE ${Metrics.unscored_reason_sql("a", "m")} = '${Metrics.unscored_no_css}'",
+			bindings: [],
+			row: Sql.i64("n"),
+		})?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
@@ -506,13 +516,14 @@ ReportHealth :: [].{
 			routes_retry_capped: capped_r,
 			pending_laps: pending_l,
 			laps_retry_capped: capped_l,
+			swims_without_css: no_css,
 			# activities carrying each list flag and each moving, grade or cadence stream
 			strava_fields: fields,
 			# What `analyze` would recompute right now, beside `unanalyzed` (rows never scored):
 			# after a changed FTP or metrics_rev every row is due while `unanalyzed` stays 0.
 			# Shares Analyze.pending_metrics_count! with `plan` and with `analyze` itself, so
-			# the three cannot disagree; that predicate reads stream byte lengths, so its cost
-			# grows with stored streams.
+			# the three cannot disagree; that predicate parses each stored route for its
+			# positions, so its cost grows with stored routes.
 			awaiting_metrics: awaiting.count,
 			awaiting_metrics_known: awaiting.known,
 			# why the count is unknown, which `plan` cannot say because it degrades to
@@ -617,6 +628,13 @@ ReportHealth :: [].{
 						["  swims whose laps would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.laps_retry_capped).to_str()} — their rests are read from their streams; `stride sync --all` fetches the laps again"]
 					else
 						[]
+				# swims unscored for want of a threshold pace, named with what sets one, as
+				# rides on estimated power are named above
+				no_css_line =
+					if (p.swims_without_css > 0)
+						["  swims unscored for want of a threshold pace (critical swim speed): ${(p.swims_without_css).to_str()} — ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
+					else
+						[]
 				# silent when no set is shared, like the fault lines above. Zones of a
 				# sport's own are named as the fix only when a family on the set has a
 				# threshold today beside one the set refused: otherwise no sport's heart
@@ -696,6 +714,7 @@ ReportHealth :: [].{
 						capped_line,
 						capped_routes_line,
 						capped_laps_line,
+						no_css_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",

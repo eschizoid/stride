@@ -1,0 +1,520 @@
+import rr.Color
+import rr.Draw
+import core.Fmt
+import Chrome
+import Db
+import Labels
+import Marks
+import Scene
+import Scroll
+import Theme
+import Ui
+
+Health :: [].{
+	# The health tab (view 14): what stride knows about the athlete's data,
+	# why a number is missing and what easy training is building, every word
+	# and number of it `stride doctor --json`'s own (Db.load_health!). Five
+	# cards give an area's verdict and summary each (DATA, SCORING,
+	# THRESHOLDS, ZONES, SYNC), the data areas with what they found; under
+	# them "thresholds, by sport" gives each threshold, or why it is missing
+	# and what sets it, and "what your easy training shows" gives the
+	# efficiency trend, durability and the zone check. A window too narrow
+	# for five cards side by side has one list instead, the areas as rows
+	# and then both lists. Each list scrolls a block at a time.
+
+	view : U8
+	view = 14
+
+	title_text : Str
+	title_text = "health - what stride knows about your data, and what it can't tell yet"
+
+	hint_text : Str
+	hint_text = "wheel or up/down scroll   TAB form   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+
+	# the areas the cards show, in the order they stand
+	card_areas : List(Str)
+	card_areas = ["DATA", "SCORING", "THRESHOLDS", "ZONES", "SYNC"]
+
+	# a verdict in words, and the colour its dot and words wear; a verdict
+	# doctor did not give, an area its answer lacks among them, is not
+	# reported, in the faint ink
+	verdict_word : Str -> Str
+	verdict_word = |v| if (v == "sound") "sound" else if (v == "attention") "worth checking" else if (v == "problem") "needs fixing" else not_reported
+
+	verdict_c : Str -> Color.Rgba
+	verdict_c = |v| if (v == "sound") Theme.tsb_c else if (v == "attention") Theme.gold_c else if (v == "problem") Theme.alarm_c else Theme.ink_faint
+
+	not_reported : Str
+	not_reported = "not reported"
+
+	area_of : Db.Doctor, Str -> Db.HealthArea
+	area_of = |d, name| (List.first(List.keep_if(d.areas, |a| a.area == name))) ?? { area: name, verdict: not_reported, summary: "doctor did not report this area", items: [] }
+
+	# ── geometry ───────────────────────────────────────────────────────────
+	gap : F32
+	gap = 12.0
+
+	pad : F32
+	pad = 12.0
+
+	# the content width from which the five cards stand side by side and the
+	# two lists beside each other
+	wide_min : F32
+	wide_min = 860.0
+
+	content_w : F32 -> F32
+	content_w = |win_w| Theme.right_edge(win_w) - Theme.edge_l
+
+	wide : F32 -> Bool
+	wide = |win_w| content_w(win_w) >= wide_min
+
+	title_size : F32
+	title_size = 15.0
+
+	# the title, wrapped to the content width
+	title_lines : Scene.Measure, F32 -> List(Str)
+	title_lines = |measure, win_w| wrap_to(measure, title_text, title_size, Prose, content_w(win_w))
+
+	title_top : Scene.Measure, F32 -> F32
+	title_top = |measure, win_w| if (List.len(title_lines(measure, win_w)) > 1) 60.0 else 70.0
+
+	cards_top : Scene.Measure, F32 -> F32
+	cards_top = |measure, win_w| F32.max(Theme.body_top, title_top(measure, win_w) + U64.to_f32(List.len(title_lines(measure, win_w))) * (title_size + 3.0) + 8.0)
+
+	# a line wrapped between words to a width: each line takes the most
+	# words that fit, and a word wider than the width stands alone
+	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
+	wrap_to = |measure, s, size, face, room| {
+		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		last = List.fold(
+			words,
+			{ done: [], cur: "" },
+			|acc, w|
+				if (acc.cur == "") { ..acc, cur: w }
+				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
+				else { done: List.append(acc.done, acc.cur), cur: w },
+		)
+		if (last.cur == "") last.done else List.append(last.done, last.cur)
+	}
+
+	# One text a block writes, placed from the block's top left: its words,
+	# size, face and colour.
+	Line : { text : Str, size : F32, face : Scene.Face, color : Color.Rgba, x : F32, y : F32 }
+
+	# A block of the view: its lines, its dots (centre and colour, from the
+	# block's top left) and its height.
+	Block : { lines : List(Line), dots : List({ x : F32, y : F32, color : Color.Rgba }), h : F32 }
+
+	line_pitch : F32
+	line_pitch = 15.0
+
+	small : F32
+	small = 12.0
+
+	value_size : F32
+	value_size = 14.0
+
+	label_size : F32
+	label_size = 11.0
+
+	# lines of `size` text from `y` down, each `line_pitch` apart
+	stacked : List(Str), F32, F32, Color.Rgba, F32 -> List(Line)
+	stacked = |strs, x, y, color, size| List.map_with_index(strs, |t, i| { text: t, size, face: Data, color, x, y: y + U64.to_f32(i) * line_pitch })
+
+	# ── the cards ──────────────────────────────────────────────────────────
+	# What a card writes under its verdict: the area's summary, and for the
+	# data areas each thing found as its label and value. THRESHOLDS and
+	# ZONES name theirs in the lists under the cards.
+	card_texts : Db.HealthArea -> List(Str)
+	card_texts = |a| {
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| "${i.label}: ${i.value}")
+		List.concat([a.summary], found)
+	}
+
+	# a card's block `w` wide: the dot and the area's name, the verdict in
+	# words, then its texts wrapped
+	card_block : Scene.Measure, Db.HealthArea, F32 -> Block
+	card_block = |measure, a, w| {
+		room = w - 2.0 * pad
+		body = List.join(List.map(card_texts(a), |t| wrap_to(measure, t, label_size, Data, room)))
+		lines = List.concat(
+			[
+				{ text: a.area, size: label_size, face: Data, color: Theme.ink_muted, x: pad + 14.0, y: pad },
+				{ text: verdict_word(a.verdict), size: title_size, face: Prose, color: Theme.ink, x: pad, y: pad + 18.0 },
+			],
+			List.map_with_index(body, |t, i| { text: t, size: label_size, face: Data, color: Theme.ink_muted, x: pad, y: pad + 42.0 + U64.to_f32(i) * 14.0 }),
+		)
+		{ lines, dots: [{ x: pad + 4.0, y: pad + 6.0, color: verdict_c(a.verdict) }], h: pad + 42.0 + U64.to_f32(List.len(body)) * 14.0 + pad }
+	}
+
+	# a narrow window's card row: the dot, the area's name and the verdict
+	# in its colour in a column at the left, the texts wrapped beside it
+	row_label_w : F32
+	row_label_w = 118.0
+
+	row_block : Scene.Measure, Db.HealthArea, F32 -> Block
+	row_block = |measure, a, w| {
+		body = List.join(List.map(card_texts(a), |t| wrap_to(measure, t, label_size, Data, w - row_label_w)))
+		lines = List.concat(
+			[
+				{ text: a.area, size: label_size, face: Data, color: Theme.ink_muted, x: 14.0, y: 0.0 },
+				{ text: verdict_word(a.verdict), size: label_size, face: Data, color: verdict_c(a.verdict), x: 14.0, y: 15.0 },
+			],
+			List.map_with_index(body, |t, i| { text: t, size: label_size, face: Data, color: Theme.ink, x: row_label_w, y: U64.to_f32(i) * 14.0 }),
+		)
+		{ lines, dots: [{ x: 4.0, y: 6.0, color: verdict_c(a.verdict) }], h: F32.max(30.0, U64.to_f32(List.len(body)) * 14.0) + 12.0 }
+	}
+
+	# the five cards with their boxes, side by side; a narrow window has
+	# none, its list leading with the areas as rows (lists)
+	cards : Ui.Model, Scene.Measure, Db.Doctor -> List({ key : Str, box : Labels.Rect, block : Block })
+	cards = |model, measure, d| {
+		ww = model.win.w
+		if wide(ww) {
+			top = cards_top(measure, ww)
+			areas = List.map(card_areas, |n| area_of(d, n))
+			cw = (content_w(ww) - 4.0 * gap) / 5.0
+			blocks = List.map(areas, |a| card_block(measure, a, cw))
+			h = List.fold(blocks, 76.0, |acc, b| F32.max(acc, b.h))
+			List.map_with_index(List.map2(areas, blocks, |a, b| { a, b }), |e, i| { key: "the ${e.a.area} card", box: { x: Theme.edge_l + U64.to_f32(i) * (cw + gap), y: top, w: cw, h }, block: e.b })
+		} else {
+			[]
+		}
+	}
+
+	# where the lists start: under the cards, or where they would stand
+	lists_top : Ui.Model, Scene.Measure, Db.Doctor -> F32
+	lists_top = |model, measure, d| List.fold(cards(model, measure, d), cards_top(measure, model.win.w), |acc, c| F32.max(acc, c.box.y + c.box.h + 14.0))
+
+	# ── the lists ──────────────────────────────────────────────────────────
+	thr_heading : Str
+	thr_heading = "thresholds, by sport"
+
+	easy_heading : Str
+	easy_heading = "what your easy training shows"
+
+	name_w : F32
+	name_w = 96.0
+
+	# a threshold's block: the sport's name in a column at the left, then
+	# the threshold or that none is set, by a dot in the colour of whether
+	# it is set, the evidence or the reason under it, and what sets it
+	thr_block : Scene.Measure, Db.HealthItem, F32 -> Block
+	thr_block = |measure, i, w| {
+		tx = name_w + 12.0
+		room = w - tx
+		names = wrap_to(measure, i.label, value_size, Prose, name_w)
+		set = Str.is_empty(i.reason_code)
+		ev = wrap_to(measure, i.evidence, small, Data, room)
+		nx = if (Str.is_empty(i.next)) [] else wrap_to(measure, "next: ${i.next}", small, Data, room)
+		below = 22.0
+		lines = List.join([
+			List.map_with_index(names, |t, k| { text: t, size: value_size, face: Prose, color: Theme.ink_muted, x: 0.0, y: U64.to_f32(k) * 17.0 }),
+			[{ text: i.value, size: value_size, face: Data, color: if (set) Theme.ink else Theme.gold_c, x: tx + 14.0, y: 0.0 }],
+			stacked(ev, tx, below, Theme.ink_muted, small),
+			stacked(nx, tx, below + U64.to_f32(List.len(ev)) * line_pitch, Theme.ink, small),
+		])
+		h = F32.max(U64.to_f32(List.len(names)) * 17.0, below + U64.to_f32(List.len(ev) + List.len(nx)) * line_pitch)
+		{ lines, dots: [{ x: tx + 4.0, y: 7.0, color: if (set) Theme.tsb_c else Theme.gold_c }], h: h + 14.0 }
+	}
+
+	# a marker's block: its label, its value in the colour of what it says,
+	# and the evidence under it, then what would change it
+	marker_block : Scene.Measure, { label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str }, F32 -> Block
+	marker_block = |measure, mk, w| {
+		sub = wrap_to(measure, mk.sub, small, Data, w)
+		nx = if (Str.is_empty(mk.next)) [] else wrap_to(measure, "next: ${mk.next}", small, Data, w)
+		lines = List.join([
+			[{ text: mk.label, size: label_size, face: Data, color: Theme.ink_muted, x: 0.0, y: 0.0 }],
+			[{ text: mk.value, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 }],
+			stacked(sub, 0.0, 38.0, Theme.ink_muted, small),
+			stacked(nx, 0.0, 38.0 + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
+		])
+		{ lines, dots: [], h: 38.0 + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
+	}
+
+	heading_block : Str -> Block
+	heading_block = |t| { lines: [{ text: t, size: title_size, face: Prose, color: Theme.ink, x: 0.0, y: 0.0 }], dots: [], h: 30.0 }
+
+	# a percent as the engine rounds a change: whole, signed when it grew
+	signed_pct : F64 -> Str
+	signed_pct = |p| {
+		n = (p.round_to_i64_try()) ?? 0
+		"${if (n > 0) "+" else ""}${n.to_str()}%"
+	}
+
+	# the evidence under a value, without the words the value already says
+	after : Str, Str -> Str
+	after = |evidence, value| if (Str.starts_with(evidence, value)) Str.trim(Str.drop_prefix(evidence, value)) else evidence
+
+	item_of : Db.HealthArea, Str -> Try(Db.HealthItem, [Absent])
+	item_of = |a, label| (List.first(List.keep_if(a.items, |i| i.label == label))).map_err(|_| Absent)
+
+	# what a marker doctor could not measure says when doctor gave no reason
+	no_reason : Str
+	no_reason = "doctor gave no reason"
+
+	# The three markers as the list states them. A marker doctor could not
+	# measure says so and gives doctor's reason: durability's own, or the
+	# area's item for it; the area's summary when neither trend could be
+	# measured, which durability names as efficiency's too; else that doctor
+	# gave none.
+	markers : Db.Doctor -> List({ label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str })
+	markers = |d| {
+		easy = area_of(d, "EASY WORK")
+		zones = area_of(d, "ZONES")
+		e = d.markers.efficiency
+		du = d.markers.durability
+		z = d.markers.zone_check
+		neither = !(e.known) and !(du.known)
+		unmeasured = if (neither) easy.summary else no_reason
+		eff =
+			if e.known {
+				value = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(ev, value), next: "" }
+			} else {
+				{ label: "EFFICIENCY", value: "not measured yet", color: Theme.ink_muted, sub: unmeasured, next: "" }
+			}
+		dur =
+			if du.known {
+				value = "${Fmt.tenths(Fmt.tenths_of(du.drift_pct))}% heart-rate drift"
+				ev = (item_of(easy, "durability")).map_ok(|i| i.evidence) ?? ""
+				{ label: "DURABILITY", value, color: if (du.held) Theme.tsb_c else Theme.gold_c, sub: after(ev, value), next: "" }
+			} else {
+				# doctor's reason when it names one, as the marker or as the
+				# area's durability item carries it
+				said = (item_of(easy, "durability")) ?? { label: "durability", value: "", evidence: "", next: "", reason_code: "" }
+				why = if (!(Str.is_empty(du.reason))) du.reason else if (!(Str.is_empty(said.evidence))) said.evidence else if (neither) "as for efficiency: ${easy.summary}" else no_reason
+				{ label: "DURABILITY", value: "not measured yet", color: Theme.ink_muted, sub: why, next: said.next }
+			}
+		check = (item_of(zones, "zone check")) ?? { label: "zone check", value: "", evidence: "", next: "", reason_code: "" }
+		zone = {
+			label: "ZONE CHECK",
+			value: if (z.known) "zone 4 starts at ${z.z4_start.to_str()} bpm" else "no heart-rate zones set",
+			color: if (zones.verdict == "sound") Theme.ink else verdict_c(zones.verdict),
+			sub: check.evidence,
+			next: check.next,
+		}
+		[eff, dur, zone]
+	}
+
+	# what the threshold list holds: each threshold's block, or the area's
+	# summary when no sport is scored by one
+	thr_blocks : Scene.Measure, Db.Doctor, F32 -> List(Block)
+	thr_blocks = |measure, d, w| {
+		a = area_of(d, "THRESHOLDS")
+		if List.is_empty(a.items) {
+			said = wrap_to(measure, a.summary, small, Data, w)
+			[{ lines: stacked(said, 0.0, 0.0, Theme.ink_muted, small), dots: [], h: U64.to_f32(List.len(said)) * line_pitch + 14.0 }]
+		} else {
+			List.map(a.items, |i| thr_block(measure, i, w))
+		}
+	}
+
+	easy_blocks : Scene.Measure, Db.Doctor, F32 -> List(Block)
+	easy_blocks = |measure, d, w| List.map(markers(d), |mk| marker_block(measure, mk, w))
+
+	# A list on screen: its panel, the heading the panel writes over it (none
+	# on a narrow window, whose one list carries both headings as rows), the
+	# room its rows scroll in, its blocks and the offset drawn.
+	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64 }
+
+	inner : F32
+	inner = 16.0
+
+	# the lists under the cards: thresholds at the left and the easy work at
+	# the right on a wide window; on a narrow one a single list of the areas
+	# as rows, then both
+	lists : Ui.Model, Scene.Measure, Db.Doctor -> List(Shelf)
+	lists = |model, measure, d| {
+		ww = model.win.w
+		top = lists_top(model, measure, d)
+		bottom = model.win.h - 44.0
+		room_of = |p, head| { x: p.x + inner, top: p.y + (if (head) 46.0 else 18.0), bottom: p.y + p.h - 16.0, w: p.w - 2.0 * inner - 8.0 }
+		if wide(ww) {
+			lw = (content_w(ww) - 14.0) * 0.6
+			left = { x: Theme.edge_l, y: top, w: lw, h: bottom - top }
+			right = { x: Theme.edge_l + lw + 14.0, y: top, w: content_w(ww) - lw - 14.0, h: bottom - top }
+			lr = room_of(left, Bool.True)
+			rr = room_of(right, Bool.True)
+			[
+				{ key: "the thresholds panel", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health_off.thr },
+				{ key: "the easy training panel", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health_off.easy },
+			]
+		} else {
+			p = { x: Theme.edge_l, y: top, w: content_w(ww), h: bottom - top }
+			r = room_of(p, Bool.False)
+			rows = List.map(card_areas, |n| row_block(measure, area_of(d, n), r.w))
+			blocks = List.join([rows, [heading_block(thr_heading)], thr_blocks(measure, d, r.w), [heading_block(easy_heading)], easy_blocks(measure, d, r.w)])
+			[{ key: "the health panel", panel: p, heading: "", room: r, blocks, off: model.health_off.thr }]
+		}
+	}
+
+	heights : Shelf -> List(F32)
+	heights = |l| List.map(l.blocks, |b| b.h)
+
+	# the offset a list draws: the one asked, pulled back so its last
+	# block still ends the list
+	off_of : Shelf -> U64
+	off_of = |l| l.off.min(Scroll.last_offset(heights(l), l.room.bottom - l.room.top))
+
+	shown_of : Shelf -> U64
+	shown_of = |l| Scroll.shown(heights(l), off_of(l), l.room.bottom - l.room.top)
+
+	# each shown block with the top it is drawn at
+	placed_blocks : Shelf -> List({ block : Block, top : F32 })
+	placed_blocks = |l| {
+		walk = List.fold(
+			List.take_first(List.drop_first(l.blocks, off_of(l)), shown_of(l)),
+			{ y: l.room.top, out: [] },
+			|acc, b| { y: acc.y + b.h, out: List.append(acc.out, { block: b, top: acc.y }) },
+		)
+		walk.out
+	}
+
+	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	scroll_at = |l| { x: l.panel.x + l.panel.w - 10.0, top: l.room.top, bottom: l.room.bottom, hint_x: l.room.x }
+
+	# The offsets after a frame's wheel notches or key steps: the list under
+	# the pointer moves, the thresholds list for a key, each clamped to its
+	# end; a list a resize or reload shortened pulls its offset back in.
+	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
+	scrolled = |model, x, y, wheel, keys| {
+		measure = Scene.measure_of(model)
+		match model.health {
+			Read(d) => {
+				ls = lists(model, measure, d)
+				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
+				on_easy = (List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False
+				over_easy = List.len(ls) > 1 and on_easy
+				step = if (wheel != 0) wheel else keys
+				thr = if (step != 0 and !(over_easy and wheel != 0)) Scroll.step(model.health_off.thr, step, last(0)) else model.health_off.thr.min(last(0))
+				easy = if (wheel != 0 and over_easy) Scroll.step(model.health_off.easy, wheel, last(1)) else model.health_off.easy.min(last(1))
+				{ thr, easy }
+			}
+
+			_ => model.health_off
+		}
+	}
+
+	# ── the scene ──────────────────────────────────────────────────────────
+	# What the tab writes while doctor's answer is not there: until its
+	# first answer lands, and, with what happened, when the command could
+	# not run, ran past its deadline or answered with an error or in a
+	# shape this window does not read.
+	waiting_text : Str
+	waiting_text = "reading what stride knows about your data..."
+
+	unread_text : Str -> Str
+	unread_text = |why| "stride doctor could not be read: ${why} - press R to try again"
+
+	block_labels : Scene.Measure, Block, F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))
+	block_labels = |measure, b, x, y, region| List.map(b.lines, |l| Scene.fixed(measure, { text: l.text, size: l.size, color: l.color, face: l.face, prep: Fresh }, { x: x + l.x, y: y + l.y, align: Left }, region))
+
+	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
+	texts = |model, measure| {
+		ww = model.win.w
+		panel = Labels.panel(model.win)
+		title = List.map_with_index(title_lines(measure, ww), |t, i| Scene.fixed(measure, Scene.prose(t, title_size, Theme.ink_muted), { x: Theme.edge_l, y: title_top(measure, ww) + U64.to_f32(i) * (title_size + 3.0), align: Left }, panel))
+		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
+		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
+		body =
+			match model.health {
+				Unasked => note(waiting_text)
+				Unread(why) => note(unread_text(why))
+				Read(d) =>
+					List.concat(
+						List.join(List.map(cards(model, measure, d), |c| block_labels(measure, c.block, c.box.x, c.box.y, c.box))),
+						List.join(
+							List.map(
+								lists(model, measure, d),
+								|l| List.join([
+									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + 14.0, align: Left }, l.panel)],
+									List.join(List.map(placed_blocks(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, l.panel))),
+									Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel),
+								]),
+							),
+						),
+					)
+			}
+		List.join([title, body, [foot]])
+	}
+
+	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
+	scene = |model, measure| Labels.place(texts(model, measure), { boxes: Chrome.boxes(model, measure), segs: [] })
+
+	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
+	owned = |model, measure| List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
+
+	dot_box : F32, F32 -> Labels.Rect
+	dot_box = |x, y| { x: x - Theme.dot_mid_r, y: y - Theme.dot_mid_r, w: 2.0 * Theme.dot_mid_r, h: 2.0 * Theme.dot_mid_r }
+
+	# every dot the tab draws, with its key and its centre
+	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
+	dots = |model, measure|
+		match model.health {
+			Read(d) =>
+				List.concat(
+					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
+					List.join(List.map(lists(model, measure, d), |l| List.join(List.map_with_index(placed_blocks(l), |pb, i| List.map(pb.block.dots, |dt| { key: "${l.key}'s dot ${i.to_str()}", x: l.room.x + dt.x, y: pb.top + dt.y, color: dt.color }))))),
+				)
+			_ => []
+		}
+
+	# the shapes no text may cover but its own: the chrome's, each card and
+	# panel, each dot, and each list's scrollbar while it scrolls
+	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	marks = |model, measure|
+		match model.health {
+			Read(d) =>
+				List.join([
+					Chrome.marks(model),
+					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
+					List.map(lists(model, measure, d), |l| { key: l.key, box: l.panel }),
+					List.map(dots(model, measure), |dt| { key: dt.key, box: dot_box(dt.x, dt.y) }),
+				])
+			_ => Chrome.marks(model)
+		}
+
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure|
+		match model.health {
+			Read(d) =>
+				List.join([
+					List.join(List.map(cards(model, measure, d), |c| Marks.card(c.box))),
+					List.join(List.map(lists(model, measure, d), |l| Marks.card(l.panel))),
+					List.join(List.map(dots(model, measure), |dt| Marks.dot({ x: dt.x, y: dt.y }, Mid, dt.color))),
+					List.join(List.map(lists(model, measure, d), |l| Scroll.shapes(scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks)))),
+				])
+			_ => []
+		}
+
+	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
+	draw! = |model, frame| {
+		measure = Scene.measure_of(model)
+		Marks.draw!(frame, shapes(model, measure))
+		Scene.draw!(frame, model, scene(model, measure))
+		Ok({})
+	}
+}
+
+# an area doctor's answer lacks is not reported, never sound
+expect {
+	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 } } }
+	a = Health.area_of(d, "SYNC")
+	a.verdict == "not reported" and Health.verdict_word(a.verdict) == "not reported" and Health.verdict_c(a.verdict) == Theme.ink_faint
+}
+
+# a durability marker doctor could not measure gives doctor's reason, the
+# area's item for it in its place, and says no reason was given when doctor
+# gave none, never an empty line
+expect {
+	eff = { known: Bool.True, name: "running", lens: "speed", delta_pct: 2.0 }
+	base = { verdict: "", areas: [], markers: { efficiency: eff, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.True, z4_start: 150 } } }
+	sub = |d| ((List.get(Health.markers(d), 1)) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }).sub
+	item = { label: "durability", value: "", evidence: "no steady session held its output", next: "", reason_code: "" }
+	sub(base) == "doctor gave no reason"
+		and sub({ ..base, markers: { ..base.markers, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "no session held steady output" } } }) == "no session held steady output"
+		and sub({ ..base, areas: [{ area: "EASY WORK", verdict: "sound", summary: "", items: [item] }] }) == "no steady session held its output"
+}
