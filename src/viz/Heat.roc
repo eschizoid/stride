@@ -78,7 +78,7 @@ Heat :: [].{
 	title_text = "training heat - one cell per day"
 
 	hint_text : Str
-	hint_text = "hover a day   TAB lifts   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "hover a day   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the grid's leftmost cell edge, its weekday names in the gutter left of
 	# it, and its top

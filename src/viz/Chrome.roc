@@ -197,7 +197,7 @@ Chrome :: [].{
 
 	# the views the nav offers, left to right, and each pill's label
 	nav_views : List(U8)
-	nav_views = [0, 1, 2, 4, 9, 6, 8, 10]
+	nav_views = [0, 4, 6, 2, 10, 1, 9, 8]
 
 	nav_name : U8 -> Str
 	nav_name = |v|

@@ -2602,6 +2602,19 @@ expect {
 caps_views : List({ id : I64, name : Str })
 caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], |v| { id: U8.to_i64(v), name: view_basename(v) })
 
+# The tabs run from today outward, form, plan, weeks, trace, map, power,
+# lifts, career, and the pill order is no view's id: the coach steers by
+# id, so each view's id and the name capabilities publish for it are
+# pinned here apart from the order the pills stand in.
+expect {
+	ids = List.map(caps_views, |c| c.id)
+	names = List.map(caps_views, |c| c.name)
+	List.map(Chrome.nav_views, Chrome.nav_name) == ["form", "plan", "weeks", "trace", "map", "power", "lifts", "career"]
+		and Chrome.nav_views == [0, 4, 6, 2, 10, 1, 9, 8]
+		and ids == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+		and names == ["form-board", "power", "session-trace", "data-table", "plan", "heat", "zones", "ramp", "career", "lifts", "map", "map-heat", "map-play"]
+}
+
 # The views a nav pill's tab switches between by its mode chips, in chip
 # order; a tab without chips shows its pill's own view and nothing else.
 tab_modes : U8 -> List({ v : U8, label : Str })
@@ -2636,7 +2649,7 @@ expect {
 
 # the layout the athlete sees, as the coach reads it: zones and ramp are
 # the weeks tab's, the plan, table and heat views the plan tab's
-expect view_accepts == "0..12, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; power: 1 power; trace: 2 session-trace; plan: 4 plan (week), 3 data-table (log), 5 heat (year); lifts: 9 lifts; weeks: 6 zones (zones), 7 ramp (load); career: 8 career; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play)"
+expect view_accepts == "0..12, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career"
 
 caps_fields : List({ name : Str, kind : Str, accepts : Str })
 caps_fields = [
