@@ -105,9 +105,15 @@ athlete without API credentials can load a Strava account export with
    and run `stride complete <session_id> <activity_id> --json` for each;
    `stride complete latest --json` closes the open session on the newest activity's day
    with that activity. A rest day that happened closes with no activity:
-   `stride complete <id> --json`. A session that did
-   not happen: `stride skip <id> "<reason>" [activity_id|none] --json`, where an
-   activity names what was done instead.
+   `stride complete <id> --json`. A session that did not happen:
+   `stride skip <id> "<reason>" [activity_id|none] --json`, where an activity names
+   what was done instead and `none` releases a link. Completing a done session again
+   replaces its link, which is the repair for a wrong match. Refusals:
+   `activity_required` (a non-rest session completed without an activity),
+   `activity_already_linked` (the message names the session holding it and how to
+   release it), `session_done` (a completed session cannot be skipped; complete it
+   again instead), `no_open_session` (`complete latest` found none that day),
+   `session_not_found`, `activity_not_found` and `bad_id`.
 3. **Ask for ratings.** After every strength, HIIT, yoga or other session without a
    power or heart-rate signal, ask how hard it felt from 1 to 10 and run
    `stride rate <activity_id|latest> <n> --json`. `doctor`'s `strength_unrated` counts
@@ -166,7 +172,10 @@ without a threshold pace (`no_threshold_pace`). Run `stride project <date> --jso
 writing a plan; each session in its `unprojected` list carries the reason it added no
 load of its own.
 
-**Weather.** Before each `week add` on a date the forecast covers, read that day in
+**Weather.** Read the flags before the numbers: `stale: true` means the forecast was
+fetched more than a day ago, and `matches_config: false` that it was fetched for another
+place or timezone, so say how old it is or refresh it with `stride weather --json`.
+Before each `week add` on a date the forecast covers, read that day in
 `weather.days[]`. Move an outdoor long session off a thunderstorm, strong gusts or heavy
 rain, or take it indoors; put intervals in heavy rain indoors; in heat (a high
 `feels_max_c`) make the session shorter, easier and earlier, with a reminder to drink.
@@ -183,15 +192,20 @@ plan, or a hypothetical one you pass, which is never stored. Compare tapers by c
 once per candidate: Stride never solves for a plan, that is your call. Read a projection
 with its `forecast_check` beside it, which says how close past forecasts came; when
 `fitness_mae` is not below `fitness_unchanged_mae`, the forecast did no better than
-assuming nothing changes.
+assuming nothing changes. Each projected day names where its load came from
+(`load_sources` counts them): `target` (priced by its target), `estimate` (a session
+no target prices, estimated from the athlete's own similar sessions), `habit` (a day
+with no session, at the mean daily load of the last 28 days), `rest` (a rest session)
+and `none` (too little history to estimate). A projection made mostly of `habit` days
+says more about recent training than about the plan.
 
 ### The beginner path
 
 An athlete who never trains hard has no derived threshold (section 7), so power and pace
 targets are not priced, and every session is scored by heart rate, or without a strap
-by a rating or Strava's relative effort. This is correct, not a fault. Recognise it: `summary.hard_days.d28` is 0, the
-threshold checks in the table above read 0, and most recent `load_model` values are
-`hr_zones` or `hr_avg`.
+by a rating or Strava's relative effort. This is correct, not a fault. Recognise it:
+`summary.hard_days.d28` is 0, the threshold checks in the table above read 0, and most
+recent `load_model` values are `hr_zones` or `hr_avg`.
 
 - **Targets:** heart-rate zones (`1x40:00@Z2`) or a rating (`1x30:00@RPE3`). Both are
   priced, so projections and the form board work.
@@ -208,8 +222,12 @@ threshold checks in the table above read 0, and most recent `load_model` values 
   sessions). Zones from a guessed maximum can be wrong either way: set too high, no
   session ever reads hard; set too low, easy sessions read hard.
 - **Suggest a test when they are ready:** consistent for several weeks, long easy
-  sessions with low drift, and willing to go all out once. Mark it (section 7), and
-  pace or power targets start to work.
+  sessions with low drift, and willing to go all out once. Write it as a session with a
+  rating target, which is priced without a threshold, and say in `detail` that it is a
+  test: `stride week add <date> threshold "Run: 15 min easy warm-up, then 5 km all out, then easy cool-down" "First test, to set a threshold pace" "1x25:00@RPE9" --json`.
+  After the athlete does it, complete the session, then mark the activity
+  (`stride test <activity_id> 5k --json`, section 7). Pace targets for runs are priced
+  from then on, for the 90 days the test is in force.
 
 ## 6. Reading a session
 
@@ -218,9 +236,10 @@ threshold checks in the table above read 0, and most recent `load_model` values 
 
 - **How it was scored:** `load_model` names the rung of the load ladder (section 12).
   `tss` is the load on that rung, not always power-based TSS.
-- **How hard it was:** `hard_s` and the zone seconds come from heart-rate zones when the
-  session has a usable heart-rate stream, and from power or pace only without one
-  (ADR 0025), so a ride hard by power with heart rate in Z2 counts as easy.
+- **How hard it was:** `hard_s` and the easy, moderate and hard split come from
+  heart-rate zones when the session has a usable heart-rate stream, and from power or
+  pace against a threshold only without one (ADR 0025), so a ride hard by power with
+  heart rate in Z2 counts as easy. The zone seconds `z1_s..z5_s` are heart rate only.
   `hard_by_power_s` and `power_intensity` give the power split on its own (0 without
   power or a threshold), and `power_bests` the best 1, 3, 5 and 20 minutes.
 - **Two heart rates:** `avg_hr` is what the device reported, and `avg_hr_scored` what
@@ -258,8 +277,12 @@ repeated sessions use `progress`; to compare the same interval shape rep by rep 
 **Thresholds are derived or tested, never configured.** The `ftp` and `ftp_<sport>`
 config keys refuse with `derived_key`. A power threshold (FTP) belongs to a power
 population: each sport family, with rows on the water apart from the erg. A threshold
-pace belongs to a sport family and exists only for running, rowing and swimming, the
-sports scored on speed.
+pace exists only for running, rowing and swimming, the sports scored on speed, and
+analyze derives it per exact sport type: a `TrailRun` is scored against trail runs
+alone. `pace-curve`'s `threshold_speed` is the figure for the whole family, the one a
+pace target in a plan is priced against, so `pace-curve 60 Run` showing a threshold
+does not mean a trail run has one; `threshold_pace_used` in the database (section 9)
+says what one session was scored with.
 
 The derived threshold is the best 20-minute power or grade-adjusted speed in the 60 days
 before each activity, times 0.95. It exists only when:
@@ -361,7 +384,8 @@ steps are how you find out.
      `conf_medium`, `conf_low` and `conf_none` give the confidence mix. High is measured
      power or pace; medium is heart rate or a rating; low is relative effort, the
      athlete's own median (`imputed`) or scaled heart rate (`calibrated_hr`); none is
-     unscored. `zero_load` counts scored sessions at 0 load.
+     unscored. `zero_load` counts every analyzed session with a load of 0, unscored
+     (`none`) sessions included.
    - zones: `zones_set` says whether global zones exist and `sport_zone_overrides`
      counts per-sport zone keys. `global_zones.families` lists the families that share
      one set of global zones, each with `refused` (sessions left without a threshold by
@@ -372,7 +396,16 @@ steps are how you find out.
      rate and power samples dropped as out of range).
    - data still owed: `pending_streams`, `pending_laps`, `streams_retry_capped`,
      `laps_retry_capped`, `unanalyzed`, `awaiting_metrics` (with
-     `awaiting_metrics_known` and `config_error`), `strava_fields`.
+     `awaiting_metrics_known` and `config_error`).
+   - Strava's fields: `strava_fields` counts the activities carrying Strava's indoor
+     flag (`trainer`), power-meter flag (`device_watts`) and workout type, which come
+     from the activity list, and the moving, grade and cadence streams. Scoring reads
+     the indoor flag: an indoor session's speed stays out of the speed bests and
+     thresholds, but a session without the flag keeps its speed. A `trainer` count well
+     below `activities` means activities listed before Stride stored the flag, so an
+     unflagged treadmill run can shape the road threshold pace. `stride sync --all`
+     re-lists every activity and fills the flag and workout type; the three streams fill
+     only for streams fetched from now on.
    - the day boundary: `time_ok` and `timezone_known`.
 2. **For one sport's threshold**, read `ftp_w` from
    `stride power-curve 60 <sport> --json` or `threshold_speed` from
@@ -384,7 +417,10 @@ steps are how you find out.
    with their zone seconds. A session with under five minutes in Z4 and Z5 together
    cannot be the hard session the rule needs. If none reaches Z4, the athlete trains
    easily or the zones are too high; compare `summary.hr_zones` with `max_hr` in
-   `stride activity <id> --json`.
+   `stride activity <id> --json`. A session recorded without a heart-rate strap has no
+   zone seconds (`zones_known: false`; its easy and hard split comes from power or
+   pace), and the rule treats it as unjudged, not as easy: a window holding only such
+   sessions derives its threshold as if the rule did not exist.
 4. **For one session**, `stride activity <id> --json`: `load_model`, `ftp_used`, the
    `_known` flags and `streams_unreadable`.
 5. **When the commands do not explain it,** read the database read-only:
@@ -409,6 +445,9 @@ Common causes, and what to tell the athlete:
 - **Samples too far apart.** A watch in a "smart" recording mode saves a point only when
   speed or direction changes, and Stride does not bridge long gaps, so such a run can
   yield no pace best. Suggest every-second recording.
+- **Missing indoor flags.** A run threshold pace that looks too fast or too slow beside
+  a low `strava_fields.trainer` count: treadmill speed may be in it. Run
+  `stride sync --all --json` once, then read the threshold again.
 - **Stale or unscored data.** Run `stride sync --json` or `stride analyze --json` as
   `doctor` indicates.
 - **A Stride bug.** When the data looks right and the numbers still do not follow from
@@ -491,8 +530,9 @@ stops mean the activity list is incomplete and nothing was pruned. A run that fe
 nothing while `streams_skipped`, `notes_skipped` or `routes_skipped` is above 0 met
 bodies that would not decode: stop and report it. `analyzed: true` means everything
 synced is scored, so no separate `analyze` is needed. `stride sync --all` re-lists all
-history: it propagates old deletions, repairs a row with an unreadable date and asks
-again for streams that failed three times.
+history: it propagates old deletions, repairs a row with an unreadable date, asks
+again for streams that failed three times, and fills Strava's indoor flag and workout
+type on activities listed before Stride stored them (`doctor`'s `strava_fields`).
 
 ## 12. Payload reference
 
@@ -510,7 +550,11 @@ unscored. Session-RPE load is hours × rating × 10. Load is a mixed model, not 
 
 **Form and time.** CTL, ATL and TSB are as of today, rest days included. "Today" is the
 local day from config `timezone`; `timezone_known: false` means it may be the UTC day.
-Weeks run Monday to Sunday. Every JSON payload is SI, whatever `units` says.
+Weeks run Monday to Sunday. `units` sets only what the human screens show:
+`stride config set units imperial --json` (or `metric`) pins it, and without it Stride
+follows the units of the athlete's logged weights, else metric (`doctor`'s `units` and
+`units_source` say which). Every JSON payload is SI whatever it says, so convert when
+you speak.
 
 **Queries.**
 
