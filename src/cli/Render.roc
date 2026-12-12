@@ -1512,12 +1512,20 @@ Render :: [].{
 			} else {
 				[]
 			}
+		# with no ride FTP and a ride row in the lead, the lead already says
+		# why and what sets one, so the FTP line points there
+		ride_absent = List.any(s.thresholds, |r| r.sport == "Ride" and r.signal == "power" and !r.known)
 		ftp_lines =
-			if s.ftp.best_20min_w_60d > 0 {
+			if s.ftp.best_20min_w_60d > 0 and ride_absent and s.ftp.estimated_ftp_w <= 0 {
+				["", "  FTP (60d): none yet — best 20-min power ${fmt0(s.ftp.best_20min_w_60d)}W; the cycling line above says why and what sets one"]
+			} else if s.ftp.best_20min_w_60d > 0 {
 				ftp_calibration_lines(s.ftp)
 			} else {
 				[]
 			}
+		# sessions that carry power or pace in a sport with no threshold score
+		# by heart rate, which is why they count as estimated below
+		unthresholded = List.any(s.thresholds, |r| !r.known and r.signal_sessions > 0)
 		zone_lines =
 			if (z.hr_streams > 0)
 				["    time in HR zones: Z1 ${mins(z.z1_s)}  Z2 ${mins(z.z2_s)}  Z3 ${mins(z.z3_s)}  Z4 ${mins(z.z4_s)}  Z5 ${mins(z.z5_s)}"]
@@ -1591,7 +1599,7 @@ Render :: [].{
 					"",
 					"  last 28 days:",
 					"    ${I64.to_str(z.sessions)} sessions · ${Fmt.hours_tenths(z.moving_time)}h · ${fmt1(dist_value(units, z.distance_m))} ${dist_unit(units)}",
-					"    training load: ${fmt0(z.tss)} (${I64.to_str(z.measured_pct)}% measured by power or pace — rest estimated from HR/RPE; see doctor)",
+					"    training load: ${fmt0(z.tss)} (${I64.to_str(z.measured_pct)}% measured by power or pace — rest estimated from HR/RPE; see doctor)${if (unthresholded) "; sessions with power or pace but no threshold score by heart rate" else ""}",
 				],
 				# tier line: descriptive provenance for the load number above
 				# it — high = measured power OR distance-measured pace, medium = HR/RPE,

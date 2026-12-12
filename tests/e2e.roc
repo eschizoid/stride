@@ -7722,8 +7722,9 @@ b_threshold_tests! = |ctx| {
 	check!("...as summary does", strjq!(ctx, ["summary"], ".data.ftp | [.source, .test_known] | map(tostring) | join(\",\")") == "derived,false")?
 	# the fixture's recent rides hold heart rate and no hard 20 minutes (the test
 	# ride sits in Z3), so without the test the family has no derived FTP (ADR 0024),
-	# and the power curve and the zones both say so
-	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_power_data")?
+	# and the power curve and the zones both say so; the zones refuse with
+	# no_threshold, since those rides carry power and none was hard
+	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_threshold")?
 	check!("a curve over no named sport carries no FTP and no threshold speed", strjq!(ctx, ["power-curve"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["pace-curve"], ".data | [.threshold_speed, .threshold_source] | map(tostring) | join(\",\")") == "0,derived")?
 	check!("removing a session that is no test is refused by name", strjq!(ctx, ["test", "remove", "9901"], ".error.code") == "test_not_found")?
 	# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
@@ -8718,7 +8719,7 @@ b_threshold_reasons! = |ctx| {
 	check!("...and leads with the reason, then what easy training shows", Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  cycling: no FTP — best 20 minutes 200 W") and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  durability: "))?
 	check!("power-curve names the ride's reason", strjq!(ectx, ["power-curve", "60", "Ride"], ".data.ftp_reason_code") == "none_hard" and conforms!("power_curve", "power-curve 60 Ride"))?
 	check!("pace-curve names the run's", strjq!(ectx, ["pace-curve", "60", "Run"], ".data.threshold_reason_code") == "none_hard" and conforms!("pace_curve", "pace-curve 60 Run"))?
-	check!("zones refuses with the same reason", Str.contains(stride!(ctx.bin, e.home, ["zones"]), "(none_hard)"))?
+	check!("zones refuses with no_threshold and the same reason, since these rides carry power", Str.contains(stride!(ctx.bin, e.home, ["zones"]), "(none_hard)") and Str.contains(stride!(ctx.bin, e.home, ["zones"]), "\"code\":\"no_threshold\""))?
 	_ = sql!(e.db, "UPDATE activities SET max_hr = 140;")
 	_ = stride!(ctx.bin, e.home, ["config", "set", "age", "40"])
 	check!("an age names Tanaka's maximum beside zones set by hand", strjq!(ectx, ["doctor"], ".data.markers.zone_check | [.basis, .age, .tanaka_max, .finding] | map(tostring) | join(\",\")") == "setting,40,180,zone4_never_reached")?

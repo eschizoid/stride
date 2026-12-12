@@ -1,6 +1,6 @@
 {
   "title": "zones",
-  "description": "Payload of `stride zones`. With no cycling FTP the command refuses with `no_power_data`, and the message names why, with the reason code and sentence `doctor`'s threshold rows carry for the ride family, and what sets one.",
+  "description": "Payload of `stride zones`. With no cycling FTP the command refuses: `no_power_data` when the rides in the derivation's 60 days carry no power from a meter (or there are none), `no_threshold` when they do and the derivation found none; the message names why, with the reason code and sentence `doctor`'s threshold rows carry for the ride family, and what sets one.",
   "type": "object",
   "required": [
     "ftp",

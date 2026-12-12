@@ -617,7 +617,13 @@ ReportHealth :: [].{
 						["  swims whose laps would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.laps_retry_capped).to_str()} — their rests are read from their streams; `stride sync --all` fetches the laps again"]
 					else
 						[]
-				# silent when no set is shared, like the fault lines above
+				# silent when no set is shared, like the fault lines above. Zones of a
+				# sport's own are named as the fix only when a family on the set has a
+				# threshold today beside one the set refused: otherwise no sport's heart
+				# rate shows the set fits another better, and the THRESHOLDS area
+				# names each absent threshold's cause.
+				set_by_set = |f| List.any(p.thresholds, |r| r.known and Sports.population_family(r.sport) == f.family)
+				split_refusal = List.any(p.global_zones.families, |f| f.refused > 0) and List.any(p.global_zones.families, set_by_set)
 				global_zone_lines =
 					if (List.is_empty(p.global_zones.families))
 						[]
@@ -631,7 +637,11 @@ ReportHealth :: [].{
 									"    ${f.family}: ${(f.sessions).to_str()} sessions with heart rate, ${why} · keys for zones of its own: ${Str.join_with(f.keys, ", ")}"
 								},
 							),
-							["  → `stride config set <key> <bpm>` sets one, or `stride test <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"],
+							if split_refusal {
+								["  → `stride config set <key> <bpm>` sets one, or `stride test <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"]
+							} else {
+								["  no family on the set has a threshold today beside one it refused, so nothing here shows the set fits one sport better than another; THRESHOLDS above names why each threshold is absent"]
+							},
 						])
 				Str.join_with(
 					List.join([
@@ -1205,7 +1215,10 @@ ReportHealth :: [].{
 			# the reason code is the payload doctor and summary carry for it
 			r = Report.threshold_row!(path, today, Metric, "Ride", "power")?
 			said = "no cycling FTP yet, so no power zones — ${r.reason} (${r.reason_code}); ${r.next}. Sessions not yet analyzed count once `stride analyze` scores them."
-			Output.err_out!("no_power_data", Report.empty_line!(path, said)?)
+			# no_power_data when the rides carry no power to derive from, and
+			# no_threshold when they do and the derivation still found none
+			msg = Report.empty_line!(path, said)?
+			if (r.reason_code == "no_power" or r.reason_code == "no_sessions") Output.err_out!("no_power_data", msg) else Output.err_out!("no_threshold", msg)
 		} else {
 			zones = Metrics.power_zones(ftp)
 			if (Output.json_mode!({}))

@@ -504,7 +504,7 @@ Health :: [].{
 			"no_zones" => "heart-rate zones are not set"
 			"too_few_sessions" => "fewer than two sessions recorded a maximum heart rate in the last year"
 			"recorded_above_max" => "your heart rate has reached ${z.recorded_max.to_str()} bpm, above the ${z.implied_max.to_str()} bpm maximum your zones imply"
-			"zone4_never_reached" => "your highest recorded is ${z.recorded_max.to_str()} bpm, and no session in ${marker_days.to_str()} days reached zone 4"
+			"zone4_never_reached" => "your highest recorded is ${z.recorded_max.to_str()} bpm, under zone 4: no session in ${marker_days.to_str()} days reached it, and nothing in your data contradicts zones whose maximum is ${z.implied_max.to_str()} bpm"
 			_ => "your highest recorded, ${z.recorded_max.to_str()} bpm, fits zones whose maximum is ${z.implied_max.to_str()} bpm"
 		}
 
@@ -513,7 +513,6 @@ Health :: [].{
 		match z.finding {
 			"no_zones" => "`stride setup` proposes them from your sessions' heart rates"
 			"recorded_above_max" => "a 30-minute all-out effort marked with `stride test <id> tt30 --apply-zones` sets zones from your own threshold"
-			"zone4_never_reached" => "a 30-minute all-out effort marked with `stride test <id> tt30 --apply-zones` sets zones from your own threshold"
 			_ => ""
 		}
 
@@ -673,7 +672,7 @@ Health :: [].{
 			match z.finding {
 				"no_zones" => "problem"
 				"recorded_above_max" => "attention"
-				"zone4_never_reached" => if (z.basis == "test") "sound" else "attention"
+				"zone4_never_reached" => "sound"
 				_ => "sound"
 			}
 		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else "not set"
@@ -859,10 +858,10 @@ expect {
 		and fits.finding == "fits"
 		and (z([150.0], 0)).finding == "too_few_sessions"
 		and (Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 })).finding == "no_zones"
-		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, and no session in 90 days reached zone 4"
+		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, under zone 4: no session in 90 days reached it, and nothing in your data contradicts zones whose maximum is 180 bpm"
 		and Health.zone_sentence(above) == "your heart rate has reached 190 bpm, above the 180 bpm maximum your zones imply"
 		and (Health.zones_area(never)).summary == "from an age formula (Tanaka, 208 - 0.7 x age 40 = 180 bpm); zone 4 starts at 153 bpm"
-		and (Health.zones_area(never)).verdict == "attention"
+		and (Health.zones_area(never)).verdict == "sound" and Health.zone_next(never) == ""
 		and (Health.zones_area(fits)).verdict == "sound"
 }
 
