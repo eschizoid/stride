@@ -1090,6 +1090,27 @@ child on its terminal and never the window's, so the window declares no
 program for it; while the flag is off it neither asks the PATH nor starts
 anything. The chip names what runs (`claude code`, `codex` or `shell`).
 
+On Windows the window asks its questions through its `powershell` grant,
+since Windows has no `sh` of its own. It tells the systems apart by asking
+`uname -s` through `sh` (`Term.system!`): Darwin is macOS; an answer from
+Git for Windows' sh (MINGW, MSYS or CYGWIN) or busybox-w32 (Windows_NT), or
+no `sh` to run at all, is Windows; anything else is linux. A `sh` that runs
+and fails, or answers too late, keeps the linux and macOS path, and a start
+that then fails says so. On Windows the token and nonces come from
+Windows' random number generator; `Get-Command -CommandType Application`
+answers whether the PATH holds a `stride-term`, which wins as it does
+elsewhere, and otherwise the window runs `term/zig-out/bin/stride-term.exe`
+under the launch directory when there is one, each by the name its
+`Command` grant gives it; `Get-Command` also finds the agents, an `.exe` or
+the `.cmd` an npm install leaves and never a `.ps1` an execution policy may
+refuse. An agent runs through a PowerShell script that does what the `sh`
+script does elsewhere, and runs an npm install's script with node itself,
+so cmd.exe never reads its arguments (a checkout path may hold `&`, `^` or
+`%`); the shell is PowerShell; and a helper from another release is ended
+with `Stop-Process -Name stride-term`. The helper holds the terminal on a
+ConPTY (`CreatePseudoConsole`) and runs the agent in a job that ends every
+process in it when the helper hangs up or ends, as ADR 0027's update states.
+
 The panel wears the views' chrome: the same rounded panel, a header with a
 prompt mark, the coach's name and a chip in the update chip's style naming
 the terminal's state, and a hint line at its foot. The grid is drawn in
@@ -1190,10 +1211,9 @@ so the window runs the command from its own release before any other
 install of it, and seeds those files into `~/.stride/fonts` and
 `~/.stride/img` before it starts the window. The window's grant names the
 program `stride`, which the platform looks up on that PATH, so the grant
-needs no path of its own. The macOS and linux packages also carry
-`stride-term`, the coach panel's helper, beside the command and first on
-the same PATH, built for the package's own target (docs/packaging.md); the
-windows package carries none. On macOS the package is the whole `.app`,
+needs no path of its own. Every package also carries `stride-term`, the
+coach panel's helper, beside the command and first on the same PATH, built
+for the package's own target (docs/packaging.md). On macOS the package is the whole `.app`,
 with the command at `Contents/MacOS/stride` and the helper at
 `Contents/MacOS/stride-term`, verified for architecture, signature,
 command, helper, fonts and images before it is packaged. An archive
@@ -1252,7 +1272,7 @@ arm64glibc stops at roc's "unsupported target" and there is no linux-arm64
 app; `install.sh` offers the app on linux x86_64 only.
 
 The windows zip holds `stride-viz.exe`, the command as `bin\stride.exe`,
-the fonts, the images, a `stride-app.bat` launcher that seeds
+the coach panel's helper as `bin\stride-term.exe`, the fonts, the images, a `stride-app.bat` launcher that seeds
 `%USERPROFILE%\.stride\fonts` and `%USERPROFILE%\.stride\img` and starts the
 window, `shortcut.ps1`, the icon (`stride.ico`: 16, 24, 32, 48 and 256 px)
 and `install.cmd`. Double-click `install.cmd`: through `shortcut.ps1` it

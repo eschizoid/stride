@@ -105,6 +105,7 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
 | `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
 | `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
+| `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |
 | `zig build test` in `term/` | `just term-test` | stride-term's tests and driver | **yes**, first build |
 | `tools/validate.jq`, `tools/schema-lint.jq` | read by e2e and `just schema-check` | payloads against `schemas/v3/`; schemas within what the validator reads | no |
 
@@ -201,6 +202,9 @@ working (docs/viz.md, "Building on the window").
   rounds, attempt counts, incident dates or earlier drafts; keep the fact, drop the
   story. A number no gate asserts will drift: assert it or delete it. Rewrite a comment
   block whole, never a line of it. This file obeys the same rule.
+- **Platforms differ only where one lacks the facility** (no `forkpty`, no `sh`, no POSIX
+  mode bits). A difference justified by a failure lands only once that failure is
+  reproduced on the platform itself; a CI runner counts, a cross-compile does not.
 - **Some things that look decorative are guards**: a `: Bool` annotation (a bare
   `True` serializes as the string `"True"`), a row decoder beside its query (the only
   check on `AS x` aliases), the `CAST(... AS TEXT)` around a TEXT projection (it
