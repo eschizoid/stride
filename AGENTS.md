@@ -76,7 +76,12 @@ just fmt       # roc fmt over src/ and tests/
 A green `just test` is not a green build. The gates below are the jobs of
 `.github/workflows/build.yml` (`tools/roc-version-check.sh` runs locally only); run
 each one your change can reach. Each script's header is its full statement: what it
-checks, what it cannot see, and how to move its pins on purpose.
+checks, what it cannot see, and how to move its pins on purpose. After merging
+origin/main, re-run every gate that pins a count (`tools/blob-safety.sh`, the test and
+assertion counts in `tools/roc-viz.sh`, the e2e check counts, `tools/command-claims.sh`)
+and set each pin to main's value plus the branch's own change. The e2e check counts are
+pinned per driver: the offline suite's exact count runs in the `e2e` job (`just e2e`),
+the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 
 | Script | Recipe | Guards | Network |
 |---|---|---|---|
