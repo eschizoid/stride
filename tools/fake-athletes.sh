@@ -89,11 +89,11 @@
 # pool swim's laps as its segments, its stretches ending at every rest, its
 # split over swimming time alone and the pool it was built in (lap_check),
 # and every swim scored against the critical swim speed its sets and tests
-# hold (css_check). The rich shape's swims, continuous, drifting in pace and
-# with no laps, heart rate, rating or relative effort, hold a 400 m effort
-# and no separate 200 m, so no threshold pace derives and they are
-# unscored; its build fails unless they store no 200 m effort and `doctor`
-# and `activity` say they are unscored and name what sets one.
+# hold (css_check). The rich shape's swims are steady and continuous, their
+# pace drifting, half with heart rate in easy zones and half with none: no
+# swim shows a hard effort, so none stores an effort and no threshold pace
+# derives; its build fails unless those with heart rate score on it and
+# `doctor` and `activity` say the rest are unscored and name what sets one.
 #
 # Every shape is held to scoring every session but its runs, rows and
 # swims on power, heart rate, a rating or relative effort and never on
@@ -654,33 +654,41 @@ shape_rich() {
   streams "sport = 'Rowing'" "watts moving cadence"
   series 40000 Swim 52 6 28 NULL 0 NULL "1.30 + ((i / 6) % 4) * 0.03" sparse
   streams "sport = 'Swim'" "dist moving"
-  # Its swims are continuous, as a swimmer swims who never stops at the
-  # wall: no laps, no rest, a 1 Hz distance stream, every other one holding
-  # a 20-minute block (sparse). Their pace drifts as a distance swim's
-  # does: Lipinska, Allen and Hopkins model 1500 m lap times with a
-  # quadratic term in lap number, the first, second, penultimate and last
-  # laps faster than the rest, and a lap-time variability of their own
-  # (doi.org/10.1123/ijspp.2015-0117). The sizes here are assumptions a
-  # real swim confirms or corrects: the start and the finish 4% faster than
-  # the middle along a parabola over the swim, and each 50 m within 1.5%
-  # either side of that.
+  # Its swims are steady and continuous, as a swimmer swims who never
+  # stops at the wall and never swims hard: no laps, no rest, a 1 Hz
+  # distance stream at the shape's easy pace throughout. Their pace drifts
+  # as a distance swim's does: Lipinska, Allen and Hopkins model 1500 m lap
+  # times with a quadratic term in lap number, the first, second,
+  # penultimate and last laps faster than the rest, and a lap-time
+  # variability of their own (doi.org/10.1123/ijspp.2015-0117). The sizes
+  # here are assumptions a real swim confirms or corrects: the start and
+  # the finish 4% faster than the middle along a parabola over the swim,
+  # and each 50 m within 1.5% either side of that. Every other swim carries
+  # a heart rate, held at the swimmer shape's easy swimming level (118 to
+  # 122 bpm, under the athlete's land easy level of 128, for the reasons
+  # that shape's heart-rate paragraph cites) with up to 6 bpm of noise, in
+  # zone 1 to 2 throughout; the rest carry none.
   cat <<'EOF'
 CREATE TABLE rich_swim AS
-WITH RECURSIVE g(id, t, d, secs, v, l, fv) AS (
-  SELECT id, 0, 0.0, secs, v, l, fv FROM sess_x WHERE sport = 'Swim'
+WITH RECURSIVE g(id, t, d, secs, v) AS (
+  SELECT id, 0, 0.0, secs, v FROM sess_x WHERE sport = 'Swim'
   UNION ALL
   SELECT id, t + 1,
-         d + (CASE WHEN t >= 600 AND t < 600 + l THEN fv * v ELSE 0.68 * v END)
+         d + 0.68 * v
            * (1.0 + 0.04 * (2.0 * t / secs - 1.0) * (2.0 * t / secs - 1.0))
            * (0.985 + (((((id * 7919 + CAST(d / 50 AS INTEGER) * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 31) / 1000.0),
-         secs, v, l, fv
+         secs, v
   FROM g WHERE t + 1 < secs)
-SELECT id, t, d FROM g;
+SELECT id, t, d, 120 + ((((id * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 13 - 6 AS hr FROM g;
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT id, json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(ROUND(d, 1))),
                        'moving', json_object('data', json_group_array(json('true'))))
 FROM (SELECT id, t, d FROM rich_swim ORDER BY id, t) GROUP BY id;
+UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM rich_swim r WHERE r.id = streams_fx.id ORDER BY t))))
+WHERE id IN (SELECT id FROM sess WHERE sport = 'Swim' AND id % 2 = 0);
 INSERT OR REPLACE INTO list_patch_fx (id, patch) SELECT id, json_object('distance', ROUND(MAX(d), 1)) FROM rich_swim GROUP BY id;
+UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM rich_swim r WHERE r.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM rich_swim r WHERE r.id = list_patch_fx.id))
+WHERE id IN (SELECT id FROM sess WHERE sport = 'Swim' AND id % 2 = 0);
 EOF
   series 50000 WeightTraining 60 3 24 NULL 1 NULL NULL mixed
   logs 50000 40 1
@@ -1127,15 +1135,22 @@ EOF5
 # 1% above it, which a set's fastest 400 and 200 read (1.087 m/s) and a
 # test's two all-out swims read to the second's rounding, where 0.95 of a
 # 20-minute best, the derivation of every other sport, reads 1.045 m/s
-# from the monthly 1,500 at CSS; and a fastest 200 m stored on every swim
-# in a metres pool. Prints one line per difference, nothing when all agree.
+# from the monthly 1,500 at CSS. Only a swim whose heart rate shows a hard
+# effort stores its efforts: a 200 m effort on every set in a metres pool
+# with heart rate, none on a steady swim, whose heart rate stays under the
+# Z3 ceiling, and none on any swim without heart rate. Prints one line per
+# difference, nothing when all agree.
 css_check() {
   cat <<'EOF6'
 WITH m AS (SELECT activity_id - (SELECT v FROM id_base) AS id, threshold_pace_used AS thr, best_400m_s AS c400, best_200m_s AS c200 FROM h.activity_metrics)
 SELECT 'session ' || m.id || ': threshold ' || COALESCE(m.thr, 'none') || ' m/s against a CSS of 1.10'
 FROM m WHERE m.id IN (SELECT id FROM pool_fx UNION ALL SELECT id FROM ow_fx) AND NOT (COALESCE(m.thr, 0) BETWEEN 1.10 * 0.97 AND 1.10 * 1.01)
 UNION ALL
-SELECT 'session ' || m.id || ': a metres pool swim with no 200 m stored' FROM m JOIN pool_fx p ON p.id = m.id WHERE p.pool_m = 25.0 AND m.c200 IS NULL;
+SELECT 'session ' || m.id || ': a set in a metres pool with heart rate and no 200 m effort stored' FROM m JOIN pool_fx p ON p.id = m.id WHERE p.pool_m = 25.0 AND p.plan = 'sets' AND p.hr = 1 AND m.c200 IS NULL
+UNION ALL
+SELECT 'session ' || m.id || ': a steady swim storing an effort' FROM m JOIN pool_fx p ON p.id = m.id WHERE p.plan = 'steady' AND (m.c400 IS NOT NULL OR m.c200 IS NOT NULL)
+UNION ALL
+SELECT 'session ' || m.id || ': a swim without heart rate storing an effort' FROM m WHERE m.id IN (SELECT id FROM pool_fx WHERE hr = 0 UNION ALL SELECT id FROM ow_fx WHERE hr = 0) AND (m.c400 IS NOT NULL OR m.c200 IS NOT NULL);
 EOF6
 }
 
@@ -1405,20 +1420,23 @@ $uncss"
       [ "$strays" = 0 ] || fail "$strays laps served for $id name another activity"
     done
   fi
-  # the rich shape's swims are steady, with no laps, heart rate, rating or
-  # relative effort: no critical swim speed derives, so they are unscored,
-  # and doctor, activity and the human doctor screen say why and what sets
-  # one (Metrics.unscored_reason_sql)
+  # the rich shape's swims are steady, with no laps, rating or relative
+  # effort: those with heart rate hold it in easy zones, so none shows a
+  # hard effort (ADR 0024), none stores a 400 m or 200 m effort and no
+  # critical swim speed derives. Those with heart rate score on it; those
+  # without are unscored, and doctor, activity and the human doctor screen
+  # say why and what sets one (Metrics.unscored_reason_sql)
   if [ "$s" = rich ]; then
     swims="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim'")"
-    [ "$swims" -gt 0 ] || fail "the shape holds no swim, so its unscored-swim check would hold nothing"
-    efforts="$(sqlite3 "$db" "SELECT SUM(m.best_400m_s IS NOT NULL) || ' ' || SUM(m.best_200m_s IS NOT NULL) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim'")"
-    [ "${efforts#* }" = 0 ] || fail "the steady swims store a 200 m effort inside a longer swim (400 m and 200 m efforts: $efforts)"
+    bare="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL")"
+    [ "$bare" -gt 0 ] && [ "$bare" -lt "$swims" ] || fail "the shape holds $bare of $swims swims without heart rate, so its steady-swim check would not hold both kinds"
+    off="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND (m.best_400m_s IS NOT NULL OR m.best_200m_s IS NOT NULL OR COALESCE(m.threshold_pace_used, 0) > 0 OR (a.avg_hr IS NOT NULL AND m.load_model NOT LIKE 'hr%') OR (a.avg_hr IS NULL AND m.load_model <> 'none'))")"
+    [ "$off" = 0 ] || fail "$off steady swims store an effort, carry a threshold pace or score on something but their heart rate or nothing"
     named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.swims_without_css')"
-    [ "$named" = "$swims" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $swims steady swims"
+    [ "$named" = "$bare" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $bare steady swims without heart rate"
     said="$(HOME="$home" "$cli" doctor 2>/dev/null)"
-    case "$said" in *"swims unscored for want of a threshold pace (critical swim speed): $swims"*"stride test <id> css"*) ;; *) fail "doctor's screen does not name the unscored swims and what sets a threshold pace" ;; esac
-    one="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Swim' ORDER BY start_local DESC LIMIT 1")"
+    case "$said" in *"swims unscored for want of a threshold pace (critical swim speed): $bare"*"stride test <id> css"*) ;; *) fail "doctor's screen does not name the unscored swims and what sets a threshold pace" ;; esac
+    one="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL ORDER BY start_local DESC LIMIT 1")"
     why="$(HOME="$home" STRIDE_FORMAT=json "$cli" activity "$one" 2>/dev/null | jq -r '[.data.load_model, .data.unscored_reason] | join("/")')"
     [ "$why" = "none/no_css" ] || fail "activity $one reports its load as $why, not none/no_css"
   fi

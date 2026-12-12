@@ -1935,29 +1935,36 @@ Metrics :: [].{
 	any_length : F64
 	any_length = 1.0e12
 
-	# A swim's speed series with its recording faults taken out: a second
-	# faster than swim_max_speed, or faster than swim_spike times the median
-	# of the swim_spike_span seconds around it, is dropped, as heart rate
-	# outside 35 to 220 bpm is. The fastest swimming on record is the men's
-	# 50 m freestyle world record, 20.88 s (Cameron McEvoy, 2026; World
-	# Aquatics records), 2.39 m/s with its dive; a second past 2.5 m/s is a
-	# GPS fix landing after the watch was under water, not swimming. A
-	# swimmer's speed from one length to the next does not double, so a
-	# second past twice the swim's own speed around it is such a fix too.
+	# A swim's speed series with its recording faults taken out, by physical
+	# limits alone, as heart rate outside 35 to 220 bpm is. The fastest
+	# swimming on record is the men's 50 m freestyle world record, 20.88 s
+	# (Cameron McEvoy, 2026; World Aquatics records), 2.39 m/s over those
+	# 20.88 s with its dive (swim_record_speed). A second faster than
+	# swim_max_speed, 2.5 m/s, is dropped; so is a second faster than the
+	# record's speed inside any swim_record_window seconds whose mean is
+	# faster than the record's, which no swimmer has held: a GPS fix landing
+	# after the watch was under water, spread over a few seconds. A sprint
+	# length is kept, since nothing about it is faster than the record, and
+	# so is every second of a set with rests at the wall, however much
+	# slower the swim around it is.
 	swim_clean_1s : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
 	swim_clean_1s = |series| {
 		n = List.len(series)
-		half = swim_spike_span // 2
+		w = swim_record_window
+		prefix = List.fold(series, [0.0], |acc, p| List.append(acc, (List.last(acc) ?? 0.0) + p.v))
+		too_fast = |j| ((List.get(prefix, j + w) ?? 0.0) - (List.get(prefix, j) ?? 0.0)) / U64.to_f64(w) > swim_record_speed
+		in_fast_window = |i| {
+			lo = if (i + 1 >= w) i + 1 - w else 0
+			hi = if (n >= w and i <= n - w) i else if (n >= w) n - w else 0
+			n >= w and lo <= hi and Iter.fold((U64.to_i64_wrap(lo)..<(U64.to_i64_wrap(hi) + 1)).iter(), Bool.False, |any, j| any or too_fast(I64.to_u64_wrap(j)))
+		}
 		(
 			List.fold(
 				series,
 				{ out: [], i: 0.U64 },
 				|acc, p| {
-					lo = if (acc.i > half) acc.i - half else 0
-					span = if (n - lo < swim_spike_span) n - lo else swim_spike_span
-					around = List.map(List.sublist(series, { start: lo, len: span }), |q| q.v)
-					kept = p.v <= swim_max_speed and p.v <= swim_spike * median_of(around)
-					{ out: if (kept) List.append(acc.out, p) else acc.out, i: acc.i + 1 }
+					fault = p.v > swim_max_speed or (p.v > swim_record_speed and in_fast_window(acc.i))
+					{ out: if (fault) acc.out else List.append(acc.out, p), i: acc.i + 1 }
 				},
 			)
 		).out
@@ -1966,11 +1973,29 @@ Metrics :: [].{
 	swim_max_speed : F64
 	swim_max_speed = 2.5
 
-	swim_spike : F64
-	swim_spike = 2.0
+	swim_record_speed : F64
+	swim_record_speed = 50.0 / 20.88
 
-	swim_spike_span : U64
-	swim_spike_span = 31
+	# the record's seconds, whole
+	swim_record_window : U64
+	swim_record_window = 21
+
+	# Whether a swim's heart rate shows a hard effort, by the rule ADR 0024
+	# judges every other sport's by: at least effort_hard_s seconds above the
+	# Z3 ceiling (judge_effort), here over the whole swim from its first
+	# second of speed to its last. A pool stream records heart rate once a
+	# length, so it is held across a length's interval (swim_length_gap_s)
+	# rather than the 1 Hz fill bound. A swim whose heart rate covers less
+	# than half of it is unjudged, and an unjudged swim is not hard: its
+	# efforts set no derived threshold, and only a marked css test does.
+	swim_hard : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), ZoneBounds -> Bool
+	swim_hard = |hr_pairs, series, zb| {
+		hr = Series.resample_1s_pairs_within(hr_pairs, Hold, swim_length_gap_s)
+		match (List.first(series), List.last(series)) {
+			(Ok(a), Ok(b)) => judge_effort(hr, { first_t: a.t - 1, last_t: b.t }, zb) == Hard
+			_ => Bool.False
+		}
+	}
 
 	# threshold running speed from a time-trial speed: Daniels' tables put
 	# threshold pace near 94% of 5 km race speed and 90% of 3 km race speed
@@ -5777,16 +5802,45 @@ expect
 		Ok(v) => (v - 200.0 / 184.0).abs() < 0.0001
 		Err(_) => Bool.False
 	}
-# a swim's recording faults leave its speed: a second of 100 m/s (a GPS fix
-# after the watch was under water) and a second past twice the swim's
-# own pace are dropped, as are 20 seconds at 3 m/s, which no swimmer holds
-# and which no median of the seconds around them can tell from the swim,
-# while a sprint length at 1.6 times its pace is kept
+# A swim's recording faults are dropped by physical limits alone: a second
+# at 2.6 m/s, past the per-second cap, and 21 seconds at 2.45 m/s, under
+# the cap but a mean no swimmer has held over the 50 m record's time (a GPS
+# jump spread over a few fixes). A 25 m sprint at 2 m/s out of swimming at
+# 1 m/s is kept whole.
 expect {
-	at = |t| if (t == 40) 100.0 else if (t == 80) 2.3 else if (t >= 120 and t < 150) 1.76 else if (t >= 200 and t < 220) 3.0 else 1.1
+	at = |t| if (t == 40) 2.6 else if (t >= 100 and t < 113) 2.0 else if (t >= 200 and t < 221) 2.45 else 1.0
 	s = Iter.fold((1.I64..<301).iter(), [], |a, t| List.append(a, { t, v: at(t) }))
 	kept = Metrics.swim_clean_1s(s)
-	List.len(kept) == 278 and List.all(kept, |p| p.t != 40 and p.t != 80 and (p.t < 200 or p.t >= 220)) and List.any(kept, |p| p.t == 130)
+	List.len(kept) == 278 and List.all(kept, |p| p.t != 40 and (p.t < 200 or p.t >= 221)) and List.len(List.keep_if(kept, |p| p.t >= 100 and p.t < 113)) == 13
+}
+# A set with rests at the wall keeps every second, and so its load,
+# whichever way the rests reach the series: 100 m repeats at 1.3 m/s
+# between 20 s rests that leave holes, and 25 m sprints at 2 m/s between
+# 45 s rests a stream records as drifting at 0.1 m/s, where most seconds
+# around a sprint are rest and the sprint is many times their speed.
+expect {
+	holes = Iter.fold(
+		(0.I64..<600).iter(),
+		[],
+		|a, t| {
+			rep = t % 97
+			if (t >= 120 and t < 520 and rep >= 77) a else List.append(a, { t, v: if (t >= 120 and t < 520) 1.3 else 0.9 })
+		},
+	)
+	drift = Iter.fold((0.I64..<600).iter(), [], |a, t| List.append(a, { t, v: if (t % 58 < 13) 2.0 else 0.1 }))
+	Metrics.swim_clean_1s(holes) == holes and Metrics.swim_clean_1s(drift) == drift
+}
+# A swim's heart rate judges its efforts by the rule every sport's derived
+# threshold uses (ADR 0024): a steady 1,500 m at 130 bpm, under the Z3
+# ceiling, is no hard effort; a set at 162 bpm, above it for most of 700 s,
+# is; a swim with no heart rate is not, and its efforts set no threshold.
+# Heart rate recorded once a length (every 25 s) is held across the length.
+expect {
+	swim = Iter.fold((1.I64..<1401).iter(), [], |a, t| List.append(a, { t, v: 1.07 }))
+	per_length = |bpm| Iter.fold((0.I64..<57).iter(), [], |a, k| List.append(a, { t: k * 25, v: bpm }))
+	!(Metrics.swim_hard(per_length(130.0), swim, Metrics.expect_zb))
+		and Metrics.swim_hard(per_length(162.0), List.take_first(swim, 700), Metrics.expect_zb)
+		and !(Metrics.swim_hard([], swim, Metrics.expect_zb))
 }
 expect (Metrics.run_test_threshold("5k", 4.0) - 3.76).abs() < 0.0001
 expect (Metrics.run_test_threshold("3k", 4.0) - 3.6).abs() < 0.0001

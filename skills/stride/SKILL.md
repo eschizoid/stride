@@ -546,8 +546,10 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   200 / (t400 − t200), through the fastest 400 m effort and a separate 200 m effort
   (a stretch between rests ending before 400 m, never part of a longer swim) in the
   sport type's swims over the 60 days, read from the same series as the swim pace
-  bests with recording faults removed; it needs two swims holding a 400 m effort and
-  the 200 m faster per metre, and is never faster than the 400 m world record's pace.
+  bests with recording faults removed, from swims whose heart rate shows a hard effort
+  (300 s above the Z3 ceiling, ADR 0024); it needs two such swims holding a 400 m
+  effort and the 200 m faster per metre, and is never faster than the 400 m world
+  record's pace. A swim with no heart rate sets no derived CSS: only a `css` test does.
   Training sets are rarely all-out, so it reads at or below the athlete's CSS; a `css`
   test is the published protocol. A swimmer who swims only continuously or at one
   pace has no derived CSS (`threshold_pace_used` 0), and those swims score on heart

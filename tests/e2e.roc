@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1785)?
+	checks_ran_exactly!(1786)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8843,13 +8843,11 @@ b_pool_swim! = |ctx| {
 	cm_s! = |id, col| Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(COALESCE(${col}, 0) * 100) AS INTEGER) FROM activity_metrics WHERE activity_id=${id};"))
 	# 25 m every 28 s is 0.89 m/s
 	check!("a pool swim streamed length by length yields its 20-minute pace best (${cm_s!("8201", "best_20min_speed")})", cm_s!("8201", "best_20min_speed") == "89" and cm_s!("8202", "best_20min_speed") == "89")?
-	# a swim's threshold is critical swim speed through its fastest 400 m
-	# effort and a separate 200 m effort, read from the series its pace bests
-	# read; a continuous swim at 28 s a length holds a 400 m (448 s) and no
-	# separate 200 m, since every 200 m it swims is part of the longer swim,
-	# and a sprint set with a rest after every length holds neither
+	# a swim's threshold is critical swim speed through a hard swim's fastest
+	# 400 m effort and a separate 200 m effort; these swims carry no heart
+	# rate, so none shows a hard effort and none stores an effort
 	covers = Str.trim(sql!(ctx.db, "SELECT group_concat(COALESCE(CAST(ROUND(best_400m_s) AS INTEGER), 'none') || '/' || COALESCE(CAST(ROUND(best_200m_s) AS INTEGER), 'none'), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (8201, 8202, 8205) ORDER BY activity_id);"))
-	check!("...a swim read from its stream stores its 400 m effort and no 200 m inside it, and two continuous swims derive no threshold pace (${cm_s!("8202", "threshold_pace_used")}, ${covers})", cm_s!("8201", "threshold_pace_used") == "0" and cm_s!("8202", "threshold_pace_used") == "0" and covers == "448/none,448/none,none/none")?
+	check!("...swims without heart rate store no efforts and derive no threshold pace (${cm_s!("8202", "threshold_pace_used")}, ${covers})", cm_s!("8201", "threshold_pace_used") == "0" and cm_s!("8202", "threshold_pace_used") == "0" and covers == "none/none,none/none,none/none")?
 	models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 ORDER BY activity_id);"))
 	check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
 	why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason")
@@ -8876,13 +8874,19 @@ b_pool_swim! = |ctx| {
 	sets = |day, t200| "json_array(${lap(day, "0", "360", "400.0")}, ${lap(day, "360", "30", "0.0")}, ${lap(day, "390", "360", "400.0")}, ${lap(day, "750", "30", "0.0")}, ${lap(day, "780", I64.to_str(t200), "200.0")}, ${lap(day, I64.to_str(780 + t200), "20", "0.0")}, ${lap(day, I64.to_str(800 + t200), I64.to_str(t200), "200.0")})"
 	d6 = "date('${ctx.today}', '-3 days')"
 	d7 = "date('${ctx.today}', '-1 days')"
+	# each swim's heart rate holds 185 bpm, above the Z3 ceiling, so each is
+	# judged a hard effort by ADR 0024's rule and its efforts count
+	hr_times = Str.join_with(Iter.fold((0.I64..<121).iter(), [], |a, k| List.append(a, I64.to_str(k * 10))), ",")
+	hr_bpms = Str.join_with(List.repeat("185", 121), ",")
+	hard_hr = "{\"time\":{\"data\":[${hr_times}]},\"heartrate\":{\"data\":[${hr_bpms}]}}"
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8206,'Pool Sets','Swim',${d6} || 'T07:00:00Z',1072,1200),(8207,'Pool Sets','Swim',${d7} || 'T07:00:00Z',1072,1200); INSERT INTO laps (activity_id, raw_json) VALUES (8206, ${sets(d6, 176)}), (8207, ${sets(d7, 176)});")
+	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8206, '${hard_hr}'), (8207, '${hard_hr}');")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	cover = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(best_400m_s) AS INTEGER) || '/' || CAST(ROUND(best_200m_s) AS INTEGER) FROM activity_metrics WHERE activity_id = 8207;"))
 	check!("a swim read from its laps stores its fastest 400 m and 200 m swum between rests (${cover})", cover == "360/176")?
 	check!("...and two of them derive critical swim speed through them, 200 / (360 - 176) (${cm_s!("8207", "threshold_pace_used")})", cm_s!("8207", "threshold_pace_used") == "109")?
 	lap_models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id IN (8206, 8207) ORDER BY activity_id);"))
-	check!("...which scores the second on pace, while the first, alone in its 60 days, has no threshold (${lap_models})", lap_models == "none,rtss")?
+	check!("...which scores the second on pace, while the first, alone in its 60 days with no threshold, scores on its heart rate (${lap_models})", lap_models == "hr_zones,rtss")?
 	spine = Str.trim(sql!(ctx.db, "SELECT fam || '/' || kind || '/' || CAST(ROUND(value * 100) AS INTEGER) FROM monthly_threshold WHERE month = substr('${ctx.today}', 1, 7) AND fam = 'Swim';"))
 	check!("the month's swimming threshold reaches the career spine (${spine})", spine == "Swim/pace/109")?
 	today_css = strjq!(ctx, ["pace-curve", "60", "Swim"], ".data.threshold_speed * 100 | round | tostring")
@@ -8891,15 +8895,23 @@ b_pool_swim! = |ctx| {
 	# efforts (400 m in 300 s, 200 m in 140 s) move neither the pool's CSS
 	# nor its threshold today, and derive their own
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8208,'Lake','OpenWaterSwim',${d6} || 'T09:00:00Z',440,600),(8209,'Lake','OpenWaterSwim',${d7} || 'T09:00:00Z',440,600); INSERT INTO laps (activity_id, raw_json) VALUES (8208, json_array(${lap(d6, "7200", "300", "400.0")}, ${lap(d6, "7500", "30", "0.0")}, ${lap(d6, "7530", "140", "200.0")})), (8209, json_array(${lap(d7, "7200", "300", "400.0")}, ${lap(d7, "7500", "30", "0.0")}, ${lap(d7, "7530", "140", "200.0")}));")
+	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8208, '${hard_hr}'), (8209, '${hard_hr}');")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	pool_today = strjq!(ctx, ["pace-curve", "60", "Swim"], ".data.threshold_speed * 100 | round | tostring")
 	lake_today = strjq!(ctx, ["pace-curve", "60", "OpenWaterSwim"], ".data.threshold_speed * 100 | round | tostring")
 	check!("open-water swims leave the pool's CSS and its threshold today alone, and derive their own (${cm_s!("8207", "threshold_pace_used")}, ${pool_today}, ${lake_today})", cm_s!("8207", "threshold_pace_used") == "109" and pool_today == "109" and lake_today == "125")?
-	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (8208, 8209); DELETE FROM activity_metrics WHERE activity_id IN (8208, 8209); DELETE FROM laps WHERE activity_id IN (8208, 8209); DELETE FROM activity_segments WHERE activity_id IN (8208, 8209);")
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (8208, 8209); DELETE FROM activity_metrics WHERE activity_id IN (8208, 8209); DELETE FROM laps WHERE activity_id IN (8208, 8209); DELETE FROM streams WHERE activity_id IN (8208, 8209); DELETE FROM activity_segments WHERE activity_id IN (8208, 8209);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	lap_css = strjq!(ctx, ["test", "8206", "css"], ".data.value * 100 | round | tostring")
 	check!("a css test on a swim read from its laps times the same 400 m and 200 m (${lap_css})", lap_css == "109")?
 	_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id = 8206;")
+	# a swim without heart rate shows no hard effort by ADR 0024's rule, so
+	# its efforts set no derived threshold; a marked css test still does
+	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (8206, 8207); DELETE FROM activity_metrics WHERE activity_id IN (8206, 8207);")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	no_hr = Str.trim(sql!(ctx.db, "SELECT COALESCE(best_400m_s, 'none') || '/' || CAST(ROUND(threshold_pace_used * 100) AS INTEGER) FROM activity_metrics WHERE activity_id = 8207;"))
+	check!("swims without heart rate store no efforts and derive no threshold pace (${no_hr})", no_hr == "none/0")?
+	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8206, '${hard_hr}'), (8207, '${hard_hr}');")
 	# without hard intervals there is no CSS: 200s swum at the 400s' pace
 	# (180 s) put both covers on one pace, and the window derives nothing
 	_ = sql!(ctx.db, "UPDATE laps SET raw_json = ${sets(d6, 180)} WHERE activity_id = 8206; UPDATE laps SET raw_json = ${sets(d7, 180)} WHERE activity_id = 8207; DELETE FROM activity_metrics WHERE activity_id IN (8206, 8207);")
@@ -8907,7 +8919,7 @@ b_pool_swim! = |ctx| {
 	check!("200s swum at the 400s' pace are no hard pair, and derive no threshold pace (${cm_s!("8207", "threshold_pace_used")})", cm_s!("8207", "threshold_pace_used") == "0" and cm_s!("8206", "threshold_pace_used") == "0")?
 	refused = strjq!(ctx, ["pace-curve", "60", "Swim"], ".data.threshold_speed | tostring")
 	check!("...and pace-curve's threshold today refuses it too (${refused})", refused == "0")?
-	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (8201,8202,8203,8204,8205,8206,8207); DELETE FROM activity_metrics WHERE activity_id IN (8201,8202,8203,8204,8205,8206,8207); DELETE FROM streams WHERE activity_id IN (8201,8202,8203,8204,8205); DELETE FROM laps WHERE activity_id IN (8206,8207); DELETE FROM activity_segments WHERE activity_id IN (8206,8207);")
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (8201,8202,8203,8204,8205,8206,8207); DELETE FROM activity_metrics WHERE activity_id IN (8201,8202,8203,8204,8205,8206,8207); DELETE FROM streams WHERE activity_id IN (8201,8202,8203,8204,8205,8206,8207); DELETE FROM laps WHERE activity_id IN (8206,8207); DELETE FROM activity_segments WHERE activity_id IN (8206,8207);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	Ok({})
 }
@@ -10946,11 +10958,11 @@ b_device_watts! = |ctx| {
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	# one pace-scored activity that SURVIVES to b_doctor!, so the confidence
 	# cross-check can guard the rtss rung — b_period_pace! seeds one and deletes
-	# it, so the rung is invisible there. A swim's threshold is critical swim
-	# speed through 400 m and 200 m swum between rests in two swims, so the
-	# swim has a mate two days earlier and each carries laps: 400 m in 360 s,
-	# a 30 s rest, 200 m in 176 s. This row is the only guard on 'rtss' in
-	# high_models_sql.
+	# it, so the rung is invisible there. Neither swim carries heart rate to
+	# judge an effort by, so no threshold derives from them; a css test marked
+	# on the mate two days earlier, from its laps (400 m in 360 s, a 30 s
+	# rest, 200 m in 176 s), sets the threshold the swim scores against. This
+	# row is the only guard on 'rtss' in high_models_sql.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (404,'doctor pace swim mate','Swim',date('${ctx.d1}', '-2 days') || 'T05:00:00Z',1800,2400),(403,'doctor pace swim','Swim','${ctx.d1}T05:00:00Z',1800,2400);")
 	doc_laps = |day| "json_array(json_object('start_date_local', ${day} || 'T05:00:00Z', 'elapsed_time', 360, 'distance', 400.0, 'start_index', 0, 'end_index', 0), json_object('start_date_local', strftime('%Y-%m-%dT%H:%M:%SZ', ${day} || ' 05:00:00', '+360 seconds'), 'elapsed_time', 30, 'distance', 0.0, 'start_index', 0, 'end_index', 0), json_object('start_date_local', strftime('%Y-%m-%dT%H:%M:%SZ', ${day} || ' 05:00:00', '+390 seconds'), 'elapsed_time', 176, 'distance', 200.0, 'start_index', 0, 'end_index', 0))"
 	d404 = "date('${ctx.d1}', '-2 days')"
@@ -10958,6 +10970,7 @@ b_device_watts! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO laps (activity_id, raw_json) VALUES (404, ${doc_laps(d404)}), (403, ${doc_laps(d403)});")
 	_ = seed_pace_stream!(ctx.db, 404, 1300, 1)
 	_ = seed_pace_stream!(ctx.db, 403, 1300, 1)
+	_ = stride!(ctx.bin, ctx.home, ["test", "404", "css"])
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	check!("a pace-scored activity survives to doctor", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=403;")) == "rtss")?
 	Ok({})

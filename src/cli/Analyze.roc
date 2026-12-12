@@ -1062,15 +1062,19 @@ Analyze :: [].{
 		best20_speed_binding = speed_best(best20_speed)
 		best300_speed_binding = speed_best(best300_speed)
 		best600_speed_binding = speed_best(best600_speed)
-		# A swim stores its fastest 400 m effort and its fastest 200 m effort,
-		# the efforts its sport type's CSS is derived from (Metrics.css_window),
-		# read from the series its pace bests read: its laps when they mark a
-		# rest, else its stream, one source for every swim. Neither crosses a
-		# break of that series, and a 200 m effort is a stretch shorter than
-		# 400 m, so it is never a part of a longer swim (Metrics.effort_cover_s).
-		# Any other sport stores none.
+		# A swim whose heart rate shows a hard effort by ADR 0024's rule
+		# (Metrics.swim_hard) stores its fastest 400 m effort and its fastest
+		# 200 m effort, the efforts its sport type's CSS is derived from
+		# (Metrics.css_window), read from the series its pace bests read: its
+		# laps when they mark a rest, else its stream, one source for every
+		# swim. Neither crosses a break of that series, and a 200 m effort is a
+		# stretch shorter than 400 m, so it is never a part of a longer swim
+		# (Metrics.effort_cover_s). A swim not judged hard, one without heart
+		# rate included, and any other sport store none, so a steady swim's
+		# 400 m and 200 m, both at its easy pace, never stand for critical speed.
+		swim_judged_hard = Sports.canonical(row.sport) == Sports.canonical("Swim") and Metrics.swim_hard(hr_pairs, gas_1s_pairs, row_zb)
 		cover_binding = |d, longest|
-			if Sports.canonical(row.sport) == Sports.canonical("Swim") {
+			if swim_judged_hard {
 				speed_best(Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest))
 			} else {
 				Null
