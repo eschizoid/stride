@@ -271,6 +271,12 @@ const Posix = struct {
     fn survivePeerClose() void {
         _ = sys.signal(sys.SIGPIPE, sys.SIG_IGN);
     }
+    /// SO_REUSEADDR, which the helper sets so a port its last connections
+    /// hold in TIME_WAIT can be bound again.
+    fn asHelperBinds(s: Socket) void {
+        const one: c_int = 1;
+        _ = sys.setsockopt(s, sys.SOL_SOCKET, sys.SO_REUSEADDR, &one, @sizeOf(c_int));
+    }
 };
 
 const Win = struct {
@@ -469,6 +475,8 @@ const Win = struct {
     }
     /// Windows reports a write to a closed connection as an error, never a signal.
     fn survivePeerClose() void {}
+    /// Nothing: on Windows a connection in TIME_WAIT does not refuse a bind.
+    fn asHelperBinds(_: Socket) void {}
 
     /// The environment block a process started with, as Windows keeps it
     /// in the process's own memory, where another process of the same user
@@ -1148,6 +1156,19 @@ test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
 
 /// The pid a program on the terminal wrote to `name` in the helper's
 /// directory, polling the helper meanwhile so it does not go idle.
+fn sessionGone(d: Dir) bool {
+    return !d.exists(protocol.session_file);
+}
+
+/// Whether a socket can listen on 127.0.0.1 at the port now, bound as the
+/// helper binds it.
+fn portFree(port: u16) bool {
+    const s = os.socket();
+    defer os.close(s);
+    os.asHelperBinds(s);
+    return os.bindListen(s, port, false);
+}
+
 fn awaitPid(h: Helper, name: []const u8) !i32 {
     const deadline = os.monotonicNs() + first_text_ms * std.time.ns_per_ms;
     while (os.monotonicNs() < deadline) : (os.sleepMs(20)) {
@@ -1172,6 +1193,10 @@ test "a helper that goes idle ends every process the program started" {
     defer h.stop();
     const grandchild = try awaitPid(h, "child.pid");
     try std.testing.expect(processAlive(grandchild));
+    // The port is free as soon as the session file is gone, while the
+    // helper still waits out the hang-up, so a new helper can take it.
+    try std.testing.expect(waitUntil(5000, h.dir, sessionGone));
+    try std.testing.expect(waitUntil(500, h.port, portFree));
     try std.testing.expect(waitUntil(5000, h, gone));
     try std.testing.expect(waitUntil(3000, grandchild, childGone));
 }

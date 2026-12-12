@@ -68,6 +68,7 @@ var token: [protocol.token_len]u8 = undefined;
 var idle_ns: u64 = protocol.idle_ms_default * std.time.ns_per_ms;
 var last_seen: std.atomic.Value(u64) = .init(0);
 var session_path: [:0]u8 = undefined;
+var listening: plat.Socket = undefined;
 
 fn lock() void {
     mutex.lock();
@@ -192,6 +193,7 @@ fn refuse(ready: plat.Ready, comptime fmt: []const u8, args: anytype) noreturn {
 }
 
 fn daemon(ready: plat.Ready, listener: plat.Socket, port: u16, cols: u16, rows: u16, program: []const [:0]const u8) noreturn {
+    listening = listener;
     terminal = vt.Terminal.init(vt.TinyIo.init.io(), gpa, .{ .cols = cols, .rows = rows }) catch refuse(ready, "stride-term: cannot create the terminal\n", .{});
     var handler = terminal.vtHandler();
     // Programs ask the terminal questions (the cursor position, device
@@ -313,12 +315,15 @@ fn readLoop() void {
 
 /// Ends the helper once no authenticated request has arrived for the idle
 /// time. The session file goes first, so a helper that binds the port
-/// after this one never has its file removed.
+/// after this one never has its file removed, and the port next, so a
+/// window that sees the file gone can start a helper on it while this one
+/// waits out its program's hang-up.
 fn watchdog() void {
     while (true) {
         plat.sleepMs(100);
         if (plat.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
             removeOwnSession();
+            plat.closeSocket(listening);
             plat.hangUp();
             plat.exit(0);
         }
