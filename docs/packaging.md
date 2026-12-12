@@ -31,10 +31,27 @@ tarball and a windows zip. Each package carries:
   table's (Unicode), under exactly `assets/fonts`;
 - the splash's mark, the streak flame and the plan's weather icons
   (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`);
-- a launcher that puts the package's command first on the window's PATH, so
-  the window's `Command("stride")` grant runs its own release's command, and
-  seeds `~/.stride/fonts` and `~/.stride/img`. Every launcher carries the macOS
+- a launcher that puts the package's command, and its helper where it has
+  one, first on the window's PATH, so the window's `Command("stride")` and
+  `Command("stride-term")` grants run its own release's, and seeds
+  `~/.stride/fonts` and `~/.stride/img`. Every launcher carries the macOS
   launcher's `step:`-marked steps.
+
+The macOS bundle and the linux tarball also carry `stride-term`, the coach
+panel's helper (`term/`, ADR 0027), beside the command, so the athlete never
+installs or runs it:
+
+- the bundle's `Contents/MacOS/stride-term` is built by
+  `tools/make-viz-app.sh` for the window's own architecture and oldest macOS,
+  read from the window binary's header, with the Zig release
+  `term/build.zig.zon` pins, and keeps the signature Zig's linker writes, as
+  the command keeps roc's;
+- the tarball's `bin/stride-term` is the `x86_64-linux-gnu` build, which takes
+  the baseline CPU features rather than the build machine's.
+
+The windows zip carries no helper until #856 lands: the helper builds for
+macOS and linux alone (`term/src/sys.zig`), so on windows the coach panel says
+`stride-term` is not installed.
 
 Linux arm64 ships the command alone. The roc-ray release the window names
 lists hosts for x64mac, arm64mac, x64v1glibc and x64win, so a window build for
@@ -82,11 +99,16 @@ or carries a light edge fringe.
 
 `tools/package-viz.sh` builds and proves the linux and windows packages and
 proves the macOS bundle. A package job fails when its package lacks or alters
-the command, a font, image, icon or install step; when an icon hash or a
+the command, a font, image, icon or install step; when the macOS or linux
+package lacks the helper, or carries one built for another architecture, for
+another oldest macOS than the window's, or that does not run there and answer
+the window's protocol version (`check_helper`); when an icon hash or a
 launcher step drifts from the macOS app; when the desktop entry is malformed;
-when its launcher finds another `stride` before its own or does not seed a
-fake home; or when its install step does not register the app or put the
-command on the PATH.
+when its launcher finds another `stride`, or on macOS and linux another
+`stride-term`, before its own or does not seed a fake home; or when its
+install step does not register the app or put the command on the PATH.
+`tools/install-check.sh local` holds the installed app to the same helper
+check.
 
 On every pull request, `.github/workflows/build.yml` runs:
 
@@ -94,10 +116,11 @@ On every pull request, `.github/workflows/build.yml` runs:
 |---|---|
 | `e2e-sync` | `img/make-icons.sh --check` |
 | `viz-build-linux` | links the window and builds the command and the e2e harness once, for `viz-link-linux` and `viz-shapes` |
+| `viz-helper-linux` | builds the helper for `x86_64-linux-gnu` once, for `viz-link-linux` and `viz-shapes` |
 | `viz-link-linux` | runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row |
 | `viz-shapes` | one job per fake athlete: packages the app, builds the athlete and captures its views under Xvfb |
 | `viz-link-windows` | links the window, packages, seeds and installs the windows app with both PowerShells |
-| `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and, on arm64, its signature, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |
+| `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |
 | `install-script` | the one-line installers against a published release |
 
 The hosted macOS and windows runners have no OpenGL context, so no job starts

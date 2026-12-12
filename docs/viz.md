@@ -953,10 +953,13 @@ is the athlete's layout, not training judgment, so it is not in `config`:
 deleting it, or a value it cannot read, opens the panel closed at the
 default split next launch.
 
-The first time the panel opens, the window starts the helper: the build
-`just term` leaves at `term/zig-out/bin/stride-term` under the launch
-directory when there is one, and otherwise `stride-term` from the PATH. It
-creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
+The first time the panel opens, the window starts the helper: `stride-term`
+from the PATH when the PATH holds one, which it asks with `command -v`
+through the `sh` grant, and otherwise the build `just term` leaves at
+`term/zig-out/bin/stride-term` under the launch directory. The macOS and
+linux launchers put the package's own helper first on the PATH
+(docs/packaging.md), so a build left under the home, their launch
+directory, never shadows it. It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper on port 47821, the
 one port its `HttpOrigin` grant names, with the size the panel's grid holds.
 A session file another window left (`~/.stride/term-session`) is reused
@@ -1132,9 +1135,13 @@ so the window runs the command from its own release before any other
 install of it, and seeds those files into `~/.stride/fonts` and
 `~/.stride/img` before it starts the window. The window's grant names the
 program `stride`, which the platform looks up on that PATH, so the grant
-needs no path of its own. On macOS the package is the whole `.app`, with
-the command at `Contents/MacOS/stride`, verified for architecture,
-signature, command, fonts and images before it is packaged. An archive
+needs no path of its own. The macOS and linux packages also carry
+`stride-term`, the coach panel's helper, beside the command and first on
+the same PATH, built for the package's own target (docs/packaging.md); the
+windows package carries none. On macOS the package is the whole `.app`,
+with the command at `Contents/MacOS/stride` and the helper at
+`Contents/MacOS/stride-term`, verified for architecture, signature,
+command, helper, fonts and images before it is packaged. An archive
 missing from a release means its build job failed; `just viz-app` builds
 the same bundle locally, with a command built beside it. Unzip anywhere and
 launch.
@@ -1161,6 +1168,7 @@ which is how the one-line installers run it. The menu entry and the PATH
 name that folder, so run it again after moving the folder.
 
 The linux tarball holds `stride-viz`, the command as `bin/stride`, the
+helper as `bin/stride-term`, the
 fonts, the images, a `stride-app` launcher that widens PATH and seeds the
 fonts and images, a desktop entry (`stride.desktop`), the menu icon
 (`stride.png`, 256 px) and `install.sh`.
@@ -1269,7 +1277,10 @@ is the linux icon byte for byte, and the desktop entry must carry the keys
 the menu reads, with `StartupWMClass` equal to the title `src/viz/main.roc`
 sets. Each launcher, run with its start line replaced by a lookup of
 `stride` and with another `stride` earlier on its PATH, must find the
-package's own command. The launcher must seed every face and image into an
+package's own command; the macOS and linux launchers must likewise find
+the package's own `stride-term` before another, and that helper must be
+built for the package's target and answer the window's protocol version.
+The launcher must seed every face and image into an
 empty home and repair a truncated copy. On linux, `install.sh` runs from a
 folder whose path needs every escape the entry's `Exec` line has (a space,
 a double quote, a backtick, a dollar sign, a percent sign and a backslash);
@@ -1918,9 +1929,10 @@ fixtures in `src/viz/Shapes.roc` and its id in that capture step's view list.
   for the zone offset under the configured timezone, `pwd` for the working
   directory, `od` for the coach terminal's token, `uname` for whether the
   window runs on macOS, which decides the coach's paste chord, and `command
-  -v` for which of Claude Code and Codex the PATH holds; `stride-term`, the
-  coach terminal's helper, by name and as the build `just term` leaves in a
-  dev checkout, run only while the coach panel's flag is on (see the coach
+  -v` for whether the PATH holds `stride-term` and which of Claude Code and
+  Codex it holds; `stride-term`, the coach terminal's helper, by name and as
+  the build `just term` leaves in a dev checkout, which runs only when the
+  PATH holds none, run only while the coach panel's flag is on (see the coach
   terminal's section), whose child on its terminal is the coach's agent, so
   no declaration names that agent; and
   `powershell`, which asks Windows for that offset where there is no tz

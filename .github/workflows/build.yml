@@ -319,16 +319,46 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The coach panel's helper the linux package carries, built once beside
+  # viz-build-linux rather than after it, and uploaded as a tarball that
+  # keeps its executable bit for viz-link-linux and every viz-shapes job.
+  viz-helper-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
+      # x86_64-linux-gnu rather than the runner's own target, so the helper
+      # takes the baseline CPU features and links glibc by symbol versions
+      # older systems carry, as the release builds it
+      - name: Build the coach panel's helper the package carries
+        working-directory: term
+        run: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-linux-gnu --prefix "$RUNNER_TEMP/term-linux"
+
+      - name: Pack the helper
+        run: tar -C "$RUNNER_TEMP/term-linux/bin" -czf viz-linux-helper.tar.gz stride-term
+
+      - name: Upload it
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-linux-helper
+          path: viz-linux-helper.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
   # Packaging the linked binary with the release's own script keeps the
   # release job from being the first place the tarball or its launcher is
   # exercised. The window is first driven through its bus headless; then the
   # packaged launcher starts it under Xvfb, rendered in software by Mesa's
   # llvmpipe, and the window must come up, land its boot load and capture
-  # the form board through its own bus. The command is packaged with it, and
-  # both are installed by install.sh over the latest release. Nothing is
-  # uploaded.
+  # the form board through its own bus. The command and the coach panel's
+  # helper are packaged with it, and the package is installed by install.sh
+  # over the latest release. Nothing is uploaded.
   viz-link-linux:
-    needs: viz-build-linux
+    needs: [viz-build-linux, viz-helper-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -348,20 +378,24 @@ jobs:
             libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
             xvfb xauth libgl1-mesa-dri sqlite3
 
-      - name: Download viz-build-linux's binaries
+      - name: Download the binaries and the helper
         uses: actions/download-artifact@v7
         with:
-          name: viz-linux-binaries
+          pattern: viz-linux-*
+          merge-multiple: true
 
-      - name: Unpack the window and the command
-        run: tar -xzf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64
+      - name: Unpack the window, the command and the helper
+        run: |
+          set -euo pipefail
+          tar -xzf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64
+          tar -xzf viz-linux-helper.tar.gz
 
       # headless: the host draws nothing and needs no display
       - name: Drive the window through its bus, headless
         run: sh tools/viz-bus.sh ./stride-cli-linux-x86_64 ./stride-viz-linux
 
       - name: Package it as the release does
-        run: bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64
+        run: bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 stride-term
 
       - name: Prove the launcher seeds a fresh home
         run: bash tools/package-viz.sh linux prove
@@ -382,19 +416,20 @@ jobs:
           cp stride-cli-linux-x86_64 stride-app-linux-x86_64.tar.gz dist/
           bash tools/install-check.sh local dist
 
-  # One job per fake athlete, each from viz-build-linux's binaries: the
-  # athlete is synced by the package's own command from the e2e mock serving
-  # its shape on a loopback port (the nopower one by the 0.29.0 release, so
-  # the window meets an older schema), then the packaged window is started
-  # on it under a virtual display, and the form board, both weeks modes,
-  # every career page and the lifts tab are captured through the bus; a
-  # directive that does not close applied with a fresh PNG fails it. The
-  # athletes share nothing, so no job reads another's. Each uploads its
-  # captures as viz-shapes-<athlete>, and its name and every failure name
-  # the athlete. max-parallel holds this matrix to six runners at once,
-  # leaving the account's concurrent-job limit room for the e2e jobs.
+  # One job per fake athlete, each from viz-build-linux's binaries and
+  # viz-helper-linux's helper: the athlete is synced by the package's own
+  # command from the e2e mock serving its shape on a loopback port (the
+  # nopower one by the 0.29.0 release, so the window meets an older schema),
+  # then the packaged window is started on it under a virtual display, and
+  # the form board, both weeks modes, every career page and the lifts tab are
+  # captured through the bus; a directive that does not close applied with a
+  # fresh PNG fails it. The athletes share nothing, so no job reads
+  # another's. Each uploads its captures as viz-shapes-<athlete>, and its
+  # name and every failure name the athlete. max-parallel holds this matrix
+  # to six runners at once, leaving the account's concurrent-job limit room
+  # for the e2e jobs.
   viz-shapes:
-    needs: viz-build-linux
+    needs: [viz-build-linux, viz-helper-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -422,16 +457,18 @@ jobs:
             libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
             xvfb xauth libgl1-mesa-dri sqlite3 xdotool
 
-      - name: Download viz-build-linux's binaries
+      - name: Download the binaries and the helper
         uses: actions/download-artifact@v7
         with:
-          name: viz-linux-binaries
+          pattern: viz-linux-*
+          merge-multiple: true
 
-      - name: Unpack the binaries and package them as the release does
+      - name: Unpack them and package them as the release does
         run: |
           set -euo pipefail
           tar -xzf viz-linux-binaries.tar.gz
-          bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64
+          tar -xzf viz-linux-helper.tar.gz
+          bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 stride-term
 
       - name: Build the fake athlete
         env:
@@ -467,7 +504,8 @@ jobs:
   # beside it, its Windows-only paths (the home rule, the timezone offset read)
   # are run in fake homes, it is packaged with the window, and both are
   # installed by install.ps1 over the latest release, under Windows PowerShell
-  # and PowerShell 7. Nothing is uploaded.
+  # and PowerShell 7. The coach panel's helper builds for macOS and linux
+  # alone, so this package carries none. Nothing is uploaded.
   viz-link-windows:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -646,11 +684,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # The macOS app as the release builds it, on every pull request: the
-  # bundle with the command built beside it, verified and proved by the
-  # release's own checks, then zipped as the release zips it and installed
-  # by install.sh over the latest release. The hosted macOS runner has no
-  # OpenGL context, so the window is not started here; that is verified on
-  # a real machine. Nothing is uploaded.
+  # bundle with the command built beside it and the coach panel's helper
+  # built into it, verified and proved by the release's own checks, then
+  # zipped as the release zips it and installed by install.sh over the
+  # latest release. The hosted macOS runner has no OpenGL context, so the
+  # window is not started here; that is verified on a real machine.
+  # Nothing is uploaded.
   viz-app-macos:
     runs-on: macos-latest
     timeout-minutes: 25
@@ -663,6 +702,10 @@ jobs:
 
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
+
+      # tools/make-viz-app.sh builds stride-term into the bundle
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
 
       - name: Build the command and the bundle that carries it
         run: |
