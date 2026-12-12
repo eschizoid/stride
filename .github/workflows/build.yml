@@ -341,7 +341,8 @@ jobs:
   # beside it, its Windows-only paths (the home rule, the timezone offset read)
   # are run in fake homes, it is packaged with the window, and both are
   # installed by install.ps1 over the latest release, under Windows PowerShell
-  # and PowerShell 7. Nothing is uploaded.
+  # and PowerShell 7. The package is uploaded for a check on a real Windows
+  # machine.
   viz-link-windows:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -496,6 +497,14 @@ jobs:
         shell: bash
         run: bash tools/package-viz.sh windows package stride-viz.exe stride-cli-windows-x86_64.exe
 
+      # the package this branch builds, for a check on a real Windows machine
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: stride-app-windows-x86_64
+          path: stride-app-windows-x86_64.zip
+          if-no-files-found: error
+
       - name: Prove the launcher seeds a fresh home
         shell: bash
         run: bash tools/package-viz.sh windows prove
@@ -573,16 +582,18 @@ jobs:
 
   # stride-term (term/), the coach panel's terminal helper, is a Zig program
   # built from the Zig release and ghostty commit term/build.zig.zon pins,
-  # on the two platforms it serves. The test step runs its unit tests, then
-  # a driver that starts the built helper on loopback ports in temporary
-  # directories and talks to it as the window does. Nothing is uploaded.
+  # on the three platforms it serves: forkpty on macOS and linux, ConPTY on
+  # Windows. The test step runs its unit tests, then a driver that starts
+  # the built helper on loopback ports in temporary directories and talks
+  # to it as the window does, with the same tests on every platform. The
+  # Windows build is uploaded for a check on a real Windows machine.
   term:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -591,15 +602,27 @@ jobs:
 
       - name: Build stride-term
         working-directory: term
+        shell: bash
         run: |
           set -euo pipefail
           zig build -Doptimize=ReleaseFast
-          test -x zig-out/bin/stride-term
-          file zig-out/bin/stride-term
+          exe=zig-out/bin/stride-term
+          [ "$RUNNER_OS" != Windows ] || exe=$exe.exe
+          test -s "$exe"
+          [ "$RUNNER_OS" = Windows ] || { test -x "$exe"; file "$exe"; }
 
       - name: Run its unit tests, then drive the built helper
         working-directory: term
+        shell: bash
         run: zig build test --summary all
+
+      - name: Upload the Windows build
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: stride-term-windows-x86_64
+          path: term/zig-out/bin/stride-term.exe
+          if-no-files-found: error
 
   # The one-line installers, run against the published releases on every
   # platform they serve: tools/install-check.sh (install.sh, macOS and linux)

@@ -124,3 +124,26 @@ keep: the agents' own prompts, slash commands, sessions, permission prompts and 
   helper.
 - If roc-ray gains a terminal facility, the window's grid decoding, drawing and key mapping
   carry over unchanged; only the transport, the port, the token and the extra binary go.
+
+## Update, 2026-12-12
+
+The helper runs on Windows too (#856), and the decision stands as written: one helper, one
+protocol, the same tests. Windows has neither `forkpty` nor `fork`, so two parts of the helper
+differ there, behind one interface (`term/src/posix.zig` and `term/src/windows.zig`):
+
+- **The terminal is a ConPTY.** The helper creates a pseudoconsole with `CreatePseudoConsole`
+  and resizes it with `ResizePseudoConsole`. A pseudoconsole's output stays open after its
+  program ends until it is closed, so the helper closes it when the program ends, and hanging
+  up closes it, which sends the program CTRL_CLOSE_EVENT, as closing a console window does.
+- **The helper is a second process.** The launching process binds the port, then starts its
+  own executable again, detached from any console, inheriting exactly two pipe ends: one it
+  hands the listening socket (through `WSADuplicateSocketW`), the token and the idle time
+  through, and one the helper reports back on. Neither secret is in the helper's environment.
+
+libghostty-vt supports Windows at the pinned commit: its README names Windows among its
+platforms, and ghostty's CI builds and tests it on Windows for the GNU and MSVC targets. The
+session file has no mode bits on Windows; it takes the access list of the athlete's profile,
+which grants the athlete, SYSTEM and the administrators, the same boundary point 4 draws. The
+window starts the helper through its `powershell` grant (`Start-Process`) on Windows, and the
+driver in `term/test/` runs the same tests there, with a small probe program in place of the
+`/bin/sh` scripts Windows cannot run.

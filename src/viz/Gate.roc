@@ -4715,7 +4715,7 @@ expect {
 		live(Signaled(9)),
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
-		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"]) ?? "")),
+		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"], Mac) ?? "")),
 		Term.started(Err(Agent.missing_text(Claude))),
 		Term.started(Err(Agent.missing_text(Codex))),
 		Term.started(Err(Agent.unread_text("database is locked"))),

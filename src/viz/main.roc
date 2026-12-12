@@ -87,27 +87,32 @@ program = { init!, update!, render! }
 # change to the home directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
-# reports the working directory a capture's path is reported under, reads
-# the coach terminal's token and nonces from /dev/urandom, asks `uname`
-# whether the window runs on macOS, which decides the coach's paste chord
-# (Term), and asks `command -v` which of Claude Code and Codex the PATH holds
-# (Agent). `powershell` asks Windows for that offset where the tz database is
-# absent (core.Zone). roc-ray names no operating system to grant by, so both
-# programs are declared on every system, and the window runs `powershell`
-# only when the `sh` script yields no offset for a name CLDR maps to a
-# Windows zone. stride-term, the coach terminal's helper (ADR 0027), is
-# declared twice: as the build `just term` leaves in a dev checkout, which
-# the launch directory holds, and by name, which the PATH resolves. The
-# window runs it, and asks the PATH for an agent, only while the coach
-# panel's flag is on. The agent itself is the helper's child on its
-# terminal, never the window's, so no grant names it. The clipboard is
-# read only on the coach's paste chord, which only the flag's panel takes,
-# and never written. Captures need no grant: the platform writes them
-# beneath the configured output directory, `capture_dir`, relative to the
-# working directory. One network origin is OpenFreeMap's, which serves the
-# street map's TileJSON and its tiles (Tiles); a redirect to any other origin
-# is refused. The other is the loopback port stride-term serves the terminal
-# on (Term.origin), which a declaration names exactly, port included.
+# reports the working directory a capture's path is reported under, asks
+# `uname` which system the window runs on (Term.system!), which decides the
+# coach's paste chord and how the coach terminal starts, reads that
+# terminal's token and nonces from /dev/urandom and asks `command -v` which
+# of Claude Code and Codex the PATH holds (Agent). `powershell` asks Windows
+# for that offset where the tz database is absent (core.Zone), and does the
+# coach terminal's work on Windows, which has no `sh` of its own: the token
+# and nonces from Windows' random number generator, the agents from
+# `Get-Command`, and the helper's start through `Start-Process`. roc-ray
+# names no operating system to grant by, so both programs are declared on
+# every system, and the window runs `powershell` only when `sh` yields no
+# offset for a name CLDR maps to a Windows zone, or when `uname` names
+# Windows or cannot run. stride-term, the coach terminal's helper (ADR 0027),
+# is declared twice: as the build `just term` leaves in a dev checkout, which
+# the launch directory holds, and by name, which the PATH resolves; on
+# Windows PowerShell starts it by either name. The window runs it, and asks
+# the PATH for an agent, only while the coach panel's flag is on. The agent
+# itself is the helper's child on its terminal, never the window's, so no
+# grant names it. The clipboard is read only on the coach's paste chord,
+# which only the flag's panel takes, and never written. Captures need no
+# grant: the platform writes them beneath the configured output directory,
+# `capture_dir`, relative to the working directory. One network origin is
+# OpenFreeMap's, which serves the street map's TileJSON and its tiles
+# (Tiles); a redirect to any other origin is refused. The other is the
+# loopback port stride-term serves the terminal on (Term.origin), which a
+# declaration names exactly, port included.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
