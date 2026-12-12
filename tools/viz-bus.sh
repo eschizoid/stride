@@ -70,6 +70,11 @@
 #   the focus row then names with the keyboard still on the coach, and the
 #   health tab, which the focus row names with no week and the keyboard
 #   still on the coach.
+# - Control+backtick from the keyboard (roc-ray's --host-keys, which feeds
+#   the same key record a window system's callbacks do): with Control coming
+#   up in the frame the backtick goes down in, as a quick press lands
+#   between two idle frames, the panel opens with the keyboard on the coach,
+#   which the focus row and `stride viz` report, and stays kept open.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -539,4 +544,20 @@ await "the health tab in focus" "SELECT view FROM viz_focus WHERE view = 14 AND 
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.view_name, .pane, (if .week == "" then "none" else .week end)] | @tsv')"
 [ "$seen" = "$(printf 'health\tcoach\tnone')" ] || fail "stride viz's focus after the coach steered to the health tab: got '$seen', want health beside the coach's keyboard with no week"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it, and answered the coach steering the views within three quarters of a second (the slowest in ${slowest} ms) with the keyboard left on the coach"
+# Control+backtick from the keyboard, as a window drawing its idle frames
+# reads a quick press: Control goes down on one frame and comes up on the
+# next, the frame the backtick goes down and up in, so Control is up when
+# that frame ends. The window reads the chord from the order of the frame's
+# key events, opens the panel with the keyboard on the coach and keeps it
+# open. The script's frames fall after the boot load lands and while the
+# health tab's slow stride doctor keeps the headless host on paced frames.
+stop_window
+q "INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '0'); DELETE FROM viz_focus;"
+HOME="$home" PATH="$termbin:$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 --host-keys=900:341,901:96~ "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+await "the panel opened by Control+backtick" "SELECT pane FROM viz_focus WHERE pane = 'coach'"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus.pane')"
+[ "$seen" = coach ] || fail "stride viz's focus.pane after Control+backtick: got '$seen'"
+await "the panel's open state kept" "SELECT value FROM viz_state WHERE key = 'coach_open' AND value = '1'"
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it, and answered the coach steering the views within three quarters of a second (the slowest in ${slowest} ms) with the keyboard left on the coach, and opened the panel on a Control+backtick whose Control came up in the frame the backtick went down in"

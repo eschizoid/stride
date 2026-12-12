@@ -4171,6 +4171,37 @@ expect {
 		)
 }
 
+# The coach chip, at every gate size in both faces, with the coach panel's
+# flag on and the panel closed and open: its word whole inside it, the chip
+# ending a gap short of the first nav pill on one title row and at the
+# content's right edge on a stacked one, the update chip's slot ending a
+# gap short of it, a press on it read as one and a press beside it not,
+# and the chrome clean; with the flag off neither the chip nor its word is
+# there.
+expect {
+	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
+	nothing = { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+	model = |sz, open| { ..Gate.empty_model(sz), coach_on: Bool.True, pane: { ..Pane.closed, open } }
+	word_of = |m, face| (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${Chrome.coach_label}'"))) ?? nothing
+	ok = |m, face| {
+		c = Chrome.coach_chip(m.win)
+		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
+		slot = (Chrome.sync_chip(m, face)).slot
+		word = word_of(m, face)
+		ends = if (Chrome.stacked(m.win.w)) (c.x + c.w - Theme.right_edge(m.win.w)).abs() < 0.01 else (c.x + c.w + Chrome.sync_gap - pill.x).abs() < 0.01
+		word.key != "" and inside(word.box, c) and ends
+			and slot.x + slot.w <= c.x - Chrome.sync_gap + 0.01
+			and Chrome.on_coach_chip(m.win, { x: c.x + c.w / 2.0, y: c.y + c.h / 2.0 })
+			and !(Chrome.on_coach_chip(m.win, { x: c.x - 1.0, y: c.y + c.h / 2.0 }))
+			and Gate.chrome_clean(m, face)
+	}
+	off = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), coach_on: Bool.False }
+	faces = [Gate.measure, Gate.builtin_measure]
+	List.all(Gate.sizes, |sz| List.all(faces, |face| List.all([Bool.False, Bool.True], |open| ok(model(sz, open), face))))
+		and !(List.any(Chrome.marks(off), |k| k.key == "the coach chip"))
+		and (word_of(off, Gate.measure)).key == ""
+}
+
 # every footer lists U for the update and Ctrl +/- for the scale, which
 # left the title row for the update chip
 expect {

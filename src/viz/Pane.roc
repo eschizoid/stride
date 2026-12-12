@@ -139,6 +139,84 @@ Pane :: [].{
 	switched : State -> State
 	switched = |s| if (s.open) { ..s, focus: (if (s.focus == Coach) Views else Coach) } else s
 
+	# One frame's keys and the header's coach chip, with the flag on: a
+	# Control chord on ` or a press on the chip opens or closes the panel,
+	# and a Control chord on Tab moves the keyboard. `ctrl` is Control as
+	# the window's chords read it (chord_ctrl).
+	keyed : State, { on : Bool, ctrl : Bool, chip : Bool }, Devices.Snapshot -> State
+	keyed = |s, k, d|
+		if (k.on and ((k.ctrl and d.is_key_pressed(KeyGrave)) or k.chip)) toggled(s)
+		else if (k.on and k.ctrl and d.is_key_pressed(KeyTab)) switched(s)
+		else s
+
+	# ── Control as a chord reads it ────────────────────────────────────────
+	# A chord is Control held when its key went down, which is not always
+	# Control held when the frame ends. The window reads its input once a
+	# frame, and an idle window draws only a few frames a second, so a
+	# quick Ctrl+` (Control down, the key down and up, Control up) can land
+	# whole between two frames and leave Control up at the frame's end. The
+	# frame's events keep the order the window system delivered them in, so
+	# Control counts as held at a key's press when it was down at the
+	# frame's start or went down before the press, and had not come up
+	# since. A Control key's state at the frame's start is the opposite of
+	# its first edge among the events, and its state at the frame's end when
+	# it has none. A snapshot with no events, as a scripted one may be,
+	# reads the state at the frame's end alone.
+	ctrl_keys : List(Keys.Key)
+	ctrl_keys = [KeyLeftControl, KeyRightControl]
+
+	same_key : Keys.Key, Keys.Key -> Bool
+	same_key = |a, b| Keys.key_code(a) == Keys.key_code(b)
+
+	# whether a Control key was down at the frame's start
+	ctrl_at_start : Devices.Snapshot, Keys.Key -> Bool
+	ctrl_at_start = |d, c| {
+		first = List.fold(
+			d.events,
+			Unseen,
+			|acc, e|
+				match acc {
+					Unseen =>
+						match e {
+							KeyPressed(k) if same_key(k, c) => WasUp
+							KeyReleased(k) if same_key(k, c) => WasDown
+							_ => Unseen
+						}
+					seen => seen
+				},
+		)
+		match first {
+			WasUp => Bool.False
+			WasDown => Bool.True
+			Unseen => d.is_key_down(c)
+		}
+	}
+
+	# whether `key` went down this frame while a Control key was held
+	ctrl_at_press : Devices.Snapshot, Keys.Key -> Bool
+	ctrl_at_press = |d, key| {
+		start = { left: ctrl_at_start(d, KeyLeftControl), right: ctrl_at_start(d, KeyRightControl), hit: Bool.False }
+		walked = List.fold(
+			d.events,
+			start,
+			|s, e|
+				match e {
+					KeyPressed(k) if same_key(k, KeyLeftControl) => { ..s, left: Bool.True }
+					KeyReleased(k) if same_key(k, KeyLeftControl) => { ..s, left: Bool.False }
+					KeyPressed(k) if same_key(k, KeyRightControl) => { ..s, right: Bool.True }
+					KeyReleased(k) if same_key(k, KeyRightControl) => { ..s, right: Bool.False }
+					KeyPressed(k) if same_key(k, key) => { ..s, hit: s.hit or s.left or s.right }
+					_ => s
+				},
+		)
+		walked.hit
+	}
+
+	# Control as the window's chords read it this frame: held at the
+	# frame's end, or held when one of the window's keys went down
+	chord_ctrl : Devices.Snapshot -> Bool
+	chord_ctrl = |d| List.any(ctrl_keys, |c| d.is_key_down(c)) or List.any(window_keys, |k| ctrl_at_press(d, k))
+
 	# a press on the coach's panel gives it the keyboard, a press on the
 	# views' side gives it back, and a press on the divider moves neither
 	clicked : State, Layout, { x : F32, y : F32 } -> State
@@ -387,4 +465,44 @@ expect {
 		and Pane.quit_save(done, 3) == { send: Bool.False, settled: Bool.True }
 		and (Pane.quit_save(queued, Pane.save_wait_secs)).settled
 		and Pane.save_wait_secs * 1000 > 2 * Pane.busy_ms
+}
+
+# A quick Ctrl+` that lands whole in one frame, Control down, the key down
+# and up, Control up, is a chord though Control is up at the frame's end,
+# and so is the key pressed while Control, held since an earlier frame,
+# comes up in the same frame; Control that came up before the key went
+# down, or a frame with no Control at all, makes none. Either Control key
+# chords, and the key gate lets the chord's key through to the views.
+expect {
+	quick = Devices.none.with_key_released(KeyLeftControl).with_key_pressed(KeyGrave).with_events([KeyPressed(KeyLeftControl), KeyPressed(KeyGrave), KeyReleased(KeyGrave), KeyReleased(KeyLeftControl)])
+	late = Devices.none.with_key_released(KeyRightControl).with_key_pressed(KeyGrave).with_events([KeyPressed(KeyGrave), KeyReleased(KeyRightControl)])
+	early = Devices.none.with_key_released(KeyLeftControl).with_key_pressed(KeyGrave).with_events([KeyReleased(KeyLeftControl), KeyPressed(KeyGrave)])
+	plain = Devices.none.with_key_pressed(KeyGrave).with_events([KeyPressed(KeyGrave)])
+	on = |d| Pane.keyed(Pane.closed, { on: Bool.True, ctrl: Pane.chord_ctrl(d), chip: Bool.False }, d)
+	!(quick.is_key_down(KeyLeftControl)) and Pane.chord_ctrl(quick) and (on(quick)).open and (on(quick)).focus == Coach
+		and Pane.chord_ctrl(late) and (on(late)).open
+		and !(Pane.chord_ctrl(early)) and !((on(early)).open)
+		and !(Pane.chord_ctrl(plain)) and !((on(plain)).open)
+		and (Pane.gate(quick, Pane.chord_ctrl(quick))).is_key_pressed(KeyGrave)
+}
+
+# Control held at the frame's end still chords with no events to order it,
+# as a scripted frame may arrive, and Ctrl+Tab moves the keyboard only
+# while the panel is open
+expect {
+	held = Devices.none.with_key_down(KeyLeftControl).with_key_pressed(KeyTab)
+	o = { ..Pane.closed, open: Bool.True, focus: Coach }
+	k = { on: Bool.True, ctrl: Pane.chord_ctrl(held), chip: Bool.False }
+	Pane.chord_ctrl(held) and (Pane.keyed(o, k, held)).focus == Views and Pane.keyed(Pane.closed, k, held) == Pane.closed
+}
+
+# A press on the header's coach chip opens the panel onto the coach and a
+# second closes it onto the views, with no key at all; with the flag off
+# the chip is not drawn and a press changes nothing
+expect {
+	chip = { on: Bool.True, ctrl: Bool.False, chip: Bool.True }
+	opened = Pane.keyed(Pane.closed, chip, Devices.none)
+	closed = Pane.keyed(opened, chip, Devices.none)
+	opened.open and opened.focus == Coach and !(closed.open) and closed.focus == Views
+		and Pane.keyed(Pane.closed, { ..chip, on: Bool.False }, Devices.none) == Pane.closed
 }

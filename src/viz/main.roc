@@ -2784,10 +2784,11 @@ update! = |model0, program_input, io| {
 	# (Pane.gate); the raw input is kept for the panel's own handling. There
 	# Control with Right Alt is AltGr, which Windows reports as both, so it
 	# composes a character for the shell and makes no window chord
-	# (TermKeys.window_ctrl).
+	# (TermKeys.window_ctrl). Control is read as the window's chords read it,
+	# held when their key went down (Pane.chord_ctrl).
 	d0 = program_input.devices
 	coach_has_keys = model0.coach_on and Pane.coach_keys(model0.pane)
-	ctrl_down = d0.is_key_down(KeyLeftControl) or d0.is_key_down(KeyRightControl)
+	ctrl_down = Pane.chord_ctrl(d0)
 	ctrl0 = if (coach_has_keys) TermKeys.window_ctrl({ ..TermKeys.none, ctrl: ctrl_down, right_alt: d0.is_key_down(KeyRightAlt) }) else ctrl_down
 	dk = if (coach_has_keys) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
@@ -3055,14 +3056,16 @@ update! = |model0, program_input, io| {
 				Keep => model.scale_at
 				_ => U64.max(tick, 1)
 			}
-		# The coach panel, while its flag is on (Pane): Ctrl+` opens and closes
-		# it, Ctrl+Tab moves the keyboard between the views and the coach, a
-		# directive naming the coach's view opens it, a press on either panel
-		# gives that panel the keyboard, and the divider drags the split, a
-		# double click putting it back. Open, the window draws at the panel's
-		# scale and the views lay out in their share of it; a views share too
-		# narrow for one title row stacks it and moves the views down.
-		pane_key = if (model.coach_on and ctrl and dk.is_key_pressed(KeyGrave)) Pane.toggled(model.pane) else if (model.coach_on and ctrl and dk.is_key_pressed(KeyTab)) Pane.switched(model.pane) else model.pane
+		# The coach panel, while its flag is on (Pane): Ctrl+` and the header's
+		# coach chip open and close it, Ctrl+Tab moves the keyboard between the
+		# views and the coach, a directive naming the coach's view opens it, a
+		# press on either panel gives that panel the keyboard, and the divider
+		# drags the split, a double click putting it back. Open, the window
+		# draws at the panel's scale and the views lay out in their share of
+		# it; a views share too narrow for one title row stacks it and moves
+		# the views down. The chip is hit where the last frame drew it.
+		chip_press = model.coach_on and d0.mouse.is_button_pressed(Left) and Chrome.on_coach_chip(model.win, DisplayScale.point(d0.mouse.position(), model.ui_scale))
+		pane_key = Pane.keyed(model.pane, { on: model.coach_on, ctrl, chip: chip_press }, dk)
 		pane_dir = if (directive.has_d and model.coach_on) Pane.directed(pane_key, coach_view(model.coach_on, directive.view), directive.pane) else pane_key
 		panel_on = model.coach_on and pane_dir.open
 		at = Pane.layout(ui_percent, pane_dir.split, pixels)
@@ -3073,7 +3076,7 @@ update! = |model0, program_input, io| {
 		double = on_div and pressed and pane_dir.pressed_at > 0 and tick - pane_dir.pressed_at <= Pane.double_ticks
 		dragging = panel_on and !double and ((on_div and pressed) or (pane_dir.drag and d0.mouse.is_button_down(Left)))
 		split = if (double) Pane.default_split else if (dragging) Pane.split_at(at, raw.x) else pane_dir.split
-		focus = if (panel_on and pressed) (Pane.clicked(pane_dir, at, raw)).focus else pane_dir.focus
+		focus = if (panel_on and pressed and !chip_press) (Pane.clicked(pane_dir, at, raw)).focus else pane_dir.focus
 		pane2 = { ..pane_dir, split, focus, drag: dragging, pressed_at: (if (double) 0 else if (on_div and pressed) tick else pane_dir.pressed_at) }
 		lay = Pane.layout(ui_percent, split, pixels)
 		full = if (panel_on) lay.full else { w: pixels.w / scale, h: pixels.h / scale }

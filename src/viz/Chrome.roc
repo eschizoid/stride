@@ -15,12 +15,12 @@ import Ui
 import Weeks
 
 Chrome :: [].{
-	# ── the text every view shares: the wordmark, the update chip, the nav
-	# pills, the recording badge, the form board's legend and the XP rail's
-	# level. main.roc draws it before the view, from these definitions, and
-	# each view registers the same boxes as fixed text and the pills as
-	# obstacles, so a view label can neither land on the chrome nor drift
-	# from where the chrome is drawn.
+	# ── the text every view shares: the wordmark, the update chip, the coach
+	# chip, the nav pills, the recording badge, the form board's legend and
+	# the XP rail's level. main.roc draws it before the view, from these
+	# definitions, and each view registers the same boxes as fixed text and
+	# the pills and chips as obstacles, so a view label can neither land on
+	# the chrome nor drift from where the chrome is drawn.
 
 	wordmark : Str
 	wordmark = "Stride"
@@ -53,12 +53,63 @@ Chrome :: [].{
 	sync_dot_gap = 5.0
 
 	# the slot, centred on the title row; on a stacked title row it may run
-	# to the content's right edge
-	sync_slot : { w : F32, h : F32 } -> Labels.Rect
-	sync_slot = |win| {
+	# to the content's right edge. With the coach panel's flag on it ends a
+	# gap short of the coach chip instead.
+	sync_slot : { w : F32, h : F32 }, Bool -> Labels.Rect
+	sync_slot = |win, coach| {
 		h = sync_size + 2.0 * Theme.chip_py
-		room = if (stacked(win.w)) Theme.right_edge(win.w) - sync_x else row_nav_x(win.w, List.len(nav_views), 0) - sync_gap - sync_x
-		{ x: sync_x, y: nav_top + nav_h / 2.0 - h / 2.0, w: F32.max(0.0, F32.min(room, sync_max_w)), h }
+		end = if (coach) (coach_chip(win)).x - sync_gap else head_end(win.w)
+		{ x: sync_x, y: nav_top + nav_h / 2.0 - h / 2.0, w: F32.max(0.0, F32.min(end - sync_x, sync_max_w)), h }
+	}
+
+	# where the title row's chips end: a gap short of the first nav pill, or
+	# the content's right edge on a stacked title row
+	head_end : F32 -> F32
+	head_end = |win_w| if (stacked(win_w)) Theme.right_edge(win_w) else row_nav_x(win_w, List.len(nav_views), 0) - sync_gap
+
+	# ── the coach chip ──────────────────────────────────────────────────────
+	# With the coach panel's flag on, a chip on the title row opens and
+	# closes the panel, as Ctrl+` does: right of the update chip's slot,
+	# ending where the title row's chips end, so it sits beside the first
+	# nav pill on one row and at the content's right edge on a stacked one.
+	# It is filled as the active nav pill is while the panel is open. With
+	# the flag off it is not drawn and takes no room.
+	coach_label : Str
+	coach_label = "coach"
+
+	coach_w : F32
+	coach_w = 50.0
+
+	coach_chip : { w : F32, h : F32 } -> Labels.Rect
+	coach_chip = |win| {
+		h = sync_size + 2.0 * Theme.chip_py
+		{ x: head_end(win.w) - coach_w, y: nav_top + nav_h / 2.0 - h / 2.0, w: coach_w, h }
+	}
+
+	# the pointer, in the window's units, is on the coach chip
+	on_coach_chip : { w : F32, h : F32 }, { x : F32, y : F32 } -> Bool
+	on_coach_chip = |win, p| {
+		c = coach_chip(win)
+		p.x >= c.x and p.x <= c.x + c.w and p.y >= c.y and p.y <= c.y + c.h
+	}
+
+	# the chip's shape, lit while the panel is open
+	coach_marks : Ui.Model -> List(Marks.Shape)
+	coach_marks = |model| {
+		lit = model.pane.open
+		if (model.coach_on) Marks.chip(coach_chip(model.win), if (lit) Theme.on_c else Theme.ink_muted, lit) else []
+	}
+
+	# the chip as a mark a label keeps off, while it is drawn
+	coach_mark : Ui.Model -> List(Labels.Mark)
+	coach_mark = |model| if (model.coach_on) [{ key: "the coach chip", box: coach_chip(model.win) }] else []
+
+	# the chip's word, centred in it, in the ink while the panel is open
+	coach_text : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
+	coach_text = |model, measure| {
+		c = coach_chip(model.win)
+		color = if (model.pane.open) Theme.ink else Theme.ink_muted
+		if (model.coach_on) [Scene.fixed(measure, Scene.prose(coach_label, sync_size, color), { x: c.x + c.w / 2.0, y: c.y + Theme.chip_py, align: Center }, c)] else []
 	}
 
 	# where the words start: past the chip's padding, the dot and its gap
@@ -89,7 +140,7 @@ Chrome :: [].{
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
 		c = Sync.with_publish(Sync.with_layout(Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick), model.sync, model.focus_err, model.pane_save.err), model.sync, model.focus_err, model.publish.err)
-		slot = sync_slot(model.win)
+		slot = sync_slot(model.win, model.coach_on)
 		scale_w = match scale_text(model) {
 			Ok(t) => measure(t, sync_size, Data) + scale_gap
 			Err(_) => 0.0
@@ -148,7 +199,7 @@ Chrome :: [].{
 	}
 
 	draw_sync! : Ui.Model, Draw.Frame => {}
-	draw_sync! = |model, frame| Marks.draw!(frame, sync_marks(model, Scene.measure_of(model)))
+	draw_sync! = |model, frame| Marks.draw!(frame, List.concat(sync_marks(model, Scene.measure_of(model)), coach_marks(model)))
 
 	# One nav density: every pill carries its 12x12 vector mark beside its
 	# label at every window width, since a tier that switched information
@@ -367,8 +418,9 @@ Chrome :: [].{
 		if (hours <= 0) Err(NoHours) else Ok(I64.to_str(Hud.level_of(hours)))
 	}
 
-	# the title row's words: the wordmark, the update chip's words and the
-	# scale beside the chip while it shows
+	# the title row's words: the wordmark, the update chip's words, the
+	# scale beside the chip while it shows, and the coach chip's word while
+	# the coach panel's flag is on
 	head_labels : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	head_labels = |model, measure| {
 		panel = Labels.panel(model.win)
@@ -379,7 +431,7 @@ Chrome :: [].{
 			Ok(s) => [Scene.fixed(measure, Scene.data(s.text, sync_size, Theme.ink_muted), { x: s.x, y: sc.slot.y + Theme.chip_py, align: Left }, sc.slot)]
 			Err(_) => []
 		}
-		List.concat([title, sync], scale)
+		List.join([[title, sync], scale, coach_text(model, measure)])
 	}
 
 	# the stacked title row's words where main.roc draws them, above the
@@ -389,7 +441,7 @@ Chrome :: [].{
 
 	# the strip's shape its words keep off: the update chip's slot
 	strip_marks : Ui.Model -> List(Labels.Mark)
-	strip_marks = |model| [{ key: "the update chip", box: sync_slot(model.win) }]
+	strip_marks = |model| List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach_on) }], coach_mark(model))
 
 	# the title row's words where main.roc draws them: the view's own top
 	# row, or the strip above a stacked one
@@ -485,7 +537,7 @@ Chrome :: [].{
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		n = List.len(model.nav)
-		chip = if (stacked(model.win.w)) [] else [{ key: "the update chip", box: sync_slot(model.win) }]
+		chip = if (stacked(model.win.w)) [] else List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach_on) }], coach_mark(model))
 		dot = List.keep_oks(List.map_with_index(model.nav, |_nv, i| health_dot(model, i)), |r| r.map_ok(|b| { key: "the health tab's dot", box: b }))
 		pills = List.join([List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), dot, chip])
 		match Hud.rail_box(model) {
@@ -520,7 +572,7 @@ Chrome :: [].{
 		} else if pane.open {
 			{ own: Bool.True, keys: ["Ctrl+Tab coach", "Ctrl+` hide coach"] }
 		} else {
-			{ own: Bool.True, keys: ["Ctrl+` coach"] }
+			{ own: Bool.True, keys: ["Ctrl+` or click coach"] }
 		}
 
 	# a group's words with the runs of spaces between them closed up, so
@@ -577,7 +629,7 @@ expect {
 	last = Chrome.nav_pill(632.0, n, n - 1)
 	Chrome.stacked(632.0) and !(Chrome.stacked(980.0)) and !(Chrome.stacked(913.0))
 		and first.x == Theme.edge_l and (last.x + last.w - Theme.right_edge(632.0)).abs() < 0.01 and first.w > 58.0
-		and (Chrome.sync_slot({ w: 632.0, h: 566.0 })).w == Chrome.sync_max_w
+		and (Chrome.sync_slot({ w: 632.0, h: 566.0 }, Bool.False)).w == Chrome.sync_max_w
 }
 
 # The hint line: the panel's keys after the view's own and before the
@@ -590,7 +642,7 @@ expect {
 	at = |on, pane, room| Chrome.hint_text(on, pane, m, text, 10.0, Prose, room)
 	open = { ..Pane.closed, open: Bool.True }
 	at(Bool.False, open, 1000.0) == text
-		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` coach   R reload   ESC quit"
+		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` or click coach   R reload   ESC quit"
 		and at(Bool.True, open, 1000.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach   R reload   ESC quit"
 		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"

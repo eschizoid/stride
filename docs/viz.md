@@ -790,7 +790,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `S` | save a PNG of the current view into `captures/` under the window's working directory |
 | mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
-| `Ctrl` + `` ` `` | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing |
+| `Ctrl` + `` ` `` or the `coach` chip (title row) | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn |
 | `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section) |
 | drag the gap between the panels | move the split between the views and the coach, down to 600 points of views or 320 of coach; a double click puts it back at 5/8 and 3/8 |
 
@@ -855,9 +855,10 @@ that has never synced runs nothing on its own. One run at a time: `U` while
 one runs does nothing.
 
 The chip sits on the title row right of the wordmark, in a slot that ends a
-gap short of the first nav pill; its words are cut with three dots to that
-slot, so no state reaches the pills at any width. It is status only, not a
-button. Each state is a dot and plain words:
+gap short of the first nav pill, or of the coach chip while the coach
+panel's flag is on (the coach panel's section); its words are cut with three
+dots to that slot, so no state reaches the pills at any width. It is status
+only, not a button. Each state is a dot and plain words:
 
 | state | chip |
 |---|---|
@@ -892,12 +893,20 @@ stride config set coach_panel on     # off, or `stride config unset coach_panel`
 The window reads the setting at launch and on `R`, and publishes it in its
 capabilities as `coach_panel` (`on` or `off`), which `stride viz` serves.
 With it off, the window is exactly the window without the panel: ``Ctrl+` ``
-does nothing, no hint names it, a directive naming view 13 is refused as
-`view 13 unknown`, and no helper starts. The grants for the helper and its
-port are declared either way, since declaring a facility does not use it.
+does nothing, the title row has no coach chip, no hint names it, a directive
+naming view 13 is refused as `view 13 unknown`, and no helper starts. The
+grants for the helper and its port are declared either way, since declaring
+a facility does not use it.
 
-With it on, ``Ctrl+` `` opens the panel beside the views and closes it, and a
-directive naming view 13 opens it beside the view showing (`INSERT INTO
+With it on, ``Ctrl+` `` opens the panel beside the views and closes it, and
+so does a click on the `coach` chip on the title row: it sits between the
+update chip and the first nav pill, or at the content's right edge when the
+pills take a row of their own, and is filled as the active nav pill is while
+the panel is open. A Control chord reads Control as it was when its key went
+down, from the order of the frame's key events, not as it is when the frame
+ends: an idle window reads its input only a few times a second, and a quick
+``Ctrl+` `` can land whole between two of its frames. A directive naming
+view 13 opens the panel beside the view showing (`INSERT INTO
 viz_directives (view, capture) VALUES (13, 'png')`); view 13 is not a tab and
 is not among the views `stride viz` publishes. The views take the left of
 the window and the coach the right, 5/8 and 3/8 of the width between the
@@ -927,15 +936,16 @@ the terminal's cursor is a solid block then and a hollow box otherwise.
 While the coach has the keyboard the views see no key but the window's own:
 ``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC go to the
 terminal and ESC quits only from the views. From the coach the window's ways
-back, ``Ctrl+Tab``, ``Ctrl+` `` and a click on the views, always work.
-The mouse works on both sides whichever has the keyboard. The views' hint
-line names the panel's keys after the view's own (`Ctrl+Tab coach   Ctrl+`
-hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach
-has the keyboard it names only those ways back and the key that hides the
-panel; a line wider than the room drops the window's keys from its end
-first, and never the panel's. The coach's own hint line names, while it has
-the keyboard, that keys type into the coach and, once the terminal is live,
-the paste chord, then the same ways back, which a narrow panel never drops.
+back, ``Ctrl+Tab``, ``Ctrl+` ``, the coach chip and a click on the views,
+always work. The mouse works on both sides whichever has the keyboard. The
+views' hint line names the panel's keys after the view's own (`Ctrl+Tab
+coach   Ctrl+` hide coach`, or `Ctrl+` or click coach` while the panel is
+closed), and while the coach has the keyboard it names only those ways back
+and the key that hides the panel; a line wider than the room drops the
+window's keys from its end first, and never the panel's. The coach's own
+hint line names, while it has the keyboard, that keys type into the coach
+and, once the terminal is live, the paste chord, then the same ways back,
+which a narrow panel never drops.
 
 The coach steers the views beside it through the bus ("The coach's seat"
 below), so it can show the athlete what it is talking about: the weeks
@@ -1493,7 +1503,7 @@ Hover cards and tooltips (the form board's day card, the year's day line,
 the XP rail's sheet, the map's route card) draw over everything through
 the same layer, as fixed text inside their card.
 
-The chrome every view shares (the wordmark, the update chip, the nav pills,
+The chrome every view shares (the wordmark, the update chip, the coach chip, the nav pills,
 the recording badge, the form board's legend and the XP rail's level) is
 defined once in `src/viz/Chrome.roc`. `main.roc` draws it from those
 definitions, and each view registers it as fixed text and its pills and the
