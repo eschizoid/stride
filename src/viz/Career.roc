@@ -822,6 +822,24 @@ Career :: [].{
 	tested_pace_families : List(Str)
 	tested_pace_families = List.drop_if(Sports.pace_target_families, |f| f == Sports.family_head("walk"))
 
+	# A swimmer's threshold pace is critical swim speed, which the engine
+	# derives from the fastest 400 m and the fastest 200 m swum between rests
+	# within 60 days, in two swims at least, once the 200 is the faster pace,
+	# so the efforts that measure it are those two distances and not a long
+	# unbroken swim.
+	swim_fam : Str
+	swim_fam = Sports.family_head("swim")
+
+	swim_how : Str
+	swim_how = Sports.css_how
+
+	# A swim with no threshold pace and no heart rate, rating or relative
+	# effort has nothing the engine scores it on, so a swimming page with no
+	# threshold says its swims go unscored and what sets one, as the engine's
+	# `doctor` and `activity` say it.
+	swim_unscored_note : Str
+	swim_unscored_note = "no threshold pace: unrated swims without heart rate go unscored - ${Sports.css_how}"
+
 	# one family's efforts, as the pace sentence counts them
 	efforts_of : Str -> Str
 	efforts_of = |fam|
@@ -872,7 +890,7 @@ Career :: [].{
 		how =
 			match threshold_how(cur.fam, cur.kind) {
 				Power => "a threshold needs a power meter on two hard 20-minute efforts"
-				Pace => "a threshold pace needs two hard 20-minute ${efforts_of(cur.fam)} without stopping"
+				Pace => if (cur.fam == swim_fam) swim_how else "a threshold pace needs two hard 20-minute ${efforts_of(cur.fam)} without stopping"
 				NoThreshold => ""
 			}
 		one = List.first(List.keep_if(cur.rows, |m| m.spine_v > 0))
@@ -882,7 +900,10 @@ Career :: [].{
 			match one {
 				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
 				_ if why != "" => "not set - ${why}"
-				_ => if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one" else "not measured yet - ${how}"
+				_ =>
+					if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one"
+					else if (cur.fam == swim_fam) swim_unscored_note
+					else "not measured yet - ${how}"
 			}
 	}
 
@@ -1072,12 +1093,14 @@ Career :: [].{
 	stale_text = |units, kind, fam, st| "${thr_words(units, st.v, kind, fam)}, last measured ${month_name(st.month)}"
 
 	# What a stale threshold asks of the athlete, in the sport's own words:
-	# the effort that would measure it again, the pace one unbroken.
+	# the effort that would measure it again, the pace one unbroken, and a
+	# swimmer's the two distances its critical swim speed is read from.
 	stale_note : Str, Str, Str -> Str
 	stale_note = |fam, kind, month| {
 		noun = effort_noun(fam)
 		verb = if (noun == "effort") "go" else noun
 		match threshold_how(fam, kind) {
+			Pace if fam == swim_fam => "no threshold pace since ${month_name(month)} - ${Sports.css_how}"
 			Pace => "no hard unbroken 20-minute ${noun} since ${month_name(month)} - ${verb} 20 minutes hard without stopping to update it"
 			_ => "no hard 20-minute ${noun} since ${month_name(month)} - ${verb} 20 minutes hard to update it"
 		}
@@ -1467,7 +1490,7 @@ Career :: [].{
 	prio_strip = 4
 
 	hint_text : Str
-	hint_text = "click  finish drawing   F  sport   TAB  form   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+	hint_text = "click  finish drawing   F  sport   TAB  health   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
 
 	# a career with no month names the command that fills it, and R loads
 	# what that command wrote; one month is a history too short for a line
@@ -2123,7 +2146,7 @@ expect {
 	Career.strip_note(Metric, page("Walk"), "") == "walking has no threshold"
 		and Career.strip_note(Metric, page("Yoga"), "") == "yoga has no threshold"
 		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
-		and Career.strip_note(Metric, page("Swim"), "") == "not measured yet - a threshold pace needs two hard 20-minute swims without stopping"
+		and Career.strip_note(Metric, page("Swim"), "") == "no threshold pace: unrated swims without heart rate go unscored - ${Sports.css_how}"
 		and Career.strip_note(Metric, page("Run"), "") == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
 		and !(List.contains(Career.tested_pace_families, "Walk")) and List.len(Career.tested_pace_families) == 3
 }

@@ -160,13 +160,15 @@ Chrome :: [].{
 	# One nav density: every pill carries its 12x12 vector mark beside its
 	# label at every window width, since a tier that switched information
 	# off by width would go dark for whole classes of displays at the 150%
-	# default. The render and both hit tests read these, and at the minimum
-	# window width the pills clear the title row's update chip.
+	# default. The render and both hit tests read these. A pill is as narrow
+	# as its widest label in the built-in face allows beside the mark, so at
+	# the minimum window width the pills leave the title row's update chip
+	# room for its longest words whole (the gate's chip expects hold both).
 	nav_pitch : F32
-	nav_pitch = 76.0
+	nav_pitch = 67.0
 
 	nav_width : F32
-	nav_width = 70.0
+	nav_width = 63.0
 
 	nav_gap : F32
 	nav_gap = nav_pitch - nav_width
@@ -177,10 +179,19 @@ Chrome :: [].{
 	nav_h : F32
 	nav_h = 24.0
 
-	# the span a pill's mark takes at its left, inset included; the label
-	# centres in the rest
+	# the span a pill's mark takes at its left, inset included: the mark
+	# stands nav_mark_x in, and the label centres in the rest
 	nav_mark_w : F32
-	nav_mark_w = 18.0
+	nav_mark_w = 17.0
+
+	nav_mark_x : F32
+	nav_mark_x = 5.0
+
+	# a pill label's size, at which the widest label in the built-in face
+	# fits beside the mark on a stacked row as narrow as the coach panel
+	# leaves the views
+	nav_label_size : F32
+	nav_label_size = 12.0
 
 	# ── the stacked title row ───────────────────────────────────────────────
 	# A window too narrow to hold the wordmark, the update chip and the
@@ -204,7 +215,7 @@ Chrome :: [].{
 
 	# the views the nav offers, left to right, and each pill's label
 	nav_views : List(U8)
-	nav_views = [0, 4, 6, 2, 10, 1, 9, 8]
+	nav_views = [0, 4, 6, 2, 10, 1, 9, 8, 14]
 
 	nav_name : U8 -> Str
 	nav_name = |v|
@@ -216,6 +227,7 @@ Chrome :: [].{
 		else if (v == 6) "weeks"
 		else if (v == 8) "career"
 		else if (v == 10) "map"
+		else if (v == 14) "health"
 		else ""
 
 	# the left edge of the i-th of n pills on the title row: the last pill
@@ -390,7 +402,7 @@ Chrome :: [].{
 				color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
 				# the label centres in the span right of the mark, not on the pill,
 				# which would put it under the mark
-				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), 13.0, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 35.0, align: Center }, pill)
+				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), nav_label_size, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 36.0, align: Center }, pill)
 			},
 		)
 		rec = match rec_text(model) {
@@ -437,12 +449,28 @@ Chrome :: [].{
 	shapes : Ui.Model -> List(Labels.Rect)
 	shapes = |model| List.map(marks(model), |m| m.box)
 
+	# The health tab's gold dot, on the top right corner of the i-th pill
+	# when that pill is the health tab's and doctor found an area to check
+	# (Db.health_flagged): centred on the pill's top edge, above its label.
+	health_dot : Ui.Model, U64 -> Try(Labels.Rect, [Clear])
+	health_dot = |model, i|
+		match List.get(model.nav, i) {
+			Ok(nv) if nv.v == 14 and Db.health_flagged(model.health) => {
+				pill = nav_pill(model.win.w, List.len(model.nav), i)
+				r = 3.0
+				Ok({ x: pill.x + pill.w - 4.0 - r, y: pill.y - r, w: 2.0 * r, h: 2.0 * r })
+			}
+
+			_ => Err(Clear)
+		}
+
 	# the same shapes as the gate holds a view's text off them
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		n = List.len(model.nav)
 		chip = if (stacked(model.win.w)) [] else [{ key: "the update chip", box: sync_slot(model.win) }]
-		pills = List.concat(List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), chip)
+		dot = List.keep_oks(List.map_with_index(model.nav, |_nv, i| health_dot(model, i)), |r| r.map_ok(|b| { key: "the health tab's dot", box: b }))
+		pills = List.join([List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), dot, chip])
 		match Hud.rail_box(model) {
 			Ok(b) => List.concat(pills, [{ key: "the XP rail", box: b }, { key: "the level gauge's word", box: gauge_zone(model.win) }])
 			Err(_) => pills
@@ -520,7 +548,7 @@ Chrome :: [].{
 	}
 }
 
-expect Chrome.nav_x(980.0, 7, 0) == 980.0 - 34.0 - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) + Chrome.nav_width == Theme.right_edge(980.0)
+expect Chrome.nav_x(980.0, 7, 0) == Theme.right_edge(980.0) + Chrome.nav_gap - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) + Chrome.nav_width == Theme.right_edge(980.0)
 expect List.all(Chrome.nav_views, |v| Chrome.nav_name(v) != "")
 
 # a narrow window stacks the title row: the pills span the content's width
@@ -531,7 +559,7 @@ expect {
 	first = Chrome.nav_pill(632.0, n, 0)
 	last = Chrome.nav_pill(632.0, n, n - 1)
 	Chrome.stacked(632.0) and !(Chrome.stacked(980.0)) and !(Chrome.stacked(913.0))
-		and first.x == Theme.edge_l and (last.x + last.w - Theme.right_edge(632.0)).abs() < 0.01 and first.w > 60.0
+		and first.x == Theme.edge_l and (last.x + last.w - Theme.right_edge(632.0)).abs() < 0.01 and first.w > 58.0
 		and (Chrome.sync_slot({ w: 632.0, h: 566.0 })).w == Chrome.sync_max_w
 }
 

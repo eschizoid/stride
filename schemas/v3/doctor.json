@@ -56,6 +56,7 @@
     "other_database_path",
     "strava_fields",
     "global_zones",
+    "swims_without_css",
     "areas",
     "verdict",
     "thresholds",
@@ -587,6 +588,10 @@
         }
       }
     },
+    "swims_without_css": {
+      "type": "integer",
+      "description": "Swims with a distance left unscored for want of a threshold pace: no critical swim speed derives (a hard 400 m and a faster 200 m between rests in two swims within 60 days) and no css test is in force, and the swim has no heart rate, rating or relative effort. `activity` reports such a swim with `unscored_reason: no_css`."
+    },
     "areas": {
       "type": "array",
       "description": "Health's reading of the payload, one area at a time, in this order: DATA, SCORING, SYNC, THRESHOLDS, ZONES, EASY WORK. Sentences are in metric units.",
@@ -695,7 +700,12 @@
           "window_days",
           "expired_kind",
           "expired_date",
-          "awaiting"
+          "awaiting",
+          "with_hr",
+          "efforts_400",
+          "efforts_200",
+          "best_400_s",
+          "best_200_s"
         ],
         "properties": {
           "sport": {
@@ -752,9 +762,13 @@
               "one_best",
               "none_hard",
               "no_hr_to_judge",
-              "not_derived"
+              "not_derived",
+              "no_hard_400",
+              "no_200",
+              "one_pace",
+              "past_record"
             ],
-            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. not_derived: no count explains it."
+            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. not_derived: no count explains it. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. past_record: the pair gives a speed past the 400 m world record's."
           },
           "reason": {
             "type": "string",
@@ -819,6 +833,26 @@
           "awaiting": {
             "type": "integer",
             "description": "Sessions in the window a plain `stride sync` still owes a stream."
+          },
+          "with_hr": {
+            "type": "integer",
+            "description": "For swimming's pace, the swims of the head sport type with a heart-rate stream; 0 for every other row."
+          },
+          "efforts_400": {
+            "type": "integer",
+            "description": "For swimming's pace, the swims storing a hard 400 m effort (Metrics.css_window); 0 for every other row."
+          },
+          "efforts_200": {
+            "type": "integer",
+            "description": "For swimming's pace, the swims storing a hard 200 m effort; 0 for every other row."
+          },
+          "best_400_s": {
+            "type": "number",
+            "description": "For swimming's pace, the fastest stored 400 m effort in seconds, 0 with none."
+          },
+          "best_200_s": {
+            "type": "number",
+            "description": "For swimming's pace, the fastest stored 200 m effort in seconds, 0 with none."
           }
         }
       }
@@ -903,16 +937,19 @@
         },
         "durability": {
           "type": "object",
-          "description": "Heart-rate drift (aerobic decoupling, the second half against the first) on the longest steady session that has one.",
+          "description": "Heart-rate drift (aerobic decoupling, the second half against the first) on the longest steady session whose two halves held the same output: the second half's mean power, or a run's or swim's speed, within 5% of the first's. Both halves, and the drift, are read after the session's first 10 minutes, its warm-up. Absent (`known` false) with `reason_code` and `reason` when no session qualifies.",
           "additionalKeys": false,
           "required": [
             "known",
             "drift_pct",
+            "output_change_pct",
             "sport",
             "name",
             "date",
             "moving_time",
-            "held"
+            "held",
+            "reason_code",
+            "reason"
           ],
           "properties": {
             "known": {
@@ -920,6 +957,10 @@
             },
             "drift_pct": {
               "type": "number"
+            },
+            "output_change_pct": {
+              "type": "number",
+              "description": "How far the second half's mean output moved from the first's, negative when it was easier. Read only when `known` is true."
             },
             "sport": {
               "type": "string"
@@ -936,6 +977,19 @@
             "held": {
               "type": "boolean",
               "description": "Whether the drift is under 5%, Friel's mark of an aerobic base."
+            },
+            "reason_code": {
+              "type": "string",
+              "enum": [
+                "",
+                "no_drift",
+                "output_not_held"
+              ],
+              "description": "Why the marker is absent, empty when `known` is true: `no_drift` when no steady session in the window has a drift reading (it needs heart rate and power, or speed on a run or swim), `output_not_held` when every one that has one changed its output by more than 5% between its halves."
+            },
+            "reason": {
+              "type": "string",
+              "description": "The same in one sentence, empty when `known` is true."
             }
           }
         },
