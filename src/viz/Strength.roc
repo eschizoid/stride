@@ -646,15 +646,25 @@ Strength :: [].{
 	ton_least = 40.0
 
 	# ── the cards (docs/viz.md, "Boxes") ───────────────────────────────────
-	# The lifts list's card at the left, from under the chip row to
-	# card_floor above the window's foot; the right column's three cards
-	# card_gap apart, the tonnage card down to the same floor. An empty tab
+	# The lifts list's card at the left, from under the chip row down to its
+	# rows (list_box); the right column's three cards card_gap apart, the
+	# tonnage card down to card_floor above the window's foot. An empty tab
 	# writes its one line in one card across the content.
 	cards_foot : F32 -> F32
 	cards_foot = |win_h| win_h - Theme.card_floor
 
-	list_box : F32, F32 -> Labels.Rect
-	list_box = |win_w, win_h| { x: Theme.edge_l, y: Theme.body_top, w: list_right(win_w) - Theme.edge_l, h: cards_foot(win_h) - Theme.body_top }
+	# The list's card ends card_pad under what it writes: its last shown
+	# row, or the `more below` line when rows are hidden under it, which
+	# keeps the card at the column's foot; an empty list's one line is a
+	# row's height.
+	list_box : Ui.Model, Scene.Measure -> Labels.Rect
+	list_box = |model, measure| {
+		s = shown_lifts(model, measure)
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
+		written = if (hidden.below > 0) s.at.bottom + hint_h else List.fold(s.rows, lift_top + row_h, |a, r| F32.max(a, r.y + row_height(List.len(r.lines))))
+		bottom = F32.min(cards_foot(model.win.h), written + Theme.card_pad)
+		{ x: Theme.edge_l, y: Theme.body_top, w: list_right(model.win.w) - Theme.edge_l, h: bottom - Theme.body_top }
+	}
 
 	right_box : F32, F32, F32 -> Labels.Rect
 	right_box = |win_w, top, bottom| { x: right_x(win_w) - Theme.card_pad, y: top, w: right_w(win_w) + 2.0 * Theme.card_pad, h: F32.max(0.0, bottom - top) }
@@ -681,7 +691,7 @@ Strength :: [].{
 			[Marks.figure("lifts", lone_card(w, h))]
 		} else {
 			wt = (shown_last(model)).weeks_top
-			[Marks.figure("lifts", list_box(w, h)), Marks.figure("last session", session_box(w, wt)), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
+			[Marks.figure("lifts", list_box(model, Scene.measure_of(model))), Marks.figure("last session", session_box(w, wt)), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
 		}
 	}
 
@@ -969,7 +979,7 @@ Strength :: [].{
 		lines = lines_in(panel, panel.x + panel.w - 36.0)
 		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, ink_faint), 36.0), { x: 36.0, y: win_h - 30.0, align: Left }, panel)
 		# ── lifts, the headline, each with its latest e1RM under its weights
-		lb = list_box(win_w, win_h)
+		lb = list_box(model, measure)
 		in_list = at_in(lb)
 		lifts =
 			if List.is_empty(sv.lifts) {

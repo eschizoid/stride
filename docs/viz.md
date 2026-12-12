@@ -450,7 +450,7 @@ the words a line each names the last complete month and the month in
 progress "so far", each with its `covered/total` coverage, and a month with
 no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
 read as one, and the career view leaves the tonnage spine to this tab.
-The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a card of their own, the right column's three stacked card_gap apart; on the smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. With no strength session on record the tab is one line, in one card, saying what fills
+The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a card of their own, the list's card as tall as its rows and the right column's three stacked card_gap apart; on the smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. With no strength session on record the tab is one line, in one card, saying what fills
 it, and none of the charts above.
 
 ## The career view

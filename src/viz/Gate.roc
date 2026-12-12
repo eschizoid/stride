@@ -3100,6 +3100,22 @@ expect {
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
 
+# The lifts list's card holds its rows: a list that shows every row ends
+# card_pad under its last one, and one that hides rows under it runs to
+# the `more below` line and card_pad past it.
+expect List.all(
+	Gate.lifts_models,
+	|f| {
+		m = f.model
+		s = Strength.shown_lifts(m, Gate.measure)
+		lb = Strength.list_box(m, Gate.measure)
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(m.strength.lifts))
+		last = List.fold(s.rows, Strength.lift_top + Strength.row_h, |a, r| F32.max(a, r.y + Strength.row_height(List.len(r.lines))))
+		want = if (hidden.below > 0) s.at.bottom + Strength.hint_h + Theme.card_pad else last + Theme.card_pad
+		Strength.bare(m) or (lb.y + lb.h - want).abs() < 0.01
+	},
+)
+
 # The trace's unit sits on its value axis's top tick: in both faces,
 # wherever a trace has value ticks, the top tick names the unit spaced
 # after its value and is placed left of the plot, no other tick names it,
