@@ -64,6 +64,27 @@
 #                 unrated (shape_beginner says where each shape comes
 #                 from)
 #
+# Some sessions of the trained shapes carry the habits real recordings
+# have, so a number derived from those shapes meets them as it meets a real
+# history (the recording habits, below the checks, say where each comes
+# from):
+#   two classes   a recording's halves need not hold the same output: every
+#                 other indoor ride of rich runs on, after a minute's
+#                 pause, into a second class at three quarters of the
+#                 first's watts with its heart rate held (two_classes)
+#   warm-up laps  a device's interval is every length between two rests:
+#                 the swimmer swims the warm-up of her sets and of her
+#                 1,500s straight into the hard swimming, and her sets'
+#                 last group straight into the cool-down, so one lap holds
+#                 easy and hard lengths (swim_unrested, swim_one_lap)
+#   GPS samples   a watch's GPS samples every 1 to 3 s and steps its
+#                 distance: rich's and gaps' outdoor runs are recorded that
+#                 way (gps_runs), as phone-runner's runs are (gps_streams)
+#   strap gaps    a chest strap starts dry and loses contact: some of
+#                 rich's outdoor runs read no heart rate for their first
+#                 minutes, others for three stretches of up to 90 s
+#                 (hr_gaps)
+#
 # Every activity is listed with Strava's indoor flag and workout type, and
 # a session with watts with its power-meter flag; each stream body holds the
 # moving flag, and the grade and cadence where its sport records them
@@ -685,6 +706,8 @@ shape_gaps() {
   gaps_side 2000 "i < 89" "date($gap_start, '-' || ((i + 1) * 4) || ' days')" "240 - i / 3"
   streams "sport = 'Ride'" "watts moving cadence"
   streams "sport = 'Run'" "dist moving grade cadence"
+  # the runs, recorded by a watch's GPS
+  gps_runs "sport = 'Run'"
 }
 
 shape_single_sport() {
@@ -723,6 +746,13 @@ shape_rich() {
   series 80000 GravelRide 12 9 60 6.5 1 NULL NULL mixed
   echo "UPDATE sess SET est_w = 140.0 WHERE id BETWEEN 80000 AND 80099;"
   streams "id BETWEEN 80000 AND 80099" "hr moving"
+  # the recording habits: every other indoor ride (each of them easy or
+  # moderate) runs on into a second class, and the outdoor runs, those
+  # flagged outdoors and those listed without the flag, are recorded by GPS,
+  # with a strap that starts late on some and drops out on others
+  two_classes "sport = 'Ride' AND trn = 1 AND id % 2 = 1"
+  hr_gaps "sport = 'Run' AND COALESCE(trn, 0) <> 1 AND id % 7 = 3" "sport = 'Run' AND COALESCE(trn, 0) <> 1 AND id % 7 = 5"
+  gps_runs "sport = 'Run' AND COALESCE(trn, 0) <> 1"
 }
 
 # ── the beginner ───────────────────────────────────────────────────────────
@@ -972,11 +1002,12 @@ EOF6
 # computes a pool swim's distance by "adding up the lap distances" and its
 # moving time by adding the timer time of each lap "more than zero yards"
 # (the swim article above), so the device's laps reach Strava with a rest
-# as a lap of no distance whose timer time is the rest's: here every
-# interval is one lap and every rest another, laps carrying the Lap model's
-# fields (developers.strava.com/swagger/lap.json; no cadence or pace zone,
-# since no stroke or zone data is built), and the listing's distance and
-# moving time are the laps' sums. The stream follows a pool swim's time and
+# as a lap of no distance whose timer time is the rest's: here every run of
+# lengths between two rests is one lap, easy and hard lengths alike, and
+# every rest another, laps carrying the Lap model's fields
+# (developers.strava.com/swagger/lap.json; no cadence or pace zone, since
+# no stroke or zone data is built), and the listing's distance and moving
+# time are the laps' sums. The stream follows a pool swim's time and
 # distance streams quoted on Strava's developer forum
 # (communityhub.strava.com/developers-api-7/how-to-interpret-detailed-activity-data-from-activity-streams-1849):
 # time [0, 28, 57, 85, ...] and distance [0, 25, 50, 75, ...], one sample
@@ -1045,6 +1076,9 @@ SELECT 1000 + i, date('now', '-' || (1 + w * 7 + s * 2) || ' days'),
        CASE WHEN i % 2 = 0 THEN 1 ELSE 0 END,
        CASE WHEN s = 1 AND w % 7 = 3 THEN 'css' WHEN s = 2 AND w % 4 = 1 THEN 'tempo' WHEN s = 2 THEN 'steady' ELSE 'sets' END
 FROM x;
+EOF
+  swim_unrested
+  cat <<'EOF'
 -- one row per interval, in order (k), with its speed, its seconds and the
 -- rest after it; t0 is when it starts and d0 the distance before it
 CREATE TABLE rep_fx AS
@@ -1084,6 +1118,9 @@ SELECT l.id, row_number() OVER (PARTITION BY l.id ORDER BY l.ord) AS n, l.ts, l.
        (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.ts + CASE WHEN l.dist > 0 THEN 1 ELSE 0 END) AS si,
        (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.te + CASE WHEN l.dist > 0 THEN 0 ELSE 1 END) AS ei
 FROM l;
+EOF
+  swim_one_lap
+  cat <<'EOF'
 INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, stopped)
 SELECT p.id, 'Swim', p.day, (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0), NULL, 0, NULL, NULL,
        CASE p.plan WHEN 'sets' THEN 'moderate' WHEN 'steady' THEN 'easy' ELSE 'hard' END, 0,
@@ -1554,6 +1591,144 @@ UNION ALL
 SELECT 'the rows recorded with distance alone split ' || printf('%.1f', 100.0 * SUM(qe) / SUM(qe + qmo + qhd)) || '% easy, their twins with power ' || printf('%.1f', 100.0 * SUM(pe) / SUM(pe + pmo + phd)) || '%'
 FROM t HAVING SUM(qe + qmo + qhd) > 0 AND SUM(pe + pmo + phd) > 0 AND ABS(1.0 * SUM(qe) / SUM(qe + qmo + qhd) - 1.0 * SUM(pe) / SUM(pe + pmo + phd)) > 0.02;
 EOF6
+}
+
+# ── the recording habits ──────────────────────────────────────────────────
+# Each prints SQL that a shape runs over its own sessions after building
+# their streams, so a session carries the habit as Strava serves it: its
+# streams, and its listing patched with what they fix (`list_patch_fx`).
+
+# Two classes in one recording, for every ride the WHERE clause (over sess)
+# picks, whose stream holds watts, heart rate, distance, the moving flag and
+# cadence one sample a second: the ride runs on into a second class of 45
+# or 60 minutes, as an indoor bike's classes are, at 75% of the first
+# class's easy watts. Between the two the rider stands for a minute
+# choosing it, at 0 W and 0 rpm with the moving flag false and the heart
+# rate falling 10 beats, and in the second class the heart rate is back at
+# the first class's last level within three minutes and holds there. One
+# real ride recorded that way, two endurance classes back to back, held
+# 197 W at 141 bpm over its first half and 151 W at 147 bpm over its
+# second; the levels here are assumptions in that ride's shape, which other
+# real rides confirm or correct. The bike's virtual distance runs on at
+# 0.9 of the first class's easy speed, the cube root of the watts' 75%.
+two_classes() {
+  cat <<EOF
+CREATE TABLE class2_fx AS
+WITH RECURSIVE s(k) AS (SELECT 0 UNION ALL SELECT k + 1 FROM s WHERE k + 1 < 3600),
+x AS (SELECT x.id, x.secs, x.p, x.v, x.fe, CASE WHEN (x.id / 2) % 2 = 0 THEN 2700 ELSE 3600 END AS c2s,
+             json_extract(f.body, '\$.distance.data[#-1]') AS d_end, json_extract(f.body, '\$.heartrate.data[#-1]') AS hr_end
+      FROM sess_x x JOIN streams_fx f ON f.id = x.id WHERE x.id IN (SELECT id FROM sess WHERE $1))
+SELECT x.id, s.k, x.secs + s.k AS t, CASE WHEN s.k < 60 THEN 'false' ELSE 'true' END AS mv,
+       CASE WHEN s.k < 60 THEN 0 ELSE CAST(x.p * 0.6 * 0.75 AS INTEGER) END AS w,
+       CAST(ROUND(CASE WHEN s.k < 60 THEN x.hr_end - 10.0 * s.k / 60 WHEN s.k < 240 THEN x.hr_end - 10 + 10.0 * (s.k - 60) / 180 ELSE x.hr_end END) AS INTEGER) AS hr,
+       CASE WHEN s.k < 60 THEN 0 ELSE 80 END AS cad,
+       ROUND(x.d_end + MAX(s.k - 59, 0) * 0.9 * x.fe * x.v, 1) AS d
+FROM x JOIN s ON s.k < x.c2s;
+CREATE INDEX class2_by_id ON class2_fx (id, k);
+UPDATE streams_fx SET body = json_set(body,
+  '\$.time.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '\$.time.data') UNION ALL SELECT 1000000 + k, t FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
+  '\$.watts.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '\$.watts.data') UNION ALL SELECT 1000000 + k, w FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
+  '\$.heartrate.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '\$.heartrate.data') UNION ALL SELECT 1000000 + k, hr FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
+  '\$.distance.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '\$.distance.data') UNION ALL SELECT 1000000 + k, d FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
+  '\$.cadence.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '\$.cadence.data') UNION ALL SELECT 1000000 + k, cad FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
+  '\$.moving.data', (SELECT json_group_array(json(v)) FROM (SELECT CAST(key AS INTEGER) AS o, CASE type WHEN 'true' THEN 'true' ELSE 'false' END AS v FROM json_each(streams_fx.body, '\$.moving.data') UNION ALL SELECT 1000000 + k, mv FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)))
+WHERE id IN (SELECT id FROM class2_fx);
+INSERT INTO list_patch_fx (id, patch)
+SELECT f.id, json_object('elapsed_time', json_extract(f.body, '\$.time.data[#-1]') + 1, 'moving_time', mt, 'distance', json_extract(f.body, '\$.distance.data[#-1]'),
+                         'average_watts', ROUND(1.0 * sw / mt, 1), 'weighted_average_watts', ROUND(1.05 * sw / mt, 1), 'average_heartrate', ahr)
+FROM (SELECT f.id, f.body, (SELECT COUNT(*) FROM json_each(f.body, '\$.moving.data') WHERE type = 'true') AS mt,
+             (SELECT SUM(value) FROM json_each(f.body, '\$.watts.data')) AS sw,
+             (SELECT ROUND(AVG(value), 1) FROM json_each(f.body, '\$.heartrate.data')) AS ahr
+      FROM streams_fx f WHERE f.id IN (SELECT id FROM class2_fx)) f;
+EOF
+}
+
+# A chest strap's lost samples, for the sessions gps_runs records: on every
+# session the first WHERE clause (over sess) picks, a strap that starts late,
+# reading nothing for its first 2 to 6 minutes; on every one the second
+# picks, three dropouts of 20 to 90 seconds spread over the session. A strap
+# reads through the skin's moisture at its electrodes, which its makers say
+# to wet before a session, and loses contact when the strap shifts, so a
+# dry start and a few lost stretches are common on a real history. A sample
+# the strap did not deliver reads 0 bpm in the stream: an assumption about
+# how Strava fills a heart-rate stream across a lost sample, which a real
+# response confirms or corrects. The listing's average heart rate is over
+# the samples the strap delivered.
+hr_gaps() {
+  cat <<EOF
+CREATE TABLE IF NOT EXISTS hrgap_fx (id INTEGER, s0 INTEGER, s1 INTEGER);
+INSERT INTO hrgap_fx (id, s0, s1) SELECT id, 0, 120 + ((id * 13) % 5) * 60 FROM sess WHERE $1;
+WITH RECURSIVE j(j) AS (SELECT 0 UNION ALL SELECT j + 1 FROM j WHERE j < 2),
+g AS (SELECT id, (j + 1) * secs / 4 + ((id * 37 + j * 11) % 121) - 60 AS s0, 20 + ((id * 7 + j * 13) % 71) AS dur FROM sess, j WHERE $2)
+INSERT INTO hrgap_fx (id, s0, s1) SELECT id, s0, s0 + dur FROM g;
+EOF
+}
+
+# Runs a watch records by GPS, for every session the WHERE clause (over
+# sess) picks: a sample every 1 to 3 seconds and the distance in whole steps
+# of 7 m, so a sample that comes before the next step repeats the last
+# distance, as gps_streams records a phone's, with no stop; the heart rate
+# where the session has one, less what hr_gaps lost, and the cadence, grade
+# and moving flag `streams` gives a run. The spacing is drawn from the
+# session's id and the sample's index, so a build is the same stream every
+# time. The listing's distance is the stream's last.
+gps_runs() {
+  h="(((id * 7919 + i * 104729 + 12345) * 2654435761) % 4294967296)"
+  cat <<EOF
+CREATE TABLE IF NOT EXISTS hrgap_fx (id INTEGER, s0 INTEGER, s1 INTEGER);
+CREATE TABLE IF NOT EXISTS gpsrun_fx (id INTEGER, i INTEGER, t INTEGER, d REAL, hr INTEGER, cad INTEGER, PRIMARY KEY (id, i));
+WITH RECURSIVE g(id, i, e, last) AS (
+  SELECT id, 0, 0, secs - 1 FROM sess WHERE $1
+  UNION ALL
+  SELECT id, i + 1, MIN(e + 1 + ($h >> 20) % 3, last), last FROM g WHERE e < last),
+m AS (SELECT g.id, g.i, g.e AS t, x.v, x.fv, x.fe, x.l, x.reps, x.rec, x.hb, x.he, x.hr AS has_hr FROM g JOIN sess_x x ON x.id = g.id)
+INSERT INTO gpsrun_fx (id, i, t, d, hr, cad)
+SELECT id, i, t, CAST($(dist_at t) / 7.0 AS INTEGER) * 7.0,
+       CASE WHEN has_hr = 0 THEN NULL
+            WHEN EXISTS (SELECT 1 FROM hrgap_fx z WHERE z.id = m.id AND m.t >= z.s0 AND m.t < z.s1) THEN 0
+            WHEN t >= 600 AND t < 600 + l THEN hb ELSE he END,
+       CASE WHEN t >= 600 AND t < 600 + l THEN 88 ELSE 82 END
+FROM m;
+INSERT OR REPLACE INTO streams_fx (id, body)
+SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(d)),
+                                 'moving', json_object('data', json_group_array(json('true'))), 'grade_smooth', json_object('data', json_group_array(0.0)),
+                                 'cadence', json_object('data', json_group_array(cad)))
+              FROM (SELECT t, d, cad FROM gpsrun_fx g WHERE g.id = x.id ORDER BY i))
+FROM sess x WHERE $1;
+UPDATE streams_fx SET body = json_set(body, '\$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM gpsrun_fx g WHERE g.id = streams_fx.id ORDER BY i))))
+WHERE id IN (SELECT id FROM gpsrun_fx WHERE hr IS NOT NULL);
+INSERT INTO list_patch_fx (id, patch)
+SELECT id, json_object('distance', (SELECT d FROM gpsrun_fx g WHERE g.id = s.id ORDER BY i DESC LIMIT 1)) FROM sess s WHERE $1;
+UPDATE list_patch_fx SET patch = json_set(patch, '\$.average_heartrate',
+  (SELECT ROUND(SUM(hr * dt) * 1.0 / SUM(dt), 1) FROM (SELECT hr, COALESCE(LEAD(t) OVER (ORDER BY i), t + 1) - t AS dt FROM gpsrun_fx g WHERE g.id = list_patch_fx.id) WHERE hr > 0))
+WHERE id IN (SELECT id FROM hrgap_fx) AND id IN (SELECT id FROM gpsrun_fx);
+EOF
+}
+
+# A device's interval is every length swum between two rests (Garmin's swim
+# terms, in the swimmer's paragraph on pool swims), so a swimmer who swims
+# her warm-up straight into a set, or a set straight into her cool-down,
+# records easy and hard lengths in one lap. The swimmer swims each warm-up
+# of her sets and of her monthly 1,500 straight into what follows it, and
+# the last hard group of her sets straight into the cool-down; she rests
+# after the 1,500 and around every test. swim_unrested takes those rests
+# out of the plans, and swim_one_lap joins every run of intervals with no
+# rest between them into one lap.
+swim_unrested() {
+  cat <<'EOF2'
+UPDATE plan_fx SET after = 0 WHERE (plan IN ('sets', 'tempo') AND j = 0) OR (plan = 'sets' AND j = (SELECT MAX(p.j) FROM plan_fx p WHERE p.plan = 'sets') - 1);
+EOF2
+}
+swim_one_lap() {
+  cat <<'EOF'
+CREATE TABLE pool_lap_one AS
+WITH f AS (SELECT *, CASE WHEN dist = 0 OR LAG(dist, 1, 0) OVER (PARTITION BY id ORDER BY n) = 0 THEN 1 ELSE 0 END AS starts FROM pool_lap),
+g AS (SELECT *, SUM(starts) OVER (PARTITION BY id ORDER BY n) AS grp FROM f)
+SELECT id, grp AS n, MIN(ts) AS ts, MAX(te) AS te, SUM(dist) AS dist, MAX(v) AS v, MIN(si) AS si, MAX(ei) AS ei FROM g GROUP BY id, grp;
+DELETE FROM pool_lap;
+INSERT INTO pool_lap (id, n, ts, te, dist, v, si, ei) SELECT id, n, ts, te, dist, v, si, ei FROM pool_lap_one;
+DROP TABLE pool_lap_one;
+EOF
 }
 # ── build ─────────────────────────────────────────────────────────────────
 work="$(mktemp -d)"
