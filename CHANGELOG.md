@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.31.0](https://github.com/eschizoid/stride/compare/v0.30.0...v0.31.0) (2026-12-12)
+
+
+### Features
+
+* a session with no signal scores at the athlete's own median for its sport, labelled where it shows ([d13be55](https://github.com/eschizoid/stride/commit/d13be5554dec2908f28a2960e1f8e16ed32e038c))
+* a swimmer's threshold is critical swim speed, derived from two hard efforts or set by a test ([282b2f5](https://github.com/eschizoid/stride/commit/282b2f5b31ca7ce9cd84b138cc49e97f963d55e8))
+* doctor and summary say why a threshold is missing, what sets one, and what easy training is building ([25d637e](https://github.com/eschizoid/stride/commit/25d637e3139ad4fdba3c3345d268ff45de68cde7))
+* fitness is shown per sport as well as overall ([d12b901](https://github.com/eschizoid/stride/commit/d12b901f6f197ce6d02afd15a3c9b755065e5b64))
+* stride-term, the coach panel's terminal helper, builds and tests on macOS and Linux ([47433e1](https://github.com/eschizoid/stride/commit/47433e1876adfd24b7cb4d503ea24b3b491e398b))
+* sync stores Strava's indoor flag and workout type, and the moving, grade and cadence streams ([a0478d1](https://github.com/eschizoid/stride/commit/a0478d1a3d05f1857583093c306d2cbb8dff3155))
+* the app packages carry the coach panel's helper, so an athlete never installs it ([e8c42dd](https://github.com/eschizoid/stride/commit/e8c42dd5f509e49d3fa5c47d4068b336700f3976))
+* the coach panel's helper runs on Windows through ConPTY ([bfcc58b](https://github.com/eschizoid/stride/commit/bfcc58b5a4c642dd5505166cff41ab57c4386574))
+* the lifts tab shows each lift's estimated one-rep max, with per-side reps kept as logged ([2495d5b](https://github.com/eschizoid/stride/commit/2495d5b9f3943a1abca6b209a5d02947e073e53d))
+* unrated lifts score from heart rate calibrated by the athlete's own ratings, labelled where they show ([301793e](https://github.com/eschizoid/stride/commit/301793ed0385bfdfc01d8eeddbfba5568d0768bc))
+* **viz:** a health tab shows what stride knows about the athlete's data, why a number is missing and what easy training is building ([f98d26e](https://github.com/eschizoid/stride/commit/f98d26e9d449193ca0b3567c2f0e668adab5b8f1))
+* **viz:** the coach panel sits beside the views, behind its flag ([1ea5ab1](https://github.com/eschizoid/stride/commit/1ea5ab1c295f8458d5a8d903add4a71fcfdcef24))
+* **viz:** the coach panel starts Claude Code or Codex as the coach, behind its flag ([c1ee103](https://github.com/eschizoid/stride/commit/c1ee103e3a5dfe300b090139c3d064ef744769b3))
+* **viz:** the coach panel takes typing, paste and resize, behind its flag ([ac320ba](https://github.com/eschizoid/stride/commit/ac320ba8a7301d826f522476957761ced7c9ab34))
+* **viz:** the coach shows what it is talking about by steering the views beside the panel ([a1f7b2b](https://github.com/eschizoid/stride/commit/a1f7b2b038ef5122c6e463de5d72c34ff02ba874))
+* **viz:** the power tab draws the power-duration curve, the weeks view's bars are shorter with labelled rows, and the tabs follow the athlete's day ([d70c00d](https://github.com/eschizoid/stride/commit/d70c00dd8a28e46ba7a142e6aaa1de6176aef454))
+* **viz:** the window draws the coach terminal in Stride's look, behind a flag that is off by default ([487d96f](https://github.com/eschizoid/stride/commit/487d96fe75f636c199a32a93a6b4b42098134904))
+
+
+### Bug Fixes
+
+* an activity's sport family is computed from its sport by the database, so it can never go missing ([cc89caf](https://github.com/eschizoid/stride/commit/cc89caf8f9cd2d97fd2509ce428d79b5431e7f51))
+* an erg has one threshold, its FTP, and rows recorded without power score from their pace on the athlete's own erg scale ([37aef3a](https://github.com/eschizoid/stride/commit/37aef3a2c9e6c1eca11b8677d36b0db13f242be1))
+* analyze reports how many distinct activities it scored ([ded908c](https://github.com/eschizoid/stride/commit/ded908cee7d901f98e2da638280126a8e828248f))
+* doctor names the sports whose heart rate is judged on another sport's zones ([9df83a4](https://github.com/eschizoid/stride/commit/9df83a4a6b65c324b847f3ea942a10065e33b935))
+* doctor reads stream sizes without loading every stream body ([ddc5c78](https://github.com/eschizoid/stride/commit/ddc5c781a9137f2468c3dd4224b05955b64ff461))
+* durability reads heart-rate drift only from sessions that held steady output after their warm-up ([9817251](https://github.com/eschizoid/stride/commit/98172515610520e906664d8455c4fdf0d799343f))
+* GPS pace bests, threshold pace and run load read the distance actually covered, not GPS step spikes ([54d2e56](https://github.com/eschizoid/stride/commit/54d2e561d177cc67ff1f5c4eca33f1142c41785e))
+* indoor and outdoor sessions are told apart, so treadmill runs, erg rows and indoor rides stay out of outdoor numbers ([2de6ce7](https://github.com/eschizoid/stride/commit/2de6ce7fa71244c101901dece870144a0d066c1e))
+* only running, erg rowing and swimming score on speed ([0592419](https://github.com/eschizoid/stride/commit/0592419608862ce3efcd7ba2916c2ec549ceb9f4))
+* pool swims read Strava's laps, so rests at the wall stay rests and the pool length shows ([fd18a9e](https://github.com/eschizoid/stride/commit/fd18a9ec8f3b71712ba003780b50b0ca9e0a8ba6))
+* rides score on power, heart rate or effort, never on speed ([b039cb3](https://github.com/eschizoid/stride/commit/b039cb33afc8843a96d7c8c90a57536b78c16730))
+* sync reads Strava's id_str, so 64-bit activity ids stay exact ([1014dfc](https://github.com/eschizoid/stride/commit/1014dfceb84a94bc6e553228f64f322cc237a474))
+* **viz:** chart marker dots are smaller, so they read as points on their lines ([226ab49](https://github.com/eschizoid/stride/commit/226ab494c84a8c8a813b56699219fb10edf71027))
+* **viz:** the career strip lines up with the plots and names every sport under it ([33dd1ef](https://github.com/eschizoid/stride/commit/33dd1ef7e099cbcf3172da9c807ac29099ea5b73))
+* **viz:** the career sweep's head stops where the line ends ([88ff7bc](https://github.com/eschizoid/stride/commit/88ff7bcf156417d48419ee938766f47b6d70a08c))
+* **viz:** the window waits out a database writer instead of failing on its first lock ([9ad753c](https://github.com/eschizoid/stride/commit/9ad753c89fce039a18cb3c06ec10fd998b7a6f64))
+
 ## [0.30.0](https://github.com/eschizoid/stride/compare/v0.29.0...v0.30.0) (2026-12-10)
 
 
