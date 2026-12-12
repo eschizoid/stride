@@ -25,9 +25,10 @@
 # under their release names, writes its SHA256SUMS.txt, installs the latest
 # release with the app and then the folder over it through
 # STRIDE_DOWNLOAD_BASE, twice, and checks that the command is the folder's
-# byte for byte, that the app carries that same command, that on linux the
-# menu entry names the installed app, and that the athlete's directory and
-# the menu entry survive each update.
+# byte for byte, that the app carries that same command and a coach panel
+# helper built for this machine that speaks the window's protocol
+# (check_helper), that on linux the menu entry names the installed app, and
+# that the athlete's directory and the menu entry survive each update.
 #
 # The latest release is the newest one with every asset this check
 # downloads attached, and resolve_latest says when that is not GitHub's
@@ -249,6 +250,39 @@ check_app_replaced() {
   done
 }
 
+# the architecture and the oldest macOS a Mach-O file ($1) names in its
+# header, as one word
+mach_target() {
+  printf '%s-%s' "$(lipo -archs "$1" 2>/dev/null || true)" \
+    "$(otool -l "$1" 2>/dev/null | awk '$1 == "cmd" { b = ($2 == "LC_BUILD_VERSION") } b && $1 == "minos" { print $2; exit }')"
+}
+
+# the installed app's stride-term, the coach panel's helper: on macOS built
+# for the window's architecture and oldest macOS, and, run here with the
+# protocol version the window speaks (src/viz/Term.roc) as its one
+# argument, stopping at its usage line with the usage exit code
+# (term/src/protocol.zig). A helper reads the version before any other
+# argument, so this opens no port and starts no program; one from another
+# release exits with the mismatch code, and one built for another system
+# does not run here
+check_helper() {
+  local app helper proto want rc=0 out
+  app="$(app_home "$1")"
+  if [ "$os" = macos ]; then helper="$app/Contents/MacOS/stride-term"; else helper="$app/bin/stride-term"; fi
+  [ -s "$helper" ] && [ -x "$helper" ] || { echo "::error::the installed app carries no executable stride-term at $helper"; exit 1; }
+  if [ "$os" = macos ]; then
+    local h v
+    h="$(mach_target "$helper")"; v="$(mach_target "$app/Contents/MacOS/stride-viz")"
+    [ "$h" = "$v" ] || { echo "::error::the installed helper is built for $h, the window for $v"; exit 1; }
+  fi
+  proto=$(sed -n 's/^[[:space:]]*protocol = "\([0-9][0-9]*\)"[[:space:]]*$/\1/p' src/viz/Term.roc)
+  want=$(sed -n 's/^[[:space:]]*usage = \([0-9][0-9]*\),[[:space:]]*$/\1/p' term/src/protocol.zig)
+  [ -n "$proto" ] && [ "$proto" = "${proto%%[!0-9]*}" ] || { echo "::error::src/viz/Term.roc defines no single protocol version"; exit 1; }
+  [ -n "$want" ] && [ "$want" = "${want%%[!0-9]*}" ] || { echo "::error::term/src/protocol.zig defines no single usage exit"; exit 1; }
+  out="$("$helper" "$proto" 2>&1 </dev/null)" || rc=$?
+  [ "$rc" = "$want" ] || { echo "::error::the installed helper, given the window's protocol $proto, exited $rc, not $want at its usage line: $out"; exit 1; }
+}
+
 # the linux menu entry exists and runs the installed app's launcher; a
 # package without an install step writes none, and that is reported
 check_entry() {
@@ -430,6 +464,7 @@ case "$mode" in
       if [ "$os" = macos ]; then bundled="$app/Contents/MacOS/stride"; else bundled="$app/bin/stride"; fi
       [ -x "$bundled" ] && [ "$(hash_of "$bundled")" = "$want" ] ||
         { echo "::error::round $round installed an app whose command is not $src/$cli"; exit 1; }
+      check_helper "$home"
       check_athlete_dir "$home"
       check_app_replaced "$home" "$("$src/$cli" --version | sed 's/^stride //')"
       check_entry "$home"

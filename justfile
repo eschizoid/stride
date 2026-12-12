@@ -646,7 +646,7 @@ viz-term *shots: _roc-viz-pin term
 # permission. CI's linux viz job runs the same two tools on its package
 # under a virtual display. Pass shapes to narrow the run.
 # capture every view against every fake athlete (macOS)
-viz-shapes *shapes: _roc-viz-pin build
+viz-shapes *shapes: _roc-viz-pin _zig-pin build
     #!/usr/bin/env sh
     set -eu
     [ "$(uname)" = Darwin ] || { echo "viz-shapes: this recipe builds a macOS bundle; on linux run tools/viz-shapes.sh on a package (see build.yml's viz-link-linux)" >&2; exit 2; }
@@ -657,7 +657,7 @@ viz-shapes *shapes: _roc-viz-pin build
     arch="$(uname -m)"; [ "$arch" = x86_64 ] || arch=arm64
     gh release download v0.29.0 -R eschizoid/stride -p "stride-cli-macos-$arch" -O "$work/stride-0.29.0"
     chmod +x "$work/stride-0.29.0"
-    VIZ_APP_DIR="$work/app" STRIDE_CLI="$PWD/stride" ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh >/dev/null
+    VIZ_APP_DIR="$work/app" STRIDE_CLI="$PWD/stride" ROC_VIZ="{{roc_viz}}" ZIG="{{zig}}" bash tools/make-viz-app.sh >/dev/null
     sh tools/fake-athletes.sh ./stride ./e2e "$work/homes" --old "$work/stride-0.29.0" {{shapes}}
     rm -rf captures/shapes
     bash tools/viz-shapes.sh "$work/app/Stride.app/Contents/MacOS/launcher" "$work/homes" captures/shapes "" {{shapes}}
@@ -697,5 +697,5 @@ term-pin-check:
     sh tools/term-pin-check.sh
 
 # build the viz window as a macOS app in ~/Applications (Launchpad/Dock/Spotlight)
-viz-app: _roc-viz-pin
-    ROC_VIZ="{{roc_viz}}" bash tools/make-viz-app.sh
+viz-app: _roc-viz-pin _zig-pin
+    ROC_VIZ="{{roc_viz}}" ZIG="{{zig}}" bash tools/make-viz-app.sh

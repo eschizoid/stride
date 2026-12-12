@@ -1,19 +1,23 @@
 #!/usr/bin/env sh
 # Builds the viz window as a real macOS app under $VIZ_APP_DIR (default
 # ~/Applications), launchable from Launchpad/Spotlight/Dock like anything
-# else. The bundle carries its own binary (no roc needed at launch) and the
-# stride command from the same build as Contents/MacOS/stride; the stride
-# logo becomes the icon. STRIDE_CLI names a stride binary already built,
-# which the release sets to its own CLI asset; without it the command is
-# built here on the same compiler.
+# else. The bundle carries its own binary (no roc needed at launch), the
+# stride command from the same build as Contents/MacOS/stride, and the
+# coach panel's helper (term/, ADR 0027) built for the window's own target,
+# its architecture and oldest macOS, as Contents/MacOS/stride-term; the
+# stride logo becomes the icon. STRIDE_CLI names a stride binary already
+# built, which the release sets to its own CLI asset; without it the
+# command is built here on the same compiler. The helper is always built
+# here, with ZIG (default `zig`), which must be the release
+# term/build.zig.zon pins.
 #
-# The launcher puts the bundle's command first on the PATH and widens the
-# rest: a GUI app inherits launchd's minimal PATH, and the board runs
-# `stride` for the CP fit and `sh` for the zone offset. It also passes the
-# athlete's directory, the window's read-write grant, which cannot be
-# written into the source because it sits under a home resolved at launch,
-# and the home itself as the launch directory a capture's status row names
-# its file under.
+# The launcher puts the bundle's command and helper first on the PATH and
+# widens the rest: a GUI app inherits launchd's minimal PATH, and the board
+# runs `stride` for the CP fit, `stride-term` for the coach panel and `sh`
+# for the zone offset. It also passes the athlete's directory, the window's
+# read-write grant, which cannot be written into the source because it sits
+# under a home resolved at launch, and the home itself as the launch
+# directory a capture's status row names its file under.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,16 +54,43 @@ else
 fi
 chmod +x "$C/MacOS/stride"
 
+# the coach panel's helper, for the window's own target: its architecture
+# and the oldest macOS it runs on, as its Mach-O header names them, with the
+# CPU features every Mac of that architecture has rather than this
+# machine's. It is copied as built and never re-signed, like the command:
+# Zig's linker signs an arm64 build ad hoc, which is what an arm64 Mac needs
+# to run it.
+ZIG="${ZIG:-zig}"
+zig_want=$(sh tools/zig-release.sh)
+zig_got=$("$ZIG" version 2>/dev/null || echo none)
+[ "$zig_got" = "$zig_want" ] ||
+  { echo "make-viz-app: stride-term builds with Zig $zig_want (term/build.zig.zon), and $ZIG is $zig_got; set ZIG to a Zig $zig_want" >&2; exit 1; }
+viz_arch=$(lipo -archs "$C/MacOS/stride-viz")
+viz_minos=$(otool -l "$C/MacOS/stride-viz" | awk '$1 == "cmd" { b = ($2 == "LC_BUILD_VERSION") } b && $1 == "minos" { print $2; exit }')
+case "$viz_arch" in
+  arm64) zig_target="aarch64-macos.$viz_minos" ;;
+  x86_64) zig_target="x86_64-macos.$viz_minos" ;;
+  *) echo "make-viz-app: the window is built for '$viz_arch', which no stride-term target matches" >&2; exit 1 ;;
+esac
+minos_ok=$(printf '%s\n' "$viz_minos" | grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || true)
+[ -n "$minos_ok" ] ||
+  { echo "make-viz-app: the window's header names no minimum macOS ('$viz_minos')" >&2; exit 1; }
+echo "building stride-term for $zig_target ($ZIG)..."
+(cd term && "$ZIG" build -Doptimize=ReleaseFast -Dtarget="$zig_target" --prefix "$WORK/term")
+cp "$WORK/term/bin/stride-term" "$C/MacOS/stride-term"
+chmod +x "$C/MacOS/stride-term"
+
 cat > "$C/MacOS/launcher" <<'SH'
 #!/bin/sh
 # step: locate
 here="$(cd "$(dirname "$0")" && pwd)"
 assets="$here/../Resources"
 # step: path
-# the window runs `stride` for the CP fit, found on the PATH: the command
-# in this bundle comes first, so the window runs its own build's. A GUI
-# app inherits launchd's minimal PATH, so the usual install folders
-# follow, for `sh`, which the zone offset runs
+# the window runs `stride` for the CP fit and `stride-term` for the coach
+# panel, found on the PATH: the command and the helper in this bundle come
+# first, so the window runs its own build's. A GUI app inherits launchd's
+# minimal PATH, so the usual install folders follow, for `sh`, which the
+# zone offset runs, and for the coach's agent
 PATH="$here:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
 export PATH
 # step: log
