@@ -16,7 +16,8 @@
   ],
   "properties": {
     "computed": {
-      "type": "integer"
+      "type": "integer",
+      "description": "Distinct activities this run scored, each counted once however many scoring passes rescored it (a moved derived threshold, the erg scale settling)."
     },
     "stream_errors": {
       "type": "integer",
