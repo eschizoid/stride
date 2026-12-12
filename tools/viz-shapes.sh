@@ -21,7 +21,7 @@
 #
 # usage: bash tools/viz-shapes.sh <launcher> <homes dir> <out dir> [views] [shape ...]
 #   views: a comma-separated list of view ids, default every view the
-#   window publishes (0 to 12); the career view is 8.
+#   window publishes (0 to 12, and 14); the career view is 8.
 set -euo pipefail
 
 [ $# -ge 3 ] || { echo "usage: bash tools/viz-shapes.sh <launcher> <homes dir> <out dir> [views] [shape ...]" >&2; exit 2; }
@@ -30,7 +30,7 @@ launcher="$1"
 homes="$(cd "$2" && pwd -P)"
 mkdir -p "$3"
 out="$(cd "$3" && pwd -P)"
-views="${4:-0,1,2,3,4,5,6,7,8,9,10,11,12}"
+views="${4:-0,1,2,3,4,5,6,7,8,9,10,11,12,14}"
 shift 3
 [ $# -gt 0 ] && shift
 [ -x "$launcher" ] || { echo "viz-shapes: $launcher is not an executable" >&2; exit 2; }
