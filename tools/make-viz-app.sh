@@ -72,7 +72,8 @@ case "$viz_arch" in
   x86_64) zig_target="x86_64-macos.$viz_minos" ;;
   *) echo "make-viz-app: the window is built for '$viz_arch', which no stride-term target matches" >&2; exit 1 ;;
 esac
-printf '%s\n' "$viz_minos" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' ||
+minos_ok=$(printf '%s\n' "$viz_minos" | grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || true)
+[ -n "$minos_ok" ] ||
   { echo "make-viz-app: the window's header names no minimum macOS ('$viz_minos')" >&2; exit 1; }
 echo "building stride-term for $zig_target ($ZIG)..."
 (cd term && "$ZIG" build -Doptimize=ReleaseFast -Dtarget="$zig_target" --prefix "$WORK/term")

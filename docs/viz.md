@@ -941,11 +941,13 @@ is the athlete's layout, not training judgment, so it is not in `config`:
 deleting it, or a value it cannot read, opens the panel closed at the
 default split next launch.
 
-The first time the panel opens, the window starts the helper: the build
-`just term` leaves at `term/zig-out/bin/stride-term` under the launch
-directory when there is one, and otherwise `stride-term` from the PATH,
-where the macOS and linux launchers put the package's own helper first
-(docs/packaging.md). It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
+The first time the panel opens, the window starts the helper: `stride-term`
+from the PATH when the PATH holds one, which it asks with `command -v`
+through the `sh` grant, and otherwise the build `just term` leaves at
+`term/zig-out/bin/stride-term` under the launch directory. The macOS and
+linux launchers put the package's own helper first on the PATH
+(docs/packaging.md), so a build left under the home, their launch
+directory, never shadows it. It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper on port 47821, the
 one port its `HttpOrigin` grant names, with the size the panel's grid holds.
 A session file another window left (`~/.stride/term-session`) is reused
@@ -1895,9 +1897,10 @@ its id in that CI step's view list.
   for the zone offset under the configured timezone, `pwd` for the working
   directory, `od` for the coach terminal's token, `uname` for whether the
   window runs on macOS, which decides the coach's paste chord, and `command
-  -v` for which of Claude Code and Codex the PATH holds; `stride-term`, the
-  coach terminal's helper, by name and as the build `just term` leaves in a
-  dev checkout, run only while the coach panel's flag is on (see the coach
+  -v` for whether the PATH holds `stride-term` and which of Claude Code and
+  Codex it holds; `stride-term`, the coach terminal's helper, by name and as
+  the build `just term` leaves in a dev checkout, which runs only when the
+  PATH holds none, run only while the coach panel's flag is on (see the coach
   terminal's section), whose child on its terminal is the coach's agent, so
   no declaration names that agent; and
   `powershell`, which asks Windows for that offset where there is no tz
