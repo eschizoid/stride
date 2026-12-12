@@ -33,7 +33,14 @@ Health :: [].{
 	# judged best spent there (read only when `judged` > 0); `best` the
 	# highest best (W or m/s, 0 with no best); `awaiting` the sessions a plain
 	# `stride sync` still owes a stream (Strava.stream_owed_sql).
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64 }
+	# A swimmer's threshold pace is critical swim speed (Metrics.css_window),
+	# read from 400 m and 200 m efforts rather than 20-minute bests, so its
+	# window also counts, among the head sport type's sessions, `with_hr`
+	# those with a heart-rate stream, `efforts_400` and
+	# `efforts_200` those storing a hard 400 m and 200 m effort, and
+	# `best_400_s` and `best_200_s` the fastest of each in seconds (0 with
+	# none). Every other population counts them 0.
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -48,7 +55,7 @@ Health :: [].{
 
 	# Why a window yields no threshold. A window with two bests and evidence
 	# always yields one, so `NotDerived` names the state no count explains.
-	Absence : [NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived]
+	Absence : [NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived, NoHard400, No200, OnePace, PastRecord]
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
@@ -74,6 +81,43 @@ Health :: [].{
 			NotDerived
 		}
 
+	# Why a swimmer's window yields no critical swim speed, by the rules
+	# Metrics.css_window derives it by: two sessions storing a hard 400 m
+	# effort, a separate hard 200 m, and the pair passing Metrics.css_pair. A
+	# window that holds all of them derives one, so `NotDerived` again names
+	# the state no count explains.
+	css_absence : Window -> Absence
+	css_absence = |w|
+		if w.sessions == 0 {
+			NoSessions
+		} else if w.awaiting > 0 and w.efforts_400 < 2 {
+			AwaitingStreams
+		} else if w.efforts_400 == 0 and w.signal_sessions == 0 {
+			NoPace
+		} else if w.efforts_400 == 0 and w.with_hr == 0 {
+			NoHrToJudge
+		} else if w.efforts_400 == 0 {
+			NoHard400
+		} else if w.efforts_400 == 1 {
+			OneBest
+		} else if w.efforts_200 == 0 {
+			No200
+		} else {
+			match Metrics.css_pair(w.best_400_s, w.best_200_s) {
+				Err(NotHard) => OnePace
+				Err(Implausible) => PastRecord
+				Ok(_) => NotDerived
+			}
+		}
+
+	# whether a row's threshold is critical swim speed: a swimmer's pace
+	is_css : Str, Str -> Bool
+	is_css = |signal, family| signal == "pace" and family == "Swim"
+
+	# why a threshold is absent, by the rule its population derives by
+	cause : Str, Str, Window -> Absence
+	cause = |signal, family, w| if (is_css(signal, family)) css_absence(w) else absence(signal, w)
+
 	code_name : Absence -> Str
 	code_name = |a|
 		match a {
@@ -87,11 +131,15 @@ Health :: [].{
 			NoneHard => "none_hard"
 			NoHrToJudge => "no_hr_to_judge"
 			NotDerived => "not_derived"
+			NoHard400 => "no_hard_400"
+			No200 => "no_200"
+			OnePace => "one_pace"
+			PastRecord => "past_record"
 		}
 
 	# every code a reason can carry, "" being a threshold that is set
 	reason_codes : List(Str)
-	reason_codes = List.map([NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived], code_name)
+	reason_codes = List.map([NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived, NoHard400, No200, OnePace, PastRecord], code_name)
 
 	# The threshold a row names, in words: an FTP for power, a threshold pace
 	# for speed.
@@ -130,24 +178,59 @@ Health :: [].{
 		hard_line = Fmt.mmss(Metrics.effort_hard_s.to_i64_wrap())
 		best = value_text(units, r.signal, r.sport, w.best)
 		body =
-			match absence(r.signal, w) {
-				NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
-				AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
-				NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter"
-				NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
-				NoBest => "no ${r.name} session in ${window_days.to_str()} days holds 20 minutes of ${if (r.signal == "power") "power" else "pace that counts"}"
-				PaceUnreadable => "${w.bests.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
-				OneBest => "one ${r.name} session in ${window_days.to_str()} days holds a 20-minute best (${best}); ${what(r.signal)} needs two sessions with one"
-				NoneHard => "best 20 minutes ${best}, with ${Fmt.mmss(w.max_z4_s)} above zone 3 at most; ${what(r.signal)} needs ${hard_line} there in one of them"
-				NoHrToJudge => "${(w.bests - w.judged).to_str()} of ${w.bests.to_str()} 20-minute bests carry too little heart rate to judge, and none of the rest spent ${hard_line} above zone 3"
-				NotDerived => "the ${window_days.to_str()}-day derivation found none"
+			if is_css(r.signal, r.sport) {
+				css_sentence({ name: r.name }, w)
+			} else {
+				match absence(r.signal, w) {
+					NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
+					AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
+					NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter"
+					NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
+					NoBest => "no ${r.name} session in ${window_days.to_str()} days holds 20 minutes of ${if (r.signal == "power") "power" else "pace that counts"}"
+					PaceUnreadable => "${w.bests.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
+					OneBest => "one ${r.name} session in ${window_days.to_str()} days holds a 20-minute best (${best}); ${what(r.signal)} needs two sessions with one"
+					NoneHard => "best 20 minutes ${best}, with ${Fmt.mmss(w.max_z4_s)} above zone 3 at most; ${what(r.signal)} needs ${hard_line} there in one of them"
+					NoHrToJudge => "${(w.bests - w.judged).to_str()} of ${w.bests.to_str()} 20-minute bests carry too little heart rate to judge, and none of the rest spent ${hard_line} above zone 3"
+					_ => "the ${window_days.to_str()}-day derivation found none"
+				}
 			}
 		if (Str.is_empty(r.expired)) body else "${body}; ${r.expired}"
 	}
 
+	# The sentence saying why a swimmer's critical swim speed is absent, from
+	# the window's counts of its 400 m and 200 m efforts.
+	css_sentence : { name : Str }, Window -> Str
+	css_sentence = |r, w| {
+		t400 = Fmt.mmss(w.best_400_s.round_to_i64_try().ok_or(0))
+		t200 = Fmt.mmss(w.best_200_s.round_to_i64_try().ok_or(0))
+		days = window_days.to_str()
+		match css_absence(w) {
+			NoSessions => "no ${r.name} session in the last ${days} days"
+			AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${days} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 400 m and 200 m efforts are not read yet"
+			NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${days} days, none with a distance stream recorded where its pace counts"
+			NoHrToJudge => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${days} days, none with heart rate to judge a 400 m or 200 m effort by"
+			NoHard400 => "no ${r.name} session in ${days} days holds a 400 m effort between rests that ended above zone 3"
+			OneBest => "one ${r.name} session in ${days} days holds a hard 400 m effort (${t400}); critical swim speed needs two"
+			No200 => "${w.efforts_400.to_str()} ${r.name} sessions in ${days} days hold a hard 400 m effort (fastest ${t400}), and none a separate hard 200 m"
+			OnePace => "the fastest 200 m (${t200}) is not faster per metre than the fastest 400 m (${t400}), so the two give no critical swim speed"
+			PastRecord => "the fastest 400 m (${t400}) and 200 m (${t200}) give a speed past the 400 m world record's, so one of them is a recording fault"
+			_ => "the ${days}-day derivation found none"
+		}
+	}
+
+	# What sets a swimmer's critical swim speed.
+	css_next : { name : Str }, Window -> Str
+	css_next = |r, w|
+		match css_absence(w) {
+			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their efforts"
+			NoPace => "GPS or a pool swim recorded with its lengths gives ${r.name} its pace; heart rate scores it meanwhile"
+			NoHrToJudge => "a heart-rate strap recording the swims lets their efforts count, or a marked test: `stride test <id> css`"
+			_ => "${Sports.css_how}: `stride test <id> css`"
+		}
+
 	# What sets the threshold, as a statement of what the engine reads.
 	next : { signal : Str, family : Str, name : Str }, Window -> Str
-	next = |r, w| {
+	next = |r, w| if (is_css(r.signal, r.family)) css_next({ name: r.name }, w) else {
 		kind = test_kind_for(r.signal, r.family)
 		test = if (Str.is_empty(kind)) "" else "`stride test <id> ${kind}`"
 		effort = "one 20-minute effort with ${Fmt.mmss(Metrics.effort_hard_s.to_i64_wrap())} above zone 3"
@@ -200,6 +283,11 @@ Health :: [].{
 		window_days : I64,
 		expired_kind : Str,
 		expired_date : Str,
+		with_hr : I64,
+		efforts_400 : I64,
+		efforts_200 : I64,
+		best_400_s : F64,
+		best_200_s : F64,
 	}
 
 	# `test` is the test in force today (value 0 when none), `expired` the
@@ -237,13 +325,18 @@ Health :: [].{
 			window_days,
 			expired_kind: r.expired.kind,
 			expired_date: r.expired.date,
+			with_hr: w.with_hr,
+			efforts_400: w.efforts_400,
+			efforts_200: w.efforts_200,
+			best_400_s: w.best_400_s,
+			best_200_s: w.best_200_s,
 		}
 		in_units(units, said)
 	}
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -255,7 +348,7 @@ Health :: [].{
 		if r.known {
 			{ ..r, reason_code: "", reason: "", next: "" }
 		} else {
-			{ ..r, reason_code: code_name(absence(r.signal, w)), reason: sentence(units, { signal: r.signal, sport: fam, name: r.name, expired }, w), next: next({ signal: r.signal, family: fam, name: r.name }, w) }
+			{ ..r, reason_code: code_name(cause(r.signal, fam, w)), reason: sentence(units, { signal: r.signal, sport: fam, name: r.name, expired }, w), next: next({ signal: r.signal, family: fam, name: r.name }, w) }
 		}
 	}
 
@@ -270,6 +363,8 @@ Health :: [].{
 	set_line = |units, r|
 		if r.source == "test" {
 			"from your ${r.test_kind} test on ${r.test_date}"
+		} else if is_css(r.signal, Sports.population_family(r.sport)) {
+			"from your fastest 400 m (${Fmt.mmss(r.best_400_s.round_to_i64_try().ok_or(0))}) and 200 m (${Fmt.mmss(r.best_200_s.round_to_i64_try().ok_or(0))}) in ${window_days.to_str()} days"
 		} else {
 			"from your best 20 minutes in ${window_days.to_str()} days, ${value_text(units, r.signal, Sports.population_family(r.sport), r.best)}"
 		}
@@ -847,7 +942,7 @@ Health :: [].{
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -862,7 +957,42 @@ expect Health.absence("power", { ..w0, hard: 1 }) == NotDerived
 # a window no heart rate judged derives (ADR 0024), so no count names it
 expect Health.absence("power", { ..w0, judged: 0 }) == NotDerived
 
-expect Health.reason_codes == ["no_sessions", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "one_best", "none_hard", "no_hr_to_judge", "not_derived"]
+expect Health.reason_codes == ["no_sessions", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "one_best", "none_hard", "no_hr_to_judge", "not_derived", "no_hard_400", "no_200", "one_pace", "past_record"]
+
+# A swimmer's window, judged by critical swim speed's rules rather than
+# 20-minute bests: six swims with distance and heart rate, two of them
+# holding a hard 400 m effort (360 s) and a hard 200 m (176 s).
+sw0 : Health.Window
+sw0 = { ..w0, bests: 0, judged: 0, with_hr: 6, efforts_400: 2, efforts_200: 2, best_400_s: 360.0, best_200_s: 176.0 }
+
+expect Health.cause("pace", "Swim", { ..sw0, sessions: 0 }) == NoSessions
+expect Health.cause("pace", "Swim", { ..sw0, awaiting: 2, efforts_400: 1 }) == AwaitingStreams
+expect Health.cause("pace", "Swim", { ..sw0, signal_sessions: 0, efforts_400: 0, efforts_200: 0 }) == NoPace
+expect Health.cause("pace", "Swim", { ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0 }) == NoHrToJudge
+expect Health.cause("pace", "Swim", { ..sw0, efforts_400: 0, efforts_200: 0 }) == NoHard400
+expect Health.cause("pace", "Swim", { ..sw0, efforts_400: 1 }) == OneBest
+expect Health.cause("pace", "Swim", { ..sw0, efforts_200: 0, best_200_s: 0.0 }) == No200
+expect Health.cause("pace", "Swim", { ..sw0, best_200_s: 180.0 }) == OnePace
+expect Health.cause("pace", "Swim", { ..sw0, best_400_s: 200.0, best_200_s: 95.0 }) == PastRecord
+expect Health.cause("pace", "Swim", sw0) == NotDerived
+# a run's pace and a swim's power keep the 20-minute rule
+expect Health.cause("pace", "Run", sw0) == Health.absence("pace", sw0) and Health.cause("power", "Swim", sw0) == Health.absence("power", sw0)
+
+# each swimming sentence and what sets it, pinned whole
+expect {
+	s = |w| Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "" }, w)
+	s({ ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0 }) == "6 swimming sessions in 60 days, none with heart rate to judge a 400 m or 200 m effort by"
+		and s({ ..sw0, efforts_400: 0, efforts_200: 0 }) == "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3"
+		and s({ ..sw0, efforts_400: 1 }) == "one swimming session in 60 days holds a hard 400 m effort (6:00); critical swim speed needs two"
+		and s({ ..sw0, efforts_200: 0, best_200_s: 0.0 }) == "2 swimming sessions in 60 days hold a hard 400 m effort (fastest 6:00), and none a separate hard 200 m"
+		and s({ ..sw0, best_200_s: 180.0 }) == "the fastest 200 m (3:00) is not faster per metre than the fastest 400 m (6:00), so the two give no critical swim speed"
+		and s({ ..sw0, best_400_s: 200.0, best_200_s: 95.0 }) == "the fastest 400 m (3:20) and 200 m (1:35) give a speed past the 400 m world record's, so one of them is a recording fault"
+}
+expect {
+	n = |w| Health.next({ signal: "pace", family: "Swim", name: "swimming" }, w)
+	n({ ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0 }) == "a heart-rate strap recording the swims lets their efforts count, or a marked test: `stride test <id> css`"
+		and n({ ..sw0, efforts_400: 1 }) == "${Sports.css_how}: `stride test <id> css`"
+}
 
 # each sentence, pinned whole (ADR 0012's closed-set guard)
 expect {
@@ -886,7 +1016,7 @@ expect {
 	n = |sig, fam, w| Health.next({ signal: sig, family: fam, name: "x" }, w)
 	n("power", "Ride", w0) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
 		and n("pace", "Run", w0) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> 5k`"
-		and n("pace", "Swim", w0) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> css`"
+		and n("pace", "Swim", w0) == "a heart-rate strap recording the swims lets their efforts count, or a marked test: `stride test <id> css`"
 		and n("pace", "Rowing", w0) == "one 20-minute effort with 5:00 above zone 3 sets it"
 		and n("power", "Ride", { ..w0, signal_sessions: 0, bests: 0 }) == "a power meter or smart trainer gives x its power; heart rate scores it meanwhile"
 		and n("pace", "Run", { ..w0, bests: 1 }) == "a watch recording every second keeps 20 minutes of pace unbroken; a marked test sets one too: `stride test <id> 5k`"

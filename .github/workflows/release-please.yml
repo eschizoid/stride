@@ -126,6 +126,11 @@ jobs:
       - name: Set up Roc (the viz pin, not the engine pin)
         uses: ./.github/actions/setup-roc
 
+      # tools/make-viz-app.sh builds stride-term, the coach panel's helper,
+      # into the bundle for the window's architecture and oldest macOS
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
       - uses: actions/download-artifact@v8
         with:
           name: stride-cli-${{ matrix.target }}
@@ -153,10 +158,11 @@ jobs:
           [ "$got" = "$want" ] || { echo "::error::${{ matrix.target }} bundle is $got, not $want"; exit 1; }
           # the checks build.yml's viz-app-macos runs on every pull request:
           # the launcher, the window and its signature, the command from this
-          # release's build with its signature on arm64, the graphics-switching
-          # key, exactly assets/fonts byte for byte, the splash's mark, the
-          # streak flame and the weather icons, and a launcher with the steps
-          # the linux and windows ones share
+          # release's build and the coach panel's helper for the window's
+          # architecture, each with its signature on arm64, the
+          # graphics-switching key, exactly assets/fonts byte for byte, the
+          # splash's mark, the streak flame and the weather icons, and a
+          # launcher with the steps the linux and windows ones share
           bash tools/package-viz.sh macos verify "$app" "cli/stride-cli-${{ matrix.target }}"
           # the script falls back to 0.0.0-dev if the version marker moves;
           # the CLI gates its --version against the tag, so the app gates too
@@ -213,17 +219,24 @@ jobs:
           sudo apt-get install -y -qq libgl1-mesa-dev libx11-dev libxrandr-dev \
             libxinerama-dev libxi-dev libxcursor-dev libasound2-dev
 
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
       - uses: actions/download-artifact@v8
         with:
           name: stride-cli-linux-x86_64
           path: cli
 
+      # the coach panel's helper for x86_64-linux-gnu rather than the
+      # runner's own target, so it takes the baseline CPU features, as
+      # build.yml's viz-link-linux builds it
       - name: Build and package
         run: |
           set -euo pipefail
           sh tools/roc-viz.sh build src/viz/main.roc --output=stride-viz-linux --opt=dev
+          (cd term && zig build -Doptimize=ReleaseFast -Dtarget=x86_64-linux-gnu --prefix "$RUNNER_TEMP/term-linux")
           chmod +x cli/stride-cli-linux-x86_64
-          bash tools/package-viz.sh linux package stride-viz-linux cli/stride-cli-linux-x86_64
+          bash tools/package-viz.sh linux package stride-viz-linux cli/stride-cli-linux-x86_64 "$RUNNER_TEMP/term-linux/bin/stride-term"
 
       - name: Prove the launcher seeds a fresh home
         run: bash tools/package-viz.sh linux prove
