@@ -11,6 +11,7 @@ import Metrics
 import Health
 import core.Sports
 import core.Fmt
+import core.Fit
 import Render
 
 Report :: [].{
@@ -1323,9 +1324,28 @@ Report :: [].{
 		Output.out!(payload, |p| if (no_history) empty else Render.load_screen(List.map(p, |r| { day: r.day, held: Dict.get(held_days, r.day).is_ok(), tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
 	}
 
+	# Whether a session stands for a hard effort in a critical power or speed
+	# fit (Metrics.fit_evidence_sql), over `m`, its activity_metrics row, and
+	# `t`, its threshold_tests row LEFT JOINed: ADR 0024's judgement of its
+	# best 20 minutes, or a marked test.
+	fit_hard_sql : Str
+	fit_hard_sql = "(m.best_20min_z4_s >= ${Metrics.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
+
+	# Whether one rung of a fit qualifies, inside an aggregate over sessions
+	# whose activity_metrics row is `m` and threshold_tests row `t` (LEFT
+	# JOINed): `carries` says the row holds a best at the rung.
+	fit_evidence_for : Str -> Str
+	fit_evidence_for = |carries| Metrics.fit_evidence_sql(carries, fit_hard_sql)
+
 	# The athlete's CP/W' fit for ONE SPORT FAMILY as of a DATE, over the same
-	# 2-20 minute band power-curve fits (time to exhaustion and W' balance spend
-	# this model, so they must not fit a second, differently-shaped one).
+	# 2-20 minute band power-curve fits and by the same rule (time to exhaustion
+	# and W' balance spend this model, so they must not fit a second,
+	# differently-shaped one): only rungs that stand on a hard effort or a
+	# marked test are fitted (Metrics.gated_fit), the fit is kept only with a W'
+	# an athlete holds (core Fit), and `status` says why a fit is absent.
+	# `points` counts the bests on record, `qualified` those that qualify, and
+	# `pts` keeps every best on record, for what a reader measures against the
+	# model.
 	#
 	# Strictly BEFORE the date, not on-or-before: a ride inside its own fit
 	# window raises the very W' it is then measured against. A breakthrough
@@ -1339,12 +1359,17 @@ Report :: [].{
 	# on the water is fitted from the water's bests and an erg row from the erg's.
 	cp_fit_as_of! = |path, family, on_date, days| {
 		pop = Sports.population_columns(Sports.power_population(family))
+		q = |col| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0")} THEN 1 ELSE 0 END"
 		row = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(COALESCE(MAX(m.best_300s_w), 0) AS REAL) AS d300,
 				\\       CAST(COALESCE(MAX(m.best_600s_w), 0) AS REAL) AS d600,
-				\\       CAST(COALESCE(MAX(m.best_20min_w), 0) AS REAL) AS d1200
+				\\       CAST(COALESCE(MAX(m.best_20min_w), 0) AS REAL) AS d1200,
+				\\       ${q("m.best_300s_w")} AS q300,
+				\\       ${q("m.best_600s_w")} AS q600,
+				\\       ${q("m.best_20min_w")} AS q1200
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+				\\LEFT JOIN threshold_tests t ON t.activity_id = a.id
 				\\WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water
 				\\  AND substr(a.start_local, 1, 10) < :on
 				\\  AND a.start_local >= date(:on, '-' || :days || ' days')
@@ -1359,17 +1384,20 @@ Report :: [].{
 				d300 = Sql.f64("d300")(cols)(stmt)?
 				d600 = Sql.f64("d600")(cols)(stmt)?
 				d1200 = Sql.f64("d1200")(cols)(stmt)?
-				Ok({ d300, d600, d1200 })
+				q300 = Sql.i64("q300")(cols)(stmt)?
+				q600 = Sql.i64("q600")(cols)(stmt)?
+				q1200 = Sql.i64("q1200")(cols)(stmt)?
+				Ok({ d300, d600, d1200, q300, q600, q1200 })
 			},
 		})?
-		pts = List.keep_if(
-			[{ dur_s: 300.0, watts: row.d300 }, { dur_s: 600.0, watts: row.d600 }, { dur_s: 1200.0, watts: row.d1200 }],
-			|p| p.watts > 0.0,
-		)
-		match Metrics.critical_power(pts) {
-			Ok(c) => Ok({ cp: c.cp, w_prime: c.w_prime, points: (List.len(pts)).to_i64_wrap(), family, r2: c.r2, pts })
-			Err(_) => Ok({ cp: 0.0, w_prime: 0.0, points: (List.len(pts)).to_i64_wrap(), family, r2: 0.0, pts })
-		}
+		rungs = [
+			{ dur_s: 300.0, y: row.d300, qualified: row.q300 == 1 },
+			{ dur_s: 600.0, y: row.d600, qualified: row.q600 == 1 },
+			{ dur_s: 1200.0, y: row.d1200, qualified: row.q1200 == 1 },
+		]
+		pts = List.map(List.keep_if(rungs, |p| p.y > 0.0), |p| { dur_s: p.dur_s, watts: p.y })
+		f = Metrics.gated_fit(rungs, |_, w| Fit.usable_power(w))
+		Ok({ cp: f.intercept, w_prime: f.slope, points: f.available, qualified: f.qualified, status: f.status, family, r2: f.r2, pts, over_dur_s: f.over_dur_s, over: f.over })
 	}
 
 }

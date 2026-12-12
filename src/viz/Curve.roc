@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import rr.Text
 import core.Bus
+import core.Fit
 import core.Fmt
 import core.Sports
 import core.Units
@@ -340,14 +341,20 @@ Curve :: [].{
 
 	# The line under the table: the threshold's source as the top line
 	# reads it (top_line), and with a usable fit the critical power or pace
-	# the window's 5 to 20-minute bests give.
+	# the window's 5 to 20-minute bests give. When the engine has no fit
+	# because too few of those bests came from a hard effort (easy_only), it
+	# says so and what would set one: bests from easy sessions are not the
+	# athlete's limits.
 	source_text : Str, [Metric, Imperial], I64, Db.CurveInfo, List(Best) -> { text : Str, due : Bool }
 	source_text = |curve, units, days, info, bs| {
 		fits = fit_bests(bs)
 		note = top_line(curve, units, days, info, fits)
 		cp = F32.round_to_i64_try(if (is_pace(curve)) (info.fit.cp * 1000.0) else info.fit.cp) ?? 0
 		named = if (is_pace(curve)) "Critical pace" else "Critical power"
-		extra = if (fit_usable_for(curve, info.fit) and info.thr_known and cp > 0 and !(List.is_empty(fits))) " ${named} ${v_text(curve, units, cp)}, from ${bests_named(fits)}." else ""
+		extra =
+			if (fit_usable_for(curve, info.fit) and info.thr_known and cp > 0 and !(List.is_empty(fits))) " ${named} ${v_text(curve, units, cp)}, from ${bests_named(fits)}."
+			else if (info.easy_only and !(List.is_empty(fits))) " No ${Str.with_ascii_lowercased(named)} yet: too few of ${bests_named(fits)} of the ${now_name(days)} came from a hard effort. A 3-minute and a 12-minute all-out effort in one ${effort_noun(curve)} would set it."
+			else ""
 		{ text: "${note.text}${if (extra == "") "" else "."}${extra}", due: note.due }
 	}
 
@@ -1211,42 +1218,25 @@ Curve :: [].{
 		)
 
 	# ── whether the window's fit is usable, the test-due rule's half ───────
-	# A CP fit is usable when r2 is at or above fit_r2_min and W' sits inside
-	# a physiologically plausible band. A fit through steady class bests
-	# rather than maximal ones returns a W' of a few kJ, far below any
-	# rider's anaerobic capacity.
-	fit_r2_min : F32
-	fit_r2_min = 0.9
-
-	w_prime_lo : F32
-	w_prime_lo = 5000.0
-
-	w_prime_hi : F32
-	w_prime_hi = 40000.0
-
-	fit_usable : Db.Fit -> Bool
-	fit_usable = |fit| fit.ok and fit.r2 >= fit_r2_min and fit.w_prime >= w_prime_lo and fit.w_prime <= w_prime_hi
-
-	# A critical-speed fit is usable on the same terms: r2 at the floor and
-	# D' inside a plausible band. D' is the distance an athlete can cover
-	# above critical speed, and its scale is the sport's: tens of metres in
-	# the water, low hundreds on the erg, up to several hundred on foot, so
-	# each family gets its own band.
+	# A fit is usable when the engine answered it and its capacity above the
+	# ceiling, W' for power and D' for speed in the sport's own band, is one
+	# an athlete holds: core Fit, the rule the engine refuses a fit by, so the
+	# window never shows a model the engine would not spend. A fit through
+	# steady bests rather than maximal ones returns a W' of a few kJ, far
+	# below any rider's anaerobic capacity.
 	d_prime_band : Str -> { lo : F32, hi : F32 }
 	d_prime_band = |sport| {
-		fam = Sports.canonical(sport)
-		if (fam == "Swim") ({ lo: 5.0, hi: 100.0 })
-		else if (fam == "Rowing") ({ lo: 10.0, hi: 300.0 })
-		else { lo: 10.0, hi: 600.0 }
+		b = Fit.d_prime_band(sport)
+		{ lo: F64.to_f32_wrap(b.lo), hi: F64.to_f32_wrap(b.hi) }
 	}
+
+	fit_usable : Db.Fit -> Bool
+	fit_usable = |fit| fit.ok and Fit.usable_power(F32.to_f64(fit.w_prime))
 
 	fit_usable_for : Str, Db.Fit -> Bool
 	fit_usable_for = |curve, fit|
 		match Bus.curve_key(curve) {
-			Pace(sp) => {
-				band = d_prime_band(sp)
-				fit.ok and fit.r2 >= fit_r2_min and fit.w_prime >= band.lo and fit.w_prime <= band.hi
-			}
+			Pace(sp) => fit.ok and Fit.usable_speed(sp, F32.to_f64(fit.cp), F32.to_f64(fit.w_prime))
 			Power(_) => fit_usable(fit)
 		}
 
@@ -1364,7 +1354,7 @@ expect {
 # value; none for a threshold of 0, an unread answer, or a walk
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
-	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W" })
 		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}" })
 		and Curve.threshold("Ride", Metric, { ..info, thr: 0.0 }) == Err(NoThreshold)
@@ -1378,9 +1368,18 @@ expect {
 expect {
 	good = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }
 	(Curve.source_text("Ride", Metric, 90, info, ride_bests)).text == "FTP 235 W - no test due. Critical power 252 W, from your 5, 10 and 20-minute bests."
 		and (Curve.source_text("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, [])).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
+}
+
+# an athlete whose bests are all easy is told she has no critical power and
+# what would set one, beside what sets her FTP
+expect {
+	none = { value: 0.0, kind: "none", date: "none" }
+	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.True }
+	(Curve.source_text("Ride", Metric, 90, easy, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one. No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out effort in one ride would set it."
+		and (Curve.source_text("Ride", Metric, 90, { ..easy, easy_only: Bool.False }, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
 }
 
 # the table reads five durations of the power ladder and every rung of the
@@ -1448,7 +1447,7 @@ expect Curve.fit_bests(List.map(ride_bests, |b| if (b.secs == 600) { ..b, now: 0
 expect {
 	weak = { cp: 252.9, w_prime: 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }
 	all3 = [300, 600, 1200]
 	due = Curve.top_line("Ride", Metric, 90, info, all3)
 	due == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)", due: Bool.True }
@@ -1480,6 +1479,11 @@ expect {
 		and line(old) == unread
 		and line(none) == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
 		and line(derived) == "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)"
+		# the engine's reason for an absent fit is read only when it names
+		# bests too easy to fit, and an answer without it never does
+		and !old.easy_only and !derived.easy_only
+		and (Db.parse_fit("${head},\"fit_status\":\"no_hard_effort\",\"ftp_w\":0}}", Bool.False)).easy_only
+		and !((Db.parse_fit("${head},\"fit_status\":\"inconsistent\",\"ftp_w\":0}}", Bool.False)).easy_only)
 }
 expect {
 	tested = Db.parse_fit("{\"data\":{\"cp\":250.0,\"w_prime\":15000.0,\"fit_r2\":0.95,\"fit_points\":3,\"test_known\":true,\"test_value\":246.5,\"test_kind\":\"cp3-12\",\"test_date\":\"2026-10-27\",\"ftp_w\":247,\"ftp_source\":\"test\"}}", Bool.False)
@@ -1500,15 +1504,15 @@ expect {
 	good = { cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
 	all3 = [300, 600, 1200]
-	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "" }, all3)
-	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "" }, all3)
-	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "" }, all3)
+	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }, all3)
+	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", easy_only: Bool.False }, all3)
+	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }, all3)
 	low == { text: "FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14", due: Bool.False }
 		and !(Str.contains(low.text, "set by your test"))
 		and high == { text: "FTP 247 W - set by your test on 10-27", due: Bool.False }
 		and usable == { text: "FTP 241 W - no test due", due: Bool.False }
 		and !(Str.contains(usable.text, "flat out"))
-		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "" }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
+		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
 }
 
 # a curve with no threshold says how to get one, in the sport's own verb,
@@ -1516,7 +1520,7 @@ expect {
 # 200 m its critical swim speed is read from
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }
 	Curve.top_line("Ride", Metric, 90, info, []) == { text: "No FTP yet - ride 20 minutes hard twice within 60 days to set one", due: Bool.True }
 		and (Curve.top_line("Rowing", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
 		and (Curve.top_line("RowingOnWater", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
@@ -1530,7 +1534,7 @@ expect {
 # engine answered, and asks for no test
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }
 	Curve.top_line("pace:Walk", Metric, 90, info, []) == { text: "No threshold pace for walking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		and (Curve.top_line("pace:Hike", Imperial, 90, { ..info, thr: 1.4 }, [])).text == "No threshold pace for hiking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"
 }
@@ -1538,7 +1542,7 @@ expect {
 # a pace curve's due line asks for the effort without stopping and reads
 # the threshold as a pace in the sport's unit
 expect {
-	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", easy_only: Bool.False }
 	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out - run 20 minutes as hard as you can without stopping to update your threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
 }
 
@@ -1678,20 +1682,21 @@ expect Curve.v_text("pace:Run", Metric, 4000) == "4:10 /km" and Curve.v_text("pa
 expect Curve.v_text("Ride", Metric, 1234) == "1,234 W" and Curve.v_text("Ride", Metric, 262) == "262 W"
 
 # ── whether the fit is usable ──────────────────────────────────────────────
-# a fit is usable at the r2 floor with a W' inside the band, and not a hair
-# below either edge; an unanswered fit never is
+# a fit is usable with a W' inside the band, and not a hair below either
+# edge, whatever its r² (ADR 0013: r² is precision, not plausibility); an
+# unanswered fit never is
 expect Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.9, points: 3.0, ok: Bool.True })
-expect !Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.89, points: 3.0, ok: Bool.True })
+expect Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.72, points: 3.0, ok: Bool.True })
 expect !Curve.fit_usable({ cp: 253.0, w_prime: 2980.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect !Curve.fit_usable({ cp: 250.0, w_prime: 40001.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect Curve.fit_usable({ cp: 250.0, w_prime: 5000.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect !Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.False })
-# a CS fit is usable at the r2 floor with D' inside its band
-expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.85, points: 3.0, ok: Bool.True })
+# a CS fit is usable with D' inside its band, whatever its r²
+expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }) and Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.85, points: 3.0, ok: Bool.True })
 # the D' band is the sport's own: a 150 m D' is a plausible run fit and an
 # implausible swim one, and an open-water swim takes the pool's band
 expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Swim", { cp: 1.2, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and Curve.fit_usable_for("pace:OpenWaterSwim", { cp: 1.2, w_prime: 30.0, r2: 0.95, points: 3.0, ok: Bool.True })
-expect Curve.d_prime_band("Rowing") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("VirtualRow") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("TrailRun") == { lo: 10.0, hi: 600.0 }
+expect Curve.d_prime_band("Rowing") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("VirtualRow") == { lo: 10.0, hi: 300.0 } and Curve.d_prime_band("TrailRun") == { lo: 50.0, hi: 400.0 }
 # a row's best reads per 500 m in either unit system, at the pace `stride
 # pace-curve Rowing` prints for the same speed (core Units.pace_basis), its
 # unit spaced after it as every unit in the window is

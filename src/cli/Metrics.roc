@@ -1,3 +1,4 @@
+import core.Fit
 import core.Laps
 import core.Load
 import core.Series
@@ -2379,6 +2380,135 @@ Metrics :: [].{
 			Ok(f) => Ok({ cs: f.intercept, d_prime: f.slope, r2: f.r2 })
 			Err(e) => Err(e)
 		}
+
+	# ── a fit stands on a hard effort ──────────────────────────────────
+	# The critical power and critical speed models describe MAXIMAL efforts:
+	# P(t) = W'/t + CP is the most an athlete can hold for t. Submaximal bests
+	# fit the same line, often with a high r², and then describe the efforts
+	# rather than the athlete: an easy rider's 5-, 10- and 20-minute bests sit
+	# within a few watts of each other, and the line through them puts CP at
+	# her easy power with a W' near zero. A best's power or speed cannot say
+	# whether it was maximal; the heart rate its session recorded can, by the
+	# judgement a derived threshold stands on (ADR 0024): a session is hard
+	# when its best 20 minutes held effort_hard_s or more of heart rate above
+	# the Z3 ceiling. A session marked as a test (ADR 0020) is the athlete's
+	# statement that it was all-out, and counts as hard. A session without a
+	# heart rate is never judged hard, so without one only a marked test
+	# qualifies: a flat line through unjudged bests is no model of anyone.
+	#
+	# A rung of the fit (one of its durations) qualifies when a session that
+	# carries a best at that rung is hard or marked. A qualifying rung's value
+	# is the MAX over every best at it: a best held above a hard one's power is
+	# evidence of a higher limit, never of a lower one. Only qualifying rungs
+	# are fitted, and how well a line fits them never qualifies one.
+	#
+	# The judgement is the session's, over its best 20 minutes, so a hard
+	# session's shorter bests qualify with it even where they are a stretch of
+	# its longer effort rather than efforts of their own. Such bests sit on a
+	# near-flat line, and the fit they give is refused by its capacity (Fit).
+	#
+	# The SQL condition, inside an aggregate over a window's sessions, under
+	# which one rung qualifies: `carries` says the row carries a best at the
+	# rung, `hard` that its session is hard or marked.
+	fit_evidence_sql : Str, Str -> Str
+	fit_evidence_sql = |carries, hard|
+		"(SUM(CASE WHEN ${carries} AND ${hard} THEN 1 ELSE 0 END) > 0)"
+
+	# The hyperbolic fit over a ladder's rungs, from the qualifying ones alone,
+	# kept only when `usable` accepts its ceiling and capacity (the intercept
+	# and the slope: CP and W', or CS and D', by the rule in core Fit) and no
+	# qualifying best sits above its curve (core Fit.contradiction).
+	# `available` counts the rungs with a best, `qualified`
+	# those that qualify, and `over_dur_s` and `over` name the best a
+	# `contradicted` fit sits under and by how much (0 otherwise). `status`
+	# says which:
+	#   fitted          two or more rungs qualify and the hyperbola through
+	#                   them has a positive ceiling, a usable capacity and
+	#                   every best on or under it
+	#   too_few_bests   fewer than two rungs carry a best
+	#   no_hard_effort  two or more carry one and fewer than two qualify
+	#   inconsistent    two or more qualify and no physical hyperbola fits
+	#                   them (a longer best at or above a shorter one)
+	#   implausible     the hyperbola through them leaves a capacity no
+	#                   athlete holds, so they are not all maximal efforts
+	#   contradicted    its capacity is plausible and a best sits above its
+	#                   curve, which the best outlasts
+	# Every status but `fitted` leaves the ceiling, capacity and r² at 0.
+	gated_fit : List({ dur_s : F64, y : F64, qualified : Bool }), (F64, F64 -> Bool) -> { intercept : F64, slope : F64, r2 : F64, available : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
+	gated_fit = |rungs, usable| {
+		avail = List.keep_if(rungs, |r| r.dur_s > 0.0 and r.y > 0.0)
+		q = List.keep_if(avail, |r| r.qualified)
+		na = (List.len(avail)).to_i64_wrap()
+		nq = (List.len(q)).to_i64_wrap()
+		absent = |status| { intercept: 0.0, slope: 0.0, r2: 0.0, available: na, qualified: nq, status, over_dur_s: 0.0, over: 0.0 }
+		if na < 2 {
+			absent("too_few_bests")
+		} else if nq < 2 {
+			absent("no_hard_effort")
+		} else {
+			pts = List.map(q, |r| { dur_s: r.dur_s, y: r.y })
+			match hyperbolic_fit(pts) {
+				Ok(f) =>
+					if !(usable(f.intercept, f.slope)) {
+						absent("implausible")
+					} else {
+						match Fit.contradiction(f.intercept, f.slope, pts) {
+							Ok(c) => { ..absent("contradicted"), over_dur_s: c.dur_s, over: c.over }
+							Err(_) => { intercept: f.intercept, slope: f.slope, r2: f.r2, available: na, qualified: nq, status: "fitted", over_dur_s: 0.0, over: 0.0 }
+						}
+					}
+				Err(_) => absent("inconsistent")
+			}
+		}
+	}
+
+	expect {
+		# an easy rider's bests fit a line almost exactly, and none qualifies:
+		# no fit, however well the line would fit them
+		easy = gated_fit([{ dur_s: 300.0, y: 96.0, qualified: Bool.False }, { dur_s: 600.0, y: 95.0, qualified: Bool.False }, { dur_s: 1200.0, y: 94.5, qualified: Bool.False }], |_, w| Fit.usable_power(w))
+		easy.status == "no_hard_effort" and easy.intercept == 0.0 and easy.slope == 0.0 and easy.r2 == 0.0 and easy.available == 3 and easy.qualified == 0
+	}
+
+	expect {
+		# a shaped curve recovers CP 250 W and W' 20 kJ from its qualifying
+		# rungs alone, leaving out the one that does not qualify
+		shaped = gated_fit([{ dur_s: 300.0, y: 316.6667, qualified: Bool.True }, { dur_s: 600.0, y: 150.0, qualified: Bool.False }, { dur_s: 1200.0, y: 266.6667, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		shaped.status == "fitted" and (shaped.intercept - 250.0).abs() < 0.1 and (shaped.slope - 20000.0).abs() < 1.0 and shaped.available == 3 and shaped.qualified == 2
+	}
+
+	expect {
+		# one qualifying rung is too few to fit; one best on record is too few
+		# to ask; qualifying bests that rise with duration do not fit
+		one_q = gated_fit([{ dur_s: 300.0, y: 300.0, qualified: Bool.True }, { dur_s: 1200.0, y: 250.0, qualified: Bool.False }], |_, w| Fit.usable_power(w))
+		one_best = gated_fit([{ dur_s: 300.0, y: 300.0, qualified: Bool.True }, { dur_s: 1200.0, y: 0.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		rising = gated_fit([{ dur_s: 300.0, y: 200.0, qualified: Bool.True }, { dur_s: 1200.0, y: 300.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		one_q.status == "no_hard_effort" and one_best.status == "too_few_bests" and one_best.available == 1 and rising.status == "inconsistent" and rising.intercept == 0.0
+	}
+
+	expect {
+		# a threshold ride's own 5- and 10-minute bests, every rung qualified by
+		# its one hard session, sit on a near-flat line: the fit's W' of 3 kJ
+		# is refused, so no model spends it
+		flat = gated_fit([{ dur_s: 300.0, y: 262.0, qualified: Bool.True }, { dur_s: 600.0, y: 260.0, qualified: Bool.True }, { dur_s: 1200.0, y: 254.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		flat.status == "implausible" and flat.intercept == 0.0 and flat.slope == 0.0 and flat.qualified == 3
+	}
+
+	expect {
+		# an all-out 5 minutes beside two submaximal longer bests, 340, 256 and
+		# 255 W, fit CP 213 W with a plausible W' of 36 kJ and r² 0.9, and the
+		# 20-minute best sits 5% above that curve: refused, naming that best
+		mixed = gated_fit([{ dur_s: 300.0, y: 340.0, qualified: Bool.True }, { dur_s: 600.0, y: 256.0, qualified: Bool.True }, { dur_s: 1200.0, y: 255.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		mixed.status == "contradicted" and mixed.intercept == 0.0 and mixed.over_dur_s == 1200.0 and mixed.over > 0.04 and mixed.over < 0.06
+	}
+
+	expect {
+		# all-out bests on a CP 250 W, W' 20 kJ curve, each off it by 2% (low,
+		# high, low), leave the 10-minute one 2.6% above the line through them:
+		# inside the tolerance, so the fit stands
+		cp = |t| 250.0 + 20000.0 / t
+		noisy = gated_fit([{ dur_s: 300.0, y: cp(300.0) * 0.98, qualified: Bool.True }, { dur_s: 600.0, y: cp(600.0) * 1.02, qualified: Bool.True }, { dur_s: 1200.0, y: cp(1200.0) * 0.98, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		noisy.status == "fitted" and (noisy.intercept - 250.7).abs() < 0.1
+	}
 
 	# e^(-x) for x >= 0. There is no `.exp()` on this compiler — the method
 	# does not exist on F64 at all, so the CTL/ATL constants above are literals

@@ -170,3 +170,14 @@ start, and it must not adopt an r² gate on the strength of r² looking like a q
 
 The athlete has one Run on record, so `CS` and `D'` cannot be fitted on his data at all, and
 the feature is validated against someone else's history or not at all.
+
+## Update, 2026-12-11: a fit is refused by what it says, never by its r² (#889, #929)
+
+The decision above stands for `fit_r2`: it measures precision, not plausibility, and no surface refuses a fit by it. The window did, at 0.9, and no longer does.
+
+What a surface does refuse is a model that contradicts the athlete. `tte`, the W′ balance of `activity` and `doctor` spend the model, so one rule in core (`Fit`) decides for the engine and the window alike, on two grounds.
+
+- **Capacity.** A W′ of 3 kJ from ride segments predicts a minute at a power held for ten, which is "How to read a low `w_prime`" spent rather than read. W′ must sit from 5 to 40 kJ, and D′ from 50 to 400 m on foot or 5 to 100 m in the water. An erg has one threshold, its FTP (ADR 0003), so its speed fit stands or falls with its power fit over the same window, and its D′ must restate a W′ in that band through Concept2's formula (W′ ≈ 8.4 CS² D′), which a flat curve of noisy distance never does. The bands are labelled best approximations (ADR 0026): the W′ band spans the 15 to 25 kJ recorded above as normal for a trained cyclist, and the foot band widens the 100 to 250 m commonly reported for runners the same way.
+- **Consistency.** No fitted best may sit more than 3% (`Fit.tolerance`, about 2.5 standard deviations of the per-best error a line through three all-out bests leaves, a labelled approximation) above the model's value at its duration. A best above the curve outlasts the model's own prediction at its power, the failure `contradicts_model` reports. A line through one all-out effort and two submaximal ones can keep a plausible W′ and an r² near 0.9 while leaving its 20-minute best 5% above it. This check catches what neither the band nor r² can.
+
+A refused fit is published as absent with `fit_status` `implausible` or `contradicted` and a reason that names the best it contradicts (ADR 0004's update of the same date). `contradicts_model` stays the check on a fit that passes: it reads every best on record, not only the fitted ones.

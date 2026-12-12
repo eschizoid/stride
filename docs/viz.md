@@ -2088,10 +2088,10 @@ to a marked test in force, with `ftp_source` (`threshold_source`) saying
 which of the two set it. A test is due by the rule the tab has always used:
 the window's critical power fit (critical speed on a pace curve, from the
 same command) is not usable and no marked test is in force; the source line
-then reads in gold. A usable fit needs r2 of at least 0.9 and W' between 5
+then reads in gold. A usable fit is one the engine published with W' between 5
 and 40 kJ (D' inside the sport's own band on a pace curve: 5-100 m swimming,
-10-300 m rowing, 10-600 m on foot), and a marked test stays in force for the
-engine's 90 days. The lines:
+50-400 m on foot, and an erg's speed fit standing with its power fit), and a marked test stays in force for the
+engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The lines:
 
 - due, naming what made the fit unusable: `Test due: your 5, 10 and
   20-minute bests of the last 90 days were not flat out - ride 20 minutes as
@@ -2109,6 +2109,11 @@ engine's 90 days. The lines:
   test on 11-14` (`faster than` on a pace curve, and `from your fastest
   400 m and 200 m` on a swim's);
 - a usable fit and no test: `FTP 241 W - no test due`;
+- no critical power because too few of the window's 5 to 20-minute bests came
+  from a hard effort (the engine's `fit_status` `no_hard_effort`): the line
+  adds `No critical power yet: too few of your 5, 10 and 20-minute bests of
+  the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out
+  effort in one ride would set it.`;
 - no threshold, by the engine's own answer: `No FTP yet - ` followed by
   the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
   `threshold_reason` and `threshold_next`), for example `best 20 minutes 96 W,

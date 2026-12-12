@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1826)?
+	checks_ran_exactly!(1829)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -3958,8 +3958,9 @@ b_seed_analyze! = |ctx| {
 	# which is the only value at which `fit_r2` carries information — no integration test
 	# reached that branch otherwise. Seeding best_20min_speed does NOT disturb the 60-day
 	# threshold-pace derivation: no `analyze` runs between this insert and 9003's delete, so
-	# period_threshold_sql never sees the row.
-	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0);")
+	# period_threshold_sql never sees the row. Its stored 600 s above zone 3 make it a hard
+	# session, which is what lets its rungs into the fit (Metrics.gated_fit).
+	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0,600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (9003,1,'work',0,240,4.1667,'pace'),(9003,2,'work',300,240,4.13,'pace');")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (9001,50.0,190.0,3600,1),(9002,52.0,190.0,3600,1);")
 	# ── The SI contract and its human mirror, both SWEPT rather than enumerated. Naming
@@ -9698,9 +9699,23 @@ b_progress_structure! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr,device_watts) VALUES (1041,'Estimated Steady','Ride','2025-07-16T10:00:00Z',3600,20000,150,0);")
 	seed_power_stream!(ctx.db, 1041, 3600, 200)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	# until the ramp is judged hard no ride of the family's 90 days is: each carries a heart rate
+	# and none a stored hard judgement, so the bests may all be easy and the balance
+	# has no fit to spend, and says why
+	wb975_easy = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status + \"/\" + (.cp_used | tostring) + \"/\" + (.fit_reason | contains(\"cp3-12\") | tostring)")
+	check!("a W-prime balance has no fit while no best of the family's window came from a hard effort, and says why (${wb975_easy})", wb975_easy == "false/no_hard_effort/0/true")?
+	# the ramp's best 20 minutes held ten minutes of heart rate above zone 3, a hard
+	# effort, which is what lets its bests into the fit (Metrics.gated_fit)
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_20min_z4_s = 600 WHERE activity_id = 1042;")
 	wb1041 = strjq!(ctx, ["activity", "1041"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	wb975 = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	check!("no W-prime balance is known for an estimated-watts ride, where the measured ride beside it has one against the same fit (${wb1041} vs ${wb975})", Str.starts_with(wb1041, "false/") and wb1041 != "false/0" and Str.starts_with(wb975, "true/") and wb975 != "true/0")?
+	# the same window with no heart rate anywhere in it judges no session hard,
+	# so its bests fit nothing until a session is marked as a test: a flat
+	# line through unjudged bests is no model of anyone. The change is undone
+	# from a backup before anything after it reads the database.
+	strapless = Str.trim(sh!("db='${ctx.db}'; bk='${ctx.home}/strapless.sqlite'; sqlite3 \"$db\" \".backup '$bk'\"; sqlite3 \"$db\" 'UPDATE activities SET avg_hr = NULL; UPDATE activity_metrics SET z1_s = 0, z2_s = 0, z3_s = 0, z4_s = 0, z5_s = 0, best_20min_z4_s = NULL;'; a=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \"INSERT INTO threshold_tests (activity_id, kind, signal, value) VALUES (1042, 'cp3-12', 'power', 250.0);\"; b=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \".restore '$bk'\"; rm -f \"$bk\"; echo \"$a $b\""))
+	check!("with no heart rate in the window no best qualifies a fit, and a marked test does (${strapless})", strapless == "false/no_hard_effort true/fitted")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (1041, 1042); DELETE FROM activity_metrics WHERE activity_id IN (1041, 1042); DELETE FROM streams WHERE activity_id IN (1041, 1042); DELETE FROM activity_segments WHERE activity_id IN (1041, 1042);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	check!("the anchor day yields exactly one structure group", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"structure\")] | length") == "1")?
@@ -9750,26 +9765,28 @@ validate_schema! = |ctx, cmd, schema| Str.trim(sh!("out=$(HOME='${ctx.home}' STR
 # pace form against critical speed. Each family gets bests no other fixture
 # session reaches, dated inside the 90-day window and before today, so each
 # fit below is exactly the one its own rows define:
-#   Ride     2200/2100/2050 W at 5/10/20 min: CP 2000 W, W' 60 kJ, on the line
+#   Ride     2100/2050/2025 W at 5/10/20 min: CP 2000 W, W' 30 kJ, on the line
 #   Rowing   240/220/215 W: CP 205 W, W' 10285.7 J, OFF the line, so the 20-min
 #            best outlasts the prediction at 215 W and refutes the fit
 #   Kayaking 180/165/157.5 W: CP 150 W, W' 9 kJ, on the line, a sport outside
 #            every family, stored in Strava's case
 #   Run      4.8/4.4/4.2 m/s: CS 4.0 m/s, D' 240 m, on the line
 # The rowing row is spelled VirtualRow, so naming the family by a word, by its
-# head and by that member spelling all have to land on the same fit.
+# head and by that member spelling all have to land on the same fit. Each
+# session holds 600 s above zone 3, a hard one, so its rungs qualify for the
+# fit (Metrics.gated_fit).
 b_tte_families! : Ctx => Try({}, _)
 b_tte_families! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9741,'TTE Ride','Ride','${ctx.d1}T06:00:00Z',3600,30000),(9742,'TTE Row','VirtualRow','${ctx.d1}T07:00:00Z',3600,12000),(9743,'TTE Run','Run','${ctx.d1}T08:00:00Z',3600,12000),(9744,'TTE Kayak','Kayaking','${ctx.d1}T09:00:00Z',3600,8000);")
-	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_w,best_600s_w,best_20min_w) VALUES (9741,100.0,1,2200.0,2100.0,2050.0),(9742,80.0,1,240.0,220.0,215.0),(9744,50.0,1,180.0,165.0,157.5);")
-	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9743,60.0,1,4.8,4.4,4.2);")
+	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_w,best_600s_w,best_20min_w,best_20min_z4_s) VALUES (9741,100.0,1,2100.0,2050.0,2025.0,600),(9742,80.0,1,240.0,220.0,215.0,600),(9744,50.0,1,180.0,165.0,157.5,600);")
+	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s) VALUES (9743,60.0,1,4.8,4.4,4.2,600);")
 	fit_of = "[.data.sport_family, (.data.cp | round), (.data.w_prime | round), .data.fit_points] | map(tostring) | join(\",\")"
 	# the power form, ride family by default and by name
-	check!("tte with no sport fits the ride family", strjq!(ctx, ["tte", "2150"], fit_of) == "Ride,2000,60000,3")?
-	check!("...and 2150 W against it lasts 60000/150 = 400 s, in the model's band", strjq!(ctx, ["tte", "2150"], "[(.data.seconds | round), .data.status, .data.known] | map(tostring) | join(\",\")") == "400,in_model,true")?
-	check!("...with the 5-minute 2200 W best as the longest held at or above it, which the prediction outlasts", strjq!(ctx, ["tte", "2150"], "[.data.demonstrated_s, .data.demonstrated_w, .data.demonstrated_known, .data.contradicts_model] | map(tostring) | join(\",\")") == "300,2200,true,false")?
-	check!("naming the ride family answers exactly what the default does", strjq!(ctx, ["tte", "2150", "bike"], ".data") == strjq!(ctx, ["tte", "2150"], ".data") and strjq!(ctx, ["tte", "2150", "Ride"], ".data") == strjq!(ctx, ["tte", "2150"], ".data"))?
-	check!("tte with no sport conforms to its schema", validate_schema!(ctx, "tte 2150", "tte") == "")?
+	check!("tte with no sport fits the ride family", strjq!(ctx, ["tte", "2075"], fit_of) == "Ride,2000,30000,3")?
+	check!("...and 2075 W against it lasts 30000/75 = 400 s, in the model's band", strjq!(ctx, ["tte", "2075"], "[(.data.seconds | round), .data.status, .data.known] | map(tostring) | join(\",\")") == "400,in_model,true")?
+	check!("...with the 5-minute 2100 W best as the longest held at or above it, which the prediction outlasts", strjq!(ctx, ["tte", "2075"], "[.data.demonstrated_s, .data.demonstrated_w, .data.demonstrated_known, .data.contradicts_model] | map(tostring) | join(\",\")") == "300,2100,true,false")?
+	check!("naming the ride family answers exactly what the default does", strjq!(ctx, ["tte", "2075", "bike"], ".data") == strjq!(ctx, ["tte", "2075"], ".data") and strjq!(ctx, ["tte", "2075", "Ride"], ".data") == strjq!(ctx, ["tte", "2075"], ".data"))?
+	check!("tte with no sport conforms to its schema", validate_schema!(ctx, "tte 2075", "tte") == "")?
 	# the power form on the rowing family, from its own bests only
 	check!("a rowing word fits the rowing family alone", strjq!(ctx, ["tte", "230", "rowing"], fit_of) == "Rowing,205,10286,3")?
 	check!("...and the family's head and a member spelling name the same fit", strjq!(ctx, ["tte", "230", "Rowing"], ".data") == strjq!(ctx, ["tte", "230", "rowing"], ".data") and strjq!(ctx, ["tte", "230", "virtualrow"], ".data") == strjq!(ctx, ["tte", "230", "row"], ".data") and strjq!(ctx, ["tte", "230", "row"], ".data") == strjq!(ctx, ["tte", "230", "rowing"], ".data"))?
@@ -9777,6 +9794,14 @@ b_tte_families! = |ctx| {
 	check!("...and at 215 W the row's 20-minute best outlasts the 1029 s prediction, so the fit is refuted", strjq!(ctx, ["tte", "215", "rowing"], "[(.data.seconds | round), .data.demonstrated_s, .data.demonstrated_w, .data.contradicts_model] | map(tostring) | join(\",\")") == "1029,1200,215,true")?
 	check!("...which the human screen says beside the number, for the family it fit", Str.contains(stride_human!(ctx.bin, ctx.home, ["tte", "215", "rowing"]), "(Rowing fit") and Str.contains(stride_human!(ctx.bin, ctx.home, ["tte", "215", "rowing"]), "on record: 215W for 20:00 in this window — LONGER than the model predicts"))?
 	check!("the rowing answer conforms to the tte schema", validate_schema!(ctx, "tte 215 rowing", "tte") == "")?
+	# the same erg row with speed bests a flat run of noisy distance gives,
+	# 4.0, 3.99 and 3.985 m/s: a D' of about 6 m, which restates a W' under
+	# 1 kJ through Concept2's formula, so the erg's critical speed is refused
+	# while its power fit stands
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = 4.0, best_600s_speed = 3.99, best_20min_speed = 3.985 WHERE activity_id = 9742;")
+	erg_cs = strjq!(ctx, ["pace-curve", "90", "VirtualRow"], "[.data.fit_status, (.data.cs | tostring), .data.fit_known] | map(tostring) | join(\",\")")
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = NULL, best_600s_speed = NULL, best_20min_speed = NULL WHERE activity_id = 9742;")
+	check!("an erg's flat speed bests fit no critical speed while its power fit stands (${erg_cs})", erg_cs == "implausible,0,false" and strjq!(ctx, ["tte", "230", "rowing"], ".data.cp | round") == "205")?
 	# a family with no power bests refuses by name rather than borrowing the ride fit
 	swim_cp = stride!(ctx.bin, ctx.home, ["tte", "300", "swim"])
 	check!("a family with no CP fit is refused with no_cp_fit, naming that family", Str.contains(swim_cp, "\"no_cp_fit\"") and Str.contains(swim_cp, "for the Swim family") and stride_status!(ctx.bin, ctx.home, ["tte", "300", "swim"]) == 1)?

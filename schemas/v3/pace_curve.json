@@ -20,7 +20,13 @@
     "durability",
     "threshold_reason_code",
     "threshold_reason",
-    "threshold_next"
+    "threshold_next",
+    "fit_r2",
+    "fit_points",
+    "fit_known",
+    "fit_status",
+    "fit_reason",
+    "fit_qualified_points"
   ],
   "additionalKeys": false,
   "properties": {
@@ -161,6 +167,31 @@
     "threshold_next": {
       "type": "string",
       "description": "What sets the threshold pace; empty with the code."
+    },
+    "fit_known": {
+      "type": "boolean",
+      "description": "Whether the CS/D′ model was fitted: true exactly when `fit_status` is `fitted`. When false, the fitted values and `fit_r2` are 0 and are not measurements."
+    },
+    "fit_status": {
+      "type": "string",
+      "enum": [
+        "fitted",
+        "too_few_bests",
+        "no_hard_effort",
+        "inconsistent",
+        "implausible",
+        "contradicted",
+        "no_sport"
+      ],
+      "description": "Which bests the fit stands on, and why it is absent. The model describes maximal efforts, so it is fitted only from the 5-, 10- and 20-minute rungs that qualify: a rung qualifies when a session in the window that carries a best at it was hard by ADR 0024's judgement (at least `Metrics.effort_hard_s` seconds of heart rate above the zone 3 ceiling in its best 20 minutes) or is marked as a test (ADR 0020). A session without a heart rate is never judged hard, so without one only a marked test qualifies. The judgement is the session's, so a hard session's own shorter bests qualify with it. A qualifying rung's value is the highest best at it. How well a line fits never qualifies a rung. A fit is kept only when core Fit, the rule the window reads too, accepts it: its capacity above the ceiling (W′ in joules, D′ in metres) sits inside the band an athlete holds, and no qualifying best sits more than `Fit.tolerance` above its curve. `fitted`: two or more rungs qualify and fit. `too_few_bests`: fewer than two rungs carry a best. `no_hard_effort`: two or more do and fewer than two qualify, so the bests may be easy efforts rather than limits. `inconsistent`: the qualifying rungs do not fall on one curve. `implausible`: they do, with a capacity outside the band. `contradicted`: the capacity is plausible and a best sits above the curve, which it outlasts; `fit_reason` names that best. An erg has one threshold (ADR 0003), so an erg's speed fit takes its power fit's status while that has none, and while that is fitted its D′ must restate a W′ in the power band through Concept2's formula (W′ ≈ 8.4 CS² D′). `no_sport`: no sport was named, and critical speed is fitted per sport."
+    },
+    "fit_reason": {
+      "type": "string",
+      "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
+    },
+    "fit_qualified_points": {
+      "type": "integer",
+      "description": "How many of the rungs `fit_points` counts qualify; the fit is made from these alone."
     }
   }
 }

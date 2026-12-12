@@ -414,7 +414,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	# the database could not answer, and still unchosen while booting; then
 	# the fit, which runs the engine, so the skeleton skips it
 	cf = if (boot) curve_family else if (loaded.cf == "") "Ride" else loaded.cf
-	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "" }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", easy_only: Bool.False }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
 	# each career page's threshold as the engine reads it today, the reason
 	# it is absent and what sets one, from the page's curve command
 	cwhy = if (boot) [] else Db.load_career_why!(

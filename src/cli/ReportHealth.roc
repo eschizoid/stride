@@ -27,6 +27,7 @@ import Health
 import Render
 import Plan
 import core.Bus
+import core.Fit
 import core.Sports
 import core.Units
 import Sql
@@ -449,6 +450,12 @@ ReportHealth :: [].{
 		ride_test = Db.test_in_force_today!(path, today, "power", "Ride")?
 		ride_from_test = Metrics.test_sets_threshold(ride_test.value, ride_ftp)
 		ftp_setting = Db.ftp_setting!(path, "Ride", Metrics.days_to_date_str(today - 60), ride_ftp, if (ride_from_test) ride_test.activity_id else 0)?
+		# the ride family's critical power as `tte` fits it today, or why it
+		# has none (Report.cp_fit_as_of!)
+		cp_days = 90.U64
+		ride_cp_fit = Report.cp_fit_as_of!(path, "Ride", Metrics.days_to_date_str(today), cp_days)?
+		ride_cp_known : Bool
+		ride_cp_known = ride_cp_fit.status == "fitted"
 		# every threshold stride scores by, why an absent one is absent, and
 		# what easy training shows (Health), read once for both halves: the
 		# payload's sentences in metric, the screen's in the athlete's units
@@ -531,6 +538,17 @@ ReportHealth :: [].{
 			config_error: awaiting.problem,
 			ftp_derived_sports: cfg.derived_ftp_sports,
 			ftp_setting,
+			ride_cp: {
+				known: ride_cp_known,
+				cp: ride_cp_fit.cp,
+				w_prime: ride_cp_fit.w_prime,
+				fit_r2: ride_cp_fit.r2,
+				fit_points: ride_cp_fit.points,
+				fit_qualified_points: ride_cp_fit.qualified,
+				fit_status: ride_cp_fit.status,
+				fit_reason: Render.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
+				window_days: cp_days,
+			},
 			zones_set: cfg.zones_set >= 4,
 			sport_zone_overrides: cfg.sport_zone_overrides,
 			global_zones: {
@@ -718,6 +736,10 @@ ReportHealth :: [].{
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",
+							if (p.ride_cp.known)
+								"  ride critical power: ${Render.fmt0(p.ride_cp.cp)} W · W′ ${Render.fmt1(p.ride_cp.w_prime / 1000.0)} kJ, from ${(p.ride_cp.fit_qualified_points).to_str()} of the 5-, 10- and 20-minute bests of the last ${(p.ride_cp.window_days).to_str()} days"
+							else
+								"  ride critical power: none, because ${p.ride_cp.fit_reason}",
 						],
 						global_zone_lines,
 						[
@@ -1317,11 +1339,12 @@ ReportHealth :: [].{
 					if fit.cp <= 0.0 and !(resolved.known) {
 						Output.err_out!("no_cp_fit", Report.empty_line!(path, "no session on record belongs to a family named '${family}', so there is nothing to fit a CP model from; `stride stats` lists the sports on record")?)
 					} else if fit.cp <= 0.0 {
-						# Two different causes, one branch: too few bests, or
-						# bests that are inconsistent (a longer one above a
-						# shorter one). Saying only "not enough" sends a coach
-						# to prescribe a test the athlete has already done.
-						Output.err_out!("no_cp_fit", "could not fit a CP model for the ${family} family from the 5/10/20-minute bests on record in the last 90 days — there may be too few, or they may be inconsistent (a longer best above a shorter one); `stride power-curve 90 ${family}` shows what is on record")
+						# The fit's own status names the cause (Metrics.gated_fit):
+						# too few bests, too few from a hard effort, or bests that
+						# do not fall on one curve. One sentence for all three
+						# sends a coach to prescribe a test the athlete has
+						# already done, or to read easy rides as limits.
+						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${Render.fit_reason(fit.status, 90, "cp3-12", fit.over_dur_s, fit.over)}; `stride power-curve 90 ${family}` shows what is on record")
 					} else {
 						res = Metrics.time_to_exhaustion({ cp: fit.cp, w_prime: fit.w_prime }, w)
 						seconds = match res {
@@ -1385,10 +1408,12 @@ ReportHealth :: [].{
 			Ok(target) => {
 				sport = Str.trim(sport_arg)
 				path = Db.open_db!({})?
-				ladder = speed_ladder!(path, Db.today_days!(Db.resolve_time_mode!(path)), sport, 90)?
-				fit = cs_fit(ladder)
+				today_d = Db.today_days!(Db.resolve_time_mode!(path))
+				ladder = speed_ladder!(path, today_d, sport, 90)?
+				sfit = speed_fit!(path, Metrics.days_to_date_str(today_d - 90), sport, ladder, 90)?
+				fit = sfit.fit
 				if fit.cs <= 0.0 {
-					Output.err_out!("no_cs_fit", Report.empty_line!(path, "could not fit a critical-speed model for ${sport} from the 5/10/20-minute speed bests on record in the last 90 days — there may be too few, or they may be inconsistent (a longer best faster than a shorter one); `stride pace-curve 90 ${sport}` shows what is on record")?)
+					Output.err_out!("no_cs_fit", Report.empty_line!(path, "no critical-speed model for ${sport}: ${sfit.reason}; `stride pace-curve 90 ${sport}` shows what is on record")?)
 				} else {
 					res = Metrics.time_to_exhaustion_speed({ cs: fit.cs, d_prime: fit.d_prime }, target.speed)
 					seconds = match res {
@@ -1460,8 +1485,8 @@ ReportHealth :: [].{
 	}
 
 	# power-duration curve: the best mean-max power sustained for each ladder duration,
-	# taken as the MAX across a window (per sport), plus a Critical Power / W' fit over the
-	# aerobic points. Reads the stored best_<dur>_w columns — no stream re-read. 0-power
+	# taken as the MAX across a window (per sport), plus a Critical Power / W' fit
+	# (power_fit!). Reads the stored best_<dur>_w columns — no stream re-read. 0-power
 	# durations (no ride long enough) are dropped, so the curve only shows real data.
 	power_curve! : U64, Str => Try({}, _)
 	power_curve! = |days, sport| {
@@ -1513,30 +1538,7 @@ ReportHealth :: [].{
 			{ dur_s: 3600, watts: r.d3600 },
 		]
 		points = List.keep_if(raw, |p| p.watts > 0.0)
-		# fit CP/W' over the AEROBIC points (>= 5 min); short sprints are anaerobic and
-		# would skew the linear P = W'/t + CP fit
-		fit_points = List.map(
-			# the 2-parameter hyperbolic model holds ~2-20 min; the 60-min point drags CP
-			# down and W-prime up, so it is excluded from the fit (it still shows on the curve)
-			List.keep_if(points, |p| p.dur_s >= 300 and p.dur_s <= 1200),
-			|p| { dur_s: (p.dur_s).to_f64(), watts: p.watts },
-		)
-		cpfit =
-			match Metrics.critical_power(fit_points) {
-				# The `> 0.0` checks cannot fire: hyperbolic_fit returns Ok only when intercept and
-				# slope are both > 0, and this adapter maps them straight through. They do not
-				# protect the contract either: if the shared fit were relaxed, this gate would turn
-				# the bad values into `cp: 0`, the documented refusal signal, and publish a
-				# schema-conforming payload with no error. The guards on that relaxation are the
-				# Metrics expects headed "critical_power refuses a physically meaningless fit"
-				# (dropping `or slope <= 0.0` fails it) and "critical_speed refuses a physically
-				# meaningless fit".
-				# fit_points counts the bests AVAILABLE to the fit (same meaning tte and
-				# activity publish); `cp` of 0 is the refusal signal, so the key means one
-				# thing across commands.
-				Ok(c) => (if (c.cp > 0.0 and c.w_prime > 0.0) { cp: c.cp, w_prime: c.w_prime, r2: c.r2, points: (List.len(fit_points)).to_i64_wrap() } else { cp: 0.0, w_prime: 0.0, r2: 0.0, points: (List.len(fit_points)).to_i64_wrap() })
-				Err(_) => { cp: 0.0, w_prime: 0.0, r2: 0.0, points: (List.len(fit_points)).to_i64_wrap() }
-			}
+		cpfit = power_fit!(path, cutoff, pf)?
 		# a marked power test in force for the family (ADR 0020): the threshold a
 		# curve can anchor on when its fit is unusable
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
@@ -1596,12 +1598,61 @@ ReportHealth :: [].{
 			}
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
+		fit_known : Bool
+		fit_known = cpfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next },
+			{ window_days: days, sport, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: Render.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions })
+				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions })
 				if (first_run or Str.is_empty(p.ftp_reason)) screen else "${screen}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
 			},
+		)
+	}
+
+	# The CP/W' fit for a window (from `cutoff` through today) and a power
+	# population (power_filters): the 5-, 10- and 20-minute rungs MAXed over the
+	# window, each with whether it qualifies from the session each best came from
+	# (Report.fit_evidence_for), through Metrics.gated_fit and core Fit. The fit
+	# reads those rungs alone: the 2-parameter hyperbolic model holds ~2-20 min,
+	# sprints are anaerobic and skew it, and the 60-minute point drags CP down and
+	# W' up. `power-curve` publishes it, and an erg's speed fit stands with it
+	# (pace_curve!), since an erg has one threshold (ADR 0003).
+	power_fit! = |path, cutoff, pf| {
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
+		r = Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
+				\\  ${q("300")} AS q300,
+				\\  ${q("600")} AS q600,
+				\\  ${q("1200")} AS q1200
+				\\FROM activity_power_ladder a
+				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
+				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
+				\\WHERE a.start_local >= :cutoff${pf.view.frag}
+			,
+			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], pf.view.binds),
+			row: |cols| |stmt| {
+				d300 = Sql.f64("d300")(cols)(stmt)?
+				d600 = Sql.f64("d600")(cols)(stmt)?
+				d1200 = Sql.f64("d1200")(cols)(stmt)?
+				q300 = Sql.i64("q300")(cols)(stmt)?
+				q600 = Sql.i64("q600")(cols)(stmt)?
+				q1200 = Sql.i64("q1200")(cols)(stmt)?
+				Ok({ d300, d600, d1200, q300, q600, q1200 })
+			},
+		})?
+		Ok(
+			Metrics.gated_fit(
+				[
+					{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
+					{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
+					{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
+				],
+				|_, w| Fit.usable_power(w),
+			),
 		)
 	}
 
@@ -1632,7 +1683,8 @@ ReportHealth :: [].{
 	}
 
 	# Critical speed: the pace twin of power_curve!. Three grade-adjusted rungs
-	# (300/600/1200 s), MAXed over the window, fitted to S(t) = D'/t + CS.
+	# (300/600/1200 s), MAXed over the window, fitted to S(t) = D'/t + CS from the
+	# rungs that stand on a hard effort or a marked test (Metrics.gated_fit).
 	#
 	# Two differences from the power side: the sport filter is EXACT (sport_exact_sql,
 	# not sport_filter_sql) because speed populations do not pool across a family the
@@ -1654,8 +1706,15 @@ ReportHealth :: [].{
 		# refusal signal. Skipping the aggregate matters because this is the DEFAULT
 		# invocation — `stride pace-curve` and `cs` both land here — so the query would run,
 		# scan the window, and have its result discarded on the most common call.
-		points = if (Str.is_empty(sport)) [] else speed_ladder!(path, today, sport, days)?
-		csfit = cs_fit(points)
+		ladder = if (Str.is_empty(sport)) [] else speed_ladder!(path, today, sport, days)?
+		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed })
+		sfit =
+			if Str.is_empty(sport) {
+				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: Render.fit_reason("no_sport", days, "", 0.0, 0.0) }
+			} else {
+				speed_fit!(path, Metrics.days_to_date_str(today - (days).to_i64_wrap()), sport, ladder, days)?
+			}
+		csfit = sfit.fit
 		# a marked pace test in force for the sport's family (ADR 0020)
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "pace", Sports.canonical(sport))?
 		test_known : Bool
@@ -1725,10 +1784,12 @@ ReportHealth :: [].{
 		why_h = List.first(List.map(rows, |r| Health.in_units(units, r))).map_ok(|r| "\n\nno threshold pace: ${r.reason}; ${r.next}").ok_or("")
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
+		cs_known : Bool
+		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next },
+			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, available_sports: p.available_sports })
+				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
 				if (first_run) screen else "${screen}${why_h}"
 			},
 		)
@@ -1736,15 +1797,17 @@ ReportHealth :: [].{
 
 	# The window's grade-adjusted speed ladder for ONE exact sport: the 5, 10 and
 	# 20-minute bests MAXed over every session from `days` days before today
-	# through today, with an unrecorded rung dropped. `pace-curve` and `tte pace`
+	# through today, with an unrecorded rung dropped, and whether each rung
+	# qualifies for the fit (Report.fit_evidence_for). `pace-curve` and `tte pace`
 	# both fit this, so the CS a `tte pace` answer spends is the one `pace-curve`
 	# prints for the same sport and window. The sport filter is EXACT
 	# (sport_exact_sql) because speed populations do not pool across a family the
 	# way power does.
-	speed_ladder! : Str, I64, Str, U64 => Try(List({ dur_s : U64, speed : F64 }), _)
+	speed_ladder! : Str, I64, Str, U64 => Try(List({ dur_s : U64, speed : F64, qualified : Bool }), _)
 	speed_ladder! = |path, today, sport, days| {
 		sx = Report.sport_exact_sql(sport)
 		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the speed ladder (columns, 0-means-unrecorded) is the
@@ -1752,8 +1815,13 @@ ReportHealth :: [].{
 				\\SELECT
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.speed END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.speed END), 0) AS REAL) AS d600,
-				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.speed END), 0) AS REAL) AS d1200
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.speed END), 0) AS REAL) AS d1200,
+				\\  ${q("300")} AS q300,
+				\\  ${q("600")} AS q600,
+				\\  ${q("1200")} AS q1200
 				\\FROM activity_pace_ladder a
+				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
+				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
 				\\WHERE a.start_local >= :cutoff${sx.frag}
 			,
 			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], sx.binds),
@@ -1761,14 +1829,17 @@ ReportHealth :: [].{
 				d300 = Sql.f64("d300")(cols)(stmt)?
 				d600 = Sql.f64("d600")(cols)(stmt)?
 				d1200 = Sql.f64("d1200")(cols)(stmt)?
-				Ok({ d300, d600, d1200 })
+				q300 = Sql.i64("q300")(cols)(stmt)?
+				q600 = Sql.i64("q600")(cols)(stmt)?
+				q1200 = Sql.i64("q1200")(cols)(stmt)?
+				Ok({ d300, d600, d1200, q300, q600, q1200 })
 			},
 		})?
-		raw : List({ dur_s : U64, speed : F64 })
+		raw : List({ dur_s : U64, speed : F64, qualified : Bool })
 		raw = [
-			{ dur_s: 300, speed: r.d300 },
-			{ dur_s: 600, speed: r.d600 },
-			{ dur_s: 1200, speed: r.d1200 },
+			{ dur_s: 300, speed: r.d300, qualified: r.q300 == 1 },
+			{ dur_s: 600, speed: r.d600, qualified: r.q600 == 1 },
+			{ dur_s: 1200, speed: r.d1200, qualified: r.q1200 == 1 },
 		]
 		Ok(List.keep_if(raw, |p| p.speed > 0.0))
 	}
@@ -1798,22 +1869,36 @@ ReportHealth :: [].{
 		}
 	}
 
-	# Critical speed over a speed ladder, refused to all zeros when the fit is.
-	# `cs` of 0 is the refusal signal, so the key means one thing across commands,
-	# exactly as `cp` does, and `points` counts the bests AVAILABLE to the fit.
-	#
-	# The `> 0.0` checks cannot fire: Metrics.critical_speed returns Ok only when
-	# CS and D' are both positive. If that fit were relaxed, these checks would
-	# turn its bad values into the documented refusal rather than publish them,
-	# and the expect that fails on such a relaxation is the Metrics one headed
-	# "critical_speed refuses a physically meaningless fit".
-	cs_fit : List({ dur_s : U64, speed : F64 }) -> { cs : F64, d_prime : F64, r2 : F64, points : I64 }
-	cs_fit = |points| {
-		fit_points = List.map(points, |p| { dur_s: (p.dur_s).to_f64(), speed: p.speed })
-		n = (List.len(fit_points)).to_i64_wrap()
-		match Metrics.critical_speed(fit_points) {
-			Ok(c) => (if (c.cs > 0.0 and c.d_prime > 0.0) { cs: c.cs, d_prime: c.d_prime, r2: c.r2, points: n } else { cs: 0.0, d_prime: 0.0, r2: 0.0, points: n })
-			Err(_) => { cs: 0.0, d_prime: 0.0, r2: 0.0, points: n }
-		}
+	# Critical speed over a speed ladder, from its qualifying rungs alone
+	# (Metrics.gated_fit), kept only when `usable` accepts its D', refused to
+	# all zeros when the fit is. `cs` of 0 is the refusal signal and `status`
+	# its cause, so the keys mean one thing across commands, exactly as `cp`
+	# does; `points` counts the bests AVAILABLE to the fit and `qualified`
+	# those of them that qualify.
+	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }), (F64, F64 -> Bool) -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
+	cs_fit = |ladder, usable| {
+		f = Metrics.gated_fit(List.map(ladder, |p| { dur_s: (p.dur_s).to_f64(), y: p.speed, qualified: p.qualified }), usable)
+		{ cs: f.intercept, d_prime: f.slope, r2: f.r2, points: f.available, qualified: f.qualified, status: f.status, over_dur_s: f.over_dur_s, over: f.over }
 	}
+
+	# The critical-speed fit of one sport's ladder over a window from `cutoff`,
+	# and why it is absent. An erg has one threshold, its FTP (ADR 0003), so an
+	# erg's speed fit stands with its power fit over the same window
+	# (power_fit!): absent with that fit's reason while that fit is, and while
+	# it is fitted, its D' must restate a W' in the power band (core Fit), as
+	# a flat curve of noisy distance never does. Every other sport's D' must
+	# sit in its band (core Fit).
+	speed_fit! = |path, cutoff, sport, ladder, days|
+		if Sports.erg_paced(Sports.family_head(sport)) {
+			pfit = power_fit!(path, cutoff, power_filters(sport))?
+			if pfit.status == "fitted" {
+				f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
+				Ok({ fit: f, reason: Render.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over) })
+			} else {
+				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${Render.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
+			}
+		} else {
+			f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
+			Ok({ fit: f, reason: Render.fit_reason(f.status, days, Render.fit_test_kind(sport), f.over_dur_s, f.over) })
+		}
 }
