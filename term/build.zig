@@ -11,11 +11,13 @@ pub fn build(b: *std.Build) void {
         std.process.fatal("stride-term builds with Zig {s}, the version pinned in term/build.zig.zon; this is Zig {s}", .{ manifest.minimum_zig_version, builtin.zig_version_string });
     }
 
-    // On a Windows host with Visual Studio installed, Zig's native ABI is
-    // MSVC's; the GNU ABI builds with what Zig ships alone, so a Windows
-    // build is the same on every machine. A build for Windows from another
-    // system names that ABI too, -Dtarget=x86_64-windows-gnu: with the ABI
-    // left out, translate-c finds no C headers for ghostty's image decoder.
+    // Windows builds for the GNU ABI. On a Windows host with Visual Studio
+    // installed Zig's native ABI is MSVC's, and with it ghostty's Kitty
+    // graphics image decoder, which is C (wuffs), does not compile: MinGW's
+    // stdlib.h fails to parse. The GNU ABI needs nothing beyond what Zig
+    // ships. A build for Windows from another system names that ABI too,
+    // -Dtarget=x86_64-windows-gnu: with the ABI left out, translate-c finds
+    // no C headers for that decoder.
     const target = b.standardTargetOptions(.{ .default_target = if (builtin.os.tag == .windows) .{ .abi = .gnu } else .{} });
     const optimize = b.standardOptimizeOption(.{});
     const windows = target.result.os.tag == .windows;

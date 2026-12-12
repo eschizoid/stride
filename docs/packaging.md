@@ -31,15 +31,14 @@ tarball and a windows zip. Each package carries:
   table's (Unicode), under exactly `assets/fonts`;
 - the splash's mark, the streak flame and the plan's weather icons
   (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`);
-- a launcher that puts the package's command, and its helper where it has
-  one, first on the window's PATH, so the window's `Command("stride")` and
+- a launcher that puts the package's command and its helper first on the
+  window's PATH, so the window's `Command("stride")` and
   `Command("stride-term")` grants run its own release's, and seeds
   `~/.stride/fonts` and `~/.stride/img`. Every launcher carries the macOS
   launcher's `step:`-marked steps.
 
-The macOS bundle and the linux tarball also carry `stride-term`, the coach
-panel's helper (`term/`, ADR 0027), beside the command, so the athlete never
-installs or runs it:
+Every package also carries `stride-term`, the coach panel's helper (`term/`,
+ADR 0027), beside the command, so the athlete never installs or runs it:
 
 - the bundle's `Contents/MacOS/stride-term` is built by
   `tools/make-viz-app.sh` for the window's own architecture and oldest macOS,
@@ -47,11 +46,9 @@ installs or runs it:
   `term/build.zig.zon` pins, and keeps the signature Zig's linker writes, as
   the command keeps roc's;
 - the tarball's `bin/stride-term` is the `x86_64-linux-gnu` build, which takes
-  the baseline CPU features rather than the build machine's.
-
-The windows zip carries no helper until #856 lands: the helper builds for
-macOS and linux alone (`term/src/sys.zig`), so on windows the coach panel says
-`stride-term` is not installed.
+  the baseline CPU features rather than the build machine's;
+- the zip's `bin\stride-term.exe` is the `x86_64-windows-gnu` build, likewise
+  for the baseline CPU, and needs nothing beyond what Windows ships.
 
 Linux arm64 ships the command alone. The roc-ray release the window names
 lists hosts for x64mac, arm64mac, x64v1glibc and x64win, so a window build for

@@ -356,7 +356,7 @@ jobs:
   # check on a real Windows machine.
   viz-link-windows:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -381,6 +381,20 @@ jobs:
       - name: Build the command the package carries
         shell: bash
         run: roc build src/cli/main.roc --output=stride-cli-windows-x86_64.exe --opt=dev
+
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
+      # x86_64-windows-gnu rather than the runner's own target, so the helper
+      # takes the baseline CPU features, as the release builds it. The
+      # runner's PATH holds Strawberry Perl's pkg-config, which fails when
+      # run; with none to run, Zig links each system library by name.
+      - name: Build the coach panel's helper the package carries
+        working-directory: term
+        shell: bash
+        env:
+          PKG_CONFIG: stride-term-no-pkg-config
+        run: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-windows-gnu --prefix "$RUNNER_TEMP/term-windows"
 
       # The launcher opens %USERPROFILE%\.stride, so the command must too, whatever
       # HOME the shell sets. PowerShell sets each variable verbatim; a Git Bash step
@@ -506,7 +520,13 @@ jobs:
 
       - name: Package it as the release does
         shell: bash
-        run: bash tools/package-viz.sh windows package stride-viz.exe stride-cli-windows-x86_64.exe
+        run: bash tools/package-viz.sh windows package stride-viz.exe stride-cli-windows-x86_64.exe "$RUNNER_TEMP/term-windows/bin/stride-term.exe"
+
+      # the packaged window, run headless, starts the packaged helper and an
+      # npm-installed stand-in agent, with and without Git's sh on its PATH
+      - name: Drive the coach panel headless
+        shell: pwsh
+        run: ./tools/viz-term-windows.ps1 stage/stride-app/stride-viz.exe stage/stride-app/bin/stride.exe stage/stride-app/bin/stride-term.exe
 
       # the package this branch builds, for a check on a real Windows machine
       - name: Upload the package
