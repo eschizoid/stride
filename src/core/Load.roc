@@ -4,6 +4,7 @@
 # weekly hold level off it. One definition, because a second copy of a time
 # constant is how two surfaces disagree about what a week of training did.
 import Fmt
+import Sports
 
 Load :: [].{
 	# One day's step of the fitness/fatigue/form model:
@@ -185,6 +186,16 @@ Load :: [].{
 	reading = |x| Fmt.tenths(Fmt.tenths_of(x))
 
 	expect reading(54.0796) == "54.1" and reading(-3.8967) == "-3.9" and reading(-0.04) == "0.0" and reading(57.97) == "58.0"
+
+	# Fitness per sport family as one line: each family by its plain name
+	# (Sports.plain_name), so one sport has one name on every surface,
+	# beside its fitness read to the tenth, in the order given. Every number
+	# carries the sport it belongs to; no family is no words.
+	family_line : List({ family : Str, ctl : F64 }) -> Str
+	family_line = |rows| Str.join_with(List.map(rows, |r| "${Sports.plain_name(r.family)} ${reading(r.ctl)}"), ", ")
+
+	expect family_line([{ family: "Ride", ctl: 38.04 }, { family: "Run", ctl: 6.0 }, { family: "Rowing", ctl: 8.96 }]) == "cycling 38.0, running 6.0, rowing 9.0"
+	expect family_line([{ family: "WeightTraining", ctl: 13.29 }, { family: "Yoga", ctl: 0.04 }]) == "strength 13.3, yoga 0.0" and family_line([]) == ""
 
 	# A change in fitness, fatigue or form as a person reads it: the
 	# difference of the two values as they print to the tenth, the value now
