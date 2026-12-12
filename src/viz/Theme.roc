@@ -437,17 +437,29 @@ Theme :: [].{
 	key_line_h = 3
 	key_dot_r : F32
 	key_dot_r = 5
+	# Every box the window draws around content, a figure's card and a
+	# reading's tile alike, wears one fill (card), one corner (card_r) and
+	# one inner padding (card_pad): its text and its figure start card_pad
+	# in from each edge. A box sits card_gap from the next, and a card
+	# running to the window's foot ends card_floor above it, clear of the
+	# hint line.
 	card_r : F32
-	card_r = 8
+	card_r = 12
+	card_pad : F32
+	card_pad = 16
+	card_gap : F32
+	card_gap = 16
+	card_floor : F32
+	card_floor = 44
 	# the heat calendar's day cells and the gold ring around an event day
 	cell_r : F32
 	cell_r = 3
 	ring_r : F32
 	ring_r = 4
-	# the map: its panel's corners, the casing under the route a card is
+	# the map: its card's corners, the casing under the route a card is
 	# up for, and in playback a moving marker, its halo, and a finished one
 	map_r : F32
-	map_r = 10
+	map_r = card_r
 	casing_w : F32
 	casing_w = 5
 	head_r : F32
