@@ -398,6 +398,9 @@ Ui :: [].{
 		# last change is the one kept), and why the last save failed, "" once
 		# one lands
 		pane_save : { busy : Bool, again : Bool, err : Str },
+		# the window's capabilities on their way to the bus (Db.publish_caps!,
+		# Sync.Publish)
+		publish : Sync.Publish,
 		# the whole window in logical units; win is the views' share of it,
 		# all of it while the panel is closed
 		full : { w : F32, h : F32 },
