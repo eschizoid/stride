@@ -701,6 +701,22 @@ Render :: [].{
 		}
 	}
 
+	# The sentence a pace curve carries when a best on it covers more moving
+	# time than its window, which a best read between a sparse recording's
+	# samples does (Metrics.sample_best): each such best and the span it
+	# covers. "" when every best covers its window. The window's curve shows
+	# the same sentence.
+	span_note : List({ dur_s : U64, speed : F64, span_s : I64 }) -> Str
+	span_note = |points| {
+		long = List.keep_if(points, |p| p.speed > 0.0 and p.span_s > (p.dur_s).to_i64_wrap())
+		if List.is_empty(long) {
+			""
+		} else {
+			each = List.map(long, |p| "the ${((p.dur_s) // 60).to_str()}-minute best over ${mmss(p.span_s)}")
+			"Read between a sparse recording's samples: ${Str.join_with(each, ", ")} of moving time."
+		}
+	}
+
 	# The `activity` line for a session's pace bests (Metrics.PaceBests): each
 	# best stored, as a pace; read between a sparse recording's samples, the
 	# recording's spacing and the moving time each best covers; a recording
@@ -4072,4 +4088,15 @@ expect {
 		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
 		and !(Metrics.pace_bests_view("Swim", sparse).between_samples)
 		and !(Metrics.has_coaching_language(Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse))))
+}
+
+# A pace curve whose bests cover their windows carries no sentence; one
+# whose 10- and 20-minute bests were read between a sparse recording's
+# samples names each with the moving time it covers.
+expect {
+	exact = [{ dur_s: 300, speed: 2.5, span_s: 300 }, { dur_s: 600, speed: 2.5, span_s: 600 }, { dur_s: 1200, speed: 2.4, span_s: 1200 }]
+	long = [{ dur_s: 300, speed: 2.5, span_s: 300 }, { dur_s: 600, speed: 2.5, span_s: 607 }, { dur_s: 1200, speed: 2.4, span_s: 1206 }]
+	Render.span_note(exact) == ""
+		and Render.span_note(long) == "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
+		and !(Metrics.has_coaching_language(Render.span_note(long)))
 }

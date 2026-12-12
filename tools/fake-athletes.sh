@@ -2036,6 +2036,12 @@ $unlike"
     # unjudged, deriving a threshold pace from her easy running
     running="$(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "running") | .reason_code] | join(",")' "$fx/doctor.json")"
     [ "$running" = none_hard ] || fail "doctor's running threshold reads '$running', not none_hard (her bests judged, none hard)"
+    # and every surface her bests feed says they cover more than their
+    # windows: doctor's running row and each point of her pace curve carry
+    # the span, and the curve names it in its sentence
+    run pace-curve 90 Run --json > "$fx/pace-curve.json" 2> "$fx/pace-curve.log" || fail "stride pace-curve 90 Run --json failed"
+    spanned="$(jq -r '[.data.thresholds[] | select(.sport == "Run") | .best_span_s > 1200] | map(tostring) | join(",")' "$fx/doctor.json"),$(jq -r '.data | [(.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording"))] | map(tostring) | join(",")' "$fx/pace-curve.json")"
+    [ "$spanned" = "true,true,true" ] || fail "her bests' spans are not carried to doctor's running row, the pace curve's points and its sentence: $spanned"
     # the athlete, not each session, decides: a 5 km test on her run 37
     # days ago (1031), early in the window's later half, scores every
     # run after it against a threshold pace, and

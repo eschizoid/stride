@@ -1869,12 +1869,22 @@ Metrics :: [].{
 	# Z3 or lower while its time above the line accumulates rep by rep. Steady easy
 	# or moderate work does not take HR above the Z3 ceiling at all. Five minutes,
 	# a quarter of the window, is more than one surge holds HR up for, so a single
-	# sprint inside an easy session does not qualify it. The lag only ever removes
-	# seconds from the count, so it can make a hard window read as not hard, never
-	# the reverse, and only one hard session in a window is needed.
+	# sprint inside an easy session does not qualify it. The lag of heart rate
+	# behind work only removes seconds from the count, and one hard session in a
+	# window is enough.
 	#
-	# `hr_1s` is the session's valid-HR stream resampled to one sample per second
-	# (Hold), so a count of samples is a count of covered seconds.
+	# `hr_1s` is the session's valid-HR stream at one sample per second, each
+	# sample held to the next across the gaps its recording bridges (held_bound):
+	# the 1 Hz fill bound on a recording sampled every second or few, up to
+	# max_sample_gap_s on a sparse one. A count of samples is a count of covered
+	# seconds. A held second carries the heart rate recorded at the start of its
+	# interval, so a crossing of the Z3 ceiling is counted at the sample after it
+	# and may lie anywhere in the interval before that sample: the count is off by
+	# up to one sample interval per crossing, in either direction. At 1 Hz that is
+	# nothing. On a sparse recording a window can read hard or not hard by those
+	# seconds; the line is ten times the longest interval a recording bridges, so
+	# the error is a small share of it unless heart rate crosses the ceiling many
+	# times.
 	effort_hard_s : U64
 	effort_hard_s = 300
 
@@ -10344,3 +10354,8 @@ expect {
 	per_length = List.map(Iter.fold((0.I64..<40).iter(), [], |acc, k| List.append(acc, k * 30)), |t| t.to_f64())
 	Metrics.held_bound("Swim", per_length) == Metrics.max_fill_gap and Metrics.held_bound("Run", per_length) == 30
 }
+
+# The hard line is ten times the longest interval a recording bridges, so a
+# sparse recording's held heart rate misplaces a crossing of the Z3 ceiling
+# by at most a tenth of it
+expect Metrics.effort_hard_s.to_i64_wrap() == 10 * Metrics.max_sample_gap_s

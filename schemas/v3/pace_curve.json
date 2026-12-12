@@ -24,6 +24,7 @@
     "efficiency",
     "bests_effort",
     "bests_reading",
+    "bests_span_note",
     "fit_known",
     "fit_status",
     "fit_reason",
@@ -39,11 +40,13 @@
     },
     "points": {
       "type": "array",
+      "description": "The window's best speed at each rung, m/s, and the moving seconds the session holding it covered: the rung's seconds on a recording sampled every second or few, more for a best read between a sparse recording's samples. The fit reads each best at its rung's seconds.",
       "items": {
         "type": "object",
         "required": [
           "dur_s",
-          "speed"
+          "speed",
+          "span_s"
         ],
         "additionalKeys": false,
         "properties": {
@@ -52,6 +55,10 @@
           },
           "speed": {
             "type": "number"
+          },
+          "span_s": {
+            "type": "integer",
+            "description": "The moving seconds the best covers: dur_s, or up to one sample interval more for a best read between a sparse recording's samples."
           }
         }
       }
@@ -304,6 +311,10 @@
         "compare"
       ],
       "description": "What the two windows' bests can say: `easy` when both hold sessions, every one split and none hard, so the bests are easy efforts and a change in them is no change in what the athlete can do; `hard_now_only` or `hard_before_only` when one window held a hard session and the other only easy ones, so their bests do not compare; `compare` otherwise."
+    },
+    "bests_span_note": {
+      "type": "string",
+      "description": "One sentence naming each best that covers more moving time than its rung, read between a sparse recording's samples, with the span it covers; empty when every best covers its rung. The window's curve shows it under the table."
     },
     "fit_known": {
       "type": "boolean",

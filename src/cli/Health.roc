@@ -36,7 +36,9 @@ Health :: [].{
 	# `stride sync` still owes a stream (Strava.stream_owed_sql); `too_sparse`
 	# the sessions of `long_signal` whose recording is too sparse for a best,
 	# its median sample interval past the longest gap a recording bridges
-	# (Metrics.too_sparse).
+	# (Metrics.too_sparse); `best_span_s` the moving seconds the highest best
+	# covers, 1200 at 1 Hz and more for a pace best read between a sparse
+	# recording's samples (Metrics.sample_best), 0 with no best.
 	# A swimmer's threshold pace is critical swim speed (Metrics.css_window),
 	# read from 400 m and 200 m efforts rather than 20-minute bests, so its
 	# window also counts, among the head sport type's sessions, `with_hr`
@@ -44,7 +46,7 @@ Health :: [].{
 	# `efforts_200` those storing a hard 400 m and 200 m effort, and
 	# `best_400_s` and `best_200_s` the fastest of each in seconds (0 with
 	# none). Every other population counts them 0.
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, too_sparse : I64 }
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, too_sparse : I64, best_span_s : I64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -298,6 +300,7 @@ Health :: [].{
 		best_400_s : F64,
 		best_200_s : F64,
 		too_sparse : I64,
+		best_span_s : I64,
 	}
 
 	# `test` is the test in force today (value 0 when none), `expired` the
@@ -341,13 +344,14 @@ Health :: [].{
 			best_400_s: w.best_400_s,
 			best_200_s: w.best_200_s,
 			too_sparse: w.too_sparse,
+			best_span_s: w.best_span_s,
 		}
 		in_units(units, said)
 	}
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, too_sparse: r.too_sparse }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, too_sparse: r.too_sparse, best_span_s: r.best_span_s }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -1080,7 +1084,7 @@ Health :: [].{
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, too_sparse: 0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, too_sparse: 0, best_span_s: 1200 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower

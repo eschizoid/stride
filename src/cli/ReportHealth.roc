@@ -1747,7 +1747,10 @@ ReportHealth :: [].{
 		# invocation — `stride pace-curve` and `cs` both land here — so the query would run,
 		# scan the window, and have its result discarded on the most common call.
 		ladder = if (Str.is_empty(sport)) [] else speed_ladder!(path, today, sport, days)?
-		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed })
+		# each point with the moving seconds its best covers (speed_spans!)
+		spans = if (Str.is_empty(sport)) [] else speed_spans!(path, today, sport, days)?
+		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed, span_s: List.find_first(spans, |s| s.dur_s == p.dur_s).map_ok(|s| s.span_s).ok_or((p.dur_s).to_i64_wrap()) })
+		span_note = Render.span_note(points)
 		sfit =
 			if Str.is_empty(sport) {
 				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: Render.fit_reason("no_sport", days, "", 0.0, 0.0) }
@@ -1835,11 +1838,12 @@ ReportHealth :: [].{
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
+			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
+				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
-				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${why_h}" else "${screen}\n\nsteady sessions: ${eff}${why_h}"
+				spanned = if (Str.is_empty(p.bests_span_note)) "" else "\n\n${p.bests_span_note}"
+				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}"
 			},
 		)
 	}
@@ -1891,6 +1895,30 @@ ReportHealth :: [].{
 			{ dur_s: 1200, speed: r.d1200, qualified: r.q1200 == 1 },
 		]
 		Ok(List.keep_if(raw, |p| p.speed > 0.0))
+	}
+
+	# The moving seconds each rung's best in speed_ladder!'s window covers,
+	# read off the activity_pace_ladder view: the rung's seconds on a 1 Hz
+	# recording, more for a best read between a sparse recording's samples.
+	# One MAX per rung, so SQLite takes `span_s` from the row holding it.
+	speed_spans! : Str, I64, Str, U64 => Try(List({ dur_s : U64, span_s : I64 }), _)
+	speed_spans! = |path, today, sport, days| {
+		sx = Report.sport_exact_sql(sport)
+		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT a.secs AS secs, MAX(a.speed) AS top, COALESCE(a.span_s, a.secs) AS span
+				\\FROM activity_pace_ladder a
+				\\WHERE a.start_local >= :cutoff${sx.frag}
+				\\GROUP BY a.secs
+			,
+			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], sx.binds),
+			rows: |cols| |stmt| {
+				secs = Sql.i64("secs")(cols)(stmt)?
+				span = Sql.i64("span")(cols)(stmt)?
+				Ok({ dur_s: (secs).to_u64_wrap(), span_s: span })
+			},
+		})
 	}
 
 	# The family as activities.sport_family stores it, matched without regard to

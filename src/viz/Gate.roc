@@ -329,7 +329,7 @@ Gate :: [].{
 			prs,
 			curve,
 			curve_prev: prev,
-			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False },
+			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" },
 		}
 	}
 
@@ -694,7 +694,7 @@ Gate :: [].{
 			curve_family: "Ride",
 			curve_keys: { power: [], pace: [] },
 			est_power: [],
-			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False },
+			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" },
 			data: [],
 			days: [],
 			day_notes: [],

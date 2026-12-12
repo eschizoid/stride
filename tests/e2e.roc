@@ -11772,13 +11772,14 @@ b_migration! = |ctx| {
 	check!("migrating a v72 database adds the working and resting columns", Str.trim(sql!(v72db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('work_basis', 'work_reason', 'work_s', 'rest_s', 'work_longest_s', 'work_speed', 'work_watts', 'work_hr', 'work_spacing_s', 'work_err_s', 'work_longest_err_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "11/74")?
 	_ = sh!("rm -rf '${v72home}'")
 	# v74 adds the span each pace best covers and the recording's spacing: a
-	# v73 database gains the four columns, empty until analyze rescores
+	# v73 database gains the four columns, empty until analyze rescores, and
+	# its pace ladder view, which reads them, is created again with its span
 	v73home = Str.trim(sh!("mktemp -d"))
 	v73db = "${v73home}/.stride/db.sqlite"
 	_ = stride!(ctx.bin, v73home, ["init"])
-	_ = sql!(v73db, "ALTER TABLE activity_metrics DROP COLUMN best_300s_span_s; ALTER TABLE activity_metrics DROP COLUMN best_600s_span_s; ALTER TABLE activity_metrics DROP COLUMN best_20min_span_s; ALTER TABLE activity_metrics DROP COLUMN best_spacing_s; PRAGMA user_version = 73;")
+	_ = sql!(v73db, "DROP VIEW activity_pace_ladder; ALTER TABLE activity_metrics DROP COLUMN best_300s_span_s; ALTER TABLE activity_metrics DROP COLUMN best_600s_span_s; ALTER TABLE activity_metrics DROP COLUMN best_20min_span_s; ALTER TABLE activity_metrics DROP COLUMN best_spacing_s; PRAGMA user_version = 73;")
 	_ = stride!(ctx.bin, v73home, ["config", "get", "timezone"])
-	check!("migrating a v73 database adds the pace bests' spans and the recording's spacing", Str.trim(sql!(v73db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_300s_span_s', 'best_600s_span_s', 'best_20min_span_s', 'best_spacing_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "4/74")?
+	check!("migrating a v73 database adds the pace bests' spans and the recording's spacing, and the pace ladder reads them", Str.trim(sql!(v73db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_300s_span_s', 'best_600s_span_s', 'best_20min_span_s', 'best_spacing_s')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_pace_ladder') WHERE name = 'span_s') || '/' || (SELECT user_version FROM pragma_user_version);")) == "4/1/74")?
 	_ = sh!("rm -rf '${v73home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there

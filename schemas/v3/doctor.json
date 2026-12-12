@@ -707,7 +707,8 @@
           "efforts_200",
           "best_400_s",
           "best_200_s",
-          "too_sparse"
+          "too_sparse",
+          "best_span_s"
         ],
         "properties": {
           "sport": {
@@ -860,6 +861,10 @@
           "too_sparse": {
             "type": "integer",
             "description": "Of the sessions lasting 20 minutes or more, the ones recorded too sparsely for a best: their median sample interval is longer than the 30 s a recording bridges."
+          },
+          "best_span_s": {
+            "type": "integer",
+            "description": "The moving seconds the highest best (`best`) covers: 1200 for a power best and a pace best from a recording sampled every second or few, more for a pace best read between a sparse recording's samples, which spans its 20 minutes or more and less than one sample interval past them; 0 with no best."
           }
         }
       }
