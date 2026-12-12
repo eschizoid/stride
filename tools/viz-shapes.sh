@@ -14,8 +14,8 @@
 # The window is started by a launcher with HOME set to the shape's home: the
 # macOS bundle's Contents/MacOS/launcher, or the linux package's stride-app,
 # either of which changes to that home, so captures land in its captures/
-# folder. F reaches the window through `xdotool` under X (CI's linux viz job
-# runs this under xvfb-run) and through System Events on macOS, which needs
+# folder. F reaches the window through `xdotool` under X (CI's viz-shapes
+# jobs run this under xvfb-run) and through System Events on macOS, which needs
 # the terminal to hold the Accessibility permission. Every home records a
 # sync as of its build and holds no Strava token, so no window syncs.
 #

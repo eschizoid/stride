@@ -229,7 +229,7 @@ jobs:
 
       # the coach panel's helper for x86_64-linux-gnu rather than the
       # runner's own target, so it takes the baseline CPU features, as
-      # build.yml's viz-link-linux builds it
+      # build.yml's viz-helper-linux builds it
       - name: Build and package
         run: |
           set -euo pipefail
