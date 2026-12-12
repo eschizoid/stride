@@ -5,6 +5,7 @@ import core.Series
 import core.Words
 import core.Weather
 import core.Sports
+import Agent
 import Board
 import Career
 import Chart
@@ -38,6 +39,7 @@ import Trace
 import Ui
 import Weeks
 import Zones
+import "Agent.roc" as agent_src : Str
 import "Board.roc" as board_src : Str
 import "Career.roc" as career_src : Str
 import "Chart.roc" as chart_src : Str
@@ -774,6 +776,7 @@ Gate :: [].{
 			map_cache_err: "",
 			coach_on: beside(sz),
 			coach: Idle,
+			coach_who: "",
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			typing: Ui.no_typing,
@@ -865,6 +868,7 @@ Gate :: [].{
 	# readers read are skipped by core.Words.literals itself.
 	sources : List({ name : Str, src : Str })
 	sources = [
+		{ name: "Agent", src: agent_src },
 		{ name: "Board", src: board_src },
 		{ name: "Career", src: career_src },
 		{ name: "Chart", src: chart_src },
@@ -3302,7 +3306,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 42
+expect List.len(Gate.sources) == 43
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -4694,6 +4698,8 @@ expect {
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
 		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"]) ?? "")),
+		Term.started(Err(Agent.missing_text(Claude))),
+		Term.started(Err(Agent.missing_text(Codex))),
 	]
 	# what the chip says when input was lost, and when it was not
 	lost = ["", "a paste was cut short: stride-term did not take the input", "typing was lost: stride-term did not take the input", "nothing pasted: the clipboard holds no text"]
@@ -4711,7 +4717,7 @@ expect {
 									lost,
 									|why| {
 										m0 = Gate.empty_model(pw.views)
-										m = { ..m0, coach: st, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) }, typing: { ..m0.typing, err: why } }
+										m = { ..m0, coach: st, coach_who: "claude code", pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) }, typing: { ..m0.typing, err: why } }
 										Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.measure)) == [] and Gate.check_words(TermView.owned(m, pw.coach, focused, Gate.builtin_measure)) == []
 									},
 								),

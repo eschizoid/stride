@@ -33,9 +33,19 @@
 #   state is captured as a PNG of the window with the panel open; without
 #   one it runs headless and captures nothing, since a headless host
 #   writes no file;
-# - once the window is gone the helper exits and removes its session file.
+# - once the window is gone the helper exits and removes its session file;
+# - the coach's agent, on a PATH of the system's directories and stand-in
+#   agents: Codex named and missing starts nothing; no agent found runs the
+#   shell, which says how to install one; a stand-in `claude` starts in
+#   ~/.stride/coach with the checkout's plugin and the first prompt, runs
+#   stride's doctor and summary, greets and hears a typed line; a stand-in
+#   `codex`, chosen, starts with the first prompt naming the skill's file
+#   and no plugin flag; and an agent that fails to start leaves its words
+#   and how to choose another on the screen.
 #
-# No AI program runs.
+# No AI program runs: the shell runs while config names it, and the agent
+# runs stop before starting the window when the system's directories hold
+# a real `claude` or `codex`.
 #
 # usage: sh tools/viz-term.sh <stride command> <window binary> <stride-term binary> [capture dir]
 set -eu
@@ -95,6 +105,8 @@ exec "$cli" "\$@"
 EOF
 chmod +x "$bin/stride"
 st() { HOME="$home" PATH="$bin:$PATH" stride "$@"; }
+# the PATH the window starts with: this suite's stride first, then the caller's
+winpath="$bin:$PATH"
 st init >/dev/null
 db="$home/.stride/db.sqlite"
 session="$home/.stride/term-session"
@@ -125,9 +137,9 @@ helper_running() { pgrep -f "stride-term $proto $port " >/dev/null 2>&1; }
 
 start_window() {
   if [ -n "$shots" ]; then
-    (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
+    (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
   else
-    (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
+    (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
   fi
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
@@ -139,7 +151,7 @@ start_window() {
 # the window's third argument names, in place of the system's clipboard.
 start_scripted() {
   if [ -n "$shots" ]; then shown=""; else shown="--host-headless --host-headless-frames=1000000"; fi
-  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch" --paste-file=paste.txt) > "$work/window.log" 2>&1 &
+  (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch" --paste-file=paste.txt) > "$work/window.log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
 }
@@ -200,6 +212,8 @@ ok "the flag off: view 13 is refused as unknown and no helper starts"
 stop_window
 
 st config set coach_panel on >/dev/null
+# the shell, whatever agents the caller's PATH holds
+st config set coach_agent shell >/dev/null
 
 # ── an impostor on the port ──────────────────────────────────────────────────
 # a session file naming the port with a token, and a program on the port
@@ -422,4 +436,133 @@ while helper_running || [ -e "$session" ]; do
   sleep 0.5
 done
 ok "the helper exits and removes its session file once the window is gone"
+
+# ── the coach's agent ────────────────────────────────────────────────────────
+# The window runs Claude Code or Codex found on its PATH. These runs give it
+# a PATH of the system's own directories and this suite's, holding stand-in
+# agents and never the real ones, so no AI program runs and nothing reaches
+# the network. A stand-in reports where it started and with what, runs
+# stride's doctor and summary as the first prompt asks, greets, and echoes
+# what it is typed. The launch directory holds the stride plugin as a
+# checkout does, so the window hands Claude Code the plugin and names the
+# skill's file in the first prompt.
+agents="$work/agents"; mkdir -p "$agents" "$launch/skills/stride" "$launch/.claude-plugin"
+command cp -f "$repo_root/skills/stride/SKILL.md" "$launch/skills/stride/SKILL.md"
+command cp -f "$repo_root/.claude-plugin/plugin.json" "$launch/.claude-plugin/plugin.json"
+cat > "$work/stand-in" <<'EOF2'
+#!/bin/sh
+me="$(basename "$0")"
+echo "stand-in $me started"
+[ "$(pwd -P)" = "$(cd "$HOME/.stride/coach" && pwd -P)" ] && echo "cwd: the coach directory"
+prompt="$1"; shift
+case "$prompt" in *'`stride doctor --json`'*'`stride summary --json`'*) echo "prompt: doctor and summary" ;; esac
+skill="$(printf '%s' "$prompt" | sed -n 's|.*instructions are in \(/.*/skills/stride/SKILL\.md\)\..*|\1|p')"
+if [ -n "$skill" ] && [ -f "$skill" ] && [ "$(cd "$(dirname "$skill")/../.." && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "prompt: the skill's file"; fi
+if [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKILL.md" ] && [ "$(cd "$2" && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "plugin: the checkout's root"; fi
+[ -n "${STAND_IN_FAIL:-}" ] && { echo "stand-in $me cannot start"; exit "$STAND_IN_FAIL"; }
+# what a command answered: data, or its error's code
+answered() { out="$(stride "$@" --json 2>/dev/null || true)"; case "$out" in *'"data":'*) echo data ;; *) printf '%s' "$out" | sed -n 's/.*"code":"\([a-z_]*\)".*/\1/p' ;; esac; }
+echo "coach-greeting from $me: doctor answered $(answered doctor), summary answered $(answered summary)"
+while IFS= read -r line; do echo "heard: $line"; done
+EOF2
+chmod +x "$work/stand-in"
+winpath="$agents:$bin:/usr/bin:/bin:/usr/sbin:/sbin"
+for real in claude codex; do
+  if PATH="$winpath" command -v "$real" >/dev/null 2>&1; then
+    echo "viz-term: a $real sits in the system's directories, so these runs would start it; they stop here" >&2
+    exit 2
+  fi
+done
+STAND_IN_LAUNCH="$(cd "$launch" && pwd -P)"; export STAND_IN_LAUNCH
+
+# waits up to 30 s for the helper to exit and remove its session file
+await_gone() {
+  waited=0
+  while helper_running || [ -e "$session" ]; do
+    waited=$((waited + 1)); [ "$waited" -lt 60 ] || fail "the helper still runs 30 s after the window ended ($1)"
+    sleep 0.5
+  done
+}
+# waits up to 30 s for the screen the helper holds to show some text, which
+# may wrap across rows, leaving the screen in $work/screen.txt, a line per
+# row, and in $work/joined.txt, its rows joined
+await_screen() {
+  waited=0
+  until [ -s "$session" ] && [ "$(grid)" = 200 ] && grid_text | sed 's/\.*$//' > "$work/screen.txt" && grid_text | tr -d '\n' > "$work/joined.txt" && grep -qF -- "$1" "$work/joined.txt"; do
+    waited=$((waited + 1)); [ "$waited" -lt 60 ] || { cat "$work/screen.txt" >&2 2>/dev/null; fail "the screen did not show '$1' within 30 s"; }
+    kill -0 "$pid" 2>/dev/null || fail "the window ended while waiting for '$1'"
+    sleep 0.5
+  done
+}
+open_panel() {
+  start_window
+  direct "view" "13"
+  [ "$answer" = "applied||" ] || fail "a directive for view 13 closed '$answer' ($1)"
+}
+
+# an agent named and missing: the panel says how to install it or choose
+# another, and nothing starts
+st config set coach_agent codex >/dev/null
+open_panel "codex named and missing"
+sleep 4
+[ ! -e "$session" ] && ! helper_running || fail "a helper started for a coach that is not installed"
+ok "a coach named but not installed starts nothing"
+capture "coach-agent-missing"
+stop_window
+
+# no setting and no agent: the shell, saying how to install one
+st config unset coach_agent >/dev/null
+open_panel "no agent installed"
+await_screen "No Claude Code or Codex is on the PATH"
+grep -qF 'coach_agent shell' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "the shell's note does not say how to keep the shell"; }
+ok "with no agent installed the panel runs the shell and says how to install one"
+capture "coach-agent-none"
+stop_window
+await_gone "no agent installed"
+
+# no setting and Claude Code installed: it starts in the coach directory
+# with the plugin and the first prompt, reads doctor and summary, greets,
+# and hears what is typed to it
+ln -s "$work/stand-in" "$agents/claude"
+open_panel "claude installed"
+await_screen "coach-greeting from claude: doctor answered data, summary answered"
+for want in 'stand-in claude started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root"; do
+  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for claude did not report '$want'"; }
+done
+[ "$(type_text "how is my week
+")" = 204 ] || fail "the helper refused input for the coach"
+await_screen "heard: how is my week"
+ok "Claude Code starts in the coach directory with the plugin and the first prompt, greets from doctor and summary, and hears the athlete"
+capture "coach-agent-claude"
+stop_window
+await_gone "claude"
+
+# Codex, chosen while both are installed: the first prompt names the
+# skill's file, and Codex is given no plugin flag
+ln -s "$work/stand-in" "$agents/codex"
+st config set coach_agent codex >/dev/null
+open_panel "codex chosen"
+await_screen "coach-greeting from codex: doctor answered data, summary answered"
+for want in 'stand-in codex started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file"; do
+  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for codex did not report '$want'"; }
+done
+grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "codex was given Claude Code's plugin flag"
+ok "Codex, chosen, starts in the coach directory with the first prompt naming the skill's file"
+capture "coach-agent-codex"
+stop_window
+await_gone "codex"
+
+# an agent that fails to start: the terminal keeps what it printed and says
+# how to choose another
+st config set coach_agent claude >/dev/null
+export STAND_IN_FAIL=7
+open_panel "claude failing"
+await_screen "claude code ended with code 7"
+grep -qxF 'stand-in claude cannot start' "$work/screen.txt" && grep -qF 'stride config set coach_agent' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "a failed start does not show the agent's words and how to choose another"; }
+ok "an agent that fails to start leaves its words and how to choose another on the panel"
+capture "coach-agent-failed"
+stop_window
+unset STAND_IN_FAIL
+await_gone "claude failing"
+st config unset coach_agent >/dev/null
 echo "viz-term: every check passed"

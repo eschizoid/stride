@@ -57,6 +57,7 @@ import DisplayScale
 import Hud
 import Labels
 import Gate
+import Agent
 import Shapes
 import Scene
 import Segmented
@@ -87,16 +88,19 @@ program = { init!, update!, render! }
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
 # reports the working directory a capture's path is reported under, reads
-# the coach terminal's token and nonces from /dev/urandom, and asks `uname`
+# the coach terminal's token and nonces from /dev/urandom, asks `uname`
 # whether the window runs on macOS, which decides the coach's paste chord
-# (Term). `powershell` asks Windows for that offset where the tz database is
+# (Term), and asks `command -v` which of Claude Code and Codex the PATH holds
+# (Agent). `powershell` asks Windows for that offset where the tz database is
 # absent (core.Zone). roc-ray names no operating system to grant by, so both
 # programs are declared on every system, and the window runs `powershell`
 # only when the `sh` script yields no offset for a name CLDR maps to a
 # Windows zone. stride-term, the coach terminal's helper (ADR 0027), is
 # declared twice: as the build `just term` leaves in a dev checkout, which
 # the launch directory holds, and by name, which the PATH resolves. The
-# window runs it only while the coach panel's flag is on. The clipboard is
+# window runs it, and asks the PATH for an agent, only while the coach
+# panel's flag is on. The agent itself is the helper's child on its
+# terminal, never the window's, so no grant names it. The clipboard is
 # read only on the coach's paste chord, which only the flag's panel takes,
 # and never written. Captures need no grant: the platform writes them
 # beneath the configured output directory, `capture_dir`, relative to the
@@ -604,6 +608,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		map_cache_err: "",
 		coach_on: loaded.co,
 		coach: Idle,
+		coach_who: "",
 		pane: loaded.pn,
 		pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 		typing: Ui.no_typing,
@@ -2508,7 +2513,7 @@ Msg : [
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
 	# the coach terminal's start, a session or why there is none, a poll's
 	# answer, and whether the helper took what the window typed (Term)
-	TermStarted(Try(Term.Session, Str)),
+	TermStarted({ started : Try(Term.Session, Str), who : Str }),
 	TermPolled(Term.Answer),
 	TermTyped(Try({}, Str)),
 ]
@@ -2740,7 +2745,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2785,7 +2790,7 @@ update! = |model0, program_input, io| {
 				SourceRead(Ok(t)) => { ..acc, map_source: Known(t), map_plan_due: Bool.True }
 				SourceRead(Err(_)) => { ..acc, map_source: Unreachable(tick), map_plan_due: Bool.True }
 				# the coach terminal's start and its polls (Term.started, Term.landed)
-				TermStarted(st) => { ..acc, coach: Term.started(st) }
+				TermStarted(st) => { ..acc, coach: Term.started(st.started), coach_who: st.who }
 				TermPolled(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
 				# the next request may go; input the helper refused would land in a
 				# terminal that is no longer taking it, so the rest is dropped
@@ -3441,11 +3446,13 @@ update! = |model0, program_input, io| {
 		sync2 = if (sync_go) Running({ since: tick }) else model.sync
 		# The coach terminal, only while the coach panel's flag is on: the panel
 		# starts it the first time it opens, and again when it opens on a
-		# terminal that has stopped. A live terminal is polled whenever no poll
-		# is out, open or closed, since the helper exits once it has heard
-		# nothing for its idle time. A poll asks for the size the panel's grid
-		# holds once that size has settled (Term.settled), so resizing the
-		# window or dragging the divider resizes the terminal when it stops.
+		# terminal that has stopped, each start reading config coach_agent
+		# afresh and running what it names or finds (Agent.start!). A live
+		# terminal is polled whenever no poll is out, open or closed, since
+		# the helper exits once it has heard nothing for its idle time. A poll
+		# asks for the size the panel's grid holds once that size has settled
+		# (Term.settled), so resizing the window or dragging the divider
+		# resizes the terminal when it stops.
 		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
 		coach_starts = panel_on and model.stride_dir != "" and (
 			match model.coach {
@@ -3455,8 +3462,18 @@ update! = |model0, program_input, io| {
 			}
 		)
 		_ = if coach_starts {
-			dirc = model.stride_dir
-			Task.spawn!(program_input, || TermStarted(Term.start!(io, dirc, coach_size, TermView.program)))
+			accc = { io, dir: model.stride_dir }
+			cwdc = model.cwd
+			Task.spawn!(
+				program_input,
+				|| {
+					setting = match open_db!(accc) {
+						Ok(db) => Db.config_value!(db, Bus.agent_key)
+						Err(_) => ""
+					}
+					TermStarted(Agent.start!(io, accc.dir, cwdc, setting, coach_size))
+				},
+			)
 		}
 		now_ms = program_input.time.simulation_nanos // 1_000_000
 		want2 = Term.wanted(model.typing.want, coach_size, now_ms)
