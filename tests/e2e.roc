@@ -36,10 +36,12 @@ app [Context, program] {
 #     app. A base seam set to a host its allow-list refuses fails the request loudly
 #     (`refused_api_base`, or a weather fetch failed with the reason) and never falls
 #     back to the real host.
-# `just e2e-sync` starts several mock instances, each on its own port, varied by E2E_*
-# flags; the recipe is the list. It needs no network and no credential (loopback mocks,
-# a fake token row in a sandboxed HOME), runs in CI, and runs single-shot with no
-# retries, so a flake is a defect to find.
+# `just e2e-sync` starts several mock instances, varied by E2E_* flags; the recipe is the
+# list. Each binds a free port the recipe picks for this run and hands to its drivers
+# (MOCK_PORT, STRIDE_API_BASE and the per-driver bases, none of which has a default), so
+# runs in two checkouts on one machine never meet. It needs no network and no
+# credential (loopback mocks, a fake token row in a sandboxed HOME), runs in CI, and
+# runs single-shot with no retries, so a flake is a defect to find.
 #
 # Every string the mock serves is short enough to live inline in a RocStr, so these
 # drivers cannot see a heap-string bug: a change to the sync decode or bind path is run
@@ -95,13 +97,14 @@ init! : () => Try({ config : Server.Config, context : Context }, [Exit(I64)])
 init! = ||
 	match env_or!("E2E_MODE", "e2e") {
 		# serve the mock Strava API (the sync test's counterpart); listen + serve
-		"mock" => {
-			port = match U16.from_str(env_or!("MOCK_PORT", "8799")) {
-				Ok(p) => p
-				Err(_) => 8799
+		"mock" =>
+			match U16.from_str(mock_port!({})) {
+				Ok(port) => Ok({ config: Server.default_config.with_listen({ host: "127.0.0.1", port }), context: {} })
+				Err(_) => {
+					_ = Stdout.line!("MOCK_PORT is not a port number: ${mock_port!({})}")
+					Err(Exit(2))
+				}
 			}
-			Ok({ config: Server.default_config.with_listen({ host: "127.0.0.1", port }), context: {} })
-		}
 		# drive the sync integration test against a running mock, then exit
 		"sync" =>
 			match run_sync!() {
@@ -199,7 +202,7 @@ with_rate_headers! = |uri, resp|
 		listing = Str.contains(uri, "/athlete/activities")
 		ext = if (listing) "0" else env_or!("E2E_EXTERNAL_READS", "0")
 		ext_day = if (listing) env_or!("E2E_EXTERNAL_LIST_DAY", "0") else ext
-		log = ".e2e-mock-reads.${env_or!("MOCK_PORT", "8799")}"
+		log = ".e2e-mock-reads.${mock_port!({})}"
 		usage = Str.trim(sh!("idx=$(( $(date +%s) / ${w} )); echo $idx >> '${log}'; n=$(grep -c \"^$idx\\$\" '${log}'); d=$(wc -l < '${log}' | tr -d ' '); echo \"$((n + ${ext})),$((d + ${ext_day}))\""))
 		resp.add_header("X-ReadRateLimit-Usage", usage).add_header("X-ReadRateLimit-Limit", env_or!("E2E_LIMIT_HEADER", "100,1000"))
 	}
@@ -386,7 +389,7 @@ mock_response! = |uri| {
 # so a driver can read what stride asked for.
 weather_response! : Str => Response.Response
 weather_response! = |uri| {
-	_ = sh!("printf '%s\\n' '${uri}' >> .e2e-wx-requests.${env_or!("MOCK_PORT", "8781")}")
+	_ = sh!("printf '%s\\n' '${uri}' >> .e2e-wx-requests.${mock_port!({})}")
 	mode = env_or!("E2E_WEATHER", "")
 	if mode == "400" {
 		Response.from_status(400).add_header("Content-Type", "application/json").with_body(Str.to_utf8("{\"error\":true,\"reason\":\"Cannot initialize WeatherVariable from invalid String value tempeture_2m_max for key daily\"}"))
@@ -709,7 +712,7 @@ run_sync! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8799")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 
@@ -1224,7 +1227,7 @@ run_skips! = || {
 	# unreported.
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8798")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 
@@ -1365,7 +1368,7 @@ run_laps! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8773")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 	_ = wait_ready!(base, 50)
@@ -1440,7 +1443,7 @@ run_notes! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8792")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 	_ = wait_ready!(base, 50)
@@ -1575,9 +1578,9 @@ run_ids! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8776")
-	missing_base = env_or!("E2E_IDS_MISSING_BASE", "http://127.0.0.1:8775")
-	overflow_base = env_or!("E2E_IDS_OVERFLOW_BASE", "http://127.0.0.1:8774")
+	base = from_harness!("STRIDE_API_BASE")?
+	missing_base = from_harness!("E2E_IDS_MISSING_BASE")?
+	overflow_base = from_harness!("E2E_IDS_OVERFLOW_BASE")?
 	ride = "9007199254740993"
 	lift = "9223372036854775807"
 	_ = wait_ready!(base, 50)
@@ -1660,13 +1663,14 @@ run_weather! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_WEATHER_BASE", "http://127.0.0.1:8781")
-	b400 = env_or!("E2E_WX_400_BASE", "http://127.0.0.1:8780")
-	b500 = env_or!("E2E_WX_500_BASE", "http://127.0.0.1:8779")
-	bbad = env_or!("E2E_WX_BAD_BASE", "http://127.0.0.1:8778")
-	bslow = env_or!("E2E_WX_SLOW_BASE", "http://127.0.0.1:8777")
+	base = from_harness!("STRIDE_WEATHER_BASE")?
+	b400 = from_harness!("E2E_WX_400_BASE")?
+	b500 = from_harness!("E2E_WX_500_BASE")?
+	bbad = from_harness!("E2E_WX_BAD_BASE")?
+	bslow = from_harness!("E2E_WX_SLOW_BASE")?
 	dead = env_or!("E2E_WX_DEAD_BASE", "http://127.0.0.1:9")
-	reqlog = ".e2e-wx-requests.${env_or!("E2E_WX_PORT", "8781")}"
+	wx_port = from_harness!("E2E_WX_PORT")?
+	reqlog = ".e2e-wx-requests.${wx_port}"
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 	_ = wait_ready!(base, 50)
@@ -1957,7 +1961,7 @@ run_stops! = || {
 	# same contract as every other driver — see run_skips!
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8797")
+	base = from_harness!("STRIDE_API_BASE")?
 	rate_limited = env_or!("E2E_EXPECT_RATE_LIMIT", "") == "1"
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
@@ -2398,7 +2402,7 @@ run_pace! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8806")
+	base = from_harness!("STRIDE_API_BASE")?
 	hbase = env_or!("E2E_HEADER_BASE", "")
 	pbase = env_or!("E2E_PLAIN_BASE", "")
 	sbase = env_or!("E2E_STRENGTH_BASE", "")
@@ -2780,10 +2784,7 @@ run_pace! = || {
 	# ── Ctrl-C in the first sync setup runs names `stride setup`, which resumes it
 	sc = seeded!({})
 	_ = sql!("${sc}/.stride/db.sqlite", "DELETE FROM config WHERE key LIKE 'hr_z%'; INSERT OR REPLACE INTO config (key, value) VALUES ('timezone', 'America/Chicago');")
-	# stdin is a file rather than a pipe so that $! is the command's own pid:
-	# dash, the sh of Debian and Ubuntu, keeps job control off without a
-	# terminal, so a background pipeline gets no process group of its own
-	_ = sh!("set -m; printf '\\n' >'${sc}/in'; HOME='${sc}' STRIDE_API_BASE='${base}' STRIDE_WINDOW_SECONDS=4 STRIDE_READS_PER_WINDOW=4 '${bin}' setup <'${sc}/in' >'${sc}/out' 2>'${sc}/err' & p=$!; i=0; while [ $i -lt 100 ] && ! grep -q 'waiting for Strava' '${sc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT $p 2>/dev/null; wait $p")
+	_ = sh!("set -m; (printf '\\n' | HOME='${sc}' STRIDE_API_BASE='${base}' STRIDE_WINDOW_SECONDS=4 STRIDE_READS_PER_WINDOW=4 '${bin}' setup >'${sc}/out' 2>'${sc}/err') & p=$!; i=0; while [ $i -lt 100 ] && ! grep -q 'waiting for Strava' '${sc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT -- -$p 2>/dev/null; wait $p")
 	check!("Ctrl-C during setup's first sync names the command that resumes it", Str.contains(sh!("cat '${sc}/err'"), "the next `stride setup` resumes from there"))?
 	_ = sh!("rm -rf '${sc}'")
 
@@ -3389,11 +3390,11 @@ b_auth! = |ctx| {
 	# on the path, the invocation failed — and the loopback probe passed anyway, on exactly
 	# that vacuity. The real-base probe failing is the only reason it was noticed.
 	check!("a loopback token endpoint opens no browser — nothing on this machine is authorizing", Str.trim(sh!("rm -f '${stub}/opened'; PATH=\"${stub}:$PATH\" ${creds} '${ctx.bin}' auth < /dev/null 2>&1 | grep -qi 'stdin closed' && { [ -e '${stub}/opened' ] && echo opened || echo quiet; } || echo 'auth did not run'")) == "quiet")?
-	# ...and `localhost`, the OTHER spelling the gate accepts and the suite never uses.
-	# Every base string in this repo is `127.0.0.1` — the mock instances in the justfile
-	# and the one above — so deleting the `localhost` disjunct was fully green while a
-	# contributor pointing a mock at `localhost:8799`, a spelling `api_base_allowed`
-	# explicitly permits, got a browser tab per run.
+	# ...and `localhost`, the OTHER spelling the gate accepts. Every other base the
+	# suite uses is `127.0.0.1`, the mock instances in the justfile and the one above,
+	# so this check is the only guard on the `localhost` disjunct: without it, a mock
+	# base spelled `localhost`, which `api_base_allowed` permits, opens a browser tab
+	# per run.
 	check!("...and the localhost spelling of loopback too, which no fixture otherwise uses", Str.trim(sh!("rm -f '${stub}/opened'; PATH=\"${stub}:$PATH\" env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret STRIDE_API_BASE=http://localhost:1 HOME='${ctx.home}' '${ctx.bin}' auth < /dev/null 2>&1 | grep -qi 'stdin closed' && { [ -e '${stub}/opened' ] && echo opened || echo quiet; } || echo 'auth did not run'")) == "quiet")?
 	# ...and the half that matters more, because the inversion passed everything else: a
 	# REAL base must still open one. Without this, "never open a browser" is green.
@@ -6360,7 +6361,7 @@ b_command_schemas! = |ctx| {
 	# networked forms only because auth and sync both write today — and the first
 	# version swept in `init` and `sync`, one writing to the fixture, one reaching
 	# for the network from the offline driver.
-	schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=\"$(printf '\\t')\" read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v3/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
+	schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v3/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
 	check!("every form's payload conforms to the schema the TABLE names for it (bad: ${schema_mismatch})", schema_mismatch == "")?
 	# ...and that loop validated a real number of forms rather than skipping them
 	# all: `validated != "0"` cannot see 15 selected vs 13 validated, and the
@@ -7841,9 +7842,9 @@ b_events! = |ctx| {
 	# A hypothetical plan is taken as written, so the pure decay ctl(1-a)^10 is
 	# pinned below for it.
 	eid10 = Str.trim(strjq!(ctx, ["event", "add", ten_days_out!(ctx), "Decay Probe"], ".data.id"))
-	# the closed forms as TEN explicit multiplications, not power(): macOS's system
-	# sqlite3 ships without the math functions, so power() there fails with
-	# `no such function: power` and the check fails closed
+	# the closed forms as TEN explicit multiplications, not power(): macOS CI's system
+	# sqlite3 ships without the math functions and the check failed closed there —
+	# "6.78 vs " with the fixture-error report naming `no such function: power`
 	r10 = "(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)"
 	expected_ctl = Str.trim(sql!(ctx.db, "SELECT round(ctl * ${r10}, 2) FROM daily_load ORDER BY day DESC LIMIT 1;"))
 	expected_hab = Str.trim(sql!(ctx.db, "WITH b AS (SELECT day, ctl FROM daily_load ORDER BY day DESC LIMIT 1), h AS (SELECT AVG(COALESCE(dl.tss, 0)) AS m FROM daily_load dl, b WHERE dl.day >= date(b.day, '-27 days') AND dl.day <= b.day) SELECT round(h.m + (b.ctl - h.m) * ${r10}, 2) FROM b, h;"))
@@ -9964,8 +9965,8 @@ b_import! = |ctx| {
 	# PURPOSE: a hash-based signature cancelled exactly on that pair.
 	# sed rather than a second CSV helper (another top-level function segfaults
 	# the compiler; this file sits near the limit). `sed -i.bak … && rm` rather
-	# than `sed -i ''` or a bare `sed -i`: the empty-argument form is BSD-only,
-	# the bare one GNU-only, and the suite runs on both.
+	# than `sed -i ''`: the empty-argument form is BSD-only, and CI runs macOS,
+	# which is exactly how a GNU break would go unnoticed.
 	_ = sh!("sed -i.bak '/^9001,/ s/,55,3600,20100\\.0,/,55,3607,20099.0,/' '${expdir}/activities.csv' && rm -f '${expdir}/activities.csv.bak'")
 	_ = stride!(ctx.bin, ctx.home, ["import", expdir])
 	check!("an edited row keeps its metrics row until analyze runs", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id=9001;")) == "1")?
@@ -10731,9 +10732,8 @@ b_cross_surface! = |ctx| {
 	# modifier the window resolves from config (Db.today_mod!), spelled as an
 	# interpolation in the source; the harness fills in the fixture zone's
 	# offset the way the window does, so the anchor and ctx.today name the
-	# same day on any machine. awk does the arithmetic because dash, the sh
-	# of Debian and Ubuntu, has no `10#` base prefix for the zero-padded hours
-	fx_mod = Str.trim(sh!("TZ=${fixture_tz} date +%z | awk '{ n = substr($0, 2, 2) * 60 + substr($0, 4, 2); if (substr($0, 1, 1) == \"-\") n = -n; print n \" minutes\" }'"))
+	# same day on any machine
+	fx_mod = Str.trim(sh!("off=$(TZ=${fixture_tz} date +%z); s=$(printf %s \"$off\" | cut -c1); h=$(printf %s \"$off\" | cut -c2-3); m=$(printf %s \"$off\" | cut -c4-5); n=$((10#$h * 60 + 10#$m)); if [ \"$s\" = - ]; then n=$((-n)); fi; echo \"$n minutes\""))
 	plan_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\)[^\"]*plan_current[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//; s/..today_mod./${fx_mod}/'"))
 	strip_done = Str.trim(sql!(ctx.db, "SELECT COALESCE(dn, 0) FROM (${plan_q});"))
 	bounds_done = Str.trim(sql!(ctx.db, "WITH anchor AS (SELECT mon FROM week_bounds) SELECT COALESCE(CAST(SUM(CASE WHEN COALESCE(status,'') = 'done' THEN 1 ELSE 0 END) AS INTEGER), 0) FROM plan_current, anchor WHERE target_date >= mon AND target_date < date(mon, '+7 days');"))
@@ -11566,7 +11566,7 @@ b_empty_reports! = |ctx| {
 	# the window's week strip, its query read from the window's source with
 	# the fixture zone's offset filled in, counts this week's ride as unscored
 	# before analyze has run, so the strip names analyze instead of a 0
-	strip_mod = Str.trim(sh!("TZ=${fixture_tz} date +%z | awk '{ n = substr($0, 2, 2) * 60 + substr($0, 4, 2); if (substr($0, 1, 1) == \"-\") n = -n; print n \" minutes\" }'"))
+	strip_mod = Str.trim(sh!("off=$(TZ=${fixture_tz} date +%z); s=$(printf %s \"$off\" | cut -c1); h=$(printf %s \"$off\" | cut -c2-3); m=$(printf %s \"$off\" | cut -c4-5); n=$((10#$h * 60 + 10#$m)); if [ \"$s\" = - ]; then n=$((-n)); fi; echo \"$n minutes\""))
 	strip_q = Str.trim(sh!("grep -oE 'WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\), .-6 days., .weekday 1.\\) AS mon\\) SELECT CAST\\(ROUND\\(SUM[^\"]*AS un FROM anchor[^\"]*' src/viz/Db.roc | sed 's/..today_mod./${strip_mod}/'"))
 	check!("the window's week strip reads an unanalyzed ride as unscored, not as 0 load", !(Str.is_empty(strip_q)) and Str.trim(sql!(db, "SELECT un FROM (${strip_q});")) == "1")?
 	check!("`week` lists this week's unlinked ride", Str.contains(week, "9901") and Str.contains(week, "unlinked") and !(Str.contains(week, "9902")))?
@@ -11899,6 +11899,26 @@ b_migration! = |ctx| {
 }
 
 # ── helpers ──────────────────────────────────────────────────────────
+
+# The port a mock binds, which MOCK_PORT names. Unset, it is 0, and the system
+# picks a free port, which the host prints in its `Listening on` line. The files
+# a mock keeps for its drivers are keyed by it.
+mock_port! : {} => Str
+mock_port! = |{}| env_or!("MOCK_PORT", "0")
+
+# A value the harness hands a driver: a mock's base or port. Every mock binds a
+# port chosen per run, so none has a default, and a driver started without one
+# says which it lacks and stops.
+from_harness! : Str => Try(Str, [SetupFailed(Str)])
+from_harness! = |name| {
+	v = env_or!(name, "")
+	if Str.is_empty(v) {
+		_ = Stdout.line!("${name} is not set: this driver runs against the mocks `just e2e-sync` starts, and that recipe sets it")
+		Err(SetupFailed(name))
+	} else {
+		Ok(v)
+	}
+}
 
 env_or! : Str, Str => Str
 env_or! = |name, dflt|

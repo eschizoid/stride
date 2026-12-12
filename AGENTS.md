@@ -80,10 +80,8 @@ checks, what it cannot see, and how to move its pins on purpose. After merging
 origin/main, re-run every gate that pins a count (`tools/blob-safety.sh`, the test and
 assertion counts in `tools/roc-viz.sh`, the e2e check counts, `tools/command-claims.sh`)
 and set each pin to main's value plus the branch's own change. The e2e check counts are
-pinned per driver: the offline suite's exact count runs in the `e2e` job, the
-mock-backed drivers' floors in the `e2e-sync` job. Locally `just e2e` and
-`just e2e-sync` build and run them; CI runs `just e2e-run` and `just e2e-sync-run` on
-the one linux build `cli-build-linux` uploads.
+pinned per driver: the offline suite's exact count runs in the `e2e` job (`just e2e`),
+the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 
 | Script | Recipe | Guards | Network |
 |---|---|---|---|

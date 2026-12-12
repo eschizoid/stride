@@ -234,20 +234,11 @@ Setup :: [].{
 			True
 		} else if !(Str.contains(name, "/")) or Str.contains(name, "..") {
 			False
-		} else if zone_file!("UTC") {
-			zone_file!(name)
+		} else if (Path.is_file!(Path.utf8("/usr/share/zoneinfo/UTC"))) ?? False {
+			(Path.is_file!(Path.utf8("/usr/share/zoneinfo/${name}"))) ?? False
 		} else {
 			True
 		}
-
-	# a zone's entry in the system zone database, which Debian's and Ubuntu's
-	# tzdata hold as a link for UTC and every alias (UTC to Etc/UTC), and
-	# Path.is_file! answers False for a link
-	zone_file! : Str => Bool
-	zone_file! = |rel| {
-		p = Path.utf8("/usr/share/zoneinfo/${rel}")
-		((Path.is_file!(p)) ?? False) or ((Path.is_sym_link!(p)) ?? False)
-	}
 
 	# the system's own zone: TZ, else the /etc/localtime link, else Windows'
 	detect_zone! : {} => Str

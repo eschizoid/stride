@@ -116,129 +116,78 @@ jobs:
         shell: bash
         run: roc fmt --check src tests
 
-  # Builds the command and the e2e harness once, on linux, and uploads the
-  # two as one tarball, which keeps their executable bits. The e2e suites,
-  # claims, viz-link-linux and every viz-shapes job start from it and
-  # compile no Roc, so none of them waits on check-and-test's macOS and
-  # Windows legs.
-  cli-build-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  # The two e2e suites, each in its own job, build the real binary and run
+  # against it with a sandboxed HOME and no network. Neither reads what the
+  # other writes, and each driver process pins its own check count, so they
+  # run side by side. They run on macOS, where the suites are known green; no
+  # known bug pins them there, so moving them needs a trial run. On Windows
+  # the engine's tests are check-and-test's type-check and expects, and the
+  # Windows-only paths viz-link-windows runs on the command it builds there:
+  # the home rule and the timezone offset read.
+  #
+  # The offline suite: tests/e2e.roc's run_all against the built binary.
+  e2e:
+    needs: check-and-test
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
         uses: ./.github/actions/unzip-shim
 
       - name: Install Roc (new compiler)
         uses: ./.github/actions/setup-roc
-
+      # sqlite3/jq/awk/curl ship on the macOS runner; just does not
+      - name: Install just
+        run: brew install just
       - name: Build stride (dev backend — chosen for build time, not correctness)
-        run: roc build src/cli/main.roc --output=stride-cli-linux-x86_64 --opt=dev
-
-      # --no-cache for the reason the justfile's e2e-harness recipe gives
-      - name: Build the e2e harness
-        run: roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
-
-      - name: Pack the command and the harness
-        run: tar -czf cli-linux-binaries.tar.gz stride-cli-linux-x86_64 e2e
-
-      - name: Upload them
-        uses: actions/upload-artifact@v7
-        with:
-          name: cli-linux-binaries
-          path: cli-linux-binaries.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-
-  # The two e2e suites, each in its own job, run against cli-build-linux's
-  # command with a sandboxed HOME and no network. Neither reads what the
-  # other writes, and each driver process pins its own check count, so they
-  # run side by side. On macOS the engine's tests are check-and-test's
-  # type-check and expects, and a local `just test` runs the suite there. On
-  # Windows they are check-and-test's, and the Windows-only paths
-  # viz-link-windows runs on the command it builds there: the home rule and
-  # the timezone offset read.
-  #
-  # The offline suite: tests/e2e.roc's run_all against the built binary.
-  e2e:
-    needs: cli-build-linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      # jq, awk, curl, zip and tzdata ship on the linux runner; sqlite3 and just do not
-      - name: Install sqlite3 and just
-        run: |
-          set -euo pipefail
-          # apt-get update fails if any configured source serves bad metadata, and
-          # the runner image ships third-party sources that sometimes do. Ubuntu's
-          # own sources live in ubuntu.sources, so every other file is deleted.
-          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
-          sudo apt-get update -qq || sudo apt-get update -qq
-          sudo apt-get install -y -qq sqlite3 just
-
-      - name: Download the command and the harness
-        uses: actions/download-artifact@v7
-        with:
-          name: cli-linux-binaries
-
-      - name: Unpack them as ./stride and ./e2e
-        run: |
-          set -euo pipefail
-          tar -xzf cli-linux-binaries.tar.gz
-          mv stride-cli-linux-x86_64 stride
-
+        run: roc build src/cli/main.roc --output=stride --opt=dev   # new compiler uses --output=
       - name: Run offline e2e suite
-        run: just e2e-run
+        run: ROC=roc just e2e
 
   # The mock-backed suite, CI's only check of sync's payload, stream drain
   # included, against schemas/v3/sync.json. It needs no network or
   # credential: its mocks listen on loopback, STRIDE_API_BASE points stride
   # at them (Config.api_base_allowed permits http to loopback), and the token
-  # is a fake row in a sandboxed HOME.
+  # is a fake row in a sandboxed HOME. The recipe builds stride first, through
+  # its `build` dependency.
   e2e-sync:
-    needs: cli-build-linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    needs: check-and-test
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      # sips is macOS's: every icon and the splash's mark must be the master's
+      # (img/stride-icon.png) by its transform in img/make-icons.sh, with no
+      # light fringe at its edge, and every weather icon white on transparent
+      # at its size
+      - name: The committed icons and splash mark are their master's by their transforms
+        run: sh img/make-icons.sh --check
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
 
-      # jq, awk, curl and tzdata ship on the linux runner; sqlite3 and just do not
-      - name: Install sqlite3 and just
-        run: |
-          set -euo pipefail
-          # apt-get update fails if any configured source serves bad metadata, and
-          # the runner image ships third-party sources that sometimes do. Ubuntu's
-          # own sources live in ubuntu.sources, so every other file is deleted.
-          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
-          sudo apt-get update -qq || sudo apt-get update -qq
-          sudo apt-get install -y -qq sqlite3 just
-
-      - name: Download the command and the harness
-        uses: actions/download-artifact@v7
-        with:
-          name: cli-linux-binaries
-
-      - name: Unpack them as ./stride and ./e2e
-        run: |
-          set -euo pipefail
-          tar -xzf cli-linux-binaries.tar.gz
-          mv stride-cli-linux-x86_64 stride
-
+      - name: Install Roc (new compiler)
+        uses: ./.github/actions/setup-roc
+      # sqlite3/jq/awk/curl ship on the macOS runner; just does not
+      - name: Install just
+        run: brew install just
       - name: Run mock-backed e2e suite
-        run: just e2e-sync-run
+        run: ROC=roc just e2e-sync
 
   # Checks the docs' command names, the compiler pin and the issue-state claims.
   # They need neither a window nor the e2e harness, and their own job keeps a
   # failing e2e step from skipping them.
   claims:
-    needs: cli-build-linux
+    needs: check-and-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
+      - name: Install Roc (new compiler)
+        uses: ./.github/actions/setup-roc
       - name: Install just
         run: |
           # apt-get update fails if any configured source serves bad metadata, and
@@ -247,19 +196,11 @@ jobs:
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update -qq || sudo apt-get update -qq
           sudo apt-get install -y -qq just
-      # the command table is the oracle below
-      - name: Download the command cli-build-linux built
-        uses: actions/download-artifact@v7
-        with:
-          name: cli-linux-binaries
-      - name: Unpack it as ./stride
-        run: |
-          set -euo pipefail
-          tar -xzf cli-linux-binaries.tar.gz stride-cli-linux-x86_64
-          mv stride-cli-linux-x86_64 stride
+      - name: Build stride (the command table is the oracle below)
+        run: roc build src/cli/main.roc --output=stride --opt=dev
       # Needs no network, so it runs before issue-claims, which reads the tracker and
       # can fail on a GitHub outage. It calls the script and not `just command-claims`,
-      # because that recipe rebuilds the binary the step above unpacked.
+      # because that recipe rebuilds the binary the step above already built.
       - name: Check the commands the docs name against the command table
         run: sh tools/command-claims.sh
       # Every repo path and ADR number the agent-facing docs name must exist, so a
@@ -312,10 +253,12 @@ jobs:
   # roc-ray's linux host is x64glibc, so the window can link on linux, and a
   # type-check does not prove that. Linking on every PR keeps the release job
   # from being the first place a missing raylib link dependency shows up.
-  # This job links the window and uploads it as a tarball, which keeps its
-  # executable bit; viz-link-linux and every viz-shapes job start from it and
-  # cli-build-linux's command and harness, and compile no Roc. It also groups
-  # the fake athletes tools/fake-athletes.sh names into the viz-shapes jobs.
+  # This job links the window, builds the command and the e2e harness whose
+  # mock serves the fake athletes' Strava, and uploads the three as one
+  # tarball, which keeps their executable bits; viz-link-linux and every
+  # viz-shapes job start from it and compile no Roc. It also groups the fake
+  # athletes tools/fake-athletes.sh names into the viz-shapes jobs, every one
+  # of them in exactly one group.
   viz-build-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -349,6 +292,13 @@ jobs:
           test -s stride-viz-linux
           file stride-viz-linux
 
+      - name: Build the command the package carries
+        run: roc build src/cli/main.roc --output=stride-cli-linux-x86_64 --opt=dev
+
+      # --no-cache for the reason the justfile's e2e-sync recipe gives
+      - name: Build the e2e harness that serves the fake athletes' Strava
+        run: roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
+
       # One viz-shapes job per line below, each building and capturing its
       # athletes one after another. A job's time is about the sum of its
       # athletes', so the lines hold about equal sums, and the group with the
@@ -378,10 +328,10 @@ jobs:
           echo "groups=$json" >> "$GITHUB_OUTPUT"
           echo "fake athlete groups: $json"
 
-      - name: Pack the window
-        run: tar -czf viz-linux-binaries.tar.gz stride-viz-linux
+      - name: Pack the window, the command and the harness
+        run: tar -czf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64 e2e
 
-      - name: Upload it
+      - name: Upload them
         uses: actions/upload-artifact@v7
         with:
           name: viz-linux-binaries
@@ -458,7 +408,7 @@ jobs:
   # helper are packaged with it, and the package is installed by install.sh
   # over the latest release. Nothing is uploaded.
   viz-link-linux:
-    needs: [cli-build-linux, viz-build-linux, viz-helper-linux]
+    needs: [viz-build-linux, viz-helper-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -478,22 +428,16 @@ jobs:
             libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
             xvfb xauth libgl1-mesa-dri sqlite3
 
-      - name: Download the window and the helper
+      - name: Download the binaries and the helper
         uses: actions/download-artifact@v7
         with:
           pattern: viz-linux-*
           merge-multiple: true
 
-      - name: Download the command
-        uses: actions/download-artifact@v7
-        with:
-          name: cli-linux-binaries
-
       - name: Unpack the window, the command and the helper
         run: |
           set -euo pipefail
-          tar -xzf viz-linux-binaries.tar.gz
-          tar -xzf cli-linux-binaries.tar.gz stride-cli-linux-x86_64
+          tar -xzf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64
           tar -xzf viz-linux-helper.tar.gz
 
       # headless: the host draws nothing and needs no display
@@ -523,22 +467,21 @@ jobs:
           bash tools/install-check.sh local dist
 
   # One job per group of fake athletes viz-build-linux names, each from
-  # cli-build-linux's command and harness, viz-build-linux's window and
-  # viz-helper-linux's helper: each athlete is synced by the package's own
-  # command from the e2e mock serving its shape on a loopback port (the
-  # nopower one by the 0.29.0 release, so the window meets an older schema),
-  # then the packaged window is started on it under a virtual display, and
-  # the form board, both weeks modes, every career page and the lifts tab are
-  # captured through the bus; a directive that does not close applied with a
-  # fresh PNG fails it. The athletes share nothing, so no athlete reads
-  # another's, and one that fails to build or capture leaves the rest of its
-  # group running. Each athlete's captures upload as viz-shapes-<athlete>,
-  # and every failure names the athlete. The group with the beginner also
-  # runs tools/viz-pane.sh on her freshly built home, before the captures
-  # use it, and uploads what it captured as viz-pane.
+  # viz-build-linux's binaries and viz-helper-linux's helper: each athlete is
+  # synced by the package's own command from the e2e mock serving its shape
+  # on a loopback port (the nopower one by the 0.29.0 release, so the window
+  # meets an older schema), then the packaged window is started on it under a
+  # virtual display, and the form board, both weeks modes, every career page
+  # and the lifts tab are captured through the bus; a directive that does not
+  # close applied with a fresh PNG fails it. The athletes share nothing, so
+  # no athlete reads another's, and one that fails to build or capture leaves
+  # the rest of its group running. Each athlete's captures upload as
+  # viz-shapes-<athlete>, and every failure names the athlete. The group with
+  # the beginner also runs tools/viz-pane.sh on her freshly built home, before
+  # the captures use it, and uploads what it captured as viz-pane.
   viz-shapes:
     name: viz-shapes (${{ matrix.group.name }})
-    needs: [cli-build-linux, viz-build-linux, viz-helper-linux]
+    needs: [viz-build-linux, viz-helper-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -565,21 +508,15 @@ jobs:
             libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
             xvfb xauth libgl1-mesa-dri sqlite3 xdotool
 
-      - name: Download the window and the helper
+      - name: Download the binaries and the helper
         uses: actions/download-artifact@v7
         with:
           pattern: viz-linux-*
           merge-multiple: true
 
-      - name: Download the command and the harness
-        uses: actions/download-artifact@v7
-        with:
-          name: cli-linux-binaries
-
       - name: Unpack them and package them as the release does
         run: |
           set -euo pipefail
-          tar -xzf cli-linux-binaries.tar.gz
           tar -xzf viz-linux-binaries.tar.gz
           tar -xzf viz-linux-helper.tar.gz
           bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 stride-term
@@ -886,13 +823,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-
-      # sips is macOS's: every icon and the splash's mark must be the master's
-      # (img/stride-icon.png) by its transform in img/make-icons.sh, with no
-      # light fringe at its edge, and every weather icon white on transparent
-      # at its size
-      - name: The committed icons and splash mark are their master's by their transforms
-        run: sh img/make-icons.sh --check
 
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}

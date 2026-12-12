@@ -514,7 +514,3 @@ The platforms are now basic-cli 0.28, basic-webserver 0.22 and roc-ray 0.12, on 
 ## Update, 2026-12-02
 
 The compiler is now the Roc 0.1.0 release rather than a nightly, and the window's platform is roc-ray 0.13.1; basic-cli 0.28 and basic-webserver 0.22 move unchanged. The pin is still one definition, now the `roc-release` default of `.github/actions/setup-roc`, a roc-lang/roc release tag. The compiler notes record the two source changes the release required.
-
-## Update, 2026-12-12
-
-§2's e2e suite now runs on linux rather than macOS. CI builds the command and the e2e harness once on linux, and both suites, the offline one and the mock-backed one, run against that build; macOS and Windows keep the type-check and the pure tests, and a local `just test` runs the suite on the machine it is run on.
