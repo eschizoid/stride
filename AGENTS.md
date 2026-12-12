@@ -107,7 +107,7 @@ Tools you run:
 
 | Script | Recipe | Does |
 |---|---|---|
-| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's linux viz job runs it with `tools/viz-shapes.sh` |
+| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, one job per athlete |
 | `tools/viz-shapes.sh` | `just viz-shapes` (**network**: fetches an older release) | captures every view of every fake athlete through the bus |
 | `tools/viz-term.sh` | `just viz-term` | drives the coach panel against the real stride-term |
 | `tools/make-viz-app.sh` | `just viz-app` | builds the macOS bundle |

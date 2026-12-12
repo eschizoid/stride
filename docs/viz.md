@@ -1529,8 +1529,8 @@ with nothing to draw must say so in its own words with no measured-looking
 0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases,
 synced by `stride` from the e2e mock serving each as Strava would, and
 `tools/viz-shapes.sh` captures the real window over each through the bus
-(`just viz-shapes` on macOS; CI's linux viz job under Xvfb, uploading the
-PNGs as its `viz-shapes` artifact).
+(`just viz-shapes` on macOS; in CI, one `viz-shapes` job per athlete under
+Xvfb, each uploading its PNGs as the `viz-shapes-<athlete>` artifact).
 
 For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
@@ -1896,10 +1896,11 @@ per interval and per rest, and in open water on a wrist's sparse, jumpy GPS;
 `tools/viz-shapes.sh` starts the real window on each home and captures views
 through the bus, every career page by pressing F; a directive that does not
 close `applied` with a fresh PNG fails it. `just viz-shapes` runs both scripts
-on macOS into `captures/shapes/`; CI's linux viz job runs them under Xvfb for
-the views its step lists and uploads the PNGs as the `viz-shapes` artifact. A
-new view or mode joins both halves: its fixtures in `src/viz/Shapes.roc` and
-its id in that CI step's view list.
+on macOS into `captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb,
+one job per athlete that `tools/fake-athletes.sh --list` names, for the views
+its capture step lists, and each job uploads its PNGs as the
+`viz-shapes-<athlete>` artifact. A new view or mode joins both halves: its
+fixtures in `src/viz/Shapes.roc` and its id in that capture step's view list.
 
 ## Boundaries this compiler imposes
 

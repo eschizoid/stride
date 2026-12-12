@@ -92,8 +92,10 @@ On every pull request, `.github/workflows/build.yml` runs:
 
 | Job | What it proves |
 |---|---|
-| `e2e` | `img/make-icons.sh --check` |
-| `viz-link-linux` | links the window, runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row; then builds the fake athletes and captures their views |
+| `e2e-sync` | `img/make-icons.sh --check` |
+| `viz-build-linux` | links the window and builds the command and the e2e harness once, for `viz-link-linux` and `viz-shapes` |
+| `viz-link-linux` | runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row |
+| `viz-shapes` | one job per fake athlete: packages the app, builds the athlete and captures its views under Xvfb |
 | `viz-link-windows` | links the window, packages, seeds and installs the windows app with both PowerShells |
 | `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and, on arm64, its signature, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |
 | `install-script` | the one-line installers against a published release |
