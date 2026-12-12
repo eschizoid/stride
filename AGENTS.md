@@ -179,7 +179,9 @@ on Windows joins that list too.
    `tools/fake-athletes.sh` builds, and a snapshot of real data, and record before and
    after for each in the pull request (ADR 0026). The `beginner` shape never trains
    hard, and must still get useful numbers and a stated reason for every missing one.
-4. Runs alone and merges in sequence.
+4. A new derived number is checked on a shape that carries the recording habits the
+   header of `tools/fake-athletes.sh` lists, not on clean data alone.
+5. Runs alone and merges in sequence.
 
 **A window view or mode**
 
