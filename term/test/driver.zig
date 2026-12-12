@@ -692,11 +692,23 @@ fn generation(g: []const u8) u32 {
     return std.mem.readInt(u32, g[12..16], .little);
 }
 
+/// Row `y` as protocol.rowText reads it, with an empty cell read as a
+/// space: a Windows console host moves the cursor over a run of spaces
+/// rather than writing them, which leaves those cells empty, and a window
+/// draws an empty cell as it draws a space.
+fn rowSpaced(buf: []u8, g: []const u8, y: usize) []const u8 {
+    const text = protocol.rowText(buf, g, y);
+    for (0..text.len) |x| {
+        if (protocol.Cell.at(g, x, y).cp == 0) buf[x] = ' ';
+    }
+    return text;
+}
+
 fn findText(g: []const u8, text: []const u8) ?struct { x: usize, y: usize } {
     if (g.len < protocol.header_len) return null;
     var buf: [1000]u8 = undefined;
     for (0..rows(g)) |y| {
-        if (std.mem.indexOf(u8, protocol.rowText(&buf, g, y), text)) |x| return .{ .x = x, .y = y };
+        if (std.mem.indexOf(u8, rowSpaced(&buf, g, y), text)) |x| return .{ .x = x, .y = y };
     }
     return null;
 }
@@ -973,6 +985,13 @@ fn connectIdle(port: u16) !os.Socket {
     return s;
 }
 
+fn allClosed(socks: []const os.Socket) bool {
+    for (socks) |s| {
+        if (!os.closedByPeer(s)) return false;
+    }
+    return true;
+}
+
 test "connections that send nothing or trickle bytes without the token hold up neither the window nor the heartbeat" {
     os.survivePeerClose();
     const h = try Helper.start(.{ .idle_ms = "1500" }, &programs.sleeper);
@@ -982,9 +1001,15 @@ test "connections that send nothing or trickle bytes without the token hold up n
     for (&idle) |*s| s.* = try connectIdle(h.port);
     defer for (idle) |s| os.close(s);
     // Past the cap on connections without the token, the oldest are dropped
-    // to admit new ones; the cap is 32, so the first 8 of these 40 go.
-    os.sleepMs(200);
-    for (idle[0..8]) |s| try std.testing.expect(os.closedByPeer(s));
+    // to admit new ones; the cap is 32, so the first 8 of these 40 go, as
+    // soon as the helper has accepted all 40, and well before the request
+    // deadline closes the rest.
+    if (!waitUntil(1000, @as([]const os.Socket, idle[0..8]), allClosed)) {
+        var seen: [40]u8 = undefined;
+        for (idle, &seen) |s, *c| c.* = if (os.closedByPeer(s)) 'x' else '.';
+        std.debug.print("connections closed by the helper, oldest first: {s}\n", .{&seen});
+        return error.OldestNotDropped;
+    }
     for (idle[8..]) |s| try std.testing.expect(!os.closedByPeer(s));
     var trickle: [4]os.Socket = undefined;
     for (&trickle) |*s| s.* = try connectIdle(h.port);
