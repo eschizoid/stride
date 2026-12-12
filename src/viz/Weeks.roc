@@ -66,9 +66,13 @@ Weeks :: [].{
 	gutter : F32
 	gutter = 68.0
 
-	# where the slots start, right of the gutter
+	# the zones mode's slots: from right of the gutter inside its figure's
+	# card padding to the card's inner right edge
 	plot_left : F32
-	plot_left = pad + gutter
+	plot_left = Theme.edge_l + Theme.card_pad + gutter
+
+	plot_right : F32 -> F32
+	plot_right = |win_w| Theme.right_edge(win_w) - Theme.card_pad
 
 	bars_top : F32
 	bars_top = 168.0
@@ -84,15 +88,15 @@ Weeks :: [].{
 	figure_row = |win_h| bars_bot(win_h) + 26.0
 
 	# The span the slots share and the top of the band a pointer reads
-	# them over. The zones mode's slots run from plot_left to pad short of
-	# the window's right side. The load mode's figure sits in a card, so its
-	# slots run from load_left, right of a gutter inside the card's padding
-	# wide enough for its zero line's name, to the card's inner right edge,
-	# and its band starts at load_top, under the card's key rows.
+	# them over. Each mode's figure sits in a card. The zones mode's slots
+	# run from plot_left to plot_right. The load mode's run from load_left,
+	# right of a gutter inside the card's padding wide enough for its zero
+	# line's name, to the card's inner right edge, and its band starts at
+	# load_top, under the card's key rows.
 	Span : { left : F32, right : F32, top : F32 }
 
 	span : U8, F32 -> Span
-	span = |view, win_w| if (view == 7) { left: load_left, right: Theme.right_edge(win_w) - Theme.card_pad, top: load_top } else { left: plot_left, right: win_w - pad, top: bars_top - 44.0 }
+	span = |view, win_w| if (view == 7) { left: load_left, right: Theme.right_edge(win_w) - Theme.card_pad, top: load_top } else { left: plot_left, right: plot_right(win_w), top: bars_top - 44.0 }
 
 	load_gutter : F32
 	load_gutter = 88.0
@@ -358,12 +362,12 @@ expect Weeks.mode_at(40.0, 70.0) == 6 and Weeks.mode_at(100.0, 70.0) == 7
 expect Weeks.mode_at(40.0, 100.0) == -1 and Weeks.mode_at(93.0, 70.0) == 7 and Weeks.mode_at(Segmented.end(Weeks.control(6)) + 1.0, 70.0) == -1
 # the titles clear the control, the mode on screen chosen
 expect Weeks.title_x > Segmented.end(Weeks.control(7)) and List.map((Weeks.control(7)).segs, |s| s.on) == [Bool.False, Bool.True]
-# twelve slots right of the gutter over a 980-wide panel, 70 wide: the
-# first and last slot, the gutter, the header, the rows under the band,
-# below them, and no weeks
-expect Weeks.slot_at(980.0, 600.0, 12, 105.0, 300.0) == 0 and Weeks.slot_at(980.0, 600.0, 12, 173.0, 300.0) == 0 and Weeks.slot_at(980.0, 600.0, 12, 175.0, 300.0) == 1
-expect Weeks.slot_at(980.0, 600.0, 12, 943.0, 300.0) == 11 and Weeks.slot_at(980.0, 600.0, 12, 945.0, 300.0) == -1
-expect Weeks.slot_at(980.0, 600.0, 12, 102.0, 300.0) == -1 and Weeks.slot_at(980.0, 600.0, 12, 400.0, 100.0) == -1 and Weeks.slot_at(980.0, 600.0, 0, 400.0, 300.0) == -1
+# twelve slots inside the zones card over a 980-wide panel, 67 wide from
+# 120 to 924: the first and last slot, the gutter, the header, the rows
+# under the band, below them, and no weeks
+expect Weeks.slot_at(980.0, 600.0, 12, 121.0, 300.0) == 0 and Weeks.slot_at(980.0, 600.0, 12, 186.0, 300.0) == 0 and Weeks.slot_at(980.0, 600.0, 12, 188.0, 300.0) == 1
+expect Weeks.slot_at(980.0, 600.0, 12, 923.0, 300.0) == 11 and Weeks.slot_at(980.0, 600.0, 12, 925.0, 300.0) == -1
+expect Weeks.slot_at(980.0, 600.0, 12, 118.0, 300.0) == -1 and Weeks.slot_at(980.0, 600.0, 12, 400.0, 100.0) == -1 and Weeks.slot_at(980.0, 600.0, 0, 400.0, 300.0) == -1
 expect Weeks.slot_at(980.0, 600.0, 12, 400.0, 534.0) == 4 and Weeks.slot_at(980.0, 600.0, 12, 400.0, 541.0) == -1
 # picking a week, picking another, and clicking the picked one again
 expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02", "2026-10-26") == "2026-10-26" and Weeks.pick("2026-11-02", "2026-11-02") == "" and Weeks.pick("2026-11-02", "") == ""

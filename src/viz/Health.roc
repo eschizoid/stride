@@ -14,13 +14,14 @@ Health :: [].{
 	# The health tab (view 14): what stride knows about the athlete's data,
 	# why a number is missing and what easy training is building, every word
 	# and number of it `stride doctor --json`'s own (Db.load_health!). Five
-	# cards give an area's verdict and summary each (DATA, SCORING,
+	# tiles give an area's verdict and summary each (DATA, SCORING,
 	# THRESHOLDS, ZONES, SYNC), the data areas with what they found; under
-	# them "thresholds, by sport" gives each threshold, or why it is missing
-	# and what sets it, and "what your easy training shows" gives the
-	# efficiency trend, durability and the zone check. A window too narrow
-	# for five cards side by side has one list instead, the areas as rows
-	# and then both lists. Each list scrolls a block at a time.
+	# them the "thresholds, by sport" card gives each threshold, or why it is
+	# missing and what sets it, and the "what your easy training shows" card
+	# gives the efficiency trend, durability and the zone check. A window too
+	# narrow for five tiles side by side has one list instead: each area's
+	# tile as a row, then both cards, each box its own (docs/viz.md,
+	# "Boxes"). Each list scrolls a block at a time.
 
 	view : U8
 	view = 14
@@ -52,10 +53,10 @@ Health :: [].{
 
 	# ── geometry ───────────────────────────────────────────────────────────
 	gap : F32
-	gap = 12.0
+	gap = Theme.card_gap
 
 	pad : F32
-	pad = 12.0
+	pad = Theme.card_pad
 
 	# the content width from which the five cards stand side by side and the
 	# two lists beside each other
@@ -121,7 +122,7 @@ Health :: [].{
 	stacked : List(Str), F32, F32, Color.Rgba, F32 -> List(Line)
 	stacked = |strs, x, y, color, size| List.map_with_index(strs, |t, i| { text: t, size, face: Data, color, x, y: y + U64.to_f32(i) * line_pitch })
 
-	# ── the cards ──────────────────────────────────────────────────────────
+	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
 	# data areas each thing found as its label and value. THRESHOLDS and
 	# ZONES name theirs in the lists under the cards.
@@ -147,8 +148,9 @@ Health :: [].{
 		{ lines, dots: [{ x: pad + 4.0, y: pad + 6.0, color: verdict_c(a.verdict) }], h: pad + 42.0 + U64.to_f32(List.len(body)) * 14.0 + pad }
 	}
 
-	# a narrow window's card row: the dot, the area's name and the verdict
-	# in its colour in a column at the left, the texts wrapped beside it
+	# a narrow window's area tile, a row: the dot, the area's name and
+	# the verdict in its colour in a column at the left, the texts wrapped
+	# beside it
 	row_label_w : F32
 	row_label_w = 118.0
 
@@ -162,10 +164,10 @@ Health :: [].{
 			],
 			List.map_with_index(body, |t, i| { text: t, size: label_size, face: Data, color: Theme.ink, x: row_label_w, y: U64.to_f32(i) * 14.0 }),
 		)
-		{ lines, dots: [{ x: 4.0, y: 6.0, color: verdict_c(a.verdict) }], h: F32.max(30.0, U64.to_f32(List.len(body)) * 14.0) + 12.0 }
+		{ lines, dots: [{ x: 4.0, y: 6.0, color: verdict_c(a.verdict) }], h: F32.max(28.0, U64.to_f32(List.len(body)) * 14.0) }
 	}
 
-	# the five cards with their boxes, side by side; a narrow window has
+	# the five tiles with their boxes, side by side; a narrow window has
 	# none, its list leading with the areas as rows (lists)
 	cards : Ui.Model, Scene.Measure, Db.Doctor -> List({ key : Str, box : Labels.Rect, block : Block })
 	cards = |model, measure, d| {
@@ -176,7 +178,7 @@ Health :: [].{
 			cw = (content_w(ww) - 4.0 * gap) / 5.0
 			blocks = List.map(areas, |a| card_block(measure, a, cw))
 			h = List.fold(blocks, 76.0, |acc, b| F32.max(acc, b.h))
-			List.map_with_index(List.map2(areas, blocks, |a, b| { a, b }), |e, i| { key: "the ${e.a.area} card", box: { x: Theme.edge_l + U64.to_f32(i) * (cw + gap), y: top, w: cw, h }, block: e.b })
+			List.map_with_index(List.map2(areas, blocks, |a, b| { a, b }), |e, i| { key: "the ${e.a.area} tile", box: { x: Theme.edge_l + U64.to_f32(i) * (cw + gap), y: top, w: cw, h }, block: e.b })
 		} else {
 			[]
 		}
@@ -184,7 +186,7 @@ Health :: [].{
 
 	# where the lists start: under the cards, or where they would stand
 	lists_top : Ui.Model, Scene.Measure, Db.Doctor -> F32
-	lists_top = |model, measure, d| List.fold(cards(model, measure, d), cards_top(measure, model.win.w), |acc, c| F32.max(acc, c.box.y + c.box.h + 14.0))
+	lists_top = |model, measure, d| List.fold(cards(model, measure, d), cards_top(measure, model.win.w), |acc, c| F32.max(acc, c.box.y + c.box.h + gap))
 
 	# ── the lists ──────────────────────────────────────────────────────────
 	thr_heading : Str
@@ -317,37 +319,79 @@ Health :: [].{
 
 	# A list on screen: its panel, the heading the panel writes over it (none
 	# on a narrow window, whose one list carries both headings as rows), the
-	# room its rows scroll in, its blocks and the offset drawn.
-	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64 }
+	# room its rows scroll in, its blocks, the offset drawn, and on a narrow
+	# window each block's frame. A wide window's panel is its list's card; a
+	# narrow window's is the room its boxes scroll through, drawn bare.
+	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64, frames : List(Frame) }
 
-	inner : F32
-	inner = 16.0
+	# Which box a narrow window's block belongs to (each area its own tile,
+	# the thresholds and the easy training each a card) and the space above
+	# the block's part of that box: card_gap before a box's first block, none
+	# inside one.
+	Frame : { group : U64, gap : F32 }
+
+	# the room between a narrow window's boxes and the scrollbar at its right
+	bar_room : F32
+	bar_room = 16.0
+
+	# Each block of a narrow window's one list, framed by its box: a box's
+	# first block takes card_gap above it (but the list's first) and card_pad
+	# over its lines, its last card_pad under them, so the box holds its
+	# blocks card_pad in from each edge.
+	framed : List({ group : U64, block : Block }) -> { blocks : List(Block), frames : List(Frame) }
+	framed = |gs| {
+		group_at = |i| (List.get(gs, i)).map_ok(|e| e.group) ?? 0
+		out = List.map_with_index(
+			gs,
+			|e, i| {
+				first = i == 0 or group_at(i - 1) != e.group
+				last = i + 1 >= List.len(gs) or group_at(i + 1) != e.group
+				gap_above = if (first and i > 0) Theme.card_gap else 0.0
+				drop = gap_above + (if (first) Theme.card_pad else 0.0)
+				b = e.block
+				{
+					block: { lines: List.map(b.lines, |l| { ..l, y: l.y + drop }), dots: List.map(b.dots, |dt| { ..dt, y: dt.y + drop }), h: drop + b.h + (if (last) Theme.card_pad else 0.0) },
+					frame: { group: e.group, gap: gap_above },
+				}
+			},
+		)
+		{ blocks: List.map(out, |o| o.block), frames: List.map(out, |o| o.frame) }
+	}
 
 	# the lists under the cards: thresholds at the left and the easy work at
-	# the right on a wide window; on a narrow one a single list of the areas
-	# as rows, then both
+	# the right on a wide window; on a narrow one a single list of boxes,
+	# each area in a tile of its own as a row, then the thresholds' card and
+	# the easy training's card
 	lists : Ui.Model, Scene.Measure, Db.Doctor -> List(Shelf)
 	lists = |model, measure, d| {
 		ww = model.win.w
 		top = lists_top(model, measure, d)
-		bottom = model.win.h - 44.0
-		room_of = |p, head| { x: p.x + inner, top: p.y + (if (head) 46.0 else 18.0), bottom: p.y + p.h - 16.0, w: p.w - 2.0 * inner - 8.0 }
+		bottom = model.win.h - Theme.card_floor
+		room_of = |p| { x: p.x + Theme.card_pad, top: p.y + 46.0, bottom: p.y + p.h - Theme.card_pad, w: p.w - 2.0 * Theme.card_pad - 8.0 }
 		if wide(ww) {
-			lw = (content_w(ww) - 14.0) * 0.6
+			lw = (content_w(ww) - Theme.card_gap) * 0.6
 			left = { x: Theme.edge_l, y: top, w: lw, h: bottom - top }
-			right = { x: Theme.edge_l + lw + 14.0, y: top, w: content_w(ww) - lw - 14.0, h: bottom - top }
-			lr = room_of(left, Bool.True)
-			rr = room_of(right, Bool.True)
+			right = { x: Theme.edge_l + lw + Theme.card_gap, y: top, w: content_w(ww) - lw - Theme.card_gap, h: bottom - top }
+			lr = room_of(left)
+			rr = room_of(right)
 			[
-				{ key: "the thresholds panel", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health_off.thr },
-				{ key: "the easy training panel", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health_off.easy },
+				{ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health_off.thr, frames: [] },
+				{ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health_off.easy, frames: [] },
 			]
 		} else {
+			# the scroll hints stand bare over and under the boxes' room
 			p = { x: Theme.edge_l, y: top, w: content_w(ww), h: bottom - top }
-			r = room_of(p, Bool.False)
-			rows = List.map(card_areas, |n| row_block(measure, area_of(d, n), r.w))
-			blocks = List.join([rows, [heading_block(thr_heading)], thr_blocks(measure, d, r.w), [heading_block(easy_heading)], easy_blocks(measure, d, r.w)])
-			[{ key: "the health panel", panel: p, heading: "", room: r, blocks, off: model.health_off.thr }]
+			r = { x: p.x + Theme.card_pad, top: p.y + 16.0, bottom: p.y + p.h - 16.0, w: p.w - bar_room - 2.0 * Theme.card_pad }
+			rows = List.map_with_index(card_areas, |n, i| { group: i, block: row_block(measure, area_of(d, n), r.w) })
+			in_group = |g, bs| List.map(bs, |b| { group: g, block: b })
+			f = framed(
+				List.join([
+					rows,
+					in_group(5, List.prepend(thr_blocks(measure, d, r.w), heading_block(thr_heading))),
+					in_group(6, List.prepend(easy_blocks(measure, d, r.w), heading_block(easy_heading))),
+				]),
+			)
+			[{ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health_off.thr, frames: f.frames }]
 		}
 	}
 
@@ -371,6 +415,47 @@ Health :: [].{
 			|acc, b| { y: acc.y + b.h, out: List.append(acc.out, { block: b, top: acc.y }) },
 		)
 		walk.out
+	}
+
+	# The boxes a narrow window's list draws: one around each run of shown
+	# blocks that share a frame's group, from under its first block's gap to
+	# its last block's foot, so a box the scroll cuts ends at the room's
+	# edge. A wide window's lists draw none here; their panels are cards.
+	runs : Shelf -> List({ group : U64, box : Labels.Rect })
+	runs = |l| {
+		shown = List.map2(placed_blocks(l), List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l)), |p, f| { p, f })
+		List.fold(
+			shown,
+			[],
+			|acc, e| {
+				y0 = e.p.top + e.f.gap
+				y1 = e.p.top + e.p.block.h
+				match List.last(acc) {
+					Ok(r) if r.group == e.f.group => List.append(List.drop_last(acc, 1), { ..r, box: { ..r.box, h: y1 - r.box.y } })
+					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w - bar_room, h: y1 - y0 } })
+				}
+			},
+		)
+	}
+
+	# what a run's box is named: an area's tile, or a list's card
+	run_mark : { group : U64, box : Labels.Rect } -> Labels.Mark
+	run_mark = |r|
+		if (r.group == 5) Marks.figure("thresholds", r.box)
+		else if (r.group == 6) Marks.figure("easy training", r.box)
+		else Marks.tile((List.get(card_areas, r.group)) ?? "area", r.box)
+
+	# each shown block with its top and the box its text is written in: its
+	# run's box on a narrow window, the list's card on a wide one
+	placed_in : Shelf -> List({ block : Block, top : F32, region : Labels.Rect })
+	placed_in = |l| {
+		rs = runs(l)
+		frs = List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l))
+		if List.is_empty(l.frames) {
+			List.map(placed_blocks(l), |pb| { block: pb.block, top: pb.top, region: l.panel })
+		} else {
+			List.map2(placed_blocks(l), frs, |pb, f| { block: pb.block, top: pb.top, region: ((List.first(List.keep_if(rs, |r| r.group == f.group))).map_ok(|r| r.box)) ?? l.panel })
+		}
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
@@ -430,9 +515,9 @@ Health :: [].{
 							List.map(
 								lists(model, measure, d),
 								|l| List.join([
-									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + 14.0, align: Left }, l.panel)],
-									List.join(List.map(placed_blocks(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, l.panel))),
-									Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel),
+									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + Theme.card_pad, align: Left }, l.panel)],
+									List.join(List.map(placed_in(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, pb.region))),
+									Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), if (List.is_empty(l.frames)) l.panel else panel),
 								]),
 							),
 						),
@@ -462,28 +547,36 @@ Health :: [].{
 			_ => []
 		}
 
-	# the shapes no text may cover but its own: the chrome's, each card and
-	# panel, each dot, and each list's scrollbar while it scrolls
-	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
-	marks = |model, measure|
+	# the tiles and cards the tab draws, the one list it draws them from and
+	# the gate judges: on a wide window the five areas' tiles and the two
+	# lists' cards, on a narrow one the boxes its one list shows
+	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	boxes = |model, measure|
 		match model.health {
 			Read(d) =>
-				List.join([
-					Chrome.marks(model),
+				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
-					List.map(lists(model, measure, d), |l| { key: l.key, box: l.panel }),
-					List.map(dots(model, measure), |dt| { key: dt.key, box: dot_box(dt.x, dt.y) }),
-				])
-			_ => Chrome.marks(model)
+					List.join(List.map(lists(model, measure, d), |l| if (List.is_empty(l.frames)) [{ key: l.key, box: l.panel }] else List.map(runs(l), run_mark))),
+				)
+			_ => []
 		}
+
+	# the shapes no text may cover but its own: the chrome's, each tile and
+	# card, and each dot
+	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	marks = |model, measure|
+		List.join([
+			Chrome.marks(model),
+			boxes(model, measure),
+			List.map(dots(model, measure), |dt| { key: dt.key, box: dot_box(dt.x, dt.y) }),
+		])
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
 		match model.health {
 			Read(d) =>
 				List.join([
-					List.join(List.map(cards(model, measure, d), |c| Marks.card(c.box))),
-					List.join(List.map(lists(model, measure, d), |l| Marks.card(l.panel))),
+					Marks.boxes(boxes(model, measure)),
 					List.join(List.map(dots(model, measure), |dt| Marks.dot({ x: dt.x, y: dt.y }, Mid, dt.color))),
 					List.join(List.map(lists(model, measure, d), |l| Scroll.shapes(scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks)))),
 				])

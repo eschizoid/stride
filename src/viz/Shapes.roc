@@ -755,9 +755,10 @@ expect {
 		and List.all(flagged, |f| Shapes.dotted(f.model))
 }
 
-# beside the coach panel the tab is one list: the five areas as rows,
-# then both lists, each under its heading; in a window of its own the
-# five cards stand side by side over two lists
+# beside the coach panel the tab is one list: each area's tile as a row,
+# then the thresholds' card and the easy training's card, each under its
+# heading, every box its own; in a window of its own the five tiles stand
+# side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
 	beside = List.keep_if(rich, |f| Gate.beside(f.model.win))
@@ -767,10 +768,17 @@ expect {
 			Read(d) => { cards: List.len(Health.cards(f.model, Gate.measure, d)), lists: List.map(Health.lists(f.model, Gate.measure, d), |l| List.len(l.blocks)) }
 			_ => { cards: 0, lists: [] }
 		}
+	tops = |f| List.map(List.take_first(Health.boxes(f.model, Gate.measure), 2), |b| b.key)
 	!(List.is_empty(beside)) and !(List.is_empty(alone))
 		and List.all(beside, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
+		and List.all(List.keep_if(beside, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
 		and List.all(alone, |f| parts(f) == { cards: 5, lists: [4, 3] })
 }
+
+# The box rule (docs/viz.md, "Boxes") on the health tab: over every
+# answer, at every size, at the top of its lists and scrolled, no tile or
+# card sits inside another or overlaps one.
+expect Gate.failures(|m| Labels.nested(Health.boxes(m, Gate.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model })) == []
 
 # A durability marker doctor could not measure says so and gives doctor's
 # reason, never a drift of 0%.
