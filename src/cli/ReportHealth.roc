@@ -262,6 +262,13 @@ ReportHealth :: [].{
 		capped_r = Strava.capped_routes!(path)?
 		pending_l = Strava.pending_laps!(path)?
 		capped_l = Strava.capped_laps!(path)?
+		# swims left unscored for want of a threshold pace (Metrics.unscored_reason_sql)
+		no_css = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE ${Metrics.unscored_reason_sql("a", "m")} = '${Metrics.unscored_no_css}'",
+			bindings: [],
+			row: Sql.i64("n"),
+		})?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
@@ -509,6 +516,7 @@ ReportHealth :: [].{
 			routes_retry_capped: capped_r,
 			pending_laps: pending_l,
 			laps_retry_capped: capped_l,
+			swims_without_css: no_css,
 			# activities carrying each list flag and each moving, grade or cadence stream
 			strava_fields: fields,
 			# What `analyze` would recompute right now, beside `unanalyzed` (rows never scored):
@@ -620,6 +628,13 @@ ReportHealth :: [].{
 						["  swims whose laps would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.laps_retry_capped).to_str()} — their rests are read from their streams; `stride sync --all` fetches the laps again"]
 					else
 						[]
+				# swims unscored for want of a threshold pace, named with what sets one, as
+				# rides on estimated power are named above
+				no_css_line =
+					if (p.swims_without_css > 0)
+						["  swims unscored for want of a threshold pace (critical swim speed): ${(p.swims_without_css).to_str()} — ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
+					else
+						[]
 				# silent when no set is shared, like the fault lines above. Zones of a
 				# sport's own are named as the fix only when a family on the set has a
 				# threshold today beside one the set refused: otherwise no sport's heart
@@ -699,6 +714,7 @@ ReportHealth :: [].{
 						capped_line,
 						capped_routes_line,
 						capped_laps_line,
+						no_css_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",
