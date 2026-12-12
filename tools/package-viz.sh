@@ -7,7 +7,7 @@
 # that does not start, fails before a release carries it.
 #
 #   package-viz.sh linux package <stride-viz binary> <stride binary> <stride-term binary>  -> stride-app-linux-x86_64.tar.gz
-#   package-viz.sh windows package <stride-viz.exe> <stride.exe>      -> stride-app-windows-x86_64.zip
+#   package-viz.sh windows package <stride-viz.exe> <stride.exe> <stride-term.exe>  -> stride-app-windows-x86_64.zip
 #   package-viz.sh linux prove                         -> launcher and install step, fresh homes
 #   package-viz.sh windows prove
 #   package-viz.sh linux start                         -> the window starts, on the display in $DISPLAY
@@ -18,11 +18,9 @@
 # command from the same build (the release's own CLI asset, byte for byte),
 # the brand fonts with their licences, Lucide's and the CLDR zone table's,
 # the splash's mark, the streak flame and the plan's weather icons, a
-# launcher, an install step and an icon. The macOS bundle and the linux
-# package also hold stride-term, the coach panel's helper (term/, ADR 0027),
-# built for the package's own target and kept beside the command. The helper
-# builds for macOS and linux alone (term/src/sys.zig refuses any other
-# system), so the windows package holds none. The launcher puts the
+# launcher, an install step and an icon. Every package also holds
+# stride-term, the coach panel's helper (term/, ADR 0027), built for the
+# package's own target and kept beside the command. The launcher puts the
 # package's own command and helper first on the PATH the window inherits,
 # seeds the fonts into ~/.stride/fonts and the images into ~/.stride/img,
 # where the window reads them, then starts the window from the home
@@ -40,16 +38,16 @@
 # run from it in later steps), archives it with stride-app/ at the archive's
 # root, and fails when an input is missing, when the command is not the one
 # given or does not report the version src/cli/main.roc carries, when the
-# linux helper is not the one given or not the target's own (check_helper
-# says how that is read), when the icon or desktop entry is malformed, when
+# helper is not the one given or not the target's own (check_helper says
+# how that is read), when the icon or desktop entry is malformed, when
 # the windows launcher's start line or shortcut.ps1's shortcut fields drift,
 # or when the archive lacks any file listed above. `macos verify` holds the
 # bundle's helper to the same check, against the window's own target.
 # `prove` runs the staged launcher against an empty home, checks that every
 # face and image arrives, truncates one of each and checks that the next
 # launch repairs them, and checks that the launcher finds the package's own
-# command, and on linux and macOS its own helper, before another of each
-# earlier on the PATH; then it runs the install step against fresh homes
+# command and its own helper before another of each earlier on the PATH;
+# then it runs the install step against fresh homes
 # from a folder whose path needs quoting and checks the menu entries, the
 # icon, the command on the PATH and that the launcher seeded the home.
 # `start` runs the launcher against a fresh home whose database the
@@ -821,7 +819,8 @@ mach_target() {
 
 # a package's helper ($1) is stride-term built for the package's target and
 # speaks the window's protocol. The target ($2) is x86_64-linux, which the
-# file's ELF header must name, or the macOS window binary, whose
+# file's ELF header must name, x86_64-windows, which its PE header must
+# name, or the macOS window binary, whose
 # architecture and oldest macOS the helper's Mach-O header must name. Then
 # the helper is run with the window's protocol version as its one argument:
 # it reads the version before any other argument, and when it matches stops
@@ -829,10 +828,16 @@ mach_target() {
 # started no program; one from another release exits with the mismatch
 # code, and a binary for another system does not run here at all
 check_helper() {
-  local rc=0 out proto want got
+  local rc=0 out proto want got pe
   [ -s "$1" ] || { echo "::error::the package carries no stride-term at $1"; exit 1; }
   [ -x "$1" ] || { echo "::error::the package's helper $1 is not executable"; exit 1; }
-  if [ "$2" = x86_64-linux ]; then
+  if [ "$2" = x86_64-windows ]; then
+    # MZ, then at the offset e_lfanew (0x3c) holds, PE\0\0 and the machine
+    # 0x8664, x86-64; a file too short to hold the headers reads as neither
+    pe=$(le "$1" 60 4 2>/dev/null || echo 0)
+    got="$( { od -An -tx1 -N 2 "$1" 2>/dev/null || true; } | tr -d ' \n') $( { od -An -tx1 -j "$pe" -N 4 "$1" 2>/dev/null || true; } | tr -d ' \n') $(le "$1" $((pe + 4)) 2 2>/dev/null || true)"
+    [ "$got" = "4d5a 50450000 34404" ] || { echo "::error::the package's helper $1 is not an x86-64 PE executable"; exit 1; }
+  elif [ "$2" = x86_64-linux ]; then
     # ELF, 64-bit, and e_machine 62, x86-64; a file too short to hold the
     # header reads as neither
     got="$( { od -An -tx1 -N 5 "$1" 2>/dev/null || true; } | tr -d ' \n') $(le "$1" 18 2 2>/dev/null || true)"
@@ -1053,8 +1058,10 @@ case "$os $step" in
   "windows package")
     bin="${3:?the windows binary to package}"
     cli="${4:?the stride command to package with it}"
+    helper="${5:?the stride-term helper to package with it}"
     need "$bin" "the windows binary"
     need "$cli" "the stride command"
+    need "$helper" "the stride-term helper"
     need img/stride.ico "the windows shortcut icon"
     need img/stride-icon-256.png "the icon's 256 px image"
     need img/stride-icons.sha256 "the icons' pin"
@@ -1066,6 +1073,8 @@ case "$os $step" in
     mkdir -p stage/stride-app/bin
     cp "$cli" stage/stride-app/bin/stride.exe
     check_command stage/stride-app/bin/stride.exe "$cli"
+    cp "$helper" stage/stride-app/bin/stride-term.exe
+    check_helper stage/stride-app/bin/stride-term.exe x86_64-windows
     cp img/stride.ico stage/stride-app/stride.ico
     windows_launcher | crlf > stage/stride-app/stride-app.bat
     windows_shortcut | crlf > stage/stride-app/shortcut.ps1
@@ -1074,11 +1083,14 @@ case "$os $step" in
     rm -f stride-app-windows-x86_64.zip
     7z a -bso0 stride-app-windows-x86_64.zip ./stage/stride-app
     # shellcheck disable=SC2046
-    assert_listing "$(7z l stride-app-windows-x86_64.zip)" stride-viz.exe bin/stride.exe stride-app.bat shortcut.ps1 install.cmd stride.ico $(carried)
+    assert_listing "$(7z l stride-app-windows-x86_64.zip)" stride-viz.exe bin/stride.exe bin/stride-term.exe stride-app.bat shortcut.ps1 install.cmd stride.ico $(carried)
     out="$(mktemp -d)"
     7z x -bso0 stride-app-windows-x86_64.zip -o"$out"
     check_fonts_dir "$out/stride-app/fonts"
     check_command "$out/stride-app/bin/stride.exe" "$cli"
+    cmp -s "$out/stride-app/bin/stride-term.exe" "$helper" ||
+      { echo "::error::the archive's bin/stride-term.exe is not $helper, the build's own"; exit 1; }
+    check_helper "$out/stride-app/bin/stride-term.exe" x86_64-windows
     ;;
   "macos verify")
     # the bundle tools/make-viz-app.sh built (a posix path to Stride.app),
@@ -1314,7 +1326,7 @@ case "$os $step" in
     [ ! -e "$quiet/.stride" ] || { echo "::error::install.cmd with STRIDE_APP_START=0 started the app"; exit 1; }
     ;;
   *)
-    echo "usage: package-viz.sh linux package <window binary> <stride binary> <stride-term binary> | windows package <window binary> <stride binary> | linux|windows prove | macos verify <Stride.app> <stride binary> | macos prove <Stride.app> | linux start" >&2
+    echo "usage: package-viz.sh linux package <window binary> <stride binary> <stride-term binary> | windows package <window binary> <stride binary> <stride-term binary> | linux|windows prove | macos verify <Stride.app> <stride binary> | macos prove <Stride.app> | linux start" >&2
     exit 2
     ;;
 esac

@@ -643,13 +643,13 @@ viz-term *shots: _roc-viz-pin term
 # release, which `gh` downloads for this Mac. The window runs from a bundle
 # built into a temporary folder, never ~/Applications, and F reaches it
 # through System Events, which needs the terminal to hold the Accessibility
-# permission. CI's linux viz job runs the same two tools on its package
+# permission. CI's linux viz-shapes jobs run the same two tools on the package
 # under a virtual display. Pass shapes to narrow the run.
 # capture every view against every fake athlete (macOS)
 viz-shapes *shapes: _roc-viz-pin _zig-pin build
     #!/usr/bin/env sh
     set -eu
-    [ "$(uname)" = Darwin ] || { echo "viz-shapes: this recipe builds a macOS bundle; on linux run tools/viz-shapes.sh on a package (see build.yml's viz-link-linux)" >&2; exit 2; }
+    [ "$(uname)" = Darwin ] || { echo "viz-shapes: this recipe builds a macOS bundle; on linux run tools/viz-shapes.sh on a package (see build.yml's viz-shapes)" >&2; exit 2; }
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     # --no-cache for the reason the e2e-sync recipe gives

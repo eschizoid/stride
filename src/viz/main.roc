@@ -88,30 +88,34 @@ program = { init!, update!, render! }
 # change to the home directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
-# reports the working directory a capture's path is reported under, reads
-# the coach terminal's token and nonces from /dev/urandom, asks `uname`
-# whether the window runs on macOS, which decides the coach's paste chord
-# (Term), asks `command -v` whether the PATH holds stride-term (Term), and
-# asks it which of Claude Code and Codex the PATH holds (Agent). `powershell`
-# asks Windows for that offset where the tz database is absent (core.Zone).
-# roc-ray names no operating system to grant by, so both programs are
-# declared on every system, and the window runs `powershell` only when the
-# `sh` script yields no offset for a name CLDR maps to a Windows zone.
-# stride-term, the coach terminal's helper (ADR 0027), is declared twice: by
-# name, which the PATH resolves and which a package's launcher points at the
-# package's own helper, and as the build `just term` leaves in a dev
-# checkout, which the launch directory holds and which runs only when the
-# PATH holds no stride-term (Term.helper_choice). The window runs it, and
-# asks the PATH for an agent, only while the coach panel's flag is on. The
-# agent itself is the helper's child on its terminal, never the window's, so
-# no grant names it. The clipboard is read only on the coach's paste chord,
-# which only the flag's panel takes, and never written. Captures need no
-# grant: the platform writes them beneath the configured output directory,
-# `capture_dir`, relative to the working directory. One network origin is
-# OpenFreeMap's, which serves the street map's TileJSON and its tiles
-# (Tiles); a redirect to any other origin is refused. The other is the
-# loopback port stride-term serves the terminal on (Term.origin), which a
-# declaration names exactly, port included.
+# reports the working directory a capture's path is reported under, asks
+# `uname` which system the window runs on (Term.system!), which decides the
+# coach's paste chord and which program answers the coach terminal's
+# questions, reads that terminal's token and nonces from /dev/urandom, asks
+# `command -v` whether the PATH holds stride-term (Term) and which of Claude
+# Code and Codex it holds (Agent). `powershell` asks Windows for that offset
+# where the tz database is absent (core.Zone), and asks the coach terminal's
+# questions on Windows, which has no `sh` of its own: the token and nonces
+# from Windows' random number generator, and stride-term and the agents
+# from `Get-Command`. roc-ray names no operating system to grant by, so both
+# programs are declared on every system, and the window runs `powershell`
+# only when `sh` yields no offset for a name CLDR maps to a Windows zone, or
+# when `uname` names Windows or there is no `sh` to run. stride-term, the
+# coach terminal's helper (ADR 0027), is declared twice: by name, which the
+# PATH resolves and which a package's launcher points at the package's own
+# helper, and as the build `just term` leaves in a dev checkout, which the
+# launch directory holds and which runs only when the PATH holds no
+# stride-term (Term.helper_choice); Windows runs either name's .exe. The
+# window runs it, and asks the PATH for an agent, only while the coach
+# panel's flag is on. The agent itself is the helper's child on its
+# terminal, never the window's, so no grant names it. The clipboard is read
+# only on the coach's paste chord, which only the flag's panel takes, and
+# never written. Captures need no grant: the platform writes them beneath the
+# configured output directory, `capture_dir`, relative to the working
+# directory. One network origin is OpenFreeMap's, which serves the street
+# map's TileJSON and its tiles (Tiles); a redirect to any other origin is
+# refused. The other is the loopback port stride-term serves the terminal on
+# (Term.origin), which a declaration names exactly, port included.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
