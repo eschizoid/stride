@@ -992,11 +992,16 @@ fn connectIdle(port: u16) !os.Socket {
     return s;
 }
 
-fn allClosed(socks: []const os.Socket) bool {
-    for (socks) |s| {
-        if (!os.closedByPeer(s)) return false;
+fn markClosed(socks: []const os.Socket, closed: []bool) void {
+    for (socks, closed) |s, *c| {
+        if (!c.*) c.* = os.closedByPeer(s);
     }
-    return true;
+}
+
+fn closedCount(closed: []const bool) usize {
+    var n: usize = 0;
+    for (closed) |c| n += @intFromBool(c);
+    return n;
 }
 
 test "connections that send nothing or trickle bytes without the token hold up neither the window nor the heartbeat" {
@@ -1007,26 +1012,20 @@ test "connections that send nothing or trickle bytes without the token hold up n
     var idle: [40]os.Socket = undefined;
     for (&idle) |*s| s.* = try connectIdle(h.port);
     defer for (idle) |s| os.close(s);
-    // Past the cap on connections without the token, the oldest are dropped
-    // to admit new ones; the cap is 32, so the first 8 of these 40 go, as
-    // soon as the helper has accepted all 40, and well before the request
-    // deadline closes the rest.
-    if (!waitUntil(1000, @as([]const os.Socket, idle[0..8]), allClosed)) {
-        var seen: [40]u8 = undefined;
-        for (idle, &seen) |s, *c| c.* = if (os.closedByPeer(s)) 'x' else '.';
-        std.debug.print("connections closed by the helper, oldest first: {s}\n", .{&seen});
-        // Every change over the next 2.5 s, the helper kept alive meanwhile.
-        const t0 = os.monotonicNs();
-        while (os.monotonicNs() - t0 < 2500 * std.time.ns_per_ms) : (os.sleepMs(100)) {
-            _ = sendStatus(h.port, .{ .target = "/grid" }) catch {};
-            var now: [40]u8 = undefined;
-            for (idle, 0..) |s, i| now[i] = if (seen[i] == 'x' or os.closedByPeer(s)) 'x' else '.';
-            if (!std.mem.eql(u8, &now, &seen)) std.debug.print("...at {d} ms: {s}\n", .{ (os.monotonicNs() - t0) / std.time.ns_per_ms, &now });
-            seen = now;
-        }
-        return error.OldestNotDropped;
+    // Past the cap on connections without the token, the oldest the helper
+    // admitted are dropped to admit new ones; the cap is 32, so 8 of these
+    // 40 go as soon as the helper has accepted all 40, well before the
+    // request deadline closes the rest. macOS and Linux hand pending
+    // connections to accept in the order they arrived, so there the 8 are
+    // the first 8; Windows does not keep that order.
+    var closed: [40]bool = @splat(false);
+    const settle = os.monotonicNs() + 1000 * std.time.ns_per_ms;
+    while (closedCount(&closed) < 8 and os.monotonicNs() < settle) : (os.sleepMs(20)) markClosed(&idle, &closed);
+    markClosed(&idle, &closed);
+    try std.testing.expectEqual(@as(usize, 8), closedCount(&closed));
+    if (!windows) {
+        for (closed, 0..) |c, i| try std.testing.expectEqual(i < 8, c);
     }
-    for (idle[8..]) |s| try std.testing.expect(!os.closedByPeer(s));
     var trickle: [4]os.Socket = undefined;
     for (&trickle) |*s| s.* = try connectIdle(h.port);
     defer for (trickle) |s| os.close(s);
