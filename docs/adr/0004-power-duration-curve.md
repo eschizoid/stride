@@ -92,3 +92,11 @@ and the `power-curve` command, all for power-metered sports.
 Out of scope are deriving FTP from CP, which is a separate future decision, pace and HR
 duration curves, and per-activity curve display, because the curve is a cross-activity
 signature rather than a property of a single ride.
+
+## Update, 2026-12-11: the fit stands on a hard effort (#929)
+
+The model in point 3 describes maximal efforts. Submaximal bests fit the same line, often with a high `fit_r2`, and then describe the efforts rather than the athlete: an athlete who only rides easily has 5-, 10- and 20-minute bests within a few watts of each other, and the line through them puts CP at her easy power with a W′ near zero, which `tte` then spends as her limits. A best's power cannot say whether it was maximal; the heart rate its session recorded can, by the judgement [ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) gives a derived threshold.
+
+So CP and W′, and critical speed and D′ the same way, are fitted only from the rungs that qualify (`Metrics.gated_fit`). A rung qualifies when a session in the window that carries a best at it was hard by ADR 0024 (its best 20 minutes held `Metrics.effort_hard_s` or more of heart rate above the Z3 ceiling) or is marked as a test (ADR 0020), or when no session that carries one recorded a usable heart rate, so an athlete who never wears a strap keeps the fit. A qualifying rung's value is the MAX over every best at it, as ADR 0024 §3 reads its window: a best held above a hard one's power is evidence of a higher limit, never of a lower one. How well a line fits never qualifies a rung.
+
+With fewer than two qualifying rungs there is no fit, flagged and never zeroed (ADR 0009): `power-curve`, `pace-curve`, `doctor`'s `ride_cp` and `activity`'s W′ balance carry `fit_status` (`too_few_bests`, `no_hard_effort` or `inconsistent`) and `fit_reason`, which names what would set one: a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`. `tte` and `tte pace` refuse with the same reason, and the window's power tab says it. The fit stays a read-time computation over stored columns, so no row is rescored.

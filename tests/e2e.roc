@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1786)?
+	checks_ran_exactly!(1787)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -3937,8 +3937,9 @@ b_seed_analyze! = |ctx| {
 	# which is the only value at which `fit_r2` carries information — no integration test
 	# reached that branch otherwise. Seeding best_20min_speed does NOT disturb the 60-day
 	# threshold-pace derivation: no `analyze` runs between this insert and 9003's delete, so
-	# period_threshold_sql never sees the row.
-	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0);")
+	# period_threshold_sql never sees the row. Its stored 600 s above zone 3 make it a hard
+	# session, which is what lets its rungs into the fit (Metrics.gated_fit).
+	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0,600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (9003,1,'work',0,240,4.1667,'pace'),(9003,2,'work',300,240,4.13,'pace');")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (9001,50.0,190.0,3600,1),(9002,52.0,190.0,3600,1);")
 	# ── The SI contract and its human mirror, both SWEPT rather than enumerated. Naming
@@ -9485,6 +9486,14 @@ b_progress_structure! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr,device_watts) VALUES (1041,'Estimated Steady','Ride','2025-07-16T10:00:00Z',3600,20000,150,0);")
 	seed_power_stream!(ctx.db, 1041, 3600, 200)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	# until the ramp is judged hard no ride of the family's 90 days is: each carries a heart rate
+	# and none a stored hard judgement, so the bests may all be easy and the balance
+	# has no fit to spend, and says why
+	wb975_easy = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status + \"/\" + (.cp_used | tostring) + \"/\" + (.fit_reason | contains(\"cp3-12\") | tostring)")
+	check!("a W-prime balance has no fit while no best of the family's window came from a hard effort, and says why (${wb975_easy})", wb975_easy == "false/no_hard_effort/0/true")?
+	# the ramp's best 20 minutes held ten minutes of heart rate above zone 3, a hard
+	# effort, which is what lets its bests into the fit (Metrics.gated_fit)
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_20min_z4_s = 600 WHERE activity_id = 1042;")
 	wb1041 = strjq!(ctx, ["activity", "1041"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	wb975 = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	check!("no W-prime balance is known for an estimated-watts ride, where the measured ride beside it has one against the same fit (${wb1041} vs ${wb975})", Str.starts_with(wb1041, "false/") and wb1041 != "false/0" and Str.starts_with(wb975, "true/") and wb975 != "true/0")?

@@ -411,7 +411,9 @@
         "fit_points",
         "fit_family",
         "model_exceeded",
-        "fit_r2"
+        "fit_r2",
+        "fit_status",
+        "fit_reason"
       ],
       "properties": {
         "min_j": {
@@ -440,6 +442,20 @@
         },
         "fit_r2": {
           "type": "number"
+        },
+        "fit_status": {
+          "type": "string",
+          "enum": [
+            "fitted",
+            "too_few_bests",
+            "no_hard_effort",
+            "inconsistent"
+          ],
+          "description": "Why the CP fit `cp_used` comes from is absent, by the rule `power-curve`'s `fit_status` states, over the 90 days before the session in its `fit_family`; `fitted` when it is not. `known` is false whenever this is not `fitted`."
+        },
+        "fit_reason": {
+          "type": "string",
+          "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
         }
       },
       "description": " `fit_family` names whose model this is (the session's own power population: its sport family, or `RowingOnWater` for a row on the water, whose oarlock watts are fitted apart from the erg's; fitted on the 90 days STRICTLY BEFORE it, so a session is never inside its own fit). A NEGATIVE `min_j` is the model failing, not depth achieved — it means more above-CP work was done than the fitted tank holds, so the fit is stale or degenerate; `model_exceeded` flags exactly that. Normalize with `min_j / w_prime_used` before comparing sessions, since `w_prime_used` moves between dates. When `model_exceeded` is true, ONLY `min_j` is meaningful: the recovery term drives on the deficit against the CURRENT balance, so a balance far below zero reconstitutes faster than the model's own ceiling allows and `end_j` is arithmetic on a broken premise. `fit_r2` is how well the CP line fit its own points (1 by construction at `fit_points` 2). CP jumps at window edges as rides enter and leave the 90 days, so treat these as WITHIN-session measures rather than a comparable series."

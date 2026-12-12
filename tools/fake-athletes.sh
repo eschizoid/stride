@@ -75,23 +75,25 @@
 #
 # Every shape but flat and beginner trains the way most athletes do. A
 # session lasts 30 to 120 minutes, in 15-minute steps, and is one of three
-# kinds, picked from its id: a quarter are hard, with 5 to 20 minutes at
-# threshold after a 10-minute warm-up (every other hard session holds the
-# full 20, so a 60-day window always finds a threshold); an eighth are
-# moderate, with half the session in zone 3; the rest are easy throughout.
-# A sport trained only every week or two makes every other session a
-# twenty-minute effort instead (kind_of's sparse). Easy is heart rate 128
-# (zone 2), 60% of threshold power and 68% of threshold speed; moderate 152
-# (zone 3), 80% and 85%; hard 174 (zone 5), 100% of each, against the
-# zones every shape but beginner sets. An erg row (`c2`) rows each of those
-# powers at the speed Concept2's formula gives it, 84.3% and 92.8% of
-# threshold speed. A session's `hro` moves its every heart rate by that
-# many beats, for a sport whose heart rate sits at another height for the
-# same effort. Flat makes every session hard, and beginner none: her
-# sessions are built apart (shape_beginner), and her build fails unless
-# her heart rate stays at or under her zone 3 ceiling, no stored session
-# holds a second in zone 4 or 5, and her stored runs keep Smart
-# recording's spacing (beginner_check).
+# kinds, picked from its id: a quarter are hard, with a 5- to 20-minute
+# block after a 10-minute warm-up (every other hard session holds the full
+# 20, so a 60-day window always finds a threshold); an eighth are moderate,
+# with half the session in zone 3; the rest are easy throughout. A sport
+# trained only every week or two makes every other session a twenty-minute
+# effort instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60%
+# of threshold power and 68% of threshold speed; moderate 152 (zone 3),
+# 80% and 85%; hard 174 (zone 5), 100% of threshold speed and, in power,
+# what a maximal effort of the block's length holds (wprime_s), which is
+# threshold power over 20 minutes and more over a shorter block, against
+# the zones every shape but beginner sets. An erg row (`c2`) rows each of
+# those powers at the speed Concept2's formula gives it, 84.3% and 92.8%
+# of threshold speed easy and moderate. A session's `hro` moves its every
+# heart rate by that many beats, for a sport whose heart rate sits at
+# another height for the same effort. Flat makes every session hard, and
+# beginner none: her sessions are built apart (shape_beginner), and her
+# build fails unless her heart rate stays at or under her zone 3 ceiling,
+# no stored session holds a second in zone 4 or 5, and her stored runs
+# keep Smart recording's spacing (beginner_check).
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
 # `stride analyze` detects and stores for them: its build fails unless
@@ -122,6 +124,11 @@
 # strength-only shape must hold rated lifts, calibrated unrated lifts and
 # lifts with neither, and the rower shape must hold erg rows scored from
 # their distance alone.
+#
+# The rich and single-sport shapes are held to a ride fit that stands on
+# their hard blocks, with a W' within half of the one they were built with
+# (wprime_s, seconds of their 20-minute best), and the beginner to no ride
+# fit for want of a hard effort (curve_check).
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -200,15 +207,15 @@ base="http://127.0.0.1:$port"
 # under the wrong id. The checks below read the athlete's database through
 # the same offset.
 prelude() {
-  cat <<'EOF'
+  cat <<EOF
 CREATE TABLE sess (id INTEGER PRIMARY KEY, sport TEXT, day TEXT, secs INTEGER, cruise REAL, hr INTEGER, p REAL, v REAL, kind TEXT, hard_s INTEGER, reps INTEGER NOT NULL DEFAULT 1, rec INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, est_w REAL, hro INTEGER NOT NULL DEFAULT 0, trn INTEGER, c2 INTEGER NOT NULL DEFAULT 0, twin INTEGER);
 CREATE TABLE stops_fx (id INTEGER, j INTEGER, at_m INTEGER, dur INTEGER, start_e INTEGER, PRIMARY KEY (id, j));
 CREATE VIEW sess_x AS
 SELECT *, CASE kind WHEN 'hard' THEN hard_s WHEN 'moderate' THEN secs / 2 ELSE 0 END AS l,
        CASE kind WHEN 'hard' THEN 174 ELSE 152 END + hro AS hb,
        128 + hro AS he,
-       CASE kind WHEN 'hard' THEN 1.0 ELSE 0.8 END AS fp,
-       CASE WHEN kind = 'hard' THEN 1.0 WHEN c2 = 1 THEN 0.928318 ELSE 0.85 END AS fv,
+       CASE kind WHEN 'hard' THEN 1.0 + $wprime_s * (1.0 / hard_s - 1.0 / 1200) ELSE 0.8 END AS fp,
+       CASE WHEN kind = 'hard' AND c2 = 1 THEN pow(1.0 + $wprime_s * (1.0 / hard_s - 1.0 / 1200), 1.0 / 3) WHEN kind = 'hard' THEN 1.0 WHEN c2 = 1 THEN 0.928318 ELSE 0.85 END AS fv,
        CASE WHEN c2 = 1 THEN 0.843433 ELSE 0.68 END AS fe
 FROM sess;
 CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
@@ -227,12 +234,16 @@ EOF
 # given): `mixed` is the pattern every athlete but flat trains to; `sparse`
 # is a sport trained every week or two, whose every other session is a
 # twenty-minute effort, so each 60-day window still finds a threshold;
-# `hard` makes every session a twenty-minute effort.
+# `sparse-varied` is `sparse` for a sport trained often enough that every
+# other hard session may be a 5- or 10-minute block instead, alternately,
+# while a twenty-minute one still falls inside every 60 days (rich's rides,
+# one every 11 days, hold one every 44), so its curve has a best of each
+# length to fit; `hard` makes every session a twenty-minute effort.
 kind_of() {
   k=${2:-id}
   case "$1" in
     hard) echo "'hard'" ;;
-    sparse) echo "CASE WHEN ($k) % 2 = 0 THEN 'hard' WHEN ($k) % 4 = 1 THEN 'moderate' ELSE 'easy' END" ;;
+    sparse|sparse-varied) echo "CASE WHEN ($k) % 2 = 0 THEN 'hard' WHEN ($k) % 4 = 1 THEN 'moderate' ELSE 'easy' END" ;;
     *) echo "CASE WHEN ($k) % 4 = 0 THEN 'hard' WHEN ($k) % 8 = 2 THEN 'moderate' ELSE 'easy' END" ;;
   esac
 }
@@ -240,17 +251,29 @@ hard_of() {
   k=${2:-id}
   case "$1" in
     mixed) echo "CASE WHEN (($k) / 4) % 2 = 0 THEN 1200 ELSE 300 + ((($k) / 8) % 3) * 300 END" ;;
+    sparse-varied) echo "CASE WHEN (($k) / 2) % 2 = 0 THEN 1200 ELSE 300 + ((($k) / 4) % 2) * 300 END" ;;
     *) echo 1200 ;;
   esac
 }
 secs_of="1800 + ((id * 37) % 7) * 900"
 
+# A hard block is held at the power a maximal effort of its length holds,
+# by Monod and Scherrer's two-parameter critical power model, P(t) = CP +
+# W'/t, scaled so a 20-minute block holds the session's threshold power
+# exactly: its fraction of that power (sess_x's `fp`) is 1 + wprime_s *
+# (1/t - 1/1200), where wprime_s is W' as seconds of the 20-minute power.
+# An erg row rows that fraction at the cube root of the same fraction of
+# its threshold speed (`fv`), as Concept2's formula gives. The size of W'
+# is an assumption a real athlete's tested curve confirms or corrects; the
+# curve check holds each trained shape's fitted W' to within half of it.
+wprime_s=80
+
 # Adds `n` sessions of one sport, one every `step` days, the newest `from`
 # days ago, ids counting up from `id0`: `cruise` in m/s (NULL for no
 # distance), `hr` 1 for a heart rate, `p` and `v` the threshold power and
 # speed as SQL over `i` (0 is the newest; NULL for none), `mode` mixed,
-# sparse or hard (kind_of). A session's `est_w`, set apart, is the average
-# watts Strava estimates for a ride with no power meter.
+# sparse, sparse-varied or hard (kind_of). A session's `est_w`, set apart,
+# is the average watts Strava estimates for a ride with no power meter.
 series() {
   id0=$1 sport=$2 n=$3 from=$4 step=$5 cruise=$6 hr=$7 p=$8 v=$9 mode=${10}
   cat <<EOF
@@ -695,7 +718,7 @@ shape_single_sport() {
 # four years of every sport, few enough sessions that the whole history
 # syncs inside one quarter-hour's reads
 shape_rich() {
-  series 10000 Ride 130 1 11 8.2 1 "260 - ((i / 12) % 5) * 9" NULL sparse
+  series 10000 Ride 130 1 11 8.2 1 "260 - ((i / 12) % 5) * 9" NULL sparse-varied
   # every third ride indoors on a connected bike, listed as Ride with
   # trainer true, the way an indoor bike's classes post, with the bike's
   # virtual distance at 34 km/h, faster than any road ride; the road rides
@@ -1718,6 +1741,20 @@ $miscalibrated"
   misrowed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(erg_check)")" || fail "the erg check's SQL failed"
   [ -z "$misrowed" ] || fail "an erg row is not scored as the Concept2 watts its pace restates:
 $misrowed"
+  # curve_check: a trained shape's ride fit stands on its hard blocks, with
+  # a W' within half of wprime_s either way as seconds of its 20-minute
+  # best (its bests come from sessions ridden at different threshold
+  # powers, so the fit is near the built W' rather than on it), and the
+  # beginner, who never rides hard, has none and is told why
+  case "$s" in
+    rich|single-sport) want="fitted" ;;
+    beginner) want="no_hard_effort" ;;
+    *) want="" ;;
+  esac
+  if [ -n "$want" ]; then
+    fit="$(HOME="$home" "$cli" power-curve 90 Ride --json | jq -r --argjson k "$wprime_s" '.data | if .fit_known then ((.w_prime / ([.points[] | select(.dur_s == 1200) | .watts][0])) as $s | if ($s >= $k / 2 and $s <= $k * 3 / 2) then "fitted" else "fitted with a W'"'"' of \($s | round) s of the 20-minute best" end) else .fit_status end')"
+    [ "$fit" = "$want" ] || fail "the ride fit is '$fit', not '$want'"
+  fi
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

@@ -55,7 +55,8 @@
     "home_variable",
     "other_database_path",
     "strava_fields",
-    "global_zones"
+    "global_zones",
+    "ride_cp"
   ],
   "additionalKeys": false,
   "properties": {
@@ -579,6 +580,60 @@
           "type": "integer"
         },
         "unknown": {
+          "type": "integer"
+        }
+      }
+    },
+    "ride_cp": {
+      "type": "object",
+      "additionalKeys": false,
+      "description": "The ride family's critical power and W′ as `tte` fits them today: from the 5-, 10- and 20-minute bests of the `window_days` before today, by the rule `power-curve`'s `fit_status` states. `cp` and `w_prime` are watts and joules, 0 when `known` is false; `fit_status` and `fit_reason` then say why and what would set one.",
+      "required": [
+        "known",
+        "cp",
+        "w_prime",
+        "fit_r2",
+        "fit_points",
+        "fit_qualified_points",
+        "fit_status",
+        "fit_reason",
+        "window_days"
+      ],
+      "properties": {
+        "known": {
+          "type": "boolean"
+        },
+        "cp": {
+          "type": "number"
+        },
+        "w_prime": {
+          "type": "number"
+        },
+        "fit_r2": {
+          "type": "number"
+        },
+        "fit_points": {
+          "type": "integer"
+        },
+        "fit_qualified_points": {
+          "type": "integer",
+          "description": "How many of the rungs `fit_points` counts qualify; the fit is made from these alone."
+        },
+        "fit_status": {
+          "type": "string",
+          "enum": [
+            "fitted",
+            "too_few_bests",
+            "no_hard_effort",
+            "inconsistent"
+          ],
+          "description": "As `power-curve`'s `fit_status`."
+        },
+        "fit_reason": {
+          "type": "string",
+          "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
+        },
+        "window_days": {
           "type": "integer"
         }
       }
