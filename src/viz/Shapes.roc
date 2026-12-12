@@ -1,6 +1,7 @@
 import core.Load
 import Board
 import Career
+import Curve
 import Db
 import Gate
 import Labels
@@ -15,18 +16,18 @@ import Zones
 Shapes :: [].{
 	# ── the shapes gate ─────────────────────────────────────────────────────
 	# The views that draw a history (the form board, the career view, the
-	# lifts tab and the weeks tab's two modes) and the session trace, laid
-	# out headless over one fake athlete per data shape, the same shapes
-	# tools/fake-athletes.sh builds as databases for the window itself: a
-	# new athlete, a cyclist with no power meter and one month of indoor
-	# power, a phone-only runner, heart rate alone, lifting alone, a rower,
-	# a flat history, a long break, one sport only, a long history of every
-	# sport and a swimmer in pools and open water. Beside the label gate
-	# (Gate.judge), every scene must hold four properties a degenerate shape
-	# breaks while every text still sits clear of the rest: no axis repeats
-	# a tick label, no value is written twice at one point, no number prints
-	# as NaN or infinity, and a view with nothing to draw says so in its own
-	# words with no measured-looking 0% or 100%.
+	# lifts tab, the weeks tab's two modes and the power tab) and the
+	# session trace, laid out headless over one fake athlete per data shape,
+	# the same shapes tools/fake-athletes.sh builds as databases for the
+	# window itself: a new athlete, a cyclist with no power meter and one
+	# month of indoor power, a phone-only runner, heart rate alone, lifting
+	# alone, a rower, a flat history, a long break, one sport only, a long
+	# history of every sport and a swimmer in pools and open water. Beside
+	# the label gate (Gate.judge), every scene must hold four properties a
+	# degenerate shape breaks while every text still sits clear of the rest:
+	# no axis repeats a tick label, no value is written twice at one point,
+	# no number prints as NaN or infinity, and a view with nothing to draw
+	# says so in its own words with no measured-looking 0% or 100%.
 
 	Fixture : { name : Str, model : Ui.Model, empty : Str }
 
@@ -297,6 +298,49 @@ Shapes :: [].{
 			),
 		)
 
+	# ── the power tab ───────────────────────────────────────────────────────
+	# each shape's curve on the gate's ranges (Gate.curve_model): a new
+	# athlete with bests to 5 minutes, none before and no threshold yet; a
+	# cyclist whose watts are all estimated and a heart-rate athlete with no
+	# curve at all, each saying so; a phone runner's, a rower's and a
+	# swimmer's pace; a rower's power; bests the same in both windows; a
+	# break that left this window empty; and a long history's test-due curve
+	power_shapes : List({ name : Str, a : Gate.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
+	power_shapes = {
+		keep = |m| m
+		none = { value: 0.0, kind: "none", date: "none" }
+		ride = |name| { name, units: Metric, sports: [{ sport: "Ride", sessions: 100 }] }
+		[
+			{ name: "new", a: ride("new"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), curve: List.keep_if(m.curve, |p| p.dur_s <= 300), curve_prev: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True } } } },
+			{ name: "no power meter", a: ride("no power meter"), key: "Ride", days: 90, edit: |m| { ..m, est_power: ["Ride"], prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
+			{ name: "heart rate only", a: ride("heart rate only"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
+			{ name: "phone-only runner", a: { name: "phone-only runner", units: Metric, sports: [{ sport: "Run", sessions: 180 }] }, key: "pace:Run", days: 90, edit: keep },
+			{ name: "rower", a: { name: "rower", units: Metric, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "Rowing", days: 60, edit: keep },
+			{ name: "rower pace", a: { name: "rower pace", units: Imperial, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "pace:Rowing", days: 30, edit: keep },
+			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
+			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
+			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
+			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
+		]
+	}
+
+	# the line a power fixture with no curve on record must write, "" where
+	# it draws one
+	power_fixtures : List(Fixture)
+	power_fixtures =
+		List.join(
+			List.map(
+				power_shapes,
+				|s| List.map(
+					Gate.sizes,
+					|sz| {
+						m = (s.edit)(Gate.curve_model({ ..Gate.athlete_model(s.a, sz), data: Gate.board_series(0), days: Gate.series_days }, s.a, s.key, s.days))
+						{ name: "${s.name} power ${s.key} at ${Gate.size_name(sz)}", model: m, empty: if (Curve.has_records(m)) "" else Curve.none_text(m) }
+					},
+				),
+			),
+		)
+
 	# ── the session trace ───────────────────────────────────────────────────
 	# every session of each shape zoomed, with a ghost and heart rate on
 	# beside power or pace (Gate.trace_model), so the toggles, the key and
@@ -319,6 +363,7 @@ Shapes :: [].{
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
 		if (m.view == 0) Board.scene(m, face)
+		else if (m.view == 1) Curve.scene(m, face)
 		else if (m.view == 2) Trace.scene(m, face)
 		else if (m.view == 6) Zones.scene(m, face)
 		else if (m.view == 7) Ramp.scene(m, face)
@@ -328,6 +373,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 0) Board.owned(m, face)
+		else if (m.view == 1) Curve.owned(m, face)
 		else if (m.view == 2) Trace.owned(m, face)
 		else if (m.view == 6) Zones.owned(m, face)
 		else if (m.view == 7) Ramp.owned(m, face)
@@ -337,6 +383,7 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 0) Board.marks(m)
+		else if (m.view == 1) Curve.marks(m, face)
 		else if (m.view == 2) Trace.marks(m, face)
 		else if (m.view == 6) Zones.marks(m, face)
 		else if (m.view == 7) Ramp.marks(m, face)
@@ -344,7 +391,7 @@ Shapes :: [].{
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), trace_fixtures])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures])
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
@@ -534,4 +581,21 @@ expect {
 	rowing = |f| List.any(Gate.strip_band(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "rowing "))
 	List.all(Shapes.career_fixtures, |f| Gate.strip_lined(f.model, Gate.measure) and Gate.strip_lined(f.model, Gate.builtin_measure))
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)
+}
+
+# On the power tab, the new athlete's curve draws no threshold level and
+# says what sets one; a cyclist whose watts are all estimated says so;
+# every shape with a curve on record writes a headline over it, and in a
+# window of its own, not beside the coach, a line on what would lift it.
+expect {
+	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
+	words = |f| Str.join_with(List.map(Curve.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	new = List.keep_if(fs, |f| Str.starts_with(f.name, "new power"))
+	est = List.keep_if(fs, |f| Str.starts_with(f.name, "no power meter power"))
+	drawn = List.keep_if(fs, |f| Curve.has_records(f.model))
+	!(List.is_empty(new)) and !(List.is_empty(est)) and List.len(drawn) > List.len(new)
+		and List.all(new, |f| (Curve.story(f.model, Gate.measure)).thr == Err(NoThreshold) and Str.contains(words(f), "No FTP yet - ride 20 minutes hard twice within 60 days to set one"))
+		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
+		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).head)))
+		and List.all(List.keep_if(drawn, |f| !(Gate.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).advice)))
 }
