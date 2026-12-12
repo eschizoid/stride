@@ -305,8 +305,9 @@ therefore has no derived threshold, and that is the honest answer.
 A swim's threshold pace is critical swim speed (CSS), 200 / (t400 − t200), through
 the fastest 400 m effort and a separate 200 m effort (a stretch between rests that
 ends before 400 m, never part of a longer swim) in the sport type's swims over the
-60 days, read from the same series as the swim pace bests with recording faults
-removed. Only swims whose heart rate shows a hard effort count (300 s above the Z3
+60 days, read from the swim's stream with recording faults removed, or for a swim
+read from its laps over whole laps, since a lap's average belongs to the whole lap
+and a lap holding a warm-up and a hard set times no effort inside it. Only swims whose heart rate shows a hard effort count (300 s above the Z3
 ceiling over the swim), and in them only efforts that end with heart rate above the
 Z3 ceiling, so an easy warm-up 400 never pairs with hard 200s. Two swims must hold a
 400 m effort, the 200 m must be the faster per metre, and it is never faster than the

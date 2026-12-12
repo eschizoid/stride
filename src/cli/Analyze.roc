@@ -1203,21 +1203,26 @@ Analyze :: [].{
 		# A swim whose heart rate shows a hard effort by ADR 0024's rule
 		# (Metrics.swim_hard) stores its fastest 400 m effort and its fastest
 		# 200 m effort, the efforts its sport type's CSS is derived from
-		# (Metrics.css_window), read from the series its pace bests read: its
-		# laps when they mark a rest, else its stream, one source for every
-		# swim. Neither crosses a break of that series, and a 200 m effort is a
-		# stretch shorter than 400 m, so it is never a part of a longer swim
-		# (Metrics.effort_cover_s). Each effort is judged on its own as well: it
-		# ends with heart rate above the Z3 ceiling (Metrics.swim_effort_ends),
+		# (Metrics.css_window). A swim whose laps mark a rest times them over
+		# whole laps, since a lap's average belongs to the whole lap
+		# (Metrics.lap_effort_s); any other swim over its stream's seconds
+		# (Metrics.effort_cover_s). Neither crosses a rest, and a 200 m effort
+		# lies in a stretch shorter than 400 m, so it is never a part of a
+		# longer swim. Each effort is judged on its own as well: it ends with
+		# heart rate above the Z3 ceiling (Metrics.swim_effort_ends, at a lap's
+		# end for a swim read from its laps),
 		# so an easy 400 m warm-up before a hard set of 200s stands for no
 		# 400 m effort. A swim not judged hard, one without heart rate
 		# included, and any other sport store none, so a steady swim's 400 m
 		# and 200 m, both at its easy pace, never stand for critical speed.
 		swim_judged_hard = Sports.canonical(row.sport) == Sports.canonical("Swim") and Metrics.swim_hard(hr_pairs, gas_1s_pairs, row_zb)
-		effort_ends = if (swim_judged_hard) Metrics.swim_effort_ends(gas_1s_pairs, hr_pairs, row_zb) else []
+		effort_ends =
+			if (!swim_judged_hard) []
+			else if (by_laps) Metrics.swim_effort_ends(Metrics.lap_ends(laps), hr_pairs, row_zb)
+			else Metrics.swim_effort_ends(gas_1s_pairs, hr_pairs, row_zb)
 		cover_binding = |d, longest|
 			if swim_judged_hard {
-				speed_best(Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest, effort_ends))
+				speed_best(if (by_laps) Metrics.lap_effort_s(laps, d, longest, effort_ends) else Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest, effort_ends))
 			} else {
 				Null
 			}
@@ -1387,7 +1392,7 @@ Analyze :: [].{
 		{
 			graded: !(List.is_empty(series.graded_triple.time)),
 			triple: series.pace_triple,
-			swim: { series: series.speed, brk: if (Laps.marks_rest(laps)) Laps.rest_break_s else Metrics.pace_break_s(sport) },
+			swim: { series: series.speed, brk: if (Laps.marks_rest(laps)) Laps.rest_break_s else Metrics.pace_break_s(sport), laps: if (Laps.marks_rest(laps)) laps else [] },
 		}
 	}
 

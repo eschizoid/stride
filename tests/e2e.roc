@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1824)?
+	checks_ran_exactly!(1825)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9105,6 +9105,16 @@ b_pool_swim! = |ctx| {
 	check!("the month's swimming threshold reaches the career spine (${spine})", spine == "Swim/pace/109")?
 	today_css = strjq!(ctx, ["pace-curve", "60", "Swim"], ".data.threshold_speed * 100 | round | tostring")
 	check!("pace-curve's threshold today is the CSS analyze scored the swims against (${today_css})", today_css == "109")?
+	# A device's interval is every length between two rests, so a warm-up
+	# swum straight into a hard 100 m reaches Strava as one 500 m lap, here
+	# in 450 s. The lap's average belongs to the lap as a whole: no 400 m is
+	# timed inside it (spread over its seconds it would read 360 s, a 400 m
+	# the swimmer never swam), while the 200 m lap after the rest is one.
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8211,'Pool Sets','Swim',${d7} || 'T07:00:00Z',626,700); INSERT INTO laps (activity_id, raw_json) VALUES (8211, json_array(${lap(d7, "0", "450", "500.0")}, ${lap(d7, "450", "30", "0.0")}, ${lap(d7, "480", "176", "200.0")})); INSERT INTO streams (activity_id, raw_json) VALUES (8211, '${hard_hr}');")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	mixed = Str.trim(sql!(ctx.db, "SELECT COALESCE(CAST(ROUND(best_400m_s) AS INTEGER), 'none') || '/' || COALESCE(CAST(ROUND(best_200m_s) AS INTEGER), 'none') FROM activity_metrics WHERE activity_id = 8211;"))
+	check!("a lap holding an easy warm-up and a hard 100 m times no 400 m inside it, and the 200 m lap after it is one (${mixed})", mixed == "none/176")?
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 8211; DELETE FROM activity_metrics WHERE activity_id = 8211; DELETE FROM laps WHERE activity_id = 8211; DELETE FROM streams WHERE activity_id = 8211; DELETE FROM activity_segments WHERE activity_id = 8211;")
 	# an open-water swim is its own population: two this week holding faster
 	# efforts (400 m in 300 s, 200 m in 140 s) move neither the pool's CSS
 	# nor its threshold today, and derive their own
