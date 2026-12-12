@@ -28,14 +28,9 @@ pub fn build(b: *std.Build) void {
     // naming libutil links on either.
     if (target.result.os.tag == .linux) mod.linkSystemLibrary("util", .{});
     // simd off: ghostty's SIMD paths are C++, and the helper links no C++.
-    // Kitty graphics off on Windows: its image decoding is C (wuffs), which
-    // this build does not compile for Windows, and the window draws no
-    // images; ghostty consumes and ignores the sequences either way.
-    const ghostty = if (windows)
-        b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false, .@"vt-features" = @as([]const u8, "-kitty-graphics") })
-    else
-        b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false });
-    if (ghostty) |dep| mod.addImport("ghostty-vt", dep.module("ghostty-vt"));
+    if (b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false })) |dep| {
+        mod.addImport("ghostty-vt", dep.module("ghostty-vt"));
+    }
     const exe = b.addExecutable(.{ .name = "stride-term", .root_module = mod });
     b.installArtifact(exe);
 

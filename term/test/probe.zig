@@ -11,11 +11,16 @@
 //!                        print the reply, its ESC shown as E
 //!   probe env            print TERM, COLORTERM and the helper's two
 //!                        variables, each in brackets
+//!   probe kitty          print a line holding a Kitty graphics image
 //!   probe tree <file>    start `probe hold` with no console, as an agent
 //!                        starts node, write its pid to <file>, then as sleep
 //!   probe hold           wait for ever, holding no console
 const std = @import("std");
 const w = @import("win32");
+
+/// A one-pixel RGB image in the Kitty graphics protocol between two
+/// brackets; the driver's POSIX script prints the same bytes.
+const kitty_line = "img:[\x1b_Ga=T,f=24,s=1,v=1,q=2;AAAA\x1b\\]\r\n";
 
 fn out(bytes: []const u8) void {
     const h = w.GetStdHandle(w.STD_OUTPUT_HANDLE) orelse return;
@@ -122,6 +127,10 @@ pub fn main(init: std.process.Init.Minimal) void {
         }
         _ = w.SetConsoleMode(input(), w.ENABLE_PROCESSED_INPUT | w.ENABLE_LINE_INPUT | w.ENABLE_ECHO_INPUT);
         out(std.fmt.bufPrint(&text, "reply:{s}\r\n", .{reply[0..n]}) catch unreachable);
+        sleepOnInput();
+    }
+    if (std.mem.eql(u8, mode, "kitty")) {
+        out(kitty_line);
         sleepOnInput();
     }
     if (std.mem.eql(u8, mode, "env")) {

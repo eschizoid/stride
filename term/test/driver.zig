@@ -26,6 +26,7 @@ const programs = if (windows) struct {
     const talk = [_][]const u8{ probe, "talk" };
     const query = [_][]const u8{ probe, "query" };
     const env = [_][]const u8{ probe, "env" };
+    const kitty = [_][]const u8{ probe, "kitty" };
     const missing = "C:\\nonexistent\\stride-term-program.exe";
     fn pidThenSleep(path: []const u8) ![]const []const u8 {
         return alloc.dupe([]const u8, &.{ probe, "pid", path });
@@ -40,6 +41,8 @@ const programs = if (windows) struct {
     // shown with its ESC as E.
     const query = [_][]const u8{ "/bin/sh", "-c", "stty raw -echo; printf '\\033[6n'; r=$(dd bs=1 count=6 2>/dev/null | tr '\\033' E); stty sane; printf 'reply:%s\\r\\n' \"$r\"; sleep 30" };
     const env = [_][]const u8{ "/bin/sh", "-c", "printf 'env:[%s][%s][%s][%s]\\r\\n' \"$TERM\" \"$COLORTERM\" \"$STRIDE_TERM_TOKEN\" \"$STRIDE_TERM_IDLE_MS\"; sleep 30" };
+    // a one-pixel RGB image in the Kitty graphics protocol, between brackets
+    const kitty = [_][]const u8{ "/bin/sh", "-c", "printf 'img:[\\033_Ga=T,f=24,s=1,v=1,q=2;AAAA\\033\\\\]\\r\\n'; sleep 30" };
     const missing = "/nonexistent/stride-term-program";
     fn pidThenSleep(path: []const u8) ![]const []const u8 {
         const script = try std.fmt.allocPrint(alloc, "echo $$ > {s}; exec sleep 30", .{path});
@@ -1135,4 +1138,15 @@ fn windowsTree() !void {
 
 test "a helper that ends takes every process the program started with it" {
     if (windows) try windowsTree() else return error.SkipZigTest;
+}
+
+test "a Kitty graphics image is consumed and leaves the text around it as it was" {
+    const h = try Helper.start(.{}, &programs.kitty);
+    defer h.stop();
+    const g = try h.waitForTextWithin("img:[]", first_text_ms);
+    defer g.deinit();
+    try std.testing.expect(!gridHas(g.body, "Ga="));
+    try std.testing.expect(!gridHas(g.body, "AAAA"));
+    try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
+    try std.testing.expect(h.alive());
 }

@@ -33,6 +33,15 @@ comptime {
 
 const gpa = std.heap.c_allocator;
 
+/// Log messages go nowhere. The helper has no standard error to write them
+/// to, and Zig's default log locks standard error through the process
+/// environment, which the helper has changed since it started, and panics
+/// there: ghostty logs as it reads some sequences, Kitty graphics among
+/// them.
+pub const std_options: std.Options = .{ .logFn = discardLog };
+
+fn discardLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
+
 /// The widest and tallest terminal a window may ask for.
 const max_cells_side = 1000;
 /// The largest request, head and body together.
