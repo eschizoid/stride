@@ -168,10 +168,10 @@ on Windows joins that list too.
 1. Bump `metrics_rev` in `src/cli/Analyze.roc`; config provenance cannot see code.
 2. A new input joins the invalidation story: a `*_used` column compared in
    `compute_missing_metrics!` (ADR 0000 §5).
-3. Check every shape and athlete level `tools/fake-athletes.sh` builds, and a snapshot
-   of real data, and record before and after for each (ADR 0026). An athlete who never
-   trains hard, as the beginner shape does, must get useful numbers and a stated reason
-   for every missing one.
+3. Check a beginner, an intermediate and a trained athlete, every shape
+   `tools/fake-athletes.sh` builds, and a snapshot of real data, and record before and
+   after for each in the pull request (ADR 0026). The `beginner` shape never trains
+   hard, and must still get useful numbers and a stated reason for every missing one.
 4. Runs alone and merges in sequence.
 
 **A window view or mode**
@@ -227,9 +227,10 @@ working (docs/viz.md, "Building on the window").
 Each is enforced by code, e2e or a gate; the pointer holds the full statement.
 
 - **How a number is decided:** the published method or a labelled best approximation,
-  one source per value, checked on every fake shape and real data (ADR 0026).
+  one source per value, checked on a beginner, an intermediate and a trained athlete,
+  every fake-athlete shape and real data (ADR 0026).
 - **An athlete who never trains hard gets useful numbers**, and a stated reason for every
-  number that is missing (ADR 0026; the beginner fake athlete holds it).
+  number that is missing (ADR 0026; the `beginner` fake athlete is that athlete).
 - **Absence is flagged or discriminated, never zeroed** (ADR 0009; the contract is the
   comment block in `src/cli/Output.roc`).
 - **Machine JSON is a deterministic versioned envelope**, `{schema_version, data}` or

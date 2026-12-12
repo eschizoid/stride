@@ -1425,8 +1425,9 @@ the weeks tab's two modes and every session's trace, zoomed with a ghost
 and heart rate on, over one fake athlete per data shape: a new
 athlete, a cyclist with no power meter and one month of indoor power, a
 phone-only runner, heart rate alone, lifting alone, a rower, a flat history,
-a six-month break, one sport only, a long history of every sport and a
-swimmer in pools and open water. Beside
+a six-month break, one sport only, a long history of every sport, a
+swimmer in pools and open water, and a beginner who never trains hard.
+Beside
 the label gate, no axis may repeat a tick label, no value may be written
 twice over one point, no number may print as NaN or infinity, and a view
 with nothing to draw must say so in its own words with no measured-looking
@@ -1754,9 +1755,16 @@ loopback port, and `stride auth`, `sync`, `strength import`, `rate` and
 nopower shape is built by an older stride release, so the window opens it on
 an older schema and must migrate before it reads. The shapes are listed under
 "The shapes gate" above, and `tools/fake-athletes.sh` defines each. Every shape
-but the flat one trains as most athletes do: sessions of 30 to 120 minutes,
-most of them easy, a hard one or two a week with 5 to 20 minutes at threshold,
-some moderate; the flat one makes every session hard. The phone-only runner's
+but the flat one and the beginner trains as most athletes do: sessions of 30 to
+120 minutes, most of them easy, a hard one or two a week with 5 to 20 minutes at
+threshold, some moderate; the flat one makes every session hard. The beginner
+never trains hard: five months of three or four easy sessions a week, her heart
+rate never above the zone 3 ceiling her zones set from Tanaka's age formula
+through `stride setup max_hr=`, runs and run/walks from Couch to 5K recorded by a
+Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor rides on a smart
+bike with power, a few rows and rated and unrated lifts; her build fails unless
+her stored sessions hold no second in zone 4 or 5 and her stored runs keep that
+spacing. The phone-only runner's
 runs are recorded as a phone's GPS records them (samples 1 to 3 s apart,
 distance in 7 m steps, stops recorded and paused), some holding five repeats,
 and its build fails unless `analyze` finds each threshold block and each
