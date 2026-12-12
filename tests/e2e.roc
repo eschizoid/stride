@@ -2780,7 +2780,10 @@ run_pace! = || {
 	# ── Ctrl-C in the first sync setup runs names `stride setup`, which resumes it
 	sc = seeded!({})
 	_ = sql!("${sc}/.stride/db.sqlite", "DELETE FROM config WHERE key LIKE 'hr_z%'; INSERT OR REPLACE INTO config (key, value) VALUES ('timezone', 'America/Chicago');")
-	_ = sh!("set -m; (printf '\\n' | HOME='${sc}' STRIDE_API_BASE='${base}' STRIDE_WINDOW_SECONDS=4 STRIDE_READS_PER_WINDOW=4 '${bin}' setup >'${sc}/out' 2>'${sc}/err') & p=$!; i=0; while [ $i -lt 100 ] && ! grep -q 'waiting for Strava' '${sc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT -- -$p 2>/dev/null; wait $p")
+	# stdin is a file rather than a pipe so that $! is the command's own pid:
+	# dash, the sh of Debian and Ubuntu, keeps job control off without a
+	# terminal, so a background pipeline gets no process group of its own
+	_ = sh!("set -m; printf '\\n' >'${sc}/in'; HOME='${sc}' STRIDE_API_BASE='${base}' STRIDE_WINDOW_SECONDS=4 STRIDE_READS_PER_WINDOW=4 '${bin}' setup <'${sc}/in' >'${sc}/out' 2>'${sc}/err' & p=$!; i=0; while [ $i -lt 100 ] && ! grep -q 'waiting for Strava' '${sc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT $p 2>/dev/null; wait $p")
 	check!("Ctrl-C during setup's first sync names the command that resumes it", Str.contains(sh!("cat '${sc}/err'"), "the next `stride setup` resumes from there"))?
 	_ = sh!("rm -rf '${sc}'")
 
