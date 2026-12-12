@@ -322,7 +322,7 @@ load_wx_icons! = |acc, boot| {
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "" }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], ff: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "" }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -395,6 +395,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			ctm = Db.load_test_months!(db)
 			cfm = Db.load_fam_months!(db)
 			fl = Db.load_filled!(db)
+			ff = Db.load_family_today!(db)
 			rw = Db.load_ramp_weeks!(db)
 			prs = Db.load_prs!(db, cf)
 			nts = Db.load_day_notes!(db)
@@ -405,7 +406,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			ly = Db.load_layers!(db)
 			co = Db.load_coach!(db)
 			pn = Db.load_pane!(db)
-			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly, co, pn, pb }
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, ff, prs, tcache, un, cf, keys, ep, sv, ls, ly, co, pn, pb }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -606,6 +607,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		career_sports: loaded.cs,
 		career_fam_months: loaded.cfm,
 		filled: loaded.fl,
+		fam_fit: loaded.ff,
 		spine_idx: 0,
 		ramp_weeks: loaded.rw,
 		prs: loaded.prs,
