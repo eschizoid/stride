@@ -1,33 +1,35 @@
 #!/usr/bin/env sh
-# A `#NNN` in a comment asserting an issue is open/unfixed/pending is a claim with a
-# free oracle: this flags any comment/paragraph BLOCK that both names a ref and makes
-# such a claim (the grep pattern below is the authority on phrasings) when the tracker
-# says CLOSED. Scope: Roc comments + the Markdown docs. Bare `pending`/`awaiting` are
-# NOT matched (house vocabulary); the qualified `(is|still|remains)` prefix is, with no
-# trailing boundary, so `is pending backfill` matches.
+# issue-claims: a comment or doc that says an issue is still open, when the tracker
+# says it is closed, is stale.
 #
-# BLOCK-scoped: ref and claim are usually lines apart in one paragraph — line-scoped
-# pairing matched zero times on this tree. Over-reports within a block by design; a
-# false flag costs one read, a miss cost #105. Description accuracy is judgment and out
-# of scope; this is the mechanical half.
+# A `#NNN` beside a claim that the issue is open, unfixed or pending has a free oracle,
+# the tracker. This reads every Roc comment block (src/cli, tests) and every paragraph of
+# the Markdown docs (README.md, AGENTS.md, a root PLAN.md when one exists, docs/*.md,
+# docs/adr/*.md, SKILL.md), pairs each block's refs with its claims, and fails on a
+# closed issue. The grep pattern below is the authority on phrasings: bare `pending`
+# and `awaiting` are not claims, and `(is|still|remains)` followed by one is, with no
+# trailing boundary, so `is pending backfill` matches. Pairing is block-scoped, because
+# a ref and its claim usually sit lines apart in one paragraph; it over-reports within
+# a block, and a false flag costs one read. Whether a description is accurate is
+# judgment and out of scope.
 #
-# POSIX sh, like the other three gates. It was bash only for `set -o pipefail`, which no
-# pipeline here relies on — every one already asserts its own emptiness, which is the
-# portable guard command-claims chose for the same problem. Verified: identical output
-# and identical failure output under sh, bash and dash, including on a planted stale
-# claim. No mapfile, no associative arrays, no python — block grouping is awk.
+# Pins: EXPECTED_QUOTING, the count of `issue-claims: quoting` markers in the scanned
+# files, each of which exempts its block. A new marker is a deliberate suppression:
+# add it and move the pin in the same change. A count that DROPS means a scanned file
+# went missing as often as it means a marker was removed, so find which before moving
+# the pin down. A run that finds no comment block at all fails, since that is a broken
+# extraction rather than a clean tree.
+#
+# Needs the network and `gh` auth (it reads issue state). POSIX sh and awk; every
+# pipeline asserts its own output rather than relying on pipefail.
 set -u
 REPO="${GH_REPO:-eschizoid/stride}"
 CACHE=$(mktemp); BLOCKS=$(mktemp); trap 'rm -f "$CACHE" "$BLOCKS"' EXIT
 fail=0; checked=0; blocks=0; quoting=0
-# every `issue-claims: quoting` marker in the repo, pinned so a new one is deliberate.
-# PLAN.md is listed via `ls` so absence is not an error while presence is scanned —
-# AGENTS.md and ADR 0000 both permit a root PLAN.md only on condition this tool reads it.
-# If this count DROPS, do not "correct" the pin: deleting PLAN.md once reported 1 marker
-# instead of 4, and the truncated run's number nearly became the new expectation.
-# The `|| exit` guards matter: macOS awk ABORTS its remaining argument list on a missing
-# file (it does not skip), so one absent entry silently truncates the scan and every file
-# listed after it goes unread while the run still exits 0.
+# The `|| exit` guards on the awk runs below matter: macOS awk abandons its remaining
+# argument list on a missing file instead of skipping it, so one absent entry would
+# truncate the scan while the run still exits 0. PLAN.md is listed through `ls` so its
+# absence is not an error and its presence is scanned.
 EXPECTED_QUOTING=4
 
 # one line per comment block: file<TAB>startline<TAB>joined text (guarded — see the
