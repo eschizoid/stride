@@ -262,6 +262,9 @@ Ui :: [].{
 		career_spines : List(Db.CareerSpine),
 		# months a marked test sets a family's spine from (Db.load_test_months!)
 		career_tests : List({ fam : Str, month : Str, kind : Str, signal : Str }),
+		# the engine's reason each page's sport has no threshold and what sets
+		# one, "" for a page with a threshold (Db.load_career_why!)
+		career_why : List({ fam : Str, why : Str }),
 		career_sports : List(Db.CareerSport),
 		# per-family monthly load and session count, so the career view can show
 		# what the SELECTED family did in each month rather than only the pooled
@@ -391,6 +394,9 @@ Ui :: [].{
 		# last change is the one kept), and why the last save failed, "" once
 		# one lands
 		pane_save : { busy : Bool, again : Bool, err : Str },
+		# the window's capabilities on their way to the bus (Db.publish_caps!,
+		# Sync.Publish)
+		publish : Sync.Publish,
 		# the whole window in logical units; win is the views' share of it,
 		# all of it while the panel is closed
 		full : { w : F32, h : F32 },

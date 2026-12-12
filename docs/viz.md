@@ -494,7 +494,7 @@ names that month on the carry (`151 W, last measured Mar 2026`) and its
 title row says what would measure it again (`no hard 20-minute row since
 Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
-`not measured yet`, with what would measure one; a sport with no threshold
+`not set - ` followed by the engine's reason the sport has no threshold today and what sets one (the `ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`, of the page's `stride power-curve 60` or `stride pace-curve 60` answer), or `not measured yet` with what would measure one when the engine gave no reason; a sport with no threshold
 at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
 on a scale from zero marked at round steps of hours (1, 2, 5, 10, 20 and
@@ -1727,6 +1727,20 @@ window at every launch, and `stride viz --json` serves it. When this
 prose and the binary disagree, the binary is the one telling the truth:
 discovery for a tool goes through the command, not this file.
 
+The window publishes its capabilities (`viz_capabilities`, `viz_views`
+and `viz_fields`) at every launch and reload, in one transaction, so a
+reader finds the last build's tables or this one's and never a mix. A
+publish that fails leaves the tables as they were and says why in the
+header chip ("views not published - database is locked") unless a sync
+in flight or a failed focus write holds it. It is tried again each
+second while the database is locked, and after any other failure (a
+read-only file, a full disk) at waits that double up to a minute, until
+one lands. Every transaction the window runs, this one and the coach
+panel's save, is sent to SQLite as one script, so it holds the write
+lock only while SQLite works, however slowly the system draws a window
+it is not showing; one that stops part-way is rolled back, and when the
+ROLLBACK cannot run its connection is closed, which rolls it back.
+
 
 Run ONE window per database. Directives are consumed by whichever window
 polls first and `viz_focus` carries whichever wrote last, so a second window
@@ -1967,8 +1981,12 @@ engine's 90 days. The lines:
   241 W - from your best 20 minutes of the last 60 days, higher than your
   test on 11-14` (`faster than` on a pace curve);
 - a usable fit and no test: `FTP 241 W - no test due`;
-- no threshold, by the engine's own answer: `No FTP yet - ride 20 minutes
-  hard twice within 60 days to set one`; on foot it adds the other way in,
+- no threshold, by the engine's own answer: `No FTP yet - ` followed by
+  the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
+  `threshold_reason` and `threshold_next`), for example `best 20 minutes 96 W,
+  with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them`; an
+  engine that gives no reason leaves `No FTP yet - ride 20 minutes hard twice
+  within 60 days to set one`, and on foot it adds the other way in,
   `or run 5 km as fast as you can and mark it as a test` (`stride test
   <activity_id> 5k`);
 - an answer that could not be read (the command failed, or a `stride` that

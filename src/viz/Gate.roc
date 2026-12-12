@@ -326,7 +326,7 @@ Gate :: [].{
 			prs,
 			curve,
 			curve_prev: prev,
-			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, easy_only: Bool.False },
+			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", easy_only: Bool.False },
 		}
 	}
 
@@ -680,7 +680,7 @@ Gate :: [].{
 			curve_family: "Ride",
 			curve_keys: { power: [], pace: [] },
 			est_power: [],
-			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, easy_only: Bool.False },
+			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", easy_only: Bool.False },
 			data: [],
 			days: [],
 			day_notes: [],
@@ -736,6 +736,7 @@ Gate :: [].{
 			zone_basis: Db.no_basis,
 			career_spines: [],
 			career_tests: [],
+			career_why: [],
 			career_sports: [],
 			career_fam_months: [],
 			filled: [],
@@ -779,6 +780,7 @@ Gate :: [].{
 			coach_who: "",
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
+			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },
 			typing: Ui.no_typing,
 			full: sz,
 			shift: 0.0,
@@ -2239,8 +2241,8 @@ expect {
 	one_ok = |e| {
 		g = Career.geom(e.model)
 		!(g.ready) and List.is_empty(Career.threshold_dots(g)) and List.is_empty(Career.threshold_ticks(e.model, g))
-			and Gate.writes(Career.owned(e.model, Gate.measure), Career.strip_note(e.model.units, cur(e)))
-			and Str.starts_with(Career.strip_note(e.model.units, cur(e)), "measured once: ")
+			and Gate.writes(Career.owned(e.model, Gate.measure), Career.strip_note(e.model.units, cur(e), Career.why_of(e.model, cur(e).fam)))
+			and Str.starts_with(Career.strip_note(e.model.units, cur(e), Career.why_of(e.model, cur(e).fam)), "measured once: ")
 	}
 	lined = |e| {
 		g = Career.geom(e.model)
@@ -2252,7 +2254,7 @@ expect {
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
-		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and Gate.writes(Career.owned(e.model, Gate.measure), Career.strip_note(e.model.units, cur(e))))
+		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and Gate.writes(Career.owned(e.model, Gate.measure), Career.strip_note(e.model.units, cur(e), Career.why_of(e.model, cur(e).fam))))
 }
 
 # every hours bar is narrower than an eighth of the plot, however few

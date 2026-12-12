@@ -19,6 +19,11 @@
     "ftp_setting",
     "durability",
     "estimated_sessions",
+    "ftp_reason_code",
+    "ftp_reason",
+    "ftp_next",
+    "fit_r2",
+    "fit_points",
     "fit_known",
     "fit_status",
     "fit_reason",
@@ -163,6 +168,31 @@
           "type": "integer"
         }
       }
+    },
+    "ftp_reason_code": {
+      "type": "string",
+      "enum": [
+        "",
+        "no_sessions",
+        "awaiting_streams",
+        "no_power",
+        "no_pace",
+        "no_best",
+        "pace_unreadable",
+        "one_best",
+        "none_hard",
+        "no_hr_to_judge",
+        "not_derived"
+      ],
+      "description": "Why the named sport has no FTP today, as `doctor`'s threshold rows say it; empty when ftp_w is above 0 or no sport is named."
+    },
+    "ftp_reason": {
+      "type": "string",
+      "description": "That reason as one sentence; empty with the code."
+    },
+    "ftp_next": {
+      "type": "string",
+      "description": "What sets the FTP; empty with the code."
     },
     "fit_known": {
       "type": "boolean",
