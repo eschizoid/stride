@@ -76,7 +76,12 @@ just fmt       # roc fmt over src/ and tests/
 A green `just test` is not a green build. The gates below are the jobs of
 `.github/workflows/build.yml` (`tools/roc-version-check.sh` runs locally only); run
 each one your change can reach. Each script's header is its full statement: what it
-checks, what it cannot see, and how to move its pins on purpose.
+checks, what it cannot see, and how to move its pins on purpose. After merging
+origin/main, re-run every gate that pins a count (`tools/blob-safety.sh`, the test and
+assertion counts in `tools/roc-viz.sh`, the e2e check counts, `tools/command-claims.sh`)
+and set each pin to main's value plus the branch's own change. The e2e check counts are
+pinned per driver: the offline suite's exact count runs in the `e2e` job (`just e2e`),
+the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 
 | Script | Recipe | Guards | Network |
 |---|---|---|---|
@@ -100,6 +105,7 @@ checks, what it cannot see, and how to move its pins on purpose.
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
 | `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
 | `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
+| `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |
 | `zig build test` in `term/` | `just term-test` | stride-term's tests and driver | **yes**, first build |
 | `tools/validate.jq`, `tools/schema-lint.jq` | read by e2e and `just schema-check` | payloads against `schemas/v3/`; schemas within what the validator reads | no |
 
@@ -107,7 +113,7 @@ Tools you run:
 
 | Script | Recipe | Does |
 |---|---|---|
-| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's linux viz job runs it with `tools/viz-shapes.sh` |
+| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, one job per athlete |
 | `tools/viz-shapes.sh` | `just viz-shapes` (**network**: fetches an older release) | captures every view of every fake athlete through the bus |
 | `tools/viz-term.sh` | `just viz-term` | drives the coach panel against the real stride-term |
 | `tools/make-viz-app.sh` | `just viz-app` | builds the macOS bundle |
@@ -196,6 +202,9 @@ working (docs/viz.md, "Building on the window").
   rounds, attempt counts, incident dates or earlier drafts; keep the fact, drop the
   story. A number no gate asserts will drift: assert it or delete it. Rewrite a comment
   block whole, never a line of it. This file obeys the same rule.
+- **Platforms differ only where one lacks the facility** (no `forkpty`, no `sh`, no POSIX
+  mode bits). A difference justified by a failure lands only once that failure is
+  reproduced on the platform itself; a CI runner counts, a cross-compile does not.
 - **Some things that look decorative are guards**: a `: Bool` annotation (a bare
   `True` serializes as the string `"True"`), a row decoder beside its query (the only
   check on `AS x` aliases), the `CAST(... AS TEXT)` around a TEXT projection (it
@@ -269,7 +278,8 @@ push fast-forward, never amend or force-push a shared branch. The remote is SSH 
 the gh token lacks the workflow scope, so a change to `.github/workflows/` is pushed
 over SSH, never through `gh` or the API.
 
-- **No agent-session links in PR or issue bodies.** Commit trailers are fine.
+- **No agent-session links or ids anywhere:** PR and issue bodies, comments, commit
+  messages and trailers.
 - **release-please cuts releases from Conventional Commits.** `feat` bumps the minor,
   `fix` the patch, `feat!` the minor while on 0.x; `docs`, `chore`, `ci`, `refactor`,
   `test` and `style` release nothing; a `Release-As: x.y.z` footer forces a version.

@@ -41,11 +41,11 @@
 # and stride-app-windows-x86_64.zip, writes its SHA256SUMS.txt, installs the
 # latest release with the app and then the folder over it through
 # STRIDE_DOWNLOAD_BASE, twice, and checks that stride.exe and the app's own
-# bin\stride.exe are the folder's command byte for byte, that the Start-menu
-# shortcut is written and kept, that the user's PATH names each folder once,
-# that a new shell runs the folder's command, that the athlete's directory
-# survives each update, and that no installed file carries the Mark of the
-# Web.
+# bin\stride.exe are the folder's command byte for byte, that the app's
+# stride-term answers the window's protocol, that the Start-menu shortcut is
+# written and kept, that the user's PATH names each folder once, that a new
+# shell runs the folder's command, that the athlete's directory survives
+# each update, and that no installed file carries the Mark of the Web.
 #
 # The latest release is the newest one with every asset this check
 # downloads attached, and Resolve-Latest says when that is not GitHub's
@@ -335,6 +335,27 @@ function Assert-AthleteDir($Profile) {
 
 function Get-Version([string]$Exe) { ((& $Exe --version) -join ' ').Trim() }
 
+# the installed app's stride-term, the coach panel's helper, run with the
+# protocol version the window speaks (src/viz/Term.roc) as its one argument,
+# stops at its usage line with the usage exit code (term/src/protocol.zig),
+# having opened no port and started no program; one from another release
+# exits with the mismatch code, and one built for another system does not run
+function Assert-Helper([string]$App) {
+  $helper = Join-Path $App 'bin\stride-term.exe'
+  if (-not (Test-Path -LiteralPath $helper)) { Fail "the installed app carries no stride-term at $helper" }
+  $proto = @([regex]::Matches([IO.File]::ReadAllText((Resolve-Path 'src/viz/Term.roc')), '(?m)^\s*protocol = "(\d+)"\s*$') | ForEach-Object { $_.Groups[1].Value })
+  $want = @([regex]::Matches([IO.File]::ReadAllText((Resolve-Path 'term/src/protocol.zig')), '(?m)^\s*usage = (\d+),\s*$') | ForEach-Object { $_.Groups[1].Value })
+  if ($proto.Count -ne 1) { Fail 'src/viz/Term.roc defines no single protocol version' }
+  if ($want.Count -ne 1) { Fail 'term/src/protocol.zig defines no single usage exit' }
+  # the helper's usage line goes to stderr, which Windows PowerShell turns
+  # into an error record that 'Stop' would throw
+  $ErrorActionPreference = 'Continue'
+  $out = & $helper $proto[0] 2>&1 | Out-String
+  $rc = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($rc -ne [int]$want[0]) { Fail "the installed helper, given the window's protocol $($proto[0]), exited $rc, not $($want[0]) at its usage line: $out" }
+}
+
 function Get-Sha([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
 
 $repoUrl = 'https://github.com/eschizoid/stride'
@@ -601,6 +622,7 @@ function Test-Local([string]$Folder) {
     if ((Get-Sha (Join-Path $bin 'stride.exe')) -ne $want) { Fail "round $round installed a stride.exe that is not $cli" }
     $own = Join-Path $app 'bin\stride.exe'
     if (-not (Test-Path -LiteralPath $own) -or (Get-Sha $own) -ne $want) { Fail "round $round installed an app whose bin\stride.exe is not $cli" }
+    Assert-Helper $app
     if (Test-Path -LiteralPath (Join-Path $app 'from-the-older-install')) { Fail "round $round kept a file the new app lacks" }
     $programs = Get-ProfileFolder $prof 'Programs'
     if (-not (Test-Path -LiteralPath (Join-Path $programs 'Stride.lnk'))) { Fail "round $round left no Start-menu shortcut in $programs" }

@@ -151,10 +151,19 @@
 #   With no shape, builds every one. Each lands in <out dir>/<shape>, a home
 #   whose .stride/db.sqlite the window opens; an existing one is replaced.
 #   The mock listens on FAKE_MOCK_PORT, 8769 unless set.
+#        sh tools/fake-athletes.sh --list
+#   Prints every shape's name, one per line, in the order a build with no
+#   shape builds them; CI's matrix of fake athletes is read from it.
 set -eu
 
 all_shapes="new nopower phone-runner hr-only strength-only rower flat gaps single-sport rich swimmer beginner"
-usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]"
+usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
+       sh tools/fake-athletes.sh --list"
+
+if [ "$#" -eq 1 ] && [ "$1" = --list ]; then
+  printf '%s\n' $all_shapes
+  exit 0
+fi
 
 [ $# -ge 3 ] || { echo "$usage" >&2; exit 2; }
 for t in sqlite3 curl jq; do
