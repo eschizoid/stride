@@ -451,9 +451,12 @@ FTP, so rowing has a power row and no pace row.
 heartbeat on steady sessions of one sport and place (`place`: indoor and outdoor are
 never pooled), the 90 days' earlier half against the later (`delta_pct`, `since`);
 `markers.durability` is the heart-rate drift on the longest steady session whose two
-halves held the same output within 5% (`output_change_pct`), `held` under 5%; a session
-whose second half was easier or harder is never read, since its drift would measure the
-change of output, and with none `reason_code` says why (`no_drift`, `output_not_held`);
+halves held the same output within 5% (`output_change_pct`), `held` under 5%, both read
+after the session's first 10 minutes so a warm-up's rising heart rate is not drift; a
+session whose second half was easier or harder is never read, since its drift would
+measure the change of output, and with none `reason_code` says why (`no_drift`,
+`output_not_held`). This drift can differ from the session's stored `decoupling_pct`,
+which covers the whole session;
 `markers.zone_check.finding` is `recorded_above_max` when zones built from a
 maximum (an age formula, or one heart rate through setup) have been passed by the
 athlete's recorded maximum, and `zone4_never_reached` when no session in 90 days

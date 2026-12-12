@@ -1403,12 +1403,13 @@ Analyze :: [].{
 		else
 			[]
 
-	# One scored session's two halves as its stored drift reads them, read
+	# One scored session's drift and output change as the durability marker
+	# reads them (Metrics.durability_halves: the halves after its warm-up),
 	# from its stored streams through the series and the signal analyze scored
-	# it from, so the output change belongs to the same halves as the drift.
-	# Unknown when the session has no drift reading or no stored streams.
-	decoupling_halves! : Str, I64 => Try([Known({ drift_pct : F64, output_change_pct : F64 }), Unknown], _)
-	decoupling_halves! = |path, id| {
+	# it from. Unknown when the session has no stored streams or its settled
+	# part holds no drift reading.
+	durability_halves! : Str, I64 => Try([Known({ drift_pct : F64, output_change_pct : F64 }), Unknown], _)
+	durability_halves! = |path, id| {
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(s.raw_json AS TEXT) AS raw, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
@@ -1433,7 +1434,7 @@ Analyze :: [].{
 				place = Sports.setting(row.sport, if (row.s_trn == 1) Ok(Bool.True) else if (row.s_trn == 0) Ok(Bool.False) else Err(Missing))
 				laps = load_laps!(path, id)?
 				series = session_series((Streams.decode_streams(row.raw)).streams, laps, { sport: row.sport, water: Sports.on_water(row.sport, place), dw: row.dw })
-				Ok(Metrics.decoupling_halves(decoupling_signal(series, row.sport), series.hr, row.s_mt))
+				Ok(Metrics.durability_halves(decoupling_signal(series, row.sport), series.hr, row.s_mt))
 			}
 		}
 	}

@@ -2831,6 +2831,27 @@ Metrics :: [].{
 		}
 	}
 
+	# Drift and output change as the durability marker reads them: the two
+	# halves of the session after its first `warm_up_s` seconds, measured from
+	# the signal's first sample. Friel reads Pa:HR on the steady portion of a
+	# session, after its warm-up, as TrainingPeaks' Pa:HR guidance does. While
+	# heart rate is still rising to meet the output it lowers the first half's
+	# mean, so a warm-up alone reads as drift. Neither source fixes a length
+	# for a warm-up the recording does not mark, so `warm_up_s` is a labelled
+	# best approximation (ADR 0026): long enough to hold a warm-up of rising
+	# output and the minutes heart rate takes to settle at a constant one,
+	# while a session of 20 minutes keeps 10 to split. The coverage gate reads
+	# the session's moving time less the same seconds.
+	warm_up_s : I64
+	warm_up_s = 600
+
+	durability_halves : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known({ drift_pct : F64, output_change_pct : F64 }), Unknown]
+	durability_halves = |signal, hr, session_s| {
+		start = List.fold(signal, (List.first(signal)).map_ok(|p| p.t).ok_or(0), |m, p| if (p.t < m) p.t else m) + warm_up_s
+		settled = |pairs| List.keep_if(pairs, |p| p.t >= start)
+		decoupling_halves(settled(signal), settled(hr), (session_s - warm_up_s).max(0))
+	}
+
 	# mean signal and mean HR over one time window. Unknown when either side has no
 	# samples in the window or the HR mean is not positive — dividing by it would be
 	# meaningless rather than merely imprecise.

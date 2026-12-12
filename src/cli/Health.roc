@@ -402,24 +402,24 @@ Health :: [].{
 		}
 
 	# Heart-rate drift on the longest steady session of the window that held
-	# its output (Metrics.decoupling_pct, stored by analyze). Under five
-	# percent is Friel's mark of an established aerobic base: the second half
-	# cost few more heartbeats than the first.
+	# its output. Under five percent is Friel's mark of an established aerobic
+	# base: the second half cost few more heartbeats than the first.
 	#
+	# The drift and the output change are read from the session's settled
+	# part, its halves after the warm-up (Metrics.durability_halves), over the
+	# series analyze scored it from: power, or for a run or swim its speed.
 	# Aerobic decoupling (Friel's Pa:HR) is defined on a steady output. When
 	# the output itself changes between the halves, the ratio moves with it
 	# whatever the heart did, so an easier second half at the same heart rate
 	# reads as drift. A session is therefore read only when its second half's
-	# mean output (power, or for a run or swim its speed: the series and the
-	# halves its drift was computed from, Metrics.decoupling_halves) is within
-	# `steady_output_pct` of its first half's. Friel and TrainingPeaks' Pa:HR
-	# guidance describe the measure on steady aerobic efforts, and Maunder et
-	# al. (2021) frame durability as the deterioration of physiological
-	# characteristics over prolonged exercise; none of them gives a number for
-	# how far the halves' output may differ. The tolerance is therefore a
-	# labelled best approximation (ADR 0026): the size of the mark the drift
-	# is read against, so the output change it lets through is never larger
-	# than that mark.
+	# mean output is within `steady_output_pct` of its first half's. Friel and
+	# TrainingPeaks' Pa:HR guidance describe the measure on steady aerobic
+	# efforts, and Maunder et al. (2021) frame durability as the deterioration
+	# of physiological characteristics over prolonged exercise; none of them
+	# gives a number for how far the halves' output may differ. The tolerance
+	# is therefore a labelled best approximation (ADR 0026): the size of the
+	# mark the drift is read against, so the output change it lets through is
+	# never larger than that mark.
 	#
 	# When no session qualifies the marker is absent with its reason
 	# (ADR 0009): `no_drift` when no steady session in the window has a drift
@@ -434,9 +434,10 @@ Health :: [].{
 	steady_output_pct : F64
 	steady_output_pct = 5.0
 
-	# One steady session with a stored drift, and how far its output moved
-	# between the same halves (`output_known` False when its halves could not
-	# be read again, which never qualifies it).
+	# One steady session with a drift reading: its drift and how far its
+	# output moved between the same halves, both after its warm-up
+	# (`output_known` False when those halves could not be read, which never
+	# qualifies it).
 	DriftSession : { date : Str, sport : Str, moving_time : I64, drift_pct : F64, output_change_pct : F64, output_known : Bool }
 
 	# whether a session's halves held the same output
@@ -916,14 +917,16 @@ expect {
 		and !(Metrics.has_coaching_language(Health.durability_line(d)))
 }
 
-# A session whose second half is easier at a steady heart rate: 200 W then
-# 160 W at 140 bpm. Its Pa:HR reads 20% drift, all of it the easier half, so
-# durability reads no drift from it; a shorter session that held its output
-# is read instead, and alone the easier one leaves the marker absent.
+# A session whose second half is easier at a steady heart rate: after its
+# warm-up, 200 W then 160 W at 140 bpm. Its Pa:HR reads 20% drift, all of it
+# the easier half, so durability reads no drift from it; a shorter session
+# that held its output is read instead, and alone the easier one leaves the
+# marker absent. The output steps down at the midpoint of the settled part,
+# 600 + 2999 // 2.
 expect {
-	power = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 1799) 200.0 else 160.0 }))
+	power = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 2099) 200.0 else 160.0 }))
 	hr = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: 140.0 }))
-	match Metrics.decoupling_halves(power, hr, 3600) {
+	match Metrics.durability_halves(power, hr, 3600) {
 		Known(h) => {
 			easier = { date: "2026-11-28", sport: "Ride", moving_time: 3600, drift_pct: h.drift_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }
 			alone = Health.durability([easier])
@@ -937,6 +940,41 @@ expect {
 
 		Unknown => Bool.False
 	}
+}
+
+# A steady session whose heart rate rises in its first minutes: 200 W
+# throughout, heart rate climbing from 95 to 135 bpm over its first eight
+# minutes and holding there. Read after its warm-up, its drift is zero; read
+# over the whole session, the low first minutes alone would read as drift.
+expect {
+	power = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: 200.0 }))
+	hr = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 480) 95.0 + 40.0 * t.to_f64() / 480.0 else 135.0 }))
+	match Metrics.durability_halves(power, hr, 3600) {
+		Known(h) => {
+			d = Health.durability([{ date: "2026-11-03", sport: "Ride", moving_time: 3600, drift_pct: h.drift_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }])
+			d.known and d.held and (d.drift_pct).abs() < 0.5 and (d.output_change_pct).abs() < 0.5
+		}
+
+		Unknown => Bool.False
+	}
+}
+
+# the settled part is what the coverage gate reads: a 20-minute session
+# keeps ten minutes to split, and one shorter than the warm-up has none
+expect {
+	watts = |n| Iter.fold((0.I64..<n).iter(), [], |acc, t| List.append(acc, { t, v: 200.0 }))
+	beats = |n| Iter.fold((0.I64..<n).iter(), [], |acc, t| List.append(acc, { t, v: 130.0 }))
+	twenty =
+		match Metrics.durability_halves(watts(1200), beats(1200), 1200) {
+			Known(_) => Bool.True
+			Unknown => Bool.False
+		}
+	short =
+		match Metrics.durability_halves(watts(500), beats(500), 500) {
+			Known(_) => Bool.False
+			Unknown => Bool.True
+		}
+	twenty and short
 }
 
 # the tolerance holds in both directions and at its edge; a session whose

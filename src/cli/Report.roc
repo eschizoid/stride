@@ -620,19 +620,20 @@ Report :: [].{
 		})
 	}
 
-	# Each session's stored drift beside how far its output moved between the
-	# same halves (Analyze.decoupling_halves!, read from its stored streams),
-	# in the order given, up to and including the first whose output held.
+	# Each session's drift and output change as the durability marker reads
+	# them (Analyze.durability_halves!, from its stored streams, after its
+	# warm-up), in the order given, up to and including the first whose output
+	# held.
 	held_drifts! : Str, List(Metrics.ProgressRow), List(Health.DriftSession) => Try(List(Health.DriftSession), _)
 	held_drifts! = |path, rows, acc|
 		match rows {
 			[] => Ok(acc)
 			[r, .. as rest] => {
-				halves = Analyze.decoupling_halves!(path, r.id)?
+				halves = Analyze.durability_halves!(path, r.id)?
 				d =
 					match halves {
-						Known(h) => { date: r.date, sport: r.sport, moving_time: r.moving_time, drift_pct: r.decoupling_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }
-						Unknown => { date: r.date, sport: r.sport, moving_time: r.moving_time, drift_pct: r.decoupling_pct, output_change_pct: 0.0, output_known: Bool.False }
+						Known(h) => { date: r.date, sport: r.sport, moving_time: r.moving_time, drift_pct: h.drift_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }
+						Unknown => { date: r.date, sport: r.sport, moving_time: r.moving_time, drift_pct: 0.0, output_change_pct: 0.0, output_known: Bool.False }
 					}
 				read = List.append(acc, d)
 				if (Health.output_held(d)) Ok(read) else held_drifts!(path, rest, read)
