@@ -2063,6 +2063,8 @@ Render :: [].{
 		else if (m == "weighted_watts") "Strava's weighted power"
 		else if (m == "avg_watts") "average power"
 		else if (m == "rtss") "pace"
+		else if (m == Metrics.erg_load_model) "erg pace as Concept2 watts"
+		else if (m == Metrics.erg_unverified_load_model) "erg power, scale unverified"
 		else if (m == "hr_zones") "time in heart-rate zones"
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"
@@ -2935,6 +2937,8 @@ expect Render.session_load_text(110.4, "power_stream") == "110 TSS"
 expect Render.session_load_text(98.0, "weighted_watts") == "98 TSS"
 expect Render.session_load_text(80.0, "avg_watts") == "80 TSS"
 expect Render.session_load_text(72.0, "rtss") == "72 TSS"
+expect Render.session_load_text(64.4, "erg_pace") == "64 TSS"
+expect Render.session_load_text(64.4, "erg_unverified") == "64 load" and Render.load_model_name("erg_unverified") == "erg power, scale unverified"
 expect Render.session_load_text(55.0, "hr_zones") == "55 TSS"
 expect Render.session_load_text(48.0, "hr_avg") == "48 TSS"
 expect Render.session_load_text(52.5, "session_rpe") == "53 load"
@@ -3675,7 +3679,7 @@ expect {
 expect Render.config_screen([]) == "no config set — `stride config set <key> <value>`"
 
 # doctor names each scoring step in words; a name the list lacks reads as stored
-expect List.map(["power_stream", "rtss", "hr_zones", "session_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], Render.load_model_name) == ["power, second by second", "pace", "time in heart-rate zones", "your rating (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
+expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], Render.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
 
 # the window's lines name a session only by what the row set, never by a
 # sentinel id

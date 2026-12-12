@@ -570,10 +570,25 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   from: ask before changing it.
 - **Load ladder**, endurance sports: stream NP → Strava weighted watts → average watts →
   pace (`rtss`) → HR zones → average HR → session-RPE → relative effort. Only runs, rows
-  and swims have the pace rung. Every other sport skips it, since its speed follows
-  something besides effort (wind, grade and drafting on a ride, the ground on a walk or
-  hike, gravity and lifts on skis): a ride, walk, hike or ski day without power scores on
-  heart rate, else a rating, else relative effort, and carries no threshold speed.
+  and swims have the pace rung. On an erg, power and pace are one quantity through
+  Concept2's formula (watts = 2.80 / (seconds per metre)³), so an erg has one
+  threshold, its FTP: a row recorded without power feeds that FTP and scores with the
+  power formula from its pace read as watts (`erg_pace`, high confidence), as it would
+  with power. Another make of erg reads its own constant, so once the athlete has 5 or
+  more erg rows with both watts and distance, a row without watts reads its pace as
+  Concept2 watts times their own measured-over-formula ratio (the median of their 20
+  nearest such rows); `stride activity` reports it as `erg_scale` with
+  `erg_scale_known`. Until then every erg row with distance scores on its pace's
+  Concept2 watts, watts or not (`erg_pace`, `erg_scale_known` false), so one scale
+  holds, and a row with watts and no distance scores on its watts against that FTP,
+  labelled `erg_unverified` (low confidence; `doctor` counts it). The rowing
+  threshold pace is the pace whose watts are the FTP over that scale (a power test
+  that raises the FTP raises it too), which `/500m` targets are priced
+  against. Every other sport skips
+  the pace rung, since its speed follows something besides effort (wind, grade and
+  drafting on a ride, the ground on a walk or hike, gravity and lifts on skis): a ride,
+  walk, hike or ski day without power scores on heart rate, else a rating, else
+  relative effort, and carries no threshold speed.
   Strength-class sports put session-RPE above heart rate. A session of a sport with no
   pace rung and none of them is filled from the athlete's own median load per hour for
   that sport type over the 90 days before it, times its duration, once at least five
@@ -588,7 +603,7 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   or `hr_avg`). It too counts toward daily load and nothing else (`top tss` ranks it at
   the load its heart rate read), a rating on the session replaces it, and it is
   recomputed at every analyze. `load_model` on each row names the rung (`power_stream`,
-  `weighted_watts`, `avg_watts`, `rtss`, `hr_zones`, `hr_avg`, `session_rpe`,
+  `weighted_watts`, `avg_watts`, `rtss`, `erg_pace`, `erg_unverified`, `hr_zones`, `hr_avg`, `session_rpe`,
   `relative_effort`, `imputed`, `calibrated_hr`, `none`). It is a mixed model, not pure
   TSS.
 - **Zones are HR-based, and so is the split.** Every easy/moderate/hard share and hard

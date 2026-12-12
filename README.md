@@ -127,7 +127,7 @@ Thresholds such as FTP and threshold pace are worked out from your own 20-minute
 | Sport | Load scored by |
 | --- | --- |
 | Ride, VirtualRide, GravelRide, MountainBikeRide | power (normalized power against the ride FTP), else heart rate. A ride's speed never scores it, because wind, hills and drafting move speed without moving effort |
-| Rowing, VirtualRow on an erg | power against the rowing FTP, else pace per 500 m against the threshold pace, else heart rate |
+| Rowing, VirtualRow on an erg | power against the rowing FTP, else the pace per 500 m read as the watts it stands for (Concept2's formula, on your erg's own scale once five rows record both), against the same FTP, else heart rate |
 | Rowing on the water | power against its own on-water FTP, kept apart from the erg's, else heart rate. Speed on the water depends on wind and current, so it never scores a row |
 | Run, TrailRun, VirtualRun | grade adjusted pace against the sport's threshold pace, else heart rate. A treadmill run is scored against that threshold but never sets it |
 | Swim, OpenWaterSwim | pace against the swim threshold, else heart rate. A pool swim reads its rests from Strava's laps |
