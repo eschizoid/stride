@@ -92,3 +92,15 @@ and the `power-curve` command, all for power-metered sports.
 Out of scope are deriving FTP from CP, which is a separate future decision, pace and HR
 duration curves, and per-activity curve display, because the curve is a cross-activity
 signature rather than a property of a single ride.
+
+## Update, 2026-12-11: the fit stands on a hard effort (#929)
+
+The model in point 3 describes maximal efforts. Submaximal bests fit the same line, often with a high `fit_r2`, and then describe the efforts rather than the athlete: an athlete who only rides easily has 5-, 10- and 20-minute bests within a few watts of each other, and the line through them puts CP at her easy power with a W′ near zero, which `tte` then spends as her limits. A best's power cannot say whether it was maximal; the heart rate its session recorded can, by the judgement [ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) gives a derived threshold.
+
+So CP and W′, and critical speed and D′ the same way, are fitted only from the rungs that qualify (`Metrics.gated_fit`). A rung qualifies when a session in the window that carries a best at it was hard by ADR 0024 (its best 20 minutes held `Metrics.effort_hard_s` or more of heart rate above the Z3 ceiling) or is marked as a test (ADR 0020). A qualifying rung's value is the MAX over every best at it, as ADR 0024 §3 reads its window: a best held above a hard one's power is evidence of a higher limit, never of a lower one. How well a line fits never qualifies a rung.
+
+Unlike ADR 0024's derivation (its §5), a window with no heart rate in it gets no exemption. A derived FTP from unjudged bests is still the athlete's best 20 minutes; a CP fit through unjudged bests is a line whose W′ a flat curve drives to almost nothing, so it is wrong in kind rather than in degree. Without a heart rate only a marked test qualifies a rung (`stride test <id> cp3-12`, or `5k` and `css` for a run's and a swim's speed).
+
+The judgement is the session's, over its best 20 minutes, so a hard threshold ride's own 5- and 10-minute bests qualify with it even though they are stretches of its longer effort. Those bests sit on a near-flat line, or leave a longer best above the curve, and core Fit refuses the fit they give by its capacity or by that best (ADR 0013's update of the same date). Judging each rung by evidence inside that best's own window needs the evidence stored per rung at analyze, where the best windows are found.
+
+With fewer than two qualifying rungs, or a fit core Fit refuses, there is no fit, flagged and never zeroed (ADR 0009): `power-curve`, `pace-curve`, `doctor`'s `ride_cp` and `activity`'s W′ balance carry `fit_status` (`too_few_bests`, `no_hard_effort`, `inconsistent`, `implausible` or `contradicted`) and `fit_reason`, which names what would set one: a 3-minute and a 12-minute all-out effort in one session, counted by its heart rate or, without one, once marked as a test. `tte` and `tte pace` refuse with the same reason, and the window's power tab says it. The fit stays a read-time computation over stored columns, so no row is rescored.
