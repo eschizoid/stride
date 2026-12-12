@@ -272,8 +272,8 @@ the left of the header: `zones` (the easy, moderate and hard split, the
 default) and `load` (the fitness each week gained or lost, and its load).
 Both chart the same Monday weeks in the same slots, with the scale's labels
 in a gutter at the plot's left, so no label shares a slot with a bar. Under
-every bar two rows read the week the same way in both modes: its date,
-then its figure (hours in zones, load in load). Each mode keeps its own
+every bar the week's date leads the rows the mode reads it by (in zones its
+hours and easy share, in load its load). Each mode keeps its own
 view id on the bus, 6 for zones and 7 for load, so a directive for either
 lands on this tab in that mode, and a capture is named for its mode
 (`zones.png`, `ramp.png`). Clicking the pill from another view opens
@@ -283,62 +283,71 @@ One week is in focus across both modes: the bar under the pointer, else the
 one last clicked (clicking it again drops it). The header line under the
 chips reads that week the same way in either mode: the hours of its split
 and their easy share, its load beside the load that would hold fitness
-("340 holds fitness"), and the fitness it gained. With no week in focus the line is empty.
+("340 holds fitness"), and the fitness it gained. With no week in focus the
+line is empty in load and the headline in zones.
 
 The current week, until the series covers all seven of its days, is marked
-in both modes, with "so far" over it: in zones its bar is faded and the
-label sits over it; in load its bar is an outline and the label sits over
-its chip on a gain, or over the bar's top at the line on a loss.
+in both modes: in zones its bar is faded and its hours read "so far"; in
+load its bar is an outline and "so far" sits over its chip on a gain, or
+over the bar's top at the line on a loss.
 
 ### Zones mode
 
-Twelve Monday weeks of the polarized split as share bars: every week with
-polarized time stands the plot's full height, its whole being 100% of that
-week's split, stacked easy at the base, then moderate, then hard. The split
-comes from the `activity_intensity` view, which classifies a session by
-heart-rate zones for every sport (easy Z1-Z2, moderate Z3, hard Z4-Z5, under
-the sport's own zones where it has them) and by power or pace only when its
-heart rate cannot carry the split: no stream, or one covering under half the
-session (ADR 0025). It carries the same per-activity split `stride summary`
+Twelve Monday weeks of the polarized split as share bars on a short plot,
+a third the height of the load mode's band (at most `Zones.plot_max`): every week with polarized time stands the
+plot's full height, its whole being 100% of that week's split, stacked easy
+at the base, then moderate, then hard. The split comes from the
+`activity_intensity` view, which classifies a session by heart-rate zones
+for every sport (easy Z1-Z2, moderate Z3, hard Z4-Z5, under the sport's own
+zones where it has them) and by power or pace only when its heart rate
+cannot carry the split: no stream, or one covering under half the session
+(ADR 0025). It carries the same per-activity split `stride summary`
 computes, so the window and the CLI share one definition of easy and hard.
 The bar counts only the sessions the view marks `polarized`: a lifting
 session adds nothing. Each class wears its intensity's colour, easy a deep
 azure, moderate the grey of a neutral midpoint and hard the alarm coral, and
 each segment the bar gradient, drawn through the chart module
 (`src/viz/Chart.roc`). The gutter reads the scale `0`, `80` and `100 %`,
-the percent once, on the top. A reference marks 80% of the plot: a short
-muted tick at each side of every bar, meeting its edge, and a
-faint dashed line in the gaps between bars, never across a bar's body. The
-picture gives the verdict: an easy segment that reaches the line holds
-80/20, one that falls short breaks it. Under each bar, its date, the week's
-hours of polarized time, and how many of its sessions were easy, `4/6 easy`,
-the running week's count too, read under the "so far" over its bar: a
-session is easy with under five hard minutes, the
-rule `stride summary`'s hard days use; the count holds only sessions the
-view split, so one it could not split is in neither number. A week with no
-polarized time keeps an empty stub and reads 0.0 h. When no week holds any,
+the percent once, on the top. A dashed reference marks 80% of the plot, named
+`80% easy` in the key: a short muted tick at each side of every bar, meeting
+its edge, and a faint dash in the gaps between bars, never across a bar's
+body. The picture gives the verdict: an easy segment that reaches the line
+holds 80/20, one that falls short breaks it.
+
+Over the chart a headline counts the full weeks with polarized time that
+held 80/20 and reads the newest full week: `6 of your 11 full weeks were at
+least 80% easy. Last week was 73%: more moderate time than usual.` Below
+80%, it names the class whose share grew most against its usual share over
+the other full weeks. While a week is in focus, that week's header line
+stands in the headline's place.
+
+Under the bars three rows, each named in the gutter: `week`, the date;
+`hours`, the week's hours of polarized time to the tenth, the running
+week's `3.5 so far` (or, where its slot has no room, `so far` over its
+bar); and `easy`, the week's easy share, floored as the CLI floors it, gold
+under 80% and muted for the running week. A week with no polarized time
+keeps an empty stub and reads `0.0` and `-`. When no week holds any,
 heart-rate zones are set, and sessions in them carry an average heart rate
 and no heart-rate stream, which no time-in-zone split can be made of, the
-chart's line says so: `these sessions have an average heart rate, not a second-by-second one,
-so no split`.
+chart's line says so: `these sessions have an average heart rate, not a
+second-by-second one, so no split`.
 
 The key names the three classes and, with heart-rate zones set, the zones
-and beats per minute the global zones bound each by: `easy  Z1-Z2  <= 147
-bpm`, `moderate  Z3  148-158`, `hard  Z4-Z5  >= 159`. The row under it says
-which zones classified the split, `HR zones for every sport`, naming the
-sports whose own `hr_z<n>_max_<sport>` keys make their zones differ (`ride
-zones differ`). With zones set and no session in the twelve weeks split by
-heart rate, every bar is power and pace: the row says `no heart rate in
-these 12 weeks - easy/moderate/hard from power and pace` and the key names
-the classes alone. With no zones set it says `no heart-rate zones set -
+each spans: `easy, zones 1-2`, `moderate, zone 3`, `hard, zones 4-5`, then
+the dashed line's `80% easy`. The row under it says which zones classified
+the split, `HR zones for every sport`, naming the sports whose own
+`hr_z<n>_max_<sport>` keys make their zones differ (`ride zones differ`).
+With zones set and no session in the twelve weeks split by heart rate,
+every bar is power and pace: the row says `no heart rate in these 12 weeks -
+easy/moderate/hard from power and pace` and the key names the classes
+alone. With no zones set it says `no heart-rate zones set -
 easy/moderate/hard from power and pace`, the key names the classes alone,
 and the bars hold only sessions with power or pace; the `hr_zone_config`
 view is the one place that decides whether zones are set.
 
-The card reads the latest week that carried polarized time as easy against
-everything else, `81/19`, the two summing to 100, in teal when it holds
-80/20 and alarm red when it breaks it; the running week reads muted, since
-a partial week is not a finished one. Beside it, the hours in the split. A
+Under the rows three cards: the newest week's hours by class (`this week
+so far` while it runs), the twelve weeks' easy share with the running
+week's time in it, gold when it is short of 80/20, and why 80/20. A
 directive with view 6 opens it.
 
 ![The zones view](img/zones.png)
@@ -704,7 +713,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
 | nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) in its pill's ink alone: the trace's is a stepped wave, the map's a map pin |
-| `TAB` | cycle the nav left to right: form board / power view / session trace / the day tab / lifts / the weeks tab / career / map; from any day mode it steps on to lifts, and from either weeks mode to career |
+| `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` segments (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
 | click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
@@ -1816,23 +1825,64 @@ its id in that CI step's view list.
 
 ## The power view (TAB)
 
-A second screen, and the one that answers "am I getting stronger?": the
-athlete's best power at 5, 10, 20 and 60 minutes in the window against the
-same-length window before it, and whether a test is due.
+The screen that answers "am I getting stronger?": the power-duration
+curve, the athlete's best power at every duration the curve's ladder has,
+in the window against the same-length window before it.
 
-A card under the chips carries one line: the family's threshold today and
-what to do about it, amber with an amber stripe when a test is due and muted
-otherwise. The threshold is the engine's own, the number it scores with and
-`stride zones` reports for rides: `stride power-curve` names it as `ftp_w`
-(`stride pace-curve` as `threshold_speed`), the 60-day derivation (the best
-20 minutes of the last 60 days times 0.95, once two sessions carry one)
-raised to a marked test in force, with `ftp_source` (`threshold_source`)
-saying which of the two set it. A test is due by the rule the tab has always
-used: the window's critical power fit (critical speed on a pace curve, from
-the same command) is not usable and no marked test is in force. A usable fit
-needs r2 of at least 0.9 and W' between 5 and 40 kJ (D' inside the sport's
-own band on a pace curve: 5-100 m swimming, 10-300 m rowing, 10-600 m on
-foot), and a marked test stays in force for the engine's 90 days. The lines:
+A headline under the chips says what changed, from the durations both
+windows hold a best at: which held (their change reads `same`), and the
+largest fall and the largest rise with both values, `Your 20- and 60-minute
+power are where they were. Your 5-second power is down: 320 W against 424 W
+before.` (on a pace curve, `faster` and `slower`). With nothing to compare
+it says what the windows hold instead: `Nothing in the 90 days before to
+compare with: your power runs from 320 W for 5 seconds to 262 W for 5
+minutes.`, or that this window holds no best.
+
+Under it, the chart's card at the left and the table's card at the right.
+The chart puts duration across on a log axis from the ladder's shortest rung
+to its longest, 5 seconds to an hour on a power curve and 5 to 20 minutes on
+a pace curve, so 5 to 15 seconds stands as far apart as 20 to 60 minutes,
+each rung named under the plot (`5s`, `1m`, `1h`). This window's bests are a
+line in the sport's colour and the window before's a grey line; the
+threshold the engine scores with is a dashed level in teal, named with its
+value in the key (`FTP 235 W`, `threshold 4:20 /km`), and drawn only when
+the engine names one. The window's shortest and longest bests and its 5
+and 20-minute ones carry their values with their unit, each where it has
+room. The value axis reads round watts, the unit once on its top label; a
+pace curve's reads round paces, the faster higher. A window before with no
+best at any duration is said once in the key instead, naming what a best is
+read from (`the 90 days before: no rides with a power meter`, `no runs with
+a recorded pace`).
+
+The table reads the bests at 5 seconds, 1, 5 and 20 minutes and an hour on
+a power curve, and at every rung of a pace curve: `effort`, `now`, `before`
+and `change`. A power cell carries its unit (`320 W`); a pace cell leaves it
+to its column's head (`now /km`). The change is the percent a power best
+moved, whole (`-25 %`), or the seconds a pace moved (`-10 s`, faster), teal
+for a gain, coral for a loss and `same` in grey when it rounds to nothing; a
+best only one window holds shows `-`.
+
+Under the table, one line on the threshold's source (the lines below),
+and with a usable fit the critical power or pace
+the window's 5 to 20-minute bests give (`Critical power 252 W, from your 5,
+10 and 20-minute bests.`). Under it, where the card has room, one sentence on what would lift the
+curve: where it fell most, the efforts that train that end (`Sprints and
+1-minute efforts would bring the left of the curve back up.`); with no fall,
+the longest duration with no best this window; with neither, that harder
+efforts lift all of it.
+
+The threshold is the engine's own, the number it scores with and `stride
+zones` reports for rides: `stride power-curve` names it as `ftp_w` (`stride
+pace-curve` as `threshold_speed`), the 60-day derivation (the best 20
+minutes of the last 60 days times 0.95, once two sessions carry one) raised
+to a marked test in force, with `ftp_source` (`threshold_source`) saying
+which of the two set it. A test is due by the rule the tab has always used:
+the window's critical power fit (critical speed on a pace curve, from the
+same command) is not usable and no marked test is in force; the source line
+then reads in gold. A usable fit needs r2 of at least 0.9 and W' between 5
+and 40 kJ (D' inside the sport's own band on a pace curve: 5-100 m swimming,
+10-300 m rowing, 10-600 m on foot), and a marked test stays in force for the
+engine's 90 days. The lines:
 
 - due, naming what made the fit unusable: `Test due: your 5, 10 and
   20-minute bests of the last 90 days were not flat out - ride 20 minutes as
@@ -1856,42 +1906,6 @@ foot), and a marked test stays in force for the engine's 90 days. The lines:
   predates `ftp_w` answered without it): `Your FTP could not be read from
   stride - press R to try again, or update stride`, which asks for no test
   and names no number.
-
-The line wraps inside the card when the window is too narrow for it, and
-the card grows to hold it.
-
-Under the card a legend names the two windows with the marks the rows draw:
-a grey ring for `the 90 days before` and a dot in the sport's colour for `last 90 days`. A
-window before with no best at any duration is said once in the legend
-instead, with no mark, naming what a best is read from (`the 90 days
-before: no rides with a power meter`, `no runs with a recorded
-pace`), and its rows draw only the sport-coloured dot.
-
-Then one row per duration the curve's ladder carries: 5, 10, 20 and 60
-minutes on a power curve, 5, 10 and 20 on a pace curve, whose ladder stops
-at 20 minutes. Each row is its duration, a track, and three columns. The
-track shows the shape alone: this window's best as a dot in the sport's colour and the window
-before's as a grey ring of the same size, on one scale shared by every row,
-joined by a thin grey line, with no text on it. The scale's faint rules run
-unbroken behind every row, and carry round watts (round paces on a pace
-curve) once under the last row, the unit on the rightmost (`280 W`, `3:45 /km`). The columns, right-aligned and each naming
-its unit once in its header, print this window's best in the ink (`now W`), the
-window before's in grey (`before W`) and the change (`change W`): teal with a
-plus for a gain, coral with a minus for a drop, the alarm red for a drop of
-more than 5% of the window before's best, and `level` in the muted ink when
-the two are within a watt (on a pace curve, the same printed pace). A best
-only one window holds shows `-` in the other's column. A row with a best only
-in the window before says `none in the last 90 days` in the change column;
-one with a best only in this window, while other rows have both, says `none
-before`. A row with neither says, right-aligned under the change column,
-`none in the last 180 days` when the record book holds an older best, and
-otherwise what it has never had: on a pace curve `no 20 minutes without
-stopping yet`, since a pace best rolls over moving seconds, counts walking as
-moving and closes a pause of up to 30 seconds, but a longer stop ends the
-stretch; on a power curve `no 60-minute ride yet`. A power scale spans the
-values with their spread's 15% plus 2% of the highest beyond each end. A
-curve with no best in either window has no scale: its rows say so, and the
-track draws no rule and no label.
 
 The tab draws one curve at a time, named by a curve key: a sport family's
 head for that family's POWER curve, or `pace:<sport_type>` for that sport's
@@ -1924,17 +1938,16 @@ has one, else its most-used pace sport. A directive's `family` field steers
 the same switch, and the focus row reports the curve on screen as
 `curve_family`, in the same vocabulary.
 
-A pace curve plots pace, the slowest the scale holds on the left and the
-fastest on the right, so the faster effort is the dot further right and equal
-steps of pace are equal widths across. It reads pace in the sport's own unit:
-per 500m for rowing, per 100m for swimming, per kilometre or mile (as `units`
-says) for the foot sports. Its scale's ends and every rule between stand at
-round paces, stepping by one of the round steps every pace axis in the
-window takes (5, 10, 15 or 30 seconds, or 1, 2, 5 or 10 minutes, the
-smallest that leaves at most seven rules), at least three of them, with the
-fastest and slowest bests a quarter step or more clear of the end rules. Its
-changes (seconds per unit, negative when the window got faster) speak pace,
-and a pace in the test card reads with its unit spaced (`now 1:21 /100m`).
+A pace curve plots pace up the value axis, the fastest highest, so the
+faster effort is the higher point and equal steps of pace are equal heights.
+It reads pace in the sport's own unit: per 500m for rowing, per 100m for
+swimming, per kilometre or mile (as `units` says) for the foot sports. Its
+axis's ends and every label between stand at round paces, stepping by one of
+the round steps every pace axis in the window takes (5, 10, 15 or 30
+seconds, or 1, 2, 5 or 10 minutes), with the fastest and slowest bests a
+quarter step or more clear of the ends. Its changes (seconds per unit,
+negative when the window got faster) speak pace, and a pace in the source
+line reads with its unit spaced (`now 1:21 /100m`).
 
 The ladder itself - which columns, which family, that zero and NULL both mean unrecorded - is
 the `activity_power_ladder` view's, shared with the record book and the
