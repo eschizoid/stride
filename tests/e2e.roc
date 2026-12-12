@@ -2849,7 +2849,7 @@ run_pace! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(74)?
+	checks_ran_exactly!(75)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 
