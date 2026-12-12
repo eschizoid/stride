@@ -310,12 +310,15 @@ fn stateOf(status: c_int) grid.ChildState {
 /// it is left, the processes it started included. forkpty makes the
 /// program a session leader, so its pid is its group's id, and a group's
 /// id is given to no new process while the group has a member, so the
-/// signals reach only the program and what it started.
+/// signals reach only the program and what it started. The two seconds
+/// are read from the clock, not counted in sleeps: macOS coalesces the
+/// timers of a background process, and a 50 ms sleep there can last
+/// twice that or more.
 pub fn hangUp() void {
     if (!child.hangUp()) return;
     const group = -child.pid;
-    var waited: u32 = 0;
-    while (waited < 2000 and sys.kill(group, 0) == 0) : (waited += 50) sys.sleepMs(50);
+    const deadline = sys.monotonicNs() + 2 * std.time.ns_per_s;
+    while (sys.monotonicNs() < deadline and sys.kill(group, 0) == 0) sys.sleepMs(50);
     if (sys.kill(group, 0) == 0) _ = sys.kill(group, sys.SIGKILL);
 }
 
