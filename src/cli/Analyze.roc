@@ -92,7 +92,7 @@ Analyze :: [].{
 				} else {
 					Stdout.line!("computed metrics for ${U64.to_str(res.computed)} activities")?
 					(if (!(res.converged))
-						Stdout.line!("⚠ ${Render.unsettled_note(res.computed)}")
+						Stdout.line!("⚠ ${Render.unsettled_note(res.scores)}")
 					else
 						Ok({}))?
 					queued = stream_errors - stream_errors_capped
@@ -137,8 +137,10 @@ Analyze :: [].{
 	# score every activity that needs it, to the fixed point, behind the
 	# `scoring` bar. The denominator is read ONCE up front: without one a long,
 	# healthy rebuild looks hung, and a rebuild killed as hung dies
-	# mid-transaction.
-	score! : Str, Metrics.ZoneBounds => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	# mid-transaction. `computed` is how many distinct activities the run
+	# scored, at most one per activity however many passes rescored it;
+	# `scores` counts every scoring, the number the runaway guard reads.
+	score! : Str, Metrics.ZoneBounds => Try({ computed : U64, scores : U64, failed : List(I64), converged : Bool }, _)
 	score! = |path, zb| {
 		goal = pending_metrics_count!(path, zb)?
 		activities = Sql.query!({
@@ -157,14 +159,20 @@ Analyze :: [].{
 		# CAPTURED, and the bar's line closed before it is unwrapped, so an error
 		# propagating out of the passes is not printed on top of a half-drawn frame
 		cap = Metrics.rescore_cap((activities).max(0).to_u64_wrap())
-		passes = settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { computed: 0, failed: [] }, goal), erg_rescale_rounds)
+		passes = settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { scores: 0, scored: Dict.empty(), failed: [] }, goal), erg_rescale_rounds)
 		_ = if goal > 0 {
 			Output.narrate_done!({})?
 		} else {
 			{}
 		}
-		passes
+		p = passes?
+		Ok({ computed: Dict.len(p.scored), scores: p.scores, failed: p.failed, converged: p.converged })
 	}
+
+	# what the passes of one run have done so far: every scoring, the distinct
+	# activities scored, and the distinct activities whose stored stream body
+	# would not decode
+	Passes : { scores : U64, scored : Dict(I64, {}), failed : List(I64) }
 
 	# An erg row's scale reads other rows' ratios (Metrics.erg_scale), which a
 	# pass may store after the row was scored, so once the passes settle every
@@ -175,7 +183,7 @@ Analyze :: [].{
 	erg_rescale_rounds : U64
 	erg_rescale_rounds = 3
 
-	settle_erg_scales! : Str, Metrics.ZoneBounds, U64, U64, Try({ computed : U64, failed : List(I64), converged : Bool }, _), U64 => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	settle_erg_scales! : Str, Metrics.ZoneBounds, U64, U64, Try({ scores : U64, scored : Dict(I64, {}), failed : List(I64), converged : Bool }, _), U64 => Try({ scores : U64, scored : Dict(I64, {}), failed : List(I64), converged : Bool }, _)
 	settle_erg_scales! = |path, zb, cap, goal, passes, left|
 		match passes {
 			Ok(p) if p.converged and left > 0 => {
@@ -183,7 +191,7 @@ Analyze :: [].{
 				if stale == 0 {
 					passes
 				} else {
-					settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { computed: p.computed, failed: p.failed }, goal), left - 1)
+					settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { scores: p.scores, scored: p.scored, failed: p.failed }, goal), left - 1)
 				}
 			}
 			_ => passes
@@ -372,34 +380,36 @@ Analyze :: [].{
 	# far above that; a run that reaches it is rows invalidating each other
 	# without end, and it stops with `converged: False` for the caller to report
 	# as the bug it is, rather than spinning or stopping silently.
-	converge_metrics! : Str, Metrics.ZoneBounds, U64, { computed : U64, failed : List(I64) }, U64 => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	converge_metrics! : Str, Metrics.ZoneBounds, U64, Passes, U64 => Try({ scores : U64, scored : Dict(I64, {}), failed : List(I64), converged : Bool }, _)
 	converge_metrics! = |path, zb, cap, acc, goal| {
 		r = compute_missing_metrics!(path, zb)?
-		# accumulate BOTH across passes: the final converged pass computes 0 rows, so
+		# accumulated across passes: the final converged pass computes 0 rows, so
 		# taking only its failures would erase unreadable-stream warnings raised in
-		# earlier passes. `failed` holds distinct ACTIVITY ids — a row is rescored in
-		# more than one pass when an earlier pass moves its derived FTP, and one bad
-		# body is one activity, not one per pass.
+		# earlier passes. `scored` and `failed` hold distinct ACTIVITY ids: a row is
+		# rescored in more than one pass when an earlier pass moves its derived
+		# threshold or its erg scale, and one rescored activity is one activity,
+		# not one per pass. `scores` counts every pass's rows, for the runaway guard.
 		total = {
-			computed: acc.computed + r.computed,
+			scores: acc.scores + r.computed,
+			scored: List.fold(r.ids, acc.scored, |seen, id| Dict.insert(seen, id, {})),
 			failed: List.fold(r.failed, acc.failed, |ids, id| if (List.contains(ids, id)) ids else List.append(ids, id)),
 		}
 		# narrate AFTER the batch lands, so the number on screen is work actually done
 		# rather than work announced. A pass that scored NOTHING reports nothing: the
 		# last frame drawn is already the finished state.
 		_ = if goal > 0 and r.computed > 0 {
-			Output.narrate!("scoring", total.computed, goal)?
+			Output.narrate!("scoring", Dict.len(total.scored), goal)?
 		} else {
 			{}
 		}
-		match Metrics.converge_step({ pass: r.computed, total: total.computed, cap }) {
-			Settled => Ok({ computed: total.computed, failed: total.failed, converged: True })
-			Runaway => Ok({ computed: total.computed, failed: total.failed, converged: False })
+		match Metrics.converge_step({ pass: r.computed, total: total.scores, cap }) {
+			Settled => Ok({ scores: total.scores, scored: total.scored, failed: total.failed, converged: True })
+			Runaway => Ok({ scores: total.scores, scored: total.scored, failed: total.failed, converged: False })
 			Again => converge_metrics!(path, zb, cap, total, goal)
 		}
 	}
 
-	compute_missing_metrics! : Str, Metrics.ZoneBounds => Try({ computed : U64, failed : List(I64) }, _)
+	compute_missing_metrics! : Str, Metrics.ZoneBounds => Try({ computed : U64, ids : List(I64), failed : List(I64) }, _)
 	compute_missing_metrics! = |path, zb| {
 		# recompute a row when its stored ftp_used no longer matches the FTP that
 		# was in force WHEN IT HAPPENED (ADR 0005 — period_ftp_sql below), or the HR
@@ -478,9 +488,9 @@ Analyze :: [].{
 		})?
 		ratios = Db.erg_ratio_rows!(path)?
 		speed_rows = Db.erg_speed_rows_exist!(path)?
-		process_rows!(path, zb, cfg, { ratios, speed_rows }, rows, { computed: 0, failed: [] })
+		process_rows!(path, zb, cfg, { ratios, speed_rows }, rows, { computed: 0, ids: [], failed: [] })
 	}
-	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, failed : List(I64) } => Try({ computed : U64, failed : List(I64) }, _)
+	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, ids : List(I64), failed : List(I64) } => Try({ computed : U64, ids : List(I64), failed : List(I64) }, _)
 	process_rows! = |path, zb, cfg, erg_ctx, rows, acc|
 		match rows {
 			[] => Ok(acc)
@@ -492,6 +502,7 @@ Analyze :: [].{
 				_ = if (failed) Strava.flag_stream_refetch!(path, row.id)? else {}
 				next = {
 					computed: acc.computed + 1,
+					ids: List.append(acc.ids, row.id),
 					failed: if (failed and !(List.contains(acc.failed, row.id))) List.append(acc.failed, row.id) else acc.failed,
 				}
 				process_rows!(path, zb, cfg, erg_ctx, rest, next)
