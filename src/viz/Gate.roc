@@ -51,6 +51,7 @@ import "DisplayScale.roc" as display_scale_src : Str
 import "Earcut.roc" as earcut_src : Str
 import "Geo.roc" as geo_src : Str
 import "Heat.roc" as heat_src : Str
+import "Health.roc" as health_src : Str
 import "Hud.roc" as hud_src : Str
 import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
@@ -739,6 +740,10 @@ Gate :: [].{
 			career_spines: [],
 			career_tests: [],
 			career_why: [],
+			health: Unasked,
+			health_off: { thr: 0, easy: 0 },
+			health_due: Bool.False,
+			health_gen: 0,
 			career_sports: [],
 			career_fam_months: [],
 			filled: [],
@@ -884,6 +889,7 @@ Gate :: [].{
 		{ name: "Earcut", src: earcut_src },
 		{ name: "Geo", src: geo_src },
 		{ name: "Heat", src: heat_src },
+		{ name: "Health", src: health_src },
 		{ name: "Hud", src: hud_src },
 		{ name: "Labels", src: labels_src },
 		{ name: "Map", src: map_src },
@@ -3303,7 +3309,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 43
+expect List.len(Gate.sources) == 44
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -4488,9 +4494,11 @@ expect {
 		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })) == []
 }
 
-# the note names the sport's own effort, a pace one unbroken
+# the note names the sport's own effort, a pace one unbroken and a swim's
+# the 400 m and 200 m its critical swim speed is read from
 expect Career.stale_note("Rowing", "power", "2025-10") == "no hard 20-minute row since Oct 2025 - row 20 minutes hard to update it"
 expect Career.stale_note("Rowing", "pace", "2025-10") == "no hard unbroken 20-minute row since Oct 2025 - row 20 minutes hard without stopping to update it"
+expect Career.stale_note("Swim", "pace", "2025-10") == "no threshold pace since Oct 2025 - ${Sports.css_how}"
 expect Career.stale_note("Ride", "power", "2026-03") == "no hard 20-minute ride since Mar 2026 - ride 20 minutes hard to update it" and Str.starts_with(Career.stale_note("Run", "pace", "2026-03"), "no hard unbroken 20-minute run since Mar 2026 - run 20")
 
 # A sport with sessions and no scored load (every month's fitness reads 0)

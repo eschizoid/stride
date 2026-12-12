@@ -1,9 +1,26 @@
 import core.Load
+import "fixtures/doctor-beginner.json" as doctor_beginner : Str
+import "fixtures/doctor-new.json" as doctor_new : Str
+import "fixtures/doctor-nopower.json" as doctor_nopower : Str
+import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
+import "fixtures/doctor-hr-only.json" as doctor_hr_only : Str
+import "fixtures/doctor-strength-only.json" as doctor_strength_only : Str
+import "fixtures/doctor-rower.json" as doctor_rower : Str
+import "fixtures/doctor-flat.json" as doctor_flat : Str
+import "fixtures/doctor-gaps.json" as doctor_gaps : Str
+import "fixtures/doctor-single-sport.json" as doctor_single_sport : Str
+import "fixtures/doctor-rich.json" as doctor_rich : Str
+import "fixtures/doctor-swimmer.json" as doctor_swimmer : Str
+import "fixtures/doctor-empty.json" as doctor_empty : Str
+import "fixtures/doctor-set.json" as doctor_set : Str
+import "fixtures/doctor-durability-absent.json" as doctor_durability_absent : Str
 import Board
+import Chrome
 import Career
 import Curve
 import Db
 import Gate
+import Health
 import Labels
 import Ramp
 import Scene
@@ -16,19 +33,21 @@ import Zones
 Shapes :: [].{
 	# ── the shapes gate ─────────────────────────────────────────────────────
 	# The views that draw a history (the form board, the career view, the
-	# lifts tab, the weeks tab's two modes and the power tab) and the
-	# session trace, laid out headless over one fake athlete per data shape,
-	# the same shapes tools/fake-athletes.sh builds as databases for the
-	# window itself: a new athlete, a cyclist with no power meter and one
-	# month of indoor power, a phone-only runner, heart rate alone, lifting
-	# alone, a rower, a flat history, a long break, one sport only, a long
-	# history of every sport, a swimmer in pools and open water, and a
-	# beginner who never trains hard and so has no threshold to trend. Beside
-	# the label gate (Gate.judge), every scene must hold four properties a
-	# degenerate shape breaks while every text still sits clear of the rest:
-	# no axis repeats a tick label, no value is written twice at one point,
-	# no number prints as NaN or infinity, and a view with nothing to draw
-	# says so in its own words with no measured-looking 0% or 100%.
+	# lifts tab, the weeks tab's two modes and the power tab), the session
+	# trace and the health tab, laid out headless over one fake athlete per
+	# data shape, the same shapes tools/fake-athletes.sh builds as databases
+	# for the window itself: a new athlete, a cyclist with no power meter and
+	# one month of indoor power, a phone-only runner, heart rate alone,
+	# lifting alone, a rower, a flat history, a long break, one sport only, a
+	# long history of every sport, a swimmer in pools and open water, and a
+	# beginner who never trains hard and so has no threshold to trend. The
+	# health tab reads doctor's answer for each of those databases, kept
+	# beside this file under fixtures/. Beside the label gate (Gate.judge),
+	# every scene must hold four properties a degenerate shape breaks while
+	# every text still sits clear of the rest: no axis repeats a tick label,
+	# no value is written twice at one point, no number prints as NaN or
+	# infinity, and a view with nothing to draw says so in its own words with
+	# no measured-looking 0% or 100%.
 
 	Fixture : { name : Str, model : Ui.Model, empty : Str }
 
@@ -83,7 +102,7 @@ Shapes :: [].{
 			],
 		},
 		{ name: "one sport", months: 23, rest: [], sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
-		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |_i| 1046) }] },
+		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |i| if (i == 2 or i == 3 or i == 5 or i == 6) 1105 else 1071) }] },
 		{ name: "beginner", months: 6, rest: [], sports: [{ sport: "Run", sessions: 42 }, { sport: "Ride", sessions: 21 }, { sport: "WeightTraining", sessions: 11 }, { sport: "Rowing", sessions: 5 }], spines: [] },
 		{
 			name: "long history",
@@ -94,7 +113,6 @@ Shapes :: [].{
 				{ fam: "Ride", kind: "power", vals: vals(49, |i| 2600 - 90 * U64.to_i64_wrap((i / 10) % 5)) },
 				{ fam: "Run", kind: "pace", vals: vals(49, |i| 3300 - 60 * U64.to_i64_wrap((i / 8) % 4)) },
 				{ fam: "Rowing", kind: "power", vals: vals(49, |i| if (i % 4 == 3) 0 else 2000 + 60 * U64.to_i64_wrap((i / 6) % 3)) },
-				{ fam: "Swim", kind: "pace", vals: vals(49, |i| 1300 + 10 * U64.to_i64_wrap(i % 7)) },
 			],
 		},
 	]
@@ -361,10 +379,66 @@ Shapes :: [].{
 			),
 		)
 
+	# ── the health tab ──────────────────────────────────────────────────────
+	# `stride doctor --json` as each fake athlete's database answered it
+	# (its verdict, areas and markers), read through the window's own
+	# parser: every shape tools/fake-athletes.sh builds, a history with no
+	# activity, an athlete with every area sound, every threshold set and
+	# every marker measured, and one whose durability marker doctor could
+	# not read, with its reason. Each is laid out at the top of its lists
+	# and scrolled one block down in each, and the tab is laid out too
+	# before doctor's answer lands and when it could not be read.
+	health_answers : List({ name : Str, json : Str, empty : Str })
+	health_answers = [
+		{ name: "beginner", json: doctor_beginner, empty: "" },
+		{ name: "new", json: doctor_new, empty: "" },
+		{ name: "nopower", json: doctor_nopower, empty: "" },
+		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },
+		{ name: "hr-only", json: doctor_hr_only, empty: "" },
+		{ name: "strength-only", json: doctor_strength_only, empty: "" },
+		{ name: "rower", json: doctor_rower, empty: "" },
+		{ name: "flat", json: doctor_flat, empty: "" },
+		{ name: "gaps", json: doctor_gaps, empty: "" },
+		{ name: "single-sport", json: doctor_single_sport, empty: "" },
+		{ name: "rich", json: doctor_rich, empty: "" },
+		{ name: "swimmer", json: doctor_swimmer, empty: "" },
+		{ name: "empty history", json: doctor_empty, empty: "no activities yet" },
+		{ name: "everything set", json: doctor_set, empty: "" },
+		{ name: "durability absent", json: doctor_durability_absent, empty: "" },
+	]
+
+	health_fixtures : List(Fixture)
+	health_fixtures = {
+		at = |name, sz, health, off, empty| { name: "${name} health at ${Gate.size_name(sz)}", model: { ..Gate.athlete_model(Gate.first_athlete, sz), view: 14, health, health_off: off }, empty }
+		top = { thr: 0, easy: 0 }
+		List.join(
+			List.map(
+				Gate.sizes,
+				|sz| List.concat(
+					List.join(List.map(health_answers, |s| [at(s.name, sz, Db.parse_health(s.json), top, s.empty), at("${s.name} scrolled", sz, Db.parse_health(s.json), { thr: 1, easy: 1 }, "")])),
+					[at("waiting", sz, Unasked, top, Health.waiting_text), at("unread", sz, Unread("database is locked"), top, Health.unread_text("database is locked"))],
+				),
+			),
+		)
+	}
+
+	# whether any nav pill carries the health tab's gold dot
+	dotted : Ui.Model -> Bool
+	dotted = |m|
+		List.any(
+			List.map_with_index(m.nav, |_nv, i| i),
+			|i|
+				match Chrome.health_dot(m, i) {
+					Ok(_) => Bool.True
+					Err(_) => Bool.False
+				},
+		)
+
 	# ── the views and the checks ────────────────────────────────────────────
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
-		if (m.view == 0) Board.scene(m, face)
+		if (m.view == 14) Health.scene(m, face)
+		else if (m.view == 0) Board.scene(m, face)
 		else if (m.view == 1) Curve.scene(m, face)
 		else if (m.view == 2) Trace.scene(m, face)
 		else if (m.view == 6) Zones.scene(m, face)
@@ -374,7 +448,8 @@ Shapes :: [].{
 
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
-		if (m.view == 0) Board.owned(m, face)
+		if (m.view == 14) Health.owned(m, face)
+		else if (m.view == 0) Board.owned(m, face)
 		else if (m.view == 1) Curve.owned(m, face)
 		else if (m.view == 2) Trace.owned(m, face)
 		else if (m.view == 6) Zones.owned(m, face)
@@ -384,7 +459,8 @@ Shapes :: [].{
 
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
-		if (m.view == 0) Board.marks(m)
+		if (m.view == 14) Health.marks(m, face)
+		else if (m.view == 0) Board.marks(m)
 		else if (m.view == 1) Curve.marks(m, face)
 		else if (m.view == 2) Trace.marks(m, face)
 		else if (m.view == 6) Zones.marks(m, face)
@@ -393,7 +469,7 @@ Shapes :: [].{
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures])
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
@@ -538,6 +614,22 @@ expect {
 		and List.any(Shapes.weeks_fixtures(6), |f| Str.starts_with(f.name, "long break zones"))
 }
 
+# the long history's swims (the rich fake athlete's: steady, no laps, no
+# heart rate) derive no threshold pace, and its swimming page says they go
+# unscored and what sets one, at every size
+expect {
+	fs = List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "long history career Swim"))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f|
+				match List.get(f.model.career_spines, f.model.spine_idx) {
+					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
+					Err(_) => Bool.False
+				},
+		)
+}
+
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
 expect Shapes.failures(|f| Gate.judge(Shapes.owned_of(f.model, Gate.measure), Shapes.marks_of(f.model, Gate.measure)), Shapes.fixtures) == []
@@ -600,4 +692,83 @@ expect {
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).head)))
 		and List.all(List.keep_if(drawn, |f| !(Gate.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).advice)))
+}
+
+# every doctor answer the health fixtures hold reads through the window's
+# own parser, so no fixture stands in for a payload the window would refuse
+expect List.all(
+	Shapes.health_answers,
+	|s|
+		match Db.parse_health(s.json) {
+			Read(_) => Bool.True
+			_ => Bool.False
+		},
+)
+
+# On the health tab, on the widest window, the beginner's thresholds each
+# say why none is set and what sets one, in doctor's words, beside the
+# sport; the easy training list names its three markers; and her gold dot
+# is on the health pill.
+expect {
+	widest = List.keep_if(Shapes.health_fixtures, |f| f.name == "beginner health at 2560x1440")
+	words = |f| Str.join_with(List.map(Health.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	List.len(widest) == 1
+		and List.all(
+			widest,
+			|f|
+				match f.model.health {
+					Read(d) => {
+						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
+						!(List.is_empty(absent))
+							and List.all(absent, |i| Str.contains(words(f), i.label) and Str.contains(words(f), i.value) and Str.contains(words(f), i.evidence) and Str.contains(words(f), "next: ${i.next}"))
+							and List.all(["EFFICIENCY", "DURABILITY", "ZONE CHECK"], |l| Str.contains(words(f), l))
+							and Shapes.dotted(f.model)
+					}
+
+					_ => Bool.False
+				},
+		)
+}
+
+# The gold dot shows exactly while some area is not sound: an athlete
+# with every area sound has none on any pill.
+expect {
+	set = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "everything set health"))
+	flagged = List.keep_if(Shapes.health_fixtures, |f| Db.health_flagged(f.model.health))
+	!(List.is_empty(set)) and !(List.is_empty(flagged))
+		and List.all(set, |f| !(Shapes.dotted(f.model)) and !(Db.health_flagged(f.model.health)))
+		and List.all(flagged, |f| Shapes.dotted(f.model))
+}
+
+# beside the coach panel the tab is one list: the five areas as rows,
+# then both lists, each under its heading; in a window of its own the
+# five cards stand side by side over two lists
+expect {
+	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
+	beside = List.keep_if(rich, |f| Gate.beside(f.model.win))
+	alone = List.keep_if(rich, |f| !(Gate.beside(f.model.win)))
+	parts = |f|
+		match f.model.health {
+			Read(d) => { cards: List.len(Health.cards(f.model, Gate.measure, d)), lists: List.map(Health.lists(f.model, Gate.measure, d), |l| List.len(l.blocks)) }
+			_ => { cards: 0, lists: [] }
+		}
+	!(List.is_empty(beside)) and !(List.is_empty(alone))
+		and List.all(beside, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
+		and List.all(alone, |f| parts(f) == { cards: 5, lists: [4, 3] })
+}
+
+# A durability marker doctor could not measure says so and gives doctor's
+# reason, never a drift of 0%.
+expect {
+	fs = List.keep_if(Shapes.health_fixtures, |f| f.name == "durability absent health at 2560x1440")
+	words = |f| Str.join_with(List.map(Health.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	List.len(fs) == 1
+		and List.all(
+			fs,
+			|f|
+				match f.model.health {
+					Read(d) => !(d.markers.durability.known) and !(Str.is_empty(d.markers.durability.reason)) and Str.contains(words(f), d.markers.durability.reason) and Str.contains(words(f), "not measured yet") and !(Str.contains(words(f), "heart-rate drift on"))
+					_ => Bool.False
+				},
+		)
 }
