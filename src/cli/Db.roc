@@ -531,7 +531,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 68
+	schema_version = 71
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -778,7 +778,7 @@ Db :: [].{
 		# v66: the trainer flag a metrics row was scored from (1, 0, or -1 for
 		# none), one of the activity inputs analyze compares value by value
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
-		# v68: an erg row's measured over Concept2 watts (NULL unless it recorded
+		# v71: an erg row's measured over Concept2 watts (NULL unless it recorded
 		# both watts and distance), and the athlete's erg scale it was scored
 		# with (NULL without one); computed tier, filled when analyze rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN erg_ratio REAL")?
@@ -812,27 +812,17 @@ Db :: [].{
 			,
 			bindings: [],
 		})?
-		# v23: the FTP population is the sport FAMILY, stored as a column so
-		# the period-FTP subqueries stay sargable, which a CASE inline is not. The
-		# backfill rewrites ALL rows so a Sports.families edit ships as edit +
-		# version bump; triggers keep future writes current, because fixtures and
-		# CSV imports write activities directly and sync-side code cannot be the
-		# keeper.
-		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN sport_family TEXT")?
-		Sql.execute!({ path: Path.utf8(path), query: "UPDATE activities SET sport_family = ${Sports.sql_canonical_case("sport_type")}", bindings: [] })?
-		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_activities_family_start ON activities(sport_family, start_local)", bindings: [] })?
+		# v70: the sport family, which every FTP and threshold population groups
+		# on, is the generated column Schema.activities_family defines. No
+		# trigger writes it, and one left from the plain column it replaces
+		# would fail every insert, since SQLite refuses an UPDATE of a generated
+		# column. A database whose stored definition is not that text (the plain
+		# column, no column, or an earlier families list) then drops the old
+		# column and adds the current one; the index is created either way.
 		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_ai", bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_au", bindings: [] })?
-		Sql.execute!({
-			path: Path.utf8(path),
-			query: "CREATE TRIGGER activities_family_ai AFTER INSERT ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
-			bindings: [],
-		})?
-		Sql.execute!({
-			path: Path.utf8(path),
-			query: "CREATE TRIGGER activities_family_au AFTER UPDATE OF sport_type ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
-			bindings: [],
-		})?
+		family_current!(path)?
+		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_activities_family_start ON activities(sport_family, start_local)", bindings: [] })?
 		# v29: shared-semantics views (plan dedupe, week alignment) — DROP + CREATE
 		# so an edited definition always wins; the viz reads these too. LAST in the
 		# migration: plan_current references the status column, which the ALTERs
@@ -936,6 +926,42 @@ Db :: [].{
 			Sql.execute!({ path: Path.utf8(path), query: "ALTER TABLE ${old} RENAME TO ${new}", bindings: [] })
 		else
 			Ok({})
+	}
+	# activities.sport_family as Schema.activities_family defines it. SQLite
+	# keeps a table's schema as the text that created and altered it, so a
+	# column whose definition is that text appears in it verbatim, and any
+	# other is replaced. The replacement runs on one connection in one
+	# transaction, so a failure leaves the old column. It drops the index
+	# first, since SQLite refuses to drop an indexed column, and turns on
+	# legacy_alter_table, since otherwise SQLite refuses to drop a column a
+	# view names; the views read the column again once it is added back.
+	family_current! : Str => Try({}, _)
+	family_current! = |path| {
+		state = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'activities' AND instr(sql, :col) > 0) AS current, (SELECT COUNT(*) FROM pragma_table_xinfo('activities') WHERE name = 'sport_family') AS present",
+			bindings: [{ name: ":col", value: String(Schema.activities_family) }],
+			row: |cols| |values| {
+				current = Sql.i64("current")(cols)(values)?
+				present = Sql.i64("present")(cols)(values)?
+				Ok({ current, present })
+			},
+		})?
+		if state.current > 0 {
+			Ok({})
+		} else {
+			Sql.transaction!(
+				Path.utf8(path),
+				|run!| {
+					run!("PRAGMA legacy_alter_table = ON", [])?
+					run!("DROP INDEX IF EXISTS idx_activities_family_start", [])?
+					if state.present > 0 {
+						run!("ALTER TABLE activities DROP COLUMN sport_family", [])?
+					}
+					run!("ALTER TABLE activities ADD COLUMN ${Schema.activities_family}", [])
+				},
+			)
+		}
 	}
 	# an additive ADD COLUMN. Swallows ONLY "duplicate column" (the expected re-run
 	# case); a locked db, disk error, etc. propagate instead of failing silently.

@@ -19,11 +19,14 @@ Sports :: [].{
 	# holds NO e-bike types: analyze computes best_*_w for anything with a power
 	# stream, so one motor-assisted ride would set the power-curve max at every
 	# duration and drag the CP fit up permanently, and the family is also the
-	# FTP DERIVATION POPULATION (activities.sport_family). Editing a row's `sports` changes
-	# scoring, not just display: it needs a schema_version bump in Db.roc so the
-	# sport_family backfill and triggers regenerate, and historical ftp_used
-	# self-detects the change on the next analyze. Editing `words` does not — only
-	# `sports` is spliced into the stored column, via sql_canonical_case.
+	# FTP DERIVATION POPULATION (activities.sport_family). Editing a row's
+	# `sports` changes scoring, not just display: the generated column
+	# activities.sport_family is computed from `sports` via sql_canonical_case,
+	# and a database holds the expression it was created with, so the edit
+	# needs a schema_version bump in Db.roc, whose migration adds the column
+	# again with the new expression; historical ftp_used self-detects the
+	# change on the next analyze. Editing `words` does not, since only `sports`
+	# reaches the column.
 	families : List({ words : List(Str), sports : List(Str) })
 	families = [
 		{ words: ["bike", "cycling", "ride", "rides"], sports: ["Ride", "VirtualRide", "GravelRide", "MountainBikeRide"] },
@@ -274,12 +277,13 @@ Sports :: [].{
 	expect Sports.members("OpenWaterSwim") == ["Swim", "OpenWaterSwim"]
 	expect Sports.members("Kayaking") == ["Kayaking"]
 
-	# SQL CASE expression collapsing a sport_type expression to canonical() —
-	# used ONLY in DDL: the migration backfill and the activities triggers that
-	# keep the stored sport_family column current. Queries compare the COLUMN
-	# (sargable via idx_activities_family_start); a query predicate wrapped in
-	# this CASE is non-sargable and scans every row. Names are our own
-	# literals (no quotes — the expect below pins that), so the splice is safe.
+	# SQL CASE expression collapsing a sport_type expression to canonical(),
+	# used ONLY in DDL: the expression of the generated column
+	# activities.sport_family (Schema.activities_family). Queries compare the
+	# COLUMN (sargable via idx_activities_family_start); a query predicate
+	# wrapped in this CASE is non-sargable and scans every row. Names are our
+	# own literals (no quotes — the expect below pins that), so the splice is
+	# safe.
 	sql_canonical_case : Str -> Str
 	sql_canonical_case = |col| {
 		arms = List.join(
