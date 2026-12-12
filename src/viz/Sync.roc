@@ -267,6 +267,37 @@ Sync :: [].{
 	with_publish : Chip, State, FocusErr, Str -> Chip
 	with_publish = |c, s, fe, why| if (why == "" or running(s) or fe != Clear) c else { text: publish_text(why), extra: "", tone: Alarm }
 
+	# ── the capabilities' publish ───────────────────────────────────────────
+	# One publish in flight at most; why the last one failed, "" once one
+	# lands; the tick the newest landed attempt started at; the failures
+	# since; and the tick the next try is due.
+	Publish : { busy : Bool, err : Str, landed : U64, fails : U64, due : U64 }
+
+	# SQLite's words for a lock another connection holds (SQLITE_BUSY's
+	# "database is locked", SQLITE_LOCKED's "database table is locked")
+	is_lock : Str -> Bool
+	is_lock = |why| Str.contains(why, "is locked")
+
+	# Seconds before the next try. A lock clears when its writer commits,
+	# so it is asked again each second; any other failure (a read-only
+	# file, a full disk) waits twice as long after each, up to a minute.
+	retry_secs : Str, U64 -> U64
+	retry_secs = |why, fails| if (is_lock(why)) 1 else List.get([1, 2, 4, 8, 16, 32], fails) ?? 60
+
+	# An attempt's answer, from the tick it started at, landing at `now`.
+	# One that started before the newest landed attempt is older than what
+	# the window knows, and only ends the attempt in flight.
+	answered : Publish, U64, Str, U64, U64 -> Publish
+	answered = |p, started, why, now, tps|
+		if (started < p.landed) { ..p, busy: Bool.False }
+		else if (why == "") { busy: Bool.False, err: "", landed: started, fails: 0, due: now }
+		else { busy: Bool.False, err: why, landed: p.landed, fails: p.fails + 1, due: now + retry_secs(why, p.fails + 1) * tps }
+
+	# whether this tick starts a try: a failure on record, none in flight,
+	# and its wait over
+	retries : Publish, U64 -> Bool
+	retries = |p, tick| p.err != "" and !(p.busy) and tick >= p.due
+
 	# The header chip. A run in flight keeps it: the athlete asked for that
 	# run, and a sync is itself a writer that can hold the database the
 	# focus write wanted. Otherwise a failed focus write takes it in the
@@ -476,3 +507,27 @@ expect {
 		and (both("database is locked")).text == "views not published - database is locked"
 		and (both("")).text == "layout not saved - database is locked"
 }
+
+# a lock is tried again each second; another failure backs off, doubling
+# to a minute
+expect Sync.is_lock("database is locked") and Sync.is_lock("database table is locked") and !(Sync.is_lock("attempt to write a readonly database"))
+expect Sync.retry_secs("database is locked", 9) == 1 and Sync.retry_secs("database or disk is full", 1) == 2 and Sync.retry_secs("database or disk is full", 3) == 8 and Sync.retry_secs("database or disk is full", 6) == 60 and Sync.retry_secs("database or disk is full", 40) == 60
+
+# a failure waits its retry, a landed publish clears it, and an answer from
+# a try that started before the newest landed one changes nothing but busy
+expect {
+	p0 = { busy: Bool.True, err: "", landed: 0, fails: 0, due: 0 }
+	locked = Sync.answered(p0, 100, "database is locked", 110, 60)
+	full = Sync.answered({ ..locked, busy: Bool.True }, 170, "database or disk is full", 180, 60)
+	landed = Sync.answered({ ..full, busy: Bool.True }, 300, "", 310, 60)
+	stale = Sync.answered({ ..landed, busy: Bool.True }, 290, "database is locked", 320, 60)
+	locked == { busy: Bool.False, err: "database is locked", landed: 0, fails: 1, due: 170 }
+		and full.fails == 2 and full.due == 180 + 4 * 60
+		and !(Sync.retries(full, 180 + 4 * 60 - 1)) and Sync.retries(full, 180 + 4 * 60)
+		and landed == { busy: Bool.False, err: "", landed: 300, fails: 0, due: 310 }
+		and stale == landed and !(Sync.retries(stale, 9999))
+		and !(Sync.retries({ ..locked, busy: Bool.True }, 9999))
+}
+
+# a failure other than a lock says what it was in the chip
+expect (Sync.with_publish(Sync.header(Idle, Clear, 0, 7200, 0), Idle, Clear, "attempt to write a readonly database")).text == "views not published - attempt to write a readonly database"

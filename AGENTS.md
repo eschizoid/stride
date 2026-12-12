@@ -558,7 +558,7 @@ These are measured toolchain behaviors, not style opinions.
   write, current only while no write has landed after it, and the next poll
   recreates the table when it is deleted. `viz_capabilities`, `viz_views` and
   `viz_fields` are rewritten wholesale, in one transaction, at every launch
-  and reload, and each second after a rewrite fails until one lands. No
+  and reload, and again after a rewrite fails until one lands. No
   analytics command reads the bus tables; `stride viz` relays capabilities and
   focus read-only, and `stride viz tick` drives the directive lifecycle
   headless, the same writes the window makes. `sync_lock` holds the one sync

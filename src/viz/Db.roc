@@ -451,16 +451,37 @@ Db :: [].{
 	# tables, which belong to the connection alone and take no lock on the
 	# database, and the script moves them in between BEGIN IMMEDIATE and
 	# COMMIT. A script that stops part-way leaves its transaction open, so it
-	# is rolled back before the failure returns.
+	# is rolled back before the failure returns; a ROLLBACK that cannot run
+	# closes the connection, which rolls the transaction back, so a caller
+	# hands this a connection of its own that it does not use afterwards.
 	atomically! : Sqlite.Database, Str => Try({}, [WriteFailed(Str)])
 	atomically! = |db, script|
 		match db.execute_script!("BEGIN IMMEDIATE; ${script} COMMIT;") {
 			Ok(_) => Ok({})
 			Err(e) => {
-				_ = db.execute!("ROLLBACK", [])
+				if !(rollback_ended(db.execute!("ROLLBACK", []))) {
+					_ = db.close!()
+				}
 				Err(WriteFailed(script_why(e)))
 			}
 		}
+
+	# whether a ROLLBACK left the connection outside a transaction: it ran,
+	# or SQLite answered that none was open, which is the answer when the
+	# script stopped at its BEGIN
+	rollback_ended : Try(Sqlite.Outcome, Sqlite.ExecuteError) -> Bool
+	rollback_ended = |r|
+		match r {
+			Ok(_) => Bool.True
+			Err(SqliteError(_, msg)) => Str.contains(msg, "no transaction is active")
+			Err(_) => Bool.False
+		}
+
+	# a ROLLBACK that ran or had nothing to end leaves the connection open;
+	# one the platform refused, interrupted or locked out leaves it inside
+	# the transaction, which only closing ends
+	expect rollback_ended(Ok({ changes: 0, last_insert_rowid: 0 })) and rollback_ended(Err(SqliteError(Error, "cannot rollback - no transaction is active")))
+	expect !(rollback_ended(Err(WorkerPoolFull))) and !(rollback_ended(Err(SqliteError(Interrupt, "interrupted")))) and !(rollback_ended(Err(SqliteError(Busy, "database is locked"))))
 
 	# a failed script in the words write_why gives a failed statement
 	script_why : Sqlite.StatusError -> Str

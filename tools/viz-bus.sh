@@ -48,6 +48,8 @@
 #   polls, past its busy wait, delays the window's capabilities and loses
 #   nothing: once it commits they are published whole, and a directive
 #   written before the launch closes applied.
+# - while the window boots and publishes, a write from another connection
+#   takes the lock within a second every time it tries.
 # - the coach panel: with its flag on and its open state kept in the
 #   window's own table, the window opens with the panel beside the views,
 #   reports it in its capabilities and through `stride viz`, starts the
@@ -383,6 +385,25 @@ await "the capabilities once the writer let go" "SELECT value FROM viz_capabilit
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data | [.protocol, ((.views | length) > 0), ((.fields | length) > 0), .coach_panel] | @tsv')"
 [ "$seen" = "$(printf '1\ttrue\ttrue\toff')" ] || fail "stride viz's capabilities after the writer let go: got '$seen'"
 
+# the write lock while the window boots and publishes: a write from
+# another connection, with a busy wait of a second, is tried five times a
+# second from the launch until the capabilities are published, and takes
+# the lock every time. A headless window draws its frames as fast as it
+# can, so this bounds how long one of its writes holds the lock, and does
+# not reach a frame loop the system has slowed, where a transaction
+# spread over a statement a frame would hold it for as many slow frames.
+stop_window
+q "DROP TABLE IF EXISTS viz_capabilities; DROP TABLE IF EXISTS viz_views; DROP TABLE IF EXISTS viz_fields;"
+HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+tries=0
+until [ -n "$(q "SELECT value FROM viz_capabilities WHERE key = 'protocol'" 2>/dev/null || true)" ]; do
+  [ "$tries" -lt 300 ] || fail "no capabilities within 60 s of the launch"
+  kill -0 "$pid" 2>/dev/null || fail "the window ended while it booted"
+  took="$(sqlite3 -cmd '.timeout 1000' "$db" "BEGIN IMMEDIATE; ROLLBACK;" 2>&1)" || fail "a write from another connection waited past a second for the window's lock: $took"
+  sleep 0.2; tries=$((tries + 1))
+done
+
 # the coach panel: with its flag on and its open state and split in the
 # window's own table, the window opens with the panel beside the views. Its
 # capabilities report the panel, it starts the panel's helper at the size
@@ -433,4 +454,4 @@ seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.fields[]
 [ "$(q "SELECT value FROM viz_state WHERE key = 'coach_open'")" = 1 ] || fail "the panel's open state did not stay kept"
 kill -0 "$pid" 2>/dev/null || fail "the window ended with the panel's helper refused"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it"
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, let another connection write within a second while it booted, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it"

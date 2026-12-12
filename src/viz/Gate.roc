@@ -776,7 +776,7 @@ Gate :: [].{
 			coach: Idle,
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
-			publish: { busy: Bool.False, err: "" },
+			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },
 			typing: Ui.no_typing,
 			full: sz,
 			shift: 0.0,

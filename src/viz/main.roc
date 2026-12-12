@@ -326,13 +326,13 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		Ok(db) if Db.unwritten((Db.table_names!(db)) ?? ["daily_load"]) => {
 			# before the first setup: the empty state, which names it, and the
 			# bus, so steering and captures work from the first launch
-			{ ..skeleton(""), pb: publish!(db) }
+			{ ..skeleton(""), pb: publish!(acc) }
 		}
 		Ok(db) => {
 			# the engine migrates a database an older engine wrote before the
 			# loaders read the views the migration creates
 			Db.migrate_first!(acc.io.commands(), db)
-			pb = publish!(db)
+			pb = publish!(acc)
 			s = Db.load_series!(db)
 			e = Db.load_event!(db)
 			tm = Db.today_mod!(acc.io.commands(), db)
@@ -605,7 +605,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		coach: Idle,
 		pane: loaded.pn,
 		pane_save: { busy: Bool.False, again: Bool.False, err: "" },
-		publish: { busy: Bool.False, err: loaded.pb },
+		publish: { busy: Bool.False, err: loaded.pb, landed: 0, fails: 0, due: 0 },
 		typing: Ui.no_typing,
 		full: { w: initial_layout.w, h: initial_layout.h },
 		shift: 0.0,
@@ -1073,7 +1073,8 @@ layers_task! = |acc, ls|
 # window's own table for the next launch (Db.store_pane!), and answers
 # whether they were kept. A save that fails leaves its reason in the same
 # table for `stride viz`, and the answer carries it to the header chip; the
-# panel on screen stays as it is.
+# panel on screen stays as it is. The save and the record each open a
+# connection of their own, since Db.atomically! may close the save's.
 # a save's answer as the header reads it: why it failed, "" once it landed
 save_why : Try({}, Str) -> Str
 save_why = |r|
@@ -1091,7 +1092,10 @@ pane_task! = |acc, s|
 			match Db.store_pane!(db, s) {
 				Ok(_) => PaneStored(Ok({}))
 				Err(WriteFailed(why)) => {
-					_ = Db.record_pane_error!(db, why)
+					_ = match open_db!(acc) {
+						Ok(rdb) => Db.record_pane_error!(rdb, why)
+						Err(_) => Bool.False
+					}
 					PaneStored(Err(why))
 				}
 			}
@@ -1099,22 +1103,24 @@ pane_task! = |acc, s|
 	}
 
 # The window's capabilities, published from this binary's tables with the
-# coach panel's flag as config holds it now: "" once they land, else why
-# they did not, which the header chip says until a later publish lands.
-publish! : Sqlite.Database => Str
-publish! = |db|
-	match Db.publish_caps!(db, caps_views, caps_fields, Db.load_coach!(db)) {
-		Ok(_) => ""
-		Err(WriteFailed(why)) => why
+# coach panel's flag as config holds it now, on a connection of its own
+# (Db.atomically! may close it): "" once they land, else why they did not,
+# which the header chip says until a later publish lands.
+publish! : Access => Str
+publish! = |acc|
+	match open_db!(acc) {
+		Err(_) => "the database could not be opened"
+		Ok(db) =>
+			match Db.publish_caps!(db, caps_views, caps_fields, Db.load_coach!(db)) {
+				Ok(_) => ""
+				Err(WriteFailed(why)) => why
+			}
 	}
 
-# a publish the load could not land, tried again off the frame loop
-publish_task! : Access => Msg
-publish_task! = |acc|
-	match open_db!(acc) {
-		Ok(db) => Published(publish!(db))
-		Err(_) => Published("the database could not be opened")
-	}
+# a publish the load could not land, tried again off the frame loop; the
+# answer names the tick the try started at (Sync.answered)
+publish_task! : Access, U64 => Msg
+publish_task! = |acc, started| Published({ started, why: publish!(acc) })
 
 # One day's story, fetched when a table row is clicked. Units come from the
 # model, not a fresh config read: the window's setting is what launch (or R)
@@ -2497,8 +2503,9 @@ Msg : [
 	LayersStored,
 	# the panel's save, kept or why it was not
 	PaneStored(Try({}, Str)),
-	# the capabilities' publish, "" once landed or why it did not
-	Published(Str),
+	# the capabilities' publish: the tick its try started at, and "" once landed
+	# or why it did not
+	Published({ started : U64, why : Str }),
 	Reloaded(Ui.Model),
 	ReloadFailed,
 	TraceSwitched({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, gen : U64, day : Str, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog }),
@@ -2724,7 +2731,7 @@ update! = |model0, program_input, io| {
 				DirectiveNone => acc
 				LayersStored => acc
 				PaneStored(r) => { ..acc, pane_save: { ..acc.pane_save, busy: Bool.False, err: save_why(r) } }
-				Published(why) => { ..acc, publish: { busy: Bool.False, err: why } }
+				Published(pb) => { ..acc, publish: Sync.answered(acc.publish, pb.started, pb.why, acc.tick, ticks_per_second) }
 				Polled(note) => { ..acc, bus_note: note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
@@ -2774,7 +2781,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..fresh.publish, busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2968,12 +2975,12 @@ update! = |model0, program_input, io| {
 			Task.spawn!(program_input, || pane_task!(accp, pane2))
 		}
 		pane_save2 = Pane.saving(model.pane_save, pane_changed, save_now)
-		# capabilities the load could not publish are tried again once a
-		# second, one publish at a time, until one lands
-		publish_now = model.publish.err != "" and !(model.publish.busy) and model.stride_dir != "" and !(model.booting) and crossed(model.tick, tick, ticks_per_second)
+		# capabilities the load could not publish are tried again when
+		# Sync.retries says, one publish at a time, until one lands
+		publish_now = model.stride_dir != "" and !(model.booting) and Sync.retries(model.publish, tick)
 		_ = if publish_now {
 			accb = { io, dir: model.stride_dir }
-			Task.spawn!(program_input, || publish_task!(accb))
+			Task.spawn!(program_input, || publish_task!(accb, tick))
 		}
 		publish2 = if (publish_now) { ..model.publish, busy: Bool.True } else model.publish
 		# the map's press and what it does to the card (Map.press_step,
