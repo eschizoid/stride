@@ -38,7 +38,7 @@ current level, and the level number sits at its foot under the word "level".
 Hovering the rail opens the sheet: the level and the hours trained, hours to the next level, and the current training
 streak in consecutive Mon–Sun weeks with any load. The detail lives where it
 belongs — the career view wears the level chip, XP bar and streak flame, and
-marks each sport's peak fitness in gold with its month in a chip; the plan
+marks each sport's peak fitness in gold on its fitness line; the plan
 view turns the week into a row of seven pips (one per weekday, Monday
 first, colored by what became of that day, gold when done, pulsing when
 every session is done); and the form board wears the form verdict as a
@@ -129,15 +129,14 @@ The subtitle always carries the as-of day, and the TSB zero rule is
 captioned "fresh above" just over the rule: at its right end, else its left,
 else the first spot along it clear of every load bar, preferring one no line
 crosses; when bars cover the whole rule the caption rises to just above the
-tallest bar. When a line still runs through or just past the spot it takes,
-as the form line does when it crosses the rule all along it, the caption
-sits on a backing chip.
+tallest bar. The caption annotates the plot and stands bare in the chart's
+card, as every in-place label does ("Boxes" below).
 
 ## The day tab: week, log and year
 
 One nav pill, `plan`, holds three day-by-day modes, picked by a segmented control at the
 left of the header: `week` (the plan view below, the default), `log` (the
-data table, its rows filling the height down to the hint row by their own
+data table in one card under its position caption, its rows filling the card down to its foot by their own
 heights, its fitness, fatigue, form and load right-aligned so the digits
 line up, walked a day at a time by the left and right arrows, the up and
 down arrows or a wheel notch; a day under one point of load reads `unscored` when it held a session and `rest` when it held none, as `stride load` prints it) and `year` (the heat view). Each mode keeps its own view id on the bus - 4 for week, 3 for
@@ -182,7 +181,7 @@ the week has a load it names no number (`1 session this week, load
 unscored (last 55)`). While no activity is on record the strip is absent
 and the card names the first run; the coach corner shows the newest bus directive: no line until a coach
 has written one, and "last request unreadable" when the bus cannot be read.
-The strip, the table's day detail and the heat card all say load, never
+The strip, the table's day detail and the year's day line all say load, never
 TSS: a session scores in TSS or session-RPE load by its model, and a
 day's or a week's total blends both. Steerable like
 everything else: a directive with view 4 opens it. "Today" here, and the
@@ -233,7 +232,7 @@ partly cloudy sky gold, drizzle and rain the map's water blue, a storm the
 alarm red, overcast the muted ink, fog the faint ink and snow the
 brightest. A code outside the table draws no icon; its numbers still show.
 
-The ladder fills the window's height, from under today's card down to
+The ladder is one card under today's, its rows, scroll hints and scrollbar inside it and the load strip as its footer line, and it fills the window's height, from under today's card down to
 the `more below` line over the load strip. Its rows wrap to different
 heights, so it scrolls in pixels: a wheel notch moves it a lift row's
 height, the step the lifts list moves a row at a time, and the up and
@@ -258,11 +257,13 @@ the hover card and the key, up to a cap. Month ticks name the month in
 words (Jan, Feb, ...) once each, over the month's first Monday, and the
 grid's first column too when it starts a month earlier and its name fits,
 with the year on a January and on the upper band's first tick.
-The hint row carries a load key, from "less" (a rest day's socket) through
-each intensity the grid draws to "more", beside the gold ring's "event
-day". Event days already ridden wear a gold ring (the grid is history; the
-plan view carries the coming one). Hovering a cell reads the
-day back - date, load, and the session note when there is one. A directive
+The calendar is one card, and its last row carries a load key, from "less"
+(a rest day's socket, sunk in the panel's ground) through each intensity
+the grid draws to "more", beside the gold ring's "event day". Event days
+already ridden wear a gold ring (the grid is history; the plan view
+carries the coming one). Hovering a cell reads the day back on a line of
+its own in the card under the grid - date, load, and the session note
+when there is one. A directive
 with view 5 opens it.
 
 ## The weeks tab: zones and load
@@ -280,15 +281,17 @@ lands on this tab in that mode, and a capture is named for its mode
 `zones`; clicking it from inside the tab keeps the mode on screen.
 
 One week is in focus across both modes: the bar under the pointer, else the
-one last clicked (clicking it again drops it). The header line under the
-chips reads that week the same way in either mode: the hours of its split
-and their easy share, its load beside the load that would hold fitness
-("340 holds fitness"), and the fitness it gained. With no week in focus the
-line is empty in load and the headline in zones.
+one last clicked (clicking it again drops it). One line reads that week
+the same way in either mode: the hours of its split and their easy share,
+its load beside the load that would hold fitness ("340 holds fitness"),
+and the fitness it gained. In zones it is the header line under the chips,
+the headline with no week in focus; in load it ends on the chart card's
+key row, the parts that fit beside the key, and is empty with no week in
+focus.
 
 The current week, until the series covers all seven of its days, is marked
 in both modes: in zones its bar is faded and its hours read "so far"; in
-load its bar is an outline and "so far" sits over its chip on a gain, or
+load its bar is an outline and "so far" sits over its change on a gain, or
 over the bar's top at the line on a loss.
 
 ### Zones mode
@@ -359,20 +362,24 @@ the CTL that week gained, its end-of-week CTL (now, for the running week)
 less the CTL it started from, drawn from a zero line named "holds
 fitness" in the gutter. A gain grows up and a loss grows down, every bar on
 one scale in CTL points, so two weeks that moved fitness alike stand alike
-whatever their load or how many days they have had. Bar and chip share the
+whatever their load or how many days they have had. A bar wears the
 verdict's colour, drawn through the chart module: the muted ink for a week
 that held or lost fitness, the fitness azure for one that gained, the alarm
 coral for one that gained more than 6 CTL in the week (`Ramp.ramp_limit`,
 the one constant the colours and the key read), every bar on the bar
-gradient. The chip sits at the bar's end, over a gain and under a loss,
-tinted in that colour, and reads the change in the ink at the value size.
-The figure under each bar is the week's load, never a measured-looking 0:
-`unscored` for a week whose sessions scored no load and `rest` for one that
-held none, the header line reading `load unscored` and `a rest week`; a
-week before the athlete's history that held no session has its date alone,
-since nothing was measured. The card carries where
-fitness stands and how fast it is moving, captioned with the span the change
-covers ("ctl since Monday 11-23" for the running week, "ctl in the week of 11-16" for a finished one), since `stride summary`'s ramp counts a rolling seven days instead.
+gradient. The change is written bare at the bar's end, over a gain and
+under a loss, in the ink at the value size. The row under each date is the
+week's load, named `load` in the gutter beside it and never a
+measured-looking 0: `unscored` for a week whose sessions scored no load and
+`rest` for one that held none, the week's line reading `load unscored` and
+`a rest week`; a week before the athlete's history that held no session
+has its date alone, since nothing was measured. The chart, its key, its
+note, the week in focus, its scale and both rows sit in one card, and two
+tiles above it read where fitness stands and how fast it is moving, the
+second captioned with the span the change covers ("fitness since Monday
+11-23" for the running week, "fitness in the week of 11-16" for a finished
+one), since `stride summary`'s ramp counts a rolling seven days instead; a
+window narrower than `Weeks.tight_below` keeps the first tile.
 
 The scale runs from the lowest change of any week shown to the highest,
 rounded outward to whole points and always holding zero, so gains alone
@@ -390,7 +397,7 @@ ramp; a week's start is its end-of-week CTL less its ramp, except a week
 that begins on or before the first day of history, which started from zero
 CTL (the engine walks `daily_load` from zero), so the first week of history
 counts its whole CTL as its change. A week before the athlete's history,
-with no load and no CTL yet, draws no bar and no chip. A directive with
+with no load and no CTL yet, draws no bar and no change. A directive with
 view 7 opens it.
 
 ![The ramp view](img/ramp.png)
@@ -443,19 +450,18 @@ the words a line each names the last complete month and the month in
 progress "so far", each with its `covered/total` coverage, and a month with
 no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
 read as one, and the career view leaves the tonnage spine to this tab.
-With no strength session on record the tab is one line saying what fills
+The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a card of their own, the right column's three stacked card_gap apart; on the smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. With no strength session on record the tab is one line, in one card, saying what fills
 it, and none of the charts above.
 
 ## The career view
 
 The `career` pill (view 8, captured as `career.png`) tells the whole story,
 one month at a time since the first session, one page per sport. Four
-cards count the sport on screen: moving time, distance, sessions and the
-months it was trained. Under them three chips say the sport's peak fitness
-and its month, its fitness now, and its threshold's story: from the first
-to the latest with the best between, measured once, not measured, or none
-for a sport that has no threshold. The strip along the bottom splits
-every session by sport, widest first, each sport in its own colour:
+tiles count the sport on screen: moving time, distance, sessions and the
+months it was trained. Under them one card holds the three panels, which
+label the sport's peak and latest fitness and its threshold's best on the
+lines themselves, and at the foot a card of its own holds the strip, which
+splits every session by sport, widest first, each sport in its own colour:
 cycling orange, running pink, rowing green, swimming periwinkle, walking
 and hiking sage, strength olive, yoga and pilates orchid, and any other
 sport the neutral grey. Each segment wide enough for its name is named
@@ -1350,6 +1356,45 @@ data line never switches face mid-string. Both ship in `assets/fonts/` (OFL) and
 every packaged app's launcher copies them to `~/.stride/fonts`; when neither
 location answers, the platform default font appears instead of a crash.
 
+## Boxes
+
+The window boxes text by one rule, the power view's:
+
+1. Text that frames the whole view sits bare on the panel: the wordmark,
+   the view's title line, its headline verdict sentence and the key hints.
+   Status and controls in the header rows are chips, never cards.
+2. Every figure (a chart, a table, a calendar, a list of rows) sits in
+   exactly one card with its own legend, caption, axis titles and empty
+   note. No part of a figure is outside its card, and nothing else is in it.
+3. Text that annotates a figure in place (ticks, value labels at points and
+   bar ends, a reference line's name, a peak or now marker) is drawn bare
+   inside the figure's card. Text laid over a picture (the map) sits on a
+   translucent plate.
+4. A single reading, one number with its label or one verdict with its
+   reason, gets a tile of its own, and a tile holds one reading.
+5. No box sits inside another. Groups inside a card are split by space or a
+   hairline, a hover card floats above, and every card and tile has the same
+   fill, corner radius and inner padding.
+
+The Theme roles: every card and tile wears `Theme.card` with corners of
+`Theme.card_r`, its text and figure start `Theme.card_pad` in from each
+edge, boxes stand `Theme.card_gap` apart, and a card that runs to the
+window's foot ends `Theme.card_floor` above it, clear of the hint line.
+Chips keep `Theme.chip_r` and a tone colour's tint (`Marks.chip`).
+
+`src/viz/Marks.roc` holds the helpers: `Marks.figure` names a figure's
+card, `Marks.tile` a reading's tile, `Marks.room` is the room inside either,
+and `Marks.boxes` draws a view's list. A view that follows the rule lists
+its cards and tiles in one `boxes` and draws them from it, so what the gate
+judges is what the window draws. The form board, the trace, the day tab's
+three modes, the load mode, the career view and the lifts tab do; the map's
+card is the map. The gate holds every fixture of those views to
+`Labels.nested`, which names any box inside or over another, and proves the
+check on a board given a card inside its chart's card. A text inside a card
+names the card, or a region inside it, as its region, so the label gate
+fails text that leaves its card, and an expect holds the power view's card
+padding to `Theme.card_pad`.
+
 ## Labels: one placer, and a gate
 
 Every string the window draws goes through one label placer,
@@ -1383,12 +1428,13 @@ ending at its end; the zero rule's caption tries the rule's right end,
 its left end, steps inward from the right, the column past the rule's end,
 and last the same row lifted to just above the tallest load bar.
 
-Hover cards and tooltips (the form board's day card, the year's day line,
-the XP rail's sheet, the map's route card) draw over everything through
-the same layer, as fixed text inside their card.
+Hover cards and tooltips (the form board's day card, the XP rail's sheet,
+the map's route card) draw over everything through the same layer, as
+fixed text inside their card. The year's day line is fixed text in the
+calendar's own card, under the grid.
 
 The chrome every view shares (the wordmark, the update chip, the nav pills,
-the recording badge, the form board's legend and the XP rail's level) is
+the recording badge and the XP rail's level) is
 defined once in `src/viz/Chrome.roc`. `main.roc` draws it from those
 definitions, and each view registers it as fixed text and its pills and the
 XP rail as obstacles, so a view label can neither land on it nor drift from
@@ -1514,11 +1560,12 @@ PNGs as its `viz-shapes` artifact).
 
 For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
-covers a shape other than the one it is written inside. Each view lists the
+covers a shape other than the one it is written inside, the one its region
+is or holds its region (a tick inside its chart's card). Each view lists the
 shapes it draws in its `marks`: the nav pills and the XP rail on every view,
 the bars, chips, ticks, tiles and cards of the views that draw them, the
-power view's test card, dots and legend dots, and the career view's cards
-and story chips, its peak and latest fitness dots, its threshold's best and
+power view's test card, dots and legend dots, and the career view's tiles
+and cards, its peak and latest fitness dots, its threshold's best and
 test dots, its hours bars and its composition strip. The boot splash, the XP
 rail's sheet, the form board's day card and the map's card run the first two
 checks alone; the day card must also lie inside the plot and clear of the
@@ -2086,10 +2133,10 @@ comparison row then says so, `compare (grey, power only)`.
 
 A lifting session (the WeightTraining family, the gate the engine's
 `strength_sets` rebuild uses) has no power or pace for the detector, so its
-heading names the channel only. Its stored sets fill a column at the right,
+heading names the channel only. Its stored sets fill a card of their own at the right of the trace's card,
 in the order the engine keeps them: exercise, sets × reps or sets × seconds
 for a hold, and the weight in the athlete's units when one was moved. The
-plot narrows to leave that column clear. With nothing stored, the column says
+trace's card narrows to leave that card room; the trace's card holds its key, the picker row, the comparison row, its axes and its zoom note. With nothing stored, the column says
 which absence it is: "no sets logged", or "no sets read" when the
 description holds text no adapter parsed (what `stride strength` counts as
 `pasted_unparsed`).

@@ -427,7 +427,9 @@ Map :: [].{
 	# its bottom-left corner: heat's from "less" through the volume ramp to
 	# "more", playback's from "slower" through the speed ramp's steps to
 	# "faster", so the speed colours read as the speeds they are and borrow
-	# no chart meaning. A map with no route draws no key.
+	# no chart meaning. A map with no route draws no key, and its note,
+	# with no picture under it, stands bare in the map's card
+	# (docs/viz.md, "Boxes").
 
 	chip_pad : F32
 	chip_pad = 6.0
@@ -539,10 +541,11 @@ Map :: [].{
 			},
 		])
 
-	# the overlay chips' backings, then the key's swatches
+	# the overlay chips' backings while a route puts a picture under them,
+	# then the key's swatches
 	overlay_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	overlay_shapes = |model, measure| {
-		backings = List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
+		backings = if (List.is_empty(model.map.routes)) [] else List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
 		swatches =
 			match key_chip(model, measure) {
 				Ok(k) => List.join(List.map_with_index(k.key.steps, |c, i| Marks.round(key_swatch(k.box, k.swatch_x, i), Theme.swatch_r, c)))

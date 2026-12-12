@@ -18,19 +18,73 @@ Ramp :: [].{
 	# week gained, its end (now, for the running week) less its start,
 	# drawn from a zero line named "holds fitness": a gain grows up, a loss
 	# grows down, every bar on one scale in CTL points, so equal changes
-	# stand equal. Bar and chip share the verdict's meaning: no verdict for
-	# a week that held or lost fitness, fitness for one that gained, the
-	# alarm for one that gained more than ramp_limit. The chip sits at the
-	# bar's end and reads the change in the ink; the week's load sits under
-	# its date, as Weeks.load_text writes it: unscored for a week whose
-	# sessions scored no load, never a 0. The running week is faded, still
-	# filling in, with "so far" over it. A week before the athlete's
-	# history, with no load and no CTL yet, draws no bar and no chip, and no
-	# load under its date unless it held a session. The chart draws through
-	# the chart module.
+	# stand equal. A bar wears its verdict's meaning: no verdict for a week
+	# that held or lost fitness, fitness for one that gained, the alarm for
+	# one that gained more than ramp_limit. The change is written bare at
+	# the bar's end in the ink; the week's load sits under its date, as
+	# Weeks.load_text writes it: unscored for a week whose sessions scored
+	# no load, never a 0. The running week is faded, still filling in, with
+	# "so far" over it. A week before the athlete's history, with no load
+	# and no CTL yet, draws no bar and no change, and no load under its
+	# date unless it held a session. The chart draws through the chart
+	# module.
+	#
+	# The figure sits in one card with its key, its note, the week in focus,
+	# its scale and its two rows, and the two readings stand in tiles of
+	# their own above it (docs/viz.md, "Boxes").
 
 	pad : F32
 	pad = 36.0
+
+	# the figure's card: the content's two edges, from Weeks.load_card_top
+	# to card_floor above the window's foot
+	card_box : { w : F32, h : F32 } -> Labels.Rect
+	card_box = |win| { x: Theme.edge_l, y: Weeks.load_card_top, w: Theme.right_edge(win.w) - Theme.edge_l, h: F32.max(0.0, win.h - Theme.card_floor - Weeks.load_card_top) }
+
+	# the room inside the figure's card
+	card_room : { w : F32, h : F32 } -> Labels.Rect
+	card_room = |win| Marks.room(card_box(win))
+
+	# where the slots run, right of the scale's gutter inside the card
+	span : F32 -> Weeks.Span
+	span = |win_w| Weeks.span(7, win_w)
+
+	# The two readings' tiles, from the content's left edge, card_gap
+	# apart: where fitness stands now, and what it gained since the week's
+	# Monday; a tight window keeps the first. Each is as wide as its longer
+	# line, card_pad either side, and no narrower than tile_min_w.
+	tile_min_w : F32
+	tile_min_w = 150.0
+
+	Reading : { value : Str, color : Color.Rgba, caption : Str }
+
+	readings : Ui.Model -> List(Reading)
+	readings = |model| {
+		last = newest(model)
+		now = { value: Fmt.tenths(last.ctl10), color: Theme.ctl_c, caption: "fitness now" }
+		if (Weeks.tight(model.win.w)) [now] else [now, { value: change_text(last), color: verdict(delta10(last)), caption: card_span(last) }]
+	}
+
+	tiles : Ui.Model, Scene.Measure -> List({ box : Labels.Rect, r : Reading })
+	tiles = |model, measure|
+		(
+			List.fold(
+				readings(model),
+				{ x: Theme.edge_l, out: [] },
+				|acc, r| {
+					w = F32.max(tile_min_w, F32.max(measure(r.value, Weeks.tile_value, Data), measure(r.caption, Weeks.tile_caption, Data)) + 2.0 * Theme.card_pad)
+					{ x: acc.x + w + Theme.card_gap, out: List.append(acc.out, { box: { x: acc.x, y: Weeks.tiles_top, w, h: Weeks.tile_h }, r }) }
+				},
+			)
+		).out
+
+	# the cards and the tiles the view draws, the one list it draws them
+	# from and the gate judges: the tiles only once a week holds load
+	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	boxes = |model, measure| {
+		ts = if (charted(model)) List.map_with_index(tiles(model, measure), |t, i| Marks.tile("reading ${U64.to_str(i + 1)}", t.box)) else []
+		List.append(ts, Marks.figure("load chart", card_box(model.win)))
+	}
 
 	# the CTL a week may gain, in whole points, before it climbs too fast:
 	# past it a week's bar and chip turn red, and the key says so
@@ -120,13 +174,13 @@ Ramp :: [].{
 	]
 
 	key_row : Scene.Measure, F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
-	key_row = |measure, win_w|
+	key_row = |measure, _win_w|
 		List.fold(
 			classes,
-			{ x: pad, row: [] },
+			{ x: Theme.edge_l + Theme.card_pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: Marks.swatch_box(acc.x, Weeks.key_y(win_w) + 2.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: Marks.swatch_box(acc.x, Weeks.key_y + 2.0), text_x: acc.x + Theme.swatch + 4.0 }) }
 			},
 		).row
 
@@ -141,9 +195,9 @@ Ramp :: [].{
 	charted = |model| !(List.is_empty(model.ramp_weeks)) and List.fold(model.ramp_weeks, 0.I64, |a, w| a + w.tss) != 0
 
 	# the plot starts under the band's top, leaving the running week's
-	# "so far" room under the card
+	# "so far" room under the card's key rows
 	plot_top : F32
-	plot_top = Weeks.bars_top + 16.0
+	plot_top = Weeks.load_top + 20.0
 
 	plot_h : F32 -> F32
 	plot_h = |win_h| Weeks.bars_bot(win_h) - plot_top
@@ -165,7 +219,7 @@ Ramp :: [].{
 	line_y = |win_h, s| y_at(win_h, s, 0.0)
 
 	line_box : { w : F32, h : F32 }, Scale -> Labels.Rect
-	line_box = |win, s| { x: Weeks.plot_left - 2.0, y: line_y(win.h, s) - 1.0, w: win.w - pad - Weeks.plot_left + 2.0, h: 2.0 }
+	line_box = |win, s| { x: (span(win.w)).left - 2.0, y: line_y(win.h, s) - 1.0, w: (span(win.w)).right - (span(win.w)).left + 2.0, h: 2.0 }
 
 	# the zero line's name, in the gutter just over its 0
 	line_label : Str
@@ -177,7 +231,7 @@ Ramp :: [].{
 	# once, on the top one, "+4 fitness". The zero line carries its own 0
 	# and name.
 	value_box : { w : F32, h : F32 } -> Labels.Rect
-	value_box = |win| { x: Weeks.plot_left, y: plot_top + chip_room, w: win.w - pad - Weeks.plot_left, h: plot_h(win.h) - 2.0 * chip_room }
+	value_box = |win| { x: (span(win.w)).left, y: plot_top + chip_room, w: (span(win.w)).right - (span(win.w)).left, h: plot_h(win.h) - 2.0 * chip_room }
 
 	ticks : { w : F32, h : F32 }, Scale -> List(Chart.Tick)
 	ticks = |win, s| {
@@ -194,13 +248,13 @@ Ramp :: [].{
 	bars_of : List(Db.RampWeek), { w : F32, h : F32 } -> List(Bar)
 	bars_of = |weeks, win| {
 		n = List.len(weeks)
-		bw = Weeks.bar_w(win.w, n)
+		bw = Weeks.bar_w_in(span(win.w), n)
 		s = scale_of(weeks)
 		zero = line_y(win.h, s)
 		List.map_with_index(
 			weeks,
 			|w, i| {
-				cx = Weeks.slot_cx(win.w, n, i)
+				cx = Weeks.slot_cx_in(span(win.w), n, i)
 				d = delta10(w)
 				bh = I64.to_f32(if (d < 0) 0 - d else d) / 10.0 * unit(win.h, s)
 				box = if (bh <= 3.0) { x: cx - bw / 2.0, y: zero - 1.5, w: bw, h: 3.0 } else if (d > 0) { x: cx - bw / 2.0, y: zero - bh, w: bw, h: bh } else { x: cx - bw / 2.0, y: zero, w: bw, h: bh }
@@ -256,15 +310,27 @@ Ramp :: [].{
 	key_end = |measure, win_w|
 		match List.last(key_row(measure, win_w)) {
 			Ok(k) => k.text_x + measure(k.name, 10.0, Data) + 14.0
-			Err(_) => pad
+			Err(_) => Theme.edge_l + Theme.card_pad
 		}
 
-	# where the filled note may sit: after the key on its row, else at the
-	# row's right, else on the row under the key; on a narrow window, the
-	# note row under the key
-	note_spots : Scene.Measure, F32 -> List(Scene.Anchor)
-	note_spots = |measure, win_w|
-		if (Weeks.narrow(win_w)) [{ x: pad, y: Weeks.note_y(win_w), align: Left }] else [{ x: key_end(measure, win_w), y: 118.0, align: Left }, { x: Theme.right_edge(win_w), y: 118.0, align: Right }, { x: pad, y: 134.0, align: Left }]
+	# where the filled note sits: the note row under the key, from the
+	# card's inner left edge; the key row's right belongs to the week in
+	# focus (focus_texts)
+	note_spots : F32 -> List(Scene.Anchor)
+	note_spots = |_win_w| [{ x: Theme.edge_l + Theme.card_pad, y: Weeks.note_y, align: Left }]
+
+	# The week in focus, read from both modes (Weeks.week_line), on the
+	# key row ending at the card's inner right edge: the parts that fit
+	# between the key's end and that edge (Weeks.fit_parts), or none with
+	# no week in focus.
+	focus_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
+	focus_texts = |model, measure| {
+		wk = Weeks.focus_week(model)
+		right = (span(model.win.w)).right
+		room = right - key_end(measure, model.win.w)
+		shown = Weeks.fit_parts(measure, Weeks.week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, room)
+		if (wk == "" or measure(shown, 12.0, Data) > room) [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: right, y: Weeks.key_y - 1.0, align: Right }, card_box(model.win))]
+	}
 
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -279,23 +345,34 @@ Ramp :: [].{
 		win_w = model.win.w
 		win_h = model.win.h
 		panel = Labels.panel(model.win)
+		card = card_box(model.win)
+		inner = card_room(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.ramp_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
 		chart =
 			if !(charted(model)) {
-				Weeks.empty_texts(model, measure, empty_text(model), 14.0, 130.0)
+				# the empty chart's line, inside its card, wrapped to the card's room
+				lines = Weeks.wrap_to(measure, empty_text(model), 14.0, inner.w)
+				List.map_with_index(lines, |l, i| fix(Scene.data(l, 14.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 18.0, Left, card))
 			} else {
-				# where fitness stands and how fast it is moving
-				last = newest(model)
-				card = Weeks.card_box(win_w)
 				s = scale_of(model.ramp_weeks)
 				ly = line_y(win_h, s)
-				axis = Weeks.plot_left - Theme.tick_gap
+				axis = (span(win_w)).left - Theme.tick_gap
+				# each reading in its tile: the value over its caption
+				readings_texts = List.join(
+					List.map(
+						tiles(model, measure),
+						|t| [
+							fix(Scene.data(t.r.value, Weeks.tile_value, t.r.color), t.box.x + Theme.card_pad, t.box.y + Theme.card_pad, Left, t.box),
+							fix(Scene.data(t.r.caption, Weeks.tile_caption, ink_faint), t.box.x + Theme.card_pad, t.box.y + Theme.card_pad + Weeks.tile_value + Weeks.tile_line_gap, Left, t.box),
+						],
+					),
+				)
 				# under every week its date, and under it the week's load
-				# when it has one to write; on each drawn bar its chip, and
-				# "so far" over the running week
+				# when it has one to write; at each drawn bar's end its
+				# change, and "so far" over the running week
 				per_bar = List.join(
 					List.map(
 						bars(model),
@@ -303,31 +380,29 @@ Ramp :: [].{
 							cb = chip_box(b, measure)
 							l = look(b)
 							List.join([
-								[fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel)],
-								if (Weeks.load_text(b.w) != "") [fix(Scene.data(Weeks.load_text(b.w), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel)] else [],
+								[fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, card)],
+								if (Weeks.load_text(b.w) != "") [fix(Scene.data(Weeks.load_text(b.w), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, card)] else [],
 								if (b.drawn) [Chart.chip_text(measure, l.text, cb)] else [],
-								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, panel)] else [],
+								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, card)] else [],
 							])
 						},
 					),
 				)
 				# the scale, in the gutter, in CTL points: its ends where they
-				# differ from zero (ticks), and the zero line named over its 0
+				# differ from zero (ticks), the zero line named over its 0, and
+				# the two rows under the band named in the gutter
 				List.join([
+					readings_texts,
 					[
-						fix(Scene.data(Fmt.tenths(last.ctl10), 28.0, Theme.ctl_c), card.x + 16.0, 68.0, Left, card),
-						fix(Scene.data("fitness now", 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
-						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 2, panel),
-						fix(Scene.data("0", Theme.tick_size, ink_muted), axis, ly - Theme.tick_size / 2.0, Right, panel),
+						Scene.kept(measure, Scene.data(line_label, 10.0, ink_muted), [{ x: axis, y: ly - 18.0, align: Right }, { x: axis, y: ly + 8.0, align: Right }], 2, card),
+						fix(Scene.data("0", Theme.tick_size, ink_muted), axis, ly - Theme.tick_size / 2.0, Right, card),
+						fix(Scene.data(week_row, 10.0, ink_muted), axis, Weeks.date_row(win_h), Right, card),
+						fix(Scene.data(load_row, 10.0, ink_muted), axis, Weeks.figure_row(win_h), Right, card),
 					],
-					if (Weeks.tight(win_w)) [] else [
-						fix(Scene.data(change_text(last), 28.0, verdict(delta10(last))), card.x + card.w - 16.0, 68.0, Right, card),
-						fix(Scene.data(card_span(last), 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
-					],
-					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, panel),
-					Weeks.focus_texts(model, measure),
-					List.map(key_row(measure, win_w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y(win_w), Left, panel)),
-					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), note_spots(measure, win_w), 2, panel)],
+					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, card),
+					focus_texts(model, measure),
+					List.map(key_row(measure, win_w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
+					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), note_spots(win_w), 2, card)],
 					per_bar,
 				])
 			}
@@ -335,23 +410,37 @@ Ramp :: [].{
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
+	# the names of the two rows under the band: each week's date, then its load
+	week_row : Str
+	week_row = "week of"
+
+	load_row : Str
+	load_row = "load"
+
+	# what the view's labels keep off: the chrome and every mark but the
+	# figure's card, which the labels are written inside
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
-	obstacles = |model, measure| { boxes: List.concat(Chrome.boxes(model, measure), List.map(marks(model, measure), |m| m.box)), segs: [] }
+	obstacles = |model, measure| {
+		card = card_box(model.win)
+		{ boxes: List.concat(Chrome.boxes(model, measure), List.keep_oks(marks(model, measure), |m| if (Labels.same(m.box, card)) Err(Card) else Ok(m.box))), segs: [] }
+	}
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
-	# the card, the key's swatches, the line, and every drawn bar and chip
+	# the tiles and the figure's card, the key's swatches, the line, and
+	# every drawn bar and the box its change is written in
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure|
 		if charted(model) {
 			List.join([
 				Chrome.marks(model),
 				Weeks.chip_marks,
-				[{ key: "the fitness card", box: Weeks.card_box(model.win.w) }, { key: "the holds-fitness line", box: line_box(model.win, scale_of(model.ramp_weeks)) }],
+				boxes(model, measure),
+				[{ key: "the holds-fitness line", box: line_box(model.win, scale_of(model.ramp_weeks)) }],
 				List.map(key_row(measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
-				List.join(List.map(drawn_bars(model), |b| [{ key: "the ${b.w.wk} bar", box: b.box }, { key: "the ${b.w.wk} chip", box: chip_box(b, measure) }])),
+				List.join(List.map(drawn_bars(model), |b| [{ key: "the ${b.w.wk} bar", box: b.box }, { key: "the ${b.w.wk} change", box: chip_box(b, measure) }])),
 			])
 		} else {
-			List.concat(Chrome.marks(model), Weeks.chip_marks)
+			List.join([Chrome.marks(model), Weeks.chip_marks, boxes(model, measure)])
 		}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -362,27 +451,30 @@ Ramp :: [].{
 		Ok({})
 	}
 
-	# the marks under the text: the card and the key's swatches, then the
-	# chart: the grid at the scale's ends, each drawn week's bar (a stub
-	# for no change) and its chip, and the zero line the bars grow from,
-	# over them. The week in focus is brightest; the running week is faded.
+	# the marks under the text: the tiles and the figure's card, and with a
+	# week of load the key's swatches, then the chart: the grid at the
+	# scale's ends, each drawn week's bar (a stub for no change), and the
+	# zero line the bars grow from, over them. The week in focus is
+	# brightest; the running week is faded.
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure|
+	shapes = |model, measure| {
+		cards = Marks.boxes(boxes(model, measure))
 		if charted(model) {
-			List.concat(
-				List.concat(Marks.card(Weeks.card_box(model.win.w)), List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
-				Chart.shapes(series(model.ramp_weeks, model.win, Weeks.focus_week(model), measure)),
-			)
+			List.join([
+				cards,
+				List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
+				Chart.shapes(series(model.ramp_weeks, model.win, Weeks.focus_week(model))),
+			])
 		} else {
-			[]
+			cards
 		}
+	}
 
 	# The chart as the chart module draws it: every drawn week's bar in its
 	# verdict's meaning, grown up for a gain and down for a loss (a stub for
-	# no change), its chip in the same meaning, the grid at the scale's
-	# ends and the zero line.
-	series : List(Db.RampWeek), { w : F32, h : F32 }, Str, Scene.Measure -> List(Chart.Series)
-	series = |weeks, win, focus, measure| {
+	# no change), the grid at the scale's ends and the zero line.
+	series : List(Db.RampWeek), { w : F32, h : F32 }, Str -> List(Chart.Series)
+	series = |weeks, win, focus| {
 		s = scale_of(weeks)
 		l = line_box(win, s)
 		drawn = List.keep_if(bars_of(weeks, win), |b| b.drawn)
@@ -390,7 +482,6 @@ Ramp :: [].{
 			Grid({ ys: List.map(ticks(win, s), |t| t.y), x0: l.x + 2.0, x1: l.x + l.w }),
 			Columns({ cols: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Ok({ box: b.box, role: verdict_role(delta10(b.w)), stress: Weeks.stress(b.w.wk, focus, b.w.days), dir: if (down(b)) Down else Up }) else Err(Flat)) }),
 			Stubs({ boxes: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Err(Grown) else Ok(b.box)) }),
-			Chips({ chips: List.map(drawn, |b| { box: chip_box(b, measure), role: verdict_role(delta10(b.w)), focus: b.w.wk == focus }) }),
 			Baseline({ x0: l.x, x1: l.x + l.w, y: l.y + (l.h - Theme.hair_w) / 2.0 }),
 		]
 	}
@@ -535,10 +626,9 @@ expect {
 # window; the union of the bars is the same as drawing each bar alone.
 expect {
 	win = { w: 1707.0, h: 960.0 }
-	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
 	cols = List.join(
 		List.map(
-			Ramp.series(Ramp.real_weeks, win, "", m),
+			Ramp.series(Ramp.real_weeks, win, ""),
 			|s| match s {
 				Columns(c) => c.cols
 				_ => []
@@ -557,8 +647,8 @@ expect {
 
 # The axis names every step of the scale but zero, at the heights the
 # bars are drawn on, the unit once on the top one, one step apart above
-# zero and below it; the grid rules stand at those ticks; every drawn
-# week's chip wears its bar's meaning and the running week's bar is faded.
+# zero and below it; the grid rules stand at those ticks; the running
+# week's bar is faded.
 expect {
 	win = { w: 980.0, h: 600.0 }
 	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1 }
@@ -574,9 +664,8 @@ expect {
 	}
 	s = Ramp.scale_of(Ramp.real_weeks)
 	at_ends = List.all(Ramp.ticks(win, s), |t| (t.y - Ramp.y_at(600.0, s, t.v)).abs() < 0.01)
-	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
-	match Ramp.series(Ramp.real_weeks, win, "", m) {
-		[Grid(g), Columns(c), _, Chips(k), Baseline(_)] =>
+	match Ramp.series(Ramp.real_weeks, win, "") {
+		[Grid(g), Columns(c), _, Baseline(_)] =>
 			labels([wk(40), wk(-22)]) == ["-4", "-2", "+2", "+4 fitness"]
 				and labels([wk(49), wk(-18)]) == ["-2", "+2", "+4", "+6 fitness"]
 				and even([wk(49), wk(-18)]) and even([wk(40), wk(-22)]) and even(Ramp.real_weeks)
@@ -584,7 +673,6 @@ expect {
 				and labels([wk(-40)]) == ["-4", "-3", "-2", "-1 fitness"]
 				and at_ends
 				and g.ys == List.map(Ramp.ticks(win, s), |t| t.y)
-				and List.map(k.chips, |x| x.role) == List.map(List.keep_if(Ramp.bars_of(Ramp.real_weeks, win), |b| b.drawn), |b| Ramp.verdict_role(Ramp.delta10(b.w)))
 				and List.map(List.take_last(c.cols, 1), |x| x.stress) == [Running]
 		_ => Bool.False
 	}
