@@ -182,7 +182,7 @@
       "type": "number"
     },
     "erg_scale_known": {
-      "description": "true when the row is an erg row and the athlete has at least 5 erg rows with both watts and distance to read a scale from; false otherwise, when a row without watts reads its pace by Concept2's formula alone",
+      "description": "true when the row is an erg row and the athlete has at least 5 erg rows with both watts and distance near it to read a scale from; false otherwise, and then every erg row with a distance stream, measured watts or not, scores and sets its bests on the Concept2 watts its pace restates (load_model erg_pace)",
       "type": "boolean"
     },
     "pool_length_known": {

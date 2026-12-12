@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1777)?
+	checks_ran_exactly!(1778)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8756,10 +8756,13 @@ b_indoor! = |ctx| {
 	_ = sh!("rm -rf '${run.home}'")
 	# ── rows: erg rows at 240 W with a 4 m/s distance, rows on the water at
 	# 200 W on their oarlocks with a 3 m/s distance, and a row listed without
-	# the flag at 200 W. The erg population derives 228 W, and its threshold
-	# speed is the speed whose Concept2 watts are 228 W, 4.334 m/s, whatever
-	# its rows' speeds; the water population derives 190 W and no threshold
-	# speed; the unflagged row is an erg row, scored against 228 W
+	# the flag at 200 W and no distance. Two erg rows record both signals,
+	# fewer than the scale needs, so they score and set their bests on the
+	# Concept2 watts of 4 m/s (179.2 W) and the erg population derives 170 W
+	# by them; the unflagged row records no distance, so its own 200 W best
+	# joins and it is scored against 190 W, its threshold speed the speed
+	# whose Concept2 watts are that FTP, 4.079 m/s. The water population
+	# derives 190 W and no threshold speed.
 	row = gate_home!(ctx.bin)?
 	_ = gate_session!(row.db, 9711, "Rowing", "2026-03-02", 240, 4, 0)
 	_ = gate_session!(row.db, 9712, "Rowing", "2026-03-04", 240, 4, 0)
@@ -8769,10 +8772,25 @@ b_indoor! = |ctx| {
 	_ = flag!(row.db, "9711, 9712", "1")
 	_ = flag!(row.db, "9713, 9714", "0")
 	_ = stride!(ctx.bin, row.home, ["analyze"])
-	check!("rows on the water form their own power population (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9714)} W), apart from the erg's (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9712)} W)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9713) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9714) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9712) == "228")?
+	check!("rows on the water form their own power population (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9714)} W), apart from the erg's (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9712)} W)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9713) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9714) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9712) == "170")?
 	check!("...a row on the water has no threshold speed and no speed best, and scores on its power", val!(row.db, "ROUND(threshold_pace_used, 3)", 9714) == "0.0" and val!(row.db, "best_20min_speed", 9714) == "null" and val!(row.db, "load_model", 9714) == "power_stream")?
-	check!("...and a row listed without the flag is scored as an erg row (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9715)} W, ${val!(row.db, "ROUND(threshold_pace_used, 3)", 9715)} m/s)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9715) == "228" and val!(row.db, "ROUND(threshold_pace_used, 3)", 9715) == "4.334")?
+	check!("...and a row listed without the flag is scored as an erg row (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9715)} W, ${val!(row.db, "ROUND(threshold_pace_used, 3)", 9715)} m/s)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9715) == "190" and val!(row.db, "ROUND(threshold_pace_used, 3)", 9715) == "4.079")?
 	_ = sh!("rm -rf '${row.home}'")
+	# ── an erg history before its scale is known: three rows from an erg
+	# whose watts read 1.095 times Concept2's formula (196 W at 4 m/s) and
+	# fifty rows of the same effort with distance alone. Fewer than five rows
+	# record both signals, so every row scores and sets its bests on the
+	# Concept2 watts of its pace, and the rows with watts score as the rows
+	# without them do; read on their watts they would set the FTP 9.5% high
+	# and score the pace-only rows at 0.83 of them.
+	pm5 = gate_home!(ctx.bin)?
+	day_of = |k| if (k < 31) "2026-03-${if (k < 9) "0" else ""}${U64.to_str(k + 1)}" else "2026-04-${if (k < 40) "0" else ""}${U64.to_str(k - 30)}"
+	List.for_each!(int_seq(53), |k| gate_session!(pm5.db, 9900 + k.to_i64_wrap(), "Rowing", day_of(k), if (k % 18 == 0) 196 else 0, 4, 0))
+	_ = sql!(pm5.db, "UPDATE activities SET trainer = 1 WHERE id BETWEEN 9900 AND 9952;")
+	_ = stride!(ctx.bin, pm5.home, ["analyze"])
+	pm5_ratio = Str.trim(sql!(pm5.db, "SELECT printf('%.3f', (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 <> 0 AND ftp_used > 0) / (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 = 0 AND ftp_used > 0)) || '/' || (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND ftp_used > 0) || '/' || (SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND erg_scale IS NOT NULL);"))
+	check!("with three rows of an erg's watts and fifty of its pace, every row scores on Concept2 watts and the pace-only rows score as the rows with watts do (${pm5_ratio})", pm5_ratio == "1.000/erg_pace/0")?
+	_ = sh!("rm -rf '${pm5.home}'")
 	# ── rides inside today's 60 days: an indoor class posted as Ride at 200 W
 	# with a virtual 9 m/s, a road ride at 180 W and 6 m/s, a virtual ride the
 	# flag calls outdoor at 10 m/s, and a ride listed without the flag at 170 W.

@@ -4080,42 +4080,44 @@ Metrics :: [].{
 	# The fastest second an erg's speed series may hold, in metres per
 	# second; a faster one is a recording fault and is dropped before its
 	# speed becomes watts, as heart rate outside 35-220 bpm is (valid_hr).
-	# The fastest 100 m on Concept2's 2025 RowErg rankings took 12.4 s
-	# (log.concept2.com/rankings/2025/rower/100), 8.1 m/s from a standing
-	# start; 10 m/s, a 0:50 split and 2,800 W, leaves room for the fastest
-	# stroke inside such a sprint, and the cube makes one second past it
-	# outweigh an hour of rowing in a normalized power.
+	# 10 m/s is a 0:50 split and 2,800 W, faster than any stroke in the
+	# fastest sprint on record (erg_record_speed), and the cube makes one
+	# second past it outweigh an hour of rowing in a normalized power.
 	erg_max_speed : F64
 	erg_max_speed = 10.0
 
-	# A recording fault can also spread one jump of distance over a few
-	# seconds, each under erg_max_speed. A second faster than erg_jump times
-	# the median speed of the erg_jump_window seconds around it is dropped
-	# too. The fastest 100 m on record, 8.1 m/s, is 1.94 times a steady 2:00
-	# split, so a real sprint out of steady rowing stays under twice the pace
-	# around it, and twice a speed is eight times its watts. Half a minute of
-	# samples holds the median to the row's own pace through a spread jump of
-	# up to fifteen seconds.
-	erg_jump : F64
-	erg_jump = 2.0
-
-	erg_jump_window : U64
-	erg_jump_window = 31
+	# The fastest 100 m on Concept2's 2025 RowErg rankings took 12.4 s
+	# (log.concept2.com/rankings/2025/rower/100), 8.06 m/s from a standing
+	# start. No three consecutive seconds of a row hold more than that mean,
+	# so three that do are a recording fault spreading one jump of distance
+	# over a few seconds, each of them under erg_max_speed, and all three are
+	# dropped. A sprint, a power ten or an interval with stops between its
+	# pieces stays under it however fast it is against the rowing around it.
+	erg_record_speed : F64
+	erg_record_speed = 100.0 / 12.4
 
 	# An erg row's 1 Hz speed series as the Concept2 watts it restates, each
-	# second faster than erg_max_speed or than erg_jump times the median of
-	# the erg_jump_window seconds around it dropped.
+	# second faster than erg_max_speed dropped, and then every second of
+	# three consecutive ones whose mean is faster than erg_record_speed.
 	erg_watts_pairs : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
 	erg_watts_pairs = |speed_pairs| {
 		capped = List.keep_if(speed_pairs, |p| p.v <= erg_max_speed)
-		half = erg_jump_window // 2
+		at = |j|
+			match List.get(capped, j) {
+				Ok(p) => Ok(p)
+				Err(_) => Err(Missing)
+			}
+		# whether the three seconds from index j on are consecutive and a fault
+		fault_from = |j|
+			match (at(j), at(j + 1), at(j + 2)) {
+				(Ok(a), Ok(b), Ok(c)) => c.t - a.t == 2 and (a.v + b.v + c.v) / 3.0 > erg_record_speed
+				_ => Bool.False
+			}
+		faults = List.map_with_index(capped, |_, j| fault_from(j))
+		flagged = |j| (List.get(faults, j)) ?? Bool.False
 		kept = List.keep_if(
 			List.map_with_index(capped, |p, i| { p, i }),
-			|x| {
-				lo = if (x.i > half) x.i - half else 0
-				window = List.map(List.sublist(capped, { start: lo, len: erg_jump_window }), |q| q.v)
-				x.p.v <= erg_jump * median_of(window)
-			},
+			|x| !(flagged(x.i) or (x.i >= 1 and flagged(x.i - 1)) or (x.i >= 2 and flagged(x.i - 2))),
 		)
 		List.map(kept, |x| { t: x.p.t, v: concept2_watts(x.p.v) })
 	}
@@ -4137,13 +4139,19 @@ Metrics :: [].{
 	# The athlete's erg scale at a time: the median ratio of the erg_scale_rows
 	# rows with both watts and distance nearest it in start time, earlier or
 	# later, the earlier and then the lower id first at an equal distance,
-	# when at least erg_scale_min exist. With fewer, Concept2's formula stands
-	# as it is: every row's watts then come from the one formula, which is
-	# self-consistent when no row measures power.
+	# when at least erg_scale_min exist. With fewer, the scale is not known,
+	# and every erg row with a distance stream scores on the Concept2 watts
+	# its pace restates, measured or not, so one scale holds. `rows` come in
+	# ascending start time, then id (Db.erg_ratio_rows!): the nearest are
+	# found from where the time falls, among the erg_scale_rows on either
+	# side of it, so no row's lookup sorts the history.
 	erg_scale : List(ErgRatioRow), I64 -> Try(F64, [TooFew])
 	erg_scale = |rows, at| {
+		k = first_at_or_after(rows, at, 0, List.len(rows))
+		from = if (k > erg_scale_rows) k - erg_scale_rows else 0
+		around = List.sublist(rows, { start: from, len: k - from + erg_scale_rows })
 		ordered = List.sort_with(
-			rows,
+			around,
 			|a, b| {
 				da = (a.at - at).abs()
 				db = (b.at - at).abs()
@@ -4159,6 +4167,20 @@ Metrics :: [].{
 		near = List.take_first(ordered, erg_scale_rows)
 		if (List.len(near) < erg_scale_min) Err(TooFew) else Ok(median_of(List.map(near, |r| r.ratio)))
 	}
+
+	# the index of the first of `rows` (ascending start time) starting at or
+	# after `at` within [lo, hi), hi when none does
+	first_at_or_after : List(ErgRatioRow), I64, U64, U64 -> U64
+	first_at_or_after = |rows, at, lo, hi|
+		if lo >= hi {
+			lo
+		} else {
+			mid = lo + (hi - lo) // 2
+			match List.get(rows, mid) {
+				Ok(r) if r.at < at => first_at_or_after(rows, at, mid + 1, hi)
+				_ => first_at_or_after(rows, at, lo, mid)
+			}
+		}
 
 	# the scale an erg row is scored with and stores: erg_scale at its start,
 	# 0 for none (a row whose start does not read as a time, or too few rows
@@ -8884,9 +8906,9 @@ expect {
 expect Metrics.concept2_watts_sql("m.v") == "(2.8 * (m.v) * (m.v) * (m.v))"
 
 # A recording fault spread over three seconds: 26 m gained across them is
-# 8.7 m/s each, under erg_max_speed, and 2.5 times the 3.5 m/s around
-# them, so all three are dropped and the hour scores as it does without
-# them; kept, they would read the hour 15% harder.
+# 8.7 m/s each, under erg_max_speed and faster than the fastest 100 m on
+# record (erg_record_speed), so all three are dropped and the hour scores
+# as it does without them; kept, they would read the hour 15% harder.
 expect {
 	clean = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: 3.5.F64 }))
 	spread = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 8.7 } else p)
@@ -8899,11 +8921,24 @@ expect {
 		and (tss_of(np_of(kept)) - 49.73).abs() < 0.05
 		and tss_of(np_of(raw)) / tss_of(np_of(kept)) > 1.1
 }
-# a real change of pace stays: a minute at 1.9 times the speed around it
-# is a sprint, not a fault
+# Real work stays, however fast it is against the rowing around it: a
+# minute at 1.9 times the speed around it, a power ten (10 s at 5.5 m/s, a
+# 1:31 split, out of a 3:20 paddle at 2.5 m/s), and an interval session of
+# 10 s at 4.5 m/s with 20 s stopped between, each keeping every second and
+# the load it reads unfiltered.
 expect {
-	pairs = Iter.fold((0.I64..<600.I64).iter(), [], |acc, t| List.append(acc, { t, v: if (t >= 300 and t < 360) 6.6 else 3.5.F64 }))
-	List.len(Metrics.erg_watts_pairs(pairs)) == 600
+	ftp = Metrics.concept2_watts(4.0) * 0.95
+	session = |f| Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: f(t) }))
+	tss_of = |pairs| Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, erg_np: Ok(Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0) }).tss
+	raw = |pairs| List.map(pairs, |p| { t: p.t, v: Metrics.concept2_watts(p.v) })
+	keeps = |pairs| {
+		kept = Metrics.erg_watts_pairs(pairs)
+		List.len(kept) == List.len(pairs) and (tss_of(kept) - tss_of(raw(pairs))).abs() < 0.000001
+	}
+	sprint = session(|t| if (t >= 300 and t < 360) 6.6 else 3.5.F64)
+	power_ten = session(|t| if (t >= 1800 and t < 1810) 5.5 else 2.5.F64)
+	on_off = session(|t| if (t % 30 < 10) 4.5 else 0.0.F64)
+	keeps(sprint) and keeps(power_ten) and keeps(on_off) and tss_of(Metrics.erg_watts_pairs(on_off)) > 0.0
 }
 
 # The athlete's erg scale: the median of the 20 nearest rows' ratios, the
@@ -8929,4 +8964,15 @@ expect {
 expect {
 	pairs = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: if (t >= 1800 and t < 1840) 12.0 else 3.5.F64 }))
 	List.len(Metrics.erg_watts_pairs(pairs)) == 3560
+}
+# A long history's scale is read from where each session falls, not by
+# sorting the history for it: twenty thousand rows a day apart, read at its
+# start, its middle and its end, the middle reading the 20 nearest both ways
+expect {
+	day = 86400
+	rows = Iter.fold((0.I64..<20000.I64).iter(), [], |acc, i| List.append(acc, { id: i, at: i * day, ratio: if (i % 2 == 0) 1.09 else 1.10 }))
+	near = |r, x| ((r ?? 0.0) - x).abs() < 0.000001
+	near(Metrics.erg_scale(rows, 0), 1.095) and near(Metrics.erg_scale(rows, 10000 * day), 1.095) and near(Metrics.erg_scale(rows, 30000 * day), 1.095)
+		# the 20 nearest to the middle are days 9990 to 10009: ten even, ten odd
+		and near(Metrics.erg_scale(List.map(rows, |r| if (r.at >= 9990 * day and r.at <= 10009 * day) { ..r, ratio: 2.0 } else r), 10000 * day), 2.0)
 }

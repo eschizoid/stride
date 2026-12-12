@@ -1028,7 +1028,14 @@ Analyze :: [].{
 				_ => Null
 			}
 		erg_scale_binding = if (erg_scale > 0.0) Real(erg_scale) else Null
-		bests_pairs = if (List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
+		# Until the athlete's scale is known (Metrics.erg_scale_min rows with both
+		# signals near it), an erg row with a speed series scores and sets its
+		# bests on the Concept2 watts its pace restates, measured watts or not, so
+		# every row the FTP is derived over reads one scale; the row stores no
+		# erg_scale, and its load model says pace scored it. Once the scale is
+		# known, measured watts score and a row without them is scaled.
+		erg_formula = erg_row and erg_scale <= 0.0 and !(List.is_empty(erg_raw))
+		bests_pairs = if (erg_formula or List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
 		best20_win = Metrics.best_window_1s(bests_pairs, 1200)
 		best20 = best20_win.map_ok(|b| b.mean)
 		# power-duration curve: best mean-max power at each ladder duration (5s..60min minus
@@ -1102,9 +1109,9 @@ Analyze :: [].{
 
 			}
 		ladder = Metrics.tss_ladder({
-			np_stream,
-			weighted_watts: nn(row.waw),
-			avg_watts: nn(row.aw),
+			np_stream: if (erg_formula) Err(TooShort) else np_stream,
+			weighted_watts: if (erg_formula) Err(Missing) else nn(row.waw),
+			avg_watts: if (erg_formula) Err(Missing) else nn(row.aw),
 			avg_hr: nn(row.ahr),
 			relative_effort: nn(row.re),
 			rpe: nn(row.rpe),
@@ -1132,7 +1139,7 @@ Analyze :: [].{
 		# ski day's speed follows the terrain, so a session of any other sport
 		# without power has no split here and the view reads its heart rate.
 		pintensity =
-			match Metrics.split_source({ model: ladder.model, measured_watts: !(List.is_empty(watts_pairs)), erg: erg_row, laps: by_laps }) {
+			match Metrics.split_source({ model: ladder.model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
 				ErgWatts => Metrics.time_in_power_intensity(erg_pairs, pi_ftp)
 				Watts => Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
 				Laps => Metrics.lap_pace_intensity(laps, threshold_speed)
@@ -1179,7 +1186,7 @@ Analyze :: [].{
 		# when the session never reached the threshold or too little of it was
 		# left for the window.
 		after_work_w = |kj, window|
-			match Metrics.post_work_best(watts_1s_pairs, kj, window) {
+			match Metrics.post_work_best(bests_pairs, kj, window) {
 				Ok(b) => Real(b)
 				Err(_) => Null
 			}

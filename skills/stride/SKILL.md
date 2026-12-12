@@ -578,9 +578,11 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   more erg rows with both watts and distance, a row without watts reads its pace as
   Concept2 watts times their own measured-over-formula ratio (the median of their 20
   nearest such rows); `stride activity` reports it as `erg_scale` with
-  `erg_scale_known`. The rowing threshold pace is the pace whose watts are the FTP
-  over that scale (a power test that raises the FTP raises it too), which `/500m`
-  targets are priced against. Every other sport skips
+  `erg_scale_known`. Until then every erg row with distance scores on its pace's
+  Concept2 watts, watts or not (`erg_pace`, `erg_scale_known` false), so one scale
+  holds. The rowing threshold pace is the pace whose watts are the FTP over that scale
+  (a power test that raises the FTP raises it too), which `/500m` targets are priced
+  against. Every other sport skips
   the pace rung, since its speed follows something besides effort (wind, grade and
   drafting on a ride, the ground on a walk or hike, gravity and lifts on skis): a ride,
   walk, hike or ski day without power scores on heart rate, else a rating, else
