@@ -183,7 +183,7 @@ Ui :: [].{
 		# the coach: the window keeps its full frame rate for a moment after it
 		last_active : U64,
 		view_anim : U64,
-		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64, layers : Str, pane : Str },
+		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64, layers : Str, pane : Str, week : Str },
 		# a bus poll is out: the next waits for its answer, so a database
 		# held past the busy wait parks one poll rather than one per period
 		bus_out : Bool,
@@ -269,6 +269,9 @@ Ui :: [].{
 		career_spines : List(Db.CareerSpine),
 		# months a marked test sets a family's spine from (Db.load_test_months!)
 		career_tests : List({ fam : Str, month : Str, kind : Str, signal : Str }),
+		# the engine's reason each page's sport has no threshold and what sets
+		# one, "" for a page with a threshold (Db.load_career_why!)
+		career_why : List({ fam : Str, why : Str }),
 		career_sports : List(Db.CareerSport),
 		# per-family monthly load and session count, so the career view can show
 		# what the SELECTED family did in each month rather than only the pooled

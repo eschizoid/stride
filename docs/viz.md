@@ -494,7 +494,7 @@ names that month on the carry (`151 W, last measured Mar 2026`) and its
 title row says what would measure it again (`no hard 20-minute row since
 Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
-`not measured yet`, with what would measure one; a sport with no threshold
+`not set - ` followed by the engine's reason the sport has no threshold today and what sets one (the `ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`, of the page's `stride power-curve 60` or `stride pace-curve 60` answer), or `not measured yet` with what would measure one when the engine gave no reason; a sport with no threshold
 at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
 on a scale from zero marked at round steps of hours (1, 2, 5, 10, 20 and
@@ -1083,9 +1083,11 @@ the window with the panel kept open, reads `coach_panel` back through
 `stride viz`, checks the helper was asked for the panel's size, captures
 a view beside the panel, and, with the keyboard on the coach, writes
 directives at different points of the window's poll and fails unless each
-closes `applied` within half a second of its write and the keyboard is
-still the coach's. Headless, the window's frames are unpaced and the wait
-is the poll's period alone, which half a second separates from a
+closes `applied` within three quarters of a second of its write, that a
+directive's day on the weeks view leaves its Monday in the focus row's
+`week`, and that the keyboard is still the coach's. Headless, the
+window's frames are unpaced and the wait is the poll's period and the
+database's busy waits, which three quarters of a second separates from a
 once-a-second poll; on a display the idle frames add to it, and the
 expect under `bus_period_ms` holds that sum inside a second.
 
@@ -1642,8 +1644,9 @@ INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
 -- projection holds the latest measured day in place of a projected one,
 -- so the table never stands on, or reports, a day it does not show.
 -- On the weeks tab (views 6 and 7) an admitted cursor_day also picks the
--- Monday week holding it, as a click on that week's bar does; a day
--- before the twelve weeks the tab draws is refused with where they start.
+-- Monday week holding it, as a click on that week's bar does, and the
+-- focus row names that Monday in week; a day before the twelve weeks the
+-- tab draws is refused with where they start.
 -- trace_day picks the session - and resets
 -- the window's sport filter when the landed session sits outside it, so the
 -- header never claims a filter the trace violates.
@@ -1664,7 +1667,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
-  sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT);
+  sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -1677,12 +1680,14 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- sync: what its run is doing (sync_state, one of core.Bus.sync_states)
 -- and the new activities its last finished run brought (sync_new), the
 -- trace's layers the athlete has on (layers, in the directive's words),
--- and the side with the keyboard while the coach panel is open (pane,
+-- the side with the keyboard while the coach panel is open (pane,
 -- 'coach' or 'views' as a directive's pane names them, NULL while the
--- panel is closed)
+-- panel is closed), and the week picked on the weeks tab by its Monday
+-- (week, NULL while another view shows or no week is picked; the bar under
+-- the pointer is not a pick)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, pane, updated_at
+       sync_state, sync_new, layers, pane, week, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
@@ -2007,8 +2012,12 @@ engine's 90 days. The lines:
   241 W - from your best 20 minutes of the last 60 days, higher than your
   test on 11-14` (`faster than` on a pace curve);
 - a usable fit and no test: `FTP 241 W - no test due`;
-- no threshold, by the engine's own answer: `No FTP yet - ride 20 minutes
-  hard twice within 60 days to set one`; on foot it adds the other way in,
+- no threshold, by the engine's own answer: `No FTP yet - ` followed by
+  the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
+  `threshold_reason` and `threshold_next`), for example `best 20 minutes 96 W,
+  with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them`; an
+  engine that gives no reason leaves `No FTP yet - ride 20 minutes hard twice
+  within 60 days to set one`, and on foot it adds the other way in,
   `or run 5 km as fast as you can and mark it as a test` (`stride test
   <activity_id> 5k`);
 - an answer that could not be read (the command failed, or a `stride` that

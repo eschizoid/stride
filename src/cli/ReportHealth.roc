@@ -23,6 +23,7 @@ import Analyze
 import Db
 import Output
 import Metrics
+import Health
 import Render
 import Plan
 import core.Bus
@@ -438,6 +439,46 @@ ReportHealth :: [].{
 		ride_test = Db.test_in_force_today!(path, today, "power", "Ride")?
 		ride_from_test = Metrics.test_sets_threshold(ride_test.value, ride_ftp)
 		ftp_setting = Db.ftp_setting!(path, "Ride", Metrics.days_to_date_str(today - 60), ride_ftp, if (ride_from_test) ride_test.activity_id else 0)?
+		# every threshold stride scores by, why an absent one is absent, and
+		# what easy training shows (Health), read once for both halves: the
+		# payload's sentences in metric, the screen's in the athlete's units
+		thr_inputs = Report.threshold_inputs!(path, today)?
+		marks = Report.markers!(path, today)?
+		counts : Health.Counts
+		counts = {
+			activities: cov.total,
+			unanalyzed: cov.unanalyzed,
+			awaiting: (awaiting.count).to_i64_wrap(),
+			awaiting_known: awaiting.known,
+			config_error: awaiting.problem,
+			undateable: cov.undateable,
+			unrankable: cov.unrankable,
+			time_ok,
+			strength_without_sets: (List.len(missing_sets)).to_i64_wrap(),
+			strength_unread_lines: List.fold(unread_sets, 0, |n, u| n + List.len(u.lines).to_i64_wrap()),
+			strength_unrated: strength_unrated.to_i64_wrap(),
+			conf_high: conf.hi,
+			conf_medium: conf.med,
+			conf_low: conf.lo,
+			conf_none: conf.non,
+			hr_missing_streak: hr_missing_streak.to_i64_wrap(),
+			pending_streams: pending,
+			pending_routes: pending_r,
+			pending_laps: pending_l,
+			capped: capped + capped_r + capped_l,
+		}
+		areas_in = |units|
+			[
+				Health.data_area(counts),
+				Health.scoring_area(counts),
+				Health.sync_area(counts),
+				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs)),
+				Health.zones_area(marks.zone_check),
+				Health.easy_area(marks.efficiency, marks.durability),
+			]
+		areas = areas_in(Metric)
+		screen_areas = areas_in(units_in.units)
+		verdict = Health.verdict_sentence(areas, marks.efficiency)
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
@@ -512,10 +553,17 @@ ReportHealth :: [].{
 			database_path: path,
 			home_variable: home.variable,
 			other_database_path: other.other_db,
+			# Health's reading of all of the above, an area at a time, and the
+			# rows and markers its THRESHOLDS, ZONES and EASY WORK areas read
+			areas,
+			verdict,
+			thresholds: Report.threshold_rows(Metric, thr_inputs),
+			markers: marks,
 		}
 		Output.out!(
 			payload,
 			|p| {
+				head = Render.doctor_head(Metrics.days_to_date_str(today), screen_areas, p.verdict)
 				model_lines = List.map(p.scored_by, |mrow| "    ${Render.load_model_name(mrow.model)}: ${(mrow.n).to_str()}")
 				hint =
 					if (p.strength_unrated > 0)
@@ -569,7 +617,13 @@ ReportHealth :: [].{
 						["  swims whose laps would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.laps_retry_capped).to_str()} — their rests are read from their streams; `stride sync --all` fetches the laps again"]
 					else
 						[]
-				# silent when no set is shared, like the fault lines above
+				# silent when no set is shared, like the fault lines above. Zones of a
+				# sport's own are named as the fix only when a family on the set has a
+				# threshold today beside one the set refused: otherwise no sport's heart
+				# rate shows the set fits another better, and the THRESHOLDS area
+				# names each absent threshold's cause.
+				set_by_set = |f| List.any(p.thresholds, |r| r.known and Sports.population_family(r.sport) == f.family)
+				split_refusal = List.any(p.global_zones.families, |f| f.refused > 0) and List.any(p.global_zones.families, set_by_set)
 				global_zone_lines =
 					if (List.is_empty(p.global_zones.families))
 						[]
@@ -583,13 +637,18 @@ ReportHealth :: [].{
 									"    ${f.family}: ${(f.sessions).to_str()} sessions with heart rate, ${why} · keys for zones of its own: ${Str.join_with(f.keys, ", ")}"
 								},
 							),
-							["  → `stride config set <key> <bpm>` sets one, or `stride test <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"],
+							if split_refusal {
+								["  → `stride config set <key> <bpm>` sets one, or `stride test <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"]
+							} else {
+								["  no family on the set has a threshold today beside one it refused, so nothing here shows the set fits one sport better than another; THRESHOLDS above names why each threshold is absent"]
+							},
 						])
 				Str.join_with(
 					List.join([
+						head,
 						[
 							"",
-							"── stride doctor ─────────────────────────────",
+							"── details ───────────────────────────────────",
 							"",
 							if (p.activities == 0) "  activities: 0 (${Report.no_activities_text})" else "  activities: ${(p.activities).to_str()}",
 							"    with heart rate: ${(p.with_hr).to_str()}",
@@ -874,6 +933,19 @@ ReportHealth :: [].{
 				Ok(rows) => List.first(rows) ?? ""
 				Err(_) => ""
 			}
+			# the week picked on the weeks tab, by its Monday; empty while
+			# another view shows, no week is picked, or the window has not
+			# reported it (its own read for the same reason)
+			wk_rows = Sql.query_many!({
+				path: Path.utf8(path),
+				query: "SELECT CAST(COALESCE(week, '') AS TEXT) AS fwk FROM viz_focus WHERE id = 1",
+				bindings: [],
+				rows: Sql.str("fwk"),
+			})
+			week = match wk_rows {
+				Ok(rows) => List.first(rows) ?? ""
+				Err(_) => ""
+			}
 			# the window's own sync (its own read for the same reason): what the
 			# window says its run is doing, one of core.Bus.sync_states, and the
 			# new activities its last finished run brought, served only from a
@@ -922,12 +994,12 @@ ReportHealth :: [].{
 				}
 				Err(_) => no_write_error
 			}
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", week: "", sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: Render.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: Render.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -1164,9 +1236,16 @@ ReportHealth :: [].{
 		# derivation (ADR 0020), or the derivation
 		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"))?
 		source = if (Metrics.test_sets_threshold(test.value, ftp)) "test" else "derived"
-		if (ftp <= 0.0)
-			Output.err_out!("no_power_data", Report.empty_line!(path, "no cycling FTP yet — power zones derive from your best 20-min ride power in the last 60 days, once two rides carry one and one of them was hard by heart rate (at least five minutes of its best 20 above your Z3 ceiling), or none of them recorded heart rate. Either those rides have no power, only one of them has a 20-min best, none was hard, or they haven't been analyzed: run `stride analyze` (and sync rides with a power meter), or mark a test with `stride test`.")?)
-		else {
+		if ftp <= 0.0 {
+			# why there is none, and what sets one, from Health's one source;
+			# the reason code is the payload doctor and summary carry for it
+			r = Report.threshold_row!(path, today, Metric, "Ride", "power")?
+			said = "no cycling FTP yet, so no power zones — ${r.reason} (${r.reason_code}); ${r.next}. Sessions not yet analyzed count once `stride analyze` scores them."
+			# no_power_data when the rides carry no power to derive from, and
+			# no_threshold when they do and the derivation still found none
+			msg = Report.empty_line!(path, said)?
+			if (r.reason_code == "no_power" or r.reason_code == "no_sessions") Output.err_out!("no_power_data", msg) else Output.err_out!("no_threshold", msg)
+		} else {
 			zones = Metrics.power_zones(ftp)
 			if (Output.json_mode!({}))
 				Output.emit_ok!({ ftp, source, test_kind: test.kind, test_date: test.date, zones })
@@ -1487,11 +1566,23 @@ ReportHealth :: [].{
 				{ threshold_kj: c.threshold, dur_s: c.dur_s, fresh_w: fresh_w(c.dur_s), after_w: d.after, ratio: d.ratio, known: d.known, sessions: c.sessions }
 			},
 		)
+		# with no FTP for the named sport, why not and what sets one (Health),
+		# empty when one is set or no sport is named
+		why =
+			if Str.is_empty(sport) or ftp > 0.0 {
+				{ code: "", reason: "", next: "" }
+			} else {
+				row = Report.threshold_row!(path, today, Metric, sport, "power")?
+				{ code: row.reason_code, reason: row.reason, next: row.next }
+			}
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions },
-			|p| if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions }),
+			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next },
+			|p| {
+				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions })
+				if (first_run or Str.is_empty(p.ftp_reason)) screen else "${screen}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
+			},
 		)
 	}
 
@@ -1603,11 +1694,24 @@ ReportHealth :: [].{
 					},
 				)
 			}
+		# with no threshold pace for the named sport, why not and what sets one
+		# (Health): the payload's sentence in metric, the screen's in the
+		# athlete's units; empty when one is set, when no sport is named, and
+		# for a sport whose speed does not score (Sports.speed_scores). An
+		# erg's threshold pace is its FTP's (Sports.erg_paced), so its reason is
+		# the FTP's.
+		paced = !(Str.is_empty(sport)) and threshold_speed <= 0.0 and Sports.speed_scores(Sports.family_head(sport))
+		rows = if (paced) [Report.threshold_row!(path, today, Metric, sport, if (Sports.erg_paced(Sports.family_head(sport))) "power" else "pace")?] else []
+		why_m = List.first(rows).map_ok(|r| { code: r.reason_code, reason: r.reason, next: r.next }).ok_or({ code: "", reason: "", next: "" })
+		why_h = List.first(List.map(rows, |r| Health.in_units(units, r))).map_ok(|r| "\n\nno threshold pace: ${r.reason}; ${r.next}").ok_or("")
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability },
-			|p| if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, available_sports: p.available_sports }),
+			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next },
+			|p| {
+				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, available_sports: p.available_sports })
+				if (first_run) screen else "${screen}${why_h}"
+			},
 		)
 	}
 

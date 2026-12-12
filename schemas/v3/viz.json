@@ -82,7 +82,8 @@
         "write_error",
         "write_error_at",
         "layers",
-        "pane"
+        "pane",
+        "week"
       ],
       "additionalKeys": false,
       "properties": {
@@ -204,6 +205,10 @@
         "pane": {
           "type": "string",
           "description": "the side of the window with the keyboard while the coach panel is open, in a directive's pane words: coach or views; empty while the panel is closed, its flag is off, or the window has not reported it. A directive that names no pane leaves it unchanged"
+        },
+        "week": {
+          "type": "string",
+          "description": "the week picked on the weeks tab, by its Monday (YYYY-MM-DD), by a click on its bar or a directive's cursor_day; empty while another view shows, no week is picked, or the window has not reported it. The bar under the pointer is not a pick"
         }
       }
     },

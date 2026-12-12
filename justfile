@@ -111,6 +111,7 @@ test: _roc-pin
     # map, so every expect below the import fails to resolve
     {{roc}} test --main=src/cli/main.roc src/cli/Metrics.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Render.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Health.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Drain.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Csv.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Command.roc

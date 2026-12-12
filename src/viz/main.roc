@@ -406,7 +406,23 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	# the database could not answer, and still unchosen while booting; then
 	# the fit, which runs the engine, so the skeleton skips it
 	cf = if (boot) curve_family else if (loaded.cf == "") "Ride" else loaded.cf
-	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "" }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+	# each career page's threshold as the engine reads it today, the reason
+	# it is absent and what sets one, from the page's curve command
+	cwhy = if (boot) [] else Db.load_career_why!(
+		acc.io.commands(),
+		List.map(
+			loaded.csp,
+			|s| {
+				fam: s.fam,
+				signal: match Career.threshold_how(s.fam, s.kind) {
+					Power => "power"
+					Pace => "pace"
+					NoThreshold => ""
+				},
+			},
+		),
+	)
 	# the projection runs to the day load_plan_horizon! names, the later of
 	# the written plan's last day and the next event, and the numbers and
 	# the day-by-day series are the engine's own walk. The board holds the
@@ -559,7 +575,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		view_anim: 0,
 		bus_out: Bool.False,
 		bus_clock: 0,
-		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "" },
+		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "" },
 		day_notes: loaded.nts,
 		plan: loaded.pl,
 		week_tss: loaded.wk,
@@ -574,6 +590,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		zone_basis: loaded.zb,
 		career_spines: loaded.csp,
 		career_tests: loaded.ctm,
+		career_why: cwhy,
 		career_sports: loaded.cs,
 		career_fam_months: loaded.cfm,
 		filled: loaded.fl,
@@ -2816,7 +2833,7 @@ update! = |model0, program_input, io| {
 				# a dropped write must not leave the coach stale: resetting
 				# last_focus makes the next throttle tick try again, and the
 				# failure stays in the model for the header chip to say
-				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "" } }
+				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "" } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -3818,6 +3835,9 @@ update! = |model0, program_input, io| {
 			layers: Bus.layers_text(layers2),
 			# the side with the keyboard while the coach panel is open
 			pane: Pane.reported(pane2, model.coach_on),
+			# the week picked on the weeks tab, by its Monday, named while the
+			# tab shows; the bar under the pointer is not a pick
+			week: (if (Weeks.is_week(view2)) week_cursor3 else ""),
 		}
 		# written when what the human sees changed, at most twice a second,
 		# and on a heartbeat regardless: updated_at is the coach's liveness
