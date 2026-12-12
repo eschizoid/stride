@@ -23,8 +23,8 @@ TermView :: [].{
 	# views have it. It is drawn only while the coach panel's flag is on and
 	# the panel is open.
 	#
-	# The number a directive names to open the panel, one past the last
-	# view the window publishes.
+	# The number a directive names to open the panel, a number no view the
+	# window publishes takes.
 	view : U8
 	view = 13
 

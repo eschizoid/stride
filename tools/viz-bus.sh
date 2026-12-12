@@ -8,6 +8,8 @@
 # - a row written before launch waits for the boot load: the engine's
 #   `project` answers two seconds late here, so a poll that ran during the
 #   boot would judge the day against the boot skeleton's empty series;
+# - the boot load lands while `stride doctor` is still answering: the
+#   health tab runs it in a task of its own, so no view waits for it;
 # - a cursor_day on a projected day lands on the form board and focus
 #   reports it;
 # - a capture's result names a file only once one exists: a headless host
@@ -31,6 +33,8 @@
 #   own; one opened more than an hour after the last sync runs exactly one,
 #   as `stride sync --json`, reports it running and then synced in its focus
 #   row, and a run that brought new activities reloads every view.
+# - the health tab: a directive opens it and focus names it, the window
+#   reads it from `stride doctor --json`, and `stride viz` lists it.
 # - the trace's layers start as the blocks alone, a directive sets them,
 #   the focus row names them, config keeps them, and a relaunched window
 #   reads them back; a value outside their vocabulary is refused by name.
@@ -61,9 +65,11 @@
 # - the coach steering the views: with the keyboard on the coach, which the
 #   focus row and `stride viz` report, each directive the coach writes, at
 #   any point of the window's poll, closes applied within three quarters of
-#   a second of its write: views switched, the weeks view on a day's week, which the
-#   focus row then names by its Monday, and a session's trace, which the
-#   focus row then names with the keyboard still on the coach.
+#   a second of its write: views switched, the weeks view on a day's week,
+#   which the focus row then names by its Monday, a session's trace, which
+#   the focus row then names with the keyboard still on the coach, and the
+#   health tab, which the focus row names with no week and the keyboard
+#   still on the coach.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -110,14 +116,16 @@ home="$work/home"; launch="$work/launch"; bin="$work/bin"
 mkdir -p "$home" "$launch" "$bin"
 
 # the window runs `stride` from its PATH; this one is the real command, made
-# two seconds slow to answer `project`, which the boot load calls. It logs
-# every call the window makes, and refuses `sync`, so no run of this suite
-# can reach Strava
+# two seconds slow to answer `project`, which the boot load calls, and
+# twenty slow to answer `doctor`, which the health tab's own task calls,
+# leaving a mark once that wait is over. It logs every call the window
+# makes, and refuses `sync`, so no run of this suite can reach Strava
 cat > "$bin/stride" <<EOF
 #!/bin/sh
 printf '%s\\n' "\$*" >> "$work/stride.log"
 [ "\${1:-}" = sync ] && { echo "viz-bus: a sync reached the refusing stride" >&2; exit 3; }
 [ "\${1:-}" = project ] && sleep 2
+[ "\${1:-}" = doctor ] && { sleep 20; : > "$work/doctor.done"; }
 exec "$cli" "\$@"
 EOF
 chmod +x "$bin/stride"
@@ -227,6 +235,7 @@ HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=100
 pid=$!
 
 closed "$first"
+[ ! -e "$work/doctor.done" ] || fail "the boot load waited for stride doctor, which the health tab runs in a task of its own"
 expect "a capture written at launch, of a projected day on the board" "applied_partial|capture png failed: the host answered but wrote no file|"
 await "the boot load to migrate the database it started on" "SELECT name FROM sqlite_master WHERE type = 'view' AND name = 'activity_hr'"
 expect "the view the day detail reads, after the boot load" "activity_hr"
@@ -254,6 +263,19 @@ await "focus on the plan view" "SELECT view FROM viz_focus WHERE view = 4"
 expect "focus on the plan view" "4"
 await "the plan's weather in focus" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
 expect "today's weather as the plan view draws it" "rain, 12° / 4° C, 60% rain, 25 km/h"
+
+# the health tab: a directive opens it, focus names it, the window read
+# doctor's answer through the engine, and `stride viz` lists the view by
+# its id and name
+id="$(direct "view" "14")"
+closed "$id"
+expect "a directive opening the health tab" "applied||"
+await "focus on the health tab" "SELECT view FROM viz_focus WHERE view = 14"
+expect "focus on the health tab" "14"
+calls="$(cat "$work/stride.log")"
+case "$calls" in *"doctor --json"*) ;; *) fail "the window never ran stride doctor --json" ;; esac
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.views[] | select(.id == 14) | .name')"
+[ "$seen" = health ] || fail "stride viz lists view 14 as '$seen', not health"
 
 # the trace's layers: the blocks alone before the athlete chooses, a
 # directive sets them exactly, the focus row names them and config keeps
@@ -512,5 +534,9 @@ steer "view, trace_id" "2, $big" "a session's trace"
 await "the steered session in focus" "SELECT view || '|' || trace_id FROM viz_focus WHERE view = 2 AND trace_id = $big"
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view_name, .pane] | @tsv')"
 [ "$seen" = "$(printf 'true\tsession-trace\tcoach')" ] || fail "stride viz's focus after the coach steered the views: got '$seen', want the trace beside the coach's keyboard"
+steer "view" "14" "the health tab"
+await "the health tab in focus" "SELECT view FROM viz_focus WHERE view = 14 AND week IS NULL"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.view_name, .pane, (if .week == "" then "none" else .week end)] | @tsv')"
+[ "$seen" = "$(printf 'health\tcoach\tnone')" ] || fail "stride viz's focus after the coach steered to the health tab: got '$seen', want health beside the coach's keyboard with no week"
 
 echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it, and answered the coach steering the views within three quarters of a second (the slowest in ${slowest} ms) with the keyboard left on the coach"
