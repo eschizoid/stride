@@ -524,8 +524,10 @@ Db :: [].{
 			if Sports.canonical(family) == "Swim" {
 				# critical swim speed through the window's fastest 400 m and 200 m
 				# efforts, by the rule analyze derives a swim's by and over its
-				# population, the sport type: a pool swim's and an open-water
-				# swim's efforts never meet. A family word names its head type.
+				# population, the sport type, so an `OpenWaterSwim`'s efforts never
+				# meet a `Swim`'s. Strava records every swim as `Swim`, pool or open
+				# water, so on its data the two share one population. A family word
+				# names its head type.
 				low = Str.with_ascii_lowercased(family)
 				sport_type = (List.first(List.keep_if(Sports.members(Sports.family_head(family)), |m| Str.with_ascii_lowercased(m) == low))).ok_or(Sports.family_head(family))
 				covers = Sql.query_many!({

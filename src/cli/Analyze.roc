@@ -1213,13 +1213,17 @@ Analyze :: [].{
 		# laps when they mark a rest, else its stream, one source for every
 		# swim. Neither crosses a break of that series, and a 200 m effort is a
 		# stretch shorter than 400 m, so it is never a part of a longer swim
-		# (Metrics.effort_cover_s). A swim not judged hard, one without heart
-		# rate included, and any other sport store none, so a steady swim's
-		# 400 m and 200 m, both at its easy pace, never stand for critical speed.
+		# (Metrics.effort_cover_s). Each effort is judged on its own as well: it
+		# ends with heart rate above the Z3 ceiling (Metrics.swim_effort_ends),
+		# so an easy 400 m warm-up before a hard set of 200s stands for no
+		# 400 m effort. A swim not judged hard, one without heart rate
+		# included, and any other sport store none, so a steady swim's 400 m
+		# and 200 m, both at its easy pace, never stand for critical speed.
 		swim_judged_hard = Sports.canonical(row.sport) == Sports.canonical("Swim") and Metrics.swim_hard(hr_pairs, gas_1s_pairs, row_zb)
+		effort_ends = if (swim_judged_hard) Metrics.swim_effort_ends(gas_1s_pairs, hr_pairs, row_zb) else []
 		cover_binding = |d, longest|
 			if swim_judged_hard {
-				speed_best(Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest))
+				speed_best(Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest, effort_ends))
 			} else {
 				Null
 			}

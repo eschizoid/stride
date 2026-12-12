@@ -1077,16 +1077,18 @@ EOF6
 # doi.org/10.3390/sports7110235). Half the swims carry a heart rate, held
 # a little under the levels the other shapes' sessions on land hold (easy
 # 128, moderate 152, hard 174): easy 118 to 122, steady 134 to 142, sets
-# 146 to 150, efforts at CSS and faster 158 to 166, with up to 6 bpm of
-# noise on each sample; the rest carry none, and half of those are rated.
+# 146 to 150, efforts at CSS 158 to 160, and 166 to 172 on repeats faster
+# than CSS, which end above the Z3 ceiling of 158 as a hard effort does,
+# with up to 6 bpm of noise on each sample; the rest carry none, and half
+# of those are rated.
 shape_swimmer() {
   cat <<'EOF'
 CREATE TABLE plan_fx (plan TEXT, j INTEGER, reps INTEGER, lengths INTEGER, off REAL, maxeff INTEGER, rest INTEGER, after INTEGER, hb INTEGER);
 INSERT INTO plan_fx VALUES
-  ('sets', 0, 1, 16, 12, 0, 0, 30, 120), ('sets', 1, 10, 4, -2, 0, 15, 30, 150), ('sets', 2, 4, 8, -3, 0, 20, 30, 160), ('sets', 3, 2, 16, -1, 0, 30, 30, 158), ('sets', 4, 1, 8, 12, 0, 0, 0, 118),
+  ('sets', 0, 1, 16, 12, 0, 0, 30, 120), ('sets', 1, 10, 4, -2, 0, 15, 30, 150), ('sets', 2, 4, 8, -3, 0, 20, 30, 168), ('sets', 3, 2, 16, -1, 0, 30, 30, 166), ('sets', 4, 1, 8, 12, 0, 0, 0, 118),
   ('steady', 0, 1, 12, 12, 0, 0, 30, 120), ('steady', 1, 1, 60, 6, 0, 0, 60, 142), ('steady', 2, 4, 4, 8, 0, 15, 30, 138), ('steady', 3, 1, 8, 12, 0, 0, 0, 118),
   ('tempo', 0, 1, 16, 12, 0, 0, 60, 120), ('tempo', 1, 1, 60, 0, 0, 0, 120, 160), ('tempo', 2, 1, 8, 12, 0, 0, 0, 118),
-  ('css', 0, 1, 16, 12, 0, 0, 60, 120), ('css', 1, 1, 16, 0, 1, 0, 300, 164), ('css', 2, 1, 8, 0, 1, 0, 60, 166), ('css', 3, 1, 8, 12, 0, 0, 0, 118);
+  ('css', 0, 1, 16, 12, 0, 0, 60, 120), ('css', 1, 1, 16, 0, 1, 0, 300, 170), ('css', 2, 1, 8, 0, 1, 0, 60, 172), ('css', 3, 1, 8, 12, 0, 0, 0, 118);
 CREATE TABLE pool_fx (id INTEGER PRIMARY KEY, day TEXT, pool_m REAL, hr INTEGER, plan TEXT);
 WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 78),
 x AS (SELECT i, i / 3 AS w, i % 3 AS s FROM k)

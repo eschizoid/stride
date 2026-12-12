@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1798)?
+	checks_ran_exactly!(1799)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8928,10 +8928,19 @@ b_pool_swim! = |ctx| {
 	# 25 m in 20 s is 1.25 m/s; stitched across its rests it would set the threshold
 	check!("a sprint set with a rest after every length is no 20-minute swim, and sets no threshold (${cm_s!("8205", "best_20min_speed")}/${cm_s!("8205", "threshold_pace_used")})", cm_s!("8205", "best_20min_speed") == "0" and cm_s!("8205", "threshold_pace_used") == "0")?
 	# the career page's other way to a swimming threshold: a 400 m and a
-	# separate 200 m test, timed on the same length-by-length stream, whose
-	# last 250 m between rests is a separate 200 m effort
-	css = strjq!(ctx, ["test", "8203", "css"], "[.data.signal, .data.unit, (.data.value * 100 | round)] | map(tostring) | join(\",\")")
-	check!("a 400 m and 200 m swim test marks from a length-by-length stream (${css})", css == "pace,m/s,89")?
+	# separate 200 m test, timed on a length-by-length stream. Marked on the
+	# sets above, whose every length takes 28 s, its 200 m is no faster per
+	# metre than its 400 m, which no pair of all-out swims is, and it is
+	# refused; marked on a 400 m at 28 s a length and, after a rest, a 200 m
+	# at 26 s a length, it sets 200 / (448 - 208)
+	even = strjq!(ctx, ["test", "8203", "css"], ".error.code")
+	check!("a css test whose 200 m is no faster per metre than its 400 m is refused (${even})", even == "test_implausible")?
+	test_pts = List.concat(List.concat(List.map(int_seq(17), |k| "${U64.to_str(28 * k)}:${U64.to_str(25 * k)}"), ["493:400"]), List.map(int_seq(8), |j| "${U64.to_str(493 + 26 * (j + 1))}:${U64.to_str(400 + 25 * (j + 1))}"))
+	test_field = |k| Str.join_with(List.map(test_pts, |p| List.get(Str.split_on(p, ":"), k).ok_or("0")), ",")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8210,'CSS Test','Swim','2019-06-03T07:00:00Z',656,600); INSERT INTO streams (activity_id, raw_json) VALUES (8210, '{\"time\":{\"data\":[${test_field(0)}]},\"distance\":{\"data\":[${test_field(1)}]}}');")
+	css = strjq!(ctx, ["test", "8210", "css"], "[.data.signal, .data.unit, (.data.value * 100 | round)] | map(tostring) | join(\",\")")
+	check!("a 400 m and 200 m swim test marks from a length-by-length stream (${css})", css == "pace,m/s,83")?
+	_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id = 8210; DELETE FROM streams WHERE activity_id = 8210; DELETE FROM activities WHERE id = 8210;")
 	# a continuous swim holds no separate 200 m, and the test says its stream
 	# covers no such distance rather than that it has no stream
 	no_200 = strjq!(ctx, ["test", "8201", "css"], ".error.code")

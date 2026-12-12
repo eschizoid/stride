@@ -307,12 +307,17 @@ the fastest 400 m effort and a separate 200 m effort (a stretch between rests th
 ends before 400 m, never part of a longer swim) in the sport type's swims over the
 60 days, read from the same series as the swim pace bests with recording faults
 removed. Only swims whose heart rate shows a hard effort count (300 s above the Z3
-ceiling over the swim), two of them must hold a 400 m effort, the 200 m must be the
-faster per metre, and it is never faster than the 400 m world record's pace. It reads
-at or below the athlete's CSS, since training sets are rarely all-out. A swim with no
-heart rate sets no derived CSS: only a `css` test does. A swim left unscored for want
-of one says so: `activity`'s `unscored_reason` is `no_css` (else `""` when scored,
-`not_analyzed` or `no_signal`), and `doctor`'s `swims_without_css` counts them.
+ceiling over the swim), and in them only efforts that end with heart rate above the
+Z3 ceiling, so an easy warm-up 400 never pairs with hard 200s. Two swims must hold a
+400 m effort, the 200 m must be the faster per metre, and it is never faster than the
+400 m world record's pace; a `css` test is held to the same rules. Training efforts
+are hard, not all-out: a 400 m short of all-out pulls the derived CSS down and a
+200 m short of it pulls it up, so treat it as an estimate and prefer a test. Strava
+records every swim as `Swim`, so pool and open-water swims share one CSS there. A
+swim with no heart rate sets no derived CSS: only a `css` test does. A swim left
+unscored for want of one says so: `activity`'s `unscored_reason` is `no_css` (else
+`""` when scored, `not_analyzed` or `no_signal`), and `doctor`'s `swims_without_css`
+counts them.
 
 Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with
 `derived_ftp_w`, `best_20min_w_60d` and `source`); any power family in
