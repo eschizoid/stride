@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1811)?
+	checks_ran_exactly!(1812)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -9705,6 +9705,14 @@ b_tte_families! = |ctx| {
 	check!("...and at 215 W the row's 20-minute best outlasts the 1029 s prediction, so the fit is refuted", strjq!(ctx, ["tte", "215", "rowing"], "[(.data.seconds | round), .data.demonstrated_s, .data.demonstrated_w, .data.contradicts_model] | map(tostring) | join(\",\")") == "1029,1200,215,true")?
 	check!("...which the human screen says beside the number, for the family it fit", Str.contains(stride_human!(ctx.bin, ctx.home, ["tte", "215", "rowing"]), "(Rowing fit") and Str.contains(stride_human!(ctx.bin, ctx.home, ["tte", "215", "rowing"]), "on record: 215W for 20:00 in this window — LONGER than the model predicts"))?
 	check!("the rowing answer conforms to the tte schema", validate_schema!(ctx, "tte 215 rowing", "tte") == "")?
+	# the same erg row with speed bests a flat run of noisy distance gives,
+	# 4.0, 3.99 and 3.985 m/s: a D' of about 6 m, which restates a W' under
+	# 1 kJ through Concept2's formula, so the erg's critical speed is refused
+	# while its power fit stands
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = 4.0, best_600s_speed = 3.99, best_20min_speed = 3.985 WHERE activity_id = 9742;")
+	erg_cs = strjq!(ctx, ["pace-curve", "90", "VirtualRow"], "[.data.fit_status, (.data.cs | tostring), .data.fit_known] | map(tostring) | join(\",\")")
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = NULL, best_600s_speed = NULL, best_20min_speed = NULL WHERE activity_id = 9742;")
+	check!("an erg's flat speed bests fit no critical speed while its power fit stands (${erg_cs})", erg_cs == "implausible,0,false" and strjq!(ctx, ["tte", "230", "rowing"], ".data.cp | round") == "205")?
 	# a family with no power bests refuses by name rather than borrowing the ride fit
 	swim_cp = stride!(ctx.bin, ctx.home, ["tte", "300", "swim"])
 	check!("a family with no CP fit is refused with no_cp_fit, naming that family", Str.contains(swim_cp, "\"no_cp_fit\"") and Str.contains(swim_cp, "for the Swim family") and stride_status!(ctx.bin, ctx.home, ["tte", "300", "swim"]) == 1)?

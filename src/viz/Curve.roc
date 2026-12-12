@@ -1228,7 +1228,7 @@ Curve :: [].{
 	fit_usable_for : Str, Db.Fit -> Bool
 	fit_usable_for = |curve, fit|
 		match Bus.curve_key(curve) {
-			Pace(sp) => fit.ok and Fit.usable_speed(sp, F32.to_f64(fit.w_prime))
+			Pace(sp) => fit.ok and Fit.usable_speed(sp, F32.to_f64(fit.cp), F32.to_f64(fit.w_prime))
 			Power(_) => fit_usable(fit)
 		}
 

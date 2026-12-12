@@ -29,9 +29,13 @@
 #                      reported for runners the same way.
 #   D' in the water    5 to 100 m, a swim's capacity being tens of metres.
 #   D' on the erg      an erg has one threshold, its FTP (ADR 0003), so its
-#                      speed fit stands or falls with its power fit, which
-#                      the engine applies, and usable_speed passes it
-#                      whatever its D'; the rowing band refuses nothing.
+#                      D' must restate a W' in the band through Concept2's
+#                      watts = 2.80 v^3, whose slope at critical speed CS
+#                      is 8.4 CS^2 W per m/s: W' is about 8.4 CS^2 D'. The
+#                      erg's own scale (measured over Concept2 watts) is
+#                      left out, well inside the band's width.
+#                      The engine also refuses an erg's speed fit while its
+#                      power fit is absent.
 #   tolerance 3%       what per-best error leaves. A meter's constant offset
 #                      scales every best alike and leaves no residual, so
 #                      only each best's own error counts: how far one
@@ -52,7 +56,8 @@ Fit :: [].{
 	w_prime_hi : F64
 	w_prime_hi = 40000.0
 
-	# D' in metres for a sport: the band a usable speed fit's D' sits in
+	# D' in metres for a sport: the band a usable speed fit's D' sits in;
+	# an erg's is read through the W' it restates instead (usable_speed)
 	d_prime_band : Str -> { lo : F64, hi : F64 }
 	d_prime_band = |sport| {
 		fam = Sports.canonical(sport)
@@ -65,13 +70,16 @@ Fit :: [].{
 	usable_power : F64 -> Bool
 	usable_power = |w_prime| w_prime >= w_prime_lo and w_prime <= w_prime_hi
 
-	# whether a speed fit's D' (m) is one an athlete of the sport holds; an
-	# erg's is judged by its power fit instead, which the engine applies
-	usable_speed : Str, F64 -> Bool
-	usable_speed = |sport, d_prime| {
-		band = d_prime_band(sport)
-		Sports.erg_paced(Sports.family_head(sport)) or (d_prime >= band.lo and d_prime <= band.hi)
-	}
+	# whether a speed fit's D' (m), at critical speed `cs` (m/s), is one an
+	# athlete of the sport holds; an erg's is the W' it restates
+	usable_speed : Str, F64, F64 -> Bool
+	usable_speed = |sport, cs, d_prime|
+		if Sports.erg_paced(Sports.family_head(sport)) {
+			usable_power(8.4 * cs * cs * d_prime)
+		} else {
+			band = d_prime_band(sport)
+			d_prime >= band.lo and d_prime <= band.hi
+		}
 
 	# the most a fitted best may sit above the model's value at its duration,
 	# as a share of that value
@@ -103,8 +111,8 @@ expect Fit.usable_power(5000.0) and Fit.usable_power(15000.0) and Fit.usable_pow
 expect !(Fit.usable_power(2980.0)) and !(Fit.usable_power(4999.0)) and !(Fit.usable_power(40001.0))
 
 # D' reads each sport's scale: 30 m is a swim's and too little for a run
-expect Fit.usable_speed("Swim", 30.0) and !(Fit.usable_speed("Run", 30.0)) and Fit.usable_speed("Run", 150.0) and !(Fit.usable_speed("Swim", 150.0))
-expect Fit.usable_speed("TrailRun", 50.0) and !(Fit.usable_speed("Run", 401.0))
+expect Fit.usable_speed("Swim", 1.3, 30.0) and !(Fit.usable_speed("Run", 4.0, 30.0)) and Fit.usable_speed("Run", 4.0, 150.0) and !(Fit.usable_speed("Swim", 1.3, 150.0))
+expect Fit.usable_speed("TrailRun", 3.5, 50.0) and !(Fit.usable_speed("Run", 4.0, 401.0))
 
 # A line through an all-out 5 minutes and two submaximal longer bests,
 # 340, 256 and 255 W, has CP 213 W and W' 36.3 kJ, inside the band, and
@@ -125,5 +133,7 @@ expect
 		Err(_) => Bool.False
 	}
 
-# an erg's speed fit is judged by its power fit, never by a D' band
-expect Fit.usable_speed("Rowing", 3.0) and Fit.usable_speed("VirtualRow", 900.0)
+# an erg's D' restates a W': at CS 4.1 m/s, 100 m is about 14 kJ, inside
+# the band, and the 4.5 m a flat run of noisy distance gives is about 0.6 kJ,
+# outside it, whatever band a run would read
+expect Fit.usable_speed("Rowing", 4.1, 100.0) and !(Fit.usable_speed("VirtualRow", 4.1, 4.5)) and !(Fit.usable_speed("Rowing", 4.1, 300.0))

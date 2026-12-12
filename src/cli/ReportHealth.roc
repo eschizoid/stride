@@ -1632,7 +1632,7 @@ ReportHealth :: [].{
 					{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
 					{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
 				],
-				Fit.usable_power,
+				|_, w| Fit.usable_power(w),
 			),
 		)
 	}
@@ -1856,7 +1856,7 @@ ReportHealth :: [].{
 	# its cause, so the keys mean one thing across commands, exactly as `cp`
 	# does; `points` counts the bests AVAILABLE to the fit and `qualified`
 	# those of them that qualify.
-	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }), (F64 -> Bool) -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
+	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }), (F64, F64 -> Bool) -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
 	cs_fit = |ladder, usable| {
 		f = Metrics.gated_fit(List.map(ladder, |p| { dur_s: (p.dur_s).to_f64(), y: p.speed, qualified: p.qualified }), usable)
 		{ cs: f.intercept, d_prime: f.slope, r2: f.r2, points: f.available, qualified: f.qualified, status: f.status, over_dur_s: f.over_dur_s, over: f.over }
@@ -1865,20 +1865,21 @@ ReportHealth :: [].{
 	# The critical-speed fit of one sport's ladder over a window from `cutoff`,
 	# and why it is absent. An erg has one threshold, its FTP (ADR 0003), so an
 	# erg's speed fit stands with its power fit over the same window
-	# (power_fit!): absent with that fit's reason while that fit is, and judged
-	# by no D' band of its own while it is fitted, so the two pass or refuse
-	# together. Every other sport's D' must sit in its band (core Fit).
+	# (power_fit!): absent with that fit's reason while that fit is, and while
+	# it is fitted, its D' must restate a W' in the power band (core Fit), as
+	# a flat curve of noisy distance never does. Every other sport's D' must
+	# sit in its band (core Fit).
 	speed_fit! = |path, cutoff, sport, ladder, days|
 		if Sports.erg_paced(Sports.family_head(sport)) {
 			pfit = power_fit!(path, cutoff, power_filters(sport))?
 			if pfit.status == "fitted" {
-				f = cs_fit(ladder, |d| Fit.usable_speed(sport, d))
+				f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
 				Ok({ fit: f, reason: Render.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over) })
 			} else {
 				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${Render.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
 			}
 		} else {
-			f = cs_fit(ladder, |d| Fit.usable_speed(sport, d))
+			f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
 			Ok({ fit: f, reason: Render.fit_reason(f.status, days, Render.fit_test_kind(sport), f.over_dur_s, f.over) })
 		}
 }
