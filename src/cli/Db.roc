@@ -9,6 +9,7 @@ import pf.Duration
 import Config
 import Schema
 import Metrics
+import Health
 import core.Sports
 import core.Units
 import core.Zone
@@ -481,6 +482,75 @@ Db :: [].{
 		})?
 		test = test_in_force_today!(path, today, "pace", Sports.canonical(family))?
 		Ok(Metrics.threshold_with_test(derived, test.value))
+	}
+
+	# The window today's threshold on `signal` ("power" or "pace") is derived
+	# over, counted for Health.absence: the population and the 60 days
+	# derive_sport_ftp! and derive_speed_threshold! read, and the best column
+	# and effort seconds Metrics.threshold_evidence_sql judges. A power
+	# population is a family split by whether its rows are on the water
+	# (Sports.power_population), and a session carries its signal when it has
+	# metered power (Health.metered_sql). A pace population is the family
+	# alone, and a session carries its signal when its stored stream holds a
+	# distance series and it was recorded where speed counts
+	# (Sports.speed_counts_sql), the only sessions given a speed best.
+	threshold_window! : Str, I64, Str, Str => Try(Health.Window, _)
+	threshold_window! = |path, today, signal, population| {
+		cutoff = Metrics.days_to_date_str(today - Health.window_days)
+		pop = Sports.population_columns(if (signal == "power") Sports.power_population(population) else Sports.family_head(population))
+		best = if (signal == "power") "m.best_20min_w" else "m.best_20min_speed"
+		carries = if (signal == "power") Health.metered_sql("a", "m") else "${Sports.speed_counts_sql("a")} AND instr(CAST(s.raw_json AS TEXT), '\"distance\"') > 0"
+		water = if (signal == "power") " AND ${Sports.on_water_sql("a")} = :water" else " AND :water = :water"
+		Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT COUNT(*) AS sessions,
+				\\       COALESCE(SUM(CASE WHEN ${carries} THEN 1 ELSE 0 END), 0) AS signal_n,
+				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 THEN 1 ELSE 0 END), 0) AS long_n,
+				\\       COUNT(NULLIF(${best}, 0)) AS bests,
+				\\       COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END) AS judged,
+				\\       COALESCE(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND m.best_20min_z4_s >= :hard THEN 1 ELSE 0 END), 0) AS hard,
+				\\       COALESCE(MAX(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END), 0) AS max_z4,
+				\\       CAST(COALESCE(MAX(${best}), 0) AS REAL) AS best
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id
+				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff
+			,
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }],
+			row: |cols| |stmt| {
+				sessions = Sql.i64("sessions")(cols)(stmt)?
+				signal_sessions = Sql.i64("signal_n")(cols)(stmt)?
+				long_signal = Sql.i64("long_n")(cols)(stmt)?
+				bests = Sql.i64("bests")(cols)(stmt)?
+				judged = Sql.i64("judged")(cols)(stmt)?
+				hard = Sql.i64("hard")(cols)(stmt)?
+				max_z4_s = Sql.i64("max_z4")(cols)(stmt)?
+				best_v = Sql.f64("best")(cols)(stmt)?
+				Ok({ sessions, signal_sessions, long_signal, bests, judged, hard, max_z4_s, best: best_v })
+			},
+		})
+	}
+
+	# The newest test on `signal` for a population, whatever its age: the one
+	# whose threshold the derivation alone replaces once it is past
+	# Metrics.test_in_force_days. Empty fields when the population has none.
+	newest_test! : Str, Str, Str => Try({ kind : Str, date : Str }, _)
+	newest_test! = |path, signal, population| {
+		pop = Sports.population_columns(Sports.power_population(population))
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(tt.kind AS TEXT), '') AS k, COALESCE(substr(CAST(ta.start_local AS TEXT), 1, 10), '') AS d
+				\\FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id
+				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND ${Sports.on_water_sql("ta")} = :water
+				\\  AND (tt.signal <> 'pace' OR ${Sports.speed_counts_sql("ta")})
+				\\ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1
+			,
+			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }],
+			rows: |cols| |stmt| {
+				kind = Sql.str("k")(cols)(stmt)?
+				date = Sql.str("d")(cols)(stmt)?
+				Ok({ kind, date })
+			},
+		})?
+		Ok(List.first(rows).ok_or({ kind: "", date: "" }))
 	}
 	# ── migrations ───────────────────────────────────────────────────────
 

@@ -5,6 +5,7 @@ import core.Load
 import core.Words
 import core.Weather
 import Metrics
+import Health
 import Drain
 import "Analyze.roc" as analyze_src : Str
 import "Command.roc" as command_src : Str
@@ -12,6 +13,7 @@ import "Config.roc" as config_src : Str
 import "Csv.roc" as csv_src : Str
 import "Db.roc" as db_src : Str
 import "Drain.roc" as drain_src : Str
+import "Health.roc" as health_src : Str
 import "Import.roc" as import_src : Str
 import "Metrics.roc" as metrics_src : Str
 import "OpenMeteo.roc" as open_meteo_src : Str
@@ -1462,6 +1464,41 @@ Render :: [].{
 			"${header}\n\n${table}\n\n${cs_line}\n\n${legend}"
 		}
 	}
+
+	# ── doctor's areas ──────────────────────────────────────────────────
+	# One line per area (its name, its verdict, what it found), each item under
+	# it with its value and evidence and, when something sets or fixes it, an
+	# arrow to that; then the one sentence over every area.
+	doctor_head : Str, List(Health.Area), Str -> List(Str)
+	doctor_head = |date, areas, verdict| {
+		word = |v| if (v == "attention") "check" else v
+		area_lines = List.map(
+			areas,
+			|a|
+				List.concat(
+					[Str.trim_end("${pad_right(a.area, 12)}${pad_right(word(a.verdict), 9)}${a.summary}")],
+					List.join(
+						List.map(
+							a.items,
+							|i| {
+								head = Str.trim_end("  ${pad_right(i.label, 12)}${pad_right(i.value, 16)}${i.evidence}")
+								if (Str.is_empty(i.next)) [head] else [head, "${Str.repeat(" ", 30)}-> ${i.next}"]
+							},
+						),
+					),
+				),
+		)
+		List.join([
+			["stride doctor - ${date}", ""],
+			List.join(List.map_with_index(area_lines, |ls, i| if (i == 0) ls else List.prepend(ls, ""))),
+			["", "verdict: ${verdict}", "", "`stride doctor --json` gives the same report to a coach, with a reason code per item."],
+		])
+	}
+
+	# An absent threshold as summary's lead names it: the sport, why, and
+	# what sets it.
+	threshold_absent_line : Health.Row -> Str
+	threshold_absent_line = |r| "  ${r.name}: no ${if (r.signal == "power") "FTP" else "threshold pace"} — ${r.reason}; ${r.next}"
 	# ── summary command screen ──────────────────────────────────────────
 	# renders the human report straight from the summary payload — ONE source of
 	# numbers for the whole screen. (No type annotation: the payload is the summary
@@ -1508,12 +1545,29 @@ Render :: [].{
 				["", "  sport mix (28d):"],
 				List.map(by_plain_name(s.sports_28d, |sp| sp.sport, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, distance_m: a.distance_m + b.distance_m, tss: a.tss + b.tss }), |e| "    ${e.name}: ${I64.to_str(e.row.sessions)} sessions · ${Fmt.hours_tenths(e.row.moving_time)}h · ${fmt1(dist_value(units, e.row.distance_m))} ${dist_unit(units)} · ${fmt0(e.row.tss)} load"),
 			)
+		# the lead: the week, the next planned session, each absent threshold
+		# with why and what sets it, and, while no threshold is set, what easy
+		# training shows (Health), each worded in the athlete's units
+		absent = List.keep_if(List.map(s.thresholds, |r| Health.in_units(units, r)), |r| !r.known)
+		no_threshold = !(List.is_empty(s.thresholds)) and List.len(absent) == List.len(s.thresholds)
+		marker_lead = if (no_threshold) List.map(Health.marker_lines(s.markers.efficiency, s.markers.durability, s.markers.zone_check), |l| "  ${l}") else []
+		planned = Health.planned_line(s.next_planned)
+		lead = List.join([
+			["  ${s.verdict}"],
+			if (Str.is_empty(planned)) [] else ["  ${planned}"],
+			List.map(absent, threshold_absent_line),
+			marker_lead,
+			[""],
+		])
 		Str.join_with(
 			List.join([
 				[
 					"",
 					"── stride report (as of ${s.as_of}) ──────────────────",
 					"",
+				],
+				lead,
+				[
 					"  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}",
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
@@ -2804,6 +2858,10 @@ expect {
 		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
 		pending_sessions: 2.I64,
 		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
@@ -2842,6 +2900,10 @@ expect {
 		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
 		pending_sessions: 2.I64,
 		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "form 10.0 —") and !(Str.contains(out, "week ago"))
@@ -2869,6 +2931,10 @@ expect {
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
 		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "time in HR zones: unavailable") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "zone gap"))
@@ -2897,6 +2963,10 @@ expect {
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
 		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "polarization: unavailable (no endurance time; lifting is left out)") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "0% easy"))
@@ -3631,6 +3701,7 @@ expect {
 		{ name: "Csv", src: csv_src },
 		{ name: "Db", src: db_src },
 		{ name: "Drain", src: drain_src },
+		{ name: "Health", src: health_src },
 		{ name: "Import", src: import_src },
 		{ name: "Metrics", src: metrics_src },
 		{ name: "OpenMeteo", src: open_meteo_src },
@@ -3663,7 +3734,7 @@ expect {
 		{ name: "strength/Peloton", src: strength_peloton_src },
 		{ name: "strength/StravaLog", src: strength_strava_log_src },
 	]
-	List.len(sources) == 37 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
+	List.len(sources) == 38 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
 }
 
 # the config listing names who owns each key and never shows a value, a

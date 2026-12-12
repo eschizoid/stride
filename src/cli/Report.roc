@@ -8,6 +8,7 @@ import Sql
 import pf.Stdout
 import pf.Path
 import Metrics
+import Health
 import core.Sports
 import core.Fmt
 import Render
@@ -443,6 +444,166 @@ Report :: [].{
 		Ok(n > 0)
 	}
 
+	# ── thresholds and easy training, as Health reads them ─────────────────
+	# What Health.row needs for one threshold today: the value scoring uses
+	# (Db.sport_ftp! for power, Db.derive_family_threshold_speed! for pace),
+	# the test in force, the newest test once it is past its days, and the
+	# derivation's window counted (Db.threshold_window!).
+	ThresholdInput : { sport : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str }, window : Health.Window }
+
+	# The thresholds stride scores by, one per population and signal, for every
+	# sport trained in the derivation's window: the power of the ride family,
+	# the rowing family on an erg and any other population that recorded
+	# metered power there, strength-like sports aside (Sports.class), and the
+	# pace of the run and swim families, whose speed scores ahead of heart
+	# rate (Sports.speed_scores). Busiest first.
+	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
+	threshold_inputs! = |path, today| {
+		cutoff = Metrics.days_to_date_str(today - Health.window_days)
+		pops = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(${Sports.power_population_sql("a")} AS TEXT) AS pop, CAST(a.sport_family AS TEXT) AS fam, COUNT(*) AS n,
+				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.start_local >= :cutoff AND COALESCE(a.sport_family, '') <> ''
+				\\GROUP BY pop, fam ORDER BY n DESC, pop
+			,
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: |cols| |stmt| {
+				pop = Sql.str("pop")(cols)(stmt)?
+				fam = Sql.str("fam")(cols)(stmt)?
+				metered = Sql.i64("metered")(cols)(stmt)?
+				Ok({ pop, fam, metered })
+			},
+		})?
+		wanted = List.fold(
+			pops,
+			[],
+			|acc, p| {
+				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, signal: "power" }] else []
+				pace = if ((p.fam == "Run" or p.fam == "Swim") and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
+				List.concat(acc, List.concat(power, pace))
+			},
+		)
+		List.map_try!(wanted, |w| threshold_input!(path, today, w.sport, w.signal))
+	}
+
+	threshold_input! : Str, I64, Str, Str => Try(ThresholdInput, _)
+	threshold_input! = |path, today, sport, signal| {
+		value = if (signal == "power") Db.sport_ftp!(path, today, sport)? else Db.derive_family_threshold_speed!(path, today, sport)?
+		t = Db.test_in_force_today!(path, today, signal, sport)?
+		newest = Db.newest_test!(path, signal, sport)?
+		newest_day = (Metrics.date_str_to_days(newest.date)) ?? (today + 1)
+		expired = if (value <= 0.0 and newest_day < today - Metrics.test_in_force_days) newest else { kind: "", date: "" }
+		window = Db.threshold_window!(path, today, signal, sport)?
+		Ok({ sport, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window })
+	}
+
+	threshold_rows : [Metric, Imperial], List(ThresholdInput) -> List(Health.Row)
+	threshold_rows = |units, inputs| List.map(inputs, |i| Health.row(units, { sport: i.sport, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
+
+	# one threshold's row today, for a surface that names a single sport
+	threshold_row! : Str, I64, [Metric, Imperial], Str, Str => Try(Health.Row, _)
+	threshold_row! = |path, today, units, sport, signal| {
+		i = threshold_input!(path, today, sport, signal)?
+		Ok(Health.row(units, { sport: i.sport, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
+	}
+
+	# The markers an athlete's easy training carries (Health), over the last
+	# Health.marker_days: the efficiency trend and durability read steady
+	# sessions, those the activity_intensity view does not call hard, of at
+	# least 20 minutes, in the ride, run, rowing and swim families; a ride's
+	# efficiency is read from its power alone, since a rider's speed follows
+	# the terrain. A session whose date cannot be read is left out here and
+	# counted by doctor's DATA area.
+	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck }
+
+	markers! : Str, I64 => Try(Markers, _)
+	markers! = |path, today| {
+		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
+		rows : List(Metrics.ProgressRow)
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\       CAST(COALESCE(a.distance, 0) AS REAL) AS distance_m, COALESCE(a.moving_time, 0) AS moving_time,
+				\\       CAST(COALESCE(m.normalized_power, 0) AS REAL) AS np_w, CAST(COALESCE(a.avg_hr, 0) AS REAL) AS avg_hr,
+				\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
+				\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
+				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
+				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
+				\\FROM activities a
+				\\JOIN activity_metrics m ON m.activity_id = a.id
+				\\JOIN activity_intensity ai ON ai.activity_id = a.id
+				\\LEFT JOIN activity_hr ah ON ah.activity_id = a.id
+				\\WHERE a.start_local >= :cutoff AND COALESCE(ai.hard_session, 0) = 0 AND COALESCE(a.moving_time, 0) >= 1200
+				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim')
+				\\ORDER BY a.start_local, a.id
+			,
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: |cols| |stmt| {
+				name = Sql.str("name")(cols)(stmt)?
+				row_id = Sql.i64("id")(cols)(stmt)?
+				row_date = Sql.str("date")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				distance_m = Sql.f64("distance_m")(cols)(stmt)?
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				np_w = Sql.f64("np_w")(cols)(stmt)?
+				avg_hr = Sql.f64("avg_hr")(cols)(stmt)?
+				avg_hr_scored = Sql.f64("avg_hr_scored")(cols)(stmt)?
+				np_source = Sql.str("np_source")(cols)(stmt)?
+				dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
+				dknown = Sql.i64("decoupling_known")(cols)(stmt)?
+				Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
+			},
+		})?
+		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.date)).map_ok(|day| { day, row: r }))
+		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Metrics.lens_score(Ef, s.row).is_ok())
+		drifts = List.map(List.keep_if(dated, |s| s.row.decoupling_known), |s| { date: s.row.date, sport: s.row.sport, moving_time: s.row.moving_time, drift_pct: s.row.decoupling_pct })
+		zc = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4 FROM hr_zone_config",
+			bindings: [],
+			row: |cols| |stmt| {
+				set = Sql.i64("zones_set")(cols)(stmt)?
+				z1 = Sql.f64("z1")(cols)(stmt)?
+				z2 = Sql.f64("z2")(cols)(stmt)?
+				z3 = Sql.f64("z3")(cols)(stmt)?
+				z4 = Sql.f64("z4")(cols)(stmt)?
+				Ok({ set, bounds: List.map([z1, z2, z3, z4], |z| (z.round_to_i64_try()).ok_or(0)) })
+			},
+		})?
+		bounds = if (zc.set == 1) zc.bounds else []
+		lthr = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(value AS REAL) AS v FROM threshold_tests WHERE kind = 'tt30'",
+			bindings: [],
+			rows: Sql.f64("v"),
+		})?
+		age =
+			match Db.config_opt!(path, "age")? {
+				Found(v) => (Metrics.arg_i64(Str.trim(v))) ?? 0
+				NotFound => 0
+			}
+		maxima = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(max_hr AS REAL) AS m FROM activities WHERE max_hr IS NOT NULL AND start_local >= :cutoff",
+			bindings: [{ name: ":cutoff", value: String(Metrics.days_to_date_str(today - 365)) }],
+			rows: Sql.f64("m"),
+		})?
+		in_z4 = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.start_local >= :cutoff AND COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0",
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			row: Sql.i64("n"),
+		})?
+		basis = Health.zone_basis(bounds, { lthr: List.map(lthr, |v| (v.round_to_i64_try()).ok_or(0)), age })
+		Ok({
+			efficiency: Health.efficiency(steady, today),
+			durability: Health.durability(drifts),
+			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age }),
+		})
+	}
+
 	# the whole-athlete report: form, 7d/28d zone split + polarization, derived FTP, per-sport 28d
 	summary! : {} => Try({}, _)
 	summary! = |{}| {
@@ -833,6 +994,35 @@ Report :: [].{
 			Unknown => False
 		}
 
+		# what leads the screen: the week in one sentence of state, the next
+		# open planned session, every threshold stride scores by with why an
+		# absent one is absent, and what easy training shows (Health)
+		today = Db.today_days!(mode)
+		thr_inputs = threshold_inputs!(path, today)?
+		marks = markers!(path, today)?
+		planned = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(target_date AS TEXT), '') AS d, COALESCE(CAST(session_type AS TEXT), '') AS t, COALESCE(CAST(detail AS TEXT), '') AS x
+				\\FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date >= :today
+				\\ORDER BY target_date, id LIMIT 1
+			,
+			bindings: [{ name: ":today", value: String(Metrics.days_to_date_str(today)) }],
+			rows: |cols| |stmt| {
+				d = Sql.str("d")(cols)(stmt)?
+				t = Sql.str("t")(cols)(stmt)?
+				x = Sql.str("x")(cols)(stmt)?
+				Ok({ d, t, x })
+			},
+		})?
+		planned_known : Bool
+		planned_known = !(List.is_empty(planned))
+		next_planned =
+			match List.first(planned) {
+				Ok(p) => { known: planned_known, date: p.d, session_type: p.t, detail: p.x }
+				Err(_) => { known: planned_known, date: "", session_type: "", detail: "" }
+			}
+		week_verdict = Health.week_sentence({ sessions: zsum7.sessions, moving_time: zsum7.moving_time, easy_pct: sh7.easy, polarization_known: total7 > 0, ctl: latest.ctl, ramp_7d: ramps.ramp_7d, tsb: latest.tsb, form_label: Metrics.form_label(latest.tsb) })
+
 		Ok({
 			as_of: latest.day,
 			# false while no recognised `timezone` is set, so "today" may be the UTC day
@@ -961,6 +1151,12 @@ Report :: [].{
 				prior_60d_known: prior_b20_known_b,
 			},
 			hr_zones: { z1_max: zb.z1_max, z2_max: zb.z2_max, z3_max: zb.z3_max, z4_max: zb.z4_max },
+			# the week in one sentence, the next planned session, and the
+			# thresholds and markers the screen leads with (Health)
+			verdict: week_verdict,
+			next_planned,
+			thresholds: threshold_rows(Metric, thr_inputs),
+			markers: marks,
 			sports_28d: sports,
 		})
 	}

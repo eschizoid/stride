@@ -88,7 +88,7 @@ help_text =
 	\\    config                      list which keys are set (secrets marked);
 	\\                                `config get` reads a value
 	\\    config get <key>            read one key's value
-	\\    config set <key> <value>    write one key (hr zone bounds, timezone, units,
+	\\    config set <key> <value>    write one key (hr zone bounds, timezone, units, age,
 	\\                                weather_lat, weather_lon, weather_place)
 	\\    config unset <key>          remove a key outright
 	\\                                — FTP is derived, never set
@@ -653,6 +653,8 @@ config_unset! = |key| {
 				# one of the three settable families — never recomputed and never re-fetched,
 				# and removing it collapses to the same state as removing `timezone`.
 				"${p.key} removed — stride reads dates as UTC until a zone or offset is set"
+			} else if p.key == "age" {
+				"${p.key} removed — the zone check names no age formula"
 			} else if p.key == "units" {
 				# Its own branch rather than the catch-all, which would say "run `stride
 				# doctor` if a command starts refusing" — nothing refuses. Removing this key
@@ -757,6 +759,8 @@ config_store! = |key, val|
 	# called twice rather than bound, because the body is an if-expression and
 	# a binding would need a block around the whole thing for no real gain.
 		Output.err_out!("bad_value", numeric_refusal(key, val))
+	else if (key == "age" and (((Metrics.arg_i64(val)) ?? 0) < 1 or ((Metrics.arg_i64(val)) ?? 0) > 120))
+		Output.err_out!("bad_value", "age takes whole years from 1 to 120 — got '${val}'")
 	# a weather coordinate: in range, and stored to two decimals, which the
 	# write echoes so the athlete sees what the forecast will be asked for
 	else if ((key == "weather_lat" or key == "weather_lon") and Config.coord_refusal(key, (Metrics.arg_f64(val)) ?? 0.0) != "")

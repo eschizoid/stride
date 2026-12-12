@@ -1,6 +1,6 @@
 {
   "title": "zones",
-  "description": "Payload of `stride zones`.",
+  "description": "Payload of `stride zones`. With no cycling FTP the command refuses with `no_power_data`, and the message names why, with the reason code and sentence `doctor`'s threshold rows carry for the ride family, and what sets one.",
   "type": "object",
   "required": [
     "ftp",
