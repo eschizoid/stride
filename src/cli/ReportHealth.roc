@@ -535,7 +535,7 @@ ReportHealth :: [].{
 				fit_points: ride_cp_fit.points,
 				fit_qualified_points: ride_cp_fit.qualified,
 				fit_status: ride_cp_fit.status,
-				fit_reason: Render.fit_reason(ride_cp_fit.status, cp_days, "cp3-12"),
+				fit_reason: Render.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
 				window_days: cp_days,
 			},
 			zones_set: cfg.zones_set >= 4,
@@ -1325,7 +1325,7 @@ ReportHealth :: [].{
 						# do not fall on one curve. One sentence for all three
 						# sends a coach to prescribe a test the athlete has
 						# already done, or to read easy rides as limits.
-						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${Render.fit_reason(fit.status, 90, "cp3-12")}; `stride power-curve 90 ${family}` shows what is on record")
+						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${Render.fit_reason(fit.status, 90, "cp3-12", fit.over_dur_s, fit.over)}; `stride power-curve 90 ${family}` shows what is on record")
 					} else {
 						res = Metrics.time_to_exhaustion({ cp: fit.cp, w_prime: fit.w_prime }, w)
 						seconds = match res {
@@ -1389,10 +1389,12 @@ ReportHealth :: [].{
 			Ok(target) => {
 				sport = Str.trim(sport_arg)
 				path = Db.open_db!({})?
-				ladder = speed_ladder!(path, Db.today_days!(Db.resolve_time_mode!(path)), sport, 90)?
-				fit = cs_fit(ladder, sport)
+				today_d = Db.today_days!(Db.resolve_time_mode!(path))
+				ladder = speed_ladder!(path, today_d, sport, 90)?
+				sfit = speed_fit!(path, Metrics.days_to_date_str(today_d - 90), sport, ladder, 90)?
+				fit = sfit.fit
 				if fit.cs <= 0.0 {
-					Output.err_out!("no_cs_fit", Report.empty_line!(path, "no critical-speed model for ${sport}: ${Render.fit_reason(fit.status, 90, Render.fit_test_kind(sport))}; `stride pace-curve 90 ${sport}` shows what is on record")?)
+					Output.err_out!("no_cs_fit", Report.empty_line!(path, "no critical-speed model for ${sport}: ${sfit.reason}; `stride pace-curve 90 ${sport}` shows what is on record")?)
 				} else {
 					res = Metrics.time_to_exhaustion_speed({ cs: fit.cs, d_prime: fit.d_prime }, target.speed)
 					seconds = match res {
@@ -1464,10 +1466,9 @@ ReportHealth :: [].{
 	}
 
 	# power-duration curve: the best mean-max power sustained for each ladder duration,
-	# taken as the MAX across a window (per sport), plus a Critical Power / W' fit over the
-	# 5- to 20-minute rungs that stand on a hard effort or a marked test (Metrics.gated_fit).
-	# Reads the stored best_<dur>_w columns — no stream re-read. 0-power durations (no ride
-	# long enough) are dropped, so the curve only shows real data.
+	# taken as the MAX across a window (per sport), plus a Critical Power / W' fit
+	# (power_fit!). Reads the stored best_<dur>_w columns — no stream re-read. 0-power
+	# durations (no ride long enough) are dropped, so the curve only shows real data.
 	power_curve! : U64, Str => Try({}, _)
 	power_curve! = |days, sport| {
 		path = Db.open_db!({})?
@@ -1475,15 +1476,12 @@ ReportHealth :: [].{
 		pf = power_filters(sport)
 		sf = pf.table
 		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the ladder unpivot (columns, family, 0-means-unrecorded) is the
 				\\-- activity_power_ladder view's; this only re-pivots per window.
 				\\-- MAX over the view's >0 rows equals MAX over raw columns, since a
 				\\-- positive max ignores zeros and an all-zero window COALESCEs to 0.
-				\\-- q300..q1200 say whether each rung the fit reads qualifies, from
-				\\-- the session each row came from (Report.fit_evidence_for).
 				\\SELECT
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5s' THEN a.watts END), 0) AS REAL) AS d5,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '15s' THEN a.watts END), 0) AS REAL) AS d15,
@@ -1492,13 +1490,8 @@ ReportHealth :: [].{
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
-				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '60min' THEN a.watts END), 0) AS REAL) AS d3600,
-				\\  ${q("300")} AS q300,
-				\\  ${q("600")} AS q600,
-				\\  ${q("1200")} AS q1200
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '60min' THEN a.watts END), 0) AS REAL) AS d3600
 				\\FROM activity_power_ladder a
-				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
-				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
 				\\WHERE a.start_local >= :cutoff${pf.view.frag}
 			,
 			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], pf.view.binds),
@@ -1511,10 +1504,7 @@ ReportHealth :: [].{
 				d600 = Sql.f64("d600")(cols)(stmt)?
 				d1200 = Sql.f64("d1200")(cols)(stmt)?
 				d3600 = Sql.f64("d3600")(cols)(stmt)?
-				q300 = Sql.i64("q300")(cols)(stmt)?
-				q600 = Sql.i64("q600")(cols)(stmt)?
-				q1200 = Sql.i64("q1200")(cols)(stmt)?
-				Ok({ d5, d15, d30, d60, d300, d600, d1200, d3600, q300, q600, q1200 })
+				Ok({ d5, d15, d30, d60, d300, d600, d1200, d3600 })
 			},
 		})?
 		raw : List({ dur_s : U64, watts : F64 })
@@ -1529,20 +1519,7 @@ ReportHealth :: [].{
 			{ dur_s: 3600, watts: r.d3600 },
 		]
 		points = List.keep_if(raw, |p| p.watts > 0.0)
-		# The fit reads the 5- to 20-minute rungs alone: the 2-parameter hyperbolic
-		# model holds ~2-20 min, sprints are anaerobic and skew it, and the 60-minute
-		# point drags CP down and W' up (both still show on the curve). `fit_points`
-		# counts the rungs with a best (the meaning tte and activity publish), and
-		# `cp` of 0 with `fit_known` false is the refusal, a W' outside core Fit's
-		# band included, whose cause `fit_status` names.
-		cpfit = Metrics.gated_fit(
-			[
-				{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
-				{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
-				{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
-			],
-			Fit.usable_power,
-		)
+		cpfit = power_fit!(path, cutoff, pf)?
 		# a marked power test in force for the family (ADR 0020): the threshold a
 		# curve can anchor on when its fit is unusable
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
@@ -1605,11 +1582,58 @@ ReportHealth :: [].{
 		fit_known : Bool
 		fit_known = cpfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: Render.fit_reason(cpfit.status, days, "cp3-12"), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next },
+			{ window_days: days, sport, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: Render.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, estimated_sessions: p.estimated_sessions })
+				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions })
 				if (first_run or Str.is_empty(p.ftp_reason)) screen else "${screen}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
 			},
+		)
+	}
+
+	# The CP/W' fit for a window (from `cutoff` through today) and a power
+	# population (power_filters): the 5-, 10- and 20-minute rungs MAXed over the
+	# window, each with whether it qualifies from the session each best came from
+	# (Report.fit_evidence_for), through Metrics.gated_fit and core Fit. The fit
+	# reads those rungs alone: the 2-parameter hyperbolic model holds ~2-20 min,
+	# sprints are anaerobic and skew it, and the 60-minute point drags CP down and
+	# W' up. `power-curve` publishes it, and an erg's speed fit stands with it
+	# (pace_curve!), since an erg has one threshold (ADR 0003).
+	power_fit! = |path, cutoff, pf| {
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
+		r = Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
+				\\  ${q("300")} AS q300,
+				\\  ${q("600")} AS q600,
+				\\  ${q("1200")} AS q1200
+				\\FROM activity_power_ladder a
+				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
+				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
+				\\WHERE a.start_local >= :cutoff${pf.view.frag}
+			,
+			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], pf.view.binds),
+			row: |cols| |stmt| {
+				d300 = Sql.f64("d300")(cols)(stmt)?
+				d600 = Sql.f64("d600")(cols)(stmt)?
+				d1200 = Sql.f64("d1200")(cols)(stmt)?
+				q300 = Sql.i64("q300")(cols)(stmt)?
+				q600 = Sql.i64("q600")(cols)(stmt)?
+				q1200 = Sql.i64("q1200")(cols)(stmt)?
+				Ok({ d300, d600, d1200, q300, q600, q1200 })
+			},
+		})?
+		Ok(
+			Metrics.gated_fit(
+				[
+					{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
+					{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
+					{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
+				],
+				Fit.usable_power,
+			),
 		)
 	}
 
@@ -1665,7 +1689,13 @@ ReportHealth :: [].{
 		# scan the window, and have its result discarded on the most common call.
 		ladder = if (Str.is_empty(sport)) [] else speed_ladder!(path, today, sport, days)?
 		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed })
-		csfit = if (Str.is_empty(sport)) ({ cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport" }) else cs_fit(ladder, sport)
+		sfit =
+			if Str.is_empty(sport) {
+				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: Render.fit_reason("no_sport", days, "", 0.0, 0.0) }
+			} else {
+				speed_fit!(path, Metrics.days_to_date_str(today - (days).to_i64_wrap()), sport, ladder, days)?
+			}
+		csfit = sfit.fit
 		# a marked pace test in force for the sport's family (ADR 0020)
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "pace", Sports.canonical(sport))?
 		test_known : Bool
@@ -1738,9 +1768,9 @@ ReportHealth :: [].{
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: Render.fit_reason(csfit.status, days, Render.fit_test_kind(sport)), available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next },
+			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, available_sports: p.available_sports })
+				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
 				if (first_run) screen else "${screen}${why_h}"
 			},
 		)
@@ -1821,13 +1851,34 @@ ReportHealth :: [].{
 	}
 
 	# Critical speed over a speed ladder, from its qualifying rungs alone
-	# (Metrics.gated_fit) and with a D' the sport holds (core Fit), refused to all zeros when the fit is. `cs` of 0 is the
-	# refusal signal and `status` its cause, so the keys mean one thing across
-	# commands, exactly as `cp` does; `points` counts the bests AVAILABLE to the
-	# fit and `qualified` those of them that qualify.
-	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }), Str -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str }
-	cs_fit = |ladder, sport| {
-		f = Metrics.gated_fit(List.map(ladder, |p| { dur_s: (p.dur_s).to_f64(), y: p.speed, qualified: p.qualified }), |d| Fit.usable_speed(sport, d))
-		{ cs: f.intercept, d_prime: f.slope, r2: f.r2, points: f.available, qualified: f.qualified, status: f.status }
+	# (Metrics.gated_fit), kept only when `usable` accepts its D', refused to
+	# all zeros when the fit is. `cs` of 0 is the refusal signal and `status`
+	# its cause, so the keys mean one thing across commands, exactly as `cp`
+	# does; `points` counts the bests AVAILABLE to the fit and `qualified`
+	# those of them that qualify.
+	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }), (F64 -> Bool) -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
+	cs_fit = |ladder, usable| {
+		f = Metrics.gated_fit(List.map(ladder, |p| { dur_s: (p.dur_s).to_f64(), y: p.speed, qualified: p.qualified }), usable)
+		{ cs: f.intercept, d_prime: f.slope, r2: f.r2, points: f.available, qualified: f.qualified, status: f.status, over_dur_s: f.over_dur_s, over: f.over }
 	}
+
+	# The critical-speed fit of one sport's ladder over a window from `cutoff`,
+	# and why it is absent. An erg has one threshold, its FTP (ADR 0003), so an
+	# erg's speed fit stands with its power fit over the same window
+	# (power_fit!): absent with that fit's reason while that fit is, and judged
+	# by no D' band of its own while it is fitted, so the two pass or refuse
+	# together. Every other sport's D' must sit in its band (core Fit).
+	speed_fit! = |path, cutoff, sport, ladder, days|
+		if Sports.erg_paced(Sports.family_head(sport)) {
+			pfit = power_fit!(path, cutoff, power_filters(sport))?
+			if pfit.status == "fitted" {
+				f = cs_fit(ladder, |d| Fit.usable_speed(sport, d))
+				Ok({ fit: f, reason: Render.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over) })
+			} else {
+				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${Render.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
+			}
+		} else {
+			f = cs_fit(ladder, |d| Fit.usable_speed(sport, d))
+			Ok({ fit: f, reason: Render.fit_reason(f.status, days, Render.fit_test_kind(sport), f.over_dur_s, f.over) })
+		}
 }

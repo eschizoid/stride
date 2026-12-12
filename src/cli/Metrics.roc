@@ -2064,31 +2064,46 @@ Metrics :: [].{
 
 	# The hyperbolic fit over a ladder's rungs, from the qualifying ones alone,
 	# kept only when `usable` accepts its capacity (the slope: W' or D', by the
-	# rule in core Fit). `available` counts the rungs with a best, `qualified`
-	# those that qualify. `status` says which:
+	# rule in core Fit) and no qualifying best sits above its curve (core
+	# Fit.contradiction). `available` counts the rungs with a best, `qualified`
+	# those that qualify, and `over_dur_s` and `over` name the best a
+	# `contradicted` fit sits under and by how much (0 otherwise). `status`
+	# says which:
 	#   fitted          two or more rungs qualify and the hyperbola through
-	#                   them has a positive ceiling and a usable capacity
+	#                   them has a positive ceiling, a usable capacity and
+	#                   every best on or under it
 	#   too_few_bests   fewer than two rungs carry a best
 	#   no_hard_effort  two or more carry one and fewer than two qualify
 	#   inconsistent    two or more qualify and no physical hyperbola fits
 	#                   them (a longer best at or above a shorter one)
 	#   implausible     the hyperbola through them leaves a capacity no
 	#                   athlete holds, so they are not all maximal efforts
+	#   contradicted    its capacity is plausible and a best sits above its
+	#                   curve, which the best outlasts
 	# Every status but `fitted` leaves the ceiling, capacity and r² at 0.
-	gated_fit : List({ dur_s : F64, y : F64, qualified : Bool }), (F64 -> Bool) -> { intercept : F64, slope : F64, r2 : F64, available : I64, qualified : I64, status : Str }
+	gated_fit : List({ dur_s : F64, y : F64, qualified : Bool }), (F64 -> Bool) -> { intercept : F64, slope : F64, r2 : F64, available : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
 	gated_fit = |rungs, usable| {
 		avail = List.keep_if(rungs, |r| r.dur_s > 0.0 and r.y > 0.0)
 		q = List.keep_if(avail, |r| r.qualified)
 		na = (List.len(avail)).to_i64_wrap()
 		nq = (List.len(q)).to_i64_wrap()
-		absent = |status| { intercept: 0.0, slope: 0.0, r2: 0.0, available: na, qualified: nq, status }
+		absent = |status| { intercept: 0.0, slope: 0.0, r2: 0.0, available: na, qualified: nq, status, over_dur_s: 0.0, over: 0.0 }
 		if na < 2 {
 			absent("too_few_bests")
 		} else if nq < 2 {
 			absent("no_hard_effort")
 		} else {
-			match hyperbolic_fit(List.map(q, |r| { dur_s: r.dur_s, y: r.y })) {
-				Ok(f) => if (usable(f.slope)) { intercept: f.intercept, slope: f.slope, r2: f.r2, available: na, qualified: nq, status: "fitted" } else absent("implausible")
+			pts = List.map(q, |r| { dur_s: r.dur_s, y: r.y })
+			match hyperbolic_fit(pts) {
+				Ok(f) =>
+					if !(usable(f.slope)) {
+						absent("implausible")
+					} else {
+						match Fit.contradiction(f.intercept, f.slope, pts) {
+							Ok(c) => { ..absent("contradicted"), over_dur_s: c.dur_s, over: c.over }
+							Err(_) => { intercept: f.intercept, slope: f.slope, r2: f.r2, available: na, qualified: nq, status: "fitted", over_dur_s: 0.0, over: 0.0 }
+						}
+					}
 				Err(_) => absent("inconsistent")
 			}
 		}
@@ -2123,6 +2138,14 @@ Metrics :: [].{
 		# is refused, so no model spends it
 		flat = gated_fit([{ dur_s: 300.0, y: 262.0, qualified: Bool.True }, { dur_s: 600.0, y: 260.0, qualified: Bool.True }, { dur_s: 1200.0, y: 254.0, qualified: Bool.True }], Fit.usable_power)
 		flat.status == "implausible" and flat.intercept == 0.0 and flat.slope == 0.0 and flat.qualified == 3
+	}
+
+	expect {
+		# an all-out 5 minutes beside two submaximal longer bests, 340, 256 and
+		# 255 W, fit CP 213 W with a plausible W' of 36 kJ and r² 0.9, and the
+		# 20-minute best sits 5% above that curve: refused, naming that best
+		mixed = gated_fit([{ dur_s: 300.0, y: 340.0, qualified: Bool.True }, { dur_s: 600.0, y: 256.0, qualified: Bool.True }, { dur_s: 1200.0, y: 255.0, qualified: Bool.True }], Fit.usable_power)
+		mixed.status == "contradicted" and mixed.intercept == 0.0 and mixed.over_dur_s == 1200.0 and mixed.over > 0.04 and mixed.over < 0.06
 	}
 
 	# e^(-x) for x >= 0. There is no `.exp()` on this compiler — the method

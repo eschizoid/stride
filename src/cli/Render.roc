@@ -1335,9 +1335,10 @@ Render :: [].{
 	# a fit: "" when it is fitted. The payloads that publish a fit carry this
 	# beside the status, and the screens print it. `test_kind` is the test a
 	# session of the sport is marked with (fit_test_kind); any marked session
-	# counts as all-out.
-	fit_reason : Str, U64, Str -> Str
-	fit_reason = |status, days, test_kind| {
+	# counts as all-out. `over_dur_s` and `over` name the best a `contradicted`
+	# fit sits under, and how far above the curve that best is.
+	fit_reason : Str, U64, Str, F64, F64 -> Str
+	fit_reason = |status, days, test_kind, over_dur_s, over| {
 		window = "the last ${U64.to_str(days)} days"
 		set_one = "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride test <id> ${test_kind}`)"
 		if status == "too_few_bests" {
@@ -1348,6 +1349,10 @@ Render :: [].{
 			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
 		} else if status == "implausible" {
 			"the hard 5- to 20-minute bests of ${window} fit a curve whose capacity above it (W′ for power, D′ for speed) is outside what an athlete holds, so they are not all maximal efforts; ${set_one}"
+		} else if status == "contradicted" {
+			over_min = (over_dur_s / 60.0).round_to_i64_try().ok_or(0)
+			over_pct = (over * 100.0).round_to_i64_try().ok_or(0)
+			"your ${I64.to_str(over_min)}-minute best of ${window} sits ${I64.to_str(over_pct)}% above the curve through the hard 5- to 20-minute bests, so it outlasts what that curve predicts and they are not all maximal efforts; ${set_one}"
 		} else if status == "no_sport" {
 			"critical speed is fitted per sport; name one"
 		} else {
@@ -1364,16 +1369,17 @@ Render :: [].{
 	}
 
 	expect {
-		easy = Render.fit_reason("no_hard_effort", 90, "cp3-12")
+		easy = Render.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0)
 		Str.contains(easy, "the last 90 days") and Str.contains(easy, "5 minutes or more of heart rate above zone 3")
 			and Str.contains(easy, "3-minute and a 12-minute all-out effort") and Str.contains(easy, "`stride test <id> cp3-12`")
-			and Render.fit_reason("fitted", 90, "cp3-12") == ""
-			and Str.starts_with(Render.fit_reason("too_few_bests", 30, "5k"), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
+			and Render.fit_reason("fitted", 90, "cp3-12", 0.0, 0.0) == ""
+			and Str.starts_with(Render.fit_reason("too_few_bests", 30, "5k", 0.0, 0.0), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
+			and Str.starts_with(Render.fit_reason("contradicted", 90, "cp3-12", 1200.0, 0.048), "your 20-minute best of the last 90 days sits 5% above the curve")
 			and Render.fit_test_kind("TrailRun") == "5k" and Render.fit_test_kind("Swim") == "css" and Render.fit_test_kind("VirtualRow") == "cp3-12"
 	}
 
 	# ── power-duration curve screen ─────────────────────────────────────
-	power_curve_screen : { window_days : U64, sport : Str, points : List({ dur_s : U64, watts : F64 }), cp : F64, w_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, estimated_sessions : I64 } -> Str
+	power_curve_screen : { window_days : U64, sport : Str, points : List({ dur_s : U64, watts : F64 }), cp : F64, w_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, fit_reason : Str, estimated_sessions : I64 } -> Str
 	power_curve_screen = |pc| {
 		dur_label = |s|
 			if (s < 60) "${U64.to_str(s)}s"
@@ -1405,7 +1411,7 @@ Render :: [].{
 				if (pc.cp > 0.0 and pc.w_prime > 0.0)
 					"→ Critical Power ${fmt0(pc.cp)} W · W′ ${fmt1(pc.w_prime / 1000.0)} kJ${quality}"
 				else
-					"→ Critical Power: none, because ${fit_reason(pc.fit_status, pc.window_days, "cp3-12")}"
+					"→ Critical Power: none, because ${pc.fit_reason}"
 			legend =
 				\\best mean-max power held for each duration (the peak across the window).
 				\\CP ≈ sustainable aerobic ceiling; W′ = the finite above-CP battery (Joules).
@@ -1420,7 +1426,7 @@ Render :: [].{
 	#
 	# CS prints as a PACE, not as a converted speed. It is a running number and runners
 	# read 4:00/km, not 4.17 m/s or 9.3 mph, the same rule the segment screens follow.
-	pace_curve_screen : [Metric, Imperial], { window_days : U64, sport : Str, points : List({ dur_s : U64, speed : F64 }), cs : F64, d_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, available_sports : List(Str) } -> Str
+	pace_curve_screen : [Metric, Imperial], { window_days : U64, sport : Str, points : List({ dur_s : U64, speed : F64 }), cs : F64, d_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, fit_reason : Str, available_sports : List(Str) } -> Str
 	pace_curve_screen = |units, pc| {
 		dur_label = |s|
 			if (s < 60) "${U64.to_str(s)}s"
@@ -1470,15 +1476,15 @@ Render :: [].{
 					"→ Critical Speed ${Units.sport_pace(units, pc.sport, pc.cs)} min${basis.label} · D′ ${dprime}${quality}"
 				else
 					{
-						# FIVE causes, and they are not interchangeable. Too few rungs is a DATA
-						# gap. Too few rungs from a hard session or a marked test means the bests
-						# may be easy efforts, and a fit whose D' no athlete holds means they are
-						# not all maximal; the status (Metrics.gated_fit) says both. Rungs that
-						# hold or rise with duration are a curve no athlete produces, so the
-						# model declines rather than fudges. And a curve that descends so steeply
-						# the fitted ceiling lands below zero is refused for another reason
-						# entirely: the bests are real and ordered, they just cannot come from one
-						# athlete's 2-parameter model.
+						# Several causes, and they are not interchangeable. Too few rungs is a
+						# DATA gap. Too few rungs from a hard session or a marked test, a D' no
+						# athlete holds, a best above the curve, or an erg whose power fit has
+						# none: the status (Metrics.gated_fit) names each, and `fit_reason` says
+						# it. Rungs that hold or rise with duration are a curve no athlete
+						# produces, so the model declines rather than fudges. And a curve that
+						# descends so steeply the fitted ceiling lands below zero is refused for
+						# another reason entirely: the bests are real and ordered, they just
+						# cannot come from one athlete's 2-parameter model.
 						#
 						# The status names the last two `inconsistent` alike. The points tell
 						# them apart, and the screen has them, so the shape of the ladder decides
@@ -1495,8 +1501,8 @@ Render :: [].{
 							).ok
 						if (pc.fit_points < 2.I64)
 							"→ Critical Speed: needs bests at two different durations"
-						else if (pc.fit_status == "no_hard_effort" or pc.fit_status == "implausible")
-							"→ Critical Speed: none, because ${fit_reason(pc.fit_status, pc.window_days, fit_test_kind(pc.sport))}"
+						else if (pc.fit_status != "inconsistent")
+							"→ Critical Speed: none, because ${pc.fit_reason}"
 						else if (!(descending))
 							"→ Critical Speed: these bests hold or rise with duration, so no fit is possible"
 						else
@@ -2813,6 +2819,7 @@ expect {
 		fit_r2: 0.72,
 		fit_points: 3.I64,
 		fit_status: "fitted",
+		fit_reason: "",
 		estimated_sessions: 0.I64,
 	})
 	# a degenerate fit and a perfect one rendered identically here, on the
@@ -2826,6 +2833,7 @@ expect {
 		fit_r2: 1.0,
 		fit_points: 2.I64,
 		fit_status: "fitted",
+		fit_reason: "",
 		estimated_sessions: 0.I64,
 	})
 	Str.contains(s, "5s") and Str.contains(s, "20m") and Str.contains(s, "Critical Power 250") and Str.contains(s, "power-duration curve — cycling,")
@@ -2835,8 +2843,8 @@ expect {
 		and !(Str.contains(thin, "fit quality 1.00")) and Str.contains(thin, "a fit quality needs 3")
 }
 expect {
-	s = Render.power_curve_screen({ window_days: 30, sport: "", points: [], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", estimated_sessions: 0 })
-	est = Render.power_curve_screen({ window_days: 30, sport: "Ride", points: [], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", estimated_sessions: 1 })
+	s = Render.power_curve_screen({ window_days: 30, sport: "", points: [], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", estimated_sessions: 0 })
+	est = Render.power_curve_screen({ window_days: 30, sport: "Ride", points: [], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", estimated_sessions: 1 })
 	Str.contains(s, "no power data") and Str.contains(s, "all power sports")
 		# a window holding only estimated watts says so, in the words doctor and
 		# the window use for the same session
@@ -2845,8 +2853,8 @@ expect {
 # bests on record and no hard effort among them: the screen prints no CP and
 # says why and what would set one, on the power curve and the pace curve
 expect {
-	easy = Render.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", estimated_sessions: 0 })
-	run = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort" })
+	easy = Render.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: Render.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0), estimated_sessions: 0 })
+	run = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: Render.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0) })
 	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days come from a hard session")
 		and Str.contains(easy, "`stride test <id> cp3-12`") and !(Str.contains(easy, "kJ"))
 		and Str.contains(run, "→ Critical Speed: none, because") and Str.contains(run, "`stride test <id> 5k`")
@@ -2856,8 +2864,8 @@ expect {
 # reader's units while the underlying payload stays SI — the same session, two readings.
 expect {
 	pts = [{ dur_s: 300, speed: 4.6667 }, { dur_s: 600, speed: 4.3 }, { dur_s: 1200, speed: 4.1667 }]
-	m = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted" })
-	i = Render.pace_curve_screen(Imperial, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted" })
+	m = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "" })
+	i = Render.pace_curve_screen(Imperial, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "" })
 	# 1000/4.0 = 250 s -> 4:10/km; 1609.344/4.0 = 402.3 s -> 6:42/mi; 200 m -> 219 yd
 	Str.contains(m, "Critical Speed 4:10 min/km") and Str.contains(m, "D′ 200 m")
 		and Str.contains(i, "Critical Speed 6:42 min/mi") and Str.contains(i, "D′ 219 yd")
@@ -2867,26 +2875,26 @@ expect {
 # rowing pace curve does (core Units.pace_basis): 3.7117 m/s is 2:15/500m,
 # never the 4:29/km a running pace would print
 expect {
-	row = Render.pace_curve_screen(Imperial, { available_sports: ["Rowing"], window_days: 90, sport: "Rowing", points: [{ dur_s: 300, speed: 3.7117 }], cs: 3.53, d_prime: 53.0, fit_r2: 0.97, fit_points: 3.I64, fit_status: "fitted" })
+	row = Render.pace_curve_screen(Imperial, { available_sports: ["Rowing"], window_days: 90, sport: "Rowing", points: [{ dur_s: 300, speed: 3.7117 }], cs: 3.53, d_prime: 53.0, fit_r2: 0.97, fit_points: 3.I64, fit_status: "fitted", fit_reason: "" })
 	Str.contains(row, "best pace (min/500m)") and Str.contains(row, "2:15") and Str.contains(row, "Critical Speed 2:22 min/500m")
 		and !(Str.contains(row, "min/km")) and !(Str.contains(row, "min/mi")) and Str.contains(row, "speed-duration curve — rowing,")
 }
 # a fit refused (cs 0) must not print as a real fit, and two points is not a quality signal
 expect {
-	none = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 1200, speed: 4.1667 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 1.I64, fit_status: "too_few_bests" })
-	thin = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.6667 }, { dur_s: 1200, speed: 4.1667 }], cs: 4.0, d_prime: 200.0, fit_r2: 1.0, fit_points: 2.I64, fit_status: "fitted" })
-	empty = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests" })
+	none = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 1200, speed: 4.1667 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 1.I64, fit_status: "too_few_bests", fit_reason: "" })
+	thin = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.6667 }, { dur_s: 1200, speed: 4.1667 }], cs: 4.0, d_prime: 200.0, fit_r2: 1.0, fit_points: 2.I64, fit_status: "fitted", fit_reason: "" })
+	empty = Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "" })
 	# no sport named: refuse a pooled fit and name what the athlete CAN ask for, rather than
 	# fitting one curve through rides and runs together and labelling it "all pace sports"
-	nosport = Render.pace_curve_screen(Metric, { available_sports: ["Run", "Rowing"], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport" })
-	bare = Render.pace_curve_screen(Metric, { available_sports: [], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport" })
+	nosport = Render.pace_curve_screen(Metric, { available_sports: ["Run", "Rowing"], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "" })
+	bare = Render.pace_curve_screen(Metric, { available_sports: [], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "" })
 	Str.contains(none, "needs bests at two different durations") and !(Str.contains(none, "Critical Speed 0"))
 		# three rungs DESCENDING but too steeply for the model — the fitted ceiling lands below
 		# zero, so the fit is refused for a reason that is neither a data gap nor a flat curve.
 		# 10.0/3.0/2.0 m/s renders 1:40, 5:33, 8:20 per km: visibly descending, and the old
 		# single message told the reader they were not.
 		and Str.contains(
-			Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 10.0 }, { dur_s: 600, speed: 3.0 }, { dur_s: 1200, speed: 2.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent" }),
+			Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 10.0 }, { dur_s: 600, speed: 3.0 }, { dur_s: 1200, speed: 2.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "" }),
 			"fall too steeply",
 		)
 		and !(Str.contains(thin, "fit quality 1.00")) and Str.contains(thin, "a fit quality needs 3")
@@ -2896,7 +2904,7 @@ expect {
 		# three rungs at the SAME speed: enough data, but a flat curve the model must decline.
 		# The data-gap message would be false here — the table above it shows three durations.
 		and Str.contains(
-			Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.0 }, { dur_s: 600, speed: 4.0 }, { dur_s: 1200, speed: 4.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent" }),
+			Render.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.0 }, { dur_s: 600, speed: 4.0 }, { dur_s: 1200, speed: 4.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "" }),
 			"hold or rise with duration",
 		)
 }

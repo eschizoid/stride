@@ -1365,7 +1365,7 @@ Report :: [].{
 		]
 		pts = List.map(List.keep_if(rungs, |p| p.y > 0.0), |p| { dur_s: p.dur_s, watts: p.y })
 		f = Metrics.gated_fit(rungs, Fit.usable_power)
-		Ok({ cp: f.intercept, w_prime: f.slope, points: f.available, qualified: f.qualified, status: f.status, family, r2: f.r2, pts })
+		Ok({ cp: f.intercept, w_prime: f.slope, points: f.available, qualified: f.qualified, status: f.status, family, r2: f.r2, pts, over_dur_s: f.over_dur_s, over: f.over })
 	}
 
 }

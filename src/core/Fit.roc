@@ -1,20 +1,38 @@
 # stride-core: whether a critical power or critical speed fit describes an
 # athlete, the one rule the engine and the window both read.
 #
-# The two-parameter model's capacity above its ceiling, W' for power and D'
-# for speed, has a physiological size. A fit whose capacity falls outside it
-# describes the efforts it was fitted to rather than the athlete: bests from
-# steady riding rather than maximal efforts sit on a near-flat line whose W'
-# is a few kJ, and a model that spends such a W' predicts minutes the athlete
-# has already held for longer (ADR 0013). How well the line fits its points
-# (r²) is not part of the rule: it measures precision, not plausibility, and
-# the least plausible fits are often the most precise (ADR 0013).
+# Two properties of a fit say whether it describes the athlete rather than
+# the efforts it was fitted to, and how well its line fits its points (r²)
+# is neither: r² measures precision, not plausibility, and the least
+# plausible fits are often the most precise (ADR 0013).
 #
-# The bands are labelled best approximations (ADR 0026), not published
-# limits. W' from 5 to 40 kJ spans the 15 to 25 kJ ADR 0013 records as normal
-# for a trained cyclist, with room below for a beginner and above for a strong
-# rider. D' takes each sport's scale: tens of metres in the water, low
-# hundreds on the erg, up to several hundred on foot.
+# Its capacity above the ceiling, W' for power and D' for speed, has a
+# physiological size. Bests from steady riding rather than maximal efforts
+# sit on a near-flat line whose W' is a few kJ, and a model that spends such
+# a W' predicts minutes the athlete has already held for longer.
+#
+# Its curve must not sit below a best it was fitted to. The model is the
+# most an athlete can hold for each duration, so a best above the model's
+# value at that duration, by more than a meter's error, refutes it: the
+# best outlasts the model's prediction at its own power, the failure `tte`
+# reports as `contradicts_model`. A line through one all-out effort and two
+# submaximal ones can keep a plausible capacity and a high r² while leaving
+# a longer best above it, so this is the check that catches it.
+#
+# The numbers are labelled best approximations (ADR 0026), not published
+# limits:
+#   W' 5 to 40 kJ      spans the 15 to 25 kJ ADR 0013 records as normal for
+#                      a trained cyclist, with room below for a beginner and
+#                      above for a strong rider.
+#   D' on foot         50 to 400 m, widening the 100 to 250 m commonly
+#                      reported for runners the same way.
+#   D' in the water    5 to 100 m, a swim's capacity being tens of metres.
+#   D' on the erg      an erg has one threshold, its FTP (ADR 0003), so its
+#                      speed fit stands or falls with its power fit, which
+#                      the engine applies, and usable_speed passes it
+#                      whatever its D'; the rowing band refuses nothing.
+#   tolerance 2%       the accuracy power meters state, and the most a best
+#                      may sit above the curve.
 import Sports
 
 Fit :: [].{
@@ -31,18 +49,43 @@ Fit :: [].{
 		fam = Sports.canonical(sport)
 		if (fam == "Swim") ({ lo: 5.0, hi: 100.0 })
 		else if (fam == "Rowing") ({ lo: 10.0, hi: 300.0 })
-		else { lo: 10.0, hi: 600.0 }
+		else { lo: 50.0, hi: 400.0 }
 	}
 
 	# whether a power fit's W' (J) is one an athlete holds
 	usable_power : F64 -> Bool
 	usable_power = |w_prime| w_prime >= w_prime_lo and w_prime <= w_prime_hi
 
-	# whether a speed fit's D' (m) is one an athlete of the sport holds
+	# whether a speed fit's D' (m) is one an athlete of the sport holds; an
+	# erg's is judged by its power fit instead, which the engine applies
 	usable_speed : Str, F64 -> Bool
 	usable_speed = |sport, d_prime| {
 		band = d_prime_band(sport)
-		d_prime >= band.lo and d_prime <= band.hi
+		Sports.erg_paced(Sports.family_head(sport)) or (d_prime >= band.lo and d_prime <= band.hi)
+	}
+
+	# the most a fitted best may sit above the model's value at its duration,
+	# as a share of that value
+	tolerance : F64
+	tolerance = 0.02
+
+	# The fitted best the model underpredicts by more than the tolerance, the
+	# one most above it, with how far above as a share of the model's value:
+	# ceiling + capacity / duration is the model's power (or speed) at that
+	# best's duration, and a best above it outlasts the model's prediction at
+	# the best's own power.
+	contradiction : F64, F64, List({ dur_s : F64, y : F64 }) -> Try({ dur_s : F64, over : F64 }, [Consistent])
+	contradiction = |ceiling, capacity, bests| {
+		worst = List.fold(
+			bests,
+			{ dur_s: 0.0, over: 0.0 },
+			|acc, b| {
+				model = if (b.dur_s > 0.0) ceiling + capacity / b.dur_s else 0.0
+				over = if (model > 0.0) b.y / model - 1.0 else 0.0
+				if (over > acc.over) { dur_s: b.dur_s, over } else acc
+			},
+		)
+		if (worst.over > tolerance) Ok(worst) else Err(Consistent)
 	}
 }
 
@@ -51,5 +94,27 @@ expect Fit.usable_power(5000.0) and Fit.usable_power(15000.0) and Fit.usable_pow
 expect !(Fit.usable_power(2980.0)) and !(Fit.usable_power(4999.0)) and !(Fit.usable_power(40001.0))
 
 # D' reads each sport's scale: 30 m is a swim's and too little for a run
-expect Fit.usable_speed("Swim", 30.0) and !(Fit.usable_speed("Run", 5.0)) and Fit.usable_speed("Run", 150.0) and !(Fit.usable_speed("Swim", 150.0))
-expect Fit.usable_speed("Rowing", 53.0) and !(Fit.usable_speed("Rowing", 400.0))
+expect Fit.usable_speed("Swim", 30.0) and !(Fit.usable_speed("Run", 30.0)) and Fit.usable_speed("Run", 150.0) and !(Fit.usable_speed("Swim", 150.0))
+expect Fit.usable_speed("TrailRun", 50.0) and !(Fit.usable_speed("Run", 401.0))
+
+# A line through an all-out 5 minutes and two submaximal longer bests,
+# 340, 256 and 255 W, has CP 213 W and W' 36.3 kJ, inside the band, and
+# sits 4.8% under the 20-minute best: refused, naming that best
+expect
+	match Fit.contradiction(213.0, 36343.0, [{ dur_s: 300.0, y: 340.0 }, { dur_s: 600.0, y: 256.0 }, { dur_s: 1200.0, y: 255.0 }]) {
+		Ok(c) => c.dur_s == 1200.0 and c.over > 0.04 and c.over < 0.06
+		Err(_) => Bool.False
+	}
+
+# a curve its bests sit on is consistent, and 1.9% above it is inside the
+# tolerance where 3% is not
+expect Fit.contradiction(250.0, 20000.0, [{ dur_s: 300.0, y: 316.6 }, { dur_s: 600.0, y: 283.3 }, { dur_s: 1200.0, y: 266.7 }]) == Err(Consistent)
+expect Fit.contradiction(250.0, 20000.0, [{ dur_s: 1200.0, y: 266.6667 * 1.019 }]) == Err(Consistent)
+expect
+	match Fit.contradiction(250.0, 20000.0, [{ dur_s: 1200.0, y: 266.6667 * 1.03 }]) {
+		Ok(c) => c.dur_s == 1200.0
+		Err(_) => Bool.False
+	}
+
+# an erg's speed fit is judged by its power fit, never by a D' band
+expect Fit.usable_speed("Rowing", 3.0) and Fit.usable_speed("VirtualRow", 900.0)
