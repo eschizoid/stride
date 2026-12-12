@@ -1824,11 +1824,334 @@ Metrics :: [].{
 		} else
 			Err(Implausible)
 
-	# critical swim speed (m/s) from all-out 400 m and 200 m times: the 200 m that
-	# separates them divided by the time that separates them
+	# critical swim speed (m/s) from all-out 400 m and 200 m times, by the
+	# rules every CSS is held to (css_pair): the 200 m that separates them
+	# divided by the time that separates them
 	css_speed : F64, F64 -> Try(F64, [Implausible])
-	css_speed = |t400, t200|
-		if (t200 > 0.0 and t400 > t200) Ok(200.0 / (t400 - t200)) else Err(Implausible)
+	css_speed = |t400, t200| css_pair(t400, t200).map_err(|_| Implausible)
+
+	# Critical swim speed is the slope of the distance-time line through
+	# maximal swims, d = CS x t + D' (Wakayoshi et al. 1992,
+	# doi.org/10.1007/BF00717953); through an all-out 400 m and 200 m alone
+	# it is (400 - 200) / (t400 - t200), and swimming at it held blood
+	# lactate steady (Wakayoshi et al. 1993, doi.org/10.1007/BF00863406).
+	# Both swims are maximal: the line runs through all-out efforts, and
+	# a slower 400 m lowers the result while a slower 200 m raises it. A
+	# marked `css` test is that method. The derived swim threshold is its
+	# approximation from training: the same formula through the fastest
+	# 400 m effort and the fastest 200 m effort in a window's sessions, each
+	# effort judged hard on its own (swim_effort_ends), which stand in for the
+	# all-out swims. A hard effort is not an all-out one, and which of the
+	# two falls further short of all-out sets whether the result reads above
+	# or below the swimmer's CSS.
+	#
+	# The two must be separate efforts, as the test's two swims are: a 400 m
+	# effort is a stretch between rests that covers 400 m, and a 200 m effort
+	# a stretch that covers 200 m and ends before 400 m (effort_cover_s), so
+	# no 200 m is a part of a 400 m or of any longer swim. The fastest 200 m
+	# inside a steady 1,500 m is that swim's pace drifting, not a second
+	# effort, and paired with the swim's own 400 m it would give the steady
+	# pace back as critical speed. The window derives only when at least two
+	# of its sessions hold a 400 m effort, the two-session rule of every
+	# derivation, when it holds a 200 m effort, and when the pair passes
+	# css_pair. `covers400` holds each session's fastest 400 m effort and
+	# `covers200` each session's fastest 200 m effort, in seconds, 0 where a
+	# session has none.
+	css_window : List(F64), List(F64) -> Try(F64, [TooFew, NotHard, Implausible])
+	css_window = |covers400, covers200| {
+		least = |xs| List.fold(xs, -1.0, |m, x| if (x > 0.0 and (m < 0.0 or x < m)) x else m)
+		t200 = least(covers200)
+		if List.len(List.keep_if(covers400, |x| x > 0.0)) < 2 or t200 <= 0.0 {
+			Err(TooFew)
+		} else {
+			css_pair(least(covers400), t200)
+		}
+	}
+
+	# The rules a 400 m and 200 m time pass before they give a CSS, a test's
+	# or a derivation's. The 200 m is faster per metre than the 400 m by at
+	# least css_pace_gap_s over the 400 m: maximal swims at two distances
+	# differ in speed by D', the distance swum above critical speed, and two
+	# times at one pace give that pace back as critical speed. No published
+	# ratio between maximal 200 m and 400 m speeds is applied: the line's D'
+	# varies by swimmer. And the CSS is no faster than the men's 400 m
+	# freestyle world record's speed (css_max_speed), which no swimmer's
+	# critical speed reaches.
+	css_pair : F64, F64 -> Try(F64, [NotHard, Implausible])
+	css_pair = |t400, t200|
+		if t200 <= 0.0 or t400 - 2.0 * t200 < css_pace_gap_s {
+			Err(NotHard)
+		} else if 200.0 / (t400 - t200) > css_max_speed {
+			Err(Implausible)
+		} else {
+			Ok(200.0 / (t400 - t200))
+		}
+
+	# How far apart, in seconds, the fastest 400 m must be from two fastest
+	# 200 m for the pair to be two paces. On the line, t400 - 2 x t200 is
+	# D' / CS, the seconds critical speed takes to swim D'. A lap's elapsed
+	# time is whole seconds, so two covers within a second of one pace are
+	# that clock's rounding of one pace.
+	css_pace_gap_s : F64
+	css_pace_gap_s = 1.0
+
+	# The men's long-course 400 m freestyle world record, 3:39.96 (Lukas
+	# Märtens, 2025; World Aquatics records), as a speed: an all-out 400 m is
+	# faster than its swimmer's critical speed, so no critical swim speed
+	# reaches it, and one past it was read from a recording fault.
+	css_max_speed : F64
+	css_max_speed = 400.0 / 219.96
+
+	# Why a session carries no load, as SQL over its activity `a` and its
+	# metrics row `m` (LEFT JOINed): '' when the ladder scored it;
+	# 'not_analyzed' with no metrics row; 'no_css' for a swim with a distance
+	# and no threshold pace, which a hard 400 m and a faster 200 m (css_window)
+	# or a marked css test would give it, and with nothing else the ladder
+	# reads; 'no_signal' for any other session the ladder found nothing to
+	# score in. `doctor` counts the swims and `activity` reports the reason
+	# from this one expression.
+	unscored_reason_sql : Str, Str -> Str
+	unscored_reason_sql = |a, m|
+		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' ELSE '${unscored_no_signal}' END)"
+
+	unscored_not_analyzed : Str
+	unscored_not_analyzed = "not_analyzed"
+
+	unscored_no_css : Str
+	unscored_no_css = "no_css"
+
+	unscored_no_signal : Str
+	unscored_no_signal = "no_signal"
+
+	# css_window as an aggregate over a window of sessions, for analyze's
+	# SELECT and its recompute WHERE: NULL with fewer than two 400 m efforts
+	# or no 200 m effort, as every derivation arm is NULL with too few bests,
+	# 0 when the pair is not two paces or is faster than css_max_speed, else
+	# the CSS. `t400` and `t200` name the stored efforts.
+	css_window_sql : Str, Str -> Str
+	css_window_sql = |t400, t200| {
+		t4 = "MIN(NULLIF(${t400}, 0))"
+		t2 = "MIN(NULLIF(${t200}, 0))"
+		"(CASE WHEN COUNT(NULLIF(${t400}, 0)) < 2 OR ${t2} IS NULL THEN NULL WHEN ${t4} - 2.0 * ${t2} >= ${css_pace_gap_s.to_str()} AND 200.0 / (${t4} - ${t2}) <= ${css_max_speed.to_str()} THEN 200.0 / (${t4} - ${t2}) ELSE 0 END)"
+	}
+
+	# The fastest seconds `d` metres were covered in, over a session's 1 Hz
+	# speed series (each pair the second it ends on and the metres per second
+	# over it), counting the series' own seconds, so a hole up to `brk` adds
+	# none, and never across a hole longer than `brk`: on a swim read from
+	# its laps every rest is such a hole, so a cover is swum between two
+	# rests. Only a stretch shorter than `longest` metres, within
+	# cover_slack_m, counts, so a 200 m effort (`longest` 400) is never a
+	# part of a longer swim, a 400 m lap whose per-second speeds sum a
+	# fraction of a millimetre short of 400 m included. Only a cover ending on
+	# a second `ends` flags True counts (swim_effort_ends); an empty `ends`
+	# flags every second. NotCovered when no such stretch reaches `d`.
+	effort_cover_s : List({ t : I64, v : F64 }), I64, F64, F64, List(Bool) -> Try(F64, [NotCovered])
+	effort_cover_s = |series, brk, d, longest, ends| {
+		close = |acc|
+			if acc.dl >= longest - cover_slack_m {
+				acc.best
+			} else {
+				match fastest_cover_ending(acc.ts, acc.ds, d, acc.ok) {
+					Ok(s) => if (acc.best < 0.0 or s < acc.best) s else acc.best
+					Err(_) => acc.best
+				}
+			}
+		all = List.is_empty(ends)
+		end = List.fold(
+			series,
+			{ best: -1.0, ts: [0.0], ds: [0.0], ok: [Bool.False], tl: 0.0, dl: 0.0, last: 0.I64, started: Bool.False, i: 0.U64 },
+			|acc, p| {
+				flag = all or (List.get(ends, acc.i) ?? Bool.False)
+				if acc.started and p.t - acc.last > brk {
+					{ best: close(acc), ts: [0.0, 1.0], ds: [0.0, p.v], ok: [Bool.False, flag], tl: 1.0, dl: p.v, last: p.t, started: Bool.True, i: acc.i + 1 }
+				} else {
+					{ ..acc, ts: List.append(acc.ts, acc.tl + 1.0), ds: List.append(acc.ds, acc.dl + p.v), ok: List.append(acc.ok, flag), tl: acc.tl + 1.0, dl: acc.dl + p.v, last: p.t, started: Bool.True, i: acc.i + 1 }
+				}
+			},
+		)
+		best = close(end)
+		if (best > 0.0) Ok(best) else Err(NotCovered)
+	}
+
+	# Which seconds of a swim's speed series may end one of its efforts: those
+	# whose heart rate is above the Z3 ceiling, the most recent valid sample
+	# at or before the second and no more than a length's interval
+	# (swim_length_gap_s) before it, since a pool stream records heart rate
+	# once a length. Heart rate rises through a hard swim and falls through an
+	# easy one, so an effort swum hard ends above the ceiling and an easy
+	# 400 m warm-up ends below it however hard the set around it.
+	swim_effort_ends : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), ZoneBounds -> List(Bool)
+	swim_effort_ends = |series, hr_pairs, zb| {
+		hr = sorted_by_t(hr_pairs)
+		(
+			List.fold(
+				series,
+				{ out: [], k: 0.U64 },
+				|acc, p| {
+					k = latest_at(hr, acc.k, p.t)
+					flag =
+						match List.get(hr, k) {
+							Ok(h) => h.t <= p.t and p.t - h.t <= swim_length_gap_s and h.v > zb.z3_max
+							Err(_) => Bool.False
+						}
+					{ out: List.append(acc.out, flag), k }
+				},
+			)
+		).out
+	}
+
+	# the index of the last sample at or before `t`, searching on from `k`
+	latest_at : List({ t : I64, v : F64 }), U64, I64 -> U64
+	latest_at = |xs, k, t|
+		match List.get(xs, k + 1) {
+			Ok(x) if x.t <= t => latest_at(xs, k + 1, t)
+			_ => k
+		}
+
+	# The fastest seconds a run of whole laps covering `d` metres took, for a
+	# swim read from its laps. A lap's distance and elapsed time are what the
+	# device recorded of it; how fast each of its lengths went is not, so a
+	# lap's average speed belongs to the lap as a whole and is never spread
+	# over its seconds, where a lap holding an easy warm-up and a hard set
+	# would read as one pace. An effort is therefore a run of consecutive
+	# interval laps with no rest between them whose distances add to `d`
+	# within lap_slack_m, timed by their elapsed seconds; a run that misses
+	# `d` measures no effort over it. Only a run inside a stretch between
+	# rests shorter than `longest` metres counts, so a 200 m effort
+	# (`longest` 400) is never part of a longer swim, and only a run whose
+	# last lap `ends` flags True (one flag per interval lap, in order; empty
+	# flags every lap). NotCovered when no run qualifies.
+	lap_effort_s : List(Laps.Lap), F64, F64, List(Bool) -> Try(F64, [NotCovered])
+	lap_effort_s = |laps, d, longest, ends| {
+		flag = |k| List.is_empty(ends) or (List.get(ends, k) ?? Bool.False)
+		# each interval lap with its index among the interval laps and the
+		# stretch it belongs to (a rest starts a new one)
+		tagged = (
+			List.fold(
+				laps,
+				{ out: [], k: 0.U64, stretch: 0.U64 },
+				|acc, l|
+					if Laps.is_rest(l) {
+						{ ..acc, stretch: acc.stretch + 1 }
+					} else {
+						{ out: List.append(acc.out, { l, k: acc.k, stretch: acc.stretch }), k: acc.k + 1, stretch: acc.stretch }
+					},
+			)
+		).out
+		stretch_m = |s| List.fold(tagged, 0.0, |m, x| if (x.stretch == s) m + x.l.distance_m else m)
+		n = List.len(tagged)
+		best = Iter.fold(
+			(0.I64..<(U64.to_i64_wrap(n))).iter(),
+			-1.0,
+			|acc, i0| {
+				i = I64.to_u64_wrap(i0)
+				match List.get(tagged, i) {
+					Err(_) => acc
+					Ok(first) =>
+						if stretch_m(first.stretch) >= longest - lap_slack_m {
+							acc
+						} else {
+							(
+								Iter.fold(
+									(i0..<(U64.to_i64_wrap(n))).iter(),
+									{ m: 0.0, s: 0.I64, best: acc, open: Bool.True },
+									|run, j0| {
+										match List.get(tagged, I64.to_u64_wrap(j0)) {
+											Ok(x) if run.open and x.stretch == first.stretch => {
+												m = run.m + x.l.distance_m
+												s = run.s + x.l.elapsed_s
+												hit = (m - d).abs() <= lap_slack_m and s > 0 and flag(x.k)
+												t = I64.to_f64(s)
+												{ m, s, best: if (hit and (run.best < 0.0 or t < run.best)) t else run.best, open: m < d + lap_slack_m }
+											}
+											_ => { ..run, open: Bool.False }
+										}
+									},
+								)
+							).best
+						}
+				}
+			},
+		)
+		if (best > 0.0) Ok(best) else Err(NotCovered)
+	}
+
+	# how far a run of laps may miss an effort's distance: a lap's distance
+	# reaches Strava to the centimetre
+	lap_slack_m : F64
+	lap_slack_m = 0.01
+
+	# The seconds a swim's interval laps end on, in order, for
+	# swim_effort_ends to judge each lap's heart rate at its end.
+	lap_ends : List(Laps.Lap) -> List({ t : I64, v : F64 })
+	lap_ends = |laps| List.map(List.keep_if(Laps.spans(laps), |s| !(Laps.is_rest(s.lap))), |s| { t: s.end_s, v: 0.0 })
+
+	# a 400 m effort may be any stretch that covers it
+	any_length : F64
+	any_length = 1.0e12
+
+	# A swim's speed series with its recording faults taken out, by physical
+	# limits alone, as heart rate outside 35 to 220 bpm is. The fastest
+	# swimming on record is the men's 50 m freestyle world record, 20.88 s
+	# (Cameron McEvoy, 2026; World Aquatics records), 2.39 m/s over those
+	# 20.88 s with its dive (swim_record_speed). A second faster than
+	# swim_max_speed, 2.5 m/s, is dropped; so is a second faster than the
+	# record's speed inside any swim_record_window seconds whose mean is
+	# faster than the record's, which no swimmer has held: a GPS fix landing
+	# after the watch was under water, spread over a few seconds. A sprint
+	# length is kept, since nothing about it is faster than the record, and
+	# so is every second of a set with rests at the wall, however much
+	# slower the swim around it is.
+	swim_clean_1s : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
+	swim_clean_1s = |series| {
+		n = List.len(series)
+		w = swim_record_window
+		prefix = List.fold(series, [0.0], |acc, p| List.append(acc, (List.last(acc) ?? 0.0) + p.v))
+		too_fast = |j| ((List.get(prefix, j + w) ?? 0.0) - (List.get(prefix, j) ?? 0.0)) / U64.to_f64(w) > swim_record_speed
+		in_fast_window = |i| {
+			lo = if (i + 1 >= w) i + 1 - w else 0
+			hi = if (n >= w and i <= n - w) i else if (n >= w) n - w else 0
+			n >= w and lo <= hi and Iter.fold((U64.to_i64_wrap(lo)..<(U64.to_i64_wrap(hi) + 1)).iter(), Bool.False, |any, j| any or too_fast(I64.to_u64_wrap(j)))
+		}
+		(
+			List.fold(
+				series,
+				{ out: [], i: 0.U64 },
+				|acc, p| {
+					fault = p.v > swim_max_speed or (p.v > swim_record_speed and in_fast_window(acc.i))
+					{ out: if (fault) acc.out else List.append(acc.out, p), i: acc.i + 1 }
+				},
+			)
+		).out
+	}
+
+	swim_max_speed : F64
+	swim_max_speed = 2.5
+
+	swim_record_speed : F64
+	swim_record_speed = 50.0 / 20.88
+
+	# the record's seconds, whole
+	swim_record_window : U64
+	swim_record_window = 21
+
+	# Whether a swim's heart rate shows a hard effort, by the rule ADR 0024
+	# judges every other sport's by: at least effort_hard_s seconds above the
+	# Z3 ceiling (judge_effort), here over the whole swim from its first
+	# second of speed to its last. A pool stream records heart rate once a
+	# length, so it is held across a length's interval (swim_length_gap_s)
+	# rather than the 1 Hz fill bound. A swim whose heart rate covers less
+	# than half of it is unjudged, and an unjudged swim is not hard: its
+	# efforts set no derived threshold, and only a marked css test does.
+	swim_hard : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), ZoneBounds -> Bool
+	swim_hard = |hr_pairs, series, zb| {
+		hr = Series.resample_1s_pairs_within(hr_pairs, Hold, swim_length_gap_s)
+		match (List.first(series), List.last(series)) {
+			(Ok(a), Ok(b)) => judge_effort(hr, { first_t: a.t - 1, last_t: b.t }, zb) == Hard
+			_ => Bool.False
+		}
+	}
 
 	# threshold running speed from a time-trial speed: Daniels' tables put
 	# threshold pace near 94% of 5 km race speed and 90% of 3 km race speed
@@ -1843,27 +2166,38 @@ Metrics :: [].{
 	# Fastest time (s) to cover `d` metres anywhere in a session, from aligned
 	# cumulative time and distance samples. A window between two samples rarely
 	# spans exactly `d`, so each candidate is scaled to `d` at its own average
-	# speed. NotCovered when no stretch of the session reaches `d`.
+	# speed. NotCovered when no stretch of the session reaches `d`. A stretch
+	# reaches `d` within cover_slack_m of it: a distance summed back from
+	# per-second speeds, as a lap's is, lands a fraction of a millimetre
+	# either side of the distance swum.
 	fastest_cover_s : List(F64), List(F64), F64 -> Try(F64, [NotCovered])
-	fastest_cover_s = |time, dist, d| {
-		best = cover_go(time, dist, d, 0, 0, -1.0)
+	fastest_cover_s = |time, dist, d| fastest_cover_ending(time, dist, d, [])
+
+	# fastest_cover_s over the windows that end on a sample `ends` flags True;
+	# an empty `ends` flags every sample
+	fastest_cover_ending : List(F64), List(F64), F64, List(Bool) -> Try(F64, [NotCovered])
+	fastest_cover_ending = |time, dist, d, ends| {
+		best = cover_go(time, dist, d, ends, 0, 0, -1.0)
 		if (d > 0.0 and best > 0.0) Ok(best) else Err(NotCovered)
 	}
 
-	cover_go : List(F64), List(F64), F64, U64, U64, F64 -> F64
-	cover_go = |ts, ds, d, i, j, best| {
+	cover_slack_m : F64
+	cover_slack_m = 0.001
+
+	cover_go : List(F64), List(F64), F64, List(Bool), U64, U64, F64 -> F64
+	cover_go = |ts, ds, d, ends, i, j, best| {
 		if j >= List.len(ts) or j >= List.len(ds) {
 			best
 		} else {
 			dj = get_or_zero(ds, j)
-			if i + 1 <= j and dj - get_or_zero(ds, i + 1) >= d {
-				cover_go(ts, ds, d, i + 1, j, best)
+			if i + 1 <= j and dj - get_or_zero(ds, i + 1) >= d - cover_slack_m {
+				cover_go(ts, ds, d, ends, i + 1, j, best)
 			} else {
 				span = dj - get_or_zero(ds, i)
 				secs = get_or_zero(ts, j) - get_or_zero(ts, i)
-				cand = if (span >= d and span > 0.0 and secs > 0.0) secs * d / span else -1.0
+				cand = if (span >= d - cover_slack_m and span > 0.0 and secs > 0.0 and (List.get(ends, j) ?? List.is_empty(ends))) secs * d / span else -1.0
 				next = if (cand > 0.0 and (best < 0.0 or cand < best)) cand else best
-				cover_go(ts, ds, d, i, j + 1, next)
+				cover_go(ts, ds, d, ends, i, j + 1, next)
 			}
 		}
 	}
@@ -1875,11 +2209,27 @@ Metrics :: [].{
 	test_family = |kind|
 		if (kind == "css") "Swim" else if (kind == "5k" or kind == "3k") "Run" else ""
 
+	# A swim's 1 Hz speed series, the longest hole inside one of its
+	# stretches and its laps, as analyze reads them (Laps.speed_1s and
+	# Laps.rest_break_s for a swim read from its laps, else pace_speed_1s and
+	# pace_break_s). A swim whose laps mark a rest times its efforts over
+	# whole laps (lap_effort_s).
+	SwimSeries : { series : List({ t : I64, v : F64 }), brk : I64, laps : List(Laps.Lap) }
+
+	# no swim series, for a test kind that reads none
+	no_swim : SwimSeries
+	no_swim = { series: [], brk: 0, laps: [] }
+
 	# The threshold a test kind yields from one session's streams: 1 Hz watts and
 	# heart-rate pairs already filtered to valid samples, and aligned cumulative
-	# time and distance. Each failure names what the session lacked.
-	test_threshold : Str, List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), List(F64), List(F64) -> Try(F64, [UnknownKind, NeedsPower, NeedsHr, NeedsDistance, Implausible])
-	test_threshold = |kind, watts, hr, time, dist| {
+	# time and distance. A css test times its 400 m and 200 m over the swim's
+	# series, the covers the derived swim threshold reads, so a rest at the
+	# wall is inside neither, and holds them to the rules every CSS passes
+	# (css_pair). Marking the test states both swims were all-out, so no
+	# second of it is judged by heart rate. Each failure names what the
+	# session lacked.
+	test_threshold : Str, SwimSeries, List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), List(F64), List(F64) -> Try(F64, [UnknownKind, NeedsPower, NeedsHr, NeedsDistance, NotCovered, Implausible])
+	test_threshold = |kind, swim, watts, hr, time, dist| {
 		best = |pairs, secs, missing| best_rolling_mean_1s(pairs, secs).map_err(|_| missing)
 		if kind == "ftp20" {
 			best(watts, 1200, NeedsPower).map_ok(ftp_from_best_20min)
@@ -1892,8 +2242,10 @@ Metrics :: [].{
 		} else if kind == "tt30" {
 			best(hr, 1200, NeedsHr)
 		} else if kind == "css" {
-			t400 = fastest_cover_s(time, dist, 400.0).map_err(|_| NeedsDistance)?
-			t200 = fastest_cover_s(time, dist, 200.0).map_err(|_| NeedsDistance)?
+			missing = if (List.is_empty(swim.series)) NeedsDistance else NotCovered
+			cover = |d, longest| if (Laps.marks_rest(swim.laps)) lap_effort_s(swim.laps, d, longest, []) else effort_cover_s(swim.series, swim.brk, d, longest, [])
+			t400 = cover(400.0, any_length).map_err(|_| missing)?
+			t200 = cover(200.0, 400.0).map_err(|_| missing)?
 			css_speed(t400, t200).map_err(|_| Implausible)
 		} else if kind == "5k" or kind == "3k" {
 			d = test_distance_m(kind)
@@ -5750,6 +6102,254 @@ expect
 	}
 expect Metrics.css_speed(170.0, 170.0) == Err(Implausible)
 expect Metrics.css_speed(360.0, 0.0) == Err(Implausible)
+
+# A swimmer whose CSS is 1.10 m/s (100 m in 90.9 s), as Strava sends a pool
+# swim's laps: an interval lap per swim and a rest lap per rest, each lap's
+# elapsed time in whole seconds. `set` is (metres, seconds per 100 m off
+# CSS, rest after) per interval.
+css_laps : List({ m : F64, off : F64, rest : I64 }) -> List(Laps.Lap)
+css_laps = |set|
+	(
+		List.fold(
+			set,
+			{ laps: [], at: 0.I64 },
+			|acc, r| {
+				secs = F64.round_to_i64_try(r.m * (100.0 / 1.10 + r.off) / 100.0) ?? 0
+				swim = { start_s: acc.at, elapsed_s: secs, distance_m: r.m, start_index: 0, end_index: 0 }
+				rest = { start_s: acc.at + secs, elapsed_s: r.rest, distance_m: 0.0, start_index: 0, end_index: 0 }
+				{ laps: if (r.rest > 0) List.concat(acc.laps, [swim, rest]) else List.append(acc.laps, swim), at: acc.at + secs + r.rest }
+			},
+		)
+	).laps
+
+# a session of sets: 400 easy at CSS + 12, 4 x 200 at CSS - 3 on 20 s rest,
+# 2 x 400 at CSS - 1 on 30 s rest, 200 easy
+css_sets : List(Laps.Lap)
+css_sets = css_laps([{ m: 400.0, off: 12.0, rest: 30 }, { m: 200.0, off: -3.0, rest: 20 }, { m: 200.0, off: -3.0, rest: 20 }, { m: 200.0, off: -3.0, rest: 20 }, { m: 200.0, off: -3.0, rest: 30 }, { m: 400.0, off: -1.0, rest: 30 }, { m: 400.0, off: -1.0, rest: 30 }, { m: 200.0, off: 12.0, rest: 0 }])
+
+css_covers : List(Laps.Lap) -> { t400 : F64, t200 : F64 }
+css_covers = |laps| css_series_covers(Laps.speed_1s(laps), Laps.rest_break_s)
+
+# a series' fastest 400 m effort and fastest 200 m effort, as analyze
+# stores them
+css_series_covers : List({ t : I64, v : F64 }), I64 -> { t400 : F64, t200 : F64 }
+css_series_covers = |s, brk| css_judged_covers(s, brk, [])
+
+# the same, with the seconds that may end an effort flagged
+css_judged_covers : List({ t : I64, v : F64 }), I64, List(Bool) -> { t400 : F64, t200 : F64 }
+css_judged_covers = |s, brk, ends| { t400: Metrics.effort_cover_s(s, brk, 400.0, Metrics.any_length, ends) ?? 0.0, t200: Metrics.effort_cover_s(s, brk, 200.0, 400.0, ends) ?? 0.0 }
+
+# Two sessions of sets derive a CSS within a few percent of the swimmer's:
+# their fastest 400 m is one 400 at CSS - 1 (360 s) and their fastest 200 m
+# one 200 at CSS - 3 (176 s), 200 / 184 = 1.087 m/s. No swim in them lasts
+# 20 minutes between rests, so a 20-minute best, which the threshold of a
+# run or an erg is derived from, finds nothing.
+expect {
+	c = css_covers(css_sets)
+	twenty = Metrics.best_window_moving_within(Laps.speed_1s(css_sets), 1200, Laps.rest_break_s)
+	match Metrics.css_window([c.t400, c.t400], [c.t200, c.t200]) {
+		Ok(v) => (c.t400 - 360.0).abs() < 0.001 and (c.t200 - 176.0).abs() < 0.001 and (v - 1.10).abs() / 1.10 < 0.03 and twenty.is_err()
+		Err(_) => Bool.False
+	}
+}
+# a rest ends a cover: 2 x 200 at CSS on 20 s rest holds no 400 m, and the
+# 400 it would make spliced across the rest is not timed
+expect {
+	c = css_covers(css_laps([{ m: 200.0, off: 0.0, rest: 20 }, { m: 200.0, off: 0.0, rest: 0 }]))
+	c.t400 == 0.0 and (c.t200 - 182.0).abs() < 0.001
+}
+# one session of sets is too few to derive from
+expect {
+	c = css_covers(css_sets)
+	Metrics.css_window([c.t400], [c.t200, c.t200]) == Err(TooFew)
+}
+# A steady 1,500 m at about 1:45 per 100 m, its 50 m lengths drifting as a
+# distance swim's do, faster at the start and the finish than in the middle
+# (Lipinska, Allen and Hopkins 2016, doi.org/10.1123/ijspp.2015-0117): its
+# fastest 200 m lies inside the swim, faster than its fastest 400 m, and
+# paired with it gives the easy pace back as critical speed. A 200 m effort
+# is a stretch that ends before 400 m, so two such swims hold no 200 m
+# effort and derive nothing.
+drifting_1500 : List({ t : I64, v : F64 })
+drifting_1500 =
+	(
+		List.fold(
+			Iter.fold((0.I64..<30).iter(), [], |a, k| List.append(a, k)),
+			{ out: [], t: 0.I64 },
+			|acc, k| {
+				x = (I64.to_f64(k) - 14.5) / 14.5
+				v = 100.0 / 105.0 * (1.0 + 0.04 * x * x)
+				secs = F64.round_to_i64_try(50.0 / v) ?? 0
+				{ out: List.concat(acc.out, Iter.fold((1.I64..<(secs + 1)).iter(), [], |a, s| List.append(a, { t: acc.t + s, v: 50.0 / I64.to_f64(secs) }))), t: acc.t + secs }
+			},
+		)
+	).out
+
+expect {
+	c = css_series_covers(drifting_1500, Laps.rest_break_s)
+	inside = Metrics.effort_cover_s(drifting_1500, Laps.rest_break_s, 200.0, Metrics.any_length, []) ?? 0.0
+	# the 200 inside the swim is faster per metre than the swim's 400, so a
+	# rule reading the two separately would take the easy pace for CSS
+	c.t400 - 2.0 * inside >= Metrics.css_pace_gap_s
+		and c.t200 == 0.0
+		and Metrics.css_window([c.t400, c.t400], [c.t200, c.t200]) == Err(TooFew)
+}
+# without hard intervals there is no CSS: a set whose 200s are no faster
+# than its 400s puts both at one pace
+expect {
+	even = css_covers(css_laps([{ m: 400.0, off: 0.0, rest: 30 }, { m: 200.0, off: 0.0, rest: 0 }]))
+	Metrics.css_window([even.t400, even.t400], [even.t200, even.t200]) == Err(NotHard)
+}
+# a 200 one second per 100 m faster than the 400 is two paces; the window's
+# fastest 400 and fastest 200 may come from different sessions
+expect
+	match Metrics.css_window([364.0, 380.0], [200.0, 180.0]) {
+		Ok(v) => (v - 200.0 / 184.0).abs() < 0.0001
+		Err(_) => Bool.False
+	}
+# no critical swim speed is faster than the 400 m freestyle world record
+# (1.82 m/s): a 400 m in 200 s beside a 200 m in 95 s, as a GPS jump
+# makes, reads 1.90 m/s and is refused; 250 s beside 100 s reads 1.33
+expect
+	Metrics.css_window([200.0, 220.0], [95.0, 100.0]) == Err(Implausible)
+		and Metrics.css_window([250.0, 260.0], [100.0, 120.0]).is_ok()
+# the css test reads the same efforts: marked on one session of sets, it
+# reads the CSS the derivation reads from two of them
+expect
+	match Metrics.test_threshold("css", { series: Laps.speed_1s(css_sets), brk: Laps.rest_break_s, laps: css_sets }, [], [], [], []) {
+		Ok(v) => (v - 200.0 / 184.0).abs() < 0.0001
+		Err(_) => Bool.False
+	}
+# A test of a 400 m in 360 s and a separate 200 m in 186 s: the 200 m is
+# its own swim, never one inside the 400 m lap, whose per-second speeds sum
+# a fraction of a millimetre short of 400 m, and the 200 m is slower per
+# metre than the 400 m, which no pair of all-out swims is, so the test is
+# refused rather than stored.
+test_400_slow_200 : List(Laps.Lap)
+test_400_slow_200 = [
+	{ start_s: 0, elapsed_s: 360, distance_m: 400.0, start_index: 0, end_index: 0 },
+	{ start_s: 360, elapsed_s: 120, distance_m: 0.0, start_index: 0, end_index: 0 },
+	{ start_s: 480, elapsed_s: 186, distance_m: 200.0, start_index: 0, end_index: 0 },
+]
+
+expect {
+	s = Laps.speed_1s(test_400_slow_200)
+	t200 = Metrics.effort_cover_s(s, Laps.rest_break_s, 200.0, 400.0, []) ?? 0.0
+	(t200 - 186.0).abs() < 0.001
+}
+expect Metrics.test_threshold("css", { series: Laps.speed_1s(test_400_slow_200), brk: Laps.rest_break_s, laps: test_400_slow_200 }, [], [], [], []) == Err(Implausible)
+# a test is held to the world-record bound the derivation is: a 400 m in
+# 200 s beside a 200 m in 95 s reads 1.90 m/s and is refused
+test_past_record : List(Laps.Lap)
+test_past_record = [
+	{ start_s: 0, elapsed_s: 200, distance_m: 400.0, start_index: 0, end_index: 0 },
+	{ start_s: 200, elapsed_s: 300, distance_m: 0.0, start_index: 0, end_index: 0 },
+	{ start_s: 500, elapsed_s: 95, distance_m: 200.0, start_index: 0, end_index: 0 },
+]
+
+expect Metrics.test_threshold("css", { series: Laps.speed_1s(test_past_record), brk: Laps.rest_break_s, laps: test_past_record }, [], [], [], []) == Err(Implausible)
+
+# heart rate once per lap, at its end: above the Z3 ceiling (158 in
+# expect_zb) after a lap swum faster than CSS, easy after one slower
+css_lap_hr : List(Laps.Lap) -> List({ t : I64, v : F64 })
+css_lap_hr = |laps|
+	List.map(
+		List.keep_if(laps, |l| l.distance_m > 0.0),
+		|l| { t: l.start_s + l.elapsed_s, v: if (l.distance_m / I64.to_f64(l.elapsed_s) > 1.10) 165.0 else 125.0 },
+	)
+
+# A 400 m warm-up at CSS + 12 (412 s) before 4 x 200 at CSS - 3 (176 s):
+# the warm-up ends with easy heart rate and stands for no 400 m effort,
+# however hard the 200s are, so two such sessions hold no 400 m and derive
+# nothing. Paired with the 200s, the warm-up would put CSS at 0.847 m/s,
+# slower than the warm-up itself.
+expect {
+	laps = css_laps([{ m: 400.0, off: 12.0, rest: 30 }, { m: 200.0, off: -3.0, rest: 20 }, { m: 200.0, off: -3.0, rest: 20 }, { m: 200.0, off: -3.0, rest: 20 }, { m: 200.0, off: -3.0, rest: 30 }, { m: 200.0, off: 12.0, rest: 0 }])
+	s = Laps.speed_1s(laps)
+	c = css_judged_covers(s, Laps.rest_break_s, Metrics.swim_effort_ends(s, css_lap_hr(laps), Metrics.expect_zb))
+	c.t400 == 0.0 and (c.t200 - 176.0).abs() < 0.001 and Metrics.css_window([c.t400, c.t400], [c.t200, c.t200]) == Err(TooFew)
+}
+
+# A swim read from its laps times its efforts over whole laps. A 500 m lap
+# holding an easy 400 m and a hard 100 m (450 s) times no 400 m: spread
+# over its seconds its average would read a 400 m in 360 s that was never
+# swum. Two 200 m laps with no rest between them are a 400 m, a lone 200 m
+# lap between rests is a 200 m, and one inside a stretch of 400 m or more
+# is not. A run counts only where its last lap is flagged.
+lap_at : I64, I64, F64 -> Laps.Lap
+lap_at = |at, secs, m| { start_s: at, elapsed_s: secs, distance_m: m, start_index: 0, end_index: 0 }
+
+expect {
+	mixed = [lap_at(0, 450, 500.0), lap_at(450, 30, 0.0), lap_at(480, 176, 200.0)]
+	Metrics.lap_effort_s(mixed, 400.0, Metrics.any_length, []) == Err(NotCovered)
+		and Metrics.lap_effort_s(mixed, 200.0, 400.0, []) == Ok(176.0)
+		and ((Metrics.effort_cover_s(Laps.speed_1s(mixed), Laps.rest_break_s, 400.0, Metrics.any_length, []) ?? 0.0) - 360.0).abs() < 0.01
+}
+expect {
+	split = [lap_at(0, 180, 200.0), lap_at(180, 182, 200.0), lap_at(362, 30, 0.0), lap_at(392, 176, 200.0)]
+	Metrics.lap_effort_s(split, 400.0, Metrics.any_length, []) == Ok(362.0)
+		and Metrics.lap_effort_s(split, 200.0, 400.0, []) == Ok(176.0)
+		and Metrics.lap_effort_s(split, 200.0, 400.0, [Bool.True, Bool.True, Bool.False]) == Err(NotCovered)
+}
+
+# the session of sets, its 400s and 200s each ending hard, derives what it
+# derives without the judgement: 200 / 184
+expect {
+	s = Laps.speed_1s(css_sets)
+	c = css_judged_covers(s, Laps.rest_break_s, Metrics.swim_effort_ends(s, css_lap_hr(css_sets), Metrics.expect_zb))
+	match Metrics.css_window([c.t400, c.t400], [c.t200, c.t200]) {
+		Ok(v) => (v - 200.0 / 184.0).abs() < 0.0001
+		Err(_) => Bool.False
+	}
+}
+# a second ends an effort only on heart rate recorded at or before it and
+# within a length's interval: none recorded, or the last one older than
+# that, ends none
+expect {
+	s = [{ t: 10, v: 1.0 }, { t: 200, v: 1.0 }, { t: 400, v: 1.0 }]
+	Metrics.swim_effort_ends(s, [{ t: 150, v: 170.0 }, { t: 200, v: 170.0 }], Metrics.expect_zb) == [Bool.False, Bool.True, Bool.False]
+		and Metrics.swim_effort_ends(s, [], Metrics.expect_zb) == [Bool.False, Bool.False, Bool.False]
+}
+# A swim's recording faults are dropped by physical limits alone: a second
+# at 2.6 m/s, past the per-second cap, and 21 seconds at 2.45 m/s, under
+# the cap but a mean no swimmer has held over the 50 m record's time (a GPS
+# jump spread over a few fixes). A 25 m sprint at 2 m/s out of swimming at
+# 1 m/s is kept whole.
+expect {
+	at = |t| if (t == 40) 2.6 else if (t >= 100 and t < 113) 2.0 else if (t >= 200 and t < 221) 2.45 else 1.0
+	s = Iter.fold((1.I64..<301).iter(), [], |a, t| List.append(a, { t, v: at(t) }))
+	kept = Metrics.swim_clean_1s(s)
+	List.len(kept) == 278 and List.all(kept, |p| p.t != 40 and (p.t < 200 or p.t >= 221)) and List.len(List.keep_if(kept, |p| p.t >= 100 and p.t < 113)) == 13
+}
+# A set with rests at the wall keeps every second, and so its load,
+# whichever way the rests reach the series: 100 m repeats at 1.3 m/s
+# between 20 s rests that leave holes, and 25 m sprints at 2 m/s between
+# 45 s rests a stream records as drifting at 0.1 m/s, where most seconds
+# around a sprint are rest and the sprint is many times their speed.
+expect {
+	holes = Iter.fold(
+		(0.I64..<600).iter(),
+		[],
+		|a, t| {
+			rep = t % 97
+			if (t >= 120 and t < 520 and rep >= 77) a else List.append(a, { t, v: if (t >= 120 and t < 520) 1.3 else 0.9 })
+		},
+	)
+	drift = Iter.fold((0.I64..<600).iter(), [], |a, t| List.append(a, { t, v: if (t % 58 < 13) 2.0 else 0.1 }))
+	Metrics.swim_clean_1s(holes) == holes and Metrics.swim_clean_1s(drift) == drift
+}
+# A swim's heart rate judges its efforts by the rule every sport's derived
+# threshold uses (ADR 0024): a steady 1,500 m at 130 bpm, under the Z3
+# ceiling, is no hard effort; a set at 162 bpm, above it for most of 700 s,
+# is; a swim with no heart rate is not, and its efforts set no threshold.
+# Heart rate recorded once a length (every 25 s) is held across the length.
+expect {
+	swim = Iter.fold((1.I64..<1401).iter(), [], |a, t| List.append(a, { t, v: 1.07 }))
+	per_length = |bpm| Iter.fold((0.I64..<57).iter(), [], |a, k| List.append(a, { t: k * 25, v: bpm }))
+	!(Metrics.swim_hard(per_length(130.0), swim, Metrics.expect_zb))
+		and Metrics.swim_hard(per_length(162.0), List.take_first(swim, 700), Metrics.expect_zb)
+		and !(Metrics.swim_hard([], swim, Metrics.expect_zb))
+}
 expect (Metrics.run_test_threshold("5k", 4.0) - 3.76).abs() < 0.0001
 expect (Metrics.run_test_threshold("3k", 4.0) - 3.6).abs() < 0.0001
 expect (Metrics.test_distance_m("5k") - 5000.0).abs() < 0.001 and (Metrics.test_distance_m("3k") - 3000.0).abs() < 0.001
@@ -5778,9 +6378,9 @@ expect
 # makes ftp20 237.5 W and ramp 187.5 W, and has no 3-to-12-minute drop to fit
 expect {
 	w = Iter.fold((0.I64..<1500).iter(), [], |acc, t| List.append(acc, { t, v: 250.0 }))
-	ftp = Metrics.test_threshold("ftp20", w, [], [], [])
-	ramp = Metrics.test_threshold("ramp", w, [], [], [])
-	cp = Metrics.test_threshold("cp3-12", w, [], [], [])
+	ftp = Metrics.test_threshold("ftp20", Metrics.no_swim, w, [], [], [])
+	ramp = Metrics.test_threshold("ramp", Metrics.no_swim, w, [], [], [])
+	cp = Metrics.test_threshold("cp3-12", Metrics.no_swim, w, [], [], [])
 	match (ftp, ramp) {
 		(Ok(f), Ok(r)) => (f - 237.5).abs() < 0.001 and (r - 187.5).abs() < 0.001 and cp == Err(Implausible)
 		_ => False
@@ -5791,7 +6391,7 @@ expect {
 # has its intercept at 280 W
 expect {
 	w = Iter.fold((0.I64..<900).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 180) 360.0 else 280.0 }))
-	match Metrics.test_threshold("cp3-12", w, [], [], []) {
+	match Metrics.test_threshold("cp3-12", Metrics.no_swim, w, [], [], []) {
 		Ok(cp) => (cp - 280.0).abs() < 0.001
 		Err(_) => False
 	}
@@ -5799,33 +6399,33 @@ expect {
 # tt30 is the best 20-minute heart rate; a session too short for one names it
 expect {
 	hr = Iter.fold((0.I64..<1800).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 600) 150.0 else 170.0 }))
-	match Metrics.test_threshold("tt30", [], hr, [], []) {
+	match Metrics.test_threshold("tt30", Metrics.no_swim, [], hr, [], []) {
 		Ok(lthr) => (lthr - 170.0).abs() < 0.001
 		Err(_) => False
 	}
 }
-expect Metrics.test_threshold("tt30", [], [{ t: 0, v: 150.0 }], [], []) == Err(NeedsHr)
-expect Metrics.test_threshold("ftp20", [], [], [], []) == Err(NeedsPower)
+expect Metrics.test_threshold("tt30", Metrics.no_swim, [], [{ t: 0, v: 150.0 }], [], []) == Err(NeedsHr)
+expect Metrics.test_threshold("ftp20", Metrics.no_swim, [], [], [], []) == Err(NeedsPower)
 # a steady 4 m/s run: the 5k threshold is 94% of it
 expect {
 	ts = Iter.fold((0.I64..<1400).iter(), [], |acc, t| List.append(acc, t.to_f64()))
 	ds = List.map(ts, |t| t * 4.0)
-	match Metrics.test_threshold("5k", [], [], ts, ds) {
+	match Metrics.test_threshold("5k", Metrics.no_swim, [], [], ts, ds) {
 		Ok(s) => (s - 3.76).abs() < 0.001
 		Err(_) => False
 	}
 }
-expect Metrics.test_threshold("5k", [], [], [0.0, 10.0], [0.0, 40.0]) == Err(NeedsDistance)
-# a steady 1 m/s swim: CSS is that same speed
+expect Metrics.test_threshold("5k", Metrics.no_swim, [], [], [0.0, 10.0], [0.0, 40.0]) == Err(NeedsDistance)
+# a steady 500 m swim holds a 400 m but no separate 200 m, so it is no css
+# test, and the test says the stream holds no such distance rather than
+# that it has none
 expect {
-	ts = Iter.fold((0.I64..<500).iter(), [], |acc, t| List.append(acc, t.to_f64()))
-	match Metrics.test_threshold("css", [], [], ts, ts) {
-		Ok(s) => (s - 1.0).abs() < 0.001
-		Err(_) => False
-	}
+	steady = Iter.fold((1.I64..<501).iter(), [], |acc, t| List.append(acc, { t, v: 1.0 }))
+	Metrics.test_threshold("css", { series: steady, brk: 1, laps: [] }, [], [], [], []) == Err(NotCovered)
 }
-expect Metrics.test_threshold("css", [], [], [0.0, 100.0], [0.0, 150.0]) == Err(NeedsDistance)
-expect Metrics.test_threshold("nope", [], [], [], []) == Err(UnknownKind)
+expect Metrics.test_threshold("css", { series: Iter.fold((1.I64..<151).iter(), [], |acc, t| List.append(acc, { t, v: 1.0 })), brk: 1, laps: [] }, [], [], [], []) == Err(NotCovered)
+expect Metrics.test_threshold("css", Metrics.no_swim, [], [], [], []) == Err(NeedsDistance)
+expect Metrics.test_threshold("nope", Metrics.no_swim, [], [], [], []) == Err(UnknownKind)
 expect Metrics.test_family("css") == "Swim" and Metrics.test_family("5k") == "Run" and Metrics.test_family("3k") == "Run"
 expect Metrics.test_family("ftp20") == "" and Metrics.test_family("tt30") == ""
 # LTHR 172 -> zone ceilings 146 / 153 / 162 / 170

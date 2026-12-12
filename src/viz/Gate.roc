@@ -4494,9 +4494,11 @@ expect {
 		and Gate.failures(|m| Gate.judge(Career.owned(m, Gate.measure), Career.marks(m, Gate.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })) == []
 }
 
-# the note names the sport's own effort, a pace one unbroken
+# the note names the sport's own effort, a pace one unbroken and a swim's
+# the 400 m and 200 m its critical swim speed is read from
 expect Career.stale_note("Rowing", "power", "2025-10") == "no hard 20-minute row since Oct 2025 - row 20 minutes hard to update it"
 expect Career.stale_note("Rowing", "pace", "2025-10") == "no hard unbroken 20-minute row since Oct 2025 - row 20 minutes hard without stopping to update it"
+expect Career.stale_note("Swim", "pace", "2025-10") == "no threshold pace since Oct 2025 - ${Sports.css_how}"
 expect Career.stale_note("Ride", "power", "2026-03") == "no hard 20-minute ride since Mar 2026 - ride 20 minutes hard to update it" and Str.starts_with(Career.stale_note("Run", "pace", "2026-03"), "no hard unbroken 20-minute run since Mar 2026 - run 20")
 
 # A sport with sessions and no scored load (every month's fitness reads 0)

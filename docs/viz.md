@@ -492,7 +492,9 @@ dash, across a gap between measured months and past the last measured
 one to the axis's end; a threshold not measured since an earlier month
 names that month on the carry (`151 W, last measured Mar 2026`) and its
 title row says what would measure it again (`no hard 20-minute row since
-Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
+Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace, and for
+a swim the hard 400 m and faster 200 m its critical swim speed is read
+from). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
 `not set - ` followed by the engine's reason the sport has no threshold today and what sets one (the `ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`, of the page's `stride power-curve 60` or `stride pace-curve 60` answer), or `not measured yet` with what would measure one when the engine gave no reason; a sport with no threshold
 at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
@@ -2058,7 +2060,9 @@ efforts lift all of it.
 The threshold is the engine's own, the number it scores with and `stride
 zones` reports for rides: `stride power-curve` names it as `ftp_w` (`stride
 pace-curve` as `threshold_speed`), the 60-day derivation (the best 20
-minutes of the last 60 days times 0.95, once two sessions carry one) raised
+minutes of the last 60 days times 0.95, once two sessions carry one; for a
+swim, critical swim speed through the fastest 400 m and a separate faster
+200 m of two swims whose heart rate shows a hard effort) raised
 to a marked test in force, with `ftp_source` (`threshold_source`) saying
 which of the two set it. A test is due by the rule the tab has always used:
 the window's critical power fit (critical speed on a pace curve, from the
@@ -2075,12 +2079,14 @@ engine's 90 days. The lines:
   only the durations the window has a best at (`your 5 and 20-minute
   bests`); `too few hard 5 to 20-minute efforts in the last 90 days to check
   your FTP` when fewer than two bests reach the fit. A pace curve asks for 20
-  minutes as hard as you can without stopping and names the threshold pace;
+  minutes as hard as you can without stopping and names the threshold pace,
+  and a swim's asks to `swim 400 m and 200 m as hard as you can`;
 - a marked test that set the threshold (it is at least the derivation):
   `FTP 246 W - set by your test on 10-27`;
 - a marked test under the derivation, which then sets the threshold: `FTP
   241 W - from your best 20 minutes of the last 60 days, higher than your
-  test on 11-14` (`faster than` on a pace curve);
+  test on 11-14` (`faster than` on a pace curve, and `from your fastest
+  400 m and 200 m` on a swim's);
 - a usable fit and no test: `FTP 241 W - no test due`;
 - no threshold, by the engine's own answer: `No FTP yet - ` followed by
   the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
@@ -2089,7 +2095,12 @@ engine's 90 days. The lines:
   engine that gives no reason leaves `No FTP yet - ride 20 minutes hard twice
   within 60 days to set one`, and on foot it adds the other way in,
   `or run 5 km as fast as you can and mark it as a test` (`stride test
-  <activity_id> 5k`);
+  <activity_id> 5k`); a swim's names what sets its critical swim speed,
+  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in
+  two swims within 60 days, or a marked css test, sets one` (`stride test
+  <activity_id> css`), the text every surface that reports a swim's missing
+  threshold uses (`Sports.css_how`); a swimming page with no threshold says
+  its unrated swims without heart rate go unscored, with the same text;
 - an answer that could not be read (the command failed, or a `stride` that
   predates `ftp_w` answered without it): `Your FTP could not be read from
   stride - press R to try again, or update stride`, which asks for no test

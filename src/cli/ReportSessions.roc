@@ -63,7 +63,8 @@ ReportSessions :: [].{
 				\\       CASE WHEN m.pool_length_m IS NULL THEN 0 ELSE 1 END AS pool_length_known,
 				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS erg_scale,
 				\\       CASE WHEN m.erg_scale IS NULL THEN 0 ELSE 1 END AS erg_scale_known,
-				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from
+				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from,
+				\\       COALESCE(CAST(${Metrics.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\WHERE a.id = :id LIMIT 1
 			,
@@ -103,8 +104,9 @@ ReportSessions :: [].{
 				erg_scale = Sql.f64("erg_scale")(cols)(stmt)?
 				erg_scale_known = Sql.i64("erg_scale_known")(cols)(stmt)?
 				rests_from = Sql.str("rests_from")(cols)(stmt)?
+				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, unscored_reason })
 			},
 		})?
 		match List.first(rows) {
@@ -353,6 +355,8 @@ ReportSessions :: [].{
 						# unscored row COALESCEs to 0) — load_model is the discriminator:
 						# "" (no metrics row) or "none" = unscored, anything else = scored
 						load_model: a.load_model,
+						# why the load is absent (Metrics.unscored_reason_sql): "" when scored
+						unscored_reason: a.unscored_reason,
 						np_w: a.np_w,
 						# 0-vs-missing (#156): flags decode the STORED NULLs — deriving
 						# them from coalesced magnitudes re-loses exactly the information
@@ -452,7 +456,7 @@ ReportSessions :: [].{
 					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
 					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
-					load_str = Render.session_load_text(a.tss, a.load_model)
+					load_str = if (a.unscored_reason == Metrics.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else Render.session_load_text(a.tss, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
 					# underivable ratio reads back as intensity 0 with the flag false, and
 					# "(if 0.00)" beside a real NP and a plausible ftp is an impossible

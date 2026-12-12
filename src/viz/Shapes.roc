@@ -102,7 +102,7 @@ Shapes :: [].{
 			],
 		},
 		{ name: "one sport", months: 23, rest: [], sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
-		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |_i| 1046) }] },
+		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |i| if (i == 2 or i == 3 or i == 5 or i == 6) 1105 else 1071) }] },
 		{ name: "beginner", months: 6, rest: [], sports: [{ sport: "Run", sessions: 42 }, { sport: "Ride", sessions: 21 }, { sport: "WeightTraining", sessions: 11 }, { sport: "Rowing", sessions: 5 }], spines: [] },
 		{
 			name: "long history",
@@ -113,7 +113,6 @@ Shapes :: [].{
 				{ fam: "Ride", kind: "power", vals: vals(49, |i| 2600 - 90 * U64.to_i64_wrap((i / 10) % 5)) },
 				{ fam: "Run", kind: "pace", vals: vals(49, |i| 3300 - 60 * U64.to_i64_wrap((i / 8) % 4)) },
 				{ fam: "Rowing", kind: "power", vals: vals(49, |i| if (i % 4 == 3) 0 else 2000 + 60 * U64.to_i64_wrap((i / 6) % 3)) },
-				{ fam: "Swim", kind: "pace", vals: vals(49, |i| 1300 + 10 * U64.to_i64_wrap(i % 7)) },
 			],
 		},
 	]
@@ -613,6 +612,22 @@ expect {
 	page("no power meter", "Ride power") and page("flat", "Ride power") and page("long break", "Run pace") and page("heart rate only", "Swim none")
 		and List.any(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "no power meter lifts"))
 		and List.any(Shapes.weeks_fixtures(6), |f| Str.starts_with(f.name, "long break zones"))
+}
+
+# the long history's swims (the rich fake athlete's: steady, no laps, no
+# heart rate) derive no threshold pace, and its swimming page says they go
+# unscored and what sets one, at every size
+expect {
+	fs = List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "long history career Swim"))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f|
+				match List.get(f.model.career_spines, f.model.spine_idx) {
+					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
+					Err(_) => Bool.False
+				},
+		)
 }
 
 # the label gate over every shape: no two texts overlap, none leaves its
