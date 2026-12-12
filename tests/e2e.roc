@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1786)?
+	checks_ran_exactly!(1787)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -11363,6 +11363,15 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v68home, ["config", "get", "timezone"])
 	check!("migrating a v68 database without them adds a swim's 400 m and 200 m columns", Str.trim(sql!(v68db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/69")?
 	_ = sh!("rm -rf '${v68home}'")
+	# and so does a database another build stamped past 69 without them,
+	# which skips every migration: each open checks for the two columns
+	v70home = Str.trim(sh!("mktemp -d"))
+	v70db = "${v70home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v70home, ["init"])
+	_ = sql!(v70db, "ALTER TABLE activity_metrics DROP COLUMN best_400m_s; ALTER TABLE activity_metrics DROP COLUMN best_200m_s; PRAGMA user_version = 70;")
+	_ = stride!(ctx.bin, v70home, ["config", "get", "timezone"])
+	check!("a database stamped past 69 without them still gains a swim's 400 m and 200 m columns", Str.trim(sql!(v70db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/70")?
+	_ = sh!("rm -rf '${v70home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
 	# reads as no heart-rate data for the zone proposal until the next sync
