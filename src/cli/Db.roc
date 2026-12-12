@@ -465,10 +465,54 @@ Db :: [].{
 	# the family carry one and the window holds threshold evidence, else 0, raised to a
 	# pace test in force. The projection prices a planned pace target with it. Only a
 	# family whose speed may stand for its effort has one (Sports.speed_scores): a
-	# ride, a walk or any other sport answers 0 whatever its speeds.
+	# ride, a walk or any other sport answers 0 whatever its speeds. An erg's one
+	# threshold is its FTP (Sports.erg_paced), so its threshold speed is the speed
+	# whose Concept2 watts are its FTP today, in the whole watts analyze stores,
+	# over the athlete's erg scale today (Metrics.erg_scale, 1 without one).
 	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, today, family|
-		if (Sports.speed_scores(Sports.family_head(family))) derive_speed_threshold!(path, today, family) else Ok(0.0)
+		if Sports.erg_paced(Sports.family_head(family)) {
+			ftp = sport_ftp!(path, today, Sports.family_head(family))?
+			ratios = erg_ratio_rows!(path)?
+			scale = Metrics.erg_scale(ratios, today * 86400) ?? 1.0
+			Ok(Metrics.concept2_speed(ftp / scale))
+		} else if Sports.speed_scores(Sports.family_head(family)) {
+			derive_speed_threshold!(path, today, family)
+		} else {
+			Ok(0.0)
+		}
+
+	# Every erg row (Sports.erg_paced, not on the water) that recorded both
+	# watts and distance, with the ratio analyze stored for it and its start
+	# in seconds: what the athlete's erg scale is read from (Metrics.erg_scale).
+	# A row whose start does not read as a time is left out.
+	# whether any erg row (Sports.erg_paced, not on the water) holds a stored
+	# stream with distance: while the athlete's erg scale is not known, the
+	# erg FTP is then derived from those rows alone (Metrics.erg_kind)
+	erg_speed_rows_exist! : Str => Try(Bool, _)
+	erg_speed_rows_exist! = |path| {
+		n = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities a JOIN streams s ON s.activity_id = a.id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND (CASE WHEN json_valid(CAST(s.raw_json AS TEXT)) THEN json_type(CAST(s.raw_json AS TEXT), '$.distance') END) IS NOT NULL LIMIT 1)",
+			bindings: [],
+			row: Sql.i64("n"),
+		})?
+		Ok(n > 0)
+	}
+
+	erg_ratio_rows! : Str => Try(List(Metrics.ErgRatioRow), _)
+	erg_ratio_rows! = |path|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT m.activity_id AS id, CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) AS at, CAST(m.erg_ratio AS REAL) AS r FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND m.erg_ratio IS NOT NULL AND ${Metrics.rankable_sql("a.start_local")}",
+			bindings: [],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				at = Sql.i64("at")(cols)(stmt)?
+				ratio = Sql.f64("r")(cols)(stmt)?
+				Ok({ id, at, ratio })
+			},
+		})
 
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {
@@ -487,7 +531,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 70
+	schema_version = 71
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -734,6 +778,11 @@ Db :: [].{
 		# v66: the trainer flag a metrics row was scored from (1, 0, or -1 for
 		# none), one of the activity inputs analyze compares value by value
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
+		# v71: an erg row's measured over Concept2 watts (NULL unless it recorded
+		# both watts and distance), and the athlete's erg scale it was scored
+		# with (NULL without one); computed tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN erg_ratio REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN erg_scale REAL")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten
