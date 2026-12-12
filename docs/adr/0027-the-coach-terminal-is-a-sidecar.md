@@ -127,6 +127,15 @@ keep: the agents' own prompts, slash commands, sessions, permission prompts and 
 
 ## Update, 2026-12-12
 
+The packages that carry the window carry the helper on the two systems it builds for
+(#855): the macOS bundle as `Contents/MacOS/stride-term`, built for the window's own
+architecture and oldest macOS, and the linux tarball as `bin/stride-term`, built for
+`x86_64-linux-gnu`. Each launcher puts the package's helper first on the window's PATH, so
+the window's `Command("stride-term")` grant runs the helper from its own release, and the
+package checks refuse a package whose helper is missing, built for another target, or
+speaks another protocol version (docs/packaging.md). The windows zip carries no helper
+until #856 lands, since `term/src/sys.zig` refuses every system but macOS and Linux.
+
 The helper runs on Windows too (#856), and the decision stands as written: one helper, one
 protocol, the same tests. Windows has neither `forkpty` nor `fork`, so two parts of the helper
 differ there, behind one interface (`term/src/posix.zig` and `term/src/windows.zig`):

@@ -46,9 +46,10 @@ Term :: [].{
 	origin : Str
 	origin = "http://127.0.0.1:47821"
 
-	# The helper, as the window's Command grants name it: the build in a
-	# dev checkout, which `just term` writes under the launch directory,
-	# and otherwise the `stride-term` the launcher puts on the PATH.
+	# The helper, as the window's Command grants name it: the `stride-term`
+	# the launcher puts on the PATH, and otherwise the build in a dev
+	# checkout, which `just term` writes under the launch directory
+	# (helper_choice).
 	dev_helper : Str
 	dev_helper = "term/zig-out/bin/stride-term"
 
@@ -334,25 +335,58 @@ Term :: [].{
 			_ => Err(Unread)
 		}
 
-	# The dev build on Windows, where `just term` writes an .exe; Windows
-	# runs it through PowerShell, so no grant names it.
-	dev_helper_exe : Str
-	dev_helper_exe = "${dev_helper}.exe"
+	# The helper to run, given whether the PATH holds a stride-term and
+	# whether the launch directory holds the build `just term` leaves. A
+	# package's launcher puts the package's own folder first on the PATH,
+	# so a stride-term the PATH holds is the package's and wins; the build
+	# under the launch directory runs only when the PATH holds none, as in
+	# a dev checkout. A launcher's launch directory is the home, so a
+	# term/zig-out/bin/stride-term left there never shadows the package's.
+	# Either is run by the name the window's grant gives it; Windows finds
+	# the .exe of either name itself.
+	helper_choice : Bool, Bool -> Str
+	helper_choice = |on_path, dev_built| if (on_path) helper else if (dev_built) dev_helper else helper
 
-	# the helper this launch directory holds a build of, or the one on the
-	# PATH
-	helper_path! : App.Io, System => Str
-	helper_path! = |io, system| {
-		dev = if (system == Windows) dev_helper_exe else dev_helper
-		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(dev)) {
-			(Ok(d), Ok(p)) =>
-				match d.stat!(At(p)) {
-					Ok(md) if md.kind == File => dev
-					_ => helper
-				}
-			_ => helper
+	path_script : Str
+	path_script = "command -v stride-term >/dev/null 2>&1 && echo stride-term; true"
+
+	# `command -v`'s question on Windows, for a program Windows can start
+	path_windows_script : Str
+	path_windows_script = "if(Get-Command -Name stride-term -CommandType Application -ErrorAction SilentlyContinue){'stride-term'}"
+
+	# whether the window's PATH holds a stride-term; a search that cannot
+	# run finds none
+	on_path! : App.Io, System => Bool
+	on_path! = |io, system| {
+		ps = powershell(path_windows_script)
+		out = match system {
+			Windows => io.commands().run_utf8!({ program: ps.program, args: ps.args, timeout_ms: windows_ms })
+			_ => io.commands().run_utf8!({ program: "sh", args: ["-c", path_script], timeout_ms: 5000 })
+		}
+		match out {
+			Ok(o) if o.status == Exited(0) => Str.trim(o.stdout) == helper
+			_ => Bool.False
 		}
 	}
+
+	# where `just term` leaves the build on a system: an .exe on Windows
+	dev_file : System -> Str
+	dev_file = |system| if (system == Windows) "${dev_helper}.exe" else dev_helper
+
+	# whether the launch directory holds the build `just term` leaves
+	dev_built! : App.Io, System => Bool
+	dev_built! = |io, system|
+		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(dev_file(system))) {
+			(Ok(d), Ok(p)) =>
+				match d.stat!(At(p)) {
+					Ok(md) if md.kind == File => Bool.True
+					_ => Bool.False
+				}
+			_ => Bool.False
+		}
+
+	helper_path! : App.Io, System => Str
+	helper_path! = |io, system| helper_choice(on_path!(io, system), dev_built!(io, system))
 
 	# Starts the helper with `program` on a terminal `size` big, or reuses
 	# the one the session file in the athlete's directory names when it runs
@@ -449,73 +483,12 @@ Term :: [].{
 		}
 	}
 
-	# The launch on Windows, through PowerShell's Start-Process: the helper
-	# named in `helper_env` starts with the arguments `args_env` holds,
-	# already one command line (command_line), its two streams are written
-	# to files PowerShell then prints as its own, and its exit code is
-	# PowerShell's, or windows_missing when no such program is found.
-	# stride-term's launching process starts the helper as a process of its
-	# own and exits once the helper is ready, as it does after its fork on
-	# macOS and linux, so PowerShell waits for the launching process alone.
-	# The variables naming the helper and its arguments are removed before
-	# it starts, so neither reaches the program on the terminal; the token
-	# goes on to the helper, which removes it in turn.
-	launch_windows_script : Str
-	launch_windows_script = "$ErrorActionPreference='Stop';$h=$env:${helper_env};$a=$env:${args_env};Remove-Item -Path Env:${helper_env},Env:${args_env};if(-not(Get-Command -Name $h -CommandType Application -ErrorAction SilentlyContinue)){exit ${I64.to_str(windows_missing)}};$o=[IO.Path]::GetTempFileName();$e=[IO.Path]::GetTempFileName();try{$p=Start-Process -FilePath $h -ArgumentList $a -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e;$null=$p.Handle;$p.WaitForExit();[Console]::Out.Write((Get-Content -LiteralPath $o -Raw));[Console]::Error.Write((Get-Content -LiteralPath $e -Raw));$c=$p.ExitCode}catch{[Console]::Error.Write($_.Exception.Message);$c=1}finally{Remove-Item -LiteralPath $o,$e -ErrorAction SilentlyContinue};exit $c"
-
-	helper_env : Str
-	helper_env = "STRIDE_TERM_HELPER"
-
-	args_env : Str
-	args_env = "STRIDE_TERM_ARGS"
-
-	windows_missing : I64
-	windows_missing = 127
-
-	# One argument as Windows' C runtime splits a command line back into
-	# arguments: as it is when it is not empty and holds no space, tab,
-	# newline or quote, and otherwise in quotes, where a run of backslashes
-	# is doubled before a quote or the closing quote and a quote is preceded
-	# by one more backslash. term/src/cmdline.zig writes the helper's own
-	# command lines by the same rule.
-	quoted : Str -> Str
-	quoted = |arg| {
-		bytes = Str.to_utf8(arg)
-		plain = !(List.is_empty(bytes)) and !(List.any(bytes, |c| c == ' ' or c == '\t' or c == '\n' or c == 11 or c == '"'))
-		if plain {
-			arg
-		} else {
-			pad = |out, n| List.fold(List.repeat('\\', n), out, |acc, c| List.append(acc, c))
-			walked = List.fold(
-				bytes,
-				{ out: ['"'], slashes: 0 },
-				|st, c|
-					if c == '\\' {
-						{ ..st, slashes: st.slashes + 1 }
-					} else if c == '"' {
-						{ out: List.append(pad(st.out, st.slashes * 2 + 1), c), slashes: 0 }
-					} else {
-						{ out: List.append(pad(st.out, st.slashes), c), slashes: 0 }
-					},
-			)
-			Str.from_utf8_lossy(List.append(pad(walked.out, walked.slashes * 2), '"'))
-		}
-	}
-
-	command_line : List(Str) -> Str
-	command_line = |args| Str.join_with(List.map(args, quoted), " ")
-
 	launch! : App.Io, System, Str, Size, List(Str) => Try(Session, Str)
 	launch! = |io, system, dir, size, program| {
 		token = random_hex!(io, system)?
 		path = helper_path!(io, system)
 		args = List.concat([protocol, port, dir, U64.to_str(size.cols), U64.to_str(size.rows)], program)
-		ps = powershell(launch_windows_script)
-		(out, deadline) = match system {
-			Windows => (io.commands().run_utf8!({ program: ps.program, args: ps.args, envs: [{ name: token_env, value: token }, { name: helper_env, value: path }, { name: args_env, value: command_line(args) }], timeout_ms: windows_ms }), windows_ms)
-			_ => (io.commands().run_utf8!({ program: path, args, envs: [{ name: token_env, value: token }], timeout_ms: launch_ms }), launch_ms)
-		}
-		match out {
+		match io.commands().run_utf8!({ program: path, args, envs: [{ name: token_env, value: token }], timeout_ms: launch_ms }) {
 			Ok(o) if o.status == Exited(0) and ready(o.stdout) => {
 				proven!(io, system, token)?
 				kept!(io, dir, program)
@@ -526,13 +499,12 @@ Term :: [].{
 					Ok(why) => Err(why)
 					Err(_) => Err(if (Str.trim(o.stderr) != "") Str.trim(o.stderr) else "127.0.0.1:${port} is held by another program")
 				}
-			Ok(o) if system == Windows and o.status == Exited(windows_missing) => Err("${path} is not installed; `just term` builds it")
 			Ok(o) =>
 				if (Str.trim(o.stderr) != "") Err(Str.trim(o.stderr))
 				else Err("${path} ended without starting the terminal")
-			Err(CommandNotFound) => Err("${if (system == Windows) Zone.powershell else path} is not installed; `just term` builds stride-term")
-			Err(PermissionDenied) => Err("the window does not declare ${if (system == Windows) Zone.powershell else path}")
-			Err(Timeout(_)) => Err("${path} did not start within ${U64.to_str(deadline // 1000)} seconds")
+			Err(CommandNotFound) => Err("${path} is not installed; `just term` builds it")
+			Err(PermissionDenied) => Err("the window does not declare ${path}")
+			Err(Timeout(_)) => Err("${path} did not start within ${U64.to_str(launch_ms // 1000)} seconds")
 			Err(_) => Err("${path} could not be run")
 		}
 	}
@@ -668,27 +640,16 @@ expect {
 }
 
 # every PowerShell script runs through the grant's program, holds no
-# double quote, and takes its data from the environment
+# double quote, and takes its data from the environment; the PATH search
+# asks for a program Windows can start, and the dev build is an .exe there
 expect {
 	ps = Term.powershell(Term.random_script)
-	scripts = [Term.random_script, Term.wait_windows_script, Term.launch_windows_script]
+	scripts = [Term.random_script, Term.wait_windows_script, Term.path_windows_script]
 	ps.program == "powershell" and List.last(ps.args) == Ok(Term.random_script)
 		and List.all(scripts, |s| !(Str.contains(s, "\"")))
 		and Str.contains(Term.wait_windows_script, "$env:${Term.path_env}")
-		and Str.contains(Term.launch_windows_script, "$env:${Term.helper_env}") and Str.contains(Term.launch_windows_script, "$env:${Term.args_env}")
-		and Str.contains(Term.launch_windows_script, "Start-Process") and Str.contains(Term.launch_windows_script, "exit ${I64.to_str(Term.windows_missing)}")
-		and Term.dev_helper_exe == "term/zig-out/bin/stride-term.exe"
-}
-
-# a command line splits back into its arguments by the C runtime's rules,
-# which term/src/cmdline.zig's own tests pin: a plain argument as it is,
-# others quoted, backslashes doubled only before a quote, and a quote
-# escaped
-expect {
-	Term.command_line(["2", "47821", "C:\\Users\\A B\\.stride", "80", "24"]) == "2 47821 \"C:\\Users\\A B\\.stride\" 80 24"
-		and Term.quoted("") == "\"\"" and Term.quoted("plain") == "plain" and Term.quoted("d\\") == "d\\"
-		and Term.quoted("a b\\") == "\"a b\\\\\"" and Term.quoted("q\"") == "\"q\\\"\"" and Term.quoted("x\\\"y") == "\"x\\\\\\\"y\""
-		and Term.quoted("tab\there") == "\"tab\there\""
+		and Str.contains(Term.path_windows_script, "-Name stride-term -CommandType Application")
+		and Term.dev_file(Windows) == "term/zig-out/bin/stride-term.exe" and Term.dev_file(Mac) == Term.dev_helper and Term.dev_file(Posix) == Term.dev_helper
 }
 
 # the challenge's answer is protocol.zig's: HMAC-SHA256 of the nonce's
@@ -707,6 +668,9 @@ expect {
 		and Term.session_token("stride-term 2 47821 4242 ${t} x\n") == Err(Unread)
 		and Term.session_token("") == Err(Unread)
 }
+# the PATH's helper, which a package's launcher puts first, wins over a
+# build under the launch directory, which runs only when the PATH has none
+expect Term.helper_choice(Bool.True, Bool.True) == "stride-term" and Term.helper_choice(Bool.False, Bool.True) == "term/zig-out/bin/stride-term" and Term.helper_choice(Bool.True, Bool.False) == "stride-term" and Term.helper_choice(Bool.False, Bool.False) == "stride-term"
 expect Term.ready("stride-term 2 47821 4242\n") and !(Term.ready("stride-term 2 47822 4242\n")) and !(Term.ready("stride-term 1 47821 4242")) and !(Term.ready(""))
 
 # the origin the grant names is the port the helper is launched on

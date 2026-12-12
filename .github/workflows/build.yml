@@ -236,9 +236,9 @@ jobs:
   # being the first place the tarball or its launcher is exercised. The
   # packaged launcher then starts the window under Xvfb, rendered in software
   # by Mesa's llvmpipe, and the window must come up, land its boot load and
-  # capture the form board through its own bus. The command is built beside
-  # it, packaged with it, and both are installed by install.sh over the
-  # latest release. Nothing is uploaded.
+  # capture the form board through its own bus. The command and the coach
+  # panel's helper are built beside it and packaged with it, and the package
+  # is installed by install.sh over the latest release. Nothing is uploaded.
   viz-link-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -277,12 +277,22 @@ jobs:
       - name: Build the command the package carries
         run: roc build src/cli/main.roc --output=stride-cli-linux-x86_64 --opt=dev
 
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
+      # x86_64-linux-gnu rather than the runner's own target, so the helper
+      # takes the baseline CPU features and links glibc by symbol versions
+      # older systems carry, as the release builds it
+      - name: Build the coach panel's helper the package carries
+        working-directory: term
+        run: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-linux-gnu --prefix "$RUNNER_TEMP/term-linux"
+
       # headless: the host draws nothing and needs no display
       - name: Drive the window through its bus, headless
         run: sh tools/viz-bus.sh ./stride-cli-linux-x86_64 ./stride-viz-linux
 
       - name: Package it as the release does
-        run: bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64
+        run: bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 "$RUNNER_TEMP/term-linux/bin/stride-term"
 
       - name: Prove the launcher seeds a fresh home
         run: bash tools/package-viz.sh linux prove
@@ -341,8 +351,9 @@ jobs:
   # beside it, its Windows-only paths (the home rule, the timezone offset read)
   # are run in fake homes, it is packaged with the window, and both are
   # installed by install.ps1 over the latest release, under Windows PowerShell
-  # and PowerShell 7. The package is uploaded for a check on a real Windows
-  # machine.
+  # and PowerShell 7. The coach panel's helper is built beside it and packaged
+  # with it, and the window runs it headless; the package is uploaded for a
+  # check on a real Windows machine.
   viz-link-windows:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -529,11 +540,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # The macOS app as the release builds it, on every pull request: the
-  # bundle with the command built beside it, verified and proved by the
-  # release's own checks, then zipped as the release zips it and installed
-  # by install.sh over the latest release. The hosted macOS runner has no
-  # OpenGL context, so the window is not started here; that is verified on
-  # a real machine. Nothing is uploaded.
+  # bundle with the command built beside it and the coach panel's helper
+  # built into it, verified and proved by the release's own checks, then
+  # zipped as the release zips it and installed by install.sh over the
+  # latest release. The hosted macOS runner has no OpenGL context, so the
+  # window is not started here; that is verified on a real machine.
+  # Nothing is uploaded.
   viz-app-macos:
     runs-on: macos-latest
     timeout-minutes: 25
@@ -546,6 +558,10 @@ jobs:
 
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
+
+      # tools/make-viz-app.sh builds stride-term into the bundle
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
 
       - name: Build the command and the bundle that carries it
         run: |
