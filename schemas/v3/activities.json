@@ -72,6 +72,8 @@
           "weighted_watts",
           "avg_watts",
           "rtss",
+          "erg_pace",
+          "erg_unverified",
           "hr_zones",
           "hr_avg",
           "session_rpe",

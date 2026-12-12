@@ -246,11 +246,14 @@ Each is enforced by code, e2e or a gate; the pointer holds the full statement.
   `events`, `threshold_tests`), coordination and layout, each with its recovery story
   (ADR 0000 §3).
 - **Invalidation:** `ftp_used`, `threshold_pace_used`, `zones_used`, `metrics_rev` and the
-  `*_used` inputs are compared, not deleted; only stream arrival and a rating delete a
-  metrics row; `sync` never invalidates (ADR 0000 §5).
+  `*_used` inputs are compared, not deleted, and a changed erg scale zeroes its row's
+  `metrics_rev`; only stream arrival and a rating delete a metrics row; `sync` never
+  invalidates (ADR 0000 §5).
 - **A derived threshold** stands on a hard effort in the window before the activity it
-  scores (ADR 0005, ADR 0024); the 80/20 split is measured by heart rate (ADR 0025);
-  indoor and outdoor come from the stored trainer flag (ADR 0003).
+  scores (ADR 0005, ADR 0024); an erg has one threshold, its FTP, and a row without power
+  scores from its pace on the athlete's own erg scale (ADR 0003); the 80/20 split is
+  measured by heart rate (ADR 0025); indoor and outdoor come from the stored trainer
+  flag (ADR 0003).
 - **HR samples outside 35 to 220 bpm are junk**; scoring uses the in-band mean of a
   usable stream, and display surfaces show the stored value beside it (`Metrics.valid_hr`).
 - **One open planned session per date**: open, then done or skipped, never deleted. Rest

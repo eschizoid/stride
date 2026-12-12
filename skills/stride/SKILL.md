@@ -276,8 +276,12 @@ repeated sessions use `progress`; to compare the same interval shape rep by rep 
 
 **Thresholds are derived or tested, never configured.** The `ftp` and `ftp_<sport>`
 config keys refuse with `derived_key`. A power threshold (FTP) belongs to a power
-population: each sport family, with rows on the water apart from the erg. A threshold
-pace exists only for running, rowing and swimming, the sports scored on speed, and
+population: each sport family, with rows on the water apart from the erg. An erg has
+one threshold, its FTP: Concept2's formula (watts = 2.80 / (seconds per metre)³)
+makes its power and pace one quantity, so a row without power feeds that FTP, and the
+rowing threshold pace, which `/500m` targets are priced against, is the pace whose
+watts are the FTP over the athlete's erg scale (a power test that raises the FTP
+raises it too). A threshold pace exists only for running, rowing and swimming, the sports scored on speed, and
 analyze derives it per exact sport type: a `TrailRun` is scored against trail runs
 alone. `pace-curve`'s `threshold_speed` is the figure for the whole family, the one a
 pace target in a plan is priced against, so `pace-curve 60 Run` showing a threshold
@@ -382,8 +386,9 @@ steps are how you find out.
      counts; `ftp_setting` describes the ride family's FTP only.
    - scoring: `scored_by` counts sessions per `load_model`, and `conf_high`,
      `conf_medium`, `conf_low` and `conf_none` give the confidence mix. High is measured
-     power or pace; medium is heart rate or a rating; low is relative effort, the
-     athlete's own median (`imputed`) or scaled heart rate (`calibrated_hr`); none is
+     power or pace (`erg_pace` included); medium is heart rate or a rating; low is relative
+     effort, the athlete's own median (`imputed`), scaled heart rate (`calibrated_hr`) or
+     an erg's watts read on another scale (`erg_unverified`); none is
      unscored. `zero_load` counts every analyzed session with a load of 0, unscored
      (`none`) sessions included.
    - zones: `zones_set` says whether global zones exist and `sport_zone_overrides`
@@ -540,13 +545,19 @@ Every payload below lives under `.data`. A field this file does not name may sti
 exist; the schema is the authority.
 
 **Load ladder** (`load_model`), endurance sports: `power_stream`, `weighted_watts`,
-`avg_watts` (measured power only), `rtss` (pace; runs, rows and swims only),
-`hr_zones`, `hr_avg`, `session_rpe`, `relative_effort`. Strength-class sports rank
+`avg_watts` (measured power only), `erg_pace` (an erg row's pace read as Concept2
+watts and scored with the power formula), `rtss` (pace; runs, rows and swims
+only), `hr_zones`, `hr_avg`, `session_rpe`, `relative_effort`. Strength-class sports rank
 `session_rpe` above heart rate. `imputed` fills a session with no signal from the
 athlete's own median load per hour for that sport (five measured sessions in 90 days
 needed); `calibrated_hr` scales an unrated lift's heart-rate load by the athlete's own
 ratings (five rated lifts needed). Both count toward daily load only, and `none` is
-unscored. Session-RPE load is hours × rating × 10. Load is a mixed model, not pure TSS.
+unscored. On an erg, once the athlete has 5 or more rows with both watts and distance, a
+row without watts reads its pace as Concept2 watts times their own measured-over-formula
+ratio (the median of their 20 nearest such rows), which `stride activity` reports as
+`erg_scale` with `erg_scale_known`; until then every erg row with distance scores on its
+pace's Concept2 watts. A row with watts and no distance scores on its watts against that
+FTP as `erg_unverified`. Session-RPE load is hours × rating × 10. Load is a mixed model, not pure TSS.
 
 **Form and time.** CTL, ATL and TSB are as of today, rest days included. "Today" is the
 local day from config `timezone`; `timezone_known: false` means it may be the UTC day.
@@ -567,7 +578,7 @@ you speak.
 | `stride compare [week\|month]` | `{period, window_label, current, prior}`, each side with `tss`, `sessions`, `hard_min`, `easy_pct`, `ctl`, `has_data`, `polarization_known` |
 | `stride load [days]` | daily rows `{day, tss, ctl, atl, tsb, families}`, families `[{family, tss, ctl, atl}]`: fitness per sport family; form comes only from the combined `tsb` |
 | `stride activities [N] [sport]` | rows `{id, date, name, sport, moving_time, distance_m, tss, np_w, intensity, load_model, hard_s, relative_effort, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, power_known, intensity_known, hr_known, zones_known, date_known, rankable}`, newest first. `date_known: false` means `date` is empty, not a date, and `rankable: false` rows (an unusable timestamp) come first; name such a row to the athlete rather than reasoning from its date. Sport is a family word (`bike`, `run`, `row`, `swim`, `walk`, `strength`) or an exact sport type |
-| `stride activity <id>` | `{id, name, date, sport, moving_time, distance_m, tss, load_model, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, streams_unreadable, baselines, w_prime_balance, splits}`; `power_intensity` `{easy_s, moderate_s, hard_s}`; `power_bests` `{w60, w180, w300, w1200}`; each baseline `{current, baseline_median, percentile, delta_pct, sample_count, known}`; `w_prime_balance` `{min_j, end_j, known, model_exceeded, cp_used, w_prime_used, fit_points, fit_r2, fit_family}`; splits `{n, distance_m, elapsed_s, elev_gain_m, elev_known, avg_hr, hr_known}` |
+| `stride activity <id>` | `{id, name, date, sport, moving_time, distance_m, tss, load_model, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`; `power_intensity` `{easy_s, moderate_s, hard_s}`; `power_bests` `{w60, w180, w300, w1200}`; each baseline `{current, baseline_median, percentile, delta_pct, sample_count, known}`; `w_prime_balance` `{min_j, end_j, known, model_exceeded, cp_used, w_prime_used, fit_points, fit_r2, fit_family}`; splits `{n, distance_m, elapsed_s, elev_gain_m, elev_known, avg_hr, hr_known}` |
 | `stride progress [date] [asc\|desc]` | `{anchor_date, anchor_scored, groups}`, each group `{name, grouped_by, lens, sessions, hidden, hidden_lens, hidden_scope}`; `lens` is `ef`, `speed_hr` or `rpe`, and each session has a `score`. `hidden_lens` rows lack what the lens needs (power and heart rate, distance and heart rate, or a rating) |
 | `stride reps [date]` | `{anchor_date, anchor_activity_id, shape, sport_family, matched_total, sessions}`, `shape` `{rep_count, mean_dur_s, band_lo_s, band_hi_s, signal}`; sessions carry per-rep signal and heart rate, `fade_signal`, `hr_rise_bpm` and `uniformity` |
 | `stride power-curve [days] [sport]` | `{window_days, sport, points, cp, w_prime, fit_points, fit_r2, test_known, test_value, test_kind, test_date, ftp_w, ftp_source, ftp_setting, estimated_sessions, durability}`; points `{dur_s, watts}`; `ftp_setting` `{set_by, indoor, outdoor, unknown}`; durability `{threshold_kj, dur_s, fresh_w, after_w, ratio, known, sessions}`. A low `fit_r2` means CP and W′ were fitted through scatter. `RowingOnWater` names the rows on the water |

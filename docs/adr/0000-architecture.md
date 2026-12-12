@@ -131,11 +131,15 @@ Because the blended total is not all TSS, stride stops calling it "TSS" in mixed
 and instead records two things per metrics row.
 
 - `load_model` names which ladder rung scored the row, which is its provenance.
-- The confidence tier is high for measured power or distance-measured pace, medium for HR
-  or session-RPE, low for relative effort, and none when the row is unscored. The tier is
-  derived from `load_model` at read time rather than stored, because the `load_confidence`
-  column existed until schema v8 and was dropped for being derivable. `doctor` surfaces the
-  tiers as a distribution.
+- The confidence tier is high for measured power or distance-measured pace (`rtss`, and
+  `erg_pace`, an erg's pace scored as the Concept2 watts it restates, ADR 0003), medium
+  for HR or session-RPE, low for relative effort, `imputed` (a session with no signal,
+  filled from the athlete's own median for its sport), `calibrated_hr` (an unrated
+  strength-class session's heart-rate load scaled by the athlete's own ratings) and
+  `erg_unverified` (an erg row's watts scored against an FTP read on another scale), and
+  none when the row is unscored. The tier is derived from `load_model` at read time
+  rather than stored, so nothing can hold a tier its rung no longer earns. `doctor`
+  surfaces the tiers as a distribution.
 
 `doctor` is where trust is checked, and it reports coverage, provenance, the confidence
 distribution, config completeness, streams still pending and the active time anchor. Every
@@ -163,6 +167,10 @@ inputs it was computed under, and recomputation is triggered by the following ch
   calibrated lift, earlier or later, whose nearest set it joins. `Analyze.calibrate_unrated!`
   recomputes every such calibration on every `analyze` and compares it with the stored load,
   as the `*_used` columns are compared, so the row is rewritten rather than deleted.
+- An erg scale change. An erg row stores the `erg_scale` it was scored with, read from the
+  `erg_ratio` of its 20 nearest rows that record both watts and distance. Once the passes
+  settle, `Analyze.erg_rescale!` marks every row whose stored scale is not the one those
+  ratios now give by zeroing its `metrics_rev`, and the passes run again.
 
 Every comparison above sits in `compute_missing_metrics!`'s WHERE. Each metrics row also
 records which ladder rung scored it (`load_model`).
