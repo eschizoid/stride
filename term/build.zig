@@ -11,8 +11,16 @@ pub fn build(b: *std.Build) void {
         std.process.fatal("stride-term builds with Zig {s}, the version pinned in term/build.zig.zon; this is Zig {s}", .{ manifest.minimum_zig_version, builtin.zig_version_string });
     }
 
-    const target = b.standardTargetOptions(.{});
+    // Windows builds for the GNU ABI. On a Windows host with Visual Studio
+    // installed Zig's native ABI is MSVC's, and with it ghostty's Kitty
+    // graphics image decoder, which is C (wuffs), does not compile: MinGW's
+    // stdlib.h fails to parse. The GNU ABI needs nothing beyond what Zig
+    // ships. A build for Windows from another system names that ABI too,
+    // -Dtarget=x86_64-windows-gnu: with the ABI left out, translate-c finds
+    // no C headers for that decoder.
+    const target = b.standardTargetOptions(.{ .default_target = if (builtin.os.tag == .windows) .{ .abi = .gnu } else .{} });
     const optimize = b.standardOptimizeOption(.{});
+    const windows = target.result.os.tag == .windows;
 
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -37,7 +45,6 @@ pub fn build(b: *std.Build) void {
     unit.has_side_effects = true;
     test_step.dependOn(&unit.step);
 
-    const sys = b.createModule(.{ .root_source_file = b.path("src/sys.zig"), .target = target, .optimize = optimize, .link_libc = true });
     const protocol = b.createModule(.{ .root_source_file = b.path("src/protocol.zig"), .target = target, .optimize = optimize });
     const options = b.addOptions();
     options.addOptionPath("helper", exe.getEmittedBin());
@@ -47,8 +54,21 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
     });
-    driver_mod.addImport("sys", sys);
     driver_mod.addImport("protocol", protocol);
+    if (windows) {
+        // Windows has no /bin/sh for the driver's scripts; the probe is
+        // the program it runs on the terminal there.
+        const win32 = b.createModule(.{ .root_source_file = b.path("src/win32.zig"), .target = target, .optimize = optimize });
+        const cmdline = b.createModule(.{ .root_source_file = b.path("src/cmdline.zig"), .target = target, .optimize = optimize });
+        const probe_mod = b.createModule(.{ .root_source_file = b.path("test/probe.zig"), .target = target, .optimize = optimize });
+        probe_mod.addImport("win32", win32);
+        const probe = b.addExecutable(.{ .name = "stride-term-probe", .root_module = probe_mod });
+        options.addOptionPath("probe", probe.getEmittedBin());
+        driver_mod.addImport("win32", win32);
+        driver_mod.addImport("cmdline", cmdline);
+    } else {
+        driver_mod.addImport("sys", b.createModule(.{ .root_source_file = b.path("src/sys.zig"), .target = target, .optimize = optimize, .link_libc = true }));
+    }
     driver_mod.addOptions("build_options", options);
     const driver = b.addRunArtifact(b.addTest(.{ .root_module = driver_mod }));
     // The driver starts helpers that hold ports and children, so it runs

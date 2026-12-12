@@ -127,13 +127,38 @@ keep: the agents' own prompts, slash commands, sessions, permission prompts and 
 
 ## Update, 2026-12-12
 
-The packages that carry the window carry the helper on the two systems it builds for
-(#855): the macOS bundle as `Contents/MacOS/stride-term`, built for the window's own
-architecture and oldest macOS, and the linux tarball as `bin/stride-term`, built for
-`x86_64-linux-gnu`. Each launcher puts the package's helper first on the window's PATH, so
-the window's `Command("stride-term")` grant runs the helper from its own release, and the
-package checks refuse a package whose helper is missing, built for another target, or
-speaks another protocol version (docs/packaging.md).
+The packages that carry the window carry the helper (#855): the macOS bundle as
+`Contents/MacOS/stride-term`, built for the window's own architecture and oldest macOS, the
+linux tarball as `bin/stride-term`, built for `x86_64-linux-gnu`, and the windows zip as
+`bin\stride-term.exe`, built for `x86_64-windows-gnu`. Each launcher puts the package's
+helper first on the window's PATH, so the window's `Command("stride-term")` grant runs the
+helper from its own release, and the package checks refuse a package whose helper is
+missing, built for another target, or speaks another protocol version (docs/packaging.md).
 
-The windows zip carries no helper until #856 lands, since `term/src/sys.zig` refuses every
-system but macOS and Linux.
+The helper runs on Windows too (#856), and the decision stands as written: one helper, one
+protocol, the same tests, run natively on a Windows runner. Windows lacks `forkpty`,
+`fork`, `sh` and POSIX mode bits, so these parts differ there, behind one interface
+(`term/src/posix.zig` and `term/src/windows.zig`):
+
+- **The terminal is a ConPTY.** The helper creates a pseudoconsole with `CreatePseudoConsole`
+  and resizes it with `ResizePseudoConsole`. A pseudoconsole's output stays open after its
+  program ends until it is closed, so the helper closes it when the program ends, and hanging
+  up closes it, which sends the program CTRL_CLOSE_EVENT, as closing a console window does.
+- **The helper is a second process.** The launching process binds the port, then starts its
+  own executable again, detached from any console, inheriting exactly two pipe ends: one it
+  hands the listening socket (through `WSADuplicateSocketW`), the token and the idle time
+  through, and one the helper reports back on. Neither secret is in the helper's environment.
+- **The session file's access list names its owner alone**, protected from its folder's, the
+  boundary mode 0600 draws elsewhere.
+
+A hang-up ends everything the program started on every system: on macOS and linux the
+program's process group gets SIGHUP and, two seconds later, SIGKILL; on Windows the program
+runs in a job that ends every process in it when the helper terminates it or its last
+handle closes, a crashed helper's included.
+
+libghostty-vt builds and passes its tests on Windows at the pinned commit with every feature
+the other systems use, Kitty graphics included. The helper builds for Windows' GNU ABI,
+which needs nothing beyond what Zig ships; with Zig's native MSVC ABI on a Windows runner,
+the Kitty-graphics image decoder's C did not compile. The window starts the helper by its
+`Command("stride-term")` grant on every system and asks PowerShell, through its `powershell`
+grant, the questions it asks `sh` elsewhere.

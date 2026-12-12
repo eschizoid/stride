@@ -11,7 +11,7 @@ const builtin = @import("builtin");
 const os = builtin.os.tag;
 
 comptime {
-    if (os != .macos and os != .linux) @compileError("stride-term runs on macOS and Linux");
+    if (os != .macos and os != .linux) @compileError("sys.zig declares the C library of macOS and Linux; win32.zig declares Windows");
 }
 
 pub const fd_t = c_int;

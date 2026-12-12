@@ -267,17 +267,28 @@ jobs:
       - name: Set up Roc (the viz pin, not the engine pin)
         uses: ./.github/actions/setup-roc
 
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
       - uses: actions/download-artifact@v8
         with:
           name: stride-cli-windows-x86_64
           path: cli
 
+      # the coach panel's helper for x86_64-windows-gnu rather than the
+      # runner's own target, so it takes the baseline CPU features, as
+      # build.yml's viz-link-windows builds it. The runner's PATH holds
+      # Strawberry Perl's pkg-config, which fails when run; with none to run,
+      # Zig links each system library by name.
       - name: Build and package
         shell: bash
+        env:
+          PKG_CONFIG: stride-term-no-pkg-config
         run: |
           set -euo pipefail
           sh tools/roc-viz.sh build src/viz/main.roc --output=stride-viz.exe --opt=dev
-          bash tools/package-viz.sh windows package stride-viz.exe cli/stride-cli-windows-x86_64.exe
+          (cd term && zig build -Doptimize=ReleaseFast -Dtarget=x86_64-windows-gnu --prefix "$RUNNER_TEMP/term-windows")
+          bash tools/package-viz.sh windows package stride-viz.exe cli/stride-cli-windows-x86_64.exe "$RUNNER_TEMP/term-windows/bin/stride-term.exe"
 
       - name: Prove the launcher seeds a fresh home
         shell: bash
