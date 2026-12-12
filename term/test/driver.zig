@@ -1015,6 +1015,10 @@ test "connections that send nothing or trickle bytes without the token hold up n
         var seen: [40]u8 = undefined;
         for (idle, &seen) |s, *c| c.* = if (os.closedByPeer(s)) 'x' else '.';
         std.debug.print("connections closed by the helper, oldest first: {s}\n", .{&seen});
+        // Past the request deadline every one of them is closed.
+        os.sleepMs(2500);
+        for (idle, &seen) |s, *c| c.* = if (os.closedByPeer(s)) 'x' else '.';
+        std.debug.print("...and 2.5 s later: {s}; the helper {s}\n", .{ &seen, if (h.alive()) "runs" else "has exited" });
         return error.OldestNotDropped;
     }
     for (idle[8..]) |s| try std.testing.expect(!os.closedByPeer(s));
