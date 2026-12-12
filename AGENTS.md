@@ -274,7 +274,8 @@ push fast-forward, never amend or force-push a shared branch. The remote is SSH 
 the gh token lacks the workflow scope, so a change to `.github/workflows/` is pushed
 over SSH, never through `gh` or the API.
 
-- **No agent-session links in PR or issue bodies.** Commit trailers are fine.
+- **No agent-session links or ids anywhere:** PR and issue bodies, comments, commit
+  messages and trailers.
 - **release-please cuts releases from Conventional Commits.** `feat` bumps the minor,
   `fix` the patch, `feat!` the minor while on 0.x; `docs`, `chore`, `ci`, `refactor`,
   `test` and `style` release nothing; a `Release-As: x.y.z` footer forces a version.
