@@ -904,16 +904,19 @@
         },
         "durability": {
           "type": "object",
-          "description": "Heart-rate drift (aerobic decoupling, the second half against the first) on the longest steady session that has one.",
+          "description": "Heart-rate drift (aerobic decoupling, the second half against the first) on the longest steady session whose two halves held the same output: the second half's mean power, or a run's or swim's speed, within 5% of the first's. Both halves, and the drift, are read after the session's first 10 minutes, its warm-up. Absent (`known` false) with `reason_code` and `reason` when no session qualifies.",
           "additionalKeys": false,
           "required": [
             "known",
             "drift_pct",
+            "output_change_pct",
             "sport",
             "name",
             "date",
             "moving_time",
-            "held"
+            "held",
+            "reason_code",
+            "reason"
           ],
           "properties": {
             "known": {
@@ -921,6 +924,10 @@
             },
             "drift_pct": {
               "type": "number"
+            },
+            "output_change_pct": {
+              "type": "number",
+              "description": "How far the second half's mean output moved from the first's, negative when it was easier. Read only when `known` is true."
             },
             "sport": {
               "type": "string"
@@ -937,6 +944,19 @@
             "held": {
               "type": "boolean",
               "description": "Whether the drift is under 5%, Friel's mark of an aerobic base."
+            },
+            "reason_code": {
+              "type": "string",
+              "enum": [
+                "",
+                "no_drift",
+                "output_not_held"
+              ],
+              "description": "Why the marker is absent, empty when `known` is true: `no_drift` when no steady session in the window has a drift reading (it needs heart rate and power, or speed on a run or swim), `output_not_held` when every one that has one changed its output by more than 5% between its halves."
+            },
+            "reason": {
+              "type": "string",
+              "description": "The same in one sentence, empty when `known` is true."
             }
           }
         },

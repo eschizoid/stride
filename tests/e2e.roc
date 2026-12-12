@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1807)?
+	checks_ran_exactly!(1811)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -649,6 +649,7 @@ run_scenarios! = |ctx| {
 	b_indoor!(ctx)?
 	b_global_zones!(ctx)?
 	b_threshold_reasons!(ctx)?
+	b_steady_drift!(ctx)?
 	b_hr_split!(ctx)?
 	b_pool_swim!(ctx)?
 	b_progress_a!(ctx)?
@@ -8798,6 +8799,36 @@ b_threshold_reasons! = |ctx| {
 	rows2 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
 	check!("one hard ride sets the ride's FTP and leaves the runs' reason (${rows2})", rows2 == "Ride:true:,Run:false:none_hard")?
 	check!("...and the area counts it", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary") == "1 of 2 set; none yet for running")?
+	_ = sh!("rm -rf '${e.home}'")
+	Ok({})
+}
+
+# ── durability reads drift only from a session that held its output, after
+# its warm-up: a 50-minute ride at 200 W for its first half and 150 W for its
+# second, heart rate 135 throughout, stores a drift of 25%, all of it the
+# easier second half. Alone, it leaves the marker absent with its reason.
+# Beside it, a 40-minute ride held at 200 W whose heart rate climbs from 95
+# to 135 over its first eight minutes stores the drift that climb makes,
+# and durability reads it as none, since its warm-up is left out.
+b_steady_drift! : Ctx => Try({}, _)
+b_steady_drift! = |ctx| {
+	e = gate_home!(ctx.bin)?
+	ectx = { ..ctx, home: e.home, db: e.db }
+	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	series = |n, f| Str.join_with(List.map(int_seq(n), f), ",")
+	ride! = |id, name, day, n, watts, beats| sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${I64.to_str(id)}, '${name}', 'Ride', '${day}T09:00:00Z', ${U64.to_str(n)}, 0); INSERT INTO streams (activity_id, raw_json) VALUES (${I64.to_str(id)}, '{\"time\":{\"data\":[${series(n, |i| U64.to_str(i))}]},\"watts\":{\"data\":[${series(n, watts)}]},\"heartrate\":{\"data\":[${series(n, beats)}]}}');")
+	stored! = |id| Str.trim(sql!(e.db, "SELECT CAST(ROUND(decoupling_pct) AS INTEGER) FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
+	_ = ride!(9771, "easier second half", ago!(8), 3000, |i| if (i < 1500) "200" else "150", |_| "135")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	dura = strjq!(ectx, ["doctor"], ".data.markers.durability | [.known, .reason_code] | map(tostring) | join(\",\")")
+	check!("a ride whose second half is easier at the same heart rate stores ${stored!(9771)}% drift, and durability reads none from it (${dura})", stored!(9771) == "25" and dura == "false,output_not_held")?
+	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor") and conforms!("summary", "summary"))?
+	check!("...and a human reads why", Str.contains(stride_human!(ctx.bin, e.home, ["doctor"]), "the one steady session in 90 days with a heart-rate drift reading did not hold its output within 5.0% between its halves"))?
+	_ = ride!(9772, "warm-up", ago!(4), 2400, |_| "200", |i| U64.to_str(if (i < 480) 95 + 40 * i // 480 else 135))
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	held = strjq!(ectx, ["doctor"], ".data.markers.durability | [.known, .moving_time, .drift_pct, .output_change_pct] | map(tostring) | join(\",\")")
+	check!("...while a steady ride whose heart rate climbs in its first minutes stores ${stored!(9772)}% drift and is read after its warm-up as none (${held})", stored!(9772) == "6" and held == "true,2400,0,0")?
 	_ = sh!("rm -rf '${e.home}'")
 	Ok({})
 }

@@ -2901,7 +2901,19 @@ Metrics :: [].{
 	# Known/Unknown, never a bare 0.0: 0.0 is a legitimate PERFECT result, so a
 	# 0-sentinel would render an ideal ride and a meterless session identically.
 	decoupling_pct : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known(F64), Unknown]
-	decoupling_pct = |signal, hr, session_s| {
+	decoupling_pct = |signal, hr, session_s|
+		match decoupling_halves(signal, hr, session_s) {
+			Known(h) => Known(h.drift_pct)
+			Unknown => Unknown
+		}
+
+	# The drift and, over the same two halves, how far the second half's mean
+	# output moved from the first's (`output_change_pct`, negative when the
+	# second half was easier). Friel's Pa:HR reads drift only on a session that
+	# held its output: when the output itself changed, the ratio moves with it
+	# whatever the heart did, so a reader of the drift needs this number beside it.
+	decoupling_halves : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known({ drift_pct : F64, output_change_pct : F64 }), Unknown]
+	decoupling_halves = |signal, hr, session_s| {
 		clean_hr = List.keep_if(hr, |p| valid_hr(p.v))
 		# a signal sample of 0 is a real reading (coasting, standing still) and must stay:
 		# dropping it would flatter the half that contained more of it
@@ -2913,8 +2925,8 @@ Metrics :: [].{
 			mid = t_lo + (t_hi - t_lo) // 2
 			# halves are [lo, mid) and [mid, hi] — mid belongs to exactly one of them, so a
 			# sample can never be counted twice or dropped
-			eff1 = half_efficiency(signal, clean_hr, t_lo, mid, First)
-			eff2 = half_efficiency(signal, clean_hr, mid, t_hi, Second)
+			h1 = half_means(signal, clean_hr, t_lo, mid, First)
+			h2 = half_means(signal, clean_hr, mid, t_hi, Second)
 			# Coverage gate, relative to the SESSION: the signal must span at least
 			# ~10 minutes AND at least half the session's moving time, or the
 			# "session drift" is computed from a fragment — a foot pod that died at
@@ -2922,26 +2934,49 @@ Metrics :: [].{
 			# session. (t_lo/t_hi come from the signal, so a dead sensor shrinks
 			# the span; session_s is the activity's moving time.)
 			span_ok = (t_hi - t_lo) >= 570 and (t_hi - t_lo) >= session_s // 2
-			match (eff1, eff2) {
-				(Known(e1), Known(e2)) if e1 > 0.0 and span_ok => {
+			match (h1, h2) {
+				(Known(a), Known(b)) if a.signal > 0.0 and span_ok => {
+					e1 = a.signal / a.hr
+					e2 = b.signal / b.hr
 					pct = (e1 - e2) / e1 * 100.0
 					# Magnitude gate: physiological decoupling lives within tens of
 					# percent. Beyond ±50 the number is a measurement artifact —
 					# GPS creep while standing produces near-zero first-half
 					# efficiency and a four-digit "drift" — and an artifact stored
 					# as Known poisons every table it reaches. Unknown is honest.
-					if ((pct).abs() <= 50.0) Known(pct) else Unknown
+					if ((pct).abs() <= 50.0) Known({ drift_pct: pct, output_change_pct: (b.signal - a.signal) / a.signal * 100.0 }) else Unknown
 				}
 				_ => Unknown
 			}
 		}
 	}
 
-	# mean signal / mean HR over one time window. Unknown when either side has no samples
-	# in the window or the HR mean is not positive — dividing by it would be meaningless
-	# rather than merely imprecise.
-	half_efficiency : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64, I64, [First, Second] -> [Known(F64), Unknown]
-	half_efficiency = |signal, hr, lo, hi, which| {
+	# Drift and output change as the durability marker reads them: the two
+	# halves of the session after its first `warm_up_s` seconds, measured from
+	# the signal's first sample. Friel reads Pa:HR on the steady portion of a
+	# session, after its warm-up, as TrainingPeaks' Pa:HR guidance does. While
+	# heart rate is still rising to meet the output it lowers the first half's
+	# mean, so a warm-up alone reads as drift. Neither source fixes a length
+	# for a warm-up the recording does not mark, so `warm_up_s` is a labelled
+	# best approximation (ADR 0026): long enough to hold a warm-up of rising
+	# output and the minutes heart rate takes to settle at a constant one,
+	# while a session of 20 minutes keeps 10 to split. The coverage gate reads
+	# the session's moving time less the same seconds.
+	warm_up_s : I64
+	warm_up_s = 600
+
+	durability_halves : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known({ drift_pct : F64, output_change_pct : F64 }), Unknown]
+	durability_halves = |signal, hr, session_s| {
+		start = List.fold(signal, (List.first(signal)).map_ok(|p| p.t).ok_or(0), |m, p| if (p.t < m) p.t else m) + warm_up_s
+		settled = |pairs| List.keep_if(pairs, |p| p.t >= start)
+		decoupling_halves(settled(signal), settled(hr), (session_s - warm_up_s).max(0))
+	}
+
+	# mean signal and mean HR over one time window. Unknown when either side has no
+	# samples in the window or the HR mean is not positive — dividing by it would be
+	# meaningless rather than merely imprecise.
+	half_means : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64, I64, [First, Second] -> [Known({ signal : F64, hr : F64 }), Unknown]
+	half_means = |signal, hr, lo, hi, which| {
 		in_window = |p|
 			match which {
 				First => p.t >= lo and p.t < hi
@@ -2954,7 +2989,7 @@ Metrics :: [].{
 		} else {
 			mean_s = List.fold(s, 0.0, |a, p| a + p.v) / (List.len(s)).to_f64()
 			mean_h = List.fold(h, 0.0, |a, p| a + p.v) / (List.len(h)).to_f64()
-			if (mean_h > 0.0) Known(mean_s / mean_h) else Unknown
+			if (mean_h > 0.0) Known({ signal: mean_s, hr: mean_h }) else Unknown
 		}
 	}
 
