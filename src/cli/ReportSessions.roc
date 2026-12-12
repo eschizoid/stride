@@ -439,6 +439,10 @@ ReportSessions :: [].{
 							fit_points: cpfit.points,
 							fit_r2: cpfit.r2,
 							fit_family: cpfit.family,
+							# why the fit is absent (Metrics.gated_fit), so `known:
+							# false` from no fit reads apart from one from no stream
+							fit_status: cpfit.status,
+							fit_reason: Render.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over),
 						},
 						interval_summary,
 						# TRUE = the detector actually ran with a signal (power, or

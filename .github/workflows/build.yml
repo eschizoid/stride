@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for m in Fmt Sports Zone; do
+          for m in Fit Fmt Sports Zone; do
             echo "--- roc test src/core/$m.roc (the package both binaries import) ---"
             roc test "src/core/$m.roc"
           done

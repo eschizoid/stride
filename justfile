@@ -87,6 +87,7 @@ build: _roc-pin
 test: _roc-pin
     # core first: both binaries depend on it, and its modules are
     # self-contained so they need no app context
+    {{roc}} test src/core/Fit.roc
     {{roc}} test src/core/Fmt.roc
     {{roc}} test src/core/Sports.roc
     {{roc}} test src/core/Units.roc
