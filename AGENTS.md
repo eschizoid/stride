@@ -524,7 +524,8 @@ These are measured toolchain behaviors, not style opinions.
   `erg_pace`, an erg's pace scored as the Concept2 watts it restates, ADR 0003), medium =
   HR/RPE, low = relative-effort OR `imputed` (a session with no signal, filled from the
   athlete's own median for its sport, ADR 0003) OR `calibrated_hr` (an unrated
-  strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003),
+  strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003) OR
+  `erg_unverified` (an erg row's watts scored against an FTP read on another scale, ADR 0003),
   none = unscored. `doctor` reports the distribution.
 - One **open** planned session per date; lifecycle open → done/skipped (never
   delete). Rest days complete WITHOUT an activity id; every other type requires

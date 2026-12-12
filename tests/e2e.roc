@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1778)?
+	checks_ran_exactly!(1779)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8759,9 +8759,10 @@ b_indoor! = |ctx| {
 	# the flag at 200 W and no distance. Two erg rows record both signals,
 	# fewer than the scale needs, so they score and set their bests on the
 	# Concept2 watts of 4 m/s (179.2 W) and the erg population derives 170 W
-	# by them; the unflagged row records no distance, so its own 200 W best
-	# joins and it is scored against 190 W, its threshold speed the speed
-	# whose Concept2 watts are that FTP, 4.079 m/s. The water population
+	# from them alone; the unflagged row records watts and no distance while
+	# rows with a speed series exist, so it sets no best, scores on its watts
+	# against 170 W labelled unverified, and its threshold speed is the speed
+	# whose Concept2 watts are that FTP, 3.930 m/s. The water population
 	# derives 190 W and no threshold speed.
 	row = gate_home!(ctx.bin)?
 	_ = gate_session!(row.db, 9711, "Rowing", "2026-03-02", 240, 4, 0)
@@ -8774,7 +8775,7 @@ b_indoor! = |ctx| {
 	_ = stride!(ctx.bin, row.home, ["analyze"])
 	check!("rows on the water form their own power population (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9714)} W), apart from the erg's (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9712)} W)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9713) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9714) == "190" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9712) == "170")?
 	check!("...a row on the water has no threshold speed and no speed best, and scores on its power", val!(row.db, "ROUND(threshold_pace_used, 3)", 9714) == "0.0" and val!(row.db, "best_20min_speed", 9714) == "null" and val!(row.db, "load_model", 9714) == "power_stream")?
-	check!("...and a row listed without the flag is scored as an erg row (${val!(row.db, "CAST(ftp_used AS INTEGER)", 9715)} W, ${val!(row.db, "ROUND(threshold_pace_used, 3)", 9715)} m/s)", val!(row.db, "CAST(ftp_used AS INTEGER)", 9715) == "190" and val!(row.db, "ROUND(threshold_pace_used, 3)", 9715) == "4.079")?
+	check!("...and a row listed without the flag and no distance is scored as an unverified erg row against the pace rows' FTP (${val!(row.db, "load_model", 9715)}, ${val!(row.db, "CAST(ftp_used AS INTEGER)", 9715)} W, ${val!(row.db, "ROUND(threshold_pace_used, 3)", 9715)} m/s, best ${val!(row.db, "best_20min_w", 9715)})", val!(row.db, "load_model", 9715) == "erg_unverified" and val!(row.db, "CAST(ftp_used AS INTEGER)", 9715) == "170" and val!(row.db, "ROUND(threshold_pace_used, 3)", 9715) == "3.93" and val!(row.db, "best_20min_w", 9715) == "null")?
 	_ = sh!("rm -rf '${row.home}'")
 	# ── an erg history before its scale is known: three rows from an erg
 	# whose watts read 1.095 times Concept2's formula (196 W at 4 m/s) and
@@ -8791,6 +8792,20 @@ b_indoor! = |ctx| {
 	pm5_ratio = Str.trim(sql!(pm5.db, "SELECT printf('%.3f', (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 <> 0 AND ftp_used > 0) / (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 = 0 AND ftp_used > 0)) || '/' || (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND ftp_used > 0) || '/' || (SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND erg_scale IS NOT NULL);"))
 	check!("with three rows of an erg's watts and fifty of its pace, every row scores on Concept2 watts and the pace-only rows score as the rows with watts do (${pm5_ratio})", pm5_ratio == "1.000/erg_pace/0")?
 	_ = sh!("rm -rf '${pm5.home}'")
+	# ── watts alone beside pace alone, before the scale is known: three rows
+	# of an erg's watts with no distance (196 W) and ten of the same effort
+	# with distance alone (4 m/s). No row records both, so the FTP comes from
+	# the pace rows alone (0.95 of 179.2 W, 170 W); the watts rows score on
+	# their watts against it, set no best and are labelled unverified, and
+	# doctor counts them.
+	wo = gate_home!(ctx.bin)?
+	List.for_each!(int_seq(13), |k| gate_session!(wo.db, 9960 + k.to_i64_wrap(), "Rowing", "2026-03-${if (k < 9) "0" else ""}${U64.to_str(k + 1)}", if (k % 4 == 0 and k < 12) 196 else 0, if (k % 4 == 0 and k < 12) 0 else 4, 0))
+	_ = sql!(wo.db, "UPDATE activities SET trainer = 1 WHERE id BETWEEN 9960 AND 9972;")
+	_ = stride!(ctx.bin, wo.home, ["analyze"])
+	wo_got = Str.trim(sql!(wo.db, "SELECT (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id IN (9960, 9964, 9968) AND ftp_used > 0) || '/' || (SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN (9960, 9964, 9968) AND best_20min_w IS NULL) || '/' || (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id BETWEEN 9960 AND 9972 AND activity_id NOT IN (9960, 9964, 9968) AND ftp_used > 0) || '/' || (SELECT group_concat(DISTINCT CAST(ftp_used AS INTEGER)) FROM activity_metrics WHERE activity_id BETWEEN 9960 AND 9972 AND ftp_used > 0);"))
+	wo_doctor = strjq!({ ..ctx, home: wo.home }, ["doctor"], "[.data.scored_by[] | select(.model==\"erg_unverified\") | .n] | add // 0")
+	check!("with watts-only and pace-only erg rows and no scale, the FTP is the pace rows' and the watts rows are scored unverified, counted by doctor (${wo_got}, ${wo_doctor})", wo_got == "erg_unverified/3/erg_pace/170" and wo_doctor == "3")?
+	_ = sh!("rm -rf '${wo.home}'")
 	# ── rides inside today's 60 days: an indoor class posted as Ride at 200 W
 	# with a virtual 9 m/s, a road ride at 180 W and 6 m/s, a virtual ride the
 	# flag calls outdoor at 10 m/s, and a ride listed without the flag at 170 W.

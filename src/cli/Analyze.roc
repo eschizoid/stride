@@ -190,23 +190,44 @@ Analyze :: [].{
 		}
 
 	# marks every erg row whose stored erg_scale differs from the one the
-	# stored ratios give it now, through the metrics_rev the recompute compares;
-	# returns how many it marked
+	# stored ratios give it now, or whose unverified label (Metrics.erg_kind)
+	# no longer matches whether rows with a speed series exist, through the
+	# metrics_rev the recompute compares; returns how many it marked. A row
+	# the label would cover but no power rung scored carries none, so it is
+	# left as it is.
 	erg_rescale! : Str => Try(U64, _)
 	erg_rescale! = |path| {
 		ratios = Db.erg_ratio_rows!(path)?
+		speed_rows = Db.erg_speed_rows_exist!(path)?
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT m.activity_id AS id, CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at, CAST(COALESCE(m.erg_scale, 0) AS REAL) AS stored_scale FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")}",
+			query: \\SELECT m.activity_id AS id,
+				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS stored_scale,
+				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS stored_model,
+				\\       CASE WHEN EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND json_type(CAST(s.raw_json AS TEXT), '$.distance') IS NOT NULL) THEN 1 ELSE 0 END AS has_speed,
+				\\       CASE WHEN a.avg_watts IS NOT NULL OR a.weighted_avg_watts IS NOT NULL OR EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND json_type(CAST(s.raw_json AS TEXT), '$.watts') IS NOT NULL) THEN 1 ELSE 0 END AS has_watts
+				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+				\\WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")}
+			,
 			bindings: [],
 			rows: |cols| |stmt| {
 				id = Sql.i64("id")(cols)(stmt)?
 				at = Sql.i64("at")(cols)(stmt)?
 				s = Sql.f64("stored_scale")(cols)(stmt)?
-				Ok({ id, at, s })
+				model = Sql.str("stored_model")(cols)(stmt)?
+				has_speed = Sql.i64("has_speed")(cols)(stmt)?
+				has_watts = Sql.i64("has_watts")(cols)(stmt)?
+				Ok({ id, at, s, model, has_speed: has_speed != 0, has_watts: has_watts != 0 })
 			},
 		})?
-		stale = List.keep_if(rows, |r| (Metrics.erg_scale_at(ratios, r.at) - r.s).abs() > 0.000000001)
+		powered = ["power_stream", "weighted_watts", "avg_watts"]
+		label_stale = |r| {
+			want = Metrics.erg_scale_at(ratios, r.at)
+			kind = Metrics.erg_kind({ has_watts: r.has_watts, has_speed: r.has_speed, scale_known: want > 0.0, speed_rows })
+			if (kind == Unverified) List.contains(powered, r.model) else r.model == Metrics.erg_unverified_load_model
+		}
+		stale = List.keep_if(rows, |r| (Metrics.erg_scale_at(ratios, r.at) - r.s).abs() > 0.000000001 or label_stale(r))
 		if List.is_empty(stale) {
 			Ok(0)
 		} else {
@@ -456,14 +477,15 @@ Analyze :: [].{
 			},
 		})?
 		ratios = Db.erg_ratio_rows!(path)?
-		process_rows!(path, zb, cfg, ratios, rows, { computed: 0, failed: [] })
+		speed_rows = Db.erg_speed_rows_exist!(path)?
+		process_rows!(path, zb, cfg, { ratios, speed_rows }, rows, { computed: 0, failed: [] })
 	}
-	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), List(Metrics.ErgRatioRow), List(ActivityRow), { computed : U64, failed : List(I64) } => Try({ computed : U64, failed : List(I64) }, _)
-	process_rows! = |path, zb, cfg, ratios, rows, acc|
+	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, failed : List(I64) } => Try({ computed : U64, failed : List(I64) }, _)
+	process_rows! = |path, zb, cfg, erg_ctx, rows, acc|
 		match rows {
 			[] => Ok(acc)
 			[row, .. as rest] => {
-				failed = compute_one!(path, zb, cfg, ratios, row)?
+				failed = compute_one!(path, zb, cfg, erg_ctx, row)?
 				# a STORED body that will not decode (an absent one decodes as no
 				# streams): give it a retry row if it has none, so the next sync
 				# fetches it; an existing row keeps its count, so the cap holds
@@ -472,7 +494,7 @@ Analyze :: [].{
 					computed: acc.computed + 1,
 					failed: if (failed and !(List.contains(acc.failed, row.id))) List.append(acc.failed, row.id) else acc.failed,
 				}
-				process_rows!(path, zb, cfg, ratios, rest, next)
+				process_rows!(path, zb, cfg, erg_ctx, rest, next)
 			}
 		}
 	zero_zones : Metrics.ZoneSeconds
@@ -840,8 +862,8 @@ Analyze :: [].{
 	}
 	# returns Bool: did the stored stream JSON fail to decode? (surfaced by
 	# analyze). Every stored stream is JSON.
-	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), List(Metrics.ErgRatioRow), ActivityRow => Try(Bool, _)
-	compute_one! = |path, zb, cfg, ratios, row| {
+	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, ActivityRow => Try(Bool, _)
+	compute_one! = |path, zb, cfg, erg_ctx, row| {
 		# where the session was recorded, from the trainer flag the list sent
 		# (Sports.setting): whether its speed counts toward its sport type's speed
 		# numbers, and whether it is a row on the water
@@ -1014,7 +1036,7 @@ Analyze :: [].{
 		erg_row = Sports.erg_paced(row.sport) and !water
 		erg_raw = if (erg_row) Metrics.erg_watts_pairs(gas_1s_pairs) else []
 		erg_raw_np = Metrics.normalized_power(List.map(erg_raw, |p| p.v))
-		erg_scale = if (erg_row) Metrics.erg_scale_at(ratios, row.at) else 0.0
+		erg_scale = if (erg_row) Metrics.erg_scale_at(erg_ctx.ratios, row.at) else 0.0
 		scale = if (erg_scale > 0.0) erg_scale else 1.0
 		erg_pairs = List.map(erg_raw, |p| { t: p.t, v: p.v * scale })
 		erg_np =
@@ -1028,14 +1050,21 @@ Analyze :: [].{
 				_ => Null
 			}
 		erg_scale_binding = if (erg_scale > 0.0) Real(erg_scale) else Null
-		# Until the athlete's scale is known (Metrics.erg_scale_min rows with both
-		# signals near it), an erg row with a speed series scores and sets its
-		# bests on the Concept2 watts its pace restates, measured watts or not, so
-		# every row the FTP is derived over reads one scale; the row stores no
-		# erg_scale, and its load model says pace scored it. Once the scale is
-		# known, measured watts score and a row without them is scaled.
-		erg_formula = erg_row and erg_scale <= 0.0 and !(List.is_empty(erg_raw))
-		bests_pairs = if (erg_formula or List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
+		# How the row reads its watts (Metrics.erg_kind): until the athlete's scale
+		# is known, a row with a speed series scores and sets its bests on the
+		# Concept2 watts its pace restates, measured watts or not, and stores no
+		# erg_scale; a row with watts alone, while rows with a speed series exist,
+		# scores on its watts against the FTP those rows give, sets no power best
+		# and is labelled unverified; once the scale is known, measured watts score
+		# and a row without them is scaled.
+		erg_kind =
+			if (erg_row)
+				Metrics.erg_kind({ has_watts: !(List.is_empty(watts_pairs)) or row.aw != Null or row.waw != Null, has_speed: !(List.is_empty(erg_raw)), scale_known: erg_scale > 0.0, speed_rows: erg_ctx.speed_rows })
+			else
+				Measured
+		erg_formula = erg_kind == Formula
+		erg_unverified = erg_kind == Unverified
+		bests_pairs = if (erg_unverified) [] else if (erg_formula or List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
 		best20_win = Metrics.best_window_1s(bests_pairs, 1200)
 		best20 = best20_win.map_ok(|b| b.mean)
 		# power-duration curve: best mean-max power at each ladder duration (5s..60min minus
@@ -1130,6 +1159,9 @@ Analyze :: [].{
 			moving_time: row.mt,
 		})
 		tss = ladder.tss
+		# a row with watts alone scored on them against an FTP read on another
+		# scale (Metrics.erg_kind's Unverified) carries the label that says so
+		model = if (erg_unverified and List.contains(["power_stream", "weighted_watts", "avg_watts"], ladder.model)) Metrics.erg_unverified_load_model else ladder.model
 
 		# Power sessions split on their watts even mid-derivation, when pi_ftp is
 		# still 0 (the split is then all-zero, and corrects once FTP derives on the
@@ -1139,7 +1171,7 @@ Analyze :: [].{
 		# ski day's speed follows the terrain, so a session of any other sport
 		# without power has no split here and the view reads its heart rate.
 		pintensity =
-			match Metrics.split_source({ model: ladder.model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
+			match Metrics.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
 				ErgWatts => Metrics.time_in_power_intensity(erg_pairs, pi_ftp)
 				Watts => Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
 				Laps => Metrics.lap_pace_intensity(laps, threshold_speed)
@@ -1271,7 +1303,7 @@ Analyze :: [].{
 						{ name: ":ftpu", value: Real(pi_ftp) },
 						{ name: ":zused", value: String(zones_sig(row_zb)) },
 						{ name: ":rev", value: Integer(metrics_rev) },
-						{ name: ":model", value: String(ladder.model) },
+						{ name: ":model", value: String(model) },
 						{ name: ":id", value: Integer(row.id) },
 						{ name: ":tss", value: Real(tss) },
 						{ name: ":np", value: np_binding },

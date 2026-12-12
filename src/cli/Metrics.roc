@@ -2313,19 +2313,26 @@ Metrics :: [].{
 	# Concept2 watts its monitor restates from the flywheel's measured power
 	# (erg_load_model); medium is heart rate or a session rating; low is
 	# relative effort, Strava's opaque estimate, the fill from the athlete's
-	# own median for the sport (imputed_load_model), and an unrated lift's
-	# heart rate scaled by the athlete's own ratings (calibrated_load_model).
-	# By unit: the power, pace and heart-rate rungs score in TSS, and a
-	# rating, relative effort, the fill or the calibration scores load that is
-	# only TSS-commensurate. By source: every name but the fill's reads
-	# something the session itself recorded (recorded_load_models); the
-	# calibration reads the session's heart rate.
+	# own median for the sport (imputed_load_model), an unrated lift's heart
+	# rate scaled by the athlete's own ratings (calibrated_load_model), and an
+	# erg row's watts scored against an FTP read on another scale
+	# (erg_unverified_load_model). By unit: the power, pace and heart-rate
+	# rungs score in TSS, and a rating, relative effort, the fill, the
+	# calibration or an unverified erg row scores load that is only
+	# TSS-commensurate. By source: every name but the fill's reads something
+	# the session itself recorded (recorded_load_models); the calibration
+	# reads the session's heart rate.
 	high_load_models : List(Str)
 	high_load_models = ["power_stream", "weighted_watts", "avg_watts", "rtss", erg_load_model]
 
 	# the pace rung's name for an erg scored as Concept2 watts (Sports.erg_paced)
 	erg_load_model : Str
 	erg_load_model = "erg_pace"
+
+	# the label of an erg row scored on its own watts against an FTP read on
+	# another scale, before the athlete's erg scale is known (erg_kind)
+	erg_unverified_load_model : Str
+	erg_unverified_load_model = "erg_unverified"
 
 	hr_load_models : List(Str)
 	hr_load_models = ["hr_zones", "hr_avg"]
@@ -2337,10 +2344,10 @@ Metrics :: [].{
 	imputed_load_model = "imputed"
 
 	low_load_models : List(Str)
-	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model]
+	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model, erg_unverified_load_model]
 
 	recorded_load_models : List(Str)
-	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model])
+	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model, erg_unverified_load_model])
 
 	tss_load_models : List(Str)
 	tss_load_models = List.concat(high_load_models, hr_load_models)
@@ -4086,15 +4093,18 @@ Metrics :: [].{
 	erg_max_speed : F64
 	erg_max_speed = 10.0
 
-	# The fastest 100 m on Concept2's 2025 RowErg rankings took 12.4 s
-	# (log.concept2.com/rankings/2025/rower/100), 8.06 m/s from a standing
-	# start. No three consecutive seconds of a row hold more than that mean,
-	# so three that do are a recording fault spreading one jump of distance
-	# over a few seconds, each of them under erg_max_speed, and all three are
-	# dropped. A sprint, a power ten or an interval with stops between its
-	# pieces stays under it however fast it is against the rowing around it.
+	# The fastest three seconds an erg's speed series may hold on average.
+	# The highest erg power on record is the 1,818 W peak of Loic
+	# Schalbetter's 12.1 s 100 m on a Concept2 with slides
+	# (boxrox.com/?p=235528), 8.66 m/s by Concept2's formula; 9.0 m/s, 2,041 W,
+	# clears it, and no three consecutive seconds of a row average more than
+	# any stroke's peak. Three that do are a recording fault spreading one
+	# jump of distance over a few seconds, each of them under erg_max_speed,
+	# and all three are dropped. A sprint, a power ten or an interval with
+	# stops between its pieces stays under it however fast it is against the
+	# rowing around it.
 	erg_record_speed : F64
-	erg_record_speed = 100.0 / 12.4
+	erg_record_speed = 9.0
 
 	# An erg row's 1 Hz speed series as the Concept2 watts it restates, each
 	# second faster than erg_max_speed dropped, and then every second of
@@ -4180,6 +4190,30 @@ Metrics :: [].{
 				Ok(r) if r.at < at => first_at_or_after(rows, at, mid + 1, hi)
 				_ => first_at_or_after(rows, at, lo, mid)
 			}
+		}
+
+	# How an erg row (Sports.erg_paced, not on the water) reads its watts.
+	# Once the athlete's scale is known (erg_scale), a row with measured watts
+	# scores on them and a row with a speed series and no watts reads its pace
+	# as Concept2 watts times the scale. While it is not known, the FTP is
+	# derived from one kind of row so that it reads one scale: the rows with
+	# a speed series when any exist (every erg row with distance then reads
+	# its pace as Concept2 watts, measured watts or not), else the rows with
+	# watts alone. A row of the other kind, watts and no speed series while
+	# rows with one exist, still scores on its watts against that FTP, sets
+	# no power best, and is labelled unverified (erg_unverified_load_model).
+	ErgKind : [Measured, Formula, Scaled, Unverified]
+
+	erg_kind : { has_watts : Bool, has_speed : Bool, scale_known : Bool, speed_rows : Bool } -> ErgKind
+	erg_kind = |r|
+		if r.scale_known {
+			if (r.has_watts or !r.has_speed) Measured else Scaled
+		} else if r.has_speed {
+			Formula
+		} else if r.speed_rows {
+			Unverified
+		} else {
+			Measured
 		}
 
 	# the scale an erg row is scored with and stores: erg_scale at its start,
@@ -8329,7 +8363,7 @@ expect Metrics.rescore_cap(0) == 64 and Metrics.rescore_cap(1000) == 8064
 # the SQL IN-lists the coverage and doctor queries splice, as text
 expect Metrics.sql_names(Metrics.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss','erg_pace'"
 expect Metrics.sql_names(Metrics.medium_load_models) == "'hr_zones','hr_avg','session_rpe'"
-expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed','calibrated_hr'"
+expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified'"
 
 # the fill's load is low confidence and only TSS-commensurate, and it is not a
 # rung that read the session: every other rung is, so a median reads them all
@@ -8905,13 +8939,15 @@ expect {
 }
 expect Metrics.concept2_watts_sql("m.v") == "(2.8 * (m.v) * (m.v) * (m.v))"
 
-# A recording fault spread over three seconds: 26 m gained across them is
-# 8.7 m/s each, under erg_max_speed and faster than the fastest 100 m on
-# record (erg_record_speed), so all three are dropped and the hour scores
-# as it does without them; kept, they would read the hour 15% harder.
+# A recording fault spread over three seconds: 28 m gained across them is
+# 9.3 m/s each, under erg_max_speed and faster on average than the highest
+# erg power on record allows (erg_record_speed), so all three are dropped
+# and the hour scores as it does without them; kept, they would read the
+# hour harder. Three seconds at that record's own 8.66 m/s are kept.
 expect {
 	clean = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: 3.5.F64 }))
-	spread = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 8.7 } else p)
+	spread = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 28.0 / 3.0 } else p)
+	record = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 8.66 } else p)
 	np_of = |pairs| Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0
 	ftp = Metrics.concept2_watts(4.0) * 0.95
 	kept = Metrics.erg_watts_pairs(spread)
@@ -8920,6 +8956,7 @@ expect {
 	List.len(kept) == 3597
 		and (tss_of(np_of(kept)) - 49.73).abs() < 0.05
 		and tss_of(np_of(raw)) / tss_of(np_of(kept)) > 1.1
+		and List.len(Metrics.erg_watts_pairs(record)) == 3600
 }
 # Real work stays, however fast it is against the rowing around it: a
 # minute at 1.9 times the speed around it, a power ten (10 s at 5.5 m/s, a
@@ -8975,4 +9012,19 @@ expect {
 	near(Metrics.erg_scale(rows, 0), 1.095) and near(Metrics.erg_scale(rows, 10000 * day), 1.095) and near(Metrics.erg_scale(rows, 30000 * day), 1.095)
 		# the 20 nearest to the middle are days 9990 to 10009: ten even, ten odd
 		and near(Metrics.erg_scale(List.map(rows, |r| if (r.at >= 9990 * day and r.at <= 10009 * day) { ..r, ratio: 2.0 } else r), 10000 * day), 2.0)
+}
+
+# How an erg row reads its watts: measured once the scale is known, scaled
+# pace when it has no watts; before the scale is known, Concept2 watts from
+# any row with a speed series, a row with watts alone unverified while rows
+# with a speed series exist, and measured when none does
+expect {
+	k = |has_watts, has_speed, scale_known, speed_rows| Metrics.erg_kind({ has_watts, has_speed, scale_known, speed_rows })
+	k(Bool.True, Bool.True, Bool.True, Bool.True) == Measured
+		and k(Bool.False, Bool.True, Bool.True, Bool.True) == Scaled
+		and k(Bool.True, Bool.False, Bool.True, Bool.True) == Measured
+		and k(Bool.True, Bool.True, Bool.False, Bool.True) == Formula
+		and k(Bool.False, Bool.True, Bool.False, Bool.True) == Formula
+		and k(Bool.True, Bool.False, Bool.False, Bool.True) == Unverified
+		and k(Bool.True, Bool.False, Bool.False, Bool.False) == Measured
 }

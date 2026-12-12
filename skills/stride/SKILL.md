@@ -580,8 +580,10 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   nearest such rows); `stride activity` reports it as `erg_scale` with
   `erg_scale_known`. Until then every erg row with distance scores on its pace's
   Concept2 watts, watts or not (`erg_pace`, `erg_scale_known` false), so one scale
-  holds. The rowing threshold pace is the pace whose watts are the FTP over that scale
-  (a power test that raises the FTP raises it too), which `/500m` targets are priced
+  holds, and a row with watts and no distance scores on its watts against that FTP,
+  labelled `erg_unverified` (low confidence; `doctor` counts it). The rowing
+  threshold pace is the pace whose watts are the FTP over that scale (a power test
+  that raises the FTP raises it too), which `/500m` targets are priced
   against. Every other sport skips
   the pace rung, since its speed follows something besides effort (wind, grade and
   drafting on a ride, the ground on a walk or hike, gravity and lifts on skis): a ride,
@@ -601,7 +603,7 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
   or `hr_avg`). It too counts toward daily load and nothing else (`top tss` ranks it at
   the load its heart rate read), a rating on the session replaces it, and it is
   recomputed at every analyze. `load_model` on each row names the rung (`power_stream`,
-  `weighted_watts`, `avg_watts`, `rtss`, `erg_pace`, `hr_zones`, `hr_avg`, `session_rpe`,
+  `weighted_watts`, `avg_watts`, `rtss`, `erg_pace`, `erg_unverified`, `hr_zones`, `hr_avg`, `session_rpe`,
   `relative_effort`, `imputed`, `calibrated_hr`, `none`). It is a mixed model, not pure
   TSS.
 - **Zones are HR-based, and so is the split.** Every easy/moderate/hard share and hard

@@ -486,6 +486,20 @@ Db :: [].{
 	# watts and distance, with the ratio analyze stored for it and its start
 	# in seconds: what the athlete's erg scale is read from (Metrics.erg_scale).
 	# A row whose start does not read as a time is left out.
+	# whether any erg row (Sports.erg_paced, not on the water) holds a stored
+	# stream with distance: while the athlete's erg scale is not known, the
+	# erg FTP is then derived from those rows alone (Metrics.erg_kind)
+	erg_speed_rows_exist! : Str => Try(Bool, _)
+	erg_speed_rows_exist! = |path| {
+		n = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities a JOIN streams s ON s.activity_id = a.id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND json_type(CAST(s.raw_json AS TEXT), '$.distance') IS NOT NULL LIMIT 1)",
+			bindings: [],
+			row: Sql.i64("n"),
+		})?
+		Ok(n > 0)
+	}
+
 	erg_ratio_rows! : Str => Try(List(Metrics.ErgRatioRow), _)
 	erg_ratio_rows! = |path|
 		Sql.query_many!({
