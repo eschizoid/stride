@@ -1,17 +1,18 @@
 # ── sport vocabulary (pure) ─────────────────────────────────────────
 #
-# One home for every "what kind of sport is this string" question. Six separate
+# One home for every "what kind of sport is this string" question. Seven separate
 # policies (family filters, load-model class, pace routing for detection AND
-# decoupling, whether speed may score a session, the pace-TSS exponent, and where a
-# session was recorded) each answer it their own way, so gathering them here does
-# NOT make them uniform: only `families` is a table of rows, so adding a family or a
-# synonym is editing one row. (Adding a `sports` spelling also needs a
-# schema_version bump — see the note on `families` below. A `words` synonym does
-# not: nothing stored reads it.) `class` reads a list literal, `speed_scored_types`
-# the run, rowing and swim families' rows, `setting` the virtual types and Strava's
-# trainer flag, and `pace_routed` and `pace_tss_exponent` are name-substring
-# predicates, so a pace-routed sport whose name lacks "run" or "swim" means editing
-# the predicate rather than adding a row.
+# decoupling, whether speed may score a session, the pace-TSS exponent, whether the
+# pace rung reads an erg, and where a session was recorded) each answer it their own
+# way, so gathering them here does NOT make them uniform: only `families` is a table
+# of rows, so adding a family or a synonym is editing one row. (Adding a `sports`
+# spelling also needs a schema_version bump — see the note on `families` below. A
+# `words` synonym does not: nothing stored reads it.) `class` reads a list literal,
+# `speed_scored_types` the run, rowing and swim families' rows, `erg_paced` the
+# rowing family's row, `setting` the virtual types and Strava's trainer flag, and
+# `pace_routed` and `pace_tss_exponent` are name-substring predicates, so a
+# pace-routed sport whose name lacks "run" or "swim" means editing the predicate
+# rather than adding a row.
 Sports :: [].{
 
 	# Human words and the Strava sport_type spellings they mean. The ride family
@@ -376,6 +377,25 @@ Sports :: [].{
 	pace_tss_exponent : Str -> F64
 	pace_tss_exponent = |sport|
 		if (Str.contains(Str.with_ascii_lowercased(sport), "swim")) 3.0 else 2.0
+
+	# The sport types whose pace rung reads an erg: the rowing family. An
+	# erg's monitor measures the flywheel's power and displays the split that
+	# power implies through Concept2's cube law, so an erg's pace is scored
+	# as the watts it restates rather than by a pace exponent. A row on the
+	# water has no threshold speed (on_water), so every row the pace rung
+	# scores was on a machine or listed without the flag.
+	erg_paced : Str -> Bool
+	erg_paced = |sport| List.contains(family("row"), sport)
+
+	# the SQL twin of `erg_paced`; names are our own literals, so the splice
+	# is safe
+	erg_paced_sql : Str -> Str
+	erg_paced_sql = |col| "${col} IN (${Str.join_with(List.map(family("row"), |s| "'${s}'"), ", ")})"
+
+	expect erg_paced("Rowing") and erg_paced("VirtualRow") and !(erg_paced("Run")) and !(erg_paced("Swim")) and !(erg_paced("Kayaking")) and !(erg_paced(""))
+	# every erg-paced type has a pace rung to be scored on
+	expect List.all(family("row"), |s| speed_scores(s))
+	expect erg_paced_sql("a.sport_type") == "a.sport_type IN ('Rowing', 'VirtualRow')"
 
 	# The spellings named on their own rather than by their family: a
 	# generic Workout can be anything, so it is a workout while it keeps the

@@ -2814,7 +2814,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 70
+	engine_schema = 71
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
