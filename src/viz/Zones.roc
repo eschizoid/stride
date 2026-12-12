@@ -9,32 +9,32 @@ import Marks
 import Scene
 import Theme
 import Ui
-import Wrap
 import Weeks
 
 Zones :: [].{
 	# The weeks tab's zones mode: twelve Monday weeks of the polarized split
 	# as share bars. Every bar with polarized time stands the full height of
-	# the plot, its whole being 100% of that week's polarized time, stacked
-	# easy at the base, then moderate, then hard. The split counts the
+	# a short plot, its whole being 100% of that week's polarized time,
+	# stacked easy at the base, then moderate, then hard. The split counts the
 	# sessions the activity_intensity view marks `polarized`, classified by
 	# heart-rate zones for every sport (easy Z1-Z2, moderate Z3, hard Z4-Z5)
 	# and by power or pace for a session whose heart rate cannot carry it, so
-	# a lifting session adds nothing. A reference line crosses the plot at
-	# 80%: an easy segment that reaches it holds the 80/20 split. The key
-	# names each class's zones and the beats per minute the global zones
-	# bound it by, and the row under it says which zones classified the split:
-	# HR zones for every sport, naming the sports whose own zones differ; with
-	# zones set and no session in the twelve weeks split by heart rate, that
-	# there was no heart rate and the split is power and pace, the key naming
-	# the classes alone; or, with none set, that the split comes from power
-	# and pace alone. Under each bar its date, its hours of polarized time
-	# and how many of its sessions were easy, the running week's included; a
-	# week with none keeps an empty stub. The card reads the newest week with
-	# polarized time as easy against everything else, 81/19, in the verdict's
-	# color. The current week, until the series covers all seven of its days,
-	# is judged by neither: its bar is faded, "so far" sits over it, and the
-	# card reads it muted.
+	# a lifting session adds nothing. A dashed line crosses the plot at 80%:
+	# an easy segment that reaches it holds the 80/20 split. Over the chart a
+	# headline says how many full weeks held it and what moved last week;
+	# while a week is in focus, the week's own line stands in its place. The
+	# key names each class's zones and the 80% line, and the row under it
+	# says which zones classified the split: HR zones for every sport, naming
+	# the sports whose own zones differ; with zones set and no session in the
+	# twelve weeks split by heart rate, that there was no heart rate and the
+	# split is power and pace, the key naming the classes alone; or, with
+	# none set, that the split comes from power and pace alone. Under the
+	# bars three rows, each named in the gutter: the week's date, the hours
+	# of its split, and its easy share, gold under 80%. The current week,
+	# until the series covers all seven of its days, is judged by neither:
+	# its bar is faded, its hours read "so far" and its share is muted.
+	# Under the rows three cards: the newest week's hours by class, the
+	# twelve weeks' easy share, and why 80/20.
 
 	pad : F32
 	pad = 36.0
@@ -43,33 +43,104 @@ Zones :: [].{
 	easy_floor : I64
 	easy_floor = 80
 
-	# absence is not a failed verdict, and neither is a week still running:
-	# both read muted, never in the color that means "you broke the rule"
+	# a week's easy share as its row writes it, floored as core Fmt.shares
+	# floors it, so 79.9% never reads 80; a dash for a week with no
+	# polarized time
+	easy_pct : Db.ZoneWeek -> I64
+	easy_pct = |w| (Fmt.shares(w.easy, w.moderate, w.hard)).easy
+
+	holds : Db.ZoneWeek -> Bool
+	holds = |w| split_s(w) > 0 and easy_pct(w) >= easy_floor
+
+	# a week's easy share in its row's ink: absence and a week still running
+	# read muted, a full week short of 80% gold, one that holds it the ink
 	verdict : I64, I64, I64 -> Color.Rgba
 	verdict = |easy, itot, days|
 		if (itot <= 0 or Weeks.partial(days)) (Theme.ink_muted)
-		else if (easy * 100 // itot >= easy_floor) (Theme.tsb_c)
-		else Theme.alarm_c
+		else if (easy * 100 // itot >= easy_floor) (Theme.ink)
+		else Theme.gold_c
 
-	# the card's reading of a week: its easy share against the rest of its
-	# split, whole percents through core Fmt.shares, the rule `stride
-	# review` and `stride summary` print the same split with: the easy share
-	# floored as the verdict floors it, so 79.9% never reads 80 in the color
-	# that means short of 80, and the two sum to 100; a dash for a week with
-	# no polarized time
-	tile : Db.ZoneWeek -> { value : Str, label : Str, color : Color.Rgba }
-	tile = |w| {
-		itot = split_s(w)
-		if itot <= 0 {
-			{ value: "-", label: "no easy, moderate or hard time", color: Theme.ink_muted }
-		} else {
-			e = (Fmt.shares(w.easy, w.moderate, w.hard)).easy
-			{ value: "${I64.to_str(e)}/${I64.to_str(100 - e)}", label: "easy / harder, wk of ${Weeks.week_label(w.wk)}", color: verdict(w.easy, itot, w.days) }
-		}
-	}
+	easy_text : Db.ZoneWeek -> Str
+	easy_text = |w| if (split_s(w) <= 0) "-" else "${I64.to_str(easy_pct(w))}%"
 
 	hours : I64 -> Str
 	hours = Weeks.hours
+
+	# ── the headline ──────────────────────────────────────────────────────
+	# How many full weeks with polarized time held 80/20, then the newest
+	# full week: its easy share, and below 80% the class that grew most
+	# against its share over the other full weeks. With one full week, that
+	# week alone; with none, the running week's share so far.
+	headline : List(Db.ZoneWeek) -> Str
+	headline = |weeks| {
+		full = List.keep_if(weeks, |w| !(Weeks.partial(w.days)) and split_s(w) > 0)
+		m = List.len(full)
+		held = List.count_if(full, holds)
+		finished = List.keep_if(weeks, |w| !(Weeks.partial(w.days)))
+		if m == 0 {
+			match List.last(weeks) {
+				Ok(w) if split_s(w) > 0 => "This week so far is ${I64.to_str(easy_pct(w))}% easy - a week is judged once it ends."
+				_ => ""
+			}
+		} else if m == 1 {
+			w = (List.first(full)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
+			"Your one full week was ${I64.to_str(easy_pct(w))}% easy, ${if (holds(w)) "holding" else "short of"} 80/20."
+		} else {
+			first = "${U64.to_str(held)} of your ${U64.to_str(m)} full weeks ${if (held == 1) "was" else "were"} at least 80% easy."
+			match List.last(finished) {
+				Ok(last) => "${first} ${last_week(last, List.keep_if(full, |w| w.wk != last.wk))}"
+				Err(_) => first
+			}
+		}
+	}
+
+	# the newest full week against the others' usual moderate and hard
+	# shares, the mean of their whole percents
+	last_week : Db.ZoneWeek, List(Db.ZoneWeek) -> Str
+	last_week = |last, others| {
+		e = I64.to_str(easy_pct(last))
+		if split_s(last) <= 0 {
+			"Last week had no easy, moderate or hard time."
+		} else if holds(last) {
+			"Last week was ${e}%, holding 80/20."
+		} else {
+			s = Fmt.shares(last.easy, last.moderate, last.hard)
+			n = U64.to_i64_wrap(List.len(others))
+			usual = |f| if (n == 0) 100 else List.fold(others, 0, |a, w| a + f(Fmt.shares(w.easy, w.moderate, w.hard))) // n
+			more_m = s.moderate - usual(|x| x.moderate)
+			more_h = s.hard - usual(|x| x.hard)
+			if (more_m <= 0 and more_h <= 0) "Last week was ${e}%, short of 80."
+			else if (more_m >= more_h) "Last week was ${e}%: more moderate time than usual."
+			else "Last week was ${e}%: more hard time than usual."
+		}
+	}
+
+	# ── the cards ─────────────────────────────────────────────────────────
+	# the newest week's hours by class, named "this week so far" while it
+	# runs
+	newest_label : Db.ZoneWeek -> Str
+	newest_label = |w| if (Weeks.partial(w.days)) "this week so far" else "week of ${Weeks.week_label(w.wk)}"
+
+	newest_text : Db.ZoneWeek -> Str
+	newest_text = |w|
+		if (split_s(w) <= 0) "no easy, moderate or hard time"
+		else "${Weeks.tenths_of_hour(w.easy)} h easy, ${Weeks.tenths_of_hour(w.moderate)} moderate, ${Weeks.tenths_of_hour(w.hard)} hard"
+
+	# the twelve weeks' easy share, the running week's time included, and
+	# whether it holds 80/20, gold when it does not
+	overall : List(Db.ZoneWeek) -> { text : Str, color : Color.Rgba }
+	overall = |weeks| {
+		e = List.fold(weeks, 0, |a, w| a + w.easy)
+		m = List.fold(weeks, 0, |a, w| a + w.moderate)
+		h = List.fold(weeks, 0, |a, w| a + w.hard)
+		p = (Fmt.shares(e, m, h)).easy
+		if (e + m + h <= 0) { text: "-", color: Theme.ink_muted }
+		else if (p >= easy_floor) { text: "${I64.to_str(p)}%, holding 80/20", color: Theme.ink }
+		else { text: "${I64.to_str(p)}%, short of 80/20", color: Theme.gold_c }
+	}
+
+	why_text : Str
+	why_text = "most endurance gains come from easy hours, with a little hard work on top"
 
 	# which zones classified the split, the note row's lead: HR zones for
 	# every sport, naming each sport a per-sport key gives zones of its own;
@@ -85,7 +156,7 @@ Zones :: [].{
 
 	# whether the twelve weeks hold a split and none of it came from heart
 	# rate: every session in them was split by power or pace, so the key
-	# names no beats and the note says where the split came from
+	# names no zones and the note says where the split came from
 	no_hr_split : Db.ZoneBasis -> Bool
 	no_hr_split = |b| b.hr == 0 and b.power_pace > 0
 
@@ -105,29 +176,24 @@ Zones :: [].{
 			hz => source_note(hz)
 		}
 
-	# a ceiling as the last whole beat inside its zone: a reading at a
-	# ceiling is in the lower zone, and heart rate is recorded in whole beats
-	bpm : F64 -> I64
-	bpm = |ceiling| (F64.to_i64_try(F64.div_floor_by(ceiling, 1.0))) ?? 0
-
 	# each class's key text, base first: its name, and with zones set the
-	# zones it spans and the beats per minute the global zones bound it by
+	# heart-rate zones it spans
 	key_texts : Db.HrZones -> List(Str)
 	key_texts = |hz|
 		match hz {
-			Set(z) => {
-				e = bpm(z.z2_max)
-				m = bpm(z.z3_max)
-				["easy  Z1-Z2  <= ${I64.to_str(e)} bpm", "moderate  Z3  ${I64.to_str(e + 1)}-${I64.to_str(m)}", "hard  Z4-Z5  >= ${I64.to_str(m + 1)}"]
-			}
+			Set(_) => ["easy, zones 1-2", "moderate, zone 3", "hard, zones 4-5"]
 			_ => List.map(classes, |c| c.name)
 		}
 
+	# the key's last entry, the dashed line's
+	line_key : Str
+	line_key = "80% easy"
+
 	title_text : Str
-	title_text = "easy, moderate and hard, and the 80/20 split"
+	title_text = "easy and harder, last 12 weeks"
 
 	hint_text : Str
-	hint_text = "zones / load modes   hover or click a week   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "zones / load modes   hover or click a week   TAB trace   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the three classes the bar stacks, base first, each with the intensity
 	# its colour means
@@ -138,23 +204,9 @@ Zones :: [].{
 		{ name: "hard", role: Hard },
 	]
 
-	# the seconds a week's bar and card both count
+	# the seconds a week's bar and rows count
 	split_s : Db.ZoneWeek -> I64
 	split_s = |w| w.easy + w.moderate + w.hard
-
-	# a week's session count under its bar: how many of the sessions in its
-	# split had under five hard minutes. The running week reads its count
-	# the way it reads its hours, plainly, the "so far" over its bar
-	# qualifying every figure in its column. Nothing for a week with no
-	# session in its split.
-	sessions_text : Db.ZoneWeek -> Str
-	sessions_text = |w|
-		if (w.sessions <= 0) ""
-		else "${I64.to_str(w.easy_sessions)}/${I64.to_str(w.sessions)} easy"
-
-	# the row under the hours: each week's session count
-	sessions_row : F32 -> F32
-	sessions_row = |win_h| Weeks.figure_row(win_h) + 16.0
 
 	# the chart's line while its twelve weeks hold no polarized time: the
 	# first run while no activity exists, the analyze still owed while none
@@ -193,20 +245,92 @@ Zones :: [].{
 		}
 	}
 
-	# the plot's height at a window height
-	plot_h : F32 -> F32
-	plot_h = |win_h| Weeks.bars_bot(win_h) - Weeks.bars_top
+	# ── the layout, top to bottom ─────────────────────────────────────────
+	# The headline's lines from head_y, the key under them and the note row
+	# under the key, then the plot, a third of the band the load mode's bars
+	# stand in (Weeks.bars_top to Weeks.bars_bot), held between plot_least
+	# and plot_max and never past the room left, the three rows under it and
+	# the cards under the rows. The view's drawing, its scene and the gate
+	# read this one layout.
+	Card : { box : Labels.Rect, label : Str, lines : List(Str), size : F32, face : Scene.Face, color : Color.Rgba }
 
-	# the 80/20 line's height above the base on a bar `bh` tall
-	mark_h : F32 -> F32
-	mark_h = |bh| bh * I64.to_f32(easy_floor) / 100.0
+	Layout : { head : List(Str), key_y : F32, note_y : F32, top : F32, bot : F32, week_y : F32, hours_y : F32, easy_y : F32, cards : List(Card) }
 
-	# the 80/20 line: a reference line across every slot at 80% of the plot
-	line_y : F32 -> F32
-	line_y = |win_h| Weeks.bars_bot(win_h) - mark_h(plot_h(win_h))
+	head_y : F32
+	head_y = 96.0
 
-	line_box : { w : F32, h : F32 } -> Labels.Rect
-	line_box = |win| { x: Weeks.plot_left - 2.0, y: line_y(win.h) - 1.0, w: win.w - pad - Weeks.plot_left + 2.0, h: 2.0 }
+	head_size : F32
+	head_size = 15.0
+
+	head_pitch : F32
+	head_pitch = 20.0
+
+	plot_max : F32
+	plot_max = 240.0
+
+	plot_least : F32
+	plot_least = 110.0
+
+	row_size : F32
+	row_size = 10.0
+
+	card_gap : F32
+	card_gap = 16.0
+
+	card_pitch : F32
+	card_pitch = 16.0
+
+	layout : Ui.Model, Scene.Measure -> Layout
+	layout = |model, measure| {
+		win = model.win
+		room = Theme.right_edge(win.w) - pad
+		head = wrap(measure, headline(model.zone_weeks), head_size, Prose, room)
+		key_y = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + 6.0
+		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
+		top = note_y + 32.0
+		card_w = (room - 2.0 * card_gap) / 3.0
+		inner = card_w - 24.0
+		newest = (List.last(model.zone_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
+		o = overall(model.zone_weeks)
+		specs = [
+			{ label: newest_label(newest), text: newest_text(newest), size: 12.0, face: Data, color: Theme.ink },
+			{ label: "12-week easy share", text: o.text, size: 12.0, face: Data, color: o.color },
+			{ label: "why 80/20", text: why_text, size: 12.0, face: Prose, color: Theme.ink_muted },
+		]
+		wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
+		most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
+		card_h = 34.0 + U64.to_f32(most) * card_pitch
+		rows_h = 62.0
+		share = (Weeks.bars_bot(win.h) - Weeks.bars_top) / 3.0
+		plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - 44.0 - card_h - rows_h - top)
+		bot = top + plot_h
+		cards_y = bot + rows_h
+		cards = List.map_with_index(wrapped, |c, i| { box: { x: pad + U64.to_f32(i) * (card_w + card_gap), y: cards_y, w: card_w, h: card_h }, label: c.s.label, lines: c.lines, size: c.s.size, face: c.s.face, color: c.s.color })
+		{ head, key_y, note_y, top, bot, week_y: bot + 10.0, hours_y: bot + 25.0, easy_y: bot + 40.0, cards }
+	}
+
+	# a line wrapped between words to a width in a face: each line takes the
+	# most words that fit, and a word wider than the width stands alone
+	wrap : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
+	wrap = |measure, s, size, face, room| {
+		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		last = List.fold(
+			words,
+			{ done: [], cur: "" },
+			|acc, w|
+				if (acc.cur == "") { ..acc, cur: w }
+				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
+				else { done: List.append(acc.done, acc.cur), cur: w },
+		)
+		if (last.cur == "") last.done else List.append(last.done, last.cur)
+	}
+
+	# the 80/20 line's height: 80% of the way from the plot's base to its top
+	line_y : Layout -> F32
+	line_y = |lay| lay.bot - (lay.bot - lay.top) * I64.to_f32(easy_floor) / 100.0
+
+	line_box : Layout, { w : F32, h : F32 } -> Labels.Rect
+	line_box = |lay, win| { x: Weeks.plot_left - 2.0, y: line_y(lay) - 1.0, w: win.w - pad - Weeks.plot_left + 2.0, h: 2.0 }
 
 	# The share scale: a bar's base is none of its week's split and its top
 	# the whole of it. The axis names the base, the 80/20 line and the top,
@@ -214,58 +338,65 @@ Zones :: [].{
 	share_scale : Chart.Scale
 	share_scale = { lo: 0.0, hi: 100.0 }
 
-	plot_box : { w : F32, h : F32 } -> Labels.Rect
-	plot_box = |win| { x: Weeks.plot_left, y: Weeks.bars_top, w: win.w - pad - Weeks.plot_left, h: plot_h(win.h) }
+	plot_box : Layout, { w : F32, h : F32 } -> Labels.Rect
+	plot_box = |lay, win| { x: Weeks.plot_left, y: lay.top, w: win.w - pad - Weeks.plot_left, h: lay.bot - lay.top }
 
-	ticks : { w : F32, h : F32 } -> List(Chart.Tick)
-	ticks = |win| Chart.ticks_at(share_scale, plot_box(win), [0.0, I64.to_f32(easy_floor), 100.0], Percent)
+	ticks : Layout, { w : F32, h : F32 } -> List(Chart.Tick)
+	ticks = |lay, win| Chart.ticks_at(share_scale, plot_box(lay, win), [0.0, I64.to_f32(easy_floor), 100.0], Percent)
 
 	Bar : { w : Db.ZoneWeek, i : U64, cx : F32, box : Labels.Rect }
 
 	# each week's bar on screen: its slot's centre and its body, the full
 	# plot for a week with polarized time and a 3px stub for one without
-	bars_of : List(Db.ZoneWeek), { w : F32, h : F32 } -> List(Bar)
-	bars_of = |weeks, win| {
+	bars_of : List(Db.ZoneWeek), { w : F32, h : F32 }, Layout -> List(Bar)
+	bars_of = |weeks, win, lay| {
 		n = List.len(weeks)
 		bw = Weeks.bar_w(win.w, n)
-		bot = Weeks.bars_bot(win.h)
 		List.map_with_index(
 			weeks,
 			|w, i| {
 				cx = Weeks.slot_cx(win.w, n, i)
-				box = if (split_s(w) > 0) { x: cx - bw / 2.0, y: Weeks.bars_top, w: bw, h: plot_h(win.h) } else { x: cx - bw / 2.0, y: bot - 3.0, w: bw, h: 3.0 }
+				box = if (split_s(w) > 0) { x: cx - bw / 2.0, y: lay.top, w: bw, h: lay.bot - lay.top } else { x: cx - bw / 2.0, y: lay.bot - 3.0, w: bw, h: 3.0 }
 				{ w, i, cx, box }
 			},
 		)
 	}
 
-	bars : Ui.Model -> List(Bar)
-	bars = |model| bars_of(model.zone_weeks, model.win)
+	bars : Ui.Model, Scene.Measure -> List(Bar)
+	bars = |model, measure| bars_of(model.zone_weeks, model.win, layout(model, measure))
 
-	# the week the card reads: the newest with polarized time
-	newest : Ui.Model -> Db.ZoneWeek
-	newest = |model| List.fold(model.zone_weeks, { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }, |acc, w| if (split_s(w) > 0) (w) else acc)
+	# The hours row's text for a week: its split's hours to the tenth, unit
+	# left to the row's name; the running week's carries "so far" when that
+	# fits its slot, else the words stand over its bar.
+	hours_text : Db.ZoneWeek, Bool -> Str
+	hours_text = |w, roomy|
+		if (Weeks.partial(w.days) and roomy) "${Weeks.tenths_of_hour(split_s(w))} so far"
+		else Weeks.tenths_of_hour(split_s(w))
 
-	# the class key on its own row over the plot (Weeks.key_y): each swatch,
-	# and its text 4px right of it, the next swatch 14px past the text's end
-	key_row : Db.HrZones, Scene.Measure, F32 -> List({ name : Str, text : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
-	key_row = |hz, measure, win_w|
+	# whether a running week's hours and "so far" fit its slot
+	so_far_fits : Ui.Model, Scene.Measure, Db.ZoneWeek -> Bool
+	so_far_fits = |model, measure, w| measure(hours_text(w, Bool.True), row_size, Data) <= Weeks.slot_w(model.win.w, List.len(model.zone_weeks)) - 4.0
+
+	row_names : List(Str)
+	row_names = ["week", "hours", "easy"]
+
+	# the class key on its own row (Layout.key_y): each swatch, and its text
+	# 4px right of it, the next swatch 14px past the text's end; last the
+	# 80% line's dashed swatch, a key line long
+	KeyItem : { name : Str, text : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32, line : Bool }
+
+	key_row : Db.HrZones, Scene.Measure, F32 -> List(KeyItem)
+	key_row = |hz, measure, key_y|
 		List.fold(
-			List.map2(classes, key_texts(hz), |c, t| { c, t }),
+			List.append(List.map2(classes, key_texts(hz), |c, t| { name: c.name, t, color: Chart.color(c.role), line: Bool.False }), { name: "80% line", t: line_key, color: Theme.ink_faint, line: Bool.True }),
 			{ x: pad, row: [] },
 			|acc, e| {
 				w = measure(e.t, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.c.name, text: e.t, color: Chart.color(e.c.role), swatch: Marks.swatch_box(acc.x, Weeks.key_y(win_w) + 2.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				sw = if (e.line) Theme.key_line_w else Theme.swatch
+				box = if (e.line) { x: acc.x, y: key_y + 4.0, w: sw, h: 2.0 } else Marks.swatch_box(acc.x, key_y + 2.0)
+				{ x: acc.x + sw + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.name, text: e.t, color: e.color, swatch: box, text_x: acc.x + sw + 4.0, line: e.line }) }
 			},
 		).row
-
-	# the session counts under the bars, while every one fits its slot on a
-	# narrow window; on a wider one always
-	sessions_shown : Ui.Model, Scene.Measure -> Bool
-	sessions_shown = |model, measure| {
-		room = Weeks.slot_w(model.win.w, List.len(model.zone_weeks)) - 4.0
-		!(Weeks.narrow(model.win.w)) or List.all(model.zone_weeks, |w| measure(sessions_text(w), 10.0, Data) <= room)
-	}
 
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -288,63 +419,73 @@ Zones :: [].{
 			if !(charted(model)) {
 				Weeks.empty_texts(model, measure, empty_text(model), 14.0, 130.0)
 			} else {
-				last = newest(model)
-				t = tile(last)
-				card = Weeks.card_box(win_w)
-				counts = sessions_shown(model, measure)
-				# under every bar its date, then its hours, then its easy
-				# sessions; over the running week's bar, "so far"
+				lay = layout(model, measure)
+				# the headline, or the week in focus in its place
+				top_line =
+					if (Weeks.focus_week(model) != "") Weeks.focus_texts(model, measure)
+					else List.map_with_index(lay.head, |l, i| fix(Scene.prose(l, head_size, Theme.ink), pad, head_y + U64.to_f32(i) * head_pitch, Left, panel))
+				# under every bar its date, its hours and its easy share; over
+				# the running week's bar "so far" when its hours row has no room
 				per_bar = List.join(
 					List.map(
-						bars(model),
-						|b| List.join([
-							[
-								fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, panel),
-								fix(Scene.data(hours(split_s(b.w)), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, panel),
-							],
-							if (!counts or Str.is_empty(sessions_text(b.w))) [] else [fix(Scene.data(sessions_text(b.w), 10.0, ink_faint), b.cx, sessions_row(win_h), Center, panel)],
-							if (Weeks.partial(b.w.days)) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, b.box.y - 14.0, Center, panel)] else [],
-						]),
+						bars_of(model.zone_weeks, model.win, lay),
+						|b| {
+							roomy = so_far_fits(model, measure, b.w)
+							List.join([
+								[
+									fix(Scene.data(Weeks.week_label(b.w.wk), row_size, ink_faint), b.cx, lay.week_y, Center, panel),
+									fix(Scene.data(hours_text(b.w, roomy), row_size, ink_faint), b.cx, lay.hours_y, Center, panel),
+									fix(Scene.data(easy_text(b.w), row_size, verdict(b.w.easy, split_s(b.w), b.w.days)), b.cx, lay.easy_y, Center, panel),
+								],
+								if (Weeks.partial(b.w.days) and !roomy) [fix(Scene.data("so far", row_size, ink_faint), b.cx, b.box.y - 14.0, Center, panel)] else [],
+							])
+						},
+					),
+				)
+				names = List.map2(row_names, [lay.week_y, lay.hours_y, lay.easy_y], |n, y| fix(Scene.data(n, row_size, ink_faint), pad, y, Left, panel))
+				cards = List.join(
+					List.map(
+						lay.cards,
+						|c| List.prepend(
+							List.map_with_index(c.lines, |l, i| fix((if (c.face == Data) Scene.data(l, c.size, c.color) else Scene.prose(l, c.size, c.color)), c.box.x + 12.0, c.box.y + 28.0 + U64.to_f32(i) * card_pitch, Left, c.box)),
+							fix(Scene.data(c.label, 10.0, ink_faint), c.box.x + 12.0, c.box.y + 10.0, Left, c.box),
+						),
 					),
 				)
 				List.join([
-					[
-						fix(Scene.data(t.value, 28.0, t.color), card.x + 16.0, 68.0, Left, card),
-						fix(Scene.data(t.label, 11.0, ink_faint), card.x + 16.0, 102.0, Left, card),
-					],
-					if (Weeks.tight(win_w)) [] else [
-						fix(Scene.data(hours(split_s(last)), 28.0, Theme.ink), card.x + card.w - 16.0, 68.0, Right, card),
-						fix(Scene.data("in the split", 11.0, ink_faint), card.x + card.w - 16.0, 102.0, Right, card),
-					],
+					top_line,
 					# the share scale, in the gutter
-					Chart.tick_texts(measure, ticks(model.win), plot_box(model.win), 1, panel),
+					Chart.tick_texts(measure, ticks(lay, model.win), plot_box(lay, model.win), 1, panel),
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, Weeks.note_y(win_w), Left, panel)],
-					Weeks.focus_texts(model, measure),
-					List.map(key_row(shown_zones(model), measure, win_w), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, Weeks.key_y(win_w), Left, panel)),
+					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, lay.note_y, Left, panel)],
+					List.map(key_row(shown_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, panel)),
+					names,
 					per_bar,
+					cards,
 				])
 			}
 		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.zones_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
-	# what the placer keeps text off: the chrome, the card, the swatches,
+	# what the placer keeps text off: the chrome, the cards, the swatches,
 	# the bars and the line
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| { boxes: List.concat(Chrome.boxes(model, measure), List.map(marks(model, measure), |m| m.box)), segs: [] }
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
-	# the card, the class key's swatches, every bar, and the 80/20 line
+	# the cards, the key's swatches, every bar, and the 80/20 line
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure|
 		if charted(model) {
+			lay = layout(model, measure)
 			List.join([
 				Chrome.marks(model),
 				Weeks.chip_marks,
-				[{ key: "the verdict card", box: Weeks.card_box(model.win.w) }, { key: "the 80/20 line", box: line_box(model.win) }],
-				List.map(key_row(shown_zones(model), measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
-				List.map(bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }),
+				List.map(lay.cards, |c| { key: "the ${c.label} card", box: c.box }),
+				[{ key: "the 80/20 line", box: line_box(lay, model.win) }],
+				List.map(key_row(shown_zones(model), measure, lay.key_y), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(bars_of(model.zone_weeks, model.win, lay), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
 			List.concat(Chrome.marks(model), Weeks.chip_marks)
@@ -358,33 +499,36 @@ Zones :: [].{
 		Ok({})
 	}
 
-	# the marks under the text: the card and the key's swatches, then the
+	# the marks under the text: the cards and the key's swatches, then the
 	# chart: the baseline, each week's stack (its stub with no polarized
 	# time), and the 80/20 line over them, ticked across every stack it
-	# crosses. The week in focus is brightest; the running week is faded.
+	# crosses, its dashed swatch in the key. The week in focus is brightest;
+	# the running week is faded.
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
 		if charted(model) {
-			win_w = model.win.w
+			lay = layout(model, measure)
 			focus = Weeks.focus_week(model)
-			bs = bars(model)
+			bs = bars_of(model.zone_weeks, model.win, lay)
 			split = List.keep_if(bs, |b| split_s(b.w) > 0)
-			List.concat(
-				List.concat(Marks.card(Weeks.card_box(win_w)), List.join(List.map(key_row(shown_zones(model), measure, win_w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color)))),
-				Chart.shapes(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win)),
-			)
+			keys = key_row(shown_zones(model), measure, lay.key_y)
+			List.join([
+				List.join(List.map(lay.cards, |c| Marks.card(c.box))),
+				List.join(List.map(List.keep_if(keys, |k| !(k.line)), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
+				Chart.shapes(List.concat(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win, lay), List.map(List.keep_if(keys, |k| k.line), |k| Reference({ y: k.swatch.y + 1.0, x0: k.swatch.x, x1: k.swatch.x + k.swatch.w, spans: [] })))),
+			])
 		} else {
 			[]
 		}
 
 	# the chart as the chart module draws it, from the bars with polarized
 	# time and the bars without
-	series : List(Bar), List(Bar), Str, { w : F32, h : F32 } -> List(Chart.Series)
-	series = |split, none, focus, win| [
-		Baseline({ x0: Weeks.plot_left, x1: win.w - pad, y: Weeks.bars_bot(win.h) }),
+	series : List(Bar), List(Bar), Str, { w : F32, h : F32 }, Layout -> List(Chart.Series)
+	series = |split, none, focus, win, lay| [
+		Baseline({ x0: Weeks.plot_left, x1: win.w - pad, y: lay.bot }),
 		Stacks({ stacks: List.map(split, |b| { box: b.box, parts: List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, role: c.role }), stress: Weeks.stress(b.w.wk, focus, b.w.days) }) }),
 		Stubs({ boxes: List.map(none, |b| b.box) }),
-		Reference({ y: line_y(win.h), x0: Weeks.plot_left, x1: win.w - pad, spans: List.map(split, |b| { x0: b.box.x, x1: b.box.x + b.box.w }) }),
+		Reference({ y: line_y(lay), x0: Weeks.plot_left, x1: win.w - pad, spans: List.map(split, |b| { x0: b.box.x, x1: b.box.x + b.box.w }) }),
 	]
 
 	# twelve Monday weeks of a real athlete's zone and polarized seconds and
@@ -406,37 +550,81 @@ Zones :: [].{
 		{ wk: "2026-11-23", days: 7, z1: 13308, z2: 22227, z3: 4309, z4: 294, z5: 0, easy: 29151, moderate: 4130, hard: 238, sessions: 4, easy_sessions: 4 },
 		{ wk: "2026-11-30", days: 5, z1: 2050, z2: 7411, z3: 1394, z4: 1760, z5: 30, easy: 9461, moderate: 1394, hard: 1790, sessions: 4, easy_sessions: 3 },
 	]
+
+	# a fixed layout for the pure expects: the plot from 160 to 380
+	test_layout : Layout
+	test_layout = { head: [], key_y: 120.0, note_y: 138.0, top: 160.0, bot: 380.0, week_y: 390.0, hours_y: 405.0, easy_y: 420.0, cards: [] }
 }
 
-# a full week at the floor holds 80/20, one point under breaks it, and a
-# week still running is muted whatever its share
+# a full week at the floor holds 80/20 and reads in the ink, one point under
+# reads gold, and a week still running or with no split is muted
 expect Zones.easy_floor == 80
-expect Zones.verdict(80, 100, 7) == Theme.tsb_c
-expect Zones.verdict(79, 100, 7) == Theme.alarm_c
+expect Zones.verdict(80, 100, 7) == Theme.ink
+expect Zones.verdict(79, 100, 7) == Theme.gold_c
 expect Zones.verdict(39, 100, 3) == Theme.ink_muted
 expect Zones.verdict(95, 100, 6) == Theme.ink_muted
 expect Zones.verdict(0, 0, 7) == Theme.ink_muted
 
-# the card reads easy against everything else, the two summing to 100: an
-# 80/0/20 week holds at 80/20, an 81/18/1 week holds at 81/19, a 70/10/20
-# week breaks at 70/30, a week still running reads muted, and a week with
-# no polarized time reads a dash
+# a week's easy share is floored, so 79.99% reads 79, and a week with no
+# polarized time reads a dash, never a measured-looking 0%
 expect {
-	wk = |e, m, h, d| { wk: "2026-11-23", days: d, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0 }
-	Zones.tile(wk(8000, 0, 2000, 7)) == { value: "80/20", label: "easy / harder, wk of 11-23", color: Theme.tsb_c }
-		and Zones.tile(wk(8100, 1800, 100, 7)) == { value: "81/19", label: "easy / harder, wk of 11-23", color: Theme.tsb_c }
-		and Zones.tile(wk(7000, 1000, 2000, 7)) == { value: "70/30", label: "easy / harder, wk of 11-23", color: Theme.alarm_c }
-		and Zones.tile(wk(9000, 900, 100, 3)) == { value: "90/10", label: "easy / harder, wk of 11-23", color: Theme.ink_muted }
-		and Zones.tile(wk(0, 0, 0, 7)) == { value: "-", label: "no easy, moderate or hard time", color: Theme.ink_muted }
-		and Zones.tile(wk(7999, 1, 2000, 7)) == { value: "79/21", label: "easy / harder, wk of 11-23", color: Theme.alarm_c }
+	wk = |e, m, h| { wk: "2026-11-23", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0 }
+	Zones.easy_text(wk(8000, 0, 2000)) == "80%"
+		and Zones.easy_text(wk(7999, 1, 2000)) == "79%"
+		and Zones.easy_text(wk(0, 0, 0)) == "-"
+		and Zones.holds(wk(8000, 0, 2000)) and !(Zones.holds(wk(7999, 1, 2000))) and !(Zones.holds(wk(0, 0, 0)))
 }
 
-# every real week is a share bar: it stands the whole plot, from the band's
-# top to its base, its three segments stack to exactly its height, and its
-# easy segment's share of the bar floors to the card's easy share
+# The headline over the real weeks: of the eleven full weeks, those whose
+# easy share reaches 80% are counted, and the newest full week, 11-23, at
+# 86% holds 80/20.
 expect {
-	bs = Zones.bars_of(Zones.real_weeks, { w: 980.0, h: 600.0 })
-	h = Zones.plot_h(600.0)
+	full = List.keep_if(Zones.real_weeks, |w| w.days == 7)
+	held = List.count_if(full, Zones.holds)
+	Zones.headline(Zones.real_weeks) == "${U64.to_str(held)} of your 11 full weeks were at least 80% easy. Last week was 86%, holding 80/20."
+		and held == 6
+}
+
+# Below 80%, the headline names the class that grew most against the other
+# full weeks' usual share: moderate for a week heavy in Z3, hard for one
+# heavy in Z4-Z5; a newest full week with no split says so; one full week
+# reads alone; and with no full week the running week reads its share so
+# far, or nothing with no split at all.
+expect {
+	wk = |d, e, m, h, days| { wk: d, days, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0 }
+	base = [wk("2026-11-02", 85, 10, 5, 7), wk("2026-11-09", 85, 10, 5, 7)]
+	Zones.headline(List.append(base, wk("2026-11-16", 70, 25, 5, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70%: more moderate time than usual."
+		and Zones.headline(List.append(base, wk("2026-11-16", 70, 10, 20, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70%: more hard time than usual."
+		and Zones.headline(List.concat(base, [wk("2026-11-16", 0, 0, 0, 7), wk("2026-11-23", 50, 50, 0, 3)])) == "2 of your 2 full weeks were at least 80% easy. Last week had no easy, moderate or hard time."
+		and Zones.headline([wk("2026-11-16", 70, 25, 5, 7), wk("2026-11-23", 90, 10, 0, 2)]) == "Your one full week was 70% easy, short of 80/20."
+		and Zones.headline([wk("2026-11-23", 90, 10, 0, 2)]) == "This week so far is 90% easy - a week is judged once it ends."
+		and Zones.headline([wk("2026-11-23", 0, 0, 0, 2)]) == ""
+		and Zones.headline([wk("2026-11-09", 85, 10, 5, 7), wk("2026-11-16", 80, 15, 5, 7)]) == "2 of your 2 full weeks were at least 80% easy. Last week was 80%, holding 80/20."
+}
+
+# the cards: the running week's hours by class under "this week so far", a
+# finished newest week under its date, the twelve weeks' share with the
+# running week's time in it, gold short of 80/20
+expect {
+	run = (List.last(Zones.real_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
+	o = Zones.overall(Zones.real_weeks)
+	e = List.fold(Zones.real_weeks, 0, |a, w| a + w.easy)
+	t = List.fold(Zones.real_weeks, 0, |a, w| a + Zones.split_s(w))
+	Zones.newest_label(run) == "this week so far"
+		and Zones.newest_text(run) == "2.6 h easy, 0.4 moderate, 0.5 hard"
+		and Zones.newest_label({ ..run, days: 7 }) == "week of 11-30"
+		and o.text == "${I64.to_str(e * 100 // t)}%, short of 80/20" and o.color == Theme.gold_c
+		and (Zones.overall([{ ..run, easy: 900, moderate: 50, hard: 50 }])).text == "90%, holding 80/20"
+		and (Zones.overall([{ ..run, easy: 0, moderate: 0, hard: 0 }])).text == "-"
+}
+
+# every real week is a share bar: it stands the whole plot, from its top to
+# its base, its three segments stack to exactly its height, and its easy
+# segment's share of the bar floors to its easy row's share
+expect {
+	lay = Zones.test_layout
+	bs = Zones.bars_of(Zones.real_weeks, { w: 980.0, h: 600.0 }, lay)
+	h = lay.bot - lay.top
 	List.len(bs) == 12
 		and List.all(
 			bs,
@@ -447,85 +635,59 @@ expect {
 				e = b.w.easy * 100 // Zones.split_s(b.w)
 				share = easy_h / b.box.h * 100.0
 				(b.box.h - h).abs() < 0.01
-					and (b.box.y - Weeks.bars_top).abs() < 0.01
+					and (b.box.y - lay.top).abs() < 0.01
 					and (stack - b.box.h).abs() < 0.01
 					and share >= I64.to_f32(e) and share < I64.to_f32(e + 1)
-					and Str.starts_with((Zones.tile(b.w)).value, "${I64.to_str(e)}/")
+					and Zones.easy_text(b.w) == "${I64.to_str(e)}%"
 			},
 		)
 }
 
-# a week whose polarized sessions all carry heart rate is split by its zones:
-# the real week of 11-02 has easy z1+z2, moderate z3 and hard z4+z5, and the
-# bar and its card read it, 83% easy
+# the 80/20 line is the verdict drawn: it crosses the plot at 80% of its
+# height, and on every real finished week, some of which hold the split
+# and some break it, the easy segment reaches the line exactly when the
+# week holds 80/20
 expect {
-	w = (List.get(Zones.real_weeks, 7)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
-	easy_h = (List.first(Zones.segments(w, 300.0))) ?? 0.0
-	w.wk == "2026-11-02"
-		and w.easy == w.z1 + w.z2 and w.moderate == w.z3 and w.hard == w.z4 + w.z5
-		and (Zones.tile(w)).value == "83/17"
-		and (easy_h / 300.0 * 100.0 - 83.32).abs() < 0.05
-}
-
-# the 80/20 line is the verdict drawn: it crosses every size's plot at 80%
-# of its height, and on every real finished week, some of which hold the
-# split and some break it, the easy segment reaches the line exactly when
-# the card would read teal
-expect {
-	bs = Zones.bars_of(Zones.real_weeks, { w: 980.0, h: 600.0 })
+	lay = Zones.test_layout
+	bs = Zones.bars_of(Zones.real_weeks, { w: 980.0, h: 600.0 }, lay)
 	finished = List.keep_if(bs, |b| !(Weeks.partial(b.w.days)))
-	reaches = |b| Weeks.bars_bot(600.0) - ((List.first(Zones.segments(b.w, b.box.h))) ?? 0.0) <= Zones.line_y(600.0)
-	teal = |b| (Zones.tile(b.w)).color == Theme.tsb_c
-	on_line = |win_h| ((Weeks.bars_bot(win_h) - Zones.line_y(win_h)) / Zones.plot_h(win_h) - 0.8).abs() < 0.0001
+	reaches = |b| lay.bot - ((List.first(Zones.segments(b.w, b.box.h))) ?? 0.0) <= Zones.line_y(lay)
 	List.len(finished) == 11
-		and List.any(finished, teal)
-		and List.any(finished, |b| !(teal(b)))
-		and List.all(finished, |b| reaches(b) == teal(b))
-		and on_line(600.0) and on_line(900.0) and on_line(1440.0)
-		and ((Zones.line_box({ w: 980.0, h: 600.0 })).y + 1.0 - Zones.line_y(600.0)).abs() < 0.01
+		and List.any(finished, |b| Zones.holds(b.w))
+		and List.any(finished, |b| !(Zones.holds(b.w)))
+		and List.all(finished, |b| reaches(b) == Zones.holds(b.w))
+		and ((lay.bot - Zones.line_y(lay)) / (lay.bot - lay.top) - 0.8).abs() < 0.0001
+		and ((Zones.line_box(lay, { w: 980.0, h: 600.0 })).y + 1.0 - Zones.line_y(lay)).abs() < 0.01
 }
 
 # a week of strength sessions alone, with zone time and no polarized time,
-# keeps a 3px stub at the base, draws no segment, earns no verdict and
-# counts no sessions, so it reads neither 0% nor 100% easy
+# keeps a 3px stub at the base, draws no segment and reads neither 0% nor
+# 100% easy
 expect {
+	lay = Zones.test_layout
 	lift = { wk: "2026-11-16", days: 7, z1: 1800, z2: 1200, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
 	ride = { wk: "2026-11-23", days: 7, z1: 600, z2: 3000, z3: 0, z4: 0, z5: 0, easy: 3600, moderate: 0, hard: 0, sessions: 1, easy_sessions: 1 }
-	bs = Zones.bars_of([lift, ride], { w: 980.0, h: 600.0 })
+	bs = Zones.bars_of([lift, ride], { w: 980.0, h: 600.0 }, lay)
 	stub = ((List.first(bs)) ?? { w: lift, i: 0, cx: 0.0, box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }).box
 	List.all(Zones.segments(lift, 300.0), |s| s.abs() < 0.001)
 		and (stub.h - 3.0).abs() < 0.001
-		and (stub.y + stub.h - Weeks.bars_bot(600.0)).abs() < 0.001
+		and (stub.y + stub.h - lay.bot).abs() < 0.001
 		and Zones.verdict(lift.easy, Zones.split_s(lift), 7) == Theme.ink_muted
-		and (Zones.tile(lift)).value == "-"
-		and Zones.sessions_text(lift) == ""
-		and Zones.sessions_text(ride) == "1/1 easy"
+		and Zones.easy_text(lift) == "-"
+		and Zones.easy_text(ride) == "100%"
 }
 
-# a week reads how many of its sessions were easy, under five hard minutes,
-# the running week too, and a week with no session in its split reads
-# nothing; every real week reads its count, the running newest included
+# the hours row reads a week's split to the tenth, the running week's with
+# "so far" after it while its slot has room
 expect {
-	w = { wk: "2026-11-16", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 8000, moderate: 1000, hard: 1000, sessions: 6, easy_sessions: 4 }
-	Zones.sessions_text(w) == "4/6 easy"
-		and Zones.sessions_text({ ..w, days: 4 }) == "4/6 easy"
-		and Zones.sessions_text({ ..w, sessions: 0, easy_sessions: 0 }) == ""
-		and Zones.sessions_text({ ..w, days: 4, sessions: 0, easy_sessions: 0 }) == ""
-		and List.map(Zones.real_weeks, Zones.sessions_text) == ["3/5 easy", "4/6 easy", "3/5 easy", "4/4 easy", "1/2 easy", "3/6 easy", "1/2 easy", "5/6 easy", "3/4 easy", "4/5 easy", "4/4 easy", "3/4 easy"]
+	w = { wk: "2026-11-30", days: 4, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 9000, moderate: 1800, hard: 1800, sessions: 0, easy_sessions: 0 }
+	Zones.hours_text(w, Bool.True) == "3.5 so far" and Zones.hours_text(w, Bool.False) == "3.5" and Zones.hours_text({ ..w, days: 7 }, Bool.True) == "3.5"
 }
 
-# the key names each class's zones and the beats the global zones bound it
-# by. A reading at a ceiling is in the lower zone and heart rate is whole
-# beats, so a 147 bpm Z2 ceiling ends easy at 147 and starts moderate at
-# 148, and a fractional ceiling ends its class on the whole beat under it.
-# With no zones set, or none read, the key names the classes alone.
-expect {
-	set = |z2, z3| Set({ z2_max: z2, z3_max: z3, overrides: [] })
-	Zones.key_texts(set(147.0, 158.0)) == ["easy  Z1-Z2  <= 147 bpm", "moderate  Z3  148-158", "hard  Z4-Z5  >= 159"]
-		and Zones.key_texts(set(147.5, 158.9)) == ["easy  Z1-Z2  <= 147 bpm", "moderate  Z3  148-158", "hard  Z4-Z5  >= 159"]
-		and Zones.key_texts(NotSet) == ["easy", "moderate", "hard"]
-		and Zones.key_texts(Unread) == ["easy", "moderate", "hard"]
-}
+# the key names each class's zones while heart-rate zones classify the
+# split, and the classes alone without them
+expect Zones.key_texts(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [] })) == ["easy, zones 1-2", "moderate, zone 3", "hard, zones 4-5"]
+expect Zones.key_texts(NotSet) == ["easy", "moderate", "hard"] and Zones.key_texts(Unread) == ["easy", "moderate", "hard"]
 
 # the note row says which zones classified the split: HR zones for every
 # sport, the sports with their own zones named, or plainly that no zones are
@@ -535,29 +697,31 @@ expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride",
 expect Zones.source_note(NotSet) == "no heart-rate zones set - easy/moderate/hard from power and pace"
 expect Zones.source_note(Unread) == ""
 
-# every legend string is ASCII, the only glyphs the window's fonts draw
+# every legend and card string is ASCII, the only glyphs the window's fonts
+# draw
 expect {
 	set = Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride"] })
-	strs = List.join([Zones.key_texts(set), [Zones.source_note(set), Zones.source_note(NotSet), Zones.sessions_text({ wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 1, moderate: 0, hard: 0, sessions: 12, easy_sessions: 9 })]])
+	strs = List.join([Zones.key_texts(set), [Zones.line_key, Zones.why_text, Zones.headline(Zones.real_weeks), Zones.source_note(set), Zones.source_note(NotSet)]])
 	List.all(strs, |s| List.all(Str.to_utf8(s), |b| b < 128))
 }
 
-# a week 81.5% easy, 16.5% moderate and 2% hard reads 81/19 on the card and
+# a week 81.5% easy, 16.5% moderate and 2% hard reads 81% in its row and
 # easy 81% in the header line, the shares `stride review` prints for the
 # same week ("easy 81%  moderate 17%  hard 2%", pinned in the e2e suite);
-# its 17244 s read 4.8 h, the nearest tenth, as the CLI rounds hours
+# its 17244 s read 4.8, the nearest tenth, as the CLI rounds hours
 expect {
 	w = { wk: "2026-11-16", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 14054, moderate: 2845, hard: 345, sessions: 0, easy_sessions: 0 }
-	(Zones.tile(w)).value == "81/19" and Weeks.week_line("2026-11-16", [w], []) == "wk of 2026-11-16   4.8 h, easy 81%"
+	Zones.easy_text(w) == "81%" and Zones.hours_text(w, Bool.True) == "4.8" and Weeks.week_line("2026-11-16", [w], []) == "wk of 2026-11-16   4.8 h, easy 81%"
 }
 
 # The axis names the base, the 80/20 line and the top, the percent once,
 # on the top: the 80 at the line's height and the 100 % at the bars' top.
 expect {
+	lay = Zones.test_layout
 	win = { w: 980.0, h: 600.0 }
-	ts = Zones.ticks(win)
+	ts = Zones.ticks(lay, win)
 	List.map(ts, |t| t.label) == ["0", "80", "100 %"]
-		and List.map2(List.map(ts, |t| t.y), [Weeks.bars_bot(600.0), Zones.line_y(600.0), Weeks.bars_top], |a, b| (a - b).abs() < 0.01) == [Bool.True, Bool.True, Bool.True]
+		and List.map2(List.map(ts, |t| t.y), [lay.bot, Zones.line_y(lay), lay.top], |a, b| (a - b).abs() < 0.01) == [Bool.True, Bool.True, Bool.True]
 }
 
 # Each week with polarized time is one stack of easy, moderate and hard,
@@ -565,9 +729,10 @@ expect {
 # the running week faded, the rest plain; a week without is a stub, and the
 # 80/20 line is ticked across every stack.
 expect {
+	lay = Zones.test_layout
 	win = { w: 980.0, h: 600.0 }
-	bs = Zones.bars_of(Zones.real_weeks, win)
-	match Zones.series(bs, [], "2026-10-05", win) {
+	bs = Zones.bars_of(Zones.real_weeks, win, lay)
+	match Zones.series(bs, [], "2026-10-05", win, lay) {
 		[Baseline(_), Stacks(st), Stubs(u), Reference(r)] =>
 			List.len(st.stacks) == 12
 				and List.all(st.stacks, |k| List.map(k.parts, |p| p.role) == [Easy, Moderate, Hard])

@@ -516,11 +516,9 @@ Chart :: [].{
 		# a key's sample of a line, its top-left at (x, y): a primary line's
 		# swatch, or one as thin as the beside line it names
 		Key({ x : F32, y : F32, role : Role, beside : Bool }),
-		# one row of a before-and-now comparison on a scale running across:
-		# the before an open ring in the neutral ink, now a disc in its
-		# role's colour, both of the Track size, joined edge to edge by the
-		# hair connector in the link ink when both are there
-		Dumbbell({ y : F32, ends : Ends, role : Role }),
+		# a level a curve is read against, as a threshold is: the dash of
+		# a projection across its span, in its role's colour
+		Level({ y : F32, x0 : F32, x1 : F32, role : Role }),
 		# one bar per period, each of its own meaning and Stress, growing Up
 		# or Down from its baseline on the bar gradient
 		Columns({ cols : List({ box : Labels.Rect, role : Role, stress : Stress, dir : [Up, Down] }) }),
@@ -538,9 +536,6 @@ Chart :: [].{
 		# meaning (trend_role)
 		Trend({ x : F32, y : F32, dir : [Up, Down, Flat] }),
 	]
-
-	# which ends of a dumbbell a row holds, each by its x
-	Ends : [Both({ before : F32, now : F32 }), Before(F32), Now(F32)]
 
 	dot_size : DotSize -> [Data, Mid, End]
 	dot_size = |s|
@@ -597,7 +592,7 @@ Chart :: [].{
 			Beside(b) => Marks.beside_line(b.pts, color(b.role))
 			SideTicks(t) => List.join(List.map(t.ys, |y| Marks.block({ x: t.x, y: y - Theme.hair_w / 2.0, w: Theme.side_tick_w, h: Theme.hair_w }, color(t.role))))
 			Key(k) => if (k.beside) Marks.swatch_beside(k.x, k.y, color(k.role)) else Marks.swatch_line(k.x, k.y, color(k.role))
-			Dumbbell(d) => dumbbell(d.y, d.ends, color(d.role))
+			Level(l) => Marks.dashed([{ x: l.x0, y: l.y }, { x: l.x1, y: l.y }], color(l.role))
 			Columns(c) => Marks.batched(List.join(List.map(c.cols, |b| Marks.bar(b.box, stressed(color(b.role), b.stress), b.dir))))
 			Stacks(st) => List.join(List.map(st.stacks, |k| Marks.stack(k.box, List.map(k.parts, |p| { len: p.len, color: stressed(color(p.role), k.stress) }), Up)))
 			Stubs(u) => List.join(List.map(u.boxes, Marks.stub))
@@ -613,18 +608,6 @@ Chart :: [].{
 			Rest => Color.with_alpha(color(Compare), Theme.a_rest)
 			Other => Color.with_alpha(color(Compare), Theme.a_block)
 		}
-
-	dumbbell : F32, Ends, Color.Rgba -> List(Marks.Shape)
-	dumbbell = |y, ends, now_c| {
-		r = Marks.dot_r(Track)
-		ring = |x| Marks.ring_dot({ x, y }, r, color(Compare))
-		disc = |x| Marks.dot({ x, y }, Track, now_c)
-		match ends {
-			Both(b) => List.join([Marks.range(y, { x: b.before, r }, { x: b.now, r }, Theme.link_c), ring(b.before), disc(b.now)])
-			Before(x) => ring(x)
-			Now(x) => disc(x)
-		}
-	}
 
 	# a line's points cut to the plot's span, so nothing drawn past a
 	# panned or zoomed plot's edge shows
@@ -883,7 +866,7 @@ Chart :: [].{
 	# the module's. Cards, toggles, key swatches and chrome dots stay
 	# Marks'.
 	series_marks : List(Str)
-	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow(", "Marks.baseline(", "Marks.stub(", "Marks.chip(", "Marks.trend(", "Marks.range(", "Marks.ring_dot(", "Marks.beside_line(", "Marks.line_of("]
+	series_marks = ["Marks.line(", "Marks.dashed(", "Marks.area(", "Marks.smooth(", "Marks.bar(", "Marks.bar_outline(", "Marks.stack(", "Marks.grid_h(", "Marks.grid_v(", "Marks.ref(", "Marks.marker_v(", "Marks.cursor_v(", "Marks.hollow(", "Marks.baseline(", "Marks.stub(", "Marks.chip(", "Marks.trend(", "Marks.beside_line(", "Marks.line_of("]
 
 	findings : Str, Str -> List(Str)
 	findings = |name, src| {
@@ -1172,21 +1155,14 @@ expect {
 
 expect near(Chart.quantile([3.0, 1.0, 2.0, 4.0], 0.5), 2.0) and near(Chart.quantile([3.0, 1.0, 2.0, 4.0], 1.0), 4.0) and Chart.quantile([5.0, 1.0], 0.0) == 1.0 and Chart.quantile([], 0.5) == 0.0
 
-# A dumbbell draws the hair connector in the link ink from dot edge to dot
-# edge, the before an open ring in the neutral ink and now a disc in its
-# role's colour, both of the Track size; one end alone draws that end.
-# Blocks shade a worked span in the form colour and every other span in
-# the neutral ink, and a ghost is the neutral ink at the ghost opacity.
+# A level draws the projection's dash across its span in its role's
+# colour. Blocks shade a worked span in the form colour and every other
+# span in the neutral ink, and a ghost is the neutral ink at the ghost
+# opacity.
 expect {
-	r = Marks.dot_r(Track)
-	at = |x| { x, y: 40.0 }
-	link = Marks.range(40.0, { x: 100.0, r }, { x: 60.0, r }, Theme.link_c)
 	box = { x: 0.0, y: 0.0, w: 10.0, h: 40.0 }
 	pts = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 20.0 }]
-	Chart.shapes([Dumbbell({ y: 40.0, ends: Both({ before: 100.0, now: 60.0 }), role: Sport("Ride") })]) == List.join([link, Marks.ring_dot(at(100.0), r, Theme.ink_faint), Marks.disc(at(60.0), r, Theme.sport_color("Ride"))])
-		and List.all(List.map(link, Marks.bounds), |b| near(b.h, Theme.hair_w))
-		and Chart.shapes([Dumbbell({ y: 40.0, ends: Before(100.0), role: Fitness })]) == Marks.ring_dot(at(100.0), r, Theme.ink_faint)
-		and Chart.shapes([Dumbbell({ y: 40.0, ends: Now(60.0), role: Fitness })]) == Marks.disc(at(60.0), r, Theme.ctl_c)
+	Chart.shapes([Level({ y: 40.0, x0: 10.0, x1: 200.0, role: Form })]) == Marks.dashed([{ x: 10.0, y: 40.0 }, { x: 200.0, y: 40.0 }], Theme.tsb_c)
 		and Chart.shapes([Blocks({ spans: [{ box, kind: Work }, { box, kind: Rest }, { box, kind: Other }] })]) == List.join([Marks.shade(box, Color.with_alpha(Theme.tsb_c, Theme.a_work)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_rest)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_block))])
 		and Chart.shapes([Ghost({ pts: pts })]) == Marks.line(pts, Color.with_alpha(Theme.ink_faint, Theme.a_ghost))
 }
