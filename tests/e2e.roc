@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1804)?
+	checks_ran_exactly!(1805)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -1177,9 +1177,10 @@ b_stream_retry! = |ctx| {
 	# 971 (never fetched) and 974; 972 stays out at the cap
 	check!("...and queued like any other, so its next-sync promise holds", strjq!(rctx, ["doctor"], ".data.pending_streams") == "2")?
 	_ = sh!("rm -rf '${rh}'")
-	# ── stream_errors counts ACTIVITIES. A first analyze scores 975-977 twice: the
-	# first pass gives 975 and 976 their 20-minute bests, which moves the FTP in
-	# force for all three, so a second pass rescores them. One bad body is still 1.
+	# ── computed and stream_errors count ACTIVITIES. A first analyze scores
+	# 975-977 twice: the first pass gives 975 and 976 their 20-minute bests,
+	# which moves the FTP in force for all three, so a second pass rescores
+	# them. Three activities are 3 computed, and one bad body is 1 error.
 	dh = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	dctx = { ..ctx, home: dh, db: "${dh}/.stride/db.sqlite" }
 	_ = stride!(dctx.bin, dctx.home, ["init"])
@@ -1190,7 +1191,7 @@ b_stream_retry! = |ctx| {
 	_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,device_watts,avg_watts) VALUES (975,'p1','Ride','${ctx.d1}T06:00:00Z',1300,10000,1,200),(976,'p2','Ride','${ctx.d1}T08:00:00Z',1300,10000,1,200),(977,'bad','Ride','${ctx.d2}T06:00:00Z',1300,10000,1,200);")
 	_ = sql!(dctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (975, '${pjson}'), (976, '${pjson}'), (977, 'not json at all');")
 	twice = strjq!(dctx, ["analyze"], "[.data.computed, .data.stream_errors] | map(tostring) | join(\"/\")")
-	check!("a bad body scored in two passes is one stream error, not two (computed/errors: ${twice})", twice == "6/1")?
+	check!("three activities scored in two passes are 3 computed, and a bad body among them is one stream error, not two (computed/errors: ${twice})", twice == "3/1")?
 	_ = sh!("rm -rf '${dh}'")
 	Ok({})
 }
@@ -3863,8 +3864,9 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1031,'power ride two','Ride','${ctx.d1}T08:00:00Z',1300,10000,20,200,200);")
 	_ = seed_power_stream!(ctx.db, 1031, 1300, 200)
 	# the companion converges the derived FTP: pass 1 scores it (no best yet, so
-	# no FTP), pass 2 rescores both rides once its best makes the pair: 1+2=3
-	check!("analyze computes 3 with the companion (it, then both rides rescored onto FTP 190)", strjq!(ctx, ["analyze"], ".data.computed") == "3")?
+	# no FTP), pass 2 rescores both rides once its best makes the pair. The
+	# count is of distinct activities, the companion and the ride: 2
+	check!("analyze computes 2 with the companion (it and the ride, each counted once though the companion is scored twice)", strjq!(ctx, ["analyze"], ".data.computed") == "2")?
 	# the estimate reaches back 60 days like scoring and the plan, one day past
 	# the inclusive 59-day window the raw best reads: a stronger ride exactly 60
 	# days back lifts the estimate (300 x 0.95) while the displayed best stays
@@ -8904,6 +8906,22 @@ b_indoor! = |ctx| {
 	pm5_ratio = Str.trim(sql!(pm5.db, "SELECT printf('%.3f', (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 <> 0 AND ftp_used > 0) / (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 = 0 AND ftp_used > 0)) || '/' || (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND ftp_used > 0) || '/' || (SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND erg_scale IS NOT NULL);"))
 	check!("with three rows of an erg's watts and fifty of its pace, every row scores on Concept2 watts and the pace-only rows score as the rows with watts do (${pm5_ratio})", pm5_ratio == "1.000/erg_pace/0")?
 	_ = sh!("rm -rf '${pm5.home}'")
+	# ── the erg scale's settle pass: six rows of an erg that records both
+	# watts (196 W) and a 4 m/s distance. The first passes score them before
+	# any ratio is stored, so none carries a scale; once their ratios land the
+	# scale is known, every row is marked for rescoring and scored again. The
+	# count is of distinct activities, 6, on the JSON and the human screen
+	# alike; deleting the metrics rows puts the history back where the first
+	# run found it.
+	settle = gate_home!(ctx.bin)?
+	List.for_each!(int_seq(6), |k| gate_session!(settle.db, 9980 + k.to_i64_wrap(), "Rowing", "2026-03-0${U64.to_str(k + 1)}", 196, 4, 0))
+	_ = flag!(settle.db, "9980, 9981, 9982, 9983, 9984, 9985", "1")
+	settle_json = strjq!({ ..ctx, home: settle.home }, ["analyze"], ".data.computed")
+	settle_scaled = Str.trim(sql!(settle.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9980 AND 9985 AND erg_scale > 0;"))
+	_ = sql!(settle.db, "DELETE FROM activity_metrics;")
+	settle_human = stride_human!(ctx.bin, settle.home, ["analyze"])
+	check!("an analyze whose erg scale settles rescores every row and counts each activity once (computed ${settle_json}, ${settle_scaled} rows scaled)", settle_json == "6" and settle_scaled == "6" and Str.contains(settle_human, "computed metrics for 6 activities"))?
+	_ = sh!("rm -rf '${settle.home}'")
 	# ── watts alone beside pace alone, before the scale is known: three rows
 	# of an erg's watts with no distance (196 W) and ten of the same effort
 	# with distance alone (4 m/s). No row records both, so the FTP comes from
