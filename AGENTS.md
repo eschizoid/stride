@@ -348,10 +348,18 @@ release, so the window opens it on an older schema and must migrate before
 it reads. The shapes: a new athlete, a cyclist with no power meter and one
 month of indoor power, a phone-only runner, heart rate alone, lifting
 alone, a rower, a flat history, a six-month break, one sport only, a long
-history of every sport and a swimmer. Every shape but the flat one trains
-as most athletes do (sessions of 30 to 120 minutes, most of them easy, a
-hard one or two a week with 5 to 20 minutes at threshold, some moderate);
-the flat one makes every session hard on purpose. The phone-only runner's
+history of every sport, a swimmer and a beginner. Every shape but the flat
+one and the beginner trains as most athletes do (sessions of 30 to 120
+minutes, most of them easy, a hard one or two a week with 5 to 20 minutes
+at threshold, some moderate); the flat one makes every session hard on
+purpose, and the beginner never trains hard: five months of three or four
+easy sessions a week, her heart rate never above the zone 3 ceiling her
+zones set from Tanaka's age formula through `stride setup max_hr=`, runs
+and run/walks from Couch to 5K recorded by a Garmin in Smart mode (samples
+mostly 8 to 20 s apart), indoor rides on a smart bike with power, a few
+rows and rated and unrated lifts, and her build fails unless her stored
+sessions hold no second in zone 4 or 5 and her stored runs keep that
+spacing. The phone-only runner's
 runs are recorded as a phone's GPS records them (samples 1 to 3 s apart,
 distance in 7 m steps, stops recorded and paused), some holding five
 repeats, and its build fails unless `analyze` finds each threshold block
@@ -363,14 +371,15 @@ of those shapes. `tools/viz-shapes.sh` starts the real window on
 each and captures views through the bus, every career page by pressing F;
 a directive that does not close `applied` with a fresh PNG fails it. `just
 viz-shapes` runs both on macOS into `captures/shapes/`; CI's linux viz job
-runs them under Xvfb for the form board, both weeks modes, every career
-page and the lifts tab, and uploads the PNGs as the `viz-shapes` artifact.
-The pure half is `src/viz/Shapes.roc`, run by `just viz-test`: the same
-shapes as models, held to the label gate and to four more properties (no
-axis repeats a tick label, no value is written twice over one point, no
-number prints as NaN or infinity, and a view with nothing to draw says so
-with no measured-looking 0% or 100%). A new view or mode joins both: its
-fixtures in `Shapes.roc` and its id in the CI step's view list.
+runs them under Xvfb for the form board, the power tab, both weeks modes,
+every career page and the lifts tab, and uploads the PNGs as the
+`viz-shapes` artifact. The pure half is `src/viz/Shapes.roc`, run by
+`just viz-test`: the same shapes as models, held to the label gate and
+to four more properties (no axis repeats a tick label, no value is
+written twice over one point, no number prints as NaN or infinity, and a
+view with nothing to draw says so with no measured-looking 0% or 100%). A
+new view or mode joins both: its fixtures in `Shapes.roc` and its id in
+the CI step's view list.
 
 ## Idiomatic Roc (and the traps that actually bit us)
 
@@ -490,9 +499,12 @@ These are measured toolchain behaviors, not style opinions.
 ## Product invariants (enforced by code and/or e2e — keep them true)
 
 - **Every number is the published method or a labelled best approximation, never a
-  convenience fallback; each value has one source; a change to a number is checked on every
-  fake-athlete shape plus real data; and data no history has is synthesized in the
-  fake-athlete generator.** ADR 0026 states the rule and what each part requires.
+  convenience fallback; each value has one source; a change to a number is checked on a
+  beginner, an intermediate and a trained athlete, every fake-athlete shape and real data;
+  and data no history has is synthesized in the fake-athlete generator.** ADR 0026 states
+  the rule and what each part requires.
+- **An athlete who never trains hard gets useful numbers, and a reason for every missing
+  one.** ADR 0026 holds every change to it; the `beginner` fake athlete is that athlete.
 - Machine JSON: **absence is FLAGGED or DISCRIMINATED, never silently zeroed** (ADR 0009,
   whose three classes this summarises — `src/cli/Output.roc`'s comment block is the contract of
   record). *Impossible-zero* fields keep 0 as the magnitude and ship a `_known`
@@ -520,10 +532,12 @@ These are measured toolchain behaviors, not style opinions.
   session-RPE. Don't relabel the blended total "TSS"; each metrics row carries
   `load_model` (provenance). Confidence is DERIVED from it at read time, not stored —
   the `load_confidence` column existed until v8 and was dropped for being derivable —
-  and the mapping is high = measured power OR distance-measured pace (`rtss`), medium =
+  and the mapping is high = measured power OR distance-measured pace (`rtss`, or
+  `erg_pace`, an erg's pace scored as the Concept2 watts it restates, ADR 0003), medium =
   HR/RPE, low = relative-effort OR `imputed` (a session with no signal, filled from the
   athlete's own median for its sport, ADR 0003) OR `calibrated_hr` (an unrated
-  strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003),
+  strength-class session's heart-rate load scaled by the athlete's own ratings, ADR 0003) OR
+  `erg_unverified` (an erg row's watts scored against an FTP read on another scale, ADR 0003),
   none = unscored. `doctor` reports the distribution.
 - One **open** planned session per date; lifecycle open → done/skipped (never
   delete). Rest days complete WITHOUT an activity id; every other type requires
@@ -534,7 +548,7 @@ These are measured toolchain behaviors, not style opinions.
   sync's count of stream fetches that would not decode, is deletable too: deleting
   it costs at most three more reads per id); computed tables
   (`activity_metrics`, `activity_segments`, `daily_load`) rebuild from `analyze`; judgment tables
-  (`planned_sessions`, `config`, `ratings`) exist ONLY here — human input must
+  (`planned_sessions`, `config`, `ratings`, `events`, `threshold_tests`) exist ONLY here — human input must
   NEVER be a column on a mirror table (a re-sync would silently wipe it);
   coordination tables are disposable. The window's bus: `viz_directives` and
   `viz_focus` are recreated by the window's next poll (about a second); a
@@ -591,7 +605,7 @@ These are measured toolchain behaviors, not style opinions.
   for power and `threshold_pace_used` for pace, both period-anchored and compared the
   same way (the pace one keys on exact `sport_type`, not family) — **HR zone
   change** (`zones_used` signature), **stream arrival** (store_streams! deletes
-  metrics), **activity-input change** (each metrics row stores the inputs it was scored from — `mt_used`, `aw_used`, `sport_used`, … — and analyze compares them value by value, like `ftp_used`. `sync` does NOT delete metrics: it re-lists a rolling 30-day window every run and cannot tell an edit from a no-op, so invalidating there wiped a month of metrics per sync), **rating change** (rate! deletes the rated session's metrics; a rating added or changed also moves every calibrated lift, earlier or later, whose 20 nearest rated lifts it is among, because `Analyze.calibrate_unrated!` recomputes every unrated strength-class session's calibration on every analyze and compares it with the stored load, as analyze compares the `*_used` columns, so that row is rewritten and never deleted). Any new metric
+  metrics), **activity-input change** (each metrics row stores the inputs it was scored from — `mt_used`, `aw_used`, `sport_used`, … — and analyze compares them value by value, like `ftp_used`. `sync` does NOT delete metrics: it re-lists a rolling 30-day window every run and cannot tell an edit from a no-op, so invalidating there wiped a month of metrics per sync), **rating change** (rate! deletes the rated session's metrics; a rating added or changed also moves every calibrated lift, earlier or later, whose 20 nearest rated lifts it is among, because `Analyze.calibrate_unrated!` recomputes every unrated strength-class session's calibration on every analyze and compares it with the stored load, as analyze compares the `*_used` columns, so that row is rewritten and never deleted), **erg scale change** (an erg row stores the `erg_scale` it was scored with, read from the `erg_ratio` of its 20 nearest rows that record both watts and distance; once the passes settle, `Analyze.erg_rescale!` marks every row whose stored scale is not the one those ratios now give by zeroing its `metrics_rev`, and the passes run again). Any new metric
   input must join this story — `ftp_used`/`threshold_pace_used`/`zones_used`/`metrics_rev`/the `*_used`
   input columns are all compared in `compute_missing_metrics!`'s WHERE; only the
   stream-arrival and rating paths DELETE the row. An activity edit does NOT delete:
@@ -606,7 +620,7 @@ These are measured toolchain behaviors, not style opinions.
   **Pre-1.0 the schema is NOT a stable contract** — break it freely (retype columns,
   DROP+recreate the mirror/computed tables, or reset the db) when that's simpler than
   a careful migration. Don't harden migrations against versions no real db is on. The
-  ONLY hard rule: never silently destroy judgment-tier data (`ratings`,
+  ONLY hard rule: never silently destroy judgment-tier data (`ratings`, `events`, `threshold_tests`,
   `planned_sessions`, `config`/tokens) — it can't be re-derived. See ADR §6.
   The bus tables are the opposite case: the e2e suite poisons them, pins doctor
   and summary unmoved and plan still answering, then drops them and pins

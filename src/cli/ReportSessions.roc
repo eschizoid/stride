@@ -61,6 +61,8 @@ ReportSessions :: [].{
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model,
 				\\       CAST(COALESCE(m.pool_length_m, 0) AS REAL) AS pool_length_m,
 				\\       CASE WHEN m.pool_length_m IS NULL THEN 0 ELSE 1 END AS pool_length_known,
+				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS erg_scale,
+				\\       CASE WHEN m.erg_scale IS NULL THEN 0 ELSE 1 END AS erg_scale_known,
 				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from,
 				\\       COALESCE(CAST(${Metrics.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
@@ -99,10 +101,12 @@ ReportSessions :: [].{
 				load_model = Sql.str("load_model")(cols)(stmt)?
 				pool_length_m = Sql.f64("pool_length_m")(cols)(stmt)?
 				pool_length_known = Sql.i64("pool_length_known")(cols)(stmt)?
+				erg_scale = Sql.f64("erg_scale")(cols)(stmt)?
+				erg_scale_known = Sql.i64("erg_scale_known")(cols)(stmt)?
 				rests_from = Sql.str("rests_from")(cols)(stmt)?
 				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, rests_from, unscored_reason })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, unscored_reason })
 			},
 		})?
 		match List.first(rows) {
@@ -404,6 +408,12 @@ ReportSessions :: [].{
 						# nothing gives it (ADR 0009's impossible zero)
 						pool_length_m: a.pool_length_m,
 						pool_length_known: a.pool_length_known,
+						# the athlete's erg scale an erg row was scored with: their
+						# measured over Concept2 watts on their nearest rows that
+						# record both, by which a row without watts reads its pace;
+						# 0 with the flag false without one (ADR 0009's impossible zero)
+						erg_scale: a.erg_scale,
+						erg_scale_known: a.erg_scale_known,
 						# where a swim's rests were read from: its laps, or its stream
 						# (the approximation, while its laps are not stored or will
 						# not read); "" for every other sport
@@ -454,7 +464,8 @@ ReportSessions :: [].{
 					# discriminates on the same flag
 					if_str = if (a.intensity_known) " (if ${Render.fmt2(a.intensity)})" else ""
 					np_str = if (a.np_w > 0) " · np ${Render.fmt0(a.np_w)}W @ ftp ${Render.fmt0(a.ftp_used)}${if_str}" else ""
-					Stdout.line!("load   ${load_str}${np_str}")?
+					scale_str = if (a.erg_scale_known and a.load_model == Metrics.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
+					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
 					Stdout.line!("zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}")?
 					(if (has_power_intensity)
 						Stdout.line!("hard   ${Render.mins(pintensity.hard_s)} at/above threshold (by power) · ${Render.mins(hard_s)} in HR Z4+Z5")

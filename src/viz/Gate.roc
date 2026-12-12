@@ -2154,45 +2154,39 @@ expect List.len(Gate.athletes) == List.len(Sports.families) + List.len(Sports.pa
 expect !(List.contains(List.join(List.map(Sports.families, |f| f.sports)), Gate.rare))
 
 # the power view's gate: every curve and range of every athlete, sports
-# under long Strava names, and the rows' and the card's other strings, at
-# every size, in the brand faces and in the built-in face; no text over a
-# chip, the test card, a dot or a legend dot
+# under long Strava names, and the story fixtures' other strings, at every
+# size, in the brand faces and in the built-in face; no text over a chip,
+# a card it does not belong to, a labelled dot or a key's sample
 expect Gate.failures(|m| Gate.judge(Curve.owned(m, Gate.measure), Curve.marks(m, Gate.measure)), List.join([Gate.curve_models, Gate.long_models, Gate.story_models])) == []
 expect Gate.failures(|m| Gate.judge(Curve.owned(m, Gate.builtin_measure), Curve.marks(m, Gate.builtin_measure)), List.join([Gate.curve_models, Gate.long_models, Gate.story_models])) == []
 
-# the gate above judges the strings it claims to: a card whose line wraps
-# at the minimum window and none at the wide one, a run's two ways to a
+# the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
 # threshold that could not be read, a test that set the threshold and one
-# under the derivation, a usable fit, the empty window before, an empty row
-# that never had a best on a power and a pace curve and one whose best is
-# older than both windows, a level row, a row only the window before has
-# and one only this window has, and both long sport names in plain words
-# are all on screen somewhere
+# under the derivation, a usable fit with its critical power, the empty
+# window before, a change that reads the same, a headline that names what
+# held, what fell and what rose and one with nothing to compare, the
+# advice on what would lift the curve, and both long sport names in plain
+# words are all on screen somewhere, a wrapped sentence read across its
+# lines
 expect {
 	models = List.join([Gate.curve_models, Gate.long_models, Gate.story_models])
-	texts = |f| List.map(Curve.scene(f.model, Gate.measure), |p| p.item.text)
-	all = List.join(List.map(models, texts))
-	lines_at = |sz| List.map(List.keep_if(models, |f| Str.contains(f.name, "at ${sz}")), |f| List.len((Curve.story(f.model, Gate.measure)).lines))
-	shows = |s| List.any(all, |t| Str.starts_with(t, s))
+	words = |f| Str.join_with(List.map(Curve.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	all = List.map(models, words)
+	shows = |s| List.any(all, |t| Str.contains(t, s))
 	shows("No threshold pace yet - run 20 minutes")
-		and List.any(lines_at("980x600"), |n| n >= 2)
-		and List.all(lines_at("2560x1440"), |n| n == 1)
 		and shows("Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out") and shows("Test due: too few hard 5 to 20-minute efforts in the last 90 days")
-		and List.any(all, |t| Str.contains(t, "set by your test on 10-27"))
-		and List.any(all, |t| Str.ends_with(t, "- no test due"))
+		and shows("set by your test on 10-27")
+		and shows("- no test due. Critical power ")
 		and shows("the 90 days before: no runs with a recorded pace")
-		and shows("no 20 minutes without stopping yet")
-		and shows("no 60-minute ride yet")
-		and List.contains(all, "level")
-		and List.contains(all, "none in the last 90 days")
-		and List.contains(all, "none before")
-		and shows("no 60-minute session yet")
+		and List.any(models, |f| List.any(Curve.scene(f.model, Gate.measure), |p| p.item.text == "same"))
+		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")
+		and shows("Nothing in the 90 days before to compare with")
+		and shows("would bring the") and shows("would put a best on the curve")
 		and shows("Your FTP could not be read from stride")
-		and List.contains(all, "none in the last 180 days")
-		and List.any(all, |t| Str.contains(t, "from your best 20 minutes of the last 60 days, higher than your test on 10-27"))
-		and List.any(all, |t| Str.contains(t, "stand up paddling"))
-		and List.any(all, |t| Str.contains(t, "high intensity interval training"))
+		and shows("from your best 20 minutes of the last 60 days, higher than your test on 10-27")
+		and shows("stand up paddling")
+		and shows("high intensity interval training")
 }
 
 # the career view's gate: every page of every athlete at every size, the
@@ -2904,10 +2898,12 @@ expect {
 		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
 }
 
-# On the power view, in both faces at every size: every row's numbers sit
-# right-aligned in the columns every row shares, each centred on its row;
-# no text enters the track; every scale rule is one piece spanning the
-# rows; and every dot on the track, either window's, is the same size.
+# On the power view, in both faces at every size: both windows' lines and
+# the labelled points lie inside the plot, the durations run left to right
+# and each stands under its rung, the threshold's level lies inside the
+# plot, every value label carries its unit, the table's cells sit
+# right-aligned on the columns every row shares, and the table's notes end
+# inside their card.
 expect {
 	models = List.keep_if(List.join([Gate.curve_models, Gate.long_models, Gate.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure|
@@ -2915,24 +2911,21 @@ expect {
 			models,
 			|f| {
 				s = Curve.story(f.model, measure)
-				g = s.g
-				c = s.cols
+				p = s.plot
 				placed = Curve.scene(f.model, measure)
-				any_prev = List.any(s.pairs, |p| p.prev > 0)
-				at = |t, x, y| t == "" or List.any(placed, |q| q.item.text == t and (q.box.x + q.box.w - x).abs() < 0.6 and (q.box.y + q.box.h / 2.0 - y).abs() < 0.6)
-				cols = List.all(
-					s.pairs,
-					|p| {
-						y = Curve.c_y(g, p.i)
-						r = Curve.row_cells(f.model.curve_family, f.model.units, f.model.curve_days, any_prev, p)
-						at(r.now, c.now_x, y) and at(r.prev, c.prev_x, y) and at(r.change, c.chg_x, y) and at(r.sentence, c.chg_x, y)
-					},
-				)
-				t = Curve.track_box(g)
-				off_track = List.all(placed, |q| q.box.x + q.box.w <= t.x or q.box.x >= t.x + t.w or q.box.y + q.box.h <= t.y or q.box.y >= t.y + t.h)
-				rules = List.all(Curve.rules_of(f.model.curve_family, g), |r| (r.a - t.y).abs() < 0.01 and (r.b - (t.y + t.h)).abs() < 0.01)
-				dots = List.all(s.pairs, |p| List.all(Curve.row_dots(g, p), |d| d.r == Curve.track_r))
-				cols and off_track and rules and dots and g.xr > g.xl
+				inside = |q| q.x >= p.x - 0.01 and q.x <= p.x + p.w + 0.01 and q.y >= p.y - 0.01 and q.y <= p.y + p.h + 0.01
+				lines = List.all(List.concat(s.now, s.before), inside) and List.all(s.points, |q| inside(q.at))
+				order = List.all(List.map2(List.drop_first(s.xs, 1), List.drop_last(s.xs, 1), |b, a| b.x > a.x), |b| b)
+				level =
+					match s.thr {
+						Ok(t) => t.y >= p.y - 0.01 and t.y <= p.y + p.h + 0.01
+						Err(_) => Bool.True
+					}
+				units = List.all(s.points, |q| Str.contains(q.text, " "))
+				at = |t, x, y| List.any(placed, |q| q.item.text == t and (q.box.x + q.box.w - x).abs() < 0.6 and (q.box.y - y).abs() < 0.6)
+				cols = List.all(s.rows, |r| at(r.now, s.cols.now_x, r.y) and at(r.prev, s.cols.prev_x, r.y) and at(r.change.text, s.cols.chg_x, r.y))
+				notes = s.advice_y + U64.to_f32(List.len(s.advice)) * Curve.note_pitch <= s.side.y + s.side.h
+				lines and order and level and units and cols and notes and p.w > 0.0 and p.h > 0.0
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure)
@@ -3131,8 +3124,8 @@ expect {
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
 	|e| {
-		bs = List.keep_if(Zones.bars(e.model), |b| Zones.split_s(b.w) > 0)
-		p = Marks.ref_parts(Zones.line_y(e.model.win.h), Weeks.plot_left, e.model.win.w - 36.0, List.map(bs, |b| { x0: b.box.x, x1: b.box.x + b.box.w }))
+		bs = List.keep_if(Zones.bars(e.model, Gate.measure), |b| Zones.split_s(b.w) > 0)
+		p = Marks.ref_parts(Zones.line_y(Zones.layout(e.model, Gate.measure)), Weeks.plot_left, e.model.win.w - 36.0, List.map(bs, |b| { x0: b.box.x, x1: b.box.x + b.box.w }))
 		clear = List.all(List.concat(p.ticks, p.dashes), |r| List.all(bs, |b| !(Labels.intersects(r, b.box))))
 		clear and List.len(p.ticks) == 2 * List.len(bs)
 	},
@@ -3393,25 +3386,31 @@ expect Gate.failures(|m| Gate.judge(Ramp.owned(m, Gate.measure), Ramp.marks(m, G
 expect Gate.failures(|m| Gate.judge(Ramp.owned(m, Gate.builtin_measure), Ramp.marks(m, Gate.builtin_measure)), Gate.weeks_models(7)) == []
 
 # wherever the zones chart draws, every week with polarized time is a share
-# bar the plot's full height, the lifting week keeps its stub, and one
+# bar the plot's full height; the plot stands no taller than Zones.plot_max
+# nor than a third of the load mode's band past Zones.plot_least, and at
+# least 80 high at every size; the lifting week keeps its stub, and one
 # 80/20 line crosses them
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
 	|e| {
-		bs = Zones.bars(e.model)
+		lay = Zones.layout(e.model, Gate.measure)
+		h = lay.bot - lay.top
+		bs = Zones.bars(e.model, Gate.measure)
 		ks = List.map(Zones.marks(e.model, Gate.measure), |m| m.key)
-		List.all(bs, |b| if (Zones.split_s(b.w) > 0) ((b.box.h - Zones.plot_h(e.model.win.h)).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
+		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
+			and List.all(bs, |b| if (Zones.split_s(b.w) > 0) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)
 			and List.count_if(ks, |k| k == "the 80/20 line") == 1
 	},
 )
 
 # the zones chart says which zones classified its split on the row under
-# the key, every time it draws with zones read: HR zones for every sport;
-# with zones set and no session in the twelve weeks split by heart rate,
-# that there was no heart rate and the split is power and pace, its key
-# naming no beats; or with none set that the split is power and pace; and
-# no row reads zone hours, which count sessions the bar leaves out
+# the key, every time it draws with zones read: HR zones for every sport,
+# its key naming each class's zones; with zones set and no session in the
+# twelve weeks split by heart rate, that there was no heart rate and the
+# split is power and pace, its key naming the classes alone; or with none
+# set that the split is power and pace; and no row reads zone hours, which
+# count sessions the bar leaves out
 expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
 	|e| {
@@ -3420,8 +3419,8 @@ expect List.all(
 		!(shows("hr zones"))
 			and (
 				match e.model.hr_zones {
-					Set(_) if Zones.no_hr_split(e.model.zone_basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "bpm"))) and !(shows("HR zones for every sport"))
-					Set(_) => shows("HR zones for every sport") and shows("easy  Z1-Z2  <= ")
+					Set(_) if Zones.no_hr_split(e.model.zone_basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "zones 1-2"))) and !(shows("HR zones for every sport"))
+					Set(_) => shows("HR zones for every sport") and List.contains(texts, "easy, zones 1-2")
 					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
 					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
 				}
@@ -3444,15 +3443,32 @@ expect List.any(
 		),
 )
 
-# both modes read every week the same way under its bar, its date and
-# then its figure, except that in load a week before the athlete's history
-# that held no session has its date alone, nothing having been measured;
-# and both put "so far" over the running week alone: over its bar in
-# zones; in load over its chip on a gain, and over the bar's top at the
-# line on a loss
+# The load mode reads every week the same way under its bar, its date and
+# then its figure, except that a week before the athlete's history that
+# held no session has its date alone, nothing having been measured; and
+# puts "so far" over the running week alone: over its chip on a gain, and
+# over the bar's top at the line on a loss. The zones mode reads every
+# week on three rows, each named once in the gutter: its date, its hours
+# and its easy share, each centred under its bar; the running week's hours
+# carry "so far", or, where its slot has no room for them, the words stand
+# over its bar, and no other week says so.
 expect List.all(
-	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
-	|e| Gate.week_rows(Zones.scene(e.model, Gate.measure), List.map(Zones.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: b.box.y, running: Weeks.partial(b.w.days), figure: Bool.True }), e.model.win.h),
+	List.keep_if(Gate.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
+	|e| {
+		lay = Zones.layout(e.model, Gate.measure)
+		placed = Zones.scene(e.model, Gate.measure)
+		bs = Zones.bars(e.model, Gate.measure)
+		centred = |p, cx| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5
+		on = |p, y| (p.box.y - y).abs() < 0.01
+		one = |y, t, cx| List.count_if(placed, |p| on(p, y) and centred(p, cx) and p.item.text == t) == 1
+		named = List.all(List.map2(Zones.row_names, [lay.week_y, lay.hours_y, lay.easy_y], |n, y| { n, y }), |r| List.count_if(placed, |p| p.item.text == r.n and on(p, r.y)) == 1)
+		so_far = List.keep_if(placed, |p| Str.contains(p.item.text, "so far") and p.item.size == Zones.row_size and p.box.y <= lay.hours_y + 0.01)
+		running = List.keep_if(bs, |b| Weeks.partial(b.w.days))
+		named
+			and List.all(bs, |b| one(lay.week_y, Weeks.week_label(b.w.wk), b.cx) and List.count_if(placed, |p| on(p, lay.hours_y) and centred(p, b.cx) and Str.starts_with(p.item.text, Weeks.tenths_of_hour(Zones.split_s(b.w)))) == 1 and one(lay.easy_y, Zones.easy_text(b.w), b.cx))
+			and List.len(so_far) == List.len(running)
+			and List.all(so_far, |p| List.any(running, |b| centred(p, b.cx)))
+	},
 )
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
@@ -4322,13 +4338,13 @@ expect {
 }
 
 # The power view and the session trace draw through Chart too, so the
-# guard above holds them; it finds a dumbbell's connector or its ring
-# drawn outside the module.
+# guard above holds them; it finds a dash or a hollow ring drawn
+# outside the module.
 expect {
 	charted = List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
 	List.contains(charted, "Curve") and List.contains(charted, "Trace")
-		and Chart.findings("V", "s = Marks.range(y, a, b, Theme.link_c)") == ["V draws a chart outside Chart: Marks.range("]
-		and Chart.findings("V", "s = Marks.ring_dot(p, 5.5, Theme.ink_faint)") == ["V draws a chart outside Chart: Marks.ring_dot("]
+		and Chart.findings("V", "s = Marks.dashed(pts, Theme.tsb_c)") == ["V draws a chart outside Chart: Marks.dashed("]
+		and Chart.findings("V", "s = Marks.hollow(p, Theme.ink_faint)") == ["V draws a chart outside Chart: Marks.hollow("]
 }
 
 # The weeks and lifts views draw through Chart too: zones' stacks and

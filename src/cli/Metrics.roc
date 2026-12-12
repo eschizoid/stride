@@ -824,14 +824,16 @@ Metrics :: [].{
 
 	# ── the TSS ladder ──────────────────────────────────────────────────
 	# Best-available-data fallback chain, one decision in one testable place:
-	#   stream NP -> Strava weighted watts -> avg watts -> pace rTSS -> zone-based
-	#   hrTSS -> avg-HR classified into one zone -> session-RPE -> relative_effort
-	#   -> 0 (no data). For strength-class sports the athlete's session-RPE outranks
-	#   HR — it moves above BOTH HR rungs, which are one slot here (hr_zones falls back
-	#   to hr_avg internally), with relative_effort last in either class. HR-based load
-	#   systematically underestimates lifting: the aerobic model doesn't see bar weight.
-	#   `Sports.class` decides which order applies, and `Sports.speed_scores` whether
-	#   the pace rung is on it at all: only running, rowing and swimming have one.
+	#   stream NP -> Strava weighted watts -> avg watts -> pace (rTSS, or an erg's
+	#   Concept2 watts) -> zone-based hrTSS -> avg-HR classified into one zone ->
+	#   session-RPE -> relative_effort -> 0 (no data). For strength-class sports the
+	#   athlete's session-RPE outranks HR — it moves above BOTH HR rungs, which are
+	#   one slot here (hr_zones falls back to hr_avg internally), with
+	#   relative_effort last in either class. HR-based load systematically
+	#   underestimates lifting: the aerobic model doesn't see bar weight.
+	#   `Sports.class` decides which order applies, `Sports.speed_scores` whether
+	#   the pace rung is on it at all (only running, rowing and swimming have one),
+	#   and `Sports.erg_paced` whether that rung reads an erg's watts.
 	# Returns the tss and the power figure used (Err NoPower if HR/RE path).
 	# The highest session-wide intensity factor a real athlete can produce. FTP and
 	# threshold pace are 20-minute-best-derived, hour-scale limits, so a WHOLE session
@@ -863,6 +865,10 @@ Metrics :: [].{
 			# sport's threshold speed (0 when none). See pace_tss / normalized_graded_pace.
 			ngp : Try(F64, [Missing]),
 			threshold_speed : F64,
+			# an erg's pace rung (Sports.erg_paced): the normalized power of the
+			# Concept2 watts its 1 Hz speed series restates (erg_watts_pairs),
+			# Missing for any other sport or a series shorter than np_window
+			erg_np : Try(F64, [Missing]),
 			dur_s : F64,
 			moving_time : I64,
 			# False = Strava marked these watts ESTIMATED (no power meter). An estimate is
@@ -965,14 +971,29 @@ Metrics :: [].{
 		# day's gravity and lifts, so each goes from power straight to HR.
 		# rTSS/sTSS is IF^exp * hours * 100 with IF = ngp_speed / threshold_speed; the
 		# exponent is per-sport (running 2, swimming 3 — see Sports.pace_tss_exponent).
+		# An erg's pace (Sports.erg_paced) is its flywheel's power restated, so it
+		# scores by the power formula instead: the normalized power of its Concept2
+		# watts against the erg's one threshold, its FTP, under its own load model
+		# (erg_load_model), with the power rung's plausibility bound.
 		pace_or_fallback =
-			match input.ngp {
-				Ok(ngp_speed) if Sports.speed_scores(input.sport_type) =>
-					if (input.threshold_speed > 0.0 and ngp_speed / input.threshold_speed <= max_plausible_if)
-						{ t: pace_tss({ ngp_speed, threshold_speed: input.threshold_speed, dur_s: input.dur_s, exponent: Sports.pace_tss_exponent(input.sport_type) }), m: "rtss" }
-					else
-						fallback
-				_ => fallback
+			if Sports.erg_paced(input.sport_type) {
+				match input.erg_np {
+					Ok(w) =>
+						if (input.ftp > 0.0 and w / input.ftp <= max_plausible_if)
+							{ t: tss_from_power({ np: w, ftp: input.ftp, dur_s: input.dur_s }), m: erg_load_model }
+						else
+							fallback
+					Err(_) => fallback
+				}
+			} else {
+				match input.ngp {
+					Ok(ngp_speed) if Sports.speed_scores(input.sport_type) =>
+						if (input.threshold_speed > 0.0 and ngp_speed / input.threshold_speed <= max_plausible_if)
+							{ t: pace_tss({ ngp_speed, threshold_speed: input.threshold_speed, dur_s: input.dur_s, exponent: Sports.pace_tss_exponent(input.sport_type) }), m: "rtss" }
+						else
+							fallback
+					_ => fallback
+				}
 			}
 		scored =
 			match power_rung {
@@ -1050,13 +1071,15 @@ Metrics :: [].{
 	## What a planned target is expected to load, on the same ladder analyze scores
 	## a finished session by, rung chosen by the target's own signal:
 	##   power  TSS against the ride FTP (tss_from_target)
-	##   pace   rTSS against the 60-day threshold speed of the sport FAMILY the
-	##          pace unit names, the one whose threshold is nearest the target
-	##          pace, at that family's exponent. A planned session names no sport,
-	##          so the threshold is pooled over the family; analyze prices the
-	##          finished session against its own sport type, so a treadmill, trail
-	##          or virtual session can score differently from its projection. An
-	##          intensity beyond max_plausible_if is refused, as analyze refuses it.
+	##   pace   the pace rung's load against the 60-day threshold speed of the
+	##          sport FAMILY the pace unit names, the one whose threshold is
+	##          nearest the target pace (steady_pace_load: rTSS at the family's
+	##          exponent, or for a /500m split the Concept2 watts of both). A
+	##          planned session names no sport, so the threshold is pooled over
+	##          the family; analyze prices the finished session against its own
+	##          sport type, so a treadmill, trail or virtual session can score
+	##          differently from its projection. An intensity beyond
+	##          max_plausible_if (pace_intensity) is refused, as analyze refuses it.
 	##   hr     hrTSS at the rate of the zone the band's midpoint falls in, under the
 	##          athlete's global zones (the sport is not known until the day)
 	##   zone   hrTSS at that zone's rate; the zone number needs no bounds
@@ -1089,7 +1112,7 @@ Metrics :: [].{
 			match thr {
 				Ok(p) if speed > 0.0 => {
 					dur_s = if (t.dist_m > 0.0) (t.reps).to_f64() * t.dist_m / speed else ((t.reps * t.dur_s)).to_f64()
-					Load(pace_tss({ ngp_speed: speed, threshold_speed: p.speed, dur_s, exponent: Sports.pace_tss_exponent(p.family) }))
+					Load(steady_pace_load(p.family, speed, p.speed, dur_s))
 				}
 				_ => Unprojected("no_threshold_pace")
 			}
@@ -1100,8 +1123,10 @@ Metrics :: [].{
 
 	# The threshold a pace target is priced against. A pace unit names its
 	# families in Sports order (/km and /mi read run, then walk), and the first
-	# family with a threshold that puts the target inside the plausible
-	# intensity band prices it. An easy run pace prices against run; a pace too
+	# family with a threshold that puts the target inside the plausible band
+	# prices it: a speed at least min_family_if of the threshold speed, and an
+	# intensity (pace_intensity, the ratio of Concept2 watts for a /500m split)
+	# at most max_plausible_if. An easy run pace prices against run; a pace too
 	# slow to be a run at that threshold (below min_family_if) falls to walk; a
 	# pace beyond max_plausible_if of every threshold is not projected.
 	family_threshold : List(Str), List({ family : Str, speed : F64 }), F64 -> Try({ family : Str, speed : F64 }, [NoFamily])
@@ -1110,7 +1135,7 @@ Metrics :: [].{
 			[] => Err(NoFamily)
 			[fam, .. as rest] =>
 				match List.first(List.keep_if(cands, |c| c.family == fam and c.speed > 0.0)) {
-					Ok(c) if speed / c.speed >= min_family_if and speed / c.speed <= max_plausible_if => Ok(c)
+					Ok(c) if speed / c.speed >= min_family_if and pace_intensity(fam, speed, c.speed) <= max_plausible_if => Ok(c)
 					_ => family_threshold(rest, cands, speed)
 				}
 		}
@@ -2495,17 +2520,30 @@ Metrics :: [].{
 
 	# The load_model names analyze writes, grouped three ways from one set of
 	# lists. By confidence: high is measured power, or pace against a threshold
-	# derived from measured speed (rtss); medium is heart rate or a session
-	# rating; low is relative effort, Strava's opaque estimate, the fill from
-	# the athlete's own median for the sport (imputed_load_model), and an
-	# unrated lift's heart rate scaled by the athlete's own ratings
-	# (calibrated_load_model). By unit: the power, pace and heart-rate rungs
-	# score in TSS, and a rating, relative effort, the fill or the
-	# calibration scores load that is only TSS-commensurate. By source: every
-	# name but the fill's reads something the session itself recorded
-	# (recorded_load_models); the calibration reads the session's heart rate.
+	# derived from measured speed (rtss), or an erg's pace scored as the
+	# Concept2 watts its monitor restates from the flywheel's measured power
+	# (erg_load_model); medium is heart rate or a session rating; low is
+	# relative effort, Strava's opaque estimate, the fill from the athlete's
+	# own median for the sport (imputed_load_model), an unrated lift's heart
+	# rate scaled by the athlete's own ratings (calibrated_load_model), and an
+	# erg row's watts scored against an FTP read on another scale
+	# (erg_unverified_load_model). By unit: the power, pace and heart-rate
+	# rungs score in TSS, and a rating, relative effort, the fill, the
+	# calibration or an unverified erg row scores load that is only
+	# TSS-commensurate. By source: every name but the fill's reads something
+	# the session itself recorded (recorded_load_models); the calibration
+	# reads the session's heart rate.
 	high_load_models : List(Str)
-	high_load_models = ["power_stream", "weighted_watts", "avg_watts", "rtss"]
+	high_load_models = ["power_stream", "weighted_watts", "avg_watts", "rtss", erg_load_model]
+
+	# the pace rung's name for an erg scored as Concept2 watts (Sports.erg_paced)
+	erg_load_model : Str
+	erg_load_model = "erg_pace"
+
+	# the label of an erg row scored on its own watts against an FTP read on
+	# another scale, before the athlete's erg scale is known (erg_kind)
+	erg_unverified_load_model : Str
+	erg_unverified_load_model = "erg_unverified"
 
 	hr_load_models : List(Str)
 	hr_load_models = ["hr_zones", "hr_avg"]
@@ -2517,10 +2555,10 @@ Metrics :: [].{
 	imputed_load_model = "imputed"
 
 	low_load_models : List(Str)
-	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model]
+	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model, erg_unverified_load_model]
 
 	recorded_load_models : List(Str)
-	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model])
+	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model, erg_unverified_load_model])
 
 	tss_load_models : List(Str)
 	tss_load_models = List.concat(high_load_models, hr_load_models)
@@ -4037,6 +4075,7 @@ Metrics :: [].{
 		ftp: 200.0,
 		ngp: Err(Missing),
 		threshold_speed: 0.0,
+		erg_np: Err(Missing),
 		dur_s: 3600.0,
 		moving_time: 3600,
 		device_watts: True,
@@ -4231,6 +4270,205 @@ Metrics :: [].{
 			intensity = ngp_speed / threshold_speed
 			(dur_s / 3600.0) * intensity.pow(exponent) * 100.0
 		}
+
+	# ── an erg's pace, read as the watts it restates ────────────────────
+	# Concept2's watts calculator (concept2.com/training/watts-calculator)
+	# states watts = 2.80 / pace^3 and pace = (2.80 / watts)^(1/3), pace in
+	# seconds per metre, for its RowErg, SkiErg and BikeErg: the monitor
+	# measures the flywheel's power and displays the split that power
+	# implies. At a speed v in metres per second that is 2.80 * v^3, so an
+	# erg's power and its pace are one quantity, and an erg has one
+	# threshold, its FTP in watts, on the scale its measured watts read. An
+	# erg of another make restates its power with another constant, so a row
+	# with no watts reads its pace as Concept2 watts times the athlete's own
+	# erg scale (erg_scale), and the erg's threshold pace is the pace whose
+	# Concept2 watts are the FTP over that scale.
+	concept2_watts : F64 -> F64
+	concept2_watts = |speed| if (speed > 0.0) 2.80 * speed * speed * speed else 0.0
+
+	# the SQL twin of concept2_watts over a speed expression; the constant is
+	# our own, so the splice is safe
+	concept2_watts_sql : Str -> Str
+	concept2_watts_sql = |v| "(2.8 * (${v}) * (${v}) * (${v}))"
+
+	# the speed whose Concept2 watts are `watts`, 0 for none
+	concept2_speed : F64 -> F64
+	concept2_speed = |watts| if (watts > 0.0) (watts / 2.80).pow(1.0 / 3.0) else 0.0
+
+	# The fastest second an erg's speed series may hold, in metres per
+	# second; a faster one is a recording fault and is dropped before its
+	# speed becomes watts, as heart rate outside 35-220 bpm is (valid_hr).
+	# 10 m/s is a 0:50 split and 2,800 W, faster than any stroke in the
+	# fastest sprint on record (erg_record_speed), and the cube makes one
+	# second past it outweigh an hour of rowing in a normalized power.
+	erg_max_speed : F64
+	erg_max_speed = 10.0
+
+	# The fastest three seconds an erg's speed series may hold on average.
+	# The highest erg power on record is the 1,818 W peak of Loic
+	# Schalbetter's 12.1 s 100 m on a Concept2 with slides
+	# (boxrox.com/?p=235528), 8.66 m/s by Concept2's formula; 9.0 m/s, 2,041 W,
+	# clears it, and no three consecutive seconds of a row average more than
+	# any stroke's peak. Three that do are a recording fault spreading one
+	# jump of distance over a few seconds, each of them under erg_max_speed,
+	# and all three are dropped. A sprint, a power ten or an interval with
+	# stops between its pieces stays under it however fast it is against the
+	# rowing around it.
+	erg_record_speed : F64
+	erg_record_speed = 9.0
+
+	# An erg row's 1 Hz speed series as the Concept2 watts it restates, each
+	# second faster than erg_max_speed dropped, and then every second of
+	# three consecutive ones whose mean is faster than erg_record_speed.
+	erg_watts_pairs : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
+	erg_watts_pairs = |speed_pairs| {
+		capped = List.keep_if(speed_pairs, |p| p.v <= erg_max_speed)
+		at = |j|
+			match List.get(capped, j) {
+				Ok(p) => Ok(p)
+				Err(_) => Err(Missing)
+			}
+		# whether the three seconds from index j on are consecutive and a fault
+		fault_from = |j|
+			match (at(j), at(j + 1), at(j + 2)) {
+				(Ok(a), Ok(b), Ok(c)) => c.t - a.t == 2 and (a.v + b.v + c.v) / 3.0 > erg_record_speed
+				_ => Bool.False
+			}
+		faults = List.map_with_index(capped, |_, j| fault_from(j))
+		flagged = |j| (List.get(faults, j)) ?? Bool.False
+		kept = List.keep_if(
+			List.map_with_index(capped, |p, i| { p, i }),
+			|x| !(flagged(x.i) or (x.i >= 1 and flagged(x.i - 1)) or (x.i >= 2 and flagged(x.i - 2))),
+		)
+		List.map(kept, |x| { t: x.p.t, v: concept2_watts(x.p.v) })
+	}
+
+	# ── the athlete's own erg scale ─────────────────────────────────────
+	# One erg row that records both watts and distance, as the scale reads
+	# it: `at` its start in seconds and `ratio` its measured normalized power
+	# over the normalized power of the Concept2 watts its pace restates.
+	ErgRatioRow : { id : I64, at : I64, ratio : F64 }
+
+	# the rows nearest a session that its erg scale reads, and the fewest it
+	# reads one from
+	erg_scale_rows : U64
+	erg_scale_rows = 20
+
+	erg_scale_min : U64
+	erg_scale_min = 5
+
+	# The athlete's erg scale at a time: the median ratio of the erg_scale_rows
+	# rows with both watts and distance nearest it in start time, earlier or
+	# later, the earlier and then the lower id first at an equal distance,
+	# when at least erg_scale_min exist. With fewer, the scale is not known,
+	# and every erg row with a distance stream scores on the Concept2 watts
+	# its pace restates, measured or not, so one scale holds. `rows` come in
+	# ascending start time, then id (Db.erg_ratio_rows!): the nearest are
+	# found from where the time falls, among the erg_scale_rows on either
+	# side of it, so no row's lookup sorts the history.
+	erg_scale : List(ErgRatioRow), I64 -> Try(F64, [TooFew])
+	erg_scale = |rows, at| {
+		k = first_at_or_after(rows, at, 0, List.len(rows))
+		from = if (k > erg_scale_rows) k - erg_scale_rows else 0
+		around = List.sublist(rows, { start: from, len: k - from + erg_scale_rows })
+		ordered = List.sort_with(
+			around,
+			|a, b| {
+				da = (a.at - at).abs()
+				db = (b.at - at).abs()
+				if (da < db) Before
+				else if (da > db) After
+				else if (a.at < b.at) Before
+				else if (a.at > b.at) After
+				else if (a.id < b.id) Before
+				else if (a.id > b.id) After
+				else Same
+			},
+		)
+		near = List.take_first(ordered, erg_scale_rows)
+		if (List.len(near) < erg_scale_min) Err(TooFew) else Ok(median_of(List.map(near, |r| r.ratio)))
+	}
+
+	# the index of the first of `rows` (ascending start time) starting at or
+	# after `at` within [lo, hi), hi when none does
+	first_at_or_after : List(ErgRatioRow), I64, U64, U64 -> U64
+	first_at_or_after = |rows, at, lo, hi|
+		if lo >= hi {
+			lo
+		} else {
+			mid = lo + (hi - lo) // 2
+			match List.get(rows, mid) {
+				Ok(r) if r.at < at => first_at_or_after(rows, at, mid + 1, hi)
+				_ => first_at_or_after(rows, at, lo, mid)
+			}
+		}
+
+	# How an erg row (Sports.erg_paced, not on the water) reads its watts.
+	# Once the athlete's scale is known (erg_scale), a row with measured watts
+	# scores on them and a row with a speed series and no watts reads its pace
+	# as Concept2 watts times the scale. While it is not known, the FTP is
+	# derived from one kind of row so that it reads one scale: the rows with
+	# a speed series when any exist (every erg row with distance then reads
+	# its pace as Concept2 watts, measured watts or not), else the rows with
+	# watts alone. A row of the other kind, watts and no speed series while
+	# rows with one exist, still scores on its watts against that FTP, sets
+	# no power best, and is labelled unverified (erg_unverified_load_model).
+	ErgKind : [Measured, Formula, Scaled, Unverified]
+
+	erg_kind : { has_watts : Bool, has_speed : Bool, scale_known : Bool, speed_rows : Bool } -> ErgKind
+	erg_kind = |r|
+		if r.scale_known {
+			if (r.has_watts or !r.has_speed) Measured else Scaled
+		} else if r.has_speed {
+			Formula
+		} else if r.speed_rows {
+			Unverified
+		} else {
+			Measured
+		}
+
+	# the scale an erg row is scored with and stores: erg_scale at its start,
+	# 0 for none (a row whose start does not read as a time, or too few rows
+	# to read one from)
+	erg_scale_at : List(ErgRatioRow), I64 -> F64
+	erg_scale_at = |rows, at| if (at == 0) 0.0 else (erg_scale(rows, at) ?? 0.0)
+
+	# The intensity factor a steady speed carries against a sport's threshold
+	# speed: the ratio of their Concept2 watts for an erg-paced sport, the
+	# speed ratio for every other. 0 without a threshold.
+	pace_intensity : Str, F64, F64 -> F64
+	pace_intensity = |sport, speed, threshold|
+		if threshold <= 0.0 {
+			0.0
+		} else {
+			r = speed / threshold
+			if (Sports.erg_paced(sport)) r * r * r else r
+		}
+
+	# The load of a steady speed held for dur_s against a sport's threshold
+	# speed, as the pace rung scores it: an erg-paced sport's by the power
+	# formula on the Concept2 watts of both (the threshold's being the FTP),
+	# every other sport's by its pace exponent.
+	steady_pace_load : Str, F64, F64, F64 -> F64
+	steady_pace_load = |sport, speed, threshold, dur_s|
+		if (Sports.erg_paced(sport))
+			tss_from_power({ np: concept2_watts(speed), ftp: concept2_watts(threshold), dur_s })
+		else
+			pace_tss({ ngp_speed: speed, threshold_speed: threshold, dur_s, exponent: Sports.pace_tss_exponent(sport) })
+
+	# The signal a session's intensity split reads: the one its load was
+	# scored from. A session scored from an erg's pace (erg_load_model)
+	# splits on its Concept2 watts, a measured power stream on its watts, a
+	# pool swim with laps on its laps, an erg row without watts on its
+	# Concept2 watts, and any other session on its speed. Each power-like
+	# signal is split against the FTP in force.
+	split_source : { model : Str, measured_watts : Bool, erg : Bool, laps : Bool } -> [ErgWatts, Watts, Laps, Speed]
+	split_source = |s|
+		if (s.model == erg_load_model) ErgWatts
+		else if (s.measured_watts) Watts
+		else if (s.laps) Laps
+		else if (s.erg) ErgWatts
+		else Speed
 
 	# ── interval detection (ADR 0008) — reporting only, power/pace edges ──
 	#
@@ -8306,13 +8544,14 @@ expect {
 }
 
 # a run, an erg row and a swim on the same inputs still score on pace, at
-# threshold an hour's 100, and ahead of their heart rate
+# threshold an hour's 100, and ahead of their heart rate: a run and a swim
+# by rTSS, an erg row by the Concept2 watts of its speed
 expect {
 	List.all(
 		["Run", "TrailRun", "VirtualRun", "VirtualRow", "Rowing", "Swim", "OpenWaterSwim"],
 		|s| {
-			r = Metrics.tss_ladder({ ..Metrics.ladder_base, ngp: Ok(3.0), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 } })
-			r.model == "rtss" and (r.tss - 100.0).abs() < 0.001
+			r = Metrics.tss_ladder({ ..Metrics.ladder_base, ftp: Metrics.concept2_watts(3.0), ngp: Ok(3.0), erg_np: Ok(Metrics.concept2_watts(3.0)), threshold_speed: 3.0, sport_type: s, zones: { ..Metrics.test_zeroz, z2: 3600 } })
+			r.model == (if (Sports.erg_paced(s)) "erg_pace" else "rtss") and (r.tss - 100.0).abs() < 0.001
 		},
 	)
 }
@@ -8487,9 +8726,9 @@ expect Metrics.converge_step({ pass: 1, total: 100, cap: 100 }) == Runaway
 expect Metrics.rescore_cap(0) == 64 and Metrics.rescore_cap(1000) == 8064
 
 # the SQL IN-lists the coverage and doctor queries splice, as text
-expect Metrics.sql_names(Metrics.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss'"
+expect Metrics.sql_names(Metrics.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss','erg_pace'"
 expect Metrics.sql_names(Metrics.medium_load_models) == "'hr_zones','hr_avg','session_rpe'"
-expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed','calibrated_hr'"
+expect Metrics.sql_names(Metrics.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified'"
 
 # the fill's load is low confidence and only TSS-commensurate, and it is not a
 # rung that read the session: every other rung is, so a median reads them all
@@ -8953,4 +9192,204 @@ expect {
 expect {
 	f = Metrics.check_failed("why")
 	!(f.ran) and f.problem == "why" and List.all(f.horizons, |h| !(h.known) and h.weeks_checked == 0 and h.last_base == "")
+}
+
+# Concept2's watts calculator, two of its pairs: a 1:40.0 split per 500 m
+# (0.2 s/m) is 350.0 W, and a 2:00.0 split (0.24 s/m) is 202.5 W; its
+# inverse reads them back
+expect {
+	(Metrics.concept2_watts(500.0 / 100.0) - 350.0).abs() < 0.001
+		and (Metrics.concept2_watts(500.0 / 120.0) - 202.546).abs() < 0.001
+		and (Metrics.concept2_speed(350.0) - 5.0).abs() < 0.00001
+		and (500.0 / Metrics.concept2_speed(202.546) - 120.0).abs() < 0.001
+		and Metrics.concept2_watts(0.0) == 0.0
+		and Metrics.concept2_watts(-1.0) == 0.0
+		and Metrics.concept2_speed(0.0) == 0.0
+}
+
+# an erg's threshold pace is the pace the formula gives its FTP: 134 W is
+# 2:17.7 per 500 m
+expect (500.0 / Metrics.concept2_speed(134.0) - 137.72).abs() < 0.01
+
+# The same steady erg row scores the same load from its pace as from its
+# power, against the one FTP. An hour at 3.5 m/s is 120.05 W; against an
+# FTP of 0.95 of a 4.0 m/s best's 179.2 W it scores 49.73. The squared
+# speed ratio against 0.95 of the best speed would score it 84.8, 1.7
+# times its power load.
+expect {
+	w = Metrics.concept2_watts(3.5)
+	ftp = 0.95 * Metrics.concept2_watts(4.0)
+	powered = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", np_stream: Ok(w), ftp })
+	paced = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, ngp: Ok(3.5), erg_np: Ok(w), threshold_speed: Metrics.concept2_speed(ftp) })
+	powered.model == "power_stream"
+		and paced.model == "erg_pace"
+		and (paced.tss / powered.tss - 1.0).abs() < 0.000001
+		and (paced.tss - 49.73).abs() < 0.01
+		and paced.np == Err(NoPower)
+		and paced.power_if == Err(NoPowerIf)
+}
+# a virtual row is erg-paced too; a run with the same inputs keeps rTSS
+expect {
+	base = { ..Metrics.ladder_base, ftp: Metrics.concept2_watts(3.5), ngp: Ok(3.5), erg_np: Ok(Metrics.concept2_watts(3.5)), threshold_speed: 3.5 }
+	v = Metrics.tss_ladder({ ..base, sport_type: "VirtualRow" })
+	r = Metrics.tss_ladder({ ..base, sport_type: "Run" })
+	v.model == "erg_pace" and (v.tss - 100.0).abs() < 0.001 and r.model == "rtss" and (r.tss - 100.0).abs() < 0.001
+}
+# an erg row's watts past max_plausible_if of its FTP fall through, as the
+# power rung's do, and an erg row without an FTP or without a speed series
+# is not scored on its pace
+expect {
+	ftp = Metrics.concept2_watts(4.0)
+	base = { ..Metrics.ladder_base, sport_type: "Rowing", ftp, threshold_speed: 4.0, avg_hr: Ok(140.0) }
+	over = Metrics.tss_ladder({ ..base, ngp: Ok(4.6), erg_np: Ok(1.52 * ftp) })
+	under = Metrics.tss_ladder({ ..base, ngp: Ok(4.5), erg_np: Ok(1.42 * ftp) })
+	over.model == "hr_avg" and under.model == "erg_pace"
+		and Metrics.tss_ladder({ ..base, ftp: 0.0, ngp: Ok(4.0), erg_np: Ok(ftp) }).model == "hr_avg"
+		and Metrics.tss_ladder({ ..base, ngp: Ok(4.0) }).model == "hr_avg"
+}
+
+# One second of a recording fault does not move an erg row off its pace.
+# An hour at 3.5 m/s holding a single 26 m/s second: cubed, that second is
+# 49,000 W and its normalized power would read four times the session's,
+# past the plausibility bound. The series drops it (erg_max_speed), so the
+# session scores within a whisker of the hour without it.
+expect {
+	clean = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: 3.5.F64 }))
+	spiked = List.map(clean, |p| if (p.t == 1800) { t: p.t, v: 26.0 } else p)
+	np_of = |pairs| Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0
+	ftp = Metrics.concept2_watts(4.0) * 0.95
+	raw_np = np_of(List.map(spiked, |p| { t: p.t, v: Metrics.concept2_watts(p.v) }))
+	kept = Metrics.erg_watts_pairs(spiked)
+	scored = Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, erg_np: Ok(np_of(kept)), avg_hr: Ok(140.0) })
+	raw_np / ftp > Metrics.max_plausible_if
+		and List.len(kept) == 3599
+		and scored.model == "erg_pace"
+		and (scored.tss - 49.73).abs() < 0.05
+}
+
+# The split reads the signal the load was scored from: a row scored from
+# its pace splits on its Concept2 watts though it carries a power stream,
+# a power-scored session on its watts, a pool swim on its laps, a row
+# without watts on its Concept2 watts whatever scored it, and any other
+# session on its speed.
+expect {
+	src = |model, measured_watts, erg, laps| Metrics.split_source({ model, measured_watts, erg, laps })
+	src("erg_pace", Bool.True, Bool.True, Bool.False) == ErgWatts
+		and src("power_stream", Bool.True, Bool.True, Bool.False) == Watts
+		and src("hr_zones", Bool.False, Bool.True, Bool.False) == ErgWatts
+		and src("rtss", Bool.False, Bool.False, Bool.True) == Laps
+		and src("rtss", Bool.False, Bool.False, Bool.False) == Speed
+		and src("hr_zones", Bool.True, Bool.False, Bool.False) == Watts
+}
+
+# A /500m target prices as Concept2 watts against the rowing threshold: an
+# hour at 2:10 against a 2:00 threshold split is (120/130)^6 x 100. A 1:40
+# split against it is 1.2 x the threshold speed but 1.73 x its watts, so it
+# is refused as analyze refuses it.
+expect {
+	inp = { ftp: 0.0, zones: NoZones, pace_thresholds: [{ family: "Rowing", speed: 500.0 / 120.0 }] }
+	priced = |lit|
+		match Metrics.parse_any_target(lit) {
+			Ok(t) => Metrics.projected_load(t, inp)
+			Err(_) => Unprojected("unparsed")
+		}
+	near = |r, x|
+		match r {
+			Load(l) => (l - x).abs() < 0.01
+			Unprojected(_) => Bool.False
+		}
+	near(priced("1x1:00:00@2:00/500m"), 100.0)
+		and near(priced("1x1:00:00@2:10/500m"), (120.0.F64 / 130.0).pow(6.0) * 100.0)
+		and priced("1x1:00:00@1:40/500m") == Unprojected("no_threshold_pace")
+}
+expect Metrics.concept2_watts_sql("m.v") == "(2.8 * (m.v) * (m.v) * (m.v))"
+
+# A recording fault spread over three seconds: 28 m gained across them is
+# 9.3 m/s each, under erg_max_speed and faster on average than the highest
+# erg power on record allows (erg_record_speed), so all three are dropped
+# and the hour scores as it does without them; kept, they would read the
+# hour harder. Three seconds at that record's own 8.66 m/s are kept.
+expect {
+	clean = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: 3.5.F64 }))
+	spread = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 28.0 / 3.0 } else p)
+	record = List.map(clean, |p| if (p.t >= 1800 and p.t < 1803) { t: p.t, v: 8.66 } else p)
+	np_of = |pairs| Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0
+	ftp = Metrics.concept2_watts(4.0) * 0.95
+	kept = Metrics.erg_watts_pairs(spread)
+	raw = List.map(spread, |p| { t: p.t, v: Metrics.concept2_watts(p.v) })
+	tss_of = |np| Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, erg_np: Ok(np) }).tss
+	List.len(kept) == 3597
+		and (tss_of(np_of(kept)) - 49.73).abs() < 0.05
+		and tss_of(np_of(raw)) / tss_of(np_of(kept)) > 1.1
+		and List.len(Metrics.erg_watts_pairs(record)) == 3600
+}
+# Real work stays, however fast it is against the rowing around it: a
+# minute at 1.9 times the speed around it, a power ten (10 s at 5.5 m/s, a
+# 1:31 split, out of a 3:20 paddle at 2.5 m/s), and an interval session of
+# 10 s at 4.5 m/s with 20 s stopped between, each keeping every second and
+# the load it reads unfiltered.
+expect {
+	ftp = Metrics.concept2_watts(4.0) * 0.95
+	session = |f| Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: f(t) }))
+	tss_of = |pairs| Metrics.tss_ladder({ ..Metrics.ladder_base, sport_type: "Rowing", ftp, erg_np: Ok(Metrics.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0) }).tss
+	raw = |pairs| List.map(pairs, |p| { t: p.t, v: Metrics.concept2_watts(p.v) })
+	keeps = |pairs| {
+		kept = Metrics.erg_watts_pairs(pairs)
+		List.len(kept) == List.len(pairs) and (tss_of(kept) - tss_of(raw(pairs))).abs() < 0.000001
+	}
+	sprint = session(|t| if (t >= 300 and t < 360) 6.6 else 3.5.F64)
+	power_ten = session(|t| if (t >= 1800 and t < 1810) 5.5 else 2.5.F64)
+	on_off = session(|t| if (t % 30 < 10) 4.5 else 0.0.F64)
+	keeps(sprint) and keeps(power_ten) and keeps(on_off) and tss_of(Metrics.erg_watts_pairs(on_off)) > 0.0
+}
+
+# The athlete's erg scale: the median of the 20 nearest rows' ratios, the
+# earlier and then the lower id first at an equal distance, once 5 exist;
+# the ids here run against the days, so only the time decides a tie.
+# Thirty rows a day apart; the five farthest read 9.9 and are not among the
+# 20 nearest to day 0, so the median of those 20 is the steady 1.095.
+expect {
+	day = 86400
+	rows = Iter.fold((0.I64..<30.I64).iter(), [], |acc, i| List.append(acc, { id: 100 - i, at: i * day, ratio: if (i >= 25) 9.9 else if (i == 22) 1.20 else if (i % 2 == 0) 1.09 else 1.10 }))
+	at0 = Metrics.erg_scale(rows, 0)
+	# at day 12 the 20 nearest run from day 2 to day 21: at an equal distance
+	# the earlier one (day 2) is taken over the later (day 22, which reads 1.20)
+	mid = Metrics.erg_scale(rows, 12 * day)
+	few = Metrics.erg_scale(List.take_first(rows, 4), 0)
+	near = |r, x| ((r ?? 0.0) - x).abs() < 0.000001
+	near(at0, 1.095) and near(mid, 1.095) and few == Err(TooFew)
+		and near(Metrics.erg_scale(List.take_first(rows, 5), 0), 1.09)
+}
+# Seconds past the physical cap are dropped though they last longer than
+# the median window can see past: forty seconds at 12 m/s are their own
+# median, and erg_max_speed alone takes them out.
+expect {
+	pairs = Iter.fold((0.I64..<3600.I64).iter(), [], |acc, t| List.append(acc, { t, v: if (t >= 1800 and t < 1840) 12.0 else 3.5.F64 }))
+	List.len(Metrics.erg_watts_pairs(pairs)) == 3560
+}
+# A long history's scale is read from where each session falls, not by
+# sorting the history for it: twenty thousand rows a day apart, read at its
+# start, its middle and its end, the middle reading the 20 nearest both ways
+expect {
+	day = 86400
+	rows = Iter.fold((0.I64..<20000.I64).iter(), [], |acc, i| List.append(acc, { id: i, at: i * day, ratio: if (i % 2 == 0) 1.09 else 1.10 }))
+	near = |r, x| ((r ?? 0.0) - x).abs() < 0.000001
+	near(Metrics.erg_scale(rows, 0), 1.095) and near(Metrics.erg_scale(rows, 10000 * day), 1.095) and near(Metrics.erg_scale(rows, 30000 * day), 1.095)
+		# the 20 nearest to the middle are days 9990 to 10009: ten even, ten odd
+		and near(Metrics.erg_scale(List.map(rows, |r| if (r.at >= 9990 * day and r.at <= 10009 * day) { ..r, ratio: 2.0 } else r), 10000 * day), 2.0)
+}
+
+# How an erg row reads its watts: measured once the scale is known, scaled
+# pace when it has no watts; before the scale is known, Concept2 watts from
+# any row with a speed series, a row with watts alone unverified while rows
+# with a speed series exist, and measured when none does
+expect {
+	k = |has_watts, has_speed, scale_known, speed_rows| Metrics.erg_kind({ has_watts, has_speed, scale_known, speed_rows })
+	k(Bool.True, Bool.True, Bool.True, Bool.True) == Measured
+		and k(Bool.False, Bool.True, Bool.True, Bool.True) == Scaled
+		and k(Bool.True, Bool.False, Bool.True, Bool.True) == Measured
+		and k(Bool.True, Bool.True, Bool.False, Bool.True) == Formula
+		and k(Bool.False, Bool.True, Bool.False, Bool.True) == Formula
+		and k(Bool.True, Bool.False, Bool.False, Bool.True) == Unverified
+		and k(Bool.True, Bool.False, Bool.False, Bool.False) == Measured
 }

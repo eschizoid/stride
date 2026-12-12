@@ -467,10 +467,54 @@ Db :: [].{
 	# × 0.95, once two sessions of the family carry one and the window holds threshold
 	# evidence. The projection prices a planned pace target with it. Only a family
 	# whose speed may stand for its effort has one (Sports.speed_scores): a ride, a
-	# walk or any other sport answers 0 whatever its speeds.
+	# walk or any other sport answers 0 whatever its speeds. An erg's one threshold is its FTP
+	# (Sports.erg_paced), so its threshold speed is the speed whose Concept2
+	# watts are its FTP today, in the whole watts analyze stores, over the
+	# athlete's erg scale today (Metrics.erg_scale, 1 without one).
 	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, today, family|
-		if (Sports.speed_scores(Sports.family_head(family))) derive_speed_threshold!(path, today, family) else Ok(0.0)
+		if Sports.erg_paced(Sports.family_head(family)) {
+			ftp = sport_ftp!(path, today, Sports.family_head(family))?
+			ratios = erg_ratio_rows!(path)?
+			scale = Metrics.erg_scale(ratios, today * 86400) ?? 1.0
+			Ok(Metrics.concept2_speed(ftp / scale))
+		} else if Sports.speed_scores(Sports.family_head(family)) {
+			derive_speed_threshold!(path, today, family)
+		} else {
+			Ok(0.0)
+		}
+
+	# Every erg row (Sports.erg_paced, not on the water) that recorded both
+	# watts and distance, with the ratio analyze stored for it and its start
+	# in seconds: what the athlete's erg scale is read from (Metrics.erg_scale).
+	# A row whose start does not read as a time is left out.
+	# whether any erg row (Sports.erg_paced, not on the water) holds a stored
+	# stream with distance: while the athlete's erg scale is not known, the
+	# erg FTP is then derived from those rows alone (Metrics.erg_kind)
+	erg_speed_rows_exist! : Str => Try(Bool, _)
+	erg_speed_rows_exist! = |path| {
+		n = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities a JOIN streams s ON s.activity_id = a.id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND (CASE WHEN json_valid(CAST(s.raw_json AS TEXT)) THEN json_type(CAST(s.raw_json AS TEXT), '$.distance') END) IS NOT NULL LIMIT 1)",
+			bindings: [],
+			row: Sql.i64("n"),
+		})?
+		Ok(n > 0)
+	}
+
+	erg_ratio_rows! : Str => Try(List(Metrics.ErgRatioRow), _)
+	erg_ratio_rows! = |path|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT m.activity_id AS id, CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) AS at, CAST(m.erg_ratio AS REAL) AS r FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND m.erg_ratio IS NOT NULL AND ${Metrics.rankable_sql("a.start_local")}",
+			bindings: [],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				at = Sql.i64("at")(cols)(stmt)?
+				ratio = Sql.f64("r")(cols)(stmt)?
+				Ok({ id, at, ratio })
+			},
+		})
 
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {
@@ -511,7 +555,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 69
+	schema_version = 72
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -758,7 +802,12 @@ Db :: [].{
 		# v66: the trainer flag a metrics row was scored from (1, 0, or -1 for
 		# none), one of the activity inputs analyze compares value by value
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
-		# v69: a swim stores the fastest 400 m and 200 m it covered in the series
+		# v71: an erg row's measured over Concept2 watts (NULL unless it recorded
+		# both watts and distance), and the athlete's erg scale it was scored
+		# with (NULL without one); computed tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN erg_ratio REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN erg_scale REAL")?
+		# v72: a swim stores the fastest 400 m and 200 m it covered in the series
 		# its pace bests read, in seconds, which its sport type's critical swim
 		# speed is derived from (Metrics.css_window); NULL on every other row
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
@@ -792,27 +841,17 @@ Db :: [].{
 			,
 			bindings: [],
 		})?
-		# v23: the FTP population is the sport FAMILY, stored as a column so
-		# the period-FTP subqueries stay sargable, which a CASE inline is not. The
-		# backfill rewrites ALL rows so a Sports.families edit ships as edit +
-		# version bump; triggers keep future writes current, because fixtures and
-		# CSV imports write activities directly and sync-side code cannot be the
-		# keeper.
-		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN sport_family TEXT")?
-		Sql.execute!({ path: Path.utf8(path), query: "UPDATE activities SET sport_family = ${Sports.sql_canonical_case("sport_type")}", bindings: [] })?
-		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_activities_family_start ON activities(sport_family, start_local)", bindings: [] })?
+		# v70: the sport family, which every FTP and threshold population groups
+		# on, is the generated column Schema.activities_family defines. No
+		# trigger writes it, and one left from the plain column it replaces
+		# would fail every insert, since SQLite refuses an UPDATE of a generated
+		# column. A database whose stored definition is not that text (the plain
+		# column, no column, or an earlier families list) then drops the old
+		# column and adds the current one; the index is created either way.
 		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_ai", bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_au", bindings: [] })?
-		Sql.execute!({
-			path: Path.utf8(path),
-			query: "CREATE TRIGGER activities_family_ai AFTER INSERT ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
-			bindings: [],
-		})?
-		Sql.execute!({
-			path: Path.utf8(path),
-			query: "CREATE TRIGGER activities_family_au AFTER UPDATE OF sport_type ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
-			bindings: [],
-		})?
+		family_current!(path)?
+		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_activities_family_start ON activities(sport_family, start_local)", bindings: [] })?
 		# v29: shared-semantics views (plan dedupe, week alignment) — DROP + CREATE
 		# so an edited definition always wins; the viz reads these too. LAST in the
 		# migration: plan_current references the status column, which the ALTERs
@@ -916,6 +955,42 @@ Db :: [].{
 			Sql.execute!({ path: Path.utf8(path), query: "ALTER TABLE ${old} RENAME TO ${new}", bindings: [] })
 		else
 			Ok({})
+	}
+	# activities.sport_family as Schema.activities_family defines it. SQLite
+	# keeps a table's schema as the text that created and altered it, so a
+	# column whose definition is that text appears in it verbatim, and any
+	# other is replaced. The replacement runs on one connection in one
+	# transaction, so a failure leaves the old column. It drops the index
+	# first, since SQLite refuses to drop an indexed column, and turns on
+	# legacy_alter_table, since otherwise SQLite refuses to drop a column a
+	# view names; the views read the column again once it is added back.
+	family_current! : Str => Try({}, _)
+	family_current! = |path| {
+		state = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'activities' AND instr(sql, :col) > 0) AS current, (SELECT COUNT(*) FROM pragma_table_xinfo('activities') WHERE name = 'sport_family') AS present",
+			bindings: [{ name: ":col", value: String(Schema.activities_family) }],
+			row: |cols| |values| {
+				current = Sql.i64("current")(cols)(values)?
+				present = Sql.i64("present")(cols)(values)?
+				Ok({ current, present })
+			},
+		})?
+		if state.current > 0 {
+			Ok({})
+		} else {
+			Sql.transaction!(
+				Path.utf8(path),
+				|run!| {
+					run!("PRAGMA legacy_alter_table = ON", [])?
+					run!("DROP INDEX IF EXISTS idx_activities_family_start", [])?
+					if state.present > 0 {
+						run!("ALTER TABLE activities DROP COLUMN sport_family", [])?
+					}
+					run!("ALTER TABLE activities ADD COLUMN ${Schema.activities_family}", [])
+				},
+			)
+		}
 	}
 	# an additive ADD COLUMN. Swallows ONLY "duplicate column" (the expected re-run
 	# case); a locked db, disk error, etc. propagate instead of failing silently.
