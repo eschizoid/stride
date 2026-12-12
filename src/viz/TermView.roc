@@ -80,7 +80,7 @@ TermView :: [].{
 
 	# the paste chord's name once the terminal is live, and nothing before
 	paste_of : Term.Link -> Str
-	paste_of = |link| if (Term.session_of(link).is_ok()) TermKeys.paste_name(Term.on_mac(link)) else ""
+	paste_of = |link| if (Term.session_of(link).is_ok()) TermKeys.paste_name(Term.command_keys(link)) else ""
 
 	# What the header's chip says the terminal is doing: once it is live,
 	# what it runs (Agent.name), and how that ended when it has.

@@ -5,7 +5,6 @@ import pf.Http
 import Sql
 import pf.Stdout
 import pf.Stdin
-import pf.Cmd
 import pf.Env
 import pf.OsStr
 import pf.Path
@@ -20,6 +19,7 @@ import core.Route
 import Drain
 import Metrics
 import Config
+import Platform
 import Render
 import net.Body
 import net.Client
@@ -54,29 +54,20 @@ Strava :: [].{
 			Err(Send(e)) => Err(e)
 		}
 
-	# best-effort browser launch: macOS `open`, then Linux `xdg-open`. Silent on
-	# failure — the URL is always printed as the manual fallback. capture! so a
-	# failing launcher can't spew stderr into the auth instructions or hand the TTY
-	# to a console browser on a headless box. Not when the token endpoint is a
-	# loopback mock: `STRIDE_API_BASE` is the e2e seam, and the authorize URL
-	# stays real, so a test run would otherwise open strava.com tabs on a dev
-	# machine. Seam.loopback is an exact-host test, so a base that merely starts
-	# like loopback, such as `http://localhost:8799@attacker.tld`, does not count.
+	# Best-effort browser launch, the system's own way (Platform.open_browser!);
+	# the URL is always printed as the manual fallback. Not when the token
+	# endpoint is a loopback mock: `STRIDE_API_BASE` is the e2e seam, and the
+	# authorize URL stays real, so a test run would otherwise open strava.com
+	# tabs on a dev machine. Seam.loopback is an exact-host test, so a base that
+	# merely starts like loopback, such as `http://localhost:8799@attacker.tld`,
+	# does not count.
 	open_browser! : Str => {}
 	open_browser! = |url|
 		if Seam.loopback(Seam.base(api_seam!({}), real_base)) {
 			{}
-		} else
-			match Cmd.new(OsStr.from_str("open")).arg(OsStr.from_str(url)).capture!() {
-				Ok(_) => {}
-				Err(_) =>
-				# detach xdg-open: exec waits for the child, and xdg-open can resolve to
-				# a FOREGROUND handler (console browser) that would block auth forever
-					match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "sh", url], OsStr.from_str)).capture!() {
-						Ok(_) => {}
-						Err(_) => {}
-					}
-			}
+		} else {
+			Platform.open_browser!(url)
+		}
 	# a stored token field: absent => NotAuthed (genuine); db failure propagates
 	token_field! : Str, Str => Try(Str, _)
 	token_field! = |path, key|

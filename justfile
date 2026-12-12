@@ -57,7 +57,7 @@ test: _roc-pin
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc
-    {{roc}} test src/core/Zone.roc
+    {{roc}} test src/core/Platform.roc
     {{roc}} test src/core/ZoneSource.roc
     # net next: the HTTP package both binaries import. Its pure modules run
     # bare; Client imports http, so its expects run with OpenMeteo, which
@@ -76,6 +76,7 @@ test: _roc-pin
     {{roc}} test --main=src/cli/main.roc src/cli/Csv.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Command.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Config.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Platform.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Streams.roc
     {{roc}} test --main=src/cli/main.roc src/cli/WorkRest.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
@@ -655,6 +656,10 @@ viz-pane: _roc-viz-pin build
 # ADR 0016: every engine import points down the layer table; viz stays behind the DB
 layer-check:
     bash tools/layer-check.sh
+
+# every operating-system difference is in a Platform module or the helper's system files
+platform-check:
+    sh tools/platform-check.sh
 
 # no workflow chooses its own compiler, and the justfile's viz_pin names the one pin
 pin-check:
