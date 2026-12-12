@@ -511,7 +511,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 68
+	schema_version = 69
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -758,7 +758,7 @@ Db :: [].{
 		# v66: the trainer flag a metrics row was scored from (1, 0, or -1 for
 		# none), one of the activity inputs analyze compares value by value
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN trainer_used INTEGER")?
-		# v68: a swim stores the fastest 400 m and 200 m it covered in the series
+		# v69: a swim stores the fastest 400 m and 200 m it covered in the series
 		# its pace bests read, in seconds, which its sport type's critical swim
 		# speed is derived from (Metrics.css_window); NULL on every other row
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
