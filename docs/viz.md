@@ -1698,6 +1698,100 @@ never landed, which is not. Telling the two apart needs a sequence number
 the window would carry from read to ack, and this app does not need one:
 a reader who cares looks at focus, not at the losing row.
 
+## Building on the window
+
+The window is a second Roc app on the database the engine writes. It binds
+roc-ray where the engine binds basic-cli, and builds on the repo's one
+compiler pin, since roc-ray names no compiler of its own; set `ROC_VIZ` to
+that release locally.
+
+**What the two apps share.** A package names no platform, so platform-bound
+effects live in each app and each carries its own `Db`. A package can still
+hold effectful logic that takes the platform's function as an argument. Both
+apps import two packages: `src/core`, where a definition both surfaces state
+goes (`Fmt`, `Sports`, `Units` and the rest), and `src/net`, the HTTP
+handling both clients share: the loopback-only seam check (`Seam`), the send
+path a refused seam stops (`Client.at!`), and the status, header and JSON
+body helpers. Each app hands `src/net` its send function (the engine
+`|req| Http.send!(req, {})`, the window `|req| acc.io.http().send!(req)`) and
+keeps its own request building and decoding per API. A definition only one
+binary uses stays in that binary. Query semantics both sides need live in SQL
+views (every `CREATE VIEW` in `src/cli/Schema.roc`, ADR 0017): change the
+view, never copy its SQL into a query.
+
+**Grants.** What the window may touch is declared in its own source and listed
+under "Boundaries this compiler imposes" below. A new effect is a new
+declaration, and an undeclared facility stops the app rather than failing
+quietly. Every launch path passes the athlete's directory and then the launch
+directory: the `viz` recipe, the macOS launcher in `tools/make-viz-app.sh`,
+and the linux and windows launchers `tools/package-viz.sh` writes.
+
+**Charts.** A chart is described to `src/viz/Chart.roc` rather than drawn. It
+owns the scales and ticks, the unit formatter, each series kind's stroke,
+smoothing and fill, value labels and empty states, and every colour is a
+`Chart.Role`, one per meaning, read from `Theme`'s palette. A view that
+imports Chart calls no Marks series primitive itself (`Chart.findings`, run by
+the gate). The map is on Chart too: routes, heat passes and playback's strips
+are Chart lines, and the two things it leaves to the frame, a painted picture
+laid into a box and a street tile's lines, go through `Marks.picture!` and
+`Marks.street!`, with the street map's colours stated as Theme tokens of
+their own. Sport colours live in `Theme`'s `sport_palette` (its rows are
+`sport_hues`); a new sport takes a row there, and the distance expects under
+it decide whether its colour is allowed.
+
+**A new module** joins `Gate.sources` in `src/viz/Gate.roc`, imported as text
+and listed, or `tools/layer-check.sh` fails. A new or removed assertion moves
+the counts `tools/roc-viz.sh` pins, which its header explains.
+
+**How it is tested.** Each level proves something the one before cannot:
+
+- `just viz-test` runs the window's pure expects, the label and shapes gates
+  among them, through `tools/roc-viz.sh`.
+- The e2e suite cannot open a window, so its viz passes play the window's part
+  by seeding exactly what the window would write.
+- `just viz-bus` (`tools/viz-bus.sh`) runs the real window headless, drawing
+  nothing, against a fake home with a series and a plan, writes directives and
+  reads back what the window wrote. That is where the bus contract is proven.
+- CI links the window on every OS and starts the packaged linux window under
+  Xvfb (docs/packaging.md lists the jobs).
+- A window-side change still needs a live `just viz` run before it is called
+  working, because the start proof reads an empty database.
+
+**Fake athletes.** Every view runs against fake athletes, one per data shape.
+`tools/fake-athletes.sh` builds each as a sandboxed home through the path an
+athlete's data takes: the e2e mock (`E2E_MODE=mock` with `E2E_FIXTURE_DIR`)
+serves the shape as Strava's activity list, streams, routes and laps on a
+loopback port, and `stride auth`, `sync`, `strength import`, `rate` and
+`analyze` store and score it; the mock's token is deleted afterwards. The
+nopower shape is built by an older stride release, so the window opens it on
+an older schema and must migrate before it reads. The shapes are listed under
+"The shapes gate" above, and `tools/fake-athletes.sh` defines each. Every shape
+but the flat one and the beginner trains as most athletes do: sessions of 30 to
+120 minutes, most of them easy, a hard one or two a week with 5 to 20 minutes at
+threshold, some moderate; the flat one makes every session hard. The beginner
+never trains hard: five months of three or four easy sessions a week, her heart
+rate never above the zone 3 ceiling her zones set from Tanaka's age formula
+through `stride setup max_hr=`, runs and run/walks from Couch to 5K recorded by a
+Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor rides on a smart
+bike with power, a few rows and rated and unrated lifts; her build fails unless
+her stored sessions hold no second in zone 4 or 5 and her stored runs keep that
+spacing. The phone-only runner's
+runs are recorded as a phone's GPS records them (samples 1 to 3 s apart,
+distance in 7 m steps, stops recorded and paused), some holding five repeats,
+and its build fails unless `analyze` finds each threshold block and each
+repeat where it is and nothing in a steady run. The swimmer swims in 25 m and
+25 yd pools in sets with rests at the wall, one sample per length and a lap
+per interval and per rest, and in open water on a wrist's sparse, jumpy GPS;
+`shape_swimmer` in the script cites the source of each shape.
+
+`tools/viz-shapes.sh` starts the real window on each home and captures views
+through the bus, every career page by pressing F; a directive that does not
+close `applied` with a fresh PNG fails it. `just viz-shapes` runs both scripts
+on macOS into `captures/shapes/`; CI's linux viz job runs them under Xvfb for
+the views its step lists and uploads the PNGs as the `viz-shapes` artifact. A
+new view or mode joins both halves: its fixtures in `src/viz/Shapes.roc` and
+its id in that CI step's view list.
+
 ## Boundaries this compiler imposes
 
 - No F64→F32 narrowing exists, so the SQL query CASTs to integer tenths and
