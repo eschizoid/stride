@@ -1109,3 +1109,26 @@ test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
     try std.testing.expectEqual(@backingInt(protocol.Exit.port_taken), l.status);
     try std.testing.expect(!dir.exists(protocol.session_file));
 }
+
+test "diagnostic: when the helper drops idle connections past the cap" {
+    if (!windows) return;
+    const h = try Helper.start(.{}, &programs.sleeper);
+    defer h.stop();
+    var idle: [40]os.Socket = undefined;
+    const t0 = os.monotonicNs();
+    for (&idle) |*s| s.* = try connectIdle(h.port);
+    defer for (idle) |s| os.close(s);
+    std.debug.print("diag: 40 connected in {d} ms\n", .{(os.monotonicNs() - t0) / std.time.ns_per_ms});
+    var closed: [40]bool = @splat(false);
+    var last: usize = 0;
+    while (os.monotonicNs() - t0 < 3000 * std.time.ns_per_ms) : (os.sleepMs(25)) {
+        markClosed(&idle, &closed);
+        const n = closedCount(&closed);
+        if (n != last) {
+            var seen: [40]u8 = undefined;
+            for (closed, &seen) |c, *ch| ch.* = if (c) 'x' else '.';
+            std.debug.print("diag: at {d} ms: {s}\n", .{ (os.monotonicNs() - t0) / std.time.ns_per_ms, &seen });
+            last = n;
+        }
+    }
+}
