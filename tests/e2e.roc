@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1774)?
+	checks_ran_exactly!(1778)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -1466,10 +1466,9 @@ run_notes! = || {
 	# biased sample must vanish from the spine rather than read as a decline,
 	# while the other month, untouched, keeps its row. The refusal lives in
 	# the VIEW, so these assertions cover the CLI and the window at once.
-	# no sport_family on the inserts: the activities family trigger
-	# canonicalizes it from sport_type on every insert (Workout is a member
-	# of the WeightTraining family), so the probes land in July's coverage
-	# by the same mechanism a synced row does
+	# no sport_family on the inserts: SQLite computes the family from
+	# sport_type (Workout is a member of the WeightTraining family), so the
+	# probes land in July's coverage by the same mechanism a synced row does
 	_ = sql!(db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (506, 'coverage probe class', 'Workout', '2026-07-31T09:00:00Z', 2700);")
 	check!("a month at exactly a third coverage still draws", Str.trim(sql!(db, "SELECT COUNT(*) || '/' || (SELECT covered || '/' || total FROM strength_coverage WHERE month = '2026-07') FROM monthly_threshold WHERE kind = 'tonnage' AND month = '2026-07';")) == "1/1/3")?
 	_ = sql!(db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (507, 'coverage probe class 2', 'Workout', '2026-07-31T10:00:00Z', 2700);")
@@ -4600,9 +4599,10 @@ b_seed_analyze! = |ctx| {
 	# (activity 101's 200W stream -> FTP 190) instead of scoring against an
 	# empty window — the curve and the FTP it explains read the same population.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,weighted_avg_watts,avg_watts,device_watts) VALUES (320,'gravel loop','GravelRide','${ctx.d2}T15:00:00Z',3600,25000,180,180,1);")
-	# the INSERT trigger canonicalized the family — the query population is the
-	# stored COLUMN (sargable), never a CASE at query time
-	check!("insert trigger stores the canonical family", Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') FROM activities WHERE id=320;")) == "Ride")?
+	# SQLite computed the family from sport_type, with no trigger on the
+	# table — the query population is the indexed COLUMN (sargable), never a
+	# CASE at query time
+	check!("an inserted activity reads its canonical family with no trigger on the table", Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') || '/' || (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'activities') FROM activities WHERE id=320;")) == "Ride/0")?
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	check!("a family sport inherits the family FTP", Str.trim(sql!(ctx.db, "SELECT CAST(ftp_used AS INTEGER) FROM activity_metrics WHERE activity_id=320;")) == "190")?
 	# ...and an out-of-family sport still derives from nothing but itself — the
@@ -4612,9 +4612,9 @@ b_seed_analyze! = |ctx| {
 	check!("non-family sport passes through as its own family", Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') FROM activities WHERE id=321;")) == "Ski")?
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	check!("an out-of-family sport keeps its own empty window", Str.trim(sql!(ctx.db, "SELECT CAST(COALESCE(ftp_used,0) AS INTEGER) FROM activity_metrics WHERE activity_id=321;")) == "0")?
-	# a sport_type EDIT re-canonicalizes through the UPDATE trigger
+	# a sport_type EDIT moves the family with it
 	_ = sql!(ctx.db, "UPDATE activities SET sport_type='TrailRun' WHERE id=321;")
-	check!("update trigger re-canonicalizes the family", Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') FROM activities WHERE id=321;")) == "Run")?
+	check!("a sport_type edit re-canonicalizes the family", Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') FROM activities WHERE id=321;")) == "Run")?
 	_ = sql!(ctx.db, "DELETE FROM activity_segments WHERE activity_id IN (320,321); DELETE FROM activity_metrics WHERE activity_id IN (320,321); DELETE FROM activities WHERE id IN (320,321);")
 
 	# ── skill contract drift guard: the coach skill is a CLIENT of the
@@ -4766,7 +4766,7 @@ b_seed_analyze! = |ctx| {
 	# assertions above are not trivially true on a one-row result: a
 	# single-session fixture cannot see the count filter, the rep ordering or
 	# the fade sign
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance,weighted_avg_watts,avg_watts,device_watts,avg_hr) VALUES (331,'earlier comparable','Ride','Ride',date('${ctx.d1}','-20 days')||'T06:00:00Z',1800,15000,200,200,1,150);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,weighted_avg_watts,avg_watts,device_watts,avg_hr) VALUES (331,'earlier comparable','Ride',date('${ctx.d1}','-20 days')||'T06:00:00Z',1800,15000,200,200,1,150);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal,avg_hr) VALUES (331,0,'work',0,300,200.0,'power',140.0),(331,1,'work',400,300,190.0,'power',150.0),(331,2,'work',800,300,180.0,'power',160.0);")
 	check!("a second comparable session appears", strjq!(ctx, ["reps"], ".data.sessions | length >= 2") == "true")?
 	# fade SIGN: 331 descends 200->180, so its fade must be NEGATIVE. Flipping
@@ -4780,15 +4780,15 @@ b_seed_analyze! = |ctx| {
 	# ── each guarantee above gets a mutation-killing probe ─────────────
 	# count: a 4-rep session whose mean duration sits in the SAME band must be
 	# excluded, or `HAVING COUNT(*) = :reps` is untested (it was)
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (332,'four reps','Ride','Ride',date('${ctx.d1}','-19 days')||'T06:00:00Z',1800,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (332,'four reps','Ride',date('${ctx.d1}','-19 days')||'T06:00:00Z',1800,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (332,0,'work',0,300,200.0,'power'),(332,1,'work',400,300,200.0,'power'),(332,2,'work',800,300,200.0,'power'),(332,3,'work',1200,300,200.0,'power');")
 	check!("a different rep COUNT is not comparable", strjq!(ctx, ["reps"], "[.data.sessions[].id] | index(332) == null") == "true")?
 	# signal: watts and m/s must never share a column
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (333,'pace signal','Ride','Ride',date('${ctx.d1}','-18 days')||'T06:00:00Z',1800,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (333,'pace signal','Ride',date('${ctx.d1}','-18 days')||'T06:00:00Z',1800,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (333,0,'work',0,300,4.0,'pace'),(333,1,'work',400,300,4.0,'pace'),(333,2,'work',800,300,4.0,'pace');")
 	check!("a different SIGNAL is not comparable", strjq!(ctx, ["reps"], "[.data.sessions[].id] | index(333) == null") == "true")?
 	# hr span: HR on the MIDDLE rep only must read unknown, not a narrowed span
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (334,'middle hr','Ride','Ride',date('${ctx.d1}','-17 days')||'T06:00:00Z',1800,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (334,'middle hr','Ride',date('${ctx.d1}','-17 days')||'T06:00:00Z',1800,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal,avg_hr) VALUES (334,0,'work',0,300,200.0,'power',140.0),(334,1,'work',400,300,200.0,'power',150.0),(334,2,'work',800,300,200.0,'power',NULL);")
 	# HR on reps 1 and 2 but NOT the last: a "first-to-last" rise must not be
 	# reported from reps 1-2. Two HR-bearing reps is what makes this
@@ -4801,9 +4801,9 @@ b_seed_analyze! = |ctx| {
 	# so ranking-by-uniformity, the anchor pin and the display re-sort can each
 	# fail independently (all-1.0 probes with the anchor newest made every
 	# ordering pick the same rows).
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (336,'ranking anchor','Ride','Ride','2099-06-01T06:00:00Z',3000,200,200,1),(340,'rank uniform 0','Ride','Ride','2099-01-02T06:00:00Z',3000,200,200,1),(341,'rank uniform 1','Ride','Ride','2099-01-03T06:00:00Z',3000,200,200,1),(342,'rank uniform 2','Ride','Ride','2099-01-04T06:00:00Z',3000,200,200,1),(343,'rank uniform 3','Ride','Ride','2099-01-05T06:00:00Z',3000,200,200,1),(344,'rank uniform 4','Ride','Ride','2099-01-06T06:00:00Z',3000,200,200,1),(345,'rank uniform 5','Ride','Ride','2099-01-07T06:00:00Z',3000,200,200,1),(346,'rank uniform 6','Ride','Ride','2099-01-08T06:00:00Z',3000,200,200,1),(347,'rank uniform 7','Ride','Ride','2099-01-09T06:00:00Z',3000,200,200,1),(348,'rank uniform 8','Ride','Ride','2099-01-10T06:00:00Z',3000,200,200,1),(349,'rank uniform 9','Ride','Ride','2099-02-02T06:00:00Z',3000,200,200,1),(360,'rank uneven 0','Ride','Ride','2099-05-20T06:00:00Z',3000,200,200,1),(361,'rank uneven 1','Ride','Ride','2099-05-21T06:00:00Z',3000,200,200,1),(362,'rank uneven 2','Ride','Ride','2099-05-22T06:00:00Z',3000,200,200,1),(363,'rank uneven 3','Ride','Ride','2099-05-23T06:00:00Z',3000,200,200,1),(364,'rank uneven 4','Ride','Ride','2099-05-24T06:00:00Z',3000,200,200,1),(365,'rank uneven 5','Ride','Ride','2099-05-25T06:00:00Z',3000,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (336,'ranking anchor','Ride','2099-06-01T06:00:00Z',3000,200,200,1),(340,'rank uniform 0','Ride','2099-01-02T06:00:00Z',3000,200,200,1),(341,'rank uniform 1','Ride','2099-01-03T06:00:00Z',3000,200,200,1),(342,'rank uniform 2','Ride','2099-01-04T06:00:00Z',3000,200,200,1),(343,'rank uniform 3','Ride','2099-01-05T06:00:00Z',3000,200,200,1),(344,'rank uniform 4','Ride','2099-01-06T06:00:00Z',3000,200,200,1),(345,'rank uniform 5','Ride','2099-01-07T06:00:00Z',3000,200,200,1),(346,'rank uniform 6','Ride','2099-01-08T06:00:00Z',3000,200,200,1),(347,'rank uniform 7','Ride','2099-01-09T06:00:00Z',3000,200,200,1),(348,'rank uniform 8','Ride','2099-01-10T06:00:00Z',3000,200,200,1),(349,'rank uniform 9','Ride','2099-02-02T06:00:00Z',3000,200,200,1),(360,'rank uneven 0','Ride','2099-05-20T06:00:00Z',3000,200,200,1),(361,'rank uneven 1','Ride','2099-05-21T06:00:00Z',3000,200,200,1),(362,'rank uneven 2','Ride','2099-05-22T06:00:00Z',3000,200,200,1),(363,'rank uneven 3','Ride','2099-05-23T06:00:00Z',3000,200,200,1),(364,'rank uneven 4','Ride','2099-05-24T06:00:00Z',3000,200,200,1),(365,'rank uneven 5','Ride','2099-05-25T06:00:00Z',3000,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (336,0,'work',0,700,260.0,'power'),(336,1,'work',900,800,255.0,'power'),(336,2,'work',1900,950,250.0,'power'),(340,0,'work',0,800,200.0,'power'),(340,1,'work',1000,800,200.0,'power'),(340,2,'work',2000,800,200.0,'power'),(341,0,'work',0,800,200.0,'power'),(341,1,'work',1000,800,200.0,'power'),(341,2,'work',2000,807,200.0,'power'),(342,0,'work',0,800,200.0,'power'),(342,1,'work',1000,800,200.0,'power'),(342,2,'work',2000,814,200.0,'power'),(343,0,'work',0,800,200.0,'power'),(343,1,'work',1000,800,200.0,'power'),(343,2,'work',2000,821,200.0,'power'),(344,0,'work',0,800,200.0,'power'),(344,1,'work',1000,800,200.0,'power'),(344,2,'work',2000,828,200.0,'power'),(345,0,'work',0,800,200.0,'power'),(345,1,'work',1000,800,200.0,'power'),(345,2,'work',2000,835,200.0,'power'),(346,0,'work',0,800,200.0,'power'),(346,1,'work',1000,800,200.0,'power'),(346,2,'work',2000,842,200.0,'power'),(347,0,'work',0,800,200.0,'power'),(347,1,'work',1000,800,200.0,'power'),(347,2,'work',2000,849,200.0,'power'),(348,0,'work',0,800,200.0,'power'),(348,1,'work',1000,800,200.0,'power'),(348,2,'work',2000,856,200.0,'power'),(349,0,'work',0,800,200.0,'power'),(349,1,'work',1000,800,200.0,'power'),(349,2,'work',2000,863,200.0,'power'),(360,0,'work',0,500,200.0,'power'),(360,1,'work',1200,800,200.0,'power'),(360,2,'work',2400,1100,200.0,'power'),(361,0,'work',0,500,200.0,'power'),(361,1,'work',1200,800,200.0,'power'),(361,2,'work',2400,1100,200.0,'power'),(362,0,'work',0,500,200.0,'power'),(362,1,'work',1200,800,200.0,'power'),(362,2,'work',2400,1100,200.0,'power'),(363,0,'work',0,500,200.0,'power'),(363,1,'work',1200,800,200.0,'power'),(363,2,'work',2400,1100,200.0,'power'),(364,0,'work',0,500,200.0,'power'),(364,1,'work',1200,800,200.0,'power'),(364,2,'work',2400,1100,200.0,'power'),(365,0,'work',0,500,200.0,'power'),(365,1,'work',1200,800,200.0,'power'),(365,2,'work',2400,1100,200.0,'power');")
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (370,'ratio worse spread better','Ride','Ride','2099-04-01T06:00:00Z',3000,200,200,1),(371,'ratio better spread worse','Ride','Ride','2099-04-02T06:00:00Z',3000,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (370,'ratio worse spread better','Ride','2099-04-01T06:00:00Z',3000,200,200,1),(371,'ratio better spread worse','Ride','2099-04-02T06:00:00Z',3000,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (370,0,'work',0,600,200.0,'power'),(370,1,'work',900,600,200.0,'power'),(370,2,'work',1900,680,200.0,'power'),(371,0,'work',0,800,200.0,'power'),(371,1,'work',900,800,200.0,'power'),(371,2,'work',1900,890,200.0,'power');")
 	check!("the window caps at 12 rows", strjq!(ctx, ["reps", "2099-06-01"], ".data.sessions | length == 12") == "true")?
 	check!("...and matched_total exceeds them, so truncation is visible", strjq!(ctx, ["reps", "2099-06-01"], ".data.matched_total > (.data.sessions | length)") == "true")?
@@ -4821,7 +4821,7 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "DELETE FROM activity_segments WHERE activity_id BETWEEN 336 AND 365; DELETE FROM activity_metrics WHERE activity_id BETWEEN 336 AND 365; DELETE FROM activities WHERE id BETWEEN 336 AND 365;")
 	# the anchor gate: a session whose blocks are NOT one repeated shape cannot
 	# be an anchor, and being the most recent must not change that
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (335,'irregular','Ride','Ride','2099-01-01T06:00:00Z',3000,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (335,'irregular','Ride','2099-01-01T06:00:00Z',3000,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (335,0,'work',0,60,200.0,'power'),(335,1,'work',200,1800,200.0,'power'),(335,2,'work',2100,120,200.0,'power');")
 	check!("an irregular session is refused as an anchor", Str.contains(stride!(ctx.bin, ctx.home, ["reps"]), "irregular_anchor"))?
 	_ = sql!(ctx.db, "DELETE FROM activity_segments WHERE activity_id=335; DELETE FROM activities WHERE id=335;")
@@ -4831,7 +4831,7 @@ b_seed_analyze! = |ctx| {
 	# because that insert is proven to land above; a fresh id that silently does
 	# not land would let the "accepted" assertion pass on `no_intervals_on_date`
 	# instead.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (335,'gate probe','Ride','Ride','2099-01-01T06:00:00Z',3000,200,200,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,weighted_avg_watts,avg_watts,device_watts) VALUES (335,'gate probe','Ride','2099-01-01T06:00:00Z',3000,200,200,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (335,0,'work',0,100,200.0,'power'),(335,1,'work',300,160,200.0,'power');")
 	# asserted POSITIVELY: the anchor must actually render at the boundary, not
 	# merely avoid one error string
@@ -4848,7 +4848,7 @@ b_seed_analyze! = |ctx| {
 	# in a DIFFERENT duration band must be excluded, which is the whole reason
 	# rep-scale bands exist rather than the session-scale ones
 	before_n = Str.trim(strjq!(ctx, ["reps"], ".data.sessions | length"))
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance,weighted_avg_watts,avg_watts,device_watts) VALUES (330,'short vo2','Ride','Ride','${ctx.d1}T05:00:00Z',1200,8000,240,240,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,weighted_avg_watts,avg_watts,device_watts) VALUES (330,'short vo2','Ride','${ctx.d1}T05:00:00Z',1200,8000,240,240,1);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (330,0,'work',0,90,300.0,'power'),(330,1,'work',200,90,300.0,'power'),(330,2,'work',400,90,300.0,'power');")
 	check!("a same-count session in another rep band is not comparable", Str.trim(strjq!(ctx, ["reps"], ".data.sessions | length")) == before_n)?
 	# every probe activity leaves before the block ends — a later analyze would
@@ -5337,7 +5337,7 @@ b_seed_analyze! = |ctx| {
 	# ...including in the ordinary post-sync, pre-analyze state, where an
 	# activity exists with no metrics row. Blocks used an inner join and months
 	# a left join, so the two disagreed exactly there.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (921,'unscored probe','Ride','Ride','2010-01-05T06:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (921,'unscored probe','Ride','2010-01-05T06:00:00Z',3600);")
 	_ = sql!(ctx.db, "INSERT OR REPLACE INTO daily_load (day, tss, ctl, atl, tsb) VALUES ('2010-01-05', 30.0, 5.0, 5.0, 0.0);")
 	check!("...and still agree when an activity has no metrics row yet", strjq!(ctx, ["season"], "([.data.blocks[].sessions] | add) == ([.data.months[].sessions] | add)") == "true")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 921; DELETE FROM daily_load WHERE day = '2010-01-05';")
@@ -5345,7 +5345,7 @@ b_seed_analyze! = |ctx| {
 	# to no block -- correct, and the reason equality is not an invariant. No
 	# daily_load row is inserted alongside the activity: one would put it inside
 	# a block and guarantee the answer being checked.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (922,'unloaded in a gap','WeightTraining','WeightTraining','2010-06-15T06:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (922,'unloaded in a gap','WeightTraining','2010-06-15T06:00:00Z',3600);")
 	# the month row itself comes from daily_load, so the month must EXIST for
 	# the activity to be visible to it -- a zero-load day is exactly that:
 	# present on the calendar, absent from training
@@ -5449,7 +5449,7 @@ b_seed_analyze! = |ctx| {
 	# A NULL start_local is the reachable form and needs hand-written SQL: the column is
 	# nullable, and a `substr(start_local, 1, 10)` without a COALESCE fails the decode with
 	# UnexpectedType(Null), which would surface as `internal_error` rather than a named row.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (940,'null date','Ride','Ride',NULL,3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (940,'null date','Ride',NULL,3600);")
 	check!("a NULL start_local does not answer internal_error", strjq!(ctx, ["activities"], ".error.code // \"none\"") != "internal_error")?
 	check!("...and the row is listed with an empty date rather than an invented one", Str.contains(strjq!(ctx, ["activities"], "[.data[] | select(.id == 940) | .date]"), "\"\""))?
 	# FIRST, and this is the assertion that makes "report" defensible at all. SQLite sorts
@@ -5484,7 +5484,7 @@ b_seed_analyze! = |ctx| {
 	# (3.49.1 vs 3.43.2 — the older returns it verbatim). The refusal rule is Roc and
 	# version-independent; this visibility rule is not. This row is what holds them together
 	# across a platform upgrade.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (941,'poisoned low','Ride','Ride','0000-0z-01T10:00:00Z',3600),(942,'stored empty','Ride','Ride','',3600),(947,'impossible low','Ride','Ride','1000-02-30T10:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (941,'poisoned low','Ride','0000-0z-01T10:00:00Z',3600),(942,'stored empty','Ride','',3600),(947,'impossible low','Ride','1000-02-30T10:00:00Z',3600);")
 	check!("...and an empty string, a lexically-low poisoned date and an impossible day surface too", strjq!(ctx, ["activities"], "[.data[0:4][].id] | sort | join(\",\")") == "940,941,942,947")?
 	# ...and `date_known` agrees with the REFUSAL rule on the one input where the two can
 	# diverge. '1000-02-30' is impossible but well FORMED, so no string inspection rejects
@@ -5507,7 +5507,7 @@ b_seed_analyze! = |ctx| {
 	# id 952, not 951: 951 is the "impossible minute" fixture. Safe today only
 	# because this block's DELETE runs first — a coupling nobody reading either
 	# block would see.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (952,'blob date','Ride','Ride',CAST(x'DEADBEEF' AS BLOB),3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (952,'blob date','Ride',CAST(x'DEADBEEF' AS BLOB),3600);")
 	# The row-shape assertion runs FIRST. `check!` returns `Err` and the caller
 	# uses `?`, so whichever check runs first SHADOWS the rest under any
 	# mutation that breaks both — with the crash check first, a missing CAST
@@ -5545,7 +5545,7 @@ b_seed_analyze! = |ctx| {
 	# site — this guards the CLASS behaviourally, the lint guards each site, and
 	# neither is sufficient alone.
 	_ = sql!(ctx.db, "UPDATE activities SET sport_type = CAST(x'DEADBEEF' AS BLOB), name = CAST(x'C0FFEE' AS BLOB) WHERE id = 952;")
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (954,'blob class','Ride','Ride','2026-04-01T08:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (954,'blob class','Ride','2026-04-01T08:00:00Z',3600);")
 	_ = sql!(ctx.db, "UPDATE activities SET sport_type = CAST(x'DEADBEEF' AS BLOB) WHERE id = 954;")
 	# In a scratch HOME with the UNDATEABLE ROWS REMOVED: the shared fixture
 	# permanently holds four malformed dates, so `guard_activity_dates!` refuses
@@ -5582,7 +5582,7 @@ b_seed_analyze! = |ctx| {
 	check!("`doctor` counts the undateable rows rather than reporting a clean engine", strjq!(ctx, ["doctor"], ".data.undateable_activities") == "4")?
 	# ...and a READABLE lexically-low date is NOT hoisted, which is the other half of the
 	# predicate. Without this the clause could hoist everything and still pass above.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (948,'readable low','Ride','Ride','1000-01-01T10:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (948,'readable low','Ride','1000-01-01T10:00:00Z',3600);")
 	check!("...while a readable early date stays in date order, so the hoist is not hoisting everything", strjq!(ctx, ["activities"], "[.data[0:5][].id] | map(select(. == 948)) | length") == "0")?
 	# ...and the SECONDARY key, which the hoist does not cover: among the
 	# rows below the hoisted group the tie-break was the raw column, so a valid
@@ -5591,7 +5591,7 @@ b_seed_analyze! = |ctx| {
 	# either. Both halves closed and asserted below: `rankable` publishes the
 	# predicate the hoist keys on, and `unrankable_activities` counts that same
 	# population.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (949,'impossible time','Ride','Ride',(SELECT substr(start_local,1,10) FROM activities WHERE id=101) || 'T37:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (949,'impossible time','Ride',(SELECT substr(start_local,1,10) FROM activities WHERE id=101) || 'T37:00:00Z',3600);")
 	# `activities 3`, not the default 30. With a ten-row fixture there is no limit for a
 	# sunk row to fall below, so this assertion could not show what its name claims, and
 	# no other check covers the limit interaction. Three rows makes absence real.
@@ -5651,7 +5651,7 @@ b_seed_analyze! = |ctx| {
 	# HIGH-sorting value; a HOIST site (broken must not hide) needs a LOW one.
 	# The shortlist and streak fixtures are sink sites and correctly plant `T37`;
 	# this is a hoist site and needs `T00:99`.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (951,'impossible minute','Ride','Ride',(SELECT substr(start_local,1,10) FROM activities WHERE id=101) || 'T00:99:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (951,'impossible minute','Ride',(SELECT substr(start_local,1,10) FROM activities WHERE id=101) || 'T00:99:00Z',3600);")
 	check!("...including one whose bad time sorts LOW, where only a real hoist lifts it", strjq!(ctx, ["activities"], "[.data[].id] | (index(951) != null) and (index(951) < index(101))") == "true")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 951;")
 	# ...and a well-formed year below 1000 is undateable too. This holds the SQL
@@ -5660,7 +5660,7 @@ b_seed_analyze! = |ctx| {
 	# caught by the round-trip half instead. If the two bodies of the rule
 	# drift, `week add 999-01-01` answers `bad_date` while every stored-date
 	# guard accepts it, in one binary.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (950,'readable pre-1000','Ride','Ride','0999-06-15T10:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (950,'readable pre-1000','Ride','0999-06-15T10:00:00Z',3600);")
 	check!("...and a well-formed year below 1000 is undateable, holding the SQL year bound to the Roc one", strjq!(ctx, ["activities"], "[.data[] | select(.id == 950) | .date_known] | join(\",\")") == "false")?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 950;")
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 949;")
@@ -5734,7 +5734,7 @@ b_seed_analyze! = |ctx| {
 	# Two rows, one dated and one not, is the smallest fixture that reaches it; a lone NULL
 	# row is invisible to this command and a check built on one would pass without ever
 	# exercising the guard.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance) VALUES (942,'repeat probe','Ride','Ride','${ctx.d1}T07:00:00Z',3600,20000),(943,'repeat probe','Ride','Ride',NULL,3600,20000);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (942,'repeat probe','Ride','${ctx.d1}T07:00:00Z',3600,20000),(943,'repeat probe','Ride',NULL,3600,20000);")
 	check!("`progress` refuses rather than sorting an empty date to the front of its trend", strjq!(ctx, ["progress", ctx.d1], ".error.code") == "unreadable_activity_date" and Str.contains(strjq!(ctx, ["progress", ctx.d1], ".error.message"), "943"))?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (942,943);")
 	# ...and the BARE form, which picks its own anchor and is a different guard
@@ -5746,7 +5746,7 @@ b_seed_analyze! = |ctx| {
 	# activity_metrics down to that and restores it.
 	_ = sql!(ctx.db, "CREATE TABLE am_bak249 AS SELECT * FROM activity_metrics;")
 	am_249 = Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM am_bak249;"))
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance) VALUES (946,'anchor probe','Ride','Ride',NULL,3600,20000);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (946,'anchor probe','Ride',NULL,3600,20000);")
 	_ = sql!(ctx.db, "DELETE FROM activity_metrics; INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (946,40.0,111.0,3600,1);")
 	check!("bare `progress` refuses when its own anchor is the unreadable row", strjq!(ctx, ["progress"], ".error.code") == "unreadable_activity_date" and Str.contains(strjq!(ctx, ["progress"], ".error.message"), "946"))?
 	_ = sql!(ctx.db, "DELETE FROM activity_metrics; INSERT INTO activity_metrics SELECT * FROM am_bak249; DROP TABLE am_bak249; DELETE FROM activities WHERE id = 946;")
@@ -5757,7 +5757,7 @@ b_seed_analyze! = |ctx| {
 	# reach this guard, so the probe clears the table and restores it.
 	_ = sql!(ctx.db, "CREATE TABLE seg_bak249 AS SELECT * FROM activity_segments; DELETE FROM activity_segments;")
 	seg_249 = Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM seg_bak249;"))
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance) VALUES (944,'reps probe','Ride','Ride',NULL,3600,20000);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (944,'reps probe','Ride',NULL,3600,20000);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (944,1,'work',0,720,200.0,'power'),(944,2,'work',900,720,200.0,'power'),(944,3,'work',1800,720,200.0,'power');")
 	check!("`reps` refuses rather than answering 0 of 0 over a database that holds one", strjq!(ctx, ["reps"], ".error.code") == "unreadable_activity_date" and Str.contains(strjq!(ctx, ["reps"], ".error.message"), "944"))?
 	# ...and a poisoned COMPARABLE — a different site from the anchor:
@@ -5766,7 +5766,7 @@ b_seed_analyze! = |ctx| {
 	# a second work-segmented row sorting under the anchor reaches it — no
 	# history needed. The assertion is that the message names the COMPARABLE: an
 	# `.ok_or(0)` there would sort the row to the epoch and answer at exit 0.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance) VALUES (949,'reps comparable','Ride','Ride','0000-0z-01T10:00:00Z',3600,20000);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (949,'reps comparable','Ride','0000-0z-01T10:00:00Z',3600,20000);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (949,1,'work',0,720,200.0,'power'),(949,2,'work',900,720,200.0,'power'),(949,3,'work',1800,720,200.0,'power');")
 	_ = sql!(ctx.db, "UPDATE activities SET start_local = '${ctx.d1}T07:00:00Z' WHERE id = 944;")
 	check!("...and a poisoned COMPARABLE is refused too, naming it rather than the anchor", strjq!(ctx, ["reps"], ".error.code") == "unreadable_activity_date" and Str.contains(strjq!(ctx, ["reps"], ".error.message"), "949") and !(Str.contains(strjq!(ctx, ["reps"], ".error.message"), "944")))?
@@ -5787,7 +5787,7 @@ b_seed_analyze! = |ctx| {
 	# ...and the POISONED shape for `week`, beside the NULL one above: a date-shaped
 	# corruption and a NULL take different routes in, and the guard sweeps the whole
 	# table, so this probe holds on every calendar.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time,distance) VALUES (945,'poisoned week','Ride','Ride','2026-08-2xT09:00:00Z', 3600, 20000);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (945,'poisoned week','Ride','2026-08-2xT09:00:00Z', 3600, 20000);")
 	check!("`week` refuses a poisoned date too, on any calendar", strjq!(ctx, ["week"], ".error.code") == "unreadable_activity_date")?
 	check!("...naming the row rather than listing it above the week with an empty day", Str.contains(strjq!(ctx, ["week"], ".error.message"), "945"))?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 945;")
@@ -5835,7 +5835,7 @@ b_seed_analyze! = |ctx| {
 	# then tell the athlete "no scored training days yet" while `stats` reports their
 	# sessions in the same breath — the same defect one layer down, so `analyze` names
 	# the row.
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (801,'unreadable','Ride','Ride','0000-0z-01T10:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (801,'unreadable','Ride','0000-0z-01T10:00:00Z',3600);")
 	_ = sql!(an_db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (801,40.0,111.0,3600,1);")
 	an_bad = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' analyze 2>/dev/null")
 	check!("scored rows with no readable date make `analyze` refuse, not report converged", Str.contains(an_bad, "unreadable_activity_date"))?
@@ -5845,7 +5845,7 @@ b_seed_analyze! = |ctx| {
 	# not thrown away over one bad row. Both halves asserted, because either alone is
 	# satisfiable the wrong way: refusing while wiping the table, or keeping the table and
 	# saying nothing.
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (802,'readable','Ride','Ride','${ctx.d1}T07:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (802,'readable','Ride','${ctx.d1}T07:00:00Z',3600);")
 	_ = sql!(an_db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (802,40.0,111.0,3600,1);")
 	an_part = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' analyze 2>/dev/null")
 	check!("one unreadable date among readable ones still refuses, naming it", Str.contains(an_part, "unreadable_activity_date") and Str.contains(an_part, "activity 801"))?
@@ -5857,7 +5857,7 @@ b_seed_analyze! = |ctx| {
 	# guard then trusts. Report.canonical_day cannot catch it: by the time the value
 	# reaches daily_load it has already been laundered.
 	_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 801; DELETE FROM activities WHERE id = 801;")
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (803,'non-canonical','Ride','Ride','2026-3-05T10:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (803,'non-canonical','Ride','2026-3-05T10:00:00Z',3600);")
 	_ = sql!(an_db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (803,40.0,111.0,3600,1);")
 	an_lndr = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' analyze 2>/dev/null")
 	check!("a non-canonical activity date is refused by the WRITER, not laundered into a real-looking day", Str.contains(an_lndr, "unreadable_activity_date") and Str.contains(an_lndr, "activity 803"))?
@@ -5891,7 +5891,7 @@ b_seed_analyze! = |ctx| {
 	# day — asserted rather than assumed, because if the shell ever pads it anyway the row
 	# becomes a perfectly ordinary activity and the two checks below pass on nothing.
 	check!("the constructed hard-session date is genuinely non-canonical (got ${hard_bad} vs ${hard_pad})", hard_bad != hard_pad and hard_bad != "")?
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (804,'hard non-canonical','Ride','Ride','${hard_bad}T10:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (804,'hard non-canonical','Ride','${hard_bad}T10:00:00Z',3600);")
 	_ = sql!(an_db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_hard_s,metrics_rev) VALUES (804,40.0,111.0,3600,1);")
 	an_hard = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null")
 	check!("a non-canonical date on a HARD session refuses in summary rather than skewing its stats", Str.contains(an_hard, "unreadable_activity_date"))?
@@ -5903,12 +5903,12 @@ b_seed_analyze! = |ctx| {
 	# on a rest block. `sports_28d.last_date` needs no hard_expr at all, so any poisoned
 	# activity sorting above the cutoff becomes its sport's "last seen".
 	_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 804; DELETE FROM activities WHERE id = 804;")
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (810,'old hard','Ride','Ride','0000-0z-02T10:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (810,'old hard','Ride','0000-0z-02T10:00:00Z',3600);")
 	_ = sql!(an_db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_hard_s,metrics_rev) VALUES (810,40.0,111.0,3600,1);")
 	an_old = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null")
 	check!("an unreadable hard session OUTSIDE the 28-day window is refused too, not published as last_hard_session_date", Str.contains(an_old, "unreadable_activity_date") and Str.contains(an_old, "activity 810"))?
 	_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 810; DELETE FROM activities WHERE id = 810;")
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (811,'easy run','Run','Run','${hard_bad}T10:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (811,'easy run','Run','${hard_bad}T10:00:00Z',3600);")
 	_ = sql!(an_db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (811,40.0,111.0,3600,1);")
 	an_soft = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null")
 	check!("...and a NON-hard unreadable activity too, rather than becoming its sport's last_date", Str.contains(an_soft, "unreadable_activity_date") and Str.contains(an_soft, "activity 811"))?
@@ -5924,7 +5924,7 @@ b_seed_analyze! = |ctx| {
 	check!("...and writes nothing", Str.trim(sql!(an_db, "SELECT count(*) FROM ratings;")) == "0")?
 	_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 811; DELETE FROM activities WHERE id = 811;")
 	# ...and with every date readable it picks the newest, not the highest-sorting string.
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (700,'older','Ride','Ride','${ctx.d1}T10:00:00Z',3600),(701,'newest','Ride','Ride','${ctx.d2}T10:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (700,'older','Ride','${ctx.d1}T10:00:00Z',3600),(701,'newest','Ride','${ctx.d2}T10:00:00Z',3600);")
 	check!("...and on readable dates rates the newest activity", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 7 2>/dev/null"), "\"rated\":701"))?
 	# ...and on a TWO-A-DAY it rates the later session, not the higher id.
 	# Ranking on the parsed day instead of the full timestamp manufactures a tie
@@ -5933,7 +5933,7 @@ b_seed_analyze! = |ctx| {
 	# a backfill, a manual entry or an import all break that correlation; this
 	# is the check that the morning session is not the one rated.
 	_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (700,701);")
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (800,'evening','Ride','Ride','${ctx.d1}T18:00:00Z',3600),(900,'morning','Ride','Ride','${ctx.d1}T08:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (800,'evening','Ride','${ctx.d1}T18:00:00Z',3600),(900,'morning','Ride','${ctx.d1}T08:00:00Z',3600);")
 	check!("...and on a two-a-day rates the LATER session, not the higher id", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null"), "\"rated\":800"))?
 	# ...and a malformed TIME on a valid DATE is refused, not ranked. The guard
 	# and the ranker must read the same span: a guard reading substr(1,10)
@@ -5942,7 +5942,7 @@ b_seed_analyze! = |ctx| {
 	# Not a hypothetical row shape: an export time such as "25:00:00 PM"
 	# converts to T37 when its components are not range-checked.
 	_ = sql!(an_db, "DELETE FROM ratings;")
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (810,'impossible hour','Ride','Ride','${ctx.d1}T37:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (810,'impossible hour','Ride','${ctx.d1}T37:00:00Z',3600);")
 	an_t37 = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null")
 	check!("an impossible HOUR on a valid date is refused, not ranked above a real session", Str.contains(an_t37, "unreadable_activity_date") and Str.contains(an_t37, "activity 810"))?
 	# ...and the message names the half that FAILED. Handing back the date — a
@@ -5959,7 +5959,7 @@ b_seed_analyze! = |ctx| {
 	# the same expression rather than two lists that have to agree, which is the invariant
 	# this branch re-derived four times and came up short on every time.
 	_ = sql!(an_db, "DELETE FROM ratings;")
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (830,'lower z','Ride','Ride','${ctx.d1}T18:00:00z',3600),(930,'upper Z','Ride','Ride','${ctx.d1}T18:00:00Z',3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (830,'lower z','Ride','${ctx.d1}T18:00:00z',3600),(930,'upper Z','Ride','${ctx.d1}T18:00:00Z',3600);")
 	check!("a byte past position 19 cannot override the tie-break", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 2>/dev/null"), "\"rated\":930"))?
 	_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (830,930);")
 	# ratings cleared just above, so this is "the refusal wrote nothing" rather than
@@ -5968,7 +5968,7 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(an_db, "DELETE FROM activities WHERE id = 810;")
 	# ...and a NULL start_local is NAMED rather than crashing the decoder: without the
 	# COALESCE this write path answers `internal_error` instead of naming the row.
-	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (820,'null date','Ride','Ride',NULL,3600);")
+	_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (820,'null date','Ride',NULL,3600);")
 	an_null = sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null")
 	check!("a NULL start_local is named, not answered with internal_error", Str.contains(an_null, "unreadable_activity_date") and !(Str.contains(an_null, "internal_error")))?
 	_ = sql!(an_db, "DELETE FROM activities WHERE id = 820;")
@@ -5996,7 +5996,7 @@ b_seed_analyze! = |ctx| {
 	# there were each vacuous). At this line every activity date is usable, and
 	# that is asserted by the `activity 933` check below, which only passes while
 	# 'garbage-da' is the LOWEST bad date present.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (953,'blob date','Ride','Ride',CAST(x'DEADBEEF' AS BLOB),3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (953,'blob date','Ride',CAST(x'DEADBEEF' AS BLOB),3600);")
 	check!("a BLOB activity date is refused by name on `season`, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_activity_date")?
 	# The anti-vacuity half, and the half that makes the mutation bite: the code alone
 	# would still read `unreadable_activity_date` if some OTHER row answered first, so
@@ -6006,7 +6006,7 @@ b_seed_analyze! = |ctx| {
 	# ...and the SAME rule on the other date-parsing site. Absorbing this one
 	# dropped the activity from sessions, polarization AND the threshold range
 	# with no trace at exit 0 -- a silent wrong answer rather than a loud refusal.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (933,'bad date','Ride','Ride','garbage-date',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (933,'bad date','Ride','garbage-date',3600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (933,40.0,300.0,3600,1);")
 	bad_act = stride!(ctx.bin, ctx.home, ["season"])
 	check!("a malformed activity date is refused, not absorbed", Str.contains(bad_act, "error") and !(Str.contains(bad_act, "blocks")))?
@@ -6029,7 +6029,7 @@ b_seed_analyze! = |ctx| {
 	# every 2026-1x date, so it became ftp_end for its month AND its block and
 	# published the threshold running backwards -- at exit 0, which is the
 	# exact failure this round exists to prevent, arriving through the guard.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (934,'unpadded','Ride','Ride','2026-3-01T06:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (934,'unpadded','Ride','2026-3-01T06:00:00Z',3600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (934,40.0,111.0,3600,1);")
 	unpadded = stride!(ctx.bin, ctx.home, ["season"])
 	check!("a non-canonical activity date is refused too", Str.contains(unpadded, "error") and !(Str.contains(unpadded, "blocks")))?
@@ -6047,7 +6047,7 @@ b_seed_analyze! = |ctx| {
 	# bug report that quotes a different id on every run is not a bug report.
 	# With one row per group MIN, MAX and "whichever" are the same value, so
 	# this needs a group of several.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (932,'same bad day','Ride','Ride','2026-3-01T06:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (932,'same bad day','Ride','2026-3-01T06:00:00Z',3600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (932,40.0,111.0,3600,1);")
 	check!("...and the LOWEST id when one bad date groups several rows", Str.contains(strjq!(ctx, ["season"], ".error.message"), "activity 932"))?
 	# ...and NOT the globally lowest id — the claim is easy to get backwards:
@@ -6057,7 +6057,7 @@ b_seed_analyze! = |ctx| {
 	# DETERMINISM, not global minimality: the same database names the same row
 	# every time. Dropping `fam` from the ORDER BY hands the choice to SQLite;
 	# dropping it from the GROUP BY makes the answer 931 and fails here.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (931,'same day other sport','Run','Run','2026-3-01T06:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (931,'same day other sport','Run','2026-3-01T06:00:00Z',3600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (931,40.0,111.0,3600,1);")
 	check!("...and a lower id in a later-sorting family does not displace it", Str.contains(strjq!(ctx, ["season"], ".error.message"), "activity 932"))?
 	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 931; DELETE FROM activities WHERE id = 931;")
@@ -6101,7 +6101,7 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "INSERT OR REPLACE INTO daily_load (day, tss, ctl, atl, tsb) VALUES ('2010-01-04', 50.0, 5.0, 5.0, 0.0), ('2010-01-07', 50.0, 5.0, 5.0, 0.0);")
 	# two Rides and one Rowing in that week; Rowing carries the HIGHER threshold,
 	# so picking by threshold rather than by session count names the wrong sport
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (911,'probe ride a','Ride','Ride','2010-01-04T06:00:00Z',3600),(912,'probe ride b','Ride','Ride','2010-01-07T06:00:00Z',3600),(913,'probe row','Rowing','Rowing','2010-01-07T09:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (911,'probe ride a','Ride','2010-01-04T06:00:00Z',3600),(912,'probe ride b','Ride','2010-01-07T06:00:00Z',3600),(913,'probe row','Rowing','2010-01-07T09:00:00Z',3600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,pi_moderate_s,pi_hard_s,z1_s,z2_s,z3_s,z4_s,z5_s,metrics_rev) VALUES (911,25.0,200.0,3000,400,200,0,0,0,0,0,1),(912,25.0,210.0,3000,400,200,0,0,0,0,0,1),(913,25.0,400.0,3000,400,200,0,0,0,0,0,1);")
 	check!("a block ends on its last TRAINING day, not its last calendar week", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].end_date")) == "2010-01-07")?
 	check!("the threshold names the family with the most sessions, not the highest number", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].ftp_family")) == "Ride")?
@@ -6112,7 +6112,7 @@ b_seed_analyze! = |ctx| {
 	# min/max makes every month non-decreasing BY CONSTRUCTION, so a falling
 	# threshold would render as a rise. The probe forces a fall, which is
 	# impossible to produce from a min/max.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (931,'ftp high','Ride','Ride','2010-03-02T06:00:00Z',3600),(932,'ftp low','Ride','Ride','2010-03-20T06:00:00Z',3600);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (931,'ftp high','Ride','2010-03-02T06:00:00Z',3600),(932,'ftp low','Ride','2010-03-20T06:00:00Z',3600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (931,40.0,300.0,3600,1),(932,40.0,250.0,3600,1);")
 	_ = sql!(ctx.db, "INSERT OR REPLACE INTO daily_load (day,tss,ctl,atl,tsb) VALUES ('2010-03-02',40.0,5.0,5.0,0.0),('2010-03-20',40.0,5.0,5.0,0.0);")
 	check!("a month whose threshold FELL reports start > end", strjq!(ctx, ["season"], "[.data.months[] | select(.month == \"2010-03\")] | .[0] | (.ftp_start == 300 and .ftp_end == 250)") == "true")?
@@ -11264,7 +11264,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "67")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "70")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v67 adds a swim's laps (mirror), the views both binaries read them
 	# through, and the metrics row's laps input, pool length, rests source and
@@ -11274,7 +11274,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v66home, ["init"])
 	_ = sql!(v66db, "DROP VIEW lap_rows; DROP VIEW lap_state; DROP TABLE laps; ALTER TABLE activity_metrics DROP COLUMN laps_len_used; ALTER TABLE activity_metrics DROP COLUMN pool_length_m; ALTER TABLE activity_metrics DROP COLUMN rests_from; ALTER TABLE activity_metrics DROP COLUMN route_gps_used; INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9861,'swim before laps','Swim','2026-05-04T08:00:00Z',2400,2000); PRAGMA user_version = 66;")
 	_ = stride!(ctx.bin, v66home, ["config", "get", "timezone"])
-	check!("migrating a v66 database creates the laps table, its views and columns, and owes its swim a laps read", Str.trim(sql!(v66db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('laps', 'lap_rows', 'lap_state')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('laps_len_used', 'pool_length_m', 'rests_from', 'route_gps_used')) || '/' || (SELECT COUNT(*) FROM lap_state WHERE asked = 0 AND activity_id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/4/1/67")?
+	check!("migrating a v66 database creates the laps table, its views and columns, and owes its swim a laps read", Str.trim(sql!(v66db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('laps', 'lap_rows', 'lap_state')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('laps_len_used', 'pool_length_m', 'rests_from', 'route_gps_used')) || '/' || (SELECT COUNT(*) FROM lap_state WHERE asked = 0 AND activity_id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/4/1/70")?
 	_ = sh!("rm -rf '${v66home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
@@ -11284,7 +11284,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/67")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/70")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -11293,7 +11293,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/67")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/70")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -11302,7 +11302,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/67")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/70")?
 	_ = sh!("rm -rf '${v54home}'")
 	# v58 records which power rung a row's NP came from, and fills it for the rows a
 	# v57 database already scored from their load model, so progress keeps a power
@@ -11313,7 +11313,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v57home, ["init"])
 	_ = sql!(v57db, "ALTER TABLE activity_metrics DROP COLUMN np_source; PRAGMA user_version = 57; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9871,'power row','Ride','2026-05-04T08:00:00Z',3600),(9872,'hr row','Ride','2026-05-05T08:00:00Z',3600); INSERT INTO activity_metrics (activity_id,tss,load_model,normalized_power) VALUES (9871,80.0,'power_stream',200.0),(9872,60.0,'hr_zones',200.0);")
 	_ = stride!(ctx.bin, v57home, ["config", "get", "timezone"])
-	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/67")?
+	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/70")?
 	_ = sh!("rm -rf '${v57home}'")
 	# v63 adds the activity list's indoor flag and workout type to the mirror:
 	# a v62 database gains both columns, and the rows it had read them unknown
@@ -11325,7 +11325,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v62home, ["init"])
 	_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
 	_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
-	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/67")?
+	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/70")?
 	_ = sh!("rm -rf '${v62home}'")
 	# v64 adds whether a set was written per side to the computed set rows: a
 	# v63 database gains the column with its rows unknown (NULL), and the next
@@ -11335,7 +11335,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v63home, ["init"])
 	_ = sql!(v63db, "ALTER TABLE strength_sets DROP COLUMN per_side; PRAGMA user_version = 63; INSERT OR REPLACE INTO config (key,value) VALUES ('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175'); INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9891,'lift before the flag','WeightTraining','2026-05-04T08:00:00Z',2700); INSERT INTO strength_notes (activity_id, description) VALUES (9891, 'Lunge' || char(10) || '3 × 8 reps/side • 20 lbs/side'); INSERT INTO strength_sets (activity_id, ordinal, exercise, sets, reps, hold_s, weight_kg, source) VALUES (9891, 0, 'Lunge', 3, 16, 0, 9.0718474, 'peloton');")
 	_ = stride!(ctx.bin, v63home, ["config", "get", "timezone"])
-	check!("migrating a v63 database adds the per_side column, NULL on the set rows it had", Str.trim(sql!(v63db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('strength_sets') WHERE name = 'per_side') || '/' || (SELECT COALESCE(per_side, 'null') || ',' || reps FROM strength_sets WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,16/67")?
+	check!("migrating a v63 database adds the per_side column, NULL on the set rows it had", Str.trim(sql!(v63db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('strength_sets') WHERE name = 'per_side') || '/' || (SELECT COALESCE(per_side, 'null') || ',' || reps FROM strength_sets WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,16/70")?
 	_ = stride!(ctx.bin, v63home, ["analyze"])
 	check!("...and the next analyze reads the flag from the kept text, the reps still counting both sides", Str.trim(sql!(v63db, "SELECT group_concat(per_side || ',' || reps, ' ') FROM strength_sets WHERE activity_id = 9891;")) == "1,16")?
 	# v66 adds the trainer flag a metrics row was scored from and recreates
@@ -11350,7 +11350,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v65home, ["init"])
 	_ = sql!(v65db, "DROP VIEW activity_power_ladder; CREATE VIEW activity_power_ladder AS SELECT a.id AS activity_id, a.sport_family AS sport_family FROM activities a; ALTER TABLE activity_metrics DROP COLUMN trainer_used; PRAGMA user_version = 65; INSERT INTO activities (id,name,sport_type,start_local,moving_time,trainer) VALUES (9891,'run before the input','Run','2026-05-04T08:00:00Z',1800,1); INSERT INTO activity_metrics (activity_id,tss,metrics_rev) VALUES (9891,40,1);")
 	_ = stride!(ctx.bin, v65home, ["config", "get", "timezone"])
-	check!("migrating a v65 database adds trainer_used to the metrics rows, NULL on the rows it had", Str.trim(sql!(v65db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'trainer_used') || '/' || (SELECT COALESCE(trainer_used, 'null') FROM activity_metrics WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null/67")?
+	check!("migrating a v65 database adds trainer_used to the metrics rows, NULL on the rows it had", Str.trim(sql!(v65db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'trainer_used') || '/' || (SELECT COALESCE(trainer_used, 'null') FROM activity_metrics WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null/70")?
 	check!("...and recreates activity_power_ladder keyed by power population", Str.trim(sql!(v65db, "SELECT instr(sql, 'RowingOnWater') > 0 FROM sqlite_master WHERE type = 'view' AND name = 'activity_power_ladder';")) == "1")?
 	_ = sh!("rm -rf '${v65home}'")
 	_ = sh!("rm -rf '${v63home}'")
@@ -11361,8 +11361,36 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v64home, ["init"])
 	_ = sql!(v64db, "ALTER TABLE activity_metrics DROP COLUMN hr_load; PRAGMA user_version = 64; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9901,'lift before the heart-rate load','WeightTraining','2026-05-04T08:00:00Z',3600,100); INSERT INTO activity_metrics (activity_id, tss, load_model) VALUES (9901, 30, 'hr_avg');")
 	_ = stride!(ctx.bin, v64home, ["config", "get", "timezone"])
-	check!("migrating a v64 database adds the heart-rate load column, NULL on the rows it had", Str.trim(sql!(v64db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'hr_load') || '/' || (SELECT COALESCE(hr_load, 'null') || ',' || load_model FROM activity_metrics WHERE activity_id = 9901) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,hr_avg/67")?
+	check!("migrating a v64 database adds the heart-rate load column, NULL on the rows it had", Str.trim(sql!(v64db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'hr_load') || '/' || (SELECT COALESCE(hr_load, 'null') || ',' || load_model FROM activity_metrics WHERE activity_id = 9901) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,hr_avg/70")?
 	_ = sh!("rm -rf '${v64home}'")
+	# v70 makes the sport family a column SQLite generates from sport_type.
+	# A v69 database holds it as a plain column two triggers keep; one that
+	# has lost both triggers holds blank families, and every activity it
+	# holds drops out of every FTP and threshold. Migrating either computes
+	# every family, leaves no trigger, and indexes the column again.
+	fam_probe = "SELECT (SELECT hidden FROM pragma_table_xinfo('activities') WHERE name = 'sport_family') || '/' || (SELECT group_concat(COALESCE(sport_family, 'null'), ',') FROM (SELECT sport_family FROM activities WHERE id >= 9911 ORDER BY id)) || '/' || (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'activities') || '/' || (SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_activities_family_start') || '/' || (SELECT user_version FROM pragma_user_version);"
+	v69_plain = "PRAGMA legacy_alter_table = ON; DROP INDEX idx_activities_family_start; ALTER TABLE activities DROP COLUMN sport_family; ALTER TABLE activities ADD COLUMN sport_family TEXT; CREATE INDEX idx_activities_family_start ON activities(sport_family, start_local); PRAGMA user_version = 69;"
+	v69home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	v69db = "${v69home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v69home, ["init"])
+	_ = sql!(v69db, "${v69_plain} INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (9911,'trainer ride','VirtualRide',NULL,'2026-05-04T08:00:00Z',3600),(9912,'erg','VirtualRow','','2026-05-05T08:00:00Z',1800);")
+	check!("a v69 fixture without its family triggers holds blank families", Str.trim(sql!(v69db, fam_probe)) == "0/null,/0/1/69")?
+	_ = stride!(ctx.bin, v69home, ["config", "get", "timezone"])
+	check!("migrating a v69 database that lost its family triggers computes every family, keeps no trigger, and indexes the column", Str.trim(sql!(v69db, fam_probe)) == "2/Ride,Rowing/0/1/70")?
+	_ = sql!(v69db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9913,'gravel','GravelRide','2026-05-06T08:00:00Z',3600); UPDATE activities SET sport_type = 'TrailRun' WHERE id = 9911;")
+	check!("...where an insert and a sport_type edit read their families with no trigger", Str.trim(sql!(v69db, fam_probe)) == "2/Run,Rowing,Ride/0/1/70")?
+	_ = sh!("rm -rf '${v69home}'")
+	# the same column kept by both triggers, as every v69 database that
+	# never lost them holds it: a trigger left behind would fail every
+	# insert, since SQLite refuses an UPDATE of a generated column
+	v69khome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+	v69kdb = "${v69khome}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v69khome, ["init"])
+	_ = sql!(v69kdb, "${v69_plain} CREATE TRIGGER activities_family_ai AFTER INSERT ON activities BEGIN UPDATE activities SET sport_family = NEW.sport_type WHERE id = NEW.id; END; CREATE TRIGGER activities_family_au AFTER UPDATE OF sport_type ON activities BEGIN UPDATE activities SET sport_family = NEW.sport_type WHERE id = NEW.id; END; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9911,'trainer ride','VirtualRide','2026-05-04T08:00:00Z',3600);")
+	_ = stride!(ctx.bin, v69khome, ["config", "get", "timezone"])
+	_ = sql!(v69kdb, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9912,'erg','VirtualRow','2026-05-05T08:00:00Z',1800);")
+	check!("migrating a v69 database whose triggers keep the family drops them, and the next insert reads its family", Str.trim(sql!(v69kdb, fam_probe)) == "2/Ride,Rowing/0/1/70")?
+	_ = sh!("rm -rf '${v69khome}'")
 	Ok({})
 }
 
