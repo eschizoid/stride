@@ -770,20 +770,8 @@ Db :: [].{
 		# CSV imports write activities directly and sync-side code cannot be the
 		# keeper.
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN sport_family TEXT")?
-		Sql.execute!({ path: Path.utf8(path), query: "UPDATE activities SET sport_family = ${Sports.sql_canonical_case("sport_type")}", bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_activities_family_start ON activities(sport_family, start_local)", bindings: [] })?
-		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_ai", bindings: [] })?
-		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_au", bindings: [] })?
-		Sql.execute!({
-			path: Path.utf8(path),
-			query: "CREATE TRIGGER activities_family_ai AFTER INSERT ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
-			bindings: [],
-		})?
-		Sql.execute!({
-			path: Path.utf8(path),
-			query: "CREATE TRIGGER activities_family_au AFTER UPDATE OF sport_type ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
-			bindings: [],
-		})?
+		install_family_keeper!(path)?
 		# v29: shared-semantics views (plan dedupe, week alignment) — DROP + CREATE
 		# so an edited definition always wins; the viz reads these too. LAST in the
 		# migration: plan_current references the status column, which the ALTERs
@@ -987,12 +975,50 @@ Db :: [].{
 				row: Sql.i64("v"),
 			})
 		).ok_or(0)
-		if v >= schema_version {
-			Ok({})
-		} else {
+		if v < schema_version {
 			run_migrations!(path)?
-			Sql.execute!({ path: Path.utf8(path), query: "PRAGMA user_version = ${(schema_version).to_str()}", bindings: [] })
+			Sql.execute!({ path: Path.utf8(path), query: "PRAGMA user_version = ${(schema_version).to_str()}", bindings: [] })?
 		}
+		heal_family!(path)
+	}
+
+	# Every activity's `sport_family` is its sport's canonical family, the one
+	# value the FTP and threshold populations group on, and two triggers keep
+	# it so on every insert and every change of `sport_type`, whichever writer
+	# made it (sync, import, fixtures). A sync rewrites each listed activity,
+	# so a database whose triggers are gone writes every activity it touches
+	# with no family, and those activities drop out of every threshold. The
+	# check runs on every open, whatever the schema version: when a trigger is
+	# missing or any row's family differs from its sport's, the keeper is
+	# installed again and every row recomputed.
+	install_family_keeper! : Str => Try({}, _)
+	install_family_keeper! = |path| {
+		Sql.execute!({ path: Path.utf8(path), query: "UPDATE activities SET sport_family = ${Sports.sql_canonical_case("sport_type")}", bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_ai", bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: "DROP TRIGGER IF EXISTS activities_family_au", bindings: [] })?
+		Sql.execute!({
+			path: Path.utf8(path),
+			query: "CREATE TRIGGER activities_family_ai AFTER INSERT ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
+			bindings: [],
+		})?
+		Sql.execute!({
+			path: Path.utf8(path),
+			query: "CREATE TRIGGER activities_family_au AFTER UPDATE OF sport_type ON activities BEGIN UPDATE activities SET sport_family = ${Sports.sql_canonical_case("NEW.sport_type")} WHERE id = NEW.id; END",
+			bindings: [],
+		})
+	}
+
+	heal_family! : Str => Try({}, _)
+	heal_family! = |path| {
+		broken = (
+			Sql.query!({
+				path: Path.utf8(path),
+				query: "SELECT ((SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('activities_family_ai', 'activities_family_au')) < 2 OR EXISTS (SELECT 1 FROM activities WHERE sport_type IS NOT NULL AND COALESCE(sport_family, '') <> ${Sports.sql_canonical_case("sport_type")})) AS b",
+				bindings: [],
+				row: Sql.i64("b"),
+			})
+		).ok_or(0)
+		if (broken == 0) Ok({}) else install_family_keeper!(path)
 	}
 	# db path + guaranteed-current schema. Every command opens through this.
 	open_db! : {} => Try(Str, _)

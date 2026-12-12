@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1774)?
+	checks_ran_exactly!(1776)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -4615,6 +4615,14 @@ b_seed_analyze! = |ctx| {
 	# a sport_type EDIT re-canonicalizes through the UPDATE trigger
 	_ = sql!(ctx.db, "UPDATE activities SET sport_type='TrailRun' WHERE id=321;")
 	check!("update trigger re-canonicalizes the family", Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') FROM activities WHERE id=321;")) == "Run")?
+	# a database that has lost both triggers and every family, whatever its
+	# schema version, has them back after any command opens it: without the
+	# triggers each synced activity is written with no family and drops out
+	# of every threshold
+	_ = sql!(ctx.db, "DROP TRIGGER activities_family_ai; DROP TRIGGER activities_family_au; UPDATE activities SET sport_family = NULL;")
+	_ = stride!(ctx.bin, ctx.home, ["doctor"])
+	check!("a database missing its family triggers gets them back on open", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('activities_family_ai','activities_family_au');")) == "2")?
+	check!("and every activity's family is filled again", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activities WHERE sport_family IS NULL;")) == "0" and Str.trim(sql!(ctx.db, "SELECT COALESCE(sport_family,'?') FROM activities WHERE id=320;")) == "Ride")?
 	_ = sql!(ctx.db, "DELETE FROM activity_segments WHERE activity_id IN (320,321); DELETE FROM activity_metrics WHERE activity_id IN (320,321); DELETE FROM activities WHERE id IN (320,321);")
 
 	# ── skill contract drift guard: the coach skill is a CLIENT of the
