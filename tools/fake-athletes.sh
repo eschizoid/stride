@@ -125,10 +125,11 @@
 # lifts with neither, and the rower shape must hold erg rows scored from
 # their distance alone.
 #
-# The rich and single-sport shapes are held to a ride fit that stands on
-# their hard blocks, with a W' within half of the one they were built with
-# (wprime_s, seconds of their 20-minute best), and the beginner to no ride
-# fit for want of a hard effort (curve_check).
+# Rich's rides and the rower's rows are held to a fit that stands on their
+# hard blocks, with a W' within half of the one they were built with
+# (wprime_s, seconds of their 20-minute best), and the beginner and
+# single-sport, whose rides are easy or carry no heart rate, to no ride fit
+# for want of a hard effort (curve_check).
 #
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
@@ -625,14 +626,17 @@ shape_strength_only() {
 }
 
 # The rows of the last four months carry a heart rate 19 beats below a
-# ride's at the same effort, so a hard row peaks at 155 while the zones,
-# set from the athlete's higher riding range, put Z3's ceiling at 158:
-# the shape mirrors rowing's lower heart rate at the same effort. 19 is
-# an assumption one real athlete's rows bear out (their hardest 20
-# minutes of rowing average about 157 bpm under that same ceiling); a
-# real athlete's rows confirm or correct it. Weekly rides with heart rate
-# and no power meter share the zones with the rows over those months.
-#
+# ride's at the same effort, so a hard row peaks at 155, under the Z3
+# ceiling of 158 the zones set from the athlete's higher riding range: the
+# shape mirrors rowing's lower heart rate at the same effort. 19 is an
+# assumption one real athlete's rows bear out (their hardest 20 minutes of
+# rowing average about 157 bpm under that same ceiling); a real athlete's
+# rows confirm or correct it. The athlete sets rowing zones of their own,
+# the riding ones 19 beats lower (rower_zones), so a hard row reaches Z5
+# under them and a trained rower's threshold and critical power stand on
+# it. Weekly rides with heart rate and no power meter keep the global zones.
+rower_zones="hr_z1_max_rowing 106 hr_z2_max_rowing 126 hr_z3_max_rowing 139 hr_z4_max_rowing 149"
+
 # Every erg row carries a distance stream beside its watts, one sample a
 # second, as a real history's erg rows do, holding the distance its
 # monitor gives it through Concept2's formula (`c2`), stepped once a stroke
@@ -1635,6 +1639,14 @@ for s in $shapes; do
       # shellcheck disable=SC2086
       run config set $kv > /dev/null || fail "stride config set $kv failed"
     done
+    if [ "$s" = rower ]; then
+      # shellcheck disable=SC2086
+      set -- $rower_zones
+      while [ $# -ge 2 ]; do
+        run config set "$1" "$2" > /dev/null || fail "stride config set $1 $2 failed"
+        shift 2
+      done
+    fi
   fi
   echo fakecode | STRAVA_CLIENT_ID=fake-athletes STRAVA_CLIENT_SECRET=fake-athletes run auth > "$fx/auth.log" 2>&1 || fail "stride auth failed"
   run sync --json > "$fx/sync.json" 2> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
@@ -1741,19 +1753,22 @@ $miscalibrated"
   misrowed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(erg_check)")" || fail "the erg check's SQL failed"
   [ -z "$misrowed" ] || fail "an erg row is not scored as the Concept2 watts its pace restates:
 $misrowed"
-  # curve_check: a trained shape's ride fit stands on its hard blocks, with
-  # a W' within half of wprime_s either way as seconds of its 20-minute
-  # best (its bests come from sessions ridden at different threshold
-  # powers, so the fit is near the built W' rather than on it), and the
-  # beginner, who never rides hard, has none and is told why
+  # curve_check: a trained shape's fit stands on its hard blocks, with a W'
+  # within half of wprime_s either way as seconds of its 20-minute best (its
+  # bests come from sessions at different threshold powers, so the fit is
+  # near the built W' rather than on it): rich's rides, and the rower's rows
+  # under the rowing zones it sets. The beginner, who never rides hard, and
+  # single-sport, whose rides carry no heart rate and no marked test, have
+  # none and are told why.
   case "$s" in
-    rich|single-sport) want="fitted" ;;
-    beginner) want="no_hard_effort" ;;
-    *) want="" ;;
+    rich) want="fitted" fam=Ride ;;
+    rower) want="fitted" fam=Rowing ;;
+    beginner|single-sport) want="no_hard_effort" fam=Ride ;;
+    *) want="" fam="" ;;
   esac
   if [ -n "$want" ]; then
-    fit="$(HOME="$home" "$cli" power-curve 90 Ride --json | jq -r --argjson k "$wprime_s" '.data | if .fit_known then ((.w_prime / ([.points[] | select(.dur_s == 1200) | .watts][0])) as $s | if ($s >= $k / 2 and $s <= $k * 3 / 2) then "fitted" else "fitted with a W'"'"' of \($s | round) s of the 20-minute best" end) else .fit_status end')"
-    [ "$fit" = "$want" ] || fail "the ride fit is '$fit', not '$want'"
+    fit="$(HOME="$home" "$cli" power-curve 90 "$fam" --json | jq -r --argjson k "$wprime_s" '.data | if .fit_known then ((.w_prime / ([.points[] | select(.dur_s == 1200) | .watts][0])) as $s | if ($s >= $k / 2 and $s <= $k * 3 / 2) then "fitted" else "fitted with a W'"'"' of \($s | round) s of the 20-minute best" end) else .fit_status end')"
+    [ "$fit" = "$want" ] || fail "the $fam fit is '$fit', not '$want'"
   fi
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true

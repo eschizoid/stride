@@ -1339,13 +1339,15 @@ Render :: [].{
 	fit_reason : Str, U64, Str -> Str
 	fit_reason = |status, days, test_kind| {
 		window = "the last ${U64.to_str(days)} days"
-		set_one = "a 3-minute and a 12-minute all-out effort in one session would set one, or any session marked as a test (`stride test <id> ${test_kind}`)"
+		set_one = "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride test <id> ${test_kind}`)"
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
-			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Metrics.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a marked test, so they may be easy efforts rather than limits; ${set_one}"
+			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Metrics.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
 		} else if status == "inconsistent" {
 			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
+		} else if status == "implausible" {
+			"the hard 5- to 20-minute bests of ${window} fit a curve whose capacity above it (W′ for power, D′ for speed) is outside what an athlete holds, so they are not all maximal efforts; ${set_one}"
 		} else if status == "no_sport" {
 			"critical speed is fitted per sport; name one"
 		} else {
@@ -1468,12 +1470,13 @@ Render :: [].{
 					"→ Critical Speed ${Units.sport_pace(units, pc.sport, pc.cs)} min${basis.label} · D′ ${dprime}${quality}"
 				else
 					{
-						# FOUR causes, and they are not interchangeable. Too few rungs is a DATA
+						# FIVE causes, and they are not interchangeable. Too few rungs is a DATA
 						# gap. Too few rungs from a hard session or a marked test means the bests
-						# may be easy efforts, and the status (Metrics.gated_fit) says so. Rungs
-						# that hold or rise with duration are a curve no athlete produces, so the
+						# may be easy efforts, and a fit whose D' no athlete holds means they are
+						# not all maximal; the status (Metrics.gated_fit) says both. Rungs that
+						# hold or rise with duration are a curve no athlete produces, so the
 						# model declines rather than fudges. And a curve that descends so steeply
-						# the fitted ceiling lands below zero is refused for a fourth reason
+						# the fitted ceiling lands below zero is refused for another reason
 						# entirely: the bests are real and ordered, they just cannot come from one
 						# athlete's 2-parameter model.
 						#
@@ -1492,7 +1495,7 @@ Render :: [].{
 							).ok
 						if (pc.fit_points < 2.I64)
 							"→ Critical Speed: needs bests at two different durations"
-						else if (pc.fit_status == "no_hard_effort")
+						else if (pc.fit_status == "no_hard_effort" or pc.fit_status == "implausible")
 							"→ Critical Speed: none, because ${fit_reason(pc.fit_status, pc.window_days, fit_test_kind(pc.sport))}"
 						else if (!(descending))
 							"→ Critical Speed: these bests hold or rise with duration, so no fit is possible"

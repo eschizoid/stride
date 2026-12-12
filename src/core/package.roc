@@ -1,1 +1,1 @@
-package [Bus, Fmt, Laps, Load, RepMax, Route, Series, Sports, Units, Weather, WindowsZones, Words, Zone] {}
+package [Bus, Fit, Fmt, Laps, Load, RepMax, Route, Series, Sports, Units, Weather, WindowsZones, Words, Zone] {}

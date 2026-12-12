@@ -449,7 +449,8 @@
             "fitted",
             "too_few_bests",
             "no_hard_effort",
-            "inconsistent"
+            "inconsistent",
+            "implausible"
           ],
           "description": "Why the CP fit `cp_used` comes from is absent, by the rule `power-curve`'s `fit_status` states, over the 90 days before the session in its `fit_family`; `fitted` when it is not. `known` is false whenever this is not `fitted`."
         },

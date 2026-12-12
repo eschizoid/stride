@@ -1061,7 +1061,8 @@
             "fitted",
             "too_few_bests",
             "no_hard_effort",
-            "inconsistent"
+            "inconsistent",
+            "implausible"
           ],
           "description": "As `power-curve`'s `fit_status`."
         },

@@ -170,3 +170,9 @@ start, and it must not adopt an r² gate on the strength of r² looking like a q
 
 The athlete has one Run on record, so `CS` and `D'` cannot be fitted on his data at all, and
 the feature is validated against someone else's history or not at all.
+
+## Update, 2026-12-11: a fit is refused by its capacity, never by its r² (#889, #929)
+
+The decision above stands for `fit_r2`: it measures precision, not plausibility, and no surface refuses a fit by it. The window did, at 0.9, and no longer does.
+
+What a surface does refuse is a capacity no athlete holds. `tte`, the W′ balance of `activity` and `doctor` spend W′; a W′ of 3 kJ from ride segments predicts a minute at a power the athlete has held for ten, and a balance that runs below zero on a ride that was nothing special, which is the defect this document's "How to read a low `w_prime`" describes, spent rather than read. One rule in core (`Fit.usable_power`, `Fit.usable_speed`) decides it for the engine and the window alike: W′ from 5 to 40 kJ, and D′ in the sport's band (5 to 100 m swimming, 10 to 300 m rowing, 10 to 600 m on foot). The bands are labelled best approximations (ADR 0026): the W′ band spans the 15 to 25 kJ recorded above as normal for a trained cyclist, with room for a beginner below and a strong rider above. A fit outside them is published as absent with `fit_status` `implausible` and a reason (ADR 0004's update of the same date), and `contradicts_model` stays the check on a fit inside them.

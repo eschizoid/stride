@@ -11,6 +11,7 @@ import Metrics
 import Health
 import core.Sports
 import core.Fmt
+import core.Fit
 import Render
 
 Report :: [].{
@@ -1299,22 +1300,20 @@ Report :: [].{
 	fit_hard_sql = "(m.best_20min_z4_s >= ${Metrics.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
 
 	# Whether one rung of a fit qualifies, inside an aggregate over sessions
-	# whose activities row is `acts`, activity_metrics row `m` and
-	# threshold_tests row `t` (LEFT JOINed): `carries` says the row holds a
-	# best at the rung. Usable heart rate is the predicate doctor counts with
-	# (Metrics.usable_hr_sql).
-	fit_evidence_for : Str, Str -> Str
-	fit_evidence_for = |carries, acts|
-		Metrics.fit_evidence_sql(carries, fit_hard_sql, Metrics.usable_hr_sql("${acts}.avg_hr", "COALESCE(m.z1_s,0)+COALESCE(m.z2_s,0)+COALESCE(m.z3_s,0)+COALESCE(m.z4_s,0)+COALESCE(m.z5_s,0)"))
+	# whose activity_metrics row is `m` and threshold_tests row `t` (LEFT
+	# JOINed): `carries` says the row holds a best at the rung.
+	fit_evidence_for : Str -> Str
+	fit_evidence_for = |carries| Metrics.fit_evidence_sql(carries, fit_hard_sql)
 
 	# The athlete's CP/W' fit for ONE SPORT FAMILY as of a DATE, over the same
 	# 2-20 minute band power-curve fits and by the same rule (time to exhaustion
 	# and W' balance spend this model, so they must not fit a second,
 	# differently-shaped one): only rungs that stand on a hard effort or a
-	# marked test are fitted (Metrics.gated_fit), and `status` says why a fit
-	# is absent. `points` counts the bests on record, `qualified` those that
-	# qualify, and `pts` keeps every best on record, for what a reader
-	# measures against the model.
+	# marked test are fitted (Metrics.gated_fit), the fit is kept only with a W'
+	# an athlete holds (core Fit), and `status` says why a fit is absent.
+	# `points` counts the bests on record, `qualified` those that qualify, and
+	# `pts` keeps every best on record, for what a reader measures against the
+	# model.
 	#
 	# Strictly BEFORE the date, not on-or-before: a ride inside its own fit
 	# window raises the very W' it is then measured against. A breakthrough
@@ -1328,7 +1327,7 @@ Report :: [].{
 	# on the water is fitted from the water's bests and an erg row from the erg's.
 	cp_fit_as_of! = |path, family, on_date, days| {
 		pop = Sports.population_columns(Sports.power_population(family))
-		q = |col| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0", "a")} THEN 1 ELSE 0 END"
+		q = |col| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0")} THEN 1 ELSE 0 END"
 		row = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(COALESCE(MAX(m.best_300s_w), 0) AS REAL) AS d300,
@@ -1365,7 +1364,7 @@ Report :: [].{
 			{ dur_s: 1200.0, y: row.d1200, qualified: row.q1200 == 1 },
 		]
 		pts = List.map(List.keep_if(rungs, |p| p.y > 0.0), |p| { dur_s: p.dur_s, watts: p.y })
-		f = Metrics.gated_fit(rungs)
+		f = Metrics.gated_fit(rungs, Fit.usable_power)
 		Ok({ cp: f.intercept, w_prime: f.slope, points: f.available, qualified: f.qualified, status: f.status, family, r2: f.r2, pts })
 	}
 

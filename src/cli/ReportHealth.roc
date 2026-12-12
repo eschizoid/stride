@@ -27,6 +27,7 @@ import Health
 import Render
 import Plan
 import core.Bus
+import core.Fit
 import core.Sports
 import core.Units
 import Sql
@@ -1363,7 +1364,7 @@ ReportHealth :: [].{
 				sport = Str.trim(sport_arg)
 				path = Db.open_db!({})?
 				ladder = speed_ladder!(path, Db.today_days!(Db.resolve_time_mode!(path)), sport, 90)?
-				fit = cs_fit(ladder)
+				fit = cs_fit(ladder, sport)
 				if fit.cs <= 0.0 {
 					Output.err_out!("no_cs_fit", Report.empty_line!(path, "no critical-speed model for ${sport}: ${Render.fit_reason(fit.status, 90, Render.fit_test_kind(sport))}; `stride pace-curve 90 ${sport}` shows what is on record")?)
 				} else {
@@ -1448,7 +1449,7 @@ ReportHealth :: [].{
 		pf = power_filters(sport)
 		sf = pf.table
 		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}", "x")} THEN 1 ELSE 0 END"
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the ladder unpivot (columns, family, 0-means-unrecorded) is the
@@ -1470,7 +1471,6 @@ ReportHealth :: [].{
 				\\  ${q("600")} AS q600,
 				\\  ${q("1200")} AS q1200
 				\\FROM activity_power_ladder a
-				\\JOIN activities x ON x.id = a.activity_id
 				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
 				\\WHERE a.start_local >= :cutoff${pf.view.frag}
@@ -1507,13 +1507,16 @@ ReportHealth :: [].{
 		# model holds ~2-20 min, sprints are anaerobic and skew it, and the 60-minute
 		# point drags CP down and W' up (both still show on the curve). `fit_points`
 		# counts the rungs with a best (the meaning tte and activity publish), and
-		# `cp` of 0 with `fit_known` false is the refusal, whose cause `fit_status`
-		# names.
-		cpfit = Metrics.gated_fit([
-			{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
-			{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
-			{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
-		])
+		# `cp` of 0 with `fit_known` false is the refusal, a W' outside core Fit's
+		# band included, whose cause `fit_status` names.
+		cpfit = Metrics.gated_fit(
+			[
+				{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
+				{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
+				{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
+			],
+			Fit.usable_power,
+		)
 		# a marked power test in force for the family (ADR 0020): the threshold a
 		# curve can anchor on when its fit is unusable
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
@@ -1636,7 +1639,7 @@ ReportHealth :: [].{
 		# scan the window, and have its result discarded on the most common call.
 		ladder = if (Str.is_empty(sport)) [] else speed_ladder!(path, today, sport, days)?
 		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed })
-		csfit = if (Str.is_empty(sport)) ({ cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport" }) else cs_fit(ladder)
+		csfit = if (Str.is_empty(sport)) ({ cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport" }) else cs_fit(ladder, sport)
 		# a marked pace test in force for the sport's family (ADR 0020)
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "pace", Sports.canonical(sport))?
 		test_known : Bool
@@ -1729,7 +1732,7 @@ ReportHealth :: [].{
 	speed_ladder! = |path, today, sport, days| {
 		sx = Report.sport_exact_sql(sport)
 		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}", "x")} THEN 1 ELSE 0 END"
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the speed ladder (columns, 0-means-unrecorded) is the
@@ -1742,7 +1745,6 @@ ReportHealth :: [].{
 				\\  ${q("600")} AS q600,
 				\\  ${q("1200")} AS q1200
 				\\FROM activity_pace_ladder a
-				\\JOIN activities x ON x.id = a.activity_id
 				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
 				\\WHERE a.start_local >= :cutoff${sx.frag}
@@ -1793,13 +1795,13 @@ ReportHealth :: [].{
 	}
 
 	# Critical speed over a speed ladder, from its qualifying rungs alone
-	# (Metrics.gated_fit), refused to all zeros when the fit is. `cs` of 0 is the
+	# (Metrics.gated_fit) and with a D' the sport holds (core Fit), refused to all zeros when the fit is. `cs` of 0 is the
 	# refusal signal and `status` its cause, so the keys mean one thing across
 	# commands, exactly as `cp` does; `points` counts the bests AVAILABLE to the
 	# fit and `qualified` those of them that qualify.
-	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }) -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str }
-	cs_fit = |ladder| {
-		f = Metrics.gated_fit(List.map(ladder, |p| { dur_s: (p.dur_s).to_f64(), y: p.speed, qualified: p.qualified }))
+	cs_fit : List({ dur_s : U64, speed : F64, qualified : Bool }), Str -> { cs : F64, d_prime : F64, r2 : F64, points : I64, qualified : I64, status : Str }
+	cs_fit = |ladder, sport| {
+		f = Metrics.gated_fit(List.map(ladder, |p| { dur_s: (p.dur_s).to_f64(), y: p.speed, qualified: p.qualified }), |d| Fit.usable_speed(sport, d))
 		{ cs: f.intercept, d_prime: f.slope, r2: f.r2, points: f.available, qualified: f.qualified, status: f.status }
 	}
 }

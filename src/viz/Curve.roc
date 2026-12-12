@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import rr.Text
 import core.Bus
+import core.Fit
 import core.Fmt
 import core.Sports
 import core.Units
@@ -1209,42 +1210,25 @@ Curve :: [].{
 		)
 
 	# ── whether the window's fit is usable, the test-due rule's half ───────
-	# A CP fit is usable when r2 is at or above fit_r2_min and W' sits inside
-	# a physiologically plausible band. A fit through steady class bests
-	# rather than maximal ones returns a W' of a few kJ, far below any
-	# rider's anaerobic capacity.
-	fit_r2_min : F32
-	fit_r2_min = 0.9
-
-	w_prime_lo : F32
-	w_prime_lo = 5000.0
-
-	w_prime_hi : F32
-	w_prime_hi = 40000.0
-
-	fit_usable : Db.Fit -> Bool
-	fit_usable = |fit| fit.ok and fit.r2 >= fit_r2_min and fit.w_prime >= w_prime_lo and fit.w_prime <= w_prime_hi
-
-	# A critical-speed fit is usable on the same terms: r2 at the floor and
-	# D' inside a plausible band. D' is the distance an athlete can cover
-	# above critical speed, and its scale is the sport's: tens of metres in
-	# the water, low hundreds on the erg, up to several hundred on foot, so
-	# each family gets its own band.
+	# A fit is usable when the engine answered it and its capacity above the
+	# ceiling, W' for power and D' for speed in the sport's own band, is one
+	# an athlete holds: core Fit, the rule the engine refuses a fit by, so the
+	# window never shows a model the engine would not spend. A fit through
+	# steady bests rather than maximal ones returns a W' of a few kJ, far
+	# below any rider's anaerobic capacity.
 	d_prime_band : Str -> { lo : F32, hi : F32 }
 	d_prime_band = |sport| {
-		fam = Sports.canonical(sport)
-		if (fam == "Swim") ({ lo: 5.0, hi: 100.0 })
-		else if (fam == "Rowing") ({ lo: 10.0, hi: 300.0 })
-		else { lo: 10.0, hi: 600.0 }
+		b = Fit.d_prime_band(sport)
+		{ lo: F64.to_f32_wrap(b.lo), hi: F64.to_f32_wrap(b.hi) }
 	}
+
+	fit_usable : Db.Fit -> Bool
+	fit_usable = |fit| fit.ok and Fit.usable_power(F32.to_f64(fit.w_prime))
 
 	fit_usable_for : Str, Db.Fit -> Bool
 	fit_usable_for = |curve, fit|
 		match Bus.curve_key(curve) {
-			Pace(sp) => {
-				band = d_prime_band(sp)
-				fit.ok and fit.r2 >= fit_r2_min and fit.w_prime >= band.lo and fit.w_prime <= band.hi
-			}
+			Pace(sp) => fit.ok and Fit.usable_speed(sp, F32.to_f64(fit.w_prime))
 			Power(_) => fit_usable(fit)
 		}
 
@@ -1688,16 +1672,17 @@ expect Curve.v_text("pace:Run", Metric, 4000) == "4:10 /km" and Curve.v_text("pa
 expect Curve.v_text("Ride", Metric, 1234) == "1,234 W" and Curve.v_text("Ride", Metric, 262) == "262 W"
 
 # ── whether the fit is usable ──────────────────────────────────────────────
-# a fit is usable at the r2 floor with a W' inside the band, and not a hair
-# below either edge; an unanswered fit never is
+# a fit is usable with a W' inside the band, and not a hair below either
+# edge, whatever its r² (ADR 0013: r² is precision, not plausibility); an
+# unanswered fit never is
 expect Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.9, points: 3.0, ok: Bool.True })
-expect !Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.89, points: 3.0, ok: Bool.True })
+expect Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.72, points: 3.0, ok: Bool.True })
 expect !Curve.fit_usable({ cp: 253.0, w_prime: 2980.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect !Curve.fit_usable({ cp: 250.0, w_prime: 40001.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect Curve.fit_usable({ cp: 250.0, w_prime: 5000.0, r2: 0.95, points: 3.0, ok: Bool.True })
 expect !Curve.fit_usable({ cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.False })
-# a CS fit is usable at the r2 floor with D' inside its band
-expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.85, points: 3.0, ok: Bool.True })
+# a CS fit is usable with D' inside its band, whatever its r²
+expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }) and Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 200.0, r2: 0.85, points: 3.0, ok: Bool.True })
 # the D' band is the sport's own: a 150 m D' is a plausible run fit and an
 # implausible swim one, and an open-water swim takes the pool's band
 expect Curve.fit_usable_for("pace:Run", { cp: 4.0, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and !Curve.fit_usable_for("pace:Swim", { cp: 1.2, w_prime: 150.0, r2: 0.95, points: 3.0, ok: Bool.True }) and Curve.fit_usable_for("pace:OpenWaterSwim", { cp: 1.2, w_prime: 30.0, r2: 0.95, points: 3.0, ok: Bool.True })
