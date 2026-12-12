@@ -133,5 +133,7 @@ architecture and oldest macOS, and the linux tarball as `bin/stride-term`, built
 `x86_64-linux-gnu`. Each launcher puts the package's helper first on the window's PATH, so
 the window's `Command("stride-term")` grant runs the helper from its own release, and the
 package checks refuse a package whose helper is missing, built for another target, or
-speaks another protocol version (docs/packaging.md). The windows zip carries no helper
-until #856 lands, since `term/src/sys.zig` refuses every system but macOS and Linux.
+speaks another protocol version (docs/packaging.md).
+
+The windows zip carries no helper until #856 lands, since `term/src/sys.zig` refuses every
+system but macOS and Linux.
