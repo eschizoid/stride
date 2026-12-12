@@ -578,7 +578,9 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		tick: 0,
 		last_active: 0,
 		view_anim: 0,
-		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "" },
+		bus_out: Bool.False,
+		bus_clock: 0,
+		last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "" },
 		day_notes: loaded.nts,
 		plan: loaded.pl,
 		week_tss: loaded.wk,
@@ -1161,12 +1163,13 @@ detail_task! = |acc, units, day|
 		Ok(db) => DayDetail({ day, lines: Db.load_day_detail!(db, units, day) })
 	}
 
-# The coach's poll: read and consume the newest directive once a second,
-# from a spawned task, where Sqlite may wait. Every poll also refreshes the
-# coach corner's note, so the plan view shows the directive that arrived
-# last rather than the one read at launch. `last_id` is the directive the
-# window last applied: a row polled again before its acknowledgement landed
-# carries that id, and is not applied again, so it needs no picker read.
+# The coach's poll: read and consume the newest directive, at the period
+# bus_period_ms names, from a spawned task, where Sqlite may wait. Every
+# poll also refreshes the coach corner's note, so the plan view shows the
+# directive that arrived last rather than the one read at launch. `last_id`
+# is the directive the window last applied: a row polled again before its
+# acknowledgement landed carries that id, and is not applied again, so it
+# needs no picker read.
 poll_task! : Access, I64 => Msg
 poll_task! = |acc, last_id|
 	if (acc.dir == "") DirectiveNone
@@ -1956,6 +1959,36 @@ expect curve_refusal({ power: [], pace: [] }, "Bike") == ""
 join_refusal : Str, Str -> Str
 join_refusal = |a, b| if (a == "") b else if (b == "") a else "${a}; ${b}"
 
+# The week a directive's day picks on the weeks tab: of the Monday weeks
+# the shown mode draws, oldest first, the latest that starts on or before
+# the day. The series has already admitted the day (Board.cursor_at), so
+# it is a measured day and falls no later than the running week; a day
+# before the first drawn week picks none, and says where they start.
+week_for_day : List(Str), Str -> Try(Str, Str)
+week_for_day = |wks, day|
+	match List.last(List.keep_if(wks, |w| !(Board.earlier(day, w)))) {
+		Ok(w) => Ok(w)
+		Err(_) =>
+			match List.first(wks) {
+				Ok(first) => Err("before the weeks the weeks tab draws, which start ${first}")
+				Err(_) => Err("the weeks tab draws no weeks")
+			}
+	}
+
+week_refusal : Str, Str -> Str
+week_refusal = |day, why| if (why == "") "" else "cursor_day ${day} picks no week: ${why}"
+
+expect {
+	wks = ["2026-10-26", "2026-11-02", "2026-11-09"]
+	week_for_day(wks, "2026-11-02") == Ok("2026-11-02")
+		and week_for_day(wks, "2026-11-08") == Ok("2026-11-02")
+		and week_for_day(wks, "2026-11-11") == Ok("2026-11-09")
+		and week_for_day(wks, "2026-10-25") == Err("before the weeks the weeks tab draws, which start 2026-10-26")
+		and week_for_day([], "2026-11-02") == Err("the weeks tab draws no weeks")
+		and week_refusal("2026-10-25", "") == ""
+		and week_refusal("2026-10-25", "the weeks tab draws no weeks") == "cursor_day 2026-10-25 picks no week: the weeks tab draws no weeks"
+}
+
 # why a directive's screenshot names no file: the host declined it, or the
 # host answered and no file of the shot's is there (dir_shot_task!)
 ShotError : [Host(Capture.ScreenshotError), NoFile]
@@ -2045,18 +2078,48 @@ capture_is_pending = |p|
 		_ => Bool.True
 	}
 
-# whether this frame polls the bus: once a second, against a database the
-# window has, while no capture waits on the host (a newer row would
-# supersede the one whose file is still being written), and never while
-# the boot load is in flight: a directive is judged against the model it
-# steers, and the boot skeleton holds no series, no picker and no view
-# drawn yet, so a row written at launch waits for the loaded window
-polls_bus : { second : Bool, has_dir : Bool, capture_pending : Bool, booting : Bool } -> Bool
-polls_bus = |p| p.second and p.has_dir and !p.capture_pending and !p.booting
+# How often the bus is polled, in milliseconds of the wall clock the coach
+# writes on; the host's simulation clock leaves the wall's pace wherever
+# frames are not paced to it, as in a headless run. While the coach panel
+# is open the coach writes directives from beside the views and the
+# athlete watches for the answer, so the bus is read four times a second;
+# otherwise once. The expect below holds the open period to its purpose: a
+# directive written just after a poll is read by the next one, which an
+# idle window starts on the first frame past the period, and is applied in
+# the frame its answer lands in, the next idle frame, and closed by the
+# full-rate frame after that, all inside a second.
+bus_period_ms : Bool -> U64
+bus_period_ms = |panel_open| if (panel_open) 250 else 1000
 
 expect {
-	at = { second: Bool.True, has_dir: Bool.True, capture_pending: Bool.False, booting: Bool.False }
-	polls_bus(at) and !polls_bus({ ..at, booting: Bool.True }) and !polls_bus({ ..at, second: Bool.False }) and !polls_bus({ ..at, has_dir: Bool.False }) and !polls_bus({ ..at, capture_pending: Bool.True })
+	idle_frame = 1000 / I32.to_u64_wrap(idle_fps)
+	full_frame = 1000 / I32.to_u64_wrap(full_fps)
+	bus_period_ms(Bool.True) + 2 * idle_frame + full_frame < 1000
+		and bus_period_ms(Bool.False) == 1000
+}
+
+# whether the period has come round between the last frame's wall clock
+# and this one's; a clock set back polls at once rather than waiting for
+# the time it left
+bus_due : U64, U64, U64 -> Bool
+bus_due = |prev, now, period| now < prev or crossed(prev, now, period)
+
+expect bus_due(1_000_240, 1_000_260, 250) and !(bus_due(1_000_260, 1_000_490, 250)) and bus_due(5_000_000, 4_000_000, 250)
+
+# whether this frame polls the bus: when the period has come round, against
+# a database the window has, with no poll still out (a database held past
+# the busy wait parks one poll, not one per period), while no capture waits
+# on the host (a newer row would supersede the one whose file is still
+# being written), and never while the boot load is in flight: a directive
+# is judged against the model it steers, and the boot skeleton holds no
+# series, no picker and no view drawn yet, so a row written at launch waits
+# for the loaded window
+polls_bus : { due : Bool, has_dir : Bool, out : Bool, capture_pending : Bool, booting : Bool } -> Bool
+polls_bus = |p| p.due and p.has_dir and !p.out and !p.capture_pending and !p.booting
+
+expect {
+	at = { due: Bool.True, has_dir: Bool.True, out: Bool.False, capture_pending: Bool.False, booting: Bool.False }
+	polls_bus(at) and !polls_bus({ ..at, booting: Bool.True }) and !polls_bus({ ..at, due: Bool.False }) and !polls_bus({ ..at, has_dir: Bool.False }) and !polls_bus({ ..at, out: Bool.True }) and !polls_bus({ ..at, capture_pending: Bool.True })
 }
 
 # where the platform writes captures, relative to the window's working
@@ -2689,7 +2752,7 @@ caps_fields : List({ name : Str, kind : Str, accepts : Str })
 caps_fields = [
 	{ name: "view", kind: "integer", accepts: view_accepts },
 	{ name: "range", kind: "integer", accepts: "30|60|90 (days; omitted leaves the range unchanged)" },
-	{ name: "cursor_day", kind: "date", accepts: "YYYY-MM-DD the view shows: a day of the measured series, or on the form board a projected day past it; a refusal names why" },
+	{ name: "cursor_day", kind: "date", accepts: "YYYY-MM-DD the view shows: a day of the measured series, or on the form board a projected day past it; on the weeks tab it also picks the Monday week holding it; a refusal names why" },
 	{ name: "trace_day", kind: "date", accepts: "YYYY-MM-DD among the trace picker's sessions; picks that day's newest session, trace_id names one exactly" },
 	{ name: "ghost_day", kind: "date", accepts: "YYYY-MM-DD among the trace picker's sessions, or 'none' to dismiss; picks that day's newest session of the shown session's kind" },
 	{ name: "trace_id", kind: "integer", accepts: "an activity id among the trace picker's sessions; when both are given it takes precedence over trace_day" },
@@ -2717,10 +2780,16 @@ update! = |model0, program_input, io| {
 	# against a stamp taken from an earlier tick
 	tick = U64.max(tick_at(program_input.time), model0.tick)
 	# the wall clock, which the update chip counts the last sync's age
-	# against and the opening check compares it with
-	now = match Time.now!() {
+	# against and the opening check compares it with, and which times the
+	# bus poll in milliseconds (bus_due)
+	wall = Time.now!()
+	now = match wall {
 		Ok(t) => Time.Timestamp.seconds_since_epoch(t)
 		Err(_) => model0.now_secs
+	}
+	bus_clock = match wall {
+		Ok(t) => (I64.to_u64_try(Time.Timestamp.seconds_since_epoch(t)) ?? 0) * 1000 + U32.to_u64(Time.Timestamp.subsecond_nanoseconds(t)) // 1_000_000
+		Err(_) => model0.bus_clock
 	}
 	# task answers land as messages; fold them in before this frame's input.
 	# A finished reload keeps the UI state the user has moved since spawning.
@@ -2769,7 +2838,7 @@ update! = |model0, program_input, io| {
 				# a dropped write must not leave the coach stale: resetting
 				# last_focus makes the next throttle tick try again, and the
 				# failure stays in the model for the header chip to say
-				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "" } }
+				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "" } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -2808,7 +2877,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2871,6 +2940,18 @@ update! = |model0, program_input, io| {
 				_ => acc
 			},
 	)
+	# every poll answers with one of these three, so a poll is out until one lands
+	bus_answered = List.any(
+		program_input.messages,
+		|msg|
+			match msg {
+				Directive(_) => Bool.True
+				Polled(_) => Bool.True
+				DirectiveNone => Bool.True
+				_ => Bool.False
+			},
+	)
+	bus_out = model.bus_out and !bus_answered
 	# a re-delivered id means the mark was lost to a busy database (the row
 	# stayed pending and was polled again): re-report the recorded outcome
 	# and apply NOTHING, since applying it again would undo the athlete's own
@@ -3242,6 +3323,20 @@ update! = |model0, program_input, io| {
 			}
 		cursor_why =
 			match dir_cursor {
+				Ok(_) => ""
+				Err(why) => why
+			}
+		# on the weeks tab a directive's day, once the series admits it, also
+		# picks its week, as a click on that week's bar does; week_why is
+		# why it picks none, "" when it picks one or asks for none
+		week_dir = if (Weeks.is_week(view) and dir_cursor.is_ok()) (week_for_day(Weeks.weeks_of({ ..model, view }), directive.cursor_day)) else Err("")
+		week_cursor3 =
+			match week_dir {
+				Ok(wk) => wk
+				Err(_) => week_cursor2
+			}
+		week_why =
+			match week_dir {
 				Ok(_) => ""
 				Err(why) => why
 			}
@@ -3743,6 +3838,11 @@ update! = |model0, program_input, io| {
 			# the trace's layers the athlete has on, on every view, as the
 			# sport filter is
 			layers: Bus.layers_text(layers2),
+			# the side with the keyboard while the coach panel is open
+			pane: Pane.reported(pane2, model.coach_on),
+			# the week picked on the weeks tab, by its Monday, named while the
+			# tab shows; the bar under the pointer is not a pick
+			week: (if (Weeks.is_week(view2)) week_cursor3 else ""),
 		}
 		# written when what the human sees changed, at most twice a second,
 		# and on a heartbeat regardless: updated_at is the coach's liveness
@@ -3764,7 +3864,7 @@ update! = |model0, program_input, io| {
 			_ => Bool.False
 		}
 		cap_pending = capture_is_pending(pending1)
-		refused9 = if (directive.has_d and directive.id >= 0) (join_refusal(refusals_for(judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), join_refusal(curve_refusal(model.curve_keys, directive.family), pane_off_refusal(model.coach_on, directive.pane)))) else ""
+		refused9 = if (directive.has_d and directive.id >= 0) (join_refusal(refusals_for(judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), join_refusal(curve_refusal(model.curve_keys, directive.family), join_refusal(pane_off_refusal(model.coach_on, directive.pane), week_refusal(directive.cursor_day, week_why))))) else ""
 		# a capture the refusals let through waits on the host for its mark;
 		# the test is the predicate that produced the refusal, so refusal text
 		# elsewhere in the row cannot suppress it. The file is named for the
@@ -3788,8 +3888,9 @@ update! = |model0, program_input, io| {
 			else if (cap_ok and directive.capture == "webm_start") (AwaitingStart(wait9(Str.concat(cap_name, ".webm"), rec_path2)))
 			else if (cap_ok and directive.capture == "webm_stop") (AwaitingStop(wait9("", model.rec_path)))
 			else pending1
-		# the bus poll, once a second (polls_bus says when)
-		_ = if polls_bus({ second: crossed(model.tick, tick, ticks_per_second), has_dir: model.stride_dir != "", capture_pending: capture_is_pending(pending2), booting: model.booting }) {
+		# the bus poll, at the panel's period (polls_bus says when)
+		bus_polls = polls_bus({ due: bus_due(model.bus_clock, bus_clock, bus_period_ms(panel_on)), has_dir: model.stride_dir != "", out: bus_out, capture_pending: capture_is_pending(pending2), booting: model.booting })
+		_ = if bus_polls {
 			accp = { io, dir: model.stride_dir }
 			lastp = model.last_directive.id
 			Task.spawn!(program_input, || poll_task!(accp, lastp))
@@ -3955,7 +4056,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor2, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 

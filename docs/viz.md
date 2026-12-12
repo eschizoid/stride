@@ -882,6 +882,18 @@ first, and never the panel's. The coach's own hint line names, while it has
 the keyboard, that keys type into the coach and, once the terminal is live,
 the paste chord, then the same ways back, which a narrow panel never drops.
 
+The coach steers the views beside it through the bus ("The coach's seat"
+below), so it can show the athlete what it is talking about: the weeks
+view on the week it is discussing, a session's trace. While the panel is
+open the window reads the bus four times a second on the wall clock, so a
+directive closes `applied` within a second of its write whichever side
+has the keyboard, and one poll is out at a time. A directive moves the
+keyboard only through its `pane` field: a view, a day or a session it
+names changes what the views show and leaves the keyboard where it was,
+so the athlete keeps typing to the coach. The focus row reports the side with the keyboard as
+`pane` (`coach` or `views`, empty while the panel is closed), which
+`stride viz --json` serves in `focus`.
+
 While the coach has the keyboard, every other key goes to the terminal as
 xterm sends it (`src/viz/TermKeys.roc`). Typed text follows the keyboard
 layout and is sent as UTF-8, characters outside ASCII included. Enter, Tab,
@@ -1085,8 +1097,16 @@ state; without one it runs headless. Paste reads a file the window's
 and a program on the port answering as a protocol-1 helper proves the
 window asks it the challenge and sends it no token. `just viz-bus` opens
 the window with the panel kept open, reads `coach_panel` back through
-`stride viz`, checks the helper was asked for the panel's size, and
-captures a view beside the panel.
+`stride viz`, checks the helper was asked for the panel's size, captures
+a view beside the panel, and, with the keyboard on the coach, writes
+directives at different points of the window's poll and fails unless each
+closes `applied` within three quarters of a second of its write, that a
+directive's day on the weeks view leaves its Monday in the focus row's
+`week`, and that the keyboard is still the coach's. Headless, the
+window's frames are unpaced and the wait is the poll's period and the
+database's busy waits, which three quarters of a second separates from a
+once-a-second poll; on a display the idle frames add to it, and the
+expect under `bus_period_ms` holds that sum inside a second.
 
 ## Running it
 
@@ -1563,10 +1583,12 @@ CREATE TABLE IF NOT EXISTS viz_directives (
   status TEXT NOT NULL DEFAULT 'pending',  -- applied | applied_partial | superseded | stale
   error TEXT, result TEXT, applied_at TEXT); -- result: the file a capture wrote, once it exists
 
--- steer: the window polls ~1/s, applies the newest unconsumed row, and
--- consumes everything up to it. NULL fields mean "leave that alone". No
--- poll runs until the boot load has landed, so a row written at launch
--- waits for it and every field is judged against the loaded window.
+-- steer: the window polls once a second, four times a second while the
+-- coach panel is open, applies the newest unconsumed row, and consumes
+-- everything up to it. NULL fields mean "leave that alone". One poll is
+-- out at a time. No poll runs until the boot load has landed, so a row
+-- written at launch waits for it and every field is judged against the
+-- loaded window.
 INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day)
 VALUES (0, 30, '2026-09-02', NULL, NULL);
 -- a session is named exactly by its activity id, or loosely by its day:
@@ -1638,6 +1660,10 @@ INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
 -- view that draws no projection, or not a date. A view that draws no
 -- projection holds the latest measured day in place of a projected one,
 -- so the table never stands on, or reports, a day it does not show.
+-- On the weeks tab (views 6 and 7) an admitted cursor_day also picks the
+-- Monday week holding it, as a click on that week's bar does, and the
+-- focus row names that Monday in week; a day before the twelve weeks the
+-- tab draws is refused with where they start.
 -- trace_day picks the session - and resets
 -- the window's sport filter when the landed session sits outside it, so the
 -- header never claims a filter the trace violates.
@@ -1658,7 +1684,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
-  sync_state TEXT, sync_new INTEGER, layers TEXT);
+  sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -1667,13 +1693,18 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- (curve_family), the session whose route the map's card is up for
 -- (map_id), what the plan view's weather column says for today while the
 -- plan view shows it (weather), each NULL when none, curve_short,
--- always NULL since the power view folds nothing, and the window's own
+-- always NULL since the power view folds nothing, the window's own
 -- sync: what its run is doing (sync_state, one of core.Bus.sync_states)
--- and the new activities its last finished run brought (sync_new), and
--- the trace's layers the athlete has on (layers, in the directive's words)
+-- and the new activities its last finished run brought (sync_new), the
+-- trace's layers the athlete has on (layers, in the directive's words),
+-- the side with the keyboard while the coach panel is open (pane,
+-- 'coach' or 'views' as a directive's pane names them, NULL while the
+-- panel is closed), and the week picked on the weeks tab by its Monday
+-- (week, NULL while another view shows or no week is picked; the bar under
+-- the pointer is not a pick)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, updated_at
+       sync_state, sync_new, layers, pane, week, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
