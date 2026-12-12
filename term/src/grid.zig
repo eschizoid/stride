@@ -255,3 +255,13 @@ test "the modes byte carries bracketed paste and cursor keys as the program sets
     defer std.testing.allocator.free(off);
     try std.testing.expectEqual(@as(u8, 0), off[11]);
 }
+
+test "a Kitty graphics image leaves the text around it as it was" {
+    var f = try Fixture.init(12, 2);
+    defer f.deinit();
+    f.feed("img:[\x1b_Ga=T,f=24,s=1,v=1,q=2;AAAA\x1b\\]");
+    const g = try f.grid();
+    defer std.testing.allocator.free(g);
+    var row: [12]u8 = undefined;
+    try std.testing.expectEqualStrings("img:[]......", protocol.rowText(&row, g, 0));
+}
