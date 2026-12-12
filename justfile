@@ -662,6 +662,24 @@ viz-shapes *shapes: _roc-viz-pin _zig-pin build
     rm -rf captures/shapes
     bash tools/viz-shapes.sh "$work/app/Stride.app/Contents/MacOS/launcher" "$work/homes" captures/shapes "" {{shapes}}
 
+# Every view beside the open coach panel, at the default split and the
+# narrowest, captured from the real window running hidden over the beginner
+# fake athlete, whose runs carry routes (tools/viz-pane.sh): the divider
+# stays clear and the map's routes sit centred inside the map. Needs ./stride
+# from `just build`, ffmpeg, and a display server; PNGs under captures/pane/.
+# the views keep to their pane beside the coach panel
+viz-pane: _roc-viz-pin build
+    #!/usr/bin/env sh
+    set -eu
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    # --no-cache for the reason the e2e-sync recipe gives
+    {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache >/dev/null
+    ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$work/stride-viz" --opt=dev
+    sh tools/fake-athletes.sh ./stride ./e2e "$work/homes" beginner >/dev/null
+    rm -rf captures/pane
+    sh tools/viz-pane.sh ./stride "$work/stride-viz" "$work/homes/beginner" captures/pane
+
 # ADR 0016: every engine import points down the layer table; viz stays behind the DB
 layer-check:
     bash tools/layer-check.sh

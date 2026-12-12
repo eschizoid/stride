@@ -3958,7 +3958,10 @@ update! = |model0, program_input, io| {
 			Err(_) => map_cam0
 		}
 		map_cam2 = if (map_zoom != 1.0) Geo.zoom_at(map_cam1, map_r, map_zoom, m.x, m.y) else map_cam1
-		map_moved2 = if (map_fit) Bool.False else model.map_moved or map_did_drag or map_zoom != 1.0
+		# the map fits its routes to the views' share again whenever the coach
+		# panel opens, closes or moves its split, as 0 fits them on request
+		map_refit = map_fit or Map.refits(model.pane, pane2)
+		map_moved2 = if (map_refit) Bool.False else model.map_moved or map_did_drag or map_zoom != 1.0
 		map_shown = Map.cam({ ..model, win, map_moved: map_moved2, map_cam: map_cam2 })
 		# the picture is allocated the first time the map shows and follows
 		# the framebuffer's pixels, the window's size times the display's
@@ -4484,7 +4487,7 @@ paint_map! = |model, frame|
 					h.rt,
 					|f| {
 						f.clear!(Color.transparent)
-						f.with_blend_mode!(AddColors, |g| g.with_camera!(shifted(model.ui_scale, model.shift), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
+						f.with_blend_mode!(AddColors, |g| g.with_camera!(zoomed(model.ui_scale), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
 					},
 				)
 				{}

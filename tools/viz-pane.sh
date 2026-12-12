@@ -1,0 +1,152 @@
+#!/usr/bin/env sh
+# Captures every view of the real window beside the open coach panel and
+# checks that the views keep to the views' pane. The window runs hidden
+# (roc-ray's --host-hidden, which still draws and so needs a display
+# server, and takes no focus) on a copy of a fake athlete's home
+# (tools/fake-athletes.sh) with the coach_panel flag on and the panel kept
+# open, once at the default split and once with the split at its narrowest,
+# where the views stack their title row. Each view is captured through the
+# bus (view, capture 'png') and copied to <out dir>/<split>/<view>.png.
+#
+# Every capture must hold the divider clean: the gap between the views'
+# panel and the coach's is the window's ground from top to bottom but for
+# the handle, so nothing a view draws crosses into the coach's side. On the
+# map's three modes (routes, heat, play) the routes, the pixels drawn in a
+# strong colour, must also sit inside the map's rectangle (Map.rect: 36
+# points in from the views' sides, 96 below the top, 48 above the bottom),
+# centred across it and clear of its bottom edge, so a picture laid back at
+# the wrong size or place fails here. The scale is read from the capture:
+# the views' panel starts 16 points in from the window's left edge (Pane.edge).
+#
+# A home whose sessions carry no GPS draws no routes; the map's check then
+# fails by name, so run it on a shape with routes (the beginner's).
+#
+# usage: sh tools/viz-pane.sh <stride command> <window binary> <home> <out dir>
+set -eu
+
+[ $# -eq 4 ] || { echo "usage: sh tools/viz-pane.sh <stride command> <window binary> <home> <out dir>" >&2; exit 2; }
+for t in sqlite3 ffmpeg awk od; do
+  command -v "$t" >/dev/null 2>&1 || { echo "viz-pane: needs $t" >&2; exit 2; }
+done
+abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"); }
+cli="$(abs "$1")"
+viz="$(abs "$2")"
+src="$(cd "$3" && pwd -P)"
+[ -f "$src/.stride/db.sqlite" ] || { echo "viz-pane: $src holds no .stride/db.sqlite" >&2; exit 2; }
+mkdir -p "$4"
+out="$(cd "$4" && pwd -P)"
+
+work="$(mktemp -d)"
+pid=""
+cleanup() {
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+bin="$work/bin"
+mkdir -p "$bin"
+# the window runs `stride` from its PATH: this one refuses `sync`, so no run
+# reaches Strava, and the panel's helper fails at once, so the panel shows
+# its stopped terminal
+cat > "$bin/stride" <<EOF
+#!/bin/sh
+[ "\${1:-}" = sync ] && exit 3
+exec "$cli" "\$@"
+EOF
+printf '#!/bin/sh\nexit 1\n' > "$bin/stride-term"
+chmod +x "$bin/stride" "$bin/stride-term"
+
+views="0 4 3 5 6 7 2 10 11 12 1 9 8 14"
+limit="${STRIDE_PANE_TIMEOUT:-90}"
+failed=""
+fail() { echo "viz-pane: FAIL $1" >&2; failed=1; }
+
+# the pixels of one capture's crop as "x y r g b" lines, x and y within the crop
+pixels() {
+  ffmpeg -v error -i "$1" -vf "crop=$2:$3:$4:$5,format=rgb24" -f rawvideo - | od -An -v -tu1 |
+    awk -v w="$2" '{ for (i = 1; i <= NF; i++) { v[n % 3] = $i; n++; if (n % 3 == 0) { p = n / 3 - 1; print p % w, int(p / w), v[0], v[1], v[2] } } }'
+}
+size() { ffmpeg -i "$1" 2>&1 | sed -n 's/.*, \([0-9][0-9]*\)x\([0-9][0-9]*\).*/\1 \2/p' | head -n 1; }
+
+check() {
+  png="$1"; view="$2"; tag="$3"
+  set -- $(size "$png")
+  w="$1"; h="$2"
+  mid=$((h / 2))
+  # the window's ground, read in its top left corner
+  set -- $(pixels "$png" 1 1 2 2 | awk '{ print $3, $4, $5 }')
+  br="$1"; bg="$2"; bb="$3"
+  ground='function near(r, g, b) { return (r - br) ^ 2 <= 16 && (g - bg) ^ 2 <= 16 && (b - bb) ^ 2 <= 16 }'
+  # the views' panel's left edge, which is 16 points in, gives the scale
+  left="$(pixels "$png" "$((w / 4))" 1 0 "$mid" | awk -v br="$br" -v bg="$bg" -v bb="$bb" "$ground"' !near($3, $4, $5) { print $1; exit }')"
+  [ -n "$left" ] && [ "$left" -gt 0 ] || { fail "$tag view $view: no views' panel on its middle row"; return; }
+  # the divider: the first run of ground right of the views' first third
+  # on the middle row's quarter above, wide enough to be the gap
+  set -- $(pixels "$png" "$((w - w / 3))" 1 "$((w / 3))" "$((h / 4))" |
+    awk -v br="$br" -v bg="$bg" -v bb="$bb" -v off="$((w / 3))" -v least="$left" "$ground"'
+      near($3, $4, $5) { if (run == 0) at = $1; run++; if (run >= least / 2) { start = at } }
+      !near($3, $4, $5) { if (start != "") { print start + off, run; exit } run = 0 }')
+  [ $# -eq 2 ] || { fail "$tag view $view: no divider between the panels"; return; }
+  gap_l="$1"; gap_w="$2"
+  # the gap stays the ground from top to bottom, but for the handle
+  dirty="$(pixels "$png" "$((gap_w - 4))" "$((h - 4 * left))" "$((gap_l + 2))" "$((2 * left))" |
+    awk -v br="$br" -v bg="$bg" -v bb="$bb" -v mid="$((mid - 2 * left))" -v hw="$((2 * left))" "$ground"'
+      !near($3, $4, $5) && ($2 < mid - hw || $2 > mid + hw) { n++ } END { print n + 0 }')"
+  [ "$dirty" = 0 ] || fail "$tag view $view: $dirty pixels of the divider are not the window's ground, so something crosses into the coach's side"
+  case "$view" in 10|11|12) ;; *) return ;; esac
+  # the map's rectangle, in the capture's pixels; s pixels to a point
+  set -- $(awk -v left="$left" -v gl="$gap_l" -v h="$h" 'BEGIN { s = left / 16; printf "%d %d %d %d\n", 36 * s, gl - 20 * s, 96 * s, h - 48 * s }')
+  mx0="$1"; mx1="$2"; my0="$3"; my1="$4"
+  # the routes: strongly coloured pixels inside the map, but for the
+  # legend's swatches in its bottom left corner
+  set -- $(pixels "$png" "$((mx1 - mx0))" "$((my1 - my0))" "$mx0" "$my0" |
+    awk -v lw="$((left * 19))" -v lh="$((left * 4))" -v mh="$((my1 - my0))" '
+      { hi = $3; lo = $3; if ($4 > hi) hi = $4; if ($5 > hi) hi = $5; if ($4 < lo) lo = $4; if ($5 < lo) lo = $5 }
+      hi - lo > 60 && !($1 < lw && $2 > mh - lh) { if (n == 0 || $1 < x0) x0 = $1; if ($1 > x1) x1 = $1; if (n == 0 || $2 < y0) y0 = $2; if ($2 > y1) y1 = $2; n++ }
+      END { print n + 0, x0 + 0, x1 + 0, y0 + 0, y1 + 0 }')
+  n="$1"; rx0="$2"; rx1="$3"; ry0="$4"; ry1="$5"
+  [ "$n" -gt 100 ] || { fail "$tag view $view: the map draws no routes"; return; }
+  verdict="$(awk -v x0="$rx0" -v x1="$rx1" -v y0="$ry0" -v y1="$ry1" -v mw="$((mx1 - mx0))" -v mh="$((my1 - my0))" -v s="$((left / 16))" 'BEGIN {
+    off = (x0 + x1) / 2 - mw / 2
+    if (off < 0) off = -off
+    if (off > mw * 0.05) { printf "the routes are centred %d pixels off the map'"'"'s middle", off; exit }
+    if (mh - y1 < 8 * s) { printf "the routes run to the map'"'"'s bottom edge"; exit }
+    if (x0 < 2 || mw - x1 < 2) { printf "the routes run to the map'"'"'s side"; exit }
+  }')"
+  [ -z "$verdict" ] || fail "$tag view $view: $verdict"
+}
+
+for split in 0.625 0; do
+  tag="split-$split"
+  home="$work/$tag"
+  cp -R "$src" "$home"
+  launch="$work/$tag-launch"
+  mkdir -p "$launch" "$out/$tag"
+  db="$home/.stride/db.sqlite"
+  q() { sqlite3 -cmd '.timeout 5000' "$db" "$1"; }
+  HOME="$home" PATH="$bin:$PATH" stride config set coach_panel on >/dev/null
+  q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1'), ('coach_split', '$split');"
+  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" --host-hidden "$home/.stride" "$launch") > "$work/$tag.log" 2>&1 &
+  pid=$!
+  for v in $views; do
+    id="$(q "CREATE TABLE IF NOT EXISTS viz_directives (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL DEFAULT (datetime('now')), view INTEGER, range INTEGER, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER, capture TEXT, consumed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', error TEXT, result TEXT, applied_at TEXT); INSERT INTO viz_directives (view, capture) VALUES ($v, 'png'); SELECT last_insert_rowid();")"
+    waited=0
+    answer=""
+    while [ -z "$answer" ]; do
+      kill -0 "$pid" 2>/dev/null || { tail -n 20 "$work/$tag.log" >&2; echo "viz-pane: the window ended at $tag view $v" >&2; exit 1; }
+      [ "$waited" -lt "$limit" ] || { echo "viz-pane: no answer within ${limit}s for $tag view $v" >&2; exit 1; }
+      sleep 1; waited=$((waited + 1))
+      answer="$(q "SELECT status || '|' || COALESCE(result, '') FROM viz_directives WHERE id = $id AND status <> 'pending'")"
+    done
+    file="${answer#*|}"
+    [ "${answer%%|*}" = applied ] && [ -f "$file" ] || { echo "viz-pane: $tag view $v closed as '$answer'" >&2; exit 1; }
+    cp "$file" "$out/$tag/$v.png"
+    check "$out/$tag/$v.png" "$v" "$tag"
+  done
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  pid=""
+done
+
+[ -z "$failed" ] || exit 1
+echo "viz-pane: beside the open coach panel, at the default split and the narrowest, every view kept off the divider and the map's routes sat centred inside the map in all three modes (captures in $out)"

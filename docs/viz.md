@@ -671,20 +671,27 @@ in heat and playback, while a route is drawn, a key in the bottom-left
 corner: heat's from "less" through the heat ramp's colours to "more",
 playback's from "slower" through the speed ramp's five steps to "faster".
 
-The map opens fitted to the routes. When they span more than the widest zoom
-shows, as a single trip abroad
-makes them, it opens on where they gather instead: the routes starting in the
-100 km cell (in projected metres, about 75 km on the ground at Chicago's
-latitude) that holds the most route starts or in a cell beside it, and, should
-even those not fit, on the first route start in that cell at the widest zoom.
-A route that crosses the antimeridian is carried across the seam rather than
-drawn back across the whole map. A drag that begins on the map pans it, the
-wheel zooms at the cursor, and `0` returns to the opening view. The window
-keeps the map as an offscreen picture, repainted only when the camera, the
-window or the data changes; mid-drag the picture slides with the cursor and
-the release repaints it. The picture is held in the framebuffer's own
-pixels, so on a HiDPI display its lines and names are as sharp as the text
-drawn straight to the screen.
+The map opens fitted to the routes, in the map's rectangle within the views'
+share of the window, so beside the open coach panel it fits them to the
+narrower views. When they span more than the widest zoom shows, as a single
+trip abroad makes them, it opens on where they gather instead: the routes
+starting in the 100 km cell (in projected metres, about 75 km on the ground at
+Chicago's latitude) that holds the most route starts or in a cell beside it,
+and, should even those not fit, on the first route start in that cell at the
+widest zoom. A route that crosses the antimeridian is carried across the seam
+rather than drawn back across the whole map. A drag that begins on the map
+pans it, the wheel zooms at the cursor, and `0` returns to the opening view;
+the coach panel opening or closing, or its divider moving, returns to it too,
+since the views' share has changed under the map. The window keeps the map as
+an offscreen picture, repainted only when the camera, the window or the data
+changes; mid-drag the picture slides with the cursor and the release repaints
+it. The picture is held in the framebuffer's own pixels, so on a HiDPI display
+its lines and names are as sharp as the text drawn straight to the screen.
+The picture and heat's counting texture each hold the whole window, so they
+are painted and laid back at the whole window's size whatever share the views
+hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the open
+panel at the default split and the narrowest and fails when the routes leave
+the middle of the map or anything a view draws crosses the divider.
 Each line keeps a dense point list for close zooms and a sparse one for wide
 zooms, since a full backfill holds millions of points and every repaint
 walks the list it draws.
