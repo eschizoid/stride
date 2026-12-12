@@ -82,19 +82,40 @@ which is a mock Strava on a local port, pointed at through `STRIDE_API_BASE` and
 `just e2e-sync`. The recipe is kept out of `just test` because it binds a port. One gap
 remains, which is 429 rate-limit backoff, and closing it needs a stateful mock.
 
-## 3. Three data tiers, three recovery stories
+## 3. Data tiers and their recovery stories
 
 Every table belongs to exactly one tier, and the tier dictates how it recovers.
 
 | Tier | Tables | Recovery |
 |---|---|---|
-| **Mirror** | `activities`, `streams` | Replace-on-sync; re-pullable from Strava. |
-| **Computed** | `activity_metrics`, `daily_load`, `activity_segments` | Rebuilt from `analyze` (segments per ADR 0008 §4). |
-| **Judgment** | `planned_sessions`, `config`, `ratings` | Exist *only* here. Human input. |
+| **Mirror** | `activities`, `streams`, `routes`, `laps`, `strength_notes`, `strength_logs`, `weather_days`, `weather_fetch`, `map_tiles`, and the sync bookkeeping `stream_retries` | Re-pullable. Sync rewrites an activity each time it is listed; a deleted stream, route, laps or notes row is fetched again; a structured strength log is imported again; a deleted forecast costs one fetch; the window fetches a deleted tile again when a view next needs it. Deleting `stream_retries` costs at most the retry cap in reads per id. |
+| **Computed** | `activity_metrics`, `activity_segments`, `daily_load`, `strength_sets` | Rebuilt by `analyze` (segments per ADR 0008 §4, sets per ADR 0018). |
+| **Judgment** | `planned_sessions`, `config` (tokens included), `ratings`, `events`, `threshold_tests` | Exist *only* here. Human input, which nothing can re-derive. |
+| **Coordination** | `sync_lock`, and the window's bus: `viz_directives`, `viz_focus`, `viz_focus_error`, `viz_capabilities`, `viz_views`, `viz_fields` | Disposable. Nothing in them is human input, and nothing in them outlives its own freshness window. |
+| **Layout** | `viz_state` | The window's panel state as the athlete left it. Losing it returns the layout to its defaults; it never belongs in `config`. |
 
 One rule holds the design together. Human input must never be a column on a mirror table,
-or a re-sync would silently wipe it. Session-RPE ratings therefore live in their own table
-rather than on `activities`.
+or a re-sync would silently wipe it. Session-RPE ratings, threshold tests and events
+therefore live in their own tables rather than on `activities`. `activities.sport_family`
+is not input either: it is a generated column SQLite computes from `sport_type`, and no
+writer sets it.
+
+The coordination tables recover on their own. `sync_lock` holds the one sync running on the
+database: the sync deletes its row when it ends, and a row whose holder has not renewed it
+for `Strava.sync_lock_stale_secs` is claimed by the next sync, so deleting it by hand only
+lets a second sync start beside a running one. The window recreates `viz_directives`,
+`viz_focus` and `viz_focus_error` on its next poll. A directive expires 600 s after it is
+written; the focus row goes stale after 90 s, and is deleted at once when the window quits
+by ESC. `viz_focus_error` holds the last failed focus write and is current only while no
+write has landed after it. The three capability tables are rewritten at every launch and
+only then. No analytics command reads a bus table; `stride viz` relays capabilities and
+focus read-only, and `stride viz tick` makes the directive writes the window makes. The e2e
+suite poisons the bus tables, pins `doctor` and `summary` unmoved and `plan` still
+answering, then drops them and pins `summary` again.
+
+The layout table is the athlete's input but not training judgment: no sync, analyze or bus
+poll writes it, and losing it costs only the layout (the coach panel closed, the split at
+5/8 and 3/8).
 
 ## 4. Training load is a mixed model, not "TSS"
 
@@ -136,7 +157,15 @@ inputs it was computed under, and recomputation is triggered by the following ch
   scored from (`mt_used`, `aw_used`, `sport_used`, …) and `analyze` compares them value by
   value, exactly as `ftp_used` works, so a changed activity rescores itself.
 - Stream arrival or a rating change. Both paths delete the affected metrics row so that the
-  next `analyze` rescores it.
+  next `analyze` rescores it. They are the only paths that delete one.
+- A calibration change. An unrated strength-class session scored `calibrated_hr` takes its
+  scale from the athlete's 20 nearest rated lifts, so a rating added or changed moves every
+  calibrated lift, earlier or later, whose nearest set it joins. `Analyze.calibrate_unrated!`
+  recomputes every such calibration on every `analyze` and compares it with the stored load,
+  as the `*_used` columns are compared, so the row is rewritten rather than deleted.
+
+Every comparison above sits in `compute_missing_metrics!`'s WHERE. Each metrics row also
+records which ladder rung scored it (`load_model`).
 
 `sync` deliberately does not delete metrics. It re-lists a rolling 30-day window every run
 and cannot cheaply tell an edit from a no-op, so invalidating there wiped a month of
@@ -152,20 +181,25 @@ Any new metric input must join the same story.
 
 ## 6. Schema self-migrates, and breaking it is fine while we are early
 
-The schema versions itself through `PRAGMA user_version`. Upgrading the binary against an
-existing db migrates on the next command, and migrations converge to the current schema
-idempotently, renaming first, then creating if not exists, then adding columns. Legacy-db
-fixtures in `tests/fixtures/db/` prove that upgrades preserve data.
+The schema versions itself through `PRAGMA user_version`, whose value is the
+`schema_version` constant in `src/cli/Db.roc`. A schema change bumps it and adds the
+migration in `run_migrations!` beside it; `ensure_schema!`, reached through `open_db!`,
+applies it on the next command. The window reads the same database and states the version
+its queries expect as `engine_schema` in `src/viz/Db.roc`; the e2e suite holds the two equal,
+so a bump changes both. Migrations converge to the current schema idempotently, renaming
+first, then creating if not exists, then adding columns. Legacy-db fixtures in
+`tests/fixtures/db/` prove that upgrades preserve data.
 
 Pre-1.0, the schema is not a stable contract. With a tiny user base, a structural change
 does not need a backward-compatible migration path for every prior version. It is
 acceptable to change column types directly, to drop and recreate the mirror and computed
 tables, which rebuild from `sync` and `analyze`, or to reset a db outright when that is
 simpler than a migration. The one inviolable rule is the tier boundary from §3, which is
-that a schema change must never silently destroy judgment-tier data, meaning `ratings`,
-`planned_sessions` and `config`, including tokens. Judgment-tier data exists only here and
-cannot be re-derived, so it must be migrated, or else explicitly and knowingly reset. Do
-not spend effort making migrations survive versions no real db is on.
+that a schema change must never silently destroy judgment-tier data, meaning
+`planned_sessions`, `config` (tokens included), `ratings`, `events` and `threshold_tests`.
+Judgment-tier data exists only here and cannot be re-derived, so it must be migrated, or
+else explicitly and knowingly reset. Do not spend effort making migrations survive versions
+no real db is on.
 
 The permission is scoped to pre-1.0 and expires with it. §9c states what each versioned
 surface promises from 1.0 onward, and the tier rule above is the one part that was never a
@@ -459,7 +493,7 @@ window reads the same database and the coach still reads JSON rather than pixels
 
 ## Update, 2026-09-28
 
-§3 is left as written, three rows, and this update adds the fourth tier beside it rather than inside it. The window's bus tables — `viz_directives`, `viz_focus`, `viz_capabilities`, `viz_views`, `viz_fields` — are UI coordination: disposable, never read by an analytics command, and with a recovery story of "nothing to recover". The two lifecycle tables are recreated by the window's next poll and their rows expire on their own (a directive after 600 s, the focus row after 90 s) or, for the focus row, are deleted at once on an ESC quit; the three capability tables are rewritten at every launch. ADR 0015 records why its own text once called two of these tables judgment-tier and why that word was wrong. AGENTS.md carries the four-tier version of §3's rule.
+The window's bus tables are a tier of their own, coordination, which §3's table now carries beside `sync_lock`: disposable, never read by an analytics command, and with a recovery story of "nothing to recover". ADR 0015 records why its own text once called two of these tables judgment-tier and why that word was wrong.
 
 ## Update, 2026-10-29
 

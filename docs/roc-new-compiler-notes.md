@@ -479,3 +479,94 @@ Also: `?` can map errors (`… ? |err| Tag(err)`); `for x in list { }` loops exi
   index-aligned drop-nulls behaviour.
 - A bare tag serializes as a STRING (`True` → `"True"`). Give JSON payload fields real
   `Bool` types, not bare tags.
+
+## Traps in everyday code
+
+Measured toolchain behaviour on the current pin, as opposed to the syntax
+changes above.
+
+### Shaping data
+
+- **`{ ..r, f: v }` only updates fields; it cannot add one.** To widen a
+  record, construct it field by field (the `enriched` build in `Plan.roc`).
+- **`Str` has no ordering operator.** `a < b` on two `Str`s fails with MISSING
+  METHOD. Parse dates to a day number with `Metrics.date_str_to_days` and
+  compare `I64`. SQLite does compare text, which is why a stored date must be
+  canonical `YYYY-MM-DD` (`Metrics.is_canonical_date`).
+- **A fractional literal that only arithmetic and `==` constrain defaults to
+  `Dec`**, a decimal, so `0.1 * 3.0 == 0.3` holds; in `F64`,
+  `0.1.F64 * 3.0 == 0.3` is false.
+- **A float literal whose type nothing fixes has no methods.** In
+  `(4.0 / 3.0).pow(3.0)` nothing decides the type, so `.pow` fails with
+  MISSING METHOD ("this number's type never resolved"). A suffix on one
+  literal, `4.0.F64`, fixes it.
+- **A plain record type is never a nominal type with the same fields.** A
+  record literal written where `Draw.Vector2` (roc-ray's `Math.Vec2`) or
+  `Draw.Rect` is expected becomes one, but a value annotated
+  `{ x : F32, y : F32 }` stays a plain record and fails with TYPE MISMATCH at
+  a draw call. Annotate points and rectangles that reach roc-ray with its
+  types (`Geo.Pt`, `Labels.Pt` and `Marks.Pt` are `Math.Vec2`); a module that
+  draws through Marks uses `Marks.Pt`, since the marks guard refuses any `Draw`
+  type there but `Draw.Frame`.
+
+### Performance
+
+- **`List.sort_with` degrades to O(n²) on already-sorted input**, which is
+  how streams arrive. Check first and sort only when needed
+  (`Metrics.ascending_by_t` / `sorted_by_t`).
+- **`List.concat([x], acc)` inside a fold copies the accumulator every step**,
+  so it is quadratic. Fold and prepend instead (`Render.reverse_list`).
+
+### Compiler behaviour that reads like a bug
+
+- **`if` without `else` is legal as a statement and has type `{}`**, so one
+  used as a value fails with TYPE MISMATCH. A guard with more code after it
+  drops the `} else {}`; one that is the block's value keeps it, which is why
+  the draw loops carry them as each lambda's tail.
+- **A compile-time-known condition is a warning, and roc exits 2 on any
+  warning.** `if False { … }` raises UNCONDITIONAL CONDITION, so a guard
+  stubbed off that way fails every gate. Delete the guard instead.
+- **Interpolating a compile-time-constant `""` can crash the backend** in
+  `str_concat` (a heap-corruption SIGABRT). Bind a `:flag = 0/1` in the WHERE
+  rather than splicing an optional fragment into SQL.
+
+### Testing
+
+- **Effectful `expect`s do not run under the test runner**; the e2e harness
+  covers everything effectful.
+- **`roc test` caches.** A rerun of unchanged code prints the summary a fresh
+  run prints; `--no-cache` forces every expect to run. Prove a new expect runs
+  by breaking it and watching it fail.
+- **`roc test` counts an expect that does not compile apart from passes and
+  failures**: the summary reads `N passed / M failed / K compiler errors` and
+  the run exits 1 while every compiled expect still runs. The exit code is the
+  verdict; a pinned count, as `tools/roc-viz.sh` keeps, catches expects that
+  stop existing.
+- **`roc test --main=src/cli/main.roc <module>` runs every expect reachable
+  from the app**, so its count is not that file's.
+- **The e2e harness stops at the first failing `check!`.** A negative control
+  that reverts two fixes at once proves only the first; revert one at a time.
+
+### Platform
+
+- **Verify an API against the platform's docs or its source in
+  `~/.cache/roc/packages/` before writing against it.**
+- **The engine reaches SQLite only through `src/cli/Sql.roc`.** Each call
+  opens its own connection, so statements that must share one (BEGIN …
+  COMMIT) go through `Sql.transaction!`; a BEGIN sent through `Sql.execute!`
+  ends with its connection.
+- **An INTEGER column rejects an `Sql.f64` decoder.** `CAST(… AS REAL)` in the
+  SELECT when unsure.
+- **A crash at a host-boundary symbol names where corruption surfaced, not
+  where it was caused.** Bisect by removing one ingredient at a time, and
+  reach for guard-malloc early (`DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib`
+  under lldb), which faults at the culprit instruction.
+
+### Style
+
+- **Layout is `roc fmt`'s.** A gate or probe that greps source must not anchor
+  on indentation, on where a string literal starts, or on whether an `if`
+  condition has parentheses: the formatter decides all three.
+- **If/else braces:** braceless when both branches are single short
+  expressions (`if (stamp == 0) Null else Integer(stamp)`); braces once a
+  branch binds a local, spans lines, or nests another if or match.

@@ -1,0 +1,112 @@
+# Packaging and release artifacts
+
+What a release attaches, what each package carries, and which CI job proves
+it. Releases themselves are cut by release-please (AGENTS.md, "Commits and
+releases"); this page covers what the build and upload jobs produce.
+
+## The command
+
+The CLI ships for five targets, each named `stride-cli-<target>`:
+
+- `linux-x86_64`;
+- `linux-arm64`, built with the explicit `roc_target: arm64musl` the workflow
+  passes, since a build left to detect its own target picks arm64v1musl and
+  fails; `verify-arm64.yml` re-checks it on dispatch;
+- macOS arm64 and Intel;
+- `windows-x86_64`, with `.exe`. basic-cli ships an x64win host, and
+  `OsStr.display` decodes the `WindowsU16s` argv arm.
+
+`fail-fast: false` plus a `!cancelled()` upload lets every good target attach
+when one fails.
+
+## The desktop app
+
+The app ships beside the command as macOS `.app` zips (both arches), a linux
+tarball and a windows zip. Each package carries:
+
+- the window binary;
+- the `stride` command, byte for byte the same target's CLI asset, because the
+  app jobs package the build job's artifact;
+- the brand fonts with their licences, Lucide's licence and the CLDR zone
+  table's (Unicode), under exactly `assets/fonts`;
+- the splash's mark, the streak flame and the plan's weather icons
+  (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`);
+- a launcher that puts the package's command first on the window's PATH, so
+  the window's `Command("stride")` grant runs its own release's command, and
+  seeds `~/.stride/fonts` and `~/.stride/img`. Every launcher carries the macOS
+  launcher's `step:`-marked steps.
+
+Linux arm64 ships the command alone. The roc-ray release the window names
+lists hosts for x64mac, arm64mac, x64v1glibc and x64win, so a window build for
+arm64musl or arm64glibc stops at roc's "unsupported target", and `install.sh`
+offers the app on linux x86_64 only.
+
+### Install steps
+
+The linux and windows packages carry an install step the athlete runs once,
+which puts the app in the system menu with its icon and the package's command
+on the PATH:
+
+- linux `install.sh` writes a desktop entry and the 256 px icon under
+  `~/.local/share`, and links `~/.local/bin/stride` when that name is free;
+- windows `install.cmd` writes a Start-menu shortcut (required) and a Desktop
+  one (skipped when that folder is missing), each carrying `stride.ico` and
+  running `stride-app.bat` through cmd, minimized, and adds the package's
+  `bin` to the user's PATH.
+
+`STRIDE_APP_START=0` keeps either from starting the window.
+
+The one-line installers at the repo root, `install.sh` (macOS, linux) and
+`install.ps1` (windows), install the command and, when asked, the app, and
+update both in place. `tools/install-check.sh` and `tools/install-check.ps1`
+prove them in fake homes.
+
+## Icons
+
+`img/make-icons.sh` (macOS `sips`) renders every icon from
+`img/stride-icon.png`, the 512 px master, as the frame alone, masked at the
+target size just inside its outer edge and sized to each platform's grid:
+macOS and linux at 80.5% (Apple's tile and GNOME's keyline), windows at 87.5%
+(its 42-of-48 grid). Each transform is stated once in the script. It renders
+the splash's mark, `img/splash-mark.png`, from the same master as the
+S-and-summit alone with every other pixel transparent, so the mark floats on
+the splash's clear with no tile edge.
+
+The windows and linux icons and the mark are committed;
+`tools/make-viz-app.sh` renders the macOS iconset through the same script at
+build time. The script pins the hashes in `img/stride-icons.sha256`, and with
+`--check` fails when an icon or the mark is not the master's by its transform
+or carries a light edge fringe.
+
+## What CI proves
+
+`tools/package-viz.sh` builds and proves the linux and windows packages and
+proves the macOS bundle. A package job fails when its package lacks or alters
+the command, a font, image, icon or install step; when an icon hash or a
+launcher step drifts from the macOS app; when the desktop entry is malformed;
+when its launcher finds another `stride` before its own or does not seed a
+fake home; or when its install step does not register the app or put the
+command on the PATH.
+
+On every pull request, `.github/workflows/build.yml` runs:
+
+| Job | What it proves |
+|---|---|
+| `e2e` | `img/make-icons.sh --check` |
+| `viz-link-linux` | links the window, runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row; then builds the fake athletes and captures their views |
+| `viz-link-windows` | links the window, packages, seeds and installs the windows app with both PowerShells |
+| `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and, on arm64, its signature, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |
+| `install-script` | the one-line installers against a published release |
+
+The hosted macOS and windows runners have no OpenGL context, so no job starts
+the window there; that is verified on a real machine. A packaging defect on
+any platform, or a linux window that does not start, therefore fails a pull
+request rather than a release.
+
+## Workflows
+
+`.github/workflows/build.yml` runs on every push and pull request; `release-please.yml`
+keeps the release PR and, when it merges, tags the release and runs the build and upload
+jobs; `manual-release.yml` re-cuts a release on dispatch; `verify-arm64.yml` re-checks
+the linux-arm64 build on dispatch. release-please needs the repository setting that lets
+Actions create and approve pull requests.
