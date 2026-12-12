@@ -455,6 +455,27 @@ Health :: [].{
 			""
 		}
 
+	# How hard the sessions behind a curve's bests were, in one of the two
+	# windows the curve compares: the sessions holding a best, those the
+	# activity_intensity view could split none of, and those it calls hard.
+	WindowEffort : { sessions : I64, unsplit : I64, hard : I64 }
+
+	# What the two windows' bests can say, this window against the one
+	# before: "easy" when both hold sessions, every one split and none hard,
+	# so the bests are easy efforts and a change in them is no change in
+	# what the athlete can do; "hard_now_only" or "hard_before_only" when
+	# one window held a hard session and the other held only easy ones, so
+	# their bests do not compare; "compare" otherwise, the bests read as
+	# they are.
+	bests_reading : WindowEffort, WindowEffort -> Str
+	bests_reading = |now, before| {
+		easy = |w| w.sessions > 0 and w.unsplit == 0 and w.hard == 0
+		if (easy(now) and easy(before)) "easy"
+		else if (now.hard > 0 and easy(before)) "hard_now_only"
+		else if (easy(now) and before.hard > 0) "hard_before_only"
+		else "compare"
+	}
+
 	# An athlete who trains easily: endurance time in the 28 days (an
 	# easy/moderate/hard split, which lifting alone never holds), no hard
 	# session in them and no threshold set for any sport stride scores her
@@ -1032,4 +1053,14 @@ expect {
 		and Health.window_efficiency_line(w, 30) == "+10% power per heartbeat on steady cycling against the 30 days before"
 		and Health.window_efficiency_line(Health.efficiency_across([], today), 30) == ""
 		and List.all([full, none, Health.window_efficiency_line(w, 30)], |t| !(Metrics.has_coaching_language(t)))
+}
+
+# a curve's two windows read easy only when both hold split sessions and
+# none hard; one hard window beside an easy one does not compare; anything
+# else, an unsplit or an empty window included, reads the bests as they are
+expect {
+	easy = { sessions: 6, unsplit: 0, hard: 0 }
+	hard = { sessions: 6, unsplit: 0, hard: 2 }
+	List.map([(easy, easy), (hard, easy), (easy, hard), (hard, hard), ({ ..easy, unsplit: 1 }, easy), (easy, { sessions: 0, unsplit: 0, hard: 0 }), ({ ..hard, unsplit: 1 }, easy)], |p| Health.bests_reading(p.0, p.1))
+		== ["easy", "hard_now_only", "hard_before_only", "compare", "compare", "compare", "hard_now_only"]
 }

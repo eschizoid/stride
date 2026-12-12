@@ -55,9 +55,6 @@ Ui :: [].{
 		# the same rungs over the window immediately BEFORE the visible one -
 		# what each power-view row's change is measured from
 		curve_prev : List(Db.CurvePt),
-		# how hard the sessions behind both windows' bests were, by the
-		# activity_intensity view (Db.load_curve_ease!)
-		curve_ease : Db.CurveEase,
 		curve_title : Text.Prepared,
 		curve_hint : Text.Prepared,
 		table_hint : Text.Prepared,

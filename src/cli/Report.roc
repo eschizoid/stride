@@ -618,6 +618,58 @@ Report :: [].{
 		})
 	}
 
+	# Where the zones that split each session by heart rate since `cutoff`
+	# came from, sport by sport, as analyze split them (core ZoneSource): the
+	# global ceilings, each sport's own keys where set, the tt30 tests'
+	# threshold heart rates and the configured age; only polarized sessions
+	# the activity_intensity view split by heart rate name a sport, so a
+	# window with no heart-rate split estimates nothing.
+	zone_estimate! : Str, Str => Try(ZoneSource.Estimate, _)
+	zone_estimate! = |path, cutoff| {
+		global = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4 FROM hr_zone_config",
+			bindings: [],
+			row: |cols| |stmt| {
+				set = Sql.i64("zones_set")(cols)(stmt)?
+				z1 = Sql.f64("z1")(cols)(stmt)?
+				z2 = Sql.f64("z2")(cols)(stmt)?
+				z3 = Sql.f64("z3")(cols)(stmt)?
+				z4 = Sql.f64("z4")(cols)(stmt)?
+				Ok({ set, bounds: List.map([z1, z2, z3, z4], |z| (z.round_to_i64_try()).ok_or(0)) })
+			},
+		})?
+		overrides = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(substr(CAST(key AS TEXT), 5, 1) AS INTEGER) AS n, CAST(substr(CAST(key AS TEXT), 11) AS TEXT) AS sport, CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM config WHERE key GLOB 'hr_z[1-4]_max_?*' AND CAST(key AS TEXT) = lower(CAST(key AS TEXT)) AND CAST(value AS REAL) > 0",
+			bindings: [],
+			rows: |cols| |stmt| {
+				n = Sql.i64("n")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				v = Sql.i64("v")(cols)(stmt)?
+				Ok({ n, sport, v })
+			},
+		})?
+		sports = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= :cutoff AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s",
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: Sql.str("s"),
+		})?
+		lthr = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'",
+			bindings: [],
+			rows: Sql.i64("v"),
+		})?
+		age =
+			match Db.config_opt!(path, "age")? {
+				Found(v) => (Metrics.arg_i64(Str.trim(v))) ?? 0
+				NotFound => 0
+			}
+		Ok(if (global.set == 1) ZoneSource.estimate(global.bounds, overrides, sports, { lthr, age }) else ZoneSource.none)
+	}
+
 	# the whole-athlete report: form, 7d/28d zone split + polarization, derived FTP, per-sport 28d
 	summary! : {} => Try({}, _)
 	summary! = |{}| {
@@ -1038,8 +1090,9 @@ Report :: [].{
 		week_verdict = Health.week_sentence({ sessions: zsum7.sessions, moving_time: zsum7.moving_time, easy_pct: sh7.easy, polarization_known: total7 > 0, ctl: latest.ctl, ramp_7d: ramps.ramp_7d, tsb: latest.tsb, form_label: Metrics.form_label(latest.tsb) })
 		easy_only_b : Bool
 		easy_only_b = Health.easy_only(threshold_rows(Metric, thr_inputs), hd.d28, total > 0)
+		zone_est = zone_estimate!(path, cutoff28)?
 		zones_estimated_b : Bool
-		zones_estimated_b = ZoneSource.estimated(marks.zone_check.basis)
+		zones_estimated_b = zsum.hr_streams > 0 and !(List.is_empty(zone_est.sports))
 
 		Ok({
 			as_of: latest.day,
@@ -1178,9 +1231,12 @@ Report :: [].{
 			# no hard session in 28 days and no threshold set (Health.easy_only):
 			# no time in zone 5 is how she trains, not a gap
 			easy_only: easy_only_b,
-			# zones built from one untested number (core ZoneSource.estimated),
-			# so the easy/moderate boundary the split reads is an estimate
+			# heart rate split sessions in the 28 days under zones built from
+			# one untested number (core ZoneSource.estimate, sport by sport as
+			# analyze split them), so the easy/moderate boundary those shares
+			# read is an estimate; which sports, and what their zones came from
 			zones_estimated: zones_estimated_b,
+			zones_estimate: if (zones_estimated_b) zone_est else ZoneSource.none,
 			sports_28d: sports,
 		})
 	}

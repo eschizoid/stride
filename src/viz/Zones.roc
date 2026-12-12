@@ -97,10 +97,10 @@ Zones :: [].{
 		}
 	}
 
-	# The headline, and under zones built from one untested number (core
-	# ZoneSource.estimated) while heart rate classified the split, that the
-	# easy/moderate boundary its shares read is an estimate and what the
-	# zones came from.
+	# The headline, and while heart rate classified the split under zones
+	# built from one untested number (core ZoneSource.estimate, sport by
+	# sport), that the easy/moderate boundary its shares read is an estimate,
+	# for which sports when not all, and what their zones came from.
 	full_headline : Ui.Model -> Str
 	full_headline = |model| {
 		h = headline(model.zone_weeks)
@@ -111,10 +111,9 @@ Zones :: [].{
 	estimate_text : Db.HrZones -> Str
 	estimate_text = |hz|
 		match hz {
-			Set(z) => {
-				w = ZoneSource.estimate_words(z.source)
-				if (Str.is_empty(w)) "" else "The easy/moderate boundary is estimated: your zones come from ${w}, not a test."
-			}
+			Set(z) if List.is_empty(z.estimate.sports) => ""
+			Set(z) if z.estimate.all => "The easy/moderate boundary is estimated: your zones come from ${z.estimate.words}, not a test."
+			Set(z) => "The easy/moderate boundary is estimated for ${ZoneSource.sports_named(z.estimate)}: their zones come from ${z.estimate.words}, not a test."
 			_ => ""
 		}
 
@@ -710,21 +709,21 @@ expect {
 
 # the key names each class's zones while heart-rate zones classify the
 # split, and the classes alone without them
-expect Zones.key_texts(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], source: "test" })) == ["easy, zones 1-2", "moderate, zone 3", "hard, zones 4-5"]
+expect Zones.key_texts(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })) == ["easy, zones 1-2", "moderate, zone 3", "hard, zones 4-5"]
 expect Zones.key_texts(NotSet) == ["easy", "moderate", "hard"] and Zones.key_texts(Unread) == ["easy", "moderate", "hard"]
 
 # the note row says which zones classified the split: HR zones for every
 # sport, the sports with their own zones named, or plainly that no zones are
 # set and the split is power and pace; nothing when the zones were not read
-expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], source: "test" })) == "HR zones for every sport"
-expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride", "rowing"], source: "test" })) == "HR zones for every sport, ride, rowing zones differ"
+expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })) == "HR zones for every sport"
+expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride", "rowing"], estimate: ZoneSource.none })) == "HR zones for every sport, ride, rowing zones differ"
 expect Zones.source_note(NotSet) == "no heart-rate zones set - easy/moderate/hard from power and pace"
 expect Zones.source_note(Unread) == ""
 
 # every legend and card string is ASCII, the only glyphs the window's fonts
 # draw
 expect {
-	set = Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride"], source: "test" })
+	set = Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride"], estimate: ZoneSource.none })
 	strs = List.join([Zones.key_texts(set), [Zones.line_key, Zones.why_text, Zones.headline(Zones.real_weeks), Zones.source_note(set), Zones.source_note(NotSet)]])
 	List.all(strs, |s| List.all(Str.to_utf8(s), |b| b < 128))
 }
@@ -768,14 +767,19 @@ expect {
 }
 
 # zones built from one untested number name the estimated easy/moderate
-# boundary and its source, by full-string equality; tested zones, zones set
-# by hand and no zones name none
+# boundary and its source, for every sport heart rate split or for the
+# sports named, by full-string equality; tested zones, zones set by hand
+# and no zones name none
 expect {
-	z = |source| Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], source })
-	Zones.estimate_text(z("age_formula")) == "The easy/moderate boundary is estimated: your zones come from an age formula, not a test."
-		and Zones.estimate_text(z("heart_rate")) == "The easy/moderate boundary is estimated: your zones come from one heart rate given at setup, not a test."
-		and Zones.estimate_text(z("test")) == ""
-		and Zones.estimate_text(z("setting")) == ""
+	g = ZoneSource.bounds_of_threshold(ZoneSource.threshold_from_max(180))
+	z = |est| Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: est })
+	hand = [{ n: 1, sport: "ride", v: 120 }, { n: 2, sport: "ride", v: 145 }, { n: 3, sport: "ride", v: 158 }, { n: 4, sport: "ride", v: 168 }]
+	Zones.estimate_text(z(ZoneSource.estimate(g, [], ["Run", "Ride"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated: your zones come from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, [], ["Run"], { lthr: [], age: 0 }))) == "The easy/moderate boundary is estimated: your zones come from one heart rate given at setup, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, hand, ["Run", "Ride", "Swim"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated for running and swimming: their zones come from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, hand, ["Ride"], { lthr: [], age: 40 }))) == ""
+		and Zones.estimate_text(z(ZoneSource.estimate(ZoneSource.bounds_of_threshold(160), [], ["Run"], { lthr: [160], age: 40 }))) == ""
+		and Zones.estimate_text(z(ZoneSource.none)) == ""
 		and Zones.estimate_text(NotSet) == ""
 		and Zones.estimate_text(Unread) == ""
 }

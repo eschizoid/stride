@@ -32,7 +32,8 @@
     "thresholds",
     "markers",
     "easy_only",
-    "zones_estimated"
+    "zones_estimated",
+    "zones_estimate"
   ],
   "properties": {
     "as_of": {
@@ -908,7 +909,34 @@
     },
     "zones_estimated": {
       "type": "boolean",
-      "description": "The heart-rate zones were built from one number no test measured (`markers.zone_check.basis` is `age_formula` or `heart_rate`), so the easy/moderate boundary the easy, moderate and hard shares read is an estimate."
+      "description": "Heart rate split sessions in the last 28 days (`last_28d.hr_streams` above 0) under zones built from one number no test measured, an age formula or one heart rate given at setup, read sport by sport as analyze split them (each sport's own `hr_z<n>_max_<sport>` keys where set): the easy/moderate boundary those shares read is an estimate for the sports in `zones_estimate`."
+    },
+    "zones_estimate": {
+      "type": "object",
+      "additionalKeys": false,
+      "description": "Which sports' heart-rate boundary is estimated; empty with `all` false when `zones_estimated` is false.",
+      "required": [
+        "sports",
+        "all",
+        "words"
+      ],
+      "properties": {
+        "sports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The sport types heart rate split in the 28 days whose zones are an estimate."
+        },
+        "all": {
+          "type": "boolean",
+          "description": "Every sport heart rate split in the 28 days has estimated zones."
+        },
+        "words": {
+          "type": "string",
+          "description": "What those zones came from, in words: `an age formula`, `one heart rate given at setup`, or both when the sports differ."
+        }
+      }
     }
   }
 }

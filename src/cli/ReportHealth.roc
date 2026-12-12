@@ -1551,12 +1551,17 @@ ReportHealth :: [].{
 			}
 		# what easy training changed, beside bests that may all be easy: power
 		# per heartbeat on steady sessions of the population, this window
-		# against the window before it (Health.efficiency_across)
-		efficiency = Health.efficiency_across(List.keep_if(Report.steady_sessions!(path, Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Metrics.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
+		# against the window before it (Health.efficiency_across); none for a
+		# pooled curve, which names no sport
+		efficiency = Health.efficiency_across(if (Str.is_empty(sport)) [] else List.keep_if(Report.steady_sessions!(path, Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Metrics.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
+		# how hard the sessions behind the bests were, this window and the one
+		# before (bests_effort!), so a reader of the curve knows what its
+		# bests can say
+		bests = bests_effort!(path, "activity_power_ladder", pf.view, cutoff, Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()))?
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency },
+			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
@@ -1564,6 +1569,35 @@ ReportHealth :: [].{
 				if (first_run or Str.is_empty(p.ftp_reason)) with_eff else "${with_eff}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
 			},
 		)
+	}
+
+	# How hard the sessions behind a curve's bests were in each of its two
+	# windows, [`now` on) and [`before`, `now`), by the activity_intensity
+	# view: the sessions holding a best on `ladder` (a ladder view, its rows
+	# narrowed by `filter`, a fragment on the view as `a`), those the view
+	# could split none of, and those it calls hard (Health.WindowEffort).
+	bests_effort! : Str, Str, { frag : Str, binds : List({ name : Str, value : [Null, Real(F64), Integer(I64), String(Str), Bytes(List(U8))] }) }, Str, Str => Try({ now : Health.WindowEffort, before : Health.WindowEffort, reading : Str }, _)
+	bests_effort! = |path, ladder, filter, now, before| {
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(CASE WHEN x.start_local >= :now THEN 'now' ELSE 'before' END AS TEXT) AS w, COUNT(*) AS n,
+				\\       CAST(COALESCE(SUM(CASE WHEN ai.split_by = 'none' THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsplit,
+				\\       CAST(COALESCE(SUM(ai.hard_session), 0) AS INTEGER) AS hard
+				\\FROM activities x JOIN activity_intensity ai ON ai.activity_id = x.id
+				\\WHERE x.id IN (SELECT a.activity_id FROM ${ladder} a WHERE a.start_local >= :before${filter.frag})
+				\\GROUP BY w
+			,
+			bindings: List.concat([{ name: ":now", value: String(now) }, { name: ":before", value: String(before) }], filter.binds),
+			rows: |cols| |stmt| {
+				w = Sql.str("w")(cols)(stmt)?
+				n = Sql.i64("n")(cols)(stmt)?
+				unsplit = Sql.i64("unsplit")(cols)(stmt)?
+				hard = Sql.i64("hard")(cols)(stmt)?
+				Ok({ w, e: { sessions: n, unsplit, hard } })
+			},
+		})?
+		of = |which| List.first(List.keep_if(rows, |r| r.w == which)).map_ok(|r| r.e).ok_or({ sessions: 0, unsplit: 0, hard: 0 })
+		Ok({ now: of("now"), before: of("before"), reading: Health.bests_reading(of("now"), of("before")) })
 	}
 
 	# The six (best, sessions) cells a durability query selects as a1..a6 and
@@ -1689,10 +1723,13 @@ ReportHealth :: [].{
 		# against the window before it (Health.efficiency_across); none for a
 		# pooled curve, which names no sport
 		efficiency = Health.efficiency_across(if (Str.is_empty(sport)) [] else Report.steady_sessions!(path, Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
+		# how hard the sessions behind the bests were, this window and the one
+		# before (bests_effort!); a pooled curve has no bests to read
+		bests = if (Str.is_empty(sport)) ({ now: { sessions: 0, unsplit: 0, hard: 0 }, before: { sessions: 0, unsplit: 0, hard: 0 }, reading: "compare" }) else bests_effort!(path, "activity_pace_ladder", sx, Metrics.days_to_date_str(today - (days).to_i64_wrap()), Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()))?
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency },
+			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, available_sports: p.available_sports })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)

@@ -5,6 +5,7 @@ import core.Series
 import core.Words
 import core.Weather
 import core.Sports
+import core.ZoneSource
 import Agent
 import Board
 import Career
@@ -326,8 +327,7 @@ Gate :: [].{
 			prs,
 			curve,
 			curve_prev: prev,
-			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff },
-			curve_ease: { known: Bool.True, sessions: 24, unsplit: 0, hard: 6 },
+			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff, bests: "compare" },
 		}
 	}
 
@@ -632,7 +632,6 @@ Gate :: [].{
 			view: 0,
 			curve: [],
 			curve_prev: [],
-			curve_ease: Db.no_ease,
 			curve_title: p,
 			curve_hint: p,
 			table_hint: p,
@@ -682,7 +681,7 @@ Gate :: [].{
 			curve_family: "Ride",
 			curve_keys: { power: [], pace: [] },
 			est_power: [],
-			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff },
+			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" },
 			data: [],
 			days: [],
 			day_notes: [],
@@ -1828,14 +1827,16 @@ Gate :: [].{
 	week_share = |i| (List.get([140, 90, 100, 110, 60, 0, 105, 115, 120, 95, 100, 40], i)) ?? 100
 
 	# the zones each athlete's split was classified by, in turn: the global
-	# set from a test alone; the global set from an age formula with four
-	# sports' own zones, which makes the longest note row and the headline
-	# that names the estimated boundary; none set; and none read
+	# set from a test alone; global zones from an age formula with four
+	# sports' own zones set by hand, so only the running and swimming
+	# boundary is estimated, which makes the longest note row and the
+	# headline that names the estimated sports; none set; and none read
 	hr_zones_of : U64 -> Db.HrZones
 	hr_zones_of = |k| {
 		turn = k % 4
-		if (turn == 0) Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], source: "test" })
-		else if (turn == 1) Set({ z2_max: 152.5, z3_max: 164.0, overrides: ["ride", "rowing", "trailrun", "virtualride"], source: "age_formula" })
+		aged = ZoneSource.bounds_of_threshold(ZoneSource.threshold_from_max(180))
+		if (turn == 0) Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })
+		else if (turn == 1) Set({ z2_max: 152.5, z3_max: 164.0, overrides: ["ride", "rowing", "trailrun", "virtualride"], estimate: ZoneSource.estimate(aged, List.join(List.map(["ride", "rowing", "trailrun", "virtualride"], |s| List.map([1, 2, 3, 4], |n| { n, sport: s, v: 110 + 10 * n }))), ["Ride", "Rowing", "Run", "Swim"], { lthr: [], age: 40 }) })
 		else if (turn == 2) NotSet
 		else Unread
 	}
@@ -3443,7 +3444,7 @@ expect List.all(
 expect {
 	headed = List.keep_if(Gate.weeks_models(6), |e| Zones.charted(e.model) and !(Str.is_empty(Zones.headline(e.model.zone_weeks))))
 	est = |e| Zones.estimate_text(Zones.shown_zones(e.model))
-	names = |e| Str.contains(Str.join_with((Zones.layout(e.model, Gate.measure)).head, " "), "The easy/moderate boundary is estimated: your zones come from an age formula, not a test.")
+	names = |e| Str.contains(Str.join_with((Zones.layout(e.model, Gate.measure)).head, " "), "The easy/moderate boundary is estimated for running and swimming: their zones come from an age formula, not a test.")
 	List.any(headed, |e| est(e) != "") and List.all(headed, |e| names(e) == (est(e) != ""))
 }
 

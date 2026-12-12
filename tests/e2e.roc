@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1812)?
+	checks_ran_exactly!(1817)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8786,10 +8786,12 @@ b_threshold_reasons! = |ctx| {
 # An athlete who trains easily reads as easy training, not as gaps to fix:
 # with no hard session and no threshold, summary writes what her easy
 # training shows where a zone gap would stand; zones from an age formula
-# name the easy/moderate boundary an estimate; and the curve commands carry
-# power per heartbeat on steady sessions, this window against the one before.
-# Zones set by hand name no estimate, and one hard session brings the gap
-# back.
+# name the easy/moderate boundary an estimate, sport by sport as analyze
+# split them, and only where heart rate split anything; and the curve
+# commands carry power per heartbeat on steady sessions and how hard the
+# sessions behind each window's bests were. Zones set by hand name no
+# estimate, and one hard session brings the gap back and makes the two
+# windows' bests incomparable.
 b_easy_verdicts! : Ctx => Try({}, _)
 b_easy_verdicts! = |ctx| {
 	e = gate_home!(ctx.bin)?
@@ -8797,7 +8799,8 @@ b_easy_verdicts! = |ctx| {
 	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
 	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
 	# the zones `stride setup max_hr=180` stores, 180 being Tanaka's maximum at 40
-	_ = sql!(e.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z1_max', '138'), ('hr_z2_max', '144'), ('hr_z3_max', '152'), ('hr_z4_max', '160');")
+	age_zones = "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z1_max', '138'), ('hr_z2_max', '144'), ('hr_z3_max', '152'), ('hr_z4_max', '160');"
+	_ = sql!(e.db, age_zones)
 	_ = stride!(ctx.bin, e.home, ["config", "set", "age", "40"])
 	_ = gate_session!(e.db, 9781, "Ride", ago!(50), 180, 0, 135)
 	_ = gate_session!(e.db, 9782, "Ride", ago!(40), 180, 0, 135)
@@ -8805,21 +8808,48 @@ b_easy_verdicts! = |ctx| {
 	_ = gate_session!(e.db, 9784, "Ride", ago!(10), 190, 0, 135)
 	_ = stride!(ctx.bin, e.home, ["analyze"])
 	shown = stride_human!(ctx.bin, e.home, ["summary"])
-	check!("an easy-only athlete's summary flags her easy and her zones estimated", strjq!(ectx, ["summary"], "[.data.easy_only, .data.zones_estimated, .data.markers.zone_check.basis] | map(tostring) | join(\",\")") == "true,true,age_formula" and conforms!("summary", "summary"))?
+	check!("an easy-only athlete's summary flags her easy and her zones estimated", strjq!(ectx, ["summary"], "[.data.easy_only, .data.zones_estimated, .data.markers.zone_check.basis, (.data.zones_estimate.sports | join(\"+\")), .data.zones_estimate.all] | map(tostring) | join(\",\")") == "true,true,age_formula,Ride,true" and conforms!("summary", "summary"))?
 	check!("...writes what easy training shows where a zone gap would stand, never the gap", !(Str.contains(shown, "zone gap")) and Str.contains(shown, "\n    easy training: no hard session in 28 days and no threshold set, so no time in zone 5"))?
 	check!("...and names the easy/moderate boundary an estimate", Str.contains(shown, "\n    easy/moderate boundary: estimated, your zones come from an age formula, not a test\n"))?
 	eff = strjq!(ectx, ["power-curve", "30", "Ride"], ".data.efficiency | [.known, .lens, .early_sessions, .late_sessions, (.delta_pct | round)] | map(tostring) | join(\",\")")
 	check!("power-curve reads power per heartbeat on steady rides, this window against the one before (${eff})", eff == "true,power,2,2,6" and conforms!("power_curve", "power-curve 30 Ride"))?
 	check!("...and says it to a human", Str.contains(stride_human!(ctx.bin, e.home, ["power-curve", "30", "Ride"]), "\n\nsteady sessions: +6% power per heartbeat on steady cycling against the 30 days before"))?
-	check!("pace-curve carries the same field", conforms!("pace_curve", "pace-curve 30 Run"))?
+	easy_bests = strjq!(ectx, ["power-curve", "30", "Ride"], ".data | [.bests_reading, .bests_effort.now.sessions, .bests_effort.now.hard, .bests_effort.before.sessions, .bests_effort.before.hard] | map(tostring) | join(\",\")")
+	check!("...and reads both windows' bests as easy efforts, none hard behind them (${easy_bests})", easy_bests == "easy,2,0,2,0")?
+	check!("...with no efficiency line for a pooled curve, which names no sport", strjq!(ectx, ["power-curve", "30"], ".data.efficiency.known | tostring") == "false" and !(Str.contains(stride_human!(ctx.bin, e.home, ["power-curve", "30"]), "steady sessions:")))?
+	check!("pace-curve carries the same fields", conforms!("pace_curve", "pace-curve 30 Run") and strjq!(ectx, ["pace-curve", "30", "Run"], ".data.bests_reading") == "compare")?
 	_ = sql!(e.db, "UPDATE config SET value = '146' WHERE key = 'hr_z2_max';")
 	check!("zones set by hand name no estimate", strjq!(ectx, ["summary"], ".data.zones_estimated | tostring") == "false" and !(Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "easy/moderate boundary")))?
-	_ = sql!(e.db, "UPDATE config SET value = '144' WHERE key = 'hr_z2_max';")
+	_ = sql!(e.db, age_zones)
+	# runs on the global age-formula zones beside rides on zones of their own
+	# set by hand: only running's boundary is the estimate
+	_ = gate_session!(e.db, 9786, "Run", ago!(15), 0, 3, 135)
+	_ = gate_session!(e.db, 9787, "Run", ago!(8), 0, 3, 135)
+	_ = sql!(e.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z1_max_ride', '120'), ('hr_z2_max_ride', '145'), ('hr_z3_max_ride', '158'), ('hr_z4_max_ride', '168');")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	per_sport = strjq!(ectx, ["summary"], ".data | [.zones_estimated, (.zones_estimate.sports | join(\"+\")), .zones_estimate.all] | map(tostring) | join(\",\")")
+	check!("a sport whose zones were set by hand drops out of the estimate (${per_sport})", per_sport == "true,Run,false" and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n    easy/moderate boundary: estimated for running, whose zones come from an age formula, not a test\n"))?
+	_ = sql!(e.db, "DELETE FROM config WHERE key GLOB 'hr_z[1-4]_max_ride'; DELETE FROM activities WHERE id IN (9786, 9787); DELETE FROM activity_metrics WHERE activity_id IN (9786, 9787); DELETE FROM streams WHERE activity_id IN (9786, 9787);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
 	# 25 minutes at 156 bpm sits in zone 4: a hard session with no zone 5 time
 	_ = gate_session!(e.db, 9785, "Ride", ago!(5), 190, 0, 156)
 	_ = stride!(ctx.bin, e.home, ["analyze"])
 	check!("one hard session makes her no longer easy-only, and the zone gap returns", strjq!(ectx, ["summary"], ".data.easy_only | tostring") == "false" and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "zone gap: no Z5"))?
+	check!("...and makes the two windows' bests incomparable", strjq!(ectx, ["power-curve", "30", "Ride"], ".data.bests_reading") == "hard_now_only")?
 	_ = sh!("rm -rf '${e.home}'")
+	# rides with power and no heart rate, under the same zones: heart rate
+	# split nothing, so no heart-rate boundary is estimated
+	n = gate_home!(ctx.bin)?
+	nctx = { ..ctx, home: n.home, db: n.db }
+	n_ago! = |d| Str.trim(sql!(n.db, "SELECT date('now', '-${U64.to_str(d)} days');"))
+	_ = sql!(n.db, age_zones)
+	_ = stride!(ctx.bin, n.home, ["config", "set", "age", "40"])
+	_ = gate_session!(n.db, 9791, "Ride", n_ago!(20), 180, 0, 0)
+	_ = gate_session!(n.db, 9792, "Ride", n_ago!(10), 180, 0, 0)
+	_ = stride!(ctx.bin, n.home, ["analyze"])
+	no_hr = strjq!(nctx, ["summary"], ".data | [.zones_estimated, .last_28d.hr_streams] | map(tostring) | join(\",\")")
+	check!("with no heart-rate stream no boundary is estimated (${no_hr})", no_hr == "false,0" and !(Str.contains(stride_human!(ctx.bin, n.home, ["summary"]), "easy/moderate boundary")))?
+	_ = sh!("rm -rf '${n.home}'")
 	Ok({})
 }
 
@@ -10508,7 +10538,7 @@ b_cross_surface! = |ctx| {
 	anchor_sites = Str.trim(sh!("grep -c \"'now', '..today_mod.'\" src/viz/Db.roc"))
 	local_sites = Str.trim(sh!("grep -c \"'now', 'localtime')\\|date('now', '-'\\|strftime('%Y-%m', 'now')\" src/viz/Db.roc"))
 	check!("the window's calendar anchor, read from its source, names the athlete's day under a far zone and never the machine's (${window_today} vs ${athlete_today}/${machine_today})", !Str.is_empty(anchor_expr) and window_today == athlete_today and window_today != machine_today)?
-	check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the sessions behind them, the most-trained family, the open month, the strength weeks and the strength month in progress); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "11" and local_sites == "0")?
+	check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks and the strength month in progress); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "10" and local_sites == "0")?
 	# end-of-week CTL: weekly_ramp's newest week vs the load series on that
 	# week's last loaded day, both in thousandths
 	wk_ctl = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ctl_end * 1000) AS INTEGER) FROM weekly_ramp ORDER BY wk DESC LIMIT 1;"))

@@ -306,42 +306,6 @@ Db :: [].{
 		curve_rows(db.query!(q, [{ name: ":d", value: Integer(days) }, { name: ":d2", value: Integer(days * 2) }, { name: ":fam", value: String(lad.key) }]))
 	}
 
-	# How hard the sessions behind the curve were, over both windows the
-	# chart compares, [2N days ago, today]: the sessions holding a best on
-	# the key's ladder, those the activity_intensity view (the one rule a
-	# hard session is read by) could split none of, and those it calls hard.
-	# Not known when the query fails, which claims neither.
-	CurveEase : { known : Bool, sessions : I64, unsplit : I64, hard : I64 }
-
-	no_ease : CurveEase
-	no_ease = { known: Bool.False, sessions: 0, unsplit: 0, hard: 0 }
-
-	load_curve_ease! : Sqlite.Database, I64, Str, Str => CurveEase
-	load_curve_ease! = |db, days, today_mod, curve| {
-		lad = ladder_of(curve)
-		q = "SELECT COUNT(*) AS n, CAST(COALESCE(SUM(CASE WHEN ai.split_by = 'none' THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsplit, CAST(COALESCE(SUM(ai.hard_session), 0) AS INTEGER) AS hard FROM activity_intensity ai WHERE ai.activity_id IN (SELECT activity_id FROM ${lad.view} WHERE ${lad.keycol} = :fam AND start_local >= date('now', '${today_mod}', '-' || :d2 || ' days'))"
-		match db.query!(q, [{ name: ":d2", value: Integer(days * 2) }, { name: ":fam", value: String(lad.key) }]) {
-			Err(_) => no_ease
-			Ok(rows) =>
-				match List.first(rows) {
-					Ok(r) =>
-						match (r.i64("n"), r.i64("unsplit"), r.i64("hard")) {
-							(Ok(n), Ok(u), Ok(h)) => { known: Bool.True, sessions: n, unsplit: u, hard: h }
-							_ => no_ease
-						}
-					Err(_) => no_ease
-				}
-		}
-	}
-
-	# whether every session of both windows was split and none was hard, so
-	# the bests on the curve are easy efforts rather than limits
-	all_easy : CurveEase -> Bool
-	all_easy = |e| e.known and e.sessions > 0 and e.unsplit == 0 and e.hard == 0
-
-	expect all_easy({ known: Bool.True, sessions: 12, unsplit: 0, hard: 0 })
-	expect !(all_easy({ known: Bool.True, sessions: 12, unsplit: 0, hard: 1 })) and !(all_easy({ known: Bool.True, sessions: 12, unsplit: 1, hard: 0 })) and !(all_easy({ known: Bool.True, sessions: 0, unsplit: 0, hard: 0 })) and !(all_easy(no_ease))
-
 	# a curve query's rows as points, the rows it cannot read left out
 	curve_rows = |res|
 		match res {
@@ -1284,12 +1248,12 @@ Db :: [].{
 	# the heart-rate zones the split was classified by, off the hr_zone_config
 	# view, the one definition of whether zones are set: Set with the global
 	# Z2 and Z3 ceilings, the bounds of the three classes, the sports a
-	# per-sport key names, and where the global zones came from (core
-	# ZoneSource.of, read from the four ceilings, the tt30 tests' threshold
-	# heart rates and the configured age, as the engine's summary reads it);
-	# NotSet when the four global ceilings are not all there; Unread when the
-	# view cannot be read, which claims neither
-	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str), source : Str }), NotSet, Unread]
+	# per-sport key names, and which sports' easy/moderate boundary is an
+	# estimate (core ZoneSource.estimate, read sport by sport as analyze
+	# split the twelve weeks, the way the engine's summary reads its 28
+	# days); NotSet when the four global ceilings are not all there; Unread
+	# when the view cannot be read, which claims neither
+	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str), estimate : ZoneSource.Estimate }), NotSet, Unread]
 	load_hr_zones! : Sqlite.Database => HrZones
 	load_hr_zones! = |db|
 		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
@@ -1302,7 +1266,7 @@ Db :: [].{
 							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => {
 								whole = |v| F64.round_to_i64_try(v) ?? 0
 								bounds = List.map([r.f64("z1") ?? 0.0, z2, z3, r.f64("z4") ?? 0.0], whole)
-								Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))), source: ZoneSource.of(bounds, load_zone_inputs!(db)) })
+								Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))), estimate: load_zone_estimate!(db, bounds) })
 							}
 							(Ok(_), Ok(_), Ok(_), Ok(_)) => NotSet
 							_ => Unread
@@ -1310,11 +1274,31 @@ Db :: [].{
 				}
 		}
 
-	# what ZoneSource.of reads beside the ceilings: every tt30 test's
-	# threshold heart rate, to the beat, and the configured age, 0 when none
-	# is set or it cannot be read
-	load_zone_inputs! : Sqlite.Database => { lthr : List(I64), age : I64 }
-	load_zone_inputs! = |db| {
+	# What ZoneSource.estimate reads beside the global ceilings: each
+	# per-sport key's zone, sport and ceiling; the sport types of the
+	# polarized sessions the activity_intensity view split by heart rate in
+	# the twelve weeks; every tt30 test's threshold heart rate, to the beat;
+	# and the configured age, 0 when none is set or it cannot be read. A
+	# read that fails names no sport, so it estimates nothing.
+	load_zone_estimate! : Sqlite.Database, List(I64) => ZoneSource.Estimate
+	load_zone_estimate! = |db, global| {
+		overrides = match db.query!("SELECT CAST(substr(CAST(key AS TEXT), 5, 1) AS INTEGER) AS n, CAST(substr(CAST(key AS TEXT), 11) AS TEXT) AS sport, CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM config WHERE key GLOB 'hr_z[1-4]_max_?*' AND CAST(key AS TEXT) = lower(CAST(key AS TEXT)) AND CAST(value AS REAL) > 0", []) {
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						n = r.i64("n") ? |_| BadRow
+						sport = r.str("sport") ? |_| BadRow
+						v = r.i64("v") ? |_| BadRow
+						Ok({ n, sport, v })
+					},
+				)
+			Err(_) => []
+		}
+		sports = match db.query!("SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s", []) {
+			Ok(rows) => List.keep_oks(rows, |r| r.str("s"))
+			Err(_) => []
+		}
 		lthr = match db.query!("SELECT CAST(ROUND(value) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'", []) {
 			Ok(rows) => List.keep_oks(rows, |r| r.i64("v"))
 			Err(_) => []
@@ -1327,7 +1311,7 @@ Db :: [].{
 				}
 			Err(_) => 0
 		}
-		{ lthr, age }
+		ZoneSource.estimate(global, overrides, sports, { lthr, age })
 	}
 
 	# twelve Monday weeks off the weekly_ramp view - the ONE definition of
@@ -3001,7 +2985,10 @@ Db :: [].{
 	# which is its own state, never a threshold of 0. A threshold the engine
 	# answered with 0 is known: the family has none, and `why` is the
 	# engine's reason for that and what sets one, "" when it gave none.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff }
+	# `eff` is the engine's efficiency across the two windows (parse_eff)
+	# and `bests` its reading of how hard the sessions behind each window's
+	# bests were: "easy", "hard_now_only", "hard_before_only" or "compare".
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -3023,6 +3010,9 @@ Db :: [].{
 			from_test: json_string(out, if (pace) "threshold_source" else "ftp_source") == "test",
 			why: engine_why(out, if (pace) "threshold" else "ftp"),
 			eff: parse_eff(out),
+			# what the two windows' bests can say (the engine's `bests_reading`),
+			# read as they are when the engine gave no reading
+			bests: if (Str.is_empty(json_string(out, "bests_reading"))) "compare" else json_string(out, "bests_reading"),
 		}
 	}
 

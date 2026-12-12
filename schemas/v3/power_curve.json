@@ -22,7 +22,9 @@
     "ftp_reason_code",
     "ftp_reason",
     "ftp_next",
-    "efficiency"
+    "efficiency",
+    "bests_effort",
+    "bests_reading"
   ],
   "additionalKeys": false,
   "properties": {
@@ -256,6 +258,73 @@
           "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
         }
       }
+    },
+    "bests_effort": {
+      "type": "object",
+      "additionalKeys": false,
+      "description": "How hard the sessions behind the bests were, by the activity_intensity view: `now` the `window_days` before today, `before` the `window_days` before those, the window a chart of the curve compares it with. Zero counts for a pace curve that names no sport.",
+      "required": [
+        "now",
+        "before"
+      ],
+      "properties": {
+        "now": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "unsplit",
+            "hard"
+          ],
+          "properties": {
+            "sessions": {
+              "type": "integer",
+              "description": "Sessions holding a best on the curve's ladder in this window."
+            },
+            "unsplit": {
+              "type": "integer",
+              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split)."
+            },
+            "hard": {
+              "type": "integer",
+              "description": "Of them, those the view calls hard (5 minutes or more of hard time)."
+            }
+          }
+        },
+        "before": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "unsplit",
+            "hard"
+          ],
+          "properties": {
+            "sessions": {
+              "type": "integer",
+              "description": "Sessions holding a best on the curve's ladder in this window."
+            },
+            "unsplit": {
+              "type": "integer",
+              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split)."
+            },
+            "hard": {
+              "type": "integer",
+              "description": "Of them, those the view calls hard (5 minutes or more of hard time)."
+            }
+          }
+        }
+      }
+    },
+    "bests_reading": {
+      "type": "string",
+      "enum": [
+        "easy",
+        "hard_now_only",
+        "hard_before_only",
+        "compare"
+      ],
+      "description": "What the two windows' bests can say: `easy` when both hold sessions, every one split and none hard, so the bests are easy efforts and a change in them is no change in what the athlete can do; `hard_now_only` or `hard_before_only` when one window held a hard session and the other only easy ones, so their bests do not compare; `compare` otherwise."
     }
   }
 }

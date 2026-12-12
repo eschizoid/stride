@@ -314,7 +314,7 @@ load_wx_icons! = |acc, boot| {
 # face, so a window that cannot reach the athlete's data says why.
 skeleton : Str -> _
 skeleton = |err|
-	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], cez: Db.no_ease, st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "" }
+	{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "" }
 
 # Everything the window knows, rebuilt from the local stride sources in one
 # call: the database for every series, plus the engine's power-curve
@@ -391,14 +391,13 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 			prs = Db.load_prs!(db, cf)
 			nts = Db.load_day_notes!(db)
 			cpv = Db.load_curve_prev!(db, curve_days, tm, cf)
-			cez = Db.load_curve_ease!(db, curve_days, tm, cf)
 			sv = Db.load_strength_view!(db, tm)
 			ep = Db.load_estimated_power!(db)
 			ls = Db.last_sync!(db)
 			ly = Db.load_layers!(db)
 			co = Db.load_coach!(db)
 			pn = Db.load_pane!(db)
-			{ s, e, c, cpv, cez, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly, co, pn, pb }
+			{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, prs, tcache, un, cf, keys, ep, sv, ls, ly, co, pn, pb }
 		}
 		Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 		Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -407,7 +406,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	# the database could not answer, and still unchosen while booting; then
 	# the fit, which runs the engine, so the skeleton skips it
 	cf = if (boot) curve_family else if (loaded.cf == "") "Ride" else loaded.cf
-	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
 	# each career page's threshold as the engine reads it today, the reason
 	# it is absent and what sets one, from the page's curve command
 	cwhy = if (boot) [] else Db.load_career_why!(
@@ -490,7 +489,6 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		view: 0,
 		curve: loaded.c,
 		curve_prev: loaded.cpv,
-		curve_ease: loaded.cez,
 		curve_title: mk!(Curve.title_text(cf), 15)?,
 		curve_days,
 		curve_family: cf,
@@ -2477,16 +2475,16 @@ focus_task! = |acc, f, known|
 # series, the heat, the career, the plan, the trace) is the same whatever
 # the window says, so a chip click reads only these. R still runs the full
 # loader, which is what R is for.
-CurveWindow : { days : I64, fam : Str, prs : List(Db.PrRung), c : List(Db.CurvePt), cpv : List(Db.CurvePt), cez : Db.CurveEase, title : Text.Prepared, info : Db.CurveInfo }
+CurveWindow : { days : I64, fam : Str, prs : List(Db.PrRung), c : List(Db.CurvePt), cpv : List(Db.CurvePt), title : Text.Prepared, info : Db.CurveInfo }
 
 load_curve_window! : Access, Text.Font, I64, Str => Try(CurveWindow, [FontUnavailable, ResourceLimit])
 load_curve_window! = |acc, font, curve_days, curve_family| {
 	read = match open_db!(acc) {
 		Ok(db) => {
 			tm = Db.today_mod!(acc.io.commands(), db)
-			{ c: Db.load_curve!(db, curve_days, tm, curve_family), cpv: Db.load_curve_prev!(db, curve_days, tm, curve_family), cez: Db.load_curve_ease!(db, curve_days, tm, curve_family), prs: Db.load_prs!(db, curve_family) }
+			{ c: Db.load_curve!(db, curve_days, tm, curve_family), cpv: Db.load_curve_prev!(db, curve_days, tm, curve_family), prs: Db.load_prs!(db, curve_family) }
 		}
-		Err(_) => { c: [], cpv: [], cez: Db.no_ease, prs: [] }
+		Err(_) => { c: [], cpv: [], prs: [] }
 	}
 	ft = Db.load_fit!(acc.io.commands(), curve_days, curve_family)
 	# the same face the full loader prepares the title with, so a window
@@ -2498,7 +2496,6 @@ load_curve_window! = |acc, font, curve_days, curve_family| {
 		prs: read.prs,
 		c: read.c,
 		cpv: read.cpv,
-		cez: read.cez,
 		title: Text.Run.{ content: Curve.title_text(curve_family), font: head, size: 15 }.prepare!()?,
 		info: ft,
 	})
@@ -2743,7 +2740,7 @@ update! = |model0, program_input, io| {
 				# matched the same way
 				CurveReloaded(w) =>
 					if (w.days != acc.curve_days or w.fam != acc.curve_family) acc
-					else { ..acc, prs: w.prs, curve: w.c, curve_prev: w.cpv, curve_ease: w.cez, curve_title: w.title, curve_info: w.info, reloading: Bool.False }
+					else { ..acc, prs: w.prs, curve: w.c, curve_prev: w.cpv, curve_title: w.title, curve_info: w.info, reloading: Bool.False }
 				CurveReloadFailed(days, fam) => if (days != acc.curve_days or fam != acc.curve_family) acc else { ..acc, reloading: Bool.False }
 				# a failed fetch lowers the loading flag only if it was the current
 				# fetch: a failure for a superseded switch must not clear the flag
@@ -2815,7 +2812,7 @@ update! = |model0, program_input, io| {
 					# while R refreshes everything else. A model still booting has
 					# chosen no curve yet and takes the one the load chose.
 					if (acc.curve_family == "" or (fresh.curve_days == acc.curve_days and fresh.curve_family == acc.curve_family)) merged
-					else { ..merged, curve_family: acc.curve_family, prs: acc.prs, curve: acc.curve, curve_prev: acc.curve_prev, curve_ease: acc.curve_ease, curve_title: acc.curve_title, curve_days: acc.curve_days, curve_info: acc.curve_info, reloading: acc.reloading }
+					else { ..merged, curve_family: acc.curve_family, prs: acc.prs, curve: acc.curve, curve_prev: acc.curve_prev, curve_title: acc.curve_title, curve_days: acc.curve_days, curve_info: acc.curve_info, reloading: acc.reloading }
 				}
 				# only the reply for the current trace generation lands: two switches
 				# faster than the first fetch resolves would otherwise let the first,

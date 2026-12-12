@@ -325,7 +325,7 @@ Shapes :: [].{
 			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
-			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_ease: { known: Bool.True, sessions: 20, unsplit: 0, hard: 0 }, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" } } } },
+			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
 		]
 	}
 
