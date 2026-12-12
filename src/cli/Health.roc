@@ -4,6 +4,7 @@ import core.Sports
 import core.Units
 import Metrics
 import Config
+import WorkRest
 
 # ── what stride can and cannot tell yet (pure) ─────────────────────────
 #
@@ -375,19 +376,31 @@ Health :: [].{
 
 	# One steady session as the efficiency trend reads it: its day number,
 	# the progress row `progress` scores (Metrics.lens_score), so a session's
-	# efficiency is the number `progress` shows for it, and where it was
+	# efficiency is the number `progress` shows for it, where it was
 	# recorded: "indoor" where its speed does not count (Sports.speed_counts_sql:
 	# a trainer, a treadmill, a virtual sport), "on water" for a row on the
-	# water (Sports.on_water_sql), "" otherwise.
-	Steady : { day : I64, row : Metrics.ProgressRow, place : Str }
+	# water (Sports.on_water_sql), "" otherwise, and its working stretches'
+	# speed a heartbeat (WorkRest), which a run's efficiency reads.
+	Steady : { day : I64, row : Metrics.ProgressRow, place : Str, work : WorkBeat }
+
+	# The working stretches' metres a minute a heartbeat, the unit
+	# Metrics.lens_score's speed lens reads, known when their speed and
+	# heart rate both are.
+	WorkBeat : { per_beat : F64, known : Bool }
+
+	work_beat : { speed : F64, hr : F64, known : Bool } -> WorkBeat
+	work_beat = |w| if (w.known and Metrics.valid_hr(w.hr) and w.speed > 0.0) { per_beat: w.speed * 60.0 / w.hr, known: Bool.True } else { per_beat: 0.0, known: Bool.False }
 
 	# Watts or speed per heartbeat on steady sessions of the sport and place
 	# with the most of them, the earlier half of the window against the later
 	# half, each the median of its sessions. Indoor and outdoor sessions of
 	# one sport are read apart, so a season moving indoors is not a change in
-	# fitness. Known when each half holds two scored sessions. `lens` is
-	# "power" (normalized power per beat) or "speed" (metres per minute per
-	# beat), the richer one the sessions carry.
+	# fitness. A run's speed a heartbeat is its working stretches' alone, so
+	# a run/walk that walks less is not read as running more efficiently,
+	# and a run without a working reading is left out. Known when each half
+	# holds two scored sessions. `lens` is "power" (normalized power per
+	# beat) or "speed" (metres per minute per beat), the richer one the
+	# sessions carry.
 	Efficiency : { known : Bool, sport : Str, place : Str, name : Str, lens : Str, early : F64, late : F64, delta_pct : F64, early_sessions : I64, late_sessions : I64, since : Str }
 
 	efficiency : List(Steady), I64 -> Efficiency
@@ -404,7 +417,7 @@ Health :: [].{
 					|s|
 						match lens {
 							Ef => Metrics.lens_score(Ef, s.row).map_ok(|v| { day: s.day, date: s.row.date, v })
-							SpeedHr => Metrics.lens_score(SpeedHr, s.row).map_ok(|v| { day: s.day, date: s.row.date, v })
+							SpeedHr => speed_beat(s).map_ok(|v| { day: s.day, date: s.row.date, v })
 							_ => Err(Unscorable)
 						},
 				)
@@ -447,10 +460,123 @@ Health :: [].{
 		}
 	}
 
+	# a steady session's speed a heartbeat: a run's working stretches', any
+	# other sport's whole session
+	speed_beat : Steady -> Try(F64, [Unscorable])
+	speed_beat = |s|
+		if Sports.canonical(s.row.sport) == "Run" {
+			if (s.work.known) Ok(s.work.per_beat) else Err(Unscorable)
+		} else {
+			Metrics.lens_score(SpeedHr, s.row)
+		}
+
 	# a sport as the efficiency trend names it, with where it was recorded
 	steady_name : Str, Str -> Str
 	steady_name = |sport, place|
 		if (place == "indoor") "indoor ${Sports.plain_name(sport)}" else if (place == "on water") "${Sports.plain_name(sport)} on water" else Sports.plain_name(sport)
+
+	# ── how much of each session is work ───────────────────────────────
+	# One session whose share of work is told (WorkRest): its day number and
+	# date, its sport, where it was recorded (as Steady names it), its
+	# working and read seconds, its longest continuous working stretch, and
+	# whether it was scored against a threshold, an FTP or a threshold pace.
+	WorkSession : { day : I64, date : Str, sport : Str, place : Str, working_s : I64, read_s : I64, longest_s : I64, scored : Bool }
+
+	# The share of each session that is work, and how it moved, for an
+	# athlete who began the window as a beginner: in a sport and place whose
+	# sessions of the window's earlier half were all scored against no
+	# threshold (ADR 0024's beginner), every session of it is read, those
+	# after a threshold sets one included, so the later half is the same
+	# athlete's sessions of the same kind as the earlier. Of the sports and
+	# places trained with rests, the one with the most sessions: the median
+	# share of the earlier half against the later, and the longest
+	# continuous working stretch in each. Known when each half holds two
+	# sessions, the earlier half's median share is under `work_rest_pct`
+	# and none of its sessions was scored against a threshold; otherwise
+	# `reason_code` and `reason` say why (ADR 0009), for the sport and place
+	# with the most sessions: `no_sessions`, `too_few`, `no_rests`, or
+	# `threshold`, the earlier half holding a session scored against a
+	# threshold, with the date of the first.
+	WorkShare : { known : Bool, sport : Str, place : Str, name : Str, verb : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str }
+
+	# the median share of work, in percent, at and above which a sport's
+	# sessions are trained without rests
+	work_rest_pct : F64
+	work_rest_pct = 90.0
+
+	work_share : List(WorkSession), I64 -> WorkShare
+	work_share = |sessions, today| {
+		none = { known: Bool.False, sport: "", place: "", name: "", verb: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "no_sessions", reason: "no session in ${marker_days.to_str()} days was read as working and resting with its share told" }
+		read = List.keep_if(sessions, |s| s.read_s > 0)
+		keys = List.fold(read, [], |acc, s| if (List.contains(acc, { sport: s.sport, place: s.place })) acc else List.append(acc, { sport: s.sport, place: s.place }))
+		mid = today - marker_days // 2
+		shares = List.map(
+			keys,
+			|k| {
+				mine = List.keep_if(read, |s| s.sport == k.sport and s.place == k.place)
+				early = List.keep_if(mine, |s| s.day < mid)
+				late = List.keep_if(mine, |s| s.day >= mid)
+				pct = |s| 100.0 * I64.to_f64(s.working_s) / I64.to_f64(s.read_s)
+				e = Metrics.median_f64(List.map(early, pct))
+				longest = |xs| List.fold(xs, 0, |m, s| I64.max(m, s.longest_s))
+				first_scored = List.fold(early, { day: today + 1, date: "" }, |acc, s| if (s.scored and s.day < acc.day) { day: s.day, date: s.date } else acc)
+				name = steady_name(k.sport, k.place)
+				why =
+					if List.len(early) < 2 or List.len(late) < 2 {
+						{ code: "too_few", text: "fewer than two ${name} sessions in one half of ${marker_days.to_str()} days" }
+					} else if e >= work_rest_pct {
+						{ code: "no_rests", text: "${name} sessions are ${work_rest_pct.round_to_i64_try().ok_or(0).to_str()}% work or more, trained without rests" }
+					} else if !(Str.is_empty(first_scored.date)) {
+						{ code: "threshold", text: "${name} sessions scored against a threshold since ${first_scored.date}; the work share follows an athlete who began the window without one" }
+					} else {
+						{ code: "", text: "" }
+					}
+				since = List.fold(early, { day: today + 1, date: "" }, |acc, s| if (s.day < acc.day) { day: s.day, date: s.date } else acc)
+				{
+					known: Str.is_empty(why.code),
+					sport: k.sport,
+					place: k.place,
+					name,
+					verb: WorkRest.verb(k.sport),
+					early_pct: e,
+					late_pct: Metrics.median_f64(List.map(late, pct)),
+					early_longest_s: longest(early),
+					late_longest_s: longest(late),
+					early_sessions: List.len(early).to_i64_wrap(),
+					late_sessions: List.len(late).to_i64_wrap(),
+					since: since.date,
+					reason_code: why.code,
+					reason: why.text,
+				}
+			},
+		)
+		# of the sports trained with rests, the one with the most sessions;
+		# with none known, the reason of the one with the most sessions
+		count = |w| w.early_sessions + w.late_sessions
+		List.fold(
+			shares,
+			none,
+			|acc, w|
+				if w.known {
+					if (!(acc.known) or count(w) > count(acc)) w else acc
+				} else if !(acc.known) and (acc.reason_code == "no_sessions" or count(w) > count(acc)) {
+					w
+				} else {
+					acc
+				},
+		)
+	}
+
+	# "running 75% of each running session, from 46% in September; longest
+	# continuous 35:00, from 8:00", "" when not known
+	work_share_line : WorkShare -> Str
+	work_share_line = |w|
+		if w.known {
+			whole = |p| p.round_to_i64_try().ok_or(0).to_str()
+			"${w.verb} ${whole(w.late_pct)}% of each ${w.name} session, from ${whole(w.early_pct)}% in ${month_name(w.since)}; longest continuous ${Fmt.mmss(w.late_longest_s)}, from ${Fmt.mmss(w.early_longest_s)}"
+		} else {
+			""
+		}
 
 	# The trend in one word, a change inside two percent reading as holding.
 	trend_word : Efficiency -> Str
@@ -704,10 +830,10 @@ Health :: [].{
 		if (p.known) "next planned: ${p.date} ${p.session_type}" else ""
 
 	# What easy training shows, in one line per marker that can be measured.
-	marker_lines : Efficiency, Durability, ZoneCheck -> List(Str)
-	marker_lines = |e, d, z| {
+	marker_lines : Efficiency, Durability, ZoneCheck, WorkShare -> List(Str)
+	marker_lines = |e, d, z, w| {
 		zone = if (z.known and z.finding != "fits" and z.finding != "too_few_sessions") "zone check: ${zone_sentence(z)}" else ""
-		List.keep_if([if (e.known) "efficiency: ${efficiency_line(e)}" else "", if (d.known) "durability: ${durability_line(d)}" else "", zone], |s| !Str.is_empty(s))
+		List.keep_if([if (w.known) "work share: ${work_share_line(w)}" else "", if (e.known) "efficiency: ${efficiency_line(e)}" else "", if (d.known) "durability: ${durability_line(d)}" else "", zone], |s| !Str.is_empty(s))
 	}
 	# ── the doctor's areas ──────────────────────────────────────────────
 	Item : { label : Str, value : Str, evidence : Str, next : Str, reason_code : Str }
@@ -849,8 +975,9 @@ Health :: [].{
 		{ area: "ZONES", verdict, summary: head, items: List.concat([main], extra) }
 	}
 
-	easy_area : Efficiency, Durability -> Area
-	easy_area = |e, d| {
+	easy_area : Efficiency, Durability, WorkShare -> Area
+	easy_area = |e, d, w| {
+		share = if (w.known) [{ label: "work share", value: "${(w.late_pct).round_to_i64_try().ok_or(0).to_str()}%", evidence: work_share_line(w), next: "", reason_code: "" }] else []
 		eff = if (e.known) [{ label: "efficiency", value: trend_word(e), evidence: efficiency_line(e), next: "", reason_code: "" }] else []
 		dur =
 			if (d.known)
@@ -859,9 +986,10 @@ Health :: [].{
 				[{ label: "durability", value: "-", evidence: d.reason, next: "", reason_code: d.reason_code }]
 		summary =
 			if (e.known) efficiency_line(e)
+			else if (w.known) work_share_line(w)
 			else if (d.known or d.reason_code == "output_not_held") durability_line(d)
 			else "too few steady sessions with heart rate in ${marker_days.to_str()} days to measure"
-		{ area: "EASY WORK", verdict: "sound", summary, items: List.concat(eff, dur) }
+		{ area: "EASY WORK", verdict: "sound", summary, items: List.join([share, eff, dur]) }
 	}
 
 	# One sentence over every area: the data, the thresholds, and what steady
@@ -1012,7 +1140,7 @@ expect {
 
 # ── efficiency: the earlier half of the window against the later ───────
 steady : I64, Str, F64 -> Health.Steady
-steady = |day, sport, np| { day, row: { name: "X", date: Metrics.days_to_date_str(day), sport, distance_m: 0.0, moving_time: 3600, np_w: np, avg_hr: 130.0, avg_hr_scored: 130.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: Bool.False, id: 0 }, place: "" }
+steady = |day, sport, np| { day, row: { name: "X", date: Metrics.days_to_date_str(day), sport, distance_m: 0.0, moving_time: 3600, np_w: np, avg_hr: 130.0, avg_hr_scored: 130.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: Bool.False, id: 0 }, place: "", work: { per_beat: 0.0, known: Bool.False } }
 
 expect {
 	today = 20000
@@ -1130,10 +1258,10 @@ expect {
 expect {
 	none = Health.efficiency([], 0)
 	unsteady = Health.durability([drift_session("2026-12-01", 3600, 9.0, -9.0)])
-	a = Health.easy_area(none, unsteady)
+	a = Health.easy_area(none, unsteady, Health.work_share([], 0))
 	a.summary == Health.durability_line(unsteady)
 		and List.map(a.items, |i| i.reason_code) == ["output_not_held"]
-		and (Health.easy_area(none, Health.durability([]))).summary == "too few steady sessions with heart rate in 90 days to measure"
+		and (Health.easy_area(none, Health.durability([]), Health.work_share([], 0))).summary == "too few steady sessions with heart rate in 90 days to measure"
 }
 
 # ── zones: where they came from, and what the heart rate says ──────────
@@ -1255,3 +1383,57 @@ expect {
 # an erg with neither watts nor a distance series is told what gives an erg
 # its FTP, which its pace does as well as its power
 expect Health.next({ signal: "power", family: "Rowing", name: "rowing" }, { ..w0, signal_sessions: 0, bests: 0 }) == "an erg monitor recording power or distance gives rowing its FTP; heart rate scores it meanwhile"
+
+# A run/walk's efficiency reads its running alone: four runs whose whole
+# session gets faster a heartbeat as the walking shrinks (1.6 to 2.1 m/s
+# at 130 bpm) while their running holds at 2.4 m/s at 140 bpm hold their
+# efficiency, and a run without a working reading is left out.
+expect {
+	today = 20000
+	run = |day, whole_mps, work| {
+		s = steady(day, "Run", 0.0)
+		{ ..s, row: { ..s.row, np_w: 0.0, np_source: "", distance_m: whole_mps * 1800.0, moving_time: 1800 }, work }
+	}
+	held = Health.work_beat({ speed: 2.4, hr: 140.0, known: Bool.True })
+	e = Health.efficiency([run(today - 80, 1.6, held), run(today - 70, 1.7, held), run(today - 20, 2.0, held), run(today - 10, 2.1, held), run(today - 5, 2.3, Health.work_beat({ speed: 0.0, hr: 0.0, known: Bool.False }))], today)
+	e.known and e.lens == "speed" and e.delta_pct.abs() < 0.01 and e.late_sessions == 2 and (e.late - 2.4 * 60.0 / 140.0).abs() < 0.001
+}
+
+# The work share: a beginner's runs, half of each running early in the
+# window and three quarters late, their longest run from 10 to 30 minutes,
+# read in one line; rides all pedalling carry no marker, beside them the
+# runs are what it reads, and a sport with too few read sessions in a half
+# carries none either, each saying why.
+expect {
+	today = Metrics.date_str_to_days("2026-12-12") ?? 0
+	run = |ago, working_s, longest_s| { day: today - ago, date: Metrics.days_to_date_str(today - ago), sport: "Run", place: "", working_s, read_s: 2400, longest_s, scored: Bool.False }
+	runs = [run(85, 1200, 480), run(80, 1100, 480), run(70, 1300, 600), run(30, 1800, 1500), run(20, 1800, 1800), run(10, 1850, 1800)]
+	w = Health.work_share(runs, today)
+	ride = |ago| { day: today - ago, date: Metrics.days_to_date_str(today - ago), sport: "Ride", place: "indoor", working_s: 1800, read_s: 1800, longest_s: 1800, scored: Bool.False }
+	rides = Health.work_share([ride(85), ride(80), ride(75), ride(30), ride(20), ride(10), ride(5)], today)
+	both = Health.work_share(List.concat(runs, [ride(85), ride(80), ride(75), ride(30), ride(20), ride(10), ride(5)]), today)
+	few = Health.work_share(List.take_first(runs, 4), today)
+	w.known and w.reason_code == ""
+		and Health.work_share_line(w) == "running 75% of each running session, from 50% in September; longest continuous 30:00, from 10:00"
+		and !(Metrics.has_coaching_language(Health.work_share_line(w)))
+		and !(rides.known) and rides.reason_code == "no_rests" and Health.work_share_line(rides) == "" and both.sport == "Run"
+		and !(few.known) and few.reason_code == "too_few"
+		and Health.work_share([], today).reason_code == "no_sessions"
+		and List.len(Health.marker_lines(Health.efficiency([], 0), Health.durability([]), Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), w)) == 1
+}
+
+# The athlete, not each session, decides: a beginner whose runs are scored
+# against a threshold from a test 30 days ago keeps her line, every run
+# read, the later ones too; an athlete whose runs were already scored
+# against one in the window's earlier half carries no line, and says since
+# when.
+expect {
+	today = Metrics.date_str_to_days("2026-12-12") ?? 0
+	run = |ago, working_s, scored| { day: today - ago, date: Metrics.days_to_date_str(today - ago), sport: "Run", place: "", working_s, read_s: 2400, longest_s: working_s, scored }
+	tested = Health.work_share([run(85, 1200, Bool.False), run(80, 1100, Bool.False), run(70, 1300, Bool.False), run(29, 1800, Bool.True), run(20, 1800, Bool.True), run(10, 1850, Bool.True)], today)
+	trained = Health.work_share([run(85, 1200, Bool.False), run(60, 1100, Bool.True), run(50, 1300, Bool.True), run(29, 1800, Bool.True), run(20, 1800, Bool.True)], today)
+	tested.known and tested.late_sessions == 3 and tested.late_pct == 75.0
+		and !(trained.known) and trained.reason_code == "threshold"
+		and trained.reason == "running sessions scored against a threshold since ${Metrics.days_to_date_str(today - 60)}; the work share follows an athlete who began the window without one"
+		and !(Metrics.has_coaching_language(trained.reason))
+}

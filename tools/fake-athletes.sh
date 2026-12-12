@@ -973,7 +973,13 @@ EOF
 # the zone 3 ceiling her zones set, no session stored with a second in
 # zone 4 or 5, and every stored run stream spaced as Smart recording
 # spaces it (1 to 20 s between samples, half or more of them 8 s or
-# more). Prints one line per difference, nothing when all agree.
+# more). Every run is read as working and resting by its cadence, its
+# running seconds within two seconds a repeat of those it was built with
+# (n x r), its longest continuous run within two of one repeat (r), and
+# the working stretches at the running speed within 0.05 m/s; and the
+# runs of her last four weeks ran a larger share of their time than those
+# of her first four by more than 30 points, the progress Couch to 5K
+# builds. Prints one line per difference, nothing when all agree.
 beginner_check() {
   cat <<'EOF6'
 WITH z3 AS (SELECT CAST(value AS INTEGER) AS v FROM h.config WHERE key = 'hr_z3_max'),
@@ -989,7 +995,16 @@ UNION ALL
 SELECT 'run ' || id || ': samples ' || MIN(g) || ' to ' || MAX(g) || ' s apart, ' || SUM(g >= 8) || ' of ' || COUNT(*) || ' gaps 8 s or more'
 FROM gap WHERE g IS NOT NULL GROUP BY id HAVING MIN(g) < 1 OR MAX(g) > 20 OR SUM(g >= 8) * 2 < COUNT(*)
 UNION ALL
-SELECT 'no run stream stored' WHERE NOT EXISTS (SELECT 1 FROM st);
+SELECT 'no run stream stored' WHERE NOT EXISTS (SELECT 1 FROM st)
+UNION ALL
+SELECT 'run ' || b.id || ': read by ' || COALESCE(m.work_basis, 'nothing (' || COALESCE(m.work_reason, '') || ')') || ', ' || COALESCE(m.work_s, 0) || ' s working of the ' || (b.n * b.r) || ' it ran, longest ' || COALESCE(m.work_longest_s, 0) || ' s of ' || b.r || ', at ' || printf('%.2f', COALESCE(m.work_speed, 0)) || ' m/s of ' || printf('%.2f', b.rv)
+FROM brun b LEFT JOIN h.activity_metrics m ON m.activity_id = b.id + (SELECT v FROM id_base)
+WHERE m.work_basis IS NOT 'cadence' OR ABS(m.work_s - b.n * b.r) > 2 * b.n OR ABS(m.work_longest_s - b.r) > 2 OR ABS(m.work_speed - b.rv) > 0.05
+UNION ALL
+SELECT 'runs of her last four weeks ran ' || printf('%.0f', late) || '% of their time, her first four ' || printf('%.0f', early) || '%'
+FROM (SELECT AVG(CASE WHEN b.w >= 17 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS late, AVG(CASE WHEN b.w <= 3 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS early
+      FROM brun b JOIN h.activity_metrics m ON m.activity_id = b.id + (SELECT v FROM id_base))
+WHERE late IS NULL OR early IS NULL OR late - early <= 30;
 EOF6
 }
 
@@ -1765,6 +1780,33 @@ $unstored"
     unlike="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(beginner_check)")" || fail "the beginner check's SQL failed"
     [ -z "$unlike" ] || fail "the beginner differs from her shape:
 $unlike"
+    # her progress where she looks: doctor's work-share marker reads her
+    # runs, the later half of the window running a larger share of each
+    # than the earlier, and running longer without a break
+    run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
+    share="$(jq -r '.data.markers.work_share | [.known, .sport, (.late_pct > .early_pct), (.late_longest_s > .early_longest_s)] | map(tostring) | join(",")' "$fx/doctor.json")"
+    [ "$share" = "true,Run,true,true" ] || fail "doctor's work share does not show her runs' progress (known, sport, share grew, longest grew: $share)"
+    # the athlete, not each session, decides: a 5 km test on her run 37
+    # days ago (1031), early in the window's later half, scores every
+    # run after it against a threshold pace, and
+    # her line still shows with every later run in it
+    mkdir -p "$fx/tested/.stride"
+    sqlite3 "$db" ".backup '$fx/tested/.stride/db.sqlite'"
+    base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
+    HOME="$fx/tested" "$cli" test $((base_id + 1031)) 5k > "$fx/tested.log" 2>&1 || fail "stride test 5k on run 1031 failed"
+    HOME="$fx/tested" "$cli" analyze >> "$fx/tested.log" 2>&1 || fail "analyze after the 5 km test failed"
+    after_test="$(sqlite3 "$fx/tested/.stride/db.sqlite" "SELECT COUNT(*) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = 'Run' AND a.id > $((base_id + 1031)) AND m.threshold_pace_used > 0")"
+    [ "$after_test" -gt 0 ] || fail "the 5 km test scored no later run against a threshold pace"
+    untested="$(jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")' "$fx/doctor.json")"
+    tested="$(HOME="$fx/tested" STRIDE_FORMAT=json "$cli" doctor | jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")')"
+    [ "$tested" = "$untested" ] || fail "her work share changed once a test set her threshold mid-window (known, sport, later runs read: $tested, before the test $untested)"
+  fi
+  # The work share is a beginner's marker: every other shape trains
+  # without rests, or against a threshold, and its doctor shows none.
+  if [ "$s" != beginner ]; then
+    run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
+    shown="$(jq -r '.data.markers.work_share.known // false' "$fx/doctor.json")"
+    [ "$shown" = false ] || fail "doctor shows a work share for an athlete who is no beginner: $(jq -c '.data.markers.work_share' "$fx/doctor.json")"
   fi
   if [ "$s" = swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"

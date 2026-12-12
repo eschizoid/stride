@@ -7,6 +7,7 @@ import core.Weather
 import Metrics
 import Health
 import Drain
+import WorkRest
 import "Analyze.roc" as analyze_src : Str
 import "Command.roc" as command_src : Str
 import "Config.roc" as config_src : Str
@@ -696,6 +697,40 @@ Render :: [].{
 				rec_med = med(List.map(recs, |r| ((r.dur_s)).to_f64()))
 				"${work_part} / ${mmss((rec_med).round_to_i64_try().ok_or(0))} easy]"
 			}
+		}
+	}
+
+	# The `activity` line for a session read as working and resting
+	# (WorkRest): the share of it that was work, give or take its error when
+	# that reaches a whole point, its working time of the read time, its
+	# longest continuous working stretch give or take its error, the working
+	# stretches' pace (a ride's watts instead) and their output a heartbeat.
+	# A session whose share is not told, whose signal was not recorded, or
+	# whose samples lie too far apart, says so; any other unread session has
+	# no line ("").
+	work_line : [Metric, Imperial], Str, WorkRest.View -> Str
+	work_line = |units, sport, w| {
+		fam = Sports.canonical(sport)
+		ride = List.contains(Sports.cycling_types, sport)
+		verb = WorkRest.verb(sport)
+		pace = if (w.speed_known and !ride) " · pace ${Units.sport_pace(units, sport, w.speed_mps)}${(Units.pace_basis(units, sport)).label}" else ""
+		watts = if (w.watts_known) " · ${fmt0(w.watts)} W" else ""
+		beat = if (w.per_beat_known) " · ${fmt2(w.per_beat)} ${if (w.per_beat_lens == "power") "W" else "m"} a heartbeat" else ""
+		if w.share_known {
+			err = if (w.err_pct >= 0.5) " ± ${fmt0(w.err_pct)}" else ""
+			longest_err = if (w.longest_err_s > 0) " ± ${mmss(w.longest_err_s)}" else ""
+			"${fmt0(w.working_pct)}%${err} ${verb} (${mmss(w.working_s)} of ${mmss(w.working_s + w.resting_s)}) · longest continuous ${mmss(w.longest_s)}${longest_err}${pace}${watts}${beat}"
+		} else if w.reason == "uncertain_speed" {
+			"share not told: one pace between walking and jogging, which speed alone cannot place${pace}${beat}"
+		} else if w.reason == "too_coarse" {
+			"share not told: samples ${w.spacing_s.to_str()} s apart, too far apart for stretches this short"
+		} else if w.reason == "too_sparse" {
+			"not read: most samples lie further apart than the longest gap stride bridges"
+		} else if w.reason == "no_signal" {
+			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor an erg's distance" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else "cadence or distance stream"
+			"not read: no ${signals}"
+		} else {
+			""
 		}
 	}
 
@@ -1558,7 +1593,7 @@ Render :: [].{
 		# training shows (Health), each worded in the athlete's units
 		absent = List.keep_if(List.map(s.thresholds, |r| Health.in_units(units, r)), |r| !r.known)
 		no_threshold = !(List.is_empty(s.thresholds)) and List.len(absent) == List.len(s.thresholds)
-		marker_lead = if (no_threshold) List.map(Health.marker_lines(s.markers.efficiency, s.markers.durability, s.markers.zone_check), |l| "  ${l}") else []
+		marker_lead = if (no_threshold) List.map(Health.marker_lines(s.markers.efficiency, s.markers.durability, s.markers.zone_check, s.markers.work_share), |l| "  ${l}") else []
 		planned = Health.planned_line(s.next_planned)
 		lead = List.join([
 			["  ${s.verdict}"],
@@ -2871,7 +2906,7 @@ expect {
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
-		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
@@ -2913,7 +2948,7 @@ expect {
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
-		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "form 10.0 —") and !(Str.contains(out, "week ago"))
@@ -2944,7 +2979,7 @@ expect {
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
-		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "time in HR zones: unavailable") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "zone gap"))
@@ -2976,7 +3011,7 @@ expect {
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
-		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "polarization: unavailable (no endurance time; lifting is left out)") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "0% easy"))
@@ -3826,4 +3861,18 @@ expect {
 	lines = Render.ftp_calibration_lines({ best_20min_w_60d: 200.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } })
 	text = Str.join_with(lines, "\n")
 	Str.contains(text, "best 20-min power 200W") and Str.contains(text, "an FTP needs two sessions") and Str.contains(text, "hard by HR") and !(Str.contains(text, "one session carries"))
+}
+
+# A run/walk read by its cadence: its share, give or take its error, its
+# working time of the read time, its longest run, its running pace and
+# metres a heartbeat; a share not told says why.
+expect {
+	w = { read: Bool.True, basis: "cadence", reason: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, working_pct: 26.7, err_s: 160, err_pct: 8.9, longest_err_s: 38, spacing_s: 20, speed_mps: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 138.0, hr_known: Bool.True, per_beat: 1.0, per_beat_known: Bool.True, per_beat_lens: "speed" }
+	Render.work_line(Metric, "Run", w) == "27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km · 1.00 m a heartbeat"
+		and Render.work_line(Metric, "Ride", { ..w, basis: "power", err_pct: 0.2, longest_err_s: 0, speed_known: Bool.False, watts: 84.0, watts_known: Bool.True, per_beat: 0.68, per_beat_lens: "power" }) == "27% pedalling (8:00 of 30:00) · longest continuous 1:00 · 84 W · 0.68 W a heartbeat"
+		and Render.work_line(Metric, "Run", { ..w, basis: "speed", reason: "uncertain_speed", share_known: Bool.False }) == "share not told: one pace between walking and jogging, which speed alone cannot place · pace 7:15/km · 1.00 m a heartbeat"
+		and Render.work_line(Metric, "Run", { ..w, reason: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
+		and Render.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no cadence or distance stream"
+		and Render.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "not_read" }) == ""
+		and !(Metrics.has_coaching_language(Render.work_line(Metric, "Run", w)))
 }

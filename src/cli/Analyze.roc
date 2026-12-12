@@ -10,6 +10,7 @@ import core.Sports
 import Render
 import Streams
 import Strength
+import WorkRest
 
 Analyze :: [].{
 
@@ -1243,9 +1244,29 @@ Analyze :: [].{
 				Err(_) => Null
 			}
 		after_moving_speed = |secs, window| speed_best(Metrics.post_moving_best_within(gas_1s_pairs, secs, window, brk))
+		# The session read as working and resting stretches (WorkRest), from
+		# the signal its sport is read by. Stored with how it was read, or the
+		# reason it was not.
+		work = WorkRest.read({
+			sport: row.sport,
+			erg: erg_row,
+			laps,
+			time: List.keep_if(stream_data(streams.time), |t| t > -99998.0),
+			dist: Streams.stream_pairs(streams.time, streams.distance),
+			cadence: Streams.stream_pairs(streams.time, streams.cadence),
+			watts: watts_pairs,
+			hr: hr_pairs,
+		})
+		work_read = !(Str.is_empty(work.basis))
+		work_int = |n| if (work.share_known) Integer(n) else Null
+		work_real = |known, v| if (known) Real(v) else Null
 		# ADR 0008: detected interval structure — same lifecycle as the metrics row
 		# (invalidate paths DELETE it; it recomputes here whenever the row recomputes).
-		# Power detects when real watts exist; pace only for pace-routed sports
+		# A run that walks between its running stretches (WorkRest's run_walk)
+		# reports those stretches as its segments: the running minutes of a
+		# run/walk are shorter than the pace detector's hold, which reads them
+		# with the walks between as one block at their average speed. Otherwise
+		# power detects when real watts exist; pace only for pace-routed sports
 		# (runs/swims) — a meter-less RIDE must not get run-tuned pace detection of its
 		# terrain speed. Segments are detected before the transaction opens, so its
 		# write lock covers the writes and the per-rep HR enrichment that walks them.
@@ -1254,7 +1275,9 @@ Analyze :: [].{
 		# row untouched for the next analyze to redo, and a full rescore pays one
 		# connection and one commit per activity rather than one per statement.
 		detected =
-			if !(List.is_empty(watts_1s_pairs)) {
+			if work.run_walk {
+				Detected("pace", WorkRest.segments(work))
+			} else if !(List.is_empty(watts_1s_pairs)) {
 				Detected("power", Metrics.detect_segments(watts_1s_pairs, Metrics.detect_power_params))
 			} else if by_laps {
 				Detected("pace", Metrics.lap_segments(laps))
@@ -1274,8 +1297,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1302,6 +1325,17 @@ Analyze :: [].{
 						{ name: ":utrn", value: Integer(row.s_trn) },
 						{ name: ":c400", value: cover_binding(400.0, Metrics.any_length) },
 						{ name: ":c200", value: cover_binding(200.0, 400.0) },
+						{ name: ":wbasis", value: if (work_read) String(work.basis) else Null },
+						{ name: ":wreason", value: if (Str.is_empty(work.reason)) Null else String(work.reason) },
+						{ name: ":wspace", value: if (work_read) Integer(work.spacing_s) else Null },
+						{ name: ":werr", value: work_int(work.err_s) },
+						{ name: ":wlerr", value: work_int(work.longest_err_s) },
+						{ name: ":wwork", value: work_int(work.working_s) },
+						{ name: ":wrest", value: work_int(work.resting_s) },
+						{ name: ":wlong", value: work_int(work.longest_s) },
+						{ name: ":wspeed", value: work_real(work.speed_known, work.speed) },
+						{ name: ":wwatts", value: work_real(work.watts_known, work.watts) },
+						{ name: ":whr", value: work_real(work.hr_known, work.hr) },
 						{ name: ":ergr", value: erg_ratio_binding },
 						{ name: ":ergs", value: erg_scale_binding },
 						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
@@ -1917,5 +1951,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 53
+	metrics_rev = 54
 }

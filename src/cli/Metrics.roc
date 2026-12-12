@@ -5383,6 +5383,69 @@ Metrics :: [].{
 			},
 		).out
 	}
+
+	# ── GPS road-run fixtures, read by the top-level expects and by WorkRest's ──
+
+	# each moving second's speed in centimetres a second, leg after leg
+	gps_seconds : List({ secs : I64, cms : I64 }) -> List(I64)
+	gps_seconds = |legs| List.join(List.map(legs, |l| List.repeat(l.cms, I64.to_u64_wrap(l.secs))))
+
+	# the recording gps_run describes, of one speed for each moving second
+	gps_record : I64, List(I64), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
+	gps_record = |seed, moving, stops| {
+		clock = List.fold(
+			moving,
+			{ out: [], m: 0.I64 },
+			|acc, cms| {
+				halt = List.join(List.map(List.keep_if(stops, |s| s.at == acc.m), |s| List.repeat({ cms: 0.I64, rec: !(s.paused) }, I64.to_u64_wrap(s.secs))))
+				{ out: List.append(List.concat(acc.out, halt), { cms, rec: True }), m: acc.m + 1 }
+			},
+		).out
+		walked = List.fold(
+			clock,
+			{ time: [], dist: [], e: 0.I64, cum: 0.I64, next: 0.I64, x: seed },
+			|acc, s| {
+				take = acc.e == acc.next
+				x = if (take) (acc.x * 1103515245 + 12345) % 2147483648 else acc.x
+				kept = take and s.rec
+				{
+					time: if (kept) List.append(acc.time, acc.e.to_f64()) else acc.time,
+					dist: if (kept) List.append(acc.dist, ((acc.cum // 700) * 7).to_f64()) else acc.dist,
+					e: acc.e + 1,
+					cum: acc.cum + s.cms,
+					next: if (take) acc.e + 1 + (x // 65536) % 3 else acc.next,
+					x,
+				}
+			},
+		)
+		{ time: walked.time, dist: walked.dist }
+	}
+
+	# stops at lights and turns, 5 to 40 seconds, some recorded standing still
+	# and some paused
+	gps_stops : List({ at : I64, secs : I64, paused : Bool })
+	gps_stops = [
+		{ at: 400, secs: 25, paused: False },
+		{ at: 1000, secs: 15, paused: False },
+		{ at: 1400, secs: 30, paused: True },
+		{ at: 2100, secs: 5, paused: True },
+		{ at: 2400, secs: 40, paused: False },
+		{ at: 2800, secs: 8, paused: False },
+	]
+
+	# The moving seconds of `moving` as a road run puts them: every 240th
+	# second starts a turn of 4 seconds at two fifths of the speed, and every
+	# 700th second, offset by 350, starts a GPS jump of 2 seconds that adds
+	# 6 m a second to the distance.
+	gps_rough : List(I64) -> List(I64)
+	gps_rough = |moving|
+		List.map_with_index(
+			moving,
+			|cms, i| {
+				k = i % 700
+				if (i % 240 < 4) cms * 2 // 5 else if (k == 350 or k == 351) cms + 600 else cms
+			},
+		)
 }
 
 # ── tests ───────────────────────────────────────────────────────────
@@ -7369,42 +7432,7 @@ expect {
 # names, recorded (the distance repeating while the samples go on) or
 # paused (no sample inside it).
 gps_run : I64, List({ secs : I64, cms : I64 }), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
-gps_run = |seed, legs, stops| gps_record(seed, gps_seconds(legs), stops)
-
-# each moving second's speed in centimetres a second, leg after leg
-gps_seconds : List({ secs : I64, cms : I64 }) -> List(I64)
-gps_seconds = |legs| List.join(List.map(legs, |l| List.repeat(l.cms, I64.to_u64_wrap(l.secs))))
-
-# the recording gps_run describes, of one speed for each moving second
-gps_record : I64, List(I64), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
-gps_record = |seed, moving, stops| {
-	clock = List.fold(
-		moving,
-		{ out: [], m: 0.I64 },
-		|acc, cms| {
-			halt = List.join(List.map(List.keep_if(stops, |s| s.at == acc.m), |s| List.repeat({ cms: 0.I64, rec: !(s.paused) }, I64.to_u64_wrap(s.secs))))
-			{ out: List.append(List.concat(acc.out, halt), { cms, rec: True }), m: acc.m + 1 }
-		},
-	).out
-	walked = List.fold(
-		clock,
-		{ time: [], dist: [], e: 0.I64, cum: 0.I64, next: 0.I64, x: seed },
-		|acc, s| {
-			take = acc.e == acc.next
-			x = if (take) (acc.x * 1103515245 + 12345) % 2147483648 else acc.x
-			kept = take and s.rec
-			{
-				time: if (kept) List.append(acc.time, acc.e.to_f64()) else acc.time,
-				dist: if (kept) List.append(acc.dist, ((acc.cum // 700) * 7).to_f64()) else acc.dist,
-				e: acc.e + 1,
-				cum: acc.cum + s.cms,
-				next: if (take) acc.e + 1 + (x // 65536) % 3 else acc.next,
-				x,
-			}
-		},
-	)
-	{ time: walked.time, dist: walked.dist }
-}
+gps_run = |seed, legs, stops| Metrics.gps_record(seed, Metrics.gps_seconds(legs), stops)
 
 # the work the engine's pace detection finds in a GPS run
 gps_work = |run| {
@@ -7412,18 +7440,6 @@ gps_work = |run| {
 	pairs = Metrics.pace_detect_1s(run.time, run.dist, flat, Metrics.pace_fill_gap("Run"))
 	List.keep_if(Metrics.detect_segments(pairs, Metrics.detect_pace_params), |s| s.kind == Work)
 }
-
-# stops at lights and turns, 5 to 40 seconds, some recorded standing still
-# and some paused
-gps_stops : List({ at : I64, secs : I64, paused : Bool })
-gps_stops = [
-	{ at: 400, secs: 25, paused: False },
-	{ at: 1000, secs: 15, paused: False },
-	{ at: 1400, secs: 30, paused: True },
-	{ at: 2100, secs: 5, paused: True },
-	{ at: 2400, secs: 40, paused: False },
-	{ at: 2800, secs: 8, paused: False },
-]
 
 # A stretch without distance gained keeps only its first sample when the
 # next gain comes within the bound, and every sample when it does not: two
@@ -7436,7 +7452,7 @@ expect {
 # A steady run recorded by GPS, easy or brisk, stops and all, holds no
 # work on any sample spacing.
 expect {
-	steady = |seed, cms| gps_work(gps_run(seed, [{ secs: 3600, cms }], gps_stops))
+	steady = |seed, cms| gps_work(gps_run(seed, [{ secs: 3600, cms }], Metrics.gps_stops))
 	List.is_empty(steady(1, 245)) and List.is_empty(steady(7, 245)) and List.is_empty(steady(42, 320))
 }
 
@@ -7445,7 +7461,7 @@ expect {
 # block does on the clock, lasting the block and the stop, at the block's
 # speed, for a 20-minute and a 5-minute block on two sample spacings.
 expect {
-	block = |seed, secs| gps_work(gps_run(seed, [{ secs: 600, cms: 245 }, { secs, cms: 360 }, { secs: 3000 - secs, cms: 245 }], gps_stops))
+	block = |seed, secs| gps_work(gps_run(seed, [{ secs: 600, cms: 245 }, { secs, cms: 360 }, { secs: 3000 - secs, cms: 245 }], Metrics.gps_stops))
 	found = |works, secs|
 		match works {
 			[w] => (w.start_s - 625).abs() <= 30 and w.dur_s >= secs - 30 and w.dur_s <= secs + 60 and (w.avg_signal - 3.6).abs() < 0.15
@@ -7459,24 +7475,10 @@ expect {
 # count as five work segments of about three minutes each.
 expect {
 	legs = List.join([[{ secs: 600, cms: 245 }], List.join(List.repeat([{ secs: 180, cms: 360 }, { secs: 120, cms: 245 }], 5)), [{ secs: 900, cms: 245 }]])
-	reps = |seed| gps_work(gps_run(seed, legs, gps_stops))
+	reps = |seed| gps_work(gps_run(seed, legs, Metrics.gps_stops))
 	five = |works| List.len(works) == 5 and List.all(works, |w| w.dur_s >= 150 and w.dur_s <= 240 and (w.avg_signal - 3.6).abs() < 0.2)
 	five(reps(3)) and five(reps(11))
 }
-
-# The moving seconds of `moving` as a road run puts them: every 240th
-# second starts a turn of 4 seconds at two fifths of the speed, and every
-# 700th second, offset by 350, starts a GPS jump of 2 seconds that adds
-# 6 m a second to the distance.
-gps_rough : List(I64) -> List(I64)
-gps_rough = |moving|
-	List.map_with_index(
-		moving,
-		|cms, i| {
-			k = i % 700
-			if (i % 240 < 4) cms * 2 // 5 else if (k == 350 or k == 351) cms + 600 else cms
-		},
-	)
 
 # whether `works` are the efforts `want` names, one for one and in order:
 # each starting within 30 s of its clock second, lasting within 30 s of its
@@ -7491,9 +7493,9 @@ gps_found = |works, want|
 # of 7 m steps, and between a fifth and two fifths of the samples repeating
 # the distance before them on an easy run.
 expect {
-	run = gps_record(1, gps_rough(gps_seconds([{ secs: 3600, cms: 245 }])), gps_stops)
+	run = Metrics.gps_record(1, Metrics.gps_rough(Metrics.gps_seconds([{ secs: 3600, cms: 245 }])), Metrics.gps_stops)
 	gaps = List.map2(List.drop_last(run.time, 1), List.drop_first(run.time, 1), |a, b| b - a)
-	paused = List.len(List.keep_if(gps_stops, |s| s.paused))
+	paused = List.len(List.keep_if(Metrics.gps_stops, |s| s.paused))
 	spaced = List.len(List.keep_if(gaps, |g| g < 1.0 or g > 3.0)) == paused
 	stepped = List.all(
 		run.dist,
@@ -7502,7 +7504,7 @@ expect {
 			m.to_f64() == d and m % 7 == 0
 		},
 	)
-	still = gps_record(1, gps_seconds([{ secs: 3600, cms: 245 }]), []).dist
+	still = Metrics.gps_record(1, Metrics.gps_seconds([{ secs: 3600, cms: 245 }]), []).dist
 	repeats = List.len(List.keep_if(List.map2(List.drop_last(still, 1), List.drop_first(still, 1), |a, b| b == a), |r| r)).to_f64() / (List.len(still) - 1).to_f64()
 	spaced and stepped and repeats > 0.2 and repeats < 0.4
 }
@@ -7510,7 +7512,7 @@ expect {
 # A steady road run, its turns, GPS jumps and stops included, holds no work,
 # easy or brisk, on any sample spacing.
 expect {
-	steady = |seed, cms| gps_work(gps_record(seed, gps_rough(gps_seconds([{ secs: 3600, cms }])), gps_stops))
+	steady = |seed, cms| gps_work(Metrics.gps_record(seed, Metrics.gps_rough(Metrics.gps_seconds([{ secs: 3600, cms }])), Metrics.gps_stops))
 	List.is_empty(steady(1, 245)) and List.is_empty(steady(7, 245)) and List.is_empty(steady(42, 320))
 }
 
@@ -7528,7 +7530,7 @@ expect {
 		{ at: 1878, secs: 182, mps: 4.4 },
 		{ at: 2185, secs: 182, mps: 4.4 },
 	]
-	reps = |seed| gps_work(gps_record(seed, gps_rough(gps_seconds(legs)), gps_stops))
+	reps = |seed| gps_work(Metrics.gps_record(seed, Metrics.gps_rough(Metrics.gps_seconds(legs)), Metrics.gps_stops))
 	gps_found(reps(5), want) and gps_found(reps(9), want)
 }
 
@@ -7556,7 +7558,7 @@ expect {
 		{ at: 1570, secs: 300, mps: 3.7 },
 		{ at: 1990, secs: 120, mps: 4.1 },
 	]
-	surges = |seed| gps_work(gps_record(seed, gps_rough(gps_seconds(legs)), gps_stops))
+	surges = |seed| gps_work(Metrics.gps_record(seed, Metrics.gps_rough(Metrics.gps_seconds(legs)), Metrics.gps_stops))
 	gps_found(surges(5), want) and gps_found(surges(9), want)
 }
 
@@ -7565,7 +7567,7 @@ expect {
 # recording, holds no work: each minute is shorter than the pace hold.
 expect {
 	legs = List.join(List.repeat([{ secs: 60, cms: 250 }, { secs: 60, cms: 140 }], 15))
-	run_walk = |seed| gps_work(gps_record(seed, gps_rough(gps_seconds(legs)), gps_stops))
+	run_walk = |seed| gps_work(Metrics.gps_record(seed, Metrics.gps_rough(Metrics.gps_seconds(legs)), Metrics.gps_stops))
 	List.is_empty(run_walk(5)) and List.is_empty(run_walk(9))
 }
 
@@ -7604,7 +7606,7 @@ two_stops = [{ at: 300, secs: 25, paused: Bool.False }, { at: 2400, secs: 30, pa
 # between the longer stops holds 20 moving minutes.
 expect {
 	steady = |seed, cms| {
-		b = gps_bests(gps_run(seed, [{ secs: 3600, cms }], gps_stops))
+		b = gps_bests(gps_run(seed, [{ secs: 3600, cms }], Metrics.gps_stops))
 		want = cms.to_f64() / 100.0
 		near_frac(b.b5, want, 0.03) and near_frac(b.b10, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03)
 	}
@@ -7618,7 +7620,7 @@ expect {
 				}
 			)
 	}
-	none_as_recorded = |seed| absent(gps_bests(gps_run(seed, [{ secs: 3600, cms: 245 }], gps_stops)).recorded20)
+	none_as_recorded = |seed| absent(gps_bests(gps_run(seed, [{ secs: 3600, cms: 245 }], Metrics.gps_stops)).recorded20)
 	steady(1, 245) and steady(7, 245) and steady(42, 320) and steady(3, 360) and fast_as_recorded(1) and fast_as_recorded(7) and none_as_recorded(1)
 }
 

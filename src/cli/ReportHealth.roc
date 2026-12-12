@@ -484,7 +484,7 @@ ReportHealth :: [].{
 				Health.sync_area(counts),
 				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs)),
 				Health.zones_area(marks.zone_check),
-				Health.easy_area(marks.efficiency, marks.durability),
+				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
 		areas = areas_in(Metric)
 		screen_areas = areas_in(units_in.units)
