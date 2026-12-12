@@ -594,6 +594,11 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # The Windows runner's PATH holds Strawberry Perl's pkg-config, which
+    # fails when run. Zig asks pkg-config about each system library a build
+    # links, and with no pkg-config to run links the library by name.
+    env:
+      PKG_CONFIG: ${{ startsWith(matrix.os, 'windows') && 'stride-term-no-pkg-config' || 'pkg-config' }}
     steps:
       - uses: actions/checkout@v7
 

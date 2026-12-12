@@ -142,8 +142,11 @@ differ there, behind one interface (`term/src/posix.zig` and `term/src/windows.z
 
 libghostty-vt supports Windows at the pinned commit: its README names Windows among its
 platforms, and ghostty's CI builds and tests it on Windows for the GNU and MSVC targets. The
-session file has no mode bits on Windows; it takes the access list of the athlete's profile,
-which grants the athlete, SYSTEM and the administrators, the same boundary point 4 draws. The
-window starts the helper through its `powershell` grant (`Start-Process`) on Windows, and the
-driver in `term/test/` runs the same tests there, with a small probe program in place of the
-`/bin/sh` scripts Windows cannot run.
+helper builds for Windows' GNU ABI, which needs nothing beyond what Zig ships, and without
+Kitty graphics there, whose image decoding is C that this build does not compile for
+Windows; the window draws no images, and ghostty consumes and ignores the
+sequences either way. The session file has no mode bits on Windows; it takes the access
+list of the athlete's profile, which grants the athlete, SYSTEM and the administrators, the
+same boundary point 4 draws. The window starts the helper through its `powershell` grant
+(`Start-Process`) on Windows, and the driver in `term/test/` runs the same tests there,
+with a small probe program in place of the `/bin/sh` scripts Windows cannot run.

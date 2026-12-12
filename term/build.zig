@@ -11,8 +11,12 @@ pub fn build(b: *std.Build) void {
         std.process.fatal("stride-term builds with Zig {s}, the version pinned in term/build.zig.zon; this is Zig {s}", .{ manifest.minimum_zig_version, builtin.zig_version_string });
     }
 
-    const target = b.standardTargetOptions(.{});
+    // On a Windows host with Visual Studio installed, Zig's native ABI is
+    // MSVC's; the GNU ABI builds with what Zig ships alone, so a Windows
+    // build is the same on every machine.
+    const target = b.standardTargetOptions(.{ .default_target = if (builtin.os.tag == .windows) .{ .abi = .gnu } else .{} });
     const optimize = b.standardOptimizeOption(.{});
+    const windows = target.result.os.tag == .windows;
 
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -24,9 +28,14 @@ pub fn build(b: *std.Build) void {
     // naming libutil links on either.
     if (target.result.os.tag == .linux) mod.linkSystemLibrary("util", .{});
     // simd off: ghostty's SIMD paths are C++, and the helper links no C++.
-    if (b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false })) |dep| {
-        mod.addImport("ghostty-vt", dep.module("ghostty-vt"));
-    }
+    // Kitty graphics off on Windows: its image decoding is C (wuffs), which
+    // this build does not compile for Windows, and the window draws no
+    // images; ghostty consumes and ignores the sequences either way.
+    const ghostty = if (windows)
+        b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false, .@"vt-features" = @as([]const u8, "-kitty-graphics") })
+    else
+        b.lazyDependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false });
+    if (ghostty) |dep| mod.addImport("ghostty-vt", dep.module("ghostty-vt"));
     const exe = b.addExecutable(.{ .name = "stride-term", .root_module = mod });
     b.installArtifact(exe);
 
@@ -47,7 +56,7 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     driver_mod.addImport("protocol", protocol);
-    if (target.result.os.tag == .windows) {
+    if (windows) {
         // Windows has no /bin/sh for the driver's scripts; the probe is
         // the program it runs on the terminal there.
         const win32 = b.createModule(.{ .root_source_file = b.path("src/win32.zig"), .target = target, .optimize = optimize });
