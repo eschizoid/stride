@@ -2601,18 +2601,35 @@ run_pace! = || {
 
 	# ── a human first sync waits through the daily reset as through a window: a
 	# test day of three seconds allowing six reads, so seventeen reads span three
-	# days, and the run ends with everything fetched and analyzed. Its waits are
-	# for two test days at most, so it is bounded at 25 seconds: a run that waits
-	# for anything longer fails this check (alarm, exit 142) inside the harness's
-	# own command deadline, which would leave no exit status to report.
+	# days, and the run ends with everything fetched and analyzed, each wait
+	# ending on the daily allowance's line. Its waits are for two test days at
+	# most, so it is bounded at 25 seconds: a run that waits for anything longer
+	# fails this check (alarm, exit 142) inside the harness's own command
+	# deadline, which would leave no exit status to report. A wait is timed from
+	# the day its reads were counted in, and a three-second day can end during
+	# the scoring between the stop and the wait, leaving that wait no time to
+	# count down, so its countdown is read from the next arm instead.
 	dw = seeded!({})
 	dw_start = str_to_i64(Str.trim(sh!("date +%s")))
 	dw_rc = exit_status!("HOME='${dw}' STRIDE_API_BASE='${pbase}' STRIDE_DAY_SECONDS=3 STRIDE_READS_PER_DAY=6 perl -e 'alarm 25; exec @ARGV' '${bin}' sync >'${dw}/out' 2>'${dw}/err'")
 	dw_elapsed = str_to_i64(Str.trim(sh!("date +%s"))) - dw_start
 	dw_err = sh!("cat '${dw}/err'")
 	check!("a human sync spanning daily resets runs to its end in one command (exit ${dw_rc}, ${I64.to_str(dw_elapsed)} s)", dw_rc == "0" and owed!(dw) == "0" and scored!(dw) == "8/8" and Str.contains(Str.trim(sh!("cat '${dw}/out'")), "; everything analyzed"))?
-	check!("...waiting for the daily allowance on the same line a window's wait takes", Str.contains(dw_err, "daily allowance     ") and Str.contains(dw_err, " left") and Str.contains(dw_err, "returned "))?
+	check!("...each daily wait ending on the daily allowance's line", Str.contains(dw_err, "daily allowance     returned ") and Str.contains(dw_err, "; next batch started"))?
 	_ = sh!("rm -rf '${dw}'")
+
+	# ── the daily wait counts down on the line a window's wait takes: a human
+	# sync allowed six reads in Strava's own UTC day stops on that cap and waits
+	# for the next midnight UTC, which is at least the day mark's ten-second
+	# margin away, so its first frame always has time left to show. The run is
+	# stopped as Ctrl-C stops it once that frame is drawn, with job control on
+	# so the background run receives SIGINT as a terminal would send it. The
+	# frames are read one per line, a `\r` ending each.
+	dc = seeded!({})
+	dc_rc = Str.trim(sh!("set -m; HOME='${dc}' STRIDE_API_BASE='${pbase}' STRIDE_READS_PER_DAY=6 '${bin}' sync >'${dc}/out' 2>'${dc}/err' & p=$!; i=0; while [ $i -lt 200 ] && ! grep -q ' left' '${dc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT $p; wait $p; echo $?"))
+	dc_frames = Str.trim(sh!("LC_ALL=C tr '\\r' '\\n' < '${dc}/err' | grep -c '^daily allowance     . returns .*, .* left'"))
+	check!("...waiting for the daily allowance on the same line a window's wait takes (exit ${dc_rc}, ${dc_frames} frames)", str_to_i64(dc_frames) > 0)?
+	_ = sh!("rm -rf '${dc}'")
 
 	# ── a day that ends while the read that filled it is in flight: a mock
 	# answering every read 1.1 seconds late, against a test day of one second
