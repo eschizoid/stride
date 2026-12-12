@@ -1016,33 +1016,11 @@ Db :: [].{
 				row: Sql.i64("v"),
 			})
 		).ok_or(0)
-		_ =
-			if v >= schema_version {
-				{}
-			} else {
-				run_migrations!(path)?
-				Sql.execute!({ path: Path.utf8(path), query: "PRAGMA user_version = ${(schema_version).to_str()}", bindings: [] })?
-			}
-		ensure_swim_efforts!(path)
-	}
-
-	# A swim's efforts live in two columns (v69). A database another build
-	# stamped at or past 69 without them skips the migration that adds them,
-	# and analyze then fails on the missing column, so every open checks for
-	# them and adds what is missing; with both present it is one read.
-	ensure_swim_efforts! : Str => Try({}, _)
-	ensure_swim_efforts! = |path| {
-		have = Sql.query!({
-			path: Path.utf8(path),
-			query: "SELECT COUNT(*) AS n FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')",
-			bindings: [],
-			row: Sql.i64("n"),
-		})?
-		if have == 2 {
+		if v >= schema_version {
 			Ok({})
 		} else {
-			alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
-			alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_200m_s REAL")
+			run_migrations!(path)?
+			Sql.execute!({ path: Path.utf8(path), query: "PRAGMA user_version = ${(schema_version).to_str()}", bindings: [] })
 		}
 	}
 	# db path + guaranteed-current schema. Every command opens through this.
