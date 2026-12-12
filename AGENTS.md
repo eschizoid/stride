@@ -196,6 +196,9 @@ working (docs/viz.md, "Building on the window").
   rounds, attempt counts, incident dates or earlier drafts; keep the fact, drop the
   story. A number no gate asserts will drift: assert it or delete it. Rewrite a comment
   block whole, never a line of it. This file obeys the same rule.
+- **Platforms differ only where one lacks the facility** (no `forkpty`, no `sh`, no POSIX
+  mode bits). A difference justified by a failure lands only once that failure is
+  reproduced on the platform itself; a CI runner counts, a cross-compile does not.
 - **Some things that look decorative are guards**: a `: Bool` annotation (a bare
   `True` serializes as the string `"True"`), a row decoder beside its query (the only
   check on `AS x` aliases), the `CAST(... AS TEXT)` around a TEXT projection (it

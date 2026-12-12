@@ -13,7 +13,9 @@ pub fn build(b: *std.Build) void {
 
     // On a Windows host with Visual Studio installed, Zig's native ABI is
     // MSVC's; the GNU ABI builds with what Zig ships alone, so a Windows
-    // build is the same on every machine.
+    // build is the same on every machine. A build for Windows from another
+    // system names that ABI too, -Dtarget=x86_64-windows-gnu: with the ABI
+    // left out, translate-c finds no C headers for ghostty's image decoder.
     const target = b.standardTargetOptions(.{ .default_target = if (builtin.os.tag == .windows) .{ .abi = .gnu } else .{} });
     const optimize = b.standardOptimizeOption(.{});
     const windows = target.result.os.tag == .windows;
