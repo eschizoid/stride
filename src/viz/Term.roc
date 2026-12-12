@@ -45,9 +45,10 @@ Term :: [].{
 	origin : Str
 	origin = "http://127.0.0.1:47821"
 
-	# The helper, as the window's Command grants name it: the build in a
-	# dev checkout, which `just term` writes under the launch directory,
-	# and otherwise the `stride-term` the launcher puts on the PATH.
+	# The helper, as the window's Command grants name it: the `stride-term`
+	# the launcher puts on the PATH, and otherwise the build in a dev
+	# checkout, which `just term` writes under the launch directory
+	# (helper_choice).
 	dev_helper : Str
 	dev_helper = "term/zig-out/bin/stride-term"
 
@@ -261,18 +262,42 @@ Term :: [].{
 			_ => Err(Unread)
 		}
 
-	# the helper this launch directory holds a build of, or the one on the
-	# PATH
-	helper_path! : App.Io => Str
-	helper_path! = |io|
+	# The helper to run, given whether the PATH holds a stride-term and
+	# whether the launch directory holds the build `just term` leaves. A
+	# package's launcher puts the package's own folder first on the PATH,
+	# so a stride-term the PATH holds is the package's and wins; the build
+	# under the launch directory runs only when the PATH holds none, as in
+	# a dev checkout. A launcher's launch directory is the home, so a
+	# term/zig-out/bin/stride-term left there never shadows the package's.
+	helper_choice : Bool, Bool -> Str
+	helper_choice = |on_path, dev_built| if (on_path) helper else if (dev_built) dev_helper else helper
+
+	path_script : Str
+	path_script = "command -v stride-term >/dev/null 2>&1 && echo stride-term; true"
+
+	# whether the window's PATH holds a stride-term; a search that cannot
+	# run finds none
+	on_path! : App.Io => Bool
+	on_path! = |io|
+		match io.commands().run_utf8!({ program: "sh", args: ["-c", path_script], timeout_ms: 5000 }) {
+			Ok(o) if o.status == Exited(0) => Str.trim(o.stdout) == helper
+			_ => Bool.False
+		}
+
+	# whether the launch directory holds the build `just term` leaves
+	dev_built! : App.Io => Bool
+	dev_built! = |io|
 		match (io.files().open_working_directory_read!(), Files.RelativePath.from_str(dev_helper)) {
 			(Ok(d), Ok(p)) =>
 				match d.stat!(At(p)) {
-					Ok(md) if md.kind == File => dev_helper
-					_ => helper
+					Ok(md) if md.kind == File => Bool.True
+					_ => Bool.False
 				}
-			_ => helper
+			_ => Bool.False
 		}
+
+	helper_path! : App.Io => Str
+	helper_path! = |io| helper_choice(on_path!(io), dev_built!(io))
 
 	# Starts the helper with `program` on a terminal `size` big, or reuses
 	# the one the session file in the athlete's directory names when it runs
@@ -516,6 +541,9 @@ expect {
 		and Term.session_token("stride-term 2 47821 4242 ${t} x\n") == Err(Unread)
 		and Term.session_token("") == Err(Unread)
 }
+# the PATH's helper, which a package's launcher puts first, wins over a
+# build under the launch directory, which runs only when the PATH has none
+expect Term.helper_choice(Bool.True, Bool.True) == "stride-term" and Term.helper_choice(Bool.False, Bool.True) == "term/zig-out/bin/stride-term" and Term.helper_choice(Bool.True, Bool.False) == "stride-term" and Term.helper_choice(Bool.False, Bool.False) == "stride-term"
 expect Term.ready("stride-term 2 47821 4242\n") and !(Term.ready("stride-term 2 47822 4242\n")) and !(Term.ready("stride-term 1 47821 4242")) and !(Term.ready(""))
 
 # the origin the grant names is the port the helper is launched on
