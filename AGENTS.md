@@ -538,7 +538,7 @@ These are measured toolchain behaviors, not style opinions.
   sync's count of stream fetches that would not decode, is deletable too: deleting
   it costs at most three more reads per id); computed tables
   (`activity_metrics`, `activity_segments`, `daily_load`) rebuild from `analyze`; judgment tables
-  (`planned_sessions`, `config`, `ratings`) exist ONLY here — human input must
+  (`planned_sessions`, `config`, `ratings`, `events`, `threshold_tests`) exist ONLY here — human input must
   NEVER be a column on a mirror table (a re-sync would silently wipe it);
   coordination tables are disposable. The window's bus: `viz_directives` and
   `viz_focus` are recreated by the window's next poll (about a second); a
@@ -610,7 +610,7 @@ These are measured toolchain behaviors, not style opinions.
   **Pre-1.0 the schema is NOT a stable contract** — break it freely (retype columns,
   DROP+recreate the mirror/computed tables, or reset the db) when that's simpler than
   a careful migration. Don't harden migrations against versions no real db is on. The
-  ONLY hard rule: never silently destroy judgment-tier data (`ratings`,
+  ONLY hard rule: never silently destroy judgment-tier data (`ratings`, `events`, `threshold_tests`,
   `planned_sessions`, `config`/tokens) — it can't be re-derived. See ADR §6.
   The bus tables are the opposite case: the e2e suite poisons them, pins doctor
   and summary unmoved and plan still answering, then drops them and pins
