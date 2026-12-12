@@ -46,7 +46,8 @@
     "z4_s",
     "z5_s",
     "zones_known",
-    "unscored_reason"
+    "unscored_reason",
+    "work"
   ],
   "properties": {
     "id": {
@@ -501,6 +502,144 @@
         "no_signal"
       ],
       "description": "Why the session carries no load: \"\" when it is scored; not_analyzed with no metrics row; no_css for a swim with a distance and no threshold pace (critical swim speed, from a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test) and nothing else to score on; no_signal for any other session with nothing the load ladder reads."
+    },
+    "work": {
+      "description": "the session read as working and resting stretches, from the one signal its sport is read by: a run by cadence (70 strides a minute and over is running) else by speed (2 m/s and over), an erg by stroke rate else its distance, a swim by laps that mark a rest else its distance, a ride by measured watts else cadence. Samples are bridged up to twice the recording's median interval, at least 10 s and at most 30 s (120 s for a swim read from its stream); a longer gap is a pause, neither working nor resting. A run read by speed alone splits at its own two paces when its speeds are bimodal (Otsu split, Ashman D over 2), else at 2 m/s outside 1.7 to 2.3 m/s. A ride coasting on the move is working; only a stop is rest",
+      "type": "object",
+      "additionalKeys": false,
+      "required": [
+        "read",
+        "basis",
+        "reason",
+        "working_s",
+        "resting_s",
+        "longest_s",
+        "working_pct",
+        "speed_mps",
+        "speed_known",
+        "watts",
+        "watts_known",
+        "hr",
+        "hr_known",
+        "per_beat",
+        "per_beat_known",
+        "per_beat_lens",
+        "share_known",
+        "err_s",
+        "err_pct",
+        "spacing_s",
+        "longest_err_s"
+      ],
+      "properties": {
+        "read": {
+          "description": "true when the session was read; false, with every number 0 and every flag false, when it was not, `reason` saying why",
+          "type": "boolean"
+        },
+        "basis": {
+          "description": "the signal the session was read by; \"\" when it was not read",
+          "type": "string",
+          "enum": [
+            "cadence",
+            "speed",
+            "stroke_rate",
+            "distance",
+            "laps",
+            "stream",
+            "power",
+            ""
+          ]
+        },
+        "reason": {
+          "description": "why the session was not read: `not_read` (a sport the reader does not read), `no_streams` (no stream stored), `no_signal` (no stream of the signal its sport is read by), `too_sparse` (its median sample interval is longer than the longest gap it may bridge); or, with read true, why its share is not told: `uncertain_speed` (a run read by speed alone at one pace between 1.7 and 2.3 m/s, where walking and jogging overlap; its speed and heart rate are its seconds on the move), `too_coarse` (more than half the working stretches no longer than the error on their two edges); \"\" when the share is told",
+          "type": "string",
+          "enum": [
+            "not_read",
+            "no_streams",
+            "no_signal",
+            "too_sparse",
+            "uncertain_speed",
+            "too_coarse",
+            ""
+          ]
+        },
+        "working_s": {
+          "description": "seconds of work: running, rowing, swimming or pedalling",
+          "type": "integer"
+        },
+        "resting_s": {
+          "description": "seconds of rest: walking or standing, paused, at the wall, coasting or stopped; a pause in the recording counts as neither",
+          "type": "integer"
+        },
+        "longest_s": {
+          "description": "the longest continuous working stretch in seconds; a stretch shorter than 15 s (a turn, a GPS jump, a coasting stroke) joins a neighbour, and a pause ends a stretch",
+          "type": "integer"
+        },
+        "working_pct": {
+          "description": "working_s as a percent of working_s plus resting_s; 0 when read is false",
+          "type": "number"
+        },
+        "speed_mps": {
+          "description": "the working stretches' distance over their seconds, m/s; 0 when speed_known is false",
+          "type": "number"
+        },
+        "speed_known": {
+          "description": "true when distance covers at least half the working seconds; a treadmill's belt and an indoor ride's virtual speed count here, as the session's own record of itself",
+          "type": "boolean"
+        },
+        "watts": {
+          "description": "the working stretches' mean measured watts; 0 when watts_known is false",
+          "type": "number"
+        },
+        "watts_known": {
+          "description": "true when measured watts cover at least half the working seconds",
+          "type": "boolean"
+        },
+        "hr": {
+          "description": "the working stretches' mean heart rate, bpm, in-band samples only; 0 when hr_known is false",
+          "type": "number"
+        },
+        "hr_known": {
+          "description": "true when heart rate covers at least half the working seconds",
+          "type": "boolean"
+        },
+        "per_beat": {
+          "description": "the working stretches' output a heartbeat: watts over heart rate when per_beat_lens is `power`, metres a minute over heart rate (metres a beat) when `speed`; 0 when per_beat_known is false",
+          "type": "number"
+        },
+        "per_beat_known": {
+          "description": "true when heart rate and the watts or the speed are known",
+          "type": "boolean"
+        },
+        "per_beat_lens": {
+          "description": "`power` when per_beat is watts a beat, `speed` when metres a beat, \"\" when not known",
+          "type": "string",
+          "enum": [
+            "power",
+            "speed",
+            ""
+          ]
+        },
+        "share_known": {
+          "description": "true when the share of work is told; false when the session was read but its share is not (reason `uncertain_speed` or `too_coarse`), and then working_s, resting_s, longest_s, working_pct, err_s and err_pct are 0",
+          "type": "boolean"
+        },
+        "err_s": {
+          "description": "the error on working_s: each working stretch's edges fall somewhere in the sample interval that ends at the first sample of the next stretch, known to within that interval less a second (0 at 1 Hz); 0 when share_known is false",
+          "type": "integer"
+        },
+        "err_pct": {
+          "description": "err_s as a percent of the read seconds; 0 when share_known is false",
+          "type": "number"
+        },
+        "spacing_s": {
+          "description": "the recording's median sample interval in seconds; 0 for a swim read from its laps and when read is false",
+          "type": "integer"
+        },
+        "longest_err_s": {
+          "description": "the error on longest_s: the sample intervals its two edges fall in, less a second each; 0 when share_known is false",
+          "type": "integer"
+        }
+      }
     }
   }
 }

@@ -645,7 +645,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 72
+	schema_version = 73
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -902,6 +902,25 @@ Db :: [].{
 		# speed is derived from (Metrics.css_window); NULL on every other row
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_200m_s REAL")?
+		# v73: the session read as working and resting stretches (WorkRest):
+		# the signal it was read by (NULL when it was not read), the reason it
+		# was not read or its share not told (NULL when told), its working and
+		# resting seconds, its longest continuous working stretch and the
+		# errors on its working seconds and its longest stretch (each NULL when
+		# the share is not told), the working stretches' speed, watts and heart
+		# rate (each NULL when not known), and the recording's median sample
+		# spacing; computed tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_basis TEXT")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_reason TEXT")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN rest_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_longest_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_speed REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_watts REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_hr REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_spacing_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_err_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_longest_err_s INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

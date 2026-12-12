@@ -516,14 +516,17 @@ Report :: [].{
 	# sessions, those the activity_intensity view does not call hard, of at
 	# least 20 minutes, in the ride, run, rowing and swim families; a ride's
 	# efficiency is read from its power alone, since a rider's speed follows
-	# the terrain. A session whose date cannot be read is left out here and
-	# counted by doctor's DATA area.
-	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck }
+	# the terrain. The work share reads every session of those families whose
+	# share of work is told (WorkRest), with whether it was scored against a
+	# threshold, an FTP or a threshold pace, which Health.work_share judges
+	# the athlete by. A session whose date cannot be read is left out here
+	# and counted by doctor's DATA area.
+	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck, work_share : Health.WorkShare }
 
 	markers! : Str, I64 => Try(Markers, _)
 	markers! = |path, today| {
 		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
-		rows : List({ row : Metrics.ProgressRow, place : Str })
+		rows : List({ row : Metrics.ProgressRow, place : Str, work : Health.WorkBeat })
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
@@ -533,6 +536,8 @@ Report :: [].{
 				\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
 				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known,
+				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr,
+				\\       CASE WHEN m.work_speed IS NULL OR m.work_hr IS NULL THEN 0 ELSE 1 END AS work_known,
 				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'on water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place
 				\\FROM activities a
 				\\JOIN activity_metrics m ON m.activity_id = a.id
@@ -557,10 +562,13 @@ Report :: [].{
 				dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
 				dknown = Sql.i64("decoupling_known")(cols)(stmt)?
 				place = Sql.str("place")(cols)(stmt)?
-				Ok({ row: { name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id }, place })
+				work_speed = Sql.f64("work_speed")(cols)(stmt)?
+				work_hr = Sql.f64("work_hr")(cols)(stmt)?
+				work_known = Sql.i64("work_known")(cols)(stmt)?
+				Ok({ row: { name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id }, place, work: Health.work_beat({ speed: work_speed, hr: work_hr, known: work_known == 1 }) })
 			},
 		})?
-		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place }))
+		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place, work: r.work }))
 		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Metrics.lens_score(Ef, s.row).is_ok())
 		# the sessions with a stored drift, longest first and the later of two
 		# equally long first, read one at a time until one held its output
@@ -612,11 +620,37 @@ Report :: [].{
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],
 			row: Sql.i64("n"),
 		})?
+		worked = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'on water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place,
+				\\       COALESCE(m.work_s, 0) AS work_s, COALESCE(m.work_s, 0) + COALESCE(m.rest_s, 0) AS read_s, COALESCE(m.work_longest_s, 0) AS longest_s,
+				\\       CASE WHEN COALESCE(m.ftp_used, 0) > 0 OR COALESCE(m.threshold_pace_used, 0) > 0 THEN 1 ELSE 0 END AS scored
+				\\FROM activities a
+				\\JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.start_local >= :cutoff AND m.work_s IS NOT NULL
+				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim')
+				\\ORDER BY a.start_local, a.id
+			,
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: |cols| |stmt| {
+				date = Sql.str("date")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				place = Sql.str("place")(cols)(stmt)?
+				working_s = Sql.i64("work_s")(cols)(stmt)?
+				read_s = Sql.i64("read_s")(cols)(stmt)?
+				longest_s = Sql.i64("longest_s")(cols)(stmt)?
+				scored = Sql.i64("scored")(cols)(stmt)?
+				Ok({ date, sport, place, working_s, read_s, longest_s, scored: scored == 1 })
+			},
+		})?
+		work_sessions = List.keep_oks(worked, |w| (Metrics.date_str_to_days(w.date)).map_ok(|day| { day, date: w.date, sport: w.sport, place: w.place, working_s: w.working_s, read_s: w.read_s, longest_s: w.longest_s, scored: w.scored }))
 		basis = Health.zone_basis(bounds, { lthr: List.map(lthr, |v| (v.round_to_i64_try()).ok_or(0)), age })
 		Ok({
 			efficiency: Health.efficiency(steady, today),
 			durability: Health.durability(drifts),
 			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age }),
+			work_share: Health.work_share(work_sessions, today),
 		})
 	}
 

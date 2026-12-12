@@ -117,6 +117,7 @@ test: _roc-pin
     {{roc}} test --main=src/cli/main.roc src/cli/Command.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Config.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Streams.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/WorkRest.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
     {{roc}} test --main=src/cli/main.roc src/cli/OpenMeteo.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Strava.roc

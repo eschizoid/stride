@@ -14,6 +14,7 @@ import Db
 import Output
 import Metrics
 import Render
+import WorkRest
 import core.Fmt
 import core.Laps
 import core.Sports
@@ -64,6 +65,12 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS erg_scale,
 				\\       CASE WHEN m.erg_scale IS NULL THEN 0 ELSE 1 END AS erg_scale_known,
 				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from,
+				\\       COALESCE(CAST(m.work_basis AS TEXT), '') AS work_basis, COALESCE(CAST(m.work_reason AS TEXT), '') AS work_reason,
+				\\       COALESCE(m.work_s, 0) AS work_s, COALESCE(m.rest_s, 0) AS rest_s, COALESCE(m.work_longest_s, 0) AS work_longest_s,
+				\\       CASE WHEN m.work_s IS NULL THEN 0 ELSE 1 END AS work_told, COALESCE(m.work_err_s, 0) AS work_err_s, COALESCE(m.work_longest_err_s, 0) AS work_longest_err_s, COALESCE(m.work_spacing_s, 0) AS work_spacing_s,
+				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CASE WHEN m.work_speed IS NULL THEN 0 ELSE 1 END AS work_speed_known,
+				\\       CAST(COALESCE(m.work_watts, 0) AS REAL) AS work_watts, CASE WHEN m.work_watts IS NULL THEN 0 ELSE 1 END AS work_watts_known,
+				\\       CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr, CASE WHEN m.work_hr IS NULL THEN 0 ELSE 1 END AS work_hr_known,
 				\\       COALESCE(CAST(${Metrics.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\WHERE a.id = :id LIMIT 1
@@ -104,9 +111,26 @@ ReportSessions :: [].{
 				erg_scale = Sql.f64("erg_scale")(cols)(stmt)?
 				erg_scale_known = Sql.i64("erg_scale_known")(cols)(stmt)?
 				rests_from = Sql.str("rests_from")(cols)(stmt)?
+				work = WorkRest.view({
+					basis: Sql.str("work_basis")(cols)(stmt)?,
+					reason: Sql.str("work_reason")(cols)(stmt)?,
+					working_s: Sql.i64("work_s")(cols)(stmt)?,
+					resting_s: Sql.i64("rest_s")(cols)(stmt)?,
+					longest_s: Sql.i64("work_longest_s")(cols)(stmt)?,
+					share_known: Sql.i64("work_told")(cols)(stmt)? != 0,
+					err_s: Sql.i64("work_err_s")(cols)(stmt)?,
+					longest_err_s: Sql.i64("work_longest_err_s")(cols)(stmt)?,
+					spacing_s: Sql.i64("work_spacing_s")(cols)(stmt)?,
+					speed: Sql.f64("work_speed")(cols)(stmt)?,
+					speed_known: Sql.i64("work_speed_known")(cols)(stmt)? != 0,
+					watts: Sql.f64("work_watts")(cols)(stmt)?,
+					watts_known: Sql.i64("work_watts_known")(cols)(stmt)? != 0,
+					hr: Sql.f64("work_hr")(cols)(stmt)?,
+					hr_known: Sql.i64("work_hr_known")(cols)(stmt)? != 0,
+				})
 				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, unscored_reason })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, work, unscored_reason })
 			},
 		})?
 		match List.first(rows) {
@@ -418,6 +442,11 @@ ReportSessions :: [].{
 						# (the approximation, while its laps are not stored or will
 						# not read); "" for every other sport
 						rests_from: a.rests_from,
+						# the session read as working and resting stretches (WorkRest):
+						# its share of work, longest continuous working stretch, and the
+						# working stretches' speed, watts, heart rate and output a beat,
+						# each with its flag; `read` false with the reason when it was not
+						work: a.work,
 						# detected structure (ADR 0008), ADDITIVE. Empty list + "" = none
 						# detected or no stream signal — reporting only, never a judgment.
 						segments: seg_rows,
@@ -487,6 +516,8 @@ ReportSessions :: [].{
 						Stdout.line!("hr     max ${Render.fmt0(detail.max_hr)} · avg ${Render.fmt0(a.avg_hr_scored)}${recorded_note}")
 					else
 						Ok({}))?
+					work_text = Render.work_line(units, a.sport, a.work)
+					(if (Str.is_empty(work_text)) Ok({}) else Stdout.line!("work   ${work_text}"))?
 					# detected structure — absent line when nothing detected (honest absence)
 					(
 						if (Str.is_empty(interval_summary_display))

@@ -740,12 +740,13 @@
       "required": [
         "efficiency",
         "durability",
-        "zone_check"
+        "zone_check",
+        "work_share"
       ],
       "properties": {
         "efficiency": {
           "type": "object",
-          "description": "Power per heartbeat (normalized power over the scored average heart rate) or speed per heartbeat (metres per minute over it) on steady sessions, those not hard and of 20 minutes or more, of the sport type with the most of them: the median of the window's earlier half against its later half. Each session's value is the one `progress` shows. A ride is read by power only.",
+          "description": "Power per heartbeat (normalized power over the scored average heart rate) or speed per heartbeat (metres per minute over it) on steady sessions, those not hard and of 20 minutes or more, of the sport type with the most of them: the median of the window's earlier half against its later half. Each session's value is the one `progress` shows, but a run's: its working stretches' speed per heartbeat (`activity`'s `work.per_beat`), so a run/walk that walks less does not read as more efficient, and a run without that reading is left out. A ride is read by power only.",
           "additionalKeys": false,
           "required": [
             "known",
@@ -944,6 +945,89 @@
                 "zone4_never_reached"
               ],
               "description": "measured: zones from a marked test, never judged against the recorded maximum. unjudged: zones set by hand, which imply no maximum. recorded_above_max: zones built from a maximum (an age formula, or one heart rate through setup) that the recorded maximum has passed. zone4_never_reached: no session in 90 days reached zone 4. fits, no_zones and too_few_sessions say what they name."
+            }
+          }
+        },
+        "work_share": {
+          "type": "object",
+          "description": "The share of each session that is work (`activity`'s `work`), for an athlete who began the window as a beginner: in a sport type and place whose sessions of the window's earlier half were all scored against no threshold (ADR 0024's beginner), every session with its share told is read, those scored after a threshold set mid-window included. Of those trained with rests, the one with the most sessions: the median share of the earlier half against the later, and the longest continuous working stretch in each. Known when each half holds two sessions and the earlier half's median share is under 90%; otherwise `reason_code` says why.",
+          "additionalKeys": false,
+          "required": [
+            "known",
+            "sport",
+            "place",
+            "name",
+            "verb",
+            "early_pct",
+            "late_pct",
+            "early_longest_s",
+            "late_longest_s",
+            "early_sessions",
+            "late_sessions",
+            "since",
+            "reason_code",
+            "reason"
+          ],
+          "properties": {
+            "known": {
+              "type": "boolean"
+            },
+            "sport": {
+              "description": "the Strava sport type read; \"\" when not known",
+              "type": "string"
+            },
+            "place": {
+              "description": "\"indoor\", \"on water\" or \"\", as the efficiency marker reads it",
+              "type": "string"
+            },
+            "name": {
+              "description": "the sport in words, with its place",
+              "type": "string"
+            },
+            "verb": {
+              "description": "what its work is called: running, rowing, swimming or pedalling; \"\" when not known",
+              "type": "string"
+            },
+            "early_pct": {
+              "description": "the earlier half's median share of work, percent; 0 when not known",
+              "type": "number"
+            },
+            "late_pct": {
+              "description": "the later half's median share of work, percent; 0 when not known",
+              "type": "number"
+            },
+            "early_longest_s": {
+              "description": "the earlier half's longest continuous working stretch, seconds",
+              "type": "integer"
+            },
+            "late_longest_s": {
+              "description": "the later half's longest continuous working stretch, seconds",
+              "type": "integer"
+            },
+            "early_sessions": {
+              "type": "integer"
+            },
+            "late_sessions": {
+              "type": "integer"
+            },
+            "since": {
+              "description": "the date of the earlier half's first session, YYYY-MM-DD; \"\" when not known",
+              "type": "string"
+            },
+            "reason_code": {
+              "description": "why the marker is not known: `no_sessions` (no session in 90 days with its share told), `too_few` (fewer than two in a half), `no_rests` (the earlier half 90% work or more), `threshold` (the earlier half holds a session scored against an FTP or a threshold pace); \"\" when known",
+              "type": "string",
+              "enum": [
+                "no_sessions",
+                "too_few",
+                "no_rests",
+                "threshold",
+                ""
+              ]
+            },
+            "reason": {
+              "description": "the reason in one sentence, for the sport type and place with the most sessions, naming the date of the first session scored against a threshold for `threshold`; \"\" when known",
+              "type": "string"
             }
           }
         }
