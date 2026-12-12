@@ -39,9 +39,12 @@
 #   shell, which says how to install one; a stand-in `claude` starts in
 #   ~/.stride/coach with the checkout's plugin and the first prompt, runs
 #   stride's doctor and summary, greets and hears a typed line; a stand-in
-#   `codex`, chosen, starts with the first prompt naming the skill's file
-#   and no plugin flag; and an agent that fails to start leaves its words
-#   and how to choose another on the screen.
+#   `codex`, chosen and opened at once after Claude Code's window quits,
+#   waits out the helper still running Claude Code and starts a new one
+#   rather than reuse it, with the first prompt naming the skill's file and
+#   no plugin flag; an agent that fails to start leaves its words and how
+#   to choose another on the screen; and a coach_agent row the window
+#   cannot read starts nothing.
 #
 # No AI program runs: the shell runs while config names it, and the agent
 # runs stop before starting the window when the system's directories hold
@@ -534,19 +537,31 @@ done
 await_screen "heard: how is my week"
 ok "Claude Code starts in the coach directory with the plugin and the first prompt, greets from doctor and summary, and hears the athlete"
 capture "coach-agent-claude"
+claude_helper="$(cut -d' ' -f4 "$session")"
 stop_window
-await_gone "claude"
 
-# Codex, chosen while both are installed: the first prompt names the
-# skill's file, and Codex is given no plugin flag
+# Codex, chosen while both are installed and opened at once, while the
+# helper running Claude Code still waits out its idle time: that helper is
+# left to exit and a new one runs Codex, so the panel never shows one
+# program under the other's name. The first prompt names the skill's
+# file, and Codex is given no plugin flag.
 ln -s "$work/stand-in" "$agents/codex"
 st config set coach_agent codex >/dev/null
 open_panel "codex chosen"
+# the window waits for the old helper to exit, and this suite sends that
+# helper nothing meanwhile, or its requests would keep it running
+waited=0
+until [ -s "$session" ] && [ "$(cut -d' ' -f4 "$session")" != "$claude_helper" ]; do
+  waited=$((waited + 1)); [ "$waited" -lt 60 ] || fail "no helper for Codex replaced the one running Claude Code within 30 s"
+  kill -0 "$pid" 2>/dev/null || fail "the window ended while replacing the helper"
+  sleep 0.5
+done
 await_screen "coach-greeting from codex: doctor answered data, summary answered"
 for want in 'stand-in codex started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file"; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for codex did not report '$want'"; }
 done
 grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "codex was given Claude Code's plugin flag"
+[ "$(cut -d' ' -f4 "$session")" != "$claude_helper" ] || fail "the window reused the helper running Claude Code for Codex"
 ok "Codex, chosen, starts in the coach directory with the first prompt naming the skill's file"
 capture "coach-agent-codex"
 stop_window
@@ -564,5 +579,15 @@ capture "coach-agent-failed"
 stop_window
 unset STAND_IN_FAIL
 await_gone "claude failing"
+
+# a setting the window cannot read starts nothing, even with an agent on
+# the PATH: a coach_agent row it cannot read as text is not an unset one
+q "INSERT OR REPLACE INTO config (key, value) VALUES ('coach_agent', NULL);"
+open_panel "coach_agent unreadable"
+sleep 4
+[ ! -e "$session" ] && ! helper_running || fail "a helper started although the window could not read coach_agent"
+ok "a setting the window cannot read starts no coach"
+capture "coach-agent-unread"
+stop_window
 st config unset coach_agent >/dev/null
 echo "viz-term: every check passed"

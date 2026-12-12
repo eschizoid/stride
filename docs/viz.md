@@ -939,7 +939,14 @@ creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper on port 47821, the
 one port its `HttpOrigin` grant names, with the size the panel's grid holds.
 A session file another window left (`~/.stride/term-session`) is reused
-instead when it names this port and protocol. Either way the window first
+instead when it names this port and protocol and the helper runs the very
+program this window would start, which the window that launched it records
+in `~/.stride/term-program`. A helper running another program, or with no
+record of one, is sent nothing and left to exit, which it does within its
+idle time once no window polls it, and a new one is launched then; when it
+outlasts ten seconds another window still polls it, and the panel says to
+close that window. So the chip never names one program while another runs.
+Either way the window first
 sends a fresh nonce without the token and sends the token, or anything else,
 only to a process that answers with HMAC-SHA256 of the nonce keyed by the
 token (`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls
@@ -977,7 +984,11 @@ the shell. With `shell` it runs the shell and says nothing. An agent the
 setting names and the PATH lacks starts nothing: the panel says so in its
 place, with the agent's install command (`npm install -g
 @anthropic-ai/claude-code` or `npm install -g @openai/codex`) and how to
-choose another; closing and reopening the panel starts it again.
+choose another; closing and reopening the panel starts it again. A setting
+the window cannot read (the database refused the query, or the row holds no
+text) or one it does not know starts nothing either and says why: only an
+absent setting lets the window choose, so a choice of the shell is never
+replaced by an agent.
 
 An agent starts in `~/.stride/coach`, created at its first start, so its
 own record of past sessions there belongs to the coach and to no project.
@@ -1037,8 +1048,11 @@ named and missing starting nothing, no agent found running the shell with
 its install note, a stand-in `claude` started in `~/.stride/coach` with the
 plugin and the first prompt, running `stride doctor --json` and `stride
 summary --json`, greeting and echoing a typed line, a stand-in `codex`
-chosen and started with the first prompt and no plugin flag, and an agent
-that fails to start leaving its words and how to choose another. With a
+chosen and opened at once after that window quits, starting a new helper
+once the one running Claude Code has exited rather than reusing it, with the
+first prompt and no plugin flag, an agent that fails to start leaving its
+words and how to choose another, and a `coach_agent` row the window cannot
+read starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
 state; without one it runs headless. Paste reads a file the window's
 `--paste-file` argument names, so no run touches the system's clipboard,

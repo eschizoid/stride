@@ -3468,8 +3468,9 @@ update! = |model0, program_input, io| {
 				program_input,
 				|| {
 					setting = match open_db!(accc) {
-						Ok(db) => Db.config_value!(db, Bus.agent_key)
-						Err(_) => ""
+						Ok(db) => Db.config_read!(db, Bus.agent_key)
+						Err(NoStrideDir) => Err("the window has no stride directory")
+						Err(Unreachable) => Err("cannot open ${accc.dir}/db.sqlite")
 					}
 					TermStarted(Agent.start!(io, accc.dir, cwdc, setting, coach_size))
 				},

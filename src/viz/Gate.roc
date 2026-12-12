@@ -4700,6 +4700,9 @@ expect {
 		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"]) ?? "")),
 		Term.started(Err(Agent.missing_text(Claude))),
 		Term.started(Err(Agent.missing_text(Codex))),
+		Term.started(Err(Agent.unread_text("database is locked"))),
+		Term.started(Err(Agent.unknown_text("gemini"))),
+		Term.started(Err(Term.replace_text)),
 	]
 	# what the chip says when input was lost, and when it was not
 	lost = ["", "a paste was cut short: stride-term did not take the input", "typing was lost: stride-term did not take the input", "nothing pasted: the clipboard holds no text"]

@@ -711,6 +711,23 @@ Db :: [].{
 			Err(_) => ""
 		}
 
+	# A config value as config_value! reads it, with a failed read told
+	# apart from an absent key: Ok("") when no row holds the key, and Err
+	# with SQLite's own words when the query or the value could not be read.
+	config_read! : Sqlite.Database, Str => Try(Str, Str)
+	config_read! = |db, key|
+		match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = '${key}';", []) {
+			Ok(rows) => match List.first(rows) {
+				Ok(r) => match r.str("v") {
+					Ok(v) => Ok(v)
+					Err(_) => Err("its stored value is not text")
+				}
+				Err(_) => Ok("")
+			}
+			Err(SqliteError(_, msg)) => Err(if (Str.trim(ascii_safe(msg)) == "") "the database refused the read" else Str.trim(ascii_safe(msg)))
+			Err(_) => Err("the database refused the read")
+		}
+
 	# the last sync on record, in seconds since 1970: the epoch `stride sync`
 	# writes once its activity list is complete, the value `stride plan`
 	# reports as data_freshness.last_sync. -1 when no sync has written one,

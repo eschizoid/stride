@@ -9,8 +9,8 @@ Agent :: [].{
 	# Bus.agent_key) names one; absent, the window runs whichever agent it
 	# finds, Claude Code first, and the shell when it finds neither, with a
 	# note on the terminal saying how to install one. An agent named but not
-	# found starts nothing: the panel says how to install it or choose
-	# another.
+	# found starts nothing, nor does a setting the window cannot read or
+	# does not know: the panel says why and how to choose.
 	#
 	# An agent starts in `coach` under the athlete's directory, so its own
 	# record of past sessions there is the coach's and no project's, with
@@ -25,27 +25,38 @@ Agent :: [].{
 	Kind : [Claude, Codex, Shell]
 
 	# what the panel runs: an agent or the shell, the shell with the note
-	# that no agent was found, or an agent the setting names and the PATH
-	# lacks
-	Choice : [Run(Kind), Bare, Missing(Kind)]
+	# that no agent was found, an agent the setting names and the PATH
+	# lacks, a setting that names no program the panel runs, or a setting
+	# the window could not read, with why
+	Choice : [Run(Kind), Bare, Missing(Kind), Unknown(Str), Unread(Str)]
 
 	# which of the two agents the PATH holds
 	Found : { claude : Bool, codex : Bool }
 
-	choose : Str, Found -> Choice
-	choose = |setting, found|
-		if setting == "claude" {
-			if (found.claude) Run(Claude) else Missing(Claude)
-		} else if setting == "codex" {
-			if (found.codex) Run(Codex) else Missing(Codex)
-		} else if setting == "shell" {
-			Run(Shell)
-		} else if found.claude {
-			Run(Claude)
-		} else if found.codex {
-			Run(Codex)
-		} else {
-			Bare
+	# The setting as read: Ok("") when config holds none, and Err with why
+	# when the read failed. Only an absent setting lets the window pick an
+	# agent itself; a value it does not know, or a read that failed, starts
+	# nothing, so a choice of the shell is never replaced by an agent.
+	choose : Try(Str, Str), Found -> Choice
+	choose = |read, found|
+		match read {
+			Err(why) => Unread(why)
+			Ok(setting) =>
+				if setting == "claude" {
+					if (found.claude) Run(Claude) else Missing(Claude)
+				} else if setting == "codex" {
+					if (found.codex) Run(Codex) else Missing(Codex)
+				} else if setting == "shell" {
+					Run(Shell)
+				} else if setting != "" {
+					Unknown(setting)
+				} else if found.claude {
+					Run(Claude)
+				} else if found.codex {
+					Run(Codex)
+				} else {
+					Bare
+				}
 		}
 
 	# the name the panel's chip gives what runs, and an agent named but
@@ -56,6 +67,7 @@ Agent :: [].{
 			Run(k) => kind_name(k)
 			Missing(k) => kind_name(k)
 			Bare => "shell"
+			_ => "coach"
 		}
 
 	kind_name : Kind -> Str
@@ -140,6 +152,14 @@ Agent :: [].{
 		"The coach is set to ${label} (coach_agent ${command(k)}), and no `${command(k)}` is on the PATH. Install it with `${install(k)}`, or choose another coach with `stride config set coach_agent ${other}` or `shell`, then close and reopen the panel."
 	}
 
+	# why a setting that names no program the panel runs starts nothing
+	unknown_text : Str -> Str
+	unknown_text = |s| "The coach is set to `${s}` (coach_agent), which names no coach the panel runs, so nothing was started. Choose one with `stride config set coach_agent claude`, `codex` or `shell`, then close and reopen the panel."
+
+	# why a setting the window could not read starts nothing
+	unread_text : Str -> Str
+	unread_text = |why| "The window could not read which coach to run (coach_agent): ${why}. Nothing was started; close and reopen the panel to try again."
+
 	# The program the terminal runs for a choice, given the athlete's
 	# directory and the checkout root that holds the stride plugin ("" when
 	# the window was launched outside one), or why nothing runs.
@@ -154,6 +174,8 @@ Agent :: [].{
 			Run(Shell) => Ok(["sh", "-i"])
 			Bare => Ok(["sh", "-c", "printf '%s\\n\\n' \"$1\"; exec sh -i", "sh", none_note])
 			Missing(k) => Err(missing_text(k))
+			Unknown(s) => Err(unknown_text(s))
+			Unread(why) => Err(unread_text(why))
 		}
 	}
 
@@ -180,7 +202,7 @@ Agent :: [].{
 	# Starts the coach's terminal: reads which agent to run, finds it, and
 	# starts stride-term with it (Term.start!), or says why nothing starts.
 	# The name is what the chip calls what runs.
-	start! : App.Io, Str, Str, Str, Term.Size => { started : Try(Term.Session, Str), who : Str }
+	start! : App.Io, Str, Str, Try(Str, Str), Term.Size => { started : Try(Term.Session, Str), who : Str }
 	start! = |io, dir, cwd, setting, size| {
 		c = choose(setting, found!(io))
 		match program(c, dir, plugin_root!(io, cwd)) {
@@ -192,16 +214,26 @@ Agent :: [].{
 }
 
 # The setting names the program, found or not; unset, Claude Code wins,
-# then Codex, then the shell with its note
+# then Codex, then the shell with its note. A value the panel does not
+# know, or a read that failed, starts nothing, whatever the PATH holds.
 expect {
 	both = { claude: Bool.True, codex: Bool.True }
 	none = { claude: Bool.False, codex: Bool.False }
 	only_codex = { claude: Bool.False, codex: Bool.True }
-	Agent.choose("claude", both) == Run(Claude) and Agent.choose("claude", only_codex) == Missing(Claude)
-		and Agent.choose("codex", both) == Run(Codex) and Agent.choose("codex", none) == Missing(Codex)
-		and Agent.choose("shell", both) == Run(Shell) and Agent.choose("shell", none) == Run(Shell)
-		and Agent.choose("", both) == Run(Claude) and Agent.choose("", only_codex) == Run(Codex) and Agent.choose("", none) == Bare
-		and Agent.choose("", { claude: Bool.True, codex: Bool.False }) == Run(Claude) and Agent.choose("gemini", only_codex) == Run(Codex)
+	Agent.choose(Ok("claude"), both) == Run(Claude) and Agent.choose(Ok("claude"), only_codex) == Missing(Claude)
+		and Agent.choose(Ok("codex"), both) == Run(Codex) and Agent.choose(Ok("codex"), none) == Missing(Codex)
+		and Agent.choose(Ok("shell"), both) == Run(Shell) and Agent.choose(Ok("shell"), none) == Run(Shell)
+		and Agent.choose(Ok(""), both) == Run(Claude) and Agent.choose(Ok(""), only_codex) == Run(Codex) and Agent.choose(Ok(""), none) == Bare
+		and Agent.choose(Ok(""), { claude: Bool.True, codex: Bool.False }) == Run(Claude)
+		and Agent.choose(Ok("gemini"), both) == Unknown("gemini") and Agent.choose(Err("database is locked"), both) == Unread("database is locked")
+}
+
+# a setting the panel does not know, or could not read, says so in the
+# panel and runs nothing
+expect {
+	Agent.program(Unread("database is locked"), "/h/.stride", "") == Err(Agent.unread_text("database is locked"))
+		and Agent.program(Unknown("gemini"), "/h/.stride", "") == Err(Agent.unknown_text("gemini"))
+		and Str.contains(Agent.unread_text("database is locked"), "database is locked") and Str.contains(Agent.unknown_text("gemini"), "`gemini`")
 }
 
 # the search's output names the agents it printed and no other
@@ -240,4 +272,4 @@ expect {
 }
 
 # the chip names what runs
-expect Agent.name(Run(Claude)) == "claude code" and Agent.name(Run(Codex)) == "codex" and Agent.name(Run(Shell)) == "shell" and Agent.name(Bare) == "shell" and Agent.name(Missing(Codex)) == "codex"
+expect Agent.name(Run(Claude)) == "claude code" and Agent.name(Run(Codex)) == "codex" and Agent.name(Run(Shell)) == "shell" and Agent.name(Bare) == "shell" and Agent.name(Missing(Codex)) == "codex" and Agent.name(Unread("x")) == "coach"
