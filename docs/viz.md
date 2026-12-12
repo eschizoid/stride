@@ -1133,7 +1133,7 @@ anything. The chip names what runs (`claude code`, `codex` or `shell`).
 
 On Windows the window asks its questions through its `powershell` grant,
 since Windows has no `sh` of its own. It tells the systems apart by asking
-`uname -s` through `sh` (`Term.system!`): Darwin is macOS; an answer from
+`uname -s` through `sh` (`Platform.system!`): Darwin is macOS; an answer from
 Git for Windows' sh (MINGW, MSYS or CYGWIN) or busybox-w32 (Windows_NT), or
 no `sh` to run at all, is Windows; anything else is linux. A `sh` that runs
 and fails, or answers too late, keeps the linux and macOS path, and a start
@@ -2099,7 +2099,7 @@ fixtures in `src/viz/Shapes.roc` and its id in that capture step's view list.
   no declaration names that agent; and
   `powershell`, which asks Windows for that offset where there is no tz
   database to ask, after the zone's IANA name is mapped to its Windows id
-  through CLDR's table (`core.Zone`). roc-ray names no operating system to
+  through CLDR's table (`core.Platform`). roc-ray names no operating system to
   grant by, so all of them are declared everywhere; the window runs
   `powershell` only when the `sh` script yields no offset for a name that
   table maps. One origin is OpenFreeMap's, for the map tab's street-map

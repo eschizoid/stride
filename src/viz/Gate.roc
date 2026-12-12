@@ -63,6 +63,7 @@ import "Mvt.roc" as mvt_src : Str
 import "Pane.roc" as pane_src : Str
 import "Pbf.roc" as pbf_src : Str
 import "Plan.roc" as plan_src : Str
+import "Platform.roc" as platform_src : Str
 import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
@@ -913,6 +914,7 @@ Gate :: [].{
 		{ name: "Pane", src: pane_src },
 		{ name: "Pbf", src: pbf_src },
 		{ name: "Plan", src: plan_src },
+		{ name: "Platform", src: platform_src },
 		{ name: "Ramp", src: ramp_src },
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
@@ -3344,7 +3346,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 44
+expect List.len(Gate.sources) == 45
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -4764,10 +4766,10 @@ series_kind = |s|
 # ── the coach panel ─────────────────────────────────────────────────────
 # The coach's panel writes its header, its chip, its hint and a stopped
 # terminal's reason; in the default and the smallest window, with the
-# keyboard on either side and in every state, a live terminal on macOS
-# and elsewhere among them since their paste chords differ, and with the
-# chip naming input lost or not, they pass the placement check and the
-# wording rule, both measures.
+# keyboard on either side and in every state, a live terminal with the
+# Command keyboard and one with the other among them since their paste
+# chords differ, and with the chip naming input lost or not, they pass the
+# placement check and the wording rule, both measures.
 expect {
 	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child }, Bool.False)
 	states = [
@@ -4779,7 +4781,7 @@ expect {
 		live(Signaled(9)),
 		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
-		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"], Mac) ?? "")),
+		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"], "pkill -f stride-term") ?? "")),
 		Term.started(Err(Agent.missing_text(Claude))),
 		Term.started(Err(Agent.missing_text(Codex))),
 		Term.started(Err(Agent.unread_text("database is locked"))),

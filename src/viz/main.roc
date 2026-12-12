@@ -30,7 +30,7 @@ import rr.Window
 import core.Bus
 import core.Series
 import core.Units
-import core.Zone
+import Platform
 import net.Client
 import http.Response
 import Board
@@ -89,12 +89,12 @@ program = { init!, update!, render! }
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
 # reports the working directory a capture's path is reported under, asks
-# `uname` which system the window runs on (Term.system!), which decides the
+# `uname` which system the window runs on (Platform.system!), which decides the
 # coach's paste chord and which program answers the coach terminal's
 # questions, reads that terminal's token and nonces from /dev/urandom, asks
 # `command -v` whether the PATH holds stride-term (Term) and which of Claude
 # Code and Codex it holds (Agent). `powershell` asks Windows for that offset
-# where the tz database is absent (core.Zone), and asks the coach terminal's
+# where the tz database is absent (core.Platform), and asks the coach terminal's
 # questions on Windows, which has no `sh` of its own: the token and nonces
 # from Windows' random number generator, and stride-term and the agents
 # from `Get-Command`. roc-ray names no operating system to grant by, so both
@@ -135,17 +135,17 @@ launch_dir_of = |args| match List.get(args, 2) {
 config_for_args : List(Str) -> App.Config
 config_for_args = |args| {
 	dir = stride_dir_of(args)
-	fixed = [
-		WorkingDirectory(ReadOnly),
-		Command("stride"),
-		Command("sh"),
-		Command("powershell"),
-		HttpOrigin("https://tiles.openfreemap.org"),
-		Command("stride-term"),
-		Command("term/zig-out/bin/stride-term"),
-		HttpOrigin("http://127.0.0.1:47821"),
-		ClipboardRead,
-	]
+	fixed = List.join([
+		[WorkingDirectory(ReadOnly), Command("stride")],
+		List.map(Platform.programs, |prog| Command(prog)),
+		[
+			HttpOrigin("https://tiles.openfreemap.org"),
+			Command("stride-term"),
+			Command("term/zig-out/bin/stride-term"),
+			HttpOrigin("http://127.0.0.1:47821"),
+			ClipboardRead,
+		],
+	])
 	{
 		title: "Stride",
 		size: { width: Theme.win_w, height: Theme.win_h },
@@ -169,7 +169,7 @@ config_for_args = |args| {
 # the launcher's two arguments land where the loaders read them, and the
 # config grants exactly the ten facilities the window uses: the athlete's
 # directory read-write, the launch directory read-only, the five programs,
-# the Windows one by the very name core.Zone runs and stride-term by both
+# the system's by the very names Platform runs and stride-term by both
 # names Term runs it by, the tile origin, whose URL is the one Tiles fetches
 # from, the loopback origin Term sends to, and the clipboard's read and not
 # its write; launched with no directory it grants nine
@@ -178,7 +178,7 @@ expect {
 	p = config_for_args(args).permissions
 	stride_dir_of(args) == "/h/.stride" and launch_dir_of(args) == "/h"
 		and stride_dir_of(["stride-viz"]) == "" and launch_dir_of(["stride-viz", "/h/.stride"]) == ""
-		and List.contains(p, Command("stride")) and List.contains(p, Command("sh")) and List.contains(p, Command(Zone.powershell))
+		and List.contains(p, Command("stride")) and List.all(Platform.programs, |prog| List.contains(p, Command(prog)))
 		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
 		and List.contains(p, Command(Term.helper)) and List.contains(p, Command(Term.dev_helper)) and Term.helper == "stride-term" and Term.dev_helper == "term/zig-out/bin/stride-term"
@@ -3696,7 +3696,7 @@ update! = |model0, program_input, io| {
 		# while the terminal starts wait for it; a terminal that has stopped
 		# takes nothing, so what was queued for it is dropped.
 		typing_on = model.coach_on and Pane.coach_keys(model0.pane)
-		typed = if (typing_on) TermKeys.step(d0, Term.modes(model.coach), Term.on_mac(model.coach), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False }
+		typed = if (typing_on) TermKeys.step(d0, Term.modes(model.coach), Term.command_keys(model.coach), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False }
 		pasted =
 			if typed.paste and Term.session_of(model.coach).is_ok() {
 				match paste_text!(io, model.typing.paste_from) {

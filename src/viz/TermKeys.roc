@@ -214,11 +214,11 @@ TermKeys :: [].{
 	us_shifted = [{ key: '1', shifted: '!' }, { key: '2', shifted: '@' }, { key: '3', shifted: '#' }, { key: '4', shifted: '$' }, { key: '5', shifted: '%' }, { key: '6', shifted: '^' }, { key: '7', shifted: '&' }, { key: '8', shifted: '*' }, { key: '9', shifted: '(' }, { key: '0', shifted: ')' }, { key: '-', shifted: '_' }, { key: '=', shifted: '+' }, { key: '[', shifted: '{' }, { key: ']', shifted: '}' }, { key: '\\', shifted: '|' }, { key: ';', shifted: ':' }, { key: '\'', shifted: '"' }, { key: ',', shifted: '<' }, { key: '.', shifted: '>' }, { key: '/', shifted: '?' }, { key: '`', shifted: '~' }]
 
 	paste_chord : Keys.Key, Mods, Bool -> Bool
-	paste_chord = |k, m, mac| Keys.key_code(k) == Keys.key_code(KeyV) and (if (mac) m.super and !(m.ctrl) else m.ctrl and m.shift and !(m.super))
+	paste_chord = |k, m, command| Keys.key_code(k) == Keys.key_code(KeyV) and (if (command) m.super and !(m.ctrl) else m.ctrl and m.shift and !(m.super))
 
 	# the paste chord's name, as the hint line writes it
 	paste_name : Bool -> Str
-	paste_name = |mac| if (mac) "Cmd+V" else "Ctrl+Shift+V"
+	paste_name = |command| if (command) "Cmd+V" else "Ctrl+Shift+V"
 
 	# Whether the text reported for a press is a character the layout
 	# composed, which the press sends in place of its chord: any text, but
@@ -242,15 +242,15 @@ TermKeys :: [].{
 	Press : { bytes : List(U8), swallow : Bool, held : Held, paste : Bool }
 
 	press : Keys.Key, Str, Mods, TermGrid.Modes, Bool, U64, Held -> Press
-	press = |k, text, m, modes, mac, now, held| {
+	press = |k, text, m, modes, command, now, held| {
 		code = Keys.key_code(k)
 		composed = composes(text, code, m)
-		meta = m.alt and !mac
+		meta = m.alt and !command
 		hold = |b| { bytes: b, swallow: Bool.True, held: Holding({ key: k, bytes: b, at: now, sent: 0 }), paste: Bool.False }
 		plain = { bytes: [], swallow: Bool.False, held: Holding({ key: k, bytes: [], at: now, sent: 0 }), paste: Bool.False }
 		if is_modifier(k) {
 			{ bytes: [], swallow: Bool.False, held, paste: Bool.False }
-		} else if paste_chord(k, m, mac) {
+		} else if paste_chord(k, m, command) {
 			{ bytes: [], swallow: Bool.True, held: Nothing, paste: Bool.True }
 		} else if Pane.kept_code(window_ctrl(m), code) or m.super {
 			{ bytes: [], swallow: Bool.True, held: Nothing, paste: Bool.False }
@@ -314,7 +314,7 @@ TermKeys :: [].{
 	# held key owes. Text that follows a press of its own key is what that
 	# key repeats.
 	step : Devices.Snapshot, TermGrid.Modes, Bool, U64, Held -> Step
-	step = |d, modes, mac, now, held0| {
+	step = |d, modes, command, now, held0| {
 		m = mods_of(d)
 		evs = key_events(d)
 		text_after = |i|
@@ -328,7 +328,7 @@ TermKeys :: [].{
 			|acc, ev|
 				match ev.e {
 					KeyPressed(k) => {
-						p = press(k, ev.text, m, modes, mac, now, acc.held)
+						p = press(k, ev.text, m, modes, command, now, acc.held)
 						{ bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste }
 					}
 					KeyReleased(k) =>
@@ -532,10 +532,10 @@ expect {
 expect {
 	n = { bracketed: Bool.False, cursor_keys: Bool.False }
 	d = Devices.none.with_key_down(KeyLeftAlt).with_events([KeyPressed(KeyB), KeyReleased(KeyB)])
-	mac = Devices.none.with_key_down(KeyLeftAlt).with_events([KeyPressed(KeyE), Text("€"), KeyReleased(KeyE)])
+	option = Devices.none.with_key_down(KeyLeftAlt).with_events([KeyPressed(KeyE), Text("€"), KeyReleased(KeyE)])
 	(TermKeys.step(d, n, Bool.False, 0, Nothing)).bytes == [27, 'b']
 		and (TermKeys.step(d.with_key_down(KeyLeftShift), n, Bool.False, 0, Nothing)).bytes == [27, 'B']
-		and (TermKeys.step(mac, n, Bool.True, 0, Nothing)).bytes == Str.to_utf8("€")
+		and (TermKeys.step(option, n, Bool.True, 0, Nothing)).bytes == Str.to_utf8("€")
 }
 
 # the window's keys stay the window's: Control with ` Tab + - 0 sends
@@ -545,7 +545,7 @@ expect {
 	n = { bracketed: Bool.False, cursor_keys: Bool.False }
 	ctrl = Devices.none.with_key_down(KeyLeftControl)
 	cmd = Devices.none.with_key_down(KeyLeftSuper)
-	at = |d, k, mac| TermKeys.step(d.with_events([KeyPressed(k), KeyReleased(k)]), n, mac, 0, Nothing)
+	at = |d, k, command| TermKeys.step(d.with_events([KeyPressed(k), KeyReleased(k)]), n, command, 0, Nothing)
 	List.all([KeyGrave, KeyTab, KeyEqual, KeyMinus, Key0], |k| (at(ctrl, k, Bool.False)).bytes == [])
 		and (at(cmd, KeyC, Bool.True)).bytes == [] and !((at(cmd, KeyC, Bool.True)).paste)
 		and (at(cmd, KeyV, Bool.True)).paste and !((at(cmd, KeyV, Bool.False)).paste)
