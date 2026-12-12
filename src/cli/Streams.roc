@@ -2,10 +2,10 @@
 Streams :: [].{
 
 	StreamSeq : { data : List(F64) }
-	StreamsResp : { time : Try(StreamSeq, [Missing]), heartrate : Try(StreamSeq, [Missing]), watts : Try(StreamSeq, [Missing]), altitude : Try(StreamSeq, [Missing]), distance : Try(StreamSeq, [Missing]) }
+	StreamsResp : { time : Try(StreamSeq, [Missing]), heartrate : Try(StreamSeq, [Missing]), watts : Try(StreamSeq, [Missing]), altitude : Try(StreamSeq, [Missing]), distance : Try(StreamSeq, [Missing]), cadence : Try(StreamSeq, [Missing]) }
 
 	empty_streams : StreamsResp
-	empty_streams = { time: Err(Missing), heartrate: Err(Missing), watts: Err(Missing), altitude: Err(Missing), distance: Err(Missing) }
+	empty_streams = { time: Err(Missing), heartrate: Err(Missing), watts: Err(Missing), altitude: Err(Missing), distance: Err(Missing), cadence: Err(Missing) }
 
 	# decode stored stream JSON, distinguishing a genuine "no streams" (Null, or the
 	# {} 404-marker which decodes to all-absent) from a real DECODE FAILURE (corrupt /
@@ -217,9 +217,16 @@ expect {
 	near(t.time, [0.0, 2.0]) and near(t.dist, [0.0, 3.0]) and near(t.alt, [0.0, 0.0])
 }
 
-# a body carrying the moving, grade and cadence streams decodes as before:
-# the metrics' streams are read and the others left in the stored body
+# a body carrying the moving, grade and cadence streams decodes: heart rate
+# and cadence pair with time, a cadence of 0 kept as a reading, and the
+# moving and grade streams stay in the stored body
 expect {
 	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1,2],\"series_type\":\"distance\",\"original_size\":3,\"resolution\":\"high\"},\"heartrate\":{\"data\":[120,121,122]},\"moving\":{\"data\":[true,false,true]},\"grade_smooth\":{\"data\":[0.5,-1.2,null]},\"cadence\":{\"data\":[80,0,82]}}"))
-	!(d.failed) and List.len(Streams.stream_pairs(d.streams.time, d.streams.heartrate)) == 3
+	!(d.failed) and List.len(Streams.stream_pairs(d.streams.time, d.streams.heartrate)) == 3 and List.map(Streams.stream_pairs(d.streams.time, d.streams.cadence), |p| p.v) == [80.0, 0.0, 82.0]
+}
+
+# a cadence null is dropped like any other stream's
+expect {
+	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1,2]},\"cadence\":{\"data\":[80,null,82]}}"))
+	List.map(Streams.stream_pairs(d.streams.time, d.streams.cadence), |p| p.t) == [0, 2]
 }
