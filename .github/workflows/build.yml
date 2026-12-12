@@ -169,8 +169,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # jq, awk, curl and zip ship on the linux runner; sqlite3 and just do not
-      - name: Install sqlite3 and just
+      # jq, awk, curl and zip ship on the linux runner; sqlite3, just and
+      # tzdata, the zone database the timezone checks read, do not
+      - name: Install sqlite3, just and tzdata
         run: |
           set -euo pipefail
           # apt-get update fails if any configured source serves bad metadata, and
@@ -178,7 +179,7 @@ jobs:
           # own sources live in ubuntu.sources, so every other file is deleted.
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update -qq || sudo apt-get update -qq
-          sudo apt-get install -y -qq sqlite3 just
+          sudo apt-get install -y -qq sqlite3 just tzdata
 
       - name: Download the command and the harness
         uses: actions/download-artifact@v7
@@ -206,8 +207,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # jq, awk and curl ship on the linux runner; sqlite3 and just do not
-      - name: Install sqlite3 and just
+      # jq, awk and curl ship on the linux runner; sqlite3, just and tzdata,
+      # the zone database the timezone checks read, do not
+      - name: Install sqlite3, just and tzdata
         run: |
           set -euo pipefail
           # apt-get update fails if any configured source serves bad metadata, and
@@ -215,7 +217,7 @@ jobs:
           # own sources live in ubuntu.sources, so every other file is deleted.
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update -qq || sudo apt-get update -qq
-          sudo apt-get install -y -qq sqlite3 just
+          sudo apt-get install -y -qq sqlite3 just tzdata
 
       - name: Download the command and the harness
         uses: actions/download-artifact@v7

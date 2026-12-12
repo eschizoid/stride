@@ -6357,7 +6357,7 @@ b_command_schemas! = |ctx| {
 	# networked forms only because auth and sync both write today — and the first
 	# version swept in `init` and `sync`, one writing to the fixture, one reaching
 	# for the network from the offline driver.
-	schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v3/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
+	schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=\"$(printf '\\t')\" read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v3/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
 	check!("every form's payload conforms to the schema the TABLE names for it (bad: ${schema_mismatch})", schema_mismatch == "")?
 	# ...and that loop validated a real number of forms rather than skipping them
 	# all: `validated != "0"` cannot see 15 selected vs 13 validated, and the
@@ -10728,8 +10728,9 @@ b_cross_surface! = |ctx| {
 	# modifier the window resolves from config (Db.today_mod!), spelled as an
 	# interpolation in the source; the harness fills in the fixture zone's
 	# offset the way the window does, so the anchor and ctx.today name the
-	# same day on any machine
-	fx_mod = Str.trim(sh!("off=$(TZ=${fixture_tz} date +%z); s=$(printf %s \"$off\" | cut -c1); h=$(printf %s \"$off\" | cut -c2-3); m=$(printf %s \"$off\" | cut -c4-5); n=$((10#$h * 60 + 10#$m)); if [ \"$s\" = - ]; then n=$((-n)); fi; echo \"$n minutes\""))
+	# same day on any machine. awk does the arithmetic because dash, the sh
+	# of Debian and Ubuntu, has no `10#` base prefix for the zero-padded hours
+	fx_mod = Str.trim(sh!("TZ=${fixture_tz} date +%z | awk '{ n = substr($0, 2, 2) * 60 + substr($0, 4, 2); if (substr($0, 1, 1) == \"-\") n = -n; print n \" minutes\" }'"))
 	plan_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\)[^\"]*plan_current[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//; s/..today_mod./${fx_mod}/'"))
 	strip_done = Str.trim(sql!(ctx.db, "SELECT COALESCE(dn, 0) FROM (${plan_q});"))
 	bounds_done = Str.trim(sql!(ctx.db, "WITH anchor AS (SELECT mon FROM week_bounds) SELECT COALESCE(CAST(SUM(CASE WHEN COALESCE(status,'') = 'done' THEN 1 ELSE 0 END) AS INTEGER), 0) FROM plan_current, anchor WHERE target_date >= mon AND target_date < date(mon, '+7 days');"))
@@ -11562,7 +11563,7 @@ b_empty_reports! = |ctx| {
 	# the window's week strip, its query read from the window's source with
 	# the fixture zone's offset filled in, counts this week's ride as unscored
 	# before analyze has run, so the strip names analyze instead of a 0
-	strip_mod = Str.trim(sh!("off=$(TZ=${fixture_tz} date +%z); s=$(printf %s \"$off\" | cut -c1); h=$(printf %s \"$off\" | cut -c2-3); m=$(printf %s \"$off\" | cut -c4-5); n=$((10#$h * 60 + 10#$m)); if [ \"$s\" = - ]; then n=$((-n)); fi; echo \"$n minutes\""))
+	strip_mod = Str.trim(sh!("TZ=${fixture_tz} date +%z | awk '{ n = substr($0, 2, 2) * 60 + substr($0, 4, 2); if (substr($0, 1, 1) == \"-\") n = -n; print n \" minutes\" }'"))
 	strip_q = Str.trim(sh!("grep -oE 'WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\), .-6 days., .weekday 1.\\) AS mon\\) SELECT CAST\\(ROUND\\(SUM[^\"]*AS un FROM anchor[^\"]*' src/viz/Db.roc | sed 's/..today_mod./${strip_mod}/'"))
 	check!("the window's week strip reads an unanalyzed ride as unscored, not as 0 load", !(Str.is_empty(strip_q)) and Str.trim(sql!(db, "SELECT un FROM (${strip_q});")) == "1")?
 	check!("`week` lists this week's unlinked ride", Str.contains(week, "9901") and Str.contains(week, "unlinked") and !(Str.contains(week, "9902")))?
