@@ -508,7 +508,8 @@ is often the clearest answer.
      when the directive lands there, and to the form board otherwise.
    - `trace_id` and `ghost_id` name a session exactly; `trace_day` and `ghost_day` pick
      that day's newest session (never use a day holding two). `ghost_day = 'none'`
-     dismisses the ghost. `cursor_day` parks the cursor on a day.
+     dismisses the ghost. `cursor_day` parks the cursor on a day; on the weeks tab it
+     also picks the week holding it.
    - `family`: the power view's curve, a family head (`'Ride'`, `'Rowing'`) or
      `'pace:<sport_type>'`. `layers`: `'blocks'`, `'heart_rate'`, both joined by a
      comma, or `'none'`.
@@ -526,6 +527,18 @@ is often the clearest answer.
    never the timestamp. `focus.sync.state` is the window's own sync: while it is
    `running` and `live` is true, wait rather than running `stride sync`. When `live` is
    false, check `write_error_known` before concluding the window is closed.
+5. **Show what you are talking about.** When the window is open (`coach_panel: on` and
+   `focus.live` true), put the views on what your answer is about as you give it: the
+   weeks view with a `cursor_day` in the week you discuss (`focus.week` then names its
+   Monday), the trace with the session's `trace_id`. One directive per answer, the view
+   id read from `views`. Then read that id in `history`: with the panel open it closes
+   within a second. A row still `pending` after that has three causes: no window is
+   reading (`focus.live` false), a writer such as `stride sync` holds the database's lock
+   (`focus.sync.state` `running`, or a sync you started), or a capture is still being
+   written (the bus waits for it). Read `focus` before concluding which, and wait out a
+   lock rather than writing again. Steering leaves the keyboard where it was, so in the
+   panel `focus.pane` stays `coach`; never send `pane` to show something. docs/viz.md,
+   "The coach panel", has the timing.
 
 Focus is context, not evidence: it tells you what the athlete is asking about, never
 anything about their training. The athlete's own clicks win. Never run
@@ -618,7 +631,7 @@ you speak.
 | `stride strength` | `{exercises, monthly, sessions}`; exercise `{exercise, measure, points}`, point `{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known, e1rm_approx, top_per_side}`; month `{month, kg, tonnage_known, covered, total}`; sessions `{total, with_sets, pasted_unparsed}` |
 | `stride weather [--refresh]` | `{fetched, fetch_reason, place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, days}`; day `{date, forecast_known, absent_reason, temp_known, temp_max_c, temp_min_c, feels_known, feels_max_c, feels_min_c, precip_known, precip_mm, rain_chance_known, rain_chance_pct, wind_known, wind_max_ms, gust_max_ms, code_known, weather_code, conditions}`. `stride plan --json` carries the same block as `weather`, without `fetched` and `fetch_reason` |
 | `stride doctor` | `{activities, with_hr, with_power, with_estimated_power, estimated_power_count_30d, with_streams, rated, unanalyzed, awaiting_metrics, awaiting_metrics_known, config_error, zero_load, scored_by, conf_high, conf_medium, conf_low, conf_none, ftp_derived_sports, ftp_setting, zones_set, sport_zone_overrides, global_zones, hr_missing_streak, junk_filtered_pct_30d, junk_worst_session_pct_30d, pending_streams, streams_retry_capped, pending_routes, routes_retry_capped, pending_laps, laps_retry_capped, strava_fields, strength_unrated, strength_without_sets, strength_without_sets_ids, strength_unread_lines, strength_unread_ids, undateable_activities, unrankable_activities, time, time_ok, timezone_known, units, units_source, units_default_reason, units_unread_config, forecast_check, weather, journal_mode, concurrent_reads_ok, database_path, home_variable, other_database_path}`; `ftp_setting` `{set_by, indoor, outdoor, unknown}`; `global_zones` `{window_days, families}`, family `{family, sports, sessions, refused, keys}`; `strava_fields` `{trainer, device_watts, workout_type, moving, grade_smooth, cadence}`; `weather` `{place_known, place, fetched_known, fetched_at, stale, matches_config, last_error, timezone_source, days_stored}`; `forecast_check` as in `project`; `areas` `[{area, verdict, summary, items}]`, items `{label, value, evidence, next, reason_code}`, the screen's six areas (DATA, SCORING, SYNC, THRESHOLDS, ZONES, EASY WORK) with `verdict` `sound`, `attention` or `problem`; `verdict` one sentence over them; `thresholds` and `markers` as in `summary` |
-| `stride viz` | `{protocol, published_at, staleness_seconds, focus_staleness_seconds, coach_panel, coach_panel_error_known, coach_panel_error, coach_panel_error_at, focus, views, fields, history, captures, database_path, home_variable}`; views `{id, name}`; fields `{name, kind, accepts}`; focus `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, layers, sync, write_error_known, write_error, write_error_at}`, sync `{state, new, last_sync}`; history and captures rows `{id, created_at, status, error, applied_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}` |
+| `stride viz` | `{protocol, published_at, staleness_seconds, focus_staleness_seconds, coach_panel, coach_panel_error_known, coach_panel_error, coach_panel_error_at, focus, views, fields, history, captures, database_path, home_variable}`; views `{id, name}`; fields `{name, kind, accepts}`; focus `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, layers, pane, week, sync, write_error_known, write_error, write_error_at}`, sync `{state, new, last_sync}`; history and captures rows `{id, created_at, status, error, applied_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}` |
 
 **Writes and projections.**
 

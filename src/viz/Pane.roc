@@ -161,6 +161,12 @@ Pane :: [].{
 	coach_keys : State -> Bool
 	coach_keys = |s| s.open and s.focus == Coach
 
+	# the side with the keyboard as the focus row reports it, in a
+	# directive's words, or '' while the flag is off or the panel is
+	# closed, when there is no other side to name
+	reported : State, Bool -> Str
+	reported = |s, on| if (!on or !s.open) "" else if (s.focus == Coach) "coach" else "views"
+
 	# the save queue after a frame: a save spawned is in flight; a change
 	# that could not be saved because one was waits for the next
 	saving : { busy : Bool, again : Bool, err : Str }, Bool, Bool -> { busy : Bool, again : Bool, err : Str }
@@ -342,6 +348,18 @@ expect {
 		and Pane.directed({ ..o, focus: Coach }, Bool.False, "views") == o
 		and Pane.directed(Pane.closed, Bool.True, "") == o
 		and Pane.directed(Pane.closed, Bool.False, "Coach") == Pane.closed
+}
+
+# the focus row names the side with the keyboard only while the panel is
+# open with its flag on, in the words a directive's pane takes, so the
+# word read back steers the panel to where it was
+expect {
+	o = { ..Pane.closed, open: Bool.True }
+	Pane.reported({ ..o, focus: Coach }, Bool.True) == "coach"
+		and Pane.reported(o, Bool.True) == "views"
+		and Pane.reported({ ..o, focus: Coach }, Bool.False) == ""
+		and Pane.reported({ ..Pane.closed, focus: Coach }, Bool.True) == ""
+		and List.all([{ ..o, focus: Coach }, o], |s| Pane.directed(s, Bool.False, Pane.reported(s, Bool.True)) == s)
 }
 
 # a change while a save is in flight waits for its answer; the next frame
