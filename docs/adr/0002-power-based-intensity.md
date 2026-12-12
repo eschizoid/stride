@@ -100,8 +100,10 @@ means, as trail differs from road and a pool differs from open water, so collaps
 thresholds into families would manufacture a comparability that power has and pace does
 not.
 
-Mechanically the family lives as a stored, trigger-maintained `activities.sport_family`
-column (schema v23) with its own `(sport_family, start_local)` index. A query-time CASE over
+Mechanically the family lives as an `activities.sport_family` column with its own
+`(sport_family, start_local)` index: stored and kept by triggers from schema v23, and from
+schema v70 a VIRTUAL column SQLite generates from `sport_type`, so no writer sets it and no
+row can lose it. A query-time CASE over
 `sport_type` was measured 8.5× slower per analyze, because it defeats every sport index.
 ADR 0005's "not doing: changing the derivation itself" is amended by exactly this much and
 no further, so the window math, the anchoring and the cold-start forward-fill are all
