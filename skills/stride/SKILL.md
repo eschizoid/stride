@@ -655,6 +655,47 @@ Pick by question: `season` for the shape of a year, `compare` for this week or m
 - **Clearing config**: `stride config unset <key> --json` returns `{key, removed}`
   (`removed: false` = already absent). An empty value is refused (`bad_value`).
 
+## When a number is missing or looks wrong
+
+Diagnose before you coach around it, and tell the athlete what you found and whether it
+is their training, their data, or Stride. Work down this list and stop at the first
+step that explains it.
+
+1. **`stride doctor --json`** first. `ftp_derived_sports` and `ftp_setting` say which
+   sports have a threshold and where it came from; `scored_by` and the `conf_*` counts
+   say how sessions were scored; `zones_set`, `global_zones` and `sport_zone_overrides`
+   say which heart-rate zones judge effort; `pending_streams`, `streams_retry_capped`,
+   `pending_laps` and `laps_retry_capped` count sessions still missing data;
+   `strava_fields` counts sessions missing Strava's newer fields; `unanalyzed` and
+   `awaiting_metrics` count sessions not yet scored; `time_ok` says whether "today" is
+   right.
+2. **For one sport's threshold**, read the bests it derives from with `stride
+   power-curve 60 <sport> --json` or `stride pace-curve 60 <sport> --json`, and the
+   zones that judge "hard" with `stride zones --json`. A derived threshold needs a
+   20-minute best that held at least five minutes in zones 4 to 5 (ADR 0024).
+3. **For one session**, `stride activity <id> --json` says which `load_model` scored it
+   and which values are absent (`_known` flags).
+4. **When the commands do not explain it**, read the database directly, read only:
+   `sqlite3 -readonly "<database_path>"` with the path `doctor` names. Every
+   activity's `sport_family` must equal its sport's family (an empty one drops the
+   session out of every threshold); compare `activities` with `activity_metrics` for
+   the sessions in question. Never write to the database except the window's
+   `viz_directives` row described below, and never edit a stored number to make it
+   look right.
+
+Common causes, and what to tell the athlete:
+- **Only easy training.** No 20-minute best was hard, so there is no derived
+  threshold, and sessions score on heart rate instead, which is correct. Say so, and
+  plan a test when the athlete is ready (Threshold tests, above).
+- **Zones set too high.** If no session ever reaches zone 4, compare the zones with
+  the highest heart rates the athlete has recorded; zones from an age formula are a
+  guess, and a `tt30` test with `--apply-zones` replaces them.
+- **Sparse samples.** A watch that records every 10 to 20 seconds can leave a run with
+  no pace window long enough for a best.
+- **A Stride bug.** When the data looks right and the numbers still do not follow
+  from it, say plainly that it looks like a Stride bug, and offer to open an issue at
+  `https://github.com/eschizoid/stride/issues`, with the `doctor` output and what you found.
+
 ## Steering the window (the bus)
 
 The desktop window reads the same database. You can put the session you are discussing
