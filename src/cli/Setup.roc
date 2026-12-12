@@ -10,6 +10,7 @@ import Render
 import Sql
 import Drain
 import Metrics
+import Platform
 import core.Units
 import pf.Stdin
 import pf.Env
@@ -154,7 +155,7 @@ Setup :: [].{
 					}
 			}
 		} else if key == "timezone" {
-			if zone_known!(val) {
+			if Platform.zone_known!(val) {
 				Db.config_set!(path, "timezone", val)
 			} else {
 				Err(BadInput("bad_value", "timezone= takes an IANA zone name such as America/Chicago; '${val}' is not a zone this system can place"))
@@ -219,57 +220,6 @@ Setup :: [].{
 	b_str : I64 -> Str
 	b_str = |b| b.to_str()
 
-	# a zone the engine can resolve: on Windows the test is the engine's own
-	# offset read (Db.zone_offset_now!); elsewhere the system zone database
-	# names it, and with no zoneinfo directory to ask, any name of the IANA
-	# shape passes
-	zone_known! : Str => Bool
-	zone_known! = |name|
-		if Db.windows!({}) {
-			match Db.zone_offset_now!(name) {
-				Ok(_) => True
-				Err(_) => False
-			}
-		} else if name == "UTC" {
-			True
-		} else if !(Str.contains(name, "/")) or Str.contains(name, "..") {
-			False
-		} else if (Path.is_file!(Path.utf8("/usr/share/zoneinfo/UTC"))) ?? False {
-			(Path.is_file!(Path.utf8("/usr/share/zoneinfo/${name}"))) ?? False
-		} else {
-			True
-		}
-
-	# the system's own zone: TZ, else the /etc/localtime link, else Windows'
-	detect_zone! : {} => Str
-	detect_zone! = |{}| {
-		from_env = match Env.var_str!(OsStr.from_str("TZ")) {
-			Ok(v) => Config.tz_from_env(v)
-			Err(_) => Err(NoZone)
-		}
-		from_link! = |_|
-			match Path.read_link!(Path.utf8("/etc/localtime")) {
-				Ok(target) => Config.tz_from_link(Path.display(target))
-				Err(_) => Err(NoZone)
-			}
-		found = match from_env {
-			Ok(z) => Ok(z)
-			Err(_) =>
-				match from_link!({}) {
-					Ok(z) => Ok(z)
-					Err(_) =>
-						match Cmd.new(OsStr.from_str("tzutil")).arg(OsStr.from_str("/g")).capture!() {
-							Ok(out) => Config.tz_from_windows(out)
-							Err(_) => Err(NoZone)
-						}
-				}
-		}
-		match found {
-			Ok(z) if zone_known!(z) => z
-			_ => ""
-		}
-	}
-
 	# ── the machine answer ─────────────────────────────────────────────
 	# `resume_epoch` is when the sync step this call ran can continue, 0 when it
 	# owes nothing or ran no sync
@@ -280,7 +230,7 @@ Setup :: [].{
 		client_id = (Strava.client_cred!(path, "STRAVA_CLIENT_ID", "strava_client_id")) ?? ""
 		proposed = if (next == "zones") Config.max_hr_estimate(session_maxima!(path)?) else NoEstimate
 		guide = step_guide(next, client_id, proposed)
-		detected = if (next == "timezone") detect_zone!({}) else ""
+		detected = if (next == "timezone") Platform.system_zone!({}) else ""
 		complete : Bool
 		complete = next == "done"
 		interactive : Bool
@@ -457,7 +407,7 @@ Setup :: [].{
 		} else if next == "authorize" {
 			id = Strava.client_cred!(path, "STRAVA_CLIENT_ID", "strava_client_id")?
 			secret = Strava.client_cred!(path, "STRAVA_CLIENT_SECRET", "strava_client_secret")?
-			code = if (headless!({})) "" else (listen_code!(id)) ?? ""
+			code = if (Platform.headless!({})) "" else (listen_code!(id)) ?? ""
 			got = if (code != "") code else paste_code!(id)?
 			if got == "" {
 				Output.human_line!("No code arrived; run `stride setup` again to retry.")
@@ -479,11 +429,11 @@ Setup :: [].{
 				}
 			}
 		} else if next == "timezone" {
-			found = detect_zone!({})
+			found = Platform.system_zone!({})
 			prompt = if (found == "") "Timezone (IANA name, e.g. America/Chicago): " else "Timezone [${found}]: "
 			typed = ask!(prompt)?
 			zone = if (typed == "") found else typed
-			if zone_known!(zone) {
+			if Platform.zone_known!(zone) {
 				Db.config_set!(path, "timezone", zone)?
 				units_step!(path)?
 				place_step!(path)
@@ -631,7 +581,7 @@ Setup :: [].{
 	# hear one answers Err, and the caller falls back to the paste.
 	listen_code! : Str => Try(Str, _)
 	listen_code! = |client_id| {
-		state = random_state!({})?
+		state = Platform.random_hex!({})?
 		listener = Tcp.listen!("127.0.0.1", 0, Duration.seconds(5))?
 		port = listener.local_port!()?
 		url = Strava.authorize_url_state(client_id, "http://127.0.0.1:${port.to_str()}/", state)
@@ -650,27 +600,6 @@ Setup :: [].{
 			Ok(_) => Bool.True
 			Err(BadExitStatus(_)) => Bool.False
 			Err(_) => Bool.True
-		}
-
-	# no browser on this machine to receive a loopback redirect: an SSH
-	# session, or Linux with no display server
-	headless! : {} => Bool
-	headless! = |{}| {
-		set! = |name|
-			match Env.var_str!(OsStr.from_str(name)) {
-				Ok(v) => Str.trim(v) != ""
-				Err(_) => Bool.False
-			}
-		linux = ((Path.is_dir!(Path.utf8("/proc"))) ?? Bool.False)
-		set!("SSH_CONNECTION") or set!("SSH_TTY") or (linux and !(set!("DISPLAY")) and !(set!("WAYLAND_DISPLAY")))
-	}
-
-	# 16 random bytes as hex, the OAuth `state` one listen run expects back
-	random_state! : {} => Try(Str, _)
-	random_state! = |{}|
-		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", "od -An -N16 -tx1 /dev/urandom | tr -d ' \\n'", "sh"], OsStr.from_str)).capture!() {
-			Ok(out) if Str.count_utf8_bytes(Str.trim(out)) == 32 => Ok(Str.trim(out))
-			_ => Err(NoRandom)
 		}
 
 	# a browser can open a connection it never writes to, so a silent one is

@@ -1,47 +1,23 @@
 import Sql
 import pf.Cmd
-import pf.Env
 import pf.Utc
 import pf.OsStr
 import pf.Path
-import pf.System
-import pf.Duration
 import Config
 import Schema
 import Metrics
 import Health
 import core.Sports
 import core.Units
-import core.Zone
+import Platform
 
 Db :: [].{
 	# ── paths ────────────────────────────────────────────────────────────
 
-	# The home every path below hangs from, by `Config.home_rule`. The platform
-	# comes from the host's target, not from the environment, so a Unix-style
-	# shell on Windows cannot make the CLI read its HOME first. A variable the
-	# host reports as absent is unset; one it cannot read as text is reported to
-	# the rule as unreadable, never as unset, so it cannot hand the decision to
-	# the other variable unseen.
+	# The home every path below hangs from, as the system names it
+	# (Platform.home!).
 	home! : {} => Try({ dir : Str, variable : Str, sep : Str, other : Str }, [NoHome(Str)])
-	home! = |{}| {
-		read! = |name|
-			match Env.var_str!(OsStr.from_str(name)) {
-				Ok(v) => Set(v)
-				Err(VarNotFound(_)) => Unset
-				Err(_) => Unreadable
-			}
-		Config.home_rule({ windows: windows!({}), home: read!("HOME"), userprofile: read!("USERPROFILE") })
-	}
-
-	# whether this binary was built for Windows: the host's target, which no
-	# variable or shell can change
-	windows! : {} => Bool
-	windows! = |{}|
-		match System.target!().os() {
-			Windows(_) => Bool.True
-			_ => Bool.False
-		}
+	home! = |{}| Platform.home!({})
 
 	stride_dir! : {} => Try(Str, [NoHome(Str)])
 	stride_dir! = |{}| {
@@ -57,7 +33,7 @@ Db :: [].{
 
 	# The database under the folder HOME names when USERPROFILE decided over a
 	# different one: its path when that file exists ("" otherwise), and the
-	# note `Config.elsewhere_note` writes when it is the only one of the two.
+	# note `Platform.elsewhere_note` writes when it is the only one of the two.
 	elsewhere! : {} => Try({ other_db : Str, note : Str }, [NoHome(Str)])
 	elsewhere! = |{}| {
 		h = home!({})?
@@ -68,7 +44,7 @@ Db :: [].{
 			theirs = "${Config.join_path(h.other, h.sep, ".stride")}${h.sep}db.sqlite"
 			other_exists = (Path.is_file!(Path.utf8(theirs))) ?? False
 			db_exists = (Path.is_file!(Path.utf8(mine))) ?? False
-			Ok({ other_db: if (other_exists) theirs else "", note: Config.elsewhere_note({ dir: h.dir, other: h.other, db_exists, other_exists }) })
+			Ok({ other_db: if (other_exists) theirs else "", note: Platform.elsewhere_note({ dir: h.dir, other: h.other, db_exists, other_exists }) })
 		}
 	}
 
@@ -86,7 +62,7 @@ Db :: [].{
 	secure_perms! : Str => Try({}, _)
 	secure_perms! = |dir| {
 		# dir is the sh -c positional $1 (double-quoted), never interpolated, so a path
-		# with a quote or shell metachar can't break out — same pattern as zone_offset_now!.
+		# with a quote or shell metachar can't break out — same pattern as Platform.zone_offset_now!.
 		cmd = "chmod 700 \"$1\" 2>/dev/null; chmod 600 \"$1/db.sqlite\" \"$1/db.sqlite-wal\" \"$1/db.sqlite-shm\" \"$1/db.sqlite-journal\" 2>/dev/null; true"
 		_ = Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", cmd, "sh", dir], OsStr.from_str)).capture!()
 		Ok({})
@@ -211,7 +187,7 @@ Db :: [].{
 	# phantom "tomorrow" into the load series each evening.
 	#   Zone       — config `timezone` (IANA, e.g. America/Chicago): DST-correct for
 	#                the CURRENT date, as the operating system reports it
-	#                (zone_offset_now!). Preferred.
+	#                (Platform.zone_offset_now!). Preferred.
 	#   FixedOffset — config `utc_offset_minutes`: a fixed offset; set it seasonally
 	#                if you observe DST (e.g. -300 CDT / -360 CST).
 	#   BadZone    — `timezone` is set but the operating system cannot place the name;
@@ -224,46 +200,6 @@ Db :: [].{
 	# the offset twin of BadZone: report it, do not guess it.
 	TimeMode : [Zone(Str, I64), FixedOffset(I64), BadZone(Str, I64), BadOffset(Str), Utc]
 
-	# The current DST-correct offset (minutes east of UTC) of an IANA zone. On
-	# macOS and Linux the name must be a file in the system tz database, and
-	# `date +%z` under TZ reports the offset. Windows has neither, so there the
-	# name is mapped to its Windows id and PowerShell asked (core.Zone). An
-	# unknown name yields Err on both — a typo never silently becomes +0000 (UTC).
-	zone_offset_now! : Str => Try(I64, [BadTz])
-	zone_offset_now! = |tz|
-		if windows!({}) {
-			windows_zone_offset!(tz)
-		} else {
-			# tz is passed as the positional $1 (never interpolated) so a crafted timezone
-			# string can't break out of the quoting or inject shell syntax.
-			cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
-			match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", cmd, "sh", tz], OsStr.from_str)).capture!() {
-				Ok(out) => Metrics.parse_utc_offset(out).map_err(|_| BadTz)
-				Err(_) => Err(BadTz)
-			}
-		}
-
-	# A name CLDR does not map runs nothing. PowerShell's error for an id this
-	# Windows lacks goes to the captured stderr, not the athlete's terminal, and
-	# exits nonzero; only exit 0 with a readable number is an offset.
-	windows_zone_offset! : Str => Try(I64, [BadTz])
-	windows_zone_offset! = |tz| {
-		id = Zone.windows_id(tz).map_err(|_| BadTz)?
-		ran =
-			Cmd.new(OsStr.from_str(Zone.powershell))
-				.args(List.map(Zone.powershell_args, OsStr.from_str))
-				.env(OsStr.from_str(Zone.id_variable), OsStr.from_str(id))
-				.timeout(Duration.seconds(30))
-				.run!()
-		match ran {
-			Ok(out) =>
-				match out.status {
-					Exited(0) => Zone.parse_minutes(out.stdout_utf8_lossy()).map_err(|_| BadTz)
-					_ => Err(BadTz)
-				}
-			Err(_) => Err(BadTz)
-		}
-	}
 	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
 	# offset at best, and UTC at worst
 	timezone_known : TimeMode -> Bool
@@ -300,7 +236,7 @@ Db :: [].{
 			}
 		match tz {
 			Ok(name) =>
-				match zone_offset_now!(name) {
+				match Platform.zone_offset_now!(name) {
 					Ok(off) => Zone(name, off)
 					# a bad zone falls back to the fixed offset, but only a READABLE one
 					Err(_) => BadZone(name, fixed.ok_or(0))

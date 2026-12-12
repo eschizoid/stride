@@ -1,15 +1,27 @@
-# stride-core: how both binaries ask Windows for an IANA zone's offset now.
+# stride-core: what both binaries share of the operating systems they run
+# on, which is how each asks its system for an IANA zone's offset now. Each
+# app's own Platform module runs these commands through its platform's
+# process effect; no other module names a system (tools/platform-check.sh).
 #
-# Windows keeps no tz database files and names its zones by its own ids, such
-# as "Central Standard Time". Windows PowerShell 5.1's TimeZoneInfo accepts
-# those ids and refuses IANA names, so a configured name is first mapped to its
-# Windows id through CLDR's table (WindowsZones) and PowerShell is then asked
-# for that id's offset at this moment, which carries the daylight-saving rule.
-# A name the table lacks is Unmapped and runs nothing, so a misspelt zone is
-# reported unknown rather than read as UTC.
+# macOS and Linux keep the tz database as files, so `date +%z` under TZ
+# reports a zone's offset in force. Windows keeps no tz database files and
+# names its zones by its own ids, such as "Central Standard Time". Windows
+# PowerShell 5.1's TimeZoneInfo accepts those ids and refuses IANA names, so
+# a configured name is first mapped to its Windows id through CLDR's table
+# (WindowsZones) and PowerShell is then asked for that id's offset at this
+# moment, which carries the daylight-saving rule. A name the table lacks is
+# Unmapped and runs nothing, so a misspelt zone is reported unknown rather
+# than read as UTC.
 import WindowsZones
 
-Zone :: [].{
+Platform :: [].{
+	# The `sh` script that prints a zone's offset as `date +%z` writes it, or
+	# INVALID for a name the tz database lacks. The name is the script's
+	# positional $1, never script text, so no name can break out of the
+	# quoting.
+	offset_script : Str
+	offset_script = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
+
 	# the Windows time zone id CLDR maps an IANA name to
 	windows_id : Str -> Try(Str, [Unmapped])
 	windows_id = |name|

@@ -13,23 +13,16 @@
 //! therefore returns once the helper can answer, and never waits on the
 //! helper itself.
 //!
-//! Everything that differs between systems is in `plat`: `posix.zig`
-//! (forkpty) or `windows.zig` (ConPTY), which define the same names.
+//! Everything that differs between systems is in `plat`, which `plat.zig`
+//! picks: `posix.zig` (forkpty) or `windows.zig` (ConPTY), which define the
+//! same names.
 const std = @import("std");
-const builtin = @import("builtin");
 const vt = @import("ghostty-vt");
 const protocol = @import("protocol.zig");
 const http = @import("http.zig");
 const grid = @import("grid.zig");
 const cmdline = @import("cmdline.zig");
-const plat = if (builtin.os.tag == .windows) @import("windows.zig") else @import("posix.zig");
-
-comptime {
-    switch (builtin.os.tag) {
-        .macos, .linux, .windows => {},
-        else => @compileError("stride-term runs on macOS, Linux and Windows"),
-    }
-}
+const plat = @import("plat.zig").system;
 
 const gpa = std.heap.c_allocator;
 

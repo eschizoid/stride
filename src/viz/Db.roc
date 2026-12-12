@@ -8,7 +8,7 @@ import core.Sports
 import core.Route
 import core.Units
 import core.Weather
-import core.Zone
+import Platform
 import core.ZoneSource
 import rr.Sqlite
 import rr.Cmd
@@ -742,7 +742,7 @@ Db :: [].{
 	# "today" for the calendar questions below (the plan strip's week, the
 	# plan rows' today flag): the athlete's civil day, resolved the way the
 	# CLI resolves it - config `timezone` (IANA, its offset now asked of the
-	# operating system, so DST-correct; zone_offset_now!) first, then
+	# operating system, so DST-correct; Platform.zone_offset_now!) first, then
 	# `utc_offset_minutes`, then UTC. The machine clock's zone is not
 	# consulted, so the window and `stride week` name the same Monday on a
 	# laptop set to another zone. The value is a sqlite modifier,
@@ -760,7 +760,7 @@ Db :: [].{
 		}
 		tz = config_value!(db, "timezone")
 		if (tz == "") fixed
-		else match zone_offset_now!(runner, tz) {
+		else match Platform.zone_offset_now!(runner, tz) {
 			Ok(off) => off
 			# an unknown zone falls back to the fixed offset, as the CLI does
 			Err(_) => fixed
@@ -822,42 +822,6 @@ Db :: [].{
 			Err(_) => fallback
 		}
 
-	# The zone's offset right now, asked of the operating system as the CLI
-	# asks it. roc-ray names no operating system, so the window tries the
-	# POSIX way first: the system tz db has the DST rules, and `date +%z`
-	# under TZ reports the offset in force, the zone name travelling as a
-	# positional argument so a hostile string cannot break out of the quoting.
-	# When that yields nothing (no `sh`, or no tz db, as on Windows) it asks
-	# Windows through core.Zone: a name CLDR does not map runs nothing, so a
-	# misspelt zone stays unknown on every system.
-	zone_offset_now! : Cmd.Runner, Str => Try(I64, [BadTz])
-	zone_offset_now! = |runner, tz| {
-		cmd = "if [ -f \"/usr/share/zoneinfo/$1\" ]; then TZ=\"$1\" date +%z; else echo INVALID; fi"
-		posix = match runner.run_utf8!({ program: "sh", args: ["-c", cmd, "sh", tz] }) {
-			Ok(out) => parse_utc_offset(out.stdout)
-			Err(_) => Err(BadTz)
-		}
-		match posix {
-			Ok(off) => Ok(off)
-			Err(_) => windows_zone_offset!(runner, tz)
-		}
-	}
-
-	# only exit 0 with a readable number is an offset; PowerShell's error for
-	# an id this Windows lacks stays in the captured stderr
-	windows_zone_offset! : Cmd.Runner, Str => Try(I64, [BadTz])
-	windows_zone_offset! = |runner, tz| {
-		id = Zone.windows_id(tz).map_err(|_| BadTz)?
-		match runner.run_utf8!({ program: Zone.powershell, args: Zone.powershell_args, envs: [{ name: Zone.id_variable, value: id }] }) {
-			Ok(out) =>
-				match out.status {
-					Exited(0) => Zone.parse_minutes(out.stdout).map_err(|_| BadTz)
-					_ => Err(BadTz)
-				}
-			Err(_) => Err(BadTz)
-		}
-	}
-
 	# a plain integer: an optional minus, then digits only, the rule the CLI
 	# reads config integers by, so "+330" and " 5" are unreadable on both sides
 	plain_int : Str -> Try(I64, [NotAnInt])
@@ -866,20 +830,6 @@ Db :: [].{
 		digits = if (Str.starts_with(s, "-")) List.drop_first(bytes, 1) else bytes
 		if (!(List.is_empty(digits)) and List.all(digits, |b| b >= 48 and b <= 57)) (I64.from_str(s).map_err(|_| NotAnInt)) else Err(NotAnInt)
 	}
-
-	# "+HHMM" / "-HHMM", what `date +%z` prints, to minutes east of UTC
-	parse_utc_offset : Str -> Try(I64, [BadTz])
-	parse_utc_offset = |raw|
-		match Str.trim(raw).to_utf8() {
-			[sign, h1, h2, m1, m2] => {
-				digit = |b| if (b >= 48 and b <= 57) Ok(b.to_i64() - 48) else Err(BadTz)
-				hh = (digit(h1)? * 10) + digit(h2)?
-				mm = (digit(m1)? * 10) + digit(m2)?
-				mag = (hh * 60) + mm
-				if (sign == 45) Ok(-mag) else if (sign == 43) Ok(mag) else Err(BadTz)
-			}
-			_ => Err(BadTz)
-		}
 
 	# The Monday-aligned CURRENT week's completion count, the quest strip's
 	# numerator and denominator. The week is TODAY's, the anchor the engine's
@@ -3618,10 +3568,6 @@ expect {
 		and List.all(["AS z", "AS x", "AS y", "AS n", "AS u"], |a| Str.contains(Db.tile_sizes_sql, a))
 }
 
-expect Db.parse_utc_offset("-0500") == Ok(-300)
-expect Db.parse_utc_offset("+0530") == Ok(330)
-expect Db.parse_utc_offset("+0000") == Ok(0)
-expect Db.parse_utc_offset("INVALID") == Err(BadTz)
 expect Db.plain_int("330") == Ok(330)
 expect Db.plain_int("-360") == Ok(-360)
 expect Db.plain_int("+330") == Err(NotAnInt)

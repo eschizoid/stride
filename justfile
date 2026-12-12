@@ -6,52 +6,10 @@
 # on PATH rather than pinning a path, so set ROC= if you keep several versions around.
 roc := env("ROC", "roc")
 linker := env("STRIDE_LINKER", "")
-# port the e2e-sync mock binds and the driver targets; overridable when 8799 is occupied
-mock_port := env("MOCK_PORT", "8799")
-# second mock instance, serving undecodable stream bodies (sync's undecodable-stream skip path)
-bad_stream_port := env("BAD_STREAM_PORT", "8798")
-# third instance, 429ing forever on one id (sync's rate_limited stop reason)
-rate_limit_port := env("RATE_LIMIT_PORT", "8797")
-# fifth instance, 500ing on one id (the 5xx boundary arm, salvaged from #225)
-http500_port := env("HTTP500_PORT", "8795")
-# sixth instance, 429ing on the LISTING (the list-429 stop, #235)
-list429_port := env("LIST429_PORT", "8794")
-# seventh instance, serving a FULL page then 429ing page two (the partial-progress half)
-list429p_port := env("LIST429P_PORT", "8793")
-# fourth instance, 401ing forever on one id (the token-refresh retry bound, #232)
-auth401_port := env("AUTH401_PORT", "8796")
-# eighth instance, listing a strength Workout + serving its description (the notes drain, #478)
-strength_port := env("STRENGTH_PORT", "8792")
-# the pace driver's two header-sending mocks: a two-second read window, and ninety
-# reads another app already spent
-pace_port := env("PACE_PORT", "8791")
-paced_port := env("PACED_PORT", "8790")
-# ...and two reporting a limit other than the documented one: higher, and lower
-pace_hi_port := env("PACE_HI_PORT", "8786")
-pace_lo_port := env("PACE_LO_PORT", "8785")
-# ...and one answering every read 1.1 seconds late, so a read outlives a test day
-slow_port := env("SLOW_PORT", "8784")
-# ...one 429ing a stream read whose header reports the day spent, and one 429ing every
-# list read late
-day429_port := env("DAY429_PORT", "8783")
-slow_list_port := env("SLOW_LIST_PORT", "8782")
-# the weather mocks (ADR 0023): Open-Meteo's forecast and place search, a good
-# answer and one instance per failure shape, plus a loopback port nothing
-# listens on, which the offline suite points STRIDE_WEATHER_BASE at so a fetch
-# that should not happen fails rather than reaching the internet
-wx_port := env("WX_PORT", "8781")
-wx400_port := env("WX400_PORT", "8780")
-wx500_port := env("WX500_PORT", "8779")
-wxbad_port := env("WXBAD_PORT", "8778")
-wxslow_port := env("WXSLOW_PORT", "8777")
+# a loopback port nothing listens on, which the offline suite and the weather
+# driver point STRIDE_WEATHER_BASE at so a fetch that should not happen fails
+# rather than reaching the internet; below 1024, so no test run can bind it
 wx_dead_port := env("WX_DEAD_PORT", "9")
-# the ids driver's mocks: 64-bit ids served as id_str, a listed activity
-# without id_str, and an id_str past the largest I64
-ids_port := env("IDS_PORT", "8776")
-ids_missing_port := env("IDS_MISSING_PORT", "8775")
-ids_overflow_port := env("IDS_OVERFLOW_PORT", "8774")
-# the laps driver's mock: three pool swims served from tests/fixtures/pool-swim
-laps_port := env("LAPS_PORT", "8773")
 
 default: test
 
@@ -99,7 +57,7 @@ test: _roc-pin
     {{roc}} test src/core/Load.roc
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc
-    {{roc}} test src/core/Zone.roc
+    {{roc}} test src/core/Platform.roc
     {{roc}} test src/core/ZoneSource.roc
     # net next: the HTTP package both binaries import. Its pure modules run
     # bare; Client imports http, so its expects run with OpenMeteo, which
@@ -118,6 +76,7 @@ test: _roc-pin
     {{roc}} test --main=src/cli/main.roc src/cli/Csv.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Command.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Config.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Platform.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Streams.roc
     {{roc}} test --main=src/cli/main.roc src/cli/WorkRest.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
@@ -425,122 +384,133 @@ schema-check: build
 # inline in a RocStr, so this suite is structurally blind to heap-string bugs — real
 # payloads need a real sync. Depends on `build` or editing source silently tests the
 # PREVIOUS ./stride binary.
+#
+# Every mock binds a free loopback port picked for this run, so runs in two
+# checkouts on one machine never share one. A mock's port is pinned for
+# debugging by the variable named beside its start_mock line (MOCK_PORT for
+# the main one, BAD_STREAM_PORT, WX_PORT and so on).
 e2e-sync: build
     #!/usr/bin/env bash
     set -uo pipefail
     # --no-cache: a harness built from a cache that `roc check`/`roc test`
     # warmed can segfault as the mock server starts
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache || exit 1
-    E2E_MODE=mock MOCK_PORT={{mock_port}} ./e2e &
-    MOCK=$!
-    # kill the mock on ANY exit, or an interrupted run leaves the port bound. EXIT
-    # alone, deliberately: adding INT/TERM to a handler that does not itself exit
-    # REPLACES terminate-on-signal, so Ctrl-C would run the cleanup and carry on.
-    trap 'kill $MOCK 2>/dev/null' EXIT
+    # Every mock this run started, the files each keeps keyed by its port, and
+    # the mocks' logs go on ANY exit, or an interrupted run leaves its ports
+    # bound. EXIT alone, deliberately: adding INT/TERM to a handler that does
+    # not itself exit REPLACES terminate-on-signal, so Ctrl-C would run the
+    # cleanup and carry on.
+    mocks=""
+    kept=""
+    logs="$(mktemp -d)" || exit 1
+    trap 'kill $mocks 2>/dev/null; rm -f $kept; rm -rf "$logs"' EXIT
+    # start_mock NAME PIN [VAR=value ...]: starts a mock with the E2E_* flags
+    # given and sets NAME to the port it holds. With PIN empty the port is
+    # drawn from 20000-31999, below the ephemeral range of macOS, linux and
+    # Windows, so no outgoing connection holds it. A port another program
+    # holds fails the bind and ends the mock, and another port is drawn. The
+    # mock's own `Listening on` line naming the port is what shows this mock,
+    # rather than another run's, holds it. A PIN is tried once.
+    start_mock() {
+        local name=$1 pin=$2 port pid log tries=0 waited
+        shift 2
+        while :; do
+            port=${pin:-$((20000 + RANDOM % 12000))}
+            log="$logs/$name.$port"
+            rm -f ".e2e-mock-reads.$port" ".e2e-wx-requests.$port"
+            env "$@" E2E_MODE=mock MOCK_PORT="$port" ./e2e > "$log" 2>&1 &
+            pid=$!
+            waited=0
+            while [ "$waited" -lt 100 ] && kill -0 "$pid" 2>/dev/null; do
+                if grep -qF "Listening on <http://127.0.0.1:$port>" "$log"; then
+                    mocks="$mocks $pid"
+                    kept="$kept .e2e-mock-reads.$port .e2e-wx-requests.$port"
+                    printf -v "$name" '%s' "$port"
+                    return 0
+                fi
+                sleep 0.1
+                waited=$((waited + 1))
+            done
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            tries=$((tries + 1))
+            if [ -n "$pin" ] || [ "$tries" -ge 20 ]; then
+                echo "e2e-sync: the $name mock did not listen on 127.0.0.1:$port:"
+                cat "$log"
+                exit 1
+            fi
+        done
+    }
+    start_mock main "${MOCK_PORT:-}"
     # single shot, no retry — see the recipe header
-    E2E_MODE=sync STRIDE_API_BASE=http://127.0.0.1:{{mock_port}} ./e2e || exit 1
+    E2E_MODE=sync STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e || exit 1
     # second mock: non-UTF-8 stream bodies for the skip path (a separate instance —
     # the sync scenario's 404-marker fixture must stay as it is)
-    E2E_MODE=mock E2E_BAD_STREAM=1 MOCK_PORT={{bad_stream_port}} ./e2e &
-    BADMOCK=$!
-    trap 'kill $MOCK $BADMOCK 2>/dev/null' EXIT
-    E2E_MODE=skips STRIDE_API_BASE=http://127.0.0.1:{{bad_stream_port}} ./e2e || exit 1
+    start_mock bad_stream "${BAD_STREAM_PORT:-}" E2E_BAD_STREAM=1
+    E2E_MODE=skips STRIDE_API_BASE="http://127.0.0.1:$bad_stream" ./e2e || exit 1
     # budget_reached needs no special mock — just a read budget of 1 against the main one
-    E2E_MODE=stops STRIDE_API_BASE=http://127.0.0.1:{{mock_port}} ./e2e || exit 1
+    E2E_MODE=stops STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e || exit 1
     # rate_limited needs a mock that 429s forever on one id
-    E2E_MODE=mock E2E_RATE_LIMIT=1 MOCK_PORT={{rate_limit_port}} ./e2e &
-    RLMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK 2>/dev/null' EXIT
-    E2E_MODE=stops E2E_EXPECT_RATE_LIMIT=1 STRIDE_API_BASE=http://127.0.0.1:{{rate_limit_port}} ./e2e || exit 1
+    start_mock rate_limit "${RATE_LIMIT_PORT:-}" E2E_RATE_LIMIT=1
+    E2E_MODE=stops E2E_EXPECT_RATE_LIMIT=1 STRIDE_API_BASE="http://127.0.0.1:$rate_limit" ./e2e || exit 1
     # the DAILY cap (#246), against the same mock as the budget arm. It needs no 429 —
     # the stop comes from stride's own count, which is the whole point: the cap is
     # respected by counting rather than by waiting to be refused.
-    E2E_MODE=stops E2E_EXPECT_DAILY_CAP=1 STRIDE_API_BASE=http://127.0.0.1:{{mock_port}} ./e2e || exit 1
+    E2E_MODE=stops E2E_EXPECT_DAILY_CAP=1 STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e || exit 1
     # a persistent 401, to prove the token-refresh retry is bounded
-    E2E_MODE=mock E2E_STREAM_401=1 E2E_ROTATING_TOKEN=1 MOCK_PORT={{auth401_port}} ./e2e &
-    A401MOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK 2>/dev/null' EXIT
-    E2E_MODE=stops E2E_EXPECT_401=1 STRIDE_API_BASE=http://127.0.0.1:{{auth401_port}} ./e2e || exit 1
+    start_mock auth401 "${AUTH401_PORT:-}" E2E_STREAM_401=1 E2E_ROTATING_TOKEN=1
+    E2E_MODE=stops E2E_EXPECT_401=1 STRIDE_API_BASE="http://127.0.0.1:$auth401" ./e2e || exit 1
     # a 5xx mid-drain, with rows already committed
-    E2E_MODE=mock E2E_HTTP500=1 MOCK_PORT={{http500_port}} ./e2e &
-    P5MOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK 2>/dev/null' EXIT
-    E2E_MODE=stops E2E_EXPECT_500=1 STRIDE_API_BASE=http://127.0.0.1:{{http500_port}} ./e2e || exit 1
+    start_mock http500 "${HTTP500_PORT:-}" E2E_HTTP500=1
+    E2E_MODE=stops E2E_EXPECT_500=1 STRIDE_API_BASE="http://127.0.0.1:$http500" ./e2e || exit 1
     # EVERY driver line ends `|| exit 1`: no `-e` here, so a bare line's failure is
-    # swallowed unless it happens to be last — appending a block once silently disarmed
-    # the driver above it.
-    # a 429 on the LISTING (#235)
-    E2E_MODE=mock E2E_LIST_RATE_LIMIT=1 MOCK_PORT={{list429_port}} ./e2e &
-    L429MOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK 2>/dev/null' EXIT
-    E2E_MODE=mock E2E_LIST_RATE_LIMIT=2 MOCK_PORT={{list429p_port}} ./e2e &
-    L429P=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P 2>/dev/null' EXIT
-    E2E_MODE=stops E2E_EXPECT_LIST_429=1 E2E_LIST_PARTIAL_BASE=http://127.0.0.1:{{list429p_port}} STRIDE_API_BASE=http://127.0.0.1:{{list429_port}} ./e2e || exit 1
+    # swallowed unless it happens to be last.
+    # a 429 on the LISTING (#235), and a FULL page then a 429 on page two (the
+    # partial-progress half)
+    start_mock list429 "${LIST429_PORT:-}" E2E_LIST_RATE_LIMIT=1
+    start_mock list429p "${LIST429P_PORT:-}" E2E_LIST_RATE_LIMIT=2
+    E2E_MODE=stops E2E_EXPECT_LIST_429=1 E2E_LIST_PARTIAL_BASE="http://127.0.0.1:$list429p" STRIDE_API_BASE="http://127.0.0.1:$list429" ./e2e || exit 1
     # the notes drain (#478): a listing with a strength Workout, whose detail
     # endpoint serves the pasted set breakdown
-    E2E_MODE=mock E2E_STRENGTH=1 MOCK_PORT={{strength_port}} ./e2e &
-    STRMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK 2>/dev/null' EXIT
-    E2E_MODE=notes STRIDE_API_BASE=http://127.0.0.1:{{strength_port}} ./e2e || exit 1
+    start_mock strength "${STRENGTH_PORT:-}" E2E_STRENGTH=1
+    E2E_MODE=notes STRIDE_API_BASE="http://127.0.0.1:$strength" ./e2e || exit 1
     # 64-bit activity ids (#901): one mock serving them as id_str, one listing
     # an activity without id_str, one an id_str past the largest I64
-    E2E_MODE=mock E2E_IDS=big MOCK_PORT={{ids_port}} ./e2e &
-    IDSMOCK=$!
-    E2E_MODE=mock E2E_IDS=missing MOCK_PORT={{ids_missing_port}} ./e2e &
-    IDSMISS=$!
-    E2E_MODE=mock E2E_IDS=overflow MOCK_PORT={{ids_overflow_port}} ./e2e &
-    IDSOVER=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER 2>/dev/null' EXIT
-    E2E_MODE=ids STRIDE_API_BASE=http://127.0.0.1:{{ids_port}} E2E_IDS_MISSING_BASE=http://127.0.0.1:{{ids_missing_port}} E2E_IDS_OVERFLOW_BASE=http://127.0.0.1:{{ids_overflow_port}} ./e2e || exit 1
+    start_mock ids "${IDS_PORT:-}" E2E_IDS=big
+    start_mock ids_missing "${IDS_MISSING_PORT:-}" E2E_IDS=missing
+    start_mock ids_overflow "${IDS_OVERFLOW_PORT:-}" E2E_IDS=overflow
+    E2E_MODE=ids STRIDE_API_BASE="http://127.0.0.1:$ids" E2E_IDS_MISSING_BASE="http://127.0.0.1:$ids_missing" E2E_IDS_OVERFLOW_BASE="http://127.0.0.1:$ids_overflow" ./e2e || exit 1
     # a pool swim's laps (#887): a mock serving three swims from a fixture
     # directory, two with laps that mark their rests and one without laps
-    E2E_MODE=mock E2E_FIXTURE_DIR="$PWD/tests/fixtures/pool-swim" MOCK_PORT={{laps_port}} ./e2e &
-    LAPSMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK 2>/dev/null' EXIT
-    E2E_MODE=laps STRIDE_API_BASE=http://127.0.0.1:{{laps_port}} ./e2e || exit 1
+    start_mock laps "${LAPS_PORT:-}" E2E_FIXTURE_DIR="$PWD/tests/fixtures/pool-swim"
+    E2E_MODE=laps STRIDE_API_BASE="http://127.0.0.1:$laps" ./e2e || exit 1
     # the waiting first sync (ADR 0021), against five mocks that send Strava's
-    # read-limit headers (three of them reporting limits other than the documented
-    # one, one of those 429ing a stream read with the day spent), the main one,
-    # which sends none, the strength one, whose descriptions `sync --all`
-    # re-reads, and two slow ones, answering every read late, one of them
-    # refusing every list read. The header mocks' read counts live in files keyed
-    # by port, cleared first so a previous run's reads do not count against this
-    # one.
-    rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}}
-    E2E_MODE=mock E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=2 MOCK_PORT={{pace_port}} ./e2e &
-    PACEMOCK=$!
-    E2E_MODE=mock E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_EXTERNAL_READS=90 E2E_EXTERNAL_LIST_DAY=500 E2E_ODD_MAX_HR=1 MOCK_PORT={{paced_port}} ./e2e &
-    PACEDMOCK=$!
-    E2E_MODE=mock E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=300,3000 MOCK_PORT={{pace_hi_port}} ./e2e &
-    PACEHIMOCK=$!
-    E2E_MODE=mock E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=100,10 MOCK_PORT={{pace_lo_port}} ./e2e &
-    PACELOMOCK=$!
-    E2E_MODE=mock E2E_SLOW_READ_MS=1100 MOCK_PORT={{slow_port}} ./e2e &
-    SLOWMOCK=$!
-    E2E_MODE=mock E2E_RATE_LIMIT=1 E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=100,10 E2E_EXTERNAL_READS=2 MOCK_PORT={{day429_port}} ./e2e &
-    DAY429MOCK=$!
-    E2E_MODE=mock E2E_LIST_RATE_LIMIT=1 E2E_SLOW_READ_MS=1100 MOCK_PORT={{slow_list_port}} ./e2e &
-    SLOWLISTMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}}' EXIT
-    E2E_MODE=pace STRIDE_API_BASE=http://127.0.0.1:{{pace_port}} E2E_HEADER_BASE=http://127.0.0.1:{{paced_port}} E2E_PLAIN_BASE=http://127.0.0.1:{{mock_port}} E2E_STRENGTH_BASE=http://127.0.0.1:{{strength_port}} E2E_HIGH_LIMIT_BASE=http://127.0.0.1:{{pace_hi_port}} E2E_LOW_LIMIT_BASE=http://127.0.0.1:{{pace_lo_port}} E2E_SLOW_BASE=http://127.0.0.1:{{slow_port}} E2E_DAY_429_BASE=http://127.0.0.1:{{day429_port}} E2E_SLOW_LIST_BASE=http://127.0.0.1:{{slow_list_port}} ./e2e || exit 1
-    # the weather driver (ADR 0023): one mock per Open-Meteo answer shape, the
-    # good one also serving Strava's endpoints so sync and setup run against it,
-    # and a loopback port nothing listens on for the unreachable case. Its
-    # request log is keyed by port and cleared first.
-    rm -f .e2e-wx-requests.{{wx_port}}
-    E2E_MODE=mock MOCK_PORT={{wx_port}} ./e2e &
-    WXMOCK=$!
-    E2E_MODE=mock E2E_WEATHER=400 MOCK_PORT={{wx400_port}} ./e2e &
-    WX400MOCK=$!
-    E2E_MODE=mock E2E_WEATHER=500 MOCK_PORT={{wx500_port}} ./e2e &
-    WX500MOCK=$!
-    E2E_MODE=mock E2E_WEATHER=bad MOCK_PORT={{wxbad_port}} ./e2e &
-    WXBADMOCK=$!
-    E2E_MODE=mock E2E_WEATHER=slow MOCK_PORT={{wxslow_port}} ./e2e &
-    WXSLOWMOCK=$!
-    trap 'kill $MOCK $BADMOCK $RLMOCK $A401MOCK $P5MOCK $L429MOCK $L429P $STRMOCK $IDSMOCK $IDSMISS $IDSOVER $LAPSMOCK $PACEMOCK $PACEDMOCK $PACEHIMOCK $PACELOMOCK $SLOWMOCK $DAY429MOCK $SLOWLISTMOCK $WXMOCK $WX400MOCK $WX500MOCK $WXBADMOCK $WXSLOWMOCK 2>/dev/null; rm -f .e2e-mock-reads.{{pace_port}} .e2e-mock-reads.{{paced_port}} .e2e-mock-reads.{{pace_hi_port}} .e2e-mock-reads.{{pace_lo_port}} .e2e-mock-reads.{{day429_port}} .e2e-wx-requests.{{wx_port}} .e2e-wx-requests.{{wx400_port}} .e2e-wx-requests.{{wx500_port}} .e2e-wx-requests.{{wxbad_port}} .e2e-wx-requests.{{wxslow_port}}' EXIT
-    E2E_MODE=weather STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_port}} E2E_WX_PORT={{wx_port}} E2E_WX_400_BASE=http://127.0.0.1:{{wx400_port}} E2E_WX_500_BASE=http://127.0.0.1:{{wx500_port}} E2E_WX_BAD_BASE=http://127.0.0.1:{{wxbad_port}} E2E_WX_SLOW_BASE=http://127.0.0.1:{{wxslow_port}} E2E_WX_DEAD_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e || exit 1
+    # read-limit headers (a two-second read window; ninety reads another app
+    # already spent; a limit higher and one lower than the documented one; and
+    # one 429ing a stream read with the day spent), the main one, which sends
+    # none, the strength one, whose descriptions `sync --all` re-reads, and two
+    # slow ones, answering every read 1.1 seconds late so a read outlives a test
+    # day, one of them refusing every list read. The header mocks' read counts
+    # live in files keyed by port, which start_mock clears first so a previous
+    # run's reads do not count against this one.
+    start_mock pace "${PACE_PORT:-}" E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=2
+    start_mock paced "${PACED_PORT:-}" E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_EXTERNAL_READS=90 E2E_EXTERNAL_LIST_DAY=500 E2E_ODD_MAX_HR=1
+    start_mock pace_hi "${PACE_HI_PORT:-}" E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=300,3000
+    start_mock pace_lo "${PACE_LO_PORT:-}" E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=100,10
+    start_mock slow "${SLOW_PORT:-}" E2E_SLOW_READ_MS=1100
+    start_mock day429 "${DAY429_PORT:-}" E2E_RATE_LIMIT=1 E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=100,10 E2E_EXTERNAL_READS=2
+    start_mock slow_list "${SLOW_LIST_PORT:-}" E2E_LIST_RATE_LIMIT=1 E2E_SLOW_READ_MS=1100
+    E2E_MODE=pace STRIDE_API_BASE="http://127.0.0.1:$pace" E2E_HEADER_BASE="http://127.0.0.1:$paced" E2E_PLAIN_BASE="http://127.0.0.1:$main" E2E_STRENGTH_BASE="http://127.0.0.1:$strength" E2E_HIGH_LIMIT_BASE="http://127.0.0.1:$pace_hi" E2E_LOW_LIMIT_BASE="http://127.0.0.1:$pace_lo" E2E_SLOW_BASE="http://127.0.0.1:$slow" E2E_DAY_429_BASE="http://127.0.0.1:$day429" E2E_SLOW_LIST_BASE="http://127.0.0.1:$slow_list" ./e2e || exit 1
+    # the weather driver (ADR 0023): Open-Meteo's forecast and place search, one
+    # mock per answer shape, the good one also serving Strava's endpoints so
+    # sync and setup run against it, and a loopback port nothing listens on for
+    # the unreachable case. Its request log is keyed by port.
+    start_mock wx "${WX_PORT:-}"
+    start_mock wx400 "${WX400_PORT:-}" E2E_WEATHER=400
+    start_mock wx500 "${WX500_PORT:-}" E2E_WEATHER=500
+    start_mock wxbad "${WXBAD_PORT:-}" E2E_WEATHER=bad
+    start_mock wxslow "${WXSLOW_PORT:-}" E2E_WEATHER=slow
+    E2E_MODE=weather STRIDE_WEATHER_BASE="http://127.0.0.1:$wx" E2E_WX_PORT="$wx" E2E_WX_400_BASE="http://127.0.0.1:$wx400" E2E_WX_500_BASE="http://127.0.0.1:$wx500" E2E_WX_BAD_BASE="http://127.0.0.1:$wxbad" E2E_WX_SLOW_BASE="http://127.0.0.1:$wxslow" E2E_WX_DEAD_BASE="http://127.0.0.1:{{wx_dead_port}}" ./e2e || exit 1
 
 # build, then COPY the binary to ~/.local/bin/stride. A copy, not a link, so a later
 # build in this checkout cannot change the command the shell runs. The old file or
@@ -686,6 +656,10 @@ viz-pane: _roc-viz-pin build
 # ADR 0016: every engine import points down the layer table; viz stays behind the DB
 layer-check:
     bash tools/layer-check.sh
+
+# every operating-system difference is in a Platform module or the helper's system files
+platform-check:
+    sh tools/platform-check.sh
 
 # no workflow chooses its own compiler, and the justfile's viz_pin names the one pin
 pin-check:
