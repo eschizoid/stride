@@ -9,6 +9,7 @@ import core.Route
 import core.Units
 import core.Weather
 import core.Zone
+import core.ZoneSource
 import rr.Sqlite
 import rr.Cmd
 import Geo
@@ -304,6 +305,42 @@ Db :: [].{
 		q = "SELECT secs AS d, CAST(ROUND(MAX(${lad.val})) AS INTEGER) AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam AND start_local >= date('now', '${today_mod}', '-' || :d2 || ' days') AND start_local < date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
 		curve_rows(db.query!(q, [{ name: ":d", value: Integer(days) }, { name: ":d2", value: Integer(days * 2) }, { name: ":fam", value: String(lad.key) }]))
 	}
+
+	# How hard the sessions behind the curve were, over both windows the
+	# chart compares, [2N days ago, today]: the sessions holding a best on
+	# the key's ladder, those the activity_intensity view (the one rule a
+	# hard session is read by) could split none of, and those it calls hard.
+	# Not known when the query fails, which claims neither.
+	CurveEase : { known : Bool, sessions : I64, unsplit : I64, hard : I64 }
+
+	no_ease : CurveEase
+	no_ease = { known: Bool.False, sessions: 0, unsplit: 0, hard: 0 }
+
+	load_curve_ease! : Sqlite.Database, I64, Str, Str => CurveEase
+	load_curve_ease! = |db, days, today_mod, curve| {
+		lad = ladder_of(curve)
+		q = "SELECT COUNT(*) AS n, CAST(COALESCE(SUM(CASE WHEN ai.split_by = 'none' THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsplit, CAST(COALESCE(SUM(ai.hard_session), 0) AS INTEGER) AS hard FROM activity_intensity ai WHERE ai.activity_id IN (SELECT activity_id FROM ${lad.view} WHERE ${lad.keycol} = :fam AND start_local >= date('now', '${today_mod}', '-' || :d2 || ' days'))"
+		match db.query!(q, [{ name: ":d2", value: Integer(days * 2) }, { name: ":fam", value: String(lad.key) }]) {
+			Err(_) => no_ease
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) =>
+						match (r.i64("n"), r.i64("unsplit"), r.i64("hard")) {
+							(Ok(n), Ok(u), Ok(h)) => { known: Bool.True, sessions: n, unsplit: u, hard: h }
+							_ => no_ease
+						}
+					Err(_) => no_ease
+				}
+		}
+	}
+
+	# whether every session of both windows was split and none was hard, so
+	# the bests on the curve are easy efforts rather than limits
+	all_easy : CurveEase -> Bool
+	all_easy = |e| e.known and e.sessions > 0 and e.unsplit == 0 and e.hard == 0
+
+	expect all_easy({ known: Bool.True, sessions: 12, unsplit: 0, hard: 0 })
+	expect !(all_easy({ known: Bool.True, sessions: 12, unsplit: 0, hard: 1 })) and !(all_easy({ known: Bool.True, sessions: 12, unsplit: 1, hard: 0 })) and !(all_easy({ known: Bool.True, sessions: 0, unsplit: 0, hard: 0 })) and !(all_easy(no_ease))
 
 	# a curve query's rows as points, the rows it cannot read left out
 	curve_rows = |res|
@@ -1246,25 +1283,52 @@ Db :: [].{
 
 	# the heart-rate zones the split was classified by, off the hr_zone_config
 	# view, the one definition of whether zones are set: Set with the global
-	# Z2 and Z3 ceilings, the bounds of the three classes, and the sports a
-	# per-sport key names; NotSet when the four global ceilings are not all
-	# there; Unread when the view cannot be read, which claims neither
-	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str) }), NotSet, Unread]
+	# Z2 and Z3 ceilings, the bounds of the three classes, the sports a
+	# per-sport key names, and where the global zones came from (core
+	# ZoneSource.of, read from the four ceilings, the tt30 tests' threshold
+	# heart rates and the configured age, as the engine's summary reads it);
+	# NotSet when the four global ceilings are not all there; Unread when the
+	# view cannot be read, which claims neither
+	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str), source : Str }), NotSet, Unread]
 	load_hr_zones! : Sqlite.Database => HrZones
 	load_hr_zones! = |db|
-		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
+		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
 			Err(_) => Unread
 			Ok(rows) =>
 				match List.first(rows) {
 					Err(_) => Unread
 					Ok(r) =>
 						match (r.i64("zs"), r.f64("z2"), r.f64("z3"), r.str("ov")) {
-							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))) })
+							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => {
+								whole = |v| F64.round_to_i64_try(v) ?? 0
+								bounds = List.map([r.f64("z1") ?? 0.0, z2, z3, r.f64("z4") ?? 0.0], whole)
+								Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))), source: ZoneSource.of(bounds, load_zone_inputs!(db)) })
+							}
 							(Ok(_), Ok(_), Ok(_), Ok(_)) => NotSet
 							_ => Unread
 						}
 				}
 		}
+
+	# what ZoneSource.of reads beside the ceilings: every tt30 test's
+	# threshold heart rate, to the beat, and the configured age, 0 when none
+	# is set or it cannot be read
+	load_zone_inputs! : Sqlite.Database => { lthr : List(I64), age : I64 }
+	load_zone_inputs! = |db| {
+		lthr = match db.query!("SELECT CAST(ROUND(value) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'", []) {
+			Ok(rows) => List.keep_oks(rows, |r| r.i64("v"))
+			Err(_) => []
+		}
+		age = match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = 'age'", []) {
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) => I64.from_str(Str.trim(r.str("v") ?? "")) ?? 0
+					Err(_) => 0
+				}
+			Err(_) => 0
+		}
+		{ lthr, age }
+	}
 
 	# twelve Monday weeks off the weekly_ramp view - the ONE definition of
 	# weekly ramp - with fitness and its ramp in tenths, rounded by core
@@ -2937,7 +3001,7 @@ Db :: [].{
 	# which is its own state, never a threshold of 0. A threshold the engine
 	# answered with 0 is known: the family has none, and `why` is the
 	# engine's reason for that and what sets one, "" when it gave none.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str }
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -2958,8 +3022,35 @@ Db :: [].{
 			thr_known: thr >= 0.0,
 			from_test: json_string(out, if (pace) "threshold_source" else "ftp_source") == "test",
 			why: engine_why(out, if (pace) "threshold" else "ftp"),
+			eff: parse_eff(out),
 		}
 	}
+
+	# What the engine's curve command says easy training changed: power or
+	# speed per heartbeat on steady sessions of the sport, its window against
+	# the window before (its `efficiency`), with the sport and place it read
+	# in words. Not known when the command failed, predates the field, or had
+	# too few steady sessions to compare.
+	CurveEff : { known : Bool, delta_pct : F32, name : Str, lens : Str }
+
+	no_eff : CurveEff
+	no_eff = { known: Bool.False, delta_pct: 0.0, name: "", lens: "" }
+
+	parse_eff : Str -> CurveEff
+	parse_eff = |out|
+		match Str.split_on(out, "\"efficiency\":{") {
+			[_, rest, ..] => {
+				body = (List.first(Str.split_on(rest, "}"))) ?? ""
+				match F32.from_str(json_number(body, "delta_pct")) {
+					Ok(d) if Str.contains(body, "\"known\":true") => { known: Bool.True, delta_pct: d, name: json_string(body, "name"), lens: json_string(body, "lens") }
+					_ => no_eff
+				}
+			}
+			_ => no_eff
+		}
+
+	expect parse_eff("{\"data\":{\"cp\":96.0,\"efficiency\":{\"delta_pct\":6.2,\"early\":0.7,\"known\":true,\"lens\":\"power\",\"name\":\"indoor cycling\",\"since\":\"2026-09-14\"},\"fit_points\":3}}") == { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }
+	expect parse_eff("{\"data\":{\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"ftp_w\":0}}") == no_eff and parse_eff("{\"data\":{\"ftp_w\":0}}") == no_eff and parse_eff("") == no_eff
 
 	# the engine's reason a curve's threshold is absent and what sets one, as
 	# its `<prefix>_reason` and `<prefix>_next` say them; "" when it gave no reason

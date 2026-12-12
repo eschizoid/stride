@@ -11,6 +11,7 @@ import Metrics
 import Health
 import core.Sports
 import core.Fmt
+import core.ZoneSource
 import Render
 
 Report :: [].{
@@ -511,18 +512,14 @@ Report :: [].{
 		Ok(Health.row(units, { sport: i.sport, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
 	}
 
-	# The markers an athlete's easy training carries (Health), over the last
-	# Health.marker_days: the efficiency trend and durability read steady
-	# sessions, those the activity_intensity view does not call hard, of at
-	# least 20 minutes, in the ride, run, rowing and swim families; a ride's
-	# efficiency is read from its power alone, since a rider's speed follows
-	# the terrain. A session whose date cannot be read is left out here and
-	# counted by doctor's DATA area.
-	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck }
-
-	markers! : Str, I64 => Try(Markers, _)
-	markers! = |path, today| {
-		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
+	# The steady sessions every efficiency and durability reading takes:
+	# those the activity_intensity view does not call hard, of at least 20
+	# minutes, in the ride, run, rowing and swim families, from `cutoff` on,
+	# narrowed by `filter` (a fragment on `a`, the activities row, with its
+	# bindings), each with its day number. A session whose date cannot be
+	# read is left out here and counted by doctor's DATA area.
+	steady_sessions! : Str, Str, { frag : Str, binds : List({ name : Str, value : [Null, Real(F64), Integer(I64), String(Str), Bytes(List(U8))] }) } => Try(List(Health.Steady), _)
+	steady_sessions! = |path, cutoff, filter| {
 		rows : List({ row : Metrics.ProgressRow, place : Str })
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
@@ -538,11 +535,11 @@ Report :: [].{
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\LEFT JOIN activity_hr ah ON ah.activity_id = a.id
-				\\WHERE a.start_local >= :cutoff AND COALESCE(ai.hard_session, 0) = 0 AND COALESCE(a.moving_time, 0) >= 1200
+				\\WHERE a.start_local >= :cutoff AND COALESCE(ai.hard_session, 0) = 0 AND COALESCE(a.moving_time, 0) >= 1200${filter.frag}
 				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim')
 				\\ORDER BY a.start_local, a.id
 			,
-			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], filter.binds),
 			rows: |cols| |stmt| {
 				name = Sql.str("name")(cols)(stmt)?
 				row_id = Sql.i64("id")(cols)(stmt)?
@@ -561,6 +558,19 @@ Report :: [].{
 			},
 		})?
 		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place }))
+		Ok(dated)
+	}
+
+	# The markers an athlete's easy training carries (Health), over the last
+	# Health.marker_days: the efficiency trend and durability read the steady
+	# sessions (steady_sessions!), a ride's efficiency from its power alone,
+	# since a rider's speed follows the terrain.
+	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck }
+
+	markers! : Str, I64 => Try(Markers, _)
+	markers! = |path, today| {
+		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
+		dated = steady_sessions!(path, cutoff, { frag: "", binds: [] })?
 		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Metrics.lens_score(Ef, s.row).is_ok())
 		drifts = List.map(List.keep_if(dated, |s| s.row.decoupling_known), |s| { date: s.row.date, sport: s.row.sport, moving_time: s.row.moving_time, drift_pct: s.row.decoupling_pct })
 		zc = Sql.query!({
@@ -1026,6 +1036,10 @@ Report :: [].{
 				Err(_) => { known: planned_known, date: "", session_type: "", detail: "" }
 			}
 		week_verdict = Health.week_sentence({ sessions: zsum7.sessions, moving_time: zsum7.moving_time, easy_pct: sh7.easy, polarization_known: total7 > 0, ctl: latest.ctl, ramp_7d: ramps.ramp_7d, tsb: latest.tsb, form_label: Metrics.form_label(latest.tsb) })
+		easy_only_b : Bool
+		easy_only_b = Health.easy_only(threshold_rows(Metric, thr_inputs), hd.d28, total > 0)
+		zones_estimated_b : Bool
+		zones_estimated_b = ZoneSource.estimated(marks.zone_check.basis)
 
 		Ok({
 			as_of: latest.day,
@@ -1161,6 +1175,12 @@ Report :: [].{
 			next_planned,
 			thresholds: threshold_rows(Metric, thr_inputs),
 			markers: marks,
+			# no hard session in 28 days and no threshold set (Health.easy_only):
+			# no time in zone 5 is how she trains, not a gap
+			easy_only: easy_only_b,
+			# zones built from one untested number (core ZoneSource.estimated),
+			# so the easy/moderate boundary the split reads is an estimate
+			zones_estimated: zones_estimated_b,
 			sports_28d: sports,
 		})
 	}

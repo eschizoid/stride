@@ -20,7 +20,8 @@
     "durability",
     "threshold_reason_code",
     "threshold_reason",
-    "threshold_next"
+    "threshold_next",
+    "efficiency"
   ],
   "additionalKeys": false,
   "properties": {
@@ -157,6 +158,74 @@
     "threshold_next": {
       "type": "string",
       "description": "What sets the threshold pace; empty with the code."
+    },
+    "efficiency": {
+      "type": "object",
+      "description": "Power or speed per heartbeat on steady sessions of the curve's sport, those not hard and of 20 minutes or more, of the sport type and place with the most of them: the median over the `window_days` before today against the median over the `window_days` before those, so it reads the same two windows the window's power tab compares. Each session's value is the one `progress` shows. `since` is the first session's date in the earlier window. Not known for a pooled curve that names no sport.",
+      "additionalKeys": false,
+      "required": [
+        "known",
+        "sport",
+        "name",
+        "lens",
+        "early",
+        "late",
+        "delta_pct",
+        "early_sessions",
+        "late_sessions",
+        "since",
+        "place"
+      ],
+      "properties": {
+        "known": {
+          "type": "boolean",
+          "description": "Whether each half holds two scored sessions."
+        },
+        "sport": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The sport in plain words, `indoor` before an indoor spelling."
+        },
+        "lens": {
+          "type": "string",
+          "enum": [
+            "",
+            "power",
+            "speed"
+          ]
+        },
+        "early": {
+          "type": "number"
+        },
+        "late": {
+          "type": "number"
+        },
+        "delta_pct": {
+          "type": "number",
+          "description": "The later half against the earlier, in percent; 0 when unknown."
+        },
+        "early_sessions": {
+          "type": "integer"
+        },
+        "late_sessions": {
+          "type": "integer"
+        },
+        "since": {
+          "type": "string",
+          "description": "The first session's date in the earlier half."
+        },
+        "place": {
+          "type": "string",
+          "enum": [
+            "",
+            "indoor",
+            "on water"
+          ],
+          "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
+        }
+      }
     }
   }
 }

@@ -30,7 +30,9 @@
     "verdict",
     "next_planned",
     "thresholds",
-    "markers"
+    "markers",
+    "easy_only",
+    "zones_estimated"
   ],
   "properties": {
     "as_of": {
@@ -899,6 +901,14 @@
           }
         }
       }
+    },
+    "easy_only": {
+      "type": "boolean",
+      "description": "Endurance time in the last 28 days (`last_28d.polarization_known`), no hard session in them (`hard_days.d28` is 0) and no threshold set for any sport in `thresholds`: an athlete who trains easily, whose missing zone 5 time is how she trains rather than a gap."
+    },
+    "zones_estimated": {
+      "type": "boolean",
+      "description": "The heart-rate zones were built from one number no test measured (`markers.zone_check.basis` is `age_formula` or `heart_rate`), so the easy/moderate boundary the easy, moderate and hard shares read is an estimate."
     }
   }
 }

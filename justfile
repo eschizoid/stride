@@ -99,6 +99,7 @@ test: _roc-pin
     {{roc}} test src/core/Words.roc
     {{roc}} test src/core/Weather.roc
     {{roc}} test src/core/Zone.roc
+    {{roc}} test src/core/ZoneSource.roc
     # net next: the HTTP package both binaries import. Its pure modules run
     # bare; Client imports http, so its expects run with OpenMeteo, which
     # imports it, below

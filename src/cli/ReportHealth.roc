@@ -1549,13 +1549,19 @@ ReportHealth :: [].{
 				row = Report.threshold_row!(path, today, Metric, sport, "power")?
 				{ code: row.reason_code, reason: row.reason, next: row.next }
 			}
+		# what easy training changed, beside bests that may all be easy: power
+		# per heartbeat on steady sessions of the population, this window
+		# against the window before it (Health.efficiency_across)
+		efficiency = Health.efficiency_across(List.keep_if(Report.steady_sessions!(path, Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Metrics.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next },
+			{ window_days: days, sport, points, cp: cpfit.cp, w_prime: cpfit.w_prime, fit_r2: cpfit.r2, fit_points: cpfit.points, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, estimated_sessions: p.estimated_sessions })
-				if (first_run or Str.is_empty(p.ftp_reason)) screen else "${screen}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
+				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
+				with_eff = if (first_run or Str.is_empty(eff)) screen else "${screen}\n\nsteady sessions: ${eff}"
+				if (first_run or Str.is_empty(p.ftp_reason)) with_eff else "${with_eff}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
 			},
 		)
 	}
@@ -1678,13 +1684,19 @@ ReportHealth :: [].{
 		rows = if (paced) [Report.threshold_row!(path, today, Metric, sport, if (Sports.erg_paced(Sports.family_head(sport))) "power" else "pace")?] else []
 		why_m = List.first(rows).map_ok(|r| { code: r.reason_code, reason: r.reason, next: r.next }).ok_or({ code: "", reason: "", next: "" })
 		why_h = List.first(List.map(rows, |r| Health.in_units(units, r))).map_ok(|r| "\n\nno threshold pace: ${r.reason}; ${r.next}").ok_or("")
+		# what easy training changed, beside bests that may all be easy: power
+		# or speed per heartbeat on steady sessions of the sport, this window
+		# against the window before it (Health.efficiency_across); none for a
+		# pooled curve, which names no sport
+		efficiency = Health.efficiency_across(if (Str.is_empty(sport)) [] else Report.steady_sessions!(path, Metrics.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next },
+			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: p.points, cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, available_sports: p.available_sports })
-				if (first_run) screen else "${screen}${why_h}"
+				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
+				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${why_h}" else "${screen}\n\nsteady sessions: ${eff}${why_h}"
 			},
 		)
 	}

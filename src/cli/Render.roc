@@ -4,6 +4,7 @@ import core.Sports
 import core.Load
 import core.Words
 import core.Weather
+import core.ZoneSource
 import Metrics
 import Health
 import Drain
@@ -1506,8 +1507,13 @@ Render :: [].{
 
 	summary_screen = |units, s| {
 		z = s.last_28d
+		# no zone 5 time in 28 days of heart-rate streams: for an athlete who
+		# trains easily (Health.easy_only) that is how she trains, so the line
+		# says what her easy training shows; for any other it is a gap
 		zone_gap =
-			if z.hr_streams > 0 and z.z5_s == 0 {
+			if z.hr_streams > 0 and z.z5_s == 0 and s.easy_only {
+				["    ${Health.easy_line(s.markers.efficiency, s.markers.durability)}"]
+			} else if z.hr_streams > 0 and z.z5_s == 0 {
 				["    ⚠ zone gap: no Z5 heart-rate time in 28 days (could be no hard sessions, or power-based / short intervals that didn't drive HR to Z5)"]
 			} else {
 				[]
@@ -1538,6 +1544,14 @@ Render :: [].{
 				["    polarization: ${I64.to_str(z.easy_pct)}% easy (Z1-2) / ${I64.to_str(z.moderate_pct)}% moderate (Z3) / ${I64.to_str(z.hard_pct)}% hard (Z4-5)"]
 			else
 				["    polarization: unavailable (requires HR, power, or distance streams)"]
+		# the split's easy/moderate boundary is the top of zone 2, so zones
+		# built from one untested number (core ZoneSource) make it an estimate
+		estimated_words = if (s.zones_estimated) ZoneSource.estimate_words(s.markers.zone_check.basis) else ""
+		boundary_lines =
+			if (z.intensity_streams > 0 and z.polarization_known and !(Str.is_empty(estimated_words)))
+				["    easy/moderate boundary: estimated, your zones come from ${estimated_words}, not a test"]
+			else
+				[]
 		last7_line =
 			if (s.last_7d.intensity_streams > 0 and s.last_7d.polarization_known)
 				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${fmt1(dist_value(units, s.last_7d.distance_m))} ${dist_unit(units)} · ${fmt0(s.last_7d.tss)} load — ${I64.to_str(s.last_7d.easy_pct)}% easy / ${I64.to_str(s.last_7d.moderate_pct)}% moderate / ${I64.to_str(s.last_7d.hard_pct)}% hard"
@@ -1612,6 +1626,7 @@ Render :: [].{
 				},
 				zone_lines,
 				polarization_lines,
+				boundary_lines,
 				zone_gap,
 				ftp_lines,
 				sport_lines,
@@ -2846,7 +2861,7 @@ expect {
 		)
 }
 
-# zone-gap warning fires on 0 Z5; empty last-hard reads as none on record
+# zone-gap warning fires on 0 Z5 unless she trains easily; empty last-hard reads as none on record
 expect {
 	s = {
 		as_of: "2025-01-01",
@@ -2872,8 +2887,12 @@ expect {
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
 	}
 	out = Render.summary_screen(Metric, s)
+	easy = Render.summary_screen(Metric, { ..s, easy_only: Bool.True })
+	aged = Render.summary_screen(Metric, { ..s, zones_estimated: Bool.True, markers: { ..s.markers, zone_check: { ..s.markers.zone_check, basis: "age_formula" } } })
 	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
 		# a build and an unload each keep their sign in the same line
 		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
@@ -2884,6 +2903,15 @@ expect {
 		# how long it has held — the thing a band label cannot express
 		and Str.contains(out, "fresh, 16 days in this band")
 		and !(Str.contains(out, "good day for a big effort"))
+		# an athlete who trains easily reads what her easy training shows in
+		# the gap's place, never the gap
+		and !(Str.contains(easy, "zone gap"))
+		and Str.contains(easy, "\n    easy training: no hard session in 28 days and no threshold set, so no time in zone 5; efficiency and durability need steady sessions of 20 minutes or more with heart rate\n")
+		# zones from an age formula name the split's boundary an estimate, and
+		# tested zones do not
+		and Str.contains(aged, "\n    easy/moderate boundary: estimated, your zones come from an age formula, not a test\n")
+		and !(Str.contains(out, "easy/moderate boundary"))
+		and !(Str.contains(Render.summary_screen(Metric, { ..s, markers: { ..s.markers, zone_check: { ..s.markers.zone_check, basis: "test" } } }), "easy/moderate boundary"))
 }
 
 # too little history says nothing about the trend rather than claiming form is level.
@@ -2914,6 +2942,8 @@ expect {
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "form 10.0 —") and !(Str.contains(out, "week ago"))
@@ -2945,6 +2975,8 @@ expect {
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "time in HR zones: unavailable") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "zone gap"))
@@ -2977,6 +3009,8 @@ expect {
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "polarization: unavailable (no endurance time; lifting is left out)") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "0% easy"))
