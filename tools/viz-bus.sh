@@ -8,6 +8,8 @@
 # - a row written before launch waits for the boot load: the engine's
 #   `project` answers two seconds late here, so a poll that ran during the
 #   boot would judge the day against the boot skeleton's empty series;
+# - the boot load lands while `stride doctor` is still answering: the
+#   health tab runs it in a task of its own, so no view waits for it;
 # - a cursor_day on a projected day lands on the form board and focus
 #   reports it;
 # - a capture's result names a file only once one exists: a headless host
@@ -31,6 +33,8 @@
 #   own; one opened more than an hour after the last sync runs exactly one,
 #   as `stride sync --json`, reports it running and then synced in its focus
 #   row, and a run that brought new activities reloads every view.
+# - the health tab: a directive opens it and focus names it, the window
+#   reads it from `stride doctor --json`, and `stride viz` lists it.
 # - the trace's layers start as the blocks alone, a directive sets them,
 #   the focus row names them, config keeps them, and a relaunched window
 #   reads them back; a value outside their vocabulary is refused by name.
@@ -104,14 +108,16 @@ home="$work/home"; launch="$work/launch"; bin="$work/bin"
 mkdir -p "$home" "$launch" "$bin"
 
 # the window runs `stride` from its PATH; this one is the real command, made
-# two seconds slow to answer `project`, which the boot load calls. It logs
-# every call the window makes, and refuses `sync`, so no run of this suite
-# can reach Strava
+# two seconds slow to answer `project`, which the boot load calls, and
+# twenty slow to answer `doctor`, which the health tab's own task calls,
+# leaving a mark once that wait is over. It logs every call the window
+# makes, and refuses `sync`, so no run of this suite can reach Strava
 cat > "$bin/stride" <<EOF
 #!/bin/sh
 printf '%s\\n' "\$*" >> "$work/stride.log"
 [ "\${1:-}" = sync ] && { echo "viz-bus: a sync reached the refusing stride" >&2; exit 3; }
 [ "\${1:-}" = project ] && sleep 2
+[ "\${1:-}" = doctor ] && { sleep 20; : > "$work/doctor.done"; }
 exec "$cli" "\$@"
 EOF
 chmod +x "$bin/stride"
@@ -221,6 +227,7 @@ HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=100
 pid=$!
 
 closed "$first"
+[ ! -e "$work/doctor.done" ] || fail "the boot load waited for stride doctor, which the health tab runs in a task of its own"
 expect "a capture written at launch, of a projected day on the board" "applied_partial|capture png failed: the host answered but wrote no file|"
 await "the boot load to migrate the database it started on" "SELECT name FROM sqlite_master WHERE type = 'view' AND name = 'activity_hr'"
 expect "the view the day detail reads, after the boot load" "activity_hr"
@@ -248,6 +255,19 @@ await "focus on the plan view" "SELECT view FROM viz_focus WHERE view = 4"
 expect "focus on the plan view" "4"
 await "the plan's weather in focus" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
 expect "today's weather as the plan view draws it" "rain, 12° / 4° C, 60% rain, 25 km/h"
+
+# the health tab: a directive opens it, focus names it, the window read
+# doctor's answer through the engine, and `stride viz` lists the view by
+# its id and name
+id="$(direct "view" "14")"
+closed "$id"
+expect "a directive opening the health tab" "applied||"
+await "focus on the health tab" "SELECT view FROM viz_focus WHERE view = 14"
+expect "focus on the health tab" "14"
+calls="$(cat "$work/stride.log")"
+case "$calls" in *"doctor --json"*) ;; *) fail "the window never ran stride doctor --json" ;; esac
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.views[] | select(.id == 14) | .name')"
+[ "$seen" = health ] || fail "stride viz lists view 14 as '$seen', not health"
 
 # the trace's layers: the blocks alone before the athlete chooses, a
 # directive sets them exactly, the focus row names them and config keeps
