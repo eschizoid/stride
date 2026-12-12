@@ -1,13 +1,14 @@
 # stride-core: the viz bus's lifecycle as SQL, stated once.
 #
-# Two binaries execute this contract - the window, which polls it every
-# second, and the CLI, whose `stride viz tick` runs one poll-and-mark cycle
-# against a database without a window so the lifecycle can be tested where
-# no window can open. Each binary binds its own platform's Sqlite; the
-# statements, the constants and the sentinel arithmetic live here so the
-# two can never disagree about what a directive's life is. ADR 0017 puts
-# cross-surface READ semantics in views; the lifecycle is writes, and a view
-# cannot hold an UPDATE, so its one definition is a pure module both import.
+# Two binaries execute this contract - the window, which polls it at least
+# once a second for as long as it runs, and the CLI, whose `stride viz
+# tick` runs one poll-and-mark cycle against a database without a window so
+# the lifecycle can be tested where no window can open. Each binary binds
+# its own platform's Sqlite; the statements, the constants and the sentinel
+# arithmetic live here so the two can never disagree about what a
+# directive's life is. ADR 0017 puts cross-surface READ semantics in views;
+# the lifecycle is writes, and a view cannot hold an UPDATE, so its one
+# definition is a pure module both import.
 import Sports
 
 Bus :: [].{
@@ -36,8 +37,9 @@ Bus :: [].{
 	ddl : List(Str)
 	ddl = [
 		"CREATE TABLE IF NOT EXISTS viz_directives (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL DEFAULT (datetime('now')), view INTEGER, range INTEGER, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, consumed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', error TEXT, applied_at TEXT)",
-		# the poll runs every second forever: a partial index keeps the
-		# pending lookup flat no matter how much consumed history accrues
+		# the poll runs at least once a second for as long as a window is
+		# open: a partial index keeps the pending lookup flat no matter how
+		# much consumed history accrues
 		"CREATE INDEX IF NOT EXISTS viz_directives_pending ON viz_directives (id) WHERE consumed = 0",
 		"ALTER TABLE viz_directives ADD COLUMN ghost_day TEXT",
 		"ALTER TABLE viz_directives ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'",
@@ -88,8 +90,12 @@ Bus :: [].{
 		"ALTER TABLE viz_directives ADD COLUMN layers TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN layers TEXT",
 		# the side of the window with the keyboard while the coach panel is
-		# open, asked for by a directive
+		# open: asked for by a directive, reported in the focus row
 		"ALTER TABLE viz_directives ADD COLUMN pane TEXT",
+		"ALTER TABLE viz_focus ADD COLUMN pane TEXT",
+		# the week picked on the weeks tab, by its Monday, reported in the
+		# focus row while that tab shows
+		"ALTER TABLE viz_focus ADD COLUMN week TEXT",
 		# the window's last failed focus write, in a table of its own: the
 		# write that failed may be the focus row's, so the record of it
 		# cannot live in that row
@@ -104,15 +110,15 @@ Bus :: [].{
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week')) AS c"
 
 	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
 	# viz_focus_error) + ghost_day, ghost_id, capture, result, family,
 	# short, layers and pane on viz_directives (8) + ghost_day, ghost_id,
 	# detail_day, sport, family, curve_family, curve_short, map_id,
-	# weather, sync_state, sync_new and layers on viz_focus (12)
+	# weather, sync_state, sync_new, layers, pane and week on viz_focus (14)
 	sentinel_present : I64
-	sentinel_present = 24
+	sentinel_present = 26
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -219,7 +225,7 @@ Bus :: [].{
 	short_refusal = |v| if (v == -1) "" else "short ${v.to_str()} refused: the power view shows no duration under 5 minutes"
 
 	focus_upsert_sql : Str
-	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers"
+	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers, pane, week) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, ''), NULLIF(:pn, ''), NULLIF(:wk, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers, pane = excluded.pane, week = excluded.week"
 
 	# ── the trace's layers ───────────────────────────────────────────────
 	# The trace draws its primary signal always and two layers the athlete
@@ -384,7 +390,7 @@ expect {
 
 # the sentinel reads the catalog's column structure for both tables, not
 # the text of a CREATE statement, and its target is the four objects plus
-# the columns it names on each table: eight on viz_directives, twelve on
+# the columns it names on each table: eight on viz_directives, fourteen on
 # viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
 expect {
@@ -399,9 +405,9 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 4 + 8 + 12
+		and Bus.sentinel_present == 4 + 8 + 14
 		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'"], |c| Str.contains(directives_part, c))
-		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'"], |c| Str.contains(focus_part, c))
+		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'", "'pane'", "'week'"], |c| Str.contains(focus_part, c))
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
 }
 
@@ -453,7 +459,7 @@ expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus
 expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True } and Bus.layers_stored("HR") == Bus.default_layers
 # the coach panel is on only when config says "on"
 expect Bus.coach_on("on") and !(Bus.coach_on("")) and !(Bus.coach_on("off")) and !(Bus.coach_on("ON")) and List.all(Bus.coach_values, |v| Bus.coach_on(v) == (v == "on"))
-expect Str.contains(Bus.winner_sql, "AS ly, ") and Str.contains(Bus.winner_sql, "AS pn FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers")
+expect Str.contains(Bus.winner_sql, "AS ly, ") and Str.contains(Bus.winner_sql, "AS pn FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers, pane = excluded.pane")
 
 # a directive's pane names one side of the window or asks for no change,
 # and anything else is refused with the vocabulary
