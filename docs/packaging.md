@@ -31,15 +31,14 @@ tarball and a windows zip. Each package carries:
   table's (Unicode), under exactly `assets/fonts`;
 - the splash's mark, the streak flame and the plan's weather icons
   (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`);
-- a launcher that puts the package's command, and its helper where it has
-  one, first on the window's PATH, so the window's `Command("stride")` and
+- a launcher that puts the package's command and its helper first on the
+  window's PATH, so the window's `Command("stride")` and
   `Command("stride-term")` grants run its own release's, and seeds
   `~/.stride/fonts` and `~/.stride/img`. Every launcher carries the macOS
   launcher's `step:`-marked steps.
 
-The macOS bundle and the linux tarball also carry `stride-term`, the coach
-panel's helper (`term/`, ADR 0027), beside the command, so the athlete never
-installs or runs it:
+Every package also carries `stride-term`, the coach panel's helper (`term/`,
+ADR 0027), beside the command, so the athlete never installs or runs it:
 
 - the bundle's `Contents/MacOS/stride-term` is built by
   `tools/make-viz-app.sh` for the window's own architecture and oldest macOS,
@@ -47,11 +46,9 @@ installs or runs it:
   `term/build.zig.zon` pins, and keeps the signature Zig's linker writes, as
   the command keeps roc's;
 - the tarball's `bin/stride-term` is the `x86_64-linux-gnu` build, which takes
-  the baseline CPU features rather than the build machine's.
-
-The windows zip carries no helper until #856 lands: the helper builds for
-macOS and linux alone (`term/src/sys.zig`), so on windows the coach panel says
-`stride-term` is not installed.
+  the baseline CPU features rather than the build machine's;
+- the zip's `bin\stride-term.exe` is the `x86_64-windows-gnu` build, likewise
+  for the baseline CPU, and needs nothing beyond what Windows ships.
 
 Linux arm64 ships the command alone. The roc-ray release the window names
 lists hosts for x64mac, arm64mac, x64v1glibc and x64win, so a window build for
@@ -114,8 +111,11 @@ On every pull request, `.github/workflows/build.yml` runs:
 
 | Job | What it proves |
 |---|---|
-| `e2e` | `img/make-icons.sh --check` |
-| `viz-link-linux` | links the window, builds the helper for `x86_64-linux-gnu`, runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row; then builds the fake athletes and captures their views |
+| `e2e-sync` | `img/make-icons.sh --check` |
+| `viz-build-linux` | links the window and builds the command and the e2e harness once, for `viz-link-linux` and `viz-shapes` |
+| `viz-helper-linux` | builds the helper for `x86_64-linux-gnu` once, for `viz-link-linux` and `viz-shapes` |
+| `viz-link-linux` | runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row |
+| `viz-shapes` | one job per fake athlete: packages the app, builds the athlete and captures its views under Xvfb |
 | `viz-link-windows` | links the window, packages, seeds and installs the windows app with both PowerShells |
 | `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |
 | `install-script` | the one-line installers against a published release |
