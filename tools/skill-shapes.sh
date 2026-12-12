@@ -38,13 +38,11 @@ SCHEMAS=schemas/v3
 PINS=tools/skill-shapes.pins
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-# SKILL.md with hard-wrapped paragraphs folded to logical lines — the sync/analyze
-# payload literals span source lines, so a line-scoped extractor finds zero `{...}`
-# spans there. Known limits: direction 1 reaches sync but not analyze (paragraph-break
-# accident; analyze stays pinned so a change the pin sees still fails), and
-# a folded paragraph is a big haystack where a common field name can be satisfied by
-# unrelated text — a second line of defence weakening, while the pin still fails on any
-# change the pin sees (see "Pin agreement").
+# SKILL.md with hard-wrapped paragraphs folded to logical lines: a payload literal that
+# wraps across source lines is one `{...}` span only after folding, and a line-scoped
+# extractor finds none there. Known limit: a folded paragraph is a big haystack where a
+# common field name can be satisfied by unrelated text — a second line of defence
+# weakening, while the pin still fails on any change the pin sees (see "Pin agreement").
 LOGICAL="$tmp/logical.md"
 awk '
   function isnew(l) {
@@ -87,8 +85,8 @@ for f in "$SCHEMAS"/*.json; do
 done
 sort "$tmp/sig" > "$tmp/sig.sorted"
 
-# Every SKILL.md line documenting a command — rows AND prose (sync/analyze literals
-# live in bullets). A line is attributed to the LONGEST command it names, derived from
+# Every SKILL.md line documenting a command — rows AND prose (setup's literals live
+# in a paragraph). A line is attributed to the LONGEST command it names, derived from
 # the join: `stride week add ...` documents `week add`, not `week`. A word boundary
 # cannot do this: `([^a-z0-9-]|$)` contains a SPACE, so under it `week` claims
 # `week add`'s row and is satisfied by its neighbour's text.
@@ -109,9 +107,10 @@ doc_for() {
   # Strip the invocation cell before searching: its argument PLACEHOLDERS would let a
   # CLI arg satisfy a same-named payload field. `[^|]*` after the closing backtick, not
   # ` *` — alias parentheticals sit before the pipe and the anchored form matched
-  # nothing. Known limits: prose invocations bypass the `^|` anchor (config's required
-  # `key` rests on one), and a reworded cell can stop matching — second-line defence
-  # weakening only; the pin still fails on any change it sees (see "Pin agreement").
+  # nothing. Known limits: prose invocations bypass the `^|` anchor, so a placeholder
+  # such as `<key>` in one still names config's required `key`, and a reworded cell can
+  # stop matching — second-line defence weakening only; the pin still fails on any
+  # change it sees (see "Pin agreement").
   sed 's/^| *`[^`]*`[^|]*|//' "$tmp/cand"
 }
 
@@ -276,8 +275,8 @@ if [ "$n" -gt 0 ]; then
 fi
 # Both counts asserted EXACTLY, not as floors: under a floor, rows can stop matching
 # while the gate prints the same clean line a healthy tree prints.
-EXPECT_PINNED=117
-EXPECT_LITERALS=103
+EXPECT_PINNED=121
+EXPECT_LITERALS=107
 if [ "$pinned" != "$EXPECT_PINNED" ] || [ "$literals" != "$EXPECT_LITERALS" ]; then
   echo "skill-shapes: enforced $pinned doc-pinned objects and matched $literals brace literals;"
   echo "skill-shapes: expected $EXPECT_PINNED and $EXPECT_LITERALS. If intended, update these"
