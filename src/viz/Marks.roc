@@ -909,20 +909,18 @@ Marks :: [].{
 	disc_sides : F32 -> U64
 	disc_sides = |r| U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
 
-	# a data point, the two emphasis sizes, the small dot ending a
-	# sparkline, which sits on its line rather than over it, and the one
-	# size of a period comparison's two dots on their track
-	dot_r : [Data, Mid, Big, End, Track] -> F32
+	# a data point, the two emphasis sizes, and the small dot ending a
+	# sparkline, which sits on its line rather than over it
+	dot_r : [Data, Mid, Big, End] -> F32
 	dot_r = |size|
 		match size {
 			Data => Theme.dot_r
 			Mid => Theme.dot_mid_r
 			Big => Theme.dot_big_r
 			End => Theme.dot_end_r
-			Track => Theme.dot_track_r
 		}
 
-	dot : Pt, [Data, Mid, Big, End, Track], Color.Rgba -> List(Shape)
+	dot : Pt, [Data, Mid, Big, End], Color.Rgba -> List(Shape)
 	dot = |c, size, color| disc(c, dot_r(size), color)
 
 	# The degree sign the window's font atlases lack: a small ring centred on
@@ -944,20 +942,6 @@ Marks :: [].{
 	# a data point with no measured value under it: a ring on the panel
 	hollow : Pt, Color.Rgba -> List(Shape)
 	hollow = |c, color| List.concat(disc(c, Theme.dot_r, color), disc(c, Theme.dot_r - Theme.line_w, Theme.panel))
-
-	# a dot of radius r left open: a band line_w wide inside its edge, the
-	# middle unpainted, so the ground under it shows through
-	ring_dot : Pt, F32, Color.Rgba -> List(Shape)
-	ring_dot = |c, r, color| {
-		n = U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
-		ri = F32.max(0.0, r - Theme.line_w)
-		at = |rad, i| {
-			a = 2.0 * pi * U64.to_f32(i) / U64.to_f32(n)
-			{ x: c.x + rad * F32.cos(a), y: c.y + rad * F32.sin(a) }
-		}
-		quads = List.map(upto(n), |i| List.concat(tri(at(r, i), at(ri, i), at(ri, i + 1)), tri(at(r, i), at(ri, i + 1), at(r, i + 1))))
-		if (r <= 0.0) [] else [Tris({ points: List.join(quads), color })]
-	}
 
 	# a halo of any size, for a mark that pulses
 	halo : Pt, F32, Color.Rgba -> List(Shape)
@@ -988,25 +972,6 @@ Marks :: [].{
 		t = F32.max(0.0, F32.min(phase, 1.0))
 		disc(c, Theme.breathe_r + Theme.breathe_grow * t, Color.with_alpha(color, opacity(Theme.a_breathe_lo + (Theme.a_breathe_hi - Theme.a_breathe_lo) * t)))
 	}
-
-	# The connector of a range between two dots on one row: range_w tall,
-	# fully rounded, from the nearer edge of one dot to the nearer edge of
-	# the other; none when the dots touch.
-	range_span : F32, { x : F32, r : F32 }, { x : F32, r : F32 } -> Try(Rect, [Touching])
-	range_span = |y, a, b| {
-		lo = if (a.x <= b.x) a else b
-		hi = if (a.x <= b.x) b else a
-		x0 = lo.x + lo.r
-		x1 = hi.x - hi.r
-		if (x1 - x0 <= 0.0) Err(Touching) else Ok({ x: x0, y: y - Theme.range_w / 2.0, w: x1 - x0, h: Theme.range_w })
-	}
-
-	range : F32, { x : F32, r : F32 }, { x : F32, r : F32 }, Color.Rgba -> List(Shape)
-	range = |y, a, b, color|
-		match range_span(y, a, b) {
-			Ok(s) => round(s, Theme.range_w / 2.0, color)
-			Err(_) => []
-		}
 
 	# ── chips and swatches ───────────────────────────────────────────────
 	# A value chip around a text `tw` wide at `size`: chip_px either side,
@@ -1479,31 +1444,6 @@ expect {
 	Marks.dot_r(Data) == 3.0 and Marks.dot_r(Mid) == 4.0 and Marks.dot_r(Big) == 6.0
 		and same(b(Data), { x: 47.0, y: 47.0, w: 6.0, h: 6.0 }) and same(b(Big), { x: 44.0, y: 44.0, w: 12.0, h: 12.0 })
 		and List.all(Marks.dot({ x: 50.0, y: 50.0 }, Mid, Theme.ctl_c), Marks.wound)
-}
-
-# a range's connector, one hair tall, runs from one dot's edge to the
-# other's, whichever side each is on, and is not drawn when the dots touch
-expect {
-	a = { x: 100.0, r: 6.0 }
-	b = { x: 140.0, r: 8.0 }
-	Marks.range_span(50.0, a, b) == Ok({ x: 106.0, y: 49.5, w: 26.0, h: 1.0 })
-		and Marks.range_span(50.0, b, a) == Ok({ x: 106.0, y: 49.5, w: 26.0, h: 1.0 })
-		and Marks.range_span(50.0, a, { x: 110.0, r: 4.0 }) == Err(Touching)
-}
-
-# an open dot covers the box its filled twin does but paints only the band
-# line_w wide inside its edge, wound the way the window fills
-expect {
-	c = { x: 50.0, y: 50.0 }
-	area = |shapes| List.fold(shapes, 0.0, |a, s| a + Marks.area_of(s))
-	open = Marks.ring_dot(c, 6.0, Theme.ink_faint)
-	filled = Marks.disc(c, 6.0, Theme.ink_faint)
-	ri = 6.0 - Theme.line_w
-	band = area(filled) * (36.0 - ri * ri) / 36.0
-	List.len(open) == 1 and List.all(List.map2(open, filled, |o, f| same(Marks.bounds(o), Marks.bounds(f))), |b| b)
-		and (area(open) - band).abs() < 0.01
-		and area(open) < area(filled)
-		and List.all(open, Marks.wound)
 }
 
 # a chip pads its text chip_px either side and chip_py over and under, on
