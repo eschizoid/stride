@@ -352,10 +352,18 @@ release, so the window opens it on an older schema and must migrate before
 it reads. The shapes: a new athlete, a cyclist with no power meter and one
 month of indoor power, a phone-only runner, heart rate alone, lifting
 alone, a rower, a flat history, a six-month break, one sport only, a long
-history of every sport and a swimmer. Every shape but the flat one trains
-as most athletes do (sessions of 30 to 120 minutes, most of them easy, a
-hard one or two a week with 5 to 20 minutes at threshold, some moderate);
-the flat one makes every session hard on purpose. The phone-only runner's
+history of every sport, a swimmer and a beginner. Every shape but the flat
+one and the beginner trains as most athletes do (sessions of 30 to 120
+minutes, most of them easy, a hard one or two a week with 5 to 20 minutes
+at threshold, some moderate); the flat one makes every session hard on
+purpose, and the beginner never trains hard: five months of three or four
+easy sessions a week, her heart rate never above the zone 3 ceiling her
+zones set from Tanaka's age formula through `stride setup max_hr=`, runs
+and run/walks from Couch to 5K recorded by a Garmin in Smart mode (samples
+mostly 8 to 20 s apart), indoor rides on a smart bike with power, a few
+rows and rated and unrated lifts, and her build fails unless her stored
+sessions hold no second in zone 4 or 5 and her stored runs keep that
+spacing. The phone-only runner's
 runs are recorded as a phone's GPS records them (samples 1 to 3 s apart,
 distance in 7 m steps, stops recorded and paused), some holding five
 repeats, and its build fails unless `analyze` finds each threshold block
@@ -494,9 +502,12 @@ These are measured toolchain behaviors, not style opinions.
 ## Product invariants (enforced by code and/or e2e — keep them true)
 
 - **Every number is the published method or a labelled best approximation, never a
-  convenience fallback; each value has one source; a change to a number is checked on every
-  fake-athlete shape plus real data; and data no history has is synthesized in the
-  fake-athlete generator.** ADR 0026 states the rule and what each part requires.
+  convenience fallback; each value has one source; a change to a number is checked on a
+  beginner, an intermediate and a trained athlete, every fake-athlete shape and real data;
+  and data no history has is synthesized in the fake-athlete generator.** ADR 0026 states
+  the rule and what each part requires.
+- **An athlete who never trains hard gets useful numbers, and a reason for every missing
+  one.** ADR 0026 holds every change to it; the `beginner` fake athlete is that athlete.
 - Machine JSON: **absence is FLAGGED or DISCRIMINATED, never silently zeroed** (ADR 0009,
   whose three classes this summarises — `src/cli/Output.roc`'s comment block is the contract of
   record). *Impossible-zero* fields keep 0 as the magnitude and ship a `_known`
