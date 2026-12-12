@@ -266,7 +266,7 @@ Board :: [].{
 	# ── the board's strings: the window prepares each at load from these,
 	# and the scene measures the same strings ───────────────────────────────
 	hint_text : Str
-	hint_text = "1/2/3 range   TAB power   hover or arrows a day   R reload   U update   S screenshot   V record   G glow   Ctrl +/- resize   ESC quit"
+	hint_text = "1/2/3 range   TAB plan   hover or arrows a day   R reload   U update   S screenshot   V record   G glow   Ctrl +/- resize   ESC quit"
 
 	# a board with no day to draw names the command that fills it, and R
 	# loads what that command wrote: setup while no activity exists, analyze

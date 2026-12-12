@@ -1498,7 +1498,7 @@ Career :: [].{
 	prio_strip = 4
 
 	hint_text : Str
-	hint_text = "click  finish drawing   F  sport   TAB  map   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+	hint_text = "click  finish drawing   F  sport   TAB  form   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
 
 	# a career with no month names the command that fills it, and R loads
 	# what that command wrote; one month is a history too short for a line
