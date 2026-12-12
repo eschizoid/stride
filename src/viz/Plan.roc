@@ -236,7 +236,7 @@ Plan :: [].{
 
 	# where a row's day starts
 	day_x : F32
-	day_x = 44.0
+	day_x = Theme.edge_l + Theme.card_pad
 
 	# The status column's width: its longest word among the plan's rows, at
 	# the data face's advance with a margin, so the prescription and the
@@ -244,9 +244,10 @@ Plan :: [].{
 	status_w : Ui.Model -> F32
 	status_w = |model| List.fold(model.plan, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(status_text(p))) * 7.4))
 
-	# where the status column starts; its words end at the window's margin
+	# where the status column starts; its words end on the ladder card's
+	# inner right edge (inner_right)
 	status_x : Ui.Model -> F32
-	status_x = |model| model.win.w - 44.0 - status_w(model)
+	status_x = |model| inner_right(model.win.w) - status_w(model)
 
 	# where a row's weather block starts: a fixed width left of the status
 	wx_x : Ui.Model -> F32
@@ -257,10 +258,37 @@ Plan :: [].{
 	cols_of : U64, U64, Db.PlanRow -> U64
 	cols_of = |cols, wide, p| if (p.past) wide else cols
 
-	# where the list's room ends above the window's bottom: the `more below`
-	# line and a gap over the load strip
+	# The ladder is one figure in one card (docs/viz.md, "Boxes"): its rows,
+	# its scroll hints and scrollbar, and the week's load as its footer
+	# line, card_pad inside the card. The card spans the content's two
+	# edges, card_gap under today's card, and ends card_foot above the
+	# window's bottom, over the coach corner's line. Its rows' room ends
+	# list_foot above the window's bottom: the `more below` line and a gap
+	# over the footer.
+	card_foot : F32
+	card_foot = 74.0
+
 	list_foot : F32
-	list_foot = 106.0
+	list_foot = 122.0
+
+	# the ladder card's inner right edge, where the status words end
+	inner_right : F32 -> F32
+	inner_right = |win_w| Theme.right_edge(win_w) - Theme.card_pad
+
+	ladder_box : Ui.Model -> Labels.Rect
+	ladder_box = |model| {
+		y = (ladder(model)).top - Theme.card_pad
+		{ x: Theme.edge_l, y, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, model.win.h - card_foot - y) }
+	}
+
+	# the footer line's top: the week's load, on the card's last inner row
+	strip_y : F32 -> F32
+	strip_y = |win_h| win_h - card_foot - Theme.card_pad - 13.0
+
+	# the cards the view draws, the one list it draws them from and the
+	# gate judges: today's, and the ladder's under it
+	boxes : Ui.Model -> List(Labels.Mark)
+	boxes = |model| [Marks.tile("today", card_box(model.win.w, (today_card(model)).h)), Marks.figure("week list", ladder_box(model))]
 
 	# The ladder's geometry, shared by the drawing and by the scroll clamp in
 	# update: every row's height, where the list starts, and its room, which
@@ -270,7 +298,7 @@ Plan :: [].{
 	ladder = |model| {
 		cols = Wrap.cols_for(wx_x(model) - 16.0 - text_at(model.win.w), 7.2)
 		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
-		top = 100.0 + (today_card(model)).h + 20.0
+		top = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
 		room = (model.win.h - list_foot - top).max(30.0)
 		{ heights: List.map(model.plan, |p| row_height(p, if (p.past) wide else cols, text_drop(model.win.w))), top, room, cols, wide }
 	}
@@ -305,7 +333,7 @@ Plan :: [].{
 
 	# today's card and the type stripe down its left side
 	card_box : F32, F32 -> Labels.Rect
-	card_box = |win_w, h| { x: 36.0, y: 100.0, w: win_w - 72.0, h }
+	card_box = |win_w, h| { x: Theme.edge_l, y: 100.0, w: Theme.right_edge(win_w) - Theme.edge_l, h }
 
 	stripe_box : F32 -> Labels.Rect
 	stripe_box = |h| { x: 52.0, y: 116.0, w: 10.0, h: h - 32.0 }
@@ -341,8 +369,8 @@ Plan :: [].{
 			rows: walk.out,
 			pos,
 			heights: lad.heights,
-			at: { x: model.win.w - 30.0, top: lad.top, bottom: lad.top + lad.room, hint_x: text_at(model.win.w) },
-			clip: { x: 30.0, y: lad.top - 4.0, w: model.win.w - 60.0, h: lad.room + 4.0 },
+			at: { x: Theme.right_edge(model.win.w) - 10.0, top: lad.top, bottom: lad.top + lad.room, hint_x: text_at(model.win.w) },
+			clip: { x: Theme.edge_l, y: lad.top - 4.0, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: lad.room + 4.0 },
 		}
 	}
 
@@ -802,11 +830,11 @@ Plan :: [].{
 		# state. The corner holds a line only once a coach has written a
 		# directive.
 		foot = List.join([
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(strip_text(model.week_tss), 13.0, ink_muted), 36.0, win_h - 84.0, Left, panel)],
+			if (Chrome.first_run(model)) [] else [fix(Scene.data(strip_text(model.week_tss), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
 			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
 		])
-		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, panel), foot, Days.chip_texts(model, measure)])
+		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, ladder_box(model)), foot, Days.chip_texts(model, measure)])
 	}
 
 	# The ladder's rows: Monday through the days ahead, each with its day,
@@ -815,7 +843,7 @@ Plan :: [].{
 	# (Scroll.px_step), so no day is ever shed.
 	row_texts : Ui.Model, Scene.Measure, List(Row) -> List(Labels.Label(Scene.Item))
 	row_texts = |model, measure, rows| {
-		panel = Labels.panel(model.win)
+		card = ladder_box(model)
 		tx = text_at(model.win.w)
 		drop = text_drop(model.win.w)
 		ink_faint = Theme.ink_faint
@@ -833,23 +861,23 @@ Plan :: [].{
 					scol = if (k == Done or k == Rested) Chart.color(Form) else if (k == Open and r.p.today) Theme.ink else ink_faint
 					List.join([
 						[
-							fix(Scene.data(r.p.day, 12.0, ink), day_x, r.top, Left, panel),
+							fix(Scene.data(r.p.day, 12.0, ink), day_x, r.top, Left, card),
 							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
 						],
-						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, panel)),
-						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, panel)),
-						[fix(Scene.data(status_text(r.p), 12.0, scol), model.win.w - 44.0, r.top, Right, panel)],
+						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, card)),
+						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, card)),
+						[fix(Scene.data(status_text(r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card)],
 					])
 				},
 			),
 		)
-		wx = List.join(List.map(wx_rows(model, rows), |w| line_texts(measure, block_lines(w.cell), wx_x(model), w.top, panel)))
+		wx = List.join(List.map(wx_rows(model, rows), |w| line_texts(measure, block_lines(w.cell), wx_x(model), w.top, card)))
 		List.concat(lines, wx)
 	}
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
-	# the quest pips, today's card and its stripe, each whole row's type
-	# pill and weather icon, and the scrollbar
+	# the quest pips, today's card and its stripe, the ladder's card, each
+	# whole row's type pill and weather icon, and the scrollbar
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		card = today_card(model)
@@ -858,7 +886,8 @@ Plan :: [].{
 			Chrome.marks(model),
 			Days.chip_marks,
 			if (model.plan_week.total > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
-			[{ key: "today's card", box: card_box(model.win.w, card.h) }, { key: "today's stripe", box: stripe_box(card.h) }],
+			boxes(model),
+			[{ key: "today's stripe", box: stripe_box(card.h) }],
 			List.map(rows, |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
 			List.map(sky_marks(model, rows), |m| { key: m.key, box: m.box }),
 			match scroll_box(model) {
@@ -911,7 +940,8 @@ Plan :: [].{
 
 	# The view's fixed surfaces, all through Marks: the quest pips, colored
 	# by what became of each day, the whole row pulsing when every
-	# prescribed session is done; today's card and its type stripe.
+	# prescribed session is done; today's card and its type stripe, and the
+	# ladder's card.
 	frame_shapes : Ui.Model -> List(Marks.Shape)
 	frame_shapes = |model| {
 		win_w = model.win.w
@@ -926,7 +956,7 @@ Plan :: [].{
 				[]
 			}
 		card = today_card(model)
-		List.join([pips, Marks.card(card_box(win_w, card.h)), Marks.round(stripe_box(card.h), Theme.pip_r, type_color(card.today.typ))])
+		List.join([pips, Marks.boxes(boxes(model)), Marks.round(stripe_box(card.h), Theme.pip_r, type_color(card.today.typ))])
 	}
 
 	# the rows' surfaces: today's row under its text, and each row's type pill
@@ -936,7 +966,7 @@ Plan :: [].{
 			List.map(
 				rows,
 				|r| List.concat(
-					if (r.p.today) Marks.block({ x: 34.0, y: r.top - 4.0, w: model.win.w - 68.0, h: r.h - 3.0 }, Color.with_alpha(Theme.ink, Theme.a_today_row)) else [],
+					if (r.p.today) Marks.block({ x: Theme.edge_l + 8.0, y: r.top - 4.0, w: Theme.right_edge(model.win.w) - Theme.edge_l - 16.0, h: r.h - 3.0 }, Color.with_alpha(Theme.ink, Theme.a_today_row)) else [],
 					Marks.round(type_pill(r.top), Theme.pill_r, Color.with_alpha(type_color(r.p.typ), Theme.a_pill)),
 				),
 			),

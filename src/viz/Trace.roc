@@ -237,13 +237,69 @@ Trace :: [].{
 	column_size : F32
 	column_size = 11.0
 
-	# The plot's right padding: the sets or the splits take their own
-	# column, as wide as its longest line, so the trace never runs under the
-	# text. The pointer's zoom and pan read the same padding.
+	# The trace is one figure in one card with its key, its caption (the
+	# picker row), the comparison row, its axes and its zoom note; a
+	# session's sets, splits or laps are a list in a card of their own at
+	# its right, as wide as its longest line and card_pad either side, so
+	# the trace never runs under the text (docs/viz.md, "Boxes"). Both cards
+	# run from under the chip row to card_floor above the window's foot.
+	cards_top : F32
+	cards_top = Theme.body_top
+
+	# the card's first inner row holds the key and the picker row, the next
+	# the comparison row, and the plot starts under both
+	row1_y : F32
+	row1_y = cards_top + Theme.card_pad
+
+	row2_y : F32
+	row2_y = row1_y + 18.0
+
+	plot_top : F32
+	plot_top = row2_y + 28.0
+
+	cards_h : F32 -> F32
+	cards_h = |win_h| win_h - Theme.card_floor - cards_top
+
+	# the column's width: nothing with no line to list
+	column_w : Ui.Model, Scene.Measure -> F32
+	column_w = |model, measure| {
+		w = List.fold(column_lines(model), 0.0, |acc, l| F32.max(acc, measure(l, column_size, Data)))
+		if (w > 0.0) panel_room(w + 2.0 * Theme.card_pad, model.win.w - Theme.pad_l - Theme.pad_r) else 0.0
+	}
+
+	column_box : Ui.Model, Scene.Measure -> Labels.Rect
+	column_box = |model, measure| {
+		w = column_w(model, measure)
+		{ x: Theme.right_edge(model.win.w) - w, y: cards_top, w, h: cards_h(model.win.h) }
+	}
+
+	chart_box : Ui.Model, Scene.Measure -> Labels.Rect
+	chart_box = |model, measure| {
+		cw = column_w(model, measure)
+		right = if (cw > 0.0) Theme.right_edge(model.win.w) - cw - Theme.card_gap else Theme.right_edge(model.win.w)
+		{ x: Theme.edge_l, y: cards_top, w: right - Theme.edge_l, h: cards_h(model.win.h) }
+	}
+
+	# the cards the view draws, the one list it draws them from and the
+	# gate judges: the trace's, and the column's when it lists anything
+	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	boxes = |model, measure| {
+		chart = Marks.figure("trace", chart_box(model, measure))
+		if (column_w(model, measure) > 0.0) [chart, Marks.figure(if (lifting_shown(model)) "sets" else "splits", column_box(model, measure))] else [chart]
+	}
+
+	# the room right of the plot inside the chart's card for the heart-rate
+	# axis's labels
+	side_room : F32
+	side_room = Theme.pad_r - Theme.edge_r
+
+	# The plot's right padding, from the window's right side: the chart
+	# card's inner right edge less the side axis's room. The pointer's zoom
+	# and pan read the same padding.
 	right_pad : Ui.Model, Scene.Measure -> F32
 	right_pad = |model, measure| {
-		w = List.fold(column_lines(model), 0.0, |acc, l| F32.max(acc, measure(l, column_size, Data)))
-		if (w > 0.0) (Theme.pad_r + panel_room(w + 24.0, model.win.w - Theme.pad_l - Theme.pad_r)) else Theme.pad_r
+		c = chart_box(model, measure)
+		model.win.w - (c.x + c.w - Theme.card_pad - side_room)
 	}
 
 	# the column never takes more than panel_share of the room the plot has,
@@ -255,16 +311,14 @@ Trace :: [].{
 	panel_room : F32, F32 -> F32
 	panel_room = |want, room| F32.max(0.0, F32.min(want, room * panel_share))
 
-	# the width a column line may take: from column_gap right of the plot
-	# to the column's right edge
+	# the width a column line may take: the column card's room
 	column_room : Ui.Model, Scene.Measure -> F32
-	column_room = |model, measure| right_pad(model, measure) - (model.win.w - text_right(model)) - column_gap
+	column_room = |model, measure| F32.max(0.0, column_w(model, measure) - 2.0 * Theme.card_pad)
 
 	column_gap : F32
 	column_gap = 24.0
 
-	# the right edge every right-aligned line above and beside the plot
-	# ends at
+	# the right edge the session's name ends at on the title row
 	text_right : Ui.Model -> F32
 	text_right = |model| model.win.w - 34.0
 
@@ -326,20 +380,22 @@ Trace :: [].{
 	bare_hint_text = "TAB map   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# The plot on screen and the scale both traces are judged against: one
-	# scale, or the comparison lies. The plot starts pad_l in, or further
-	# right when the top tick, the one carrying the unit, needs more room
-	# than that leaves between tick_floor and the plot. `pace` is the
-	# metres a pace axis counts per unit, 0 on a watts or heart-rate axis.
+	# scale, or the comparison lies. The plot starts card_pad past pad_l,
+	# or further right when the top tick, the one carrying the unit, needs
+	# more room than that leaves between tick_floor and the plot; it runs
+	# from plot_top to the date row over the card's inner foot. `pace` is
+	# the metres a pace axis counts per unit, 0 on a watts or heart-rate
+	# axis.
 	Geom : { left : F32, top : F32, pw : F32, ph : F32, s : Chart.Scale, pace : F32 }
 
 	geom : Ui.Model, Scene.Measure -> Geom
 	geom = |model, measure| {
 		pace = if (pace_axis(model.trace_unit)) pace_dist(model.trace_unit, model.units) else 0.0
 		s = value_scale(model.trace, model.ghost, pace)
-		ph = model.win.h - Theme.pad_t - Theme.pad_b
-		top_w = List.fold(ticks_in(model.trace_unit, s, pace, { x: 0.0, y: Theme.pad_t, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
-		left = F32.max(Theme.pad_l, tick_floor + top_w + Theme.tick_gap)
-		{ left, top: Theme.pad_t, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
+		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - plot_top
+		top_w = List.fold(ticks_in(model.trace_unit, s, pace, { x: 0.0, y: plot_top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
+		left = F32.max(Theme.pad_l + Theme.card_pad, tick_floor + top_w + Theme.tick_gap)
+		{ left, top: plot_top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
 	}
 
 	# The value scale of both traces. Watts and heart rate run from zero to
@@ -351,10 +407,9 @@ Trace :: [].{
 		if (pace > 0.0) (Chart.pace_fit(List.concat(trace, ghost), pace))
 		else { lo: 0.0, hi: F32.max(List.fold(trace, 1.0, |a, v| F32.max(a, v)), List.fold(ghost, 1.0, |a, v| F32.max(a, v))) * 1.1 }
 
-	# the leftmost a value tick may start: inside the panel, clear of the
-	# XP rail's column
+	# the leftmost a value tick may start: the chart card's inner left edge
 	tick_floor : F32
-	tick_floor = 32.0
+	tick_floor = Theme.edge_l + Theme.card_pad
 
 	# A sample's height on the plot: a pace sample at its pace on the
 	# scale, a watts or heart-rate sample at its value.
@@ -520,13 +575,17 @@ Trace :: [].{
 	}
 
 	# ── the key ──────────────────────────────────────────────────────────
-	# While heart rate is drawn a key under the heading names both lines,
-	# each by a sample of its stroke, its unit and the side its axis reads
-	# on: "power (W, left)", "heart rate (bpm, right)".
+	# While heart rate is drawn a key on the chart card's first row names
+	# both lines, each by a sample of its stroke, its unit and the side its
+	# axis reads on: "power (W, left)", "heart rate (bpm, right)". It starts
+	# at the card's inner left edge (key_x0).
 	Key : { x : F32, text : Str, role : Chart.Role, beside : Bool }
 
+	key_x0 : F32
+	key_x0 = Theme.edge_l + Theme.card_pad
+
 	key_top : F32
-	key_top = 90.0
+	key_top = row1_y
 
 	key_size : F32
 	key_size = 12.0
@@ -543,9 +602,9 @@ Trace :: [].{
 	keys = |model, measure|
 		if hr_drawn(model) {
 			first = "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
-			x2 = Theme.edge_l + key_text_dx + measure(first, key_size, Data) + key_gap
+			x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
 			[
-				{ x: Theme.edge_l, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
+				{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
 				{ x: x2, text: "heart rate (bpm, right)", role: HeartRate, beside: Bool.True },
 			]
 		} else {
@@ -557,7 +616,7 @@ Trace :: [].{
 	keys_end = |model, measure|
 		match List.last(keys(model, measure)) {
 			Ok(k) => k.x + key_text_dx + measure(k.text, key_size, Data)
-			Err(_) => Theme.edge_l
+			Err(_) => key_x0
 		}
 
 	# a key's sample, centred on its words' row
@@ -665,19 +724,25 @@ Trace :: [].{
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
-		win_w = model.win.w
 		win_h = model.win.h
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		right = text_right(model)
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
+		chart = chart_box(model, measure)
+		cin = Marks.room(chart)
+		cin_right = cin.x + cin.w
+		colb = column_box(model, measure)
+		col_right = colb.x + colb.w - Theme.card_pad
+		in_chart = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, chart)
+		in_col = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, colb)
 		# the heading, the layer toggles after it, and under it the key while
 		# heart rate is drawn
 		head = List.join([
 			[fix(Scene.data(heading(model), heading_size, ink_muted), Theme.edge_l, 70.0, Left)],
 			Segmented.texts(control(model, measure), measure, []),
-			List.map(keys(model, measure), |k| fix(Scene.data(k.text, key_size, ink_muted), k.x + key_text_dx, key_top, Left)),
+			List.map(keys(model, measure), |k| in_chart(Scene.data(k.text, key_size, ink_muted), k.x + key_text_dx, key_top, Left)),
 		])
 		# Which session, said the way a human remembers one: its NAME first,
 		# then the date, sport and picker position, then the filter X is
@@ -695,14 +760,14 @@ Trace :: [].{
 				sel = (List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: model.trace_day, name: "", sport: "", chan: "" }
 				filt = if (model.trace_sport == "") ("all sports") else "${model.trace_sport} only"
 				name_room = right - (head_row_end(model, measure) + column_gap)
-				row = |text, size, ink, y, room| fix(Scene.data(fit_text(measure, text, size, room), size, ink), right, y, Right)
-				plot_left = if (List.is_empty(model.trace)) 36.0 else (geom(model, measure)).left
-				picker_room = if (List.is_empty(keys(model, measure))) (right - Theme.edge_l) else right - (keys_end(model, measure) + column_gap)
+				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
+				plot_left = if (List.is_empty(model.trace)) cin.x else (geom(model, measure)).left
+				picker_room = if (List.is_empty(keys(model, measure))) (cin_right - cin.x) else cin_right - (keys_end(model, measure) + column_gap)
 				ghost =
 					if model.ghost_day != "" {
 						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
 						what = if (hr_drawn(model)) ", ${primary_word(model.trace_unit)} only" else ""
-						[row("compare (grey${what}): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, 110.0, right - plot_left)]
+						[row("compare (grey${what}): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_y, cin_right - plot_left)]
 					} else {
 						[]
 					}
@@ -715,7 +780,7 @@ Trace :: [].{
 					List.concat(
 						name_row,
 						[
-							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, 90.0, picker_room),
+							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
 						],
 					),
 					ghost,
@@ -730,22 +795,22 @@ Trace :: [].{
 		# the session appear to end early. A line wider than the column is
 		# cut to it.
 		col_room = column_room(model, measure)
-		col = |text, ink, y| fix(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), right, y, Right)
-		more = |n, y| if (n > 0) [fix(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), right, y, Right)] else []
+		col = |text, ink, y| in_col(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), col_right, y, Right)
+		more = |n, y| if (n > 0) [in_col(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), col_right, y, Right)] else []
 		splits =
 			if !(List.is_empty(shown_laps(model))) {
 				shown = shown_laps(model)
 				List.join([
-					[col(lap_head(model.trace_laps.pool), ink_muted, 136.0)],
-					List.map_with_index(shown, |l, i| col(lap_row(model, i, l), ink_faint, 154.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace_laps.laps) - List.len(shown), 154.0 + 14.0 * 16.0),
+					[col(lap_head(model.trace_laps.pool), ink_muted, row1_y)],
+					List.map_with_index(shown, |l, i| col(lap_row(model, i, l), ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
+					more(List.len(model.trace_laps.laps) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
 				])
 			} else if !(List.is_empty(shown_splits(model))) {
 				shown = shown_splits(model)
 				List.join([
-					[col(split_head(model.trace_unit, model.units), ink_muted, 136.0)],
-					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, 154.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace_splits) - List.len(shown), 154.0 + 14.0 * 16.0),
+					[col(split_head(model.trace_unit, model.units), ink_muted, row1_y)],
+					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
+					more(List.len(model.trace_splits) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
 				])
 			} else {
 				[]
@@ -755,9 +820,9 @@ Trace :: [].{
 				lines = panel_lines(model)
 				extra = if (List.is_empty(model.trace_sets.rows)) 0 else List.len(model.trace_sets.rows) - List.len(lines)
 				List.join([
-					[col("sets", ink_muted, 136.0)],
-					List.map_with_index(lines, |l, i| col(l, ink_faint, 154.0 + U64.to_f32(i) * 16.0)),
-					more(extra, 154.0 + 18.0 * 16.0),
+					[col("sets", ink_muted, row1_y)],
+					List.map_with_index(lines, |l, i| col(l, ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
+					more(extra, row1_y + 18.0 + 18.0 * 16.0),
 				])
 			} else {
 				[]
@@ -777,24 +842,24 @@ Trace :: [].{
 		plot =
 			if List.is_empty(model.trace) {
 				if model.trace_loading {
-					[fix(Scene.data("loading trace...", 13.0, ink_muted), win_w / 2.0, win_h / 2.0, Center)]
+					[in_chart(Scene.data("loading trace...", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else if !(List.is_empty(model.trace_ids)) {
-					[fix(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), win_w / 2.0, win_h / 2.0, Center)]
+					[in_chart(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else {
-					List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 15.0, Prose)), |ln, i| fix(Scene.prose(ln, 15.0, ink_muted), 36.0, 110.0 + U64.to_f32(i) * 19.0, Left))
+					List.map_with_index(Wrap.to_width(empty_text(model), cin.w, |s| measure(s, 15.0, Prose)), |ln, i| in_chart(Scene.prose(ln, 15.0, ink_muted), cin.x, cin.y + U64.to_f32(i) * 19.0, Left))
 				}
 			} else {
 				g = geom(model, measure)
 				zoom =
 					if model.trace_zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: right, y: 130.0, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, panel)]
+						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_y, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
 					} else {
 						[]
 					}
 				List.join([
-					Chart.tick_texts(measure, y_ticks(model, g), box(g), 0, panel),
-					if (hr_drawn(model)) Chart.side_texts(measure, hr_ticks(model, g), box(g), 0, panel) else [],
-					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), panel),
+					Chart.tick_texts(measure, y_ticks(model, g), box(g), 0, chart),
+					if (hr_drawn(model)) Chart.side_texts(measure, hr_ticks(model, g), box(g), 0, chart) else [],
+					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), chart),
 					zoom,
 				])
 			}
@@ -822,12 +887,13 @@ Trace :: [].{
 	obstacles = |model, measure| { boxes: Chrome.boxes(model, measure), segs: [] }
 
 	# the shapes no text may cover but its own: the pills, the layer
-	# toggles and the key's samples
+	# toggles, the cards and the key's samples
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure|
 		List.join([
 			Chrome.marks(model),
 			Segmented.marks(control(model, measure)),
+			boxes(model, measure),
 			List.map(keys(model, measure), |k| { key: "the ${k.text} key", box: key_box(k) }),
 		])
 
@@ -840,12 +906,12 @@ Trace :: [].{
 		Ok({})
 	}
 
-	# the chart under the text: the session's blocks while that layer is
-	# on, the grid, the ghost, the live trace, and heart rate over them
-	# with its axis's ticks while that layer is on, each line clipped to
-	# the plot; then the key's samples
+	# the cards, then the chart under the text: the session's blocks while
+	# that layer is on, the grid, the ghost, the live trace, and heart rate
+	# over them with its axis's ticks while that layer is on, each line
+	# clipped to the plot; then the key's samples
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure| Chart.shapes(series(model, measure))
+	shapes = |model, measure| List.concat(Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)))
 
 	series : Ui.Model, Scene.Measure -> List(Chart.Series)
 	series = |model, measure|
