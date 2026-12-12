@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1809)?
+	checks_ran_exactly!(1810)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -10388,6 +10388,36 @@ b_cross_surface! = |ctx| {
 				_ => Bool.False
 			}
 		),
+	)?
+	# Each family's fitness today, three ways: `summary` lists every family
+	# with load in its 90 days, fittest first, beside its last loaded day;
+	# the window's query, read from its source and held to the same 90 days
+	# as its widest range, reads the view; and `load`'s last row walks the
+	# same families in Roc. A family whose only load is 200 days old, inserted
+	# here and deleted after, has fitness in the view and is named by none of
+	# the three, so the 90-day rule is what keeps it out.
+	_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (990002, 'old kayak', 'Kayaking', date((SELECT today FROM series_clock), '-200 days') || 'T07:00:00Z', 3600); INSERT INTO activity_metrics (activity_id, tss) VALUES (990002, 60.0);")
+	ff_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"SELECT CAST\\(f\\.fam AS TEXT\\) AS f[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	ff_window = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '=' || CAST(ROUND(v * 1000) AS INTEGER) || ':' || d, ','), '') FROM (${ff_q}) WHERE d >= date((SELECT today FROM series_clock), '-89 days');"))
+	ff_all = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f, ','), '') FROM (${ff_q});"))
+	ff_cli = strjq!(ctx, ["summary"], "[.data.family_fitness[] | .family + \"=\" + ((.ctl * 1000 | round) | tostring) + \":\" + .last_date] | join(\",\")")
+	ff_load = strjq!(ctx, ["load", "90"], ".data[-1].families | sort_by(-.ctl) | map(.family + \"=\" + ((.ctl * 1000 | round) | tostring)) | join(\",\")")
+	ff_overall = strjq!(ctx, ["summary"], "(.data.fitness_ctl * 1000 | round | tostring) + \"/\" + ([.data.family_fitness[].ctl] | add * 1000 | round | tostring)")
+	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 990002; DELETE FROM activities WHERE id = 990002;")
+	check!(
+		"summary's family fitness is the window's, read from its source, and load's last row, every family with load in 90 days and only those, fittest first; a family last loaded 200 days ago is in the view and in none of them; the families sum to no more than the overall fitness, to a thousandth (${ff_cli} | ${ff_load} | ${ff_overall})",
+		!Str.is_empty(ff_q)
+			and List.len(Str.split_on(ff_cli, ",")) >= 2
+			and ff_cli == ff_window
+			and Str.join_with(List.map(Str.split_on(ff_cli, ","), |r| (List.first(Str.split_on(r, ":"))) ?? ""), ",") == ff_load
+			and Str.contains(ff_all, "Kayaking")
+			and !(Str.contains(ff_cli, "Kayaking"))
+			and (
+				match Str.split_on(ff_overall, "/") {
+					[all, fams] => str_to_i64(fams) > 0 and str_to_i64(fams) <= str_to_i64(all) + 1
+					_ => Bool.False
+				}
+			),
 	)?
 	# the window migrates a database behind the schema its loaders read
 	# before reading it, so its copy of that schema is the engine's own

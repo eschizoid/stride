@@ -106,7 +106,7 @@ or that there is too little history yet to check it. Its distance is the
 check's, the same on every range, and not how far the dashed lines reach.
 It speaks for fitness only, and a check that could not run draws no line.
 When the measured days the range draws hold sessions whose load the engine
-approximated (ADR 0003), the band's last row counts them over every sport:
+approximated (ADR 0003), a row under the forecast check counts them over every sport:
 sessions filled from the athlete's usual load for their sport (load model
 `imputed`, "includes 35 sessions scored from your usual effort"), unrated
 lifts whose heart-rate load is scaled by the athlete's own ratings
@@ -117,6 +117,15 @@ with none, the row is not there. The career page's fitness panel and the
 weeks tab's load mode carry the same note, counting the page's family over
 its whole arc and every sport from the first drawn week on; on a narrow
 window the load mode writes it on the row under its key.
+The band's last row names each sport family with load on a measured day the
+range draws beside its own fitness, fittest first ("fitness by sport:
+cycling 34.0, strength 13.3, rowing 8.0"): the same 42-day load average as
+the fitness tile, walked over that family's load alone, on the series' last
+day, the value `stride summary` reports in `family_fitness`. The tile sums
+every sport, so the row keeps a large riding base from hiding a small
+running one. Fatigue and form stay whole-body and have no split. A window
+too narrow for the row writes as many whole families as fit and ends it
+with "...", so a number is never written without its sport.
 The pointer and the arrow cursor read projected days too: → walks on past
 the last measured day into them, one day a press, and past the last drawn
 one turns the cursor off; the table, which shows measured days only, holds

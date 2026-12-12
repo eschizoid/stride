@@ -283,6 +283,10 @@ Ui :: [].{
 		# (Db.load_filled!), which a view drawing load or fitness counts in a
 		# note beside it
 		filled : List(Db.Filled),
+		# each family's fitness on the series' today and the last day it
+		# carried load (Db.load_family_today!), which the form board names
+		# for the families its range holds
+		fam_fit : List(Db.FamFit),
 		# which family's arc the career view is drawing; F cycles it
 		spine_idx : U64,
 		zones_title : Text.Prepared,

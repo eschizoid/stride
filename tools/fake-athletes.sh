@@ -91,7 +91,9 @@
 # sessions are built apart (shape_beginner), and her build fails unless
 # her heart rate stays at or under her zone 3 ceiling, no stored session
 # holds a second in zone 4 or 5, and her stored runs keep Smart
-# recording's spacing (beginner_check).
+# recording's spacing (beginner_check), and unless `stride summary` gives
+# her riding a fitness of its own under her larger running one, the
+# families adding up to her overall fitness.
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
 # `stride analyze` detects and stores for them: its build fails unless
@@ -1660,6 +1662,13 @@ $unstored"
     unlike="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(beginner_check)")" || fail "the beginner check's SQL failed"
     [ -z "$unlike" ] || fail "the beginner differs from her shape:
 $unlike"
+    # her fitness per sport, as `summary` reports it: her runs (two a week)
+    # and her rides (one) each carry a fitness of their own, the riding one
+    # smaller than the running one, and every family she trains is inside
+    # summary's 90 days, so the families add up to her overall fitness
+    run summary --json > "$fx/summary.json" 2> "$fx/summary.log" || fail "stride summary failed"
+    split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.Ride // 0) > 0, ($f.Run // 0) > ($f.Ride // 0), ((([(.family_fitness // [])[].ctl] | add // 0) - .fitness_ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
+    [ "$split" = "true true true" ] || fail "the beginner's fitness per sport is not a riding fitness above zero under a larger running one, adding up to her overall fitness (ride > 0, run > ride, sum = overall: $split; $(jq -c '[.data.fitness_ctl, .data.family_fitness]' "$fx/summary.json"))"
   fi
   if [ "$s" = swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"

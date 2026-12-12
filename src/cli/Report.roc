@@ -861,6 +861,14 @@ Report :: [].{
 		cov7 = cov_block(cov7_raw)
 		cov28 = cov_block(cov28_raw)
 		cov90 = cov_block(cov90_raw)
+		# fitness per sport family on the anchor day, each family's CTL walked
+		# over its own load alone (the families `load` reports), for every
+		# family with load in the same 90 days the form coverage spans. The
+		# overall fitness, fatigue and form above stay the combined series'.
+		family_fitness = List.map(
+			Metrics.family_standing(family_loads(family_load_rows!(path)?), anchor - 89, anchor),
+			|f| { family: f.family, ctl: f.ctl, last_date: Metrics.days_to_date_str(f.last_day) },
+		)
 
 		pending = Sql.query!({
 			path: Path.utf8(path),
@@ -1064,6 +1072,7 @@ Report :: [].{
 			# false while no recognised `timezone` is set, so "today" may be the UTC day
 			timezone_known,
 			fitness_ctl: latest.ctl,
+			family_fitness,
 			ramp_7d: ramps.ramp_7d,
 			ramp_28d_avg: ramps.ramp_28d_avg,
 			fatigue_atl: latest.atl,
@@ -1250,6 +1259,36 @@ Report :: [].{
 			rows: Sql.str("s"),
 		})
 	}
+
+	# The scored load rebuild_daily_load! sums per day, summed per day and
+	# sport family instead: every analyzed activity's load on its local day,
+	# keyed by the family activity_family_month names it with. The rows run
+	# by family, then by day, so a family's first row is its first day.
+	family_load_rows! = |path|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS day,
+				\\       CAST(COALESCE(a.sport_family, a.sport_type, '') AS TEXT) AS fam,
+				\\       CAST(COALESCE(SUM(m.tss), 0) AS REAL) AS fam_tss
+				\\FROM activity_metrics m
+				\\JOIN activities a ON a.id = m.activity_id
+				\\GROUP BY day, fam ORDER BY fam, day
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				day = Sql.str("day")(cols)(stmt)?
+				fam = Sql.str("fam")(cols)(stmt)?
+				fam_tss = Sql.f64("fam_tss")(cols)(stmt)?
+				Ok({ day, fam, t: fam_tss })
+			},
+		})
+
+	# those rows as Metrics.family_fitness reads them. A day that does not
+	# parse is left out here exactly as the combined rebuild leaves it out,
+	# which refuses by name on the next analyze.
+	family_loads : List({ day : Str, fam : Str, t : F64 }) -> List({ day : I64, family : Str, tss : F64 })
+	family_loads = |rows| List.keep_oks(rows, |r| Metrics.usable_date_days(r.day).map_ok(|d| { day: d, family: r.fam, tss: r.t }))
+
 	load_series! : U64 => Try({}, _)
 	load_series! = |days| {
 		path = Db.open_db!({})?
@@ -1276,31 +1315,12 @@ Report :: [].{
 		# reader refuses through the same helper.
 		days_known = List.map_try(rows, |r| canonical_day(r.day))?
 		ordered = Render.reverse_list(rows)
-		# Per-family fitness beside the combined series, from the same scored
-		# load rebuild_daily_load! sums, grouped by family as well as day. It
-		# walks each family's whole history, so a day's family CTL is the
+		# Per-family fitness beside the combined series (family_load_rows!).
+		# It walks each family's whole history, so a day's family CTL is the
 		# same whatever window was asked for. The combined row stays the
 		# source of form; the families are descriptive and carry no tsb.
-		fam_loads = Sql.query_many!({
-			path: Path.utf8(path),
-			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS day,
-				\\       CAST(COALESCE(a.sport_family, a.sport_type, '') AS TEXT) AS fam,
-				\\       CAST(COALESCE(SUM(m.tss), 0) AS REAL) AS fam_tss
-				\\FROM activity_metrics m
-				\\JOIN activities a ON a.id = m.activity_id
-				\\GROUP BY day, fam ORDER BY fam, day
-			,
-			bindings: [],
-			rows: |cols| |stmt| {
-				day = Sql.str("day")(cols)(stmt)?
-				fam = Sql.str("fam")(cols)(stmt)?
-				fam_tss = Sql.f64("fam_tss")(cols)(stmt)?
-				Ok({ day, fam, t: fam_tss })
-			},
-		})?
-		# a day that does not parse is left out here exactly as the combined
-		# rebuild leaves it out, which refuses by name on the next analyze
-		loads = List.keep_oks(fam_loads, |r| Metrics.usable_date_days(r.day).map_ok(|d| { day: d, family: r.fam, tss: r.t }))
+		fam_loads = family_load_rows!(path)?
+		loads = family_loads(fam_loads)
 		# rows arrive newest first
 		hi = List.first(days_known).ok_or(0)
 		lo = List.last(days_known).ok_or(0)

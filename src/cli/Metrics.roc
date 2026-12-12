@@ -5031,6 +5031,23 @@ Metrics :: [].{
 			},
 		).out
 	}
+
+	# Each family's fitness on day `hi`, for every family with load in
+	# [lo, hi] (family_fitness), beside the last day in that span it carried
+	# load: the fittest family first, and families of equal fitness in the
+	# order family_fitness lists them. Fatigue stays whole-body, so no
+	# family's fatigue is reported here.
+	family_standing : List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ family : Str, ctl : F64, last_day : I64 })
+	family_standing = |loads, lo, hi| {
+		on_hi = match List.last(family_fitness(loads, lo, hi)) {
+			Ok(d) => d.families
+			Err(_) => []
+		}
+		last_of = |fam| List.fold(loads, lo, |m, l| if (l.family == fam and l.tss > 0.0 and l.day <= hi) m.max(l.day) else m)
+		ranked = List.map_with_index(on_hi, |f, i| { family: f.family, ctl: f.ctl, last_day: last_of(f.family), i })
+		sorted = List.sort_with(ranked, |a, b| if (a.ctl > b.ctl) Before else if (a.ctl < b.ctl) After else if (a.i < b.i) Before else if (a.i > b.i) After else Same)
+		List.map(sorted, |r| { family: r.family, ctl: r.ctl, last_day: r.last_day })
+	}
 }
 
 # ── tests ───────────────────────────────────────────────────────────
@@ -8497,6 +8514,39 @@ expect {
 expect {
 	days = Metrics.family_fitness([{ day: 0, family: "Ride", tss: 100.0 }], 30, 31)
 	List.len(days) == 2 and List.all(days, |d| List.is_empty(d.families))
+}
+
+# The standing on a span's last day is that day's family fitness, fittest
+# first, each family beside the last day it carried load: over days 5..12 a
+# ride base of 240 sits above a run of 80 begun on day 7, the swim last
+# trained on day 1 and the strength family with no scored load are absent,
+# and the two fitnesses are the ones family_fitness walks for day 12.
+expect {
+	loads = [
+		{ day: 0, family: "Ride", tss: 100.0 },
+		{ day: 1, family: "Swim", tss: 40.0 },
+		{ day: 3, family: "Ride", tss: 60.0 },
+		{ day: 6, family: "WeightTraining", tss: 0.0 },
+		{ day: 7, family: "Run", tss: 50.0 },
+		{ day: 9, family: "Ride", tss: 80.0 },
+		{ day: 10, family: "Run", tss: 30.0 },
+	]
+	s = Metrics.family_standing(loads, 5, 12)
+	day12 = (List.last(Metrics.family_fitness(loads, 5, 12)).ok_or({ day: 0, families: [] })).families
+	walked = |fam| List.fold(day12, -1.0, |v, f| if (f.family == fam) f.ctl else v)
+	List.map(s, |r| r.family) == ["Ride", "Run"]
+		and List.map(s, |r| r.last_day) == [9, 10]
+		and List.all(s, |r| (r.ctl - walked(r.family)).abs() < 0.000001)
+		and List.all(s, |r| r.ctl > 0.0)
+}
+
+# the order is fitness, not the order the families arrive in, and families
+# of equal fitness keep their arrival order
+expect {
+	s = Metrics.family_standing([{ day: 0, family: "Ride", tss: 20.0 }, { day: 0, family: "Run", tss: 90.0 }, { day: 1, family: "Rowing", tss: 20.0 }, { day: 1, family: "Swim", tss: 20.0 }], 0, 3)
+	List.map(s, |r| r.family) == ["Run", "Rowing", "Swim", "Ride"]
+		and List.map(Metrics.family_standing([{ day: 0, family: "Swim", tss: 20.0 }, { day: 0, family: "Rowing", tss: 20.0 }], 0, 3), |r| r.family) == ["Swim", "Rowing"]
+		and List.is_empty(Metrics.family_standing([{ day: 0, family: "Ride", tss: 100.0 }], 30, 31))
 }
 
 # analyze's fixed point: a pass that scores nothing settles, whatever came before
