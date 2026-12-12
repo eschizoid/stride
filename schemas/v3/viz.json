@@ -81,7 +81,8 @@
         "write_error_known",
         "write_error",
         "write_error_at",
-        "layers"
+        "layers",
+        "pane"
       ],
       "additionalKeys": false,
       "properties": {
@@ -199,6 +200,10 @@
         "layers": {
           "type": "string",
           "description": "the trace layers the athlete has on, kept across launches: blocks and heart_rate joined by a comma in that order, or none; a layer the shown session has no data for is not drawn; empty when the window has not reported them"
+        },
+        "pane": {
+          "type": "string",
+          "description": "the side of the window with the keyboard while the coach panel is open, in a directive's pane words: coach or views; empty while the panel is closed, its flag is off, or the window has not reported it. A directive that names no pane leaves it unchanged"
         }
       }
     },

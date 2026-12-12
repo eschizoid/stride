@@ -52,6 +52,12 @@
 #   the coach the keyboard, a pane outside its vocabulary or sent while the
 #   panel is off is refused by name, the capabilities declare the field,
 #   and the window keeps only the open state and the split.
+# - the coach steering the views: with the keyboard on the coach, which the
+#   focus row and `stride viz` report, each directive the coach writes, at
+#   any point of the window's poll, closes applied within half a second of
+#   its write: views switched, the weeks view on a day's week and a session's
+#   trace; the focus row then names the trace with the keyboard still on
+#   the coach.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -402,4 +408,47 @@ seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.fields[]
 [ "$(q "SELECT value FROM viz_state WHERE key = 'coach_open'")" = 1 ] || fail "the panel's open state did not stay kept"
 kill -0 "$pid" 2>/dev/null || fail "the window ended with the panel's helper refused"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it"
+# the coach steering the views from the panel: with the keyboard on the
+# coach, every directive it writes closes applied within the bound, at
+# whatever point of the window's poll it was written, and the keyboard
+# stays with the coach. A directive closes just after the poll that read
+# it, and each write follows the last one's close by a different fraction
+# of a second, from none to half a second, so the writes fall at different
+# points of the poll's period. A headless window draws its frames unpaced,
+# so what is left of the wait is the poll's period on the wall clock: the
+# bound is half a second, which the open panel's period meets at every
+# point and a once-a-second poll misses just after a poll. A window on a
+# display adds its idle frames, which the expect under bus_period_ms keeps
+# inside a second. The times are SQLite's clock, read to the millisecond
+await "the keyboard on the coach in the focus row" "SELECT pane FROM viz_focus WHERE pane = 'coach'"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus.pane')"
+[ "$seen" = coach ] || fail "stride viz's focus.pane with the keyboard on the coach: got '$seen'"
+bound=500; slowest=0
+now_ms() { q "SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"; }
+steer() {
+  sid="$(direct "$1" "$2")"
+  sent="$(now_ms)"
+  while :; do
+    took=$(( $(now_ms) - sent ))
+    answer="$(q "SELECT status || '|' || COALESCE(error, '') FROM viz_directives WHERE id = $sid AND status <> 'pending'")"
+    [ -n "$answer" ] && break
+    [ "$took" -le "$bound" ] || fail "$3: no answer within ${bound} ms of its write"
+    sleep 0.02
+  done
+  [ "$took" -le "$bound" ] || fail "$3: closed after ${took} ms, past the ${bound} ms bound"
+  expect "$3" "applied|"
+  [ "$took" -le "$slowest" ] || slowest="$took"
+}
+steer "view" "7" "the weeks view's load mode"
+for gap in 0 1 2 3 4 5; do
+  sleep "0.$gap"
+  v=$((6 + gap % 2))
+  steer "view" "$v" "view $v written $((gap * 100)) ms after the last directive closed"
+done
+steer "view, cursor_day" "6, '$today'" "the weeks view on today's week"
+steer "view, trace_id" "2, $big" "a session's trace"
+await "the steered session in focus" "SELECT view || '|' || trace_id FROM viz_focus WHERE view = 2 AND trace_id = $big"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view_name, .pane] | @tsv')"
+[ "$seen" = "$(printf 'true\tsession-trace\tcoach')" ] || fail "stride viz's focus after the coach steered the views: got '$seen', want the trace beside the coach's keyboard"
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it, and answered the coach steering the views within half a second (the slowest in ${slowest} ms) with the keyboard left on the coach"
