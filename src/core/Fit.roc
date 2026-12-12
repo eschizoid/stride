@@ -11,13 +11,14 @@
 # sit on a near-flat line whose W' is a few kJ, and a model that spends such
 # a W' predicts minutes the athlete has already held for longer.
 #
-# Its curve must not sit below a best it was fitted to. The model is the
-# most an athlete can hold for each duration, so a best above the model's
-# value at that duration, by more than a meter's error, refutes it: the
-# best outlasts the model's prediction at its own power, the failure `tte`
-# reports as `contradicts_model`. A line through one all-out effort and two
-# submaximal ones can keep a plausible capacity and a high r² while leaving
-# a longer best above it, so this is the check that catches it.
+# Its curve must not sit below a best it was fitted to by more than the
+# bests' own scatter. The model is the most an athlete can hold for each
+# duration, so a best well above the model's value at that duration
+# refutes it: the best outlasts the model's prediction at its own power,
+# the failure `tte` reports as `contradicts_model`. A line through one
+# all-out effort and two submaximal ones can keep a plausible capacity and
+# a high r² while leaving a longer best 5% above it, so this is the check
+# that catches it.
 #
 # The numbers are labelled best approximations (ADR 0026), not published
 # limits:
@@ -31,8 +32,16 @@
 #                      speed fit stands or falls with its power fit, which
 #                      the engine applies, and usable_speed passes it
 #                      whatever its D'; the rowing band refuses nothing.
-#   tolerance 2%       the accuracy power meters state, and the most a best
-#                      may sit above the curve.
+#   tolerance 3%       what per-best error leaves. A meter's constant offset
+#                      scales every best alike and leaves no residual, so
+#                      only each best's own error counts: how far one
+#                      all-out effort falls from the athlete's true curve,
+#                      taken here as about 1.5% (one sd). A line through
+#                      three such bests leaves the 10-minute one about 0.8
+#                      of that sd off it, so 3% is about 2.5 sd: a 2% cut
+#                      would refuse about one real all-out fit in 20 at
+#                      1.5% and about one in 8 at 2%, while 3% still refuses
+#                      a best 5% above the curve.
 import Sports
 
 Fit :: [].{
@@ -67,7 +76,7 @@ Fit :: [].{
 	# the most a fitted best may sit above the model's value at its duration,
 	# as a share of that value
 	tolerance : F64
-	tolerance = 0.02
+	tolerance = 0.03
 
 	# The fitted best the model underpredicts by more than the tolerance, the
 	# one most above it, with how far above as a share of the model's value:
@@ -106,12 +115,12 @@ expect
 		Err(_) => Bool.False
 	}
 
-# a curve its bests sit on is consistent, and 1.9% above it is inside the
-# tolerance where 3% is not
+# a curve its bests sit on is consistent, and 2.9% above it is inside the
+# tolerance where 3.1% is not
 expect Fit.contradiction(250.0, 20000.0, [{ dur_s: 300.0, y: 316.6 }, { dur_s: 600.0, y: 283.3 }, { dur_s: 1200.0, y: 266.7 }]) == Err(Consistent)
-expect Fit.contradiction(250.0, 20000.0, [{ dur_s: 1200.0, y: 266.6667 * 1.019 }]) == Err(Consistent)
+expect Fit.contradiction(250.0, 20000.0, [{ dur_s: 1200.0, y: 266.6667 * 1.029 }]) == Err(Consistent)
 expect
-	match Fit.contradiction(250.0, 20000.0, [{ dur_s: 1200.0, y: 266.6667 * 1.03 }]) {
+	match Fit.contradiction(250.0, 20000.0, [{ dur_s: 1200.0, y: 266.6667 * 1.031 }]) {
 		Ok(c) => c.dur_s == 1200.0
 		Err(_) => Bool.False
 	}

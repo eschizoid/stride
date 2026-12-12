@@ -1351,8 +1351,7 @@ Render :: [].{
 			"the hard 5- to 20-minute bests of ${window} fit a curve whose capacity above it (W′ for power, D′ for speed) is outside what an athlete holds, so they are not all maximal efforts; ${set_one}"
 		} else if status == "contradicted" {
 			over_min = (over_dur_s / 60.0).round_to_i64_try().ok_or(0)
-			over_pct = (over * 100.0).round_to_i64_try().ok_or(0)
-			"your ${I64.to_str(over_min)}-minute best of ${window} sits ${I64.to_str(over_pct)}% above the curve through the hard 5- to 20-minute bests, so it outlasts what that curve predicts and they are not all maximal efforts; ${set_one}"
+			"your ${I64.to_str(over_min)}-minute best of ${window} sits ${fmt1(over * 100.0)}% above the curve through the hard 5- to 20-minute bests, so it outlasts what that curve predicts and they are not all maximal efforts; ${set_one}"
 		} else if status == "no_sport" {
 			"critical speed is fitted per sport; name one"
 		} else {
@@ -1374,7 +1373,7 @@ Render :: [].{
 			and Str.contains(easy, "3-minute and a 12-minute all-out effort") and Str.contains(easy, "`stride test <id> cp3-12`")
 			and Render.fit_reason("fitted", 90, "cp3-12", 0.0, 0.0) == ""
 			and Str.starts_with(Render.fit_reason("too_few_bests", 30, "5k", 0.0, 0.0), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
-			and Str.starts_with(Render.fit_reason("contradicted", 90, "cp3-12", 1200.0, 0.048), "your 20-minute best of the last 90 days sits 5% above the curve")
+			and Str.starts_with(Render.fit_reason("contradicted", 90, "cp3-12", 1200.0, 0.048), "your 20-minute best of the last 90 days sits 4.8% above the curve") and Str.contains(Render.fit_reason("contradicted", 90, "cp3-12", 600.0, 0.021), "your 10-minute best of the last 90 days sits 2.1% above")
 			and Render.fit_test_kind("TrailRun") == "5k" and Render.fit_test_kind("Swim") == "css" and Render.fit_test_kind("VirtualRow") == "cp3-12"
 	}
 

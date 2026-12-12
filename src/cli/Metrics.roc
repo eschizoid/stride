@@ -2148,6 +2148,15 @@ Metrics :: [].{
 		mixed.status == "contradicted" and mixed.intercept == 0.0 and mixed.over_dur_s == 1200.0 and mixed.over > 0.04 and mixed.over < 0.06
 	}
 
+	expect {
+		# all-out bests on a CP 250 W, W' 20 kJ curve, each off it by 2% (low,
+		# high, low), leave the 10-minute one 2.6% above the line through them:
+		# inside the tolerance, so the fit stands
+		cp = |t| 250.0 + 20000.0 / t
+		noisy = gated_fit([{ dur_s: 300.0, y: cp(300.0) * 0.98, qualified: Bool.True }, { dur_s: 600.0, y: cp(600.0) * 1.02, qualified: Bool.True }, { dur_s: 1200.0, y: cp(1200.0) * 0.98, qualified: Bool.True }], Fit.usable_power)
+		noisy.status == "fitted" and (noisy.intercept - 250.7).abs() < 0.1
+	}
+
 	# e^(-x) for x >= 0. There is no `.exp()` on this compiler — the method
 	# does not exist on F64 at all, so the CTL/ATL constants above are literals
 	# — but `.pow()` does exist and is correct to full double precision, which

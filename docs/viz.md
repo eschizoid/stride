@@ -1996,7 +1996,7 @@ same command) is not usable and no marked test is in force; the source line
 then reads in gold. A usable fit is one the engine published with W' between 5
 and 40 kJ (D' inside the sport's own band on a pace curve: 5-100 m swimming,
 50-400 m on foot, and an erg's speed fit standing with its power fit), and a marked test stays in force for the
-engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also refuses a fit with a best more than 2% above its curve, which then reaches the tab as no fit. The lines:
+engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The lines:
 
 - due, naming what made the fit unusable: `Test due: your 5, 10 and
   20-minute bests of the last 90 days were not flat out - ride 20 minutes as
