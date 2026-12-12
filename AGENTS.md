@@ -110,7 +110,7 @@ and refuses a per-job override.
 - A failed build leaves a stale binary that e2e would happily "pass" against; `just
   test` orders steps to prevent this. Don't run `just e2e` after a failed build.
 - Toolchain: the new (Zig) compiler, pinned by release tag (see the compiler-pin
-  rule under Code conventions) · basic-cli **0.28** · builtin JSON. A bare `roc` in
+  rule under Code conventions) · basic-cli 0.28 (e2e checks that AGENTS.md names the engine's platform version) · builtin JSON. A bare `roc` in
   the justfile is whatever `roc` the PATH finds (`~/.local/bin/roc` is a symlink to
   an installed compiler); `ROC=` and `ROC_VIZ=` name an explicit one. Every recipe
   that runs roc first runs `tools/roc-version-check.sh`, which fails unless that roc
@@ -654,11 +654,8 @@ tests on linux/macOS/Windows, then build + e2e on macOS), `release-please.yml`
     a payload field. Doc→schema checks every `{...}` literal's key set for being a
     SUBSET of some single schema object — attribution-free on purpose, since
     attributing a literal to whichever command its line mentions mis-files prose,
-    and reading table rows only goes blind to every literal in prose (`config
-    unset`'s `{key, removed}` has no table row at all).
-  - Known gap: `analyze`'s literal spans a paragraph break, so the line-scoped
-    extractor never runs its doc side — the object stays pinned, so a schema change
-    still fails the gate.
+    and reading table rows only goes blind to every literal in prose (`setup`'s
+    `{step, done}` has no table row at all).
   - Both counts (`EXPECT_PINNED`, `EXPECT_LITERALS`) are asserted exactly, not as
     floors: under a floor, a reworded row or deleted schema stops matching while the
     gate prints the same clean line a healthy tree prints.
