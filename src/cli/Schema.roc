@@ -5,7 +5,8 @@ Schema :: [].{
 
 	# ── database schema (DDL only — pure strings, no decoders to drift from) ──
 	#
-	# These are the ORIGINAL CREATE statements. Every column added after them is
+	# These are the ORIGINAL CREATE statements, plus the computed
+	# `activities.sport_family` below. Every other column added after them is
 	# an additive ALTER in Db.roc `run_migrations!`, so a column missing here is
 	# there. Read sites CAST `relative_effort` AS REAL because a database
 	# created before schema v2 stores it as INTEGER.
@@ -21,8 +22,21 @@ Schema :: [].{
 		\\  elevation       REAL,
 		\\  relative_effort REAL,
 		\\  avg_watts       REAL,
-		\\  avg_hr          REAL
+		\\  avg_hr          REAL,
+		\\  ${activities_family}
 		\\)
+
+	# An activity's sport family, the population every FTP and threshold
+	# groups on, is a VIRTUAL generated column: SQLite computes it from
+	# `sport_type` on every read, so no writer sets it, an INSERT or UPDATE
+	# naming it is refused, and no row can hold a stale or missing family.
+	# SQLite stores the expression in the table's schema, so a change to
+	# Sports.families reaches a database only when the column is dropped and
+	# added again: Db.roc's migration does that whenever the stored definition
+	# differs from this text, so a families edit needs only a schema_version
+	# bump. Queries compare the column, which `idx_activities_family_start`
+	# indexes, never the CASE.
+	activities_family = "sport_family TEXT GENERATED ALWAYS AS (${Sports.sql_canonical_case("sport_type")}) VIRTUAL"
 
 	metrics =
 		\\CREATE TABLE IF NOT EXISTS activity_metrics (
@@ -637,12 +651,12 @@ Schema :: [].{
 		\\GROUP BY fm.fam, fm.month
 
 	# one row per activity with the two keys every per-family month series
-	# groups on: the family (the stored `sport_family`, falling back to
-	# `sport_type` for a row written before the canonicalizing trigger) and
-	# the calendar month of its local start. strength_coverage,
-	# monthly_threshold and monthly_family_load group on both keys through it,
-	# and monthly_ride_ftp takes its month from it, so a rule changed here
-	# changes every view that joins it at once.
+	# groups on: the family (the generated `sport_family`, which is NULL only
+	# when `sport_type` is, falling back to `sport_type`) and the calendar
+	# month of its local start. strength_coverage, monthly_threshold and
+	# monthly_family_load group on both keys through it, and monthly_ride_ftp
+	# takes its month from it, so a rule changed here changes every view that
+	# joins it at once.
 	activity_family_month_drop =
 		\\DROP VIEW IF EXISTS activity_family_month
 	activity_family_month =
