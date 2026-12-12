@@ -83,27 +83,88 @@ Weeks :: [].{
 	figure_row : F32 -> F32
 	figure_row = |win_h| bars_bot(win_h) + 26.0
 
+	# The span the slots share and the top of the band a pointer reads
+	# them over. The zones mode's slots run from plot_left to pad short of
+	# the window's right side. The load mode's figure sits in a card, so its
+	# slots run from load_left, right of a gutter inside the card's padding
+	# wide enough for its zero line's name, to the card's inner right edge,
+	# and its band starts at load_top, under the card's key rows.
+	Span : { left : F32, right : F32, top : F32 }
+
+	span : U8, F32 -> Span
+	span = |view, win_w| if (view == 7) { left: load_left, right: Theme.right_edge(win_w) - Theme.card_pad, top: load_top } else { left: plot_left, right: win_w - pad, top: bars_top - 44.0 }
+
+	load_gutter : F32
+	load_gutter = 88.0
+
+	load_left : F32
+	load_left = Theme.edge_l + Theme.card_pad + load_gutter
+
+	# the load mode's readings: a row of tiles under the chip row, each a
+	# value over its caption, card_pad inside every edge
+	tiles_top : F32
+	tiles_top = Theme.body_top
+
+	tile_value : F32
+	tile_value = 28.0
+
+	tile_caption : F32
+	tile_caption = 11.0
+
+	tile_line_gap : F32
+	tile_line_gap = 6.0
+
+	tile_h : F32
+	tile_h = 2.0 * Theme.card_pad + tile_value + tile_line_gap + tile_caption
+
+	# the load mode's figure card under its tiles, and in it the key's row,
+	# the note row under it, and the band's top under both
+	load_card_top : F32
+	load_card_top = tiles_top + tile_h + Theme.card_gap
+
+	key_y : F32
+	key_y = load_card_top + Theme.card_pad
+
+	note_y : F32
+	note_y = key_y + 16.0
+
+	load_top : F32
+	load_top = note_y + 26.0
+
+	slot_w_in : Span, U64 -> F32
+	slot_w_in = |sp, n| if (n == 0) (sp.right - sp.left) else (sp.right - sp.left) / U64.to_f32(n)
+
+	slot_cx_in : Span, U64, U64 -> F32
+	slot_cx_in = |sp, n, i| sp.left + (U64.to_f32(i) + 0.5) * slot_w_in(sp, n)
+
+	bar_w_in : Span, U64 -> F32
+	bar_w_in = |sp, n| F32.min(74.0, slot_w_in(sp, n) * 0.60)
+
+	# the zones mode's slots
 	slot_w : F32, U64 -> F32
-	slot_w = |win_w, n| if (n == 0) (win_w - pad - plot_left) else (win_w - pad - plot_left) / U64.to_f32(n)
+	slot_w = |win_w, n| slot_w_in(span(6, win_w), n)
 
 	slot_cx : F32, U64, U64 -> F32
-	slot_cx = |win_w, n, i| plot_left + (U64.to_f32(i) + 0.5) * slot_w(win_w, n)
+	slot_cx = |win_w, n, i| slot_cx_in(span(6, win_w), n, i)
 
 	# a bar's width in its slot
 	bar_w : F32, U64 -> F32
-	bar_w = |win_w, n| F32.min(74.0, slot_w(win_w, n) * 0.60)
+	bar_w = |win_w, n| bar_w_in(span(6, win_w), n)
 
-	# the slot under (x, y), counted over the band a bar and its chip
+	# the slot under (x, y), counted over the band a bar and its value
 	# occupy and the two rows under it, or -1 outside them
-	slot_at : F32, F32, U64, F32, F32 -> I64
-	slot_at = |win_w, win_h, n, x, y|
-		if n == 0 or y < bars_top - 44.0 or y > figure_row(win_h) + 10.0 or x < plot_left or x >= win_w - pad {
+	slot_at_in : Span, F32, U64, F32, F32 -> I64
+	slot_at_in = |sp, win_h, n, x, y|
+		if n == 0 or y < sp.top or y > figure_row(win_h) + 10.0 or x < sp.left or x >= sp.right {
 			-1
 		} else {
-			raw = F32.div_floor_by(x - plot_left, slot_w(win_w, n))
+			raw = F32.div_floor_by(x - sp.left, slot_w_in(sp, n))
 			i = F32.round_to_i64_try(raw) ?? -1
 			if (i >= 0 and i < (U64.to_i64_try(n) ?? 0)) i else -1
 		}
+
+	slot_at : F32, F32, U64, F32, F32 -> I64
+	slot_at = |win_w, win_h, n, x, y| slot_at_in(span(6, win_w), win_h, n, x, y)
 
 	# a week the series covers fewer than all seven days of is still running:
 	# both modes draw it faded and mark it "so far"
@@ -122,7 +183,7 @@ Weeks :: [].{
 	hovered_week : Ui.Model -> Str
 	hovered_week = |model| {
 		wks = weeks_of(model)
-		i = slot_at(model.win.w, model.win.h, List.len(wks), model.mouse_x, model.mouse_y)
+		i = slot_at_in(span(model.view, model.win.w), model.win.h, List.len(wks), model.mouse_x, model.mouse_y)
 		if (i < 0) "" else (List.get(wks, I64.to_u64_try(i) ?? 0)).ok_or("")
 	}
 
@@ -227,28 +288,26 @@ Weeks :: [].{
 		).t
 	}
 
-	# the headline card at the header's right, ending on the content's right
-	# edge as every header row does: where the newest week stands, in the
-	# form board's KPI card style; on a tight window, narrowed to its first
-	# reading
+	# the room at the header's right, ending on the content's right edge,
+	# that the zones mode's header line keeps clear of on a narrow window;
+	# narrower on a tight window
 	card_box : F32 -> Labels.Rect
 	card_box = |win_w| {
 		w = if (tight(win_w)) tight_card_w else 260.0
 		{ x: Theme.right_edge(win_w) - w, y: 60.0, w, h: 64.0 }
 	}
 
-	# the room kept between the header line and the card
+	# the room kept between the header line and that room
 	card_gap : F32
 	card_gap = 12.0
 
 	# ── the narrow layouts ─────────────────────────────────────────────────
 	# Beside the coach panel the tab can be narrower than the smallest
 	# window. Narrower than that, the header line keeps the parts that fit
-	# left of the card, an empty tab's line wraps to the panel, a row under
-	# the bars too wide for its slot drops, and a note after the key takes
-	# the row under it. Tight, the mode's title and the card's second
-	# reading drop, the card narrows, and the key and the note row move
-	# under the card.
+	# left of the room at the header's right, an empty tab's line wraps to
+	# the panel, a row under the bars too wide for its slot drops, and the
+	# load mode's note takes the row under its key. Tight, the mode's title
+	# and the load mode's second reading drop.
 	narrow : F32 -> Bool
 	narrow = |win_w| win_w < I32.to_f32(DisplayScale.min_width)
 
@@ -260,13 +319,6 @@ Weeks :: [].{
 
 	tight_card_w : F32
 	tight_card_w = 210.0
-
-	# the key's row, and the note row under it
-	key_y : F32 -> F32
-	key_y = |win_w| if (tight(win_w)) 130.0 else 118.0
-
-	note_y : F32 -> F32
-	note_y = |win_w| if (tight(win_w)) 146.0 else 138.0
 
 	# a line wrapped between words to a width in the data face: each line
 	# takes the most words that fit, and a word wider than the width stands

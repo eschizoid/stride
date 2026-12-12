@@ -173,15 +173,37 @@ Labels :: [].{
 
 	# what the gate reports for text over shapes: every text box that shares
 	# area with a mark, except a text written inside its own mark, the one
-	# that is its region (a chip's label, a tile's value, a card's line)
+	# whose region is that mark or lies inside it (a chip's label, a tile's
+	# value, a card's line, a chart's tick inside its card)
 	covers : List(Owned), List(Mark) -> List(Str)
 	covers = |texts, marks|
 		List.join(
 			List.map(
 				texts,
-				|t| List.keep_oks(marks, |m| if (intersects(t.box, m.box) and !(same(t.region, m.box))) Ok("${t.key} covers ${m.key}") else Err(Clear)),
+				|t| List.keep_oks(marks, |m| if (intersects(t.box, m.box) and !(same(t.region, m.box)) and !(inside(t.region, m.box))) Ok("${t.key} covers ${m.key}") else Err(Clear)),
 			),
 		)
+
+	# The box rule's check over the cards and tiles a view draws: no box
+	# shares area with another, so none sits inside another. Each pair that
+	# does is named, the inner one first when one holds the other.
+	nested : List(Mark) -> List(Str)
+	nested = |boxes| {
+		indexed = List.map_with_index(boxes, |b, i| { b, i })
+		List.join(
+			List.map(
+				indexed,
+				|e| List.keep_oks(
+					List.drop_first(indexed, e.i + 1),
+					|f|
+						if (inside(e.b.box, f.b.box)) Ok("${e.b.key} sits inside ${f.b.key}")
+						else if (inside(f.b.box, e.b.box)) Ok("${f.b.key} sits inside ${e.b.key}")
+						else if (intersects(e.b.box, f.b.box)) Ok("${e.b.key} overlaps ${f.b.key}")
+						else Err(Apart),
+				),
+			),
+		)
+	}
 
 	# two boxes are one when every edge agrees to within slack
 	same : Rect, Rect -> Bool
@@ -270,5 +292,26 @@ expect {
 	caption = { key: "'fresh above'", box: { x: 90.0, y: 10.0, w: 30.0, h: 10.0 }, region: panel }
 	apart = { key: "'apart'", box: { x: 200.0, y: 10.0, w: 30.0, h: 10.0 }, region: panel }
 	Labels.covers([label, caption, apart], marks) == ["'fresh above' covers bar"]
+}
+# a text whose region lies inside a card is written inside it, and one
+# whose region is the panel is not
+expect {
+	card = { x: 0.0, y: 0.0, w: 200.0, h: 100.0 }
+	plot = { x: 20.0, y: 20.0, w: 160.0, h: 60.0 }
+	panel = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
+	tick = { key: "'10'", box: { x: 22.0, y: 30.0, w: 20.0, h: 10.0 }, region: plot }
+	stray = { key: "'note'", box: { x: 22.0, y: 50.0, w: 20.0, h: 10.0 }, region: panel }
+	Labels.covers([tick, stray], [{ key: "the chart card", box: card }]) == ["'note' covers the chart card"]
+}
+# a card inside a card, and two boxes that overlap, are named; boxes side by
+# side, touching along an edge, are clean
+expect {
+	card = { key: "the chart card", box: { x: 0.0, y: 0.0, w: 200.0, h: 100.0 } }
+	held = { key: "the note card", box: { x: 20.0, y: 20.0, w: 40.0, h: 20.0 } }
+	beside = { key: "the list card", box: { x: 200.0, y: 0.0, w: 100.0, h: 100.0 } }
+	astride = { key: "the tile", box: { x: 180.0, y: 50.0, w: 40.0, h: 20.0 } }
+	Labels.nested([card, held, beside]) == ["the note card sits inside the chart card"]
+		and Labels.nested([card, astride]) == ["the chart card overlaps the tile"]
+		and Labels.nested([card, beside]) == []
 }
 expect Labels.left_of(100.0, 40.0, Left) == 100.0 and Labels.left_of(100.0, 40.0, Center) == 80.0 and Labels.left_of(100.0, 40.0, Right) == 60.0

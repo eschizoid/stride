@@ -588,29 +588,63 @@ Career :: [].{
 	fitness_kind : Str
 	fitness_kind = "fitness"
 
-	# the story chips' row, under the cards
-	story_top : F32
-	story_top = 172.0
+	# The page's boxes (docs/viz.md, "Boxes"): the four readings' tiles
+	# under the chip row; under them one card holding the three panels,
+	# which share one time axis, with their titles, axes, labels and year
+	# names; and at the foot a card holding the composition strip and its
+	# names, card_floor above the window's bottom, card_gap between each.
+	# A page with under two months holds its one line in the chart's card,
+	# which then runs to the foot.
+	chart_top : F32
+	chart_top = card_top + card_h + Theme.card_gap
 
-	story_h : F32
-	story_h = 24.0
+	# the strip card's height: its padding, the strip and the names under it
+	comp_h : F32
+	comp_h = 2.0 * Theme.card_pad + 12.0 + 3.0 + 10.0
 
-	# The three panels' rows between the story chips and the year names:
-	# each panel's title, then the panel. A threshold panel with a line to
-	# draw takes about a quarter of the room, a third on a window shorter
-	# than the smallest, where a quarter is too short to hold a label clear
-	# of a step; one that is text takes its `lines` lines, and the fitness
-	# panel and the hours bars share the rest, fitness the larger part.
+	comp_box : { w : F32, h : F32 } -> Labels.Rect
+	comp_box = |win| { x: Theme.edge_l, y: win.h - Theme.card_floor - comp_h, w: Theme.right_edge(win.w) - Theme.edge_l, h: comp_h }
+
+	chart_box : { w : F32, h : F32 } -> Labels.Rect
+	chart_box = |win| { x: Theme.edge_l, y: chart_top, w: Theme.right_edge(win.w) - Theme.edge_l, h: F32.max(0.0, (comp_box(win)).y - Theme.card_gap - chart_top) }
+
+	# the chart's card alone, down to the foot, for a page with no chart
+	lone_box : { w : F32, h : F32 } -> Labels.Rect
+	lone_box = |win| { x: Theme.edge_l, y: chart_top, w: Theme.right_edge(win.w) - Theme.edge_l, h: F32.max(0.0, win.h - Theme.card_floor - chart_top) }
+
+	# the tiles and the cards the page draws, the one list it draws them
+	# from and the gate judges
+	boxes : Ui.Model -> List(Labels.Mark)
+	boxes = |model|
+		if (geom(model)).n >= 2 {
+			List.concat(List.map([0, 1, 2, 3], |i| Marks.tile("reading ${I64.to_str(i + 1)}", card_box(model.win.w, i))), [Marks.figure("career chart", chart_box(model.win)), Marks.figure("sport strip", comp_box(model.win))])
+		} else {
+			[Marks.figure("career chart", lone_box(model.win))]
+		}
+
+	# the room under the hours panel for its year names
+	years_h : F32
+	years_h = 18.0
+
+	# The three panels' rows inside the chart's card, from its inner top to
+	# the year names over its inner foot: each panel's title, then the
+	# panel. A threshold panel with a line to draw takes about a quarter of
+	# the room and the fitness panel about half; on a window shorter than
+	# the smallest, where a quarter is too short to hold a label clear of a
+	# step, the threshold takes over two fifths and the fitness panel two
+	# fifths. One that is text takes its `lines` lines, and the fitness panel
+	# and the hours bars share the rest, fitness the larger part.
 	panels_of : F32, Bool, U64 -> { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
 	panels_of = |win_h, ready, lines| {
 		title = 18.0
 		gap = 14.0
-		top = story_top + story_h + 12.0
-		bot = win_h - 92.0
+		top = chart_top + Theme.card_pad
+		bot = win_h - Theme.card_floor - comp_h - Theme.card_gap - Theme.card_pad - years_h
 		avail = (bot - top - 3.0 * title - 2.0 * gap).max(60.0)
-		share = if (win_h < I32.to_f32(DisplayScale.min_height)) 0.34 else 0.28
+		short = win_h < I32.to_f32(DisplayScale.min_height)
+		share = if (short) 0.42 else 0.28
 		p2 = if (ready) (avail * share) else 18.0 * U64.to_f32(U64.max(1, lines))
-		p1 = if (ready) (avail * 0.47) else (avail - p2) * 0.66
+		p1 = if (ready) (avail * (if (short) 0.4 else 0.47)) else (avail - p2) * 0.66
 		p3 = avail - p1 - p2
 		t1 = top
 		p1t = t1 + title
@@ -632,7 +666,7 @@ Career :: [].{
 		n = List.len(months)
 		nf = U64.to_f32(n)
 		p = progress(model)
-		plot_l = pad
+		plot_l = pad + Theme.card_pad
 		plot_r = model.win.w - Theme.pad_r
 		plot_w = plot_r - plot_l
 		# the camera pulls back: early in the sweep the axis frames only the
@@ -649,7 +683,7 @@ Career :: [].{
 		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
 		axis = th_axis(cur.kind, fmin, fmax)
 		pace_m = pace_m_of(model.units, cur.kind, cur.fam)
-		rows = panels_of(model.win.h, ready, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad)))
+		rows = panels_of(model.win.h, ready, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)))
 		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
 		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
@@ -873,69 +907,6 @@ Career :: [].{
 			}
 	}
 
-	# The three facts over the chart: the family's peak fitness and its
-	# month, its fitness now, and its threshold's story from first to latest
-	# with the best between.
-	Story : { peak : Str, now : Str, threshold : Str }
-
-	story : [Metric, Imperial], Db.CareerSpine -> Story
-	story = |units, cur| {
-		fits = List.keep_if(cur.rows, |m| m.fit >= 0)
-		peak = List.fold(fits, { fit: -1.I64, month: "" }, |a, m| if (m.fit > a.fit) { fit: m.fit, month: m.month } else a)
-		now = (List.last(fits)) ?? { month: "", load: 0, spine_v: 0, fit: -1, partial: Bool.False }
-		thr = List.keep_if(cur.rows, |m| m.spine_v > 0)
-		w = |v| thr_words(units, v, cur.kind, cur.fam)
-		best = List.fold(thr, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
-		# a sport with sessions and no scored load states no fitness (the
-		# chips drop it), never a peak and a now of 0
-		unscored = peak.fit >= 0 and !(scored_fit(peak.fit))
-		{
-			peak: if (unscored) "" else if (peak.fit < 0) "-" else "${fit_word(peak.fit)} - ${month_name(peak.month)}",
-			now: if (unscored) "" else if (now.fit < 0) "-" else fit_word(now.fit),
-			# a sport with no threshold by nature says so, never that one is
-			# still to be measured
-			threshold: match List.first(thr) {
-				Err(_) =>
-					match threshold_how(cur.fam, cur.kind) {
-						NoThreshold => "none for this sport"
-						_ => "not measured"
-					}
-				Ok(first) if List.len(thr) == 1 => "${w(first.spine_v)}, measured once"
-				Ok(_) if List.all(thr, |m| m.spine_v == best) => "${w(best)}, unchanged"
-				# back where it started: the latest is the first, said once, with
-				# the best only when it was another value
-				Ok(first) if (List.last(thr) ?? first).spine_v == first.spine_v => if (best == first.spine_v) "${w(best)} now, as at the start" else "${w(first.spine_v)} now, as at the start, best ${w(best)}"
-				Ok(first) => "${w(first.spine_v)} to ${w((List.last(thr) ?? first).spine_v)}, best ${w(best)}"
-			},
-		}
-	}
-
-	# the story chips' boxes and their two texts each, left to right from
-	# the panel's edge: a muted name and the value after it
-	StoryChip : { box : Labels.Rect, name : Str, value : Str, name_x : F32, value_x : F32 }
-
-	story_chips : [Metric, Imperial], Geom, Scene.Measure -> List(StoryChip)
-	story_chips = |units, g, measure| {
-		s = story(units, g.cur)
-		parts = List.keep_if([{ name: "peak fitness", value: s.peak }, { name: "now", value: s.now }, { name: "threshold", value: s.threshold }], |c| c.value != "")
-		(
-			List.fold(
-				parts,
-				{ x: 36.0, out: [] },
-				|st, c| {
-					nw = measure(c.name, 11.0, Data)
-					# a value that would carry its chip past the plot's right edge
-					# keeps the words before its best, which the line labels
-					value = if (st.x + 18.0 + nw + measure(c.value, 11.0, Data) > g.plot_r + 4.0) ((Str.split_first(c.value, ", best ")).map_ok(|p| p.before) ?? c.value) else c.value
-					vw = measure(value, 11.0, Data)
-					w = 11.0 + nw + 7.0 + vw + 11.0
-					chip = { box: { x: st.x, y: story_top, w, h: story_h }, name: c.name, value, name_x: st.x + 11.0, value_x: st.x + 11.0 + nw + 7.0 }
-					{ x: st.x + w + 8.0, out: List.append(st.out, chip) }
-				},
-			)
-		).out
-	}
-
 	# words cut to a room: whole when they fit, else the words that fit
 	# with three dots after them
 	cut_to : Scene.Measure, Str, F32, F32 -> Str
@@ -947,29 +918,30 @@ Career :: [].{
 		if (List.len(words) <= 1 or measure(line, size, Data) <= room) line else cut_words(measure, List.drop_last(words, 1), size, room)
 	}
 
-	# the KPI cards' row: four cards of card_w, spread to the plot's edges,
-	# and on a window too narrow for four of them with card_gap between,
-	# four cards that share the row card_gap apart
+	# the KPI tiles' row: four tiles of card_w, spread to the content's two
+	# edges, and on a window too narrow for four of them with card_gap
+	# between, four tiles that share the row card_gap apart; each value and
+	# caption card_pad inside its tile
 	card_w : F32
 	card_w = 196.0
 
 	card_gap : F32
-	card_gap = 12.0
+	card_gap = Theme.card_gap
 
 	card_w_at : F32 -> F32
-	card_w_at = |win_w| F32.min(card_w, (win_w - 72.0 - 3.0 * card_gap) / 4.0)
+	card_w_at = |win_w| F32.min(card_w, (win_w - Theme.edge_l - Theme.edge_r - 3.0 * card_gap) / 4.0)
 
 	card_top : F32
-	card_top = 96.0
+	card_top = Theme.body_top
 
 	card_h : F32
-	card_h = 64.0
+	card_h = 2.0 * Theme.card_pad + 22.0 + 6.0 + 11.0
 
 	card_box : F32, I64 -> Labels.Rect
 	card_box = |win_w, i| {
 		w = card_w_at(win_w)
-		gap = (win_w - 72.0 - w * 4.0) / 3.0
-		{ x: 36.0 + I64.to_f32(i) * (w + gap), y: card_top, w, h: card_h }
+		gap = (win_w - Theme.edge_l - Theme.edge_r - w * 4.0) / 3.0
+		{ x: Theme.edge_l + I64.to_f32(i) * (w + gap), y: card_top, w, h: card_h }
 	}
 
 	# the character sheet's chips: level and tier with the XP bar, and the
@@ -1202,7 +1174,7 @@ Career :: [].{
 
 	# the composition strip's top edge
 	comp_y : F32 -> F32
-	comp_y = |win_h| win_h - 66.0
+	comp_y = |win_h| win_h - Theme.card_floor - comp_h + Theme.card_pad
 
 	# the composition strip's segments: each family, its left edge and its
 	# width at the sweep's progress. The settled strip spans the plots'
@@ -1227,7 +1199,7 @@ Career :: [].{
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		Marks.draw!(frame, sheet_shapes(model, measure))
+		Marks.draw!(frame, List.concat(Marks.boxes(boxes(model)), sheet_shapes(model, measure)))
 		shown = sheet(model, measure)
 		if shown.level and shown.streak {
 			match model.flame {
@@ -1258,15 +1230,15 @@ Career :: [].{
 	}
 
 	# the header's marks: the kind control, and the character sheet's level
-	# card with its XP gauge, easing in with the sweep, and its streak card
+	# chip with its XP gauge, easing in with the sweep, and its streak chip
 	sheet_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	sheet_shapes = |model, measure| {
 		chips = Segmented.shapes((kind_chips(model)).control, model.mouse_x, model.mouse_y)
 		win_w = model.win.w
 		shown = sheet(model, measure)
 		lb = level_box(win_w)
-		level = if (shown.level) List.concat(Marks.card(lb), Marks.gauge({ x: lb.x + 118.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
-		streak = if (shown.level and shown.streak) Marks.card(streak_box(win_w)) else []
+		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + 118.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
+		streak = if (shown.level and shown.streak) Chrome.status_chip(streak_box(win_w), Theme.ember_c) else []
 		List.join([chips, level, streak])
 	}
 
@@ -1280,9 +1252,6 @@ Career :: [].{
 	chart_shapes : Ui.Model, Geom -> List(Marks.Shape)
 	chart_shapes = |model, g| {
 		role = Sport(g.cur.fam)
-		measure = Scene.measure_of(model)
-		cards = List.join(List.map([0, 1, 2, 3], |i| Marks.card(card_box(model.win.w, i))))
-		chips = List.join(List.map(story_chips(model.units, g, measure), |c| Marks.card(c.box)))
 		paths = List.map(fit_runs(g), |run| fit_path(g, run))
 		bests = best_dots(g)
 		hb = hour_bars(g)
@@ -1319,7 +1288,7 @@ Career :: [].{
 		# length.
 		parts = strip(model, g)
 		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model.win.h), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
-		List.join([cards, chips, Chart.shapes(series), dots, comet, comp])
+		List.join([Chart.shapes(series), dots, comet, comp])
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
@@ -1558,11 +1527,16 @@ Career :: [].{
 			fix(Chrome.hint(model, measure, Scene.data(hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel),
 		]
 		g = geom(model)
+		# a page with under two months writes its one line in the chart's
+		# card, wrapped to the plot's width
+		lone = lone_box(model.win)
+		room = Marks.room(lone)
+		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
 			if g.n == 0 {
-				[fix(Scene.data(empty_text, 14.0, ink_muted), 36.0, 130.0, Left, panel)]
+				said(empty_text)
 			} else if g.n < 2 {
-				[fix(Scene.data(one_month_text, 14.0, ink_muted), 36.0, 130.0, Left, panel)]
+				said(one_month_text)
 			} else {
 				chart_texts(model, g, measure)
 			}
@@ -1572,15 +1546,16 @@ Career :: [].{
 	chart_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
 	chart_texts = |model, g, measure| {
 		win_w = model.win.w
-		panel = Labels.panel(model.win)
+		card = chart_box(model.win)
+		strip_card = comp_box(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		units = model.units
 		sp = { fam: g.cur.fam, kind: g.cur.kind }
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		# where the panels' annotations may sit: over the plot and its left
-		# axis, from the story chips down to the hours panel
-		chart = { x: g.plot_l - 40.0, y: story_top + story_h + 2.0, w: g.plot_w + 40.0, h: g.bars_bot - story_top - story_h - 2.0 }
+		# axis, from the chart card's inner top down to the hours panel
+		chart = { x: g.plot_l - 40.0, y: chart_top + Theme.card_pad, w: g.plot_w + 40.0, h: g.bars_bot - chart_top - Theme.card_pad }
 		# ── header: the career racking up. The final figures are the true
 		# ones; the count-up is the feeling of accumulation, nothing else. The
 		# cards count the page's own family, not the whole career: rows fold
@@ -1616,15 +1591,9 @@ Career :: [].{
 				cards,
 				|c, i| {
 					b = card_box(win_w, U64.to_i64_wrap(i))
-					cap = card_caption(c.c, word, b.w - 32.0, |t| measure(t, 11.0, Data))
-					[fix(Scene.data(c.v, 22.0, Theme.ink), b.x + 16.0, b.y + 10.0, Left, b), fix(Scene.data(cap, 11.0, ink_faint), b.x + 16.0, b.y + 42.0, Left, b)]
+					cap = card_caption(c.c, word, b.w - 2.0 * Theme.card_pad, |t| measure(t, 11.0, Data))
+					[fix(Scene.data(c.v, 22.0, Theme.ink), b.x + Theme.card_pad, b.y + Theme.card_pad, Left, b), fix(Scene.data(cap, 11.0, ink_faint), b.x + Theme.card_pad, b.y + Theme.card_pad + 28.0, Left, b)]
 				},
-			),
-		)
-		chip_texts = List.join(
-			List.map(
-				story_chips(units, g, measure),
-				|c| [fix(Scene.data(c.name, 11.0, ink_faint), c.name_x, story_top + 5.0, Left, c.box), fix(Scene.data(c.value, 11.0, Theme.ink), c.value_x, story_top + 5.0, Left, c.box)],
 			),
 		)
 		# the panels' titles, each naming its quantity and the sport; on a
@@ -1633,9 +1602,9 @@ Career :: [].{
 		fit_title = if (win_w < I32.to_f32(DisplayScale.min_width)) "fitness" else "fitness - ${word}"
 		hours_title = "hours per month - ${word}"
 		titles = [
-			fix(Scene.prose(fit_title, 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, panel),
-			fix(Scene.prose(strip_title(units, g.cur), 13.0, Theme.ink), g.plot_l, g.titles.th, Left, panel),
-			fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, panel),
+			fix(Scene.prose(fit_title, 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, card),
+			fix(Scene.prose(strip_title(units, g.cur), 13.0, Theme.ink), g.plot_l, g.titles.th, Left, card),
+			fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card),
 		]
 		# each panel's axis down the left: fitness at its quarter marks, the
 		# threshold at its round watts, its round paces, or a tonnage at its
@@ -1645,15 +1614,15 @@ Career :: [].{
 			List.map(threshold_ticks(model, g), |t| { v: t.q, y: th_q(g, t.q), label: t.label }),
 			hour_ticks(g),
 		])
-		grid = Chart.tick_texts(measure, ticks, { x: g.plot_l, y: g.line_top, w: g.plot_w, h: g.bars_bot - g.line_top }, 0, panel)
+		grid = Chart.tick_texts(measure, ticks, { x: g.plot_l, y: g.line_top, w: g.plot_w, h: g.bars_bot - g.line_top }, 0, card)
 		# a sport whose sessions carry no scored load says so in the fitness
 		# panel, where its line would be
-		unscored = if (g.has_fit and !(g.scored)) [fix(Scene.data(unscored_text(g.cur.fam), 12.0, ink_muted), g.plot_l, g.line_top + 6.0, Left, panel)] else []
+		unscored = if (g.has_fit and !(g.scored)) [fix(Scene.data(unscored_text(g.cur.fam), 12.0, ink_muted), g.plot_l, g.line_top + 6.0, Left, card)] else []
 		# a fitness line that carries sessions whose load the engine
 		# approximated says how many: after the panel's title, else at
-		# the title row's right end, else at the end of the story row, the
-		# first of them clear of the line's dots. On a window narrower than
-		# the smallest, where the line's peak may rise into the fitness
+		# the title row's right end, else at the hours title row's right end,
+		# the first of them clear of the line's dots. On a window narrower
+		# than the smallest, where the line's peak may rise into the fitness
 		# title's row, it is cut with three dots to the room after the hours
 		# panel's title and sits there, else after the fitness title.
 		filled =
@@ -1664,11 +1633,11 @@ Career :: [].{
 				hours_end = g.plot_l + measure(hours_title, 13.0, Prose) + 16.0
 				narrow = win_w < I32.to_f32(DisplayScale.min_width)
 				ft = if (narrow) cut_to(measure, filled_text(model, g.cur), 11.0, g.plot_l + g.plot_w - hours_end) else filled_text(model, g.cur)
-				spots = if (narrow) [{ x: hours_end, y: g.titles.hours + 2.0, align: Left }, { x: title_end, y: g.titles.fit + 2.0, align: Left }] else [{ x: title_end, y: g.titles.fit + 2.0, align: Left }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: Theme.right_edge(win_w), y: story_top + 5.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.hours + 2.0, align: Right }]
-				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, panel)]
+				spots = if (narrow) [{ x: hours_end, y: g.titles.hours + 2.0, align: Left }, { x: title_end, y: g.titles.fit + 2.0, align: Left }] else [{ x: title_end, y: g.titles.fit + 2.0, align: Left }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.hours + 2.0, align: Right }]
+				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}
 		# a threshold panel with too few months says what it has instead
-		note = if (g.ready) [] else List.map_with_index(note_lines(units, g.cur, why_of(model, g.cur.fam), g.plot_w), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, panel))
+		note = if (g.ready) [] else List.map_with_index(note_lines(units, g.cur, why_of(model, g.cur.fam), g.plot_w), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
 		# the labelled points (milestones), once the sweep settles
 		milestone_texts = if (p_done(g)) Chart.value_texts(measure, milestones(units, g), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
 		# A threshold whose last months went unmeasured: the panel's title row
@@ -1687,7 +1656,7 @@ Career :: [].{
 					gap = Theme.label_gap
 					r = Marks.dot_r(Mid) + gap
 					[
-						fix(Scene.data(cut_to(measure, stale_note(sp.fam, sp.kind, st.month), 11.0, g.plot_r + 4.0 - stale_x), 11.0, ink_faint), stale_x, g.titles.th + 2.0, Left, panel),
+						fix(Scene.data(cut_to(measure, stale_note(sp.fam, sp.kind, st.month), 11.0, g.plot_r + 4.0 - stale_x), 11.0, ink_faint), stale_x, g.titles.th + 2.0, Left, card),
 						Scene.free(
 							measure,
 							Chart.value_item(stale_text(units, sp.kind, sp.fam, st)),
@@ -1713,7 +1682,7 @@ Career :: [].{
 			year_spans(g),
 			|y|
 				if y.named {
-					Ok(Scene.free(measure, Scene.data(y.year, 10.0, Color.with_alpha(ink_muted, Theme.a_year)), [{ x: (y.x0 + y.x1) / 2.0, y: g.bars_bot + 6.0, align: Center }], prio_year, panel))
+					Ok(Scene.free(measure, Scene.data(y.year, 10.0, Color.with_alpha(ink_muted, Theme.a_year)), [{ x: (y.x0 + y.x1) / 2.0, y: g.bars_bot + 6.0, align: Center }], prio_year, card))
 				} else {
 					Err(Unnamed)
 				},
@@ -1731,40 +1700,41 @@ Career :: [].{
 			|x| {
 				ink = Color.with_alpha(Theme.sport_color(x.n.s.sport), Theme.a_mark)
 				match x.at {
-					Under(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, panel))
+					Under(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, strip_card))
 					Unlabeled => Err(Unlabeled)
 				}
 			},
 		)
-		List.join([card_texts, chip_texts, titles, grid, unscored, filled, note, milestone_texts, stale, tests, years, names])
+		List.join([card_texts, titles, grid, unscored, filled, note, milestone_texts, stale, tests, years, names])
 	}
 
 	# what the chart's labels keep off: the chrome, every shape the view
-	# draws (marks), the composition strip's whole length, the fitness line
-	# and the threshold's step line
+	# draws (marks) but the cards its labels are written inside, the
+	# composition strip's whole length, the fitness line and the
+	# threshold's step line
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| {
-		boxes = List.concat(Chrome.boxes(model, measure), List.map(marks(model, measure), |m| m.box))
+		inside = List.keep_if(boxes(model), |b| !(Str.contains(b.key, " tile")))
+		obs = List.concat(Chrome.boxes(model, measure), List.keep_oks(marks(model, measure), |m| if (List.any(inside, |b| Labels.same(b.box, m.box))) Err(Card) else Ok(m.box)))
 		g = geom(model)
 		if g.n < 2 {
-			{ boxes, segs: [] }
+			{ boxes: obs, segs: [] }
 		} else {
-			{ boxes: List.append(boxes, { x: g.plot_l, y: comp_y(model.win.h), w: g.plot_w, h: 12.0 }), segs: List.concat(spine_segs(g), step_segs(g)) }
+			{ boxes: List.append(obs, { x: g.plot_l, y: comp_y(model.win.h), w: g.plot_w, h: 12.0 }), segs: List.concat(spine_segs(g), step_segs(g)) }
 		}
 	}
 
 	# the shapes no text may cover but its own: the pills and the XP rail,
-	# the kind chips, the level and streak chips, and with a history the
-	# cards, the story chips, the fitness peak and latest dots, the
-	# threshold's best and test dots, the hours bars and the strip's
-	# segments
+	# the kind chips, the level and streak chips, the tiles and the cards,
+	# and with a history the fitness peak and latest dots, the threshold's
+	# best and test dots, the hours bars and the strip's segments
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 		chips = Segmented.marks((kind_chips(model)).control)
 		shown = sheet(model, measure)
 		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: level_box(model.win.w) }] else [], if (shown.streak) [{ key: "the streak chip", box: streak_box(model.win.w) }] else [])
-		shapes = List.join([Chrome.marks(model), chips, sheet_marks])
+		shapes = List.join([Chrome.marks(model), chips, sheet_marks, boxes(model)])
 		g = geom(model)
 		if g.n < 2 {
 			shapes
@@ -1776,12 +1746,10 @@ Career :: [].{
 				List.map(resume_dots(g), |p| dot("the resumed threshold dot at ${F32.to_str(p.x)}", p.x, p.y, Marks.dot_r(Data))),
 			)
 			tests = List.map(test_marks(model, g), |t| dot("the ${t.kind} test dot", t.x, t.y, Marks.dot_r(Data)))
-			cards = List.map([0, 1, 2, 3], |i| { key: "card ${I64.to_str(i + 1)}", box: card_box(model.win.w, i) })
-			story_boxes = List.map(story_chips(model.units, g, measure), |c| { key: "the ${c.name} chip", box: c.box })
 			bars = List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
 			cy = comp_y(model.win.h)
 			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
-			List.join([shapes, cards, story_boxes, fit_dots, bests, tests, bars, segments])
+			List.join([shapes, fit_dots, bests, tests, bars, segments])
 		}
 	}
 
@@ -2005,25 +1973,6 @@ expect {
 # a mark whose label rounds to the one below it carries none
 expect List.map(Career.axis_ticks(Metric, "power", "Ride", 770, 4), |t| t.label) == ["77W"]
 
-# the story over the chart: the peak fitness and its month, the fitness
-# now, and the threshold from first to latest with the best between, said
-# once for one month, as not measured for none, and as none for a sport
-# that has no threshold
-expect {
-	mo = |m, f, v| { month: m, load: 100, spine_v: v, fit: f, partial: Bool.False }
-	ride = |rows| { fam: "Ride", kind: "power", rows }
-	many = Career.story(Metric, ride([mo("2023-04", 380, 1790), mo("2023-05", 300, 0), mo("2026-05", 260, 2710), mo("2026-12", 330, 2350)]))
-	once = Career.story(Metric, ride([mo("2025-05", 120, 770), mo("2025-06", 150, 0)]))
-	none = Career.story(Metric, ride([mo("2025-05", 120, 0)]))
-	many == { peak: "38 - Apr 2023", now: "33", threshold: "179 W to 235 W, best 271 W" }
-		and once.threshold == "77 W, measured once" and once.now == "15"
-		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2380)]))).threshold == "238 W, unchanged"
-		and (Career.story(Metric, ride([mo("2025-05", 120, 2380), mo("2025-06", 150, 2000), mo("2025-07", 150, 2380)]))).threshold == "238 W now, as at the start"
-		and (Career.story(Metric, ride([mo("2025-05", 120, 2470), mo("2025-06", 150, 2710), mo("2025-07", 150, 2470)]))).threshold == "247 W now, as at the start, best 271 W"
-		and none.threshold == "not measured"
-		and (Career.story(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 120, 0)] })).threshold == "none for this sport"
-}
-
 # a threshold panel with too few months to draw says what it has and what
 # would measure one, in the words of its sport, and a sport with no
 # threshold says so
@@ -2074,16 +2023,11 @@ expect {
 	one == [{ x: 95.0, y: 40.0 }, { x: 105.0, y: 40.0 }] and Career.tick_of(5.0, two) == two
 }
 
-# a sport whose sessions carry no scored load states no fitness: its story
-# has no peak and no now, which the chips drop, never a 0, and its panel
-# says what would score it; a sport whose fitness rounds above 0 has both
+# a sport whose sessions carry no scored load states no fitness, never a
+# 0: a fitness under one rounds to none, and the panel says what would
+# score it; a sport whose fitness rounds above 0 has one
 expect {
-	mo = |m, f| { month: m, load: 0, spine_v: 0, fit: f, partial: Bool.False }
-	lifts = Career.story(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2026-11", 0), mo("2026-12", 3)] })
-	runs = Career.story(Metric, { fam: "Run", kind: Career.no_trend, rows: [mo("2026-12", 0)] })
-	lifts.peak == "" and lifts.now == "" and runs.peak == "" and runs.now == ""
-		and !(Career.scored_fit(3)) and !(Career.scored_fit(0)) and Career.scored_fit(5)
-		and (Career.story(Metric, { fam: "Run", kind: Career.no_trend, rows: [mo("2026-12", 12)] })).now == "1"
+	!(Career.scored_fit(3)) and !(Career.scored_fit(0)) and Career.scored_fit(5)
 		and Str.contains(Career.unscored_text("WeightTraining"), "rate lifting sessions") and Str.contains(Career.unscored_text("Run"), "heart rate strap")
 }
 
@@ -2194,14 +2138,13 @@ expect {
 expect Career.thr_words(Metric, 3571, "pace", "Rowing") == "2:20 /500m" and Career.strip_title(Metric, { fam: "Rowing", kind: "pace", rows: [] }) == "threshold pace /500m - rowing" and Career.thr_words(Imperial, 3000, "pace", "Run") == "8:56 /mi"
 
 # walking, hiking and yoga have no threshold to test for: their pages say
-# so in the threshold panel and the story chip, with no effort suggested,
-# while the tested pace families still say what would measure one
+# so in the threshold panel, with no effort suggested, while the tested
+# pace families still say what would measure one
 expect {
 	mo = |m| { month: m, load: 100, spine_v: 0, fit: 100, partial: Bool.False }
 	page = |fam| { fam, kind: Career.no_trend, rows: [mo("2025-05")] }
 	Career.strip_note(Metric, page("Walk"), "") == "walking has no threshold"
 		and Career.strip_note(Metric, page("Yoga"), "") == "yoga has no threshold"
-		and (Career.story(Metric, page("Walk"))).threshold == "none for this sport"
 		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
 		and Career.strip_note(Metric, page("Swim"), "") == "no threshold pace: unrated swims without heart rate go unscored - ${Sports.css_how}"
 		and Career.strip_note(Metric, page("Run"), "") == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"

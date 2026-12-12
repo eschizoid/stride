@@ -16,11 +16,11 @@ import Weeks
 
 Chrome :: [].{
 	# ── the text every view shares: the wordmark, the update chip, the nav
-	# pills, the recording badge, the form board's legend and the XP rail's
-	# level. main.roc draws it before the view, from these definitions, and
-	# each view registers the same boxes as fixed text and the pills as
-	# obstacles, so a view label can neither land on the chrome nor drift
-	# from where the chrome is drawn.
+	# pills, the recording badge and the XP rail's level. main.roc draws it
+	# before the view, from these definitions, and each view registers the
+	# same boxes as fixed text and the pills as obstacles, so a view label
+	# can neither land on the chrome nor drift from where the chrome is
+	# drawn.
 
 	wordmark : Str
 	wordmark = "Stride"
@@ -135,6 +135,13 @@ Chrome :: [].{
 	sync_breath : U64 -> F32
 	sync_breath = |tick| 0.5 - 0.5 * F32.cos(2.0 * Marks.pi * U64.to_f32(tick % 120) / 120.0)
 
+	# A status chip in the header rows, the one look for every chip that
+	# shows state rather than a choice: the update chip, the form board's
+	# verdict, and the career view's level and streak, each tinted in its
+	# tone's colour (docs/viz.md, "Boxes").
+	status_chip : Labels.Rect, Color.Rgba -> List(Marks.Shape)
+	status_chip = |b, color| Marks.chip(b, color, Bool.False)
+
 	sync_marks : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	sync_marks = |model, measure| {
 		s = sync_chip(model, measure)
@@ -144,7 +151,7 @@ Chrome :: [].{
 			Err(_) => []
 		}
 		dot_color = if (Sync.running(model.sync)) Marks.fade_in(color, Theme.a_focus, 0.35 + 0.65 * sync_breath(model.tick)) else color
-		List.join([Marks.chip(s.box, color, Bool.False), Marks.dot(s.dot, End, dot_color), mid])
+		List.join([status_chip(s.box, color), Marks.dot(s.dot, End, dot_color), mid])
 	}
 
 	draw_sync! : Ui.Model, Draw.Frame => {}
@@ -243,24 +250,6 @@ Chrome :: [].{
 
 	nav_pill : F32, U64, U64 -> Labels.Rect
 	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_w(win_w, n), h: nav_h }
-
-	# the form board's legend: per line a swatch in its colour and its name
-	# in the muted ink, on the row the other views put their titles in
-	legend : List({ x : F32, c : Color.Rgba, name : Str })
-	legend = [{ x: 36.0, c: Theme.ctl_c, name: "Fitness" }, { x: 128.0, c: Theme.atl_c, name: "Fatigue" }, { x: 226.0, c: Theme.tsb_c, name: "Form" }]
-
-	# the legend names the lines a board draws, so a board with no day to draw
-	# carries none
-	legend_shown : Ui.Model -> Bool
-	legend_shown = |model| model.view == 0 and !(List.is_empty(model.data))
-
-	# the legend's swatches: a line's swatch before each name, its top on
-	# the row the names are written on
-	legend_marks : Ui.Model -> List(Marks.Shape)
-	legend_marks = |model| if (legend_shown(model)) List.join(List.map(legend, |l| Marks.swatch_line(l.x, 77.0, l.c))) else []
-
-	draw_legend! : Ui.Model, Draw.Frame => {}
-	draw_legend! = |model, frame| Marks.draw!(frame, legend_marks(model))
 
 	# The line a view writes where it would draw while the database holds no
 	# activity at all: the first run is what fills every view, and R loads
@@ -420,17 +409,11 @@ Chrome :: [].{
 			Ok(r) => [Scene.fixed(measure, Scene.data(r.text, 11.0, r.color), r.at, panel)]
 			Err(_) => []
 		}
-		leg =
-			if legend_shown(model) {
-				List.map2(legend, [model.leg_fit, model.leg_fat, model.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, 15.0, Prose, Theme.ink_muted), { x: l.x + 20.0, y: 70.0, align: Left }, panel))
-			} else {
-				[]
-			}
 		lvl = match rail_level(model) {
 			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
 			Err(_) => []
 		}
-		List.join([head, pills, rec, leg, lvl])
+		List.join([head, pills, rec, lvl])
 	}
 
 	# the boot splash's words, centred where they sit under the mark, and

@@ -4284,8 +4284,6 @@ scene! = |model, frame| {
 			}
 		},
 	)
-	# the legend belongs to the form board only (Chrome.legend_marks)
-	Chrome.draw_legend!(model, frame)
 	# the update chip under its words, which the chrome's text below writes;
 	# a stacked title row's chip is the strip's (overlay!)
 	if !(Chrome.stacked(model.win.w)) {

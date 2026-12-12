@@ -2975,11 +2975,11 @@ expect {
 # The heat grid shows the whole period and uses the view: at every size it
 # draws a column for every week the period touches, up to a year, the
 # period's first day among its cells unless a year's columns shed it, in
-# two stacked bands inside the panel's right margin, its square cells as
-# large as the tighter of the width and the height allows, up to their
+# two stacked bands inside the calendar card's padding, its square cells
+# as large as the tighter of the width and the height allows, up to their
 # cap; each band's month ticks name months in words, the upper band's
-# first with its year; and with any day on record the hint row carries
-# the load key, "less" to "more", whose swatches no text covers.
+# first with its year; and with any day on record the card's last row
+# carries the load key, "less" to "more", whose swatches no text covers.
 expect List.all(
 	List.keep_if(Gate.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
@@ -3054,8 +3054,8 @@ expect {
 # The data table's numbers line up: in both faces at every size, every
 # fitness, fatigue, form and load cell and its header end at their
 # column's right edge, so the digits and decimal points stack. Its page
-# fills the height down to the hint row: no older row would fit under the
-# rows it shows.
+# fills the height down to its card's inner foot: no older row would fit
+# under the rows it shows.
 expect {
 	ok = |measure|
 		List.all(
@@ -3070,7 +3070,7 @@ expect {
 						right = left + 1.0 + Table.num_w
 						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
 						shown = left + 1.0 < Table.table_edge(m.win.w, m.detail_day) - 60.0
-						(!(shown) or !(List.is_empty(cells))) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6)
+						!(shown) or (!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6))
 					},
 				)
 				page = Table.page_for(m, m.cursor)
@@ -3080,7 +3080,7 @@ expect {
 					_ => 0.0
 				}
 				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
-				aligned and fills and (Table.rows_avail(m.win.h) - (m.win.h - Table.rows_top - 48.0)).abs() < 0.01
+				aligned and fills and (Table.rows_avail(m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.detail_day))).h - Table.rows_top)).abs() < 0.01
 			},
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure)
@@ -3105,6 +3105,22 @@ expect {
 		)
 	ok(Gate.measure) and ok(Gate.builtin_measure)
 }
+
+# The lifts list's card holds its rows: a list that shows every row ends
+# card_pad under its last one, and one that hides rows under it runs to
+# the `more below` line and card_pad past it.
+expect List.all(
+	Gate.lifts_models,
+	|f| {
+		m = f.model
+		s = Strength.shown_lifts(m, Gate.measure)
+		lb = Strength.list_box(m, Gate.measure)
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(m.strength.lifts))
+		last = List.fold(s.rows, Strength.lift_top + Strength.row_h, |a, r| F32.max(a, r.y + Strength.row_height(List.len(r.lines))))
+		want = if (hidden.below > 0) s.at.bottom + Strength.hint_h + Theme.card_pad else last + Theme.card_pad
+		Strength.bare(m) or (lb.y + lb.h - want).abs() < 0.01
+	},
+)
 
 # The trace's unit sits on its value axis's top tick: in both faces,
 # wherever a trace has value ticks, the top tick names the unit spaced
@@ -3399,6 +3415,28 @@ expect Gate.failures(|m| Gate.judge(Zones.owned(m, Gate.builtin_measure), Zones.
 expect Gate.failures(|m| Gate.judge(Ramp.owned(m, Gate.measure), Ramp.marks(m, Gate.measure)), Gate.weeks_models(7)) == []
 expect Gate.failures(|m| Gate.judge(Ramp.owned(m, Gate.builtin_measure), Ramp.marks(m, Gate.builtin_measure)), Gate.weeks_models(7)) == []
 
+# The box rule (docs/viz.md, "Boxes"): over every fixture of the views
+# that list their boxes, no card or tile a view draws sits inside another
+# or overlaps one. The check is proved on a real board: a card laid inside
+# its chart's card is named.
+expect Gate.failures(|m| Labels.nested(Board.boxes(m)), Gate.board_models) == []
+expect Gate.failures(|m| Labels.nested(Ramp.boxes(m, Gate.measure)), Gate.weeks_models(7)) == []
+expect Gate.failures(|m| Labels.nested(Trace.boxes(m, Gate.measure)), Gate.trace_models) == []
+expect Gate.failures(|m| Labels.nested(Table.boxes(m)), Gate.table_models) == []
+expect Gate.failures(|m| Labels.nested(Plan.boxes(m)), Gate.plan_models) == []
+expect Gate.failures(|m| Labels.nested(Heat.boxes(m)), Gate.heat_models) == []
+expect Gate.failures(|m| Labels.nested(Career.boxes(m)), Gate.career_models) == []
+expect Gate.failures(|m| Labels.nested(Strength.boxes(m)), Gate.lifts_models) == []
+# the power view, the reference the rule is drawn from, pads its cards by
+# the one padding every other card and tile takes
+expect Curve.inset == Theme.card_pad
+expect {
+	m = Gate.board_model(Gate.athlete_model(Gate.first_athlete, Gate.default_size), Gate.first_athlete, 0, 30, 1)
+	chart = Board.chart_card(m)
+	stray = Marks.figure("stray", Marks.room(chart))
+	Labels.nested(Board.boxes(m)) == [] and Labels.nested(List.append(Board.boxes(m), stray)) == ["the stray card sits inside the chart card"]
+}
+
 # wherever the zones chart draws, every week with polarized time is a share
 # bar the plot's full height; the plot stands no taller than Zones.plot_max
 # nor than a third of the load mode's band past Zones.plot_least, and at
@@ -3486,25 +3524,25 @@ expect List.all(
 )
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
-	|e| Gate.week_rows(Ramp.scene(e.model, Gate.measure), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running, figure: Weeks.load_text(b.w) != "" }), e.model.win.h),
+	|e| Gate.week_rows(List.keep_if(Ramp.scene(e.model, Gate.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, Gate.measure)).y, running: b.drawn and b.running, figure: Weeks.load_text(b.w) != "" }), e.model.win.h),
 )
 
-# wherever the load chart draws, one zero line crosses it and no chip
-# touches it, and in both faces the line reads its 0 centred where it
-# crosses, its one name, "holds fitness", just over the 0 or, where the
-# scale's top crowds it, just under, both whole in the gutter and clear of
-# every bar
+# wherever the load chart draws, one zero line crosses it and no week's
+# value touches it, and in both faces the line reads its 0 centred where
+# it crosses, its one name, "holds fitness", just over the 0 or, where the
+# scale's top crowds it, just under, both whole in the gutter inside the
+# card's padding and clear of every bar
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
 	|e| {
 		line = Ramp.line_box(e.model.win, Ramp.scale_of(e.model.ramp_weeks))
 		ly = line.y + 1.0
 		ks = List.map(Ramp.marks(e.model, Gate.measure), |m| m.key)
-		in_gutter = |p| p.box.x >= (Labels.panel(e.model.win)).x and p.box.x + p.box.w <= Weeks.plot_left - 2.0 and List.all(Ramp.drawn_bars(e.model), |b| !(Labels.intersects(p.box, b.box)))
+		in_gutter = |p| p.box.x >= (Ramp.card_room(e.model.win)).x and p.box.x + p.box.w <= Weeks.load_left - 2.0 and List.all(Ramp.drawn_bars(e.model), |b| !(Labels.intersects(p.box, b.box)))
 		named = |measure| {
 			placed = Ramp.scene(e.model, measure)
 			names = List.keep_if(placed, |p| p.item.text == Ramp.line_label)
-			zeros = List.keep_if(placed, |p| p.item.text == "0" and p.box.x + p.box.w <= Weeks.plot_left)
+			zeros = List.keep_if(placed, |p| p.item.text == "0" and p.box.x + p.box.w <= Weeks.load_left)
 			List.len(names) == 1
 				and List.len(zeros) == 1
 				and List.all(zeros, |v| in_gutter(v) and (v.box.y + v.box.h / 2.0 - ly).abs() < 1.0)
@@ -3517,30 +3555,27 @@ expect List.all(
 	},
 )
 
-# wherever the load chart draws on a window wide enough for the card's
-# second reading (Weeks.tight), the card's change and the newest week's
-# chip read one number: the chip's text in the ink at the value size, and
-# the chip under it tinted in the colour the card writes the change in
+# wherever the load chart draws on a window wide enough for the second
+# reading (Weeks.tight), that tile's change and the newest week's value
+# read one number: the value's text in the ink at the value size, bare at
+# its bar's end, and the bar tinted in the colour the tile writes the
+# change in
 expect List.all(
 	List.keep_if(Gate.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks)) and Ramp.charted(e.model) and !(Weeks.tight(e.model.win.w))),
 	|e| {
 		placed = Ramp.scene(e.model, Gate.measure)
 		last = Ramp.newest(e.model)
-		card = List.keep_if(placed, |p| p.item.size == 28.0 and p.box.x > (Weeks.card_box(e.model.win.w)).x + 100.0)
+		second = match List.get(Ramp.tiles(e.model, Gate.measure), 1) {
+			Ok(t) => [t.box]
+			Err(_) => []
+		}
+		card = List.keep_if(placed, |p| p.item.size == Weeks.tile_value and List.any(second, |b| Labels.inside(p.box, b)))
 		newest_bar = List.keep_if(List.take_last(Ramp.drawn_bars(e.model), 1), |b| b.w.wk == last.wk)
-		chips = List.keep_if(placed, |p| p.item.size == Theme.value_size and List.any(newest_bar, |b| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
-		tints = List.join(
-			List.map(
-				Ramp.series(e.model.ramp_weeks, e.model.win, Weeks.focus_week(e.model), Gate.measure),
-				|s| match s {
-					Chips(k) => List.map(List.take_last(k.chips, 1), |c| Chart.color(c.role))
-					_ => []
-				},
-			),
-		)
+		values = List.keep_if(placed, |p| p.item.size == Theme.value_size and List.any(newest_bar, |b| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
+		tints = List.map(newest_bar, |b| Ramp.verdict(Ramp.delta10(b.w)))
 		List.len(card) == 1
-			and List.len(chips) == List.len(newest_bar)
-			and List.all(card, |c| List.all(chips, |k| k.item.text == c.item.text and k.item.color == Theme.ink) and c.item.text == Ramp.change_text(last) and (List.is_empty(newest_bar) or tints == [c.item.color]))
+			and List.len(values) == List.len(newest_bar)
+			and List.all(card, |c| List.all(values, |k| k.item.text == c.item.text and k.item.color == Theme.ink) and c.item.text == Ramp.change_text(last) and (List.is_empty(newest_bar) or tints == [c.item.color]))
 	},
 )
 
@@ -3554,10 +3589,10 @@ expect {
 	# the plot's gutter reads the line's name, its 0 and the scale's ticks
 	# alone, the far end among them
 	ends_read = |e, far| {
-		texts = List.map(List.keep_if(Ramp.scene(e.model, Gate.measure), |p| p.box.x + p.box.w <= Weeks.plot_left and p.box.y >= Ramp.plot_top - 12.0), |p| p.item.text)
+		texts = List.map(List.keep_if(Ramp.scene(e.model, Gate.measure), |p| p.box.x + p.box.w <= Weeks.load_left and p.box.y >= Ramp.plot_top - 12.0), |p| p.item.text)
 		ticks = List.map(Ramp.ticks(e.model.win, Ramp.scale_of(e.model.ramp_weeks)), |t| t.label)
 		List.contains(texts, far(Ramp.scale_of(e.model.ramp_weeks))) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
-			and List.all(texts, |t| t == "0" or t == Ramp.line_label or List.contains(ticks, t))
+			and List.all(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t))
 	}
 	List.len(pick("at its edges")) > 0
 		and List.all(
@@ -3568,7 +3603,7 @@ expect {
 				bs = Ramp.bars(e.model)
 				ly = Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks))
 				pre = List.take_first(bs, 2)
-				List.all(pre, |b| !(b.drawn) and !(List.contains(ks, "the ${b.w.wk} bar")) and !(List.contains(ks, "the ${b.w.wk} chip")))
+				List.all(pre, |b| !(b.drawn) and !(List.contains(ks, "the ${b.w.wk} bar")) and !(List.contains(ks, "the ${b.w.wk} change")))
 					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == 1)
 					and List.any(bs, |b| b.w.wk == "2026-09-07" and b.drawn and (ly - b.box.y - Ramp.unit(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) * 11.3).abs() < 0.01)
 					and List.all(List.take_last(bs, 1), |b| b.drawn and b.running and Ramp.down(b) and ((b.box.y - ly).abs() < 0.01 or (b.box.y + 1.5 - ly).abs() < 0.01))
@@ -3616,7 +3651,7 @@ expect List.all(
 # chart draws and no words stand in for it.
 expect {
 	pick = |tag| List.keep_if(Gate.lifts_models, |f| Str.contains(f.name, tag))
-	words = |f| List.any(Strength.scene(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "no finished month yet") or Str.starts_with(p.item.text, "one finished month so far"))
+	words = |f| List.any(Strength.scene(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "no finished month") or Str.starts_with(p.item.text, "one finished month"))
 	charted = |f| List.any(Strength.marks(f.model, Gate.measure), |m| Str.ends_with(m.key, " tonnage point"))
 	short = List.concat(pick("in their first month"), pick("with one finished month"))
 	full = pick(" lifts at ")
@@ -3719,19 +3754,19 @@ expect {
 expect List.all([Gate.measure, Gate.builtin_measure], |face| List.all(Gate.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.strength.lifts, f.model.win.w)))))
 
 # the default window at the default scale lays out at the minimum size,
-# and its session card shows every exercise of an eight- or eleven-exercise
-# session unscrolled; twelve scroll there, the hint under them counting
-# the rest, and a full-scale window shows all twelve
+# and its session card shows every exercise of a five- or six-exercise
+# session unscrolled; seven scroll there, the hint under them counting the
+# rest, and a full-scale window shows all twelve of a twelve-exercise one
 expect {
 	full = { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }
-	eight = Strength.shown_last(Gate.session_model(8, Gate.default_size))
-	eleven = Strength.shown_last(Gate.session_model(11, Gate.default_size))
-	twelve = Strength.shown_last(Gate.session_model(12, Gate.default_size))
+	five = Strength.shown_last(Gate.session_model(5, Gate.default_size))
+	six = Strength.shown_last(Gate.session_model(6, Gate.default_size))
+	seven = Strength.shown_last(Gate.session_model(7, Gate.default_size))
 	roomy = Strength.shown_last(Gate.session_model(12, full))
-	List.len(eight.rows) == 8
-		and List.len(eleven.rows) == 11
-		and List.len(twelve.rows) < 12
-		and twelve.hint == "${U64.to_str(12 - List.len(twelve.rows))} more below"
+	List.len(five.rows) == 5
+		and List.len(six.rows) == 6
+		and List.len(seven.rows) < 7
+		and seven.hint == "${U64.to_str(7 - List.len(seven.rows))} more below"
 		and List.len(roomy.rows) == 12
 }
 
@@ -3769,10 +3804,10 @@ expect {
 # and over the lifts list it moves the lifts list
 expect {
 	long = Gate.session_model(20, Gate.default_size)
-	short = Gate.session_model(8, Gate.default_size)
+	short = Gate.session_model(4, Gate.default_size)
 	sl = Strength.shown_last(long)
 	rx = Strength.right_x(long.win.w)
-	ton = Strength.ton_span(long.win.h, sl.weeks_top)
+	ton = Strength.ton_span(Strength.tight(long.win.w), long.win.h, sl.weeks_top)
 	card_y = sl.at.top + 5.0
 	Strength.wheels_card(long, rx + 10.0, card_y)
 		and !(Strength.wheels_card(short, rx + 10.0, card_y))
@@ -4055,8 +4090,8 @@ expect {
 		and List.all(Gate.empty_models, |e| state_of(e) != "")
 		and List.all(Gate.empty_models, right)
 		and List.all(List.keep_if(Gate.empty_models, |e| state_of(e) != "a scored ride"), |e| !(List.any(keys(e), banned)))
-		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model, Gate.measure)) == List.len(Chrome.marks(e.model)))
-		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 0 and state_of(e) != "a scored ride"), |e| !(List.any(Board.marks(e.model), |mk| Str.starts_with(mk.key, "tile 1"))))
+		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model, Gate.measure)) == List.len(Chrome.marks(e.model)) + List.len(Strength.boxes(e.model)))
+		and List.all(List.keep_if(Gate.empty_models, |e| e.model.view == 0 and state_of(e) != "a scored ride"), |e| !(List.any(Board.marks(e.model), |mk| Str.starts_with(mk.key, "the tile 1 "))))
 }
 
 # the week tab lists the week's unclaimed ride on its day, as `week` lists
@@ -4249,47 +4284,6 @@ expect {
 	!(List.is_empty(ride)) and List.all(ride, |e| labelled(e, Gate.measure) and labelled(e, Gate.builtin_measure))
 }
 
-# the zero rule's caption is never left under a drawn line: wherever a
-# series line, a stroke Theme.line_w wide through the plotted days, passes
-# over the caption's text in any pixel column, a chip covers the text. The
-# line is traced here from the series itself, day by day, so this holds
-# the drawing to the data rather than to the chip's own rule. A form line
-# that crosses the rule every day and ends on it runs through the caption.
-expect {
-	a = Gate.first_athlete
-	base = Gate.board_model(Gate.athlete_model(a, Gate.default_size), a, 0, 30, 1)
-	zigzag = { ..base, data: List.map_with_index(base.data, |p, i| { ..p, tsb: if (i + 1 == List.len(base.data)) 0.0 else if (i % 2 == 0) 12.0 else -12.0 }) }
-	caption = |m| List.find_first(Board.scene(m, Gate.measure), |p| p.item.text == Board.zero_text)
-	inked = |m, b| {
-		g = Board.geom(m)
-		half = Theme.line_w / 2.0
-		cols = List.map_with_index(List.repeat({}, F32.to_u64_wrap(b.w) + 1), |_u, k| b.x + U64.to_f32(k))
-		List.any(
-			[0.U8, 1, 2],
-			|sel| List.any(
-				List.map_with_index(List.drop_first(g.data, 1), |p, i| { a: (List.get(g.data, i)) ?? p, b: p, i }),
-				|e| {
-					x0 = Board.x_at(g, e.i)
-					x1 = Board.x_at(g, e.i + 1)
-					y0 = Board.y_at(g, Board.value_of(e.a, sel))
-					y1 = Board.y_at(g, Board.value_of(e.b, sel))
-					List.any(cols, |x| x >= x0 and x <= x1 and (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) + half > b.y and (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) - half < b.y + b.h)
-				},
-			),
-		)
-	}
-	safe = |m|
-		match caption(m) {
-			Ok(p) => !(inked(m, p.box)) or List.any(Board.zero_chip(m, Board.scene(m, Gate.measure)), |s| Labels.inside(p.box, Marks.bounds(s)))
-			Err(_) => Bool.True
-		}
-	through = match caption(zigzag) {
-		Ok(p) => inked(zigzag, p.box)
-		Err(_) => Bool.False
-	}
-	through and safe(zigzag) and List.all(Gate.board_models, |f| safe(f.model))
-}
-
 # twelve weeks whose sessions carry an average heart rate and no
 # heart-rate stream, with zones set, say once activities are scored that no
 # split can be made of them, and claim no session with heart rate would
@@ -4362,7 +4356,7 @@ expect {
 }
 
 # The weeks and lifts views draw through Chart too: zones' stacks and
-# 80/20 line, load's bars, chips and zero line, and the lifts' sparklines,
+# 80/20 line, load's bars and zero line, and the lifts' sparklines,
 # session stacks and tonnage, so none of them sets its own texture.
 expect {
 	charted = List.map(List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n")), |f| f.name)
@@ -4440,17 +4434,17 @@ expect {
 		and List.any(plotted, |f| List.len(Board.end_values(Board.geom(f.model))) == 3)
 }
 
-# a sport with no threshold by nature names that in its chip, never "not
-# measured", which promises a measurement; a sport whose threshold is yet
-# to be measured says not measured
+# a sport with no threshold by nature says so in its threshold panel,
+# never "not measured", which promises a measurement; a sport whose
+# threshold is yet to be measured says not measured, or not set and why
 expect {
 	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
 	keys = |e| List.map(Career.owned(e.model, Gate.measure), |o| o.key)
-	none = List.keep_if(Gate.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga"))
-	runs = List.keep_if(Gate.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run")
+	none = List.keep_if(Gate.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga") and (Career.geom(e.model)).n >= 2)
+	runs = List.keep_if(Gate.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run" and (Career.geom(e.model)).n >= 2)
 	!(List.is_empty(none)) and !(List.is_empty(runs))
-		and List.all(none, |e| List.contains(keys(e), "'none for this sport'") and !(List.contains(keys(e), "'not measured'")))
-		and List.all(runs, |e| List.contains(keys(e), "'not measured'"))
+		and List.all(none, |e| List.any(keys(e), |k| Str.ends_with(k, "has no threshold'")) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
+		and List.all(runs, |e| List.any(keys(e), |k| Str.starts_with(k, "'not measured") or Str.starts_with(k, "'not set")))
 }
 
 # A threshold that stops being measured carries on as the faded dash of a
