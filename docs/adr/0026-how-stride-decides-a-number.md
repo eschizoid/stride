@@ -32,12 +32,14 @@ different shape.
 2. **One source per value.** A value is read from one defined source. Stride does not try
    one field and fall back to another when the first is missing: a missing source is
    reported as missing, and the absence follows ADR 0009.
-3. **Every athlete shape.** A change to how a number is computed holds for every kind of
-   athlete and data, not only for the history it was developed against. It is checked on
-   every fake-athlete shape that `tools/fake-athletes.sh` builds and on a copy of real
-   data, and the change records the before and after for each shape. Its tests cover the
-   edge cases that distinguish the shapes (no power and no heart rate, the first sessions
-   of a history, sparse data), not only the common case.
+3. **Every athlete level and data shape.** A change to how a number is computed holds for
+   every level of athlete and every shape of data, not only for the history it was
+   developed against. It is checked on a beginner who never trains hard (the `beginner`
+   shape), an intermediate athlete and a trained one, on every fake-athlete shape that
+   `tools/fake-athletes.sh` builds, and on a copy of real data, and its pull request
+   records the before and after for each level and each shape. Its tests cover the edge
+   cases that distinguish them (no hard session, no power and no heart rate, the first
+   sessions of a history, sparse data), not only the common case.
 4. **Missing data is synthesized, not waited for.** When no available history contains a
    case a change depends on (a pool swim, a hilly run, a row on the water), the
    fake-athlete generator produces it in the shape the source returns it, and each
