@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1799)?
+	checks_ran_exactly!(1820)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -648,6 +648,7 @@ run_scenarios! = |ctx| {
 	b_threshold_gate!(ctx)?
 	b_indoor!(ctx)?
 	b_global_zones!(ctx)?
+	b_threshold_reasons!(ctx)?
 	b_hr_split!(ctx)?
 	b_pool_swim!(ctx)?
 	b_progress_a!(ctx)?
@@ -1176,9 +1177,10 @@ b_stream_retry! = |ctx| {
 	# 971 (never fetched) and 974; 972 stays out at the cap
 	check!("...and queued like any other, so its next-sync promise holds", strjq!(rctx, ["doctor"], ".data.pending_streams") == "2")?
 	_ = sh!("rm -rf '${rh}'")
-	# ── stream_errors counts ACTIVITIES. A first analyze scores 975-977 twice: the
-	# first pass gives 975 and 976 their 20-minute bests, which moves the FTP in
-	# force for all three, so a second pass rescores them. One bad body is still 1.
+	# ── computed and stream_errors count ACTIVITIES. A first analyze scores
+	# 975-977 twice: the first pass gives 975 and 976 their 20-minute bests,
+	# which moves the FTP in force for all three, so a second pass rescores
+	# them. Three activities are 3 computed, and one bad body is 1 error.
 	dh = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	dctx = { ..ctx, home: dh, db: "${dh}/.stride/db.sqlite" }
 	_ = stride!(dctx.bin, dctx.home, ["init"])
@@ -1189,7 +1191,7 @@ b_stream_retry! = |ctx| {
 	_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,device_watts,avg_watts) VALUES (975,'p1','Ride','${ctx.d1}T06:00:00Z',1300,10000,1,200),(976,'p2','Ride','${ctx.d1}T08:00:00Z',1300,10000,1,200),(977,'bad','Ride','${ctx.d2}T06:00:00Z',1300,10000,1,200);")
 	_ = sql!(dctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (975, '${pjson}'), (976, '${pjson}'), (977, 'not json at all');")
 	twice = strjq!(dctx, ["analyze"], "[.data.computed, .data.stream_errors] | map(tostring) | join(\"/\")")
-	check!("a bad body scored in two passes is one stream error, not two (computed/errors: ${twice})", twice == "6/1")?
+	check!("three activities scored in two passes are 3 computed, and a bad body among them is one stream error, not two (computed/errors: ${twice})", twice == "3/1")?
 	_ = sh!("rm -rf '${dh}'")
 	Ok({})
 }
@@ -2600,18 +2602,35 @@ run_pace! = || {
 
 	# ── a human first sync waits through the daily reset as through a window: a
 	# test day of three seconds allowing six reads, so seventeen reads span three
-	# days, and the run ends with everything fetched and analyzed. Its waits are
-	# for two test days at most, so it is bounded at 25 seconds: a run that waits
-	# for anything longer fails this check (alarm, exit 142) inside the harness's
-	# own command deadline, which would leave no exit status to report.
+	# days, and the run ends with everything fetched and analyzed, each wait
+	# ending on the daily allowance's line. Its waits are for two test days at
+	# most, so it is bounded at 25 seconds: a run that waits for anything longer
+	# fails this check (alarm, exit 142) inside the harness's own command
+	# deadline, which would leave no exit status to report. A wait is timed from
+	# the day its reads were counted in, and a three-second day can end during
+	# the scoring between the stop and the wait, leaving that wait no time to
+	# count down, so its countdown is read from the next arm instead.
 	dw = seeded!({})
 	dw_start = str_to_i64(Str.trim(sh!("date +%s")))
 	dw_rc = exit_status!("HOME='${dw}' STRIDE_API_BASE='${pbase}' STRIDE_DAY_SECONDS=3 STRIDE_READS_PER_DAY=6 perl -e 'alarm 25; exec @ARGV' '${bin}' sync >'${dw}/out' 2>'${dw}/err'")
 	dw_elapsed = str_to_i64(Str.trim(sh!("date +%s"))) - dw_start
 	dw_err = sh!("cat '${dw}/err'")
 	check!("a human sync spanning daily resets runs to its end in one command (exit ${dw_rc}, ${I64.to_str(dw_elapsed)} s)", dw_rc == "0" and owed!(dw) == "0" and scored!(dw) == "8/8" and Str.contains(Str.trim(sh!("cat '${dw}/out'")), "; everything analyzed"))?
-	check!("...waiting for the daily allowance on the same line a window's wait takes", Str.contains(dw_err, "daily allowance     ") and Str.contains(dw_err, " left") and Str.contains(dw_err, "returned "))?
+	check!("...each daily wait ending on the daily allowance's line", Str.contains(dw_err, "daily allowance     returned ") and Str.contains(dw_err, "; next batch started"))?
 	_ = sh!("rm -rf '${dw}'")
+
+	# ── the daily wait counts down on the line a window's wait takes: a human
+	# sync allowed six reads in Strava's own UTC day stops on that cap and waits
+	# for the next midnight UTC, which is at least the day mark's ten-second
+	# margin away, so its first frame always has time left to show. The run is
+	# stopped as Ctrl-C stops it once that frame is drawn, with job control on
+	# so the background run receives SIGINT as a terminal would send it. The
+	# frames are read one per line, a `\r` ending each.
+	dc = seeded!({})
+	dc_rc = Str.trim(sh!("set -m; HOME='${dc}' STRIDE_API_BASE='${pbase}' STRIDE_READS_PER_DAY=6 '${bin}' sync >'${dc}/out' 2>'${dc}/err' & p=$!; i=0; while [ $i -lt 200 ] && ! grep -q ' left' '${dc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT $p; wait $p; echo $?"))
+	dc_frames = Str.trim(sh!("LC_ALL=C tr '\\r' '\\n' < '${dc}/err' | grep -c '^daily allowance     . returns .*, .* left'"))
+	check!("...waiting for the daily allowance on the same line a window's wait takes (exit ${dc_rc}, ${dc_frames} frames)", str_to_i64(dc_frames) > 0)?
+	_ = sh!("rm -rf '${dc}'")
 
 	# ── a day that ends while the read that filled it is in flight: a mock
 	# answering every read 1.1 seconds late, against a test day of one second
@@ -2831,7 +2850,7 @@ run_pace! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(74)?
+	checks_ran_exactly!(75)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 
@@ -3666,7 +3685,7 @@ b_config_ftp! = |ctx| {
 	# asserted at 0: the probe must prove it could speak before its silence
 	# counts.
 	unset_sweep = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; { awk '/plain_keys = \\[/,/\\]/' src/cli/Config.roc; awk '/secret_keys = \\[/,/\\]/' src/cli/Config.roc; } | grep -o '\"[^\"]*\"' | tr -d '\"' > $h/keys; n=0; u=0; z=0; while read -r k; do n=$((n+1)); case \"$k\" in units) v=metric;; strength_log_weight) v=total;; trace_layers) v=none;; coach_panel) v=on;; coach_agent) v=shell;; *) v=7;; esac; HOME=$h '${ctx.bin}' config set \"$k\" \"$v\" >/dev/null 2>&1; m=$(HOME=$h '${ctx.bin}' config unset \"$k\" 2>&1 | head -1); case \"$m\" in *'starts refusing'*) u=$((u+1));; esac; case \"$m\" in *'was not stored'*) z=$((z+1));; esac; done < $h/keys; echo \"probed=$n unrouted=$u unseeded=$z\""))
-	check!("every LISTED config key reaches a routed `config unset` branch, enumerated from Config.roc", unset_sweep == "probed=27 unrouted=0 unseeded=0")?
+	check!("every LISTED config key reaches a routed `config unset` branch, enumerated from Config.roc", unset_sweep == "probed=28 unrouted=0 unseeded=0")?
 	_ = stride!(ctx.bin, ctx.home, ["config", "set", "hr_z2_max_ride", "155"])
 	# ── bare `config` lists what is set. Its first job is answering "which config do I
 	# have?", which nothing did; its second is being the source `just schema-check` fills
@@ -3845,8 +3864,9 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1031,'power ride two','Ride','${ctx.d1}T08:00:00Z',1300,10000,20,200,200);")
 	_ = seed_power_stream!(ctx.db, 1031, 1300, 200)
 	# the companion converges the derived FTP: pass 1 scores it (no best yet, so
-	# no FTP), pass 2 rescores both rides once its best makes the pair: 1+2=3
-	check!("analyze computes 3 with the companion (it, then both rides rescored onto FTP 190)", strjq!(ctx, ["analyze"], ".data.computed") == "3")?
+	# no FTP), pass 2 rescores both rides once its best makes the pair. The
+	# count is of distinct activities, the companion and the ride: 2
+	check!("analyze computes 2 with the companion (it and the ride, each counted once though the companion is scored twice)", strjq!(ctx, ["analyze"], ".data.computed") == "2")?
 	# the estimate reaches back 60 days like scoring and the plan, one day past
 	# the inclusive 59-day window the raw best reads: a stronger ride exactly 60
 	# days back lifts the estimate (300 x 0.95) while the displayed best stays
@@ -7758,8 +7778,9 @@ b_threshold_tests! = |ctx| {
 	check!("...as summary does", strjq!(ctx, ["summary"], ".data.ftp | [.source, .test_known] | map(tostring) | join(\",\")") == "derived,false")?
 	# the fixture's recent rides hold heart rate and no hard 20 minutes (the test
 	# ride sits in Z3), so without the test the family has no derived FTP (ADR 0024),
-	# and the power curve and the zones both say so
-	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_power_data")?
+	# and the power curve and the zones both say so; the zones refuse with
+	# no_threshold, since those rides carry power and none was hard
+	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_threshold")?
 	check!("a curve over no named sport carries no FTP and no threshold speed", strjq!(ctx, ["power-curve"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["pace-curve"], ".data | [.threshold_speed, .threshold_source] | map(tostring) | join(\",\")") == "0,derived")?
 	check!("removing a session that is no test is refused by name", strjq!(ctx, ["test", "remove", "9901"], ".error.code") == "test_not_found")?
 	# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
@@ -8724,6 +8745,62 @@ b_hr_split! = |ctx| {
 	Ok({})
 }
 
+# ── an athlete who trains easy only: two rides at 200 W and two runs at 3
+# m/s in the last 60 days, heart rate held at 135 (zone 2 of the gate's
+# zones), so every 20-minute best is judged and none spent a second above
+# the Z3 ceiling. Every threshold doctor lists is absent, each with its
+# reason, its sentence and what sets it, and every surface that shows a
+# threshold says the same; one hard ride then sets the ride's FTP alone.
+b_threshold_reasons! : Ctx => Try({}, _)
+b_threshold_reasons! = |ctx| {
+	e = gate_home!(ctx.bin)?
+	ectx = { ..ctx, home: e.home, db: e.db }
+	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	_ = gate_session!(e.db, 9761, "Ride", ago!(20), 200, 0, 135)
+	_ = gate_session!(e.db, 9762, "Ride", ago!(10), 200, 0, 135)
+	_ = gate_session!(e.db, 9763, "Run", ago!(15), 0, 3, 135)
+	_ = gate_session!(e.db, 9764, "Run", ago!(5), 0, 3, 135)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + .signal + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
+	check!("doctor lists every threshold of an easy-only athlete as absent, each with its reason (${rows})", rows == "Ride:power:false:none_hard,Run:pace:false:none_hard")?
+	check!("...each with a sentence and what sets it", strjq!(ectx, ["doctor"], "[.data.thresholds[] | select((.known | not) and (.reason | length) > 0 and (.next | length) > 0)] | length") == "2")?
+	check!("...and the seconds above zone 3 measured as none, against the five minutes needed", strjq!(ectx, ["doctor"], "[.data.thresholds[] | [.max_z4_s, .max_z4_known, .needed_s, .bests, .judged, .hard] | map(tostring) | join(\"/\")] | join(\",\")") == "0/true/300/2/2/0,0/true/300/2/2/0")?
+	check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .verdict + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "attention:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
+	check!("...and its verdict says no threshold is set", Str.contains(strjq!(ectx, ["doctor"], ".data.verdict"), "no threshold is set yet"))?
+	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor"))?
+	shown = stride_human!(ctx.bin, e.home, ["doctor"])
+	check!("...and to a human, the area, the reason and the test that sets it", Str.contains(shown, "THRESHOLDS  check    0 of 2 set; none yet for cycling, running") and Str.contains(shown, "best 20 minutes 200 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them") and Str.contains(shown, "-> one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"))?
+	check!("summary carries the same rows", strjq!(ectx, ["summary"], "[.data.thresholds[] | .reason_code] | join(\",\")") == "none_hard,none_hard" and conforms!("summary", "summary"))?
+	check!("...and leads with the reason, then what easy training shows", Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  cycling: no FTP — best 20 minutes 200 W") and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  durability: "))?
+	check!("power-curve names the ride's reason", strjq!(ectx, ["power-curve", "60", "Ride"], ".data.ftp_reason_code") == "none_hard" and conforms!("power_curve", "power-curve 60 Ride"))?
+	check!("pace-curve names the run's", strjq!(ectx, ["pace-curve", "60", "Run"], ".data.threshold_reason_code") == "none_hard" and conforms!("pace_curve", "pace-curve 60 Run"))?
+	check!("zones refuses with no_threshold and the same reason, since these rides carry power", Str.contains(stride!(ctx.bin, e.home, ["zones"]), "(none_hard)") and Str.contains(stride!(ctx.bin, e.home, ["zones"]), "\"code\":\"no_threshold\""))?
+	# an erg rower with no power meter has an FTP read from the erg's pace (an
+	# erg's one threshold), so rowing has a power row and no pace row; and a
+	# swim whose stream sync still owes is waiting, not missing its pace
+	_ = gate_session!(e.db, 9766, "Rowing", ago!(12), 0, 3, 135)
+	_ = gate_session!(e.db, 9767, "Rowing", ago!(6), 0, 3, 135)
+	_ = sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9768, 'swim 9768', 'Swim', '${ago!(4)}T07:00:00Z', 1800, 1500);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows3 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Rowing\" or .sport == \"Swim\") | .sport + \":\" + .signal + \":\" + .reason_code] | join(\",\")")
+	check!("an erg rower without power is judged on the FTP her pace gives, with no pace row (${rows3})", Str.contains(rows3, "Rowing:power:none_hard") and !(Str.contains(rows3, "Rowing:pace")))?
+	check!("...and a swim still owed its stream is waiting for it", Str.contains(rows3, "Swim:pace:awaiting_streams"))?
+	_ = sql!(e.db, "DELETE FROM activities WHERE id IN (9766, 9767, 9768); DELETE FROM activity_metrics WHERE activity_id IN (9766, 9767, 9768); DELETE FROM streams WHERE activity_id IN (9766, 9767);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	_ = sql!(e.db, "UPDATE activities SET max_hr = 140;")
+	_ = stride!(ctx.bin, e.home, ["config", "set", "age", "40"])
+	check!("an age names Tanaka's maximum beside zones set by hand", strjq!(ectx, ["doctor"], ".data.markers.zone_check | [.basis, .age, .tanaka_max, .finding] | map(tostring) | join(\",\")") == "setting,40,180,zone4_never_reached")?
+	check!("...and an age outside whole years is refused", Str.contains(stride!(ctx.bin, e.home, ["config", "set", "age", "0"]), "bad_value"))?
+	_ = gate_session!(e.db, 9765, "Ride", ago!(3), 210, 0, 165)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows2 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
+	check!("one hard ride sets the ride's FTP and leaves the runs' reason (${rows2})", rows2 == "Ride:true:,Run:false:none_hard")?
+	check!("...and the area counts it", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary") == "1 of 2 set; none yet for running")?
+	_ = sh!("rm -rf '${e.home}'")
+	Ok({})
+}
+
 # a fresh home holding only the zones b_threshold_gate! judges by
 gate_home! : Str => Try({ home : Str, db : Str }, _)
 gate_home! = |bin| {
@@ -8829,6 +8906,22 @@ b_indoor! = |ctx| {
 	pm5_ratio = Str.trim(sql!(pm5.db, "SELECT printf('%.3f', (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 <> 0 AND ftp_used > 0) / (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 = 0 AND ftp_used > 0)) || '/' || (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND ftp_used > 0) || '/' || (SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND erg_scale IS NOT NULL);"))
 	check!("with three rows of an erg's watts and fifty of its pace, every row scores on Concept2 watts and the pace-only rows score as the rows with watts do (${pm5_ratio})", pm5_ratio == "1.000/erg_pace/0")?
 	_ = sh!("rm -rf '${pm5.home}'")
+	# ── the erg scale's settle pass: six rows of an erg that records both
+	# watts (196 W) and a 4 m/s distance. The first passes score them before
+	# any ratio is stored, so none carries a scale; once their ratios land the
+	# scale is known, every row is marked for rescoring and scored again. The
+	# count is of distinct activities, 6, on the JSON and the human screen
+	# alike; deleting the metrics rows puts the history back where the first
+	# run found it.
+	settle = gate_home!(ctx.bin)?
+	List.for_each!(int_seq(6), |k| gate_session!(settle.db, 9980 + k.to_i64_wrap(), "Rowing", "2026-03-0${U64.to_str(k + 1)}", 196, 4, 0))
+	_ = flag!(settle.db, "9980, 9981, 9982, 9983, 9984, 9985", "1")
+	settle_json = strjq!({ ..ctx, home: settle.home }, ["analyze"], ".data.computed")
+	settle_scaled = Str.trim(sql!(settle.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9980 AND 9985 AND erg_scale > 0;"))
+	_ = sql!(settle.db, "DELETE FROM activity_metrics;")
+	settle_human = stride_human!(ctx.bin, settle.home, ["analyze"])
+	check!("an analyze whose erg scale settles rescores every row and counts each activity once (computed ${settle_json}, ${settle_scaled} rows scaled)", settle_json == "6" and settle_scaled == "6" and Str.contains(settle_human, "computed metrics for 6 activities"))?
+	_ = sh!("rm -rf '${settle.home}'")
 	# ── watts alone beside pace alone, before the scale is known: three rows
 	# of an erg's watts with no distance (196 W) and ten of the same effort
 	# with distance alone (4 m/s). No row records both, so the FTP comes from
@@ -8959,9 +9052,19 @@ b_pool_swim! = |ctx| {
 	hr_times = Str.join_with(Iter.fold((0.I64..<121).iter(), [], |a, k| List.append(a, I64.to_str(k * 10))), ",")
 	hr_bpms = Str.join_with(List.repeat("185", 121), ",")
 	hard_hr = "{\"time\":{\"data\":[${hr_times}]},\"heartrate\":{\"data\":[${hr_bpms}]}}"
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8206,'Pool Sets','Swim',${d6} || 'T07:00:00Z',1072,1200),(8207,'Pool Sets','Swim',${d7} || 'T07:00:00Z',1072,1200); INSERT INTO laps (activity_id, raw_json) VALUES (8206, ${sets(d6, 176)}), (8207, ${sets(d7, 176)});")
-	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8206, '${hard_hr}'), (8207, '${hard_hr}');")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8206,'Pool Sets','Swim',${d6} || 'T07:00:00Z',1072,1200); INSERT INTO laps (activity_id, raw_json) VALUES (8206, ${sets(d6, 176)});")
+	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8206, '${hard_hr}');")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	# doctor's threshold row for swimming is critical swim speed, and with one
+	# swim holding a hard 400 m it says that one is not enough
+	swim_row! = |q| strjq!(ctx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Swim\" and .signal == \"pace\") | ${q}] | map(tostring) | join(\",\")")
+	one = swim_row!("(.known, .reason_code, .efforts_400, .efforts_200)")
+	check!("doctor's swimming row with one hard 400 m says critical swim speed needs two (${one})", one == "false,one_best,1,1")?
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8207,'Pool Sets','Swim',${d7} || 'T07:00:00Z',1072,1200); INSERT INTO laps (activity_id, raw_json) VALUES (8207, ${sets(d7, 176)});")
+	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8207, '${hard_hr}');")
+	_ = stride!(ctx.bin, ctx.home, ["analyze"])
+	set_row = swim_row!("(.known, (.value * 100 | round), .source, .efforts_400, (.best_400_s | round), (.best_200_s | round))")
+	check!("...and with two it shows the derived critical swim speed (${set_row})", set_row == "true,109,derived,2,360,176")?
 	cover = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(best_400m_s) AS INTEGER) || '/' || CAST(ROUND(best_200m_s) AS INTEGER) FROM activity_metrics WHERE activity_id = 8207;"))
 	check!("a swim read from its laps stores its fastest 400 m and 200 m swum between rests (${cover})", cover == "360/176")?
 	check!("...and two of them derive critical swim speed through them, 200 / (360 - 176) (${cm_s!("8207", "threshold_pace_used")})", cm_s!("8207", "threshold_pace_used") == "109")?

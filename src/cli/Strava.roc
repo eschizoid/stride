@@ -1307,9 +1307,17 @@ Strava :: [].{
 	# under :cap, or regardless of it when :all = 1. Callers join
 	# `activities a`, `streams s` and `stream_retries r` and bind :all and :cap.
 	stream_queue_where : Str
-	stream_queue_where =
-		\\WHERE ((s.activity_id IS NULL AND a.moving_time > 0) OR r.activity_id IS NOT NULL)
-		\\  AND (:all = 1 OR COALESCE(r.attempts, 0) < :cap)
+	stream_queue_where = "WHERE ${stream_queued_sql} AND (:all = 1 OR COALESCE(r.attempts, 0) < :cap)"
+
+	# whether an activity is in the queue at all, over the aliases above
+	stream_queued_sql : Str
+	stream_queued_sql = "((s.activity_id IS NULL AND a.moving_time > 0) OR r.activity_id IS NOT NULL)"
+
+	# whether a plain `stride sync` still owes an activity its stream: queued
+	# and under the failed-fetch cap, the count `doctor` reports as
+	# pending_streams
+	stream_owed_sql : Str
+	stream_owed_sql = "(${stream_queued_sql} AND COALESCE(r.attempts, 0) < ${stream_attempt_cap.to_str()})"
 
 	# A fetch returned a body stride cannot decode: count it, and say whether a
 	# plain sync will ask again.

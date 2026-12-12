@@ -547,7 +547,7 @@ expect {
 			fs,
 			|f|
 				match List.get(f.model.career_spines, f.model.spine_idx) {
-					Ok(cur) => Str.contains(Career.strip_note(Metric, cur), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur), "css test")
+					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
 					Err(_) => Bool.False
 				},
 		)

@@ -463,7 +463,7 @@ ReportSessions :: [].{
 					# zero dressed as a reading — the payload three lines down already
 					# discriminates on the same flag
 					if_str = if (a.intensity_known) " (if ${Render.fmt2(a.intensity)})" else ""
-					np_str = if (a.np_w > 0) " · np ${Render.fmt0(a.np_w)}W @ ftp ${Render.fmt0(a.ftp_used)}${if_str}" else ""
+					np_str = if (a.np_w > 0 and a.ftp_used > 0) " · np ${Render.fmt0(a.np_w)}W @ ftp ${Render.fmt0(a.ftp_used)}${if_str}" else if (a.np_w > 0) " · np ${Render.fmt0(a.np_w)}W, no FTP in force (`stride doctor` says why)" else ""
 					scale_str = if (a.erg_scale_known and a.load_model == Metrics.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
 					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
 					Stdout.line!("zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}")?
