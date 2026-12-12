@@ -18,10 +18,12 @@ Heat :: [].{
 	# window's max. The view shows the whole period, up to a year of weeks,
 	# in two stacked bands, the first half of the weeks on top and the rest
 	# under them, newest at the lower band's right end; each band names its
-	# weekdays and its months. The square cells are as large as both the
-	# width leaves for a band's columns inside the panel's right margin and
+	# weekdays and its months. The calendar is one figure in one card
+	# (docs/viz.md, "Boxes") with its key on the card's last row and the
+	# hovered day's line over the key. The square cells are as large as both
+	# the width leaves for a band's columns inside the card's padding and
 	# the height under the grid's top leaves for two bands of seven rows, the
-	# gap between them, the hover card and the key, up to max_cell and no
+	# gap between them, the day's line and the key, up to max_cell and no
 	# smaller than min_cell.
 
 	min_cell : F32
@@ -30,10 +32,10 @@ Heat :: [].{
 	max_cell : F32
 	max_cell = 44.0
 
-	# the room kept under the grid: the hover card, its gap, the key row and
-	# the hint row
+	# the room kept under the grid: the hovered day's line and its gap, the
+	# key's row, the card's padding and the card's floor
 	under_grid : F32
-	under_grid = 104.0
+	under_grid = 18.0 + 26.0 + 10.0 + 11.0 + Theme.card_pad + Theme.card_floor
 
 	# a cell's side, the gap between cells, and the pitch from one cell to the
 	# next, at a window size for a period of `weeks` columns
@@ -48,9 +50,9 @@ Heat :: [].{
 	band_gap : F32
 	band_gap = 34.0
 
-	# the grid's right end keeps the panel's right margin, as every view does
+	# the grid's right end keeps card_pad inside the card's right edge
 	right_margin : F32
-	right_margin = 40.0
+	right_margin = Theme.edge_r + Theme.card_pad
 
 	# the columns the upper band takes: the first half of the weeks
 	band_cols : U64 -> U64
@@ -96,7 +98,7 @@ Heat :: [].{
 	}
 
 	grid_y : F32
-	grid_y = 130.0
+	grid_y = Theme.body_top + Theme.card_pad + 16.0
 
 	# the most weeks the view shows: a year's
 	max_weeks : U64
@@ -162,29 +164,47 @@ Heat :: [].{
 	bands_of : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }) -> List(U64)
 	bands_of = |cells| if (List.any(cells, |c| c.band == 1)) [0, 1] else if (List.is_empty(cells)) [] else [0]
 
-	# the gold-ring legend's swatch, on the hint row left of the keys
-	swatch : F32 -> Labels.Rect
-	swatch = |win_h| { x: 36.0, y: win_h - 27.0, w: 10.0, h: 10.0 }
+	# the calendar's card: the content's two edges, from under the chip row
+	# to card_floor above the window's foot
+	card_box : { w : F32, h : F32 } -> Labels.Rect
+	card_box = |win| { x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - Theme.card_floor - Theme.body_top }
 
-	# The load key on the hint row, after the event day's legend when there
-	# is one: "less", a swatch for a rest day and one per step of the volume
-	# ramp the grid draws in, then "more".
+	# the cards the view draws, the one list it draws them from and the
+	# gate judges
+	boxes : Ui.Model -> List(Labels.Mark)
+	boxes = |model| [Marks.figure("calendar", card_box(model.win))]
+
+	# the key's row: the card's last inner row
+	key_y : F32 -> F32
+	key_y = |win_h| win_h - Theme.card_floor - Theme.card_pad - 11.0
+
+	# the card's inner left edge, where the key's row starts
+	key_left : F32
+	key_left = Theme.edge_l + Theme.card_pad
+
+	# the gold-ring legend's swatch, on the key's row left of the keys
+	swatch : F32 -> Labels.Rect
+	swatch = |win_h| { x: key_left, y: key_y(win_h) + 1.0, w: 10.0, h: 10.0 }
+
+	# The load key on the card's last row, after the event day's legend when
+	# there is one: "less", a swatch for a rest day and one per step of the
+	# volume ramp the grid draws in, then "more".
 	levels : List(Color.Rgba)
 	levels = List.map_with_index(Theme.volume_ramp, |_c, i| Chart.color(Volume(i)))
 
 	key_x : Ui.Model -> F32
-	key_x = |model| if (List.is_empty(model.heat_events)) 36.0 else 128.0
+	key_x = |model| if (List.is_empty(model.heat_events)) key_left else key_left + 92.0
 
 	key_swatch : F32, F32, U64 -> Labels.Rect
-	key_swatch = |x, win_h, i| { x: x + 34.0 + U64.to_f32(i) * 13.0, y: win_h - 27.0, w: 10.0, h: 10.0 }
+	key_swatch = |x, win_h, i| { x: x + 34.0 + U64.to_f32(i) * 13.0, y: key_y(win_h) + 1.0, w: 10.0, h: 10.0 }
 
 	# the key's swatches together, the mark no text may cover
 	key_box : Ui.Model -> Labels.Rect
-	key_box = |model| { x: key_x(model) + 34.0, y: model.win.h - 27.0, w: U64.to_f32(List.len(levels) + 1) * 13.0 - 3.0, h: 10.0 }
+	key_box = |model| { x: key_x(model) + 34.0, y: key_y(model.win.h) + 1.0, w: U64.to_f32(List.len(levels) + 1) * 13.0 - 3.0, h: 10.0 }
 
-	# where the hint starts, after the key's "more"
-	hint_x : Ui.Model -> F32
-	hint_x = |model| key_x(model) + 160.0
+	# a day with no load: a socket in the panel's ground, sunk into the card
+	socket : Color.Rgba
+	socket = Theme.panel
 
 	# the colour of a day's cell: a socket for a day with no load, else the
 	# volume ramp's step for its share of the shown window's peak, a quarter
@@ -192,7 +212,7 @@ Heat :: [].{
 	shade : I64, I64 -> Color.Rgba
 	shade = |tss, peak|
 		if tss <= 0 {
-			Theme.card
+			socket
 		} else {
 			top = List.len(levels) - 1
 			Chart.color(Volume(I64.to_u64_try((tss * 4 // peak).min(3)) ?? top))
@@ -255,7 +275,8 @@ Heat :: [].{
 		if (held) "${head}   ${Db.note_for(notes, h.day)}" else head
 	}
 
-	# the hovered cell's day, told on one line in a card under the grid
+	# the hovered cell's day, told on one line in the calendar's card under
+	# the grid, in the box the line is written in
 	tip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lines : List(Labels.Label(Scene.Item)) }, [NoHover])
 	tip = |model, measure| {
 		lay = layout(model)
@@ -264,7 +285,7 @@ Heat :: [].{
 			Ok(c) => {
 				line = tip_text(c.h, model.day_notes)
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
-				box = { x: grid_x, y: grid_bottom(lay.sz, lay.cells) + 18.0, w: model.win.w - 132.0, h: 26.0 }
+				box = { x: grid_x, y: grid_bottom(lay.sz, lay.cells) + 18.0, w: model.win.w - grid_x - right_margin, h: 26.0 }
 				Ok({ box, lines: [Scene.fixed(measure, Scene.data(short, 12.0, Theme.ink), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
 			}
 			Err(_) => Err(NoHover)
@@ -292,13 +313,15 @@ Heat :: [].{
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
-		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, panel)
-		head = [fix(Scene.prepared(model.heat_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left)]
+		card = card_box(model.win)
+		inner = Marks.room(card)
+		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, card)
+		head = [Scene.fixed(measure, Scene.prepared(model.heat_title, title_text, 15.0, Prose, ink_muted), { x: Days.title_x, y: 70.0, align: Left }, panel)]
 		lay = layout(model)
 		sz = lay.sz
 		grid =
 			if List.is_empty(model.heat) {
-				List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), 36.0, 130.0 + U64.to_f32(i) * 18.0, Left))
+				List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 18.0, Left))
 			} else {
 				# every weekday row named, each label centred on its row, and a
 				# month tick above each month's first Monday
@@ -309,25 +332,25 @@ Heat :: [].{
 			}
 		# the gold-ring legend, shown only when a marked day is on screen: a
 		# swatch and its word, so the ring in the grid is never a mystery.
-		# Placed on the hint row, left of the keys, in the ring's own colour.
+		# Placed on the key's row, left of the keys, in the ring's own colour.
 		kx = key_x(model)
-		heat_hint_x = if (List.is_empty(model.heat)) 36.0 else hint_x(model)
+		heat_hint_x = Theme.edge_l
 		key =
 			if List.is_empty(model.heat) {
 				[]
 			} else {
-				[fix(Scene.data("less", 11.0, ink_faint), kx, win_h - 28.0, Left), fix(Scene.data("more", 11.0, ink_faint), kx + 37.0 + U64.to_f32(List.len(levels) + 1) * 13.0, win_h - 28.0, Left)]
+				[fix(Scene.data("less", 11.0, ink_faint), kx, key_y(win_h), Left), fix(Scene.data("more", 11.0, ink_faint), kx + 37.0 + U64.to_f32(List.len(levels) + 1) * 13.0, key_y(win_h), Left)]
 			}
 		foot = List.join([
-			if (List.is_empty(model.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), 52.0, win_h - 28.0, Left)],
+			if (List.is_empty(model.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), key_left + 16.0, key_y(win_h), Left)],
 			key,
-			[fix(Chrome.hint(model, measure, Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), heat_hint_x, win_h - 30.0, Left)],
+			[Scene.fixed(measure, Chrome.hint(model, measure, Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), { x: heat_hint_x, y: win_h - 30.0, align: Left }, panel)],
 		])
 		List.join([head, grid, foot, Days.chip_texts(model, measure)])
 	}
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
-	# the grid and the legend's swatch
+	# the calendar's card, the grid and the legend's swatch
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		lay = layout(model)
@@ -335,16 +358,18 @@ Heat :: [].{
 		List.join([
 			Chrome.marks(model),
 			Days.chip_marks,
+			boxes(model),
 			if (List.is_empty(cells)) [] else List.append(List.map(bands_of(cells), |b| { key: if (b == 0) "the heat grid's upper band" else "the heat grid's lower band", box: grid_box(cells, lay.sz, b) }), { key: "the load key", box: key_box(model) }),
 			if (List.is_empty(model.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model.win.h) }],
 		])
 	}
 
-	# The grid's shapes, all through Marks: each day a rounded square in its
-	# step of the volume ramp, a rest day a socket; an event day ringed in
-	# gold under its cell, the app's colour for earned and marked things,
-	# which the legend names so the meaning is not left to guess; then the
-	# key's swatches, and the event day's swatch when one is on screen.
+	# The view's shapes, all through Marks: the calendar's card, then each
+	# day a rounded square in its step of the volume ramp, a rest day a
+	# socket; an event day ringed in gold under its cell, the app's colour
+	# for earned and marked things, which the legend names so the meaning is
+	# not left to guess; then the key's swatches, and the event day's swatch
+	# when one is on screen.
 	shapes : Ui.Model -> List(Marks.Shape)
 	shapes = |model| {
 		lay = layout(model)
@@ -352,9 +377,9 @@ Heat :: [].{
 		ring = Color.with_alpha(Theme.gold_c, Theme.a_ring)
 		rings = List.join(List.map(List.keep_if(lay.cells, |c| List.contains(model.heat_events, c.h.day)), |c| Marks.round({ x: c.x - 2.0, y: c.y - 2.0, w: side + 4.0, h: side + 4.0 }, Theme.ring_r, ring)))
 		cells = List.join(List.map(lay.cells, |c| Marks.round({ x: c.x, y: c.y, w: side, h: side }, Theme.cell_r, shade(c.h.tss, lay.peak))))
-		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map_with_index(List.prepend(levels, Theme.card), |k, i| Marks.round(key_swatch(key_x(model), model.win.h, i), Theme.cell_r, k)))
+		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map_with_index(List.prepend(levels, socket), |k, i| Marks.round(key_swatch(key_x(model), model.win.h, i), Theme.cell_r, k)))
 		legend = if (List.is_empty(model.heat_events)) [] else Marks.round(swatch(model.win.h), Theme.cell_r, ring)
-		List.concat(rings, Marks.batched(List.join([cells, keys, legend])))
+		List.join([Marks.boxes(boxes(model)), rings, Marks.batched(List.join([cells, keys, legend]))])
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -362,12 +387,10 @@ Heat :: [].{
 		Marks.draw!(frame, shapes(model))
 		measure = Scene.measure_of(model)
 		Scene.draw!(frame, model, scene(model, measure))
-		# hover: the day's story in a card under the grid, over everything
+		# hover: the day's story on its own line in the calendar's card,
+		# under the grid
 		match tip(model, measure) {
-			Ok(t) => {
-				Marks.draw!(frame, Marks.round(t.box, Theme.chip_r, Theme.card))
-				Scene.draw!(frame, model, Labels.place(t.lines, { boxes: [], segs: [] }))
-			}
+			Ok(t) => Scene.draw!(frame, model, Labels.place(t.lines, { boxes: [], segs: [] }))
 			Err(_) => {}
 		}
 		Ok({})
@@ -395,7 +418,7 @@ expect Heat.month_tick("2026-01-05", Bool.False) == "Jan 2026" and Heat.month_ti
 
 # a rest day is a socket, and a day's intensity climbs the key's levels to
 # the volume ramp's lightest step at the window's peak
-expect Heat.shade(0, 100) == Theme.card and Heat.shade(100, 100) == ((List.last(Theme.volume_ramp)) ?? Theme.ink) and Heat.shade(1, 100) == ((List.first(Theme.volume_ramp)) ?? Theme.ink) and Heat.shade(50, 100) == ((List.get(Theme.volume_ramp, 2)) ?? Theme.ink)
+expect Heat.shade(0, 100) == Heat.socket and Heat.shade(100, 100) == ((List.last(Theme.volume_ramp)) ?? Theme.ink) and Heat.shade(1, 100) == ((List.first(Theme.volume_ramp)) ?? Theme.ink) and Heat.shade(50, 100) == ((List.get(Theme.volume_ramp, 2)) ?? Theme.ink)
 
 # the cells grow with the window's height, square, up to their cap, and
 # half a year of weeks, a band's, always fits the width inside the right

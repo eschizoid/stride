@@ -25,14 +25,28 @@ Table :: [].{
 		win_w - 36.0 - pw2 - 24.0
 	}
 
-	# the pixels between the header and the hint row that rows may fill: the
-	# page takes rows by their heights alone, so it fills this to within a
-	# row
+	# The table is one figure in one card (docs/viz.md, "Boxes"): its
+	# position caption on the card's first row, the column headers on the
+	# next, then the rows, all card_pad inside the card, which runs from the
+	# content's left edge to the table's edge (table_edge) and from under
+	# the chip row to card_floor above the window's foot.
+	card_box : F32, F32, Str -> Labels.Rect
+	card_box = |win_w, win_h, detail_day| { x: Theme.edge_l, y: Theme.body_top, w: table_edge(win_w, detail_day) - Theme.edge_l, h: win_h - Theme.card_floor - Theme.body_top }
+
+	caption_y : F32
+	caption_y = Theme.body_top + Theme.card_pad
+
+	head_y : F32
+	head_y = caption_y + 22.0
+
+	# the pixels between the header and the card's inner foot that rows may
+	# fill: the page takes rows by their heights alone, so it fills this to
+	# within a row
 	rows_avail : F32 -> F32
-	rows_avail = |win_h| win_h - rows_top - 48.0
+	rows_avail = |win_h| win_h - Theme.card_floor - Theme.card_pad - rows_top
 
 	rows_top : F32
-	rows_top = 134.0
+	rows_top = head_y + 26.0
 
 	row_base : F32
 	row_base = 24.0
@@ -58,12 +72,13 @@ Table :: [].{
 	table_edge = |win_w, detail_day| if (detail_day != "") (panel_edge(win_w)) else win_w - 40.0
 
 	# the session column's monospace columns at a table edge: the span from
-	# the column to the edge at ~8px per glyph, negative when the column sits
-	# right of the edge. The column draws only when at least 12 fit, and its
-	# budget is this same count, so its text never draws past the edge.
+	# the column to card_pad short of the edge at ~8px per glyph, negative
+	# when the column sits right of it. The column draws only when at least
+	# 12 fit, and its budget is this same count, so its text never draws
+	# into the card's padding.
 	note_cols : F32 -> I64
 	note_cols = |edge|
-		match F32.round_to_i64_try(F32.div_floor_by(edge - session_x - 10.0, 8.0)) {
+		match F32.round_to_i64_try(F32.div_floor_by(edge - session_x - Theme.card_pad, 8.0)) {
 			Ok(c) => c
 			Err(_) => 0
 		}
@@ -205,11 +220,12 @@ Table :: [].{
 		List.fold(page.rows, None, |acc, r| if (y >= r.top and y < r.top + r.h) Row(r.i) else acc)
 
 	session_x : F32
-	session_x = 680.0
+	session_x = 696.0
 
-	# each column's left edge; the numeric columns right-align at col_right
+	# each column's left edge, the first card_pad inside the card; the
+	# numeric columns right-align num_w past theirs
 	col_x : List(F32)
-	col_x = [36.0, 260.0, 380.0, 490.0, 590.0, session_x]
+	col_x = [Theme.edge_l + Theme.card_pad, 276.0, 396.0, 506.0, 606.0, session_x]
 
 	# Where each column's text anchors, and on which edge: the day and the
 	# session at their left edge, the numbers (fitness, fatigue, form and
@@ -307,8 +323,9 @@ Table :: [].{
 		# the arrow cursor scrolls the window back through the whole series:
 		# cursor N shows the page ending N days before the latest. A page
 		# over data always holds its newest row, so the indicator speaks only
-		# over data. The title shares its row and gives way to it where the
-		# row holds only one.
+		# over data. It is the table's caption, on the card's first row.
+		card = card_box(win_w, win_h, model.detail_day)
+		inner = Marks.room(card)
 		total = List.len(model.data)
 		page = page_for(model, model.cursor)
 		pos_text =
@@ -321,15 +338,14 @@ Table :: [].{
 			} else {
 				""
 			}
-		pos = if (pos_text == "") [] else [fix(Scene.data(pos_text, 13.0, ink_muted), edge, 70.0, Right, panel)]
-		title_fits = pos_text == "" or Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= edge - measure(pos_text, 13.0, Data)
+		pos = if (pos_text == "") [] else [fix(Scene.data(pos_text, 13.0, ink_muted), inner.x, caption_y, Left, card)]
 		head = List.join([
-			if (title_fits) [fix(Scene.prepared(model.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [],
+			[fix(Scene.prepared(model.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)],
 			# the column headers head the rows, so with no row there are none and
-			# one line says what fills the table
-			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), panel.x + panel.w - 36.0, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), 36.0, 108.0 + U64.to_f32(i) * 17.0, Left, panel)) else List.keep_oks(
+			# one line in the card says what fills the table
+			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 17.0, Left, card)) else List.keep_oks(
 				List.map_with_index(List.map3(model.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
-				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, 108.0, h.at.align, panel)) else Err(Hidden),
+				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, head_y, h.at.align, card)) else Err(Hidden),
 			),
 		])
 		rows = List.join(
@@ -340,10 +356,10 @@ Table :: [].{
 					r = (List.get(model.data, row.i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
 					cells = row_cells(model.day_notes, day, r)
 					List.concat(
-						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), (col_anchor(e.j)).x, row.top, (col_anchor(e.j)).align, panel)) else Err(Hidden)),
+						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), (col_anchor(e.j)).x, row.top, (col_anchor(e.j)).align, card)) else Err(Hidden)),
 						# the session column: the day's names, wrapped through the
 						# shared rule, cut to the lines the row was sized for
-						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, panel)),
+						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, card)),
 					)
 				},
 			),
@@ -374,18 +390,26 @@ Table :: [].{
 		List.join([head, pos, rows, detail, foot, Days.chip_texts(model, measure)])
 	}
 
+	# the cards the view draws, the one list it draws them from and the
+	# gate judges: the table's, and beside it the open day's detail
+	boxes : Ui.Model -> List(Labels.Mark)
+	boxes = |model| {
+		table = Marks.figure("table", card_box(model.win.w, model.win.h, model.detail_day))
+		if (model.detail_day != "") [table, Marks.figure("detail", (detail_geom(model)).box)] else [table]
+	}
+
 	# the shapes no text may cover but its own: the pills, the mode chips,
-	# and the open detail card and each of its zone bars
+	# the cards, and each of the open detail card's zone bars
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
-		card =
+		bars =
 			if model.detail_day != "" {
 				d = detail_geom(model)
-				List.prepend(List.keep_oks(d.blocks, |b| if (List.fold(b.ln.zones, 0.I64, |a, z| a + z) > 0) Ok({ key: "the zone bar of '${b.ln.title}'", box: zone_bar(d, b) }) else Err(NoZones)), { key: "the detail card", box: d.box })
+				List.keep_oks(d.blocks, |b| if (List.fold(b.ln.zones, 0.I64, |a, z| a + z) > 0) Ok({ key: "the zone bar of '${b.ln.title}'", box: zone_bar(d, b) }) else Err(NoZones))
 			} else {
 				[]
 			}
-		List.join([Chrome.marks(model), Days.chip_marks, card])
+		List.join([Chrome.marks(model), Days.chip_marks, boxes(model), bars])
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -395,26 +419,28 @@ Table :: [].{
 		Ok({})
 	}
 
-	# the marks under the text: the row under the pointer lifted, a rule
-	# under every row, and the detail card with each block's zone time as
-	# a stack, easy on the left
+	# the marks under the text: the cards, the row under the pointer
+	# lifted, a rule under every row, and in the detail card each block's
+	# zone time as a stack, easy on the left
 	shapes : Ui.Model -> List(Marks.Shape)
 	shapes = |model| {
 		edge = table_edge(model.win.w, model.detail_day)
+		left = Theme.edge_l + Theme.card_pad
+		right = edge - Theme.card_pad
 		rows = List.join(
 			List.map(
 				(page_for(model, model.cursor)).rows,
 				|row| {
 					ry = row.top
-					hot = model.mouse_y >= ry and model.mouse_y < ry + row.h and model.mouse_x >= 36.0 and model.mouse_x < edge
+					hot = model.mouse_y >= ry and model.mouse_y < ry + row.h and model.mouse_x >= left and model.mouse_x < right
 					List.concat(
-						if (hot) Marks.shade({ x: 34.0, y: ry - 2.0, w: edge - 34.0, h: row.h - 1.0 }, Color.with_alpha(Theme.ink, Theme.a_row_hot)) else [],
-						Marks.grid_h(36.0, edge, ry + row.h - 5.0),
+						if (hot) Marks.shade({ x: left - 2.0, y: ry - 2.0, w: right - left + 4.0, h: row.h - 1.0 }, Color.with_alpha(Theme.ink, Theme.a_row_hot)) else [],
+						Marks.grid_h(left, right, ry + row.h - 5.0),
 					)
 				},
 			),
 		)
-		card =
+		zone_stacks =
 			if model.detail_day != "" {
 				d = detail_geom(model)
 				zones = |b| {
@@ -426,11 +452,11 @@ Table :: [].{
 						[]
 					}
 				}
-				List.concat(Marks.card(d.box), List.join(List.map(d.blocks, zones)))
+				List.join(List.map(d.blocks, zones))
 			} else {
 				[]
 			}
-		List.concat(rows, card)
+		List.join([Marks.boxes(boxes(model)), rows, zone_stacks])
 	}
 }
 
@@ -446,13 +472,13 @@ expect {
 	p.back == 0 and p.kept == 100 and List.len(p.rows) == 10
 		and (
 			match first {
-				Ok(r) => r.i == 90 and (r.top - 134.0).abs() < 0.001
+				Ok(r) => r.i == 90 and (r.top - Table.rows_top).abs() < 0.001
 				Err(_) => Bool.False
 			}
 		)
 		and (
 			match last {
-				Ok(r) => r.i == 99 and (r.top - 350.0).abs() < 0.001
+				Ok(r) => r.i == 99 and (r.top - (Table.rows_top + 216.0)).abs() < 0.001
 				Err(_) => Bool.False
 			}
 		)
@@ -467,13 +493,13 @@ expect {
 	List.len(p.rows) == 3
 		and (
 			match first {
-				Ok(r) => r.i == 17 and (r.top - 134.0).abs() < 0.001
+				Ok(r) => r.i == 17 and (r.top - Table.rows_top).abs() < 0.001
 				Err(_) => Bool.False
 			}
 		)
 		and (
 			match last {
-				Ok(r) => r.i == 19 and (r.top - 198.0).abs() < 0.001
+				Ok(r) => r.i == 19 and (r.top - (Table.rows_top + 64.0)).abs() < 0.001
 				Err(_) => Bool.False
 			}
 		)
@@ -540,8 +566,8 @@ expect {
 # no row; the drawn lines are cut to that height
 expect {
 	notes = [{ day: "2026-01-01", note: "45 min Full Body Strength with Rad Lopez + Evening Ride around the lake" }]
-	narrow = Table.session_x + 10.0 + 11.0 * 8.0
-	twelve = Table.session_x + 10.0 + 12.0 * 8.0
+	narrow = Table.session_x + Theme.card_pad + 11.0 * 8.0
+	twelve = Table.session_x + Theme.card_pad + 12.0 * 8.0
 	!(Table.note_shown(narrow)) and Table.note_shown(twelve) and Table.note_budget(twelve) == 12
 		and (Table.row_h_for(notes, "2026-01-01", Table.table_edge(1100.0, "")) - 40.0).abs() < 0.001
 		and (Table.row_h_for(notes, "2026-01-01", 1600.0) - 24.0).abs() < 0.001

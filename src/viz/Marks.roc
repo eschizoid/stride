@@ -209,9 +209,37 @@ Marks :: [].{
 	round : Rect, F32, Color.Rgba -> List(Shape)
 	round = |b, r, color| shaped(b, all(r), color)
 
-	# a card: the raised surface a headline or a detail sits on
+	# a card: the raised surface a figure, a reading or a hover detail sits on
 	card : Rect -> List(Shape)
 	card = |b| round(b, Theme.card_r, Theme.card)
+
+	# ── boxes: a figure's card and a reading's tile ──────────────────────
+	# A view boxes its content by one rule (docs/viz.md, "Boxes"): a figure
+	# (a chart, a table, a calendar, a list of rows) sits in one card with
+	# its legend, caption, axis titles and empty note; one reading sits in a
+	# tile; no box sits inside another. A view lists the cards and tiles it
+	# draws as boxes and draws them through `boxes`, so the list the gate
+	# judges for nesting (Labels.nested) is the list the window draws; a
+	# text inside a box names that box, or a box inside it, as its region,
+	# so a text that leaves its box fails the label gate. Hover cards float
+	# above and are not boxes.
+	figure : Str, Rect -> Labels.Mark
+	figure = |name, b| { key: "the ${name} card", box: b }
+
+	tile : Str, Rect -> Labels.Mark
+	tile = |name, b| { key: "the ${name} tile", box: b }
+
+	# the room inside a card or a tile: card_pad in from every edge
+	room : Rect -> Rect
+	room = |b| { x: b.x + Theme.card_pad, y: b.y + Theme.card_pad, w: F32.max(0.0, b.w - 2.0 * Theme.card_pad), h: F32.max(0.0, b.h - 2.0 * Theme.card_pad) }
+
+	# the box whose room is the one given
+	around : Rect -> Rect
+	around = |b| { x: b.x - Theme.card_pad, y: b.y - Theme.card_pad, w: b.w + 2.0 * Theme.card_pad, h: b.h + 2.0 * Theme.card_pad }
+
+	# every card and tile a view lists, drawn alike
+	boxes : List(Labels.Mark) -> List(Shape)
+	boxes = |bs| List.join(List.map(bs, |b| card(b.box)))
 
 	# a shaded span of a plot, its colour the caller's
 	shade : Rect, Color.Rgba -> List(Shape)
