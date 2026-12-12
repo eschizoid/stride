@@ -440,6 +440,92 @@ Db :: [].{
 			},
 		)
 
+	# ── writes that must land whole ─────────────────────────────────────────
+	# Each statement a task sends parks the task until the frame loop
+	# resumes it, so a transaction spread over several statements holds
+	# SQLite's write lock across as many frames. The system slows the frame
+	# loop of a window it is not showing (hidden, covered, asleep), and while
+	# the lock is held every other writer, the engine's commands among them,
+	# fails at its busy wait. So the window runs every transaction here, as
+	# one script and one host job: its values are staged first in temp
+	# tables, which belong to the connection alone and take no lock on the
+	# database, and the script moves them in between BEGIN IMMEDIATE and
+	# COMMIT. A script that stops part-way leaves its transaction open, so it
+	# is rolled back before the failure returns; a ROLLBACK that cannot run
+	# closes the connection, which rolls the transaction back, so a caller
+	# hands this a connection of its own that it does not use afterwards.
+	atomically! : Sqlite.Database, Str => Try({}, [WriteFailed(Str)])
+	atomically! = |db, script|
+		match db.execute_script!("BEGIN IMMEDIATE; ${script} COMMIT;") {
+			Ok(_) => Ok({})
+			Err(e) => {
+				if !(rollback_ended(db.execute!("ROLLBACK", []))) {
+					_ = db.close!()
+				}
+				Err(WriteFailed(script_why(e)))
+			}
+		}
+
+	# whether a ROLLBACK left the connection outside a transaction: it ran,
+	# or SQLite answered that none was open, which is the answer when the
+	# script stopped at its BEGIN
+	rollback_ended : Try(Sqlite.Outcome, Sqlite.ExecuteError) -> Bool
+	rollback_ended = |r|
+		match r {
+			Ok(_) => Bool.True
+			Err(SqliteError(_, msg)) => Str.contains(msg, "no transaction is active")
+			Err(_) => Bool.False
+		}
+
+	# a ROLLBACK that ran or had nothing to end leaves the connection open;
+	# one the platform refused, interrupted or locked out leaves it inside
+	# the transaction, which only closing ends
+	expect rollback_ended(Ok({ changes: 0, last_insert_rowid: 0 })) and rollback_ended(Err(SqliteError(Error, "cannot rollback - no transaction is active")))
+	expect !(rollback_ended(Err(WorkerPoolFull))) and !(rollback_ended(Err(SqliteError(Interrupt, "interrupted")))) and !(rollback_ended(Err(SqliteError(Busy, "database is locked"))))
+
+	# a failed script in the words write_why gives a failed statement
+	script_why : Sqlite.StatusError -> Str
+	script_why = |err|
+		match err {
+			SqliteError(code, msg) => write_why(SqliteError(code, msg))
+			PermissionDenied => write_why(PermissionDenied)
+			WorkerPoolFull => write_why(WorkerPoolFull)
+		}
+
+	# temp tables made empty for staging: a script of the window's own DDL
+	staged! : Sqlite.Database, Str => Try({}, [WriteFailed(Str)])
+	staged! = |db, ddl|
+		match db.execute_script!(ddl) {
+			Ok(_) => Ok({})
+			Err(e) => Err(WriteFailed(script_why(e)))
+		}
+
+	# rows into a staging table in one statement, every value bound: row i's
+	# value j is bound to :r<i>c<j>
+	stage_rows! : Sqlite.Database, Str, List(List(Sqlite.Value)) => Try({}, [WriteFailed(Str)])
+	stage_rows! = |db, target, rows|
+		if (List.is_empty(rows)) Ok({})
+		else {
+			ins = staged_insert(target, rows)
+			step!(db, ins.sql, ins.binds)
+		}
+
+	staged_insert : Str, List(List(Sqlite.Value)) -> { sql : Str, binds : List(Sqlite.Binding) }
+	staged_insert = |target, rows| {
+		mark = |i, j| ":r${U64.to_str(i)}c${U64.to_str(j)}"
+		marks = Str.join_with(List.map_with_index(rows, |row, i| "(${Str.join_with(List.map_with_index(row, |_, j| mark(i, j)), ", ")})"), ", ")
+		binds = List.join(List.map_with_index(rows, |row, i| List.map_with_index(row, |v, j| { name: mark(i, j), value: v })))
+		{ sql: "INSERT INTO ${target} VALUES ${marks}", binds }
+	}
+
+	# two rows of two values: one placeholder per value, named for its row
+	# and column, in row order
+	expect {
+		ins = staged_insert("temp.t (k, v)", [[String("a"), Integer(1)], [String("b"), Integer(2)]])
+		ins.sql == "INSERT INTO temp.t (k, v) VALUES (:r0c0, :r0c1), (:r1c0, :r1c1)"
+			and List.map(ins.binds, |b| b.name) == [":r0c0", ":r0c1", ":r1c0", ":r1c1"]
+	}
+
 	# the window's half of capability discovery: what an agent may put
 	# on the bus is a fact about THIS binary, so this binary states it. The
 	# three tables are rewritten wholesale on every model load - they always
@@ -447,31 +533,15 @@ Db :: [].{
 	# treating their absence as "the window never ran against this database".
 	# coach_panel says whether the coach panel's flag read on at that load:
 	# on, the window lays the coach beside the views on Ctrl+` and on a
-	# directive naming the panel's number.
-	publish_caps! : Sqlite.Database, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }), Bool => {}
+	# directive naming the panel's number. The rewrite is one transaction, so
+	# a reader sees the last build's tables or this one's, never a mix.
+	publish_caps! : Sqlite.Database, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }), Bool => Try({}, [WriteFailed(Str)])
 	publish_caps! = |db, views, fields, coach| {
-		_ = db.execute!("CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL)", [])
-		_ = db.execute!("BEGIN IMMEDIATE", [])
-		_ = db.execute!("CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
-		_ = db.execute!("CREATE TABLE IF NOT EXISTS viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL)", [])
-		_ = db.execute!("DELETE FROM viz_capabilities", [])
-		_ = db.execute!("DELETE FROM viz_views", [])
-		_ = db.execute!("DELETE FROM viz_fields", [])
-		_ = db.execute!("INSERT INTO viz_capabilities (key, value) VALUES ('protocol', '1'), ('staleness_seconds', '${(stale_secs).to_str()}'), ('focus_staleness_seconds', '${(focus_stale_secs).to_str()}'), ('published_at', datetime('now'))", [])
-		_ = db.execute!("INSERT INTO viz_capabilities (key, value) VALUES ('coach_panel', :c)", [{ name: ":c", value: String(if (coach) "on" else "off") }])
-		List.for_each!(
-			views,
-			|v| {
-				_ = db.execute!("INSERT INTO viz_views (id, name) VALUES (:i, :n)", [{ name: ":i", value: Integer(v.id) }, { name: ":n", value: String(v.name) }])
-			},
-		)
-		List.for_each!(
-			fields,
-			|f| {
-				_ = db.execute!("INSERT INTO viz_fields (field, kind, accepts) VALUES (:f, :k, :a)", [{ name: ":f", value: String(f.name) }, { name: ":k", value: String(f.kind) }, { name: ":a", value: String(f.accepts) }])
-			},
-		)
-		_ = db.execute!("COMMIT", [])
+		staged!(db, "DROP TABLE IF EXISTS temp.viz_caps_stage; DROP TABLE IF EXISTS temp.viz_views_stage; DROP TABLE IF EXISTS temp.viz_fields_stage; CREATE TEMP TABLE viz_caps_stage (key TEXT, value TEXT); CREATE TEMP TABLE viz_views_stage (id INTEGER, name TEXT); CREATE TEMP TABLE viz_fields_stage (field TEXT, kind TEXT, accepts TEXT);")?
+		stage_rows!(db, "temp.viz_caps_stage (key, value)", [[String("protocol"), String("1")], [String("staleness_seconds"), String(I64.to_str(stale_secs))], [String("focus_staleness_seconds"), String(I64.to_str(focus_stale_secs))], [String("coach_panel"), String(if (coach) "on" else "off")]])?
+		stage_rows!(db, "temp.viz_views_stage (id, name)", List.map(views, |v| [Integer(v.id), String(v.name)]))?
+		stage_rows!(db, "temp.viz_fields_stage (field, kind, accepts)", List.map(fields, |f| [String(f.name), String(f.kind), String(f.accepts)]))?
+		atomically!(db, "CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); DELETE FROM viz_capabilities; DELETE FROM viz_views; DELETE FROM viz_fields; INSERT INTO viz_capabilities (key, value) SELECT key, value FROM temp.viz_caps_stage; INSERT INTO viz_capabilities (key, value) VALUES ('published_at', datetime('now')); INSERT INTO viz_views (id, name) SELECT id, name FROM temp.viz_views_stage; INSERT INTO viz_fields (field, kind, accepts) SELECT field, kind, accepts FROM temp.viz_fields_stage;")
 	}
 
 	# the bus's constants are core.Bus's, stated once for both binaries: the
@@ -2155,30 +2225,9 @@ Db :: [].{
 	# record of an earlier failure in the same transaction.
 	store_pane! : Sqlite.Database, Pane.State => Try({}, [WriteFailed(Str)])
 	store_pane! = |db, s| {
-		_ = db.execute!(state_ddl, [])
-		step!(db, "BEGIN IMMEDIATE", [])?
-		wrote = put_pane!(db, s)
-		match wrote {
-			Ok(_) =>
-				match step!(db, "COMMIT", []) {
-					Ok(_) => Ok({})
-					Err(e) => {
-						_ = db.execute!("ROLLBACK", [])
-						Err(e)
-					}
-				}
-			Err(e) => {
-				_ = db.execute!("ROLLBACK", [])
-				Err(e)
-			}
-		}
-	}
-
-	put_pane! : Sqlite.Database, Pane.State => Try({}, [WriteFailed(Str)])
-	put_pane! = |db, s| {
-		step!(db, "INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(Pane.open_key) }, { name: ":v", value: String(Pane.open_text(s)) }])?
-		step!(db, "INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(Pane.split_key) }, { name: ":v", value: String(Pane.split_text(s)) }])?
-		step!(db, Bus.state_error_clear_sql, [])
+		staged!(db, "DROP TABLE IF EXISTS temp.viz_state_stage; CREATE TEMP TABLE viz_state_stage (key TEXT, value TEXT);")?
+		stage_rows!(db, "temp.viz_state_stage (key, value)", [[String(Pane.open_key), String(Pane.open_text(s))], [String(Pane.split_key), String(Pane.split_text(s))]])?
+		atomically!(db, "${state_ddl}; INSERT OR REPLACE INTO viz_state (key, value) SELECT key, value FROM temp.viz_state_stage; ${Bus.state_error_clear_sql};")
 	}
 
 	step! : Sqlite.Database, Str, List(Sqlite.Binding) => Try({}, [WriteFailed(Str)])
