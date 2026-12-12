@@ -406,7 +406,23 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 	# the database could not answer, and still unchosen while booting; then
 	# the fit, which runs the engine, so the skeleton skips it
 	cf = if (boot) curve_family else if (loaded.cf == "") "Ride" else loaded.cf
-	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+	ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "" }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+	# each career page's threshold as the engine reads it today, the reason
+	# it is absent and what sets one, from the page's curve command
+	cwhy = if (boot) [] else Db.load_career_why!(
+		acc.io.commands(),
+		List.map(
+			loaded.csp,
+			|s| {
+				fam: s.fam,
+				signal: match Career.threshold_how(s.fam, s.kind) {
+					Power => "power"
+					Pace => "pace"
+					NoThreshold => ""
+				},
+			},
+		),
+	)
 	# the projection runs to the day load_plan_horizon! names, the later of
 	# the written plan's last day and the next event, and the numbers and
 	# the day-by-day series are the engine's own walk. The board holds the
@@ -572,6 +588,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		zone_basis: loaded.zb,
 		career_spines: loaded.csp,
 		career_tests: loaded.ctm,
+		career_why: cwhy,
 		career_sports: loaded.cs,
 		career_fam_months: loaded.cfm,
 		filled: loaded.fl,
