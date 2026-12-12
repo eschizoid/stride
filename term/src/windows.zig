@@ -469,3 +469,66 @@ pub fn hangUp() void {
     closeConsole();
     if (w.WaitForSingleObject(process, 2000) != w.WAIT_OBJECT_0) _ = w.TerminateProcess(process, 1);
 }
+
+const Probe = struct {
+    var accepted: std.atomic.Value(u32) = .init(0);
+    fn sleeper(s: Socket) void {
+        sleepMs(1500);
+        closeSocket(s);
+    }
+    fn poller(s: Socket) void {
+        var buf: [16]u8 = undefined;
+        _ = recvWithin(s, &buf, 1500);
+        closeSocket(s);
+    }
+    fn serve(l: Socket, mode: u8, n: u32) void {
+        var held: [40]?Socket = @splat(null);
+        var i: u32 = 0;
+        while (i < n) : (i += 1) {
+            const c = accept(l) orelse continue;
+            _ = accepted.fetchAdd(1, .release);
+            held[i] = c;
+            if (mode == 2 and i >= 32) shutdownSocket(held[i - 32].?);
+            const t = (if (mode == 0) std.Thread.spawn(.{ .stack_size = connection_stack }, sleeper, .{c}) else std.Thread.spawn(.{ .stack_size = connection_stack }, poller, .{c})) catch continue;
+            t.detach();
+        }
+    }
+};
+
+fn probeRun(mode: u8) !void {
+    try std.testing.expect(w.startWinsock());
+    const l = w.socket(w.AF_INET, w.SOCK_STREAM, 0);
+    defer _ = w.closesocket(l);
+    const any = w.loopbackAddr(0);
+    _ = w.bind(l, &any, @sizeOf(w.SockAddrIn));
+    _ = w.listen(l, 128);
+    var got: w.SockAddrIn = undefined;
+    var len: c_int = @sizeOf(w.SockAddrIn);
+    _ = w.getsockname(l, &got, &len);
+    Probe.accepted.store(0, .release);
+    const st = try std.Thread.spawn(.{}, Probe.serve, .{ l, mode, 40 });
+    st.detach();
+    var cs: [40]Socket = undefined;
+    const to = w.loopbackAddr(std.mem.bigToNative(u16, got.port));
+    for (&cs) |*c| {
+        c.* = w.socket(w.AF_INET, w.SOCK_STREAM, 0);
+        _ = w.connect(c.*, &to, @sizeOf(w.SockAddrIn));
+    }
+    const t0 = monotonicNs();
+    var last: u32 = 0;
+    while (monotonicNs() - t0 < 1200 * std.time.ns_per_ms) : (sleepMs(20)) {
+        const a = Probe.accepted.load(.acquire);
+        if (a != last) {
+            std.debug.print("probe mode {d}: {d} accepted at {d} ms\n", .{ mode, a, (monotonicNs() - t0) / std.time.ns_per_ms });
+            last = a;
+        }
+    }
+    sleepMs(2000);
+    for (cs) |c| _ = w.closesocket(c);
+}
+
+test "probe: how fast the helper's pattern accepts on Windows" {
+    try probeRun(0);
+    try probeRun(1);
+    try probeRun(2);
+}
