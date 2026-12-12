@@ -36,10 +36,12 @@ app [Context, program] {
 #     app. A base seam set to a host its allow-list refuses fails the request loudly
 #     (`refused_api_base`, or a weather fetch failed with the reason) and never falls
 #     back to the real host.
-# `just e2e-sync` starts several mock instances, each on its own port, varied by E2E_*
-# flags; the recipe is the list. It needs no network and no credential (loopback mocks,
-# a fake token row in a sandboxed HOME), runs in CI, and runs single-shot with no
-# retries, so a flake is a defect to find.
+# `just e2e-sync` starts several mock instances, varied by E2E_* flags; the recipe is the
+# list. Each binds a free port the recipe picks for this run and hands to its drivers
+# (MOCK_PORT, STRIDE_API_BASE and the per-driver bases, none of which has a default), so
+# runs in two checkouts on one machine never meet. It needs no network and no
+# credential (loopback mocks, a fake token row in a sandboxed HOME), runs in CI, and
+# runs single-shot with no retries, so a flake is a defect to find.
 #
 # Every string the mock serves is short enough to live inline in a RocStr, so these
 # drivers cannot see a heap-string bug: a change to the sync decode or bind path is run
@@ -95,13 +97,14 @@ init! : () => Try({ config : Server.Config, context : Context }, [Exit(I64)])
 init! = ||
 	match env_or!("E2E_MODE", "e2e") {
 		# serve the mock Strava API (the sync test's counterpart); listen + serve
-		"mock" => {
-			port = match U16.from_str(env_or!("MOCK_PORT", "8799")) {
-				Ok(p) => p
-				Err(_) => 8799
+		"mock" =>
+			match U16.from_str(mock_port!({})) {
+				Ok(port) => Ok({ config: Server.default_config.with_listen({ host: "127.0.0.1", port }), context: {} })
+				Err(_) => {
+					_ = Stdout.line!("MOCK_PORT is not a port number: ${mock_port!({})}")
+					Err(Exit(2))
+				}
 			}
-			Ok({ config: Server.default_config.with_listen({ host: "127.0.0.1", port }), context: {} })
-		}
 		# drive the sync integration test against a running mock, then exit
 		"sync" =>
 			match run_sync!() {
@@ -199,7 +202,7 @@ with_rate_headers! = |uri, resp|
 		listing = Str.contains(uri, "/athlete/activities")
 		ext = if (listing) "0" else env_or!("E2E_EXTERNAL_READS", "0")
 		ext_day = if (listing) env_or!("E2E_EXTERNAL_LIST_DAY", "0") else ext
-		log = ".e2e-mock-reads.${env_or!("MOCK_PORT", "8799")}"
+		log = ".e2e-mock-reads.${mock_port!({})}"
 		usage = Str.trim(sh!("idx=$(( $(date +%s) / ${w} )); echo $idx >> '${log}'; n=$(grep -c \"^$idx\\$\" '${log}'); d=$(wc -l < '${log}' | tr -d ' '); echo \"$((n + ${ext})),$((d + ${ext_day}))\""))
 		resp.add_header("X-ReadRateLimit-Usage", usage).add_header("X-ReadRateLimit-Limit", env_or!("E2E_LIMIT_HEADER", "100,1000"))
 	}
@@ -386,7 +389,7 @@ mock_response! = |uri| {
 # so a driver can read what stride asked for.
 weather_response! : Str => Response.Response
 weather_response! = |uri| {
-	_ = sh!("printf '%s\\n' '${uri}' >> .e2e-wx-requests.${env_or!("MOCK_PORT", "8781")}")
+	_ = sh!("printf '%s\\n' '${uri}' >> .e2e-wx-requests.${mock_port!({})}")
 	mode = env_or!("E2E_WEATHER", "")
 	if mode == "400" {
 		Response.from_status(400).add_header("Content-Type", "application/json").with_body(Str.to_utf8("{\"error\":true,\"reason\":\"Cannot initialize WeatherVariable from invalid String value tempeture_2m_max for key daily\"}"))
@@ -709,7 +712,7 @@ run_sync! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8799")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 
@@ -1224,7 +1227,7 @@ run_skips! = || {
 	# unreported.
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8798")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 
@@ -1365,7 +1368,7 @@ run_laps! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8773")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 	_ = wait_ready!(base, 50)
@@ -1440,7 +1443,7 @@ run_notes! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8792")
+	base = from_harness!("STRIDE_API_BASE")?
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 	_ = wait_ready!(base, 50)
@@ -1575,9 +1578,9 @@ run_ids! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8776")
-	missing_base = env_or!("E2E_IDS_MISSING_BASE", "http://127.0.0.1:8775")
-	overflow_base = env_or!("E2E_IDS_OVERFLOW_BASE", "http://127.0.0.1:8774")
+	base = from_harness!("STRIDE_API_BASE")?
+	missing_base = from_harness!("E2E_IDS_MISSING_BASE")?
+	overflow_base = from_harness!("E2E_IDS_OVERFLOW_BASE")?
 	ride = "9007199254740993"
 	lift = "9223372036854775807"
 	_ = wait_ready!(base, 50)
@@ -1660,13 +1663,14 @@ run_weather! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_WEATHER_BASE", "http://127.0.0.1:8781")
-	b400 = env_or!("E2E_WX_400_BASE", "http://127.0.0.1:8780")
-	b500 = env_or!("E2E_WX_500_BASE", "http://127.0.0.1:8779")
-	bbad = env_or!("E2E_WX_BAD_BASE", "http://127.0.0.1:8778")
-	bslow = env_or!("E2E_WX_SLOW_BASE", "http://127.0.0.1:8777")
+	base = from_harness!("STRIDE_WEATHER_BASE")?
+	b400 = from_harness!("E2E_WX_400_BASE")?
+	b500 = from_harness!("E2E_WX_500_BASE")?
+	bbad = from_harness!("E2E_WX_BAD_BASE")?
+	bslow = from_harness!("E2E_WX_SLOW_BASE")?
 	dead = env_or!("E2E_WX_DEAD_BASE", "http://127.0.0.1:9")
-	reqlog = ".e2e-wx-requests.${env_or!("E2E_WX_PORT", "8781")}"
+	wx_port = from_harness!("E2E_WX_PORT")?
+	reqlog = ".e2e-wx-requests.${wx_port}"
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
 	_ = wait_ready!(base, 50)
@@ -1957,7 +1961,7 @@ run_stops! = || {
 	# same contract as every other driver — see run_skips!
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8797")
+	base = from_harness!("STRIDE_API_BASE")?
 	rate_limited = env_or!("E2E_EXPECT_RATE_LIMIT", "") == "1"
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	db = "${home}/.stride/db.sqlite"
@@ -2398,7 +2402,7 @@ run_pace! = || {
 	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
-	base = env_or!("STRIDE_API_BASE", "http://127.0.0.1:8806")
+	base = from_harness!("STRIDE_API_BASE")?
 	hbase = env_or!("E2E_HEADER_BASE", "")
 	pbase = env_or!("E2E_PLAIN_BASE", "")
 	sbase = env_or!("E2E_STRENGTH_BASE", "")
@@ -3386,11 +3390,11 @@ b_auth! = |ctx| {
 	# on the path, the invocation failed — and the loopback probe passed anyway, on exactly
 	# that vacuity. The real-base probe failing is the only reason it was noticed.
 	check!("a loopback token endpoint opens no browser — nothing on this machine is authorizing", Str.trim(sh!("rm -f '${stub}/opened'; PATH=\"${stub}:$PATH\" ${creds} '${ctx.bin}' auth < /dev/null 2>&1 | grep -qi 'stdin closed' && { [ -e '${stub}/opened' ] && echo opened || echo quiet; } || echo 'auth did not run'")) == "quiet")?
-	# ...and `localhost`, the OTHER spelling the gate accepts and the suite never uses.
-	# Every base string in this repo is `127.0.0.1` — the mock instances in the justfile
-	# and the one above — so deleting the `localhost` disjunct was fully green while a
-	# contributor pointing a mock at `localhost:8799`, a spelling `api_base_allowed`
-	# explicitly permits, got a browser tab per run.
+	# ...and `localhost`, the OTHER spelling the gate accepts. Every other base the
+	# suite uses is `127.0.0.1`, the mock instances in the justfile and the one above,
+	# so this check is the only guard on the `localhost` disjunct: without it, a mock
+	# base spelled `localhost`, which `api_base_allowed` permits, opens a browser tab
+	# per run.
 	check!("...and the localhost spelling of loopback too, which no fixture otherwise uses", Str.trim(sh!("rm -f '${stub}/opened'; PATH=\"${stub}:$PATH\" env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret STRIDE_API_BASE=http://localhost:1 HOME='${ctx.home}' '${ctx.bin}' auth < /dev/null 2>&1 | grep -qi 'stdin closed' && { [ -e '${stub}/opened' ] && echo opened || echo quiet; } || echo 'auth did not run'")) == "quiet")?
 	# ...and the half that matters more, because the inversion passed everything else: a
 	# REAL base must still open one. Without this, "never open a browser" is green.
@@ -11895,6 +11899,26 @@ b_migration! = |ctx| {
 }
 
 # ── helpers ──────────────────────────────────────────────────────────
+
+# The port a mock binds, which MOCK_PORT names. Unset, it is 0, and the system
+# picks a free port, which the host prints in its `Listening on` line. The files
+# a mock keeps for its drivers are keyed by it.
+mock_port! : {} => Str
+mock_port! = |{}| env_or!("MOCK_PORT", "0")
+
+# A value the harness hands a driver: a mock's base or port. Every mock binds a
+# port chosen per run, so none has a default, and a driver started without one
+# says which it lacks and stops.
+from_harness! : Str => Try(Str, [SetupFailed(Str)])
+from_harness! = |name| {
+	v = env_or!(name, "")
+	if Str.is_empty(v) {
+		_ = Stdout.line!("${name} is not set: this driver runs against the mocks `just e2e-sync` starts, and that recipe sets it")
+		Err(SetupFailed(name))
+	} else {
+		Ok(v)
+	}
+}
 
 env_or! : Str, Str => Str
 env_or! = |name, dflt|

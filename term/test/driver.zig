@@ -537,6 +537,40 @@ fn launch(opts: Options, port: u16, dir: []const u8, program: []const []const u8
     return os.run(argv.items, env.items);
 }
 
+/// Tries at drawing a free port before a test gives up.
+const port_draws = 20;
+
+/// A launch on a port the system reported free, and that port. A port is
+/// free only when it is drawn, so another program on the machine can bind
+/// it before the helper does; the helper then exits with port_taken, and
+/// another port is drawn.
+const FreeLaunch = struct { launch: Launch, port: u16 };
+
+fn launchFree(opts: Options, dir: []const u8, program: []const []const u8) !FreeLaunch {
+    var draws: usize = 1;
+    while (true) : (draws += 1) {
+        const port = try os.freePort();
+        const l = try launch(opts, port, dir, program);
+        if (l.status != @backingInt(protocol.Exit.port_taken) or draws == port_draws) return .{ .launch = l, .port = port };
+        l.deinit();
+    }
+}
+
+/// A socket listening on a port the system reported free, on 127.0.0.1 or
+/// 0.0.0.0, and that port; another port is drawn when another program binds
+/// the first one in between.
+const Squatter = struct { socket: os.Socket, port: u16 };
+
+fn squat(wildcard: bool) !Squatter {
+    for (0..port_draws) |_| {
+        const port = try os.freePort();
+        const s = os.socket();
+        if (os.bindListen(s, port, wildcard)) return .{ .socket = s, .port = port };
+        os.close(s);
+    }
+    return error.NoFreePort;
+}
+
 fn processAlive(pid: i32) bool {
     return os.processAlive(pid);
 }
@@ -647,8 +681,9 @@ const Helper = struct {
     /// Takes ownership of `dir`: `stop` removes it.
     fn startIn(dir: Dir, opts: Options, program: []const []const u8) !Helper {
         errdefer dir.remove();
-        const port = try os.freePort();
-        const l = try launch(opts, port, dir.path, program);
+        const free = try launchFree(opts, dir.path, program);
+        const l = free.launch;
+        const port = free.port;
         defer l.deinit();
         if (l.status != 0) {
             std.debug.print("launch failed ({d}): {s}\n", .{ l.status, l.err });
@@ -927,10 +962,9 @@ test "a second client reuses the running helper through the session file" {
 test "a port another program holds is reported in words" {
     const dir = try Dir.make();
     defer dir.remove();
-    const port = try os.freePort();
-    const squatter = os.socket();
-    defer os.close(squatter);
-    try std.testing.expect(os.bindListen(squatter, port, false));
+    const squatter = try squat(false);
+    defer os.close(squatter.socket);
+    const port = squatter.port;
 
     const l = try launch(.{}, port, dir.path, &programs.sleeper);
     defer l.deinit();
@@ -1118,8 +1152,9 @@ test "the token does not stay in the helper's environment where another process 
 test "a helper leaves the session file of another helper in the same directory" {
     const a = try Helper.start(.{ .idle_ms = "800" }, &programs.sleeper);
     defer a.stop();
-    const port_b = try os.freePort();
-    const lb = try launch(.{ .token = other_token }, port_b, a.dir.path, &programs.sleeper);
+    const b = try launchFree(.{ .token = other_token }, a.dir.path, &programs.sleeper);
+    const lb = b.launch;
+    const port_b = b.port;
     defer lb.deinit();
     try std.testing.expectEqual(@as(u8, 0), lb.status);
     var it = std.mem.tokenizeAny(u8, lb.out, " \n");
@@ -1143,10 +1178,9 @@ test "a helper leaves the session file of another helper in the same directory" 
 test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
     const dir = try Dir.make();
     defer dir.remove();
-    const port = try os.freePort();
-    const squatter = os.socket();
-    defer os.close(squatter);
-    try std.testing.expect(os.bindListen(squatter, port, true));
+    const squatter = try squat(true);
+    defer os.close(squatter.socket);
+    const port = squatter.port;
 
     const l = try launch(.{}, port, dir.path, &programs.sleeper);
     defer l.deinit();
