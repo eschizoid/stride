@@ -555,8 +555,8 @@ changes above.
   opens its own connection, so statements that must share one (BEGIN …
   COMMIT) go through `Sql.transaction!`; a BEGIN sent through `Sql.execute!`
   ends with its connection.
-- **An INTEGER column rejects an `Sql.f64` decoder.** `CAST(… AS REAL)` in the
-  SELECT when unsure.
+- **SQLite type affinity: an INTEGER column rejects an `Sql.f64` decoder.**
+  `CAST(… AS REAL)` in the SELECT when unsure.
 - **A crash at a host-boundary symbol names where corruption surfaced, not
   where it was caused.** Bisect by removing one ingredient at a time, and
   reach for guard-malloc early (`DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib`

@@ -81,7 +81,8 @@ checks, what it cannot see, and how to move its pins on purpose.
 | Script | Recipe | Guards | Network |
 |---|---|---|---|
 | `tools/roc-version-check.sh` | every roc recipe | the `roc` in use is the pinned release | no |
-| `roc check` and `roc test` | `just test` | types and every pure expect, then a fresh build and the offline e2e | no |
+| `roc check src/cli/main.roc` | `just check` | the engine type-checks, `main.roc` included (it carries no expects) | no |
+| `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
 | `tests/e2e.roc` | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
 | `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
 | `tools/skill-shapes.sh` | `just skill-shapes` | SKILL.md's payload keys against `schemas/v3/` | no |
@@ -120,7 +121,7 @@ Tools you run:
 
 | Folder | What lives there | A new module needs |
 |---|---|---|
-| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), the analytics and report modules, and pure logic (`Metrics`, `Render`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only) | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
+| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), and pure logic (`Metrics`, `Render`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only) | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
 | `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Zone`, …) | a line in the `test` recipe; no layer row |
 | `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
@@ -203,7 +204,9 @@ working (docs/viz.md, "Building on the window").
   (`Sports.sql_canonical_case`, `Report.high_models_sql`). Queries sit beside their
   row decoders; only decoder-free DDL lives in `Schema.roc`. The engine reaches SQLite
   only through `src/cli/Sql.roc`; statements that share a connection use
-  `Sql.transaction!`. A row that may not exist is read with `query_many!`.
+  `Sql.transaction!`. A row that may not exist is read with `query_many!`. SQLite's
+  type affinity lets an INTEGER column refuse an `Sql.f64` decoder: project through
+  `CAST(... AS REAL)` when unsure.
 - **`activities.sport_family` is a generated column** SQLite computes from
   `sport_type`; nothing writes it, and an INSERT naming it is refused. A change to the
   families needs only a `schema_version` bump (`src/cli/Schema.roc`).
@@ -258,8 +261,10 @@ Each is enforced by code, e2e or a gate; the pointer holds the full statement.
 
 ## Commits and releases
 
-The repo is public (`github.com/eschizoid/stride`), its remote is SSH, and `main` has
-ordinary history: push fast-forward, never amend or force-push a shared branch.
+The repo is public (`github.com/eschizoid/stride`) and `main` has ordinary history:
+push fast-forward, never amend or force-push a shared branch. The remote is SSH because
+the gh token lacks the workflow scope, so a change to `.github/workflows/` is pushed
+over SSH, never through `gh` or the API.
 
 - **No agent-session links in PR or issue bodies.** Commit trailers are fine.
 - **release-please cuts releases from Conventional Commits.** `feat` bumps the minor,
