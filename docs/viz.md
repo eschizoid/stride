@@ -711,7 +711,8 @@ The picture and heat's counting texture each hold the whole window, so they
 are painted and laid back at the whole window's size whatever share the views
 hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the open
 panel at the default split and the narrowest and fails when the routes leave
-the middle of the map or anything a view draws crosses the divider.
+the middle of the map or anything a view draws crosses the divider. CI runs it
+on the beginner fake athlete in her `viz-shapes` job, under Xvfb.
 Each line keeps a dense point list for close zooms and a sparse one for wide
 zooms, since a full backfill holds millions of points and every repaint
 walks the list it draws.
@@ -1707,8 +1708,9 @@ nothing to draw must say so in its own words with no measured-looking 0%
 or 100%. `tools/fake-athletes.sh` builds the same shapes as databases,
 synced by `stride` from the e2e mock serving each as Strava would, and
 `tools/viz-shapes.sh` captures the real window over each through the bus
-(`just viz-shapes` on macOS; in CI, one `viz-shapes` job per athlete under
-Xvfb, each uploading its PNGs as the `viz-shapes-<athlete>` artifact).
+(`just viz-shapes` on macOS; in CI, `viz-shapes` jobs under Xvfb, each
+taking a group of athletes and uploading each one's PNGs as the
+`viz-shapes-<athlete>` artifact).
 
 For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
@@ -2076,10 +2078,12 @@ per interval and per rest, and in open water on a wrist's sparse, jumpy GPS;
 through the bus, every career page by pressing F; a directive that does not
 close `applied` with a fresh PNG fails it. `just viz-shapes` runs both scripts
 on macOS into `captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb,
-one job per athlete that `tools/fake-athletes.sh --list` names, for the views
-its capture step lists, and each job uploads its PNGs as the
-`viz-shapes-<athlete>` artifact. A new view or mode joins both halves: its
-fixtures in `src/viz/Shapes.roc` and its id in that capture step's view list.
+one job per group of athletes `viz-build-linux` names, which must hold every
+athlete `tools/fake-athletes.sh --list` names, for the views its capture step
+lists, and uploads each athlete's PNGs as the `viz-shapes-<athlete>` artifact.
+A new view or mode joins both halves: its fixtures in `src/viz/Shapes.roc` and
+its id in that capture step's view list; a new athlete joins a group in
+`viz-build-linux`'s grouping step.
 
 ## Boundaries this compiler imposes
 
