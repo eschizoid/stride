@@ -27,15 +27,18 @@ Curve :: [].{
 	# one; the threshold the engine scores with is a dashed level named with
 	# its value in the key, and a few points of this window's line carry
 	# their values. A headline over the chart says what changed: which
-	# durations held, and the largest fall and rise with their values. Beside
-	# the chart a table reads the bests at its durations, now, before and the
-	# change, coloured by its direction (teal a gain, coral a loss, grey the
-	# same), then a line on where the threshold comes from and the critical
-	# power the bests fit, and one sentence on what would lift the curve
-	# where it fell. Every colour means one thing: the sport's this window,
-	# grey the window before. The shapes and the strings come from one
-	# layout (story), so the drawing, the label placer and the gate read the
-	# same positions.
+	# durations held, and the largest fall and rise with their values; when
+	# the engine reads no hard session behind either window's bests, that
+	# they are easy efforts, and when it reads one behind only one window's,
+	# that the two do not compare, each followed by what changed on steady
+	# sessions instead (head_text). Beside the chart a table reads the bests
+	# at its durations, now, before and the change, coloured by its
+	# direction (teal a gain, coral a loss, grey the same), then a line on
+	# where the threshold comes from and the critical power the bests fit,
+	# and one sentence on what would lift the curve where it fell. Every
+	# colour means one thing: the sport's this window, grey the window
+	# before. The shapes and the strings come from one layout (story), so
+	# the drawing, the label placer and the gate read the same positions.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
@@ -275,6 +278,64 @@ Curve :: [].{
 		}
 	}
 
+	# ── the headline over easy efforts ──────────────────────────────────────
+	# The engine reads how hard the sessions behind each window's bests were
+	# (`bests_reading`, Db.FitRead.bests). When neither window held a hard
+	# session, the bests are easy efforts rather than limits, and a change in
+	# them is no change in what the athlete can do; when only one did, the
+	# two windows' bests do not compare. Where both windows hold a best, the
+	# headline says which, then what did change: the engine's power or speed
+	# per heartbeat on steady sessions of the sport (Db.CurveEff), this window
+	# against the one before, moving when it moved by 2% or more; or, without
+	# two steady sessions in each window, that it needs them.
+	easy_headline : Str, I64, Db.CurveEff -> Str
+	easy_headline = |curve, days, eff| {
+		d = I64.to_str(days)
+		first = "No ${effort_noun(curve)} behind these bests, in the last ${d} days or the ${d} before, was hard, so they are easy efforts, not your limits."
+		"${first} ${eff_sentence(curve, days, eff)}"
+	}
+
+	# one window held a hard session and the other did not: `now_hard` when
+	# it was this window
+	mixed_headline : Str, I64, Bool, Db.CurveEff -> Str
+	mixed_headline = |curve, days, now_hard, eff| {
+		d = I64.to_str(days)
+		noun = effort_noun(curve)
+		first =
+			if (now_hard) "The last ${d} days held a hard ${noun} and the ${d} before did not, so their bests do not compare: the earlier ones are easy efforts, not your limits."
+			else "The ${d} days before held a hard ${noun} and the last ${d} did not, so their bests do not compare: these are easy efforts, not your limits."
+		"${first} ${eff_sentence(curve, days, eff)}"
+	}
+
+	# what changed on steady sessions, the sentence both headlines end with
+	eff_sentence : Str, I64, Db.CurveEff -> Str
+	eff_sentence = |curve, days, eff| {
+		d = I64.to_str(days)
+		if eff.known {
+			per = if (eff.lens == "power") "power" else "speed"
+			pct = F32.round_to_i64_try(F32.abs(eff.delta_pct)) ?? 0
+			change =
+				if (eff.delta_pct >= 2.0) "up ${I64.to_str(pct)}%"
+				else if (eff.delta_pct <= -2.0) "down ${I64.to_str(pct)}%"
+				else "within 2% of where it was"
+			"On steady ${eff.name}, your ${per} per heartbeat is ${change} against the ${d} days before."
+		} else {
+			"Your ${if (is_pace(curve)) "speed" else "power"} per heartbeat on steady ${effort_noun(curve)}s needs two of them with heart rate in each window to compare."
+		}
+	}
+
+	# the headline the view writes: by the engine's reading of the two
+	# windows, where both hold a best, the easy or the mixed one; else what
+	# the bests did
+	head_text : Str, [Metric, Imperial], I64, List(Best), Str, Db.CurveEff -> Str
+	head_text = |curve, units, days, bs, bests, eff| {
+		both = List.any(bs, |b| b.now > 0 and b.prev > 0)
+		if (both and bests == "easy") easy_headline(curve, days, eff)
+		else if (both and bests == "hard_now_only") mixed_headline(curve, days, Bool.True, eff)
+		else if (both and bests == "hard_before_only") mixed_headline(curve, days, Bool.False, eff)
+		else headline(curve, units, days, bs)
+	}
+
 	in_words : I64 -> Str
 	in_words = |s| {
 		n = unit_count(s)
@@ -479,7 +540,7 @@ Curve :: [].{
 		bs = model_bests(model)
 		left = Theme.edge_l
 		right = Theme.right_edge(win.w)
-		head = wrap_to(measure, headline(curve, units, days, bs), head_size, Prose, right - left)
+		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve_info.bests, model.curve_info.eff), head_size, Prose, right - left)
 		top = Theme.body_top + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + 10.0
 		bottom = win.h - 44.0
 		# the table's columns, right to left from the side card's inner edge
@@ -1364,7 +1425,7 @@ expect {
 # value; none for a threshold of 0, an unread answer, or a walk
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
-	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W" })
 		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}" })
 		and Curve.threshold("Ride", Metric, { ..info, thr: 0.0 }) == Err(NoThreshold)
@@ -1378,7 +1439,7 @@ expect {
 expect {
 	good = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }
 	(Curve.source_text("Ride", Metric, 90, info, ride_bests)).text == "FTP 235 W - no test due. Critical power 252 W, from your 5, 10 and 20-minute bests."
 		and (Curve.source_text("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, [])).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
 }
@@ -1448,7 +1509,7 @@ expect Curve.fit_bests(List.map(ride_bests, |b| if (b.secs == 600) { ..b, now: 0
 expect {
 	weak = { cp: 252.9, w_prime: 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }
 	all3 = [300, 600, 1200]
 	due = Curve.top_line("Ride", Metric, 90, info, all3)
 	due == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)", due: Bool.True }
@@ -1500,15 +1561,15 @@ expect {
 	good = { cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
 	all3 = [300, 600, 1200]
-	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "" }, all3)
-	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "" }, all3)
-	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "" }, all3)
+	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }, all3)
+	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", eff: Db.no_eff, bests: "compare" }, all3)
+	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }, all3)
 	low == { text: "FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14", due: Bool.False }
 		and !(Str.contains(low.text, "set by your test"))
 		and high == { text: "FTP 247 W - set by your test on 10-27", due: Bool.False }
 		and usable == { text: "FTP 241 W - no test due", due: Bool.False }
 		and !(Str.contains(usable.text, "flat out"))
-		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "" }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
+		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
 }
 
 # a curve with no threshold says how to get one, in the sport's own verb,
@@ -1516,7 +1577,7 @@ expect {
 # 200 m its critical swim speed is read from
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }
 	Curve.top_line("Ride", Metric, 90, info, []) == { text: "No FTP yet - ride 20 minutes hard twice within 60 days to set one", due: Bool.True }
 		and (Curve.top_line("Rowing", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
 		and (Curve.top_line("RowingOnWater", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
@@ -1530,7 +1591,7 @@ expect {
 # engine answered, and asks for no test
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }
 	Curve.top_line("pace:Walk", Metric, 90, info, []) == { text: "No threshold pace for walking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		and (Curve.top_line("pace:Hike", Imperial, 90, { ..info, thr: 1.4 }, [])).text == "No threshold pace for hiking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"
 }
@@ -1538,7 +1599,7 @@ expect {
 # a pace curve's due line asks for the effort without stopping and reads
 # the threshold as a pace in the sport's unit
 expect {
-	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "" }
+	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare" }
 	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out - run 20 minutes as hard as you can without stopping to update your threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
 }
 
@@ -1707,3 +1768,30 @@ expect {
 }
 # the logarithm the duration axis places rungs by, against its known values
 expect (Curve.log_of(5) - 1.609438).abs() < 0.0005 and (Curve.log_of(3600) - 8.188689).abs() < 0.0005 and (Curve.log_of(1200) - 7.090077).abs() < 0.0005 and Curve.log_of(1) == 0.0
+
+# Over easy efforts the headline names them so and reads what changed on
+# steady sessions, by full-string equality: a rise, a fall, a hold inside 2%,
+# and too few to compare, on a power and a pace curve. One window holding a
+# hard session and the other none reads as windows that do not compare, in
+# either order; the engine's "compare", or a window with no best to compare,
+# reads the bests as ever.
+expect {
+	eff = |d| { known: Bool.True, delta_pct: d, name: "cycling", lens: "power" }
+	bs = [{ secs: 1200, now: 105, prev: 96 }]
+	Curve.easy_headline("Ride", 90, eff(6.4)) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is up 6% against the 90 days before."
+		and Curve.easy_headline("Ride", 30, eff(-3.0)) == "No ride behind these bests, in the last 30 days or the 30 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is down 3% against the 30 days before."
+		and Curve.easy_headline("Ride", 60, eff(1.9)) == "No ride behind these bests, in the last 60 days or the 60 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is within 2% of where it was against the 60 days before."
+		and Curve.easy_headline("pace:Run", 90, { known: Bool.True, delta_pct: 4.0, name: "running", lens: "speed" }) == "No run behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady running, your speed per heartbeat is up 4% against the 90 days before."
+		and Curve.easy_headline("Ride", 90, Db.no_eff) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. Your power per heartbeat on steady rides needs two of them with heart rate in each window to compare."
+		and Curve.mixed_headline("Ride", 90, Bool.True, eff(6.4)) == "The last 90 days held a hard ride and the 90 before did not, so their bests do not compare: the earlier ones are easy efforts, not your limits. On steady cycling, your power per heartbeat is up 6% against the 90 days before."
+		and Curve.mixed_headline("Ride", 30, Bool.False, Db.no_eff) == "The 30 days before held a hard ride and the last 30 did not, so their bests do not compare: these are easy efforts, not your limits. Your power per heartbeat on steady rides needs two of them with heart rate in each window to compare."
+		and Curve.head_text("Ride", Metric, 90, bs, "easy", eff(6.4)) == Curve.easy_headline("Ride", 90, eff(6.4))
+		and Curve.head_text("Ride", Metric, 90, bs, "hard_now_only", eff(6.4)) == Curve.mixed_headline("Ride", 90, Bool.True, eff(6.4))
+		and Curve.head_text("Ride", Metric, 90, bs, "hard_before_only", eff(6.4)) == Curve.mixed_headline("Ride", 90, Bool.False, eff(6.4))
+		and Curve.head_text("Ride", Metric, 90, bs, "compare", eff(6.4)) == Curve.headline("Ride", Metric, 90, bs)
+		and Curve.head_text("Ride", Metric, 90, [{ secs: 1200, now: 105, prev: 0 }], "easy", eff(6.4)) == Curve.headline("Ride", Metric, 90, [{ secs: 1200, now: 105, prev: 0 }])
+}
+
+# the engine's reading reaches the window from its curve command, and a
+# command that gave none reads the bests as they are
+expect (Db.parse_fit("{\"data\":{\"bests_reading\":\"hard_before_only\",\"ftp_w\":0}}", Bool.False)).bests == "hard_before_only" and (Db.parse_fit("{\"data\":{\"ftp_w\":0}}", Bool.False)).bests == "compare"
