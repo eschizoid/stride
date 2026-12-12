@@ -221,8 +221,7 @@ Setup :: [].{
 
 	# a zone the engine can resolve: on Windows the test is the engine's own
 	# offset read (Db.zone_offset_now!); elsewhere the system zone database
-	# names it, and with no zoneinfo directory to ask, any name of the IANA
-	# shape passes
+	# names it (Config.zone_in_database)
 	zone_known! : Str => Bool
 	zone_known! = |name|
 		if Db.windows!({}) {
@@ -230,15 +229,23 @@ Setup :: [].{
 				Ok(_) => True
 				Err(_) => False
 			}
-		} else if name == "UTC" {
-			True
-		} else if !(Str.contains(name, "/")) or Str.contains(name, "..") {
-			False
-		} else if (Path.is_file!(Path.utf8("/usr/share/zoneinfo/UTC"))) ?? False {
-			(Path.is_file!(Path.utf8("/usr/share/zoneinfo/${name}"))) ?? False
 		} else {
-			True
+			Config.zone_in_database(name, zone_entry!("UTC"), zone_entry!(name))
 		}
+
+	# what the zone database holds at a name; Path.is_file! answers False for
+	# a link, so a link is asked for on its own
+	zone_entry! : Str => [File, Link, Absent]
+	zone_entry! = |rel| {
+		p = Path.utf8("/usr/share/zoneinfo/${rel}")
+		if (Path.is_file!(p)) ?? False {
+			File
+		} else if (Path.is_sym_link!(p)) ?? False {
+			Link
+		} else {
+			Absent
+		}
+	}
 
 	# the system's own zone: TZ, else the /etc/localtime link, else Windows'
 	detect_zone! : {} => Str

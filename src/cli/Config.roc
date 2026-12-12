@@ -453,6 +453,28 @@ Config :: [].{
 		}
 	}
 
+	# Whether the system zone database names a zone, from its entries at the
+	# name and at UTC. A link is a zone as a file is: Debian's and Ubuntu's
+	# tzdata keep UTC and every alias as links (UTC to Etc/UTC). With no entry
+	# at UTC there is no database to ask, and any name of the IANA shape passes.
+	zone_in_database : Str, [File, Link, Absent], [File, Link, Absent] -> Bool
+	zone_in_database = |name, at_utc, at_name| {
+		present = |entry|
+			match entry {
+				Absent => False
+				_ => True
+			}
+		if name == "UTC" {
+			True
+		} else if !(Str.contains(name, "/")) or Str.contains(name, "..") {
+			False
+		} else if present(at_utc) {
+			present(at_name)
+		} else {
+			True
+		}
+	}
+
 	# The IANA zone for a Windows time zone name (`tzutil /g`), for the zones
 	# Windows names most often; any other answers NoZone and setup asks.
 	windows_zones : List({ windows : Str, iana : Str })
@@ -1007,6 +1029,17 @@ expect Config.tz_from_env("/usr/share/zoneinfo/America/Denver") == Ok("America/D
 expect Config.tz_from_env("CST6CDT") == Err(NoZone)
 expect Config.tz_from_env("EST5EDT,M3.2.0,M11.1.0") == Err(NoZone)
 expect Config.tz_from_env("") == Err(NoZone)
+# the zone database: a link is a zone as a file is, so where UTC is a link a
+# name with no entry is refused and an alias kept as a link is known
+expect Config.zone_in_database("Not/AZone", Link, Absent) == False
+expect Config.zone_in_database("US/Central", Link, Link) == True
+expect Config.zone_in_database("US/Central", File, Link) == True
+expect Config.zone_in_database("America/Chicago", File, File) == True
+expect Config.zone_in_database("Not/AZone", File, Absent) == False
+expect Config.zone_in_database("Any/Name", Absent, Absent) == True
+expect Config.zone_in_database("UTC", Absent, Absent) == True
+expect Config.zone_in_database("Chicago", File, File) == False
+expect Config.zone_in_database("../etc/passwd", File, File) == False
 expect Config.tz_from_windows("Central Standard Time") == Ok("America/Chicago")
 expect Config.tz_from_windows("W. Europe Standard Time") == Ok("Europe/Berlin")
 expect Config.tz_from_windows("Martian Standard Time") == Err(NoZone)
