@@ -9,6 +9,7 @@ import core.Route
 import core.Units
 import core.Weather
 import core.Zone
+import core.ZoneSource
 import rr.Sqlite
 import rr.Cmd
 import Geo
@@ -1246,25 +1247,72 @@ Db :: [].{
 
 	# the heart-rate zones the split was classified by, off the hr_zone_config
 	# view, the one definition of whether zones are set: Set with the global
-	# Z2 and Z3 ceilings, the bounds of the three classes, and the sports a
-	# per-sport key names; NotSet when the four global ceilings are not all
-	# there; Unread when the view cannot be read, which claims neither
-	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str) }), NotSet, Unread]
+	# Z2 and Z3 ceilings, the bounds of the three classes, the sports a
+	# per-sport key names, and which sports' easy/moderate boundary is an
+	# estimate (core ZoneSource.estimate, read sport by sport as analyze
+	# split the twelve weeks, the way the engine's summary reads its 28
+	# days); NotSet when the four global ceilings are not all there; Unread
+	# when the view cannot be read, which claims neither
+	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str), estimate : ZoneSource.Estimate }), NotSet, Unread]
 	load_hr_zones! : Sqlite.Database => HrZones
 	load_hr_zones! = |db|
-		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
+		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
 			Err(_) => Unread
 			Ok(rows) =>
 				match List.first(rows) {
 					Err(_) => Unread
 					Ok(r) =>
 						match (r.i64("zs"), r.f64("z2"), r.f64("z3"), r.str("ov")) {
-							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))) })
+							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => {
+								whole = |v| F64.round_to_i64_try(v) ?? 0
+								bounds = List.map([r.f64("z1") ?? 0.0, z2, z3, r.f64("z4") ?? 0.0], whole)
+								Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))), estimate: load_zone_estimate!(db, bounds) })
+							}
 							(Ok(_), Ok(_), Ok(_), Ok(_)) => NotSet
 							_ => Unread
 						}
 				}
 		}
+
+	# What ZoneSource.estimate reads beside the global ceilings: each
+	# per-sport key's zone, sport and ceiling; the sport types of the
+	# polarized sessions the activity_intensity view split by heart rate in
+	# the twelve weeks; every tt30 test's threshold heart rate, to the beat;
+	# and the configured age, 0 when none is set or it cannot be read. A
+	# read that fails names no sport, so it estimates nothing.
+	load_zone_estimate! : Sqlite.Database, List(I64) => ZoneSource.Estimate
+	load_zone_estimate! = |db, global| {
+		overrides = match db.query!("SELECT CAST(substr(CAST(key AS TEXT), 5, 1) AS INTEGER) AS n, CAST(substr(CAST(key AS TEXT), 11) AS TEXT) AS sport, CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM config WHERE key GLOB 'hr_z[1-4]_max_?*' AND CAST(key AS TEXT) = lower(CAST(key AS TEXT)) AND CAST(value AS REAL) > 0", []) {
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						n = r.i64("n") ? |_| BadRow
+						sport = r.str("sport") ? |_| BadRow
+						v = r.i64("v") ? |_| BadRow
+						Ok({ n, sport, v })
+					},
+				)
+			Err(_) => []
+		}
+		sports = match db.query!("SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s", []) {
+			Ok(rows) => List.keep_oks(rows, |r| r.str("s"))
+			Err(_) => []
+		}
+		lthr = match db.query!("SELECT CAST(ROUND(value) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'", []) {
+			Ok(rows) => List.keep_oks(rows, |r| r.i64("v"))
+			Err(_) => []
+		}
+		age = match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = 'age'", []) {
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) => I64.from_str(Str.trim(r.str("v") ?? "")) ?? 0
+					Err(_) => 0
+				}
+			Err(_) => 0
+		}
+		ZoneSource.estimate(global, overrides, sports, { lthr, age })
+	}
 
 	# twelve Monday weeks off the weekly_ramp view - the ONE definition of
 	# weekly ramp - with fitness and its ramp in tenths, rounded by core
@@ -2937,7 +2985,10 @@ Db :: [].{
 	# which is its own state, never a threshold of 0. A threshold the engine
 	# answered with 0 is known: the family has none, and `why` is the
 	# engine's reason for that and what sets one, "" when it gave none.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str }
+	# `eff` is the engine's efficiency across the two windows (parse_eff)
+	# and `bests` its reading of how hard the sessions behind each window's
+	# bests were: "easy", "hard_now_only", "hard_before_only" or "compare".
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -2958,8 +3009,38 @@ Db :: [].{
 			thr_known: thr >= 0.0,
 			from_test: json_string(out, if (pace) "threshold_source" else "ftp_source") == "test",
 			why: engine_why(out, if (pace) "threshold" else "ftp"),
+			eff: parse_eff(out),
+			# what the two windows' bests can say (the engine's `bests_reading`),
+			# read as they are when the engine gave no reading
+			bests: if (Str.is_empty(json_string(out, "bests_reading"))) "compare" else json_string(out, "bests_reading"),
 		}
 	}
+
+	# What the engine's curve command says easy training changed: power or
+	# speed per heartbeat on steady sessions of the sport, its window against
+	# the window before (its `efficiency`), with the sport and place it read
+	# in words. Not known when the command failed, predates the field, or had
+	# too few steady sessions to compare.
+	CurveEff : { known : Bool, delta_pct : F32, name : Str, lens : Str }
+
+	no_eff : CurveEff
+	no_eff = { known: Bool.False, delta_pct: 0.0, name: "", lens: "" }
+
+	parse_eff : Str -> CurveEff
+	parse_eff = |out|
+		match Str.split_on(out, "\"efficiency\":{") {
+			[_, rest, ..] => {
+				body = (List.first(Str.split_on(rest, "}"))) ?? ""
+				match F32.from_str(json_number(body, "delta_pct")) {
+					Ok(d) if Str.contains(body, "\"known\":true") => { known: Bool.True, delta_pct: d, name: json_string(body, "name"), lens: json_string(body, "lens") }
+					_ => no_eff
+				}
+			}
+			_ => no_eff
+		}
+
+	expect parse_eff("{\"data\":{\"cp\":96.0,\"efficiency\":{\"delta_pct\":6.2,\"early\":0.7,\"known\":true,\"lens\":\"power\",\"name\":\"indoor cycling\",\"since\":\"2026-09-14\"},\"fit_points\":3}}") == { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }
+	expect parse_eff("{\"data\":{\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"ftp_w\":0}}") == no_eff and parse_eff("{\"data\":{\"ftp_w\":0}}") == no_eff and parse_eff("") == no_eff
 
 	# the engine's reason a curve's threshold is absent and what sets one, as
 	# its `<prefix>_reason` and `<prefix>_next` say them; "" when it gave no reason

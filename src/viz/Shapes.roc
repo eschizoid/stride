@@ -324,7 +324,9 @@ Shapes :: [].{
 	# cyclist whose watts are all estimated and a heart-rate athlete with no
 	# curve at all, each saying so; a phone runner's, a rower's and a
 	# swimmer's pace; a rower's power; bests the same in both windows; a
-	# break that left this window empty; and a long history's test-due curve
+	# break that left this window empty; a long history's test-due curve;
+	# and a beginner whose every ride behind both windows' bests was easy,
+	# with her steady rides' power per heartbeat up against the window before
 	power_shapes : List({ name : Str, a : Gate.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
 	power_shapes = {
 		keep = |m| m
@@ -341,6 +343,7 @@ Shapes :: [].{
 			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
+			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
 		]
 	}
 
@@ -692,6 +695,18 @@ expect {
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).head)))
 		and List.all(List.keep_if(drawn, |f| !(Gate.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).advice)))
+}
+
+# A beginner's easy rides read as easy efforts, with what her steady rides
+# changed, never as a gain in her bests, at every size; no other shape's
+# headline reads its bests as easy efforts.
+expect {
+	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
+	head = |f| Str.join_with((Curve.story(f.model, Gate.measure)).head, " ")
+	easy = List.keep_if(fs, |f| Str.starts_with(f.name, "beginner power"))
+	!(List.is_empty(easy))
+		and List.all(easy, |f| head(f) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady indoor cycling, your power per heartbeat is up 6% against the 90 days before.")
+		and List.all(List.keep_if(fs, |f| !(Str.starts_with(f.name, "beginner power"))), |f| !(Str.contains(head(f), "easy efforts")))
 }
 
 # every doctor answer the health fixtures hold reads through the window's

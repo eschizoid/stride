@@ -788,7 +788,9 @@ EOF
 # Zones. She sets them as `stride setup max_hr=` sets them from a maximum,
 # and her maximum is Tanaka's age formula, 208 - 0.7 x age (Tanaka,
 # Monahan and Seals 2001, J Am Coll Cardiol 37(1):153,
-# doi.org/10.1016/S0735-1097(00)01054-8), at 40, so 180 bpm.
+# doi.org/10.1016/S0735-1097(00)01054-8), at 40, so 180 bpm; her age is
+# set too, so stride reads her zones as an age formula's.
+beginner_age=40
 beginner_max_hr=180
 #
 # Weeks. Twenty-one, the newest the current one; each holds two runs, an
@@ -1712,6 +1714,7 @@ for s in $shapes; do
   run init > /dev/null || fail "stride init failed"
   if [ "$s" = beginner ]; then
     run setup --json max_hr="$beginner_max_hr" > "$fx/setup.log" 2>&1 || fail "stride setup max_hr=$beginner_max_hr failed"
+    run config set age "$beginner_age" > /dev/null || fail "stride config set age $beginner_age failed"
   else
     for kv in "hr_z1_max 125" "hr_z2_max 145" "hr_z3_max 158" "hr_z4_max 168"; do
       # shellcheck disable=SC2086

@@ -3,6 +3,7 @@ import rr.Draw
 import Chart
 import Chrome
 import core.Fmt
+import core.ZoneSource
 import Db
 import Labels
 import Marks
@@ -21,20 +22,22 @@ Zones :: [].{
 	# and by power or pace for a session whose heart rate cannot carry it, so
 	# a lifting session adds nothing. A dashed line crosses the plot at 80%:
 	# an easy segment that reaches it holds the 80/20 split. Over the chart a
-	# headline says how many full weeks held it and what moved last week;
-	# while a week is in focus, the week's own line stands in its place. The
-	# key names each class's zones and the 80% line, and the row under it
-	# says which zones classified the split: HR zones for every sport, naming
-	# the sports whose own zones differ; with zones set and no session in the
-	# twelve weeks split by heart rate, that there was no heart rate and the
-	# split is power and pace, the key naming the classes alone; or, with
-	# none set, that the split comes from power and pace alone. Under the
-	# bars three rows, each named in the gutter: the week's date, the hours
-	# of its split, and its easy share, gold under 80%. The current week,
-	# until the series covers all seven of its days, is judged by neither:
-	# its bar is faded, its hours read "so far" and its share is muted.
-	# Under the rows three cards: the newest week's hours by class, the
-	# twelve weeks' easy share, and why 80/20.
+	# headline says how many full weeks held it and what moved last week,
+	# and, when heart-rate zones built from one untested number classified
+	# the split, that the easy/moderate boundary is an estimate and what the
+	# zones came from; while a week is in focus, the week's own line stands
+	# in its place. The key names each class's zones and the 80% line, and
+	# the row under it says which zones classified the split: HR zones for
+	# every sport, naming the sports whose own zones differ; with zones set
+	# and no session in the twelve weeks split by heart rate, that there was
+	# no heart rate and the split is power and pace, the key naming the
+	# classes alone; or, with none set, that the split comes from power and
+	# pace alone. Under the bars three rows, each named in the gutter: the
+	# week's date, the hours of its split, and its easy share, gold under
+	# 80%. The current week, until the series covers all seven of its days,
+	# is judged by neither: its bar is faded, its hours read "so far" and its
+	# share is muted. Under the rows three cards: the newest week's hours by
+	# class, the twelve weeks' easy share, and why 80/20.
 
 	pad : F32
 	pad = 36.0
@@ -93,6 +96,26 @@ Zones :: [].{
 			}
 		}
 	}
+
+	# The headline, and while heart rate classified the split under zones
+	# built from one untested number (core ZoneSource.estimate, sport by
+	# sport), that the easy/moderate boundary its shares read is an estimate,
+	# for which sports when not all, and what their zones came from.
+	full_headline : Ui.Model -> Str
+	full_headline = |model| {
+		h = headline(model.zone_weeks)
+		e = estimate_text(shown_zones(model))
+		if (Str.is_empty(h) or Str.is_empty(e)) h else "${h} ${e}"
+	}
+
+	estimate_text : Db.HrZones -> Str
+	estimate_text = |hz|
+		match hz {
+			Set(z) if List.is_empty(z.estimate.sports) => ""
+			Set(z) if z.estimate.all => "The easy/moderate boundary is estimated: your ${if (z.estimate.partial) "zone 2 ceiling comes" else "zones come"} from ${z.estimate.words}, not a test."
+			Set(z) => "The easy/moderate boundary is estimated for ${ZoneSource.sports_named(z.estimate)}: their ${if (z.estimate.partial) "zone 2 ceilings come" else "zones come"} from ${z.estimate.words}, not a test."
+			_ => ""
+		}
 
 	# the newest full week against the others' usual moderate and hard
 	# shares, the mean of their whole percents
@@ -284,7 +307,7 @@ Zones :: [].{
 	layout = |model, measure| {
 		win = model.win
 		room = Theme.right_edge(win.w) - pad
-		head = wrap(measure, headline(model.zone_weeks), head_size, Prose, room)
+		head = wrap(measure, full_headline(model), head_size, Prose, room)
 		key_y = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + 6.0
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
 		top = note_y + 32.0
@@ -686,21 +709,21 @@ expect {
 
 # the key names each class's zones while heart-rate zones classify the
 # split, and the classes alone without them
-expect Zones.key_texts(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [] })) == ["easy, zones 1-2", "moderate, zone 3", "hard, zones 4-5"]
+expect Zones.key_texts(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })) == ["easy, zones 1-2", "moderate, zone 3", "hard, zones 4-5"]
 expect Zones.key_texts(NotSet) == ["easy", "moderate", "hard"] and Zones.key_texts(Unread) == ["easy", "moderate", "hard"]
 
 # the note row says which zones classified the split: HR zones for every
 # sport, the sports with their own zones named, or plainly that no zones are
 # set and the split is power and pace; nothing when the zones were not read
-expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [] })) == "HR zones for every sport"
-expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride", "rowing"] })) == "HR zones for every sport, ride, rowing zones differ"
+expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })) == "HR zones for every sport"
+expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride", "rowing"], estimate: ZoneSource.none })) == "HR zones for every sport, ride, rowing zones differ"
 expect Zones.source_note(NotSet) == "no heart-rate zones set - easy/moderate/hard from power and pace"
 expect Zones.source_note(Unread) == ""
 
 # every legend and card string is ASCII, the only glyphs the window's fonts
 # draw
 expect {
-	set = Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride"] })
+	set = Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride"], estimate: ZoneSource.none })
 	strs = List.join([Zones.key_texts(set), [Zones.line_key, Zones.why_text, Zones.headline(Zones.real_weeks), Zones.source_note(set), Zones.source_note(NotSet)]])
 	List.all(strs, |s| List.all(Str.to_utf8(s), |b| b < 128))
 }
@@ -741,4 +764,25 @@ expect {
 				and List.len(r.spans) == 12
 		_ => Bool.False
 	}
+}
+
+# zones built from one untested number name the estimated easy/moderate
+# boundary and its source, for every sport heart rate split or for the
+# sports named, the zone 2 ceiling alone when zones 3 and 4 were set by
+# hand, by full-string equality; tested zones, zones set by hand and no
+# zones name none
+expect {
+	g = ZoneSource.bounds_of_threshold(ZoneSource.threshold_from_max(180))
+	z = |est| Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: est })
+	hand = [{ n: 1, sport: "ride", v: 120 }, { n: 2, sport: "ride", v: 145 }, { n: 3, sport: "ride", v: 158 }, { n: 4, sport: "ride", v: 168 }]
+	Zones.estimate_text(z(ZoneSource.estimate(g, [], ["Run", "Ride"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated: your zones come from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, [], ["Run"], { lthr: [], age: 0 }))) == "The easy/moderate boundary is estimated: your zones come from one heart rate given at setup, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, hand, ["Run", "Ride", "Swim"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated for running and swimming: their zones come from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, hand, ["Ride"], { lthr: [], age: 40 }))) == ""
+		and Zones.estimate_text(z(ZoneSource.estimate(g, [{ n: 3, sport: "ride", v: 160 }, { n: 4, sport: "ride", v: 170 }], ["Ride"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated: your zone 2 ceiling comes from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(g, [{ n: 3, sport: "ride", v: 160 }, { n: 4, sport: "ride", v: 170 }], ["Ride", "Run"], { lthr: [], age: 40 }))) == "The easy/moderate boundary is estimated: your zone 2 ceiling comes from an age formula, not a test."
+		and Zones.estimate_text(z(ZoneSource.estimate(ZoneSource.bounds_of_threshold(160), [], ["Run"], { lthr: [160], age: 40 }))) == ""
+		and Zones.estimate_text(z(ZoneSource.none)) == ""
+		and Zones.estimate_text(NotSet) == ""
+		and Zones.estimate_text(Unread) == ""
 }

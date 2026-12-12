@@ -318,8 +318,16 @@ Over the chart a headline counts the full weeks with polarized time that
 held 80/20 and reads the newest full week: `6 of your 11 full weeks were at
 least 80% easy. Last week was 73%: more moderate time than usual.` Below
 80%, it names the class whose share grew most against its usual share over
-the other full weeks. While a week is in focus, that week's header line
-stands in the headline's place.
+the other full weeks. When heart rate classified the split under zones
+built from one number no test measured (core `ZoneSource`: an age formula,
+or one heart rate given at setup), read sport by sport as analyze split
+them, each sport's own keys where set, the headline adds that the
+easy/moderate boundary is an estimate and what the zones came from: `The
+easy/moderate boundary is estimated: your zones come from an age formula,
+not a test.`, or, when some sports' zones were set otherwise, `... is
+estimated for running and swimming: their zones come from ...`.
+While a week is in focus, that week's header line stands in the headline's
+place.
 
 Under the bars three rows, each named in the gutter: `week`, the date;
 `hours`, the week's hours of polarized time to the tenth, the running
@@ -2043,7 +2051,18 @@ power are where they were. Your 5-second power is down: 320 W against 424 W
 before.` (on a pace curve, `faster` and `slower`). With nothing to compare
 it says what the windows hold instead: `Nothing in the 90 days before to
 compare with: your power runs from 320 W for 5 seconds to 262 W for 5
-minutes.`, or that this window holds no best.
+minutes.`, or that this window holds no best. The engine reads how hard
+the sessions behind each window's bests were (`bests_reading` in `stride
+power-curve` and `stride pace-curve`). When neither window held a hard
+session, the bests are easy efforts, and a rise in them is no gain in what
+the athlete can do; when only one did, the two windows' bests do not
+compare. The headline says which, then reads what did change, the engine's
+power or speed per heartbeat on steady sessions of the sport (`efficiency`
+in the same commands): `No ride behind these bests, in the last 90 days or
+the 90 before, was hard, so they are easy efforts, not your limits. On
+steady cycling, your power per heartbeat is up 6% against the 90 days
+before.`, or `The last 90 days held a hard ride and the 90 before did not,
+so their bests do not compare: ...`.
 
 Under it, the chart's card at the left and the table's card at the right.
 The chart puts duration across on a log axis from the ladder's shortest rung

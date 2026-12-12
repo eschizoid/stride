@@ -30,7 +30,10 @@
     "verdict",
     "next_planned",
     "thresholds",
-    "markers"
+    "markers",
+    "easy_only",
+    "zones_estimated",
+    "zones_estimate"
   ],
   "properties": {
     "as_of": {
@@ -946,6 +949,46 @@
               "description": "measured: zones from a marked test, never judged against the recorded maximum. unjudged: zones set by hand, which imply no maximum. recorded_above_max: zones built from a maximum (an age formula, or one heart rate through setup) that the recorded maximum has passed. zone4_never_reached: no session in 90 days reached zone 4. fits, no_zones and too_few_sessions say what they name."
             }
           }
+        }
+      }
+    },
+    "easy_only": {
+      "type": "boolean",
+      "description": "Endurance time in the last 28 days (`last_28d.polarization_known`), no hard session in them (`hard_days.d28` is 0) and no threshold set for any sport in `thresholds`: an athlete who trains easily, whose missing zone 5 time is how she trains rather than a gap."
+    },
+    "zones_estimated": {
+      "type": "boolean",
+      "description": "Heart rate split sessions in the last 28 days (`last_28d.hr_streams` above 0) under zones built from one number no test measured, an age formula or one heart rate given at setup, read sport by sport as analyze split them (each sport's own `hr_z<n>_max_<sport>` keys where set): the easy/moderate boundary those shares read is an estimate for the sports in `zones_estimate`."
+    },
+    "zones_estimate": {
+      "type": "object",
+      "additionalKeys": false,
+      "description": "Which sports' heart-rate boundary is estimated; empty with `all` false when `zones_estimated` is false.",
+      "required": [
+        "sports",
+        "all",
+        "words",
+        "partial"
+      ],
+      "properties": {
+        "sports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The sport types heart rate split in the 28 days whose zones are an estimate."
+        },
+        "all": {
+          "type": "boolean",
+          "description": "Every sport heart rate split in the 28 days has estimated zones."
+        },
+        "words": {
+          "type": "string",
+          "description": "What those zones came from, in words: `an age formula`, `one heart rate given at setup`, or both when the sports differ."
+        },
+        "partial": {
+          "type": "boolean",
+          "description": "For some named sport only the zone 2 ceiling, the easy/moderate boundary, came from the formula, its other ceilings set otherwise: the estimated part is the top of zone 2."
         }
       }
     }
