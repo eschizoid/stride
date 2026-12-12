@@ -401,32 +401,75 @@ Health :: [].{
 			_ => d
 		}
 
-	# Heart-rate drift on the longest steady session of the window that has
-	# one (Metrics.decoupling_pct, stored by analyze). Under five percent is
-	# Friel's mark of an established aerobic base: the second half cost few
-	# more heartbeats than the first.
-	Durability : { known : Bool, drift_pct : F64, sport : Str, name : Str, date : Str, moving_time : I64, held : Bool }
+	# Heart-rate drift on the longest steady session of the window that held
+	# its output. Under five percent is Friel's mark of an established aerobic
+	# base: the second half cost few more heartbeats than the first.
+	#
+	# The drift and the output change are read from the session's settled
+	# part, its halves after the warm-up (Metrics.durability_halves), over the
+	# series analyze scored it from: power, or for a run or swim its speed.
+	# Aerobic decoupling (Friel's Pa:HR) is defined on a steady output. When
+	# the output itself changes between the halves, the ratio moves with it
+	# whatever the heart did, so an easier second half at the same heart rate
+	# reads as drift. A session is therefore read only when its second half's
+	# mean output is within `steady_output_pct` of its first half's. Friel and
+	# TrainingPeaks' Pa:HR guidance describe the measure on steady aerobic
+	# efforts, and Maunder et al. (2021) frame durability as the deterioration
+	# of physiological characteristics over prolonged exercise; none of them
+	# gives a number for how far the halves' output may differ. The tolerance
+	# is therefore a labelled best approximation (ADR 0026): the size of the
+	# mark the drift is read against, so the output change it lets through is
+	# never larger than that mark.
+	#
+	# When no session qualifies the marker is absent with its reason
+	# (ADR 0009): `no_drift` when no steady session in the window has a drift
+	# reading (it needs heart rate and power, or speed for a run or swim), and
+	# `output_not_held` when none that has a reading held its output within
+	# the tolerance between its halves.
+	Durability : { known : Bool, drift_pct : F64, output_change_pct : F64, sport : Str, name : Str, date : Str, moving_time : I64, held : Bool, reason_code : Str, reason : Str }
 
 	durability_mark_pct : F64
 	durability_mark_pct = 5.0
 
-	durability : List({ date : Str, sport : Str, moving_time : I64, drift_pct : F64 }) -> Durability
+	steady_output_pct : F64
+	steady_output_pct = 5.0
+
+	# One steady session with a drift reading: its drift and how far its
+	# output moved between the same halves, both after its warm-up
+	# (`output_known` False when those halves could not be read, which never
+	# qualifies it).
+	DriftSession : { date : Str, sport : Str, moving_time : I64, drift_pct : F64, output_change_pct : F64, output_known : Bool }
+
+	# whether a session's halves held the same output
+	output_held : DriftSession -> Bool
+	output_held = |s| s.output_known and (s.output_change_pct).abs() <= steady_output_pct
+
+	durability : List(DriftSession) -> Durability
 	durability = |sessions| {
 		longest = List.fold(
-			sessions,
+			List.keep_if(sessions, output_held),
 			Err({}),
 			|acc, s| match acc {
 				Ok(b) if b.moving_time > s.moving_time => acc
 				_ => Ok(s)
 			},
 		)
+		absent = |code, reason| { known: Bool.False, drift_pct: 0.0, output_change_pct: 0.0, sport: "", name: "", date: "", moving_time: 0, held: Bool.False, reason_code: code, reason }
 		match longest {
-			Err(_) => { known: Bool.False, drift_pct: 0.0, sport: "", name: "", date: "", moving_time: 0, held: Bool.False }
 			Ok(s) => {
 				held : Bool
 				held = s.drift_pct < durability_mark_pct
-				{ known: Bool.True, drift_pct: s.drift_pct, sport: s.sport, name: Sports.plain_name(s.sport), date: s.date, moving_time: s.moving_time, held }
+				{ known: Bool.True, drift_pct: s.drift_pct, output_change_pct: s.output_change_pct, sport: s.sport, name: Sports.plain_name(s.sport), date: s.date, moving_time: s.moving_time, held, reason_code: "", reason: "" }
 			}
+
+			Err(_) =>
+				if List.is_empty(sessions) {
+					absent("no_drift", "no steady session in ${marker_days.to_str()} days has a heart-rate drift reading, which needs heart rate and power, or speed on a run or swim")
+				} else {
+					n = List.len(sessions).to_i64_wrap()
+					within = "its output within ${Fmt.tenths(Fmt.tenths_of(steady_output_pct))}% between its halves, and drift read across a change of output measures that change"
+					absent("output_not_held", if (n == 1) "the one steady session in ${marker_days.to_str()} days with a heart-rate drift reading did not hold ${within}" else "none of the ${n.to_str()} steady sessions in ${marker_days.to_str()} days with a heart-rate drift reading held ${within}")
+				}
 		}
 	}
 
@@ -435,7 +478,7 @@ Health :: [].{
 		if d.known {
 			"${Fmt.tenths(Fmt.tenths_of(d.drift_pct))}% heart-rate drift on the longest steady session (${d.name}, ${Fmt.hours_tenths(d.moving_time)} h, ${d.date}); ${if (d.held) "under" else "at or over"} the ${Fmt.tenths(Fmt.tenths_of(durability_mark_pct))}% mark of an aerobic base"
 		} else {
-			""
+			d.reason
 		}
 
 	# Tanaka, Monahan and Seals (2001): maximum heart rate is about
@@ -714,10 +757,14 @@ Health :: [].{
 	easy_area : Efficiency, Durability -> Area
 	easy_area = |e, d| {
 		eff = if (e.known) [{ label: "efficiency", value: trend_word(e), evidence: efficiency_line(e), next: "", reason_code: "" }] else []
-		dur = if (d.known) [{ label: "durability", value: "${Fmt.tenths(Fmt.tenths_of(d.drift_pct))}%", evidence: durability_line(d), next: "", reason_code: "" }] else []
+		dur =
+			if (d.known)
+				[{ label: "durability", value: "${Fmt.tenths(Fmt.tenths_of(d.drift_pct))}%", evidence: durability_line(d), next: "", reason_code: "" }]
+			else
+				[{ label: "durability", value: "-", evidence: d.reason, next: "", reason_code: d.reason_code }]
 		summary =
 			if (e.known) efficiency_line(e)
-			else if (d.known) durability_line(d)
+			else if (d.known or d.reason_code == "output_not_held") durability_line(d)
 			else "too few steady sessions with heart rate in ${marker_days.to_str()} days to measure"
 		{ area: "EASY WORK", verdict: "sound", summary, items: List.concat(eff, dur) }
 	}
@@ -860,12 +907,103 @@ expect {
 }
 
 # ── durability: the longest steady session's drift ─────────────────────
+drift_session : Str, I64, F64, F64 -> Health.DriftSession
+drift_session = |date, moving_time, drift_pct, change| { date, sport: "Ride", moving_time, drift_pct, output_change_pct: change, output_known: Bool.True }
+
 expect {
-	d = Health.durability([{ date: "2026-12-01", sport: "Ride", moving_time: 3600, drift_pct: 7.0 }, { date: "2026-12-05", sport: "Ride", moving_time: 7500, drift_pct: 3.14 }])
-	d.known and d.held and d.date == "2026-12-05"
+	d = Health.durability([drift_session("2026-12-01", 3600, 7.0, 1.0), drift_session("2026-12-05", 7500, 3.14, -2.0)])
+	d.known and d.held and d.date == "2026-12-05" and d.output_change_pct == -2.0 and d.reason_code == ""
 		and Health.durability_line(d) == "3.1% heart-rate drift on the longest steady session (cycling, 2.1 h, 2026-12-05); under the 5.0% mark of an aerobic base"
-		and !(Health.durability([])).known
 		and !(Metrics.has_coaching_language(Health.durability_line(d)))
+}
+
+# A session whose second half is easier at a steady heart rate: after its
+# warm-up, 200 W then 160 W at 140 bpm. Its Pa:HR reads 20% drift, all of it
+# the easier half, so durability reads no drift from it; a shorter session
+# that held its output is read instead, and alone the easier one leaves the
+# marker absent. The output steps down at the midpoint of the settled part,
+# 600 + 2999 // 2.
+expect {
+	power = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 2099) 200.0 else 160.0 }))
+	hr = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: 140.0 }))
+	match Metrics.durability_halves(power, hr, 3600) {
+		Known(h) => {
+			easier = { date: "2026-11-28", sport: "Ride", moving_time: 3600, drift_pct: h.drift_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }
+			alone = Health.durability([easier])
+			beside = Health.durability([easier, drift_session("2026-11-20", 2400, 2.0, 0.5)])
+			(h.drift_pct - 20.0).abs() < 0.01 and (h.output_change_pct + 20.0).abs() < 0.01
+				and !alone.known and alone.reason_code == "output_not_held"
+				and Health.durability_line(alone) == "the one steady session in 90 days with a heart-rate drift reading did not hold its output within 5.0% between its halves, and drift read across a change of output measures that change"
+				and !(Metrics.has_coaching_language(alone.reason))
+				and beside.known and beside.date == "2026-11-20" and beside.drift_pct == 2.0
+		}
+
+		Unknown => Bool.False
+	}
+}
+
+# A steady session whose heart rate rises in its first minutes: 200 W
+# throughout, heart rate climbing from 95 to 135 bpm over its first eight
+# minutes and holding there. Read after its warm-up, its drift is zero; read
+# over the whole session, the low first minutes alone would read as drift.
+expect {
+	power = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: 200.0 }))
+	hr = Iter.fold((0.I64..<3600).iter(), [], |acc, t| List.append(acc, { t, v: if (t < 480) 95.0 + 40.0 * t.to_f64() / 480.0 else 135.0 }))
+	match Metrics.durability_halves(power, hr, 3600) {
+		Known(h) => {
+			d = Health.durability([{ date: "2026-11-03", sport: "Ride", moving_time: 3600, drift_pct: h.drift_pct, output_change_pct: h.output_change_pct, output_known: Bool.True }])
+			d.known and d.held and (d.drift_pct).abs() < 0.5 and (d.output_change_pct).abs() < 0.5
+		}
+
+		Unknown => Bool.False
+	}
+}
+
+# the settled part is what the coverage gate reads: a 20-minute session
+# keeps ten minutes to split, and one shorter than the warm-up has none
+expect {
+	watts = |n| Iter.fold((0.I64..<n).iter(), [], |acc, t| List.append(acc, { t, v: 200.0 }))
+	beats = |n| Iter.fold((0.I64..<n).iter(), [], |acc, t| List.append(acc, { t, v: 130.0 }))
+	twenty =
+		match Metrics.durability_halves(watts(1200), beats(1200), 1200) {
+			Known(_) => Bool.True
+			Unknown => Bool.False
+		}
+	short =
+		match Metrics.durability_halves(watts(500), beats(500), 500) {
+			Known(_) => Bool.False
+			Unknown => Bool.True
+		}
+	twenty and short
+}
+
+# the tolerance holds in both directions and at its edge; a session whose
+# halves could not be read again never qualifies
+expect {
+	at_edge = Health.durability([drift_session("2026-12-01", 3600, 4.0, 5.0)])
+	harder = Health.durability([drift_session("2026-12-01", 3600, -6.0, 5.1)])
+	easier = Health.durability([drift_session("2026-12-01", 3600, 6.0, -5.1)])
+	unread = Health.durability([{ ..drift_session("2026-12-01", 3600, 4.0, 0.0), output_known: Bool.False }])
+	at_edge.known and !harder.known and !easier.known and !unread.known
+		and Health.durability_line(Health.durability([drift_session("a", 1, 9.0, 9.0), drift_session("b", 2, 9.0, -9.0)])) == "none of the 2 steady sessions in 90 days with a heart-rate drift reading held its output within 5.0% between its halves, and drift read across a change of output measures that change"
+}
+
+# with no drift reading at all the reason says what one needs
+expect {
+	d = Health.durability([])
+	!d.known and d.reason_code == "no_drift"
+		and d.reason == "no steady session in 90 days has a heart-rate drift reading, which needs heart rate and power, or speed on a run or swim"
+		and !(Metrics.has_coaching_language(d.reason))
+}
+
+# the doctor's EASY WORK area carries the absent marker with its reason code
+expect {
+	none = Health.efficiency([], 0)
+	unsteady = Health.durability([drift_session("2026-12-01", 3600, 9.0, -9.0)])
+	a = Health.easy_area(none, unsteady)
+	a.summary == Health.durability_line(unsteady)
+		and List.map(a.items, |i| i.reason_code) == ["output_not_held"]
+		and (Health.easy_area(none, Health.durability([]))).summary == "too few steady sessions with heart rate in 90 days to measure"
 }
 
 # ── zones: where they came from, and what the heart rate says ──────────
