@@ -92,7 +92,7 @@ Analyze :: [].{
 				} else {
 					Stdout.line!("computed metrics for ${U64.to_str(res.computed)} activities")?
 					(if (!(res.converged))
-						Stdout.line!("⚠ ${Render.unsettled_note(res.computed)}")
+						Stdout.line!("⚠ ${Render.unsettled_note(res.scores)}")
 					else
 						Ok({}))?
 					queued = stream_errors - stream_errors_capped
@@ -137,8 +137,10 @@ Analyze :: [].{
 	# score every activity that needs it, to the fixed point, behind the
 	# `scoring` bar. The denominator is read ONCE up front: without one a long,
 	# healthy rebuild looks hung, and a rebuild killed as hung dies
-	# mid-transaction.
-	score! : Str, Metrics.ZoneBounds => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	# mid-transaction. `computed` is how many distinct activities the run
+	# scored, at most one per activity however many passes rescored it;
+	# `scores` counts every scoring, the number the runaway guard reads.
+	score! : Str, Metrics.ZoneBounds => Try({ computed : U64, scores : U64, failed : List(I64), converged : Bool }, _)
 	score! = |path, zb| {
 		goal = pending_metrics_count!(path, zb)?
 		activities = Sql.query!({
@@ -157,14 +159,20 @@ Analyze :: [].{
 		# CAPTURED, and the bar's line closed before it is unwrapped, so an error
 		# propagating out of the passes is not printed on top of a half-drawn frame
 		cap = Metrics.rescore_cap((activities).max(0).to_u64_wrap())
-		passes = settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { computed: 0, failed: [] }, goal), erg_rescale_rounds)
+		passes = settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { scores: 0, scored: Dict.empty(), failed: [] }, goal), erg_rescale_rounds)
 		_ = if goal > 0 {
 			Output.narrate_done!({})?
 		} else {
 			{}
 		}
-		passes
+		p = passes?
+		Ok({ computed: Dict.len(p.scored), scores: p.scores, failed: p.failed, converged: p.converged })
 	}
+
+	# what the passes of one run have done so far: every scoring, the distinct
+	# activities scored, and the distinct activities whose stored stream body
+	# would not decode
+	Passes : { scores : U64, scored : Dict(I64, {}), failed : List(I64) }
 
 	# An erg row's scale reads other rows' ratios (Metrics.erg_scale), which a
 	# pass may store after the row was scored, so once the passes settle every
@@ -175,7 +183,7 @@ Analyze :: [].{
 	erg_rescale_rounds : U64
 	erg_rescale_rounds = 3
 
-	settle_erg_scales! : Str, Metrics.ZoneBounds, U64, U64, Try({ computed : U64, failed : List(I64), converged : Bool }, _), U64 => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	settle_erg_scales! : Str, Metrics.ZoneBounds, U64, U64, Try({ scores : U64, scored : Dict(I64, {}), failed : List(I64), converged : Bool }, _), U64 => Try({ scores : U64, scored : Dict(I64, {}), failed : List(I64), converged : Bool }, _)
 	settle_erg_scales! = |path, zb, cap, goal, passes, left|
 		match passes {
 			Ok(p) if p.converged and left > 0 => {
@@ -183,7 +191,7 @@ Analyze :: [].{
 				if stale == 0 {
 					passes
 				} else {
-					settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { computed: p.computed, failed: p.failed }, goal), left - 1)
+					settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { scores: p.scores, scored: p.scored, failed: p.failed }, goal), left - 1)
 				}
 			}
 			_ => passes
@@ -372,34 +380,36 @@ Analyze :: [].{
 	# far above that; a run that reaches it is rows invalidating each other
 	# without end, and it stops with `converged: False` for the caller to report
 	# as the bug it is, rather than spinning or stopping silently.
-	converge_metrics! : Str, Metrics.ZoneBounds, U64, { computed : U64, failed : List(I64) }, U64 => Try({ computed : U64, failed : List(I64), converged : Bool }, _)
+	converge_metrics! : Str, Metrics.ZoneBounds, U64, Passes, U64 => Try({ scores : U64, scored : Dict(I64, {}), failed : List(I64), converged : Bool }, _)
 	converge_metrics! = |path, zb, cap, acc, goal| {
 		r = compute_missing_metrics!(path, zb)?
-		# accumulate BOTH across passes: the final converged pass computes 0 rows, so
+		# accumulated across passes: the final converged pass computes 0 rows, so
 		# taking only its failures would erase unreadable-stream warnings raised in
-		# earlier passes. `failed` holds distinct ACTIVITY ids — a row is rescored in
-		# more than one pass when an earlier pass moves its derived FTP, and one bad
-		# body is one activity, not one per pass.
+		# earlier passes. `scored` and `failed` hold distinct ACTIVITY ids: a row is
+		# rescored in more than one pass when an earlier pass moves its derived
+		# threshold or its erg scale, and one rescored activity is one activity,
+		# not one per pass. `scores` counts every pass's rows, for the runaway guard.
 		total = {
-			computed: acc.computed + r.computed,
+			scores: acc.scores + r.computed,
+			scored: List.fold(r.ids, acc.scored, |seen, id| Dict.insert(seen, id, {})),
 			failed: List.fold(r.failed, acc.failed, |ids, id| if (List.contains(ids, id)) ids else List.append(ids, id)),
 		}
 		# narrate AFTER the batch lands, so the number on screen is work actually done
 		# rather than work announced. A pass that scored NOTHING reports nothing: the
 		# last frame drawn is already the finished state.
 		_ = if goal > 0 and r.computed > 0 {
-			Output.narrate!("scoring", total.computed, goal)?
+			Output.narrate!("scoring", Dict.len(total.scored), goal)?
 		} else {
 			{}
 		}
-		match Metrics.converge_step({ pass: r.computed, total: total.computed, cap }) {
-			Settled => Ok({ computed: total.computed, failed: total.failed, converged: True })
-			Runaway => Ok({ computed: total.computed, failed: total.failed, converged: False })
+		match Metrics.converge_step({ pass: r.computed, total: total.scores, cap }) {
+			Settled => Ok({ scores: total.scores, scored: total.scored, failed: total.failed, converged: True })
+			Runaway => Ok({ scores: total.scores, scored: total.scored, failed: total.failed, converged: False })
 			Again => converge_metrics!(path, zb, cap, total, goal)
 		}
 	}
 
-	compute_missing_metrics! : Str, Metrics.ZoneBounds => Try({ computed : U64, failed : List(I64) }, _)
+	compute_missing_metrics! : Str, Metrics.ZoneBounds => Try({ computed : U64, ids : List(I64), failed : List(I64) }, _)
 	compute_missing_metrics! = |path, zb| {
 		# recompute a row when its stored ftp_used no longer matches the FTP that
 		# was in force WHEN IT HAPPENED (ADR 0005 — period_ftp_sql below), or the HR
@@ -478,9 +488,9 @@ Analyze :: [].{
 		})?
 		ratios = Db.erg_ratio_rows!(path)?
 		speed_rows = Db.erg_speed_rows_exist!(path)?
-		process_rows!(path, zb, cfg, { ratios, speed_rows }, rows, { computed: 0, failed: [] })
+		process_rows!(path, zb, cfg, { ratios, speed_rows }, rows, { computed: 0, ids: [], failed: [] })
 	}
-	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, failed : List(I64) } => Try({ computed : U64, failed : List(I64) }, _)
+	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, ids : List(I64), failed : List(I64) } => Try({ computed : U64, ids : List(I64), failed : List(I64) }, _)
 	process_rows! = |path, zb, cfg, erg_ctx, rows, acc|
 		match rows {
 			[] => Ok(acc)
@@ -492,6 +502,7 @@ Analyze :: [].{
 				_ = if (failed) Strava.flag_stream_refetch!(path, row.id)? else {}
 				next = {
 					computed: acc.computed + 1,
+					ids: List.append(acc.ids, row.id),
 					failed: if (failed and !(List.contains(acc.failed, row.id))) List.append(acc.failed, row.id) else acc.failed,
 				}
 				process_rows!(path, zb, cfg, erg_ctx, rest, next)
@@ -897,15 +908,11 @@ Analyze :: [].{
 		# sanity-filter HR: some sources (Peloton strength workouts) emit junk
 		# near-zero samples — Metrics.valid_hr owns the bounds for Roc-side
 		# filtering (valid_hr_sql is the SQL twin; `top hr` still inlines a copy)
-		hr_raw = Streams.stream_pairs(streams.time, streams.heartrate)
-		hr_pairs = List.keep_if(hr_raw, |p| Metrics.valid_hr(p.v))
-		# drop non-physiological power samples (sensor glitches) the same way HR is
-		# filtered — one 1s spike would inflate NP and the 20-min best behind FTP.
-		# Estimated watts: device_watts=False means the whole stream is Strava's
-		# model output, not a measurement — it must not feed NP, the 20-min best behind
-		# DERIVED FTP, the power curve, or the intensity split. Drop it wholesale.
-		watts_raw = if (row.dw) Streams.stream_pairs(streams.time, streams.watts) else []
-		watts_pairs = List.keep_if(watts_raw, |p| Metrics.valid_watts(p.v))
+		series = session_series(streams, laps, { sport: row.sport, water, dw: row.dw })
+		hr_raw = series.hr_raw
+		hr_pairs = series.hr
+		watts_raw = series.watts_raw
+		watts_pairs = series.watts
 
 		# The in-band mean of this session's HR stream — the number the SCORING
 		# lenses divide by when it exists. `hr_pairs` is already
@@ -968,45 +975,17 @@ Analyze :: [].{
 
 		hr_1s_pairs = Metrics.resample_1s_pairs(hr_pairs, Hold)
 
-		# grade-adjusted pace: align time+dist(+alt) into a triple, resample to 1 Hz, grade-adjust
-		# ONCE. The NGP speed scores the pace rung (when the sport has a threshold); the best
-		# 20-min speed feeds the DERIVED per-sport threshold (CSS for swim). With an altitude
-		# stream (outdoor run/trail) we grade-adjust; WITHOUT one (swim, indoor row/ride) we use a
-		# flat triple so raw speed still scores — pace works for any dist sport, not just graded
-		# ones. No dist stream at all → empty → pace falls through to HR, like a no-power sport on FTP.
-		# try the graded triple first; fall back to the flat time+dist path when it's empty —
-		# which covers BOTH no altitude stream AND an altitude stream that's all null sentinels
-		# (every graded sample dropped) but whose time+distance are still usable. A partially
-		# usable altitude yields a non-empty graded triple and wins. A row on the water is never
-		# graded (Sports.on_water): water is flat, so its altitude stream holds only noise.
-		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, if (water) Err(Missing) else streams.altitude)
-		pace_triple =
-			if (List.is_empty(graded_triple.time))
-				Streams.dist_time(streams.time, streams.distance)
-			else
-				graded_triple
-		# Metrics.pace_speed_1s: a GPS stream's repeated distances are bridged as
-		# motion, so a window's mean speed is the distance it covered over its seconds
-		gas_1s_pairs = if (by_laps) Laps.speed_1s(laps) else Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, row.sport)
-		# aerobic decoupling — computed HERE, below the graded-speed
-		# derivation, so the pace variant reuses it instead of duplicating it. Power
-		# wins when real watts exist; pace-routed sports (runs/swims) fall to graded
-		# speed vs HR — same drift arithmetic, same Known/Unknown honesty.
-		# Everything else (meter-less rides, rows without watts) stays Unknown:
-		# terrain speed over HR is not an efficiency measurement. Signal provenance
-		# is three-valued and stored: "power" (real watts), "pace" (grade-adjusted
-		# speed — a graded triple existed, or a swim, where water is flat and
-		# grading is meaningless), or "speed" (raw speed: no altitude stream, so
-		# terrain effects are NOT normalized out; a run without a barometer lands
-		# here and gets the number WITH the disclosure). Rides never reach the
-		# pace/speed arms.
-		decoupling =
-			if (!(List.is_empty(watts_pairs)))
-				Metrics.decoupling_pct(watts_pairs, hr_pairs, row.s_mt)
-			else if (Sports.pace_routed(row.sport))
-				Metrics.decoupling_pct(gas_1s_pairs, hr_pairs, row.s_mt)
-			else
-				Unknown
+		graded_triple = series.graded_triple
+		pace_triple = series.pace_triple
+		gas_1s_pairs = series.speed
+		# aerobic decoupling over the series decoupling_signal names. Signal
+		# provenance is three-valued and stored: "power" (real watts), "pace"
+		# (grade-adjusted speed — a graded triple existed, or a swim, where water
+		# is flat and grading is meaningless), or "speed" (raw speed: no altitude
+		# stream, so terrain effects are NOT normalized out; a run without a
+		# barometer lands here and gets the number WITH the disclosure). Rides
+		# never reach the pace/speed arms.
+		decoupling = Metrics.decoupling_pct(decoupling_signal(series, row.sport), hr_pairs, row.s_mt)
 		graded = !(List.is_empty(graded_triple.time)) or Str.contains(Str.with_ascii_lowercased(row.sport), "swim")
 		decoupling_signal_val =
 			match decoupling {
@@ -1374,6 +1353,102 @@ Analyze :: [].{
 				Ok({ start_s, elapsed_s, distance_m, start_index, end_index })
 			},
 		})
+
+	# One session's series as scoring reads them from its decoded streams and
+	# laps (pure).
+	#
+	# HR is sanity-filtered: some sources (Peloton strength workouts) emit junk
+	# near-zero samples, and Metrics.valid_hr owns the bounds. Power drops
+	# non-physiological samples the same way, since one 1 s spike would inflate
+	# NP and the 20-minute best behind FTP. A stream Strava flagged as estimated
+	# (device_watts false) is its model's output, not a measurement, so it feeds
+	# nothing: NP, the 20-minute best behind a derived FTP, the power curve and
+	# the intensity split all read measured watts only.
+	#
+	# Speed is grade-adjusted pace at 1 Hz. The graded triple (time, distance,
+	# altitude) is tried first; when it is empty, because there is no altitude
+	# stream or every altitude sample is a null sentinel, the flat time and
+	# distance triple is used, so raw speed still scores any distance sport. A
+	# row on the water is never graded (Sports.on_water): water is flat, so its
+	# altitude stream holds only noise. With no distance stream the speed is
+	# empty and pace falls through to heart rate. Metrics.pace_speed_1s bridges
+	# a GPS stream's repeated distances as motion, so a window's mean speed is
+	# the distance it covered over its seconds. A swim whose laps mark a rest
+	# (Laps.marks_rest) reads its speed from its laps instead (ADR 0003).
+	Pair : { t : I64, v : F64 }
+	Triple : { time : List(F64), dist : List(F64), alt : List(F64) }
+	SessionSeries : { hr_raw : List(Pair), hr : List(Pair), watts_raw : List(Pair), watts : List(Pair), graded_triple : Triple, pace_triple : Triple, speed : List(Pair) }
+
+	session_series : Streams.StreamsResp, List(Laps.Lap), { sport : Str, water : Bool, dw : Bool } -> SessionSeries
+	session_series = |streams, laps, s| {
+		hr_raw = Streams.stream_pairs(streams.time, streams.heartrate)
+		watts_raw = if (s.dw) Streams.stream_pairs(streams.time, streams.watts) else []
+		graded_triple = Streams.dist_alt_time(streams.time, streams.distance, if (s.water) Err(Missing) else streams.altitude)
+		pace_triple =
+			if (List.is_empty(graded_triple.time))
+				Streams.dist_time(streams.time, streams.distance)
+			else
+				graded_triple
+		{
+			hr_raw,
+			hr: List.keep_if(hr_raw, |p| Metrics.valid_hr(p.v)),
+			watts_raw,
+			watts: List.keep_if(watts_raw, |p| Metrics.valid_watts(p.v)),
+			graded_triple,
+			pace_triple,
+			speed: if (Laps.marks_rest(laps)) Laps.speed_1s(laps) else Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, s.sport),
+		}
+	}
+
+	# The output aerobic decoupling divides by heart rate: measured watts where
+	# the session has them; otherwise, for a pace-routed sport (runs, swims),
+	# its speed; otherwise none, so the drift stays Unknown. Terrain speed over
+	# heart rate on a ride is not an efficiency measurement, and a row reads
+	# its power alone.
+	decoupling_signal : SessionSeries, Str -> List(Pair)
+	decoupling_signal = |series, sport|
+		if (!(List.is_empty(series.watts)))
+			series.watts
+		else if (Sports.pace_routed(sport))
+			series.speed
+		else
+			[]
+
+	# One scored session's drift and output change as the durability marker
+	# reads them (Metrics.durability_halves: the halves after its warm-up),
+	# from its stored streams through the series and the signal analyze scored
+	# it from. Unknown when the session has no stored streams or its settled
+	# part holds no drift reading.
+	durability_halves! : Str, I64 => Try([Known({ drift_pct : F64, output_change_pct : F64 }), Unknown], _)
+	durability_halves! = |path, id| {
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(s.raw_json AS TEXT) AS raw, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\       COALESCE(a.device_watts, 1) AS dw, ${e_mt} AS s_mt, ${e_trn} AS s_trn
+				\\FROM activities a
+				\\JOIN streams s ON s.activity_id = a.id
+				\\WHERE a.id = :id
+			,
+			bindings: [{ name: ":id", value: Integer(id) }],
+			rows: |cols| |stmt| {
+				raw = Sql.nullable_str("raw")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				dw = Sql.i64("dw")(cols)(stmt)?
+				s_mt = Sql.i64("s_mt")(cols)(stmt)?
+				s_trn = Sql.i64("s_trn")(cols)(stmt)?
+				Ok({ raw, sport, dw: dw != 0, s_mt, s_trn })
+			},
+		})?
+		match List.first(rows) {
+			Err(_) => Ok(Unknown)
+			Ok(row) => {
+				place = Sports.setting(row.sport, if (row.s_trn == 1) Ok(Bool.True) else if (row.s_trn == 0) Ok(Bool.False) else Err(Missing))
+				laps = load_laps!(path, id)?
+				series = session_series((Streams.decode_streams(row.raw)).streams, laps, { sport: row.sport, water: Sports.on_water(row.sport, place), dw: row.dw })
+				Ok(Metrics.durability_halves(decoupling_signal(series, row.sport), series.hr, row.s_mt))
+			}
+		}
+	}
 
 	# write detected segments with per-WORK-rep HR enrichment; NULL HR columns are
 	# honest absence (no HR samples inside the rep), never zeros

@@ -2781,7 +2781,19 @@ Metrics :: [].{
 	# Known/Unknown, never a bare 0.0: 0.0 is a legitimate PERFECT result, so a
 	# 0-sentinel would render an ideal ride and a meterless session identically.
 	decoupling_pct : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known(F64), Unknown]
-	decoupling_pct = |signal, hr, session_s| {
+	decoupling_pct = |signal, hr, session_s|
+		match decoupling_halves(signal, hr, session_s) {
+			Known(h) => Known(h.drift_pct)
+			Unknown => Unknown
+		}
+
+	# The drift and, over the same two halves, how far the second half's mean
+	# output moved from the first's (`output_change_pct`, negative when the
+	# second half was easier). Friel's Pa:HR reads drift only on a session that
+	# held its output: when the output itself changed, the ratio moves with it
+	# whatever the heart did, so a reader of the drift needs this number beside it.
+	decoupling_halves : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known({ drift_pct : F64, output_change_pct : F64 }), Unknown]
+	decoupling_halves = |signal, hr, session_s| {
 		clean_hr = List.keep_if(hr, |p| valid_hr(p.v))
 		# a signal sample of 0 is a real reading (coasting, standing still) and must stay:
 		# dropping it would flatter the half that contained more of it
@@ -2793,8 +2805,8 @@ Metrics :: [].{
 			mid = t_lo + (t_hi - t_lo) // 2
 			# halves are [lo, mid) and [mid, hi] — mid belongs to exactly one of them, so a
 			# sample can never be counted twice or dropped
-			eff1 = half_efficiency(signal, clean_hr, t_lo, mid, First)
-			eff2 = half_efficiency(signal, clean_hr, mid, t_hi, Second)
+			h1 = half_means(signal, clean_hr, t_lo, mid, First)
+			h2 = half_means(signal, clean_hr, mid, t_hi, Second)
 			# Coverage gate, relative to the SESSION: the signal must span at least
 			# ~10 minutes AND at least half the session's moving time, or the
 			# "session drift" is computed from a fragment — a foot pod that died at
@@ -2802,26 +2814,49 @@ Metrics :: [].{
 			# session. (t_lo/t_hi come from the signal, so a dead sensor shrinks
 			# the span; session_s is the activity's moving time.)
 			span_ok = (t_hi - t_lo) >= 570 and (t_hi - t_lo) >= session_s // 2
-			match (eff1, eff2) {
-				(Known(e1), Known(e2)) if e1 > 0.0 and span_ok => {
+			match (h1, h2) {
+				(Known(a), Known(b)) if a.signal > 0.0 and span_ok => {
+					e1 = a.signal / a.hr
+					e2 = b.signal / b.hr
 					pct = (e1 - e2) / e1 * 100.0
 					# Magnitude gate: physiological decoupling lives within tens of
 					# percent. Beyond ±50 the number is a measurement artifact —
 					# GPS creep while standing produces near-zero first-half
 					# efficiency and a four-digit "drift" — and an artifact stored
 					# as Known poisons every table it reaches. Unknown is honest.
-					if ((pct).abs() <= 50.0) Known(pct) else Unknown
+					if ((pct).abs() <= 50.0) Known({ drift_pct: pct, output_change_pct: (b.signal - a.signal) / a.signal * 100.0 }) else Unknown
 				}
 				_ => Unknown
 			}
 		}
 	}
 
-	# mean signal / mean HR over one time window. Unknown when either side has no samples
-	# in the window or the HR mean is not positive — dividing by it would be meaningless
-	# rather than merely imprecise.
-	half_efficiency : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64, I64, [First, Second] -> [Known(F64), Unknown]
-	half_efficiency = |signal, hr, lo, hi, which| {
+	# Drift and output change as the durability marker reads them: the two
+	# halves of the session after its first `warm_up_s` seconds, measured from
+	# the signal's first sample. Friel reads Pa:HR on the steady portion of a
+	# session, after its warm-up, as TrainingPeaks' Pa:HR guidance does. While
+	# heart rate is still rising to meet the output it lowers the first half's
+	# mean, so a warm-up alone reads as drift. Neither source fixes a length
+	# for a warm-up the recording does not mark, so `warm_up_s` is a labelled
+	# best approximation (ADR 0026): long enough to hold a warm-up of rising
+	# output and the minutes heart rate takes to settle at a constant one,
+	# while a session of 20 minutes keeps 10 to split. The coverage gate reads
+	# the session's moving time less the same seconds.
+	warm_up_s : I64
+	warm_up_s = 600
+
+	durability_halves : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64 -> [Known({ drift_pct : F64, output_change_pct : F64 }), Unknown]
+	durability_halves = |signal, hr, session_s| {
+		start = List.fold(signal, (List.first(signal)).map_ok(|p| p.t).ok_or(0), |m, p| if (p.t < m) p.t else m) + warm_up_s
+		settled = |pairs| List.keep_if(pairs, |p| p.t >= start)
+		decoupling_halves(settled(signal), settled(hr), (session_s - warm_up_s).max(0))
+	}
+
+	# mean signal and mean HR over one time window. Unknown when either side has no
+	# samples in the window or the HR mean is not positive — dividing by it would be
+	# meaningless rather than merely imprecise.
+	half_means : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }), I64, I64, [First, Second] -> [Known({ signal : F64, hr : F64 }), Unknown]
+	half_means = |signal, hr, lo, hi, which| {
 		in_window = |p|
 			match which {
 				First => p.t >= lo and p.t < hi
@@ -2834,7 +2869,7 @@ Metrics :: [].{
 		} else {
 			mean_s = List.fold(s, 0.0, |a, p| a + p.v) / (List.len(s)).to_f64()
 			mean_h = List.fold(h, 0.0, |a, p| a + p.v) / (List.len(h)).to_f64()
-			if (mean_h > 0.0) Known(mean_s / mean_h) else Unknown
+			if (mean_h > 0.0) Known({ signal: mean_s, hr: mean_h }) else Unknown
 		}
 	}
 
@@ -6734,8 +6769,15 @@ expect {
 # names, recorded (the distance repeating while the samples go on) or
 # paused (no sample inside it).
 gps_run : I64, List({ secs : I64, cms : I64 }), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
-gps_run = |seed, legs, stops| {
-	moving = List.join(List.map(legs, |l| List.repeat(l.cms, I64.to_u64_wrap(l.secs))))
+gps_run = |seed, legs, stops| gps_record(seed, gps_seconds(legs), stops)
+
+# each moving second's speed in centimetres a second, leg after leg
+gps_seconds : List({ secs : I64, cms : I64 }) -> List(I64)
+gps_seconds = |legs| List.join(List.map(legs, |l| List.repeat(l.cms, I64.to_u64_wrap(l.secs))))
+
+# the recording gps_run describes, of one speed for each moving second
+gps_record : I64, List(I64), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
+gps_record = |seed, moving, stops| {
 	clock = List.fold(
 		moving,
 		{ out: [], m: 0.I64 },
@@ -6820,6 +6862,111 @@ expect {
 	reps = |seed| gps_work(gps_run(seed, legs, gps_stops))
 	five = |works| List.len(works) == 5 and List.all(works, |w| w.dur_s >= 150 and w.dur_s <= 240 and (w.avg_signal - 3.6).abs() < 0.2)
 	five(reps(3)) and five(reps(11))
+}
+
+# The moving seconds of `moving` as a road run puts them: every 240th
+# second starts a turn of 4 seconds at two fifths of the speed, and every
+# 700th second, offset by 350, starts a GPS jump of 2 seconds that adds
+# 6 m a second to the distance.
+gps_rough : List(I64) -> List(I64)
+gps_rough = |moving|
+	List.map_with_index(
+		moving,
+		|cms, i| {
+			k = i % 700
+			if (i % 240 < 4) cms * 2 // 5 else if (k == 350 or k == 351) cms + 600 else cms
+		},
+	)
+
+# whether `works` are the efforts `want` names, one for one and in order:
+# each starting within 30 s of its clock second, lasting within 30 s of its
+# seconds, at within 0.15 m/s of its speed
+gps_found : List(Metrics.Segment), List({ at : I64, secs : I64, mps : F64 }) -> Bool
+gps_found = |works, want|
+	List.len(works) == List.len(want)
+		and List.all(List.map2(works, want, |w, x| (w.start_s - x.at).abs() <= 30 and (w.dur_s - x.secs).abs() <= 30 and (w.avg_signal - x.mps).abs() < 0.15), |ok| ok)
+
+# The road run's recording carries a GPS stream's noise: samples 1 to 3
+# seconds apart except across a paused stop, every distance a whole number
+# of 7 m steps, and between a fifth and two fifths of the samples repeating
+# the distance before them on an easy run.
+expect {
+	run = gps_record(1, gps_rough(gps_seconds([{ secs: 3600, cms: 245 }])), gps_stops)
+	gaps = List.map2(List.drop_last(run.time, 1), List.drop_first(run.time, 1), |a, b| b - a)
+	paused = List.len(List.keep_if(gps_stops, |s| s.paused))
+	spaced = List.len(List.keep_if(gaps, |g| g < 1.0 or g > 3.0)) == paused
+	stepped = List.all(
+		run.dist,
+		|d| {
+			m = d.round_to_i64_try().ok_or(-1)
+			m.to_f64() == d and m % 7 == 0
+		},
+	)
+	still = gps_record(1, gps_seconds([{ secs: 3600, cms: 245 }]), []).dist
+	repeats = List.len(List.keep_if(List.map2(List.drop_last(still, 1), List.drop_first(still, 1), |a, b| b == a), |r| r)).to_f64() / (List.len(still) - 1).to_f64()
+	spaced and stepped and repeats > 0.2 and repeats < 0.4
+}
+
+# A steady road run, its turns, GPS jumps and stops included, holds no work,
+# easy or brisk, on any sample spacing.
+expect {
+	steady = |seed, cms| gps_work(gps_record(seed, gps_rough(gps_seconds([{ secs: 3600, cms }])), gps_stops))
+	List.is_empty(steady(1, 245)) and List.is_empty(steady(7, 245)) and List.is_empty(steady(42, 320))
+}
+
+# Six 800 m repeats at 4.4 m/s with two minutes' jog between them, on the
+# road run's recording, are six work segments where the repeats are: the
+# second lasting its stop as well, the later ones starting later by the
+# stops before them.
+expect {
+	legs = List.join([[{ secs: 600, cms: 260 }], List.join(List.repeat([{ secs: 182, cms: 440 }, { secs: 120, cms: 220 }], 6)), [{ secs: 600, cms: 250 }]])
+	want = [
+		{ at: 625, secs: 182, mps: 4.4 },
+		{ at: 927, secs: 197, mps: 4.4 },
+		{ at: 1244, secs: 182, mps: 4.4 },
+		{ at: 1576, secs: 182, mps: 4.4 },
+		{ at: 1878, secs: 182, mps: 4.4 },
+		{ at: 2185, secs: 182, mps: 4.4 },
+	]
+	reps = |seed| gps_work(gps_record(seed, gps_rough(gps_seconds(legs)), gps_stops))
+	gps_found(reps(5), want) and gps_found(reps(9), want)
+}
+
+# A fartlek of five surges of two to five minutes at 3.7 to 4.2 m/s, with
+# 90 s to 150 s easy between them, on the road run's recording, is five work
+# segments, each where its surge is, as long and as fast.
+expect {
+	legs = [
+		{ secs: 600, cms: 250 },
+		{ secs: 120, cms: 400 },
+		{ secs: 120, cms: 240 },
+		{ secs: 240, cms: 380 },
+		{ secs: 90, cms: 230 },
+		{ secs: 180, cms: 420 },
+		{ secs: 150, cms: 240 },
+		{ secs: 300, cms: 370 },
+		{ secs: 120, cms: 240 },
+		{ secs: 120, cms: 410 },
+		{ secs: 600, cms: 245 },
+	]
+	want = [
+		{ at: 625, secs: 120, mps: 4.0 },
+		{ at: 865, secs: 240, mps: 3.8 },
+		{ at: 1210, secs: 180, mps: 4.2 },
+		{ at: 1570, secs: 300, mps: 3.7 },
+		{ at: 1990, secs: 120, mps: 4.1 },
+	]
+	surges = |seed| gps_work(gps_record(seed, gps_rough(gps_seconds(legs)), gps_stops))
+	gps_found(surges(5), want) and gps_found(surges(9), want)
+}
+
+# A beginner's run/walk from its first minute, a minute running at 2.5 m/s
+# and a minute walking at 1.4 m/s for half an hour, on the road run's
+# recording, holds no work: each minute is shorter than the pace hold.
+expect {
+	legs = List.join(List.repeat([{ secs: 60, cms: 250 }, { secs: 60, cms: 140 }], 15))
+	run_walk = |seed| gps_work(gps_record(seed, gps_rough(gps_seconds(legs)), gps_stops))
+	List.is_empty(run_walk(5)) and List.is_empty(run_walk(9))
 }
 
 # A GPS run's 5-, 10- and 20-minute bests and its NGP, from the series the

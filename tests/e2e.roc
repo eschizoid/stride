@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1804)?
+	checks_ran_exactly!(1809)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -649,6 +649,7 @@ run_scenarios! = |ctx| {
 	b_indoor!(ctx)?
 	b_global_zones!(ctx)?
 	b_threshold_reasons!(ctx)?
+	b_steady_drift!(ctx)?
 	b_hr_split!(ctx)?
 	b_pool_swim!(ctx)?
 	b_progress_a!(ctx)?
@@ -1177,9 +1178,10 @@ b_stream_retry! = |ctx| {
 	# 971 (never fetched) and 974; 972 stays out at the cap
 	check!("...and queued like any other, so its next-sync promise holds", strjq!(rctx, ["doctor"], ".data.pending_streams") == "2")?
 	_ = sh!("rm -rf '${rh}'")
-	# ── stream_errors counts ACTIVITIES. A first analyze scores 975-977 twice: the
-	# first pass gives 975 and 976 their 20-minute bests, which moves the FTP in
-	# force for all three, so a second pass rescores them. One bad body is still 1.
+	# ── computed and stream_errors count ACTIVITIES. A first analyze scores
+	# 975-977 twice: the first pass gives 975 and 976 their 20-minute bests,
+	# which moves the FTP in force for all three, so a second pass rescores
+	# them. Three activities are 3 computed, and one bad body is 1 error.
 	dh = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	dctx = { ..ctx, home: dh, db: "${dh}/.stride/db.sqlite" }
 	_ = stride!(dctx.bin, dctx.home, ["init"])
@@ -1190,7 +1192,7 @@ b_stream_retry! = |ctx| {
 	_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,device_watts,avg_watts) VALUES (975,'p1','Ride','${ctx.d1}T06:00:00Z',1300,10000,1,200),(976,'p2','Ride','${ctx.d1}T08:00:00Z',1300,10000,1,200),(977,'bad','Ride','${ctx.d2}T06:00:00Z',1300,10000,1,200);")
 	_ = sql!(dctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (975, '${pjson}'), (976, '${pjson}'), (977, 'not json at all');")
 	twice = strjq!(dctx, ["analyze"], "[.data.computed, .data.stream_errors] | map(tostring) | join(\"/\")")
-	check!("a bad body scored in two passes is one stream error, not two (computed/errors: ${twice})", twice == "6/1")?
+	check!("three activities scored in two passes are 3 computed, and a bad body among them is one stream error, not two (computed/errors: ${twice})", twice == "3/1")?
 	_ = sh!("rm -rf '${dh}'")
 	Ok({})
 }
@@ -2601,18 +2603,35 @@ run_pace! = || {
 
 	# ── a human first sync waits through the daily reset as through a window: a
 	# test day of three seconds allowing six reads, so seventeen reads span three
-	# days, and the run ends with everything fetched and analyzed. Its waits are
-	# for two test days at most, so it is bounded at 25 seconds: a run that waits
-	# for anything longer fails this check (alarm, exit 142) inside the harness's
-	# own command deadline, which would leave no exit status to report.
+	# days, and the run ends with everything fetched and analyzed, each wait
+	# ending on the daily allowance's line. Its waits are for two test days at
+	# most, so it is bounded at 25 seconds: a run that waits for anything longer
+	# fails this check (alarm, exit 142) inside the harness's own command
+	# deadline, which would leave no exit status to report. A wait is timed from
+	# the day its reads were counted in, and a three-second day can end during
+	# the scoring between the stop and the wait, leaving that wait no time to
+	# count down, so its countdown is read from the next arm instead.
 	dw = seeded!({})
 	dw_start = str_to_i64(Str.trim(sh!("date +%s")))
 	dw_rc = exit_status!("HOME='${dw}' STRIDE_API_BASE='${pbase}' STRIDE_DAY_SECONDS=3 STRIDE_READS_PER_DAY=6 perl -e 'alarm 25; exec @ARGV' '${bin}' sync >'${dw}/out' 2>'${dw}/err'")
 	dw_elapsed = str_to_i64(Str.trim(sh!("date +%s"))) - dw_start
 	dw_err = sh!("cat '${dw}/err'")
 	check!("a human sync spanning daily resets runs to its end in one command (exit ${dw_rc}, ${I64.to_str(dw_elapsed)} s)", dw_rc == "0" and owed!(dw) == "0" and scored!(dw) == "8/8" and Str.contains(Str.trim(sh!("cat '${dw}/out'")), "; everything analyzed"))?
-	check!("...waiting for the daily allowance on the same line a window's wait takes", Str.contains(dw_err, "daily allowance     ") and Str.contains(dw_err, " left") and Str.contains(dw_err, "returned "))?
+	check!("...each daily wait ending on the daily allowance's line", Str.contains(dw_err, "daily allowance     returned ") and Str.contains(dw_err, "; next batch started"))?
 	_ = sh!("rm -rf '${dw}'")
+
+	# ── the daily wait counts down on the line a window's wait takes: a human
+	# sync allowed six reads in Strava's own UTC day stops on that cap and waits
+	# for the next midnight UTC, which is at least the day mark's ten-second
+	# margin away, so its first frame always has time left to show. The run is
+	# stopped as Ctrl-C stops it once that frame is drawn, with job control on
+	# so the background run receives SIGINT as a terminal would send it. The
+	# frames are read one per line, a `\r` ending each.
+	dc = seeded!({})
+	dc_rc = Str.trim(sh!("set -m; HOME='${dc}' STRIDE_API_BASE='${pbase}' STRIDE_READS_PER_DAY=6 '${bin}' sync >'${dc}/out' 2>'${dc}/err' & p=$!; i=0; while [ $i -lt 200 ] && ! grep -q ' left' '${dc}/err' 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -INT $p; wait $p; echo $?"))
+	dc_frames = Str.trim(sh!("LC_ALL=C tr '\\r' '\\n' < '${dc}/err' | grep -c '^daily allowance     . returns .*, .* left'"))
+	check!("...waiting for the daily allowance on the same line a window's wait takes (exit ${dc_rc}, ${dc_frames} frames)", str_to_i64(dc_frames) > 0)?
+	_ = sh!("rm -rf '${dc}'")
 
 	# ── a day that ends while the read that filled it is in flight: a mock
 	# answering every read 1.1 seconds late, against a test day of one second
@@ -2832,7 +2851,7 @@ run_pace! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(74)?
+	checks_ran_exactly!(75)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 
@@ -3846,8 +3865,9 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1031,'power ride two','Ride','${ctx.d1}T08:00:00Z',1300,10000,20,200,200);")
 	_ = seed_power_stream!(ctx.db, 1031, 1300, 200)
 	# the companion converges the derived FTP: pass 1 scores it (no best yet, so
-	# no FTP), pass 2 rescores both rides once its best makes the pair: 1+2=3
-	check!("analyze computes 3 with the companion (it, then both rides rescored onto FTP 190)", strjq!(ctx, ["analyze"], ".data.computed") == "3")?
+	# no FTP), pass 2 rescores both rides once its best makes the pair. The
+	# count is of distinct activities, the companion and the ride: 2
+	check!("analyze computes 2 with the companion (it and the ride, each counted once though the companion is scored twice)", strjq!(ctx, ["analyze"], ".data.computed") == "2")?
 	# the estimate reaches back 60 days like scoring and the plan, one day past
 	# the inclusive 59-day window the raw best reads: a stronger ride exactly 60
 	# days back lifts the estimate (300 x 0.95) while the displayed best stays
@@ -8782,6 +8802,36 @@ b_threshold_reasons! = |ctx| {
 	Ok({})
 }
 
+# ── durability reads drift only from a session that held its output, after
+# its warm-up: a 50-minute ride at 200 W for its first half and 150 W for its
+# second, heart rate 135 throughout, stores a drift of 25%, all of it the
+# easier second half. Alone, it leaves the marker absent with its reason.
+# Beside it, a 40-minute ride held at 200 W whose heart rate climbs from 95
+# to 135 over its first eight minutes stores the drift that climb makes,
+# and durability reads it as none, since its warm-up is left out.
+b_steady_drift! : Ctx => Try({}, _)
+b_steady_drift! = |ctx| {
+	e = gate_home!(ctx.bin)?
+	ectx = { ..ctx, home: e.home, db: e.db }
+	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	series = |n, f| Str.join_with(List.map(int_seq(n), f), ",")
+	ride! = |id, name, day, n, watts, beats| sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${I64.to_str(id)}, '${name}', 'Ride', '${day}T09:00:00Z', ${U64.to_str(n)}, 0); INSERT INTO streams (activity_id, raw_json) VALUES (${I64.to_str(id)}, '{\"time\":{\"data\":[${series(n, |i| U64.to_str(i))}]},\"watts\":{\"data\":[${series(n, watts)}]},\"heartrate\":{\"data\":[${series(n, beats)}]}}');")
+	stored! = |id| Str.trim(sql!(e.db, "SELECT CAST(ROUND(decoupling_pct) AS INTEGER) FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
+	_ = ride!(9771, "easier second half", ago!(8), 3000, |i| if (i < 1500) "200" else "150", |_| "135")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	dura = strjq!(ectx, ["doctor"], ".data.markers.durability | [.known, .reason_code] | map(tostring) | join(\",\")")
+	check!("a ride whose second half is easier at the same heart rate stores ${stored!(9771)}% drift, and durability reads none from it (${dura})", stored!(9771) == "25" and dura == "false,output_not_held")?
+	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor") and conforms!("summary", "summary"))?
+	check!("...and a human reads why", Str.contains(stride_human!(ctx.bin, e.home, ["doctor"]), "the one steady session in 90 days with a heart-rate drift reading did not hold its output within 5.0% between its halves"))?
+	_ = ride!(9772, "warm-up", ago!(4), 2400, |_| "200", |i| U64.to_str(if (i < 480) 95 + 40 * i // 480 else 135))
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	held = strjq!(ectx, ["doctor"], ".data.markers.durability | [.known, .moving_time, .drift_pct, .output_change_pct] | map(tostring) | join(\",\")")
+	check!("...while a steady ride whose heart rate climbs in its first minutes stores ${stored!(9772)}% drift and is read after its warm-up as none (${held})", stored!(9772) == "6" and held == "true,2400,0,0")?
+	_ = sh!("rm -rf '${e.home}'")
+	Ok({})
+}
+
 # a fresh home holding only the zones b_threshold_gate! judges by
 gate_home! : Str => Try({ home : Str, db : Str }, _)
 gate_home! = |bin| {
@@ -8887,6 +8937,22 @@ b_indoor! = |ctx| {
 	pm5_ratio = Str.trim(sql!(pm5.db, "SELECT printf('%.3f', (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 <> 0 AND ftp_used > 0) / (SELECT AVG(tss) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND (activity_id - 9900) % 18 = 0 AND ftp_used > 0)) || '/' || (SELECT group_concat(DISTINCT load_model) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND ftp_used > 0) || '/' || (SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9900 AND 9952 AND erg_scale IS NOT NULL);"))
 	check!("with three rows of an erg's watts and fifty of its pace, every row scores on Concept2 watts and the pace-only rows score as the rows with watts do (${pm5_ratio})", pm5_ratio == "1.000/erg_pace/0")?
 	_ = sh!("rm -rf '${pm5.home}'")
+	# ── the erg scale's settle pass: six rows of an erg that records both
+	# watts (196 W) and a 4 m/s distance. The first passes score them before
+	# any ratio is stored, so none carries a scale; once their ratios land the
+	# scale is known, every row is marked for rescoring and scored again. The
+	# count is of distinct activities, 6, on the JSON and the human screen
+	# alike; deleting the metrics rows puts the history back where the first
+	# run found it.
+	settle = gate_home!(ctx.bin)?
+	List.for_each!(int_seq(6), |k| gate_session!(settle.db, 9980 + k.to_i64_wrap(), "Rowing", "2026-03-0${U64.to_str(k + 1)}", 196, 4, 0))
+	_ = flag!(settle.db, "9980, 9981, 9982, 9983, 9984, 9985", "1")
+	settle_json = strjq!({ ..ctx, home: settle.home }, ["analyze"], ".data.computed")
+	settle_scaled = Str.trim(sql!(settle.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id BETWEEN 9980 AND 9985 AND erg_scale > 0;"))
+	_ = sql!(settle.db, "DELETE FROM activity_metrics;")
+	settle_human = stride_human!(ctx.bin, settle.home, ["analyze"])
+	check!("an analyze whose erg scale settles rescores every row and counts each activity once (computed ${settle_json}, ${settle_scaled} rows scaled)", settle_json == "6" and settle_scaled == "6" and Str.contains(settle_human, "computed metrics for 6 activities"))?
+	_ = sh!("rm -rf '${settle.home}'")
 	# ── watts alone beside pace alone, before the scale is known: three rows
 	# of an erg's watts with no distance (196 W) and ten of the same effort
 	# with distance alone (4 m/s). No row records both, so the FTP comes from

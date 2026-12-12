@@ -882,6 +882,18 @@ first, and never the panel's. The coach's own hint line names, while it has
 the keyboard, that keys type into the coach and, once the terminal is live,
 the paste chord, then the same ways back, which a narrow panel never drops.
 
+The coach steers the views beside it through the bus ("The coach's seat"
+below), so it can show the athlete what it is talking about: the weeks
+view on the week it is discussing, a session's trace. While the panel is
+open the window reads the bus four times a second on the wall clock, so a
+directive closes `applied` within a second of its write whichever side
+has the keyboard, and one poll is out at a time. A directive moves the
+keyboard only through its `pane` field: a view, a day or a session it
+names changes what the views show and leaves the keyboard where it was,
+so the athlete keeps typing to the coach. The focus row reports the side with the keyboard as
+`pane` (`coach` or `views`, empty while the panel is closed), which
+`stride viz --json` serves in `focus`.
+
 While the coach has the keyboard, every other key goes to the terminal as
 xterm sends it (`src/viz/TermKeys.roc`). Typed text follows the keyboard
 layout and is sent as UTF-8, characters outside ASCII included. Enter, Tab,
@@ -941,10 +953,13 @@ is the athlete's layout, not training judgment, so it is not in `config`:
 deleting it, or a value it cannot read, opens the panel closed at the
 default split next launch.
 
-The first time the panel opens, the window starts the helper: the build
-`just term` leaves at `term/zig-out/bin/stride-term` under the launch
-directory when there is one, and otherwise `stride-term` from the PATH. It
-creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
+The first time the panel opens, the window starts the helper: `stride-term`
+from the PATH when the PATH holds one, which it asks with `command -v`
+through the `sh` grant, and otherwise the build `just term` leaves at
+`term/zig-out/bin/stride-term` under the launch directory. The macOS and
+linux launchers put the package's own helper first on the PATH
+(docs/packaging.md), so a build left under the home, their launch
+directory, never shadows it. It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper on port 47821, the
 one port its `HttpOrigin` grant names, with the size the panel's grid holds.
 A session file another window left (`~/.stride/term-session`) is reused
@@ -1068,8 +1083,16 @@ state; without one it runs headless. Paste reads a file the window's
 and a program on the port answering as a protocol-1 helper proves the
 window asks it the challenge and sends it no token. `just viz-bus` opens
 the window with the panel kept open, reads `coach_panel` back through
-`stride viz`, checks the helper was asked for the panel's size, and
-captures a view beside the panel.
+`stride viz`, checks the helper was asked for the panel's size, captures
+a view beside the panel, and, with the keyboard on the coach, writes
+directives at different points of the window's poll and fails unless each
+closes `applied` within three quarters of a second of its write, that a
+directive's day on the weeks view leaves its Monday in the focus row's
+`week`, and that the keyboard is still the coach's. Headless, the
+window's frames are unpaced and the wait is the poll's period and the
+database's busy waits, which three quarters of a second separates from a
+once-a-second poll; on a display the idle frames add to it, and the
+expect under `bus_period_ms` holds that sum inside a second.
 
 ## Running it
 
@@ -1112,9 +1135,13 @@ so the window runs the command from its own release before any other
 install of it, and seeds those files into `~/.stride/fonts` and
 `~/.stride/img` before it starts the window. The window's grant names the
 program `stride`, which the platform looks up on that PATH, so the grant
-needs no path of its own. On macOS the package is the whole `.app`, with
-the command at `Contents/MacOS/stride`, verified for architecture,
-signature, command, fonts and images before it is packaged. An archive
+needs no path of its own. The macOS and linux packages also carry
+`stride-term`, the coach panel's helper, beside the command and first on
+the same PATH, built for the package's own target (docs/packaging.md); the
+windows package carries none. On macOS the package is the whole `.app`,
+with the command at `Contents/MacOS/stride` and the helper at
+`Contents/MacOS/stride-term`, verified for architecture, signature,
+command, helper, fonts and images before it is packaged. An archive
 missing from a release means its build job failed; `just viz-app` builds
 the same bundle locally, with a command built beside it. Unzip anywhere and
 launch.
@@ -1141,6 +1168,7 @@ which is how the one-line installers run it. The menu entry and the PATH
 name that folder, so run it again after moving the folder.
 
 The linux tarball holds `stride-viz`, the command as `bin/stride`, the
+helper as `bin/stride-term`, the
 fonts, the images, a `stride-app` launcher that widens PATH and seeds the
 fonts and images, a desktop entry (`stride.desktop`), the menu icon
 (`stride.png`, 256 px) and `install.sh`.
@@ -1249,7 +1277,10 @@ is the linux icon byte for byte, and the desktop entry must carry the keys
 the menu reads, with `StartupWMClass` equal to the title `src/viz/main.roc`
 sets. Each launcher, run with its start line replaced by a lookup of
 `stride` and with another `stride` earlier on its PATH, must find the
-package's own command. The launcher must seed every face and image into an
+package's own command; the macOS and linux launchers must likewise find
+the package's own `stride-term` before another, and that helper must be
+built for the package's target and answer the window's protocol version.
+The launcher must seed every face and image into an
 empty home and repair a truncated copy. On linux, `install.sh` runs from a
 folder whose path needs every escape the entry's `Exec` line has (a space,
 a double quote, a backtick, a dollar sign, a percent sign and a backslash);
@@ -1546,10 +1577,12 @@ CREATE TABLE IF NOT EXISTS viz_directives (
   status TEXT NOT NULL DEFAULT 'pending',  -- applied | applied_partial | superseded | stale
   error TEXT, result TEXT, applied_at TEXT); -- result: the file a capture wrote, once it exists
 
--- steer: the window polls ~1/s, applies the newest unconsumed row, and
--- consumes everything up to it. NULL fields mean "leave that alone". No
--- poll runs until the boot load has landed, so a row written at launch
--- waits for it and every field is judged against the loaded window.
+-- steer: the window polls once a second, four times a second while the
+-- coach panel is open, applies the newest unconsumed row, and consumes
+-- everything up to it. NULL fields mean "leave that alone". One poll is
+-- out at a time. No poll runs until the boot load has landed, so a row
+-- written at launch waits for it and every field is judged against the
+-- loaded window.
 INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day)
 VALUES (0, 30, '2026-09-02', NULL, NULL);
 -- a session is named exactly by its activity id, or loosely by its day:
@@ -1621,6 +1654,10 @@ INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
 -- view that draws no projection, or not a date. A view that draws no
 -- projection holds the latest measured day in place of a projected one,
 -- so the table never stands on, or reports, a day it does not show.
+-- On the weeks tab (views 6 and 7) an admitted cursor_day also picks the
+-- Monday week holding it, as a click on that week's bar does, and the
+-- focus row names that Monday in week; a day before the twelve weeks the
+-- tab draws is refused with where they start.
 -- trace_day picks the session - and resets
 -- the window's sport filter when the landed session sits outside it, so the
 -- header never claims a filter the trace violates.
@@ -1641,7 +1678,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
-  sync_state TEXT, sync_new INTEGER, layers TEXT);
+  sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -1650,13 +1687,18 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- (curve_family), the session whose route the map's card is up for
 -- (map_id), what the plan view's weather column says for today while the
 -- plan view shows it (weather), each NULL when none, curve_short,
--- always NULL since the power view folds nothing, and the window's own
+-- always NULL since the power view folds nothing, the window's own
 -- sync: what its run is doing (sync_state, one of core.Bus.sync_states)
--- and the new activities its last finished run brought (sync_new), and
--- the trace's layers the athlete has on (layers, in the directive's words)
+-- and the new activities its last finished run brought (sync_new), the
+-- trace's layers the athlete has on (layers, in the directive's words),
+-- the side with the keyboard while the coach panel is open (pane,
+-- 'coach' or 'views' as a directive's pane names them, NULL while the
+-- panel is closed), and the week picked on the weeks tab by its Monday
+-- (week, NULL while another view shows or no week is picked; the bar under
+-- the pointer is not a pick)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, updated_at
+       sync_state, sync_new, layers, pane, week, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
@@ -1886,9 +1928,10 @@ its id in that CI step's view list.
   for the zone offset under the configured timezone, `pwd` for the working
   directory, `od` for the coach terminal's token, `uname` for whether the
   window runs on macOS, which decides the coach's paste chord, and `command
-  -v` for which of Claude Code and Codex the PATH holds; `stride-term`, the
-  coach terminal's helper, by name and as the build `just term` leaves in a
-  dev checkout, run only while the coach panel's flag is on (see the coach
+  -v` for whether the PATH holds `stride-term` and which of Claude Code and
+  Codex it holds; `stride-term`, the coach terminal's helper, by name and as
+  the build `just term` leaves in a dev checkout, which runs only when the
+  PATH holds none, run only while the coach panel's flag is on (see the coach
   terminal's section), whose child on its terminal is the coach's agent, so
   no declaration names that agent; and
   `powershell`, which asks Windows for that offset where there is no tz
