@@ -44,6 +44,10 @@
 #   another connection holds past the window's busy wait the window keeps
 #   running, and once the lock clears its next write lands and no failure
 #   is current.
+# - a writer holding the database across the window's boot load and its
+#   polls, past its busy wait, delays the window's capabilities and loses
+#   nothing: once it commits they are published whole, and a directive
+#   written before the launch closes applied.
 # - the coach panel: with its flag on and its open state kept in the
 #   window's own table, the window opens with the panel beside the views,
 #   reports it in its capabilities and through `stride viz`, starts the
@@ -352,6 +356,33 @@ await "the focus row to catch up after the lock" "SELECT view FROM viz_focus WHE
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.live, .view, .write_error_known, .write_error] | @tsv')"
 [ "$seen" = "$(printf 'true\t3\tfalse\t')" ] || fail "stride viz's focus after the lock: got '$seen'"
 
+# a writer holding the database across the window's boot load and its
+# polls, for longer than two of the window's busy waits: the boot load's
+# publish of the capabilities meets the lock and fails, and the window
+# tries it again each second, so once the writer commits the capabilities
+# are published whole, and a directive written before the launch closes
+# applied. The capability tables are dropped first, so nothing an earlier
+# window published can stand in for this one's.
+stop_window
+q "DROP TABLE IF EXISTS viz_capabilities; DROP TABLE IF EXISTS viz_views; DROP TABLE IF EXISTS viz_fields; DELETE FROM viz_focus;"
+id="$(direct "view" "6")"
+{ echo "BEGIN IMMEDIATE;"; echo "DELETE FROM viz_focus;"; sleep 16; echo "COMMIT;"; } | sqlite3 -cmd '.timeout 5000' "$db" &
+holder=$!
+waited=0
+until [ -n "$(sqlite3 "$db" "BEGIN IMMEDIATE; ROLLBACK;" 2>&1)" ]; do
+  [ "$waited" -lt 100 ] || fail "the writer did not take the database's write lock"
+  sleep 0.1; waited=$((waited + 1))
+done
+HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+wait "$holder" || fail "the writer could not take or release its write transaction"
+kill -0 "$pid" 2>/dev/null || fail "the window ended while a writer held the database"
+closed "$id"
+expect "a directive written before a launch a writer held" "applied||"
+await "the capabilities once the writer let go" "SELECT value FROM viz_capabilities WHERE key = 'protocol'"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data | [.protocol, ((.views | length) > 0), ((.fields | length) > 0), .coach_panel] | @tsv')"
+[ "$seen" = "$(printf '1\ttrue\ttrue\toff')" ] || fail "stride viz's capabilities after the writer let go: got '$seen'"
+
 # the coach panel: with its flag on and its open state and split in the
 # window's own table, the window opens with the panel beside the views. Its
 # capabilities report the panel, it starts the panel's helper at the size
@@ -402,4 +433,4 @@ seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.fields[]
 [ "$(q "SELECT value FROM viz_state WHERE key = 'coach_open'")" = 1 ] || fail "the panel's open state did not stay kept"
 kill -0 "$pid" 2>/dev/null || fail "the window ended with the panel's helper refused"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it"
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it"

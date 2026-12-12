@@ -1652,6 +1652,17 @@ window at every launch, and `stride viz --json` serves it. When this
 prose and the binary disagree, the binary is the one telling the truth:
 discovery for a tool goes through the command, not this file.
 
+The window publishes its capabilities (`viz_capabilities`, `viz_views`
+and `viz_fields`) at every launch and reload, in one transaction, so a
+reader finds the last build's tables or this one's and never a mix. A
+publish that meets a write held past the busy wait leaves the tables as
+they were, says so in the header chip ("views not published - database is
+locked") unless a sync in flight or a failed focus write holds it, and is tried
+again each second until one lands. Every transaction the window runs,
+this one and the coach panel's save, is sent to SQLite as one script, so
+it holds the write lock only while SQLite works, however slowly the
+system draws a window it is not showing.
+
 
 Run ONE window per database. Directives are consumed by whichever window
 polls first and `viz_focus` carries whichever wrote last, so a second window

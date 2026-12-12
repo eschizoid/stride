@@ -243,18 +243,29 @@ Sync :: [].{
 		if (w == "") "focus not saved" else "focus not saved - ${w}"
 	}
 
-	# A failed save of the window's own layout (the coach panel's open state
-	# and split) takes the chip while no run is in flight and no focus write
-	# has failed, which take it first: the words say what was not kept and
-	# why, in the alarm's coral, until a later save succeeds.
+	# A failed write of the window's own, other than the focus row's, takes
+	# the chip while no run is in flight and no focus write has failed,
+	# which take it first: the words say what was not kept and why, in the
+	# alarm's coral, until a later write lands. Unpublished capabilities
+	# come before an unsaved layout, since without them a coach cannot
+	# steer the window at all.
 	layout_text : Str -> Str
 	layout_text = |why| {
 		w = plain(why)
 		if (w == "") "layout not saved" else "layout not saved - ${w}"
 	}
 
+	publish_text : Str -> Str
+	publish_text = |why| {
+		w = plain(why)
+		if (w == "") "views not published" else "views not published - ${w}"
+	}
+
 	with_layout : Chip, State, FocusErr, Str -> Chip
 	with_layout = |c, s, fe, why| if (why == "" or running(s) or fe != Clear) c else { text: layout_text(why), extra: "", tone: Alarm }
+
+	with_publish : Chip, State, FocusErr, Str -> Chip
+	with_publish = |c, s, fe, why| if (why == "" or running(s) or fe != Clear) c else { text: publish_text(why), extra: "", tone: Alarm }
 
 	# The header chip. A run in flight keeps it: the athlete asked for that
 	# run, and a sync is itself a writer that can hold the database the
@@ -449,4 +460,19 @@ expect {
 		and Sync.with_layout(base, Idle, Clear, "") == base
 		and Sync.with_layout(base, Running({ since: 0 }), Clear, "database is locked") == base
 		and Sync.with_layout(base, Idle, Failed({ why: "x", at: now, recorded: Bool.True }), "database is locked") == base
+}
+
+# unpublished capabilities say so in the chip, after a run in flight and a
+# failed focus write and before an unsaved layout, and give the chip back
+# once a publish lands
+expect {
+	now = 1_000_000
+	base = Sync.header(Idle, Clear, now - 7200, now, 0)
+	both = |why| Sync.with_publish(Sync.with_layout(base, Idle, Clear, "database is locked"), Idle, Clear, why)
+	Sync.with_publish(base, Idle, Clear, "database is locked") == { text: "views not published - database is locked", extra: "", tone: Alarm }
+		and Sync.with_publish(base, Idle, Clear, "") == base
+		and Sync.with_publish(base, Running({ since: 0 }), Clear, "database is locked") == base
+		and Sync.with_publish(base, Idle, Failed({ why: "x", at: now, recorded: Bool.True }), "database is locked") == base
+		and (both("database is locked")).text == "views not published - database is locked"
+		and (both("")).text == "layout not saved - database is locked"
 }

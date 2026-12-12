@@ -88,7 +88,7 @@ Chrome :: [].{
 
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
-		c = Sync.with_layout(Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick), model.sync, model.focus_err, model.pane_save.err)
+		c = Sync.with_publish(Sync.with_layout(Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick), model.sync, model.focus_err, model.pane_save.err), model.sync, model.focus_err, model.publish.err)
 		slot = sync_slot(model.win)
 		scale_w = match scale_text(model) {
 			Ok(t) => measure(t, sync_size, Data) + scale_gap
