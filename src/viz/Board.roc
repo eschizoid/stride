@@ -571,9 +571,10 @@ Board :: [].{
 
 	# The key rows' band between the tiles and the plot: a row for an event
 	# record the database could not read, one for the projection's key, one
-	# for the forecast check when the board draws one, and one for the
-	# filled sessions the drawn days hold (filled_text), in that order. The
-	# plot starts under it, so no line the plot draws crosses their text.
+	# for the forecast check when the board draws one, one for the filled
+	# sessions the drawn days hold (filled_text), and one for each family's
+	# own fitness (range_fams), in that order. The plot starts under it, so
+	# no line the plot draws crosses their text.
 	key_row : F32
 	key_row = 18.0
 
@@ -582,7 +583,8 @@ Board :: [].{
 		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1 else 0
 		warn = if (model.ev_warn_found) 1 else 0
 		filled = if (filled_text(model) == "") 0 else 1
-		warn + key + check_rows(model) + filled
+		sports = if (List.is_empty(range_fams(model))) 0 else 1
+		warn + key + check_rows(model) + filled + sports
 	}
 
 	# the forecast check's rows: one when the board draws a projection and
@@ -595,19 +597,62 @@ Board :: [].{
 		}
 
 	# the top of a key row: the warning's first, then the key's, then the
-	# check's, then the filled note's, each on the next row the band holds
-	key_row_y : Ui.Model, Geom, [Warn, Key, Check, Filled] -> F32
+	# check's, then the filled note's, then the families' fitness, each on
+	# the next row the band holds
+	key_row_y : Ui.Model, Geom, [Warn, Key, Check, Filled, Sports] -> F32
 	key_row_y = |model, g, row| {
 		warn = if (model.ev_warn_found) 1.0 else 0.0
 		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1.0 else 0.0
+		filled = if (filled_text(model) == "") 0.0 else 1.0
 		before = match row {
 			Warn => 0.0
 			Key => warn
 			Check => warn + key
 			Filled => warn + key + U64.to_f32(check_rows(model))
+			Sports => warn + key + U64.to_f32(check_rows(model)) + filled
 		}
 		g.top - key_band(model) + 3.0 + before * key_row
 	}
+
+	# The families the board names: each one with load on a measured day the
+	# range draws, fittest first, every fitness the family's own on the
+	# series' last day (Db.load_family_today!), the day the fitness tile
+	# reads. A board with no plot names none.
+	range_fams : Ui.Model -> List(Db.FamFit)
+	range_fams = |model| {
+		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
+		match List.first(plotted_days) {
+			Ok(from) if plotted(model) => List.keep_if(model.fam_fit, |f| is_date(f.last) and !(earlier(f.last, from)))
+			_ => []
+		}
+	}
+
+	# the families' line: the first `n` of them by their plain names, each
+	# beside its fitness (core Load.family_line), closed by "..." when some
+	# are left out
+	fam_text : List(Db.FamFit), U64 -> Str
+	fam_text = |fams, n| {
+		shown = Load.family_line(List.map(List.take_first(fams, n), |f| { family: f.fam, ctl: f.fit }))
+		if (n < List.len(fams)) "fitness by sport: ${shown}, ..." else "fitness by sport: ${shown}"
+	}
+
+	# the families' line as the key band writes it: every family when the
+	# line fits the band, else as many whole families as fit before "...",
+	# so a fitness is never written without its sport; one family at least
+	fam_line : Ui.Model, Scene.Measure -> Str
+	fam_line = |model, measure| {
+		fams = range_fams(model)
+		room = Theme.right_edge(model.win.w) - Theme.pad_l
+		total = List.len(fams)
+		counts = List.map_with_index(List.repeat({}, total), |_u, i| total - i)
+		match List.first(List.keep_if(counts, |n| measure(fam_text(fams, n), fam_size, Prose) <= room)) {
+			Ok(n) => fam_text(fams, n)
+			Err(_) => fam_text(fams, 1)
+		}
+	}
+
+	fam_size : F32
+	fam_size = 11.0
 
 	# The note the board writes when the days it plots hold sessions whose
 	# load the engine approximated (Db.Filled): their count over every sport
@@ -1058,6 +1103,16 @@ Board :: [].{
 			} else {
 				[Scene.kept(measure, Scene.prose(ft, 11.0, ink_faint), [{ x: Theme.right_edge(model.win.w), y: key_row_y(model, g, Filled), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Filled), align: Left }], prio_check, kb)]
 			}
+		# each family's own fitness on the band's last row, at the same two
+		# ends: the overall fitness sums every sport, so this row says how
+		# much of it each sport built
+		sports =
+			if List.is_empty(range_fams(model)) {
+				[]
+			} else {
+				sy = key_row_y(model, g, Sports)
+				[Scene.kept(measure, Scene.prose(fam_line(model, measure), fam_size, ink_faint), [{ x: Theme.right_edge(model.win.w), y: sy, align: Right }, { x: g.left + 6.0, y: sy, align: Left }], prio_check, kb)]
+			}
 		# the event marker's name beside its dashed line, left first. ev_idx
 		# indexes the full series, so it shifts by the days the range cut,
 		# and an event past the days the range draws has no marker.
@@ -1068,7 +1123,7 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, [zero], key, check, filled, event])
+		List.join([ylabels, dates, ends, [zero], key, check, filled, sports, event])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and

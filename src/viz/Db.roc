@@ -1406,6 +1406,32 @@ Db :: [].{
 				)
 		}
 
+	# One family's fitness on the series' today beside the last day it
+	# carried load: `fit` is its CTL walked over its own load alone, the value
+	# `stride summary` reports for it, and `last` says whether the range on
+	# screen holds a day it trained.
+	FamFit : { fam : Str, fit : F64, last : Str }
+
+	# every family that ever carried load, from monthly_family_fitness's row
+	# for the month still running, which is that family's value on the
+	# series' today, fittest first. A database no engine has migrated to the
+	# view answers with an error, read as none.
+	load_family_today! : Sqlite.Database => List(FamFit)
+	load_family_today! = |db|
+		match db.query!("SELECT CAST(f.fam AS TEXT) AS f, CAST(f.fitness AS REAL) AS v, CAST(l.last AS TEXT) AS d FROM monthly_family_fitness f JOIN (SELECT fm.fam AS fam, MAX(substr(CAST(a.start_local AS TEXT), 1, 10)) AS last FROM activity_family_month fm JOIN activities a ON a.id = fm.activity_id JOIN activity_metrics m ON m.activity_id = a.id WHERE m.tss > 0 GROUP BY fm.fam) l ON l.fam = f.fam WHERE f.month = (SELECT substr(today, 1, 7) FROM series_clock) ORDER BY f.fitness DESC, f.fam", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						v = r.f64("v") ? |_| "bad"
+						d = r.str("d") ? |_| "bad"
+						Ok({ fam: f, fit: v, last: d })
+					},
+				)
+		}
+
 	# the spine ground, shared by every family: one row per month with its
 	# total load and whether it is the still-open current month (partial). Read
 	# once; the per-family arcs all stand on it.

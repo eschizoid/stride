@@ -612,6 +612,17 @@ Gate :: [].{
 	filled_of : Athlete -> List(Db.Filled)
 	filled_of = |a| List.join(List.map(a.sports, |s| List.concat(List.repeat({ sport: s.sport, day: "2026-11-10", scaled: False }, 104), List.repeat({ sport: s.sport, day: "2026-11-10", scaled: True }, 104))))
 
+	# each family a fixture athlete trains, fittest first as the engine lists
+	# them, with a fitness of three digits so every reading is as wide as one
+	# gets: the first trained on the as-of day and each later one 20 days
+	# before the one ahead of it, so a 30-day board names fewer families than
+	# a 90-day one, and a family past the 90 days is named by none
+	fam_fit_of : Athlete -> List(Db.FamFit)
+	fam_fit_of = |a| {
+		n = List.len(series_days)
+		List.map_with_index(a.sports, |s, i| { fam: s.sport, fit: 148.24 - 6.5 * U64.to_f64(i), last: if (20 * i < n) (List.get(series_days, n - 1 - 20 * i)) ?? "" else "2026-05-01" })
+	}
+
 	empty_model : { w : F32, h : F32 } -> Ui.Model
 	empty_model = |sz| {
 		p = Text.Prepared.stub
@@ -747,6 +758,7 @@ Gate :: [].{
 			career_sports: [],
 			career_fam_months: [],
 			filled: [],
+			fam_fit: [],
 			spine_idx: 0,
 			zones_title: p,
 			zones_hint: p,
@@ -1086,6 +1098,7 @@ Gate :: [].{
 			ev_warn: txt(Db.event_unreadable_text, 13.0),
 			ev_warn_found: ev == 1,
 			stale_found: Bool.True,
+			fam_fit: fam_fit_of(a),
 		}
 	}
 
@@ -2539,7 +2552,7 @@ expect {
 			Gate.sizes,
 			|sz| {
 				m = Gate.board_model_in(face, Gate.athlete_model(a, sz), a, 0, 30, 2)
-				{ name: "form with its check on the lowest row at ${Gate.size_name(sz)}", model: { ..m, ev_warn_found: Bool.True, ev_warn: Gate.txt(warn, 13.0) } }
+				{ name: "form with its check on the lowest row at ${Gate.size_name(sz)}", model: { ..m, ev_warn_found: Bool.True, ev_warn: Gate.txt(warn, 13.0), fam_fit: [] } }
 			},
 		)
 	lowest = |boards, measure|
@@ -2893,23 +2906,24 @@ expect List.all(
 )
 
 # The board's key rows sit in their own band over the plot: in both faces
-# on every board that plots, the projection's key and the forecast check
-# end above the plot's top, and no fitness, fatigue or form point the plot
-# draws falls inside either's text.
+# on every board that plots, the projection's key, the forecast check and
+# the families' fitness end above the plot's top, and no fitness, fatigue
+# or form point the plot draws falls inside any of their text; boards with
+# all three rows are among them.
 expect {
 	ok = |models, measure|
 		List.all(
 			List.keep_if(models, |f| Board.plotted(f.model)),
 			|f| {
 				g = Board.geom(f.model)
-				keys = List.concat(List.map(List.keep_if(f.model.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.proj_check, |t| t.s))
+				keys = List.join([List.map(List.keep_if(f.model.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.proj_check, |t| t.s), [Board.fam_line(f.model, measure)]])
 				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
 				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
 			},
 		)
 	ok(Gate.board_models, Gate.measure) and ok(Gate.board_models_in(Gate.builtin_font), Gate.builtin_measure)
-		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 2)
+		and List.any(Gate.board_models, |f| Board.key_rows(f.model) == 3 and !(List.is_empty(f.model.proj_check)) and !(List.is_empty(Board.range_fams(f.model))))
 }
 
 # On the power view, in both faces at every size: both windows' lines and
@@ -4818,4 +4832,40 @@ expect {
 		and Ramp.filled_text({ ..base, filled: gate_filled, ramp_weeks: [] }) == ""
 		and List.any(Ramp.owned({ ..base, filled: gate_filled }, Gate.measure), |o| Str.contains(o.key, "includes 6 sessions scored from your usual effort or ratings"))
 		and !(List.any(Ramp.owned(base, Gate.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings")))
+}
+
+# The families' fitness on the form board. Three families last trained on
+# the as-of day, 20 and 40 days before it: a 30-day board names the two its
+# range holds, fittest first, each beside its sport's plain name, and a
+# 60-day board all three; the row sits in the key band over the plot; a
+# board with no family, or no plot, names none; and on every board fixture
+# at every size the line fits the band or is cut after a whole family,
+# never between a sport and its number.
+expect {
+	a = { name: "three sports", units: Metric, sports: [{ sport: "Ride", sessions: 90 }, { sport: "Run", sessions: 40 }, { sport: "Rowing", sessions: 20 }] }
+	List.all(
+		Gate.sizes,
+		|sz| {
+			at = |r| Gate.board_model_in(Gate.prose_font, Gate.athlete_model(a, sz), a, 0, r, 0)
+			line = |m| Board.fam_line(m, Gate.measure)
+			owned = |m| List.keep_if(Board.owned(m, Gate.measure), |o| Str.contains(o.key, "fitness by sport"))
+			List.map(Board.range_fams(at(30)), |f| f.fam) == ["Ride", "Run"]
+				and List.map(Board.range_fams(at(60)), |f| f.fam) == ["Ride", "Run", "Rowing"]
+				and (line(at(60)) == "fitness by sport: cycling 148.2, running 141.7, rowing 135.2" or (Board.narrow(sz.w) and Str.ends_with(line(at(60)), ", ...")))
+				and List.len(owned(at(30))) == 1
+				and List.all(owned(at(30)), |o| o.box.y + o.box.h <= (Board.geom(at(30))).top + 0.5)
+				and List.is_empty(Board.range_fams({ ..at(30), fam_fit: [] }))
+				and List.is_empty(owned({ ..at(30), fam_fit: [] }))
+				and List.is_empty(Board.range_fams({ ..at(30), data: [], days: [] }))
+		},
+	)
+		and List.all(
+			Gate.board_models,
+			|f| {
+				l = Board.fam_line(f.model, Gate.measure)
+				fams = Board.range_fams(f.model)
+				room = Theme.right_edge(f.model.win.w) - Theme.pad_l
+				List.is_empty(fams) or (Gate.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(fams))
+			},
+		)
 }
