@@ -323,6 +323,18 @@ Bus :: [].{
 	coach_on : Str -> Bool
 	coach_on = |s| s == "on"
 
+	# ── the coach panel's agent ───────────────────────────────────────────
+	# The program the coach panel runs, as `stride config set coach_agent`
+	# keeps it: Claude Code (`claude`), Codex (`codex`) or the system shell
+	# (`shell`). Absent, the window runs whichever of the two agents it
+	# finds on the PATH, Claude Code first, and the shell when it finds
+	# neither.
+	agent_key : Str
+	agent_key = "coach_agent"
+
+	agent_values : List(Str)
+	agent_values = ["claude", "codex", "shell"]
+
 	# what the focus row's sync_state says, the window's own run of `stride
 	# sync`: idle (none run since the window opened), running, synced (the
 	# run finished; sync_new counts the new activities it brought), limited
