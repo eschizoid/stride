@@ -119,7 +119,7 @@ The installer also offers to install the desktop app (macOS, Windows, and Linux 
 
 Stride works out every number itself from your raw activity data, with arithmetic that gives the same answer every time. There is no AI model inside Stride and no model API key. The coaching instructions tell your agent to read the numbers and never to do training math of its own, so every number you see came from Stride, and you can trace it back to the sessions behind it.
 
-Thresholds such as FTP and threshold pace are worked out from your own 20-minute bests, so you never type them in. A best counts only when your heart rate shows it was a hard effort, so a sport you only ever do easily gets no made up threshold, and its sessions are scored on heart rate instead. Each session records which method scored it, and `stride doctor` shows the mix.
+Thresholds such as FTP and threshold pace are worked out from your own 20-minute bests, so you never type them in. A best counts only when your heart rate shows it was a hard effort, so a sport you only ever do easily gets no made up threshold, and its sessions are scored on heart rate instead. `stride doctor` and `stride summary` say why a threshold is missing and what would set one, and show what your easy training is building meanwhile. Each session records which method scored it, and `stride doctor` shows the mix.
 
 <details>
 <summary>How each sport is scored</summary>

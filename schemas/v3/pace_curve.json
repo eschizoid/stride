@@ -17,7 +17,10 @@
     "test_date",
     "threshold_speed",
     "threshold_source",
-    "durability"
+    "durability",
+    "threshold_reason_code",
+    "threshold_reason",
+    "threshold_next"
   ],
   "additionalKeys": false,
   "properties": {
@@ -129,6 +132,31 @@
           }
         }
       }
+    },
+    "threshold_reason_code": {
+      "type": "string",
+      "enum": [
+        "",
+        "no_sessions",
+        "awaiting_streams",
+        "no_power",
+        "no_pace",
+        "no_best",
+        "pace_unreadable",
+        "one_best",
+        "none_hard",
+        "no_hr_to_judge",
+        "not_derived"
+      ],
+      "description": "Why the named sport has no threshold pace today, as `doctor`'s threshold rows say it; empty when threshold_speed is above 0, when no sport is named, and for a sport whose speed does not score."
+    },
+    "threshold_reason": {
+      "type": "string",
+      "description": "That reason as one sentence, in metric units; empty with the code."
+    },
+    "threshold_next": {
+      "type": "string",
+      "description": "What sets the threshold pace; empty with the code."
     }
   }
 }

@@ -2909,12 +2909,35 @@ Db :: [].{
 		parse_fit(out, Str.starts_with(curve, Bus.pace_prefix))
 	}
 
+	# Each career page's threshold as the engine reads it today: for a page
+	# whose sport has a threshold on `signal` ("power" or "pace"), the
+	# engine's reason it is absent and what sets one, from its curve command
+	# over the derivation's 60 days (engine_why); "" when the sport has one,
+	# when the page has no threshold signal, and when the command fails.
+	load_career_why! : Cmd.Runner, List({ fam : Str, signal : Str }) => List({ fam : Str, why : Str })
+	load_career_why! = |runner, pages| {
+		one! = |p| {
+			pace = p.signal == "pace"
+			out = match runner.run_utf8!({ program: "stride", args: [if (pace) "pace-curve" else "power-curve", "60", p.fam, "--json"] }) {
+				Ok(o) => if (o.status == Exited(0)) o.stdout else ""
+				Err(_) => ""
+			}
+			{ fam: p.fam, why: engine_why(out, if (pace) "threshold" else "ftp") }
+		}
+		var $out = []
+		for p in List.keep_if(pages, |pg| pg.signal != "") {
+			$out = List.append($out, one!(p))
+		}
+		$out
+	}
+
 	# what a curve command's JSON says, or what is missing from it. A failed
 	# call leaves the text empty, and a `stride` that predates the threshold
 	# fields answers without them: either way the threshold is not known,
 	# which is its own state, never a threshold of 0. A threshold the engine
-	# answered with 0 is known: the family has none.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool }
+	# answered with 0 is known: the family has none, and `why` is the
+	# engine's reason for that and what sets one, "" when it gave none.
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -2934,7 +2957,17 @@ Db :: [].{
 			thr: if (thr > 0.0) thr else 0.0,
 			thr_known: thr >= 0.0,
 			from_test: json_string(out, if (pace) "threshold_source" else "ftp_source") == "test",
+			why: engine_why(out, if (pace) "threshold" else "ftp"),
 		}
+	}
+
+	# the engine's reason a curve's threshold is absent and what sets one, as
+	# its `<prefix>_reason` and `<prefix>_next` say them; "" when it gave no reason
+	engine_why : Str, Str -> Str
+	engine_why = |out, prefix| {
+		reason = json_string(out, "${prefix}_reason")
+		next = json_string(out, "${prefix}_next")
+		if (Str.is_empty(reason)) "" else if (Str.is_empty(next)) reason else "${reason}; ${next}"
 	}
 
 	find_idx = |days, target|

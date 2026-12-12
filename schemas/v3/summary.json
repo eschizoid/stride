@@ -26,7 +26,11 @@
     "last_hard_session_date",
     "pending_sessions",
     "sports_28d",
-    "timezone_known"
+    "timezone_known",
+    "verdict",
+    "next_planned",
+    "thresholds",
+    "markers"
   ],
   "properties": {
     "as_of": {
@@ -509,6 +513,392 @@
     "timezone_known": {
       "type": "boolean",
       "description": "false while no recognised IANA `timezone` is configured: today is then a fixed `utc_offset_minutes` day at best and the UTC day at worst, so west of UTC the evening reads as tomorrow. `stride setup` or `config set timezone` fixes it."
+    },
+    "verdict": {
+      "type": "string",
+      "description": "The last 7 days in one sentence of state: sessions, hours, the easy share, fitness and its 7-day change, form and its band."
+    },
+    "next_planned": {
+      "type": "object",
+      "description": "The next open planned session from today on.",
+      "additionalKeys": false,
+      "required": [
+        "known",
+        "date",
+        "session_type",
+        "detail"
+      ],
+      "properties": {
+        "known": {
+          "type": "boolean",
+          "description": "false, with the text fields empty, when no open session lies ahead."
+        },
+        "date": {
+          "type": "string"
+        },
+        "session_type": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "thresholds": {
+      "type": "array",
+      "description": "Every threshold stride scores by today, busiest sport first, as `doctor` carries them.",
+      "items": {
+        "type": "object",
+        "description": "One threshold stride scores by today (Health.row): one per power population and pace family trained in the derivation's 60 days. A set threshold carries empty reason fields; an absent one carries why, as a code and a sentence, and what sets it, from the derivation's own window counted the way it is judged (ADR 0024).",
+        "additionalKeys": false,
+        "required": [
+          "sport",
+          "name",
+          "signal",
+          "known",
+          "value",
+          "source",
+          "test_kind",
+          "test_date",
+          "reason_code",
+          "reason",
+          "next",
+          "sessions",
+          "signal_sessions",
+          "long_signal",
+          "bests",
+          "judged",
+          "hard",
+          "best",
+          "max_z4_s",
+          "max_z4_known",
+          "needed_s",
+          "window_days",
+          "expired_kind",
+          "expired_date",
+          "awaiting"
+        ],
+        "properties": {
+          "sport": {
+            "type": "string",
+            "description": "The population: a family head (Ride, Run, Rowing, Swim), or RowingOnWater for the rows on the water."
+          },
+          "name": {
+            "type": "string",
+            "description": "The sport in plain words."
+          },
+          "signal": {
+            "type": "string",
+            "enum": [
+              "power",
+              "pace"
+            ],
+            "description": "power for an FTP in watts, pace for a threshold speed in metres per second."
+          },
+          "known": {
+            "type": "boolean",
+            "description": "Whether a threshold is in force today; `value` is 0 when false (ADR 0009)."
+          },
+          "value": {
+            "type": "number",
+            "description": "The threshold scoring uses today: whole watts, or metres per second."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "test",
+              "derived",
+              "none"
+            ],
+            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent."
+          },
+          "test_kind": {
+            "type": "string",
+            "description": "The test that sets it, empty unless source is test."
+          },
+          "test_date": {
+            "type": "string",
+            "description": "That test's date, empty unless source is test."
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "",
+              "no_sessions",
+              "awaiting_streams",
+              "no_power",
+              "no_pace",
+              "no_best",
+              "pace_unreadable",
+              "one_best",
+              "none_hard",
+              "no_hr_to_judge",
+              "not_derived"
+            ],
+            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. not_derived: no count explains it."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason as one sentence, in metric units; empty when known."
+          },
+          "next": {
+            "type": "string",
+            "description": "What sets it: the effort, the test command, or the equipment; empty when known."
+          },
+          "sessions": {
+            "type": "integer",
+            "description": "Sessions of the population in the window."
+          },
+          "signal_sessions": {
+            "type": "integer",
+            "description": "Of those, the ones carrying the signal: metered power, or speed that counts toward the sport's speed numbers."
+          },
+          "long_signal": {
+            "type": "integer",
+            "description": "Of those, the ones lasting 20 minutes or more."
+          },
+          "bests": {
+            "type": "integer",
+            "description": "Sessions holding a 20-minute best on the signal."
+          },
+          "judged": {
+            "type": "integer",
+            "description": "Bests whose heart rate covered half their window."
+          },
+          "hard": {
+            "type": "integer",
+            "description": "Judged bests with needed_s or more above the Z3 ceiling."
+          },
+          "best": {
+            "type": "number",
+            "description": "The highest best in the window (W or m/s), 0 with no best."
+          },
+          "max_z4_s": {
+            "type": "integer",
+            "description": "The most seconds any judged best spent above the Z3 ceiling; 0 with max_z4_known false when none was judged."
+          },
+          "max_z4_known": {
+            "type": "boolean",
+            "description": "Whether any best was judged (ADR 0009's flag for max_z4_s)."
+          },
+          "needed_s": {
+            "type": "integer",
+            "description": "The seconds above the Z3 ceiling a best needs to count as hard."
+          },
+          "window_days": {
+            "type": "integer",
+            "description": "The days the derivation looks back over."
+          },
+          "expired_kind": {
+            "type": "string",
+            "description": "A marked test past its days, the newest one, when the threshold is absent; empty otherwise."
+          },
+          "expired_date": {
+            "type": "string",
+            "description": "That test's date, empty when none."
+          },
+          "awaiting": {
+            "type": "integer",
+            "description": "Sessions in the window a plain `stride sync` still owes a stream."
+          }
+        }
+      }
+    },
+    "markers": {
+      "type": "object",
+      "description": "What easy training shows, over the last 90 days (Health): each marker carries `known`, false with its fields 0 or empty when there is too little to measure (ADR 0009).",
+      "additionalKeys": false,
+      "required": [
+        "efficiency",
+        "durability",
+        "zone_check"
+      ],
+      "properties": {
+        "efficiency": {
+          "type": "object",
+          "description": "Power per heartbeat (normalized power over the scored average heart rate) or speed per heartbeat (metres per minute over it) on steady sessions, those not hard and of 20 minutes or more, of the sport type with the most of them: the median of the window's earlier half against its later half. Each session's value is the one `progress` shows. A ride is read by power only.",
+          "additionalKeys": false,
+          "required": [
+            "known",
+            "sport",
+            "name",
+            "lens",
+            "early",
+            "late",
+            "delta_pct",
+            "early_sessions",
+            "late_sessions",
+            "since",
+            "place"
+          ],
+          "properties": {
+            "known": {
+              "type": "boolean",
+              "description": "Whether each half holds two scored sessions."
+            },
+            "sport": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string",
+              "description": "The sport in plain words, `indoor` before an indoor spelling."
+            },
+            "lens": {
+              "type": "string",
+              "enum": [
+                "",
+                "power",
+                "speed"
+              ]
+            },
+            "early": {
+              "type": "number"
+            },
+            "late": {
+              "type": "number"
+            },
+            "delta_pct": {
+              "type": "number",
+              "description": "The later half against the earlier, in percent; 0 when unknown."
+            },
+            "early_sessions": {
+              "type": "integer"
+            },
+            "late_sessions": {
+              "type": "integer"
+            },
+            "since": {
+              "type": "string",
+              "description": "The first session's date in the earlier half."
+            },
+            "place": {
+              "type": "string",
+              "enum": [
+                "",
+                "indoor",
+                "on water"
+              ],
+              "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
+            }
+          }
+        },
+        "durability": {
+          "type": "object",
+          "description": "Heart-rate drift (aerobic decoupling, the second half against the first) on the longest steady session that has one.",
+          "additionalKeys": false,
+          "required": [
+            "known",
+            "drift_pct",
+            "sport",
+            "name",
+            "date",
+            "moving_time",
+            "held"
+          ],
+          "properties": {
+            "known": {
+              "type": "boolean"
+            },
+            "drift_pct": {
+              "type": "number"
+            },
+            "sport": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            },
+            "moving_time": {
+              "type": "integer"
+            },
+            "held": {
+              "type": "boolean",
+              "description": "Whether the drift is under 5%, Friel's mark of an aerobic base."
+            }
+          }
+        },
+        "zone_check": {
+          "type": "object",
+          "description": "The highest heart rate recorded in the last year (the second-highest session maximum, so one strap spike is set aside) against the maximum the global zones imply, and where those zones came from.",
+          "additionalKeys": false,
+          "required": [
+            "known",
+            "basis",
+            "z4_start",
+            "implied_max",
+            "recorded_max",
+            "recorded_known",
+            "sessions_in_z4",
+            "age",
+            "age_known",
+            "tanaka_max",
+            "finding"
+          ],
+          "properties": {
+            "known": {
+              "type": "boolean",
+              "description": "Whether the global zones are set."
+            },
+            "basis": {
+              "type": "string",
+              "enum": [
+                "test",
+                "age_formula",
+                "heart_rate",
+                "setting",
+                "missing"
+              ],
+              "description": "test: a tt30 test's bounds; age_formula: Tanaka's maximum (208 - 0.7 x age) for the configured age; heart_rate: one heart rate run through setup's percentages; setting: set by hand; missing: not set."
+            },
+            "z4_start": {
+              "type": "integer",
+              "description": "The first beat of zone 4; 0 when no zones are set (known false)."
+            },
+            "implied_max": {
+              "type": "integer",
+              "description": "The maximum whose setup percentages top zone 4 at hr_z4_max; 0 when no zones are set. Compared with the recorded maximum only for zones built from a maximum."
+            },
+            "recorded_max": {
+              "type": "integer",
+              "description": "0 with recorded_known false when fewer than two sessions recorded a maximum."
+            },
+            "recorded_known": {
+              "type": "boolean"
+            },
+            "sessions_in_z4": {
+              "type": "integer",
+              "description": "Sessions in 90 days with any time in zone 4 or 5."
+            },
+            "age": {
+              "type": "integer",
+              "description": "The configured age, 0 with age_known false when unset."
+            },
+            "age_known": {
+              "type": "boolean"
+            },
+            "tanaka_max": {
+              "type": "integer",
+              "description": "208 - 0.7 x age, rounded; 0 when age is unset."
+            },
+            "finding": {
+              "type": "string",
+              "enum": [
+                "fits",
+                "measured",
+                "unjudged",
+                "no_zones",
+                "too_few_sessions",
+                "recorded_above_max",
+                "zone4_never_reached"
+              ],
+              "description": "measured: zones from a marked test, never judged against the recorded maximum. unjudged: zones set by hand, which imply no maximum. recorded_above_max: zones built from a maximum (an age formula, or one heart rate through setup) that the recorded maximum has passed. zone4_never_reached: no session in 90 days reached zone 4. fits, no_zones and too_few_sessions say what they name."
+            }
+          }
+        }
+      }
     }
   }
 }

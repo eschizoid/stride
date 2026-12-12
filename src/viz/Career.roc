@@ -649,7 +649,7 @@ Career :: [].{
 		fmin = List.fold(months, fmax, |a, m| if (m.spine_v > 0 and m.spine_v < a) m.spine_v else a)
 		axis = th_axis(cur.kind, fmin, fmax)
 		pace_m = pace_m_of(model.units, cur.kind, cur.fam)
-		rows = panels_of(model.win.h, ready, List.len(note_lines(model.units, cur, model.win.w - Theme.pad_r - pad)))
+		rows = panels_of(model.win.h, ready, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad)))
 		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
 		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
@@ -809,25 +809,32 @@ Career :: [].{
 			}
 
 	# What a threshold panel with too few months to draw says instead: the
-	# one month measured and its value, or that none was, and what would
-	# measure one. A cycling page with none says rides have no threshold
-	# without power, since a ride's speed never sets one. A tonnage arc says
-	# how many of its three months it has.
-	# A threshold panel's note as the lines it is written in: one line on a
-	# window as wide as the smallest, and on a narrower one wrapped to the
-	# plot's width at note_char_w a character, no narrower than any glyph
-	# of the data face at the note's size.
+	# one month measured and its value, or, with none measured, the engine's
+	# reason the sport has no threshold today and what sets one (`why`, from
+	# the page's curve command, Db.load_career_why!). An engine that gave no
+	# reason leaves the rule itself: a cycling page says rides have no
+	# threshold without power, since a ride's speed never sets one. A tonnage
+	# arc says how many of its three months it has.
+	# A threshold panel's note as the lines it is written in: wrapped to the
+	# plot's width at note_char_w a character, no narrower than any glyph of
+	# the data face at the note's size, so a note that fits is one line and
+	# an engine's reason longer than the plot takes as many as it needs.
 	note_char_w : F32
 	note_char_w = 7.5
 
-	note_lines : [Metric, Imperial], Db.CareerSpine, F32 -> List(Str)
-	note_lines = |units, cur, plot_w| {
-		text = strip_note(units, cur)
-		if (plot_w + pad + Theme.pad_r >= I32.to_f32(DisplayScale.min_width)) [text] else Wrap.wrap(text, F32.floor_to_u64_try(plot_w / note_char_w) ?? 40)
+	# the engine's reason a page's sport has no threshold and what sets one,
+	# "" when it gave none
+	why_of : Ui.Model, Str -> Str
+	why_of = |model, fam| (List.first(List.keep_if(model.career_why, |w| w.fam == fam))).map_ok(|w| w.why).ok_or("")
+
+	note_lines : [Metric, Imperial], Db.CareerSpine, Str, F32 -> List(Str)
+	note_lines = |units, cur, why, plot_w| {
+		text = strip_note(units, cur, why)
+		Wrap.wrap(text, F32.floor_to_u64_try(plot_w / note_char_w) ?? 40)
 	}
 
-	strip_note : [Metric, Imperial], Db.CareerSpine -> Str
-	strip_note = |units, cur| {
+	strip_note : [Metric, Imperial], Db.CareerSpine, Str -> Str
+	strip_note = |units, cur, why| {
 		how =
 			match threshold_how(cur.fam, cur.kind) {
 				Power => "a threshold needs a power meter on two hard 20-minute efforts"
@@ -840,6 +847,7 @@ Career :: [].{
 		else
 			match one {
 				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
+				_ if why != "" => "not set - ${why}"
 				_ => if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one" else "not measured yet - ${how}"
 			}
 	}
@@ -1637,7 +1645,7 @@ Career :: [].{
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, panel)]
 			}
 		# a threshold panel with too few months says what it has instead
-		note = if (g.ready) [] else List.map_with_index(note_lines(units, g.cur, g.plot_w), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, panel))
+		note = if (g.ready) [] else List.map_with_index(note_lines(units, g.cur, why_of(model, g.cur.fam), g.plot_w), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, panel))
 		# the labelled points (milestones), once the sweep settles
 		milestone_texts = if (p_done(g)) Chart.value_texts(measure, milestones(units, g), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
 		# A threshold whose last months went unmeasured: the panel's title row
@@ -1998,10 +2006,10 @@ expect {
 # threshold says so
 expect {
 	mo = |m, v| { month: m, load: 100, spine_v: v, fit: 100, partial: Bool.False }
-	Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
-		and Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one"
-		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "not measured yet - a threshold pace needs two hard 20-minute rows without stopping"
-		and Career.strip_note(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 0)] }) == "strength has no threshold"
+	Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }, "") == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
+		and Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, "") == "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one"
+		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, "") == "not measured yet - a threshold pace needs two hard 20-minute rows without stopping"
+		and Career.strip_note(Metric, { fam: "WeightTraining", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, "") == "strength has no threshold"
 }
 
 # a new best is the first measured month and each that beats every month
@@ -2168,11 +2176,22 @@ expect Career.thr_words(Metric, 3571, "pace", "Rowing") == "2:20 /500m" and Care
 expect {
 	mo = |m| { month: m, load: 100, spine_v: 0, fit: 100, partial: Bool.False }
 	page = |fam| { fam, kind: Career.no_trend, rows: [mo("2025-05")] }
-	Career.strip_note(Metric, page("Walk")) == "walking has no threshold"
-		and Career.strip_note(Metric, page("Yoga")) == "yoga has no threshold"
+	Career.strip_note(Metric, page("Walk"), "") == "walking has no threshold"
+		and Career.strip_note(Metric, page("Yoga"), "") == "yoga has no threshold"
 		and (Career.story(Metric, page("Walk"))).threshold == "none for this sport"
 		and Career.strip_title(Metric, page("Walk")) == "threshold - walking"
-		and Career.strip_note(Metric, page("Swim")) == "not measured yet - a threshold pace needs two hard 20-minute swims without stopping"
-		and Career.strip_note(Metric, page("Run")) == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
+		and Career.strip_note(Metric, page("Swim"), "") == "not measured yet - a threshold pace needs two hard 20-minute swims without stopping"
+		and Career.strip_note(Metric, page("Run"), "") == "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"
 		and !(List.contains(Career.tested_pace_families, "Walk")) and List.len(Career.tested_pace_families) == 3
+}
+
+# a page whose sport the engine gave a reason for says that reason and what
+# sets a threshold, never the rule's guess: rides with power and no hard
+# 20 minutes are not rides without power
+expect {
+	mo = |m, v| { month: m, load: 100, spine_v: v, fit: 100, partial: Bool.False }
+	why = "best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
+	Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, why) == "not set - ${why}"
+		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, "2 rowing sessions in 60 days, none with a distance stream recorded where its pace counts") == "not set - 2 rowing sessions in 60 days, none with a distance stream recorded where its pace counts"
+		and Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }, why) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
 }

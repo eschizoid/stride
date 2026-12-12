@@ -566,7 +566,7 @@ Command := [
 		## core.Bus statements the window polls with; it consumes and marks rows,
 		## so it writes
 		writes("viz tick", [opt("--no-ack")], "viz-tick.json"),
-		errs(reads("zones", [], "zones.json"), ["no_power_data"]),
+		errs(reads("zones", [], "zones.json"), ["no_power_data", "no_threshold"]),
 
 		## per-exercise progression + monthly tonnage with coverage (#522);
 		## empty states are payload facts, not errors, so no codes beyond
@@ -579,7 +579,7 @@ Command := [
 		## file path is not statically knowable, and `-` reads stdin, which an
 		## unattended caller filling arguments from this table cannot supply.
 		errs(writes("strength import", [req_ex("<file|->", "")], "strength-import.json"), ["bad_json", "unreadable_file"]),
-		errs(reads("pz", [], "zones.json"), ["no_power_data"]),
+		errs(reads("pz", [], "zones.json"), ["no_power_data", "no_threshold"]),
 		errs(reads("compare", [opt("<week|month>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),

@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1786)?
+	checks_ran_exactly!(1804)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -648,6 +648,7 @@ run_scenarios! = |ctx| {
 	b_threshold_gate!(ctx)?
 	b_indoor!(ctx)?
 	b_global_zones!(ctx)?
+	b_threshold_reasons!(ctx)?
 	b_hr_split!(ctx)?
 	b_pool_swim!(ctx)?
 	b_progress_a!(ctx)?
@@ -3666,7 +3667,7 @@ b_config_ftp! = |ctx| {
 	# asserted at 0: the probe must prove it could speak before its silence
 	# counts.
 	unset_sweep = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; { awk '/plain_keys = \\[/,/\\]/' src/cli/Config.roc; awk '/secret_keys = \\[/,/\\]/' src/cli/Config.roc; } | grep -o '\"[^\"]*\"' | tr -d '\"' > $h/keys; n=0; u=0; z=0; while read -r k; do n=$((n+1)); case \"$k\" in units) v=metric;; strength_log_weight) v=total;; trace_layers) v=none;; coach_panel) v=on;; coach_agent) v=shell;; *) v=7;; esac; HOME=$h '${ctx.bin}' config set \"$k\" \"$v\" >/dev/null 2>&1; m=$(HOME=$h '${ctx.bin}' config unset \"$k\" 2>&1 | head -1); case \"$m\" in *'starts refusing'*) u=$((u+1));; esac; case \"$m\" in *'was not stored'*) z=$((z+1));; esac; done < $h/keys; echo \"probed=$n unrouted=$u unseeded=$z\""))
-	check!("every LISTED config key reaches a routed `config unset` branch, enumerated from Config.roc", unset_sweep == "probed=27 unrouted=0 unseeded=0")?
+	check!("every LISTED config key reaches a routed `config unset` branch, enumerated from Config.roc", unset_sweep == "probed=28 unrouted=0 unseeded=0")?
 	_ = stride!(ctx.bin, ctx.home, ["config", "set", "hr_z2_max_ride", "155"])
 	# ── bare `config` lists what is set. Its first job is answering "which config do I
 	# have?", which nothing did; its second is being the source `just schema-check` fills
@@ -7758,8 +7759,9 @@ b_threshold_tests! = |ctx| {
 	check!("...as summary does", strjq!(ctx, ["summary"], ".data.ftp | [.source, .test_known] | map(tostring) | join(\",\")") == "derived,false")?
 	# the fixture's recent rides hold heart rate and no hard 20 minutes (the test
 	# ride sits in Z3), so without the test the family has no derived FTP (ADR 0024),
-	# and the power curve and the zones both say so
-	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_power_data")?
+	# and the power curve and the zones both say so; the zones refuse with
+	# no_threshold, since those rides carry power and none was hard
+	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_threshold")?
 	check!("a curve over no named sport carries no FTP and no threshold speed", strjq!(ctx, ["power-curve"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["pace-curve"], ".data | [.threshold_speed, .threshold_source] | map(tostring) | join(\",\")") == "0,derived")?
 	check!("removing a session that is no test is refused by name", strjq!(ctx, ["test", "remove", "9901"], ".error.code") == "test_not_found")?
 	# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
@@ -8721,6 +8723,62 @@ b_hr_split! = |ctx| {
 	week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "week"], ".data.current | [.sessions, .polarization_known, .hard_min, .easy_pct] | map(tostring) | join(\"/\")")
 	check!("compare counts a strapless ride's power split in its week (${week})", week == "1/true/25/0" or week == "1/true/24/0")?
 	_ = sh!("rm -rf '${cmp.home}'")
+	Ok({})
+}
+
+# ── an athlete who trains easy only: two rides at 200 W and two runs at 3
+# m/s in the last 60 days, heart rate held at 135 (zone 2 of the gate's
+# zones), so every 20-minute best is judged and none spent a second above
+# the Z3 ceiling. Every threshold doctor lists is absent, each with its
+# reason, its sentence and what sets it, and every surface that shows a
+# threshold says the same; one hard ride then sets the ride's FTP alone.
+b_threshold_reasons! : Ctx => Try({}, _)
+b_threshold_reasons! = |ctx| {
+	e = gate_home!(ctx.bin)?
+	ectx = { ..ctx, home: e.home, db: e.db }
+	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	_ = gate_session!(e.db, 9761, "Ride", ago!(20), 200, 0, 135)
+	_ = gate_session!(e.db, 9762, "Ride", ago!(10), 200, 0, 135)
+	_ = gate_session!(e.db, 9763, "Run", ago!(15), 0, 3, 135)
+	_ = gate_session!(e.db, 9764, "Run", ago!(5), 0, 3, 135)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + .signal + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
+	check!("doctor lists every threshold of an easy-only athlete as absent, each with its reason (${rows})", rows == "Ride:power:false:none_hard,Run:pace:false:none_hard")?
+	check!("...each with a sentence and what sets it", strjq!(ectx, ["doctor"], "[.data.thresholds[] | select((.known | not) and (.reason | length) > 0 and (.next | length) > 0)] | length") == "2")?
+	check!("...and the seconds above zone 3 measured as none, against the five minutes needed", strjq!(ectx, ["doctor"], "[.data.thresholds[] | [.max_z4_s, .max_z4_known, .needed_s, .bests, .judged, .hard] | map(tostring) | join(\"/\")] | join(\",\")") == "0/true/300/2/2/0,0/true/300/2/2/0")?
+	check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .verdict + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "attention:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
+	check!("...and its verdict says no threshold is set", Str.contains(strjq!(ectx, ["doctor"], ".data.verdict"), "no threshold is set yet"))?
+	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor"))?
+	shown = stride_human!(ctx.bin, e.home, ["doctor"])
+	check!("...and to a human, the area, the reason and the test that sets it", Str.contains(shown, "THRESHOLDS  check    0 of 2 set; none yet for cycling, running") and Str.contains(shown, "best 20 minutes 200 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them") and Str.contains(shown, "-> one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"))?
+	check!("summary carries the same rows", strjq!(ectx, ["summary"], "[.data.thresholds[] | .reason_code] | join(\",\")") == "none_hard,none_hard" and conforms!("summary", "summary"))?
+	check!("...and leads with the reason, then what easy training shows", Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  cycling: no FTP — best 20 minutes 200 W") and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  durability: "))?
+	check!("power-curve names the ride's reason", strjq!(ectx, ["power-curve", "60", "Ride"], ".data.ftp_reason_code") == "none_hard" and conforms!("power_curve", "power-curve 60 Ride"))?
+	check!("pace-curve names the run's", strjq!(ectx, ["pace-curve", "60", "Run"], ".data.threshold_reason_code") == "none_hard" and conforms!("pace_curve", "pace-curve 60 Run"))?
+	check!("zones refuses with no_threshold and the same reason, since these rides carry power", Str.contains(stride!(ctx.bin, e.home, ["zones"]), "(none_hard)") and Str.contains(stride!(ctx.bin, e.home, ["zones"]), "\"code\":\"no_threshold\""))?
+	# an erg rower with no power meter has an FTP read from the erg's pace (an
+	# erg's one threshold), so rowing has a power row and no pace row; and a
+	# swim whose stream sync still owes is waiting, not missing its pace
+	_ = gate_session!(e.db, 9766, "Rowing", ago!(12), 0, 3, 135)
+	_ = gate_session!(e.db, 9767, "Rowing", ago!(6), 0, 3, 135)
+	_ = sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9768, 'swim 9768', 'Swim', '${ago!(4)}T07:00:00Z', 1800, 1500);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows3 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Rowing\" or .sport == \"Swim\") | .sport + \":\" + .signal + \":\" + .reason_code] | join(\",\")")
+	check!("an erg rower without power is judged on the FTP her pace gives, with no pace row (${rows3})", Str.contains(rows3, "Rowing:power:none_hard") and !(Str.contains(rows3, "Rowing:pace")))?
+	check!("...and a swim still owed its stream is waiting for it", Str.contains(rows3, "Swim:pace:awaiting_streams"))?
+	_ = sql!(e.db, "DELETE FROM activities WHERE id IN (9766, 9767, 9768); DELETE FROM activity_metrics WHERE activity_id IN (9766, 9767, 9768); DELETE FROM streams WHERE activity_id IN (9766, 9767);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	_ = sql!(e.db, "UPDATE activities SET max_hr = 140;")
+	_ = stride!(ctx.bin, e.home, ["config", "set", "age", "40"])
+	check!("an age names Tanaka's maximum beside zones set by hand", strjq!(ectx, ["doctor"], ".data.markers.zone_check | [.basis, .age, .tanaka_max, .finding] | map(tostring) | join(\",\")") == "setting,40,180,zone4_never_reached")?
+	check!("...and an age outside whole years is refused", Str.contains(stride!(ctx.bin, e.home, ["config", "set", "age", "0"]), "bad_value"))?
+	_ = gate_session!(e.db, 9765, "Ride", ago!(3), 210, 0, 165)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows2 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
+	check!("one hard ride sets the ride's FTP and leaves the runs' reason (${rows2})", rows2 == "Ride:true:,Run:false:none_hard")?
+	check!("...and the area counts it", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary") == "1 of 2 set; none yet for running")?
+	_ = sh!("rm -rf '${e.home}'")
 	Ok({})
 }
 
