@@ -493,7 +493,7 @@ Db :: [].{
 	erg_speed_rows_exist! = |path| {
 		n = Sql.query!({
 			path: Path.utf8(path),
-			query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities a JOIN streams s ON s.activity_id = a.id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND json_type(CAST(s.raw_json AS TEXT), '$.distance') IS NOT NULL LIMIT 1)",
+			query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities a JOIN streams s ON s.activity_id = a.id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND (CASE WHEN json_valid(CAST(s.raw_json AS TEXT)) THEN json_type(CAST(s.raw_json AS TEXT), '$.distance') END) IS NOT NULL LIMIT 1)",
 			bindings: [],
 			row: Sql.i64("n"),
 		})?

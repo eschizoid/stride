@@ -205,8 +205,8 @@ Analyze :: [].{
 				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
 				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS stored_scale,
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS stored_model,
-				\\       CASE WHEN EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND json_type(CAST(s.raw_json AS TEXT), '$.distance') IS NOT NULL) THEN 1 ELSE 0 END AS has_speed,
-				\\       CASE WHEN a.avg_watts IS NOT NULL OR a.weighted_avg_watts IS NOT NULL OR EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND json_type(CAST(s.raw_json AS TEXT), '$.watts') IS NOT NULL) THEN 1 ELSE 0 END AS has_watts
+				\\       CASE WHEN EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND (CASE WHEN json_valid(CAST(s.raw_json AS TEXT)) THEN json_type(CAST(s.raw_json AS TEXT), '$.distance') END) IS NOT NULL) THEN 1 ELSE 0 END AS has_speed,
+				\\       CASE WHEN a.avg_watts IS NOT NULL OR a.weighted_avg_watts IS NOT NULL OR EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND (CASE WHEN json_valid(CAST(s.raw_json AS TEXT)) THEN json_type(CAST(s.raw_json AS TEXT), '$.watts') END) IS NOT NULL) THEN 1 ELSE 0 END AS has_watts
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")}
 			,
