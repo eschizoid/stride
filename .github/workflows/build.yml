@@ -116,13 +116,42 @@ jobs:
         shell: bash
         run: roc fmt --check src tests
 
-  # Builds the real binary and runs the e2e suites against it with a sandboxed
-  # HOME and no network. It runs on macOS, where the suite is known green; no
-  # known bug pins it there, so moving it needs a trial run. On Windows the
-  # engine's tests are check-and-test's type-check and expects, and the
+  # The two e2e suites, each in its own job, build the real binary and run
+  # against it with a sandboxed HOME and no network. Neither reads what the
+  # other writes, and each driver process pins its own check count, so they
+  # run side by side. They run on macOS, where the suites are known green; no
+  # known bug pins them there, so moving them needs a trial run. On Windows
+  # the engine's tests are check-and-test's type-check and expects, and the
   # Windows-only paths viz-link-windows runs on the command it builds there:
   # the home rule and the timezone offset read.
+  #
+  # The offline suite: tests/e2e.roc's run_all against the built binary.
   e2e:
+    needs: check-and-test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
+      - name: Install Roc (new compiler)
+        uses: ./.github/actions/setup-roc
+      # sqlite3/jq/awk/curl ship on the macOS runner; just does not
+      - name: Install just
+        run: brew install just
+      - name: Build stride (dev backend — chosen for build time, not correctness)
+        run: roc build src/cli/main.roc --output=stride --opt=dev   # new compiler uses --output=
+      - name: Run offline e2e suite
+        run: ROC=roc just e2e
+
+  # The mock-backed suite, CI's only check of sync's payload, stream drain
+  # included, against schemas/v3/sync.json. It needs no network or
+  # credential: its mocks listen on loopback, STRIDE_API_BASE points stride
+  # at them (Config.api_base_allowed permits http to loopback), and the token
+  # is a fake row in a sandboxed HOME. The recipe builds stride first, through
+  # its `build` dependency.
+  e2e-sync:
     needs: check-and-test
     runs-on: macos-latest
     steps:
@@ -142,14 +171,6 @@ jobs:
       # sqlite3/jq/awk/curl ship on the macOS runner; just does not
       - name: Install just
         run: brew install just
-      - name: Build stride (dev backend — chosen for build time, not correctness)
-        run: roc build src/cli/main.roc --output=stride --opt=dev   # new compiler uses --output=
-      - name: Run offline e2e suite
-        run: ROC=roc just e2e
-      # CI's only check of sync's payload, stream drain included, against
-      # schemas/v3/sync.json. It needs no network or credential: its mocks listen on
-      # loopback, STRIDE_API_BASE points stride at them (Config.api_base_allowed
-      # permits http to loopback), and the token is a fake row in a sandboxed HOME.
       - name: Run mock-backed e2e suite
         run: ROC=roc just e2e-sync
 
@@ -231,17 +252,18 @@ jobs:
         run: sh tools/roc-viz.sh test src/viz/main.roc
   # roc-ray's linux host is x64glibc, so the window can link on linux, and a
   # type-check does not prove that. Linking on every PR keeps the release job
-  # from being the first place a missing raylib link dependency shows up, and
-  # packaging the linked binary with the release's own script keeps it from
-  # being the first place the tarball or its launcher is exercised. The
-  # packaged launcher then starts the window under Xvfb, rendered in software
-  # by Mesa's llvmpipe, and the window must come up, land its boot load and
-  # capture the form board through its own bus. The command and the coach
-  # panel's helper are built beside it and packaged with it, and the package
-  # is installed by install.sh over the latest release. Nothing is uploaded.
-  viz-link-linux:
+  # from being the first place a missing raylib link dependency shows up.
+  # This job links the window, builds the command and the e2e harness whose
+  # mock serves the fake athletes' Strava, and uploads the three as one
+  # tarball, which keeps their executable bits; viz-link-linux and every
+  # viz-shapes job start from it and compile no Roc. It also reads the fake
+  # athletes' names from tools/fake-athletes.sh, so the viz-shapes matrix
+  # holds every shape the script builds.
+  viz-build-linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 20
+    outputs:
+      athletes: ${{ steps.athletes.outputs.athletes }}
     steps:
       - uses: actions/checkout@v7
 
@@ -252,10 +274,7 @@ jobs:
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
 
-      # the X server, Mesa's software drivers and sqlite3 serve the start
-      # proof and the shapes run below, and xdotool presses the career
-      # view's F there
-      - name: raylib's link dependencies, and a virtual display
+      - name: raylib's link dependencies
         run: |
           set -euo pipefail
           # apt-get update fails if any configured source serves bad metadata, and
@@ -264,8 +283,7 @@ jobs:
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update -qq || sudo apt-get update -qq
           sudo apt-get install -y -qq libgl1-mesa-dev libx11-dev libxrandr-dev \
-            libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
-            xvfb xauth libgl1-mesa-dri sqlite3 xdotool
+            libxinerama-dev libxi-dev libxcursor-dev libasound2-dev
 
       - name: Link the window
         run: |
@@ -277,6 +295,39 @@ jobs:
       - name: Build the command the package carries
         run: roc build src/cli/main.roc --output=stride-cli-linux-x86_64 --opt=dev
 
+      # --no-cache for the reason the justfile's e2e-sync recipe gives
+      - name: Build the e2e harness that serves the fake athletes' Strava
+        run: roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
+
+      - name: Read the fake athletes' names
+        id: athletes
+        run: |
+          set -euo pipefail
+          athletes="$(sh tools/fake-athletes.sh --list | jq -cR . | jq -cs .)"
+          [ "$athletes" != '[]' ] || { echo "::error::tools/fake-athletes.sh --list named no athlete"; exit 1; }
+          echo "athletes=$athletes" >> "$GITHUB_OUTPUT"
+          echo "fake athletes: $athletes"
+
+      - name: Pack the window, the command and the harness
+        run: tar -czf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64 e2e
+
+      - name: Upload them
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-linux-binaries
+          path: viz-linux-binaries.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # The coach panel's helper the linux package carries, built once beside
+  # viz-build-linux rather than after it, and uploaded as a tarball that
+  # keeps its executable bit for viz-link-linux and every viz-shapes job.
+  viz-helper-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
       - name: Set up Zig
         uses: ./.github/actions/setup-zig
 
@@ -287,12 +338,64 @@ jobs:
         working-directory: term
         run: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-linux-gnu --prefix "$RUNNER_TEMP/term-linux"
 
+      - name: Pack the helper
+        run: tar -C "$RUNNER_TEMP/term-linux/bin" -czf viz-linux-helper.tar.gz stride-term
+
+      - name: Upload it
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-linux-helper
+          path: viz-linux-helper.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # Packaging the linked binary with the release's own script keeps the
+  # release job from being the first place the tarball or its launcher is
+  # exercised. The window is first driven through its bus headless; then the
+  # packaged launcher starts it under Xvfb, rendered in software by Mesa's
+  # llvmpipe, and the window must come up, land its boot load and capture
+  # the form board through its own bus. The command and the coach panel's
+  # helper are packaged with it, and the package is installed by install.sh
+  # over the latest release. Nothing is uploaded.
+  viz-link-linux:
+    needs: [viz-build-linux, viz-helper-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # the X server, Mesa's software drivers and sqlite3 serve the start
+      # proof, and the window's own libraries come with the -dev packages
+      - name: raylib's libraries, and a virtual display
+        run: |
+          set -euo pipefail
+          # apt-get update fails if any configured source serves bad metadata, and
+          # the runner image ships third-party sources that sometimes do. Ubuntu's
+          # own sources live in ubuntu.sources, so every other file is deleted.
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
+            xvfb xauth libgl1-mesa-dri sqlite3
+
+      - name: Download the binaries and the helper
+        uses: actions/download-artifact@v7
+        with:
+          pattern: viz-linux-*
+          merge-multiple: true
+
+      - name: Unpack the window, the command and the helper
+        run: |
+          set -euo pipefail
+          tar -xzf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64
+          tar -xzf viz-linux-helper.tar.gz
+
       # headless: the host draws nothing and needs no display
       - name: Drive the window through its bus, headless
         run: sh tools/viz-bus.sh ./stride-cli-linux-x86_64 ./stride-viz-linux
 
       - name: Package it as the release does
-        run: bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 "$RUNNER_TEMP/term-linux/bin/stride-term"
+        run: bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 stride-term
 
       - name: Prove the launcher seeds a fresh home
         run: bash tools/package-viz.sh linux prove
@@ -304,36 +407,6 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/package-viz.sh linux start
 
-      # one fake athlete per data shape, each synced by the package's own
-      # command from the e2e mock serving the shape on a loopback port, the
-      # nopower one by the 0.29.0 release so the window meets an older
-      # schema; then the packaged window started on each under the virtual
-      # display: the form board, both weeks modes, every career page and the
-      # lifts tab are captured through the bus, and a directive that does
-      # not close applied with a fresh PNG fails it
-      - name: Build the fake athletes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
-          gh release download v0.29.0 -p stride-cli-linux-x86_64 -O stride-0.29.0
-          chmod +x stride-0.29.0
-          sh tools/fake-athletes.sh ./stage/stride-app/bin/stride ./e2e shapes-homes --old ./stride-0.29.0
-
-      - name: Capture the views every fake athlete draws
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9,14
-
-      - name: Upload the captures
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: viz-shapes
-          path: shapes-captures
-          if-no-files-found: error
-
       - name: Install this checkout's command and app over the latest release with install.sh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -342,6 +415,86 @@ jobs:
           mkdir -p dist
           cp stride-cli-linux-x86_64 stride-app-linux-x86_64.tar.gz dist/
           bash tools/install-check.sh local dist
+
+  # One job per fake athlete, each from viz-build-linux's binaries and
+  # viz-helper-linux's helper: the athlete is synced by the package's own
+  # command from the e2e mock serving its shape on a loopback port (the
+  # nopower one by the 0.29.0 release, so the window meets an older schema),
+  # then the packaged window is started on it under a virtual display, and
+  # the form board, both weeks modes, every career page and the lifts tab are
+  # captured through the bus; a directive that does not close applied with a
+  # fresh PNG fails it. The athletes share nothing, so no job reads
+  # another's. Each uploads its captures as viz-shapes-<athlete>, and its
+  # name and every failure name the athlete. max-parallel holds this matrix
+  # to six runners at once, leaving the account's concurrent-job limit room
+  # for the e2e jobs.
+  viz-shapes:
+    needs: [viz-build-linux, viz-helper-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        athlete: ${{ fromJSON(needs.viz-build-linux.outputs.athletes) }}
+    env:
+      ATHLETE: ${{ matrix.athlete }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # the X server, Mesa's software drivers and sqlite3 serve the shapes
+      # run, xdotool presses the career view's F there, and the window's own
+      # libraries come with the -dev packages
+      - name: raylib's libraries, and a virtual display
+        run: |
+          set -euo pipefail
+          # apt-get update fails if any configured source serves bad metadata, and
+          # the runner image ships third-party sources that sometimes do. Ubuntu's
+          # own sources live in ubuntu.sources, so every other file is deleted.
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxi-dev libxcursor-dev libasound2-dev \
+            xvfb xauth libgl1-mesa-dri sqlite3 xdotool
+
+      - name: Download the binaries and the helper
+        uses: actions/download-artifact@v7
+        with:
+          pattern: viz-linux-*
+          merge-multiple: true
+
+      - name: Unpack them and package them as the release does
+        run: |
+          set -euo pipefail
+          tar -xzf viz-linux-binaries.tar.gz
+          tar -xzf viz-linux-helper.tar.gz
+          bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 stride-term
+
+      - name: Build the fake athlete
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v0.29.0 -p stride-cli-linux-x86_64 -O stride-0.29.0
+          chmod +x stride-0.29.0
+          sh tools/fake-athletes.sh ./stage/stride-app/bin/stride ./e2e shapes-homes --old ./stride-0.29.0 "$ATHLETE" ||
+            { echo "::error title=fake athlete $ATHLETE::the $ATHLETE athlete did not build"; exit 1; }
+
+      # LIBGL_ALWAYS_SOFTWARE keeps Mesa on llvmpipe
+      - name: Capture the views the fake athlete draws
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9,14 "$ATHLETE" ||
+            { echo "::error title=fake athlete $ATHLETE::a view of the $ATHLETE athlete did not capture"; exit 1; }
+
+      - name: Upload the captures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-shapes-${{ matrix.athlete }}
+          path: shapes-captures
+          if-no-files-found: error
 
   # The window cannot be looked at on a runner, so CI links it, which proves the
   # roc-ray x64win host still works, then packages it with the release's own
