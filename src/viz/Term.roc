@@ -275,17 +275,87 @@ Term :: [].{
 		}
 
 	# Starts the helper with `program` on a terminal `size` big, or reuses
-	# the one the session file in the athlete's directory names. Either way
-	# the window sends the token and a keystroke only to a helper that has
-	# answered its challenge. Err carries the reason in words.
+	# the one the session file in the athlete's directory names when it runs
+	# that same program. A helper running another program is left to exit,
+	# and a new one launched once it has. Either way the window sends the
+	# token and a keystroke only to a helper that has answered its
+	# challenge. Err carries the reason in words.
 	start! : App.Io, Str, Size, List(Str) => Try(Session, Str)
 	start! = |io, dir, size, program| {
 		mac = on_macos!(io)
 		match stored_token!(io, dir) {
-			Ok(t) if proven!(io, t).is_ok() => Ok(Session.({ token: t, mac }))
+			Ok(t) if proven!(io, t).is_ok() =>
+				if reused(stored_program!(io, dir), program) {
+					Ok(Session.({ token: t, mac }))
+				} else {
+					outlived!(io, dir)?
+					launch!(io, dir, size, program, mac)
+				}
 			_ => launch!(io, dir, size, program, mac)
 		}
 	}
+
+	# The program the helper the window launched runs, as program_text
+	# writes it, kept beside the session file: a window reuses a running
+	# helper only for the program it would start itself, so what the panel
+	# names is what runs.
+	program_file : Str
+	program_file = "term-program"
+
+	# a program line as one text, each argument after its length in bytes,
+	# so no argument's contents can make two lines read alike
+	program_text : List(Str) -> Str
+	program_text = |p| Str.join_with(List.map(p, |a| "${U64.to_str(Str.count_utf8_bytes(a))}:${a}"), "")
+
+	# whether a running helper whose program file reads `running` is the
+	# one to reuse for `program`; a helper with no program file is not
+	reused : Str, List(Str) -> Bool
+	reused = |running, program| running != "" and running == program_text(program)
+
+	stored_program! : App.Io, Str => Str
+	stored_program! = |io, dir|
+		match (io.files().open_dir_read!(dir), Files.RelativePath.from_str(program_file)) {
+			(Ok(d), Ok(p)) =>
+				match d.read_bytes!(p) {
+					Ok(b) => Str.from_utf8_lossy(b)
+					Err(_) => ""
+				}
+			_ => ""
+		}
+
+	# records the program a launched helper runs; a record that cannot be
+	# written leaves the next window to wait for that helper rather than
+	# reuse it
+	kept! : App.Io, Str, List(Str) => {}
+	kept! = |io, dir, program|
+		match (io.files().open_dir!(dir), Files.RelativePath.from_str(program_file)) {
+			(Ok(d), Ok(p)) => {
+				_ = d.write_text!({ path: p, contents: program_text(program) })
+				{}
+			}
+			_ => {}
+		}
+
+	# How long a start waits for a helper running another program to exit.
+	# The helper exits once no authenticated request has reached it for its
+	# idle time and removes its session file; this window sends it none.
+	wait_ms : U64
+	wait_ms = 10000
+
+	wait_script : Str
+	wait_script = "i=0; while [ -e \"$1\" ]; do [ \"$i\" -lt ${U64.to_str(wait_ms // 100)} ] || exit 1; sleep 0.1; i=$((i + 1)); done"
+
+	# why a helper running another program outlasted the wait: another
+	# window still polls it
+	replace_text : Str
+	replace_text = "The coach terminal still runs another program for another Stride window. Close that window, then close and reopen the panel."
+
+	outlived! : App.Io, Str => Try({}, Str)
+	outlived! = |io, dir|
+		match io.commands().run_utf8!({ program: "sh", args: ["-c", wait_script, "sh", "${dir}/${session_file}"], timeout_ms: wait_ms + 5000 }) {
+			Ok(o) if o.status == Exited(0) => Ok({})
+			_ => Err(replace_text)
+		}
 
 	# whether uname names the macOS kernel
 	is_darwin : Str -> Bool
@@ -306,6 +376,7 @@ Term :: [].{
 		match io.commands().run_utf8!({ program: path, args: List.concat([protocol, port, dir, U64.to_str(size.cols), U64.to_str(size.rows)], program), envs: [{ name: token_env, value: token }], timeout_ms: launch_ms }) {
 			Ok(o) if o.status == Exited(0) and ready(o.stdout) => {
 				proven!(io, token)?
+				kept!(io, dir, program)
 				Ok(Session.({ token, mac }))
 			}
 			Ok(o) if o.status == Exited(exit_port_taken) =>
@@ -533,4 +604,13 @@ expect {
 		)
 		and Term.release_text(200, ["Stride-Term-Protocol: 1"]) == Err(NotOther)
 		and Term.release_text(401, []) == Err(NotOther)
+}
+
+# a running helper is reused only for the very program it was launched
+# with, and a helper with no record of its program is not reused
+expect {
+	shell = ["sh", "-i"]
+	claude = ["sh", "-c", "x", "sh", "/h/.stride/coach", "claude code", "claude", "hi"]
+	Term.reused(Term.program_text(shell), shell) and !(Term.reused(Term.program_text(shell), claude)) and !(Term.reused("", shell)) and Term.wait_ms == 10000
+		and Term.program_text(["ab", "c"]) != Term.program_text(["a", "bc"]) and Term.program_text(["a b"]) != Term.program_text(["a", "b"])
 }

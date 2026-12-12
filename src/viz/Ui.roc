@@ -383,6 +383,9 @@ Ui :: [].{
 		# the coach's terminal (Term.Link), started the first time its view
 		# shows with the flag on, and carried across reloads
 		coach : Term.Link,
+		# what the coach's terminal runs, as its chip names it (Agent.name),
+		# "" until a start has answered
+		coach_who : Str,
 		# the coach panel beside the views (Pane): open or closed, the side
 		# with the keyboard, the split and the divider's drag
 		pane : Pane.State,

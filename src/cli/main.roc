@@ -671,6 +671,8 @@ config_unset! = |key| {
 				"${p.key} removed — the window's trace shows the blocks and no heart rate from its next launch"
 			} else if p.key == "coach_panel" {
 				"${p.key} removed — the window's coach panel is off from its next launch"
+			} else if p.key == "coach_agent" {
+				"${p.key} removed — the coach panel runs whichever of Claude Code and Codex it finds, or the shell, from its next start"
 			} else if Config.is_bookkeeping(p.key) {
 				"${p.key} removed — stride recomputes or re-fetches this one as needed"
 			} else if Config.known_key(p.key) {
@@ -728,10 +730,11 @@ config_store! = |key, val|
 	else if (!(Config.known_key(key)))
 		Output.err_out!("unknown_key", unknown_key_message(key))
 	# The enum half of the rule numeric_refusal enforces for numbers: `units`,
-	# `strength_log_weight`, `trace_layers` and `coach_panel` take closed value sets.
-	# Refused here so a typo cannot be stored, because every read resolves an
-	# unrecognised value to its default (metric, per_hand, the blocks alone, off), so a
-	# typo would echo back and then do nothing.
+	# `strength_log_weight`, `trace_layers`, `coach_panel` and `coach_agent` take
+	# closed value sets. Refused here so a typo cannot be stored, because every
+	# read resolves an unrecognised value to its default (metric, per_hand, the
+	# blocks alone, off, the agent the window finds), so a typo would echo back
+	# and then do nothing.
 	else if (key == "units" and !(Config.is_unit_value(val)))
 		Output.err_out!(
 			"bad_value",
@@ -751,6 +754,11 @@ config_store! = |key, val|
 		Output.err_out!(
 			"bad_value",
 			"coach_panel takes on or off — got '${val}'",
+		)
+	else if (key == "coach_agent" and !(Config.is_agent_value(val)))
+		Output.err_out!(
+			"bad_value",
+			"coach_agent takes claude, codex or shell — got '${val}'",
 		)
 	else if (numeric_refusal(key, val) != "")
 	# a stored value that parses nowhere is the same trap as one that is read

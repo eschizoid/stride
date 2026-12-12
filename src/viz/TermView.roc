@@ -28,10 +28,6 @@ TermView :: [].{
 	view : U8
 	view = 13
 
-	# the program the panel's terminal runs: the system shell, interactive
-	program : List(Str)
-	program = ["sh", "-i"]
-
 	# the header's height inside the panel, where its rule runs, and the
 	# room under the grid for the hint
 	head_h : F32
@@ -70,14 +66,14 @@ TermView :: [].{
 
 	# The hint line, by the side with the keyboard. With the views: how to
 	# give the coach the keyboard. With the coach: that keys type into the
-	# shell and, once the terminal is live, the paste chord, then the ways
-	# back to the views and the key that hides the panel. A panel too narrow
-	# for the line drops its first groups from their end, and never the
-	# ways back.
+	# coach's program and, once the terminal is live, the paste chord, then
+	# the ways back to the views and the key that hides the panel. A panel
+	# too narrow for the line drops its first groups from their end, and
+	# never the ways back.
 	hint_groups : Bool, Str -> { own : List(Str), keep : List(Str) }
 	hint_groups = |focused, paste|
 		if focused {
-			{ own: List.concat(["keys type into the shell"], if (paste == "") [] else ["${paste} paste"]), keep: ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] }
+			{ own: List.concat(["keys type into the coach"], if (paste == "") [] else ["${paste} paste"]), keep: ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] }
 		} else {
 			{ own: [], keep: ["Ctrl+Tab or a click for the coach"] }
 		}
@@ -86,21 +82,24 @@ TermView :: [].{
 	paste_of : Term.Link -> Str
 	paste_of = |link| if (Term.session_of(link).is_ok()) TermKeys.paste_name(Term.on_mac(link)) else ""
 
-	# what the header's chip says the terminal is doing
-	status_text : Term.Link -> Str
-	status_text = |link|
+	# What the header's chip says the terminal is doing: once it is live,
+	# what it runs (Agent.name), and how that ended when it has.
+	status_text : Str, Term.Link -> Str
+	status_text = |who, link| {
+		named = if (who == "") "the program" else who
 		match link {
 			Idle => "not started"
 			Starting => "starting stride-term"
 			Live(l) =>
 				match l.grid.child {
 					_ if l.grid.cols == 0 => "waiting for the screen"
-					Running => "${U64.to_str(l.grid.cols)} x ${U64.to_str(l.grid.rows)}"
-					Exited(c) => "the shell exited with code ${I32.to_str(c)}"
-					Signaled(s) => "the shell ended on signal ${I32.to_str(s)}"
+					Running => if (who == "") "${U64.to_str(l.grid.cols)} x ${U64.to_str(l.grid.rows)}" else who
+					Exited(c) => "${named} exited with code ${I32.to_str(c)}"
+					Signaled(s) => "${named} ended on signal ${I32.to_str(s)}"
 				}
 			Gone(_) => "stopped"
 		}
+	}
 
 	# the reason a stopped terminal gives, wrapped to the area
 	gone_lines : Term.Link, F32, Scene.Measure -> List(Str)
@@ -130,8 +129,8 @@ TermView :: [].{
 
 	# what the chip says: why the last input was lost, until input lands,
 	# and otherwise the terminal's state
-	chip_text : Str, Term.Link -> Str
-	chip_text = |lost, link| if (lost != "") lost else status_text(link)
+	chip_text : Str, Str, Term.Link -> Str
+	chip_text = |lost, who, link| if (lost != "") lost else status_text(who, link)
 
 	# the chip's box, where its words start, and the words, cut with three
 	# dots to the room the panel leaves right of the name
@@ -151,7 +150,7 @@ TermView :: [].{
 		foot = { x: p.x, y: p.y + p.h - bottom, w: p.w, h: bottom }
 		a = area(p)
 		c = cell(measure)
-		cw = chip_of(p, measure, chip_text(model.typing.err, model.coach))
+		cw = chip_of(p, measure, chip_text(model.typing.err, model.coach_who, model.coach))
 		chip = cw.box
 		words_x = cw.words_x
 		words = cw.words
@@ -180,7 +179,7 @@ TermView :: [].{
 	head_shapes : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Marks.Shape)
 	head_shapes = |model, p, focused, measure| {
 		ink = if (focused) Theme.ink else Theme.ink_muted
-		chip = (chip_of(p, measure, chip_text(model.typing.err, model.coach))).box
+		chip = (chip_of(p, measure, chip_text(model.typing.err, model.coach_who, model.coach))).box
 		cy = p.y + 24.0
 		mx = p.x + mark_x
 		List.join([
@@ -329,12 +328,12 @@ expect {
 }
 
 # the hint line says how to reach the coach, or that keys type into the
-# shell, the paste chord once the terminal is live, and how to leave it
+# coach, the paste chord once the terminal is live, and how to leave it
 expect {
 	back = ["Ctrl+Tab or a click for the views", "Ctrl+` hide"]
 	TermView.hint_groups(Bool.False, "Cmd+V") == { own: [], keep: ["Ctrl+Tab or a click for the coach"] }
-		and TermView.hint_groups(Bool.True, "Cmd+V") == { own: ["keys type into the shell", "Cmd+V paste"], keep: back }
-		and TermView.hint_groups(Bool.True, "") == { own: ["keys type into the shell"], keep: back }
+		and TermView.hint_groups(Bool.True, "Cmd+V") == { own: ["keys type into the coach", "Cmd+V paste"], keep: back }
+		and TermView.hint_groups(Bool.True, "") == { own: ["keys type into the coach"], keep: back }
 		and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.True)) == "Cmd+V" and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.False)) == "Ctrl+Shift+V" and TermView.paste_of(Starting) == ""
 }
 
@@ -365,9 +364,15 @@ expect {
 	List.map(t, |p| p.box.x) == [5.0, 25.0, 25.0 + Theme.term_bold_dx] and List.map(t, |p| p.item.text) == ["a", "bc", "bc"]
 }
 
-# the status names the terminal's state, and a stopped terminal its reason
-expect TermView.status_text(Starting) == "starting stride-term" and TermView.status_text(Gone("x")) == "stopped" and TermView.status_text(Idle) == "not started"
+# The status names the terminal's state, and a stopped terminal its
+# reason; a live one names what it runs, and how that ended once it has
+expect {
+	live = |child| Term.drawn({ ..TermGrid.empty, cols: 80, rows: 24, child }, Bool.False)
+	TermView.status_text("", Starting) == "starting stride-term" and TermView.status_text("codex", Gone("x")) == "stopped" and TermView.status_text("", Idle) == "not started"
+		and TermView.status_text("claude code", live(Running)) == "claude code" and TermView.status_text("", live(Running)) == "80 x 24"
+		and TermView.status_text("codex", live(Exited(1))) == "codex exited with code 1" and TermView.status_text("", live(Signaled(9))) == "the program ended on signal 9"
+}
 
 # the chip says why input was lost until input lands, and otherwise the
 # terminal's state
-expect TermView.chip_text("", Starting) == "starting stride-term" and TermView.chip_text("typing was lost: x", Starting) == "typing was lost: x"
+expect TermView.chip_text("", "shell", Starting) == "starting stride-term" and TermView.chip_text("typing was lost: x", "shell", Starting) == "typing was lost: x"

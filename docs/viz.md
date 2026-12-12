@@ -871,7 +871,7 @@ has it, the coach's name is in the bright ink while it has the keyboard, and
 the terminal's cursor is a solid block then and a hollow box otherwise.
 While the coach has the keyboard the views see no key but the window's own:
 ``Ctrl+` ``, ``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC go to the
-shell and ESC quits only from the views. From the coach the window's ways
+terminal and ESC quits only from the views. From the coach the window's ways
 back, ``Ctrl+Tab``, ``Ctrl+` `` and a click on the views, always work.
 The mouse works on both sides whichever has the keyboard. The views' hint
 line names the panel's keys after the view's own (`Ctrl+Tab coach   Ctrl+`
@@ -879,10 +879,10 @@ hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach
 has the keyboard it names only those ways back and the key that hides the
 panel; a line wider than the room drops the window's keys from its end
 first, and never the panel's. The coach's own hint line names, while it has
-the keyboard, that keys type into the shell and, once the terminal is live,
+the keyboard, that keys type into the coach and, once the terminal is live,
 the paste chord, then the same ways back, which a narrow panel never drops.
 
-While the coach has the keyboard, every other key goes to the shell as
+While the coach has the keyboard, every other key goes to the terminal as
 xterm sends it (`src/viz/TermKeys.roc`). Typed text follows the keyboard
 layout and is sent as UTF-8, characters outside ASCII included. Enter, Tab,
 Backspace and ESC send their control bytes; the arrows, Home and End send
@@ -948,7 +948,14 @@ creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper on port 47821, the
 one port its `HttpOrigin` grant names, with the size the panel's grid holds.
 A session file another window left (`~/.stride/term-session`) is reused
-instead when it names this port and protocol. Either way the window first
+instead when it names this port and protocol and the helper runs the very
+program this window would start, which the window that launched it records
+in `~/.stride/term-program`. A helper running another program, or with no
+record of one, is sent nothing and left to exit, which it does within its
+idle time once no window polls it, and a new one is launched then; when it
+outlasts ten seconds another window still polls it, and the panel says to
+close that window. So the chip never names one program while another runs.
+Either way the window first
 sends a fresh nonce without the token and sends the token, or anything else,
 only to a process that answers with HMAC-SHA256 of the nonce keyed by the
 token (`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls
@@ -965,7 +972,53 @@ port is a stride-term from another release, which answers this window's
 protocol with 409, it names that helper's protocol and how to stop it. Opening
 the panel again starts the terminal again. Once no window polls, the helper exits within its idle
 time and removes its session file. `src/viz/Term.roc` is the only code that
-talks to the helper. The terminal runs the system shell (`sh -i`).
+talks to the helper.
+
+The terminal runs the coach the athlete chose (`src/viz/Agent.roc`):
+
+```
+stride config set coach_agent claude   # Claude Code; codex for Codex, shell for the system shell
+stride config unset coach_agent        # whichever agent the window finds
+```
+
+`stride config set` takes `claude`, `codex` or `shell` and refuses anything
+else. Each start of the terminal reads the setting afresh and asks the
+window's PATH, with `command -v` through the `sh` grant, which of `claude`
+and `codex` it holds; the packaged launchers put `~/.local/bin`,
+`/usr/local/bin` and, on macOS, `/opt/homebrew/bin` on that PATH, since an
+app opened from the desktop inherits a minimal one. With no setting the
+window runs Claude Code when it finds it, then Codex, and otherwise the
+system shell (`sh -i`), which first prints how to install either one or keep
+the shell. With `shell` it runs the shell and says nothing. An agent the
+setting names and the PATH lacks starts nothing: the panel says so in its
+place, with the agent's install command (`npm install -g
+@anthropic-ai/claude-code` or `npm install -g @openai/codex`) and how to
+choose another; closing and reopening the panel starts it again. A setting
+the window cannot read (the database refused the query, or the row holds no
+text) or one it does not know starts nothing either and says why: only an
+absent setting lets the window choose, so a choice of the shell is never
+replaced by an agent.
+
+An agent starts in `~/.stride/coach`, created at its first start, so its
+own record of past sessions there belongs to the coach and to no project.
+Its first prompt, held once in `Agent.first_prompt`, asks it to coach with
+the stride skill, to run `stride doctor --json` and `stride summary --json`,
+and to greet the athlete in a few lines with where their training stands.
+The skill reaches it without a second copy of `skills/stride/SKILL.md`.
+Launched from a checkout (`just
+viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
+window passes Claude Code `--plugin-dir <checkout>`, which loads the plugin
+for that session only, and the first prompt names the skill's file for any
+agent to read. Launched from a package, the window passes neither, and the
+agent uses the plugin the athlete installed (`/plugin marketplace add
+eschizoid/stride` in Claude Code, `codex plugin add` in Codex). Each agent
+signs in with its own login in the athlete's home, as in a terminal; the
+window never reads those credentials. When an agent ends with a code other
+than 0, the terminal keeps what it printed and adds how to choose another
+coach, and the chip names the agent and its code. The agent is the helper's
+child on its terminal and never the window's, so the window declares no
+program for it; while the flag is off it neither asks the PATH nor starts
+anything. The chip names what runs (`claude code`, `codex` or `shell`).
 
 The panel wears the views' chrome: the same rounded panel, a header with a
 prompt mark, the coach's name and a chip in the update chip's style naming
@@ -988,22 +1041,35 @@ viz-term`) runs the real window against the real helper in a fake home: the
 flag off refusing view 13 and starting nothing, a program holding the port
 hearing the challenge and never the token, the panel opened by a directive
 starting the helper at its grid's size and keeping it past its idle time by
-the window's polls, a shell on it running `ls --color`, `git log --color`
-and a printf of box drawing, blocks, the ANSI colours, a 256-colour bar and
-a truecolour gradient, the window typing into the shell from scripted keys
-and text (non-ASCII text, a line edited with Left and Backspace, Ctrl+C
-interrupting `sleep`, a held Backspace repeating, a two-line paste run as
-typed lines and framed for a script that set bracketed paste), a window
-reopened at a wider split resizing the running terminal as `stty size`
-reports, and the helper gone with its session file once the window is.
-With a capture directory the window runs on the display and writes a PNG
-of each state; without one it runs headless. Paste reads a file the
-window's `--paste-file` argument names, so no run touches the system's
-clipboard, and a program on the port answering as a protocol-1 helper
-proves the window asks it the challenge and sends it no token. `just viz-bus`
-opens the window with the panel kept open, reads `coach_panel` back through
-`stride viz`, checks the helper was asked for the panel's size, and captures
-a view beside the panel.
+the window's polls, a shell on it (`coach_agent shell`) running `ls
+--color`, `git log --color` and a printf of box drawing, blocks, the ANSI
+colours, a 256-colour bar and a truecolour gradient, the window typing into
+the shell from scripted keys and text (non-ASCII text, a line edited with
+Left and Backspace, Ctrl+C interrupting `sleep`, a held Backspace
+repeating, a two-line paste run as typed lines and framed for a script that
+set bracketed paste), a window reopened at a wider split resizing the
+running terminal as `stty size` reports, and the helper gone with its
+session file once the window is. It then runs the coach's agent with the
+window's PATH narrowed to the system's directories and its own, where it
+stops if a real `claude` or `codex` sits, and stand-in agents in place of
+the real ones, so no AI program runs and nothing reaches the network: Codex
+named and missing starting nothing, no agent found running the shell with
+its install note, a stand-in `claude` started in `~/.stride/coach` with the
+plugin and the first prompt, running `stride doctor --json` and `stride
+summary --json`, greeting and echoing a typed line, a stand-in `codex`
+chosen and opened at once after that window quits, starting a new helper
+once the one running Claude Code has exited rather than reusing it, with the
+first prompt and no plugin flag, an agent that fails to start leaving its
+words and how to choose another, and a `coach_agent` row the window cannot
+read starting nothing. With a
+capture directory the window runs on the display and writes a PNG of each
+state; without one it runs headless. Paste reads a file the window's
+`--paste-file` argument names, so no run touches the system's clipboard,
+and a program on the port answering as a protocol-1 helper proves the
+window asks it the challenge and sends it no token. `just viz-bus` opens
+the window with the panel kept open, reads `coach_panel` back through
+`stride viz`, checks the helper was asked for the panel's size, and
+captures a view beside the panel.
 
 ## Running it
 
@@ -1804,10 +1870,13 @@ its id in that CI step's view list.
   before they exec), four programs, two network origins and the clipboard's
   read. The programs are `stride` for the CP fit; `sh`, which asks `date`
   for the zone offset under the configured timezone, `pwd` for the working
-  directory, `od` for the coach terminal's token and `uname` for whether
-  the window runs on macOS, which decides the coach's paste chord; `stride-term`, the coach terminal's helper, by name
-  and as the build `just term` leaves in a dev checkout, run only while the
-  coach panel's flag is on (see the coach terminal's section); and
+  directory, `od` for the coach terminal's token, `uname` for whether the
+  window runs on macOS, which decides the coach's paste chord, and `command
+  -v` for which of Claude Code and Codex the PATH holds; `stride-term`, the
+  coach terminal's helper, by name and as the build `just term` leaves in a
+  dev checkout, run only while the coach panel's flag is on (see the coach
+  terminal's section), whose child on its terminal is the coach's agent, so
+  no declaration names that agent; and
   `powershell`, which asks Windows for that offset where there is no tz
   database to ask, after the zone's IANA name is mapped to its Windows id
   through CLDR's table (`core.Zone`). roc-ray names no operating system to
