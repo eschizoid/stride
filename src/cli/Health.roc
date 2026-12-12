@@ -153,7 +153,7 @@ Health :: [].{
 		marked = if (Str.is_empty(test)) "${effort} sets it" else "${effort} sets it, or a marked test: ${test}"
 		match absence(r.signal, w) {
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
-			NoPower => "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
+			NoPower => if (Sports.erg_paced(r.family)) "an erg monitor recording power or distance gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
 			NoPace => "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
 			PaceUnreadable => "a watch recording every second keeps 20 minutes of pace unbroken${if (Str.is_empty(test)) "" else "; a marked test sets one too: ${test}"}"
 			NoHrToJudge => "the same effort with heart rate recorded sets it${if (Str.is_empty(test)) "" else ", or a marked test: ${test}"}"
@@ -983,3 +983,7 @@ expect {
 		and Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "" }, w) == "3 running sessions in 60 days still wait for their streams from Strava, so their 20-minute bests are not read yet"
 		and Health.next({ signal: "pace", family: "Run", name: "running" }, w) == "`stride sync` fetches them, and `stride analyze` reads their bests"
 }
+
+# an erg with neither watts nor a distance series is told what gives an erg
+# its FTP, which its pace does as well as its power
+expect Health.next({ signal: "power", family: "Rowing", name: "rowing" }, { ..w0, signal_sessions: 0, bests: 0 }) == "an erg monitor recording power or distance gives rowing its FTP; heart rate scores it meanwhile"

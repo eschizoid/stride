@@ -456,7 +456,9 @@ Report :: [].{
 	# the rowing family on an erg and any other population that recorded
 	# metered power there, strength-like sports aside (Sports.class), and the
 	# pace of every family whose speed scores ahead of heart rate
-	# (Sports.speed_scores: running, rowing and swimming). Busiest first.
+	# (Sports.speed_scores) on a threshold of its own: an erg's one threshold
+	# is its FTP (Sports.erg_paced), so rowing has its power row alone. Busiest
+	# first.
 	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
 	threshold_inputs! = |path, today| {
 		cutoff = Metrics.days_to_date_str(today - Health.window_days)
@@ -481,7 +483,7 @@ Report :: [].{
 			[],
 			|acc, p| {
 				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, signal: "power" }] else []
-				pace = if (Sports.speed_scores(p.fam) and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
+				pace = if (Sports.speed_scores(p.fam) and !(Sports.erg_paced(p.fam)) and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
 				List.concat(acc, List.concat(power, pace))
 			},
 		)
