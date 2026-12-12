@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1778)?
+	checks_ran_exactly!(1779)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -4663,13 +4663,17 @@ b_seed_analyze! = |ctx| {
 	check!("skill names the real ftp keys", Str.contains(skill_text, "best_20min_w_60d") and Str.contains(skill_text, "estimated_ftp_w"))?
 	check!("skill names the real pc/summary keys", Str.contains(skill_text, "dur_s") and !(Str.contains(skill_text, "duration_s")) and Str.contains(skill_text, "form_delta_known") and !(Str.contains(skill_text, "form_delta_7d_known")))?
 	check!("skill documents the envelope", Str.contains(skill_text, "schema_version"))?
-	# derived from the engine's own platform URL, never pinned here: a pinned
-	# string enforces whatever the skill said when the pin was written, so a
-	# platform bump would pass while the skill kept naming the old version.
-	# major.minor is the claim (a patch or rc suffix is not a different line).
+	# The platform version is a contributor's fact, so AGENTS.md states it and
+	# the coach skill does not. It is derived from the engine's own platform URL,
+	# never pinned here: a pinned string enforces whatever the doc said when the
+	# pin was written, so a platform bump would pass while AGENTS.md kept naming
+	# the old version. major.minor is the claim (a patch or rc suffix is not a
+	# different line).
+	agents_text = sh!("cat AGENTS.md")
+	check!("AGENTS.md is readable", !(Str.is_empty(agents_text)))?
 	platform_mm = Str.trim(sh!("grep -o 'basic-cli/releases/download/[^/]*' src/cli/main.roc | head -1 |  cut -d/ -f4 | cut -d. -f1-2"))
 	check!("the engine's platform version is readable at all", !(Str.is_empty(platform_mm)))?
-	check!("skill names the current platform", Str.contains(skill_text, "basic-cli ${platform_mm}"))?
+	check!("AGENTS.md names the current platform", Str.contains(agents_text, "basic-cli ${platform_mm}"))?
 	# ...and the commands it teaches exist: spot-check the ones this guard grew from
 	check!("skill documents the derived-key refusal", Str.contains(skill_text, "derived_key"))?
 	# The Codex plugin manifest carries its OWN version, which is a second place the
