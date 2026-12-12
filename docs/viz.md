@@ -943,8 +943,9 @@ default split next launch.
 
 The first time the panel opens, the window starts the helper: the build
 `just term` leaves at `term/zig-out/bin/stride-term` under the launch
-directory when there is one, and otherwise `stride-term` from the PATH. It
-creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
+directory when there is one, and otherwise `stride-term` from the PATH,
+where the macOS and linux launchers put the package's own helper first
+(docs/packaging.md). It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper on port 47821, the
 one port its `HttpOrigin` grant names, with the size the panel's grid holds.
 A session file another window left (`~/.stride/term-session`) is reused
@@ -1112,9 +1113,13 @@ so the window runs the command from its own release before any other
 install of it, and seeds those files into `~/.stride/fonts` and
 `~/.stride/img` before it starts the window. The window's grant names the
 program `stride`, which the platform looks up on that PATH, so the grant
-needs no path of its own. On macOS the package is the whole `.app`, with
-the command at `Contents/MacOS/stride`, verified for architecture,
-signature, command, fonts and images before it is packaged. An archive
+needs no path of its own. The macOS and linux packages also carry
+`stride-term`, the coach panel's helper, beside the command and first on
+the same PATH, built for the package's own target (docs/packaging.md); the
+windows package carries none. On macOS the package is the whole `.app`,
+with the command at `Contents/MacOS/stride` and the helper at
+`Contents/MacOS/stride-term`, verified for architecture, signature,
+command, helper, fonts and images before it is packaged. An archive
 missing from a release means its build job failed; `just viz-app` builds
 the same bundle locally, with a command built beside it. Unzip anywhere and
 launch.
@@ -1141,6 +1146,7 @@ which is how the one-line installers run it. The menu entry and the PATH
 name that folder, so run it again after moving the folder.
 
 The linux tarball holds `stride-viz`, the command as `bin/stride`, the
+helper as `bin/stride-term`, the
 fonts, the images, a `stride-app` launcher that widens PATH and seeds the
 fonts and images, a desktop entry (`stride.desktop`), the menu icon
 (`stride.png`, 256 px) and `install.sh`.
@@ -1249,7 +1255,10 @@ is the linux icon byte for byte, and the desktop entry must carry the keys
 the menu reads, with `StartupWMClass` equal to the title `src/viz/main.roc`
 sets. Each launcher, run with its start line replaced by a lookup of
 `stride` and with another `stride` earlier on its PATH, must find the
-package's own command. The launcher must seed every face and image into an
+package's own command; the macOS and linux launchers must likewise find
+the package's own `stride-term` before another, and that helper must be
+built for the package's target and answer the window's protocol version.
+The launcher must seed every face and image into an
 empty home and repair a truncated copy. On linux, `install.sh` runs from a
 folder whose path needs every escape the entry's `Exec` line has (a space,
 a double quote, a backtick, a dollar sign, a percent sign and a backslash);
