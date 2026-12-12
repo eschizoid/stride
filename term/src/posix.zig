@@ -283,9 +283,10 @@ pub fn ptyRead(buf: []u8) usize {
     }
 }
 
-pub fn ptyResize(cols: u16, rows: u16) void {
+/// The errno when the pseudo-terminal refused the size, else null.
+pub fn ptyResize(cols: u16, rows: u16) ?c_int {
     const ws: sys.Winsize = .{ .row = rows, .col = cols };
-    _ = sys.ioctl(master, sys.TIOCSWINSZ, &ws);
+    return if (sys.ioctl(master, sys.TIOCSWINSZ, &ws) != 0) sys.errno() else null;
 }
 
 /// How the program ended, once the terminal has closed; the terminal can

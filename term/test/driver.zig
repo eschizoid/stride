@@ -1103,3 +1103,36 @@ test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
     try std.testing.expectEqual(@backingInt(protocol.Exit.port_taken), l.status);
     try std.testing.expect(!dir.exists(protocol.session_file));
 }
+
+/// The pid a program on the terminal wrote to `name` in the helper's
+/// directory, polling the helper meanwhile so it does not go idle.
+fn awaitPid(h: Helper, name: []const u8) !i32 {
+    const deadline = os.monotonicNs() + first_text_ms * std.time.ns_per_ms;
+    while (os.monotonicNs() < deadline) : (os.sleepMs(20)) {
+        _ = sendStatus(h.port, .{ .target = "/grid" }) catch {};
+        const t = h.dir.read(name) catch continue;
+        defer alloc.free(t);
+        if (std.mem.indexOfScalar(u8, t, '\n') == null) continue;
+        return std.fmt.parseInt(i32, std.mem.trim(u8, t, " \r\n"), 10);
+    }
+    return error.ChildNeverStarted;
+}
+
+/// An agent starts processes of its own (node, its tools) that hold no
+/// console, so closing the pseudoconsole does not reach them; the job the
+/// program runs in does, when the helper ends, crashing included.
+fn windowsTree() !void {
+    const dir = try Dir.make();
+    var buf: [512]u8 = undefined;
+    const program = [_][]const u8{ programs.probe, "tree", dir.file(&buf, "child.pid") };
+    const h = try Helper.startIn(dir, .{}, &program);
+    defer h.stop();
+    const grandchild = try awaitPid(h, "child.pid");
+    try std.testing.expect(processAlive(grandchild));
+    os.stop(h.pid);
+    try std.testing.expect(waitUntil(3000, grandchild, childGone));
+}
+
+test "a helper that ends takes every process the program started with it" {
+    if (windows) try windowsTree() else return error.SkipZigTest;
+}

@@ -56,6 +56,24 @@ pub const PROCESS_INFORMATION = extern struct {
     dwThreadId: DWORD,
 };
 
+/// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, of which only the limit flags are set.
+pub const JobLimits = extern struct {
+    per_process_user_time: i64 = 0,
+    per_job_user_time: i64 = 0,
+    limit_flags: DWORD = 0,
+    minimum_working_set: usize = 0,
+    maximum_working_set: usize = 0,
+    active_process_limit: DWORD = 0,
+    affinity: usize = 0,
+    priority_class: DWORD = 0,
+    scheduling_class: DWORD = 0,
+    io_counters: [6]u64 = @splat(0),
+    process_memory_limit: usize = 0,
+    job_memory_limit: usize = 0,
+    peak_process_memory_used: usize = 0,
+    peak_job_memory_used: usize = 0,
+};
+
 pub const COORD = extern struct { X: i16, Y: i16 };
 pub const SMALL_RECT = extern struct { Left: i16, Top: i16, Right: i16, Bottom: i16 };
 pub const CONSOLE_SCREEN_BUFFER_INFO = extern struct {
@@ -80,6 +98,9 @@ pub const WSAPROTOCOL_INFOW = extern struct { bytes: [628]u8 align(4) = undefine
 pub const CREATE_NEW_PROCESS_GROUP: DWORD = 0x00000200;
 pub const CREATE_UNICODE_ENVIRONMENT: DWORD = 0x00000400;
 pub const DETACHED_PROCESS: DWORD = 0x00000008;
+pub const CREATE_SUSPENDED: DWORD = 0x00000004;
+pub const JobObjectExtendedLimitInformation: c_int = 9;
+pub const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: DWORD = 0x00002000;
 pub const EXTENDED_STARTUPINFO_PRESENT: DWORD = 0x00080000;
 pub const STARTF_USESTDHANDLES: DWORD = 0x00000100;
 pub const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x00020002;
@@ -161,6 +182,11 @@ pub extern "kernel32" fn InitializeProcThreadAttributeList(list: ?*anyopaque, co
 pub extern "kernel32" fn UpdateProcThreadAttribute(list: *anyopaque, flags: DWORD, attribute: usize, value: *const anyopaque, size: usize, previous: ?*anyopaque, returned: ?*usize) callconv(.winapi) BOOL;
 pub extern "kernel32" fn DeleteProcThreadAttributeList(list: *anyopaque) callconv(.winapi) void;
 pub extern "kernel32" fn CreatePseudoConsole(size: COORD, input: HANDLE, output: HANDLE, flags: DWORD, pc: *HPCON) callconv(.winapi) HRESULT;
+pub extern "kernel32" fn CreateJobObjectW(attrs: ?*const SECURITY_ATTRIBUTES, name: ?[*:0]const u16) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn SetInformationJobObject(job: HANDLE, class: c_int, info: *const anyopaque, len: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn AssignProcessToJobObject(job: HANDLE, process: HANDLE) callconv(.winapi) BOOL;
+pub extern "kernel32" fn TerminateJobObject(job: HANDLE, code: u32) callconv(.winapi) BOOL;
+pub extern "kernel32" fn ResumeThread(thread: HANDLE) callconv(.winapi) DWORD;
 pub extern "kernel32" fn ResizePseudoConsole(pc: HPCON, size: COORD) callconv(.winapi) HRESULT;
 pub extern "kernel32" fn ClosePseudoConsole(pc: HPCON) callconv(.winapi) void;
 pub extern "kernel32" fn WaitForSingleObject(h: HANDLE, ms: DWORD) callconv(.winapi) DWORD;
@@ -305,3 +331,7 @@ pub const AttributeList = struct {
         alloc.free(self.mem);
     }
 };
+
+comptime {
+    if (@sizeOf(usize) == 8) std.debug.assert(@sizeOf(JobLimits) == 144);
+}

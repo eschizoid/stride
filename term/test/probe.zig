@@ -11,6 +11,9 @@
 //!                        print the reply, its ESC shown as E
 //!   probe env            print TERM, COLORTERM and the helper's two
 //!                        variables, each in brackets
+//!   probe tree <file>    start `probe hold` with no console, as an agent
+//!                        starts node, write its pid to <file>, then as sleep
+//!   probe hold           wait for ever, holding no console
 const std = @import("std");
 const w = @import("win32");
 
@@ -71,6 +74,25 @@ pub fn main(init: std.process.Init.Minimal) void {
         const h = w.CreateFileW(path, w.GENERIC_WRITE, 0, null, w.CREATE_NEW, w.FILE_ATTRIBUTE_NORMAL, null);
         if (h == w.invalid_handle) w.ExitProcess(3);
         w.writeAll(h, std.fmt.bufPrint(&text, "{d}\n", .{w.GetCurrentProcessId()}) catch unreachable);
+        _ = w.CloseHandle(h);
+        sleepOnInput();
+    }
+    if (std.mem.eql(u8, mode, "hold")) w.Sleep(w.INFINITE);
+    if (std.mem.eql(u8, mode, "tree") and args.len == 3) {
+        var self: [32768]u16 = undefined;
+        const n = w.GetModuleFileNameW(null, &self, self.len);
+        if (n == 0 or n >= self.len) w.ExitProcess(3);
+        self[n] = 0;
+        const line = w.wide(std.heap.page_allocator, "probe hold") catch w.ExitProcess(2);
+        var si: w.STARTUPINFOW = .{ .cb = @sizeOf(w.STARTUPINFOW) };
+        var pi: w.PROCESS_INFORMATION = undefined;
+        if (w.CreateProcessW(self[0..n :0], line, null, null, 0, w.DETACHED_PROCESS, null, null, &si, &pi) == 0) w.ExitProcess(3);
+        _ = w.CloseHandle(pi.hThread);
+        _ = w.CloseHandle(pi.hProcess);
+        const path = w.wide(std.heap.page_allocator, args[2]) catch w.ExitProcess(2);
+        const h = w.CreateFileW(path, w.GENERIC_WRITE, 0, null, w.CREATE_NEW, w.FILE_ATTRIBUTE_NORMAL, null);
+        if (h == w.invalid_handle) w.ExitProcess(3);
+        w.writeAll(h, std.fmt.bufPrint(&text, "{d}\n", .{pi.dwProcessId}) catch unreachable);
         _ = w.CloseHandle(h);
         sleepOnInput();
     }

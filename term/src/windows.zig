@@ -194,6 +194,9 @@ const handoff_env = "STRIDE_TERM_HANDOFF";
 /// and the idle time.
 const Payload = extern struct {
     socket: w.WSAPROTOCOL_INFOW,
+    /// WSADuplicateSocketW's error when it could not describe the socket,
+    /// else 0.
+    socket_error: c_int,
     token: [protocol.token_len]u8,
     idle_ns: u64 align(4),
 };
@@ -215,17 +218,19 @@ pub fn handedOver() ?Handoff {
     var p: Payload = undefined;
     const got = w.readFull(hand, std.mem.asBytes(&p));
     _ = w.CloseHandle(hand);
-    if (got != @sizeOf(Payload)) refuse(ready, "stride-term: the launching process handed the helper no socket\n");
-    if (!w.startWinsock()) refuse(ready, "stride-term: the helper cannot start Winsock\n");
+    if (got != @sizeOf(Payload)) refuse(ready, "stride-term: the launching process handed the helper nothing\n", .{});
+    if (p.socket_error != 0) refuse(ready, "stride-term: the launching process handed the helper no socket (WSA error {d})\n", .{p.socket_error});
+    if (!w.startWinsock()) refuse(ready, "stride-term: the helper cannot start Winsock (WSA error {d})\n", .{w.WSAGetLastError()});
     const s = w.WSASocketW(w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, &p.socket, 0, socket_flags);
-    if (s == w.invalid_socket) refuse(ready, "stride-term: the helper cannot open the socket it was handed\n");
+    if (s == w.invalid_socket) refuse(ready, "stride-term: the helper cannot open the socket it was handed (WSA error {d})\n", .{w.WSAGetLastError()});
     return .{ .listener = s, .ready = ready, .token = p.token, .idle_ns = p.idle_ns };
 }
 
-fn refuse(ready: Ready, text: []const u8) noreturn {
+fn refuse(ready: Ready, comptime fmt: []const u8, args: anytype) noreturn {
     const status = [_]u8{@backingInt(protocol.Exit.failed)};
     w.writeAll(ready, &status);
-    w.writeAll(ready, text);
+    var buf: [256]u8 = undefined;
+    w.writeAll(ready, std.fmt.bufPrint(&buf, fmt, args) catch buf[0..]);
     exit(@backingInt(protocol.Exit.failed));
 }
 
@@ -283,10 +288,11 @@ pub fn detach(listener: Socket, token: *const [protocol.token_len]u8, idle_ns: u
     _ = w.CloseHandle(pi.hThread);
     _ = w.CloseHandle(pi.hProcess);
 
-    // A socket that cannot be described for the helper leaves the handoff
-    // short, which the helper reports through the ready pipe.
-    var p: Payload = .{ .socket = .{}, .token = token.*, .idle_ns = idle_ns };
-    if (w.WSADuplicateSocketW(listener, pi.dwProcessId, &p.socket) == 0) w.writeAll(hand_w, std.mem.asBytes(&p));
+    // A socket that cannot be described for the helper goes over with the
+    // error instead, which the helper reports through the ready pipe.
+    var p: Payload = .{ .socket = .{}, .socket_error = 0, .token = token.*, .idle_ns = idle_ns };
+    if (w.WSADuplicateSocketW(listener, pi.dwProcessId, &p.socket) != 0) p.socket_error = w.WSAGetLastError();
+    w.writeAll(hand_w, std.mem.asBytes(&p));
     _ = w.CloseHandle(hand_w);
     // The listener stays open in this process until it exits, after the
     // helper has reported, so the helper's copy is open by then.
@@ -350,6 +356,7 @@ var console: w.HPCON = undefined;
 var input: w.HANDLE = undefined;
 var output: w.HANDLE = undefined;
 var process: w.HANDLE = undefined;
+var job: w.HANDLE = undefined;
 var live = false;
 var console_lock: Mutex = .{};
 var console_closed = false;
@@ -404,14 +411,26 @@ pub fn spawn(a: std.mem.Allocator, cols: u16, rows: u16, program: []const [:0]co
         .StartupInfo = .{ .cb = @sizeOf(w.STARTUPINFOEXW) },
         .lpAttributeList = attrs.mem.ptr,
     };
+    // The program and everything it starts run in a job that ends with this
+    // process: an agent leaves children (node, its tools) that closing the
+    // pseudoconsole does not reach, and a helper that crashes closes the
+    // job's last handle, which ends them all. The program starts suspended,
+    // so it starts nothing before it is in the job.
     var pi: w.PROCESS_INFORMATION = undefined;
-    if (w.CreateProcessW(null, wline, null, null, 0, w.EXTENDED_STARTUPINFO_PRESENT, null, null, &si.StartupInfo, &pi) == 0) {
-        const e = w.GetLastError();
+    const started = w.CreateProcessW(null, wline, null, null, 0, w.EXTENDED_STARTUPINFO_PRESENT | w.CREATE_SUSPENDED, null, null, &si.StartupInfo, &pi) != 0;
+    const e: u32 = if (!started) w.GetLastError() else if (!inJob(pi.hProcess)) w.GetLastError() else 0;
+    if (e != 0) {
+        if (started) {
+            _ = w.TerminateProcess(pi.hProcess, 1);
+            _ = w.CloseHandle(pi.hThread);
+            _ = w.CloseHandle(pi.hProcess);
+        }
         w.ClosePseudoConsole(console);
         _ = w.CloseHandle(input);
         _ = w.CloseHandle(output);
         return .{ .not_started = e };
     }
+    _ = w.ResumeThread(pi.hThread);
     _ = w.CloseHandle(pi.hThread);
     process = pi.hProcess;
     live = true;
@@ -422,6 +441,16 @@ pub fn spawn(a: std.mem.Allocator, cols: u16, rows: u16, program: []const [:0]co
     };
     waiter.detach();
     return .started;
+}
+
+/// Puts the suspended program in a new job that kills every process in it
+/// when its last handle closes; false, with the Windows error set, when it
+/// cannot.
+fn inJob(p: w.HANDLE) bool {
+    job = w.CreateJobObjectW(null, null) orelse return false;
+    const limits: w.JobLimits = .{ .limit_flags = w.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE };
+    if (w.SetInformationJobObject(job, w.JobObjectExtendedLimitInformation, &limits, @sizeOf(w.JobLimits)) == 0) return false;
+    return w.AssignProcessToJobObject(job, p) != 0;
 }
 
 /// A pseudoconsole's output stays open after its program ends, until the
@@ -451,11 +480,14 @@ pub fn ptyRead(buf: []u8) usize {
     return got;
 }
 
-pub fn ptyResize(cols: u16, rows: u16) void {
+/// The HRESULT when the pseudoconsole refused the size, else null. A
+/// pseudoconsole already closed, its program ended, has nothing to resize.
+pub fn ptyResize(cols: u16, rows: u16) ?c_int {
     console_lock.lock();
     defer console_lock.unlock();
-    if (!live or console_closed) return;
-    _ = w.ResizePseudoConsole(console, .{ .X = @intCast(cols), .Y = @intCast(rows) });
+    if (!live or console_closed) return null;
+    const hr = w.ResizePseudoConsole(console, .{ .X = @intCast(cols), .Y = @intCast(rows) });
+    return if (hr < 0) hr else null;
 }
 
 /// How the program ended. Windows reports an exit code, never a signal.
@@ -467,11 +499,11 @@ pub fn childEnded() grid.ChildState {
 }
 
 /// Closes the pseudoconsole, which sends its programs CTRL_CLOSE_EVENT, as
-/// closing a console window does; a program still running two seconds
-/// later is ended. This process holds its handle, so its pid has not been
-/// given to another process.
+/// closing a console window does, gives the program two seconds to end,
+/// then ends every process left in its job, its children included.
 pub fn hangUp() void {
     if (!live) return;
     closeConsole();
-    if (w.WaitForSingleObject(process, 2000) != w.WAIT_OBJECT_0) _ = w.TerminateProcess(process, 1);
+    _ = w.WaitForSingleObject(process, 2000);
+    _ = w.TerminateJobObject(job, 1);
 }

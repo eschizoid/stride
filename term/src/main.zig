@@ -410,11 +410,13 @@ fn serve(conn: plat.Socket, slot: usize, deadline: u64) void {
         const c = std.fmt.parseInt(u16, http.queryValue(req.query, "cols") orelse "", 10) catch 0;
         const r = std.fmt.parseInt(u16, http.queryValue(req.query, "rows") orelse "", 10) catch 0;
         if (c == 0 or r == 0 or c > max_cells_side or r > max_cells_side) return say(conn, "400 Bad Request", std.fmt.bufPrint(&text, "stride-term: cols and rows must be 1 to {d}\n", .{max_cells_side}) catch "");
+        // The terminal first: a size it refuses leaves the screen as it was,
+        // and the window hears why.
+        if (plat.ptyResize(c, r)) |e| return say(conn, "500 Internal Server Error", std.fmt.bufPrint(&text, "stride-term: the terminal refused {d}x{d} (error {d})\n", .{ c, r, e }) catch "");
         lock();
         stream.handler.resize(.{ .cols = c, .rows = r }) catch {};
         generation +%= 1;
         unlock();
-        plat.ptyResize(c, r);
         return say(conn, "204 No Content", "");
     }
     return say(conn, "404 Not Found", "");
