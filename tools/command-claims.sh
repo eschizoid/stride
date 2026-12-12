@@ -41,7 +41,7 @@ FILES="README.md AGENTS.md docs/*.md docs/adr/*.md skills/stride/SKILL.md"
 
 MIN_REFS=79
 MIN_DOCS=9
-EXPECTED_NFILES=37
+EXPECTED_NFILES=38
 FILE_FLOORS='docs/commands.md=28
 skills/stride/SKILL.md=38
 README.md=14'

@@ -333,6 +333,7 @@ Decisions (docs/adr/):
 | 0025 | the 80/20 split is measured by heart rate |
 | 0026 | how stride decides a number |
 | 0027 | the coach terminal is a sidecar |
+| 0028 | the fake athletes are a sport-by-level grid |
 
 References:
 
