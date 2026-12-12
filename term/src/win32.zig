@@ -128,6 +128,7 @@ pub const SOL_SOCKET: c_int = 0xffff;
 pub const SO_REUSEADDR: c_int = 4;
 pub const SD_BOTH = 2;
 pub const POLLRDNORM: i16 = 0x0100;
+pub const WSA_FLAG_OVERLAPPED: DWORD = 0x01;
 pub const WSA_FLAG_NO_HANDLE_INHERIT: DWORD = 0x80;
 pub const FROM_PROTOCOL_INFO: c_int = -1;
 pub const WSAEINTR: c_int = 10004;

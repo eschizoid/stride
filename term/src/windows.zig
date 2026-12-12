@@ -112,6 +112,12 @@ pub fn takeEnv(name: [:0]const u8, buf: []u8) ?[]const u8 {
     return value;
 }
 
+/// Every socket the helper opens. Overlapped: on a socket opened without
+/// it Windows runs one blocking call at a time, so a shutdown from the
+/// accepting thread waits until the call another thread is blocked in
+/// returns. Not inherited: the program on the terminal holds none of them.
+const socket_flags = w.WSA_FLAG_OVERLAPPED | w.WSA_FLAG_NO_HANDLE_INHERIT;
+
 pub const Listen = union(enum) { ok: Socket, taken, reserved, failed: struct { what: []const u8, code: c_int } };
 
 /// Binds 127.0.0.1 without SO_REUSEADDR, which on Windows would let the
@@ -127,7 +133,7 @@ pub fn listenLoopback(port: u16, backlog: c_int) Listen {
         if (e == w.WSAEADDRINUSE) return .taken;
         if (e == w.WSAEACCES) return .reserved;
     }
-    const s = w.WSASocketW(w.AF_INET, w.SOCK_STREAM, 0, null, 0, w.WSA_FLAG_NO_HANDLE_INHERIT);
+    const s = w.WSASocketW(w.AF_INET, w.SOCK_STREAM, 0, null, 0, socket_flags);
     if (s == w.invalid_socket) return .{ .failed = .{ .what = "open a socket for", .code = w.WSAGetLastError() } };
     const addr = w.loopbackAddr(port);
     if (w.bind(s, &addr, @sizeOf(w.SockAddrIn)) != 0) {
@@ -143,7 +149,7 @@ pub fn listenLoopback(port: u16, backlog: c_int) Listen {
 
 /// The error a probe socket's bind to `addr` met, or null when it bound.
 fn bindRefused(addr: w.SockAddrIn) ?c_int {
-    const s = w.WSASocketW(w.AF_INET, w.SOCK_STREAM, 0, null, 0, w.WSA_FLAG_NO_HANDLE_INHERIT);
+    const s = w.WSASocketW(w.AF_INET, w.SOCK_STREAM, 0, null, 0, socket_flags);
     if (s == w.invalid_socket) return null;
     defer _ = w.closesocket(s);
     if (w.bind(s, &addr, @sizeOf(w.SockAddrIn)) == 0) return null;
@@ -211,7 +217,7 @@ pub fn handedOver() ?Handoff {
     _ = w.CloseHandle(hand);
     if (got != @sizeOf(Payload)) refuse(ready, "stride-term: the launching process handed the helper no socket\n");
     if (!w.startWinsock()) refuse(ready, "stride-term: the helper cannot start Winsock\n");
-    const s = w.WSASocketW(w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, &p.socket, 0, w.WSA_FLAG_NO_HANDLE_INHERIT);
+    const s = w.WSASocketW(w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, &p.socket, 0, socket_flags);
     if (s == w.invalid_socket) refuse(ready, "stride-term: the helper cannot open the socket it was handed\n");
     return .{ .listener = s, .ready = ready, .token = p.token, .idle_ns = p.idle_ns };
 }
@@ -468,67 +474,4 @@ pub fn hangUp() void {
     if (!live) return;
     closeConsole();
     if (w.WaitForSingleObject(process, 2000) != w.WAIT_OBJECT_0) _ = w.TerminateProcess(process, 1);
-}
-
-const Probe = struct {
-    var accepted: std.atomic.Value(u32) = .init(0);
-    fn sleeper(s: Socket) void {
-        sleepMs(1500);
-        closeSocket(s);
-    }
-    fn poller(s: Socket) void {
-        var buf: [16]u8 = undefined;
-        _ = recvWithin(s, &buf, 1500);
-        closeSocket(s);
-    }
-    fn serve(l: Socket, mode: u8, n: u32) void {
-        var held: [40]?Socket = @splat(null);
-        var i: u32 = 0;
-        while (i < n) : (i += 1) {
-            const c = accept(l) orelse continue;
-            _ = accepted.fetchAdd(1, .release);
-            held[i] = c;
-            if (mode == 2 and i >= 32) shutdownSocket(held[i - 32].?);
-            const t = (if (mode == 0) std.Thread.spawn(.{ .stack_size = connection_stack }, sleeper, .{c}) else std.Thread.spawn(.{ .stack_size = connection_stack }, poller, .{c})) catch continue;
-            t.detach();
-        }
-    }
-};
-
-fn probeRun(mode: u8) !void {
-    try std.testing.expect(w.startWinsock());
-    const l = w.socket(w.AF_INET, w.SOCK_STREAM, 0);
-    defer _ = w.closesocket(l);
-    const any = w.loopbackAddr(0);
-    _ = w.bind(l, &any, @sizeOf(w.SockAddrIn));
-    _ = w.listen(l, 128);
-    var got: w.SockAddrIn = undefined;
-    var len: c_int = @sizeOf(w.SockAddrIn);
-    _ = w.getsockname(l, &got, &len);
-    Probe.accepted.store(0, .release);
-    const st = try std.Thread.spawn(.{}, Probe.serve, .{ l, mode, 40 });
-    st.detach();
-    var cs: [40]Socket = undefined;
-    const to = w.loopbackAddr(std.mem.bigToNative(u16, got.port));
-    for (&cs) |*c| {
-        c.* = w.socket(w.AF_INET, w.SOCK_STREAM, 0);
-        _ = w.connect(c.*, &to, @sizeOf(w.SockAddrIn));
-    }
-    const t0 = monotonicNs();
-    var last: u32 = 0;
-    while (monotonicNs() - t0 < 1200 * std.time.ns_per_ms) : (sleepMs(20)) {
-        const a = Probe.accepted.load(.acquire);
-        if (a != last) {
-            std.debug.print("probe mode {d}: {d} accepted at {d} ms\n", .{ mode, a, (monotonicNs() - t0) / std.time.ns_per_ms });
-            last = a;
-        }
-    }
-    sleepMs(2000);
-    for (cs) |c| _ = w.closesocket(c);
-}
-
-test "probe: how fast the helper's pattern accepts on Windows" {
-    try probeRun(0);
-    try probeRun(1);
-    try probeRun(2);
 }

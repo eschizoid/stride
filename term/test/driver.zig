@@ -1012,20 +1012,14 @@ test "connections that send nothing or trickle bytes without the token hold up n
     var idle: [40]os.Socket = undefined;
     for (&idle) |*s| s.* = try connectIdle(h.port);
     defer for (idle) |s| os.close(s);
-    // Past the cap on connections without the token, the oldest the helper
-    // admitted are dropped to admit new ones; the cap is 32, so 8 of these
-    // 40 go as soon as the helper has accepted all 40, well before the
-    // request deadline closes the rest. macOS and Linux hand pending
-    // connections to accept in the order they arrived, so there the 8 are
-    // the first 8; Windows does not keep that order.
+    // Past the cap on connections without the token, the oldest are dropped
+    // to admit new ones; the cap is 32, so the first 8 of these 40 go, as
+    // soon as the helper has accepted all 40.
     var closed: [40]bool = @splat(false);
     const settle = os.monotonicNs() + 1000 * std.time.ns_per_ms;
     while (closedCount(&closed) < 8 and os.monotonicNs() < settle) : (os.sleepMs(20)) markClosed(&idle, &closed);
     markClosed(&idle, &closed);
-    try std.testing.expectEqual(@as(usize, 8), closedCount(&closed));
-    if (!windows) {
-        for (closed, 0..) |c, i| try std.testing.expectEqual(i < 8, c);
-    }
+    for (closed, 0..) |c, i| try std.testing.expectEqual(i < 8, c);
     var trickle: [4]os.Socket = undefined;
     for (&trickle) |*s| s.* = try connectIdle(h.port);
     defer for (trickle) |s| os.close(s);
@@ -1108,27 +1102,4 @@ test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
     defer l.deinit();
     try std.testing.expectEqual(@backingInt(protocol.Exit.port_taken), l.status);
     try std.testing.expect(!dir.exists(protocol.session_file));
-}
-
-test "diagnostic: when the helper drops idle connections past the cap" {
-    if (!windows) return;
-    const h = try Helper.start(.{}, &programs.sleeper);
-    defer h.stop();
-    var idle: [40]os.Socket = undefined;
-    const t0 = os.monotonicNs();
-    for (&idle) |*s| s.* = try connectIdle(h.port);
-    defer for (idle) |s| os.close(s);
-    std.debug.print("diag: 40 connected in {d} ms\n", .{(os.monotonicNs() - t0) / std.time.ns_per_ms});
-    var closed: [40]bool = @splat(false);
-    var last: usize = 0;
-    while (os.monotonicNs() - t0 < 3000 * std.time.ns_per_ms) : (os.sleepMs(25)) {
-        markClosed(&idle, &closed);
-        const n = closedCount(&closed);
-        if (n != last) {
-            var seen: [40]u8 = undefined;
-            for (closed, &seen) |c, *ch| ch.* = if (c) 'x' else '.';
-            std.debug.print("diag: at {d} ms: {s}\n", .{ (os.monotonicNs() - t0) / std.time.ns_per_ms, &seen });
-            last = n;
-        }
-    }
 }
