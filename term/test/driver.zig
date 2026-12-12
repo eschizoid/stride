@@ -430,12 +430,19 @@ const Win = struct {
         }
         return list.toOwnedSlice(alloc);
     }
-    /// Whether the helper has closed its end: readable, with nothing to read.
+    /// Whether the helper has closed its end: a read that does not wait
+    /// finds the end of the stream, or a reset, rather than nothing yet.
     fn closedByPeer(s: Socket) bool {
-        var fds = [_]w.PollFd{.{ .fd = s, .events = w.POLLRDNORM }};
-        if (w.WSAPoll(&fds, 1, 0) <= 0) return false;
+        var on: u32 = 1;
+        _ = w.ioctlsocket(s, w.FIONBIO, &on);
+        defer {
+            var off: u32 = 0;
+            _ = w.ioctlsocket(s, w.FIONBIO, &off);
+        }
         var buf: [256]u8 = undefined;
-        return w.recv(s, &buf, buf.len, 0) <= 0;
+        const n = w.recv(s, &buf, buf.len, 0);
+        if (n == 0) return true;
+        return n < 0 and w.WSAGetLastError() != w.WSAEWOULDBLOCK;
     }
     /// Windows reports a write to a closed connection as an error, never a signal.
     fn survivePeerClose() void {}

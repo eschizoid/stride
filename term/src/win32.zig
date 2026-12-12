@@ -132,7 +132,9 @@ pub const WSA_FLAG_NO_HANDLE_INHERIT: DWORD = 0x80;
 pub const FROM_PROTOCOL_INFO: c_int = -1;
 pub const WSAEINTR: c_int = 10004;
 pub const WSAEACCES: c_int = 10013;
+pub const WSAEWOULDBLOCK: c_int = 10035;
 pub const WSAEADDRINUSE: c_int = 10048;
+pub const FIONBIO: i32 = @bitCast(@as(u32, 0x8004667e));
 pub const loopback: u32 = 0x7f000001;
 
 pub extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
@@ -212,6 +214,7 @@ pub extern "ws2_32" fn closesocket(s: SOCKET) callconv(.winapi) c_int;
 pub extern "ws2_32" fn shutdown(s: SOCKET, how: c_int) callconv(.winapi) c_int;
 pub extern "ws2_32" fn setsockopt(s: SOCKET, level: c_int, name: c_int, value: *const anyopaque, len: c_int) callconv(.winapi) c_int;
 pub extern "ws2_32" fn getsockname(s: SOCKET, addr: *SockAddrIn, len: *c_int) callconv(.winapi) c_int;
+pub extern "ws2_32" fn ioctlsocket(s: SOCKET, cmd: i32, arg: *u32) callconv(.winapi) c_int;
 pub extern "ws2_32" fn recv(s: SOCKET, buf: [*]u8, n: c_int, flags: c_int) callconv(.winapi) c_int;
 pub extern "ws2_32" fn send(s: SOCKET, buf: [*]const u8, n: c_int, flags: c_int) callconv(.winapi) c_int;
 
