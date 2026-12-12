@@ -1575,8 +1575,12 @@ Render :: [].{
 					"",
 				],
 				lead,
+				["  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}"],
+				# each sport's own fitness under the overall figure, every number
+				# beside its sport (core Load.family_line); fatigue and form stay
+				# whole-body, so they have no split
+				if (List.is_empty(s.family_fitness)) [] else ["  fitness by sport: ${Load.family_line(List.map(s.family_fitness, |f| { family: f.family, ctl: f.ctl }))}"],
 				[
-					"  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}",
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
@@ -2851,6 +2855,7 @@ expect {
 	s = {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
+		family_fitness: [],
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 5.0,
@@ -2893,6 +2898,7 @@ expect {
 	s = {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
+		family_fitness: [],
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -2924,6 +2930,7 @@ expect {
 	s = {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
+		family_fitness: [],
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -2956,6 +2963,7 @@ expect {
 	s = {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
+		family_fitness: [],
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -2980,6 +2988,42 @@ expect {
 	}
 	out = Render.summary_screen(Metric, s)
 	Str.contains(out, "polarization: unavailable (no endurance time; lifting is left out)") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "0% easy"))
+		# no family trained in 90 days writes no sport line, never an empty one
+		and !(Str.contains(out, "fitness by sport"))
+}
+
+# each family's fitness is written beside its sport, under the overall line
+# it does not change
+expect {
+	s = {
+		as_of: "2025-01-01",
+		fitness_ctl: 20.0,
+		family_fitness: [{ family: "Ride", ctl: 14.04, last_date: "2025-01-01" }, { family: "Run", ctl: 5.96, last_date: "2024-12-30" }],
+		fatigue_atl: 10.0,
+		form_tsb: 10.0,
+		form_delta_7d: 0.0,
+		form_delta_known: False,
+		form_band_days: 0,
+		form_band_days_capped: False,
+		ramp_7d: 0.0,
+		ramp_28d_avg: 0.0,
+		load_days: 400,
+		ctl_warming_up: False,
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64 },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		last_hard_session_date: "",
+		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
+		pending_sessions: 0.I64,
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }) },
+	}
+	lines = Str.split_on(Render.summary_screen(Metric, s), "\n")
+	overall = List.find_first_index(lines, |l| Str.starts_with(l, "  fitness (CTL): 20.0")) ?? 999
+	List.get(lines, overall + 1) == Ok("  fitness by sport: cycling 14.0, running 6.0")
 }
 
 # pace: 10km in 3000s = 5:00/km; padded seconds; no distance -> "-"

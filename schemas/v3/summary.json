@@ -5,6 +5,7 @@
   "required": [
     "as_of",
     "fitness_ctl",
+    "family_fitness",
     "fatigue_atl",
     "form_tsb",
     "form_state",
@@ -38,6 +39,29 @@
     },
     "fitness_ctl": {
       "type": "number"
+    },
+    "family_fitness": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "family",
+          "ctl",
+          "last_date"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "ctl": {
+            "type": "number"
+          },
+          "last_date": {
+            "type": "string"
+          }
+        }
+      }
     },
     "fatigue_atl": {
       "type": "number"
