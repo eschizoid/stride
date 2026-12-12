@@ -7838,9 +7838,9 @@ b_events! = |ctx| {
 	# A hypothetical plan is taken as written, so the pure decay ctl(1-a)^10 is
 	# pinned below for it.
 	eid10 = Str.trim(strjq!(ctx, ["event", "add", ten_days_out!(ctx), "Decay Probe"], ".data.id"))
-	# the closed forms as TEN explicit multiplications, not power(): macOS CI's system
-	# sqlite3 ships without the math functions and the check failed closed there —
-	# "6.78 vs " with the fixture-error report naming `no such function: power`
+	# the closed forms as TEN explicit multiplications, not power(): macOS's system
+	# sqlite3 ships without the math functions, so power() there fails with
+	# `no such function: power` and the check fails closed
 	r10 = "(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)*(1 - 0.0235283133)"
 	expected_ctl = Str.trim(sql!(ctx.db, "SELECT round(ctl * ${r10}, 2) FROM daily_load ORDER BY day DESC LIMIT 1;"))
 	expected_hab = Str.trim(sql!(ctx.db, "WITH b AS (SELECT day, ctl FROM daily_load ORDER BY day DESC LIMIT 1), h AS (SELECT AVG(COALESCE(dl.tss, 0)) AS m FROM daily_load dl, b WHERE dl.day >= date(b.day, '-27 days') AND dl.day <= b.day) SELECT round(h.m + (b.ctl - h.m) * ${r10}, 2) FROM b, h;"))
@@ -9961,8 +9961,8 @@ b_import! = |ctx| {
 	# PURPOSE: a hash-based signature cancelled exactly on that pair.
 	# sed rather than a second CSV helper (another top-level function segfaults
 	# the compiler; this file sits near the limit). `sed -i.bak … && rm` rather
-	# than `sed -i ''`: the empty-argument form is BSD-only, and CI runs macOS,
-	# which is exactly how a GNU break would go unnoticed.
+	# than `sed -i ''` or a bare `sed -i`: the empty-argument form is BSD-only,
+	# the bare one GNU-only, and the suite runs on both.
 	_ = sh!("sed -i.bak '/^9001,/ s/,55,3600,20100\\.0,/,55,3607,20099.0,/' '${expdir}/activities.csv' && rm -f '${expdir}/activities.csv.bak'")
 	_ = stride!(ctx.bin, ctx.home, ["import", expdir])
 	check!("an edited row keeps its metrics row until analyze runs", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id=9001;")) == "1")?

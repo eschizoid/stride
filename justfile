@@ -425,12 +425,15 @@ schema-check: build
 # inline in a RocStr, so this suite is structurally blind to heap-string bugs — real
 # payloads need a real sync. Depends on `build` or editing source silently tests the
 # PREVIOUS ./stride binary.
-e2e-sync: build
+e2e-sync: build e2e-harness e2e-sync-run
+
+# The drivers of `just e2e-sync` against the ./stride and ./e2e already in the
+# checkout, building neither; CI runs it on cli-build-linux's binaries.
+# the mock-backed suite, on binaries already built
+e2e-sync-run:
     #!/usr/bin/env bash
     set -uo pipefail
-    # --no-cache: a harness built from a cache that `roc check`/`roc test`
-    # warmed can segfault as the mock server starts
-    {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache || exit 1
+    { test -x ./stride && test -x ./e2e; } || { echo "e2e-sync-run needs ./stride and ./e2e; \`just e2e-sync\` builds both"; exit 1; }
     E2E_MODE=mock MOCK_PORT={{mock_port}} ./e2e &
     MOCK=$!
     # kill the mock on ANY exit, or an interrupted run leaves the port bound. EXIT
@@ -574,11 +577,21 @@ summary: build
 up: sync analyze summary
 
 # ── e2e test suite (native Roc: tests/e2e.roc — sandboxed HOME, no network) ──
-e2e: _roc-pin
-    # --no-cache for the reason the e2e-sync recipe gives
-    {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
+e2e: e2e-harness e2e-run
+
+# The offline suite against the ./stride and ./e2e already in the checkout,
+# building neither; CI runs it on cli-build-linux's binaries.
+# the offline suite, on binaries already built
+e2e-run:
     test -x ./stride || {  echo "e2e needs a ./stride binary — run \`just build\` first"; exit 1; }
+    test -x ./e2e || {  echo "e2e-run needs a ./e2e harness — run \`just e2e-harness\` first"; exit 1; }
     STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e
+
+# --no-cache: a harness built from a cache that `roc check` or `roc test`
+# warmed can segfault as the mock server starts.
+# build the e2e harness, ./e2e
+e2e-harness: _roc-pin
+    {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
 
 # ── the app (src/viz/main.roc — the roc-ray window, ADR 0015) ─────────────────
 # The viz builds on the same compiler as the engine: the `setup-roc` action's
@@ -655,7 +668,7 @@ viz-shapes *shapes: _roc-viz-pin _zig-pin build
     [ "$(uname)" = Darwin ] || { echo "viz-shapes: this recipe builds a macOS bundle; on linux run tools/viz-shapes.sh on a package (see build.yml's viz-shapes)" >&2; exit 2; }
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    # --no-cache for the reason the e2e-sync recipe gives
+    # --no-cache for the reason the e2e-harness recipe gives
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache >/dev/null
     arch="$(uname -m)"; [ "$arch" = x86_64 ] || arch=arm64
     gh release download v0.29.0 -R eschizoid/stride -p "stride-cli-macos-$arch" -O "$work/stride-0.29.0"
@@ -676,7 +689,7 @@ viz-pane: _roc-viz-pin build
     set -eu
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    # --no-cache for the reason the e2e-sync recipe gives
+    # --no-cache for the reason the e2e-harness recipe gives
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache >/dev/null
     ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$work/stride-viz" --opt=dev
     sh tools/fake-athletes.sh ./stride ./e2e "$work/homes" beginner >/dev/null
