@@ -302,7 +302,7 @@ Trace :: [].{
 	hint_for : List(Layer) -> Str
 	hint_for = |ls| {
 		layer_keys = Str.join_with(List.map(ls, |l| "   ${layer_key(l)}  ${layer_label(l)}"), "")
-		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  plan"
+		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  map"
 	}
 
 	# the footer with every layer's key, the widest it is drawn
@@ -323,7 +323,7 @@ Trace :: [].{
 
 	# the footer while the picker holds no session: the keys that still act
 	bare_hint_text : Str
-	bare_hint_text = "TAB plan   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	bare_hint_text = "TAB map   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# The plot on screen and the scale both traces are judged against: one
 	# scale, or the comparison lies. The plot starts pad_l in, or further

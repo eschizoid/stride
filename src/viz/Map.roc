@@ -83,8 +83,8 @@ Map :: [].{
 
 	hint_text : U8 -> Str
 	hint_text = |v|
-		if (v == 12) "P pause   click session   drag pan   wheel zoom   0 home   TAB form   U update   S screenshot   Ctrl +/- resize   ESC quit"
-		else "click session   drag pan   wheel zoom   0 home   TAB form   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		if (v == 12) "P pause   click session   drag pan   wheel zoom   0 home   TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   wheel zoom   0 home   TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session

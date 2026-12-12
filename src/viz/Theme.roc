@@ -110,10 +110,6 @@ Theme :: [].{
 	# for a red-blind reader; 3.4:1 on the panel
 	hr_c : Color.Rgba
 	hr_c = Color.from_hex_rgb(0xd0143f)
-	# the quiet grey of a line that only joins two marks and carries no
-	# meaning of its own
-	link_c : Color.Rgba
-	link_c = Color.from_hex_rgb(0x5a6372)
 	# the reward pair: gold for earned things (a peak, a best, a record, a
 	# level, a test), ember for the streak
 	gold_c : Color.Rgba
@@ -425,12 +421,6 @@ Theme :: [].{
 	# a sparkline's last point, small enough to sit on its line
 	dot_end_r : F32
 	dot_end_r = 3
-	# the two dots a period comparison sets on its track, one size for both
-	dot_track_r : F32
-	dot_track_r = 5.5
-	# the connector joining a range's two dots: a hair, as the grid is
-	range_w : F32
-	range_w = 1
 	chip_r : F32
 	chip_r = 6
 	chip_px : F32

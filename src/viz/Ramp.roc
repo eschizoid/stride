@@ -109,7 +109,7 @@ Ramp :: [].{
 	title_text = "weekly load, and how fast fitness climbs"
 
 	hint_text : Str
-	hint_text = "zones / load modes   hover or click a week   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "zones / load modes   hover or click a week   TAB trace   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the key: the verdict's three meanings, each a swatch and its name
 	classes : List({ name : Str, role : Chart.Role })

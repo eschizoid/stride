@@ -340,7 +340,7 @@ Strength :: [].{
 	title_text = "lifts - heaviest weight a day, newest on the right; latest e1RM, Epley (~ from 11 or 12 reps)"
 
 	hint_text : Str
-	hint_text = "wheel or up/down scroll   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "wheel or up/down scroll   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# Each lift row: its name in a column at the left, then its sparkline,
