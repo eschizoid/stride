@@ -78,6 +78,7 @@
             "strava_error",
             "sync_lock_lost",
             "sync_running",
+            "test_distance_not_covered",
             "test_implausible",
             "test_needs_distance",
             "test_needs_hr",
