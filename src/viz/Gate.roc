@@ -1990,6 +1990,15 @@ Gate :: [].{
 		mass,
 	}
 
+	# a beginner's strength view: three lifts, one of them logged on one
+	# day, and a latest session of four exercises
+	few_lifts_of : [Metric, Imperial] -> Db.StrengthView
+	few_lifts_of = |mass| {
+		sv = strength_of(mass)
+		few = List.concat(List.take_first(List.keep_if(sv.lifts, |l| !(Strength.first_day(l))), 2), List.take_first(List.keep_if(sv.lifts, Strength.first_day), 1))
+		{ ..sv, lifts: few, last: { ..sv.last, log: { rows: List.take_first(sv.last.log.rows, 4), pasted: Bool.False } } }
+	}
+
 	lifts_models : List({ name : Str, model : Ui.Model })
 	lifts_models =
 		List.join(
@@ -2006,6 +2015,7 @@ Gate :: [].{
 									{ name: "${a.name} lifts in pounds, scrolled at ${size_name(sz)}", model: { ..base, strength: strength_of(Imperial), lifts_off: 10, last_off: 4 } },
 									{ name: "${a.name} lifts in their first month at ${size_name(sz)}", model: { ..base, strength: { ..strength_of(Metric), tonnage: [{ month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } },
 									{ name: "${a.name} lifts with one finished month at ${size_name(sz)}", model: { ..base, strength: { ..strength_of(Imperial), tonnage: [{ month: "2026-10", kg: 9000.0, covered: 4, total: 6, partial: Bool.False }, { month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } },
+									{ name: "${a.name} lifts with three lifts at ${size_name(sz)}", model: { ..base, strength: few_lifts_of(Metric) } },
 								]
 							} else {
 								[{ name: "${a.name} lifts with no lifting at ${size_name(sz)}", model: base }]
@@ -3174,7 +3184,7 @@ expect List.all(
 	List.keep_if(Gate.weeks_models(6), |e| !(List.is_empty(e.model.zone_weeks))),
 	|e| {
 		bs = List.keep_if(Zones.bars(e.model, Gate.measure), |b| Zones.split_s(b.w) > 0)
-		p = Marks.ref_parts(Zones.line_y(Zones.layout(e.model, Gate.measure)), Weeks.plot_left, e.model.win.w - 36.0, List.map(bs, |b| { x0: b.box.x, x1: b.box.x + b.box.w }))
+		p = Marks.ref_parts(Zones.line_y(Zones.layout(e.model, Gate.measure)), Weeks.plot_left, Weeks.plot_right(e.model.win.w), List.map(bs, |b| { x0: b.box.x, x1: b.box.x + b.box.w }))
 		clear = List.all(List.concat(p.ticks, p.dashes), |r| List.all(bs, |b| !(Labels.intersects(r, b.box))))
 		clear and List.len(p.ticks) == 2 * List.len(bs)
 	},
@@ -3439,6 +3449,7 @@ expect Gate.failures(|m| Gate.judge(Ramp.owned(m, Gate.builtin_measure), Ramp.ma
 # or overlaps one. The check is proved on a real board: a card laid inside
 # its chart's card is named.
 expect Gate.failures(|m| Labels.nested(Board.boxes(m)), Gate.board_models) == []
+expect Gate.failures(|m| Labels.nested(Zones.boxes(m, Gate.measure)), Gate.weeks_models(6)) == []
 expect Gate.failures(|m| Labels.nested(Ramp.boxes(m, Gate.measure)), Gate.weeks_models(7)) == []
 expect Gate.failures(|m| Labels.nested(Trace.boxes(m, Gate.measure)), Gate.trace_models) == []
 expect Gate.failures(|m| Labels.nested(Table.boxes(m)), Gate.table_models) == []
@@ -3826,6 +3837,33 @@ expect {
 	last > 0
 		and at99.off == last
 		and at99.hint == "${U64.to_str(last)} more above"
+}
+
+# A short lifts list gives the session's card the left column's free
+# height: with three lifts at the default window the session's card stands
+# card_gap under the list's card, in its column, down to the column's
+# foot, every line shown and none to scroll, and the weeks card heads the
+# right column. A list too long to show whole keeps the session's card at
+# the right column's head.
+expect {
+	three = List.keep_if(Gate.lifts_models, |f| Str.ends_with(f.name, " lifts with three lifts at ${Gate.size_name(Gate.default_size)}"))
+	long = List.keep_if(Gate.lifts_models, |f| Str.ends_with(f.name, " lifts at ${Gate.size_name(Gate.default_size)}") and !(Str.contains(f.name, "three")))
+	!(List.is_empty(three)) and !(List.is_empty(long))
+		and List.all(
+			three,
+			|f| {
+				lb = Strength.list_box(f.model, Gate.measure)
+				sb = Strength.session_box(f.model)
+				sl = Strength.shown_last(f.model)
+				(Strength.session_place(f.model)).left
+					and sb.x == lb.x and sb.w == lb.w
+					and (sb.y - (lb.y + lb.h + Theme.card_gap)).abs() < 0.01
+					and (sb.y + sb.h - Strength.cards_foot(f.model.win.h)).abs() < 0.01
+					and sl.n_shown == sl.total and Strength.last_last(f.model) == 0
+					and sl.weeks_top == Strength.lift_top
+			},
+		)
+		and List.all(long, |f| !((Strength.session_place(f.model)).left) and (Strength.session_box(f.model)).y == Theme.body_top)
 }
 
 # a wheel over a session card that scrolls moves the card; over a card

@@ -647,9 +647,12 @@ Strength :: [].{
 
 	# ── the cards (docs/viz.md, "Boxes") ───────────────────────────────────
 	# The lifts list's card at the left, from under the chip row down to its
-	# rows (list_box); the right column's three cards card_gap apart, the
-	# tonnage card down to card_floor above the window's foot. An empty tab
-	# writes its one line in one card across the content.
+	# rows (list_box). The latest session's card heads the right column, the
+	# weeks and tonnage cards under it card_gap apart, the tonnage card down
+	# to card_floor above the window's foot; a list short enough to leave
+	# the session's every line room under it takes the session's card into
+	# the left column instead (session_place). An empty tab writes its one
+	# line in one card across the content.
 	cards_foot : F32 -> F32
 	cards_foot = |win_h| win_h - Theme.card_floor
 
@@ -666,11 +669,43 @@ Strength :: [].{
 		{ x: Theme.edge_l, y: Theme.body_top, w: list_right(model.win.w) - Theme.edge_l, h: bottom - Theme.body_top }
 	}
 
+	# Where the latest session's card stands: its column (left or not), the
+	# card's top, and where its text starts and how wide it may run. It
+	# stands under the list's card, card_gap below it and down to the
+	# column's foot, when every lift shows unscrolled and that room holds
+	# the card's head and every line at the full pitch; else it heads the
+	# right column.
+	Place : { left : Bool, top : F32, x : F32, w : F32 }
+
+	session_place : Ui.Model -> Place
+	session_place = |model| {
+		ww = model.win.w
+		measure = Scene.measure_of(model)
+		s = shown_lifts(model, measure)
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
+		lb = list_box(model, measure)
+		top = lb.y + lb.h + Theme.card_gap
+		n = List.len(last_lines(model))
+		need = 2.0 * Theme.card_pad + head_drop(unlogged_note(model.strength.unlogged) != "") + U64.to_f32(n) * last_pitch
+		if hidden.above == 0 and hidden.below == 0 and n > 0 and top + need <= cards_foot(model.win.h) {
+			{ left: Bool.True, top, x: Theme.edge_l + Theme.card_pad, w: list_right(ww) - Theme.edge_l - 2.0 * Theme.card_pad }
+		} else {
+			{ left: Bool.False, top: Theme.body_top, x: right_x(ww), w: right_w(ww) }
+		}
+	}
+
 	right_box : F32, F32, F32 -> Labels.Rect
 	right_box = |win_w, top, bottom| { x: right_x(win_w) - Theme.card_pad, y: top, w: right_w(win_w) + 2.0 * Theme.card_pad, h: F32.max(0.0, bottom - top) }
 
-	session_box : F32, F32 -> Labels.Rect
-	session_box = |win_w, weeks_top| right_box(win_w, Theme.body_top, weeks_top - Theme.card_pad - Theme.card_gap)
+	session_box : Ui.Model -> Labels.Rect
+	session_box = |model| {
+		p = session_place(model)
+		if p.left {
+			{ x: Theme.edge_l, y: p.top, w: list_right(model.win.w) - Theme.edge_l, h: F32.max(0.0, cards_foot(model.win.h) - p.top) }
+		} else {
+			right_box(model.win.w, Theme.body_top, (shown_last(model)).weeks_top - Theme.card_pad - Theme.card_gap)
+		}
+	}
 
 	weeks_box : F32, F32 -> Labels.Rect
 	weeks_box = |win_w, weeks_top| right_box(win_w, weeks_top - Theme.card_pad, bars_top(chart_top(win_w, weeks_top)) + bars_h + foot_at(tight(win_w)) + Theme.card_pad)
@@ -691,10 +726,9 @@ Strength :: [].{
 			[Marks.figure("lifts", lone_card(w, h))]
 		} else {
 			wt = (shown_last(model)).weeks_top
-			[Marks.figure("lifts", list_box(model, Scene.measure_of(model))), Marks.figure("last session", session_box(w, wt)), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
+			[Marks.figure("lifts", list_box(model, Scene.measure_of(model))), Marks.figure("last session", session_box(model)), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
 		}
 	}
-
 	# ── the weeks chart's count axis ───────────────────────────────────────
 	# Sessions a week on a scale from zero to at least three, its top on a
 	# round count, with a tick at every step of 1, 2 or 5 sessions that
@@ -827,9 +861,15 @@ Strength :: [].{
 	last_card : F32, U64, Bool -> { top : F32, pitch : F32, room : F32, scrolls : Bool, weeks_top : F32 }
 	last_card = |win_h, n, note| last_card_at(win_h, n, note, Bool.False)
 
+	# the drop from the session card's first text to its first line: under
+	# the heading and the session's name, and under the unlogged note when
+	# it shows
+	head_drop : Bool -> F32
+	head_drop = |note| if (note) 52.0 else 40.0
+
 	last_card_at : F32, U64, Bool, Bool -> { top : F32, pitch : F32, room : F32, scrolls : Bool, weeks_top : F32 }
 	last_card_at = |win_h, n, note, narrow| {
-		first_y = if (note) (lift_top + 52.0) else lift_top + 40.0
+		first_y = lift_top + head_drop(note)
 		least = first_y + (if (narrow) 2.0 else 3.0) * last_pitch + card_gap
 		at0 = ton_span(narrow, win_h, if (narrow) key_drop else 0.0)
 		most = (at0.bottom - ton_least - at0.top).max(least)
@@ -840,6 +880,21 @@ Strength :: [].{
 		fit = weeks_top - card_gap - first_y
 		if (fits(pitch)) { top: first_y, pitch, room: fit, scrolls: Bool.False, weeks_top }
 		else { top: first_y, pitch, room: fit - hint_h, scrolls: Bool.True, weeks_top }
+	}
+
+	# The session card where it stands: under the list, every line at the
+	# full pitch and the weeks heading at the right column's top; else at
+	# the right column's head (last_card_at).
+	session_card : Ui.Model -> { top : F32, pitch : F32, room : F32, scrolls : Bool, weeks_top : F32 }
+	session_card = |model| {
+		p = session_place(model)
+		n = List.len(last_lines(model))
+		note = unlogged_note(model.strength.unlogged) != ""
+		if p.left {
+			{ top: p.top + Theme.card_pad + head_drop(note), pitch: last_pitch, room: U64.to_f32(n) * last_pitch, scrolls: Bool.False, weeks_top: lift_top }
+		} else {
+			last_card_at(model.win.h, n, note, tight(model.win.w))
+		}
 	}
 
 	# the latest session's lines: one per logged exercise, or the one line
@@ -868,17 +923,17 @@ Strength :: [].{
 	shown_last = |model| {
 		lines = last_lines(model)
 		total = List.len(lines)
-		card = last_card_at(model.win.h, total, unlogged_note(model.strength.unlogged) != "", tight(model.win.w))
+		card = session_card(model)
+		p = session_place(model)
 		heights = List.repeat(card.pitch, total)
 		off = model.last_off.min(Scroll.last_offset(heights, card.room))
 		n_shown = Scroll.shown(heights, off, card.room)
-		rx = right_x(model.win.w)
 		{
 			rows: List.map_with_index(List.take_first(List.drop_first(lines, off), n_shown), |s, i| { s, y: card.top + U64.to_f32(i) * card.pitch }),
 			off,
 			n_shown,
 			total,
-			at: { x: rx + right_w(model.win.w) + 8.0, top: card.top, bottom: card.top + card.room, hint_x: rx },
+			at: { x: p.x + p.w + 8.0, top: card.top, bottom: card.top + card.room, hint_x: p.x },
 			hint: card_hint(off, n_shown, total),
 			weeks_top: card.weeks_top,
 		}
@@ -887,14 +942,14 @@ Strength :: [].{
 	# the last offset the session card may scroll to
 	last_last : Ui.Model -> U64
 	last_last = |model| {
-		total = List.len(last_lines(model))
-		card = last_card_at(model.win.h, total, unlogged_note(model.strength.unlogged) != "", tight(model.win.w))
-		Scroll.last_offset(List.repeat(card.pitch, total), card.room)
+		card = session_card(model)
+		Scroll.last_offset(List.repeat(card.pitch, List.len(last_lines(model))), card.room)
 	}
 
 	# whether a wheel at a point scrolls the session card rather than the
 	# lifts list: only over the card, from its heading down to the weeks
-	# heading, and only when the card has lines to scroll
+	# heading, and only when the card has lines to scroll, which a card
+	# under the list never has
 	wheels_card : Ui.Model, F32, F32 -> Bool
 	wheels_card = |model, x, y| x >= right_x(model.win.w) and y >= lift_top and y < shown_last(model).weeks_top and last_last(model) > 0
 
@@ -995,7 +1050,12 @@ Strength :: [].{
 		sl = shown_last(model)
 		weeks_top = sl.weeks_top
 		ct = chart_top(win_w, weeks_top)
-		sb = session_box(win_w, weeks_top)
+		sb = session_box(model)
+		sp = session_place(model)
+		sx = sp.x
+		sy = sp.top + Theme.card_pad
+		# a session line, cut to the room its card gives it
+		scol = |str, sz| cut(measure, str, sz, sp.w)
 		wb = weeks_box(win_w, weeks_top)
 		tb = ton_box(win_w, win_h, weeks_top)
 		in_session = at_in(sb)
@@ -1003,15 +1063,15 @@ Strength :: [].{
 		in_ton = at_in(tb)
 		last =
 			if sv.last.id < 0 {
-				[in_session("no strength session yet", 13.0, rx, lift_top, ink_muted)]
+				[in_session("no strength session yet", 13.0, sx, sy, ink_muted)]
 			} else {
 				head = if (List.is_empty(sv.last.log.rows)) "last session - ${sv.last.day}" else "last logged session - ${sv.last.day}"
 				note = unlogged_note(sv.unlogged)
 				List.join([
-					[in_session(col(head, 13.0), 13.0, rx, lift_top, Theme.ink), in_session(col((List.first(Wrap.fit(sv.last.name, 46, 1))).ok_or(""), 12.0), 12.0, rx, lift_top + 18.0, ink_faint)],
-					if (note == "") [] else [in_session(col((List.first(Wrap.fit(note, 46, 1))).ok_or(""), 11.0), 11.0, rx, lift_top + 34.0, ink_faint)],
-					List.map(sl.rows, |r| in_session(col(r.s, 12.0), 12.0, rx, r.y, ink_muted)),
-					if (sl.hint == "") [] else [Scene.fixed(measure, Scene.data(sl.hint, 10.0, ink_faint), { x: rx, y: sl.at.bottom + 2.0, align: Left }, sb)],
+					[in_session(scol(head, 13.0), 13.0, sx, sy, Theme.ink), in_session(scol((List.first(Wrap.fit(sv.last.name, 46, 1))).ok_or(""), 12.0), 12.0, sx, sy + 18.0, ink_faint)],
+					if (note == "") [] else [in_session(scol((List.first(Wrap.fit(note, 46, 1))).ok_or(""), 11.0), 11.0, sx, sy + 34.0, ink_faint)],
+					List.map(sl.rows, |r| in_session(scol(r.s, 12.0), 12.0, sx, r.y, ink_muted)),
+					if (sl.hint == "") [] else [Scene.fixed(measure, Scene.data(sl.hint, 10.0, ink_faint), { x: sx, y: sl.at.bottom + 2.0, align: Left }, sb)],
 				])
 			}
 		weeks =

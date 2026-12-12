@@ -366,10 +366,13 @@ easy/moderate/hard from power and pace`, the key names the classes alone,
 and the bars hold only sessions with power or pace; the `hr_zone_config`
 view is the one place that decides whether zones are set.
 
-Under the rows three cards: the newest week's hours by class (`this week
-so far` while it runs), the twelve weeks' easy share with the running
-week's time in it, gold when it is short of 80/20, and why 80/20. A
-directive with view 6 opens it.
+The key, the row under it, the scale, the bars and the three rows sit in
+one card under the headline, which stands bare over it; with no week to
+chart, the line saying what fills it sits in that card. Under the card
+three tiles: the newest week's hours by class (`this week so far` while it
+runs), the twelve weeks' easy share with the running week's time in it,
+gold when it is short of 80/20, and why 80/20. A directive with view 6
+opens it.
 
 ![The zones view](img/zones.png)
 
@@ -468,7 +471,7 @@ the words a line each names the last complete month and the month in
 progress "so far", each with its `covered/total` coverage, and a month with
 no sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining
 read as one, and the career view leaves the tonnage spine to this tab.
-The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a card of their own, the list's card as tall as its rows and the right column's three stacked card_gap apart; on the smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. With no strength session on record the tab is one line, in one card, saying what fills
+The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a card of their own, the list's card as tall as its rows and the right column's cards stacked card_gap apart; on the smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. When every lift shows unscrolled and the room under the list's card holds the session card's every line at the full pitch, the session card stands there, card_gap under the list and down to the column's foot, and the weeks and tonnage cards take the right column from its top; a list too long for that keeps the session card at the right column's head. With no strength session on record the tab is one line, in one card, saying what fills
 it, and none of the charts above.
 
 ## The career view
@@ -559,32 +562,34 @@ window looks, the window is running as many programs as it allows, doctor
 answered with an error (its message, such as `database is locked`), or a
 `stride` older than the areas answered without them.
 
-Five cards stand under the title, DATA, SCORING, THRESHOLDS, ZONES and
+Five tiles stand under the title, DATA, SCORING, THRESHOLDS, ZONES and
 SYNC, each with a dot in its verdict's colour (teal for sound, gold for
 worth checking, coral for needs fixing), the verdict in words and the
 area's summary; DATA, SCORING and SYNC also list what they found, each as
 its label and value (`unscored: 16 sessions`). An area doctor's answer
-lacks is `not reported`, with a dot in the faint ink. Under them, at the
-left, `thresholds, by sport` gives each threshold doctor scores by: the
-sport, then the threshold with a teal dot (`FTP 71 W`, `pace 4:52 /km`)
+lacks is `not reported`, with a dot in the faint ink. Under them, in a card
+at the left, `thresholds, by sport` gives each threshold doctor scores by:
+the sport, then the threshold with a teal dot (`FTP 71 W`, `pace 4:52 /km`)
 and where it came from, or, with a gold dot, that none is set (`no FTP`,
 `no pace`), doctor's reason and what sets one after `next:`. With no sport
-scored by a threshold the list says so in doctor's words. At the right,
-`what your easy training shows` gives the three markers: the efficiency
-trend, as power or speed per heartbeat on the sport and place doctor read
-it on (`+6% power per heartbeat`, in the fitness azure), durability, as the
-heart-rate drift of the longest steady session (teal when doctor's `held`
-says it is under the mark of an aerobic base, gold when not), and the zone
-check, where zone 4 starts and what the recorded heart rate says of the
-zones, with what would set them when doctor names it. A marker doctor could
-not measure says `not measured yet` and doctor's reason: durability's own
-`reason`, or the EASY WORK area's item for it, or the area's summary when
-neither trend could be measured, and `doctor gave no reason` when it gave
-none. A window too narrow for five cards side by side, as beside the coach
-panel, has one list instead: the areas as rows, the area and its verdict
-at the left, then both lists. Each list scrolls a block at a time: the
-wheel moves the list under the pointer, the up and down keys the
-thresholds list, or the one list.
+scored by a threshold the list says so in doctor's words. In a card at the
+right, `what your easy training shows` gives the three markers: the
+efficiency trend, as power or speed per heartbeat on the sport and place
+doctor read it on (`+6% power per heartbeat`, in the fitness azure),
+durability, as the heart-rate drift of the longest steady session (teal
+when doctor's `held` says it is under the mark of an aerobic base, gold
+when not), and the zone check, where zone 4 starts and what the recorded
+heart rate says of the zones, with what would set them when doctor names
+it. A marker doctor could not measure says `not measured yet` and doctor's
+reason: durability's own `reason`, or the EASY WORK area's item for it, or
+the area's summary when neither trend could be measured, and `doctor gave
+no reason` when it gave none. A window too narrow for five tiles side by
+side, as beside the coach panel, has one list instead: each area in a tile
+of its own as a row, the area and its verdict at the left, then the
+thresholds' card and the easy training's card, every box card_gap from the
+next. Each list scrolls a block at a time, and a box the scroll cuts ends
+at the list's edge: the wheel moves the list under the pointer, the up and
+down keys the thresholds list, or the one list.
 
 The health pill carries a gold dot at its corner while any area's verdict
 is not sound, so a problem shows from every tab. A directive with view 14
@@ -853,10 +858,10 @@ only against pace. A pace session also carries its SPLITS panel on the
 right — the same `core.Series` rows the CLI's activity screen prints,
 segmented at the athlete's split length (km or mile) with each row's pace
 in their units; long runs cap at what fits and say how many rows they
-hold back. The plot narrows to leave the column clear, as it does for a
-lifting session's sets, and a line wider than the column is cut to it with
-three dots; the session's name is cut the same way to the room right of the
-heading, and the rows under it to the panel's width.
+hold back. The plot narrows to leave the column clear, and a line wider
+than the column is cut to it with three dots; the session's name is cut
+the same way to the room right of the heading, and the rows under it to
+the panel's width.
 
 A swim whose rests analyze read from its laps (the `rests_from` it stored, never a reading of its own) is drawn from its laps instead: every second
 of an interval at that lap's pace, each second its own rather than a
@@ -1528,13 +1533,13 @@ card, `Marks.tile` a reading's tile, `Marks.room` is the room inside either,
 and `Marks.boxes` draws a view's list. A view that follows the rule lists
 its cards and tiles in one `boxes` and draws them from it, so what the gate
 judges is what the window draws. The form board, the trace, the day tab's
-three modes, the load mode, the career view and the lifts tab do; the map's
-card is the map. The gate holds every fixture of those views to
-`Labels.nested`, which names any box inside or over another, and proves the
-check on a board given a card inside its chart's card. A text inside a card
-names the card, or a region inside it, as its region, so the label gate
-fails text that leaves its card, and an expect holds the power view's card
-padding to `Theme.card_pad`.
+three modes, both weeks modes, the career view, the lifts tab and the
+health tab do; the map's card is the map. The gates hold every fixture of
+those views to `Labels.nested`, which names any box inside or over
+another, and prove the check on a board given a card inside its chart's
+card. A text inside a card names the card, or a region inside it, as its
+region, so the label gate fails text that leaves its card, and an expect
+holds the power view's card padding to `Theme.card_pad`.
 
 ## Labels: one placer, and a gate
 
@@ -1637,7 +1642,7 @@ sport no family holds. The fixtures per view:
   error and with no data, in the brand faces and in the built-in face;
 - session trace: every session in the athlete's picker, in its own channel
   (power, pace in the family's unit with its splits, heart rate with a
-  lifting session's sets), at home with the default layers and zoomed and
+  lifting session's exercises line), at home with the default layers and zoomed and
   panned with a ghost and heart rate on beside power or pace, and the plot
   loading, empty and with no session;
 - week: a planned week of sessions done, skipped with and without a
@@ -1656,7 +1661,8 @@ sport no family holds. The fixtures per view:
   has lost fitness so far), and with every week's change a gain, and a
   loss, in the brand faces and in the built-in face;
 - lifts: more lifts than the widest window holds and the latest session's
-  sets, in kilograms and scrolled in pounds, for every athlete who lifts,
+  sets, in kilograms and scrolled in pounds, and three lifts, which leave
+  the session's card room under the list, for every athlete who lifts,
   and the empty tab for every athlete who does not;
 - every view that can have nothing to draw (form, power, trace, week, log,
   year, zones, load and lifts) on a database with no activity, on one
@@ -2317,13 +2323,14 @@ comparison row then says so, `compare (grey, power only)`.
 
 A lifting session (the WeightTraining family, the gate the engine's
 `strength_sets` rebuild uses) has no power or pace for the detector, so its
-heading names the channel only. Its stored sets fill a card of their own at the right of the trace's card,
-in the order the engine keeps them: exercise, sets × reps or sets × seconds
-for a hold, and the weight in the athlete's units when one was moved. The
-trace's card narrows to leave that card room; the trace's card holds its key, the picker row, the comparison row, its axes and its zoom note. With nothing stored, the column says
-which absence it is: "no sets logged", or "no sets read" when the
-description holds text no adapter parsed (what `stride strength` counts as
-`pasted_unparsed`).
+heading names the channel only. Its sets carry no times, so none can be
+tied to a rise in heart rate, and the lifts tab lists them: the trace's
+card keeps the full width, and one line on its first row, after the key
+when there is one, counts the exercises stored and points there (`4
+exercises - sets on the lifts tab`), the picker row taking the room right
+of it. With nothing stored, the line says which absence it is: "no sets
+logged", or "no sets read" when the description holds text no adapter
+parsed (what `stride strength` counts as `pasted_unparsed`).
 
 The ghost overlay compares the live session against another of the same
 KIND — same sport, same unit — because an honest axis is not yet a meaningful

@@ -36,8 +36,10 @@ Zones :: [].{
 	# week's date, the hours of its split, and its easy share, gold under
 	# 80%. The current week, until the series covers all seven of its days,
 	# is judged by neither: its bar is faded, its hours read "so far" and its
-	# share is muted. Under the rows three cards: the newest week's hours by
-	# class, the twelve weeks' easy share, and why 80/20.
+	# share is muted. The key, the note, the scale, the bars and the three
+	# rows sit in one card, and under it three tiles: the newest week's hours
+	# by class, the twelve weeks' easy share, and why 80/20 (docs/viz.md,
+	# "Boxes").
 
 	pad : F32
 	pad = 36.0
@@ -138,7 +140,7 @@ Zones :: [].{
 		}
 	}
 
-	# ── the cards ─────────────────────────────────────────────────────────
+	# ── the tiles ─────────────────────────────────────────────────────────
 	# the newest week's hours by class, named "this week so far" while it
 	# runs
 	newest_label : Db.ZoneWeek -> Str
@@ -269,15 +271,16 @@ Zones :: [].{
 	}
 
 	# ── the layout, top to bottom ─────────────────────────────────────────
-	# The headline's lines from head_y, the key under them and the note row
-	# under the key, then the plot, a third of the band the load mode's bars
-	# stand in (Weeks.bars_top to Weeks.bars_bot), held between plot_least
-	# and plot_max and never past the room left, the three rows under it and
-	# the cards under the rows. The view's drawing, its scene and the gate
-	# read this one layout.
-	Card : { box : Labels.Rect, label : Str, lines : List(Str), size : F32, face : Scene.Face, color : Color.Rgba }
+	# The headline's lines from head_y, bare on the panel; under them the
+	# figure's card, holding the key at its top, the note row under the
+	# key, then the plot, a third of the band the load mode's bars stand in
+	# (Weeks.bars_top to Weeks.bars_bot), held between plot_least and
+	# plot_max and never past the room left, and the three rows under it;
+	# the three tiles stand card_gap under the card. The view's drawing, its
+	# scene and the gate read this one layout.
+	Tile : { box : Labels.Rect, label : Str, lines : List(Str), size : F32, face : Scene.Face, color : Color.Rgba }
 
-	Layout : { head : List(Str), key_y : F32, note_y : F32, top : F32, bot : F32, week_y : F32, hours_y : F32, easy_y : F32, cards : List(Card) }
+	Layout : { head : List(Str), card : Labels.Rect, key_y : F32, note_y : F32, top : F32, bot : F32, week_y : F32, hours_y : F32, easy_y : F32, tiles : List(Tile) }
 
 	head_y : F32
 	head_y = 96.0
@@ -288,6 +291,10 @@ Zones :: [].{
 	head_pitch : F32
 	head_pitch = 20.0
 
+	# the room between the headline's last line and the card
+	head_gap : F32
+	head_gap = 8.0
+
 	plot_max : F32
 	plot_max = 240.0
 
@@ -297,40 +304,84 @@ Zones :: [].{
 	row_size : F32
 	row_size = 10.0
 
-	card_gap : F32
-	card_gap = 16.0
+	# the three rows under the plot, from its base to the last row's foot
+	rows_h : F32
+	rows_h = 50.0
 
-	card_pitch : F32
-	card_pitch = 16.0
+	# a tile's label, its lines' drop under the label and their pitch
+	tile_label : F32
+	tile_label = 10.0
+
+	tile_drop : F32
+	tile_drop = 18.0
+
+	tile_pitch : F32
+	tile_pitch = 16.0
+
+	tile_line : F32
+	tile_line = 12.0
+
+	# where the card's text and the rows' names start: its inner left edge
+	inner_x : F32
+	inner_x = Theme.edge_l + Theme.card_pad
 
 	layout : Ui.Model, Scene.Measure -> Layout
 	layout = |model, measure| {
 		win = model.win
-		room = Theme.right_edge(win.w) - pad
+		room = Theme.right_edge(win.w) - Theme.edge_l
 		head = wrap(measure, full_headline(model), head_size, Prose, room)
-		key_y = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + 6.0
+		card_top = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + head_gap
+		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
 		top = note_y + 32.0
-		card_w = (room - 2.0 * card_gap) / 3.0
-		inner = card_w - 24.0
+		tile_w = (room - 2.0 * Theme.card_gap) / 3.0
+		inner = tile_w - 2.0 * Theme.card_pad
 		newest = (List.last(model.zone_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
 		o = overall(model.zone_weeks)
 		specs = [
-			{ label: newest_label(newest), text: newest_text(newest), size: 12.0, face: Data, color: Theme.ink },
-			{ label: "12-week easy share", text: o.text, size: 12.0, face: Data, color: o.color },
-			{ label: "why 80/20", text: why_text, size: 12.0, face: Prose, color: Theme.ink_muted },
+			{ label: newest_label(newest), text: newest_text(newest), size: tile_line, face: Data, color: Theme.ink },
+			{ label: "12-week easy share", text: o.text, size: tile_line, face: Data, color: o.color },
+			{ label: "why 80/20", text: why_text, size: tile_line, face: Prose, color: Theme.ink_muted },
 		]
 		wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
 		most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
-		card_h = 34.0 + U64.to_f32(most) * card_pitch
-		rows_h = 62.0
+		tile_h = 2.0 * Theme.card_pad + tile_drop + U64.to_f32(most - 1) * tile_pitch + tile_line
 		share = (Weeks.bars_bot(win.h) - Weeks.bars_top) / 3.0
-		plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - 44.0 - card_h - rows_h - top)
+		plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - Theme.card_floor - tile_h - Theme.card_gap - Theme.card_pad - rows_h - top)
 		bot = top + plot_h
-		cards_y = bot + rows_h
-		cards = List.map_with_index(wrapped, |c, i| { box: { x: pad + U64.to_f32(i) * (card_w + card_gap), y: cards_y, w: card_w, h: card_h }, label: c.s.label, lines: c.lines, size: c.s.size, face: c.s.face, color: c.s.color })
-		{ head, key_y, note_y, top, bot, week_y: bot + 10.0, hours_y: bot + 25.0, easy_y: bot + 40.0, cards }
+		card = { x: Theme.edge_l, y: card_top, w: room, h: bot + rows_h + Theme.card_pad - card_top }
+		tiles_y = card.y + card.h + Theme.card_gap
+		tiles = List.map_with_index(wrapped, |c, i| { box: { x: Theme.edge_l + U64.to_f32(i) * (tile_w + Theme.card_gap), y: tiles_y, w: tile_w, h: tile_h }, label: c.s.label, lines: c.lines, size: c.s.size, face: c.s.face, color: c.s.color })
+		{ head, card, key_y, note_y, top, bot, week_y: bot + 10.0, hours_y: bot + 25.0, easy_y: bot + 40.0, tiles }
 	}
+
+	# With no polarized time in the twelve weeks the card holds the line
+	# that says what fills it, wrapped to its room, from under the chip row.
+	empty_size : F32
+	empty_size = 14.0
+
+	empty_pitch : F32
+	empty_pitch = 18.0
+
+	empty_lines : Ui.Model, Scene.Measure -> List(Str)
+	empty_lines = |model, measure| wrap(measure, empty_text(model), empty_size, Data, Theme.right_edge(model.win.w) - Theme.edge_l - 2.0 * Theme.card_pad)
+
+	empty_card : Ui.Model, Scene.Measure -> Labels.Rect
+	empty_card = |model, measure| {
+		n = U64.max(1, List.len(empty_lines(model, measure)))
+		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: 2.0 * Theme.card_pad + U64.to_f32(n - 1) * empty_pitch + empty_size }
+	}
+
+	# the card and the tiles the view draws, the one list it draws them
+	# from and the gate judges
+	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	boxes = |model, measure|
+		if charted(model) {
+			lay = layout(model, measure)
+			List.prepend(List.map(lay.tiles, |t| Marks.tile(t.label, t.box)), Marks.figure("zones chart", lay.card))
+		} else {
+			[Marks.figure("zones chart", empty_card(model, measure))]
+		}
 
 	# a line wrapped between words to a width in a face: each line takes the
 	# most words that fit, and a word wider than the width stands alone
@@ -353,7 +404,7 @@ Zones :: [].{
 	line_y = |lay| lay.bot - (lay.bot - lay.top) * I64.to_f32(easy_floor) / 100.0
 
 	line_box : Layout, { w : F32, h : F32 } -> Labels.Rect
-	line_box = |lay, win| { x: Weeks.plot_left - 2.0, y: line_y(lay) - 1.0, w: win.w - pad - Weeks.plot_left + 2.0, h: 2.0 }
+	line_box = |lay, win| { x: Weeks.plot_left - 2.0, y: line_y(lay) - 1.0, w: Weeks.plot_right(win.w) - Weeks.plot_left + 2.0, h: 2.0 }
 
 	# The share scale: a bar's base is none of its week's split and its top
 	# the whole of it. The axis names the base, the 80/20 line and the top,
@@ -362,7 +413,7 @@ Zones :: [].{
 	share_scale = { lo: 0.0, hi: 100.0 }
 
 	plot_box : Layout, { w : F32, h : F32 } -> Labels.Rect
-	plot_box = |lay, win| { x: Weeks.plot_left, y: lay.top, w: win.w - pad - Weeks.plot_left, h: lay.bot - lay.top }
+	plot_box = |lay, win| { x: Weeks.plot_left, y: lay.top, w: Weeks.plot_right(win.w) - Weeks.plot_left, h: lay.bot - lay.top }
 
 	ticks : Layout, { w : F32, h : F32 } -> List(Chart.Tick)
 	ticks = |lay, win| Chart.ticks_at(share_scale, plot_box(lay, win), [0.0, I64.to_f32(easy_floor), 100.0], Percent)
@@ -412,7 +463,7 @@ Zones :: [].{
 	key_row = |hz, measure, key_y|
 		List.fold(
 			List.append(List.map2(classes, key_texts(hz), |c, t| { name: c.name, t, color: Chart.color(c.role), line: Bool.False }), { name: "80% line", t: line_key, color: Theme.ink_faint, line: Bool.True }),
-			{ x: pad, row: [] },
+			{ x: inner_x, row: [] },
 			|acc, e| {
 				w = measure(e.t, 10.0, Data)
 				sw = if (e.line) Theme.key_line_w else Theme.swatch
@@ -440,13 +491,17 @@ Zones :: [].{
 		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.zones_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
 		chart =
 			if !(charted(model)) {
-				Weeks.empty_texts(model, measure, empty_text(model), 14.0, 130.0)
+				# the empty chart's line, inside its card, wrapped to its room
+				card = empty_card(model, measure)
+				List.map_with_index(empty_lines(model, measure), |l, i| fix(Scene.data(l, empty_size, ink_muted), inner_x, card.y + Theme.card_pad + U64.to_f32(i) * empty_pitch, Left, card))
 			} else {
 				lay = layout(model, measure)
-				# the headline, or the week in focus in its place
+				card = lay.card
+				# the headline, or the week in focus in its place, bare on the
+				# panel over the card
 				top_line =
 					if (Weeks.focus_week(model) != "") Weeks.focus_texts(model, measure)
-					else List.map_with_index(lay.head, |l, i| fix(Scene.prose(l, head_size, Theme.ink), pad, head_y + U64.to_f32(i) * head_pitch, Left, panel))
+					else List.map_with_index(lay.head, |l, i| fix(Scene.prose(l, head_size, Theme.ink), Theme.edge_l, head_y + U64.to_f32(i) * head_pitch, Left, panel))
 				# under every bar its date, its hours and its easy share; over
 				# the running week's bar "so far" when its hours row has no room
 				per_bar = List.join(
@@ -456,48 +511,53 @@ Zones :: [].{
 							roomy = so_far_fits(model, measure, b.w)
 							List.join([
 								[
-									fix(Scene.data(Weeks.week_label(b.w.wk), row_size, ink_faint), b.cx, lay.week_y, Center, panel),
-									fix(Scene.data(hours_text(b.w, roomy), row_size, ink_faint), b.cx, lay.hours_y, Center, panel),
-									fix(Scene.data(easy_text(b.w), row_size, verdict(b.w.easy, split_s(b.w), b.w.days)), b.cx, lay.easy_y, Center, panel),
+									fix(Scene.data(Weeks.week_label(b.w.wk), row_size, ink_faint), b.cx, lay.week_y, Center, card),
+									fix(Scene.data(hours_text(b.w, roomy), row_size, ink_faint), b.cx, lay.hours_y, Center, card),
+									fix(Scene.data(easy_text(b.w), row_size, verdict(b.w.easy, split_s(b.w), b.w.days)), b.cx, lay.easy_y, Center, card),
 								],
-								if (Weeks.partial(b.w.days) and !roomy) [fix(Scene.data("so far", row_size, ink_faint), b.cx, b.box.y - 14.0, Center, panel)] else [],
+								if (Weeks.partial(b.w.days) and !roomy) [fix(Scene.data("so far", row_size, ink_faint), b.cx, b.box.y - 14.0, Center, card)] else [],
 							])
 						},
 					),
 				)
-				names = List.map2(row_names, [lay.week_y, lay.hours_y, lay.easy_y], |n, y| fix(Scene.data(n, row_size, ink_faint), pad, y, Left, panel))
-				cards = List.join(
+				names = List.map2(row_names, [lay.week_y, lay.hours_y, lay.easy_y], |n, y| fix(Scene.data(n, row_size, ink_faint), inner_x, y, Left, card))
+				# each tile: its label, then its lines
+				tiles = List.join(
 					List.map(
-						lay.cards,
-						|c| List.prepend(
-							List.map_with_index(c.lines, |l, i| fix((if (c.face == Data) Scene.data(l, c.size, c.color) else Scene.prose(l, c.size, c.color)), c.box.x + 12.0, c.box.y + 28.0 + U64.to_f32(i) * card_pitch, Left, c.box)),
-							fix(Scene.data(c.label, 10.0, ink_faint), c.box.x + 12.0, c.box.y + 10.0, Left, c.box),
+						lay.tiles,
+						|t| List.prepend(
+							List.map_with_index(t.lines, |l, i| fix((if (t.face == Data) Scene.data(l, t.size, t.color) else Scene.prose(l, t.size, t.color)), t.box.x + Theme.card_pad, t.box.y + Theme.card_pad + tile_drop + U64.to_f32(i) * tile_pitch, Left, t.box)),
+							fix(Scene.data(t.label, tile_label, ink_faint), t.box.x + Theme.card_pad, t.box.y + Theme.card_pad, Left, t.box),
 						),
 					),
 				)
 				List.join([
 					top_line,
-					# the share scale, in the gutter
-					Chart.tick_texts(measure, ticks(lay, model.win), plot_box(lay, model.win), 1, panel),
+					# the share scale, in the gutter inside the card
+					Chart.tick_texts(measure, ticks(lay, model.win), plot_box(lay, model.win), 1, card),
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), pad, lay.note_y, Left, panel)],
-					List.map(key_row(shown_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, panel)),
+					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), inner_x, lay.note_y, Left, card)],
+					List.map(key_row(shown_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, card)),
 					names,
 					per_bar,
-					cards,
+					tiles,
 				])
 			}
 		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.zones_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
-	# what the placer keeps text off: the chrome, the cards, the swatches,
-	# the bars and the line
+	# what the placer keeps text off: the chrome, the swatches, the bars and
+	# the line; never the card or the tiles, which the text is written in
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
-	obstacles = |model, measure| { boxes: List.concat(Chrome.boxes(model, measure), List.map(marks(model, measure), |m| m.box)), segs: [] }
+	obstacles = |model, measure| {
+		inside = boxes(model, measure)
+		{ boxes: List.concat(Chrome.boxes(model, measure), List.keep_oks(marks(model, measure), |m| if (List.any(inside, |b| Labels.same(b.box, m.box))) Err(Box) else Ok(m.box))), segs: [] }
+	}
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
-	# the cards, the key's swatches, every bar, and the 80/20 line
+	# the card and the tiles, the key's swatches, every bar, and the 80/20
+	# line
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure|
 		if charted(model) {
@@ -505,13 +565,13 @@ Zones :: [].{
 			List.join([
 				Chrome.marks(model),
 				Weeks.chip_marks,
-				List.map(lay.cards, |c| { key: "the ${c.label} card", box: c.box }),
+				boxes(model, measure),
 				[{ key: "the 80/20 line", box: line_box(lay, model.win) }],
 				List.map(key_row(shown_zones(model), measure, lay.key_y), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.map(bars_of(model.zone_weeks, model.win, lay), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
-			List.concat(Chrome.marks(model), Weeks.chip_marks)
+			List.join([Chrome.marks(model), Weeks.chip_marks, boxes(model, measure)])
 		}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -522,13 +582,14 @@ Zones :: [].{
 		Ok({})
 	}
 
-	# the marks under the text: the cards and the key's swatches, then the
-	# chart: the baseline, each week's stack (its stub with no polarized
-	# time), and the 80/20 line over them, ticked across every stack it
-	# crosses, its dashed swatch in the key. The week in focus is brightest;
-	# the running week is faded.
+	# the marks under the text: the card, the tiles and the key's swatches,
+	# then the chart: the baseline, each week's stack (its stub with no
+	# polarized time), and the 80/20 line over them, ticked across every
+	# stack it crosses, its dashed swatch in the key. The week in focus is
+	# brightest; the running week is faded.
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure|
+	shapes = |model, measure| {
+		cards = Marks.boxes(boxes(model, measure))
 		if charted(model) {
 			lay = layout(model, measure)
 			focus = Weeks.focus_week(model)
@@ -536,22 +597,23 @@ Zones :: [].{
 			split = List.keep_if(bs, |b| split_s(b.w) > 0)
 			keys = key_row(shown_zones(model), measure, lay.key_y)
 			List.join([
-				List.join(List.map(lay.cards, |c| Marks.card(c.box))),
+				cards,
 				List.join(List.map(List.keep_if(keys, |k| !(k.line)), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
 				Chart.shapes(List.concat(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win, lay), List.map(List.keep_if(keys, |k| k.line), |k| Reference({ y: k.swatch.y + 1.0, x0: k.swatch.x, x1: k.swatch.x + k.swatch.w, spans: [] })))),
 			])
 		} else {
-			[]
+			cards
 		}
+	}
 
 	# the chart as the chart module draws it, from the bars with polarized
 	# time and the bars without
 	series : List(Bar), List(Bar), Str, { w : F32, h : F32 }, Layout -> List(Chart.Series)
 	series = |split, none, focus, win, lay| [
-		Baseline({ x0: Weeks.plot_left, x1: win.w - pad, y: lay.bot }),
+		Baseline({ x0: Weeks.plot_left, x1: Weeks.plot_right(win.w), y: lay.bot }),
 		Stacks({ stacks: List.map(split, |b| { box: b.box, parts: List.map2(segments(b.w, b.box.h), classes, |seg, c| { len: seg, role: c.role }), stress: Weeks.stress(b.w.wk, focus, b.w.days) }) }),
 		Stubs({ boxes: List.map(none, |b| b.box) }),
-		Reference({ y: line_y(lay), x0: Weeks.plot_left, x1: win.w - pad, spans: List.map(split, |b| { x0: b.box.x, x1: b.box.x + b.box.w }) }),
+		Reference({ y: line_y(lay), x0: Weeks.plot_left, x1: Weeks.plot_right(win.w), spans: List.map(split, |b| { x0: b.box.x, x1: b.box.x + b.box.w }) }),
 	]
 
 	# twelve Monday weeks of a real athlete's zone and polarized seconds and
@@ -576,7 +638,7 @@ Zones :: [].{
 
 	# a fixed layout for the pure expects: the plot from 160 to 380
 	test_layout : Layout
-	test_layout = { head: [], key_y: 120.0, note_y: 138.0, top: 160.0, bot: 380.0, week_y: 390.0, hours_y: 405.0, easy_y: 420.0, cards: [] }
+	test_layout = { head: [], card: { x: 36.0, y: 104.0, w: 904.0, h: 342.0 }, key_y: 120.0, note_y: 138.0, top: 160.0, bot: 380.0, week_y: 390.0, hours_y: 405.0, easy_y: 420.0, tiles: [] }
 }
 
 # a full week at the floor holds 80/20 and reads in the ink, one point under
@@ -625,7 +687,7 @@ expect {
 		and Zones.headline([wk("2026-11-09", 85, 10, 5, 7), wk("2026-11-16", 80, 15, 5, 7)]) == "2 of your 2 full weeks were at least 80% easy. Last week was 80%, holding 80/20."
 }
 
-# the cards: the running week's hours by class under "this week so far", a
+# the tiles: the running week's hours by class under "this week so far", a
 # finished newest week under its date, the twelve weeks' share with the
 # running week's time in it, gold short of 80/20
 expect {
