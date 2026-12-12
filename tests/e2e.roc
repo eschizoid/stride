@@ -621,7 +621,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1804)?
+	checks_ran_exactly!(1805)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -10921,6 +10921,14 @@ b_doctor! = |ctx| {
 	est_after = sfloat(strjq!(ctx, ["doctor"], ".data.estimated_power_count_30d"))
 	check_near!("an estimated-power ride is counted in 30d", est_after, est_before + 1.0, 0.001)?
 	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (9401,9402,9403,9404,9405);")
+	# `with_streams` counts a stored body other than '{}', the marker stored
+	# when Strava has no streams for an activity: the marker and a NULL body
+	# count as none, and a two-byte body that is not the marker counts like a
+	# longer one
+	ws_before = sfloat(strjq!(ctx, ["doctor"], ".data.with_streams"))
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) VALUES (9420,'marker body','Ride','${ctx.today}T05:00:00Z',600,0,0),(9421,'null body','Ride','${ctx.today}T05:10:00Z',600,0,0),(9422,'two-byte body','Ride','${ctx.today}T05:20:00Z',600,0,0),(9423,'longer body','Ride','${ctx.today}T05:30:00Z',600,0,0); INSERT INTO streams (activity_id, raw_json) VALUES (9420,'{}'),(9421,NULL),(9422,'[]'),(9423,'{\"time\":{\"data\":[0,1]}}');")
+	check_near!("doctor counts every stored stream body but the '{}' marker and NULL", sfloat(strjq!(ctx, ["doctor"], ".data.with_streams")), ws_before + 2.0, 0.001)?
+	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (9420,9421,9422,9423); DELETE FROM activities WHERE id IN (9420,9421,9422,9423);")
 	# junk%: pooled share over the window AND the worst single session, which answer
 	# different questions — pooled is the trend, worst is the incident. Counters are
 	# written where valid_hr / valid_watts run, so they are seeded directly here rather

@@ -123,6 +123,10 @@
 # lifts with neither, and the rower shape must hold erg rows scored from
 # their distance alone.
 #
+# The rich shape, stored twice over to the size of a real athlete's years
+# of history, is held to `stride doctor` answering it within
+# doctor_bound_s seconds (doubled_sql).
+#
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
 # the break) are anchored to calendar months, so a shape is the same story
@@ -1555,6 +1559,20 @@ SELECT 'the rows recorded with distance alone split ' || printf('%.1f', 100.0 * 
 FROM t HAVING SUM(qe + qmo + qhd) > 0 AND SUM(pe + pmo + phd) > 0 AND ABS(1.0 * SUM(qe) / SUM(qe + qmo + qhd) - 1.0 * SUM(pe) / SUM(pe + pmo + phd)) > 0.02;
 EOF6
 }
+# The rich shape's history twice over: its activities, with their stream,
+# route and laps bodies and their scores, copied once under ids past its
+# last, so each copied score still matches the inputs it was computed
+# from. `stride doctor` answers the copy within doctor_bound_s seconds.
+doctor_bound_s=15
+doubled_sql() {
+  off="$(sqlite3 "$1" "SELECT MAX(id) FROM activities")"
+  for tk in "activities id" "streams activity_id" "routes activity_id" "laps activity_id" "activity_metrics activity_id"; do
+    t="${tk% *}" k="${tk#* }"
+    cols="$(sqlite3 "$1" "SELECT group_concat(name, ', ') FROM pragma_table_xinfo('$t') WHERE hidden = 0 AND name <> '$k'")"
+    echo "INSERT INTO $t ($k, $cols) SELECT $k + $off, $cols FROM $t;"
+  done
+}
+
 # ── build ─────────────────────────────────────────────────────────────────
 work="$(mktemp -d)"
 mpid=""
@@ -1718,6 +1736,18 @@ $miscalibrated"
   misrowed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(erg_check)")" || fail "the erg check's SQL failed"
   [ -z "$misrowed" ] || fail "an erg row is not scored as the Concept2 watts its pace restates:
 $misrowed"
+  if [ "$s" = rich ]; then
+    sized="$fx/sized"
+    mkdir -p "$sized/.stride"
+    sqlite3 "$db" ".backup '$sized/.stride/db.sqlite'"
+    sqlite3 -bail "$sized/.stride/db.sqlite" "$(doubled_sql "$sized/.stride/db.sqlite")" || fail "the doubled history's SQL failed"
+    n_sized="$(sqlite3 "$sized/.stride/db.sqlite" "SELECT COUNT(*) FROM activities")"
+    [ "$n_sized" -eq $((2 * $(sqlite3 "$db" "SELECT COUNT(*) FROM activities"))) ] || fail "the doubled history holds $n_sized activities, not twice the shape's"
+    t0="$(date +%s)"
+    HOME="$sized" "$cli" doctor --json > "$fx/doctor-sized.json" 2> "$fx/doctor-sized.log" || fail "stride doctor on the doubled history failed"
+    took=$(($(date +%s) - t0))
+    [ "$took" -le "$doctor_bound_s" ] || fail "stride doctor took ${took}s on $n_sized activities, past its bound of ${doctor_bound_s}s"
+  fi
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""
