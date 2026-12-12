@@ -81,7 +81,7 @@ Nothing is left out silently. A set that cannot become a row is listed in its wo
 
 ### `stride analyze`
 
-Computes metrics for new (or invalidated) activities — load (TSS from power, pace or heart rate, load from your rating of the session, or Strava's relative effort when there is nothing else), time-in-zone, normalized power — to its fixed point, then rebuilds the daily fitness/fatigue/form series through today. Prints what it did plus a one-line form verdict. `stride sync` runs it after every batch, so it is the command for a recompute without a sync, after a zone or rating change.
+Computes metrics for new (or invalidated) activities — load (TSS from power, pace or heart rate, load from your rating of the session, or Strava's relative effort when there is nothing else), time-in-zone, normalized power — to its fixed point, then rebuilds the daily fitness/fatigue/form series through today. Prints how many distinct activities it scored, each counted once however many passes rescored it, plus a one-line form verdict. `stride sync` runs it after every batch, so it is the command for a recompute without a sync, after a zone or rating change.
 
 
 ## Reading your training
@@ -110,7 +110,7 @@ _What watts is each power zone for me?_ The 7 Coggan/Peloton power zones as watt
 
 ### `stride viz`
 
-_How do I steer the window?_ The desktop window's self-published capabilities — protocol, view numbers and names, the directive fields with what each accepts, and the staleness window — served from the database the window wrote them to at its last launch. This is the discovery source for steering (the window's own claim about itself, never a doc's copy); an install where the window has never run answers with the `no_viz_capabilities` code rather than guessing. The bus itself is documented in [viz.md](viz.md).
+_How do I steer the window?_ The desktop window's self-published capabilities — protocol, view numbers and names, the directive fields with what each accepts, and the staleness window — served from the database the window wrote them to at its last launch. This is the discovery source for steering (the window's own claim about itself, never a doc's copy); an install where the window has never run answers with the `no_viz_capabilities` code rather than guessing. Beside them it serves `focus`, what the athlete has on screen with its liveness, including `pane`, the side with the keyboard while the coach panel is open (`coach` or `views`, empty while it is closed), and `week`, the Monday of the week picked on the weeks tab, and `history`, the last ten directives with their status, so a coach that steered the views reads whether its directive applied and that the keyboard stayed with it. While the coach panel is open the window answers a directive within a second. The bus itself is documented in [viz.md](viz.md).
 
 ### `stride reps [date]`
 

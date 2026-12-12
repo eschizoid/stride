@@ -920,6 +920,32 @@ ReportHealth :: [].{
 				Ok(rows) => List.first(rows) ?? ""
 				Err(_) => ""
 			}
+			# the side with the keyboard while the coach panel is open, in a
+			# directive's pane words; empty while it is closed or the window
+			# has not reported it (its own read for the same reason)
+			pn_rows = Sql.query_many!({
+				path: Path.utf8(path),
+				query: "SELECT CAST(COALESCE(pane, '') AS TEXT) AS fpn FROM viz_focus WHERE id = 1",
+				bindings: [],
+				rows: Sql.str("fpn"),
+			})
+			pane = match pn_rows {
+				Ok(rows) => List.first(rows) ?? ""
+				Err(_) => ""
+			}
+			# the week picked on the weeks tab, by its Monday; empty while
+			# another view shows, no week is picked, or the window has not
+			# reported it (its own read for the same reason)
+			wk_rows = Sql.query_many!({
+				path: Path.utf8(path),
+				query: "SELECT CAST(COALESCE(week, '') AS TEXT) AS fwk FROM viz_focus WHERE id = 1",
+				bindings: [],
+				rows: Sql.str("fwk"),
+			})
+			week = match wk_rows {
+				Ok(rows) => List.first(rows) ?? ""
+				Err(_) => ""
+			}
 			# the window's own sync (its own read for the same reason): what the
 			# window says its run is doing, one of core.Bus.sync_states, and the
 			# new activities its last finished run brought, served only from a
@@ -968,12 +994,12 @@ ReportHealth :: [].{
 				}
 				Err(_) => no_write_error
 			}
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", week: "", sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: Render.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: Render.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
