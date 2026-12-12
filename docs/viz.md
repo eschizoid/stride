@@ -1034,20 +1034,25 @@ anything. The chip names what runs (`claude code`, `codex` or `shell`).
 
 On Windows the window does the same through its `powershell` grant, since
 Windows has no `sh` of its own. It tells the systems apart by asking
-`uname` through `sh` (`Term.system!`): Darwin is macOS, an answer from Git
-for Windows' sh (MINGW, MSYS or CYGWIN) or no `sh` at all is Windows, and
-anything else is linux. On Windows the token and nonces come from Windows'
-random number generator; the helper is `term/zig-out/bin/stride-term.exe`
-under the launch directory when there is one and otherwise `stride-term`
-from the PATH, started through PowerShell's `Start-Process`, which prints
-the launching process's output and exit code as its own; the agents are
-found with `Get-Command -CommandType Application`, which finds an `.exe` or
-the `.cmd` an npm install leaves and never a `.ps1` an execution policy may
-refuse; an agent runs through a PowerShell script that does what the `sh`
-script does elsewhere; the shell is PowerShell; and a helper from another
-release is ended with `Stop-Process -Name stride-term`. The helper holds
-the terminal on a ConPTY (`CreatePseudoConsole`), as ADR 0027's update
-states.
+`uname -s` through `sh` (`Term.system!`): Darwin is macOS; an answer from
+Git for Windows' sh (MINGW, MSYS or CYGWIN) or busybox-w32 (Windows_NT), or
+no `sh` to run at all, is Windows; anything else is linux. A `sh` that runs
+and fails, or answers too late, keeps the linux and macOS path, and a start
+that then fails says so. On Windows the token and nonces come from
+Windows' random number generator; the helper is
+`term/zig-out/bin/stride-term.exe` under the launch directory when there is
+one and otherwise `stride-term` from the PATH, started through PowerShell's
+`Start-Process`, which prints the launching process's output and exit code
+as its own; the agents are found with `Get-Command -CommandType
+Application`, which finds an `.exe` or the `.cmd` an npm install leaves and
+never a `.ps1` an execution policy may refuse; an agent runs through a
+PowerShell script that does what the `sh` script does elsewhere, and runs
+an npm install's script with node itself, so cmd.exe never reads its
+arguments (a checkout path may hold `&`, `^` or `%`); the shell is
+PowerShell; and a helper from another release is ended with `Stop-Process
+-Name stride-term`. The helper holds the terminal on a ConPTY
+(`CreatePseudoConsole`) and runs the agent in a job that ends every process
+in it when the helper ends, as ADR 0027's update states.
 
 The panel wears the views' chrome: the same rounded panel, a header with a
 prompt mark, the coach's name and a chip in the update chip's style naming

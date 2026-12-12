@@ -175,33 +175,49 @@ Term :: [].{
 
 	# The system the window runs on, which decides how it reads random
 	# bytes, starts the helper and finds the coach's agents. roc-ray names
-	# no operating system, so the window asks `uname` through its `sh`
-	# grant: macOS answers Darwin, Git for Windows' sh answers MINGW, MSYS
-	# or CYGWIN, and a Windows with no sh on its PATH cannot run it at all.
+	# no operating system, so the window asks `uname -s` through its `sh`
+	# grant: macOS answers Darwin; Git for Windows' sh answers MINGW, MSYS
+	# or CYGWIN, and busybox-w32's Windows_NT; and a Windows with no sh on
+	# its PATH has no `sh` to run. Only that last, a command not found, is
+	# taken for Windows without an answer. A `sh` that ran and failed, or
+	# did not answer in time, is a macOS or linux one under load, so the
+	# window keeps their path and carries why in `note`, which a start that
+	# fails names.
 	System : [Mac, Posix, Windows]
 
-	system_of : Try(Str, [NoShell]) -> System
+	Uname : [Answered(Str), NoShell, Failed(Str)]
+
+	system_of : Uname -> { system : System, note : Str }
 	system_of = |uname|
 		match uname {
-			Err(NoShell) => Windows
-			Ok(out) => {
+			NoShell => { system: Windows, note: "" }
+			Failed(why) => { system: Posix, note: why }
+			Answered(out) => {
 				name = Str.trim(out)
-				if name == "Darwin" {
-					Mac
-				} else if Str.starts_with(name, "MINGW") or Str.starts_with(name, "MSYS") or Str.starts_with(name, "CYGWIN") {
-					Windows
-				} else {
-					Posix
-				}
+				windows = name == "Windows_NT" or Str.starts_with(name, "MINGW") or Str.starts_with(name, "MSYS") or Str.starts_with(name, "CYGWIN")
+				{ system: if (name == "Darwin") Mac else if (windows) Windows else Posix, note: "" }
 			}
 		}
 
-	system! : App.Io => System
+	system! : App.Io => { system : System, note : Str }
 	system! = |io|
-		match io.commands().run_utf8!({ program: "sh", args: ["-c", "uname -s"], timeout_ms: 5000 }) {
-			Ok(o) if o.status == Exited(0) => system_of(Ok(o.stdout))
-			Ok(_) => Posix
-			Err(_) => system_of(Err(NoShell))
+		system_of(
+			match io.commands().run_utf8!({ program: "sh", args: ["-c", "uname -s"], timeout_ms: 5000 }) {
+				Ok(o) if o.status == Exited(0) => Answered(o.stdout)
+				Ok(_) => Failed("`uname -s` through sh ended with an error")
+				Err(CommandNotFound) => NoShell
+				Err(Timeout(_)) => Failed("`uname -s` through sh did not answer within 5 seconds")
+				Err(_) => Failed("`uname -s` through sh could not be run")
+			},
+		)
+
+	# a start's failure with why the window could not tell its system, when
+	# it could not
+	noted : Try(a, Str), Str -> Try(a, Str)
+	noted = |result, note|
+		match result {
+			Err(why) if note != "" => Err("${why} (the window took this for macOS or linux because ${note})")
+			other => other
 		}
 
 	# PowerShell, by the name the window's grant gives it (core.Zone), with
@@ -634,13 +650,21 @@ expect Term.hex_of(" 00 11 22 33\n") == Err(Unread) and Term.hex_of("") == Err(U
 # PowerShell's line, which ends in CRLF, reads as a token too
 expect Term.hex_of("00112233445566778899aabbccddeeff\r\n") == Ok("00112233445566778899aabbccddeeff")
 
-# uname names the system: Darwin is macOS, Git for Windows' sh names
-# MINGW, MSYS or CYGWIN, no sh at all is Windows, and any other answer is
-# a POSIX system
+# uname names the system: Darwin is macOS; Git for Windows' sh names
+# MINGW, MSYS or CYGWIN and busybox-w32 Windows_NT; no sh at all is
+# Windows; any other answer is a POSIX system. A sh that failed or timed
+# out keeps the POSIX path, with why, which a failed start then names.
 expect {
-	Term.system_of(Ok("Darwin\n")) == Mac and Term.system_of(Ok("Linux\n")) == Posix and Term.system_of(Ok("FreeBSD\n")) == Posix
-		and Term.system_of(Ok("MINGW64_NT-10.0-26100\n")) == Windows and Term.system_of(Ok("MSYS_NT-10.0\n")) == Windows and Term.system_of(Ok("CYGWIN_NT-10.0\n")) == Windows
-		and Term.system_of(Err(NoShell)) == Windows and Term.system_of(Ok("")) == Posix
+	sys = |u| Term.system_of(u).system
+	sys(Answered("Darwin\n")) == Mac and sys(Answered("Linux\n")) == Posix and sys(Answered("FreeBSD\n")) == Posix
+		and sys(Answered("MINGW64_NT-10.0-26100\n")) == Windows and sys(Answered("MSYS_NT-10.0\n")) == Windows and sys(Answered("CYGWIN_NT-10.0\n")) == Windows
+		and sys(Answered("Windows_NT\r\n")) == Windows
+		and sys(NoShell) == Windows and sys(Answered("")) == Posix
+		and Term.system_of(Failed("it timed out")) == { system: Posix, note: "it timed out" }
+		and Term.system_of(NoShell).note == "" and Term.system_of(Answered("Darwin")).note == ""
+		and Term.noted(Err("no helper"), "it timed out") == Err("no helper (the window took this for macOS or linux because it timed out)")
+		and Term.noted(Err("no helper"), "") == Err("no helper")
+		and Term.noted(Ok(1), "it timed out") == Ok(1)
 }
 
 # every PowerShell script runs through the grant's program, holds no

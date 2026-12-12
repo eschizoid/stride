@@ -186,12 +186,23 @@ Agent :: [].{
 	# run_script's work on Windows, as one PowerShell script with its data
 	# in literals: make the directory and start there, run the agent Windows
 	# finds by that name, and when it ends with a code other than 0, say how
-	# to choose another under whatever it printed.
+	# to choose another under whatever it printed. An npm install leaves the
+	# agent as a .cmd shim, and Windows runs a .cmd through cmd.exe, which
+	# reads the arguments again and acts on & | < > ^ % and ! in them, as a
+	# checkout path may hold. So the script reads the shim for the
+	# JavaScript file it starts and runs node on that file with the
+	# arguments itself; a batch file it cannot read that way runs only when
+	# no argument holds one of those characters, and otherwise it says why.
 	windows_run : Str, Str, Str, List(Str) -> Str
 	windows_run = |d, n, cmd, args| {
-		call = Str.join_with(List.map(args, ps_quote), " ")
-		"$d=${ps_quote(d)};$n=${ps_quote(n)};[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;& $c.Source ${call};$s=$LASTEXITCODE;if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
+		listed = Str.join_with(List.map(args, ps_quote), ",")
+		"$d=${ps_quote(d)};$n=${ps_quote(n)};[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$p=$c.Source;$a=@(${listed});${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
 	}
+
+	# The part of windows_run that turns a batch file in $p, with the
+	# arguments in $a, into node and its script, or stops.
+	shim_script : Str
+	shim_script = "if($p -match '[.](cmd|bat)$'){$q=[char]34;$m=[regex]::Match([IO.File]::ReadAllText($p),$q+'%dp0%[\\\\]([^'+$q+']+[.][cm]?js)'+$q);if($m.Success){$h=Split-Path -Parent $p;$a=@(Join-Path $h $m.Groups[1].Value)+$a;$p=Join-Path $h 'node.exe';if(-not(Test-Path -LiteralPath $p)){$p=(Get-Command -Name 'node' -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}}elseif(@($a|Where-Object{$_ -match '[&|<>^%!]'}).Count -gt 0){Write-Host ($n+' is a batch file that cmd.exe would read its arguments through, and one of them holds a character cmd.exe acts on (& | < > ^ % !). Install it with npm, or move the stride checkout to a path without them.');exit 1}};"
 
 	# The program the terminal runs for a choice, given the athlete's
 	# directory, the checkout root that holds the stride plugin ("" when
@@ -245,10 +256,11 @@ Agent :: [].{
 	# The name is what the chip calls what runs.
 	start! : App.Io, Str, Str, Try(Str, Str), Term.Size => { started : Try(Term.Session, Str), who : Str }
 	start! = |io, dir, cwd, setting, size| {
-		system = Term.system!(io)
+		known = Term.system!(io)
+		system = known.system
 		c = choose(setting, found!(io, system))
 		match program(c, dir, plugin_root!(io, cwd), system) {
-			Ok(line) => { started: Term.start!(io, system, dir, size, line), who: name(c) }
+			Ok(line) => { started: Term.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c) }
 			Err(why) => { started: Err(why), who: name(c) }
 		}
 	}
@@ -330,7 +342,7 @@ expect {
 	script = Agent.windows_run("C:\\Users\\A B\\.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "C:\\src\\stride"])
 	claude == Ok(["powershell", "-NoLogo", "-NoProfile", "-Command", script])
 		and Str.contains(script, "$d='C:\\Users\\A B\\.stride/coach'") and Str.contains(script, "-Name 'claude' -CommandType Application")
-		and Str.contains(script, "Stride''s window") and Str.contains(script, "'--plugin-dir' 'C:\\src\\stride'")
+		and Str.contains(script, "Stride''s window") and Str.contains(script, "'--plugin-dir','C:\\src\\stride')") and Str.contains(script, Agent.shim_script) and Str.contains(script, "& $p @a")
 		and Agent.program(Run(Codex), "C:\\h", "", Windows) == Ok(["powershell", "-NoLogo", "-NoProfile", "-Command", Agent.windows_run("C:\\h/coach", "codex", "codex", [Agent.first_prompt("")])])
 		and Agent.program(Run(Shell), "C:\\h", "", Windows) == Ok(["powershell", "-NoLogo"])
 		and Agent.program(Bare, "C:\\h", "", Windows) == Ok(["powershell", "-NoLogo", "-NoExit", "-Command", "Write-Host ${Agent.ps_quote(Agent.none_note)};Write-Host ''"])
@@ -344,4 +356,15 @@ expect {
 	right = Str.from_utf8_lossy([0xe2, 0x80, 0x99])
 	Agent.ps_quote("it's") == "'it''s'" and Agent.ps_quote("") == "''" and Agent.ps_quote("a`b\"c$d") == "'a`b\"c$d'"
 		and Agent.ps_quote("it${right}s") == "'it${right}${right}s'"
+}
+
+# An agent installed as a batch file never has its arguments read by
+# cmd.exe: the script runs node on the JavaScript file an npm shim names,
+# with node.exe beside the shim when there is one, and otherwise refuses a
+# batch file when an argument holds a character cmd.exe acts on
+expect {
+	s = Agent.shim_script
+	Str.contains(s, "-match '[.](cmd|bat)$'") and Str.contains(s, "%dp0%") and Str.contains(s, "'node.exe'")
+		and Str.contains(s, "-Name 'node' -CommandType Application") and Str.contains(s, "'[&|<>^%!]'") and Str.contains(s, "exit 1")
+		and !(Str.contains(s, "\"")) and !(Str.contains(Agent.windows_run("C:\\h", "codex", "codex", ["a&b"]), "\""))
 }

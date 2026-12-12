@@ -135,6 +135,9 @@ differ there, behind one interface (`term/src/posix.zig` and `term/src/windows.z
   and resizes it with `ResizePseudoConsole`. A pseudoconsole's output stays open after its
   program ends until it is closed, so the helper closes it when the program ends, and hanging
   up closes it, which sends the program CTRL_CLOSE_EVENT, as closing a console window does.
+  Closing it does not reach the processes an agent starts without a console, so the program
+  starts suspended in a job that ends every process in it when its last handle closes: a
+  hang-up ends the job, and a helper that crashes closes that handle with it.
 - **The helper is a second process.** The launching process binds the port, then starts its
   own executable again, detached from any console, inheriting exactly two pipe ends: one it
   hands the listening socket (through `WSADuplicateSocketW`), the token and the idle time
