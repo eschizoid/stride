@@ -150,6 +150,7 @@
         "no_pace",
         "no_best",
         "pace_unreadable",
+        "too_sparse",
         "one_best",
         "none_hard",
         "no_hr_to_judge",

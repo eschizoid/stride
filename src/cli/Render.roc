@@ -701,6 +701,28 @@ Render :: [].{
 		}
 	}
 
+	# The `activity` line for a session's pace bests (Metrics.PaceBests): each
+	# best stored, as a pace; read between a sparse recording's samples, the
+	# recording's spacing and the moving time each best covers; a recording
+	# too sparse for a best says so. "" with no best and no reason.
+	pace_bests_line : [Metric, Imperial], Str, Metrics.PaceBests -> Str
+	pace_bests_line = |units, sport, b| {
+		as_pace = |v| "${Units.sport_pace(units, sport, v)}${(Units.pace_basis(units, sport)).label}"
+		rungs = List.keep_if([("5min", b.s300, b.span300_s), ("10min", b.s600, b.span600_s), ("20min", b.s1200, b.span1200_s)], |(_, v, _)| v > 0.0)
+		if b.reason == "too_sparse" {
+			"no best: samples ${b.spacing_s.to_str()} s apart, past the ${Metrics.max_sample_gap_s.to_str()} s a best bridges"
+		} else if List.is_empty(rungs) {
+			""
+		} else {
+			shown = Str.join_with(List.map(rungs, |(n, v, _)| "${n} ${as_pace(v)}"), " · ")
+			if b.between_samples {
+				"${shown} · read between samples ${b.spacing_s.to_str()} s apart, over ${Str.join_with(List.map(rungs, |(_, _, s)| mmss(s)), ", ")}"
+			} else {
+				shown
+			}
+		}
+	}
+
 	# The `activity` line for a session read as working and resting
 	# (WorkRest): the share of it that was work, give or take its error when
 	# that reaches a whole point, its working time of the read time, its
@@ -4032,4 +4054,22 @@ expect {
 		and Render.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no cadence or distance stream"
 		and Render.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "not_read" }) == ""
 		and !(Metrics.has_coaching_language(Render.work_line(Metric, "Run", w)))
+}
+
+# A session's pace bests: on a 1 Hz recording the paces alone; read between
+# a sparse recording's samples, with its spacing and the moving time each
+# best covers; a recording too sparse for any best says so, a swim never;
+# nothing at all without a best.
+expect {
+	stored = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 300, span600_s: 600, span1200_s: 1200, spacing_s: 1 }
+	sparse = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 309, span600_s: 608, span1200_s: 1209, spacing_s: 12 }
+	none = { s300: 0.0, s600: 0.0, s1200: 0.0, span300_s: 0, span600_s: 0, span1200_s: 0, spacing_s: 45 }
+	Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
+		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
+		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
+		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
+		and Render.pace_bests_line(Metric, "Swim", Metrics.pace_bests_view("Swim", none)) == ""
+		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
+		and !(Metrics.pace_bests_view("Swim", sparse).between_samples)
+		and !(Metrics.has_coaching_language(Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse))))
 }

@@ -257,6 +257,248 @@ Metrics :: [].{
 			)
 	}
 
+	# ── a sparse recording ──────────────────────────────────────────────
+	# Garmin's Smart recording "records key points where you change
+	# direction, pace, or heart rate" where Every Second "records points
+	# every second" (Forerunner 230 owner's manual, System Settings, Data
+	# Recording Settings), so a Smart recording's samples fall several
+	# seconds apart on a steady stretch, and the interval between two of
+	# them is a stretch in which nothing changed. A recording's spacing is
+	# the median interval between its samples, and the longest gap it
+	# bridges is twice that, at least max_fill_gap (the 1 Hz fill bound) and
+	# at most max_sample_gap_s (the longest gap stride credits as training
+	# time anywhere). Twice the median is a labelled best approximation
+	# (ADR 0026): no device documentation states how far apart a Smart
+	# recording's samples may fall. A recording whose bound is past the 1 Hz
+	# fill bound is sparse; one whose median interval is past
+	# max_sample_gap_s is too sparse to read, since every interval is
+	# longer than any gap it may bridge.
+
+	# The median interval between a recording's samples, in whole seconds,
+	# counted from a tally of the intervals so a long 1 Hz stream is never
+	# sorted. 0 with fewer than two samples.
+	median_spacing : List(F64) -> I64
+	median_spacing = |time| {
+		gaps = List.keep_if(List.map2(List.drop_last(time, 1), List.drop_first(time, 1), |a, b| (b - a).round_to_i64_try().ok_or(0)), |g| g > 0)
+		n = List.len(gaps)
+		if n == 0 {
+			0
+		} else {
+			tally = List.fold(gaps, Dict.empty(), |d, g| Dict.insert(d, g, Dict.get(d, g).ok_or(0.U64) + 1))
+			# walk the seconds upward until half the intervals are counted
+			top = List.fold(gaps, 0.I64, |m, g| I64.max(m, g))
+			(
+				Iter.fold(
+					(1.I64..=top).iter(),
+					{ seen: 0.U64, at: 0.I64 },
+					|acc, s|
+						if acc.at > 0 {
+							acc
+						} else {
+							seen = acc.seen + Dict.get(tally, s).ok_or(0)
+							if (seen * 2 > n) { seen, at: s } else { seen, at: 0 }
+						},
+				)
+			).at
+		}
+	}
+
+	# the longest gap between two samples a recording bridges, from its
+	# samples or from its median spacing
+	recording_bound : List(F64) -> I64
+	recording_bound = |time| spacing_bound(median_spacing(time))
+
+	spacing_bound : I64 -> I64
+	spacing_bound = |spacing| I64.min(max_sample_gap_s, I64.max(max_fill_gap, 2 * spacing))
+
+	# whether a recording bridges more than the 1 Hz fill bound
+	sparse_recording : List(F64) -> Bool
+	sparse_recording = |time| spacing_bound(median_spacing(time)) > max_fill_gap
+
+	# whether a recording's median interval is longer than any gap it may bridge
+	too_sparse : List(F64) -> Bool
+	too_sparse = |time| median_spacing(time) > max_sample_gap_s
+
+	# A session's stored pace bests as `activity` shows them: each best's
+	# speed in m/s and the moving seconds it covers, both 0 beside no best
+	# (a speed is never 0, ADR 0009's impossible zero); the recording's
+	# median sample interval, 0 without one; whether its bests are read
+	# between samples (`between_samples`: a sparse recording of any sport
+	# but a swim, reads_between_samples); and `reason`, "too_sparse" when a
+	# recording of any sport but a swim is too sparse for any best, else "".
+	PaceBests : { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64, between_samples : Bool, reason : Str }
+
+	pace_bests_view : Str, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
+	pace_bests_view = |sport, b| {
+		swim = Sports.canonical(sport) == "Swim"
+		between_samples : Bool
+		between_samples = !swim and spacing_bound(b.spacing_s) > max_fill_gap
+		{
+			s300: b.s300,
+			s600: b.s600,
+			s1200: b.s1200,
+			span300_s: b.span300_s,
+			span600_s: b.span600_s,
+			span1200_s: b.span1200_s,
+			spacing_s: b.spacing_s,
+			between_samples,
+			reason: if (!swim and b.spacing_s > max_sample_gap_s) "too_sparse" else "",
+		}
+	}
+
+	# ── pace bests between samples ──────────────────────────────────────
+	# A recording's time and distance are exact at its samples and unknown
+	# between them, so the speed over a stretch that starts and ends on a
+	# sample is measured, while the speed inside one interval is not. A pace
+	# best on a sparse recording is read between samples: the fastest
+	# stretch from one sample to the first sample at least `window` moving
+	# seconds later, its speed the grade-adjusted distance between the two
+	# over those seconds. Its span is the moving seconds it covers, `window`
+	# or more and less than `window` plus one interval, and is stated beside
+	# it rather than scaled away: the best is the speed held over that span.
+	# On a 1 Hz recording the span is the window and the best is the 1 Hz
+	# series' (session_pace_best).
+	#
+	# The intervals are read as the 1 Hz series reads them (pace_speed_1s):
+	# a stretch without distance gained up to the still bound is a GPS step
+	# not yet taken (collapse_still); an interval longer than the
+	# recording's bound is a pause and ends a stretch; an interval without
+	# distance gained is a stop, no moving second, and stops in a row longer
+	# than `break_s` together end a stretch, as a break longer than
+	# `break_s` does on the 1 Hz moving axis (best_window_moving_within).
+	# Each moving interval's distance is graded by the interval's own grade
+	# (minetti_ratio), the grade the 1 Hz series reads at every second
+	# inside it. `first_t` is the first second the best covers and `last_t`
+	# the sample it ends on, so the heart rate over the same seconds can be
+	# read (effort_seconds).
+	SampleBest : { mean : F64, first_t : I64, last_t : I64, span_s : I64 }
+
+	SampleRules : { bound : I64, break_s : I64, still_s : I64 }
+
+	# one moving interval: the samples it lies between, its seconds and its
+	# grade-adjusted metres
+	Piece : { t0 : I64, t1 : I64, dt : I64, gd : F64 }
+
+	sample_best : { time : List(F64), dist : List(F64), alt : List(F64) }, U64, SampleRules -> Try(SampleBest, [TooShort])
+	sample_best = |triple, window, rules| {
+		still = collapse_still(triple.time, triple.dist, triple.alt, rules.still_s)
+		List.fold(
+			sample_runs(still, rules.bound, rules.break_s),
+			Err(TooShort),
+			|acc, run|
+				match (run_best(run, window.to_i64_wrap()), acc) {
+					(Ok(b), Ok(a)) => if (b.mean > a.mean) Ok(b) else acc
+					(Ok(b), Err(_)) => Ok(b)
+					(Err(_), _) => acc
+				},
+		)
+	}
+
+	# a recording's moving intervals, in stretches that no pause and no long
+	# stop breaks
+	sample_runs : { time : List(F64), dist : List(F64), alt : List(F64) }, I64, I64 -> List(List(Piece))
+	sample_runs = |s, bound, break_s| {
+		samples = List.map2(List.map2(s.time, s.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), d }), s.alt, |x, a| { t: x.t, d: x.d, a })
+		close = |runs, cur| if (List.is_empty(cur)) runs else List.append(runs, cur)
+		walked = List.fold(
+			samples,
+			{ runs: [], cur: [], prev: Err(NoPrev), stopped: 0.I64 },
+			|acc, x|
+				match acc.prev {
+					Err(_) => { ..acc, prev: Ok(x) }
+					Ok(p) => {
+						dt = x.t - p.t
+						dd = x.d - p.d
+						if dt <= 0 {
+							acc
+						} else if dt > bound {
+							{ runs: close(acc.runs, acc.cur), cur: [], prev: Ok(x), stopped: 0 }
+						} else if dd <= 0.0 {
+							stopped = acc.stopped + dt
+							if (stopped > break_s) { runs: close(acc.runs, acc.cur), cur: [], prev: Ok(x), stopped } else { ..acc, prev: Ok(x), stopped }
+						} else {
+							gd = dd * minetti_ratio((x.a - p.a) / dd)
+							{ ..acc, cur: List.append(acc.cur, { t0: p.t, t1: x.t, dt, gd }), prev: Ok(x), stopped: 0 }
+						}
+					}
+				},
+		)
+		close(walked.runs, walked.cur)
+	}
+
+	# the fastest stretch of one run of moving intervals covering `window`
+	# seconds, from each interval to the first one that completes the window;
+	# on a tie the earliest wins
+	run_best : List(Piece), I64 -> Try(SampleBest, [TooShort])
+	run_best = |run, window| {
+		secs_to = List.fold(run, [0.I64], |acc, p| List.append(acc, (List.last(acc) ?? 0) + p.dt))
+		metres_to = List.fold(run, [0.0.F64], |acc, p| List.append(acc, (List.last(acc) ?? 0.0) + p.gd))
+		n = List.len(run)
+		(
+			Iter.fold(
+				(0.U64..<n).iter(),
+				{ j: 0.U64, best: Err(TooShort) },
+				|acc, i| {
+					j = reach(secs_to, i, U64.max(acc.j, i), window)
+					if j >= n {
+						{ ..acc, j }
+					} else {
+						secs = (List.get(secs_to, j + 1) ?? 0) - (List.get(secs_to, i) ?? 0)
+						speed = ((List.get(metres_to, j + 1) ?? 0.0) - (List.get(metres_to, i) ?? 0.0)) / secs.to_f64()
+						first_t = (List.get(run, i) ?? { t0: 0, t1: 0, dt: 0, gd: 0.0 }).t0 + 1
+						last_t = (List.get(run, j) ?? { t0: 0, t1: 0, dt: 0, gd: 0.0 }).t1
+						cand = { mean: speed, first_t, last_t, span_s: secs }
+						match acc.best {
+							Ok(b) => if (speed > b.mean) { j, best: Ok(cand) } else { ..acc, j }
+							Err(_) => { j, best: Ok(cand) }
+						}
+					}
+				},
+			)
+		).best
+	}
+
+	# the first interval at or after `j` whose stretch from interval `i`
+	# covers `window` seconds, read from the running sum of seconds; the
+	# count of intervals when none does
+	reach : List(I64), U64, U64, I64 -> U64
+	reach = |secs_to, i, j, window|
+		if j + 1 >= List.len(secs_to) {
+			j
+		} else if (List.get(secs_to, j + 1) ?? 0) - (List.get(secs_to, i) ?? 0) >= window {
+			j
+		} else {
+			reach(secs_to, i, j + 1, window)
+		}
+
+	# A session's pace best held for `window` seconds, and the span it
+	# covers: between samples on a sparse recording (sample_best), else on
+	# the 1 Hz speed series, where the span is the window. A swim's series
+	# is per length or per lap, read by its own bounds, and never sparse
+	# here.
+	PaceSource : { speed : List({ t : I64, v : F64 }), triple : { time : List(F64), dist : List(F64), alt : List(F64) }, sparse : Bool, rules : SampleRules }
+
+	session_pace_best : PaceSource, U64 -> Try(SampleBest, [TooShort])
+	session_pace_best = |src, window|
+		if src.sparse {
+			sample_best(src.triple, window, src.rules)
+		} else {
+			best_window_moving_within(src.speed, window, src.rules.break_s).map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t, span_s: window.to_i64_wrap() })
+		}
+
+	# whether a session's pace bests are read between samples: a sparse
+	# recording of any sport but a swim
+	reads_between_samples : Str, List(F64) -> Bool
+	reads_between_samples = |sport, time| Sports.canonical(sport) != "Swim" and sparse_recording(time)
+
+	# The gap a session's held signals, watts and heart rate, bridge from one
+	# sample to the next: its recording's bound, the 1 Hz fill bound on a
+	# recording sampled every second or few and more on a sparse one. A
+	# swim's stream steps by a length and its heart rate is read by the
+	# swim's own rules (swim_hard), so a swim keeps the 1 Hz fill bound.
+	held_bound : Str, List(F64) -> I64
+	held_bound = |sport, time| if (Sports.canonical(sport) == "Swim") max_fill_gap else recording_bound(time)
+
 	# ── splits ──────────────────────────────────────────────────────────
 	# The splits computation lives in core.Series — one implementation for
 	# both binaries (the window draws the same rows beside a pace trace).
@@ -9956,4 +10198,149 @@ expect {
 		and k(Bool.False, Bool.True, Bool.False, Bool.True) == Formula
 		and k(Bool.True, Bool.False, Bool.False, Bool.True) == Unverified
 		and k(Bool.True, Bool.False, Bool.False, Bool.False) == Measured
+}
+
+# ── pace bests between samples ──────────────────────────────────────────
+# A run built from legs of steady speed, sampled every `gap` seconds and at
+# its end, on flat ground: each sample's distance is the legs' distance to
+# that second, as a device records it.
+spaced_run : I64, List({ secs : I64, v : F64 }) -> { time : List(F64), dist : List(F64), alt : List(F64) }
+spaced_run = |gap, legs| {
+	total = List.fold(legs, 0.I64, |a, l| a + l.secs)
+	dist_at = |t|
+		(
+			List.fold(
+				legs,
+				{ from: 0.I64, d: 0.0.F64 },
+				|acc, l| {
+					inside = I64.max(0, I64.min(t, acc.from + l.secs) - acc.from)
+					{ from: acc.from + l.secs, d: acc.d + l.v * inside.to_f64() }
+				},
+			)
+		).d
+	ts = List.append(List.keep_if(Iter.fold((0.I64..<total).iter(), [], |acc, t| if (t % gap == 0) List.append(acc, t) else acc), |t| t < total), total)
+	{ time: List.map(ts, |t| t.to_f64()), dist: List.map(ts, dist_at), alt: List.map(ts, |_| 0.0) }
+}
+
+run_rules : { time : List(F64), dist : List(F64), alt : List(F64) } -> Metrics.SampleRules
+run_rules = |r| { bound: Metrics.recording_bound(r.time), break_s: Metrics.pace_break_s("Run"), still_s: Metrics.pace_still_s("Run") }
+
+# A steady 30-minute run sampled every 15 s, as a Garmin in Smart recording
+# mode samples one: the 1 Hz series bridges no interval of it and holds no
+# 20-minute best, while between samples its 20 minutes are read at the
+# speed it was run, over exactly 20 minutes
+expect {
+	r = spaced_run(15, [{ secs: 1800, v: 2.5 }])
+	one_hz = Metrics.best_window_moving_within(Metrics.pace_speed_1s(r.time, r.dist, r.alt, "Run"), 1200, Metrics.pace_break_s("Run"))
+	src = { speed: Metrics.pace_speed_1s(r.time, r.dist, r.alt, "Run"), triple: r, sparse: Metrics.reads_between_samples("Run", r.time), rules: run_rules(r) }
+	one_hz.is_err()
+		and Metrics.sparse_recording(r.time)
+		and (
+			match Metrics.session_pace_best(src, 1200) {
+				Ok(b) => (b.mean - 2.5).abs() < 0.000001 and b.span_s == 1200
+				Err(_) => Bool.False
+			}
+		)
+		and Metrics.session_pace_best(src, 600).is_ok()
+		and Metrics.session_pace_best(src, 300).is_ok()
+}
+
+# Samples 14 s apart cannot close a window on 20 minutes: the best runs to
+# the first sample past it, and its span says so, 86 intervals of 14 s
+expect {
+	r = spaced_run(14, [{ secs: 1800, v: 2.5 }])
+	match Metrics.sample_best(r, 1200, run_rules(r)) {
+		Ok(b) => b.span_s == 1204 and (b.mean - 2.5).abs() < 0.000001 and b.last_t - b.first_t + 1 == 1204
+		Err(_) => Bool.False
+	}
+}
+
+# The fastest stretch is the one found: ten minutes at 3.0 m/s between two
+# at 2.5, its seconds those the fast leg was run in
+expect {
+	r = spaced_run(15, [{ secs: 600, v: 2.5 }, { secs: 600, v: 3.0 }, { secs: 600, v: 2.5 }])
+	match Metrics.sample_best(r, 600, run_rules(r)) {
+		Ok(b) => (b.mean - 3.0).abs() < 0.000001 and b.first_t == 601 and b.last_t == 1200 and b.span_s == 600
+		Err(_) => Bool.False
+	}
+}
+
+# A gap past the recording's bound is a pause, and no best spans it: two
+# 15-minute halves 45 s apart hold ten minutes each and not twenty
+expect {
+	a = spaced_run(15, [{ secs: 900, v: 2.5 }])
+	b = spaced_run(15, [{ secs: 900, v: 2.5 }])
+	r = { time: List.concat(a.time, List.map(List.drop_first(b.time, 1), |t| t + 930.0)), dist: List.concat(a.dist, List.map(List.drop_first(b.dist, 1), |d| d + 2250.0)), alt: List.repeat(0.0, List.len(a.time) + List.len(b.time) - 1) }
+	run_rules(r).bound == 30 and Metrics.sample_best(r, 1200, run_rules(r)).is_err() and Metrics.sample_best(r, 600, run_rules(r)).is_ok()
+}
+
+# A stop is no moving second: 30 s standing at a light inside a run is
+# left out of its 20 minutes, which then span 20:30 of the clock, while 45 s
+# standing ends the stretch, as a break past 30 s does at 1 Hz
+expect {
+	stand = |secs| {
+		a = spaced_run(15, [{ secs: 900, v: 2.5 }])
+		b = spaced_run(15, [{ secs: 900, v: 2.5 }])
+		held = Iter.fold((1.I64..=(secs // 15)).iter(), [], |acc, k| List.append(acc, 900.0 + (k * 15).to_f64()))
+		after = List.map(List.drop_first(b.time, 1), |t| t + 900.0 + secs.to_f64())
+		time = List.concat(List.concat(a.time, held), after)
+		dist = List.concat(List.concat(a.dist, List.map(held, |_| 2250.0)), List.map(List.drop_first(b.dist, 1), |d| d + 2250.0))
+		{ time, dist, alt: List.map(time, |_| 0.0) }
+	}
+	short = stand(30)
+	long = stand(45)
+	(
+		match Metrics.sample_best(short, 1200, run_rules(short)) {
+			Ok(b) => (b.mean - 2.5).abs() < 0.000001 and b.span_s == 1200 and b.last_t - b.first_t + 1 == 1230
+			Err(_) => Bool.False
+		}
+	)
+		and Metrics.sample_best(long, 1200, run_rules(long)).is_err()
+}
+
+# On a recording sampled every second the best between samples is the
+# 1 Hz series' best, so a 1 Hz recording reads as it always has
+expect {
+	legs = Iter.fold((0.I64..<30).iter(), [], |acc, k| List.append(acc, { secs: 60, v: if (k % 3 == 0) 3.2 else if (k % 3 == 1) 2.6 else 2.9 }))
+	r = spaced_run(1, legs)
+	one_hz = Metrics.best_rolling_mean_moving_within(Metrics.pace_speed_1s(r.time, r.dist, r.alt, "Run"), 1200, Metrics.pace_break_s("Run"))
+	between = Metrics.sample_best(r, 1200, run_rules(r))
+	!(Metrics.sparse_recording(r.time))
+		and (
+			match (one_hz, between) {
+				(Ok(a), Ok(b)) => (a - b.mean).abs() < 0.000001 and b.span_s == 1200
+				_ => Bool.False
+			}
+		)
+}
+
+# Samples a minute apart are too sparse for any best: every interval is
+# past the longest gap a recording bridges
+expect {
+	r = spaced_run(60, [{ secs: 3600, v: 2.5 }])
+	Metrics.too_sparse(r.time) and Metrics.sample_best(r, 300, run_rules(r)).is_err()
+}
+
+# A sparse recording's watts and heart rate are held to its next sample
+# within its own bound: its 20-minute power best is read, and the heart
+# rate over its best is judged, both of which the 1 Hz fill bound leaves
+# with a hole after every sample
+expect {
+	time = Iter.fold((0.I64..=120).iter(), [], |acc, k| List.append(acc, k * 15))
+	watts = List.map(time, |t| { t, v: 150.0 })
+	hr = List.map(time, |t| { t, v: 165.0 })
+	bound = Metrics.recording_bound(List.map(time, |t| t.to_f64()))
+	held = |pairs, b| Series.resample_1s_pairs_within(pairs, Hold, b)
+	window = { first_t: 301, last_t: 1500 }
+	Metrics.best_rolling_mean_1s(held(watts, bound), 1200).is_ok()
+		and Metrics.best_rolling_mean_1s(held(watts, Metrics.max_fill_gap), 1200).is_err()
+		and Metrics.judge_effort(held(hr, bound), window, Metrics.expect_zb) == Hard
+		and Metrics.judge_effort(held(hr, Metrics.max_fill_gap), window, Metrics.expect_zb) == Unjudged
+}
+
+# A swim keeps the 1 Hz fill bound for its held signals whatever its
+# stream's spacing; any other sport holds across its recording's bound
+expect {
+	per_length = List.map(Iter.fold((0.I64..<40).iter(), [], |acc, k| List.append(acc, k * 30)), |t| t.to_f64())
+	Metrics.held_bound("Swim", per_length) == Metrics.max_fill_gap and Metrics.held_bound("Run", per_length) == 30
 }

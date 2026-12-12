@@ -219,38 +219,13 @@ WorkRest :: [].{
 		}
 	}
 
-	# The median interval between a recording's samples, in whole seconds,
-	# counted from a tally of the intervals so a long 1 Hz stream is never
-	# sorted. 0 with fewer than two samples.
+	# a recording's median sample interval and the gap it bridges
+	# (Metrics.median_spacing, Metrics.recording_bound)
 	median_spacing : List(F64) -> I64
-	median_spacing = |time| {
-		gaps = List.keep_if(List.map2(List.drop_last(time, 1), List.drop_first(time, 1), |a, b| (b - a).round_to_i64_try().ok_or(0)), |g| g > 0)
-		n = List.len(gaps)
-		if n == 0 {
-			0
-		} else {
-			tally = List.fold(gaps, Dict.empty(), |d, g| Dict.insert(d, g, Dict.get(d, g).ok_or(0.U64) + 1))
-			# walk the seconds upward until half the intervals are counted
-			top = List.fold(gaps, 0.I64, |m, g| I64.max(m, g))
-			(
-				Iter.fold(
-					(1.I64..=top).iter(),
-					{ seen: 0.U64, at: 0.I64 },
-					|acc, s|
-						if acc.at > 0 {
-							acc
-						} else {
-							seen = acc.seen + Dict.get(tally, s).ok_or(0)
-							if (seen * 2 > n) { seen, at: s } else { seen, at: 0 }
-						},
-				)
-			).at
-		}
-	}
+	median_spacing = Metrics.median_spacing
 
-	# the longest gap between two samples a recording bridges (see header)
 	recording_bound : List(F64) -> I64
-	recording_bound = |time| I64.min(Metrics.max_sample_gap_s, I64.max(Metrics.max_fill_gap, 2 * median_spacing(time)))
+	recording_bound = Metrics.recording_bound
 
 	bound_of : Basis, List(F64) -> I64
 	bound_of = |b, time|

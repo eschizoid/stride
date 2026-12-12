@@ -32,6 +32,7 @@
     "erg_scale_known",
     "rests_from",
     "power_bests",
+    "pace_bests",
     "power_intensity",
     "power_known",
     "segments",
@@ -140,6 +141,64 @@
         },
         "w1200": {
           "type": "number"
+        }
+      }
+    },
+    "pace_bests": {
+      "description": "the session's stored 5-, 10- and 20-minute grade-adjusted pace bests, each a speed in m/s with the moving seconds it covers. A sparse recording's bests (its median sample interval over 5 s, any sport but a swim) are read between samples: the fastest stretch from one sample to the first sample at least the window's moving seconds later, its speed the distance between them over those seconds, so its span is the window or more, less than the window plus one interval. A 1 Hz recording's span is the window. A session whose speed does not count toward its sport's speed numbers stores none",
+      "type": "object",
+      "additionalKeys": false,
+      "required": [
+        "s300",
+        "s600",
+        "s1200",
+        "span300_s",
+        "span600_s",
+        "span1200_s",
+        "spacing_s",
+        "between_samples",
+        "reason"
+      ],
+      "properties": {
+        "s300": {
+          "description": "the 5-minute best, m/s; 0 with no best (a speed is never 0)",
+          "type": "number"
+        },
+        "s600": {
+          "description": "the 10-minute best, m/s; 0 with no best",
+          "type": "number"
+        },
+        "s1200": {
+          "description": "the 20-minute best, m/s; 0 with no best",
+          "type": "number"
+        },
+        "span300_s": {
+          "description": "the moving seconds the 5-minute best covers; 0 with no best",
+          "type": "integer"
+        },
+        "span600_s": {
+          "description": "the moving seconds the 10-minute best covers; 0 with no best",
+          "type": "integer"
+        },
+        "span1200_s": {
+          "description": "the moving seconds the 20-minute best covers; 0 with no best",
+          "type": "integer"
+        },
+        "spacing_s": {
+          "description": "the recording's median sample interval in seconds; 0 without a stream",
+          "type": "integer"
+        },
+        "between_samples": {
+          "description": "true when the bests are read between a sparse recording's samples",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "`too_sparse` when the recording's median sample interval is longer than the 30 s a recording bridges, so it holds no best (never for a swim, whose stream steps by a length); \"\" otherwise",
+          "type": "string",
+          "enum": [
+            "too_sparse",
+            ""
+          ]
         }
       }
     },
