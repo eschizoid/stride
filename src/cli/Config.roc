@@ -1,5 +1,6 @@
 import core.Bus
 import core.Units
+import core.ZoneSource
 import net.Seam
 
 ## Credential config keys. These live in the db so sync can auto-refresh tokens,
@@ -611,27 +612,23 @@ Config :: [].{
 			"no database at ${mine}\\db.sqlite, where USERPROFILE places it, but one exists at ${theirs}\\db.sqlite, under the folder HOME names, where earlier versions of stride kept it. Close the Stride app, then move it in PowerShell: Get-ChildItem -LiteralPath '${q(theirs)}' -Filter 'db.sqlite*' | Move-Item -Destination (New-Item -ItemType Directory -Force -Path '${q(mine)}').FullName"
 		}
 
-	# HR zone upper bounds (hr_z1_max..hr_z4_max, bpm) from one number. Zone 5 is
-	# everything above hr_z4_max. From the threshold heart rate (the average HR
-	# of an all-out 30 to 60 minute effort, in any sport): 85, 89, 94 and 99
-	# percent of it. From maximum heart rate: 60, 70, 80 and 90 percent of it.
-	# Each bound rounds to the nearest whole beat. Neither rule names a sport,
-	# and per-sport overrides (`hr_z2_max_run`) stay the way to tune one.
+	# HR zone upper bounds (hr_z1_max..hr_z4_max, bpm) from one number, by the
+	# one rule core ZoneSource states: 85, 89, 94 and 99 percent of a threshold
+	# heart rate (the average HR of an all-out 30 to 60 minute effort, in any
+	# sport), a maximum standing for the threshold at 90 percent of it, so the
+	# two inputs describe one zone system. Zone 5 is everything above
+	# hr_z4_max. Neither rule names a sport, and per-sport overrides
+	# (`hr_z2_max_run`) stay the way to tune one.
 	zone_bounds : [Threshold(I64), Max(I64)] -> List(I64)
-	zone_bounds = |basis| {
-		# a maximum heart rate is turned into an estimated threshold (90% of max)
-		# and run through the same percentages, so the two inputs describe one
-		# zone system rather than two incompatible ones
-		thr = match basis {
-			Threshold(t) => t
-			Max(m) => threshold_from_max(m)
+	zone_bounds = |basis|
+		match basis {
+			Threshold(t) => ZoneSource.bounds_of_threshold(t)
+			Max(m) => ZoneSource.bounds_of_threshold(ZoneSource.threshold_from_max(m))
 		}
-		List.map([85, 89, 94, 99], |p| (thr * p + 50) // 100)
-	}
 
-	# the threshold heart rate a maximum one stands for: 90 % of it, to the beat
+	# the threshold heart rate a maximum one stands for (core ZoneSource)
 	threshold_from_max : I64 -> I64
-	threshold_from_max = |m| (m * 90 + 50) // 100
+	threshold_from_max = ZoneSource.threshold_from_max
 
 	# a heart rate a person can hold, the plausible band analyze also filters to
 	plausible_hr : I64 -> Bool
