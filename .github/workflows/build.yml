@@ -349,6 +349,36 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The coach panel's helper the windows package carries, built once beside
+  # viz-link-windows's own builds and handed to it as an artifact. It builds
+  # for x86_64-windows-gnu rather than the runner's own target, so it takes
+  # the baseline CPU features, as the release builds it. The runner's PATH
+  # holds Strawberry Perl's pkg-config, which fails when run; with none to
+  # run, Zig links each system library by name.
+  viz-helper-windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Zig
+        uses: ./.github/actions/setup-zig
+
+      - name: Build the coach panel's helper the package carries
+        working-directory: term
+        shell: bash
+        env:
+          PKG_CONFIG: stride-term-no-pkg-config
+        run: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-windows-gnu --prefix "$RUNNER_TEMP/term-windows"
+
+      - name: Upload it
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-windows-helper
+          path: ${{ runner.temp }}/term-windows/bin/stride-term.exe
+          if-no-files-found: error
+          retention-days: 3
+
   # Packaging the linked binary with the release's own script keeps the
   # release job from being the first place the tarball or its launcher is
   # exercised. The window is first driven through its bus headless; then the
@@ -504,12 +534,13 @@ jobs:
   # beside it, its Windows-only paths (the home rule, the timezone offset read)
   # are run in fake homes, it is packaged with the window, and both are
   # installed by install.ps1 over the latest release, under Windows PowerShell
-  # and PowerShell 7. The coach panel's helper is built beside it and packaged
-  # with it, and the window runs it headless; the package is uploaded for a
-  # check on a real Windows machine.
+  # and PowerShell 7. The coach panel's helper comes from viz-helper-windows
+  # and is packaged with it, and the window runs it headless; the package is
+  # uploaded for a check on a real Windows machine.
   viz-link-windows:
+    needs: viz-helper-windows
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -535,19 +566,11 @@ jobs:
         shell: bash
         run: roc build src/cli/main.roc --output=stride-cli-windows-x86_64.exe --opt=dev
 
-      - name: Set up Zig
-        uses: ./.github/actions/setup-zig
-
-      # x86_64-windows-gnu rather than the runner's own target, so the helper
-      # takes the baseline CPU features, as the release builds it. The
-      # runner's PATH holds Strawberry Perl's pkg-config, which fails when
-      # run; with none to run, Zig links each system library by name.
-      - name: Build the coach panel's helper the package carries
-        working-directory: term
-        shell: bash
-        env:
-          PKG_CONFIG: stride-term-no-pkg-config
-        run: zig build -Doptimize=ReleaseFast -Dtarget=x86_64-windows-gnu --prefix "$RUNNER_TEMP/term-windows"
+      # the helper viz-helper-windows built
+      - uses: actions/download-artifact@v7
+        with:
+          name: viz-windows-helper
+          path: ${{ runner.temp }}/term-windows/bin
 
       # The launcher opens %USERPROFILE%\.stride, so the command must too, whatever
       # HOME the shell sets. PowerShell sets each variable verbatim; a Git Bash step
@@ -774,8 +797,9 @@ jobs:
   # on the three platforms it serves: forkpty on macOS and linux, ConPTY on
   # Windows. The test step runs its unit tests, then a driver that starts
   # the built helper on loopback ports in temporary directories and talks
-  # to it as the window does, with the same tests on every platform. The
-  # Windows build is uploaded for a check on a real Windows machine.
+  # to it as the window does, with the same tests on every platform.
+  # Nothing is uploaded; the packages carry the helper viz-helper-linux and
+  # viz-helper-windows build.
   term:
     strategy:
       fail-fast: false
@@ -809,14 +833,6 @@ jobs:
         working-directory: term
         shell: bash
         run: zig build test --summary all
-
-      - name: Upload the Windows build
-        if: ${{ runner.os == 'Windows' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: stride-term-windows-x86_64
-          path: term/zig-out/bin/stride-term.exe
-          if-no-files-found: error
 
   # The one-line installers, run against the published releases on every
   # platform they serve: tools/install-check.sh (install.sh, macOS and linux)
