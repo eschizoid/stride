@@ -1,6 +1,6 @@
 import rr.App
 import rr.Files
-import core.Zone
+import Platform
 import Term
 
 Agent :: [].{
@@ -104,28 +104,9 @@ Agent :: [].{
 		{ claude: List.contains(lines, "claude"), codex: List.contains(lines, "codex") }
 	}
 
-	find_script : Str
-	find_script = "for a in claude codex; do command -v \"$a\" >/dev/null 2>&1 && echo \"$a\"; done; true"
-
-	# On Windows the search is PowerShell's, for programs Windows can start:
-	# an .exe, or the .cmd an npm install leaves, and never a .ps1, which
-	# PowerShell's execution policy may refuse to run.
-	find_windows_script : Str
-	find_windows_script = "foreach($a in 'claude','codex'){if(Get-Command -Name $a -CommandType Application -ErrorAction SilentlyContinue){$a}}"
-
 	# the agents on the PATH; a search that cannot run finds none
-	found! : App.Io, Term.System => Found
-	found! = |io, system| {
-		ps = Term.powershell(find_windows_script)
-		out = match system {
-			Windows => io.commands().run_utf8!({ program: ps.program, args: ps.args, timeout_ms: Term.windows_ms })
-			_ => io.commands().run_utf8!({ program: "sh", args: ["-c", find_script], timeout_ms: 5000 })
-		}
-		match out {
-			Ok(o) if o.status == Exited(0) => found_of(o.stdout)
-			_ => { claude: Bool.False, codex: Bool.False }
-		}
-	}
+	found! : App.Io, Platform.System => Found
+	found! = |io, system| found_of(Platform.agent_search!(io, system))
 
 	# The first thing the coach is asked, with where the stride skill's
 	# instructions are when the window knows.
@@ -145,13 +126,6 @@ Agent :: [].{
 	# The directory an agent starts in, under the athlete's directory.
 	workdir : Str -> Str
 	workdir = |dir| "${dir}/coach"
-
-	# Runs an agent in its directory: the arguments are that directory, the
-	# agent's name, then its command line. When the agent ends with a code
-	# other than 0, the terminal says how to choose another, under whatever
-	# the agent printed.
-	run_script : Str
-	run_script = "mkdir -p \"$1\" && cd \"$1\" || exit 1\nn=$2\nshift 2\n\"$@\"\ns=$?\n[ \"$s\" -eq 0 ] || printf '\\n%s ended with code %s. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.\\n' \"$n\" \"$s\"\nexit \"$s\""
 
 	# what the shell says first when no agent was found
 	none_note : Str
@@ -173,58 +147,21 @@ Agent :: [].{
 	unread_text : Str -> Str
 	unread_text = |why| "The window could not read which coach to run (coach_agent): ${why}. Nothing was started; close and reopen the panel to try again."
 
-	# A PowerShell string literal holding `s`. Inside single quotes nothing
-	# is expanded, and a quote is written twice; PowerShell takes the
-	# typographic single quotes for quotes too, so they are doubled as well.
-	ps_quote : Str -> Str
-	ps_quote = |s| {
-		typographic = List.map([0x98, 0x99, 0x9a, 0x9b], |b| Str.from_utf8_lossy([0xe2, 0x80, b]))
-		doubled = List.fold(List.append(typographic, "'"), s, |acc, q| Str.replace_each(acc, q, Str.concat(q, q)))
-		"'${doubled}'"
-	}
-
-	# run_script's work on Windows, as one PowerShell script with its data
-	# in literals: make the directory and start there, run the agent Windows
-	# finds by that name, and when it ends with a code other than 0, say how
-	# to choose another under whatever it printed. An npm install leaves the
-	# agent as a .cmd shim, and Windows runs a .cmd through cmd.exe, which
-	# reads the arguments again and acts on & | < > ^ % and ! in them, as a
-	# checkout path may hold. So the script reads the shim for the
-	# JavaScript file it starts and runs node on that file with the
-	# arguments itself; a batch file it cannot read that way runs only when
-	# no argument holds one of those characters, and otherwise it says why.
-	windows_run : Str, Str, Str, List(Str) -> Str
-	windows_run = |d, n, cmd, args| {
-		listed = Str.join_with(List.map(args, ps_quote), ",")
-		"$d=${ps_quote(d)};$n=${ps_quote(n)};[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$p=$c.Source;$a=@(${listed});${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
-	}
-
-	# The part of windows_run that turns a batch file in $p, with the
-	# arguments in $a, into node and its script, or stops.
-	shim_script : Str
-	shim_script = "if($p -match '[.](cmd|bat)$'){$q=[char]34;$m=[regex]::Match([IO.File]::ReadAllText($p),$q+'%dp0%[\\\\]([^'+$q+']+[.][cm]?js)'+$q);if($m.Success){$h=Split-Path -Parent $p;$a=@(Join-Path $h $m.Groups[1].Value)+$a;$p=Join-Path $h 'node.exe';if(-not(Test-Path -LiteralPath $p)){$p=(Get-Command -Name 'node' -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}}elseif(@($a|Where-Object{$_ -match '[&|<>^%!]'}).Count -gt 0){Write-Host ($n+' is a batch file that cmd.exe would read its arguments through, and one of them holds a character cmd.exe acts on (& | < > ^ % !). Install it with npm, or move the stride checkout to a path without them.');exit 1}};"
-
 	# The program the terminal runs for a choice, given the athlete's
 	# directory, the checkout root that holds the stride plugin ("" when
 	# the window was launched outside one) and the window's system, or why
-	# nothing runs. Windows has no sh, so there the agent and the shell are
-	# PowerShell's.
-	program : Choice, Str, Str, Term.System -> Try(List(Str), Str)
+	# nothing runs. The command line for an agent and for the shell is the
+	# system's (Platform.agent_line, Platform.shell_line).
+	program : Choice, Str, Str, Platform.System -> Try(List(Str), Str)
 	program = |c, dir, root, system| {
 		skill = if (root == "") "" else "${root}/${skill_file}"
 		prompt = first_prompt(skill)
-		on_windows = system == Windows
-		agent = |n, cmd, args|
-			if on_windows {
-				[Zone.powershell, "-NoLogo", "-NoProfile", "-Command", windows_run(workdir(dir), n, cmd, args)]
-			} else {
-				List.concat(["sh", "-c", run_script, "sh", workdir(dir), n, cmd], args)
-			}
+		agent = |n, cmd, args| Platform.agent_line(system, workdir(dir), n, cmd, args)
 		match c {
 			Run(Claude) => Ok(agent(name(c), "claude", List.concat([prompt], if (root == "") [] else ["--plugin-dir", root])))
 			Run(Codex) => Ok(agent(name(c), "codex", [prompt]))
-			Run(Shell) => Ok(if (on_windows) [Zone.powershell, "-NoLogo"] else ["sh", "-i"])
-			Bare => Ok(if (on_windows) [Zone.powershell, "-NoLogo", "-NoExit", "-Command", "Write-Host ${ps_quote(none_note)};Write-Host ''"] else ["sh", "-c", "printf '%s\\n\\n' \"$1\"; exec sh -i", "sh", none_note])
+			Run(Shell) => Ok(Platform.shell_line(system))
+			Bare => Ok(Platform.bare_line(system, none_note))
 			Missing(k) => Err(missing_text(k))
 			Unknown(s) => Err(unknown_text(s))
 			Unread(why) => Err(unread_text(why))
@@ -256,11 +193,11 @@ Agent :: [].{
 	# The name is what the chip calls what runs.
 	start! : App.Io, Str, Str, Try(Str, Str), Term.Size => { started : Try(Term.Session, Str), who : Str }
 	start! = |io, dir, cwd, setting, size| {
-		known = Term.system!(io)
+		known = Platform.system!(io)
 		system = known.system
 		c = choose(setting, found!(io, system))
 		match program(c, dir, plugin_root!(io, cwd), system) {
-			Ok(line) => { started: Term.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c) }
+			Ok(line) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c) }
 			Err(why) => { started: Err(why), who: name(c) }
 		}
 	}
@@ -283,10 +220,9 @@ expect {
 }
 
 # a setting the panel does not know, or could not read, says so in the
-# panel and runs nothing
+# panel and runs nothing, on every system
 expect {
-	Agent.program(Unread("database is locked"), "/h/.stride", "", Posix) == Err(Agent.unread_text("database is locked"))
-		and Agent.program(Unknown("gemini"), "/h/.stride", "", Posix) == Err(Agent.unknown_text("gemini"))
+	List.all(Platform.systems, |s| Agent.program(Unread("database is locked"), "/h/.stride", "", s) == Err(Agent.unread_text("database is locked")) and Agent.program(Unknown("gemini"), "/h/.stride", "", s) == Err(Agent.unknown_text("gemini")))
 		and Str.contains(Agent.unread_text("database is locked"), "database is locked") and Str.contains(Agent.unknown_text("gemini"), "`gemini`")
 }
 
@@ -295,15 +231,16 @@ expect Agent.found_of("claude\ncodex\n") == { claude: Bool.True, codex: Bool.Tru
 
 # Claude Code starts in the coach's directory with the first prompt and,
 # from a checkout, the plugin its root holds; Codex with the first prompt
-# naming the skill's one copy; each through the script that says how to
-# choose another when it fails
+# naming the skill's one copy; each through the system's line that says
+# how to choose another when it fails (Platform.agent_line)
 expect {
-	claude = Agent.program(Run(Claude), "/h/.stride", "/src/stride", Posix)
-	codex = Agent.program(Run(Codex), "/h/.stride", "/src/stride", Posix)
 	prompt = Agent.first_prompt("/src/stride/skills/stride/SKILL.md")
-	claude == Ok(["sh", "-c", Agent.run_script, "sh", "/h/.stride/coach", "claude code", "claude", prompt, "--plugin-dir", "/src/stride"])
-		and codex == Ok(["sh", "-c", Agent.run_script, "sh", "/h/.stride/coach", "codex", "codex", prompt])
-		and Agent.program(Run(Claude), "/h/.stride", "", Posix) == Ok(["sh", "-c", Agent.run_script, "sh", "/h/.stride/coach", "claude code", "claude", Agent.first_prompt("")])
+	List.all(
+		Platform.systems,
+		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "/src/stride"]))
+			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", [prompt]))
+			and Agent.program(Run(Claude), "/h/.stride", "", s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", [Agent.first_prompt("")])),
+	)
 }
 
 # the first prompt asks for doctor and summary, and names the skill's file
@@ -317,9 +254,7 @@ expect {
 # found, and an agent named but missing starts nothing and says how to
 # install it or choose another
 expect {
-	Agent.program(Run(Shell), "/h/.stride", "/src/stride", Posix) == Ok(["sh", "-i"])
-		and Agent.program(Bare, "/h/.stride", "", Posix) == Ok(["sh", "-c", "printf '%s\\n\\n' \"$1\"; exec sh -i", "sh", Agent.none_note])
-		and Agent.program(Missing(Codex), "/h/.stride", "", Posix) == Err(Agent.missing_text(Codex))
+	List.all(Platform.systems, |s| Agent.program(Run(Shell), "/h/.stride", "/src/stride", s) == Ok(Platform.shell_line(s)) and Agent.program(Bare, "/h/.stride", "", s) == Ok(Platform.bare_line(s, Agent.none_note)) and Agent.program(Missing(Codex), "/h/.stride", "", s) == Err(Agent.missing_text(Codex)))
 		and Str.contains(Agent.missing_text(Codex), "npm install -g @openai/codex") and Str.contains(Agent.missing_text(Codex), "coach_agent claude")
 		and Str.contains(Agent.missing_text(Claude), "npm install -g @anthropic-ai/claude-code") and Str.contains(Agent.missing_text(Claude), "coach_agent codex")
 		and Str.contains(Agent.none_note, "coach_agent shell")
@@ -331,40 +266,3 @@ expect Agent.name(Run(Claude)) == "claude code" and Agent.name(Run(Codex)) == "c
 # PowerShell prints its search's names with CRLF line ends, which read the
 # same
 expect Agent.found_of("claude\r\ncodex\r\n") == { claude: Bool.True, codex: Bool.True } and Agent.found_of("codex\r\n") == { claude: Bool.False, codex: Bool.True }
-
-# On Windows the agent runs through PowerShell, its directory, name, command
-# and arguments written into the script as single-quoted literals, a quote
-# inside one doubled; the shell is PowerShell's, and the bare shell prints
-# the install note first. The search finds programs Windows can start.
-expect {
-	prompt = Agent.first_prompt("C:\\src\\stride/skills/stride/SKILL.md")
-	claude = Agent.program(Run(Claude), "C:\\Users\\A B\\.stride", "C:\\src\\stride", Windows)
-	script = Agent.windows_run("C:\\Users\\A B\\.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "C:\\src\\stride"])
-	claude == Ok(["powershell", "-NoLogo", "-NoProfile", "-Command", script])
-		and Str.contains(script, "$d='C:\\Users\\A B\\.stride/coach'") and Str.contains(script, "-Name 'claude' -CommandType Application")
-		and Str.contains(script, "Stride''s window") and Str.contains(script, "'--plugin-dir','C:\\src\\stride')") and Str.contains(script, Agent.shim_script) and Str.contains(script, "& $p @a")
-		and Agent.program(Run(Codex), "C:\\h", "", Windows) == Ok(["powershell", "-NoLogo", "-NoProfile", "-Command", Agent.windows_run("C:\\h/coach", "codex", "codex", [Agent.first_prompt("")])])
-		and Agent.program(Run(Shell), "C:\\h", "", Windows) == Ok(["powershell", "-NoLogo"])
-		and Agent.program(Bare, "C:\\h", "", Windows) == Ok(["powershell", "-NoLogo", "-NoExit", "-Command", "Write-Host ${Agent.ps_quote(Agent.none_note)};Write-Host ''"])
-		and Agent.program(Missing(Claude), "C:\\h", "", Windows) == Err(Agent.missing_text(Claude))
-		and Str.contains(Agent.find_windows_script, "-CommandType Application") and !(Str.contains(Agent.find_windows_script, "\""))
-}
-
-# a PowerShell literal doubles every quote PowerShell reads as one, the
-# typographic ones included, and leaves the rest as they are
-expect {
-	right = Str.from_utf8_lossy([0xe2, 0x80, 0x99])
-	Agent.ps_quote("it's") == "'it''s'" and Agent.ps_quote("") == "''" and Agent.ps_quote("a`b\"c$d") == "'a`b\"c$d'"
-		and Agent.ps_quote("it${right}s") == "'it${right}${right}s'"
-}
-
-# An agent installed as a batch file never has its arguments read by
-# cmd.exe: the script runs node on the JavaScript file an npm shim names,
-# with node.exe beside the shim when there is one, and otherwise refuses a
-# batch file when an argument holds a character cmd.exe acts on
-expect {
-	s = Agent.shim_script
-	Str.contains(s, "-match '[.](cmd|bat)$'") and Str.contains(s, "%dp0%") and Str.contains(s, "'node.exe'")
-		and Str.contains(s, "-Name 'node' -CommandType Application") and Str.contains(s, "'[&|<>^%!]'") and Str.contains(s, "exit 1")
-		and !(Str.contains(s, "\"")) and !(Str.contains(Agent.windows_run("C:\\h", "codex", "codex", ["a&b"]), "\""))
-}
