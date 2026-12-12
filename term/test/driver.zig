@@ -1015,10 +1015,15 @@ test "connections that send nothing or trickle bytes without the token hold up n
         var seen: [40]u8 = undefined;
         for (idle, &seen) |s, *c| c.* = if (os.closedByPeer(s)) 'x' else '.';
         std.debug.print("connections closed by the helper, oldest first: {s}\n", .{&seen});
-        // Past the request deadline every one of them is closed.
-        os.sleepMs(2500);
-        for (idle, &seen) |s, *c| c.* = if (os.closedByPeer(s)) 'x' else '.';
-        std.debug.print("...and 2.5 s later: {s}; the helper {s}\n", .{ &seen, if (h.alive()) "runs" else "has exited" });
+        // Every change over the next 2.5 s, the helper kept alive meanwhile.
+        const t0 = os.monotonicNs();
+        while (os.monotonicNs() - t0 < 2500 * std.time.ns_per_ms) : (os.sleepMs(100)) {
+            _ = sendStatus(h.port, .{ .target = "/grid" }) catch {};
+            var now: [40]u8 = undefined;
+            for (idle, 0..) |s, i| now[i] = if (seen[i] == 'x' or os.closedByPeer(s)) 'x' else '.';
+            if (!std.mem.eql(u8, &now, &seen)) std.debug.print("...at {d} ms: {s}\n", .{ (os.monotonicNs() - t0) / std.time.ns_per_ms, &now });
+            seen = now;
+        }
         return error.OldestNotDropped;
     }
     for (idle[8..]) |s| try std.testing.expect(!os.closedByPeer(s));

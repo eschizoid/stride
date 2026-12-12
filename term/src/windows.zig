@@ -469,3 +469,35 @@ pub fn hangUp() void {
     closeConsole();
     if (w.WaitForSingleObject(process, 2000) != w.WAIT_OBJECT_0) _ = w.TerminateProcess(process, 1);
 }
+
+fn waitAndRead(s: Socket) void {
+    var buf: [16]u8 = undefined;
+    _ = recvWithin(s, &buf, 3000);
+}
+
+test "a connection shut down while its thread waits on it ends for the peer at once" {
+    try std.testing.expect(w.startWinsock());
+    const l = w.socket(w.AF_INET, w.SOCK_STREAM, 0);
+    defer _ = w.closesocket(l);
+    const any = w.loopbackAddr(0);
+    try std.testing.expectEqual(@as(c_int, 0), w.bind(l, &any, @sizeOf(w.SockAddrIn)));
+    try std.testing.expectEqual(@as(c_int, 0), w.listen(l, 4));
+    var got: w.SockAddrIn = undefined;
+    var len: c_int = @sizeOf(w.SockAddrIn);
+    try std.testing.expectEqual(@as(c_int, 0), w.getsockname(l, &got, &len));
+    const c = w.socket(w.AF_INET, w.SOCK_STREAM, 0);
+    defer _ = w.closesocket(c);
+    const to = w.loopbackAddr(std.mem.bigToNative(u16, got.port));
+    try std.testing.expectEqual(@as(c_int, 0), w.connect(c, &to, @sizeOf(w.SockAddrIn)));
+    const s = accept(l) orelse return error.Accept;
+    const t = try std.Thread.spawn(.{}, waitAndRead, .{s});
+    sleepMs(100);
+    const start = monotonicNs();
+    shutdownSocket(s);
+    var buf: [16]u8 = undefined;
+    const n = recvWithin(c, &buf, 1000);
+    const took = (monotonicNs() - start) / std.time.ns_per_ms;
+    t.join();
+    closeSocket(s);
+    std.debug.print("shutdown seen by the peer after {d} ms ({d} bytes)\n", .{ took, n });
+}
