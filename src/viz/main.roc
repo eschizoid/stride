@@ -35,6 +35,7 @@ import net.Client
 import http.Response
 import Board
 import Heat
+import Health
 import Geo
 import Map
 import Motion
@@ -594,6 +595,10 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		career_spines: loaded.csp,
 		career_tests: loaded.ctm,
 		career_why: cwhy,
+		health: Unasked,
+		health_off: { thr: 0, easy: 0 },
+		health_due: Bool.False,
+		health_gen: 0,
 		career_sports: loaded.cs,
 		career_fam_months: loaded.cfm,
 		filled: loaded.fl,
@@ -644,7 +649,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		heat_hint: mk!(Heat.hint_text, 13)?,
 		plan_title: mk!(Plan.title_text, 15)?,
 		plan_hint: mk!(Plan.hint_text, 13)?,
-		nav: List.map_try!(Chrome.nav_views, |v| Ok({ p: mk!(Chrome.nav_name(v), 13)?, v }))?,
+		nav: List.map_try!(Chrome.nav_views, |v| Ok({ p: mk!(Chrome.nav_name(v), 12)?, v }))?,
 		status: mkt!(if (boot) "" else loaded.s.err, 16)?,
 		has_error: !boot and loaded.s.err != "",
 		booting: boot,
@@ -1758,7 +1763,7 @@ refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : S
 refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 	segs = List.keep_if(
 		[
-			(if (dv.view > 12 or dv.view < -1) ("view ${I64.to_str(dv.view)} unknown") else ""),
+			(if (dv.view < -1 or (dv.view >= 0 and !(List.any(caps_views, |cv| cv.id == dv.view)))) ("view ${I64.to_str(dv.view)} unknown") else ""),
 			(if (dv.range != -1 and dv.range != 30 and dv.range != 60 and dv.range != 90) ("range ${I64.to_str(dv.range)} not 30/60/90") else ""),
 			(if (dv.cursor_day != "" and cwhy != "") ("cursor_day ${dv.cursor_day} not in the series: ${cwhy}") else ""),
 			# a day beside an id is not judged: the resolver reads the id and never
@@ -1926,7 +1931,7 @@ expect {
 	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
 	refusals_for(judged(dv, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == ""
 		and refusals_for(judged(dv, Bool.False), "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
-		and refusals_for(judged({ ..dv, view: 14 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 14 unknown"
+		and refusals_for(judged({ ..dv, view: 15 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 15 unknown"
 		and coach_view(Bool.True, 13) and !(coach_view(Bool.False, 13)) and !(coach_view(Bool.True, 12))
 }
 
@@ -2491,6 +2496,11 @@ sync_changed = |msgs|
 
 expect sync_changed([FocusWritten, SyncDone({ outcome: { new: 2, changed: Bool.True, end: Done }, last: 9 })]) and !(sync_changed([SyncDone({ outcome: { new: 0, changed: Bool.False, end: Done }, last: 9 })])) and !(sync_changed([FocusWritten]))
 
+# The health tab's answer, off the frame loop: `stride doctor --json` under
+# its own deadline (Db.load_health!), tagged with the run it answers.
+health_task! : Access, U64 => Msg
+health_task! = |acc, gen| HealthLoaded({ gen, health: Db.load_health!(acc.io.commands()) })
+
 # The window's update, off the frame loop: the engine's own sync, given
 # Sync.timeout_ms, then the last sync on record it left. A run that gave no
 # exit status says why in words; a database the task cannot open leaves the
@@ -2595,6 +2605,7 @@ Msg : [
 	# or why it did not
 	Published({ started : U64, why : Str }),
 	Reloaded(Ui.Model),
+	HealthLoaded({ gen : U64, health : Db.HealthRead }),
 	ReloadFailed,
 	TraceSwitched({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, gen : U64, day : Str, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog }),
 	MapLoaded({ map : Db.MapData, gen : U64 }),
@@ -2658,13 +2669,13 @@ load_tcache! = |db, units, ids|
 # miscompiles, and a call compiles correctly
 focus_view_code : U8 -> I64
 focus_view_code = |v|
-	if (v == 0) (0) else if (v == 1) (1) else if (v == 2) (2) else if (v == 3) (3) else if (v == 4) (4) else if (v == 5) (5) else if (v == 6) (6) else if (v == 7) (7) else if (v == 8) (8) else if (v == 9) (9) else if (v == 10) (10) else if (v == 11) (11) else 12
+	if (v == 0) (0) else if (v == 1) (1) else if (v == 2) (2) else if (v == 3) (3) else if (v == 4) (4) else if (v == 5) (5) else if (v == 6) (6) else if (v == 7) (7) else if (v == 8) (8) else if (v == 9) (9) else if (v == 10) (10) else if (v == 11) (11) else if (v == 12) (12) else 14
 
 # ONE view->basename map for every capture format: png and webm derive
 # from it, so a capture is named for its view in both
 view_basename : U8 -> Str
 view_basename = |v|
-	if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else "map-play"
+	if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else if (v == 12) "map-play" else "health"
 
 # The first load asks for no family, so load_model! opens the curve on the
 # athlete's most-trained family (Db.default_curve) rather than a fixed sport.
@@ -2675,19 +2686,20 @@ expect boot_curve_family == ""
 
 # the highest view number a directive may name, the one caps_views ends on
 last_view : I64
-last_view = 12
+last_view = 14
 
-expect List.last(caps_views) == Ok({ id: last_view, name: "map-play" })
+expect List.last(caps_views) == Ok({ id: last_view, name: "health" })
 
-# the coach panel's number is one past the last published view, and no tab
-# or published view lists it
-expect U8.to_i64(TermView.view) == last_view + 1 and !(List.any(caps_views, |cv| cv.id == U8.to_i64(TermView.view)))
+# the coach panel's number is one no published view takes, below the last,
+# so no tab or published view lists it
+expect U8.to_i64(TermView.view) < last_view and !(List.any(caps_views, |cv| cv.id == U8.to_i64(TermView.view)))
 
-# every map mode is a view a directive may name, and the number past the
-# last is not
+# every map mode and the health tab is a view a directive may name, and
+# neither the coach panel's number, with its flag off, nor the number past
+# the last is
 expect {
 	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
-	List.all([10, 11, 12], |v| refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
+	List.all([10, 11, 12, 14], |v| refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown" and refusals_for({ ..dv, view: 15 }, "", 0, 0, [], Bool.False, Bool.False) == "view 15 unknown"
 }
 
 # what the bus accepts, as data. caps_views derives from view_basename
@@ -2695,19 +2707,19 @@ expect {
 # move together with refusals_for - the accepts column states the same rules
 # that function enforces, and both live in this file so an edit sees both.
 caps_views : List({ id : I64, name : Str })
-caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], |v| { id: U8.to_i64(v), name: view_basename(v) })
+caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], |v| { id: U8.to_i64(v), name: view_basename(v) })
 
 # The tabs run from today outward, form, plan, weeks, trace, map, power,
-# lifts, career, and the pill order is no view's id: the coach steers by
-# id, so each view's id and the name capabilities publish for it are
-# pinned here apart from the order the pills stand in.
+# lifts, career, then health, and the pill order is no view's id: the
+# coach steers by id, so each view's id and the name capabilities publish
+# for it are pinned here apart from the order the pills stand in.
 expect {
 	ids = List.map(caps_views, |c| c.id)
 	names = List.map(caps_views, |c| c.name)
-	List.map(Chrome.nav_views, Chrome.nav_name) == ["form", "plan", "weeks", "trace", "map", "power", "lifts", "career"]
-		and Chrome.nav_views == [0, 4, 6, 2, 10, 1, 9, 8]
-		and ids == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-		and names == ["form-board", "power", "session-trace", "data-table", "plan", "heat", "zones", "ramp", "career", "lifts", "map", "map-heat", "map-play"]
+	List.map(Chrome.nav_views, Chrome.nav_name) == ["form", "plan", "weeks", "trace", "map", "power", "lifts", "career", "health"]
+		and Chrome.nav_views == [0, 4, 6, 2, 10, 1, 9, 8, 14]
+		and ids == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]
+		and names == ["form-board", "power", "session-trace", "data-table", "plan", "heat", "zones", "ramp", "career", "lifts", "map", "map-heat", "map-play", "health"]
 }
 
 # The views a nav pill's tab switches between by its mode chips, in chip
@@ -2733,7 +2745,7 @@ tab_text = |pill| {
 # no edit to a tab or a view can leave the text naming another layout. A
 # view id is not the position of its tab in the nav.
 view_accepts : Str
-view_accepts = "0..${I64.to_str(last_view)}, an id from views; ids are not tab order. The tabs left to right and the views each shows: ${Str.join_with(List.map(Chrome.nav_views, tab_text), "; ")}"
+view_accepts = "${Str.join_with(List.map(caps_views, |cv| I64.to_str(cv.id)), ", ")}, an id from views; ids are not tab order. The tabs left to right and the views each shows: ${Str.join_with(List.map(Chrome.nav_views, tab_text), "; ")}"
 
 # every published view sits on exactly one tab, and no tab names a view
 # the list lacks, so the text above names every view once
@@ -2744,7 +2756,7 @@ expect {
 
 # the layout the athlete sees, as the coach reads it: zones and ramp are
 # the weeks tab's, the plan, table and heat views the plan tab's
-expect view_accepts == "0..12, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career"
+expect view_accepts == "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career; health: 14 health"
 
 caps_fields : List({ name : Str, kind : Str, accepts : Str })
 caps_fields = [
@@ -2805,6 +2817,8 @@ update! = |model0, program_input, io| {
 				# A failed reload lowers the reloading flag as a landed one does, so
 				# the power view's loading note never stays on screen after it.
 				ReloadFailed => { ..acc, booting: Bool.False, reloading: Bool.False }
+				# only the answer to the newest doctor run lands
+				HealthLoaded(h) => if (h.gen == acc.health_gen) ({ ..acc, health: h.health }) else acc
 				# only the answer to the CURRENT window and family lands: a click
 				# moves curve_days or curve_family first, so an older reply no
 				# longer matches and is dropped whole, its reloading flag
@@ -2875,7 +2889,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -3227,6 +3241,9 @@ update! = |model0, program_input, io| {
 		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(model.lifts_off, scroll_by, lifts_last) else model.lifts_off.min(lifts_last)
 		last_off2 = if (on_card) Scroll.step(model.last_off, wheel_by, last_last) else model.last_off.min(last_last)
 		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
+		# on the health tab the list under the pointer scrolls, the thresholds
+		# list for a key (Health.scrolled)
+		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health_off
 		# a click on a week's bar in either weeks mode picks it for both
 		week_cursor2 = if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
 		m = m0
@@ -3608,6 +3625,15 @@ update! = |model0, program_input, io| {
 			Task.spawn!(program_input, || sync_task!(accy))
 		}
 		sync2 = if (sync_go) Running({ since: tick }) else model.sync
+		# the health tab's doctor run, in a task of its own after every load
+		# lands, so no view waits for it; a newer run supersedes an older one
+		health_go = model.health_due and model.stride_dir != ""
+		health_gen2 = if (health_go) model.health_gen + 1 else model.health_gen
+		_ = if health_go {
+			accd = { io, dir: model.stride_dir }
+			Task.spawn!(program_input, || health_task!(accd, health_gen2))
+		}
+		health2 = if (model.health_due and model.stride_dir == "") Unread("the window was started without a stride directory") else model.health
 		# The coach terminal, only while the coach panel's flag is on: the panel
 		# starts it the first time it opens, and again when it opens on a
 		# terminal that has stopped, each start reading config coach_agent
@@ -4054,7 +4080,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 
@@ -4154,6 +4180,12 @@ nav_parts = |v, c| {
 			Strip({ pts: pin_outline, ink: c }),
 			Dot({ x: 6.0, y: 4.5, r: 1.3, ink: c }),
 		]
+	} else if v == 14 {
+		# health: a cross, two bars crossing at their middles
+		[
+			Box({ x: 4.5, y: 1.0, w: 3.0, h: 10.0, ink: c }),
+			Box({ x: 1.0, y: 4.5, w: 10.0, h: 3.0, ink: c }),
+		]
 	} else {
 		[]
 	}
@@ -4240,7 +4272,12 @@ scene! = |model, frame| {
 			hov2 = model.mouse_x >= pill.x and model.mouse_x <= pill.x + pill.w and model.mouse_y >= pill.y and model.mouse_y <= pill.y + pill.h
 			style2 = if (on2) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov2) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
 			frame.rounded_rectangle!({ x: pill.x, y: pill.y, width: pill.w, height: pill.h, radius: 7.0, segments: 6, style: style2 })
-			nav_icon!(frame, x.nv.v, pill.x + 7.0, 36.0, nav_ink(on2))
+			nav_icon!(frame, x.nv.v, pill.x + Chrome.nav_mark_x, 36.0, nav_ink(on2))
+			# the health tab's gold dot, while doctor finds an area to check
+			match Chrome.health_dot(model, x.ni) {
+				Ok(dot) => frame.circle!({ center: { x: dot.x + dot.w / 2.0, y: dot.y + dot.h / 2.0 }, radius: dot.w / 2.0, style: Draw.filled(Theme.gold_c) })
+				Err(_) => {}
+			}
 		},
 	)
 	# the legend belongs to the form board only (Chrome.legend_marks)
@@ -4263,6 +4300,8 @@ scene! = |model, frame| {
 	drawn =
 		if Map.is_map(model.view) {
 			Map.draw!(model, frame)
+		} else if model.view == Health.view {
+			Health.draw!(model, frame)
 		} else if model.view == 9 {
 			Strength.draw!(model, frame)
 		} else if model.view == 8 {

@@ -45,7 +45,8 @@
     "z3_s",
     "z4_s",
     "z5_s",
-    "zones_known"
+    "zones_known",
+    "unscored_reason"
   ],
   "properties": {
     "id": {
@@ -490,6 +491,16 @@
           }
         }
       }
+    },
+    "unscored_reason": {
+      "type": "string",
+      "enum": [
+        "",
+        "not_analyzed",
+        "no_css",
+        "no_signal"
+      ],
+      "description": "Why the session carries no load: \"\" when it is scored; not_analyzed with no metrics row; no_css for a swim with a distance and no threshold pace (critical swim speed, from a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test) and nothing else to score on; no_signal for any other session with nothing the load ladder reads."
     }
   }
 }

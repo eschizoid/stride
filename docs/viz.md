@@ -492,7 +492,9 @@ dash, across a gap between measured months and past the last measured
 one to the axis's end; a threshold not measured since an earlier month
 names that month on the carry (`151 W, last measured Mar 2026`) and its
 title row says what would measure it again (`no hard 20-minute row since
-Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace). A threshold measured in fewer than two
+Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace, and for
+a swim the hard 400 m and faster 200 m its critical swim speed is read
+from). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
 `not set - ` followed by the engine's reason the sport has no threshold today and what sets one (the `ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`, of the page's `stride power-curve 60` or `stride pace-curve 60` answer), or `not measured yet` with what would measure one when the engine gave no reason; a sport with no threshold
 at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
@@ -511,6 +513,58 @@ sport in plain words; a name too long for a card leaves the card's caption
 to the heading.
 
 ![The career view](img/career.png)
+
+## The health view
+
+The `health` pill (view 14, captured as `health.png`), the last tab, says
+what the engine knows about the athlete's data, why a number is missing and
+what easy training is building. Every word and number on it is `stride
+doctor --json`'s own, read from the payload's `areas` and `markers`, so the
+window holds no second copy of doctor's rules. Doctor's text reaches the
+screen with a command's backticks dropped.
+
+The window runs doctor through its `stride` grant in a task of its own,
+started each time a load lands (at launch, on R and after a sync that
+brought something), so every other view draws as soon as its own load
+lands. A newer run supersedes an older one, whose answer is dropped. Until
+the first answer lands the tab says it is reading; after that it shows the
+latest answer while the next run is out. The run has a two-minute deadline.
+When doctor cannot be read the tab says so, with what happened, and asks for
+R: the command ran past its deadline, `stride` is not installed where the
+window looks, the window is running as many programs as it allows, doctor
+answered with an error (its message, such as `database is locked`), or a
+`stride` older than the areas answered without them.
+
+Five cards stand under the title, DATA, SCORING, THRESHOLDS, ZONES and
+SYNC, each with a dot in its verdict's colour (teal for sound, gold for
+worth checking, coral for needs fixing), the verdict in words and the
+area's summary; DATA, SCORING and SYNC also list what they found, each as
+its label and value (`unscored: 16 sessions`). An area doctor's answer
+lacks is `not reported`, with a dot in the faint ink. Under them, at the
+left, `thresholds, by sport` gives each threshold doctor scores by: the
+sport, then the threshold with a teal dot (`FTP 71 W`, `pace 4:52 /km`)
+and where it came from, or, with a gold dot, that none is set (`no FTP`,
+`no pace`), doctor's reason and what sets one after `next:`. With no sport
+scored by a threshold the list says so in doctor's words. At the right,
+`what your easy training shows` gives the three markers: the efficiency
+trend, as power or speed per heartbeat on the sport and place doctor read
+it on (`+6% power per heartbeat`, in the fitness azure), durability, as the
+heart-rate drift of the longest steady session (teal when doctor's `held`
+says it is under the mark of an aerobic base, gold when not), and the zone
+check, where zone 4 starts and what the recorded heart rate says of the
+zones, with what would set them when doctor names it. A marker doctor could
+not measure says `not measured yet` and doctor's reason: durability's own
+`reason`, or the EASY WORK area's item for it, or the area's summary when
+neither trend could be measured, and `doctor gave no reason` when it gave
+none. A window too narrow for five cards side by side, as beside the coach
+panel, has one list instead: the areas as rows, the area and its verdict
+at the left, then both lists. Each list scrolls a block at a time: the
+wheel moves the list under the pointer, the up and down keys the
+thresholds list, or the one list.
+
+The health pill carries a gold dot at its corner while any area's verdict
+is not sound, so a problem shows from every tab. A directive with view 14
+opens the tab.
 
 ## The map view
 
@@ -712,13 +766,14 @@ and resumes, and the clock starts over each time the mode opens.
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
-| nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) in its pill's ink alone: the trace's is a stepped wave, the map's a map pin |
-| `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
+| nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) in its pill's ink alone: the trace's is a stepped wave, the map's a map pin, health's a cross |
+| `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` segments (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
 | click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
 | `routes` / `heat` / `play` segments (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
 | `P` (map playback) | pause and resume playback |
+| wheel / `↑` / `↓` (health view) | scroll the list under the pointer a block at a time; the arrows scroll the thresholds list |
 | `1` / `2` / `3` or the range segments (power view) | re-window the rows and the top line to 30/60/90 days |
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
 | `C` (trace view) | clear the ghost in one press, from any state |
@@ -1527,17 +1582,22 @@ sport no family holds. The fixtures per view:
 
 **The shapes gate** (`src/viz/Shapes.roc`, run by `just viz-test` beside
 the gate above) lays out the form board, the career view, the lifts tab,
-the weeks tab's two modes and every session's trace, zoomed with a ghost
-and heart rate on, over one fake athlete per data shape: a new
-athlete, a cyclist with no power meter and one month of indoor power, a
-phone-only runner, heart rate alone, lifting alone, a rower, a flat history,
-a six-month break, one sport only, a long history of every sport, a
-swimmer in pools and open water, and a beginner who never trains hard.
-Beside
-the label gate, no axis may repeat a tick label, no value may be written
-twice over one point, no number may print as NaN or infinity, and a view
-with nothing to draw must say so in its own words with no measured-looking
-0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases,
+the weeks tab's two modes, every session's trace, zoomed with a ghost and
+heart rate on, and the health tab, over one fake athlete per data shape: a
+new athlete, a cyclist with no power meter and one month of indoor power,
+a phone-only runner, heart rate alone, lifting alone, a rower, a flat
+history, a six-month break, one sport only, a long history of every sport,
+a swimmer in pools and open water, and a beginner who never trains hard.
+The health tab reads the answer `stride doctor --json` gave on each of
+those databases, kept as `src/viz/fixtures/doctor-<shape>.json` and read
+through the window's own parser, beside an empty history, an athlete
+with every area sound and one whose durability marker is absent with
+doctor's reason, each at the top of its lists and scrolled, and the tab
+before doctor's answer lands and when it cannot be read. Beside the
+label gate, no axis may repeat a tick label, no value may be written twice
+over one point, no number may print as NaN or infinity, and a view with
+nothing to draw must say so in its own words with no measured-looking 0%
+or 100%. `tools/fake-athletes.sh` builds the same shapes as databases,
 synced by `stride` from the e2e mock serving each as Strava would, and
 `tools/viz-shapes.sh` captures the real window over each through the bus
 (`just viz-shapes` on macOS; in CI, one `viz-shapes` job per athlete under
@@ -2001,7 +2061,9 @@ efforts lift all of it.
 The threshold is the engine's own, the number it scores with and `stride
 zones` reports for rides: `stride power-curve` names it as `ftp_w` (`stride
 pace-curve` as `threshold_speed`), the 60-day derivation (the best 20
-minutes of the last 60 days times 0.95, once two sessions carry one) raised
+minutes of the last 60 days times 0.95, once two sessions carry one; for a
+swim, critical swim speed through the fastest 400 m and a separate faster
+200 m of two swims whose heart rate shows a hard effort) raised
 to a marked test in force, with `ftp_source` (`threshold_source`) saying
 which of the two set it. A test is due by the rule the tab has always used:
 the window's critical power fit (critical speed on a pace curve, from the
@@ -2018,12 +2080,14 @@ engine's 90 days. The lines:
   only the durations the window has a best at (`your 5 and 20-minute
   bests`); `too few hard 5 to 20-minute efforts in the last 90 days to check
   your FTP` when fewer than two bests reach the fit. A pace curve asks for 20
-  minutes as hard as you can without stopping and names the threshold pace;
+  minutes as hard as you can without stopping and names the threshold pace,
+  and a swim's asks to `swim 400 m and 200 m as hard as you can`;
 - a marked test that set the threshold (it is at least the derivation):
   `FTP 246 W - set by your test on 10-27`;
 - a marked test under the derivation, which then sets the threshold: `FTP
   241 W - from your best 20 minutes of the last 60 days, higher than your
-  test on 11-14` (`faster than` on a pace curve);
+  test on 11-14` (`faster than` on a pace curve, and `from your fastest
+  400 m and 200 m` on a swim's);
 - a usable fit and no test: `FTP 241 W - no test due`;
 - no threshold, by the engine's own answer: `No FTP yet - ` followed by
   the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
@@ -2032,7 +2096,12 @@ engine's 90 days. The lines:
   engine that gives no reason leaves `No FTP yet - ride 20 minutes hard twice
   within 60 days to set one`, and on foot it adds the other way in,
   `or run 5 km as fast as you can and mark it as a test` (`stride test
-  <activity_id> 5k`);
+  <activity_id> 5k`); a swim's names what sets its critical swim speed,
+  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in
+  two swims within 60 days, or a marked css test, sets one` (`stride test
+  <activity_id> css`), the text every surface that reports a swim's missing
+  threshold uses (`Sports.css_how`); a swimming page with no threshold says
+  its unrated swims without heart rate go unscored, with the same text;
 - an answer that could not be read (the command failed, or a `stride` that
   predates `ftp_w` answered without it): `Your FTP could not be read from
   stride - press R to try again, or update stride`, which asks for no test

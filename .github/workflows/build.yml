@@ -485,7 +485,7 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9 "$ATHLETE" ||
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9,14 "$ATHLETE" ||
             { echo "::error title=fake athlete $ATHLETE::a view of the $ATHLETE athlete did not capture"; exit 1; }
 
       - name: Upload the captures
