@@ -22,7 +22,8 @@ Shapes :: [].{
 	# window itself: a new athlete, a cyclist with no power meter and one
 	# month of indoor power, a phone-only runner, heart rate alone, lifting
 	# alone, a rower, a flat history, a long break, one sport only, a long
-	# history of every sport and a swimmer in pools and open water. Beside
+	# history of every sport, a swimmer in pools and open water, and a
+	# beginner who never trains hard and so has no threshold to trend. Beside
 	# the label gate (Gate.judge), every scene must hold four properties a
 	# degenerate shape breaks while every text still sits clear of the rest:
 	# no axis repeats a tick label, no value is written twice at one point,
@@ -83,6 +84,7 @@ Shapes :: [].{
 		},
 		{ name: "one sport", months: 23, rest: [], sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
 		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |_i| 1046) }] },
+		{ name: "beginner", months: 6, rest: [], sports: [{ sport: "Run", sessions: 42 }, { sport: "Ride", sessions: 21 }, { sport: "WeightTraining", sessions: 11 }, { sport: "Rowing", sessions: 5 }], spines: [] },
 		{
 			name: "long history",
 			months: 49,
