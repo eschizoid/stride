@@ -1356,7 +1356,7 @@ expect {
 # value; none for a threshold of 0, an unread answer, or a walk
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
-	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False }
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W" })
 		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}" })
 		and Curve.threshold("Ride", Metric, { ..info, thr: 0.0 }) == Err(NoThreshold)
@@ -1370,7 +1370,7 @@ expect {
 expect {
 	good = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False }
+	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "" }
 	(Curve.source_text("Ride", Metric, 90, info, ride_bests)).text == "FTP 235 W - no test due. Critical power 252 W, from your 5, 10 and 20-minute bests."
 		and (Curve.source_text("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, [])).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
 }

@@ -694,7 +694,8 @@
           "needed_s",
           "window_days",
           "expired_kind",
-          "expired_date"
+          "expired_date",
+          "awaiting"
         ],
         "properties": {
           "sport": {
@@ -743,6 +744,7 @@
             "enum": [
               "",
               "no_sessions",
+              "awaiting_streams",
               "no_power",
               "no_pace",
               "no_best",
@@ -752,7 +754,7 @@
               "no_hr_to_judge",
               "not_derived"
             ],
-            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. not_derived: no count explains it."
+            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. not_derived: no count explains it."
           },
           "reason": {
             "type": "string",
@@ -813,6 +815,10 @@
           "expired_date": {
             "type": "string",
             "description": "That test's date, empty when none."
+          },
+          "awaiting": {
+            "type": "integer",
+            "description": "Sessions in the window a plain `stride sync` still owes a stream."
           }
         }
       }
@@ -841,7 +847,8 @@
             "delta_pct",
             "early_sessions",
             "late_sessions",
-            "since"
+            "since",
+            "place"
           ],
           "properties": {
             "known": {
@@ -882,6 +889,15 @@
             "since": {
               "type": "string",
               "description": "The first session's date in the earlier half."
+            },
+            "place": {
+              "type": "string",
+              "enum": [
+                "",
+                "indoor",
+                "on water"
+              ],
+              "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
             }
           }
         },
@@ -958,11 +974,11 @@
             },
             "z4_start": {
               "type": "integer",
-              "description": "The first beat of zone 4."
+              "description": "The first beat of zone 4; 0 when no zones are set (known false)."
             },
             "implied_max": {
               "type": "integer",
-              "description": "The maximum whose setup percentages top zone 4 at hr_z4_max."
+              "description": "The maximum whose setup percentages top zone 4 at hr_z4_max; 0 when no zones are set. Compared with the recorded maximum only for zones built from a maximum."
             },
             "recorded_max": {
               "type": "integer",
@@ -990,11 +1006,14 @@
               "type": "string",
               "enum": [
                 "fits",
+                "measured",
+                "unjudged",
                 "no_zones",
                 "too_few_sessions",
                 "recorded_above_max",
                 "zone4_never_reached"
-              ]
+              ],
+              "description": "measured: zones from a marked test, never judged against the recorded maximum. unjudged: zones set by hand, which imply no maximum. recorded_above_max: zones built from a maximum (an age formula, or one heart rate through setup) that the recorded maximum has passed. zone4_never_reached: no session in 90 days reached zone 4. fits, no_zones and too_few_sessions say what they name."
             }
           }
         }

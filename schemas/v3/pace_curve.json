@@ -138,6 +138,7 @@
       "enum": [
         "",
         "no_sessions",
+        "awaiting_streams",
         "no_power",
         "no_pace",
         "no_best",

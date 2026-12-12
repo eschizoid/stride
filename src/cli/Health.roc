@@ -30,8 +30,9 @@ Health :: [].{
 	# covered half their window; `hard` are judged bests with
 	# Metrics.effort_hard_s above the Z3 ceiling; `max_z4_s` is the most any
 	# judged best spent there (read only when `judged` > 0); `best` the
-	# highest best (W or m/s, 0 with no best).
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64 }
+	# highest best (W or m/s, 0 with no best); `awaiting` the sessions a plain
+	# `stride sync` still owes a stream (Strava.stream_owed_sql).
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -46,12 +47,14 @@ Health :: [].{
 
 	# Why a window yields no threshold. A window with two bests and evidence
 	# always yields one, so `NotDerived` names the state no count explains.
-	Absence : [NoSessions, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived]
+	Absence : [NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived]
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
 		if w.sessions == 0 {
 			NoSessions
+		} else if w.awaiting > 0 and w.bests < 2 {
+			AwaitingStreams
 		} else if signal == "power" and w.signal_sessions == 0 {
 			NoPower
 		} else if signal == "pace" and w.signal_sessions == 0 {
@@ -74,6 +77,7 @@ Health :: [].{
 	code_name = |a|
 		match a {
 			NoSessions => "no_sessions"
+			AwaitingStreams => "awaiting_streams"
 			NoPower => "no_power"
 			NoPace => "no_pace"
 			NoBest => "no_best"
@@ -86,7 +90,7 @@ Health :: [].{
 
 	# every code a reason can carry, "" being a threshold that is set
 	reason_codes : List(Str)
-	reason_codes = List.map([NoSessions, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived], code_name)
+	reason_codes = List.map([NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived], code_name)
 
 	# The threshold a row names, in words: an FTP for power, a threshold pace
 	# for speed.
@@ -127,6 +131,7 @@ Health :: [].{
 		body =
 			match absence(r.signal, w) {
 				NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
+				AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
 				NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter"
 				NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
 				NoBest => "no ${r.name} session in ${window_days.to_str()} days holds 20 minutes of ${if (r.signal == "power") "power" else "pace that counts"}"
@@ -147,6 +152,7 @@ Health :: [].{
 		effort = "one 20-minute effort with ${Fmt.mmss(Metrics.effort_hard_s.to_i64_wrap())} above zone 3"
 		marked = if (Str.is_empty(test)) "${effort} sets it" else "${effort} sets it, or a marked test: ${test}"
 		match absence(r.signal, w) {
+			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
 			NoPower => "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
 			NoPace => "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
 			PaceUnreadable => "a watch recording every second keeps 20 minutes of pace unbroken${if (Str.is_empty(test)) "" else "; a marked test sets one too: ${test}"}"
@@ -182,6 +188,7 @@ Health :: [].{
 		sessions : I64,
 		signal_sessions : I64,
 		long_signal : I64,
+		awaiting : I64,
 		bests : I64,
 		judged : I64,
 		hard : I64,
@@ -218,6 +225,7 @@ Health :: [].{
 			sessions: w.sessions,
 			signal_sessions: w.signal_sessions,
 			long_signal: w.long_signal,
+			awaiting: w.awaiting,
 			bests: w.bests,
 			judged: w.judged,
 			hard: w.hard,
@@ -234,7 +242,7 @@ Health :: [].{
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -270,26 +278,31 @@ Health :: [].{
 	marker_days : I64
 	marker_days = 90
 
-	# One steady session as the efficiency trend reads it: its day number and
+	# One steady session as the efficiency trend reads it: its day number,
 	# the progress row `progress` scores (Metrics.lens_score), so a session's
-	# efficiency is the number `progress` shows for it.
-	Steady : { day : I64, row : Metrics.ProgressRow }
+	# efficiency is the number `progress` shows for it, and where it was
+	# recorded: "indoor" where its speed does not count (Sports.speed_counts_sql:
+	# a trainer, a treadmill, a virtual sport), "on water" for a row on the
+	# water (Sports.on_water_sql), "" otherwise.
+	Steady : { day : I64, row : Metrics.ProgressRow, place : Str }
 
-	# Watts or speed per heartbeat on steady sessions of the sport with the
-	# most of them, the earlier half of the window against the later half,
-	# each the median of its sessions. Known when each half holds two scored
-	# sessions. `lens` is "power" (normalized power per beat) or "speed"
-	# (metres per minute per beat), the richer one the sport's sessions carry.
-	Efficiency : { known : Bool, sport : Str, name : Str, lens : Str, early : F64, late : F64, delta_pct : F64, early_sessions : I64, late_sessions : I64, since : Str }
+	# Watts or speed per heartbeat on steady sessions of the sport and place
+	# with the most of them, the earlier half of the window against the later
+	# half, each the median of its sessions. Indoor and outdoor sessions of
+	# one sport are read apart, so a season moving indoors is not a change in
+	# fitness. Known when each half holds two scored sessions. `lens` is
+	# "power" (normalized power per beat) or "speed" (metres per minute per
+	# beat), the richer one the sessions carry.
+	Efficiency : { known : Bool, sport : Str, place : Str, name : Str, lens : Str, early : F64, late : F64, delta_pct : F64, early_sessions : I64, late_sessions : I64, since : Str }
 
 	efficiency : List(Steady), I64 -> Efficiency
 	efficiency = |sessions, today| {
-		none = { known: Bool.False, sport: "", name: "", lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "" }
-		sports = List.fold(sessions, [], |acc, s| if (List.contains(acc, s.row.sport)) acc else List.append(acc, s.row.sport))
+		none = { known: Bool.False, sport: "", place: "", name: "", lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "" }
+		keys = List.fold(sessions, [], |acc, s| if (List.contains(acc, { sport: s.row.sport, place: s.place })) acc else List.append(acc, { sport: s.row.sport, place: s.place }))
 		scored = List.map(
-			sports,
-			|sport| {
-				mine = List.keep_if(sessions, |s| s.row.sport == sport)
+			keys,
+			|k| {
+				mine = List.keep_if(sessions, |s| s.row.sport == k.sport and s.place == k.place)
 				lens = Metrics.progress_lens(List.map(mine, |s| s.row))
 				values = List.keep_oks(
 					mine,
@@ -300,7 +313,7 @@ Health :: [].{
 							_ => Err(Unscorable)
 						},
 				)
-				{ sport, lens: if (lens == Ef) "power" else "speed", values }
+				{ sport: k.sport, place: k.place, lens: if (lens == Ef) "power" else "speed", values }
 			},
 		)
 		best = List.fold(
@@ -325,7 +338,8 @@ Health :: [].{
 				{
 					known,
 					sport: b.sport,
-					name: steady_name(b.sport),
+					place: b.place,
+					name: steady_name(b.sport, b.place),
 					lens: b.lens,
 					early: e,
 					late: l,
@@ -338,10 +352,10 @@ Health :: [].{
 		}
 	}
 
-	# a sport as the efficiency trend names it: an indoor spelling says so,
-	# since indoor and outdoor sessions are read apart
-	steady_name : Str -> Str
-	steady_name = |sport| if (List.contains(Sports.virtual_types, sport)) "indoor ${Sports.plain_name(sport)}" else Sports.plain_name(sport)
+	# a sport as the efficiency trend names it, with where it was recorded
+	steady_name : Str, Str -> Str
+	steady_name = |sport, place|
+		if (place == "indoor") "indoor ${Sports.plain_name(sport)}" else if (place == "on water") "${Sports.plain_name(sport)} on water" else Sports.plain_name(sport)
 
 	# The trend in one word, a change inside two percent reading as holding.
 	trend_word : Efficiency -> Str
@@ -463,22 +477,31 @@ Health :: [].{
 
 	# The zone check: the highest heart rate the athlete has recorded (the
 	# second-highest session maximum of the last year, Config.max_hr_estimate,
-	# so one strap spike is set aside) against the maximum the zones imply
-	# (the maximum whose Config.zone_bounds tops zone 4 at hr_z4_max), and
-	# whether any session of the last `marker_days` reached zone 4.
+	# so one strap spike is set aside) and whether any session of the last
+	# `marker_days` reached zone 4. Only zones built from a maximum are judged
+	# against the recorded one: an age formula's (Tanaka's maximum) and the
+	# one heart rate setup runs through Config.zone_bounds, whose maximum is
+	# the one that tops zone 4 at hr_z4_max. Zones from a marked test are a
+	# measured threshold and are not judged; zones set by hand imply no
+	# maximum to judge. `z4_start` and `implied_max` are 0 when no zones are
+	# set, which `known` flags (ADR 0009).
 	ZoneCheck : { known : Bool, basis : Str, z4_start : I64, implied_max : I64, recorded_max : I64, recorded_known : Bool, sessions_in_z4 : I64, age : I64, age_known : Bool, tanaka_max : I64, finding : Str }
+
+	# the bases whose zones were built from a maximum heart rate
+	judged_basis : Str -> Bool
+	judged_basis = |basis| basis == "age_formula" or basis == "heart_rate"
 
 	zone_check : { bounds : List(I64), basis : Str, maxima : List(F64), sessions_in_z4 : I64, age : I64 } -> ZoneCheck
 	zone_check = |z| {
+		known : Bool
+		known = List.len(z.bounds) == 4
 		z3 = (List.get(z.bounds, 2)).ok_or(0)
 		z4 = (List.get(z.bounds, 3)).ok_or(0)
-		implied = (z4 * 1000 + 445) // 891
+		implied = if (known) (z4 * 1000 + 445) // 891 else 0
 		rec = match Config.max_hr_estimate(z.maxima) {
 			Estimate(e) => e.max
 			NoEstimate => 0
 		}
-		known : Bool
-		known = List.len(z.bounds) == 4
 		recorded_known : Bool
 		recorded_known = rec > 0
 		age_known : Bool
@@ -486,26 +509,32 @@ Health :: [].{
 		finding =
 			if !known {
 				"no_zones"
+			} else if z.basis == "test" {
+				"measured"
 			} else if !recorded_known {
 				"too_few_sessions"
-			} else if rec > implied + 2 {
+			} else if judged_basis(z.basis) and rec > implied + 2 {
 				"recorded_above_max"
 			} else if z.sessions_in_z4 == 0 and rec <= z3 {
 				"zone4_never_reached"
+			} else if !(judged_basis(z.basis)) {
+				"unjudged"
 			} else {
 				"fits"
 			}
-		{ known, basis: z.basis, z4_start: z3 + 1, implied_max: implied, recorded_max: rec, recorded_known, sessions_in_z4: z.sessions_in_z4, age: z.age, age_known, tanaka_max: if (age_known) tanaka_max(z.age) else 0, finding }
+		{ known, basis: z.basis, z4_start: if (known) z3 + 1 else 0, implied_max: implied, recorded_max: rec, recorded_known, sessions_in_z4: z.sessions_in_z4, age: z.age, age_known, tanaka_max: if (age_known) tanaka_max(z.age) else 0, finding }
 	}
 
 	zone_sentence : ZoneCheck -> Str
 	zone_sentence = |z|
 		match z.finding {
 			"no_zones" => "heart-rate zones are not set"
+			"measured" => if (z.recorded_known) "your zones come from a marked 30-minute test, a measured threshold; your highest recorded is ${z.recorded_max.to_str()} bpm" else "your zones come from a marked 30-minute test, a measured threshold"
 			"too_few_sessions" => "fewer than two sessions recorded a maximum heart rate in the last year"
-			"recorded_above_max" => "your heart rate has reached ${z.recorded_max.to_str()} bpm, above the ${z.implied_max.to_str()} bpm maximum your zones imply"
-			"zone4_never_reached" => "your highest recorded is ${z.recorded_max.to_str()} bpm, under zone 4: no session in ${marker_days.to_str()} days reached it, and nothing in your data contradicts zones whose maximum is ${z.implied_max.to_str()} bpm"
-			_ => "your highest recorded, ${z.recorded_max.to_str()} bpm, fits zones whose maximum is ${z.implied_max.to_str()} bpm"
+			"recorded_above_max" => "your heart rate has reached ${z.recorded_max.to_str()} bpm, above the ${z.implied_max.to_str()} bpm maximum your zones were built from"
+			"zone4_never_reached" => "your highest recorded is ${z.recorded_max.to_str()} bpm, under zone 4: no session in ${marker_days.to_str()} days reached it, which an athlete who has not trained hard also shows"
+			"unjudged" => "your highest recorded is ${z.recorded_max.to_str()} bpm; zones set by hand imply no maximum to check it against"
+			_ => "your highest recorded, ${z.recorded_max.to_str()} bpm, fits zones built from a maximum of ${z.implied_max.to_str()} bpm"
 		}
 
 	zone_next : ZoneCheck -> Str
@@ -676,7 +705,7 @@ Health :: [].{
 				_ => "sound"
 			}
 		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else "not set"
-		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z), reason_code: if (z.finding == "fits") "" else z.finding }
+		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
 		tanaka = tanaka_line(z)
 		extra = if (Str.is_empty(tanaka)) [] else [item("age formula", "${z.tanaka_max.to_str()} bpm", tanaka, "")]
 		{ area: "ZONES", verdict, summary: head, items: List.concat([main], extra) }
@@ -732,7 +761,7 @@ Health :: [].{
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -747,7 +776,7 @@ expect Health.absence("power", { ..w0, hard: 1 }) == NotDerived
 # a window no heart rate judged derives (ADR 0024), so no count names it
 expect Health.absence("power", { ..w0, judged: 0 }) == NotDerived
 
-expect Health.reason_codes == ["no_sessions", "no_power", "no_pace", "no_best", "pace_unreadable", "one_best", "none_hard", "no_hr_to_judge", "not_derived"]
+expect Health.reason_codes == ["no_sessions", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "one_best", "none_hard", "no_hr_to_judge", "not_derived"]
 
 # each sentence, pinned whole (ADR 0012's closed-set guard)
 expect {
@@ -806,7 +835,7 @@ expect {
 
 # ── efficiency: the earlier half of the window against the later ───────
 steady : I64, Str, F64 -> Health.Steady
-steady = |day, sport, np| { day, row: { name: "X", date: Metrics.days_to_date_str(day), sport, distance_m: 0.0, moving_time: 3600, np_w: np, avg_hr: 130.0, avg_hr_scored: 130.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: Bool.False, id: 0 } }
+steady = |day, sport, np| { day, row: { name: "X", date: Metrics.days_to_date_str(day), sport, distance_m: 0.0, moving_time: 3600, np_w: np, avg_hr: 130.0, avg_hr_scored: 130.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: Bool.False, id: 0 }, place: "" }
 
 expect {
 	today = 20000
@@ -824,7 +853,7 @@ expect {
 }
 
 expect {
-	e = { known: Bool.True, sport: "Ride", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.2, early_sessions: 3, late_sessions: 3, since: "2026-09-14" }
+	e = { known: Bool.True, sport: "Ride", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.2, early_sessions: 3, late_sessions: 3, since: "2026-09-14" }
 	Health.efficiency_line(e) == "+6% power per heartbeat on steady cycling since September"
 		and Health.trend_word({ ..e, delta_pct: -2.5 }) == "falling"
 		and !(Metrics.has_coaching_language(Health.efficiency_line(e)))
@@ -858,8 +887,8 @@ expect {
 		and fits.finding == "fits"
 		and (z([150.0], 0)).finding == "too_few_sessions"
 		and (Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 })).finding == "no_zones"
-		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, under zone 4: no session in 90 days reached it, and nothing in your data contradicts zones whose maximum is 180 bpm"
-		and Health.zone_sentence(above) == "your heart rate has reached 190 bpm, above the 180 bpm maximum your zones imply"
+		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, under zone 4: no session in 90 days reached it, which an athlete who has not trained hard also shows"
+		and Health.zone_sentence(above) == "your heart rate has reached 190 bpm, above the 180 bpm maximum your zones were built from"
 		and (Health.zones_area(never)).summary == "from an age formula (Tanaka, 208 - 0.7 x age 40 = 180 bpm); zone 4 starts at 153 bpm"
 		and (Health.zones_area(never)).verdict == "sound" and Health.zone_next(never) == ""
 		and (Health.zones_area(fits)).verdict == "sound"
@@ -883,7 +912,7 @@ expect {
 		Health.row(Metric, { sport: "Run", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 }),
 	]
 	a = Health.thresholds_area(Metric, rows)
-	e = { known: Bool.True, sport: "VirtualRide", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14" }
+	e = { known: Bool.True, sport: "VirtualRide", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14" }
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
 	a.summary == "1 of 3 set; none yet for cycling, running"
 		and a.verdict == "attention"
@@ -911,3 +940,46 @@ expect {
 
 # the rows on the water are named apart from the erg's
 expect (Health.row(Metric, { sport: "RowingOnWater", signal: "power", value: 0.0, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, w0)).name == "rowing on water"
+
+# zones from a marked test are a measured threshold, never judged against
+# the recorded maximum: a tt30 at 172 bpm with a recorded 196 is not zones
+# set too low. Zones set by hand imply no maximum, so they are not judged
+# either; zones built from a maximum (setup's one heart rate) are
+expect {
+	tested = Config.zone_bounds(Threshold(172))
+	m = Health.zone_check({ bounds: tested, basis: "test", maxima: [196.0, 196.0], sessions_in_z4: 9, age: 0 })
+	hand = Health.zone_check({ bounds: [118, 147, 158, 168], basis: "setting", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
+	setup = Health.zone_check({ bounds: Config.zone_bounds(Max(175)), basis: "heart_rate", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
+	m.finding == "measured" and (Health.zones_area(m)).verdict == "sound" and Health.zone_next(m) == ""
+		and Health.zone_sentence(m) == "your zones come from a marked 30-minute test, a measured threshold; your highest recorded is 196 bpm"
+		and hand.finding == "unjudged" and (Health.zones_area(hand)).verdict == "sound"
+		and Health.zone_sentence(hand) == "your highest recorded is 194 bpm; zones set by hand imply no maximum to check it against"
+		and setup.finding == "recorded_above_max"
+}
+
+# with no zones set, zone 4 has no start and the zones no maximum
+expect {
+	z = Health.zone_check({ bounds: [], basis: "missing", maxima: [190.0, 190.0], sessions_in_z4: 0, age: 0 })
+	!z.known and z.z4_start == 0 and z.implied_max == 0
+}
+
+# a season moving indoors is not a fall in efficiency: indoor and outdoor
+# rides are read apart, and the place with more sessions is the one read
+expect {
+	today = 20000
+	at = |day, np, place| { ..steady(day, "Ride", np), place }
+	e = Health.efficiency([at(today - 80, 150.0, ""), at(today - 75, 150.0, ""), at(today - 70, 150.0, ""), at(today - 20, 120.0, "indoor"), at(today - 10, 120.0, "indoor"), at(today - 60, 150.0, "")], today)
+	!e.known and e.place == "" and e.early_sessions == 4
+		and Health.steady_name("Ride", "indoor") == "indoor cycling" and Health.steady_name("Rowing", "on water") == "rowing on water"
+}
+
+# sessions a sync still owes their streams are named as waiting, ahead of
+# every cause their missing bests would otherwise suggest
+expect {
+	w = { ..w0, signal_sessions: 0, long_signal: 0, bests: 0, judged: 0, awaiting: 3 }
+	Health.absence("pace", w) == AwaitingStreams
+		and Health.absence("pace", { ..w, awaiting: 0 }) == NoPace
+		and Health.absence("power", { ..w0, awaiting: 2 }) == NoneHard
+		and Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "" }, w) == "3 running sessions in 60 days still wait for their streams from Strava, so their 20-minute bests are not read yet"
+		and Health.next({ signal: "pace", family: "Run", name: "running" }, w) == "`stride sync` fetches them, and `stride analyze` reads their bests"
+}

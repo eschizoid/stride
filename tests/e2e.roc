@@ -592,7 +592,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1794)?
+	checks_ran_exactly!(1796)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -8720,6 +8720,17 @@ b_threshold_reasons! = |ctx| {
 	check!("power-curve names the ride's reason", strjq!(ectx, ["power-curve", "60", "Ride"], ".data.ftp_reason_code") == "none_hard" and conforms!("power_curve", "power-curve 60 Ride"))?
 	check!("pace-curve names the run's", strjq!(ectx, ["pace-curve", "60", "Run"], ".data.threshold_reason_code") == "none_hard" and conforms!("pace_curve", "pace-curve 60 Run"))?
 	check!("zones refuses with no_threshold and the same reason, since these rides carry power", Str.contains(stride!(ctx.bin, e.home, ["zones"]), "(none_hard)") and Str.contains(stride!(ctx.bin, e.home, ["zones"]), "\"code\":\"no_threshold\""))?
+	# an erg rower with no power meter has a threshold pace to derive, and a
+	# swim whose stream sync still owes is waiting, not missing its pace
+	_ = gate_session!(e.db, 9766, "Rowing", ago!(12), 0, 3, 135)
+	_ = gate_session!(e.db, 9767, "Rowing", ago!(6), 0, 3, 135)
+	_ = sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9768, 'swim 9768', 'Swim', '${ago!(4)}T07:00:00Z', 1800, 1500);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	rows3 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Rowing\" or .sport == \"Swim\") | .sport + \":\" + .signal + \":\" + .reason_code] | join(\",\")")
+	check!("an erg rower without power has a pace row beside the power one (${rows3})", Str.contains(rows3, "Rowing:power:no_power") and Str.contains(rows3, "Rowing:pace:none_hard"))?
+	check!("...and a swim still owed its stream is waiting for it", Str.contains(rows3, "Swim:pace:awaiting_streams"))?
+	_ = sql!(e.db, "DELETE FROM activities WHERE id IN (9766, 9767, 9768); DELETE FROM activity_metrics WHERE activity_id IN (9766, 9767, 9768); DELETE FROM streams WHERE activity_id IN (9766, 9767);")
+	_ = stride!(ctx.bin, e.home, ["analyze"])
 	_ = sql!(e.db, "UPDATE activities SET max_hr = 140;")
 	_ = stride!(ctx.bin, e.home, ["config", "set", "age", "40"])
 	check!("an age names Tanaka's maximum beside zones set by hand", strjq!(ectx, ["doctor"], ".data.markers.zone_check | [.basis, .age, .tanaka_max, .finding] | map(tostring) | join(\",\")") == "setting,40,180,zone4_never_reached")?

@@ -366,7 +366,7 @@ Db :: [].{
 		# An FTP needs two sessions of the family with a best in the window, and
 		# a window holding threshold evidence (ADR 0024), the rules period_ftp_sql
 		# scores by; without either the estimate reads 0, as ftp_used does.
-		cutoff = Metrics.days_to_date_str(today - 60)
+		cutoff = Metrics.days_to_date_str(today - Health.window_days)
 		pop = Sports.population_columns(Sports.power_population(sport))
 		best = Sql.query!({
 			path: Path.utf8(path),
@@ -473,7 +473,7 @@ Db :: [].{
 
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {
-		cutoff = Metrics.days_to_date_str(today - 60)
+		cutoff = Metrics.days_to_date_str(today - Health.window_days)
 		derived = Sql.query!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
@@ -494,8 +494,8 @@ Db :: [].{
 	# alone, and a session carries its signal when its stored stream holds a
 	# distance series and it was recorded where speed counts
 	# (Sports.speed_counts_sql), the only sessions given a speed best.
-	threshold_window! : Str, I64, Str, Str => Try(Health.Window, _)
-	threshold_window! = |path, today, signal, population| {
+	threshold_window! : Str, I64, Str, Str, Str => Try(Health.Window, _)
+	threshold_window! = |path, today, signal, population, owed_sql| {
 		cutoff = Metrics.days_to_date_str(today - Health.window_days)
 		pop = Sports.population_columns(if (signal == "power") Sports.power_population(population) else Sports.family_head(population))
 		best = if (signal == "power") "m.best_20min_w" else "m.best_20min_speed"
@@ -506,12 +506,13 @@ Db :: [].{
 			query: \\SELECT COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${carries} THEN 1 ELSE 0 END), 0) AS signal_n,
 				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 THEN 1 ELSE 0 END), 0) AS long_n,
+				\\       COALESCE(SUM(CASE WHEN ${owed_sql} THEN 1 ELSE 0 END), 0) AS owed_n,
 				\\       COUNT(NULLIF(${best}, 0)) AS bests,
 				\\       COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END) AS judged,
 				\\       COALESCE(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND m.best_20min_z4_s >= :hard THEN 1 ELSE 0 END), 0) AS hard,
 				\\       COALESCE(MAX(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END), 0) AS max_z4,
 				\\       CAST(COALESCE(MAX(${best}), 0) AS REAL) AS best
-				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id LEFT JOIN stream_retries r ON r.activity_id = a.id
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff
 			,
 			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }],
@@ -519,12 +520,13 @@ Db :: [].{
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				signal_sessions = Sql.i64("signal_n")(cols)(stmt)?
 				long_signal = Sql.i64("long_n")(cols)(stmt)?
+				awaiting = Sql.i64("owed_n")(cols)(stmt)?
 				bests = Sql.i64("bests")(cols)(stmt)?
 				judged = Sql.i64("judged")(cols)(stmt)?
 				hard = Sql.i64("hard")(cols)(stmt)?
 				max_z4_s = Sql.i64("max_z4")(cols)(stmt)?
 				best_v = Sql.f64("best")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, bests, judged, hard, max_z4_s, best: best_v })
+				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v })
 			},
 		})
 	}

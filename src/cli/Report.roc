@@ -455,8 +455,8 @@ Report :: [].{
 	# sport trained in the derivation's window: the power of the ride family,
 	# the rowing family on an erg and any other population that recorded
 	# metered power there, strength-like sports aside (Sports.class), and the
-	# pace of the run and swim families, whose speed scores ahead of heart
-	# rate (Sports.speed_scores). Busiest first.
+	# pace of every family whose speed scores ahead of heart rate
+	# (Sports.speed_scores: running, rowing and swimming). Busiest first.
 	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
 	threshold_inputs! = |path, today| {
 		cutoff = Metrics.days_to_date_str(today - Health.window_days)
@@ -481,7 +481,7 @@ Report :: [].{
 			[],
 			|acc, p| {
 				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, signal: "power" }] else []
-				pace = if ((p.fam == "Run" or p.fam == "Swim") and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
+				pace = if (Sports.speed_scores(p.fam) and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
 				List.concat(acc, List.concat(power, pace))
 			},
 		)
@@ -495,7 +495,7 @@ Report :: [].{
 		newest = Db.newest_test!(path, signal, sport)?
 		newest_day = (Metrics.date_str_to_days(newest.date)) ?? (today + 1)
 		expired = if (value <= 0.0 and newest_day < today - Metrics.test_in_force_days) newest else { kind: "", date: "" }
-		window = Db.threshold_window!(path, today, signal, sport)?
+		window = Db.threshold_window!(path, today, signal, sport, Strava.stream_owed_sql)?
 		Ok({ sport, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window })
 	}
 
@@ -521,7 +521,7 @@ Report :: [].{
 	markers! : Str, I64 => Try(Markers, _)
 	markers! = |path, today| {
 		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
-		rows : List(Metrics.ProgressRow)
+		rows : List({ row : Metrics.ProgressRow, place : Str })
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
@@ -530,7 +530,8 @@ Report :: [].{
 				\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 				\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
 				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
-				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
+				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known,
+				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'on water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place
 				\\FROM activities a
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -553,10 +554,11 @@ Report :: [].{
 				np_source = Sql.str("np_source")(cols)(stmt)?
 				dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
 				dknown = Sql.i64("decoupling_known")(cols)(stmt)?
-				Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
+				place = Sql.str("place")(cols)(stmt)?
+				Ok({ row: { name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id }, place })
 			},
 		})?
-		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.date)).map_ok(|day| { day, row: r }))
+		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place }))
 		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Metrics.lens_score(Ef, s.row).is_ok())
 		drifts = List.map(List.keep_if(dated, |s| s.row.decoupling_known), |s| { date: s.row.date, sport: s.row.sport, moving_time: s.row.moving_time, drift_pct: s.row.decoupling_pct })
 		zc = Sql.query!({
