@@ -233,24 +233,30 @@ st config set coach_agent shell >/dev/null
 # the window's own helper starts on another of its ports. The impostor
 # takes the first port of the range it can listen on, since another run of
 # this suite or the athlete's own window may hold the others.
-# listens with nc on the first free port of the range, sending it what the
-# command $1 prints when there is one, writing what it hears to $2, and
-# leaves the port in $held; from port $3 when given, else the first. A
-# port counts as taken only when this nc is the only one listening on it:
-# nc shares a port with another nc, as when another run of this suite
-# takes the same port at the same moment.
+# listens with nc on a free port of the range, sending it what the command
+# $1 prints when there is one, writing what it hears to $2, and leaves the
+# port in $held. It tries every port once, from one this run's pid picks.
+# A port counts as taken only when this nc is the only one listening on
+# it: nc shares a port with another nc, as when another run of this suite
+# takes the same port at the same moment, and then both let it go, so the
+# pid-picked start and a pid-length pause keep two runs from meeting at
+# every port.
 listen_free() {
   held=""
-  p=${3:-$port_first}
-  while [ "$p" -le "$port_last" ]; do
+  start=$((port_first + $$ % port_count))
+  tries=0
+  while [ "$tries" -lt "$port_count" ]; do
+    p=$((port_first + (start - port_first + tries) % port_count))
+    tries=$((tries + 1))
     if [ -z "$1" ]; then nc -lk 127.0.0.1 "$p" > "$2" 2>/dev/null &
     else ( eval "$1" ) | nc -lk 127.0.0.1 "$p" > "$2" 2>/dev/null &
     fi
     l=$!
     sleep 0.3
-    if kill -0 "$l" 2>/dev/null && [ "$(lsof -t -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | sort -u)" = "$l" ]; then held=$p; nc_pids="$nc_pids $l"; return 0; fi
+    listeners="$(lsof -t -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | sort -u)"
+    if kill -0 "$l" 2>/dev/null && [ "$listeners" = "$l" ]; then held=$p; nc_pids="$nc_pids $l"; return 0; fi
     kill "$l" 2>/dev/null || true
-    p=$((p + 1))
+    if [ "$(printf '%s\n' "$listeners" | wc -l)" -gt 1 ]; then sleep "0.$(( $$ % 9 + 1 ))"; fi
   done
   return 1
 }
