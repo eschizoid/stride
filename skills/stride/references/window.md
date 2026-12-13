@@ -7,6 +7,13 @@ so; the athlete's words, `coach_panel: on` and a `live` focus row in `stride viz
 are the signs. In the panel the athlete sees the views while talking to you, so steering
 them is often the clearest answer.
 
+**Your sandbox.** The panel starts and resumes you with write access to the stride
+folder, `~/.stride`, which holds the database. If `stride` answers
+`unreadable_database`, or `database_error` with `ReadOnly`, and the message says this
+program may not write that folder, your sandbox does not cover it. Ask the athlete
+to allow writes to that one folder, the one the message names, and never to give you
+full access; wait for them rather than retrying.
+
 1. **Discover first.** `stride viz --json` serves what the window published at its last
    launch: `views` (`{id, name}`), `fields` (`{name, kind, accepts}`), `coach_panel`, and
    `database_path`. Read view ids there, never from memory, and name a view to the

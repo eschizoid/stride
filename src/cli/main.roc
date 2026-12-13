@@ -331,14 +331,17 @@ run_command! = |cmd|
 		# SQLite collapses "absent" and "present but unopenable" into one code,
 		# and the remedy differs: `init` fixes the first and loops forever on the
 		# second (permissions, a directory where the file should be, an immutable
-		# flag). Ask the filesystem which one it is.
+		# flag, a folder this process may not write). Ask the filesystem which
+		# one it is, and for a present one whether this process may write its
+		# folder, where SQLite must create the database's -wal and -shm files.
 		Err(SqliteErr(CanNotOpen, _)) => {
 			p = Db.db_path!({})?
 			# a directory at the db path answers False to is_file! but is very
 			# much "present and unopenable" — the case `init` cannot fix either
 			exists = ((Path.is_file!(Path.utf8(p))) ?? False) or ((Path.is_dir!(Path.utf8(p))) ?? False)
 			if exists {
-				Output.err_out!("unreadable_database", "${p} exists but could not be opened — check its permissions and the ownership of its directory (`init` will not fix this)")
+				unwritable = Db.unwritable_folder!({})
+				Output.err_out!("unreadable_database", Output.unreadable_database_msg(p, unwritable, Str.is_empty(unwritable)))
 			} else {
 				w = (Db.elsewhere!({})) ?? { other_db: "", note: "" }
 				if Str.is_empty(w.note) {
@@ -391,8 +394,13 @@ run_command! = |cmd|
 		# this sync went quiet past the staleness bound and another took the
 		# database over; it stopped before its next request (Strava.keep_claim!)
 		Err(LostSyncLock) => Output.err_out!("sync_lock_lost", "this sync went quiet for more than ten minutes and another sync took the database over, so it stopped before its next request; everything it fetched is stored")
+		# A database opened read-only refuses every write with ReadOnly, which is
+		# what a process that may read the stride folder but not write it meets
+		# once the database's -wal and -shm files exist, so it says why.
+		Err(SqliteErr(ReadOnly, msg)) =>
+			Output.err_out!("database_error", Output.refused_msg("ReadOnly", msg, Db.unwritable_folder!({})))
 		Err(SqliteErr(code, msg)) =>
-			Output.err_out!("database_error", "the database refused this operation (${Str.inspect(code)}): ${msg}")
+			Output.err_out!("database_error", Output.refused_msg(Str.inspect(code), msg, ""))
 		# Strava ANSWERED, with a status the caller must distinguish: an expired
 		# or revoked token is the routine one and has a code already, rate limits
 		# need their own so a caller can back off, and anything else is Strava's

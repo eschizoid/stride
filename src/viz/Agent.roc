@@ -152,30 +152,56 @@ Agent :: [].{
 	use_skill : Str -> Str
 	use_skill = |skill| if (skill == "") "Use the stride skill." else "Use the stride skill, whose instructions are in ${skill}."
 
-	# How an agent starts (Platform.Start), given the checkout root that
-	# holds the stride plugin ("" outside one) and whether it resumes. The
-	# coach directory's last conversation is each agent's own: Claude Code's
-	# `--continue` continues the most recent conversation in the directory
-	# and refuses when it finds none, so it retries fresh; Codex's `resume
-	# --last` takes the most recent session recorded in the directory and
-	# starts a new one when it finds none, and so does Antigravity's
-	# `--continue`, by the conversation its cache records for the
-	# directory. Antigravity takes its first prompt interactively by `-i`,
-	# since a bare prompt is not among its documented arguments. The marker
-	# is named for the command, so a change of agent starts the new one
-	# fresh.
-	start_of : Kind, Str, Bool -> Platform.Start
-	start_of = |k, root, resume| {
+	# How an agent starts (Platform.Start), given the athlete's directory,
+	# the checkout root that holds the stride plugin ("" outside one) and
+	# whether it resumes. The coach directory's last conversation is each
+	# agent's own: Claude Code's `--continue` continues the most recent
+	# conversation in the directory and refuses when it finds none, so it
+	# retries fresh; Codex's `resume --last` takes the most recent session
+	# recorded in the directory and starts a new one when it finds none, and
+	# so does Antigravity's `--continue`, by the conversation its cache
+	# records for the directory. Antigravity takes its first prompt
+	# interactively by `-i`, since a bare prompt is not among its documented
+	# arguments. The marker is named for the command, so a change of agent
+	# starts the new one fresh.
+	#
+	# Every line, fresh and resumed, ends by letting the agent's commands
+	# write the athlete's directory `dir`, the stride folder that holds the
+	# database and the coach's directory. Codex's sandbox lets the commands
+	# it runs write only the working directory unless more are added, Claude
+	# Code's and Antigravity's do the same when the athlete turns theirs on,
+	# and SQLite writes a WAL database's -wal and -shm files beside it, so
+	# without the grant the coach's `stride` cannot open the database, nor
+	# change it. The grant is the one folder, never a wider sandbox setting.
+	# Claude Code and Antigravity take `--add-dir` on both lines, last
+	# because Claude Code reads every argument after it up to the next flag
+	# as another folder. Codex takes `--add-dir` on a fresh line, but a
+	# resumed session restores the writable folders it saved and replaces
+	# them only from `sandbox_workspace_write.writable_roots`, so its resume
+	# line sets that through `-c` (codex_roots).
+	start_of : Kind, Str, Str, Bool -> Platform.Start
+	start_of = |k, dir, root, resume| {
 		skill = if (root == "") "" else "${root}/${skill_file}"
 		plugin = if (root == "") [] else ["--plugin-dir", root]
 		resumed = |args| if (resume) args else []
+		data = ["--add-dir", dir]
 		marker = ".started-${command(k)}"
 		match k {
-			Claude => { fresh: List.concat([first_prompt(skill)], plugin), last: resumed(List.concat(["--continue", resume_prompt(skill)], plugin)), retry: Bool.True, marker }
-			Codex => { fresh: [first_prompt(skill)], last: resumed(["resume", "--last", resume_prompt(skill)]), retry: Bool.False, marker }
-			Agy => { fresh: ["-i", first_prompt(skill)], last: resumed(["--continue", "-i", resume_prompt(skill)]), retry: Bool.False, marker }
+			Claude => { fresh: List.concat(List.concat([first_prompt(skill)], plugin), data), last: resumed(List.concat(List.concat(["--continue", resume_prompt(skill)], plugin), data)), retry: Bool.True, marker }
+			Codex => { fresh: List.concat([first_prompt(skill)], data), last: resumed(["resume", "--last", resume_prompt(skill), "-c", codex_roots(dir)]), retry: Bool.False, marker }
+			Agy => { fresh: List.concat(["-i", first_prompt(skill)], data), last: resumed(List.concat(["--continue", "-i", resume_prompt(skill)], data)), retry: Bool.False, marker }
 			Shell => { fresh: [], last: [], retry: Bool.False, marker }
 		}
+	}
+
+	# Codex's `-c` override that makes `dir` its one extra writable folder.
+	# Codex reads the value as TOML, so the folder is a literal string, in
+	# which a backslash is itself, and the multi-line literal form when the
+	# folder holds a single quote, which the one-line form cannot.
+	codex_roots : Str -> Str
+	codex_roots = |dir| {
+		quoted = if (Str.contains(dir, "'")) "'''${dir}'''" else "'${dir}'"
+		"sandbox_workspace_write.writable_roots=[${quoted}]"
 	}
 
 	# the skill's one copy under a checkout's root
@@ -224,7 +250,7 @@ Agent :: [].{
 	program = |c, dir, root, resume, system|
 		match c {
 			Run(Shell) => Ok(Platform.shell_line(system))
-			Run(k) => Ok(Platform.agent_line(system, workdir(dir), name(c), command(k), start_of(k, root, resume)))
+			Run(k) => Ok(Platform.agent_line(system, workdir(dir), name(c), command(k), start_of(k, dir, root, resume)))
 			Bare => Ok(Platform.bare_line(system, none_note(system)))
 			Missing(k) => Err(missing_text(k, system))
 			Unknown(s) => Err(unknown_text(s))
@@ -309,24 +335,49 @@ expect {
 # refuses; Codex starts with the first prompt naming the skill's one copy
 # and resumes with `resume --last` and the resume prompt; Antigravity
 # starts with `-i` and the first prompt and resumes with `--continue`, `-i`
-# and the resume prompt; each through the system's line that says how to
-# choose another when it fails (Platform.agent_line), and with resuming off
-# none has a last line
+# and the resume prompt; every line of each, fresh and resumed, ends by
+# letting it write the athlete's directory, which holds the coach's:
+# `--add-dir` for each, except Codex's resume, which sets its writable
+# folders through `-c`; each runs through the system's line that says how
+# to choose another when it fails (Platform.agent_line), and with resuming
+# off none has a last line
 expect {
 	skill = "/src/stride/skills/stride/SKILL.md"
-	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride"], last: ["--continue", Agent.resume_prompt(skill), "--plugin-dir", "/src/stride"], retry: Bool.True, marker: ".started-claude" }
-	codex = { fresh: [Agent.first_prompt(skill)], last: ["resume", "--last", Agent.resume_prompt(skill)], retry: Bool.False, marker: ".started-codex" }
-	agy = { fresh: ["-i", Agent.first_prompt(skill)], last: ["--continue", "-i", Agent.resume_prompt(skill)], retry: Bool.False, marker: ".started-agy" }
+	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--add-dir", "/h/.stride"], last: ["--continue", Agent.resume_prompt(skill), "--plugin-dir", "/src/stride", "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }
+	codex = { fresh: [Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["resume", "--last", Agent.resume_prompt(skill), "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], retry: Bool.False, marker: ".started-codex" }
+	agy = { fresh: ["-i", Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["--continue", "-i", Agent.resume_prompt(skill), "--add-dir", "/h/.stride"], retry: Bool.False, marker: ".started-agy" }
 	List.all(
 		Platform.systems,
 		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", claude))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", codex))
 			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", agy))
-			and Agent.program(Run(Claude), "/h/.stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt("")], last: ["--continue", Agent.resume_prompt("")], retry: Bool.True, marker: ".started-claude" }))
+			and Agent.program(Run(Claude), "/h/.stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--add-dir", "/h/.stride"], last: ["--continue", Agent.resume_prompt(""), "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", { ..codex, last: [] }))
 			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", { ..agy, last: [] }))
 			and Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { ..claude, last: [] })),
 	)
+}
+
+# the stride folder reaches every agent's fresh and resumed lines as one
+# argument, a space in it included: after `--add-dir`, or in Codex's resume
+# as the one entry of its writable folders, a TOML literal string that keeps
+# Windows' backslashes and, in the multi-line form, a single quote; on
+# Windows each is one PowerShell literal
+expect {
+	dir = "C:\\Users\\A B\\.stride"
+	grant = ["--add-dir", dir]
+	List.all(
+		[Claude, Agy],
+		|k| {
+			st = Agent.start_of(k, dir, "", Bool.True)
+			List.take_last(st.fresh, 2) == grant and List.take_last(st.last, 2) == grant
+		},
+	)
+		and List.take_last(Agent.start_of(Codex, dir, "", Bool.True).fresh, 2) == grant
+		and List.take_last(Agent.start_of(Codex, dir, "", Bool.True).last, 2) == ["-c", "sandbox_workspace_write.writable_roots=['C:\\Users\\A B\\.stride']"]
+		and Agent.codex_roots("C:\\Users\\O'Neil\\.stride") == "sandbox_workspace_write.writable_roots=['''C:\\Users\\O'Neil\\.stride''']"
+		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), "$fresh=@('You are my training coach") and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), ",'--add-dir','C:\\Users\\A B\\.stride');")
+		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), ",'-c','sandbox_workspace_write.writable_roots=[''C:\\Users\\A B\\.stride'']');")
 }
 
 # both prompts ask for doctor and summary and name the skill's file when

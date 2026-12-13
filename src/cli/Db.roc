@@ -58,6 +58,25 @@ Db :: [].{
 		w = elsewhere!({})?
 		if (Str.is_empty(w.note)) Ok({}) else Err(DatabaseElsewhere(w.note))
 	}
+	# The stride folder when this process may not create a file in it, and ""
+	# when it may or there is no home to ask about. It asks by creating an
+	# empty file beside the database and deleting it, since a folder's mode
+	# bits do not show a sandbox's refusal.
+	unwritable_folder! : {} => Str
+	unwritable_folder! = |{}|
+		match (stride_dir!({}), db_path!({})) {
+			(Ok(dir), Ok(db)) => {
+				probe = Path.utf8("${db}-write-check")
+				match Path.write_bytes!(probe, []) {
+					Ok(_) => {
+						_ = Path.delete!(probe)
+						""
+					}
+					Err(_) => dir
+				}
+			}
+			_ => ""
+		}
 	# owner-only permissions on the credential store. basic-cli has no file-mode
 	# API, so shell out; best-effort (never fails the command — a platform
 	# without chmod just doesn't get hardened, and nothing claims it did).
