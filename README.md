@@ -76,6 +76,8 @@ In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stri
 
 Everything also works without an agent, because the tables show the same numbers.
 
+The app window can hold the coach too, in a panel beside the views, behind `stride config set coach_panel on`. The panel runs Claude Code, Codex or Google's Antigravity CLI (`agy`), whichever `stride config set coach_agent claude`, `codex` or `agy` names, or the first of them it finds; [docs/install.md](docs/install.md#an-agent-for-the-coach-panel) gives each one's installer, and [docs/viz.md](docs/viz.md#the-coach-panel-behind-its-flag) the panel.
+
 ### In a terminal
 
 ```terminaloutput

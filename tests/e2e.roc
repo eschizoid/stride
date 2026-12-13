@@ -624,7 +624,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1852)?
+	checks_ran_exactly!(1853)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -3536,9 +3536,10 @@ b_config_ftp! = |ctx| {
 	check!("...and refuses a leading +, which this narrowing would otherwise coalesce to 0", Str.contains(stride!(ctx.bin, ctx.home, ["config", "set", "utc_offset_minutes", "+330"]), "bad_value"))?
 	check!("...while the plain forms still store", strjq!(ctx, ["config", "set", "hr_z1_max", "118.5"], ".data.value") == "118.5")?
 	check!("...and a free-text key is untouched by the rule", strjq!(ctx, ["config", "set", "timezone", ctx.tz], ".data.value") == ctx.tz)?
-	# what the coach panel runs takes one of its three programs, by name
+	# what the coach panel runs takes one of its four programs, by name
 	check!("coach_agent refuses a program it does not name", Str.contains(stride!(ctx.bin, ctx.home, ["config", "set", "coach_agent", "gemini"]), "bad_value"))?
 	check!("...and stores one it does", strjq!(ctx, ["config", "set", "coach_agent", "codex"], ".data.value") == "codex")?
+	check!("...Antigravity's among them, by its command", strjq!(ctx, ["config", "set", "coach_agent", "agy"], ".data.value") == "agy")?
 	_ = stride!(ctx.bin, ctx.home, ["config", "unset", "coach_agent"])
 	# whether the coach resumes its last conversation is on or off
 	check!("coach_resume refuses a value but on and off", Str.contains(stride!(ctx.bin, ctx.home, ["config", "set", "coach_resume", "no"]), "bad_value"))?

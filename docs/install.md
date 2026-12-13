@@ -63,6 +63,16 @@ On Linux, unpack `stride-app-linux-x86_64.tar.gz` and run `stride-app/install.sh
 
 An agent can run setup for you as well. `stride setup --json` never prompts or waits. Each call answers with the next step and what it needs, takes one `key=value` per call, and runs the first sync one read window per call, naming when the next call can continue.
 
+## An agent for the coach panel
+
+The app window's coach panel (`stride config set coach_panel on`) runs an AI agent you install yourself, beside the views. `stride config set coach_agent` names which one: `claude`, `codex`, `agy` or `shell`; unset, the panel runs the first of Claude Code, Codex and Antigravity it finds on the PATH. Each one installs with its own command:
+
+- Claude Code: `npm install -g @anthropic-ai/claude-code`
+- Codex: `npm install -g @openai/codex`
+- Antigravity's CLI, `agy` ([getting started](https://antigravity.google/docs/cli/getting-started)): `curl -fsSL https://antigravity.google/cli/install.sh | bash` on macOS and linux, which puts `agy` in `~/.local/bin`, and `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell on Windows, which puts it under `%LOCALAPPDATA%\agy\bin`
+
+The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials. [docs/viz.md](viz.md#the-coach-panel-behind-its-flag) describes the panel.
+
 ## Without a Strava subscription
 
 Holding Strava API credentials needs an active Strava subscription, as [Strava's announcement](https://communityhub.strava.com/insider-journal-9/an-update-to-our-developer-program-13428) explains. Without one, `stride import <export.zip>` loads the account export that Strava emails you, which you can request in Strava under Settings, My Account, Download or Delete Your Account. The export has only one summary per activity, so nothing that needs the second by second data, such as normalized power, power and pace curves, or interval detection, exists for those activities.

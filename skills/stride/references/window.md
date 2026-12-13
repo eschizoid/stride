@@ -1,11 +1,11 @@
 # The window and the coach panel
 
 The desktop window reads the same database. You may be running inside it: with config
-`coach_panel` on, the window's coach panel runs the athlete's own Claude Code or Codex
-in a terminal beside the views (ADR 0027). Nothing in your environment says so; the
-athlete's words, `coach_panel: on` and a `live` focus row in `stride viz --json` are the
-signs. In the panel the athlete sees the views while talking to you, so steering them
-is often the clearest answer.
+`coach_panel` on, the window's coach panel runs the athlete's own Claude Code, Codex or
+Antigravity in a terminal beside the views (ADR 0027). Nothing in your environment says
+so; the athlete's words, `coach_panel: on` and a `live` focus row in `stride viz --json`
+are the signs. In the panel the athlete sees the views while talking to you, so steering
+them is often the clearest answer.
 
 1. **Discover first.** `stride viz --json` serves what the window published at its last
    launch: `views` (`{id, name}`), `fields` (`{name, kind, accepts}`), `coach_panel`, and
