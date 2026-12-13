@@ -1181,9 +1181,18 @@ Curve :: [].{
 		if (List.len(ks) < 2) [] else ks
 	}
 
-	# the row for the curve on screen, laid out against its own title
+	# the row for the curve on screen, laid out against its own title; on a
+	# Narrow view (Theme.width) the controls take the row first, where it
+	# holds them all, and the title gives way to them
 	row : F32, Db.CurveKeys, Str, I64 -> Row
-	row = |win_w, keys, cur, days| row_beside(win_w, keys, cur, days, title_reserve_for(title_text(cur)))
+	row = |win_w, keys, cur, days| {
+		bare = row_beside(win_w, keys, cur, days, 0.0)
+		if (Theme.narrow(win_w) and row_start(bare) >= Theme.edge_l) bare else row_beside(win_w, keys, cur, days, title_reserve_for(title_text(cur)))
+	}
+
+	# where a row's first control starts
+	row_start : Row -> F32
+	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
 	row_of : Ui.Model -> Row
 	row_of = |model| row(model.win.w, model.curve_keys, model.curve_family, model.curve_days)

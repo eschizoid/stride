@@ -819,7 +819,8 @@ Plan :: [].{
 		quest_fits = pips_x(win_w) - 10.0 - measure(quest_text, 11.0, Data) >= Days.title_x
 		quest = if (quest_text == "" or !quest_fits) [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
 		quest_w = if (quest_text == "" or !quest_fits) 0.0 else measure(quest_text, 11.0, Data)
-		title_fits = quest_text == "" or Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= pips_x(win_w) - 10.0 - quest_w
+		# and to the content's right edge when no week is planned
+		title_fits = Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= (if (quest_text == "") Theme.right_edge(win_w) else pips_x(win_w) - 10.0 - quest_w)
 		head = if (title_fits) [fix(Scene.prepared(model.plan_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else []
 		card = today_card(model)
 		cb = card_box(win_w, card.h)

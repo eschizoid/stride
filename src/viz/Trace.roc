@@ -542,11 +542,20 @@ Trace :: [].{
 		once(once(model.layers, Blocks, down.b), HeartRate, down.h)
 	}
 
-	# the toggles after the heading, group_gap clear of it
+	# the toggles after the heading, group_gap clear of it; where the row
+	# has no room for both, as on a Narrow view, the heading gives way and
+	# the toggles take its place
+	heading_shown : Ui.Model, Scene.Measure -> Bool
+	heading_shown = |model, measure| {
+		ls = offered(model)
+		List.is_empty(ls) or heading_end(model, measure) + Theme.group_gap + Segmented.span(List.map(ls, layer_label)) <= Theme.right_edge(model.win.w)
+	}
+
 	control : Ui.Model, Scene.Measure -> Segmented.Control
 	control = |model, measure| {
 		ls = offered(model)
-		Segmented.toggles(heading_end(model, measure) + Theme.group_gap, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.layers, l)))
+		x = if (heading_shown(model, measure)) heading_end(model, measure) + Theme.group_gap else Theme.edge_l
+		Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.layers, l)))
 	}
 
 	# the layer whose segment is under (x, y)
@@ -748,7 +757,7 @@ Trace :: [].{
 		# the heading, the layer toggles after it, and under it the key while
 		# heart rate is drawn
 		head = List.join([
-			[fix(Scene.data(heading(model), heading_size, ink_muted), Theme.edge_l, 70.0, Left)],
+			if (heading_shown(model, measure)) [fix(Scene.data(heading(model), heading_size, ink_muted), Theme.edge_l, 70.0, Left)] else [],
 			Segmented.texts(control(model, measure), measure, []),
 			List.map(keys(model, measure), |k| in_chart(Scene.data(k.text, key_size, ink_muted), k.x + key_text_dx, key_top, Left)),
 		])
