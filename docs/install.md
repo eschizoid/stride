@@ -74,3 +74,13 @@ The first sync pulls your whole history while staying inside Strava's read limit
 The sync paces itself to the limits Strava reports for your API app, less a small margin. Strava's documented limits are 100 reads every 15 minutes and 1,000 a day, unless Strava raised them for your app. When the reads for a 15 minute window are used up, the sync waits for the next window, which opens at :00, :15, :30 and :45 past the hour, and it shows when the next batch starts. When the day's reads are used up, it waits in the same way for the daily allowance to return at midnight UTC, and it shows the local time and the hours left.
 
 The sync waits only while your activities still need second by second data, descriptions or routes. A routine sync that needs nothing else ends at once when the window or the day is used up, and it names the time the reads return. Ctrl-C stops a sync, and the next `stride sync` picks up where it stopped. If the reads are still used up when a wait ends, for example because another app on your token is using them, the sync stops and says when they return. After the first pull, a sync takes seconds.
+
+## The coaching skill in your agent
+
+The coaching skill ships as a plugin, one copy for every agent:
+
+- Claude Code: `/plugin marketplace add eschizoid/stride`, then install `stride`.
+- Codex: `codex plugin add`.
+- Google's Antigravity: `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride` installed and enabled. Antigravity reads the plugin's manifest from `.antigravity-plugin/plugin.json` and the skill from `skills/stride/SKILL.md` ([Build plugins](https://antigravity.google/docs/build-plugins/)).
+
+Any other agent can read `skills/stride/SKILL.md` as its instructions.
