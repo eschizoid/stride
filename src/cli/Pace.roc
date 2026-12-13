@@ -143,82 +143,230 @@ Pace :: [].{
 		grade_adjusted_speed_pairs_within(time_1s, List.map(dist_1s, |p| p.v), List.map(alt_1s, |p| p.v), bound)
 	}
 
-	# The longest sample interval a sport's pace stream counts as recorded motion.
-	# Strava streams a pool swim one sample per length, so its time stream steps
-	# by a length's duration: half a minute for 25 m, and 120 s covers a 50 m
-	# length at 4:00/100m. Every interval of such a stream is longer than the
-	# 1 Hz bound, and under it a pool swim would carry no speed at all. Every
-	# other sport records about once a second, where an interval past the 1 Hz
-	# bound is a dropout or a pause.
+	# ── how a pace stream is recorded ────────────────────────────────
+	# Strava lists a pool swim and an open-water swim as one sport type,
+	# `Swim` (developers.strava.com/swagger/sport_type.json), and tells them
+	# apart by GPS: "Indoor swims on Strava will not display a map; instead,
+	# a laps view will be displayed", while an outdoor swim is recorded with
+	# GPS and shows a map
+	# (support.strava.com/en-us/articles/15401830-swim-activities-on-strava).
+	# In stride that is the stored route, as the pool length reads it
+	# (Intervals.pool_reading). A pool swim's stream is one sample per
+	# length (`Lengths`). An open-water swim's is a wrist GPS's sampled
+	# distance, as a run's is (`Sampled`): "GPS signal will be lost every
+	# time the watch is underwater"
+	# (suunto.com, how-to-get-more-accurate-open-water-swim-tracking), and
+	# the distance holds until the next fix and jumps on. A swim whose route
+	# is not stored yet reads as a pool swim until it is; every other sport
+	# is sampled.
+	Recorded : [Lengths, Sampled(Str)]
+
+	recorded : Str, [Positions, NoPositions, NotStored] -> Recorded
+	recorded = |sport, route|
+		match route {
+			Positions => Sampled(sport)
+			_ => if (Sports.canonical(sport) == "Swim") Lengths else Sampled(sport)
+		}
+
+	# The longest sample interval a pace stream counts as recorded motion.
+	# Strava streams a pool swim one sample per length, so its time stream
+	# steps by a length's duration: half a minute for 25 m, and 120 s covers
+	# a 50 m length at 4:00/100m. Every interval of such a stream is longer
+	# than the 1 Hz bound, and under it a pool swim would carry no speed at
+	# all. A sampled stream records about once a second, where an interval
+	# past the 1 Hz bound is a dropout or a pause.
 	swim_length_gap_s : I64
 	swim_length_gap_s = 120
 
-	pace_fill_gap : Str -> I64
-	pace_fill_gap = |sport| if (Sports.canonical(sport) == "Swim") swim_length_gap_s else Metrics.max_fill_gap
+	pace_fill_gap : Recorded -> I64
+	pace_fill_gap = |rec|
+		match rec {
+			Lengths => swim_length_gap_s
+			Sampled(_) => Metrics.max_fill_gap
+		}
 
-	# The longest span without distance gained that a swim's continuous stretch
-	# survives: a rule on the stream, since the engine fetches no `moving`
-	# stream and distance is the only signal it has of a stop. A rest at the
-	# wall is an interval with no distance gained, its seconds filled flat. A
-	# turn is not: a per-length stream has no sample inside a turn, and a
-	# 1 Hz stream shows one as a second or two without gain. So a swim's
-	# stretch survives up to 5 s without distance gained and ends at 6 s,
-	# which keeps a set of fast lengths with rests between them from reading
-	# as one sustained swim at the lengths' speed.
+	# The longest span without distance gained that a pool swim's
+	# continuous stretch survives: a rule on the stream, since the engine
+	# fetches no `moving` stream and distance is the only signal it has of
+	# a stop. A rest at the wall is an interval with no distance gained, its
+	# seconds filled flat. A turn is not: a per-length stream has no sample
+	# inside a turn. So a pool swim's stretch survives up to 5 s without
+	# distance gained and ends at 6 s, which keeps a set of fast lengths
+	# with rests between them from reading as one sustained swim at the
+	# lengths' speed.
 	swim_turn_s : I64
 	swim_turn_s = 5
 
-	# the break_s a sport's pace bests roll with (best_rolling_mean_moving_within):
-	# a break of dt wall seconds holds dt - 1 seconds without distance gained
-	pace_break_s : Str -> I64
-	pace_break_s = |sport| if (Sports.canonical(sport) == "Swim") swim_turn_s + 1 else Metrics.max_sample_gap_s
+	# the break_s a pace stream's bests roll with
+	# (best_rolling_mean_moving_within): a break of dt wall seconds holds
+	# dt - 1 seconds without distance gained
+	pace_break_s : Recorded -> I64
+	pace_break_s = |rec|
+		match rec {
+			Lengths => swim_turn_s + 1
+			Sampled(_) => Metrics.max_sample_gap_s
+		}
 
 	# The graded 1 Hz speed every stored pace number reads: bests, the
 	# threshold derived from them, NGP and the load it scores, the pace
-	# split, decoupling. A watch's GPS moves its distance a few metres at a
-	# time, samples one to three seconds apart, so every sample that comes
-	# before the next step repeats the last distance. Such a sample carries
-	# nothing a missing sample would not, so it is bridged the way the
-	# resampler bridges a missing one: a stretch without distance gained up
-	# to the sport's still bound (pace_still_s) is motion, its next step
-	# spread over the whole stretch, and a longer one is a stop. The graded
-	# speed without the collapse drops every second without gain as a stop
-	# and credits each step to its last second alone, so it reads faster than
-	# the distance covered over the same seconds, the more so the slower the
+	# split, decoupling. A GPS moves its distance a few metres at a time,
+	# samples one to three seconds apart, so every sample that comes before
+	# the next step repeats the last distance, and so does every sample
+	# taken while the fix is lost. Such a sample carries nothing a missing
+	# sample would not, so it is bridged the way the resampler bridges a
+	# missing one: a stretch without distance gained that the stream's
+	# still rule (pace_still) reads as motion has its next step spread over
+	# the whole stretch, and any other is a stop. The graded speed without
+	# the collapse drops every second without gain as a stop and credits
+	# each step to its last second alone, so it reads faster than the
+	# distance covered over the same seconds, the more so the slower the
 	# pace. Over the collapsed series a window's mean speed is the distance
 	# it covered over its seconds. Splits, distances and every value shown
 	# from the stream still read it as recorded.
-	pace_speed_1s : List(F64), List(F64), List(F64), Str -> List({ t : I64, v : F64 })
-	pace_speed_1s = |time, dist, alt, sport| {
-		still = collapse_still(time, dist, alt, pace_still_s(sport))
-		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(sport))
+	pace_speed_1s : List(F64), List(F64), List(F64), Recorded -> List({ t : I64, v : F64 })
+	pace_speed_1s = |time, dist, alt, rec| {
+		still = collapse_still(time, dist, alt, pace_still(rec))
+		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(rec))
 	}
 
-	# The longest stretch without distance gained that a sport's pace series
-	# counts as motion. A 1 Hz stream's repeated distance is a GPS step not
-	# yet taken, up to the fill bound past which the resampler stops
-	# bridging. A swim's is a turn at most (swim_turn_s): a rest at the wall
-	# is a stretch without distance gained too, and bridging it would sell a
-	# set of fast lengths as one sustained swim at the set's average speed.
-	pace_still_s : Str -> I64
-	pace_still_s = |sport| if (Sports.canonical(sport) == "Swim") swim_turn_s else Metrics.max_fill_gap
+	# How a stretch without distance gained is read, from the sample that
+	# last gained to the one that next gains: `Within(s)`, motion when it
+	# lasts at most s seconds; `Covered`, motion when the distance its end
+	# gains covers it (covers_stretch).
+	Still : [Within(I64), Covered]
 
-	# The pace detector's input: the same collapse with one bound for both
-	# the stretch and the fill, so a swim's rests read as slow lengths and
-	# the detector sees its recoveries. Edges and segment levels read it.
-	pace_detect_1s : List(F64), List(F64), List(F64), I64 -> List({ t : I64, v : F64 })
-	pace_detect_1s = |time, dist, alt, bound| {
-		still = collapse_still(time, dist, alt, bound)
-		graded_speed_1s_within(still.time, still.dist, still.alt, bound)
+	# A pool swim's stretch is a turn at most (swim_turn_s): a rest at the
+	# wall is a stretch without distance gained too, and bridging it would
+	# sell a set of fast lengths as one sustained swim at the set's average
+	# speed. A run's, a ride's and a row's is a GPS step not yet taken, up
+	# to the fill bound past which the resampler stops bridging: at their
+	# pace a step is crossed well inside it. Two sampled streams hold
+	# stretches past that bound that are not stops, and read them by what
+	# their end gains (`Covered`): an open-water swim's, whose fix is lost
+	# whenever the watch is under water and whose distance then jumps on by
+	# what was swum, and a walk's or a hike's, where one step of the GPS
+	# distance takes longer the slower the walk and the steeper the climb.
+	pace_still : Recorded -> Still
+	pace_still = |rec|
+		match rec {
+			Lengths => Within(swim_turn_s)
+			Sampled(sport) =>
+				if (List.contains(["Swim", "Walk"], Sports.canonical(sport))) Covered else Within(Metrics.max_fill_gap)
+		}
+
+	# A stretch without distance gained ends one of two ways. Motion the
+	# GPS had not registered, a step not yet taken or a fix lost under
+	# water, ends in a gain covering the stretch at the pace around it; a
+	# stop ends in a gain covering only the moments since moving again. The
+	# seconds the closing gain takes at the recording's own median speed
+	# between gaining samples (median_gain_speed) are its moving seconds,
+	# and the rest of the stretch is time it does not account for. That
+	# rest is read by the rule a run's stream is read by: up to the 1 Hz
+	# fill bound it is a GPS step not yet taken, and past it a stop of that
+	# many seconds. A run's rule is this one with no seconds accounted for,
+	# which at a run's pace, a step crossed in a second or two, is all but
+	# the same. The median speed is the athlete's own pace on the recording,
+	# a labelled best approximation of the pace around each stretch (ADR
+	# 0026): a climb walked far slower than the median accounts for fewer
+	# of its seconds than it took. A stretch longer than max_sample_gap_s,
+	# the longest gap stride credits as training time anywhere, is a stop
+	# whatever it gains.
+	covers_stretch : F64, F64, F64 -> Bool
+	covers_stretch = |secs, gained, median| {
+		moving = if (median > 0.0) gained / median else 0.0
+		secs <= (Metrics.max_sample_gap_s).to_f64() and secs - moving <= (Metrics.max_fill_gap).to_f64()
 	}
 
-	# the samples left when each stretch without distance gained, no longer
-	# than `bound` seconds from the sample that last gained to the one that
-	# next gains, keeps only its first sample; a longer stretch, and one the
-	# stream ends in, keeps every sample
-	collapse_still : List(F64), List(F64), List(F64), I64 -> { time : List(F64), dist : List(F64), alt : List(F64) }
-	collapse_still = |time, dist, alt, bound| {
+	# The median speed between a recording's gaining samples, each from the
+	# sample that last gained (the upper one of an even count), 0 with no
+	# gain. Sorted only when out of order, since a sort is quadratic on
+	# sorted input and a steady recording's speeds can all be equal.
+	median_gain_speed : List(F64), List(F64) -> F64
+	median_gain_speed = |time, dist| {
+		speeds = List.fold(
+			List.map2(time, dist, |t, d| { t, d }),
+			{ out: [], anchor: Err(NoAnchor) },
+			|acc, s|
+				match acc.anchor {
+					Err(_) => { out: acc.out, anchor: Ok(s) }
+					Ok(p) =>
+						if s.d <= p.d {
+							acc
+						} else if s.t > p.t {
+							{ out: List.append(acc.out, (s.d - p.d) / (s.t - p.t)), anchor: Ok(s) }
+						} else {
+							{ out: acc.out, anchor: Ok(s) }
+						}
+				},
+		).out
+		in_order = (
+			List.fold(
+				speeds,
+				{ ok: True, prev: 0.0.F64 },
+				|acc, v| { ok: acc.ok and v >= acc.prev, prev: v },
+			)
+		).ok
+		sorted = if (in_order) speeds else List.sort_with(speeds, |a, b| if (a < b) Before else if (a > b) After else Same)
+		List.get(sorted, List.len(sorted) // 2) ?? 0.0
+	}
+
+	# The pace detector's input. A pool swim's is collapsed with one bound
+	# for both the stretch and the fill, so its rests read as slow lengths
+	# and the detector sees its recoveries; a sampled stream's is the series
+	# its stored numbers read. Edges and segment levels read it.
+	pace_detect_1s : List(F64), List(F64), List(F64), Recorded -> List({ t : I64, v : F64 })
+	pace_detect_1s = |time, dist, alt, rec|
+		match rec {
+			Lengths => {
+				still = collapse_still(time, dist, alt, Within(swim_length_gap_s))
+				graded_speed_1s_within(still.time, still.dist, still.alt, swim_length_gap_s)
+			}
+			Sampled(_) => pace_speed_1s(time, dist, alt, rec)
+		}
+
+	# The samples of a stream with each stretch without distance gained
+	# bridged as `rule` reads it. Under `Within` a stretch no longer than
+	# the bound is motion, and keeps only its first sample, so the
+	# resampler, given the same bound, spreads its closing step over it; a
+	# longer one is a stop and keeps every sample as it is. Under `Covered`
+	# a stretch may be longer than the fill bound the series is resampled
+	# with, so its samples are kept, at the distance and altitude its
+	# closing step reaches by each one, and the resampler meets no gap the
+	# stream did not have. The step is spread over the whole stretch when
+	# it covers it (covers_stretch), and over a stop's last seconds when it
+	# does not: as many as the step takes at the recording's median speed
+	# between gaining samples, since a stop's closing step was walked or
+	# swum once moving again, so its seconds are the stop's moving seconds.
+	# A stretch the stream ends in keeps every sample as it is.
+	collapse_still : List(F64), List(F64), List(F64), Still -> { time : List(F64), dist : List(F64), alt : List(F64) }
+	collapse_still = |time, dist, alt, rule| {
 		samples = List.map2(List.map2(time, dist, |t, d| { t, d }), alt, |x, a| { t: x.t, d: x.d, a })
+		bridge =
+			match rule {
+				Within(bound) => |p, s, held| if (s.t - p.t <= (bound).to_f64()) [] else held
+				Covered => {
+					median = median_gain_speed(time, dist)
+					|p, s, held| {
+						from =
+							if covers_stretch(s.t - p.t, s.d - p.d, median) {
+								p.t
+							} else if median > 0.0 {
+								(s.t - (s.d - p.d) / median).max(p.t)
+							} else {
+								s.t
+							}
+						List.map(
+							held,
+							|h|
+								if h.t > from {
+									{ t: h.t, d: p.d + (s.d - p.d) * (h.t - from) / (s.t - from), a: p.a + (s.a - p.a) * (h.t - from) / (s.t - from) }
+								} else {
+									h
+								},
+						)
+					}
+				}
+			}
 		walked = List.fold(
 			samples,
 			{ out: [], anchor: Err(NoAnchor), held: [] },
@@ -229,8 +377,7 @@ Pace :: [].{
 						if s.d <= p.d {
 							{ out: acc.out, anchor: acc.anchor, held: List.append(acc.held, s) }
 						} else {
-							kept = if (s.t - p.t <= (bound).to_f64()) acc.out else List.concat(acc.out, acc.held)
-							{ out: List.append(kept, s), anchor: Ok(s), held: [] }
+							{ out: List.append(List.concat(acc.out, bridge(p, s, acc.held)), s), anchor: Ok(s), held: [] }
 						}
 				},
 		)
@@ -309,6 +456,39 @@ Pace :: [].{
 	# paused (no sample inside it).
 	gps_run : I64, List({ secs : I64, cms : I64 }), List({ at : I64, secs : I64, paused : Bool }) -> { time : List(F64), dist : List(F64) }
 	gps_run = |seed, legs, stops| Pace.gps_record(seed, Pace.gps_seconds(legs), stops)
+
+	# An open-water swim as a wrist's GPS records it, as the swimmer fake
+	# athlete's are built (shape_swimmer in tools/fake-athletes.sh cites
+	# each part): each second's speed from `legs` (centimetres a second, for
+	# so many seconds), a sample every 1 to 3 seconds drawn from `seed`, the
+	# distance to the tenth of a metre, and in every 30 seconds a fix lost
+	# for 2 to 15 seconds from one of its first ten, through which the
+	# distance holds and after which it jumps on by what was swum.
+	gps_swim : I64, List({ secs : I64, cms : I64 }) -> { time : List(F64), dist : List(F64) }
+	gps_swim = |seed, legs| {
+		moving = gps_seconds(legs)
+		cum = List.fold(moving, [0.I64], |acc, cms| List.append(acc, (List.last(acc) ?? 0) + cms))
+		total = List.len(moving).to_i64_wrap()
+		mix = |k, c| ((((seed * 7919 + k * 104729 + c * 31 + 12345) * 1103515245 + 12345) % 2147483648) // 65536)
+		fix = |e| {
+			k = e // 30
+			lo = 30 * k + mix(k, 1) % 10
+			if (e > lo and e <= lo + 2 + mix(k, 2) % 14) lo else e
+		}
+		walked = List.fold(
+			List.repeat({}, I64.to_u64_wrap(total + 1)),
+			{ time: [], dist: [], e: 0.I64, next: 0.I64, x: seed },
+			|acc, _|
+				if acc.e == acc.next {
+					x = (acc.x * 1103515245 + 12345) % 2147483648
+					cm = List.get(cum, I64.to_u64_wrap(fix(acc.e))) ?? 0
+					{ time: List.append(acc.time, acc.e.to_f64()), dist: List.append(acc.dist, (cm // 10).to_f64() / 10.0), e: acc.e + 1, next: acc.e + 1 + (x // 65536) % 3, x }
+				} else {
+					{ ..acc, e: acc.e + 1 }
+				},
+		)
+		{ time: walked.time, dist: walked.dist }
+	}
 }
 
 # ── tests ───────────────────────────────────────────────────────────
@@ -374,16 +554,61 @@ expect {
 	List.all(gas, |p| p.v > 3.5 and p.v < 4.5) and List.len(gas) == 118
 }
 
-# only the swim family takes the length and turn bounds; every other sport keeps
-# the 1 Hz fill bound, the 30 s break, and a still stretch up to the fill bound
-expect Pace.pace_fill_gap("Swim") == 120 and Pace.pace_fill_gap("OpenWaterSwim") == 120 and Pace.pace_fill_gap("Run") == Metrics.max_fill_gap and Pace.pace_fill_gap("Rowing") == Metrics.max_fill_gap and Pace.pace_break_s("Swim") == 6 and Pace.pace_break_s("OpenWaterSwim") == 6 and Pace.pace_break_s("Run") == Metrics.max_sample_gap_s and Pace.pace_still_s("Swim") == 5 and Pace.pace_still_s("OpenWaterSwim") == 5 and Pace.pace_still_s("Run") == Metrics.max_fill_gap and Pace.pace_still_s("Rowing") == Metrics.max_fill_gap
+# A pool swim, and a swim whose route is not stored yet, take the length and
+# turn bounds; an open-water swim, whose route holds positions, is sampled as
+# a run is, with the run's fill bound and 30 s break. Its stretches without
+# distance gained, and a walk's and a hike's, are read by what their end
+# gains; a run's, a ride's and a row's stay within the fill bound.
+expect {
+	pool = Pace.recorded("Swim", NoPositions)
+	open = Pace.recorded("Swim", Positions)
+	walk = Pace.recorded("Walk", Positions)
+	pool == Lengths
+		and Pace.recorded("Swim", NotStored) == Lengths
+		and Pace.recorded("OpenWaterSwim", NoPositions) == Lengths
+		and open == Sampled("Swim")
+		and Pace.recorded("Run", NoPositions) == Sampled("Run")
+		and Pace.pace_fill_gap(pool) == 120
+		and Pace.pace_fill_gap(open) == Metrics.max_fill_gap
+		and Pace.pace_break_s(pool) == 6
+		and Pace.pace_break_s(open) == Metrics.max_sample_gap_s
+		and Pace.pace_still(pool) == Within(5)
+		and Pace.pace_still(open) == Covered
+		and Pace.pace_still(walk) == Covered
+		and Pace.pace_still(Pace.recorded("Hike", NotStored)) == Covered
+		and Pace.pace_still(Sampled("Run")) == Within(Metrics.max_fill_gap)
+		and Pace.pace_still(Sampled("TrailRun")) == Within(Metrics.max_fill_gap)
+		and Pace.pace_still(Sampled("Ride")) == Within(Metrics.max_fill_gap)
+		and Pace.pace_still(Sampled("Rowing")) == Within(Metrics.max_fill_gap)
+}
 
 # A stretch without distance gained keeps only its first sample when the
 # next gain comes within the bound, and every sample when it does not: two
 # seconds of a repeated 7 m step are one move, twenty are a stop.
 expect {
-	c = Pace.collapse_still([0.0, 2.0, 3.0, 5.0, 6.0, 26.0, 28.0], [0.0, 7.0, 7.0, 14.0, 14.0, 14.0, 21.0], List.repeat(0.0, 7), 10)
+	c = Pace.collapse_still([0.0, 2.0, 3.0, 5.0, 6.0, 26.0, 28.0], [0.0, 7.0, 7.0, 14.0, 14.0, 14.0, 21.0], List.repeat(0.0, 7), Within(10))
 	c.time == [0.0, 2.0, 5.0, 6.0, 26.0, 28.0] and c.dist == [0.0, 7.0, 14.0, 14.0, 14.0, 21.0]
+}
+
+# Under `Covered` a stretch without distance gained is motion when the
+# seconds its closing gain takes at the recording's median speed leave no
+# more than the fill bound unaccounted for. A swim at 1 m/s for 20 s, a fix
+# lost for 12 s that the next sample makes up by 12 m, then a stand of 20 s
+# closed by a 2 m step: the lost fix keeps its samples at the distance the
+# jump reaches by each, and the stand keeps its samples where they stood,
+# the step taking its last 2 s. Under the fill bound alone the lost fix is
+# a stop.
+expect {
+	swum = List.map_with_index(List.repeat(0.0, 21), |_, i| i.to_f64())
+	time = List.concat(swum, [23.0, 26.0, 29.0, 32.0, 35.0, 38.0, 41.0, 44.0, 47.0, 50.0, 52.0])
+	dist = List.concat(swum, [20.0, 20.0, 20.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 34.0])
+	flat = List.repeat(0.0, List.len(time))
+	covered = Pace.collapse_still(time, dist, flat, Covered)
+	within = Pace.collapse_still(time, dist, flat, Within(10))
+	Pace.median_gain_speed(time, dist) == 1.0
+		and covered.time == time
+		and covered.dist == List.concat(swum, [23.0, 26.0, 29.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 34.0])
+		and within.dist == dist
 }
 
 # The road run's recording carries a GPS stream's noise: samples 1 to 3

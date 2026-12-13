@@ -260,7 +260,7 @@ WorkRest :: [].{
 	# as recorded a walk would show seconds standing and seconds running.
 	run_seconds : List({ t : I64, v : F64 }), I64 -> List({ t : I64, v : F64 })
 	run_seconds = |dist, bound| {
-		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Metrics.max_fill_gap)
+		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Within(Metrics.max_fill_gap))
 		speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound)
 	}
 

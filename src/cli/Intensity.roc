@@ -508,8 +508,8 @@ expect {
 gps_split : { time : List(F64), dist : List(F64) }, F64 -> Intensity.PowerIntensity
 gps_split = |r, threshold| {
 	flat = List.repeat(0.0, List.len(r.time))
-	segs = Intervals.detect_segments(Pace.pace_detect_1s(r.time, r.dist, flat, Pace.pace_fill_gap("Run")), Intervals.detect_pace_params)
-	Intensity.time_in_run_pace_intensity(Pace.pace_speed_1s(r.time, r.dist, flat, "Run"), threshold, Intensity.segment_cuts(segs))
+	segs = Intervals.detect_segments(Pace.pace_detect_1s(r.time, r.dist, flat, Sampled("Run")), Intervals.detect_pace_params)
+	Intensity.time_in_run_pace_intensity(Pace.pace_speed_1s(r.time, r.dist, flat, Sampled("Run")), threshold, Intensity.segment_cuts(segs))
 }
 
 gps_run_split : List({ secs : I64, cms : I64 }), F64 -> Intensity.PowerIntensity
