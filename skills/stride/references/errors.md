@@ -28,5 +28,10 @@ nothing while `streams_skipped`, `notes_skipped` or `routes_skipped` is above 0 
 bodies that would not decode: stop and report it. `analyzed: true` means everything
 synced is scored, so no separate `analyze` is needed. `stride sync --all` re-lists all
 history: it propagates old deletions, repairs a row with an unreadable date, asks
-again for streams that failed three times, and fills Strava's indoor flag and workout
-type on activities listed before Stride stored them (`doctor`'s `strava_fields`).
+again for streams that failed three times, fills Strava's indoor flag and workout
+type on activities listed before Stride stored them (`doctor`'s `strava_fields`), and
+reads the rating given on Strava's save screen for activities older than 31 days,
+which a plain sync never reads (`details_fetched`), and a rating changed on Strava
+after it was stored, except a strength session's of the last 31 days, whose
+detail every sync reads again with its description; suggest it once to an athlete
+who rated their history on Strava, or changed a rating there.

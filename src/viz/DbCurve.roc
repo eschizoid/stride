@@ -115,10 +115,18 @@ DbCurve :: [].{
 			}
 		}
 
+	# the key the power view holds while it shows no curve: no family or
+	# pace sport has this name, so the bus refuses it as a directive's
+	# family, and the focus row reports it as it is
+	no_curve : Str
+	no_curve = "none"
+
 	# the curve the window opens on: the most-trained family's power curve
 	# when it has one, else its most-used pace sport, else the first curve
-	# on record of either kind, else the ride power curve (which draws its
-	# own empty note)
+	# on record of either kind; with none on record, the most-trained
+	# family's own curve, its pace when its speed is a pace sport's and its
+	# power when it is cycling, each drawing its own empty note; else no
+	# curve (no_curve), an athlete who trains no sport this view reads
 	default_curve : CurveKeys, Str -> Str
 	default_curve = |keys, top|
 		if (List.contains(keys.power, top)) top
@@ -126,7 +134,10 @@ DbCurve :: [].{
 			Ok(k) => k
 			Err(_) => match List.first(keys.power) {
 				Ok(k) => k
-				Err(_) => (List.first(keys.pace)).ok_or("Ride")
+				Err(_) => match List.first(keys.pace) {
+					Ok(k) => k
+					Err(_) => if (List.contains(Bus.pace_sport_types, top)) Bus.pace_key(top) else if (top == "Ride") top else no_curve
+				}
 			}
 		}
 
@@ -134,7 +145,12 @@ DbCurve :: [].{
 	expect default_curve({ power: ["Ride"], pace: ["pace:TrailRun", "pace:Run"] }, "Run") == "pace:TrailRun"
 	expect default_curve({ power: [], pace: ["pace:Swim"] }, "WeightTraining") == "pace:Swim"
 	expect default_curve({ power: ["Ride"], pace: [] }, "Swim") == "Ride"
-	expect default_curve({ power: [], pace: [] }, "") == "Ride"
+	# with nothing on record, a swimmer whose swims hold no best opens on
+	# her swim pace, a cyclist without a power meter on her ride power, and
+	# an athlete who trains only in the gym, or not at all, on no curve
+	expect default_curve({ power: [], pace: [] }, "Swim") == "pace:Swim" and default_curve({ power: [], pace: [] }, "Walk") == "pace:Walk"
+	expect default_curve({ power: [], pace: [] }, "Ride") == "Ride"
+	expect default_curve({ power: [], pace: [] }, "WeightTraining") == no_curve and default_curve({ power: [], pace: [] }, "Elliptical") == no_curve and default_curve({ power: [], pace: [] }, "") == no_curve and Bus.family_refusal(no_curve) != ""
 
 	# every record on the key's ladder: the best-ever value per duration
 	# rung. The rung list is the ladder's own rungs view - every rung the
@@ -173,12 +189,35 @@ DbCurve :: [].{
 			Pace(sp) => ["pace-curve", I64.to_str(days), sp, "--json"]
 			Power(fam) => ["power-curve", I64.to_str(days), fam, "--json"]
 		}
-		out = match runner.run_utf8!({ program: "stride", args }) {
-			Ok(o) => if (o.status == Exited(0)) o.stdout else ""
-			Err(_) => ""
-		}
+		# no curve on screen asks the engine nothing
+		out =
+			if (curve == no_curve) ""
+			else match runner.run_utf8!({ program: "stride", args }) {
+				Ok(o) => if (o.status == Exited(0)) o.stdout else ""
+				Err(_) => ""
+			}
 		parse_fit(out, Str.starts_with(curve, Bus.pace_prefix))
 	}
+
+	# The sessions of a pace curve's sport type that hold a recording and
+	# none of its ladder's bests: analyze read each one's stream and found
+	# no continuous stretch as long as the ladder's shortest rung, which a
+	# pool swim's rests at the wall end. 0 for a power curve and for no
+	# curve, and when the count cannot be read.
+	load_unbested! : Sqlite.Database, Str => I64
+	load_unbested! = |db, curve|
+		match Bus.curve_key(curve) {
+			Pace(sp) if curve != "" =>
+				match db.query!("SELECT CAST(COUNT(*) AS INTEGER) AS n FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = :sp AND COALESCE(a.distance, 0) > 0 AND EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id) AND NOT EXISTS (SELECT 1 FROM activity_pace_ladder l WHERE l.activity_id = a.id)", [{ name: ":sp", value: String(sp) }]) {
+					Ok(rows) =>
+						match List.first(rows) {
+							Ok(r) => r.i64("n") ?? 0
+							Err(_) => 0
+						}
+					Err(_) => 0
+				}
+			_ => 0
+		}
 
 	# what a curve command's JSON says, or what is missing from it. A failed
 	# call leaves the text empty, and a `stride` that predates the threshold
@@ -216,8 +255,8 @@ DbCurve :: [].{
 			why: DbKit.engine_why(out, if (pace) "threshold" else "ftp"),
 			eff: parse_eff(out),
 			# what the two windows' bests can say (the engine's `bests_reading`),
-			# read as they are when the engine gave no reading
-			bests: if (Str.is_empty(DbKit.json_string(out, "bests_reading"))) "compare" else DbKit.json_string(out, "bests_reading"),
+			# read as they are when the engine gave no reading (bests_read)
+			bests: bests_read(DbKit.json_string(out, "bests_reading"), out),
 			easy_only: DbKit.json_string(out, "fit_status") == "no_hard_effort",
 			# the engine's sentence naming each best that covers more moving
 			# time than its rung, read between a sparse recording's samples
@@ -225,6 +264,65 @@ DbCurve :: [].{
 			# that predates the field
 			span_note: DbKit.json_string(out, "bests_span_note"),
 		}
+	}
+
+	# The two windows' bests as the headline reads them: the engine's
+	# `bests_reading`, "compare" when it gave none, and "easy_untold" where
+	# the engine compares only because some sessions behind the bests carry
+	# no heart rate to split: both windows hold sessions, neither holds a
+	# session the activity_intensity view calls hard, and some went unsplit.
+	# The engine counts such a session toward no threshold unless it is
+	# marked as a test, so its bests are no more a limit than an easy one's.
+	bests_read : Str, Str -> Str
+	bests_read = |reading, out| {
+		e = bests_effort(out)
+		untold = e.now.sessions > 0 and e.before.sessions > 0 and e.now.hard == 0 and e.before.hard == 0 and e.now.unsplit + e.before.unsplit > 0
+		if (reading == "compare" and untold) "easy_untold"
+		else if (Str.is_empty(reading)) "compare"
+		else reading
+	}
+
+	# each window's sessions behind the bests, those left unsplit and those
+	# hard, off the engine's `bests_effort`; a window it does not give reads
+	# as no session, -1 where a count cannot be read
+	WindowEffort : { sessions : I64, unsplit : I64, hard : I64 }
+
+	bests_effort : Str -> { now : WindowEffort, before : WindowEffort }
+	bests_effort = |out| {
+		none = { sessions: 0, unsplit: 0, hard: 0 }
+		count = |body, key| I64.from_str(DbKit.json_number(body, key)) ?? -1
+		window = |body| { sessions: count(body, "sessions"), unsplit: count(body, "unsplit"), hard: count(body, "hard") }
+		obj = |s, key|
+			match Str.split_on(s, "\"${key}\":{") {
+				[_, rest, ..] => window((List.first(Str.split_on(rest, "}"))) ?? "")
+				_ => none
+			}
+		match Str.split_on(out, "\"bests_effort\":{") {
+			[_, rest, ..] => {
+				body = "{${rest}"
+				{
+					now: obj(body, "now"),
+					before: obj(body, "before"),
+				}
+			}
+			_ => { now: none, before: none }
+		}
+	}
+
+	# a walker whose walks behind both windows' bests were easy where heart
+	# rate could tell, and many strapless, reads them as easy efforts; one
+	# hard session, a window with no session, or no unsplit session leaves
+	# the engine's reading as it is
+	expect {
+		of = |now, before| "{\"data\":{\"bests_effort\":{\"before\":${before},\"now\":${now}},\"bests_reading\":\"compare\",\"cs\":0}}"
+		walker = of("{\"hard\":0,\"sessions\":51,\"unsplit\":38}", "{\"hard\":0,\"sessions\":52,\"unsplit\":39}")
+		(parse_fit(walker, Bool.True)).bests == "easy_untold"
+			and bests_effort(walker) == { now: { sessions: 51, unsplit: 38, hard: 0 }, before: { sessions: 52, unsplit: 39, hard: 0 } }
+			and (parse_fit(of("{\"hard\":1,\"sessions\":51,\"unsplit\":38}", "{\"hard\":0,\"sessions\":52,\"unsplit\":39}"), Bool.True)).bests == "compare"
+			and (parse_fit(of("{\"hard\":0,\"sessions\":51,\"unsplit\":38}", "{\"hard\":0,\"sessions\":0,\"unsplit\":0}"), Bool.True)).bests == "compare"
+			and (parse_fit(of("{\"hard\":0,\"sessions\":5,\"unsplit\":0}", "{\"hard\":0,\"sessions\":5,\"unsplit\":0}"), Bool.True)).bests == "compare"
+			and (parse_fit(Str.replace_each(walker, "\"compare\"", "\"easy\""), Bool.True)).bests == "easy"
+			and (parse_fit("{\"data\":{\"cs\":0}}", Bool.True)).bests == "compare"
 	}
 
 	# What the engine's curve command says easy training changed: power or

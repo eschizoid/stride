@@ -330,7 +330,7 @@ ReportHealth :: [].{
 		# aggregate in Roc so the sport list can't drift from Sports.class
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, CASE WHEN r.activity_id IS NULL THEN 0 ELSE 1 END AS rated, COALESCE(CAST(m.load_model AS TEXT), '') AS lm FROM activities a LEFT JOIN ratings r ON r.activity_id = a.id LEFT JOIN activity_metrics m ON m.activity_id = a.id",
+			query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, CASE WHEN r.activity_id IS NULL THEN 0 ELSE 1 END AS rated, COALESCE(CAST(m.load_model AS TEXT), '') AS lm FROM activities a LEFT JOIN session_ratings r ON r.activity_id = a.id LEFT JOIN activity_metrics m ON m.activity_id = a.id",
 			bindings: [],
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
@@ -500,6 +500,14 @@ ReportHealth :: [].{
 		ride_cp_fit = Report.cp_fit_as_of!(path, "Ride", Dates.days_to_date_str(today), cp_days)?
 		ride_cp_known : Bool
 		ride_cp_known = ride_cp_fit.status == "fitted"
+		# the cycling sessions on record: doctor prints its ride lines only for
+		# an athlete who rides
+		ride_sessions = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM activities WHERE sport_family = :f",
+			bindings: [{ name: ":f", value: String("Ride") }],
+			row: Sql.i64("n"),
+		})?
 		# every threshold stride scores by, why an absent one is absent, and
 		# what easy training shows (Health), read once for both halves: the
 		# payload's sentences in metric, the screen's in the athlete's units
@@ -618,6 +626,7 @@ ReportHealth :: [].{
 				fit_status: ride_cp_fit.status,
 				fit_reason: RenderFitness.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
 				window_days: cp_days,
+				sessions: ride_sessions,
 			},
 			zones_set: cfg.zones_set >= 4,
 			sport_zone_overrides: cfg.sport_zone_overrides,
@@ -666,7 +675,7 @@ ReportHealth :: [].{
 				model_lines = List.map(p.scored_by, |mrow| "    ${RenderActivity.load_model_name(mrow.model)}: ${(mrow.n).to_str()}")
 				hint =
 					if (p.strength_unrated > 0)
-						["", "  → ${(p.strength_unrated).to_str()} strength-class sessions have no rating — `stride rate <id> <1-10>` scores them honestly"]
+						["", "  → ${(p.strength_unrated).to_str()} strength-class sessions have no rating — ${Health.rating_how} scores them honestly"]
 					else
 						[]
 				missing_sets_hint =
@@ -727,7 +736,7 @@ ReportHealth :: [].{
 				# them meanwhile and what sets one
 				no_threshold_line =
 					if (p.runs_without_threshold > 0)
-						["  runs unscored for want of a threshold pace (no hard effort in their 60 days) and of heart rate: ${(p.runs_without_threshold).to_str()} — `stride rate <id> <1-10>` scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold"]
+						["  runs unscored for want of a threshold pace (no hard effort in their 60 days) and of heart rate: ${(p.runs_without_threshold).to_str()} — ${Health.rating_how} scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold"]
 					else
 						[]
 				# silent when no set is shared, like the fault lines above. Zones of a
@@ -813,12 +822,15 @@ ReportHealth :: [].{
 						no_threshold_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
+						],
+						RenderDoctor.ride_lines(
+							p.ride_cp.sessions,
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${RenderFitness.ftp_setting_line(p.ftp_setting)}",
 							if (p.ride_cp.known)
 								"  ride critical power: ${Render.fmt0(p.ride_cp.cp)} W · W′ ${Render.fmt1(p.ride_cp.w_prime / 1000.0)} kJ, from ${(p.ride_cp.fit_qualified_points).to_str()} of the 5-, 10- and 20-minute bests of the last ${(p.ride_cp.window_days).to_str()} days"
 							else
 								"  ride critical power: none, because ${p.ride_cp.fit_reason}",
-						],
+						),
 						global_zone_lines,
 						[
 							"  time: ${p.time}",

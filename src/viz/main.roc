@@ -916,7 +916,7 @@ update! = |model0, program_input, io| {
 				# matched the same way
 				CurveReloaded(w) =>
 					if (w.days != acc.curve_days or w.fam != acc.curve_family) acc
-					else { ..acc, curve_shown: { fam: w.fam, days: w.days }, prs: w.prs, curve: w.c, curve_prev: w.cpv, curve_title: w.title, curve_info: w.info, reloading: Bool.False }
+					else { ..acc, curve_shown: { fam: w.fam, days: w.days }, prs: w.prs, curve: w.c, curve_prev: w.cpv, curve_unbested: w.unbested, curve_title: w.title, curve_info: w.info, reloading: Bool.False }
 				CurveReloadFailed(days, fam) => if (days != acc.curve_days or fam != acc.curve_family) acc else { ..acc, reloading: Bool.False }
 				# a failed fetch lowers the loading flag only if it was the current
 				# fetch: a failure for a superseded switch must not clear the flag
@@ -986,9 +986,10 @@ update! = |model0, program_input, io| {
 					# that slice is the newer answer and is kept, with the chip's
 					# reloading flag, since its request may still be in flight,
 					# while R refreshes everything else. A model still booting has
-					# chosen no curve yet and takes the one the load chose.
-					if (acc.curve_family == "" or (fresh.curve_days == acc.curve_days and fresh.curve_family == acc.curve_family)) merged
-					else { ..merged, curve_family: acc.curve_family, curve_shown: acc.curve_shown, prs: acc.prs, curve: acc.curve, curve_prev: acc.curve_prev, curve_title: acc.curve_title, curve_days: acc.curve_days, curve_info: acc.curve_info, reloading: acc.reloading }
+					# chosen no curve yet, and one showing no curve offers no chip to
+					# click, so each takes the one the load chose.
+					if (acc.curve_family == "" or acc.curve_family == Db.no_curve or (fresh.curve_days == acc.curve_days and fresh.curve_family == acc.curve_family)) merged
+					else { ..merged, curve_family: acc.curve_family, curve_shown: acc.curve_shown, prs: acc.prs, curve_unbested: acc.curve_unbested, curve: acc.curve, curve_prev: acc.curve_prev, curve_title: acc.curve_title, curve_days: acc.curve_days, curve_info: acc.curve_info, reloading: acc.reloading }
 				}
 				# only the reply for the current trace generation lands: two switches
 				# faster than the first fetch resolves would otherwise let the first,

@@ -663,3 +663,9 @@ expect {
 		and List.all(slim, |e| !(Plan.wx_shown(e.model)) and List.is_empty(Plan.sky_marks(e.model, Plan.whole_rows(e.model))) and List.is_empty(Plan.card_lines(e.model)) and List.is_empty(Plan.wx_rows(e.model, Plan.whole_rows(e.model))))
 		and List.all(List.keep_if(GateDays.plan_models, |e| !(Theme.narrow(e.model.win.w))), |e| Plan.wx_shown(e.model))
 }
+
+# The day panel reads a session's rating from the session_ratings view, so a
+# session scored from a rating given on Strava's save screen shows its
+# rating, and one rated with `stride rate` the rating that wins; reading
+# `ratings` alone shows a Strava-rated session as unrated.
+expect Str.contains(Db.day_detail_q, "LEFT JOIN session_ratings r ON r.activity_id = a.id") and !(Str.contains(Db.day_detail_q, "LEFT JOIN ratings "))

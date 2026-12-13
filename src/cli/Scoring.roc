@@ -96,6 +96,18 @@ Scoring :: [].{
 	srpe_load = |{ rpe, moving_time }|
 		(moving_time.to_f64() / 3600.0) * rpe * 10.0
 
+	# The Strava rating a metrics row reads, from the value Analyze.e_spe
+	# stores: the rating in tenths times 4 plus the preference (0 none sent,
+	# 1 no, 2 yes), -1 with no rating. The preference counts only beside a
+	# rating.
+	strava_rating : I64 -> { rpe : Try(F64, [Missing]), prefer : Bool }
+	strava_rating = |code|
+		if code < 0 {
+			{ rpe: Err(Missing), prefer: Bool.False }
+		} else {
+			{ rpe: Ok(I64.to_f64(code // 4) / 10.0), prefer: code % 4 == 2 }
+		}
+
 	# ── the TSS ladder ──────────────────────────────────────────────────
 	# Best-available-data fallback chain, one decision in one testable place:
 	#   stream NP -> Strava weighted watts -> avg watts -> pace (rTSS, or an erg's
@@ -128,6 +140,12 @@ Scoring :: [].{
 			avg_hr : Try(F64, [Missing]),
 			relative_effort : Try(F64, [Missing]),
 			rpe : Try(F64, [Missing]),
+			# the rating the athlete gave in Strava (its save screen's 1 to 10 slider),
+			# read only when `rpe`, the rating `stride rate` stored, is Missing, and
+			# whether the athlete asked Strava to score the session from its rating
+			# rather than heart rate
+			strava_rpe : Try(F64, [Missing]),
+			prefer_rating : Bool,
 			sport_type : Str,
 			zones : Metrics.ZoneSeconds,
 			zb : Metrics.ZoneBounds,
@@ -201,10 +219,17 @@ Scoring :: [].{
 					_ => Err(NoHr)
 				}
 			}
+		# the session's rating: the one `stride rate` stored, judgment tier, which
+		# a rating in Strava never replaces, else the one the athlete gave in
+		# Strava, mirror tier; `load_model` names which
 		rpe_scored =
 			match input.rpe {
 				Ok(r) => Ok({ t: srpe_load({ rpe: r, moving_time: input.moving_time }), m: "session_rpe" })
-				Err(_) => Err(NoRpe)
+				Err(_) =>
+					match input.strava_rpe {
+						Ok(r) => Ok({ t: srpe_load({ rpe: r, moving_time: input.moving_time }), m: "strava_rpe" })
+						Err(_) => Err(NoRpe)
+					}
 			}
 		re_scored =
 			match input.relative_effort {
@@ -212,12 +237,15 @@ Scoring :: [].{
 				Err(_) => Err(NoRe)
 			}
 
-		# endurance: measured beats reported (power > HR > RPE > RE).
+		# endurance: measured beats reported (power > HR > RPE > RE), unless the
+		# athlete asked Strava to score the session from its rating rather than
+		# heart rate (prefer_rating), which puts the rating above heart rate
+		# for that session; power and pace keep their rungs.
 		# strength-like: the athlete's rating beats HR (power still wins if present —
 		# a strength session with real watts is measured too).
 		ordered =
 			match Sports.class(input.sport_type) {
-				Endurance => [hr_scored, rpe_scored, re_scored]
+				Endurance => if (input.prefer_rating) [rpe_scored, hr_scored, re_scored] else [hr_scored, rpe_scored, re_scored]
 				StrengthLike => [rpe_scored, hr_scored, re_scored]
 			}
 		# the HR/RPE/RE fallback ladder, used when there is no power OR no usable FTP
@@ -356,7 +384,12 @@ Scoring :: [].{
 	hr_load_models = ["hr_zones", "hr_avg"]
 
 	medium_load_models : List(Str)
-	medium_load_models = List.concat(hr_load_models, ["session_rpe"])
+	medium_load_models = List.concat(hr_load_models, ["session_rpe", "strava_rpe"])
+
+	# the rungs that score a session from the athlete's own rating: the one
+	# `stride rate` stored, and the one given in Strava
+	rated_load_models : List(Str)
+	rated_load_models = ["session_rpe", "strava_rpe"]
 
 	imputed_load_model : Str
 	imputed_load_model = "imputed"
@@ -511,7 +544,7 @@ Scoring :: [].{
 				rows,
 				[],
 				|best, m|
-					if Sports.canonical(m.sport) == family and m.dated and m.moving_s > 0 and m.model == "session_rpe" and m.hr_load > 0.0 {
+					if Sports.canonical(m.sport) == family and m.dated and m.moving_s > 0 and List.contains(rated_load_models, m.model) and m.hr_load > 0.0 {
 						c = { d: (m.at - s.at).abs(), at: m.at, id: m.id, k: m.load / m.hr_load }
 						full = List.len(best) >= calibration_nearest
 						beaten =
@@ -630,6 +663,8 @@ Scoring :: [].{
 		avg_hr: Err(Missing),
 		relative_effort: Err(Missing),
 		rpe: Err(Missing),
+		strava_rpe: Err(Missing),
+		prefer_rating: Bool.False,
 		sport_type: "Ride",
 		zones: test_zeroz,
 		zb: test_zb,
@@ -1341,7 +1376,7 @@ expect Scoring.rescore_cap(0) == 64 and Scoring.rescore_cap(1000) == 8064
 
 # the SQL IN-lists the coverage and doctor queries splice, as text
 expect Metrics.sql_names(Scoring.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss','erg_pace'"
-expect Metrics.sql_names(Scoring.medium_load_models) == "'hr_zones','hr_avg','session_rpe'"
+expect Metrics.sql_names(Scoring.medium_load_models) == "'hr_zones','hr_avg','session_rpe','strava_rpe'"
 expect Metrics.sql_names(Scoring.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified'"
 
 # the fill's load is low confidence and only TSS-commensurate, and it is not a
@@ -1815,3 +1850,30 @@ expect {
 	bare = Scoring.tss_ladder({ ..Scoring.ladder_base, ngp: Ok(2.3), threshold_speed: 0.0, sport_type: "Run" })
 	rated.model == "session_rpe" and (rated.tss - 40.0).abs() < 0.001 and bare.model == "none" and bare.tss.abs() < 0.001
 }
+
+# The rating an athlete gives in Strava scores a session as session-RPE
+# (`strava_rpe`) only where nothing better does, below a rating given with
+# `stride rate`, which always wins; with `prefer_perceived_exertion` the
+# athlete asked Strava to score the session from the rating, and it then
+# outranks heart rate, never power. A strength session's rating outranks
+# heart rate whichever source gave it.
+expect {
+	hr = { ..Scoring.ladder_base, sport_type: "Run", zones: { ..Scoring.test_zeroz, z2: 3600 } }
+	alone = Scoring.tss_ladder({ ..Scoring.ladder_base, sport_type: "Run", strava_rpe: Ok(6.0) })
+	beside_hr = Scoring.tss_ladder({ ..hr, strava_rpe: Ok(6.0) })
+	preferred = Scoring.tss_ladder({ ..hr, strava_rpe: Ok(6.0), prefer_rating: Bool.True })
+	both = Scoring.tss_ladder({ ..Scoring.ladder_base, sport_type: "Run", rpe: Ok(4.0), strava_rpe: Ok(6.0) })
+	powered = Scoring.tss_ladder({ ..Scoring.ladder_base, sport_type: "Ride", np_stream: Ok(150.0), strava_rpe: Ok(6.0), prefer_rating: Bool.True })
+	lift = Scoring.tss_ladder({ ..Scoring.ladder_base, sport_type: "WeightTraining", zones: { ..Scoring.test_zeroz, z2: 3600 }, strava_rpe: Ok(7.0), moving_time: 2700 })
+	alone.model == "strava_rpe" and (alone.tss - 60.0).abs() < 0.001
+		and beside_hr.model == "hr_zones"
+		and preferred.model == "strava_rpe" and (preferred.tss - 60.0).abs() < 0.001
+		and both.model == "session_rpe" and (both.tss - 40.0).abs() < 0.001
+		and powered.model == "power_stream"
+		and lift.model == "strava_rpe" and (lift.tss - 52.5).abs() < 0.001
+}
+
+# the stored Strava rating reads back as given, its preference only beside
+# a rating
+expect Scoring.strava_rating(-1) == { rpe: Err(Missing), prefer: Bool.False }
+expect Scoring.strava_rating(60 * 4 + 2) == { rpe: Ok(6.0), prefer: Bool.True } and Scoring.strava_rating(75 * 4 + 1) == { rpe: Ok(7.5), prefer: Bool.False } and Scoring.strava_rating(30 * 4) == { rpe: Ok(3.0), prefer: Bool.False }

@@ -133,7 +133,7 @@ ReportReview :: [].{
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, COALESCE(CAST(m.load_model AS TEXT),'') AS lm,
 				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS why,
 				\\       CASE WHEN EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 1 ELSE 0 END AS has_sets,
-				\\       CASE WHEN EXISTS (SELECT 1 FROM ratings r WHERE r.activity_id = a.id) THEN 1 ELSE 0 END AS rated,
+				\\       CASE WHEN EXISTS (SELECT 1 FROM session_ratings r WHERE r.activity_id = a.id) THEN 1 ELSE 0 END AS rated,
 				\\       CASE WHEN ${Plan.unclaimed_sql} THEN 1 ELSE 0 END AS unclaimed,
 				\\       COALESCE(ai.polarized, 0) AS pol, COALESCE(ai.easy_s, 0) AS es, COALESCE(ai.moderate_s, 0) AS ms, COALESCE(ai.hard_s, 0) AS hs, COALESCE(ai.hard_session, 0) AS hsess
 				\\FROM activities a

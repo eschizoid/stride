@@ -176,6 +176,9 @@ Ui :: [].{
 		curve_keys : Db.CurveKeys,
 		# the power families whose only watts are Strava's estimate
 		est_power : List(Str),
+		# the sessions of the pace curve's sport that hold a recording and no
+		# best on its ladder (Db.load_unbested!), 0 for any other curve
+		curve_unbested : I64,
 		# what the power tab's top line reads: the window's fit, a marked test
 		# in force, and the engine's newest threshold for the curve
 		curve_info : Db.CurveInfo,

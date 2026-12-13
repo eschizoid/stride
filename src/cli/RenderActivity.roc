@@ -589,6 +589,7 @@ RenderActivity :: [].{
 		else if (m == "hr_zones") "time in heart-rate zones"
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"
+		else if (m == "strava_rpe") "your rating in Strava (session-RPE)"
 		else if (m == "relative_effort") "Strava's relative effort"
 		else if (m == Scoring.imputed_load_model) "your median for the sport"
 		else if (m == Scoring.calibrated_load_model) "heart rate scaled by your ratings"
@@ -662,10 +663,11 @@ RenderActivity :: [].{
 
 	# The one command that scores an unscored session, `id` its activity id
 	# or a placeholder: analyze for one it has not reached, else the
-	# athlete's rating of it, which scores any sport.
+	# athlete's rating of it, which scores any sport, given on Strava's save
+	# screen or with `stride rate`
 	unscored_fix : Str, Str -> Str
 	unscored_fix = |reason, id|
-		if (reason == "not_analyzed") "`stride analyze` scores it" else "`stride rate ${id} <1-10>` scores it from your rating"
+		if (reason == "not_analyzed") "`stride analyze` scores it" else "a rating on Strava's save screen or `stride rate ${id} <1-10>` scores it from your rating"
 
 	# ── compare command screen ──────────────────────────────────────────
 	# this rolling window vs the prior one, metric by metric, with a signed delta
@@ -1001,7 +1003,7 @@ expect RenderActivity.unscored_why("no_signal", "WeightTraining") == "no heart r
 	and RenderActivity.unscored_why("no_css", "Swim") == "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
 	and RenderActivity.unscored_why("no_threshold_pace", "Run") == "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
 	and RenderActivity.unscored_why("too_few_measured", "Walk") == "no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from"
-	and RenderActivity.unscored_fix("no_signal", "42") == "`stride rate 42 <1-10>` scores it from your rating"
+	and RenderActivity.unscored_fix("no_signal", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating"
 	and RenderActivity.unscored_fix("not_analyzed", "42") == "`stride analyze` scores it"
 
 # ── interval structure rendering ────────────────────────────────────
@@ -1207,7 +1209,7 @@ expect {
 }
 
 # doctor names each scoring step in words; a name the list lacks reads as stored
-expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], RenderActivity.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
+expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "strava_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], RenderActivity.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "your rating in Strava (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
 
 # A run/walk read by its cadence: its share, give or take its error, its
 # working time of the read time, its longest run, its running pace and
