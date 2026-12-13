@@ -1,0 +1,444 @@
+import Metrics
+import core.Laps
+import core.Sports
+import core.Units
+Intensity :: [].{
+	# ── time in zones and the easy, moderate and hard split ─────────────
+	# Time in heart-rate zones, the intensity split on power, pace or laps
+	# (ADR 0002, ADR 0025), the zone config keys and the zones shared by
+	# several sports, and the zone tables. Pure: no I/O.
+
+	# ── time in zones (HR-based, universal across sports) ───────────────
+	# dt between consecutive samples, capped at max_sample_gap_s. Attributed to
+	# the zone of the current sample.
+
+	time_in_zones : List({ t : I64, v : F64 }), Metrics.ZoneBounds -> Metrics.ZoneSeconds
+	time_in_zones = |samples, zb| {
+		state = List.fold(
+			samples,
+			{ z: { z1: 0.I64, z2: 0.I64, z3: 0.I64, z4: 0.I64, z5: 0.I64 }, prev_t: 0.I64, started: False },
+			|acc, s|
+				if !(acc.started) {
+					{ z: acc.z, prev_t: s.t, started: True }
+				} else {
+					dt = (s.t - acc.prev_t).min(Metrics.max_sample_gap_s)
+					if dt <= 0 {
+						{ z: acc.z, prev_t: s.t, started: acc.started }
+					} else {
+						z = acc.z
+						updated =
+							match Metrics.zone_of(s.v, zb) {
+								1 => { ..z, z1: z.z1 + dt }
+								2 => { ..z, z2: z.z2 + dt }
+								3 => { ..z, z3: z.z3 + dt }
+								4 => { ..z, z4: z.z4 + dt }
+								_ => { ..z, z5: z.z5 + dt }
+							}
+						{ z: updated, prev_t: s.t, started: acc.started }
+					}
+				},
+		)
+		state.z
+	}
+
+	# Intensity split from POWER, for a sport with a known threshold (FTP). Mirrors the
+	# HR easy/moderate/hard split, but off power zones: easy < 76% FTP (Z1-2), moderate
+	# 76-90% (Z3), hard >= 91% FTP (Z4+). For a power-equipped ride this is the truer
+	# "how hard was it" — an athlete's threshold HR can sit right on a zone boundary, so
+	# a genuine threshold effort reads as moderate by HR while the power says threshold.
+	# Same max_sample_gap_s cap as the HR walk.
+	PowerIntensity : { easy_s : I64, moderate_s : I64, hard_s : I64 }
+
+	# Which intensity band a power sample belongs to.
+	#
+	# Coasting is NOT easy riding. Freewheeling down a descent reads as zero watts, and
+	# folding that into "easy" inflates the easy share — a descent-heavy ride would look
+	# far more polarized than it is, which is exactly the number a coach reads to
+	# decide the next week. Zero power is time not pedalling, so it is excluded from the
+	# split: the three buckets sum to PEDALLING time, not moving time.
+	power_band : F64, F64, F64 -> [Coasting, Easy, Moderate, Hard]
+	power_band = |watts, mod_lo, hard_lo|
+		if (watts <= 0.0) Coasting else if (watts < mod_lo) Easy else if (watts < hard_lo) Moderate else Hard
+
+	# Sum REAL elapsed seconds into three intensity bands, given a per-sample classifier.
+	#
+	# ONE implementation for power and pace. Separate ones disagree about what a
+	# "second" means: the power path sums actual `dt` between samples, while the pace
+	# path counts one second per surviving sample — and `grade_adjusted_speeds` drops
+	# every stopped or gap interval, so its totals run below moving time by an
+	# unknown amount. Weekly
+	# polarization sums pi_* across sports, so a ride and a run would be added on
+	# different units.
+	#
+	# dt is capped at max_sample_gap_s, for the reason given where that constant is
+	# defined.
+	time_in_bands : List({ t : I64, v : F64 }), (F64 -> [Skip, Easy, Moderate, Hard]) -> PowerIntensity
+	time_in_bands = |samples, classify| {
+		state = List.fold(
+			samples,
+			{ i: { easy_s: 0.I64, moderate_s: 0.I64, hard_s: 0.I64 }, prev_t: 0.I64, started: False },
+			# the first sample only anchors prev_t — there is no interval before it, and
+			# computing dt against the 0 sentinel would be arithmetic on a non-time
+			|acc, s| if !(acc.started) {
+				{ i: acc.i, prev_t: s.t, started: True }
+			} else band_step(acc, s, classify),
+		)
+		state.i
+	}
+
+	# one interval: credit its capped duration to whichever band the sample lands in
+	band_step = |acc, s, classify| {
+		dt = (s.t - acc.prev_t).min(Metrics.max_sample_gap_s)
+		i = acc.i
+		updated =
+			if dt <= 0 {
+				i # duplicate or backwards timestamp — no interval to credit
+			} else {
+				match classify(s.v) {
+					Skip => i
+					Easy => { ..i, easy_s: i.easy_s + dt }
+					Moderate => { ..i, moderate_s: i.moderate_s + dt }
+					Hard => { ..i, hard_s: i.hard_s + dt }
+				}
+			}
+		{ i: updated, prev_t: s.t, started: acc.started }
+	}
+
+	time_in_power_intensity : List({ t : I64, v : F64 }), F64 -> PowerIntensity
+	time_in_power_intensity = |samples, ftp|
+		if ftp <= 0.0 {
+			{ easy_s: 0, moderate_s: 0, hard_s: 0 }
+		} else {
+			mod_lo = ftp * 0.76
+			hard_lo = ftp * 0.91
+			time_in_bands(
+				samples,
+				|w|
+					match power_band(w, mod_lo, hard_lo) {
+						Coasting => Skip
+						Easy => Easy
+						Moderate => Moderate
+						Hard => Hard
+					},
+			)
+		}
+
+	# Pace twin of time_in_power_intensity, on the grade-adjusted speed stream. Takes
+	# the (second, speed) PAIRS — not bare speeds — so it sums the same real elapsed
+	# time the power path does, never one second per sample. Bands mirror the power
+	# split: easy < 0.76 x threshold, moderate below 0.91, hard at or above. No Skip band —
+	# grade_adjusted_speeds emits samples only where the athlete moved, so there is no
+	# coasting equivalent; gaps still contribute at most max_sample_gap_s.
+	time_in_pace_intensity : List({ t : I64, v : F64 }), F64 -> PowerIntensity
+	time_in_pace_intensity = |speed_pairs, threshold|
+		if threshold <= 0.0 {
+			{ easy_s: 0, moderate_s: 0, hard_s: 0 }
+		} else {
+			time_in_bands(
+				speed_pairs,
+				|v|
+					match pace_band(v, threshold) {
+						Easy => Easy
+						Moderate => Moderate
+						Hard => Hard
+					},
+			)
+		}
+
+	# the band one speed falls in against a threshold speed
+	pace_band : F64, F64 -> [Easy, Moderate, Hard]
+	pace_band = |v, threshold| if (v < threshold * 0.76) Easy else if (v < threshold * 0.91) Moderate else Hard
+
+	# The pace split of a swim read from its laps: each interval lap's elapsed
+	# seconds in the band of its own speed, and nothing for a rest, so only
+	# swimming time is split.
+	lap_pace_intensity : List(Laps.Lap), F64 -> PowerIntensity
+	lap_pace_intensity = |laps, threshold|
+		List.fold(
+			laps,
+			{ easy_s: 0, moderate_s: 0, hard_s: 0 },
+			|i, l|
+				if threshold <= 0.0 or Laps.is_rest(l) or l.elapsed_s <= 0 {
+					i
+				} else {
+					match pace_band(l.distance_m / I64.to_f64(l.elapsed_s), threshold) {
+						Easy => { ..i, easy_s: i.easy_s + l.elapsed_s }
+						Moderate => { ..i, moderate_s: i.moderate_s + l.elapsed_s }
+						Hard => { ..i, hard_s: i.hard_s + l.elapsed_s }
+					}
+				},
+		)
+
+	# a 100 m interval at threshold, a rest and an easy 100 m split as 80 s
+	# hard and 140 s easy, the rest in neither
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 },
+			{ start_s: 80, elapsed_s: 30, distance_m: 0.0, start_index: 4, end_index: 5 },
+			{ start_s: 110, elapsed_s: 140, distance_m: 100.0, start_index: 5, end_index: 9 },
+		]
+		lap_pace_intensity(laps, 1.25) == { easy_s: 140, moderate_s: 0, hard_s: 80 } and lap_pace_intensity(laps, 0.0) == { easy_s: 0, moderate_s: 0, hard_s: 0 }
+	}
+
+	# The config key holding a sport's HR zone ceiling, per zone n (1..4). Per-sport
+	# `hr_z<n>_max_<sport>` (hr_z2_max_soccer, …), resolved with the global
+	# `hr_z<n>_max` as fallback: HR zones CAN differ by sport (a rowing Z2 ceiling
+	# need not equal a running one), but most athletes share one set, so the global
+	# covers the common case and a sport-specific key overrides only where it exists.
+	# Built from the sport name, so no hardcoded list of sports can fall out of date.
+	hr_zone_key : U64, Str -> Str
+	hr_zone_key = |n, sport|
+		"hr_z${U64.to_str(n)}_max_${Str.with_ascii_lowercased(sport)}"
+
+	hr_zone_key_global : U64 -> Str
+	hr_zone_key_global = |n|
+		"hr_z${U64.to_str(n)}_max"
+
+	# the per-sport zone keys a sport has not set, among the config keys present;
+	# each missing one falls back to the global ceiling
+	missing_zone_keys : List(Str), Str -> List(Str)
+	missing_zone_keys = |keys_set, sport|
+		List.keep_if(List.map([1, 2, 3, 4], |n| hr_zone_key(n, sport)), |k| !(List.contains(keys_set, k)))
+
+	# The days doctor looks back over for sessions judged on the global zones.
+	global_zone_window_days : I64
+	global_zone_window_days = 90
+
+	GlobalZoneFamily : { family : Str, sports : List(Str), sessions : I64, refused : I64, keys : List(Str) }
+
+	# The endurance families whose heart rate is judged on one shared set of
+	# global zones, from the config keys present and the window's sessions with
+	# a usable heart rate (`refused`: the evidence rule took the session's
+	# threshold away). A sport type reads its own zones only through all four
+	# of its `hr_z<n>_max_<sport>` keys, so a session is on the global set when
+	# any of them is missing, and `keys` names those missing keys for each
+	# sport type the family's counted sessions used. A sport's heart rate sits
+	# at its own height for the same effort (a rower's and a swimmer's peak
+	# below a runner's), so one set of ceilings fits at most one of the
+	# families reading it: with two or more on it, each is named; a set only
+	# one family reads is that family's own, and nothing is named.
+	# Strength-like sports rank the athlete's rating above heart rate
+	# (Sports.class) and are left out. Most refused first, then most sessions.
+	global_zone_families : List(Str), List({ sport : Str, refused : Bool }) -> List(GlobalZoneFamily)
+	global_zone_families = |keys_set, sessions| {
+		on_global = List.keep_if(
+			sessions,
+			|s| !(Str.is_empty(s.sport)) and Sports.class(s.sport) == Endurance and !(List.is_empty(missing_zone_keys(keys_set, s.sport))),
+		)
+		fams = distinct_strs(List.map(on_global, |s| Sports.canonical(s.sport)))
+		if List.len(fams) < 2 {
+			[]
+		} else {
+			rows = List.map(
+				fams,
+				|fam| {
+					mine = List.keep_if(on_global, |s| Sports.canonical(s.sport) == fam)
+					sports = distinct_strs(List.map(mine, |s| s.sport))
+					{
+						family: fam,
+						sports,
+						sessions: List.len(mine).to_i64_wrap(),
+						refused: List.len(List.keep_if(mine, |s| s.refused)).to_i64_wrap(),
+						keys: List.join(List.map(sports, |sp| missing_zone_keys(keys_set, sp))),
+					}
+				},
+			)
+			List.sort_with(
+				rows,
+				|a, b|
+					if (a.refused > b.refused) Before
+					else if (a.refused < b.refused) After
+					else if (a.sessions > b.sessions) Before
+					else if (a.sessions < b.sessions) After
+					else Same,
+			)
+		}
+	}
+
+	# the strings of a list, each once, in the order they first appear
+	distinct_strs : List(Str) -> List(Str)
+	distinct_strs = |xs| List.fold(xs, [], |acc, x| if (List.contains(acc, x)) acc else List.append(acc, x))
+
+	# HR zone ceilings from a lactate-threshold heart rate, by Friel's percentages
+	# of LTHR (85 / 89 / 94 / 99), whole bpm. Zone 5 is everything above z4_max,
+	# so the threshold itself sits at the bottom of zone 5. One rule for every
+	# sport: the LTHR it scales is the sport's own, from that sport's test.
+	lthr_zone_bounds : F64 -> { z1_max : F64, z2_max : F64, z3_max : F64, z4_max : F64 }
+	lthr_zone_bounds = |lthr| {
+		r = |pct| (lthr * pct).round_to_i64_try().ok_or(0).to_f64()
+		{ z1_max: r(0.85), z2_max: r(0.89), z3_max: r(0.94), z4_max: r(0.99) }
+	}
+
+	# ── power zones: the shared table in core.Units, so the CLI and the
+	# window draw the same edges
+	power_zones : F64 -> List({ z : Str, name : Str, lo_w : F64, hi_w : F64 })
+	power_zones = |ftp| Units.power_zones(ftp)
+}
+
+# ── tests ───────────────────────────────────────────────────────────
+
+# THE gap-cap guarantee: a gap longer than
+# max_sample_gap_s must contribute AT MOST max_sample_gap_s, never its full length. Two
+# samples 100 s apart, both hard, credit 30 s of hard work — not 100. Without this cap a
+# paused ride would bank the whole stop as whatever intensity resumed after it.
+expect {
+	far_apart = [{ t: 0.I64, v: 300.0.F64 }, { t: 100.I64, v: 300.0.F64 }]
+	r = Intensity.time_in_power_intensity(far_apart, 250.0)
+	r.hard_s == 30 and r.easy_s == 0 and r.moderate_s == 0
+}
+
+# the same cap on the pace path — one implementation, so one guarantee
+expect {
+	far_apart = [{ t: 0.I64, v: 5.0.F64 }, { t: 100.I64, v: 5.0.F64 }]
+	r = Intensity.time_in_pace_intensity(far_apart, 4.0)
+	r.hard_s == 30
+}
+
+# a gap exactly AT the cap is fully credited — the boundary is inclusive
+expect {
+	at_cap = [{ t: 0.I64, v: 300.0.F64 }, { t: 30.I64, v: 300.0.F64 }]
+	Intensity.time_in_power_intensity(at_cap, 250.0).hard_s == 30
+}
+
+# coasting is excluded from the intensity split, not counted as easy. 60 s pedalling at
+# 100 W (easy vs FTP 250) then 60 s freewheeling at 0 W: easy is 60 s, not 120 s, and the
+# buckets sum to pedalling time. Counting the descent as "easy" would make a
+# descent-heavy ride read as far more polarized than it really is.
+expect {
+	ride = List.map_with_index(
+		List.repeat(0.0, 121),
+		|_, i| {
+			t: (i).to_i64_wrap(),
+			v: (if (i < 60) 100.0 else 0.0),
+		},
+	)
+	pi = Intensity.time_in_power_intensity(ride, 250.0)
+	pi.easy_s == 59 and pi.moderate_s == 0 and pi.hard_s == 0
+}
+
+# a hard effort still lands in hard, and real pedalling either side is not lost
+expect {
+	ride = List.map_with_index(List.repeat(0.0, 61), |_, i| { t: (i).to_i64_wrap(), v: 240.0.F64 })
+	pi = Intensity.time_in_power_intensity(ride, 250.0)
+	pi.hard_s == 60 and pi.easy_s == 0
+}
+
+# time_in_zones: 1 Hz samples, 10s in z1 then 10s in z5
+expect {
+	zb = { z1_max: 123.0, z2_max: 153.0, z3_max: 168.0, z4_max: 183.0 }
+	low = Iter.fold((1.U64..=10.U64).iter(), [], |acc, i| List.append(acc, { t: i.to_i64_wrap(), v: 100.0 }))
+	high = Iter.fold((11.U64..=20.U64).iter(), [], |acc, i| List.append(acc, { t: i.to_i64_wrap(), v: 190.0 }))
+	zs = Intensity.time_in_zones(List.concat(low, high), zb)
+	zs.z1 == 9 and zs.z5 == 10 and zs.z2 == 0
+}
+
+# power intensity split (ftp 243): 100W=41% easy, 200W=82% moderate, 243W=100% hard
+expect {
+	r = Intensity.time_in_power_intensity([{ t: 0, v: 100.0 }, { t: 1, v: 100.0 }, { t: 2, v: 100.0 }], 243.0)
+	r.easy_s == 2 and r.moderate_s == 0 and r.hard_s == 0
+}
+expect {
+	r = Intensity.time_in_power_intensity([{ t: 0, v: 200.0 }, { t: 1, v: 200.0 }, { t: 2, v: 200.0 }], 243.0)
+	r.moderate_s == 2 and r.easy_s == 0 and r.hard_s == 0
+}
+expect {
+	r = Intensity.time_in_power_intensity([{ t: 0, v: 243.0 }, { t: 1, v: 243.0 }, { t: 2, v: 243.0 }], 243.0)
+	r.hard_s == 2 and r.easy_s == 0 and r.moderate_s == 0
+}
+expect Intensity.time_in_power_intensity([{ t: 0, v: 243.0 }], 0.0) == { easy_s: 0, moderate_s: 0, hard_s: 0 }
+
+# pace intensity split (threshold 4.0 m/s): easy <3.04, moderate 3.04–3.64, hard >=3.64.
+# Takes (second, speed) PAIRS and sums real elapsed dt, exactly like the power path — 4
+# samples one second apart are 3 intervals, not 4 "samples".
+expect {
+	at_1hz = |vals| List.map_with_index(vals, |v, i| { t: (i).to_i64_wrap(), v })
+	easy = Intensity.time_in_pace_intensity(at_1hz([2.0, 2.0, 2.0, 2.0]), 4.0) == { easy_s: 3, moderate_s: 0, hard_s: 0 }
+	mod = Intensity.time_in_pace_intensity(at_1hz([3.3, 3.3, 3.3, 3.3]), 4.0) == { easy_s: 0, moderate_s: 3, hard_s: 0 }
+	hard = Intensity.time_in_pace_intensity(at_1hz([4.0, 4.0, 4.0, 4.0]), 4.0) == { easy_s: 0, moderate_s: 0, hard_s: 3 }
+	no_threshold = Intensity.time_in_pace_intensity(at_1hz([4.0, 4.0]), 0.0) == { easy_s: 0, moderate_s: 0, hard_s: 0 }
+	easy and mod and hard and no_threshold
+}
+
+# a 5-second recording interval is 5 seconds of work, not 1 "sample" — this is the whole
+# point of taking pairs: the pace path agrees with the power path on what a second is
+expect {
+	coarse = [{ t: 0.I64, v: 4.0.F64 }, { t: 5.I64, v: 4.0.F64 }, { t: 10.I64, v: 4.0.F64 }]
+	Intensity.time_in_pace_intensity(coarse, 4.0) == { easy_s: 0, moderate_s: 0, hard_s: 10 }
+}
+# LTHR 172 -> zone ceilings 146 / 153 / 162 / 170
+expect {
+	z = Intensity.lthr_zone_bounds(172.0)
+	(z.z1_max - 146.0).abs() < 0.001 and (z.z2_max - 153.0).abs() < 0.001 and (z.z3_max - 162.0).abs() < 0.001 and (z.z4_max - 170.0).abs() < 0.001
+}
+
+# per-sport HR zone keys mirror the FTP idiom; the global key is the fallback
+expect Intensity.hr_zone_key(2, "Soccer") == "hr_z2_max_soccer"
+expect Intensity.hr_zone_key(4, "Ride") == "hr_z4_max_ride"
+expect Intensity.hr_zone_key(1, "StandUpPaddling") == "hr_z1_max_standuppaddling"
+expect Intensity.hr_zone_key_global(3) == "hr_z3_max"
+
+# ── the families doctor names as judged on the global zones ──
+gz_row : Str, Bool -> { sport : Str, refused : Bool }
+gz_row = |sport, refused| { sport, refused }
+
+rowing_keys : List(Str)
+rowing_keys = ["hr_z1_max_rowing", "hr_z2_max_rowing", "hr_z3_max_rowing", "hr_z4_max_rowing"]
+
+# rides and rows on one set: both named, the family with refusals first, each
+# with its counts and the exact keys that would give it zones of its own
+expect {
+	got = Intensity.global_zone_families(
+		["hr_z1_max", "hr_z2_max", "hr_z3_max", "hr_z4_max"],
+		[gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True), gz_row("VirtualRide", Bool.False), gz_row("Rowing", Bool.True), gz_row("Ride", Bool.False), gz_row("Rowing", Bool.False)],
+	)
+	got
+		== [
+			{ family: "Rowing", sports: ["Rowing"], sessions: 3, refused: 2, keys: rowing_keys },
+			{ family: "Ride", sports: ["Ride", "VirtualRide"], sessions: 3, refused: 0, keys: ["hr_z1_max_ride", "hr_z2_max_ride", "hr_z3_max_ride", "hr_z4_max_ride", "hr_z1_max_virtualride", "hr_z2_max_virtualride", "hr_z3_max_virtualride", "hr_z4_max_virtualride"] },
+		]
+}
+
+# rowing given all four of its own keys leaves the rides alone on the global
+# set, which makes it theirs, so nothing is named; a run beside them shares it
+# again, and both are named
+expect {
+	alone = Intensity.global_zone_families(rowing_keys, [gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True)])
+	shared = Intensity.global_zone_families(rowing_keys, [gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True), gz_row("Run", Bool.True)])
+	alone == [] and List.map(shared, |f| f.family) == ["Run", "Ride"]
+}
+
+# one key short is still the global set for that zone, and only the missing
+# key is named
+expect {
+	got = Intensity.global_zone_families(["hr_z1_max_rowing", "hr_z2_max_rowing", "hr_z4_max_rowing"], [gz_row("Ride", Bool.False), gz_row("Rowing", Bool.True)])
+	List.map(got, |f| (f.family, f.keys)) == [("Rowing", ["hr_z3_max_rowing"]), ("Ride", ["hr_z1_max_ride", "hr_z2_max_ride", "hr_z3_max_ride", "hr_z4_max_ride"])]
+}
+
+# within a family, a sport type with its own zones drops out while its sibling
+# without them stays, keys and count alike
+expect {
+	virtual = ["hr_z1_max_virtualrow", "hr_z2_max_virtualrow", "hr_z3_max_virtualrow", "hr_z4_max_virtualrow"]
+	got = Intensity.global_zone_families(virtual, [gz_row("VirtualRow", Bool.True), gz_row("Rowing", Bool.True), gz_row("Run", Bool.False)])
+	List.map(got, |f| (f.family, f.sports, f.sessions, f.refused, f.keys)) == [("Rowing", ["Rowing"], 1, 1, rowing_keys), ("Run", ["Run"], 1, 0, ["hr_z1_max_run", "hr_z2_max_run", "hr_z3_max_run", "hr_z4_max_run"])]
+}
+
+# one endurance family on the global set reads it alone: lifting beside it is
+# strength-like and does not count, nor does an empty sport type, and no
+# sessions at all names nothing
+expect Intensity.global_zone_families([], [gz_row("Ride", Bool.True), gz_row("GravelRide", Bool.False), gz_row("WeightTraining", Bool.False), gz_row("", Bool.False)]) == []
+expect Intensity.global_zone_families([], []) == []
+
+# power zones: 7 zones; Z4 (threshold) is 91-105% FTP
+expect {
+	zs = Intensity.power_zones(200.0)
+	z4 = List.get(zs, 3).ok_or({ z: "", name: "", lo_w: 0.0, hi_w: 0.0 })
+	List.len(zs) == 7 and (z4.lo_w - 182.0).abs() < 0.001 and (z4.hi_w - 210.0).abs() < 0.001
+}
+
+# Z1 opens at 0, Z7 is open above (hi_w = 0 sentinel)
+expect {
+	zs = Intensity.power_zones(243.0)
+	z1 = List.first(zs).ok_or({ z: "", name: "", lo_w: 9.0, hi_w: 0.0 })
+	z7 = List.last(zs).ok_or({ z: "", name: "", lo_w: 0.0, hi_w: 9.0 })
+	(z1.lo_w).abs() < 0.001 and (z7.hi_w).abs() < 0.001
+}

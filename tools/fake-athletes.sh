@@ -2410,7 +2410,7 @@ $hard"
   # hard effort (ADR 0024), none stores a 400 m or 200 m effort and no
   # critical swim speed derives. Those with heart rate score on it; those
   # without are unscored, and doctor, activity and the human doctor screen
-  # say why and what sets one (Metrics.unscored_reason_sql)
+  # say why and what sets one (Thresholds.unscored_reason_sql)
   if [ "$s" = rich ]; then
     swims="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim'")"
     bare="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL")"

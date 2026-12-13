@@ -1,7 +1,10 @@
 import core.Laps
 import core.Series
 import core.Sports
+import Curves
+import Intervals
 import Metrics
+import Pace
 
 # ── a session read as working and resting stretches (pure) ──────────
 #
@@ -35,7 +38,7 @@ import Metrics
 # training time anywhere). Twice the median is a labelled best
 # approximation (ADR 0026): no device documentation states how far apart a
 # Smart recording's samples may fall. A pool swim's stream steps by a
-# length, so a swim read from its stream bridges Metrics.swim_length_gap_s.
+# length, so a swim read from its stream bridges Pace.swim_length_gap_s.
 # A longer gap is a pause, neither working nor resting, and it ends a
 # continuous stretch. Inside a bridged gap each second carries the value
 # recorded at its start for an instantaneous signal (cadence, watts, heart
@@ -63,7 +66,7 @@ import Metrics
 # stretch is then judged on its own mean speed, and one within a GPS
 # step's error of the boundary joins the neighbour whose speed it is
 # nearer. A swim's turn is the exception the engine already draws
-# (Metrics.swim_turn_s): a rest of up to that long inside a swim read from
+# (Pace.swim_turn_s): a rest of up to that long inside a swim read from
 # its stream is a turn, and its lengths are kept whatever their length. A
 # swim read from its laps takes them as the device marked them.
 WorkRest :: [].{
@@ -220,17 +223,17 @@ WorkRest :: [].{
 	}
 
 	# a recording's median sample interval and the gap it bridges
-	# (Metrics.median_spacing, Metrics.recording_bound)
+	# (Curves.median_spacing, Curves.recording_bound)
 	median_spacing : List(F64) -> I64
-	median_spacing = Metrics.median_spacing
+	median_spacing = Curves.median_spacing
 
 	recording_bound : List(F64) -> I64
-	recording_bound = Metrics.recording_bound
+	recording_bound = Curves.recording_bound
 
 	bound_of : Basis, List(F64) -> I64
 	bound_of = |b, time|
 		match b {
-			SwimStream => Metrics.swim_length_gap_s
+			SwimStream => Pace.swim_length_gap_s
 			_ => recording_bound(time)
 		}
 
@@ -251,13 +254,13 @@ WorkRest :: [].{
 	}
 
 	# A run's seconds by its distance, a GPS stream's repeated distances
-	# bridged as the stored pace numbers bridge them (Metrics.collapse_still
+	# bridged as the stored pace numbers bridge them (Pace.collapse_still
 	# up to the 1 Hz fill bound): a watch moves its distance metres at a time,
 	# so a sample before the next step repeats the last distance, and read
 	# as recorded a walk would show seconds standing and seconds running.
 	run_seconds : List({ t : I64, v : F64 }), I64 -> List({ t : I64, v : F64 })
 	run_seconds = |dist, bound| {
-		collapsed = Metrics.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Metrics.max_fill_gap)
+		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Metrics.max_fill_gap)
 		speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound)
 	}
 
@@ -281,7 +284,7 @@ WorkRest :: [].{
 	# second's distance from theirs.
 	smoothed : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
 	smoothed = |secs| {
-		prefix = Metrics.prefix_sums(List.map(secs, |s| s.v))
+		prefix = Intervals.prefix_sums(List.map(secs, |s| s.v))
 		# the first second of each second's run, and each run's last second
 		firsts = (
 			List.fold(
@@ -303,7 +306,7 @@ WorkRest :: [].{
 				en = i + (last - s.t).to_u64_wrap()
 				lo = if (i >= st + smooth_half_s) i - smooth_half_s else st
 				hi = if (i + smooth_half_s <= en) i + smooth_half_s else en
-				{ t: s.t, v: Metrics.range_mean(prefix, lo, hi + 1) }
+				{ t: s.t, v: Intervals.range_mean(prefix, lo, hi + 1) }
 			},
 		)
 	}
@@ -348,7 +351,7 @@ WorkRest :: [].{
 	min_stretches = |b|
 		match b {
 			SwimLaps => { work: 0, rest: 0 }
-			SwimStream => { work: 0, rest: Metrics.swim_turn_s + 1 }
+			SwimStream => { work: 0, rest: Pace.swim_turn_s + 1 }
 			_ => { work: min_stretch_s, rest: min_stretch_s }
 		}
 
@@ -673,7 +676,7 @@ WorkRest :: [].{
 	# segment at its speed, the walks between them recoveries, the first and
 	# last resting stretch the warm-up and cool-down. Stretches of one kind
 	# either side of a pause are one segment, its seconds those recorded.
-	segments : Reading -> List(Metrics.Segment)
+	segments : Reading -> List(Intervals.Segment)
 	segments = |reading| {
 		pieces = List.fold(
 			reading.stretches,
@@ -688,7 +691,7 @@ WorkRest :: [].{
 		List.map_with_index(
 			pieces,
 			|s, i| {
-				kind : Metrics.SegmentKind
+				kind : Intervals.SegmentKind
 				kind = if (s.working) Work else if (i == 0) Warmup else if (i + 1 == n) Cooldown else Recovery
 				{ kind, start_s: s.start_s, end_s: s.end_s, dur_s: s.secs, avg_signal: if (s.dist_n > 0) s.dist / I64.to_f64(s.dist_n) else 0.0 }
 			},
@@ -985,7 +988,7 @@ expect {
 
 # A beginner's run/walk between a 5-minute walking warm-up and cool-down,
 # ten times a minute running at 2.5 m/s and a minute walking at 1.4 m/s, on
-# the road run's GPS recording (Metrics.gps_record with its turns, jumps
+# the road run's GPS recording (Pace.gps_record with its turns, jumps
 # and stops), is a run/walk whose ten work segments are its ten running
 # minutes, on twelve sample spacings and on a clean 1 Hz stream: each
 # starts inside its minute on the clock or within 30 s before it (or, for the
@@ -995,7 +998,7 @@ expect {
 # average of the running and the walking, or two, by the spacing.
 expect {
 	legs = List.join([[{ secs: 300, cms: 140 }], List.join(List.repeat([{ secs: 60, cms: 250 }, { secs: 60, cms: 140 }], 10)), [{ secs: 300, cms: 140 }]])
-	moving = Metrics.gps_seconds(legs)
+	moving = Pace.gps_seconds(legs)
 	# a moving second's place on the clock: every stop before it adds its seconds
 	clock = |m, stops| m + List.fold(stops, 0, |acc, s| if (s.at <= m) acc + s.secs else acc)
 	found = |rec, stops| {
@@ -1010,8 +1013,8 @@ expect {
 		time: List.map_with_index(List.append(moving, 0), |_, i| I64.to_f64(i.to_i64_wrap())),
 		dist: List.fold(moving, [0.0.F64], |acc, cms| List.append(acc, (List.last(acc) ?? 0.0) + I64.to_f64(cms) / 100.0)),
 	}
-	rough = |seed| Metrics.gps_record(seed, Metrics.gps_rough(moving), Metrics.gps_stops)
-	Iter.fold((1.I64..=12).iter(), Bool.True, |ok, seed| ok and found(rough(seed), Metrics.gps_stops)) and found(clean, [])
+	rough = |seed| Pace.gps_record(seed, Pace.gps_rough(moving), Pace.gps_stops)
+	Iter.fold((1.I64..=12).iter(), Bool.True, |ok, seed| ok and found(rough(seed), Pace.gps_stops)) and found(clean, [])
 }
 
 # A recording that samples every `every` seconds and nowhere else, so a

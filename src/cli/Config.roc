@@ -166,8 +166,8 @@ Config :: [].{
 	units_of = Units.units_of
 
 	# `hr_z1_max` .. `hr_z4_max`, optionally suffixed with a sport family
-	# (`hr_z2_max_ride`) — exactly what `Metrics.hr_zone_key_global` and
-	# `Metrics.hr_zone_key` build, and exactly what `ReportHealth` counts with
+	# (`hr_z2_max_ride`) — exactly what `Intensity.hr_zone_key_global` and
+	# `Intensity.hr_zone_key` build, and exactly what `ReportHealth` counts with
 	# `key GLOB 'hr_z[1-4]_max_?*'`.
 	#
 	# Written out rather than `starts_with("hr_z") and contains("_max")`, which is not the
@@ -220,7 +220,7 @@ Config :: [].{
 
 	# the GLOB's `_?*`: an underscore followed by at least one byte. A bare trailing `_`
 	# (`hr_z1_max_`) is not a sport and no builder emits it. The sport is lowercase:
-	# `Metrics.hr_zone_key` lowercases the sport it reads for, so a key spelled
+	# `Intensity.hr_zone_key` lowercases the sport it reads for, so a key spelled
 	# `hr_z2_max_Ride` is read by nothing.
 	zone_suffix : List(U8) -> Bool
 	zone_suffix = |b|
@@ -618,7 +618,7 @@ expect Config.known_key("random_secret") == False
 expect Config.known_key("ftp") == False
 expect Config.known_key("ftp_ride") == False
 
-# the zone family, exactly as `Metrics.hr_zone_key_global` and `hr_zone_key` build it. The
+# the zone family, exactly as `Intensity.hr_zone_key_global` and `hr_zone_key` build it. The
 # per-sport suffix is the case a literal list cannot cover: `hr_z2_max_ride` appears
 # nowhere in the source.
 expect Config.known_key("hr_z1_max") == True
@@ -627,7 +627,7 @@ expect Config.known_key("hr_z2_max_ride") == True
 expect Config.known_key("hr_z3_max_soccer") == True
 expect Config.known_key("hr_z1_max_standuppaddling") == True
 # a per-sport zone key spelled with capitals is read by nothing, since
-# `Metrics.hr_zone_key` lowercases the sport, so it is not a key and its
+# `Intensity.hr_zone_key` lowercases the sport, so it is not a key and its
 # refusal names the lowercase key analyze reads
 expect Config.known_key("hr_z2_max_Ride") == False
 expect Config.known_key("hr_z3_max_rowinG") == False

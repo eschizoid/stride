@@ -14,7 +14,8 @@ app [main!] {
 # Import, and the report family (Report plus ReportSessions/ReportHealth/
 # ReportSeason, split by read-command family in #196). See ADR 0001.
 #
-# The logic worth testing lives in pure modules — Metrics (training math),
+# The logic worth testing lives in pure modules — the training math by concern
+# (Scoring, Fitness, Curves, Thresholds and the rest, Metrics for what they share),
 # Sports (sport vocabulary), Render (tables/formatting), Command (argv parsing),
 # Config, Csv, Streams and Drain. Schema (DDL) is pure but carries no expects;
 # it is type-checked only, and is not in the `just test` recipe.
@@ -40,7 +41,7 @@ import pf.Cmd
 import pf.Path
 import Csv
 import Streams
-import Metrics
+import Dates
 import Command
 import Config
 import Schema
@@ -702,9 +703,9 @@ numeric_refusal = |key, val|
 	match Config.numeric_key(key) {
 		Free => ""
 		Int =>
-			if (Metrics.arg_i64(val).is_ok()) "" else "${key} takes a whole number — got '${val}'"
+			if (Dates.arg_i64(val).is_ok()) "" else "${key} takes a whole number — got '${val}'"
 		Decimal =>
-			if (Metrics.arg_f64(val).is_ok()) "" else "${key} takes a number — got '${val}'"
+			if (Dates.arg_f64(val).is_ok()) "" else "${key} takes a number — got '${val}'"
 	}
 
 config_store! : Str, Str => Try({}, _)
@@ -767,15 +768,15 @@ config_store! = |key, val|
 	# called twice rather than bound, because the body is an if-expression and
 	# a binding would need a block around the whole thing for no real gain.
 		Output.err_out!("bad_value", numeric_refusal(key, val))
-	else if (key == "age" and (((Metrics.arg_i64(val)) ?? 0) < 1 or ((Metrics.arg_i64(val)) ?? 0) > 120))
+	else if (key == "age" and (((Dates.arg_i64(val)) ?? 0) < 1 or ((Dates.arg_i64(val)) ?? 0) > 120))
 		Output.err_out!("bad_value", "age takes whole years from 1 to 120 — got '${val}'")
 	# a weather coordinate: in range, and stored to two decimals, which the
 	# write echoes so the athlete sees what the forecast will be asked for
-	else if ((key == "weather_lat" or key == "weather_lon") and Config.coord_refusal(key, (Metrics.arg_f64(val)) ?? 0.0) != "")
-		Output.err_out!("bad_value", "${Config.coord_refusal(key, (Metrics.arg_f64(val)) ?? 0.0)} — got '${val}'")
+	else if ((key == "weather_lat" or key == "weather_lon") and Config.coord_refusal(key, (Dates.arg_f64(val)) ?? 0.0) != "")
+		Output.err_out!("bad_value", "${Config.coord_refusal(key, (Dates.arg_f64(val)) ?? 0.0)} — got '${val}'")
 	else if key == "weather_lat" or key == "weather_lon" {
 		path = Db.open_db!({})?
-		stored = Config.coord_stored((Metrics.arg_f64(val)) ?? 0.0)
+		stored = Config.coord_stored((Dates.arg_f64(val)) ?? 0.0)
 		Db.config_set!(path, key, stored)?
 		Output.out!({ key, value: stored }, |p| "${p.key} = ${p.value}")
 	} else if key == "units" {
