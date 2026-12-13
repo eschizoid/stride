@@ -6,6 +6,7 @@ import Labels
 import Marks
 import Pane
 import Scene
+import Scroll
 import Term
 import TermGrid
 import TermKeys
@@ -68,16 +69,39 @@ TermView :: [].{
 	# The hint line, by the side with the keyboard. With the views: how to
 	# give the coach the keyboard. With the coach: that keys type into the
 	# coach's program and, once the terminal is live, the paste chord, then
-	# the ways back to the views and the key that hides the panel. A panel
-	# too narrow for the line drops its first groups from their end, and
-	# never the ways back.
-	hint_groups : Bool, Str -> { own : List(Str), keep : List(Str) }
-	hint_groups = |focused, paste|
+	# the ways back to the views and the key that hides the panel. Before
+	# them, where the wheel goes (scroll_note). A panel too narrow for the
+	# line drops its first groups from their end, and never the ways back.
+	hint_groups : Bool, Str, TermGrid.Grid -> { own : List(Str), keep : List(Str) }
+	hint_groups = |focused, paste, g| {
+		note = scroll_note(focused, g)
 		if focused {
-			{ own: List.concat(["keys type into the coach"], if (paste == "") [] else ["${paste} paste"]), keep: ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] }
+			typing = List.concat(["keys type into the coach"], if (paste == "") [] else ["${paste} paste"])
+			{ own: if (TermGrid.back(g) > 0) List.concat(note, typing) else List.concat(typing, note), keep: ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] }
 		} else {
-			{ own: [], keep: ["Ctrl+Tab or a click for the coach"] }
+			{ own: note, keep: ["Ctrl+Tab or a click for the coach"] }
 		}
+	}
+
+	# What the wheel does over the terminal, as the hint line says it: how
+	# far back the panel is and how to return while it shows the history;
+	# that the wheel goes to the program when the program takes it
+	# (TermKeys.wheel); how to scroll back once rows have scrolled off; and
+	# nothing before then.
+	scroll_note : Bool, TermGrid.Grid -> List(Str)
+	scroll_note = |focused, g| {
+		n = TermGrid.back(g)
+		lines = if (n == 1) "1 line" else "${U64.to_str(n)} lines"
+		if n > 0 {
+			[if (focused) "${lines} up, Shift+PgDn or a key returns" else "${lines} up"]
+		} else if g.modes.mouse or (g.alternate and g.modes.alt_scroll) {
+			["the wheel goes to the program"]
+		} else if TermGrid.has_history(g) {
+			[if (focused) "wheel or Shift+PgUp scrolls back" else "wheel scrolls back"]
+		} else {
+			[]
+		}
+	}
 
 	# the paste chord's name once the terminal is live, and nothing before
 	paste_of : Term.Link -> Str
@@ -155,7 +179,7 @@ TermView :: [].{
 		chip = cw.box
 		words_x = cw.words_x
 		words = cw.words
-		groups = hint_groups(focused, paste_of(model.coach))
+		groups = hint_groups(focused, paste_of(model.coach), Term.grid_of(model.coach))
 		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, groups.own, groups.keep, [])
 		gone = List.map_with_index(
 			gone_lines(model.coach, a.w, measure),
@@ -293,6 +317,29 @@ TermView :: [].{
 			[]
 		}
 
+	# The scrollbar in the gutter right of the grid, beside its rows, once
+	# rows have scrolled off the screen: a track and a thumb whose length
+	# is the rows shown against the history's and whose place is theirs in
+	# it, at the bottom on the live screen. The alternate screen keeps no
+	# history, so it draws none.
+	scrollbar : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 } -> List(Marks.Shape)
+	scrollbar = |g, a, c|
+		if TermGrid.has_history(g) {
+			track = U64.to_f32(g.rows) * c.h
+			t = Scroll.thumb(track, g.top, g.rows, g.total)
+			Marks.scrollbar({ x: a.x + a.w + (Pane.coach_pad - Theme.scroll_w) / 2.0, y: a.y, w: Theme.scroll_w, h: track }, t.y, t.h)
+		} else {
+			[]
+		}
+
+	# the 1-based cell of the grid under a point, as a mouse report names
+	# it; a point outside the grid names the nearest cell
+	cell_at : Labels.Rect, { w : F32, h : F32 }, TermGrid.Grid, { x : F32, y : F32 } -> { col : U64, row : U64 }
+	cell_at = |a, c, g, pt| {
+		along = |d, side, n| U64.min(U64.max(1, n), 1 + (if (d <= 0.0 or side <= 0.0) 0 else (F32.floor_to_u64_try(d / side)) ?? 0))
+		{ col: along(pt.x - a.x, c.w, g.cols), row: along(pt.y - a.y, c.h, g.rows) }
+	}
+
 	# the panel's header, grid and words inside the panel at p; the cursor is
 	# solid while the coach has the keyboard
 	draw! : Ui.Model, Labels.Rect, Bool, Draw.Frame => {}
@@ -305,7 +352,7 @@ TermView :: [].{
 			Live(l) => {
 				g = if (focused) l.grid else { ..l.grid, cursor_shown: Bool.False }
 				covers = |cp| cp >= 0x80 and Glyphs.covers((Scene.faces(model)).data, cp)
-				Marks.draw!(frame, List.concat(shapes(g, a, c, covers), if (focused) [] else hollow(l.grid, a, c)))
+				Marks.draw!(frame, List.join([shapes(g, a, c, covers), if (focused) [] else hollow(l.grid, a, c), scrollbar(l.grid, a, c)]))
 				Scene.draw!(frame, model, text(g, a, c, covers))
 			}
 			_ => {}
@@ -334,9 +381,9 @@ expect {
 # coach, the paste chord once the terminal is live, and how to leave it
 expect {
 	back = ["Ctrl+Tab or a click for the views", "Ctrl+` hide"]
-	TermView.hint_groups(Bool.False, "Cmd+V") == { own: [], keep: ["Ctrl+Tab or a click for the coach"] }
-		and TermView.hint_groups(Bool.True, "Cmd+V") == { own: ["keys type into the coach", "Cmd+V paste"], keep: back }
-		and TermView.hint_groups(Bool.True, "") == { own: ["keys type into the coach"], keep: back }
+	TermView.hint_groups(Bool.False, "Cmd+V", TermGrid.empty) == { own: [], keep: ["Ctrl+Tab or a click for the coach"] }
+		and TermView.hint_groups(Bool.True, "Cmd+V", TermGrid.empty) == { own: ["keys type into the coach", "Cmd+V paste"], keep: back }
+		and TermView.hint_groups(Bool.True, "", TermGrid.empty) == { own: ["keys type into the coach"], keep: back }
 		and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.True)) == "Cmd+V" and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.False)) == "Ctrl+Shift+V" and TermView.paste_of(Starting) == ""
 }
 
@@ -379,6 +426,50 @@ expect {
 # the chip says why input was lost until input lands, and otherwise the
 # terminal's state
 expect TermView.chip_text("", "shell", Starting) == "starting stride-term" and TermView.chip_text("typing was lost: x", "shell", Starting) == "typing was lost: x"
+
+# Where the wheel goes, in the hint line: back through the history once
+# rows have scrolled off, how far back and how to return while the panel
+# is there, and to the program when it takes the wheel; first among the
+# groups while the panel is back, so a narrow panel keeps it
+expect {
+	g = { ..TermGrid.empty, cols: 80, rows: 24, total: 100, top: 76 }
+	TermView.scroll_note(Bool.True, TermGrid.empty) == [] and TermView.scroll_note(Bool.True, g) == ["wheel or Shift+PgUp scrolls back"]
+		and TermView.scroll_note(Bool.False, g) == ["wheel scrolls back"] and TermView.scroll_note(Bool.True, { ..g, top: 75 }) == ["1 line up, Shift+PgDn or a key returns"]
+		and TermView.scroll_note(Bool.False, { ..g, top: 40 }) == ["36 lines up"]
+		and TermView.scroll_note(Bool.True, { ..g, alternate: Bool.True, total: 24, top: 0, modes: { ..TermGrid.modes_of(0), alt_scroll: Bool.True } }) == ["the wheel goes to the program"]
+		and TermView.scroll_note(Bool.True, { ..g, alternate: Bool.True, total: 24, top: 0 }) == []
+		and TermView.scroll_note(Bool.True, { ..g, modes: { ..TermGrid.modes_of(0), mouse: Bool.True } }) == ["the wheel goes to the program"]
+		and (TermView.hint_groups(Bool.True, "Cmd+V", { ..g, top: 40 })).own == ["36 lines up, Shift+PgDn or a key returns", "keys type into the coach", "Cmd+V paste"]
+		and (TermView.hint_groups(Bool.True, "Cmd+V", g)).own == ["keys type into the coach", "Cmd+V paste", "wheel or Shift+PgUp scrolls back"]
+}
+
+# the scrollbar sits in the gutter right of the grid, as tall as its rows,
+# its thumb at the bottom on the live screen and at the top at the
+# history's oldest row; a screen with no history draws none
+expect {
+	a = { x: 16.0, y: 56.0, w: 400.0, h: 400.0 }
+	c = { w: 10.0, h: 20.0 }
+	g = { ..TermGrid.empty, cols: 40, rows: 10, total: 100, top: 90 }
+	live = List.map(TermView.scrollbar(g, a, c), Marks.bounds)
+	oldest = List.map(TermView.scrollbar({ ..g, top: 0 }, a, c), Marks.bounds)
+	match (live, oldest) {
+		([track, thumb], [_, top_thumb]) =>
+			track.x >= a.x + a.w and track.x + track.w <= a.x + a.w + Pane.coach_pad and track.y == a.y and track.h == 200.0
+				and (thumb.y + thumb.h - (track.y + track.h)).abs() < 0.001 and top_thumb.y == track.y
+		_ => Bool.False
+	}
+		and TermView.scrollbar({ ..g, total: 10, top: 0 }, a, c) == []
+}
+
+# a point names the 1-based cell under it, and a point off the grid the
+# nearest cell
+expect {
+	a = { x: 16.0, y: 56.0, w: 400.0, h: 400.0 }
+	c = { w: 10.0, h: 20.0 }
+	g = { ..TermGrid.empty, cols: 40, rows: 10 }
+	TermView.cell_at(a, c, g, { x: 16.0, y: 56.0 }) == { col: 1, row: 1 } and TermView.cell_at(a, c, g, { x: 61.0, y: 99.0 }) == { col: 5, row: 3 }
+		and TermView.cell_at(a, c, g, { x: 0.0, y: 0.0 }) == { col: 1, row: 1 } and TermView.cell_at(a, c, g, { x: 9000.0, y: 9000.0 }) == { col: 40, row: 10 }
+}
 
 # a character the data face covers is text in its column, drawn with no
 # placeholder, and the run it is in spans its cells

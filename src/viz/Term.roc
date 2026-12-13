@@ -22,7 +22,7 @@ Term :: [].{
 	# window's: its network grant names it, and the window passes it at
 	# launch.
 	protocol : Str
-	protocol = "2"
+	protocol = "3"
 
 	version_header : Str
 	version_header = "Stride-Term-Protocol"
@@ -68,10 +68,18 @@ Term :: [].{
 
 	Size : { cols : U64, rows : U64 }
 
-	# The window's terminal: not started, starting, live with the last
-	# screen the helper sent and whether a poll is out, or stopped, with the
-	# reason in words.
-	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, asking : Bool }), Gone(Str)]
+	# The window's terminal: not started, starting, live, or stopped, with
+	# the reason in words. A live terminal holds the last screen the helper
+	# sent, whether a poll is out, the rows the panel shows (`scroll`), and
+	# the rows the last poll asked for (`shown`), which the screen it holds
+	# answers once that poll lands.
+	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, asking : Bool, scroll : Scroll, shown : Scroll }), Gone(Str)]
+
+	# The rows the panel shows: the live screen, or the screen's worth from
+	# a row of the history on (protocol.zig's `/grid?top=`). A row is
+	# counted from the oldest the helper keeps, so new output scrolling the
+	# live screen on leaves the rows the athlete reads where they are.
+	Scroll : [Bottom, From(U64)]
 
 	# a helper the window has proven holds its token, and whether the
 	# window's keyboard is the Command one (Platform.command_keys), which
@@ -88,11 +96,14 @@ Term :: [].{
 	# helper can no longer be reached
 	Answer : [Same, Fresh(TermGrid.Grid), Lost(Str)]
 
+	live_of : Session, TermGrid.Grid -> Link
+	live_of = |s, g| Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
+
 	# the terminal once a start has answered
 	started : Try(Session, Str) -> Link
 	started = |st|
 		match st {
-			Ok(s) => Live({ session: s, grid: TermGrid.empty, asking: Bool.False })
+			Ok(s) => live_of(s, TermGrid.empty)
 			Err(why) => Gone(why)
 		}
 
@@ -115,7 +126,7 @@ Term :: [].{
 	# token no helper takes, with the Command keyboard or the other: what
 	# the gate lays the view out over
 	drawn : TermGrid.Grid, Bool -> Link
-	drawn = |g, command| Live({ session: Session.({ token: "", command }), grid: g, asking: Bool.False })
+	drawn = |g, command| live_of(Session.({ token: "", command }), g)
 
 	# the session a live terminal types through, whether or not a poll is out
 	session_of : Link -> Try(Session, [NotLive])
@@ -142,20 +153,55 @@ Term :: [].{
 			_ => TermGrid.empty.modes
 		}
 
-	# the session a live terminal polls through, when it is live and no
-	# poll is out
-	pollable : Link -> Try({ session : Session, grid : TermGrid.Grid }, [NotPollable])
+	# the screen a live terminal holds, and the empty screen before then
+	grid_of : Link -> TermGrid.Grid
+	grid_of = |link|
+		match link {
+			Live(l) => l.grid
+			_ => TermGrid.empty
+		}
+
+	# The terminal with its rows moved `delta` rows, back through the
+	# history for a negative delta: from the rows the screen it holds shows,
+	# so a move made while a poll is out moves from what the athlete sees.
+	# A move past the history's oldest row stops there, and one that reaches
+	# the live screen follows it again.
+	scrolled : Link, I64 -> Link
+	scrolled = |link, delta|
+		match link {
+			Live(l) if delta != 0 and TermGrid.has_history(l.grid) => {
+				at = (U64.to_i64_try(l.grid.top) ?? 0) + delta
+				row = if (at <= 0) 0 else (I64.to_u64_try(at) ?? 0)
+				Live({ ..l, scroll: if (row >= TermGrid.live_top(l.grid)) Bottom else From(row) })
+			}
+			other => other
+		}
+
+	# the terminal back on its live screen, as a key sent to the program
+	# brings it
+	to_bottom : Link -> Link
+	to_bottom = |link|
+		match link {
+			Live(l) => Live({ ..l, scroll: Bottom })
+			other => other
+		}
+
+	# What a poll of a live terminal with no poll out sends: the session, the
+	# screen it holds, the rows to ask for, and the generation to ask past,
+	# 0 when the rows asked for are not the rows the screen holds, so the
+	# helper sends them whether or not the terminal has changed.
+	pollable : Link -> Try({ session : Session, grid : TermGrid.Grid, scroll : Scroll, gen : U32 }, [NotPollable])
 	pollable = |link|
 		match link {
-			Live(l) if !(l.asking) => Ok({ session: l.session, grid: l.grid })
+			Live(l) if !(l.asking) => Ok({ session: l.session, grid: l.grid, scroll: l.scroll, gen: if (l.scroll == l.shown) l.grid.gen else 0 })
 			_ => Err(NotPollable)
 		}
 
-	# the terminal with a poll out
+	# the terminal with a poll out for the rows it shows
 	asking : Link -> Link
 	asking = |link|
 		match link {
-			Live(l) => Live({ ..l, asking: Bool.True })
+			Live(l) => Live({ ..l, asking: Bool.True, shown: l.scroll })
 			other => other
 		}
 
@@ -450,17 +496,26 @@ Term :: [].{
 			Ok("127.0.0.1:${port} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `${stop}`, then open the panel again.")
 		}
 
-	# Asks for the screen past generation `gen`. When the terminal is not
-	# `want` big, it is resized first and the whole screen asked for.
-	poll! : App.Io, Session, U32, Size, Size => Answer
-	poll! = |io, Session.(s), gen, have, want| {
+	# Asks for the rows `scroll` names past generation `gen`. When the
+	# terminal is not `want` big, it is resized first and the whole screen
+	# asked for.
+	poll! : App.Io, Session, U32, Scroll, Size, Size => Answer
+	poll! = |io, Session.(s), gen, scroll, have, want| {
 		resized = want != have and (resize!(io, Session.(s), want)).is_ok()
 		ask = if (resized) 0 else gen
-		match send_twice!(io, request("/grid?gen=${U32.to_str(ask)}", s.token)) {
+		match send_twice!(io, request(grid_path(ask, scroll), s.token)) {
 			Ok(r) => answer_of(Response.status(r), Response.body(r))
 			Err(_) => Lost("stride-term stopped answering on 127.0.0.1:${port}")
 		}
 	}
+
+	# the grid route asking past generation `gen` for the rows `scroll` names
+	grid_path : U32, Scroll -> Str
+	grid_path = |gen, scroll|
+		match scroll {
+			Bottom => "/grid?gen=${U32.to_str(gen)}"
+			From(row) => "/grid?gen=${U32.to_str(gen)}&top=${U64.to_str(row)}"
+		}
 
 	# what a grid request's reply means
 	answer_of : U16, List(U8) -> Answer
@@ -519,17 +574,17 @@ expect Term.answer_for("Jefe", "what do ya want for nothing?") == "5bdcc146bf607
 # reused
 expect {
 	t = "00112233445566778899aabbccddeeff"
-	Term.session_token("stride-term 2 47821 4242 ${t}\n") == Ok(t)
+	Term.session_token("stride-term 3 47821 4242 ${t}\n") == Ok(t)
 		and Term.session_token("stride-term 1 47821 4242 ${t}\n") == Err(Unread)
-		and Term.session_token("stride-term 2 40000 4242 ${t}\n") == Err(Unread)
-		and Term.session_token("stride-term 2 47821 4242 0011\n") == Err(Unread)
-		and Term.session_token("stride-term 2 47821 4242 ${t} x\n") == Err(Unread)
+		and Term.session_token("stride-term 3 40000 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term 3 47821 4242 0011\n") == Err(Unread)
+		and Term.session_token("stride-term 3 47821 4242 ${t} x\n") == Err(Unread)
 		and Term.session_token("") == Err(Unread)
 }
 # the PATH's helper, which a package's launcher puts first, wins over a
 # build under the launch directory, which runs only when the PATH has none
 expect Term.helper_choice(Bool.True, Bool.True) == "stride-term" and Term.helper_choice(Bool.False, Bool.True) == "term/zig-out/bin/stride-term" and Term.helper_choice(Bool.True, Bool.False) == "stride-term" and Term.helper_choice(Bool.False, Bool.False) == "stride-term"
-expect Term.ready("stride-term 2 47821 4242\n") and !(Term.ready("stride-term 2 47822 4242\n")) and !(Term.ready("stride-term 1 47821 4242")) and !(Term.ready(""))
+expect Term.ready("stride-term 3 47821 4242\n") and !(Term.ready("stride-term 3 47822 4242\n")) and !(Term.ready("stride-term 1 47821 4242")) and !(Term.ready(""))
 
 # the origin the grant names is the port the helper is launched on
 expect Term.origin == "http://127.0.0.1:${Term.port}"
@@ -537,7 +592,7 @@ expect Term.origin == "http://127.0.0.1:${Term.port}"
 # a grid request's reply: 204 is the same screen, 200 a new one, and
 # anything else ends the session with the helper's own sentence
 expect {
-	grid = List.concat([1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], ['x', 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
+	grid = List.concat([1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], ['x', 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
 	ok = match Term.answer_of(200, grid) {
 		Fresh(g) => g.cols == 1 and g.rows == 1
 		_ => Bool.False
@@ -562,13 +617,47 @@ expect {
 		and Term.pollable(gone).is_err()
 }
 expect {
-	live = Term.started(Ok(Term.Session.({ token: "t", command: Bool.False })))
+	s = Term.Session.({ token: "t", command: Bool.False })
+	live = Term.started(Ok(s))
 	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
 	out = Term.asking(live)
 	Term.pollable(out).is_err() and Term.pollable(live).is_ok()
-		and Term.landed(out, Fresh(g)) == Live({ session: Term.Session.({ token: "t", command: Bool.False }), grid: g, asking: Bool.False })
-		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: Term.Session.({ token: "t", command: Bool.False }), grid: g, asking: Bool.False })
+		and Term.landed(out, Fresh(g)) == Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
+		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
 		and Term.landed(out, Lost("gone")) == Gone("gone")
+}
+
+# The wheel and the page keys move the rows shown from the rows the
+# screen holds, stop at the history's oldest row, and follow the live
+# screen again once they reach it; a screen with no history does not
+# move, and a key sent to the program brings the live screen back
+expect {
+	g = { ..TermGrid.empty, cols: 2, rows: 10, gen: 5, total: 50, top: 40 }
+	live = Term.drawn(g, Bool.False)
+	scroll = |link|
+		match link {
+			Live(l) => l.scroll
+			_ => Bottom
+		}
+	scroll(Term.scrolled(live, -3)) == From(37) and scroll(Term.scrolled(live, -100)) == From(0) and scroll(Term.scrolled(live, 3)) == Bottom
+		and scroll(Term.scrolled(Term.drawn({ ..g, top: 30 }, Bool.False), 5)) == From(35) and scroll(Term.scrolled(Term.drawn({ ..g, top: 30 }, Bool.False), 10)) == Bottom
+		and scroll(Term.scrolled(Term.drawn({ ..g, total: 10, top: 0 }, Bool.False), -3)) == Bottom
+		and scroll(Term.to_bottom(Term.scrolled(live, -3))) == Bottom and Term.scrolled(Idle, -3) == Idle
+}
+
+# A poll asks for the rows the panel shows: past the screen's generation
+# while the screen it holds shows them, and from generation 0 once they
+# change, until the poll that asked for them is out
+expect {
+	g = { ..TermGrid.empty, cols: 2, rows: 10, gen: 5, total: 50, top: 40 }
+	live = Term.drawn(g, Bool.False)
+	back = Term.scrolled(live, -3)
+	ask = |link| Term.pollable(link) ?? { session: Term.Session.({ token: "", command: Bool.False }), grid: g, scroll: Bottom, gen: 99 }
+	(ask(live)).gen == 5 and (ask(live)).scroll == Bottom
+		and (ask(back)).gen == 0 and (ask(back)).scroll == From(37)
+		and (ask(Term.landed(Term.asking(back), Fresh({ ..g, top: 37, gen: 6 })))).gen == 6
+		and (ask(Term.landed(Term.asking(back), Same))).gen == 5
+		and Term.grid_path(5, Bottom) == "/grid?gen=5" and Term.grid_path(0, From(37)) == "/grid?gen=0&top=37"
 }
 
 # a refused or dropped connection is sent again once; a deadline, a
@@ -593,10 +682,10 @@ expect {
 # and reads its modes and keyboard from it; a terminal not yet live has no
 # modes set and no Command keyboard
 expect {
-	g = { ..TermGrid.empty, cols: 2, rows: 1, modes: { bracketed: Bool.True, cursor_keys: Bool.False } }
+	g = { ..TermGrid.empty, cols: 2, rows: 1, modes: { ..TermGrid.modes_of(0), bracketed: Bool.True } }
 	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", command: Bool.True }))), Fresh(g)))
 	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.command_keys(Term.asking(live)) and !(Term.command_keys(Starting))
-		and Term.modes(live) == g.modes and Term.modes(Idle) == { bracketed: Bool.False, cursor_keys: Bool.False }
+		and Term.modes(live) == g.modes and Term.modes(Idle) == TermGrid.modes_of(0)
 }
 
 # A 409 from the port names the other release's protocol and how to stop
@@ -605,7 +694,7 @@ expect {
 expect {
 	stop = "pkill -f stride-term"
 	older = Term.release_text(409, ["Content-Type: text/plain", "stride-term-protocol: 1"], stop)
-	newer = Term.release_text(409, ["Stride-Term-Protocol: 3"], stop)
+	newer = Term.release_text(409, ["Stride-Term-Protocol: ${U64.to_str((U64.from_str(Term.protocol) ?? 0) + 1)}"], stop)
 	match older {
 		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "`${stop}`")
 		Err(_) => Bool.False

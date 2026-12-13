@@ -12,6 +12,7 @@
 //!   probe env            print TERM, COLORTERM and the helper's two
 //!                        variables, each in brackets
 //!   probe kitty          print a line holding a Kitty graphics image
+//!   probe lines          print `line 1` to `line 30`, one to a line
 //!   probe tree <file>    start `probe hold` with no console, as an agent
 //!                        starts node, write its pid to <file>, then as sleep
 //!   probe hold           wait for ever, holding no console
@@ -127,6 +128,11 @@ pub fn main(init: std.process.Init.Minimal) void {
         }
         _ = w.SetConsoleMode(input(), w.ENABLE_PROCESSED_INPUT | w.ENABLE_LINE_INPUT | w.ENABLE_ECHO_INPUT);
         out(std.fmt.bufPrint(&text, "reply:{s}\r\n", .{reply[0..n]}) catch unreachable);
+        sleepOnInput();
+    }
+    if (std.mem.eql(u8, mode, "lines")) {
+        var i: usize = 1;
+        while (i <= 30) : (i += 1) out(std.fmt.bufPrint(&text, "line {d}\r\n", .{i}) catch unreachable);
         sleepOnInput();
     }
     if (std.mem.eql(u8, mode, "kitty")) {

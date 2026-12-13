@@ -8,11 +8,14 @@
 > importing file). Edit this file; the shim never carries content. Do not add a root
 > `CLAUDE.md`: both locations load, so a second import doubles this file in context.
 >
-> The coaching skill has one copy, `skills/stride/SKILL.md`; e2e checks that no
-> repo-local shim (`.claude/skills`) exists. Claude Code loads it as a plugin
-> (`.claude-plugin/plugin.json` and `marketplace.json`; `/plugin marketplace add
-> eschizoid/stride`), Codex through `.codex-plugin/plugin.json`, and Antigravity
-> through `.antigravity-plugin/plugin.json` (`agy plugin install
+> The coaching skill has one copy, the folder `skills/stride/`: a short core,
+> `SKILL.md`, that every session reads, and one file per subject under `references/`,
+> each linked from the core and read only when a task needs it. e2e checks that no
+> repo-local shim (`.claude/skills`) exists, that the core stays under the 24,000 bytes
+> Antigravity inlines, and that the core links every reference file. Claude Code loads
+> it as a plugin (`.claude-plugin/plugin.json` and `marketplace.json`; `/plugin
+> marketplace add eschizoid/stride`), Codex through `.codex-plugin/plugin.json`, and
+> Antigravity through `.antigravity-plugin/plugin.json` (`agy plugin install
 > https://github.com/eschizoid/stride`), the place Antigravity reads a manifest in a
 > repository that ships other tools' plugins too. The three manifests resolve the same
 > `skills/` folder, release-please writes their versions, and e2e holds the versions
@@ -93,7 +96,7 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
 | `tests/e2e.roc` | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
 | `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
-| `tools/skill-shapes.sh` | `just skill-shapes` | SKILL.md's payload keys against `schemas/v3/` | no |
+| `tools/skill-shapes.sh` | `just skill-shapes` | the skill's payload keys (SKILL.md and its references) against `schemas/v3/` | no |
 | `tools/blob-safety.sh` | `just blob-safety` | every TEXT decode is projected through `CAST(... AS TEXT)` | no |
 | `tools/adapter-fixtures.sh` | `just adapter-fixtures` | strength adapters registered, ordered and sampled | no |
 | `tools/windows-zones.sh --check` | `just windows-zones` | the Windows zone table is what CLDR's files generate | no |
@@ -137,7 +140,7 @@ Tools you run:
 | `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
 | `src/map/` | the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`), all pure | an entry in `Gate.sources`; its header declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and only the map view, `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`); its expects run in `just viz-test` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
-| `src/viz/` | the window (docs/viz.md) | an entry in `Gate.sources` in `src/viz/Gate.roc`; new assertions move the counts `tools/roc-viz.sh` pins; a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
+| `src/viz/` | the window (docs/viz.md): each view's queries beside their decoders in its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window reads in `Db`), and its fixtures and expects in its `Gate<View>` module (shared athletes and judges in `GateKit`) | an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); new assertions move the counts `tools/roc-viz.sh` pins; a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
 | `term/` | stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every value both sides share | nothing in Roc; it is reached over loopback HTTP, never imported |
 | `tests/e2e.roc` | the e2e harness, one binary in several roles; its header lists the roles and seams | |
 
@@ -163,7 +166,9 @@ on all three OSes, so a module that must hold on Windows joins that list too.
    §7, §9c).
 4. An absent value is flagged or discriminated, never zeroed (ADR 0009); a boolean field
    is annotated `: Bool`.
-5. Document it in docs/commands.md and, if the coach should use it, SKILL.md; then
+5. Document it in docs/commands.md and, if the coach should use it, the skill: the
+   command's row in `skills/stride/references/payloads.md` and the reference that
+   covers its subject, keeping `SKILL.md` to what every session needs; then
    `sh tools/skill-shapes.sh` (`--refresh` when the pin should move).
 6. Removing a command or error code fails `tools/commands-1.0.pins` or
    `tools/error-codes-1.0.pins` in e2e. That is a breaking change.
@@ -349,4 +354,5 @@ References:
 - docs/packaging.md: release targets, app packages, installers, icons.
 - docs/install.md: installing for athletes.
 - docs/roc-new-compiler-notes.md: the compiler, its pins and its traps.
-- `skills/stride/SKILL.md`: the coaching skill.
+- `skills/stride/SKILL.md`: the coaching skill's core, which links each file in
+  `skills/stride/references/`.

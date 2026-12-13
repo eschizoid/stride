@@ -5,13 +5,13 @@
 # A `#NNN` beside a claim that the issue is open, unfixed or pending has a free oracle,
 # the tracker. This reads every Roc comment block (src/cli, tests) and every paragraph of
 # the Markdown docs (README.md, AGENTS.md, a root PLAN.md when one exists, docs/*.md,
-# docs/adr/*.md, SKILL.md), pairs each block's refs with its claims, and fails on a
-# closed issue. The grep pattern below is the authority on phrasings: bare `pending`
-# and `awaiting` are not claims, and `(is|still|remains)` followed by one is, with no
-# trailing boundary, so `is pending backfill` matches. Pairing is block-scoped, because
-# a ref and its claim usually sit lines apart in one paragraph; it over-reports within
-# a block, and a false flag costs one read. Whether a description is accurate is
-# judgment and out of scope.
+# docs/adr/*.md, the coaching skill's SKILL.md and its references), pairs each block's
+# refs with its claims, and fails on a closed issue. The grep pattern below is the
+# authority on phrasings: bare `pending` and `awaiting` are not claims, and
+# `(is|still|remains)` followed by one is, with no trailing boundary, so `is pending
+# backfill` matches. Pairing is block-scoped, because a ref and its claim usually sit
+# lines apart in one paragraph; it over-reports within a block, and a false flag costs
+# one read. Whether a description is accurate is judgment and out of scope.
 #
 # Pins: EXPECTED_QUOTING, the count of `issue-claims: quoting` markers in the scanned
 # files, each of which exempts its block. A new marker is a deliberate suppression:
@@ -56,7 +56,7 @@ awk '
   /^[[:space:]]*$/ { if (n) { print f"\t"s"\t"t; n=0 } next }
   { if (!n) { f=FILENAME; s=FNR; t="" } n++; t=t" "$0 }
   END { if (n) print f"\t"s"\t"t }
-' README.md AGENTS.md $(ls PLAN.md 2>/dev/null) docs/*.md docs/adr/*.md skills/stride/SKILL.md >> "$BLOCKS" \
+' README.md AGENTS.md $(ls PLAN.md 2>/dev/null) docs/*.md docs/adr/*.md skills/stride/SKILL.md skills/stride/references/*.md >> "$BLOCKS" \
   || { echo "issue-claims: markdown extraction failed — a listed file is missing" >&2; exit 5; }
 
 while IFS="$(printf '\t')" read -r f s txt; do

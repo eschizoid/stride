@@ -1,0 +1,195 @@
+import core.Fmt
+import core.Load
+import core.ZoneSource
+import rr.Sqlite
+
+DbWeeks :: [].{
+	# The weeks tab's queries, each beside its row decoder: the zones and
+	# their split, the heart-rate zones in force, and the load weeks.
+
+	# twelve Monday weeks of zone seconds and intensity classes, oldest first,
+	# off the activity_intensity view - the shared per-activity intensity
+	# classification (heart-rate zones first, the power or pace split for a
+	# session whose heart rate cannot carry it) - with the week anchor from
+	# week_bounds and empty weeks materialized as zero rows. Zone seconds
+	# cover every activity; easy/moderate/hard cover only the activities the
+	# view marks `polarized`, the population every share reads. `sessions`
+	# counts the polarized sessions holding any easy, moderate or hard time,
+	# and `easy_sessions` those of them the view does not call a hard session.
+	# `days` is how many of the week's seven days the series covers, through
+	# series_clock's today: 7 for every finished week, fewer for the current one.
+	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64 }
+	load_zone_weeks! : Sqlite.Database => List(ZoneWeek)
+	load_zone_weeks! = |db|
+		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, SUM(z1_s) AS z1, SUM(z2_s) AS z2, SUM(z3_s) AS z3, SUM(z4_s) AS z4, SUM(z5_s) AS z5, SUM(CASE WHEN polarized = 1 THEN easy_s ELSE 0 END) AS easy, SUM(CASE WHEN polarized = 1 THEN moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN polarized = 1 THEN hard_s ELSE 0 END) AS hard, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 AND hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess FROM activity_intensity WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(a.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(a.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(a.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(a.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(a.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(a.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(a.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(a.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(a.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(a.easy_sess, 0) AS INTEGER) AS easy_sess FROM mondays m LEFT JOIN agg a ON a.awk = m.wk ORDER BY m.wk ASC", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						wk = r.str("wk") ? |_| "bad"
+						dy7 = r.i64("dys") ? |_| "bad"
+						z1 = r.i64("z1") ? |_| "bad"
+						z2 = r.i64("z2") ? |_| "bad"
+						z3 = r.i64("z3") ? |_| "bad"
+						z4 = r.i64("z4") ? |_| "bad"
+						z5 = r.i64("z5") ? |_| "bad"
+						ez = r.i64("easy") ? |_| "bad"
+						mo = r.i64("moderate") ? |_| "bad"
+						hd = r.i64("hard") ? |_| "bad"
+						se = r.i64("sess") ? |_| "bad"
+						es = r.i64("easy_sess") ? |_| "bad"
+						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd, sessions: se, easy_sessions: es })
+					},
+				)
+		}
+
+	# how the twelve weeks' split was classified: the polarized sessions in
+	# them holding any easy, moderate or hard time, counted by whether
+	# activity_intensity split each by heart rate or by power and pace, and
+	# the polarized sessions it left unsplit, with heart-rate zones set, that
+	# carry an average heart rate and no heart-rate stream: such a session
+	# has no time in any zone, whatever its average. A session the view left
+	# unsplit because no zones are set is not one of them, stream or not.
+	# The zones key names beats per minute only when some session was split
+	# by them.
+	ZoneBasis : { hr : I64, power_pace : I64, avg_only : I64 }
+	no_basis : ZoneBasis
+	no_basis = { hr: 0, power_pace: 0, avg_only: 0 }
+
+	load_zone_basis! : Sqlite.Database => ZoneBasis
+	load_zone_basis! = |db|
+		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND hz.zones_set = 1 AND a.avg_hr IS NOT NULL AND m.avg_hr_stream IS NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za FROM activity_intensity i JOIN activities a ON a.id = i.activity_id LEFT JOIN activity_metrics m ON m.activity_id = i.activity_id CROSS JOIN hr_zone_config hz WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
+			Err(_) => no_basis
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) =>
+						match (r.i64("zh"), r.i64("zp"), r.i64("za")) {
+							(Ok(h), Ok(p), Ok(av)) => { hr: h, power_pace: p, avg_only: av }
+							_ => no_basis
+						}
+					Err(_) => no_basis
+				}
+		}
+
+	# the heart-rate zones the split was classified by, off the hr_zone_config
+	# view, the one definition of whether zones are set: Set with the global
+	# Z2 and Z3 ceilings, the bounds of the three classes, the sports a
+	# per-sport key names, and which sports' easy/moderate boundary is an
+	# estimate (core ZoneSource.estimate, read sport by sport as analyze
+	# split the twelve weeks, the way the engine's summary reads its 28
+	# days); NotSet when the four global ceilings are not all there; Unread
+	# when the view cannot be read, which claims neither
+	HrZones : [Set({ z2_max : F64, z3_max : F64, overrides : List(Str), estimate : ZoneSource.Estimate }), NotSet, Unread]
+	load_hr_zones! : Sqlite.Database => HrZones
+	load_hr_zones! = |db|
+		match db.query!("SELECT CAST(zones_set AS INTEGER) AS zs, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4, CAST(override_sports AS TEXT) AS ov FROM hr_zone_config", []) {
+			Err(_) => Unread
+			Ok(rows) =>
+				match List.first(rows) {
+					Err(_) => Unread
+					Ok(r) =>
+						match (r.i64("zs"), r.f64("z2"), r.f64("z3"), r.str("ov")) {
+							(Ok(1), Ok(z2), Ok(z3), Ok(ov)) => {
+								whole = |v| F64.round_to_i64_try(v) ?? 0
+								bounds = List.map([r.f64("z1") ?? 0.0, z2, z3, r.f64("z4") ?? 0.0], whole)
+								Set({ z2_max: z2, z3_max: z3, overrides: List.keep_if(Str.split_on(ov, ","), |s| !(Str.is_empty(s))), estimate: load_zone_estimate!(db, bounds) })
+							}
+							(Ok(_), Ok(_), Ok(_), Ok(_)) => NotSet
+							_ => Unread
+						}
+				}
+		}
+
+	# What ZoneSource.estimate reads beside the global ceilings: each
+	# per-sport key's zone, sport and ceiling; the sport types of the
+	# polarized sessions the activity_intensity view split by heart rate in
+	# the twelve weeks; every tt30 test's threshold heart rate, to the beat;
+	# and the configured age, 0 when none is set or it cannot be read. A
+	# read that fails names no sport, so it estimates nothing.
+	load_zone_estimate! : Sqlite.Database, List(I64) => ZoneSource.Estimate
+	load_zone_estimate! = |db, global| {
+		overrides = match db.query!("SELECT CAST(substr(CAST(key AS TEXT), 5, 1) AS INTEGER) AS n, CAST(substr(CAST(key AS TEXT), 11) AS TEXT) AS sport, CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM config WHERE key GLOB 'hr_z[1-4]_max_?*' AND CAST(key AS TEXT) = lower(CAST(key AS TEXT)) AND CAST(value AS REAL) > 0", []) {
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						n = r.i64("n") ? |_| BadRow
+						sport = r.str("sport") ? |_| BadRow
+						v = r.i64("v") ? |_| BadRow
+						Ok({ n, sport, v })
+					},
+				)
+			Err(_) => []
+		}
+		sports = match db.query!("SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s", []) {
+			Ok(rows) => List.keep_oks(rows, |r| r.str("s"))
+			Err(_) => []
+		}
+		lthr = match db.query!("SELECT CAST(ROUND(value) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'", []) {
+			Ok(rows) => List.keep_oks(rows, |r| r.i64("v"))
+			Err(_) => []
+		}
+		age = match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = 'age'", []) {
+			Ok(rows) =>
+				match List.first(rows) {
+					Ok(r) => I64.from_str(Str.trim(r.str("v") ?? "")) ?? 0
+					Err(_) => 0
+				}
+			Err(_) => 0
+		}
+		ZoneSource.estimate(global, overrides, sports, { lthr, age })
+	}
+
+	# twelve Monday weeks off the weekly_ramp view - the ONE definition of
+	# weekly ramp - with fitness and its ramp in tenths, rounded by core
+	# Fmt.tenths_of as the engine rounds what it prints.
+	# `days` counts the week's days the series covers, the way ZoneWeek does.
+	# `ctl_start` is the CTL the week started from, unrounded: the load mode
+	# draws each week's change from it, and the focus line reads the hold
+	# level (core.Load.hold) off it. `sessions` counts the activities that
+	# started in the week, scored or not, so a week whose load is under one
+	# point reads unscored when it held a session and rest when it held none
+	# (core Load.day_load_text), never a measured-looking 0.
+	RampWeek : { wk : Str, days : I64, tss : I64, ctl10 : I64, ramp10 : I64, ctl_start : F64, sessions : I64 }
+
+	# The CTL a week started from. The view's ramp is its end-of-week CTL less
+	# the previous week's, so the start is the end less the ramp; but a week
+	# that begins on or before the first day of history has no previous week,
+	# and the view reports its ramp as zero there. The engine walks daily_load
+	# from zero, so such a week started at zero.
+	week_start_ctl : Bool, F64, F64 -> F64
+	week_start_ctl = |before_history, ctl_end, ramp| if (before_history) 0.0 else ctl_end - ramp
+
+	# A week's fitness change in tenths, by the rule every surface prints a
+	# change with (core Load.change_tenths): the difference of the week's end
+	# and the end of the week before as they print, `stride load`'s "fitness
+	# at end" and `stride review`'s start and end. A week before the first
+	# day of history keeps the view's own zero.
+	ramp_tenths : Bool, F64, F64 -> I64
+	ramp_tenths = |before_history, ctl_end, ramp| if (before_history) Fmt.tenths_of(ramp) else Load.change_tenths(ctl_end, ramp)
+
+	# 43.14 less 42.27 prints 43.1 less 42.3, a change of +0.8, where the
+	# raw 0.87 would read +0.9; 48.42 less 48.95 is -0.6, not -0.5
+	expect ramp_tenths(Bool.False, 43.1381585500629, 0.865744085332011) == 8 and ramp_tenths(Bool.False, 48.4228282382876, -0.529257869338991) == -6 and ramp_tenths(Bool.True, 12.0, 0.0) == 0
+
+	load_ramp_weeks! : Sqlite.Database => List(RampWeek)
+	load_ramp_weeks! = |db|
+		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre, (SELECT COUNT(*) FROM activities a WHERE substr(CAST(a.start_local AS TEXT), 1, 10) >= weekly_ramp.wk AND substr(CAST(a.start_local AS TEXT), 1, 10) < date(weekly_ramp.wk, '+7 days')) AS ns FROM weekly_ramp ORDER BY wk ASC", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						wk = r.str("wk") ? |_| "bad"
+						ts = r.i64("tss") ? |_| "bad"
+						dy = r.i64("dys") ? |_| "bad"
+						ce = r.f64("ce") ? |_| "bad"
+						rp = r.f64("rp") ? |_| "bad"
+						pre = r.i64("pre") ? |_| "bad"
+						ns = r.i64("ns") ? |_| "bad"
+						Ok({ wk, days: dy, tss: ts, ctl10: Fmt.tenths_of(ce), ramp10: ramp_tenths(pre != 0, ce, rp), ctl_start: week_start_ctl(pre != 0, ce, rp), sessions: ns })
+					},
+				)
+		}
+}
