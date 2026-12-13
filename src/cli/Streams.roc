@@ -1,7 +1,11 @@
 # ── decoding of stored Strava stream JSON (pure) ────────────────────
 Streams :: [].{
 
-	StreamSeq : { data : List(F64) }
+	# A stream's samples, index for index with every other stream of the
+	# body. Strava sends a sample the sensor did not record as JSON null,
+	# which reads as Err(Null): a missing sample, never a reading.
+	Sample : Try(F64, [Null])
+	StreamSeq : { data : List(Sample) }
 	StreamsResp : { time : Try(StreamSeq, [Missing]), heartrate : Try(StreamSeq, [Missing]), watts : Try(StreamSeq, [Missing]), altitude : Try(StreamSeq, [Missing]), distance : Try(StreamSeq, [Missing]), cadence : Try(StreamSeq, [Missing]) }
 
 	empty_streams : StreamsResp
@@ -10,19 +14,15 @@ Streams :: [].{
 	# decode stored stream JSON, distinguishing a genuine "no streams" (Null, or the
 	# {} 404-marker which decodes to all-absent) from a real DECODE FAILURE (corrupt /
 	# schema-drifted JSON) so callers can surface it instead of silently zeroing.
-	# Strava data arrays contain JSON null (sensor dropouts); builtin Json.parse rejects
-	# null inside List(F64), so null is replaced with a sentinel first. The sentinel is
-	# -99999, chosen BELOW any real reading (altitude bottoms out near -430m at the Dead
-	# Sea; hr/watts/distance are >= 0), so a null is always distinguishable from a genuine
-	# value — including a legitimately negative altitude. The pairing helpers drop the
-	# sentinel; stream_pairs additionally drops negatives (hr/watts can never be < 0).
+	# A null sample decodes as Err(Null) and the text is decoded as stored, so a
+	# string that spells "null" is read as written. A stream whose value is null
+	# rather than an object fails the decode.
 	decode_streams : [NotNull(Str), Null] -> { streams : StreamsResp, failed : Bool }
 	decode_streams = |raw|
 		match raw {
 			NotNull(text) => {
-				cleaned = Str.replace_each(text, "null", "-99999")
 				decoded : Try(StreamsResp, [InvalidJson(Str), MissingRequiredField(Str)])
-				decoded = Json.parse(cleaned)
+				decoded = Json.parse(text)
 				match decoded {
 					Ok(s) => { streams: s, failed: False }
 					Err(_) => { streams: empty_streams, failed: True }
@@ -31,27 +31,48 @@ Streams :: [].{
 			Null => { streams: empty_streams, failed: False }
 		}
 
-	# pair up stream time+value samples by index, dropping null (-99999 sentinel) samples
+	# a stream's recorded samples, in order, its null samples dropped
+	recorded : Try(StreamSeq, [Missing]) -> List(F64)
+	recorded = |opt|
+		match opt {
+			Ok(seq) => List.keep_oks(seq.data, |s| s)
+			Err(Missing) => []
+		}
+
+	# pair up stream time+value samples by index, dropping a sample whose time
+	# or value is null, and a negative value, which no paired signal (heart
+	# rate, watts, distance, cadence) records
 	stream_pairs : Try(StreamSeq, [Missing]), Try(StreamSeq, [Missing]) -> List({ t : I64, v : F64 })
 	stream_pairs = |time_opt, val_opt|
 		match (time_opt, val_opt) {
-			(Ok(ts), Ok(vs)) => {
-				paired = List.map2(ts.data, vs.data, |t, v| { t: t.round_to_i64_try().ok_or(0), v })
-				List.keep_if(paired, |p| p.v >= 0.0)
-			}
+			(Ok(ts), Ok(vs)) =>
+				List.keep_oks(
+					List.map2(ts.data, vs.data, |t, v| (t, v)),
+					|pair|
+						match pair {
+							(Ok(t), Ok(v)) if v >= 0.0 => Ok({ t: t.round_to_i64_try().ok_or(0), v })
+							_ => Err(Dropped)
+						},
+				)
 			_ => []
 		}
 
 	# pair cumulative-distance + altitude samples by index, for grade-adjusted pace.
-	# A pair drops out only when either value is the -99999 null sentinel; a genuinely
-	# negative altitude (below sea level) is KEPT — the whole point of a sentinel far below
-	# any real reading. Feed the aligned {dist, alt} to Pace.grade_adjusted_distance.
+	# A pair drops out only when either sample is null; a negative altitude (below
+	# sea level) is a reading and is kept. Feed the aligned {dist, alt} to
+	# Pace.grade_adjusted_distance.
 	dist_alt_pairs : Try(StreamSeq, [Missing]), Try(StreamSeq, [Missing]) -> { dist : List(F64), alt : List(F64) }
 	dist_alt_pairs = |dist_opt, alt_opt|
 		match (dist_opt, alt_opt) {
 			(Ok(ds), Ok(al)) => {
-				paired = List.map2(ds.data, al.data, |d, a| { d, a })
-				kept = List.keep_if(paired, |p| p.d > -99998.0 and p.a > -99998.0)
+				kept = List.keep_oks(
+					List.map2(ds.data, al.data, |d, a| (d, a)),
+					|pair|
+						match pair {
+							(Ok(d), Ok(a)) => Ok({ d, a })
+							_ => Err(Dropped)
+						},
+				)
 				{ dist: List.map(kept, |p| p.d), alt: List.map(kept, |p| p.a) }
 			}
 			_ => { dist: [], alt: [] }
@@ -61,19 +82,23 @@ Streams :: [].{
 	# engine (grade-adjusted speed stream). This exists because a naive per-stream filter
 	# would desync the lists: Pace.grade_adjusted_speeds combines the three with a nested
 	# map2 that truncates to the SHORTEST, so its inputs must already be equal-length and
-	# index-aligned. Here we zip all three FIRST (one unit), then drop any sample whose
-	# time, distance, OR altitude is the -99999 null sentinel — removing that index from ALL
-	# three lists together (decode_streams turns a null in ANY stream into that sentinel). A
-	# genuinely negative altitude (below sea level) is KEPT — the sentinel sits far below any
-	# real reading. Any missing stream -> three empty lists.
+	# index-aligned. Here we zip all three FIRST (one unit), then drop any index where
+	# time, distance OR altitude is null, from ALL three lists together. A negative
+	# altitude (below sea level) is a reading and is kept. Any missing stream -> three
+	# empty lists.
 	dist_alt_time : Try(StreamSeq, [Missing]), Try(StreamSeq, [Missing]), Try(StreamSeq, [Missing]) -> { time : List(F64), dist : List(F64), alt : List(F64) }
 	dist_alt_time = |time_opt, dist_opt, alt_opt|
 		match (time_opt, dist_opt, alt_opt) {
 			(Ok(ts), Ok(ds), Ok(al)) => {
-				triples = List.map2(ts.data, List.map2(ds.data, al.data, |d, a| { d, a }), |t, da| { t, d: da.d, a: da.a })
-				# drop any index whose time, dist, OR alt is the -99999 null sentinel — a null
-				# in ANY of the three streams makes that sample unusable for the aligned triple
-				kept = List.keep_if(triples, |p| p.t > -99998.0 and p.d > -99998.0 and p.a > -99998.0)
+				triples = List.map2(ts.data, List.map2(ds.data, al.data, |d, a| { d, a }), |t, da| (t, da.d, da.a))
+				kept = List.keep_oks(
+					triples,
+					|triple|
+						match triple {
+							(Ok(t), Ok(d), Ok(a)) => Ok({ t, d, a })
+							_ => Err(Dropped)
+						},
+				)
 				{ time: List.map(kept, |p| p.t), dist: List.map(kept, |p| p.d), alt: List.map(kept, |p| p.a) }
 			}
 			_ => { time: [], dist: [], alt: [] }
@@ -82,14 +107,20 @@ Streams :: [].{
 	# time+distance aligned WITH a synthetic FLAT altitude, for pace sports that have distance
 	# but NO altitude stream — pool/open-water swim, and indoor rows/rides on a trainer. Flat
 	# altitude means grade_adjusted_speeds returns raw speed (grade 0), which is exactly right
-	# for a pool. Same sentinel-drop + alignment as dist_alt_time; the alt list is all zeros so
+	# for a pool. Same null-drop + alignment as dist_alt_time; the alt list is all zeros so
 	# the whole downstream graded-speed / NGP / threshold machinery is reused unchanged.
 	dist_time : Try(StreamSeq, [Missing]), Try(StreamSeq, [Missing]) -> { time : List(F64), dist : List(F64), alt : List(F64) }
 	dist_time = |time_opt, dist_opt|
 		match (time_opt, dist_opt) {
 			(Ok(ts), Ok(ds)) => {
-				pairs = List.map2(ts.data, ds.data, |t, d| { t, d })
-				kept = List.keep_if(pairs, |p| p.t > -99998.0 and p.d > -99998.0)
+				kept = List.keep_oks(
+					List.map2(ts.data, ds.data, |t, d| (t, d)),
+					|pair|
+						match pair {
+							(Ok(t), Ok(d)) => Ok({ t, d })
+							_ => Err(Dropped)
+						},
+				)
 				{ time: List.map(kept, |p| p.t), dist: List.map(kept, |p| p.d), alt: List.map(kept, |_| 0.0) }
 			}
 			_ => { time: [], dist: [], alt: [] }
@@ -128,7 +159,7 @@ expect {
 	!(d.failed) and near(p.dist, [0.0, 100.0, 200.0]) and near(p.alt, [0.0, 10.0, 20.0])
 }
 
-# altitude below sea level is KEPT (negative is valid), not dropped like a sentinel
+# altitude below sea level is KEPT: a negative altitude is a reading
 expect {
 	d = Streams.decode_streams(NotNull("{\"distance\":{\"data\":[0,50]},\"altitude\":{\"data\":[-30,-25]}}"))
 	p = Streams.dist_alt_pairs(d.streams.distance, d.streams.altitude)
@@ -152,8 +183,8 @@ expect {
 	near(t.time, [0.0, 2.0]) and near(t.dist, [0.0, 200.0]) and near(t.alt, [0.0, 20.0])
 }
 
-# a null in the TIME stream drops that index too (it becomes the -99999 sentinel like
-# any other stream) — keeps the triple aligned instead of leaking a garbage timestamp
+# a null in the TIME stream drops that index too, like a null in any other
+# stream, so the triple stays aligned and no index carries an unrecorded time
 expect {
 	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,null,2]},\"distance\":{\"data\":[0,100,200]},\"altitude\":{\"data\":[0,10,20]}}"))
 	t = Streams.dist_alt_time(d.streams.time, d.streams.distance, d.streams.altitude)
@@ -183,7 +214,7 @@ expect {
 	!(d.failed) and List.is_empty(p.dist) and List.is_empty(p.alt)
 }
 
-# a null altitude becomes the sentinel and drops out; a real negative altitude is KEPT
+# a null altitude drops out; a real negative altitude is KEPT
 expect {
 	d = Streams.decode_streams(NotNull("{\"distance\":{\"data\":[0,100,200]},\"altitude\":{\"data\":[-30,null,-25]}}"))
 	p = Streams.dist_alt_pairs(d.streams.distance, d.streams.altitude)
@@ -229,4 +260,38 @@ expect {
 expect {
 	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1,2]},\"cadence\":{\"data\":[80,null,82]}}"))
 	List.map(Streams.stream_pairs(d.streams.time, d.streams.cadence), |p| p.t) == [0, 2]
+}
+
+# a null sample decodes as Err(Null), never as a number, so a recorded value
+# that equals any number is read as it was sent
+expect {
+	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1,2]},\"altitude\":{\"data\":[-99999,null,-25]}}"))
+	match d.streams.altitude {
+		Ok(seq) => !(d.failed) and seq.data == [Ok(-99999.0), Err(Null), Ok(-25.0)]
+		Err(_) => False
+	}
+}
+
+# a null time drops its sample from a signal's pairs: no pair carries a time
+# the recording never had
+expect {
+	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,null,2]},\"heartrate\":{\"data\":[100,110,120]}}"))
+	List.map(Streams.stream_pairs(d.streams.time, d.streams.heartrate), |p| p.t) == [0, 2]
+}
+
+# a stream's recorded samples leave its nulls out, and a stream the body does
+# not carry has none
+expect {
+	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,null,2]}}"))
+	Streams.recorded(d.streams.time) == [0.0, 2.0] and Streams.recorded(d.streams.watts) == []
+}
+
+# a stream whose value is null rather than an object is not a streams answer
+expect Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1]},\"heartrate\":null}")).failed
+
+# a string in the body is decoded as written: a newline followed by "ull"
+# spells "null" in the JSON text without being a null
+expect {
+	d = Streams.decode_streams(NotNull("{\"time\":{\"data\":[0,1],\"series_type\":\"Nullarbor\\nullage\"},\"heartrate\":{\"data\":[100,null]}}"))
+	!(d.failed) and List.len(Streams.stream_pairs(d.streams.time, d.streams.heartrate)) == 1
 }

@@ -7,9 +7,10 @@ Route :: [].{
 	RoutePoint : { lat : F64, lng : F64, t : I64 }
 
 	# the route request's answer: `latlng` is a list of [lat, lng] pairs aligned
-	# index for index with `time`. Strava sends a `distance` stream with every
-	# streams answer; it is not read here.
-	RouteResp : { latlng : Try({ data : List(List(F64)) }, [Missing]), time : Try({ data : List(F64) }, [Missing]) }
+	# index for index with `time`. A sample the device did not record is a JSON
+	# null, read as Err(Null): a null time, or a null inside a pair. Strava
+	# sends a `distance` stream with every streams answer; it is not read here.
+	RouteResp : { latlng : Try({ data : List(List(Try(F64, [Null]))) }, [Missing]), time : Try({ data : List(Try(F64, [Null])) }, [Missing]) }
 
 	# what a route body says. `Points` holds every sample that is a real
 	# coordinate with a real time. `NoGps` is a body with no position to keep:
@@ -17,12 +18,12 @@ Route :: [].{
 	# session, or coordinates of which none is on the globe. `Unreadable` is a
 	# body that is not a streams answer, or one holding a real position that no
 	# usable time can be paired with, since storing the no-GPS marker for it
-	# would retire a route that exists. A JSON null becomes -99999 first, the
-	# sentinel the engine's stream decoder uses, so a null time drops its sample.
+	# would retire a route that exists. A null time drops its sample, and a
+	# pair holding a null is no position.
 	decode_route : Str -> [Points(List(RoutePoint)), NoGps, Unreadable]
 	decode_route = |text| {
 		decoded : Try(RouteResp, [InvalidJson(Str), MissingRequiredField(Str)])
-		decoded = Json.parse(Str.replace_each(text, "null", "-99999"))
+		decoded = Json.parse(text)
 		match decoded {
 			Err(_) => Unreadable
 			Ok(r) =>
@@ -45,17 +46,17 @@ Route :: [].{
 
 	# a [lat, lng] pair that names a place: two numbers, latitude within 90
 	# degrees and longitude within 180
-	on_globe : List(F64) -> Bool
+	on_globe : List(Try(F64, [Null])) -> Bool
 	on_globe = |pair|
 		match pair {
-			[lat, lng] => lat >= -90.0 and lat <= 90.0 and lng >= -180.0 and lng <= 180.0
+			[Ok(lat), Ok(lng)] => lat >= -90.0 and lat <= 90.0 and lng >= -180.0 and lng <= 180.0
 			_ => False
 		}
 
-	route_point : List(F64), F64 -> Try(RoutePoint, [NotACoordinate])
-	route_point = |pair, t|
-		match pair {
-			[lat, lng] if on_globe(pair) and t > -99998.0 => Ok({ lat, lng, t: t.round_to_i64_try().ok_or(0) })
+	route_point : List(Try(F64, [Null])), Try(F64, [Null]) -> Try(RoutePoint, [NotACoordinate])
+	route_point = |pair, time|
+		match (pair, time) {
+			([Ok(lat), Ok(lng)], Ok(t)) if on_globe(pair) => Ok({ lat, lng, t: t.round_to_i64_try().ok_or(0) })
 			_ => Err(NotACoordinate)
 		}
 
@@ -114,4 +115,23 @@ Route :: [].{
 	# coordinates
 	expect decode_route("{\"latlng\":{\"data\":[[41.88,-87.63],[41.89,-87.64],[95.0,0.0]]},\"time\":{\"data\":[null,null,5]}}") == Unreadable
 	expect decode_route("{\"latlng\":{\"data\":[[95.0,0.0],[41.89,-87.64]]},\"time\":{\"data\":[0]}}") == Unreadable
+
+	# a pair holding a null is no position: its sample drops and the rest are kept
+	expect {
+		r = decode_route("{\"latlng\":{\"data\":[[41.88,null],[41.89,-87.64]]},\"time\":{\"data\":[0,5]}}")
+		match r {
+			Points([only]) => only.t == 5
+			_ => False
+		}
+	}
+
+	# a string in the body is decoded as written: a newline followed by "ull"
+	# spells "null" in the JSON text without being a null
+	expect {
+		r = decode_route("{\"latlng\":{\"data\":[[41.88,-87.63]],\"series_type\":\"Nullarbor\\nullage\"},\"time\":{\"data\":[0]}}")
+		match r {
+			Points([only]) => only.lat == 41.88
+			_ => False
+		}
+	}
 }
