@@ -1188,28 +1188,6 @@ Analyze :: [].{
 		# scale (Scoring.erg_kind's Unverified) carries the label that says so
 		model = if (erg_unverified and List.contains(["power_stream", "weighted_watts", "avg_watts"], ladder.model)) Scoring.erg_unverified_load_model else ladder.model
 
-		# Power sessions split on their watts even mid-derivation, when pi_ftp is
-		# still 0 (the split is then all-zero, and corrects once FTP derives on the
-		# next pass). The speed split has the pace rung's gate (Sports.speed_scores):
-		# only a run, a row or a swim is split by its speed. A Workout with the watch
-		# left running would read as hours of hard work, and a ride's, a walk's or a
-		# ski day's speed follows the terrain, so a session of any other sport
-		# without power has no split here and the view reads its heart rate. A run
-		# is split on running pace bands over its held pace (ADR 0025, update of
-		# 2026-12-12), every other speed sport on the power split's bands.
-		speed_split = |pairs|
-			if (Sports.canonical(row.sport) == Sports.canonical("Run"))
-				Intensity.time_in_run_pace_intensity(pairs, threshold_speed)
-			else
-				Intensity.time_in_pace_intensity(pairs, threshold_speed)
-		pintensity =
-			match Scoring.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
-				ErgWatts => Intensity.time_in_power_intensity(erg_pairs, pi_ftp)
-				Watts => Intensity.time_in_power_intensity(watts_pairs, pi_ftp)
-				Laps => Intensity.lap_pace_intensity(laps, threshold_speed)
-				Speed => speed_split(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [])
-			}
-
 		np_binding =
 			match ladder.np {
 				Ok(npv) => Real(npv)
@@ -1333,6 +1311,33 @@ Analyze :: [].{
 				Detected("pace", Intervals.detect_segments(Pace.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, Pace.pace_fill_gap(row.sport)), Intervals.detect_pace_params))
 			} else {
 				NoSegments
+			}
+		# Power sessions split on their watts even mid-derivation, when pi_ftp is
+		# still 0 (the split is then all-zero, and corrects once FTP derives on the
+		# next pass). The speed split has the pace rung's gate (Sports.speed_scores):
+		# only a run, a row or a swim is split by its speed. A Workout with the watch
+		# left running would read as hours of hard work, and a ride's, a walk's or a
+		# ski day's speed follows the terrain, so a session of any other sport
+		# without power has no split here and the view reads its heart rate. A run
+		# is split on running pace bands over its held pace, never held across the
+		# start of a segment its pace was read as (ADR 0025, update of 2026-12-12);
+		# every other speed sport on the power split's bands.
+		run_cuts =
+			match detected {
+				Detected(signal_name, segs) if signal_name == "pace" => Intensity.segment_cuts(segs)
+				_ => []
+			}
+		speed_split = |pairs|
+			if (Sports.canonical(row.sport) == Sports.canonical("Run"))
+				Intensity.time_in_run_pace_intensity(pairs, threshold_speed, run_cuts)
+			else
+				Intensity.time_in_pace_intensity(pairs, threshold_speed)
+		pintensity =
+			match Scoring.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
+				ErgWatts => Intensity.time_in_power_intensity(erg_pairs, pi_ftp)
+				Watts => Intensity.time_in_power_intensity(watts_pairs, pi_ftp)
+				Laps => Intensity.lap_pace_intensity(laps, threshold_speed)
+				Speed => speed_split(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [])
 			}
 		Sql.transaction!(
 			Path.utf8(path),
