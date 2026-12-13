@@ -1,12 +1,14 @@
 #!/usr/bin/env sh
-# Check SKILL.md's documented payload shapes against schemas/v3/*.json.
+# Check the coaching skill's documented payload shapes against schemas/v3/*.json.
 #
-# SKILL.md is the coaching agent's instruction sheet; an agent given an undocumented
-# field does not error, it silently never uses it. Membership lives in
+# The skill is the coaching agent's instruction sheet: a core `SKILL.md` and the
+# reference files under `references/` that it links, all read here as one text, so a
+# field moved between them is still documented. An agent given an undocumented field
+# does not error, it silently never uses it. Membership lives in
 # `tools/skill-shapes.pins`, checked in — NOT measured from the doc, because with the
 # doc as denominator, drift lowers coverage and switches the check off. Any change the
 # pin sees fails the gate; updating it is the moment someone decides whether the field
-# belongs in SKILL.md. What it pins, and what it cannot see, is stated once under
+# belongs in the skill. What it pins, and what it cannot see, is stated once under
 # "Pin agreement" below, and nowhere else in this file.
 #
 # Two directions: (1) schema -> doc — every required field of a `doc`-pinned object
@@ -32,17 +34,21 @@ export LC_ALL=C
 # ...and every generated stream is CR-stripped where written: Windows jq emits CRLF in
 # text mode, and normalising at the source beats normalising at each comparison.
 cd "$(dirname "$0")/.."
-SK=skills/stride/SKILL.md
+# The skill's files, in a fixed order. An unmatched glob stays literal, and awk then
+# fails on the missing file, so a moved references folder stops the gate.
+SK="skills/stride/SKILL.md skills/stride/references/*.md"
 
 SCHEMAS=schemas/v3
 PINS=tools/skill-shapes.pins
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-# SKILL.md with hard-wrapped paragraphs folded to logical lines: a payload literal that
-# wraps across source lines is one `{...}` span only after folding, and a line-scoped
-# extractor finds none there. Known limit: a folded paragraph is a big haystack where a
-# common field name can be satisfied by unrelated text — a second line of defence
-# weakening, while the pin still fails on any change the pin sees (see "Pin agreement").
+# The skill's files with hard-wrapped paragraphs folded to logical lines: a payload
+# literal that wraps across source lines is one `{...}` span only after folding, and a
+# line-scoped extractor finds none there. Each file's first line starts a new logical
+# line, so no paragraph folds across a file boundary. Known limit: a folded paragraph is
+# a big haystack where a common field name can be satisfied by unrelated text — a second
+# line of defence weakening, while the pin still fails on any change the pin sees (see
+# "Pin agreement").
 LOGICAL="$tmp/logical.md"
 awk '
   function isnew(l) {
@@ -54,10 +60,10 @@ awk '
     return (l ~ /^[ \t]*$/) || (l ~ /^#/) || (l ~ /^\|/) || (l ~ /^```/) || (l ~ /^[ \t]*([-*+]|[0-9]+\.)[ \t]/)
   }
   NR == 1 { printf "%s", $0; next }
-  isnew($0) { printf "\n%s", $0; next }
+  FNR == 1 || isnew($0) { printf "\n%s", $0; next }
   { sub(/^[ \t]+/, ""); printf " %s", $0 }
   END { printf "\n" }
-' "$SK" > "$LOGICAL"
+' $SK > "$LOGICAL"
 
 # The command->schema join, derived from the table rather than restated.
 grep '\(reads\|writes\)("' src/cli/Command.roc | while IFS= read -r line; do
@@ -85,7 +91,7 @@ for f in "$SCHEMAS"/*.json; do
 done
 sort "$tmp/sig" > "$tmp/sig.sorted"
 
-# Every SKILL.md line documenting a command — rows AND prose (setup's literals live
+# Every skill line documenting a command — rows AND prose (setup's literals live
 # in a paragraph). A line is attributed to the LONGEST command it names, derived from
 # the join: `stride week add ...` documents `week add`, not `week`. A word boundary
 # cannot do this: `([^a-z0-9-]|$)` contains a SPACE, so under it `week` claims
@@ -115,7 +121,7 @@ doc_for() {
 }
 
 # Every command reaching schema $1, unioned — picking one name alphabetically picks
-# the ALIAS (`pz`), which SKILL.md never writes, blanking fully-documented schemas.
+# the ALIAS (`pz`), which the skill never writes, blanking fully-documented schemas.
 doc_for_schema() {
   awk -F'\t' -v s="$1" '$2 == s {print $1}' "$tmp/join" | while IFS= read -r c; do
     [ -n "$c" ] && doc_for "$c"
@@ -155,7 +161,7 @@ if [ "${1:-}" = "--refresh" ]; then
   if [ -s "$tmp/downgraded" ]; then
     echo "skill-shapes: WARNING — these objects are being DOWNGRADED from enforced to unenforced:"
     sed 's/^/  DOWNGRADED: /' "$tmp/downgraded"
-    echo "skill-shapes: that is SKILL.md no longer naming every required field of those objects."
+    echo "skill-shapes: that is the skill no longer naming every required field of those objects."
     echo "skill-shapes: document them instead, unless dropping the coverage is what you meant."
   fi
   mv "$tmp/new" "$PINS"
@@ -196,7 +202,7 @@ if ! diff -q "$tmp/sig.cmp" "$tmp/pins.cmp" >/dev/null 2>&1; then
   echo
   diff "$tmp/pins.cmp" "$tmp/sig.cmp" | sed 's/^</  pinned:  /;s/^>/  actual:  /' | grep -v '^[0-9-]' || true
   echo
-  echo "Decide whether the changed field belongs in SKILL.md, update it if so, then refresh"
+  echo "Decide whether the changed field belongs in the skill, update it if so, then refresh"
   echo "the pin with:  sh tools/skill-shapes.sh --refresh"
   exit 1
 fi
@@ -206,7 +212,7 @@ while IFS="$(printf '\t')" read -r schema props req flag path; do
   [ "$flag" = "doc" ] || continue
   pinned=$((pinned + 1))
   # Label with the command that DOCUMENTS the schema, not the alphabetically first
-  # name — head -1 labels alias-reached schemas `pc`/`pz`, names SKILL.md never writes.
+  # name — head -1 labels alias-reached schemas `pc`/`pz`, names the skill never writes.
   cmd=""
   for c in $(awk -F'\t' -v s="$schema" '$2 == s {print $1}' "$tmp/join"); do
     if [ -z "$cmd" ]; then cmd="$c"; fi
@@ -217,12 +223,12 @@ while IFS="$(printf '\t')" read -r schema props req flag path; do
   printf '%s\n' "$req" | tr ',' '\n' | while IFS= read -r rk; do
     [ -n "$rk" ] || continue
     grep -q "[^A-Za-z0-9_]$rk\([^A-Za-z0-9_]\|\$\)" "$tmp/doc" ||
-      printf 'undocumented  %-12s %-18s %s is required and SKILL.md does not name it\n' \
+      printf 'undocumented  %-12s %-18s %s is required and the skill does not name it\n' \
         "$cmd" "$schema" "$rk" >> "$tmp/problems"
   done
 done < "$PINS_LF"
 
-# ── Direction 2: every brace literal in SKILL.md must match SOME schema object. ──
+# ── Direction 2: every brace literal in the skill must match SOME schema object. ──
 #
 # No command is identified anywhere, deliberately: attributing a literal by which
 # command the line MENTIONS mis-filed prose ("run `stride analyze`" is not a statement
