@@ -3239,16 +3239,22 @@ update! = |model0, program_input, io| {
 		# row's top for a key, each clamped to the list's ends (Scroll). On the
 		# lifts view a wheel over a session card that has lines to scroll moves
 		# the card instead (Strength.wheels_card); anywhere else it moves the
-		# list. A resize or reload that shortens a list pulls its offset back in
+		# list. A resize or reload that shortens a list pulls its offset back in:
+		# the ladder's here every frame; the lifts list's and the session card's
+		# where they draw (Strength.shown_lifts, Strength.shown_last) and here
+		# before a scroll steps from them. Their ends cost a measure of every
+		# lift's name, so they are read on a frame that scrolls the lifts view
+		# and on no other
 		notch = d.mouse.wheel_delta()
 		wheel_by = Scroll.notch(notch.y)
 		scroll_by = if (wheel_by != 0) wheel_by else if (d.is_key_pressed(KeyDown)) 1 else if (d.is_key_pressed(KeyUp)) (-1) else 0
 		on_card = model.view == 9 and wheel_by != 0 and Strength.wheels_card({ ..model, win }, m0.x, m0.y)
-		lifts_last = Strength.lifts_last(model)
-		last_last = Strength.last_last(model)
+		lifts_ends = if (model.view == 9 and scroll_by != 0) Strength.ends(model) else { lifts: model.lifts_off, card: model.last_off }
 		lad = Plan.ladder(model)
-		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(model.lifts_off, scroll_by, lifts_last) else model.lifts_off.min(lifts_last)
-		last_off2 = if (on_card) Scroll.step(model.last_off, wheel_by, last_last) else model.last_off.min(last_last)
+		lifts_off1 = model.lifts_off.min(lifts_ends.lifts)
+		last_off1 = model.last_off.min(lifts_ends.card)
+		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(lifts_off1, scroll_by, lifts_ends.lifts) else lifts_off1
+		last_off2 = if (on_card) Scroll.step(last_off1, wheel_by, lifts_ends.card) else last_off1
 		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
 		# on the health tab the list under the pointer scrolls, the thresholds
 		# list for a key (Health.scrolled)
