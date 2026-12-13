@@ -124,6 +124,7 @@ Db :: [].{
 	load_plan_at! = DbDays.load_plan_at!
 	load_unlinked_at! = DbDays.load_unlinked_at!
 	unlinked_detail = DbDays.unlinked_detail
+	day_detail_q = DbDays.day_detail_q
 	WeekLoad : DbDays.WeekLoad
 	no_week_load = DbDays.no_week_load
 	load_week_tss! = DbDays.load_week_tss!

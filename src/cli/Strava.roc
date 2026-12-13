@@ -780,7 +780,7 @@ Strava :: [].{
 		notes = queue_ids!(path, Notes, all)?
 		routes = queue_ids!(path, Routes, all)?
 		laps = queue_ids!(path, Laps, all)?
-		details = queue_ids!(path, Details, all)?
+		details = owed_detail_ids!(path, all)?
 		Ok(fresh(streams, seen.streams) or fresh(notes, seen.notes) or fresh(routes, seen.routes) or fresh(laps, seen.laps) or fresh(details, seen.details))
 	}
 
@@ -963,22 +963,56 @@ Strava :: [].{
 			# activity list sends the rating's keys but always null, so the
 			# detail is the only source. An athlete may rate after the first
 			# read, so a stored detail without a rating is read again while the
-			# activity stays in the window, and a stored rating is final. Older
-			# history is read only by `--all`, which reads every detail again:
-			# one read per activity of a whole history would spend most of a
-			# day's read allowance on the first sync after this queue began.
+			# activity stays in the window, at most once a day
+			# (details_reread_secs after its last read), and a stored rating is
+			# kept. Older history, and a rating changed after it was stored, are
+			# read only by `--all`, which reads every detail again: one read per
+			# activity of a whole history would spend most of a day's read
+			# allowance on the first sync after this queue began.
 			Details =>
 				Sql.query_many!({
 					path: Path.utf8(path),
 					query: \\SELECT a.id AS id FROM activities a
 						\\LEFT JOIN activity_details d ON d.activity_id = a.id
 						\\WHERE COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
-						\\  AND (:all = 1 OR ((d.activity_id IS NULL OR d.perceived_exertion IS NULL) AND a.start_local >= datetime('now', '-31 days')))
+						\\  AND (:all = 1 OR (a.start_local >= datetime('now', '-31 days')
+						\\       AND (d.activity_id IS NULL OR (d.perceived_exertion IS NULL AND d.fetched_at <= :due))))
 						\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}
 					,
-					bindings: [{ name: ":all", value: Integer(if (all) 1 else 0) }],
+					bindings: [
+						{ name: ":all", value: Integer(if (all) 1 else 0) },
+						{ name: ":due", value: Integer(Db.now_secs!({}) - details_reread_secs) },
+					],
 					rows: Sql.i64("id"),
 				})
+		}
+
+	# how long an unrated detail of the window waits after its last read
+	# before the details queue reads it again: a day, so an athlete who
+	# never rates pays one read per activity of the window a day, not one
+	# per sync
+	details_reread_secs : I64
+	details_reread_secs = 86400
+
+	# The details a run owes: the never-read details of the window, or, under
+	# `--all`, the whole queue. A re-read of an unrated detail is maintenance,
+	# so a run never waits a read window for one.
+	owed_detail_ids! : Str, Bool => Try(List(I64), _)
+	owed_detail_ids! = |path, all|
+		if all {
+			queue_ids!(path, Details, all)
+		} else {
+			Sql.query_many!({
+				path: Path.utf8(path),
+				query: \\SELECT a.id AS id FROM activities a
+					\\LEFT JOIN activity_details d ON d.activity_id = a.id
+					\\WHERE d.activity_id IS NULL
+					\\  AND COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
+					\\  AND a.start_local >= datetime('now', '-31 days')
+				,
+				bindings: [],
+				rows: Sql.i64("id"),
+			})
 		}
 
 	# The stream types one streams read asks for. The streams endpoint takes

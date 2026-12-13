@@ -1488,7 +1488,8 @@ run_notes! = || {
 	check!("...and stays not resumable: the re-read is maintenance, not owed work", sq!(".data.resumable") == "false")?
 	check!("...and reads no detail again: a stored rating is final, and the older history is not owed", sq!(".data.details_fetched") == "0")?
 	# a rating set in Strava after the first read: an unrated stored detail
-	# inside the window is read again on every sync until a rating lands
+	# inside the window is read again, but not before a day has passed since
+	# its last read
 	_ = sql!(db, "UPDATE activity_details SET perceived_exertion = NULL, prefer_perceived_exertion = NULL WHERE activity_id = 510;")
 	# an EDIT lands: tamper the stored copy and let the re-read overwrite it —
 	# the failure this guards against is a paste that never counts because the
@@ -1496,8 +1497,11 @@ run_notes! = || {
 	_ = sql!(db, "UPDATE strength_notes SET description = 'stale by hand' WHERE activity_id = 504;")
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
 	check!("an edited description reaches the store on the next sync", Str.contains(sql!(db, "SELECT description FROM strength_notes WHERE activity_id = 504;"), "Kettlebell Swing"))?
-	check!("an unrated detail inside the window is read again, and the rating set since lands", sq!(".data.details_fetched") == "1" and Str.trim(sql!(db, "SELECT perceived_exertion FROM activity_details WHERE activity_id = 510;")) == "5.0")?
+	check!("an unrated detail read less than a day ago is not read again", sq!(".data.details_fetched") == "0" and Str.trim(sql!(db, "SELECT COALESCE(perceived_exertion, 'none') FROM activity_details WHERE activity_id = 510;")) == "none")?
+	check!("...nor owed, so the run is not resumable for it", sq!(".data.pending_details") == "0" and sq!(".data.resumable") == "false")?
+	_ = sql!(db, "UPDATE activity_details SET fetched_at = fetched_at - 86400 WHERE activity_id = 510;")
 	notes_human = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=human STRIDE_API_BASE='${base}' '${bin}' sync 2>/dev/null"))
+	check!("a day after its last read the unrated detail is read again, and the rating set since lands", Str.trim(sql!(db, "SELECT perceived_exertion FROM activity_details WHERE activity_id = 510;")) == "5.0" and Str.contains(notes_human, "activity details for 1"))?
 	check!("the human line names what the steady-state run fetched, in the singular", Str.contains(notes_human, "1 strength description") and !(Str.contains(notes_human, "1 strength descriptions")))?
 	# --all drops the window: an edit to a description OLDER than the window
 	# is reachable from the CLI, without the raw-SQL delete
@@ -2536,6 +2540,22 @@ run_pace! = || {
 	check!("with no rate-limit headers the own count paces the run", pq!(".data.stopped") == "budget_reached" and pq!(".data | .streams_fetched + .streams_skipped + .routes_fetched + .routes_skipped") == "3")?
 	_ = sh!("rm -rf '${pl}'")
 
+	# ── a re-read of an unrated detail is maintenance, so a human run never
+	# waits a read window for one. Six rides of two days ago, their streams
+	# stored and their details read a day ago without a rating, beside the
+	# plain mock's two new activities, against a window of eight reads: the
+	# list and the four owed stream and route reads fit, a few re-reads fit
+	# after them, and the run ends rather than waiting for the rest.
+	rr = Str.trim(sh!("mktemp -d"))
+	_ = sh!("HOME='${rr}' '${bin}' init >/dev/null 2>&1")
+	_ = sql!("${rr}/.stride/db.sqlite", "${token_rows} INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) WITH RECURSIVE seq(x) AS (SELECT 921 UNION ALL SELECT x+1 FROM seq WHERE x<926) SELECT x,'recent','Ride',strftime('%Y-%m-%dT10:00:00Z','now','-2 days'),3600,0.0,0.0 FROM seq; INSERT INTO streams (activity_id, raw_json) SELECT id, '{}' FROM activities WHERE id BETWEEN 921 AND 926; INSERT INTO activity_details (activity_id, perceived_exertion, prefer_perceived_exertion, fetched_at) SELECT id, NULL, NULL, 0 FROM activities WHERE id BETWEEN 921 AND 926;")
+	clear_of_quarter_mark!(10)
+	rr_rc = exit_status!("HOME='${rr}' STRIDE_API_BASE='${pbase}' STRIDE_WINDOW_SECONDS=2 STRIDE_READS_PER_WINDOW=8 '${bin}' sync >'${rr}/out' 2>'${rr}/err'")
+	rr_err = sh!("cat '${rr}/err'")
+	rr_read = Str.trim(sql!("${rr}/.stride/db.sqlite", "SELECT COUNT(*) FROM activity_details WHERE activity_id BETWEEN 921 AND 926 AND fetched_at > 0;"))
+	check!("a human sync owing only re-reads of unrated details ends rather than waiting a read window (exit ${rr_rc}, ${rr_read} re-read)", rr_rc == "0" and !(Str.contains(rr_err, "waiting for Strava")) and rr_read != "0" and rr_read != "6")?
+	_ = sh!("rm -rf '${rr}'")
+
 	# ── `sync --all` re-reads every strength description, and a queue that keeps
 	# the ids it re-reads must still let the queues after it run: each id is asked
 	# for once a run. Against the strength mock (three Workouts, and three other
@@ -2903,7 +2923,7 @@ run_pace! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(75)?
+	checks_ran_exactly!(76)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 

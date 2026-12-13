@@ -31,5 +31,7 @@ history: it propagates old deletions, repairs a row with an unreadable date, ask
 again for streams that failed three times, fills Strava's indoor flag and workout
 type on activities listed before Stride stored them (`doctor`'s `strava_fields`), and
 reads the rating given on Strava's save screen for activities older than 31 days,
-which a plain sync never reads (`details_fetched`); suggest it once to an athlete who
-rated their history on Strava.
+which a plain sync never reads (`details_fetched`), and a rating changed on Strava
+after it was stored, except a strength session's of the last 31 days, whose
+detail every sync reads again with its description; suggest it once to an athlete
+who rated their history on Strava, or changed a rating there.
