@@ -1714,6 +1714,23 @@ synced by `stride` from the e2e mock serving each as Strava would, and
 taking a group of athletes and uploading each one's PNGs as the
 `viz-shapes-<athlete>` artifact).
 
+**Still captures.** `tools/viz-shapes.sh` and `tools/viz-pane.sh` start
+the window with `STRIDE_VIZ_STILL=1`, so two runs of one build over one
+database write the same PNG bytes for every view. A still window draws
+nothing that comes from the moment: every frame draws at a tick where each
+animation (the XP rail's breathing head, the plan's done pips, the loading
+and syncing dots) is at its first phase and the rail has finished arriving;
+its clock is the last sync on record, so the chip reads "synced just now";
+it reads no pointer, holds the map's playback at its start, starts no sync
+when it opens, and masks the time of the newest directive in the plan
+view's coach corner, since a capture's own directive is written as it is
+asked for. Its captures also wait for doctor's answer, which puts the gold
+dot on the health pill, for the coach terminal to finish starting, and on
+the playback for its routes. Unset, as an athlete runs it, none of this
+applies. The street map's tiles still come from
+OpenFreeMap, so a capture of the map tab matches another taken while the
+same planet build is served.
+
 For each scene the gate asserts that no two text boxes overlap, the
 chrome's included, that every box stays inside its region, and that no text
 covers a shape other than the one it is written inside, the one its region
@@ -2118,30 +2135,32 @@ its id in that capture step's view list; a new athlete joins a group in
   second), and the startup config is built from argv. The window declares that
   directory read-write, its working directory read-only (the checkout for
   `just viz`; the athlete's home for the packaged launchers, which change to it
-  before they exec), four programs, two network origins and the clipboard's
-  read. The programs are `stride` for the CP fit; `sh`, which asks `date`
-  for the zone offset under the configured timezone, `pwd` for the working
-  directory, `od` for the coach terminal's token, `uname` for whether the
-  window runs on macOS, which decides the coach's paste chord, and `command
-  -v` for whether the PATH holds `stride-term` and which of Claude Code and
-  Codex it holds; `stride-term`, the coach terminal's helper, by name and as
-  the build `just term` leaves in a dev checkout, which runs only when the
-  PATH holds none, run only while the coach panel's flag is on (see the coach
-  terminal's section), whose child on its terminal is the coach's agent, so
-  no declaration names that agent; and
-  `powershell`, which asks Windows for that offset where there is no tz
-  database to ask, after the zone's IANA name is mapped to its Windows id
-  through CLDR's table (`core.Platform`). roc-ray names no operating system to
-  grant by, so all of them are declared everywhere; the window runs
+  before they exec), four programs, two network origins, the clipboard's
+  read and one environment variable. The programs are `stride` for the CP
+  fit; `sh`, which asks `date` for the zone offset under the configured
+  timezone, `pwd` for the working directory, `od` for the coach terminal's
+  token, `uname` for whether the window runs on macOS, which decides the
+  coach's paste chord, and `command -v` for whether the PATH holds
+  `stride-term` and which of Claude Code and Codex it holds; `stride-term`,
+  the coach terminal's helper, by name and as the build `just term` leaves in
+  a dev checkout, which runs only when the PATH holds none, run only while
+  the coach panel's flag is on (see the coach terminal's section), whose
+  child on its terminal is the coach's agent, so no declaration names that
+  agent; and `powershell`, which asks Windows for that offset where there is
+  no tz database to ask, after the zone's IANA name is mapped to its Windows
+  id through CLDR's table (`core.Platform`). roc-ray names no operating
+  system to grant by, so all of them are declared everywhere; the window runs
   `powershell` only when the `sh` script yields no offset for a name that
   table maps. One origin is OpenFreeMap's, for the map tab's street-map
   tiles; the other is `http://127.0.0.1:47821`, where the helper serves the
-  coach terminal. The clipboard is read on the coach's paste chord and
-  never written. Captures need no declaration: the platform writes them beneath
+  coach terminal. The clipboard is read on the coach's paste chord and never
+  written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the
+  capture tools set to 1 to run the window still (see "Still captures").
+  Captures need no declaration: the platform writes them beneath
   `captures/`, relative to the working directory, and a capture's status row
-  names the file by that directory's absolute path. Nothing else: no
-  environment, no other origin, no other program, no clipboard write.
-  Launched with no argument, the window opens and says it has no database.
+  names the file by that directory's absolute path. Nothing else: no other
+  variable, no other origin, no other program, no clipboard write. Launched
+  with no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
 ## The power view (TAB)

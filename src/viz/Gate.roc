@@ -717,6 +717,7 @@ Gate :: [].{
 			sync: Idle,
 			last_sync: 1_000_000 - 7200,
 			now_secs: 1_000_000,
+			still: Bool.False,
 			focus_err: Clear,
 			scale_at: 0,
 			logo: NoLogo,

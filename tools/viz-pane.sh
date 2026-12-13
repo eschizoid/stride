@@ -2,11 +2,13 @@
 # Captures every view of the real window beside the open coach panel and
 # checks that the views keep to the views' pane. The window runs hidden
 # (roc-ray's --host-hidden, which still draws and so needs a display
-# server, and takes no focus) on a copy of a fake athlete's home
-# (tools/fake-athletes.sh) with the coach_panel flag on and the panel kept
-# open, once at the default split and once with the split at its narrowest,
-# where the views stack their title row. Each view is captured through the
-# bus (view, capture 'png') and copied to <out dir>/<split>/<view>.png.
+# server, and takes no focus) and still (STRIDE_VIZ_STILL=1, Ui.Model's
+# `still`, so two runs capture the same bytes) on a copy of a fake
+# athlete's home (tools/fake-athletes.sh) with the coach_panel flag on and
+# the panel kept open, once at the default split and once with the split at
+# its narrowest, where the views stack their title row. Each view is
+# captured through the bus (view, capture 'png') and copied to <out
+# dir>/<split>/<view>.png.
 #
 # Every capture must hold the divider clean: the gap between the views'
 # panel and the coach's is the window's ground from top to bottom but for
@@ -126,7 +128,7 @@ for split in 0.625 0; do
   q() { sqlite3 -cmd '.timeout 5000' "$db" "$1"; }
   HOME="$home" PATH="$bin:$PATH" stride config set coach_panel on >/dev/null
   q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1'), ('coach_split', '$split');"
-  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" exec "$viz" --host-hidden "$home/.stride" "$launch") > "$work/$tag.log" 2>&1 &
+  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" STRIDE_VIZ_STILL=1 exec "$viz" --host-hidden "$home/.stride" "$launch") > "$work/$tag.log" 2>&1 &
   pid=$!
   for v in $views; do
     id="$(q "CREATE TABLE IF NOT EXISTS viz_directives (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL DEFAULT (datetime('now')), view INTEGER, range INTEGER, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER, capture TEXT, consumed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', error TEXT, result TEXT, applied_at TEXT); INSERT INTO viz_directives (view, capture) VALUES ($v, 'png'); SELECT last_insert_rowid();")"

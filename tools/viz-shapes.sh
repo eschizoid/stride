@@ -16,8 +16,10 @@
 # either of which changes to that home, so captures land in its captures/
 # folder. F reaches the window through `xdotool` under X (CI's viz-shapes
 # jobs run this under xvfb-run) and through System Events on macOS, which needs
-# the terminal to hold the Accessibility permission. Every home records a
-# sync as of its build and holds no Strava token, so no window syncs.
+# the terminal to hold the Accessibility permission. The window runs still
+# (STRIDE_VIZ_STILL=1, Ui.Model's `still`): its clock is the home's last sync,
+# its animations hold their first phase, it reads no pointer and starts no
+# sync, so two runs of one build over one home capture the same bytes.
 #
 # usage: bash tools/viz-shapes.sh <launcher> <homes dir> <out dir> [views] [shape ...]
 #   views: a comma-separated list of view ids, default every view the
@@ -140,7 +142,7 @@ for shape in $shapes; do
   # the window recreates its bus tables on its first poll
   q "DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_directives;"
   rm -rf "$home/captures"
-  HOME="$home" "$launcher" > "$log" 2>&1 &
+  HOME="$home" STRIDE_VIZ_STILL=1 "$launcher" > "$log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
   await "its boot load to land" "SELECT 1 FROM viz_focus WHERE COALESCE(curve_family, '') <> ''"
