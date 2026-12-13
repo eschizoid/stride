@@ -110,7 +110,7 @@ Config :: [].{
 	# Pinned against `known_key` below: every literal that predicate accepts has an expect
 	# asserting it appears here, so the two cannot drift.
 	known_key_summary : Str
-	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel, off unless on), coach_agent (claude|codex|shell: what the coach panel runs, else whichever agent is installed), coach_resume (on|off: whether the coach panel resumes the coach's last conversation, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, heart_rate, both joined by a comma, or none). FTP is derived, never set."
+	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel, off unless on), coach_agent (claude|codex|agy|shell: what the coach panel runs, Claude Code, Codex, Antigravity or the shell, else whichever agent is installed), coach_resume (on|off: whether the coach panel resumes the coach's last conversation, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, heart_rate, both joined by a comma, or none). FTP is derived, never set."
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would be
@@ -899,9 +899,9 @@ expect Config.is_coach_value("on") and Config.is_coach_value("off") and !(Config
 
 # the athlete's age is a whole number they set, read by the zone check
 expect Config.known_key("age") and Config.user_settable("age") and Config.numeric_key("age") == Int and Str.contains(Config.known_key_summary, "age (whole years")
-# what the coach panel runs is a person's setting, one of three programs
+# what the coach panel runs is a person's setting, one of four programs
 expect Config.known_key(Bus.agent_key) and Config.user_settable(Bus.agent_key) and Str.contains(Config.known_key_summary, Bus.agent_key)
-expect Config.is_agent_value("claude") and Config.is_agent_value("codex") and Config.is_agent_value("shell") and !(Config.is_agent_value("Claude")) and !(Config.is_agent_value("")) and Config.numeric_key(Bus.agent_key) == Free
+expect Config.is_agent_value("claude") and Config.is_agent_value("codex") and Config.is_agent_value("shell") and Config.is_agent_value("agy") and !(Config.is_agent_value("antigravity")) and !(Config.is_agent_value("Claude")) and !(Config.is_agent_value("")) and Config.numeric_key(Bus.agent_key) == Free
 # whether the coach panel resumes the coach's last conversation is a person's
 # setting, on or off
 expect Config.known_key(Bus.resume_key) and Config.user_settable(Bus.resume_key) and Str.contains(Config.known_key_summary, Bus.resume_key) and Config.is_resume_value("on") and Config.is_resume_value("off") and !(Config.is_resume_value("no")) and !(Config.is_resume_value("")) and Config.numeric_key(Bus.resume_key) == Free

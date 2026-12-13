@@ -922,7 +922,10 @@ Analyze :: [].{
 				Ok(seq) => seq.data
 				Err(_) => []
 			}
-		route = if (row.s_rgps == 0) NoPositions else if (row.s_rgps == 1) Positions else NotStored
+		route = route_of(row.s_rgps)
+		# how its distance is recorded: a pool swim's lengths, or a sampled
+		# stream, an open-water swim's included (Pace.recorded)
+		rec = Pace.recorded(row.sport, route)
 		pool = if (Laps.placed(laps)) Intervals.pool_reading(route, laps, stream_data(streams.time), stream_data(streams.distance)) else Unknown
 		# a swim's rests come from its laps; read from its stream they are the
 		# labelled approximation, flagged on the row (ADR 0003)
@@ -935,7 +938,7 @@ Analyze :: [].{
 		# sanity-filter HR: some sources (Peloton strength workouts) emit junk
 		# near-zero samples — Metrics.valid_hr owns the bounds for Roc-side
 		# filtering (valid_hr_sql is the SQL twin; `top hr` still inlines a copy)
-		series = session_series(streams, laps, { sport: row.sport, water, dw: row.dw })
+		series = session_series(streams, laps, { sport: row.sport, rec, water, dw: row.dw })
 		hr_raw = series.hr_raw
 		hr_pairs = series.hr
 		watts_raw = series.watts_raw
@@ -998,7 +1001,7 @@ Analyze :: [].{
 		# recording is read between samples within the same bound.
 		rec_time = List.keep_if(stream_data(streams.time), |t| t > -99998.0)
 		rec_bound = Curves.recording_bound(rec_time)
-		held_bound = Curves.held_bound(row.sport, rec_time)
+		held_bound = Curves.held_bound(rec, rec_time)
 		# held pairs: NP wants values, the bests need real seconds to reject pause-spanning windows
 		watts_1s_pairs = Series.resample_1s_pairs_within(watts_pairs, Hold, held_bound)
 		watts_1s = List.map(watts_1s_pairs, |p| p.v)
@@ -1093,15 +1096,15 @@ Analyze :: [].{
 				Ok(c) => Real(c.watts)
 				Err(_) => Real(0.0)
 			}
-		brk = if (by_laps) Laps.rest_break_s else Pace.pace_break_s(row.sport)
+		brk = if (by_laps) Laps.rest_break_s else Pace.pace_break_s(rec)
 		# A pace best is read between samples on a sparse recording, else on
 		# the 1 Hz series (Curves.session_pace_best), and stores the span it
 		# covers beside the recording's median spacing.
 		pace_src = {
 			speed: gas_1s_pairs,
 			triple: pace_triple,
-			sparse: !by_laps and Curves.reads_between_samples(row.sport, rec_time),
-			rules: { bound: rec_bound, break_s: brk, still_s: Pace.pace_still_s(row.sport) },
+			sparse: !by_laps and Curves.reads_between_samples(rec, rec_time),
+			rules: { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec) },
 		}
 		best20_speed_held = Curves.session_pace_best(pace_src, 1200)
 		best20_speed_win = best20_speed_held.map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t })
@@ -1308,7 +1311,7 @@ Analyze :: [].{
 			} else if by_laps {
 				Detected("pace", Intervals.lap_segments(laps))
 			} else if Sports.pace_routed(row.sport) and !(List.is_empty(gas_1s_pairs)) {
-				Detected("pace", Intervals.detect_segments(Pace.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, Pace.pace_fill_gap(row.sport)), Intervals.detect_pace_params))
+				Detected("pace", Intervals.detect_segments(Pace.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, rec), Intervals.detect_pace_params))
 			} else {
 				NoSegments
 			}
@@ -1480,15 +1483,15 @@ Analyze :: [].{
 	# (session_series): its 1 Hz speed, with a swim's recording faults
 	# dropped, the triple it was resampled from, whether that triple is
 	# graded, and the longest hole inside one of its stretches: a rest for a
-	# swim read from its laps (Laps.rest_break_s), else the sport's own rule
-	# (Pace.pace_break_s).
-	pace_input : Streams.StreamsResp, Bool, List(Laps.Lap), Str -> { graded : Bool, triple : Triple, swim : Thresholds.SwimSeries }
-	pace_input = |streams, water, laps, sport| {
-		series = session_series(streams, laps, { sport, water, dw: Bool.False })
+	# swim read from its laps (Laps.rest_break_s), else the stream's own
+	# rule (Pace.pace_break_s), by how it was recorded (Pace.recorded).
+	pace_input : Streams.StreamsResp, Bool, List(Laps.Lap), Str, Pace.Recorded -> { graded : Bool, triple : Triple, swim : Thresholds.SwimSeries }
+	pace_input = |streams, water, laps, sport, rec| {
+		series = session_series(streams, laps, { sport, rec, water, dw: Bool.False })
 		{
 			graded: !(List.is_empty(series.graded_triple.time)),
 			triple: series.pace_triple,
-			swim: { series: series.speed, brk: if (Laps.marks_rest(laps)) Laps.rest_break_s else Pace.pace_break_s(sport), laps: if (Laps.marks_rest(laps)) laps else [] },
+			swim: { series: series.speed, brk: if (Laps.marks_rest(laps)) Laps.rest_break_s else Pace.pace_break_s(rec), laps: if (Laps.marks_rest(laps)) laps else [] },
 		}
 	}
 
@@ -1535,7 +1538,7 @@ Analyze :: [].{
 	Triple : { time : List(F64), dist : List(F64), alt : List(F64) }
 	SessionSeries : { hr_raw : List(Pair), hr : List(Pair), watts_raw : List(Pair), watts : List(Pair), graded_triple : Triple, pace_triple : Triple, speed : List(Pair) }
 
-	session_series : Streams.StreamsResp, List(Laps.Lap), { sport : Str, water : Bool, dw : Bool } -> SessionSeries
+	session_series : Streams.StreamsResp, List(Laps.Lap), { sport : Str, rec : Pace.Recorded, water : Bool, dw : Bool } -> SessionSeries
 	session_series = |streams, laps, s| {
 		hr_raw = Streams.stream_pairs(streams.time, streams.heartrate)
 		watts_raw = if (s.dw) Streams.stream_pairs(streams.time, streams.watts) else []
@@ -1552,7 +1555,7 @@ Analyze :: [].{
 			watts: List.keep_if(watts_raw, |p| Metrics.valid_watts(p.v)),
 			graded_triple,
 			pace_triple,
-			speed: swim_cleaned(s.sport, if (Laps.marks_rest(laps)) Laps.speed_1s(laps) else Pace.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, s.sport)),
+			speed: swim_cleaned(s.sport, if (Laps.marks_rest(laps)) Laps.speed_1s(laps) else Pace.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, s.rec)),
 		}
 	}
 
@@ -1580,7 +1583,7 @@ Analyze :: [].{
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(s.raw_json AS TEXT) AS raw, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       COALESCE(a.device_watts, 1) AS dw, ${e_mt} AS s_mt, ${e_trn} AS s_trn
+				\\       COALESCE(a.device_watts, 1) AS dw, ${e_mt} AS s_mt, ${e_trn} AS s_trn, ${e_rgps} AS s_rgps
 				\\FROM activities a
 				\\JOIN streams s ON s.activity_id = a.id
 				\\WHERE a.id = :id
@@ -1592,7 +1595,8 @@ Analyze :: [].{
 				dw = Sql.i64("dw")(cols)(stmt)?
 				s_mt = Sql.i64("s_mt")(cols)(stmt)?
 				s_trn = Sql.i64("s_trn")(cols)(stmt)?
-				Ok({ raw, sport, dw: dw != 0, s_mt, s_trn })
+				s_rgps = Sql.i64("s_rgps")(cols)(stmt)?
+				Ok({ raw, sport, dw: dw != 0, s_mt, s_trn, s_rgps })
 			},
 		})?
 		match List.first(rows) {
@@ -1600,11 +1604,17 @@ Analyze :: [].{
 			Ok(row) => {
 				place = Sports.setting(row.sport, if (row.s_trn == 1) Ok(Bool.True) else if (row.s_trn == 0) Ok(Bool.False) else Err(Missing))
 				laps = load_laps!(path, id)?
-				series = session_series((Streams.decode_streams(row.raw)).streams, laps, { sport: row.sport, water: Sports.on_water(row.sport, place), dw: row.dw })
+				series = session_series((Streams.decode_streams(row.raw)).streams, laps, { sport: row.sport, rec: Pace.recorded(row.sport, route_of(row.s_rgps)), water: Sports.on_water(row.sport, place), dw: row.dw })
 				Ok(Durability.durability_halves(decoupling_signal(series, row.sport), series.hr, row.s_mt))
 			}
 		}
 	}
+
+	# where a session's stored route stands, from the route_gps column a
+	# query projects through e_rgps: no positions (0), positions (1), or not
+	# stored yet (-1)
+	route_of : I64 -> [NoPositions, Positions, NotStored]
+	route_of = |rgps| if (rgps == 0) NoPositions else if (rgps == 1) Positions else NotStored
 
 	# write detected segments with per-WORK-rep HR enrichment; NULL HR columns are
 	# honest absence (no HR samples inside the rep), never zeros
@@ -2008,5 +2018,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 56
+	metrics_rev = 57
 }

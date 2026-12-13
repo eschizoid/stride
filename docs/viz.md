@@ -919,7 +919,7 @@ closed. Every view's footer key list names `U update` and `Ctrl +/- resize`, and
 
 ## The coach panel (behind its flag)
 
-The coach panel (#821) puts the athlete's own Claude Code or Codex beside
+The coach panel (#821) puts the athlete's own Claude Code, Codex or Antigravity beside
 the views, on a terminal that `stride-term` holds (`term/`, ADR 0027). It is
 built behind one setting, off by default:
 
@@ -1123,33 +1123,42 @@ talks to the helper.
 The terminal runs the coach the athlete chose (`src/viz/Agent.roc`):
 
 ```
-stride config set coach_agent claude   # Claude Code; codex for Codex, shell for the system shell
+stride config set coach_agent claude   # Claude Code; codex for Codex, agy for Antigravity, shell for the system shell
 stride config unset coach_agent        # whichever agent the window finds
 ```
 
-`stride config set` takes `claude`, `codex` or `shell` and refuses anything
-else. Each start of the terminal reads the setting afresh and asks the
-window's PATH, with `command -v` through the `sh` grant, which of `claude`
-and `codex` it holds; the packaged launchers put `~/.local/bin`,
-`/usr/local/bin` and, on macOS, `/opt/homebrew/bin` on that PATH, since an
-app opened from the desktop inherits a minimal one. With no setting the
-window runs Claude Code when it finds it, then Codex, and otherwise the
-system shell (`sh -i`), which first prints how to install either one or keep
-the shell. With `shell` it runs the shell and says nothing. An agent the
-setting names and the PATH lacks starts nothing: the panel says so in its
-place, with the agent's install command (`npm install -g
-@anthropic-ai/claude-code` or `npm install -g @openai/codex`) and how to
-choose another; closing and reopening the panel starts it again. A setting
-the window cannot read (the database refused the query, or the row holds no
-text) or one it does not know starts nothing either and says why: only an
-absent setting lets the window choose, so a choice of the shell is never
-replaced by an agent.
+`stride config set` takes `claude`, `codex`, `agy` or `shell` and refuses
+anything else. Each start of the terminal reads the setting afresh and asks
+the window's PATH, with `command -v` through the `sh` grant, which of
+`claude`, `codex` and `agy` it holds; the packaged launchers put
+`~/.local/bin`, `/usr/local/bin` and, on macOS, `/opt/homebrew/bin` on that
+PATH, since an app opened from the desktop inherits a minimal one. With no
+setting the window runs Claude Code when it finds it, then Codex, then
+Antigravity, and otherwise the system shell (`sh -i`), which first prints
+how to install one of them or keep the shell. With `shell` it runs the
+shell and says nothing. An agent the setting names and the PATH lacks
+starts nothing: the panel says so in its place, with the agent's install
+command and how to choose another; closing and reopening the panel starts
+it again. The install commands are `npm install -g
+@anthropic-ai/claude-code` for Claude Code, `npm install -g @openai/codex`
+for Codex, and for Antigravity's CLI the installer its [getting started
+page](https://antigravity.google/docs/cli/getting-started) gives: `curl
+-fsSL https://antigravity.google/cli/install.sh | bash` on macOS and linux,
+which puts `agy` in `~/.local/bin`, and `irm
+https://antigravity.google/cli/install.ps1 | iex` in PowerShell on Windows,
+which puts it under `%LOCALAPPDATA%\agy\bin`. A setting the window cannot
+read (the database refused the query, or the row holds no text) or one it
+does not know starts nothing either and says why: only an absent setting
+lets the window choose, so a choice of the shell is never replaced by an
+agent.
 
 An agent starts in `~/.stride/coach`, created at its first start, so its
 own record of past sessions there belongs to the coach and to no project.
 Its first prompt, held once in `Agent.first_prompt`, asks it to coach with
 the stride skill, to run `stride doctor --json` and `stride summary --json`,
 and to greet the athlete in a few lines with where their training stands.
+Antigravity takes it by `agy -i`, which its CLI reference describes as
+running "an initial prompt interactively" and continuing the session.
 The skill reaches it without a second copy of `skills/stride/`.
 Launched from a checkout (`just
 viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
@@ -1164,16 +1173,17 @@ than 0, the terminal keeps what it printed and adds how to choose another
 coach, and the chip names the agent and its code. The agent is the helper's
 child on its terminal and never the window's, so the window declares no
 program for it; while the flag is off it neither asks the PATH nor starts
-anything. The chip names what runs (`claude code`, `codex` or `shell`).
+anything. The chip names what runs (`claude code`, `codex`, `antigravity`
+or `shell`).
 
 The coach remembers. The first start of an agent in `~/.stride/coach`
 begins a new conversation and leaves a marker there (`.started-claude`,
-`.started-codex`); every later start resumes the coach folder's last
-conversation, with a prompt (`Agent.resume_prompt`) that has the coach
-re-read the skill, run `stride doctor --json` and `stride summary --json`
-again and say what changed since they last talked. The last conversation
-is each agent's own, and both key it on the folder the agent starts in,
-so it is the coach's and never a project's:
+`.started-codex`, `.started-agy`); every later start resumes the coach
+folder's last conversation, with a prompt (`Agent.resume_prompt`) that has
+the coach re-read the skill, run `stride doctor --json` and `stride summary
+--json` again and say what changed since they last talked. The last
+conversation is each agent's own, and each keys it on the folder the agent
+starts in, so it is the coach's and never a project's:
 
 - Claude Code: `claude --continue`, which its `--help` describes as
   continuing "the most recent conversation in the current directory".
@@ -1189,6 +1199,12 @@ so it is the coach's and never a project's:
   picker filters by working directory unless given `--all`). Finding
   none, it starts a new session itself, with the resume prompt, which
   then greets as the first prompt would.
+- Antigravity: `agy --continue -i`, with the resume prompt. Its [resume
+  guide](https://antigravity.google/docs/cli/commands/resume) says
+  `--continue` resumes "the single most recent conversation associated
+  with your active workspace", which it looks up by the absolute path of
+  the folder it starts in, and that it "starts a fresh session for that
+  workspace" when there is none or it was deleted.
 
 A new conversation the athlete starts inside an agent, with the agent's own
 command for one, is its last conversation from then on. To start every
@@ -1261,7 +1277,7 @@ set bracketed paste), a window reopened at a wider split resizing the
 running terminal as `stty size` reports, and the helper gone with its
 session file once the window is. It then runs the coach's agent with the
 window's PATH narrowed to the system's directories and its own, where it
-stops if a real `claude` or `codex` sits, and stand-in agents in place of
+stops if a real `claude`, `codex` or `agy` sits, and stand-in agents in place of
 the real ones, so no AI program runs and nothing reaches the network: Codex
 named and missing starting nothing, no agent found running the shell with
 its install note, a stand-in `claude` started in `~/.stride/coach` with the
@@ -1273,7 +1289,9 @@ want of a conversation followed by a new one and the reason, and
 chosen and opened at once after that window quits, starting a new helper
 once the one running Claude Code has exited rather than reusing it, with the
 first prompt and no plugin flag, then started again resuming with `resume
---last`, an agent that fails to start leaving its
+--last`, a stand-in `agy` chosen, starting with its first prompt by `-i`
+and no plugin flag and started again resuming with `--continue`, an agent
+that fails to start leaving its
 words and how to choose another, and a `coach_agent` row the window cannot
 read starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
@@ -2252,8 +2270,10 @@ recorded by a Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor
 rides on a smart bike with power, a few rows and rated and unrated lifts; her
 build fails unless her stored sessions hold no second in zone 4 or 5 and her
 stored runs keep that spacing. The easy swimmer: easy pool repeats with long
-rests at the wall, a strap on some swims, no test. The walker: walks and hikes
-on a phone's GPS, a strap on some, her zones from an age formula. The
+rests at the wall, a strap on some swims, no test, and three lake swims
+recorded a sample every 150 s, which doctor names too sparse for a best. The
+walker: walks and hikes on a phone's GPS, a strap on some, her zones from an
+age formula. The
 heart-rate gym-goer: the elliptical, the stair machine, classes, lifting and
 yoga with a strap and no power or distance. Each of those three fails its
 build if a stored heart-rate sample passes its zone 3 ceiling, a session holds
@@ -2295,7 +2315,7 @@ its id in that capture step's view list; a new athlete joins a group in
   timezone, `pwd` for the working directory, `od` for the coach terminal's
   token, `uname` for whether the window runs on macOS, which decides the
   coach's paste chord, and `command -v` for whether the PATH holds
-  `stride-term` and which of Claude Code and Codex it holds; `stride-term`,
+  `stride-term` and which of Claude Code, Codex and Antigravity it holds; `stride-term`,
   the coach terminal's helper, by name and as the build `just term` leaves in
   a dev checkout, which runs only when the PATH holds none, run only while
   the coach panel's flag is on (see the coach terminal's section), whose

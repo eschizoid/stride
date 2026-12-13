@@ -1,6 +1,7 @@
 import Agent
 import GateKit
 import Pane
+import Platform
 import Term
 import TermGrid
 import TermView
@@ -19,22 +20,23 @@ GateCoach :: [].{
 # placement check and the wording rule, both measures.
 expect {
 	live = |child| Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child }, Bool.False)
-	states = [
-		Idle,
-		Starting,
-		live(Running),
-		Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29 }, Bool.True),
-		live(Exited(127)),
-		live(Signaled(9)),
-		Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
-		Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
-		Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"], "pkill -f stride-term") ?? "")),
-		Term.started(Err(Agent.missing_text(Claude))),
-		Term.started(Err(Agent.missing_text(Codex))),
-		Term.started(Err(Agent.unread_text("database is locked"))),
-		Term.started(Err(Agent.unknown_text("gemini"))),
-		Term.started(Err(Term.replace_text)),
-	]
+	states = List.concat(
+		[
+			Idle,
+			Starting,
+			live(Running),
+			Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29 }, Bool.True),
+			live(Exited(127)),
+			live(Signaled(9)),
+			Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
+			Term.landed(live(Running), Lost("stride-term stopped answering on 127.0.0.1:47821")),
+			Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"], "pkill -f stride-term") ?? "")),
+			Term.started(Err(Agent.unread_text("database is locked"))),
+			Term.started(Err(Agent.unknown_text("gemini"))),
+			Term.started(Err(Term.replace_text)),
+		],
+		List.join_map(Platform.systems, |s| List.map(Agent.agents, |k| Term.started(Err(Agent.missing_text(k, s))))),
+	)
 	# what the chip says when input was lost, and when it was not
 	lost = ["", "a paste was cut short: stride-term did not take the input", "typing was lost: stride-term did not take the input", "nothing pasted: the clipboard holds no text"]
 	List.len(GateKit.panel_windows) == 6

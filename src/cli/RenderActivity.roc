@@ -1097,18 +1097,20 @@ expect {
 
 # A session's pace bests: on a 1 Hz recording the paces alone; read between
 # a sparse recording's samples, with its spacing and the moving time each
-# best covers; a recording too sparse for any best says so, a swim never;
+# best covers; a recording too sparse for any best says so, an open-water
+# swim's too and a pool swim's, which steps by a length, never;
 # nothing at all without a best.
 expect {
 	stored = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 300, span600_s: 600, span1200_s: 1200, spacing_s: 1 }
 	sparse = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 309, span600_s: 608, span1200_s: 1209, spacing_s: 12 }
 	none = { s300: 0.0, s600: 0.0, s1200: 0.0, span300_s: 0, span600_s: 0, span1200_s: 0, spacing_s: 45 }
-	RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
-		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
-		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
-		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
-		and RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view("Swim", none)) == ""
-		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
-		and !(Curves.pace_bests_view("Swim", sparse).between_samples)
-		and !(Metrics.has_coaching_language(RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", sparse))))
+	RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
+		and RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view(Bool.True, none)) == ""
+		and RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view(Bool.False, { ..none, spacing_s: 150 })) == "no best: samples 150 s apart, past the 30 s a best bridges"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, { ..none, spacing_s: 1 })) == ""
+		and !(Curves.pace_bests_view(Bool.True, sparse).between_samples)
+		and !(Metrics.has_coaching_language(RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, sparse))))
 }

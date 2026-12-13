@@ -262,16 +262,18 @@ Curves :: [].{
 	# speed in m/s and the moving seconds it covers, both 0 beside no best
 	# (a speed is never 0, ADR 0009's impossible zero); the recording's
 	# median sample interval, 0 without one; whether its bests are read
-	# between samples (`between_samples`: a sparse recording of any sport
-	# but a swim, reads_between_samples); and `reason`, "too_sparse" when a
-	# recording of any sport but a swim is too sparse for any best, else "".
+	# between samples (`between_samples`: a sparse recording, read between
+	# its samples by analyze); and `reason`, "too_sparse" when the recording
+	# is too sparse for any best, else "". Neither applies to a pool swim
+	# (`lengths`: a swim whose route holds no positions or is not stored
+	# yet), whose stream steps by a length; an open-water swim's is a
+	# sampled GPS stream, judged as a run's is.
 	PaceBests : { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64, between_samples : Bool, reason : Str }
 
-	pace_bests_view : Str, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
-	pace_bests_view = |sport, b| {
-		swim = Sports.canonical(sport) == "Swim"
+	pace_bests_view : Bool, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
+	pace_bests_view = |lengths, b| {
 		between_samples : Bool
-		between_samples = !swim and spacing_bound(b.spacing_s) > Metrics.max_fill_gap
+		between_samples = !lengths and spacing_bound(b.spacing_s) > Metrics.max_fill_gap
 		{
 			s300: b.s300,
 			s600: b.s600,
@@ -281,7 +283,7 @@ Curves :: [].{
 			span1200_s: b.span1200_s,
 			spacing_s: b.spacing_s,
 			between_samples,
-			reason: if (!swim and b.spacing_s > Metrics.max_sample_gap_s) "too_sparse" else "",
+			reason: if (!lengths and b.spacing_s > Metrics.max_sample_gap_s) "too_sparse" else "",
 		}
 	}
 
@@ -312,7 +314,7 @@ Curves :: [].{
 	# read (effort_seconds).
 	SampleBest : { mean : F64, first_t : I64, last_t : I64, span_s : I64 }
 
-	SampleRules : { bound : I64, break_s : I64, still_s : I64 }
+	SampleRules : { bound : I64, break_s : I64, still : Pace.Still }
 
 	# one moving interval: the samples it lies between, its seconds and its
 	# grade-adjusted metres
@@ -320,7 +322,7 @@ Curves :: [].{
 
 	sample_best : { time : List(F64), dist : List(F64), alt : List(F64) }, U64, SampleRules -> Try(SampleBest, [TooShort])
 	sample_best = |triple, window, rules| {
-		still = Pace.collapse_still(triple.time, triple.dist, triple.alt, rules.still_s)
+		still = Pace.collapse_still(triple.time, triple.dist, triple.alt, rules.still)
 		List.fold(
 			sample_runs(still, rules.bound, rules.break_s),
 			Err(TooShort),
@@ -412,9 +414,9 @@ Curves :: [].{
 
 	# A session's pace best held for `window` seconds, and the span it
 	# covers: between samples on a sparse recording (sample_best), else on
-	# the 1 Hz speed series, where the span is the window. A swim's series
-	# is per length or per lap, read by its own bounds, and never sparse
-	# here.
+	# the 1 Hz speed series, where the span is the window. A pool swim's
+	# series is per length or per lap, read by its own bounds, and never
+	# sparse here.
 	PaceSource : { speed : List({ t : I64, v : F64 }), triple : { time : List(F64), dist : List(F64), alt : List(F64) }, sparse : Bool, rules : SampleRules }
 
 	session_pace_best : PaceSource, U64 -> Try(SampleBest, [TooShort])
@@ -426,17 +428,25 @@ Curves :: [].{
 		}
 
 	# whether a session's pace bests are read between samples: a sparse
-	# recording of any sport but a swim
-	reads_between_samples : Str, List(F64) -> Bool
-	reads_between_samples = |sport, time| Sports.canonical(sport) != "Swim" and sparse_recording(time)
+	# sampled recording (Pace.recorded), never a pool swim's lengths
+	reads_between_samples : Pace.Recorded, List(F64) -> Bool
+	reads_between_samples = |rec, time|
+		match rec {
+			Lengths => Bool.False
+			Sampled(_) => sparse_recording(time)
+		}
 
 	# The gap a session's held signals, watts and heart rate, bridge from one
 	# sample to the next: its recording's bound, the 1 Hz fill bound on a
 	# recording sampled every second or few and more on a sparse one. A
-	# swim's stream steps by a length and its heart rate is read by the
-	# swim's own rules (swim_hard), so a swim keeps the 1 Hz fill bound.
-	held_bound : Str, List(F64) -> I64
-	held_bound = |sport, time| if (Sports.canonical(sport) == "Swim") Metrics.max_fill_gap else recording_bound(time)
+	# pool swim's stream steps by a length and its heart rate is read by the
+	# swim's own rules (swim_hard), so a pool swim keeps the 1 Hz fill bound.
+	held_bound : Pace.Recorded, List(F64) -> I64
+	held_bound = |rec, time|
+		match rec {
+			Lengths => Metrics.max_fill_gap
+			Sampled(_) => recording_bound(time)
+		}
 
 	# the standard power-duration ladder (seconds): 5s sprint .. 60min endurance
 	power_curve_durations : List(U64)
@@ -809,7 +819,7 @@ Curves :: [].{
 		]
 		s = Laps.speed_1s(laps)
 		at_laps = best_window_moving_within(s, 15, Laps.rest_break_s).is_ok()
-		at_turn = best_window_moving_within(s, 15, Pace.pace_break_s("Swim")).is_ok()
+		at_turn = best_window_moving_within(s, 15, Pace.pace_break_s(Lengths)).is_ok()
 		!at_laps and at_turn
 	}
 }
@@ -969,8 +979,8 @@ pool_lengths = |n, secs, len_m, rest_every, rest_s| {
 swim_best : { time : List(F64), dist : List(F64) }, U64, Bool -> Try(F64, [TooShort])
 swim_best = |s, secs, swim| {
 	flat = List.repeat(0.0, List.len(s.time))
-	pairs = Pace.pace_speed_1s(s.time, s.dist, flat, "Swim")
-	Curves.best_rolling_mean_moving_within(pairs, secs, if (swim) Pace.pace_break_s("Swim") else Pace.pace_break_s("Run"))
+	pairs = Pace.pace_speed_1s(s.time, s.dist, flat, Lengths)
+	Curves.best_rolling_mean_moving_within(pairs, secs, if (swim) Pace.pace_break_s(Lengths) else Pace.pace_break_s(Sampled("Run")))
 }
 
 near_or_false = |r, want|
@@ -992,7 +1002,7 @@ absent = |r|
 expect {
 	s = pool_lengths(90, 28.0, 25.0, 0, 0)
 	flat = List.repeat(0.0, List.len(s.time))
-	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap("Swim"))
+	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap(Lengths))
 	steady = List.len(swim) == 2520 and List.all(swim, |p| (p.v - 25.0 / 28.0).abs() < 0.001)
 	steady and near_or_false(swim_best(s, 1200, Bool.True), 25.0 / 28.0) and List.is_empty(Pace.graded_speed_1s(s.time, s.dist, flat))
 }
@@ -1025,9 +1035,9 @@ expect {
 # stored numbers read, and the 20-minute best from the stream as recorded.
 gps_bests = |run| {
 	flat = List.repeat(0.0, List.len(run.time))
-	pairs = Pace.pace_speed_1s(run.time, run.dist, flat, "Run")
-	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap("Run"))
-	brk = Pace.pace_break_s("Run")
+	pairs = Pace.pace_speed_1s(run.time, run.dist, flat, Sampled("Run"))
+	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap(Sampled("Run")))
+	brk = Pace.pace_break_s(Sampled("Run"))
 	{
 		b5: Curves.best_rolling_mean_moving_within(pairs, 300, brk),
 		b10: Curves.best_rolling_mean_moving_within(pairs, 600, brk),
@@ -1235,7 +1245,7 @@ spaced_run = |gap, legs| {
 }
 
 run_rules : { time : List(F64), dist : List(F64), alt : List(F64) } -> Curves.SampleRules
-run_rules = |r| { bound: Curves.recording_bound(r.time), break_s: Pace.pace_break_s("Run"), still_s: Pace.pace_still_s("Run") }
+run_rules = |r| { bound: Curves.recording_bound(r.time), break_s: Pace.pace_break_s(Sampled("Run")), still: Pace.pace_still(Sampled("Run")) }
 
 # A steady 30-minute run sampled every 15 s, as a Garmin in Smart recording
 # mode samples one: the 1 Hz series bridges no interval of it and holds no
@@ -1243,8 +1253,8 @@ run_rules = |r| { bound: Curves.recording_bound(r.time), break_s: Pace.pace_brea
 # speed it was run, over exactly 20 minutes
 expect {
 	r = spaced_run(15, [{ secs: 1800, v: 2.5 }])
-	one_hz = Curves.best_window_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, "Run"), 1200, Pace.pace_break_s("Run"))
-	src = { speed: Pace.pace_speed_1s(r.time, r.dist, r.alt, "Run"), triple: r, sparse: Curves.reads_between_samples("Run", r.time), rules: run_rules(r) }
+	one_hz = Curves.best_window_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), 1200, Pace.pace_break_s(Sampled("Run")))
+	src = { speed: Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), triple: r, sparse: Curves.reads_between_samples(Sampled("Run"), r.time), rules: run_rules(r) }
 	one_hz.is_err()
 		and Curves.sparse_recording(r.time)
 		and (
@@ -1315,7 +1325,7 @@ expect {
 expect {
 	legs = Iter.fold((0.I64..<30).iter(), [], |acc, k| List.append(acc, { secs: 60, v: if (k % 3 == 0) 3.2 else if (k % 3 == 1) 2.6 else 2.9 }))
 	r = spaced_run(1, legs)
-	one_hz = Curves.best_rolling_mean_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, "Run"), 1200, Pace.pace_break_s("Run"))
+	one_hz = Curves.best_rolling_mean_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), 1200, Pace.pace_break_s(Sampled("Run")))
 	between = Curves.sample_best(r, 1200, run_rules(r))
 	!(Curves.sparse_recording(r.time))
 		and (
@@ -1337,5 +1347,89 @@ expect {
 # stream's spacing; any other sport holds across its recording's bound
 expect {
 	per_length = List.map(Iter.fold((0.I64..<40).iter(), [], |acc, k| List.append(acc, k * 30)), |t| t.to_f64())
-	Curves.held_bound("Swim", per_length) == Metrics.max_fill_gap and Curves.held_bound("Run", per_length) == 30
+	Curves.held_bound(Lengths, per_length) == Metrics.max_fill_gap and Curves.held_bound(Sampled("Run"), per_length) == 30
+}
+
+# A walk's or an open-water swim's 5- and 20-minute bests and NGP as a
+# recording read as `rec` gives them, and the seconds its series holds
+gps_read = |r, alt, rec| {
+	pairs = Pace.pace_speed_1s(r.time, r.dist, alt, rec)
+	brk = Pace.pace_break_s(rec)
+	{
+		b5: Curves.best_rolling_mean_moving_within(pairs, 300, brk),
+		b20: Curves.best_rolling_mean_moving_within(pairs, 1200, brk),
+		ngp: Scoring.normalized_power(List.map(pairs, |p| p.v)),
+		secs: List.len(pairs),
+	}
+}
+
+flat_of = |r| List.repeat(0.0, List.len(r.time))
+
+# Walks recorded by a phone's GPS, 7 m steps and stops at lights, hold
+# their 5- and 20-minute bests and their NGP within 3% of the speed they
+# were walked at, from 0.5 m/s, where a step takes 14 s, to 1.4 m/s, and
+# a 20% climb at 0.7 m/s holds them at its grade-adjusted speed. Read as
+# a run's stream, where a stretch past the fill bound is a stop, a walk at
+# 0.65 m/s reads its 5-minute best more than 30% fast.
+expect {
+	walk = |seed, cms| {
+		r = Pace.gps_run(seed, [{ secs: 2700, cms }], Pace.gps_stops)
+		b = gps_read(r, flat_of(r), Sampled("Walk"))
+		want = cms.to_f64() / 100.0
+		near_frac(b.b5, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03)
+	}
+	climb = |seed| {
+		r = Pace.gps_run(seed, [{ secs: 2700, cms: 70 }], Pace.gps_stops)
+		b = gps_read(r, List.map(r.dist, |d| d * 0.2), Sampled("Hike"))
+		want = 0.7 * Pace.minetti_ratio(0.2)
+		near_frac(b.b5, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03)
+	}
+	slow = Pace.gps_run(2, [{ secs: 2700, cms: 65 }], Pace.gps_stops)
+	as_run =
+		match gps_read(slow, flat_of(slow), Sampled("Run")).b5 {
+			Ok(v) => v > 0.65 * 1.3
+			Err(_) => Bool.False
+		}
+	walk(1, 50) and walk(2, 65) and walk(3, 80) and walk(4, 140) and walk(5, 50) and walk(6, 65) and climb(3) and climb(8) and as_run
+}
+
+# A stop at a light stays a stop and the walk around it stays motion: a
+# 30-minute walk at 0.5 and at 0.65 m/s standing 15 s or 20 s with the GPS
+# recording, and a 30-minute open-water swim treading water for 25 s,
+# hold no second of the stop in their series and lose no more than 20 of
+# their moving seconds.
+expect {
+	stood = |seed, cms, secs| {
+		r = Pace.gps_run(seed, [{ secs: 1800, cms }], [{ at: 900, secs, paused: Bool.False }])
+		n = gps_read(r, flat_of(r), Sampled("Walk")).secs
+		n <= 1802 and n >= 1780
+	}
+	trod = |seed| {
+		r = Pace.gps_swim(seed, [{ secs: 900, cms: 110 }, { secs: 25, cms: 0 }, { secs: 900, cms: 110 }])
+		n = gps_read(r, flat_of(r), Sampled("Swim")).secs
+		n <= 1802 and n >= 1780
+	}
+	stood(1, 50, 15) and stood(2, 50, 20) and stood(3, 65, 15) and stood(4, 65, 20) and trod(1) and trod(2)
+}
+
+# An open-water swim recorded by a wrist's GPS, its fix lost for 2 to 15 s
+# in every 30, holds its 5- and 20-minute bests and its NGP within 3% of
+# the speed it was swum at. Read by a pool swim's rules it has no 20-minute
+# best, every lost fix past the turn bound breaking it, and an NGP more
+# than 30% fast; read by a run's, an NGP more than 15% fast.
+expect {
+	swum = |seed, cms| {
+		r = Pace.gps_swim(seed, [{ secs: 2700, cms }])
+		want = cms.to_f64() / 100.0
+		b = gps_read(r, flat_of(r), Sampled("Swim"))
+		pool = gps_read(r, flat_of(r), Lengths)
+		run = gps_read(r, flat_of(r), Sampled("Run"))
+		fast = |x, frac|
+			match x {
+				Ok(v) => v > want * frac
+				Err(_) => Bool.False
+			}
+		near_frac(b.b5, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03) and absent(pool.b20) and fast(pool.ngp, 1.3) and fast(run.ngp, 1.15)
+	}
+	swum(1, 100) and swum(2, 120) and swum(3, 140) and swum(4, 160)
 }
