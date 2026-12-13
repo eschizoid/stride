@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import Glyphs
 import Labels
 import Ui
 
@@ -28,17 +29,31 @@ Scene :: [].{
 	# way a Top-aligned draw call reads its position
 	Anchor : { x : F32, y : F32, align : [Left, Center, Right] }
 
+	# the measure of two fonts with no pages, drawing ASCII alone
 	measure_with : Text.Font, Text.Font -> Measure
-	measure_with = |data_font, prose_font| |text, size, face| (
+	measure_with = |data_font, prose_font| measure_faces({ data: Glyphs.plain(data_font), prose: Glyphs.plain(prose_font) })
+
+	# The measure of two faces with their pages: a string is as wide as the
+	# runs it is drawn in (Glyphs.width).
+	measure_faces : { data : Glyphs.Face, prose : Glyphs.Face } -> Measure
+	measure_faces = |fs| |text, size, face| Glyphs.width(face_of(fs, face), text, size, Text.default_spacing)
+
+	face_of : { data : Glyphs.Face, prose : Glyphs.Face }, Face -> Glyphs.Face
+	face_of = |fs, face|
 		match face {
-			Data => data_font
-			Prose => prose_font
+			Data => fs.data
+			Prose => fs.prose
 		}
-	).measure({ text, size, spacing: Text.default_spacing }).width
+
+	# The faces the window draws with: each font with its own pages, and
+	# the prose face with the data face's after its own, so a character
+	# Quicksand lacks and JetBrains Mono carries draws in JetBrains Mono.
+	faces : Ui.Model -> { data : Glyphs.Face, prose : Glyphs.Face }
+	faces = |model| { data: { base: model.font, pages: model.pages.data }, prose: { base: model.prose, pages: List.concat(model.pages.prose, model.pages.data) } }
 
 	# the window's own measure: the fonts the model draws with
 	measure_of : Ui.Model -> Measure
-	measure_of = |model| measure_with(model.font, model.prose)
+	measure_of = |model| measure_faces(faces(model))
 
 	# an Item drawn fresh each frame in the data face
 	data : Str, F32, Color.Rgba -> Item
@@ -92,24 +107,30 @@ Scene :: [].{
 	kept : Measure, Item, List(Anchor), U64, Labels.Rect -> Labels.Label(Item)
 	kept = |measure, it, ats, prio, region| { ..free(measure, it, ats, prio, region), keep: Bool.True }
 
+	# A string drawn in a face with its top left at a point: each run in its
+	# font where the runs before it end (Glyphs.placed).
+	text! : Draw.Frame, Glyphs.Face, Str, F32, Color.Rgba, { x : F32, y : F32 } => {}
+	text! = |frame, face, s, size, color, pt|
+		List.for_each!(
+			Glyphs.placed(face, s, size, Text.default_spacing),
+			|r| Text.Run.{ content: r.text, font: r.font, size }.draw!(frame, { position: { x: pt.x + r.dx, y: pt.y }, color, align: { vertical: Top, horizontal: Left } }),
+		)
+
+	# Each placement drawn: a copy prepared at load as prepared, and a fresh
+	# string, or a prepared one holding a character past ASCII, which its
+	# one font would draw as the face's placeholder, run by run.
 	draw! : Draw.Frame, Ui.Model, List(Labels.Placed(Item)) => {}
-	draw! = |frame, model, placed|
+	draw! = |frame, model, placed| {
+		fs = faces(model)
 		List.for_each!(
 			placed,
-			|p| {
-				at = { position: { x: p.box.x, y: p.box.y }, color: p.item.color, align: { vertical: Top, horizontal: Left } }
+			|p|
 				match p.item.prep {
-					Kept(pr) => pr.draw!(frame, at)
-					Fresh => {
-						font = match p.item.face {
-							Data => model.font
-							Prose => model.prose
-						}
-						Text.Run.{ content: p.item.text, font, size: p.item.size }.draw!(frame, at)
-					}
-				}
-			},
+					Kept(pr) if List.all(Str.to_utf8(p.item.text), |c| c < 0x80) => pr.draw!(frame, { position: { x: p.box.x, y: p.box.y }, color: p.item.color, align: { vertical: Top, horizontal: Left } })
+					_ => text!(frame, face_of(fs, p.item.face), p.item.text, p.item.size, p.item.color, { x: p.box.x, y: p.box.y })
+				},
 		)
+	}
 
 	# the placements as the gate reads them, each named by its own text
 	owned : List(Labels.Placed(Item)) -> List(Labels.Owned)

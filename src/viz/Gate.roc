@@ -49,6 +49,7 @@ import "Curve.roc" as curve_src : Str
 import "Days.roc" as days_src : Str
 import "Db.roc" as db_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
+import "Glyphs.roc" as glyphs_src : Str
 import "../map/Earcut.roc" as earcut_src : Str
 import "../map/Geo.roc" as geo_src : Str
 import "Heat.roc" as heat_src : Str
@@ -92,7 +93,7 @@ Gate :: [].{
 	# minimum, default and wide window sizes. Every scene's placed text, the
 	# chrome's, the splash's, the XP sheet's and every hover card's included,
 	# must hold no two overlapping boxes, no box outside its region and no
-	# character outside the font atlases' printable ASCII (Labels.check); on
+	# character the window draws no glyph for (Labels.check); on
 	# every view no text may cover a shape but the one it is written inside
 	# (Labels.covers), and no text may call a load TSS (wording); the boot
 	# splash and the XP rail's sheet run the first check and the wording
@@ -729,6 +730,7 @@ Gate :: [].{
 			wx_icons: [],
 			font: data_font,
 			prose: prose_font,
+			pages: { data: [], prose: [] },
 			hint: p,
 			empty: p,
 			range: 90,
@@ -907,6 +909,7 @@ Gate :: [].{
 		{ name: "DisplayScale", src: display_scale_src },
 		{ name: "Earcut", src: earcut_src },
 		{ name: "Geo", src: geo_src },
+		{ name: "Glyphs", src: glyphs_src },
 		{ name: "Heat", src: heat_src },
 		{ name: "Health", src: health_src },
 		{ name: "Hud", src: hud_src },
@@ -3343,9 +3346,15 @@ expect {
 # alike
 expect Theme.scroll_step == Strength.row_h
 
-# the glyph rule: a degree sign or a middle dot in a placed text fails,
-# and printable ASCII passes
-expect Labels.glyphs([{ key: "'12° / 4°'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'60% rain · 25 km/h'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'12  / 4 '", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) == []
+# the glyph rule: a character the window loads no page for, as a CJK
+# ideograph or an emoji, in a placed text fails; printable ASCII and the
+# characters it loads, the degree sign, the middle dot and accented
+# letters among them, pass
+expect {
+	at = |key| { key, box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }
+	Labels.glyphs([at("'中文'")]) != [] and Labels.glyphs([at("'ride 🚴'")]) != []
+		and Labels.glyphs([at("'12° / 4°'"), at("'60% rain · 25 km/h'"), at("'Café ride – 1–10 → ✓'"), at("'12  / 4 '")]) == []
+}
 
 # the wording rule: "tss" as a word fails in any case and beside any
 # punctuation; a word holding those letters, and the word load, pass
@@ -3361,7 +3370,7 @@ expect Gate.wording([{ key: "'fitness (CTL) 46.0'", box: { x: 0.0, y: 0.0, w: 1.
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but this gate is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 45
+expect List.len(Gate.sources) == 46
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every

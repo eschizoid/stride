@@ -225,10 +225,8 @@ forecast view or the clock does not answer, as on a database no engine
 has migrated, that it could not read the forecast, naming `stride sync`.
 The focus row's `weather` names what today's block
 says while the plan view shows it. The window shows no credit line for
-the data. The window's font atlases carry printable ASCII alone, so the
-degree sign and the middle dot are drawn as marks in a space the text
-leaves for them, and the label gate fails any placed text holding a
-character outside that range. The window reads the forecast from the
+the data. The degree sign and the middle dot are drawn as marks in a
+space the text leaves for them. The window reads the forecast from the
 `weather_forecast` view alone and never fetches it: `stride sync` and
 `stride weather` do. The icons are Lucide's (ISC licence, its notice
 shipped as `ISC-Lucide.txt` beside the fonts' licences), one per group of
@@ -1171,11 +1169,13 @@ ink, bold the bright ink and faint the faint ink, on the panel. A 256-colour
 or truecolour value is drawn as sent. Inverse arrives swapped from the
 helper. Underline and strike are lines under and through the cell, and bold
 is the face drawn twice half a pixel apart, the face having one weight;
-italic draws upright. The font holds printable ASCII only, so a box-drawing
-character (U+2500 to U+257F) is drawn as line segments, light, heavy,
-double, dashed, rounded and diagonal, and a block element (U+2580 to U+259F)
-as filled boxes and shades. Any other character is drawn as a hollow box,
-two cells wide for a wide character, so a glyph the font lacks always shows.
+italic draws upright. Printable ASCII and every character past it the
+window loads (Typography, below) are text in the face, each in its cell. A
+box-drawing character (U+2500 to U+257F) is drawn as line segments, light,
+heavy, double, dashed, rounded and diagonal, and a block element (U+2580 to
+U+259F) as filled boxes and shades, so frames and bars meet across cells.
+Any other character is drawn as a hollow box, two cells wide for a wide
+character, so a glyph the font lacks always shows.
 
 `sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just
 viz-term`) runs the real window against the real helper in a fake home: the
@@ -1505,6 +1505,28 @@ KPI digits, axis ticks, readouts and the table, mixed words included, so a
 data line never switches face mid-string. Both ship in `assets/fonts/` (OFL) and
 every packaged app's launcher copies them to `~/.stride/fonts`; when neither
 location answers, the platform default font appears instead of a crash.
+
+roc-ray loads a font with raylib's default glyph set, the printable ASCII
+characters, and its loading call takes no other set, so the window draws
+the characters past ASCII through pages (`src/viz/Glyphs.roc`): copies of a
+face whose character map sends the 94 visible ASCII characters to 94 other
+glyphs of the same face, built from the face's own bytes at boot and loaded
+as 24 px atlases. A string with such characters is drawn run by run, each
+run in the face or the page that holds its characters, placed by the same
+measure that lays it out. The window loads every character in
+`Glyphs.wanted` that JetBrains Mono carries, which an expect holds against
+the shipped file: Latin-1 and Latin Extended-A (accented names, µ, °, ±,
+×), the dashes, quotes, ellipsis, bullets, daggers and primes of General
+Punctuation, the euro, № and ™, the arrows ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ⇧, the
+signs − ∙ √ ∞ ∴ ≈ ≠ ≡ ≤ ≥, the keys ⌘ ⌥ ⌫ ⏎ and the power symbols, the
+squares, triangles, diamonds and circles of Geometric Shapes, and ⚠ ⚡ ✓ ✕ ✗
+✶ ❮ ❯ ➔ ➜. Quicksand carries the accented letters and most of the
+punctuation itself; a character it lacks, an arrow or a tick, is drawn from
+JetBrains Mono's page. Box drawing and block elements are not among them:
+the coach panel draws those as shapes. Any other character, a CJK
+ideograph or an emoji, draws as a question mark in the views and as a
+hollow box in the coach panel, and the label gate fails a placed text that
+holds one.
 
 ## Boxes
 

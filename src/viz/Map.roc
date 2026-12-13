@@ -1,7 +1,6 @@
 import rr.Camera
 import rr.Color
 import rr.Draw
-import rr.Text
 import core.Fmt
 import core.Sports
 import core.Units
@@ -665,8 +664,7 @@ Map :: [].{
 						match layer {
 							Plate(_) => Marks.draw!(f, Marks.round(plate(p.item, x, y), MapNames.gap, plate_c))
 							Name(_) => {
-								t = Text.Run.{ content: p.item.item.text, font: model.prose, size: p.item.item.size }
-								t.draw!(f, { position: { x, y }, color: p.item.item.color, align: { vertical: Top, horizontal: Left } })
+								Scene.text!(f, (Scene.faces(model)).prose, p.item.item.text, p.item.item.size, p.item.item.color, { x, y })
 							}
 						}
 						Ok({})
