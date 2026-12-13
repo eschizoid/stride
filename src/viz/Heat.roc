@@ -79,6 +79,19 @@ Heat :: [].{
 	title_text : Str
 	title_text = "training heat - one cell per day"
 
+	# the month ticks with room: from the left, a tick stands only where it
+	# starts 6 points past the end of the last one kept, so a grid too narrow
+	# for every month names fewer of them
+	roomy_ticks : Scene.Measure, List({ x : F32, label : Str }) -> List({ x : F32, label : Str })
+	roomy_ticks = |measure, ts|
+		(
+			List.fold(
+				ts,
+				{ end: -1000000.0, out: [] },
+				|acc, t| if (t.x >= acc.end + 6.0) { end: t.x + measure(t.label, 10.0, Data), out: List.append(acc.out, t) } else acc,
+			)
+		).out
+
 	hint_text : Str
 	hint_text = "hover a day   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
@@ -286,7 +299,10 @@ Heat :: [].{
 				line = tip_text(c.h, model.day_notes)
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
 				box = { x: grid_x, y: grid_bottom(lay.sz, lay.cells) + 18.0, w: model.win.w - grid_x - right_margin, h: 26.0 }
-				Ok({ box, lines: [Scene.fixed(measure, Scene.data(short, 12.0, Theme.ink), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
+				# a box too narrow for the line, as on a Narrow view, cuts it with dots
+				room = box.x + box.w - 108.0 - 6.0
+				fitted = if (measure(short, 12.0, Data) <= room) short else Str.join_with(Wrap.fit(line, Wrap.cols_for(room, 7.4), 1), "")
+				Ok({ box, lines: [Scene.fixed(measure, Scene.data(fitted, 12.0, Theme.ink), { x: 108.0, y: box.y + 6.0, align: Left }, box)] })
 			}
 			Err(_) => Err(NoHover)
 		}
@@ -316,7 +332,8 @@ Heat :: [].{
 		card = card_box(model.win)
 		inner = Marks.room(card)
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, card)
-		head = [Scene.fixed(measure, Scene.prepared(model.heat_title, title_text, 15.0, Prose, ink_muted), { x: Days.title_x, y: 70.0, align: Left }, panel)]
+		# the title gives way where the chip row cannot hold it, as on a Narrow view
+		head = if (Days.title_x + measure(title_text, 15.0, Prose) <= panel.x + panel.w) [Scene.fixed(measure, Scene.prepared(model.heat_title, title_text, 15.0, Prose, ink_muted), { x: Days.title_x, y: 70.0, align: Left }, panel)] else []
 		lay = layout(model)
 		sz = lay.sz
 		grid =
@@ -327,7 +344,7 @@ Heat :: [].{
 				# month tick above each month's first Monday
 				List.concat(
 					List.join(List.map(bands_of(lay.cells), |b| List.map_with_index(day_labels, |t, r| fix(Scene.data(t, 10.0, ink_faint), lay.x0 - 10.0, band_top(sz, b) + U64.to_f32(r) * sz.step + sz.cell / 2.0 - 5.0, Right)))),
-					List.join(List.map(bands_of(lay.cells), |b| List.map(month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0), |t| fix(Scene.data(t.label, 10.0, ink_faint), t.x, band_top(sz, b) - 16.0, Left)))),
+					List.join(List.map(bands_of(lay.cells), |b| List.map(roomy_ticks(measure, month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0)), |t| fix(Scene.data(t.label, 10.0, ink_faint), t.x, band_top(sz, b) - 16.0, Left)))),
 				)
 			}
 		# the gold-ring legend, shown only when a marked day is on screen: a

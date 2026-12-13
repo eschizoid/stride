@@ -9,7 +9,6 @@ import core.Weather
 import Chart
 import Chrome
 import Days
-import DisplayScale
 import Db
 import Labels
 import Scene
@@ -199,7 +198,7 @@ Plan :: [].{
 		body = if (outcome == "") today.detail else outcome
 		note = if (outcome == "") today.rationale else today.detail
 		# the card's words stop short of its weather block when it shows one
-		cols = if (card_cell(model) == Blank) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
+		cols = if (card_cell(model) == Blank or !(wx_shown(model))) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
 		dlines = Wrap.fit(body, cols, if (narrow(win_w)) 3 else 6)
 		rlines = Wrap.fit(note, cols + 8, if (narrow(win_w)) 1 else 3)
 		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + 14.0
@@ -226,7 +225,12 @@ Plan :: [].{
 	# there a row's prescription starts on a line of its own under the day,
 	# at the day's x, and keeps a readable column beside the weather block.
 	narrow : F32 -> Bool
-	narrow = |win_w| win_w < I32.to_f32(DisplayScale.min_width)
+	narrow = |win_w| !(Theme.full(win_w))
+
+	# A Narrow view (Theme.width) drops the weather column, the today card's
+	# and every row's, so a row's words run to the status column.
+	wx_shown : Ui.Model -> Bool
+	wx_shown = |model| !(Theme.narrow(model.win.w))
 
 	text_at : F32 -> F32
 	text_at = |win_w| if (narrow(win_w)) day_x else text_x
@@ -296,7 +300,7 @@ Plan :: [].{
 	# fills the window's height whatever its rows' heights.
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64 }
 	ladder = |model| {
-		cols = Wrap.cols_for(wx_x(model) - 16.0 - text_at(model.win.w), 7.2)
+		cols = Wrap.cols_for((if (wx_shown(model)) wx_x(model) else status_x(model)) - 16.0 - text_at(model.win.w), 7.2)
 		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
 		top = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
 		room = (model.win.h - list_foot - top).max(30.0)
@@ -631,7 +635,7 @@ Plan :: [].{
 			Shown(_) if model.plan_wx.stale => [{ text: "forecast from ${model.plan_wx.fetched_local}", dx: wx_text_dx, dy: wx_line3, size: 10.0, color: Theme.ink_faint }]
 			_ => []
 		}
-		List.concat(block_lines(c), stale)
+		if (wx_shown(model)) List.concat(block_lines(c), stale) else []
 	}
 
 	# A line's degree signs and middle dots are drawn as marks: the placed
@@ -718,7 +722,7 @@ Plan :: [].{
 	# each day among those given, each with its cell.
 	wx_rows : Ui.Model, List(Row) -> List({ top : F32, day : Str, cell : Cell, whole : Bool })
 	wx_rows = |model, rows|
-		if Chrome.first_run(model) {
+		if Chrome.first_run(model) or !(wx_shown(model)) {
 			[]
 		} else {
 			walk = List.fold(
@@ -768,7 +772,7 @@ Plan :: [].{
 	# with its square, its file and its tint.
 	sky_marks : Ui.Model, List(Row) -> List({ key : Str, box : Labels.Rect, sky : Sky })
 	sky_marks = |model, rows| {
-		card = match cell_sky(card_cell(model)) {
+		card = match (if (wx_shown(model)) cell_sky(card_cell(model)) else Err(NoIcon)) {
 			Ok(sky) => [{ key: "today's weather icon", box: sky_box(wx_x(model), card_wx_y), sky }]
 			Err(_) => []
 		}
@@ -810,8 +814,13 @@ Plan :: [].{
 		qd = model.plan_week.done
 		complete = qd >= qt
 		quest_text = if (qt <= 0) "" else if (complete) "week complete" else "${I64.to_str(qd)} of ${I64.to_str(qt)} done"
-		quest = if (quest_text == "") [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
-		title_fits = quest_text == "" or Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= pips_x(win_w) - 10.0 - measure(quest_text, 11.0, Data)
+		# a row too narrow for the label between the mode control and the
+		# pips, as on a Narrow view, leaves it to the pips
+		quest_fits = pips_x(win_w) - 10.0 - measure(quest_text, 11.0, Data) >= Days.title_x
+		quest = if (quest_text == "" or !quest_fits) [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
+		quest_w = if (quest_text == "" or !quest_fits) 0.0 else measure(quest_text, 11.0, Data)
+		# and to the content's right edge when no week is planned
+		title_fits = Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= (if (quest_text == "") Theme.right_edge(win_w) else pips_x(win_w) - 10.0 - quest_w)
 		head = if (title_fits) [fix(Scene.prepared(model.plan_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else []
 		card = today_card(model)
 		cb = card_box(win_w, card.h)
@@ -829,7 +838,8 @@ Plan :: [].{
 		# state. The corner holds a line only once a coach has written a
 		# directive.
 		foot = List.join([
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(strip_text(model.week_tss), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
+			# the week's load line, cut to one line of the card with three dots
+			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_text(model.week_tss), Wrap.cols_for((ladder_box(model)).w - 2.0 * Theme.card_pad, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
 			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
 		])

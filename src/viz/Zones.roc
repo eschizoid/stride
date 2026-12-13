@@ -9,6 +9,7 @@ import Labels
 import Marks
 import Scene
 import Theme
+import Wrap
 import Ui
 import Weeks
 
@@ -194,6 +195,15 @@ Zones :: [].{
 	shown_zones : Ui.Model -> Db.HrZones
 	shown_zones = |model| if (no_hr_split(model.zone_basis)) NotSet else model.hr_zones
 
+	# A Narrow view's key (Theme.width) names the classes alone, without
+	# the heart-rate zones each spans, and its note is cut to one line of the
+	# card with three dots
+	key_zones : Ui.Model -> Db.HrZones
+	key_zones = |model| if (Theme.narrow(model.win.w)) NotSet else shown_zones(model)
+
+	note_line : Ui.Model -> Str
+	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
+
 	shown_note : Ui.Model -> Str
 	shown_note = |model|
 		match model.hr_zones {
@@ -334,15 +344,19 @@ Zones :: [].{
 		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
 		top = note_y + 32.0
-		tile_w = (room - 2.0 * Theme.card_gap) / 3.0
-		inner = tile_w - 2.0 * Theme.card_pad
 		newest = (List.last(model.zone_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
 		o = overall(model.zone_weeks)
-		specs = [
+		# a Narrow view (Theme.width) keeps the two readings and drops the
+		# tile that explains the rule, so each tile keeps a readable width
+		all_specs = [
 			{ label: newest_label(newest), text: newest_text(newest), size: tile_line, face: Data, color: Theme.ink },
 			{ label: "12-week easy share", text: o.text, size: tile_line, face: Data, color: o.color },
 			{ label: "why 80/20", text: why_text, size: tile_line, face: Prose, color: Theme.ink_muted },
 		]
+		specs = if (Theme.narrow(win.w)) List.take_first(all_specs, 2) else all_specs
+		n_tiles = U64.to_f32(List.len(specs))
+		tile_w = (room - (n_tiles - 1.0) * Theme.card_gap) / n_tiles
+		inner = tile_w - 2.0 * Theme.card_pad
 		wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
 		most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
 		tile_h = 2.0 * Theme.card_pad + tile_drop + U64.to_f32(most - 1) * tile_pitch + tile_line
@@ -439,6 +453,20 @@ Zones :: [].{
 	bars : Ui.Model, Scene.Measure -> List(Bar)
 	bars = |model, measure| bars_of(model.zone_weeks, model.win, layout(model, measure))
 
+	# the bars with room under them for their date, hours and easy share
+	# (Chart.roomy_right, from the newest week, judged by the widest of the
+	# three), so a plot too narrow for every week labels every other
+	labelled : Ui.Model, Scene.Measure, Layout -> List(Bar)
+	labelled = |model, measure, lay| {
+		all_bars = bars_of(model.zone_weeks, model.win, lay)
+		widest = |b| {
+			ws = [Weeks.week_label(b.w.wk), hours_text(b.w, so_far_fits(model, measure, b.w)), easy_text(b.w)]
+			List.fold(ws, "", |a, t| if (measure(t, row_size, Data) > measure(a, row_size, Data)) t else a)
+		}
+		kept = List.map(Chart.roomy_right(measure, List.map(all_bars, |b| { x: b.cx, label: widest(b) }), row_size), |t| t.x)
+		List.keep_if(all_bars, |b| List.contains(kept, b.cx))
+	}
+
 	# The hours row's text for a week: its split's hours to the tenth, unit
 	# left to the row's name; the running week's carries "so far" when that
 	# fits its slot, else the words stand over its bar.
@@ -502,11 +530,12 @@ Zones :: [].{
 				top_line =
 					if (Weeks.focus_week(model) != "") Weeks.focus_texts(model, measure)
 					else List.map_with_index(lay.head, |l, i| fix(Scene.prose(l, head_size, Theme.ink), Theme.edge_l, head_y + U64.to_f32(i) * head_pitch, Left, panel))
-				# under every bar its date, its hours and its easy share; over
-				# the running week's bar "so far" when its hours row has no room
+				# under every bar with room for them (labelled) its date, its hours
+				# and its easy share; over the running week's bar "so far" when its
+				# hours row has no room
 				per_bar = List.join(
 					List.map(
-						bars_of(model.zone_weeks, model.win, lay),
+						labelled(model, measure, lay),
 						|b| {
 							roomy = so_far_fits(model, measure, b.w)
 							List.join([
@@ -536,8 +565,8 @@ Zones :: [].{
 					# the share scale, in the gutter inside the card
 					Chart.tick_texts(measure, ticks(lay, model.win), plot_box(lay, model.win), 1, card),
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(shown_note(model), 10.0, ink_faint), inner_x, lay.note_y, Left, card)],
-					List.map(key_row(shown_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, card)),
+					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(note_line(model), 10.0, ink_faint), inner_x, lay.note_y, Left, card)],
+					List.map(key_row(key_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, card)),
 					names,
 					per_bar,
 					tiles,
@@ -567,7 +596,7 @@ Zones :: [].{
 				Weeks.chip_marks,
 				boxes(model, measure),
 				[{ key: "the 80/20 line", box: line_box(lay, model.win) }],
-				List.map(key_row(shown_zones(model), measure, lay.key_y), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(key_row(key_zones(model), measure, lay.key_y), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.map(bars_of(model.zone_weeks, model.win, lay), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
@@ -595,7 +624,7 @@ Zones :: [].{
 			focus = Weeks.focus_week(model)
 			bs = bars_of(model.zone_weeks, model.win, lay)
 			split = List.keep_if(bs, |b| split_s(b.w) > 0)
-			keys = key_row(shown_zones(model), measure, lay.key_y)
+			keys = key_row(key_zones(model), measure, lay.key_y)
 			List.join([
 				cards,
 				List.join(List.map(List.keep_if(keys, |k| !(k.line)), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),

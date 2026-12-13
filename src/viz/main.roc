@@ -4490,7 +4490,7 @@ scene! = |model, frame| {
 			hov2 = model.mouse_x >= pill.x and model.mouse_x <= pill.x + pill.w and model.mouse_y >= pill.y and model.mouse_y <= pill.y + pill.h
 			style2 = if (on2) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov2) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
 			frame.rounded_rectangle!({ x: pill.x, y: pill.y, width: pill.w, height: pill.h, radius: 7.0, segments: 6, style: style2 })
-			nav_icon!(frame, x.nv.v, pill.x + Chrome.nav_mark_x, 36.0, nav_ink(on2))
+			nav_icon!(frame, x.nv.v, Chrome.mark_x(model.win.w, List.len(model.nav), pill), 36.0, nav_ink(on2))
 			# the health tab's gold dot, while doctor finds an area to check
 			match Chrome.health_dot(model, x.ni) {
 				Ok(dot) => frame.circle!({ center: { x: dot.x + dot.w / 2.0, y: dot.y + dot.h / 2.0 }, radius: dot.w / 2.0, style: Draw.filled(Theme.gold_c) })

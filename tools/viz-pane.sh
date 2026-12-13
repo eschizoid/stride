@@ -6,12 +6,11 @@
 # (STRIDE_VIZ_STILL=1, Ui.Model's `still`, so two runs capture the same
 # bytes) on a copy of a fake athlete's home (tools/fake-athletes.sh) with
 # the coach_panel flag on: once with the panel kept open at the default
-# split, once with the split at its widest, where the coach keeps its
-# minimum and the views take the rest, and once with the panel kept closed.
-# At the default window and scale the default split leaves the views their
-# minimum, where they stack their title row. Each view is captured through
-# the bus (view, capture 'png') and copied to <out dir>/<run>/<view>.png, the
-# runs named split-0.625, split-1 and closed.
+# split, half each, once with the split at its narrowest, where the views
+# keep their minimum and the coach takes the rest, and once with the panel
+# kept closed. Each view is captured through the bus (view, capture 'png')
+# and copied to <out dir>/<run>/<view>.png, the runs named split-0.5,
+# split-0 and closed.
 #
 # Every open capture must hold the divider clean: the gap between the
 # views' panel and the coach's is the window's ground from top to bottom but
@@ -145,8 +144,8 @@ check() {
   [ -z "$verdict" ] || fail "$tag view $view: $verdict"
 }
 
-for tag in split-0.625 split-1 closed; do
-  case "$tag" in closed) open=0; split=0.625 ;; *) open=1; split="${tag#split-}" ;; esac
+for tag in split-0.5 split-0 closed; do
+  case "$tag" in closed) open=0; split=0.5 ;; *) open=1; split="${tag#split-}" ;; esac
   home="$work/$tag"
   cp -R "$src" "$home"
   launch="$work/$tag-launch"
@@ -181,11 +180,11 @@ done
 for v in $views; do
   shut="$(mark "$out/closed/$v.png")"
   [ "$shut" != "0 0" ] || { fail "closed view $v: no wordmark found"; continue; }
-  for tag in split-0.625 split-1; do
+  for tag in split-0.5 split-0; do
     beside="$(mark "$out/$tag/$v.png")"
     [ "$beside" = "$shut" ] || fail "$tag view $v: the wordmark measures $beside pixels (width height) beside the panel and $shut with it closed, so opening the panel changed the text's size"
   done
 done
 
 [ -z "$failed" ] || exit 1
-echo "viz-pane: beside the open coach panel, at the default split and the widest, every view kept off the divider, the map's routes sat centred inside the map in all three modes, and every view's wordmark measured $(mark "$out/closed/0.png") pixels as with the panel closed (captures in $out)"
+echo "viz-pane: beside the open coach panel, at the default split and the narrowest, every view kept off the divider, the map's routes sat centred inside the map in all three modes, and every view's wordmark measured $(mark "$out/closed/0.png") pixels as with the panel closed (captures in $out)"

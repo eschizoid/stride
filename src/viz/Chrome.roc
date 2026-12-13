@@ -302,6 +302,17 @@ Chrome :: [].{
 	nav_pill : F32, U64, U64 -> Labels.Rect
 	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_w(win_w, n), h: nav_h }
 
+	# A Narrow view's tab bar (Theme.width) holds each pill's mark alone,
+	# centred, and writes no label: the mark is the tab, as on a phone's tab
+	# bar. A wider view's pills carry their labels.
+	labelled : F32, U64 -> Bool
+	labelled = |win_w, _n| !(Theme.narrow(win_w))
+
+	# where a pill's mark stands: its inset from the pill's left edge, or
+	# centred in a pill that holds it alone
+	mark_x : F32, U64, Labels.Rect -> F32
+	mark_x = |win_w, n, pill| if (labelled(win_w, n)) pill.x + nav_mark_x else pill.x + (pill.w - (nav_mark_w - nav_mark_x)) / 2.0
+
 	# The line a view writes where it would draw while the database holds no
 	# activity at all: the first run is what fills every view, and R loads
 	# what it wrote. A view whose own kind of session is missing names that
@@ -447,16 +458,21 @@ Chrome :: [].{
 		n = List.len(model.nav)
 		head = if (stacked(win.w)) [] else head_labels(model, measure)
 		on_view = Weeks.group(Days.group(model.view))
-		pills = List.map_with_index(
-			model.nav,
-			|nv, i| {
-				pill = nav_pill(win.w, n, i)
-				color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
-				# the label centres in the span right of the mark, not on the pill,
-				# which would put it under the mark
-				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), nav_label_size, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 36.0, align: Center }, pill)
-			},
-		)
+		# the label centres in the span right of the mark, not on the pill,
+		# which would put it under the mark; a pill too narrow for both
+		# writes none (labelled)
+		pills =
+			if (labelled(win.w, n)) (
+				List.map_with_index(
+					model.nav,
+					|nv, i| {
+						pill = nav_pill(win.w, n, i)
+						color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
+						Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), nav_label_size, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 36.0, align: Center }, pill)
+					},
+				)
+			)
+			else []
 		rec = match rec_text(model) {
 			Ok(r) => [Scene.fixed(measure, Scene.data(r.text, 11.0, r.color), r.at, panel)]
 			Err(_) => []
@@ -660,4 +676,13 @@ expect {
 		and n("", "2026-11-01") == 2
 		and n("", "") == 4
 		and Chrome.filled_between([], "", "") == []
+}
+
+# a Narrow view's tab bar writes no label and centres each mark in its
+# pill; a Half view's stacked bar keeps its labels
+expect {
+	n = List.len(Chrome.nav_views)
+	pill = Chrome.nav_pill(500.0, n, 0)
+	!(Chrome.labelled(500.0, n)) and Chrome.labelled(745.0, n) and Chrome.labelled(1470.0, n)
+		and (Chrome.mark_x(500.0, n, pill) + (Chrome.nav_mark_w - Chrome.nav_mark_x) / 2.0 - (pill.x + pill.w / 2.0)).abs() < 0.01
 }

@@ -34,16 +34,16 @@ Pane :: [].{
 	# layout is gated at, the coach forty columns of its terminal. Both fit
 	# beside each other in the smallest logical window DisplayScale lays out.
 	views_min : F32
-	views_min = 600
+	views_min = 400
 
 	coach_min : F32
 	coach_min = 320
 
 	# the views' share of the width between the window's edges when nothing
-	# else is asked for: views 5/8, coach 3/8
+	# else is asked for: half each, which on the default window at the
+	# default scale gives the coach about sixty columns
 	default_split : F32
-	default_split = 0.625
-
+	default_split = 0.5
 	# the coach panel's padding round its terminal
 	coach_pad : F32
 	coach_pad = 16
@@ -290,7 +290,7 @@ Pane :: [].{
 
 	split_text : State -> Str
 	split_text = |s| {
-		thousandths = F32.round_to_i64_try(s.split * 1000.0) ?? 625
+		thousandths = F32.round_to_i64_try(s.split * 1000.0) ?? 500
 		whole = thousandths // 1000
 		rest = thousandths % 1000
 		pad = if (rest < 10) "00" else if (rest < 100) "0" else ""
@@ -333,18 +333,17 @@ expect {
 # window lays out, so no scale leaves either side short
 expect 2.0 * Pane.edge + Pane.gap + Pane.views_min + Pane.coach_min <= I32.to_f32(DisplayScale.min_width)
 
-# the default split at 100% gives the default window's views and coach
-# their shares; at the default 150% that window is the minimum layout,
-# where the views keep their minimum and the coach gets the rest, as on
-# the smallest window
+# the default split halves the room between the window's edges: 713 points
+# each on the default window at 100%, and 468 each at the default 150%,
+# where that window is the minimum layout, as is the smallest window
 expect {
 	l = Pane.layout(100, Pane.default_split, { w: 1470.0, h: 900.0 })
 	d = Pane.layout(150, Pane.default_split, { w: 1470.0, h: 900.0 })
 	s = Pane.layout(150, Pane.default_split, { w: 980.0, h: 600.0 })
-	(l.views - 891.25).abs() < 0.01 and (l.coach.w - 534.75).abs() < 0.01
-		and (l.coach.x - (16.0 + 891.25 + 12.0)).abs() < 0.01 and (l.coach.x + l.coach.w - (1470.0 - 16.0)).abs() < 0.01
-		and (d.scale - 1.5).abs() < 0.001 and (d.views - 600.0).abs() < 0.01 and (d.coach.w - 336.0).abs() < 0.01 and (d.coach.x + d.coach.w - (980.0 - 16.0)).abs() < 0.01
-		and (s.views - 600.0).abs() < 0.01 and (s.coach.w - 336.0).abs() < 0.01
+	(l.views - 713.0).abs() < 0.01 and (l.coach.w - 713.0).abs() < 0.01
+		and (l.coach.x - (16.0 + 713.0 + 12.0)).abs() < 0.01 and (l.coach.x + l.coach.w - (1470.0 - 16.0)).abs() < 0.01
+		and (d.scale - 1.5).abs() < 0.001 and (d.views - 468.0).abs() < 0.01 and (d.coach.w - 468.0).abs() < 0.01 and (d.coach.x + d.coach.w - (980.0 - 16.0)).abs() < 0.01
+		and (s.views - 468.0).abs() < 0.01 and (s.coach.w - 468.0).abs() < 0.01
 }
 
 # a dragged split stops at either side's minimum, and the drag lands the
@@ -353,7 +352,7 @@ expect {
 	l = Pane.layout(100, 0.1, { w: 1470.0, h: 900.0 })
 	r = Pane.layout(100, 0.95, { w: 1470.0, h: 900.0 })
 	mid = Pane.layout(100, Pane.split_at(l, 700.0), { w: 1470.0, h: 900.0 })
-	(l.views - 600.0).abs() < 0.01 and (r.coach.w - 320.0).abs() < 0.01 and ((Pane.divider(mid)).x + 6.0 - 700.0).abs() < 0.01
+	(l.views - Pane.views_min).abs() < 0.01 and (r.coach.w - Pane.coach_min).abs() < 0.01 and ((Pane.divider(mid)).x + 6.0 - 700.0).abs() < 0.01
 }
 
 # the render reads back the layout's coach panel from the window and the
@@ -370,7 +369,7 @@ expect {
 # is the coach's
 expect {
 	l = Pane.layout(100, Pane.default_split, { w: 1470.0, h: 900.0 })
-	Pane.on_divider(l, { x: 913.0, y: 450.0 }) and !(Pane.on_divider(l, { x: 880.0, y: 450.0 })) and Pane.on_coach(l, { x: 1000.0, y: 450.0 }) and !(Pane.on_coach(l, { x: 800.0, y: 450.0 }))
+	Pane.on_divider(l, { x: 735.0, y: 450.0 }) and !(Pane.on_divider(l, { x: 700.0, y: 450.0 })) and Pane.on_coach(l, { x: 1000.0, y: 450.0 }) and !(Pane.on_coach(l, { x: 700.0, y: 450.0 }))
 }
 
 # Ctrl+` opens onto the coach and closes onto the views; Ctrl+Tab moves
@@ -414,7 +413,7 @@ expect {
 		and (Pane.switched(c)).focus == Views
 		and g.is_key_pressed(KeyGrave) and g.is_key_pressed(KeyTab)
 		and (Pane.clicked(c, l, { x: 400.0, y: 450.0 })).focus == Views
-		and (Pane.clicked(c, l, { x: 913.0, y: 450.0 })).focus == Coach
+		and (Pane.clicked(c, l, { x: 735.0, y: 450.0 })).focus == Coach
 		and (Pane.clicked({ ..c, focus: Views }, l, { x: 1100.0, y: 450.0 })).focus == Coach
 }
 

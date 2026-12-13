@@ -590,7 +590,8 @@ Shapes :: [].{
 	shape_judge : Scene.Measure -> (Fixture -> List(Str))
 	shape_judge = |face| |f| {
 		placed = scene_of(f.model, face)
-		charted = f.model.view != 9
+		# the lifts tab and the health tab draw no plot, so no point to judge
+		charted = f.model.view != 9 and f.model.view != 14
 		List.join([if (charted) axis_repeats(placed) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
 	}
 
@@ -679,7 +680,9 @@ expect {
 			fs,
 			|f| {
 				texts = List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text)
-				List.contains(texts, "no e1RM - every set over 12 reps") and List.contains(texts, "no e1RM - holds only") and !(List.any(texts, |t| Str.starts_with(t, "e1RM ")))
+				# a Narrow view may cut the line short of the scrollbar, never its start
+				whole = |t| List.contains(texts, t) or (Theme.narrow(f.model.win.w) and List.any(texts, |x| Str.starts_with(x, "no e1RM")))
+				whole("no e1RM - every set over 12 reps") and whole("no e1RM - holds only") and !(List.any(texts, |t| Str.starts_with(t, "e1RM ")))
 			},
 		)
 }
@@ -694,9 +697,10 @@ expect {
 }
 
 # On the power tab, the new athlete's curve draws no threshold level and
-# says what sets one; a cyclist whose watts are all estimated says so;
-# every shape with a curve on record writes a headline over it, and in a
-# window of its own, not beside the coach, a line on what would lift it.
+# says what sets one, its start at least on a Narrow view, whose table card
+# may cut the rest; a cyclist whose watts are all estimated says so; every
+# shape with a curve on record writes a headline over it, and in a window
+# of its own, not beside the coach, a line on what would lift it.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
 	words = |f| Str.join_with(List.map(Curve.scene(f.model, GateKit.measure), |p| p.item.text), " ")
@@ -704,21 +708,24 @@ expect {
 	est = List.keep_if(fs, |f| Str.starts_with(f.name, "no power meter power"))
 	drawn = List.keep_if(fs, |f| Curve.has_records(f.model))
 	!(List.is_empty(new)) and !(List.is_empty(est)) and List.len(drawn) > List.len(new)
-		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and Str.contains(words(f), "No FTP yet - ride 20 minutes hard twice within 60 days to set one"))
+		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and (Str.contains(words(f), "No FTP yet - ride 20 minutes hard twice within 60 days to set one") or (Theme.narrow(f.model.win.w) and Str.contains(words(f), "No FTP yet"))))
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).head)))
 		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)))
 }
 
 # A beginner's easy rides read as easy efforts, with what her steady rides
-# changed, never as a gain in her bests, at every size; no other shape's
-# headline reads its bests as easy efforts.
+# changed, never as a gain in her bests, at every size, a Narrow view's
+# headline cut to its first three lines; no other shape's headline reads
+# its bests as easy efforts.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
 	head = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).head, " ")
 	easy = List.keep_if(fs, |f| Str.starts_with(f.name, "beginner power"))
+	easy_head = "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady indoor cycling, your power per heartbeat is up 6% against the 90 days before."
 	!(List.is_empty(easy))
-		and List.all(easy, |f| head(f) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady indoor cycling, your power per heartbeat is up 6% against the 90 days before.")
+		# a Narrow view (Theme.width) writes its first three lines, the last cut
+		and List.all(easy, |f| head(f) == easy_head or (Theme.narrow(f.model.win.w) and Str.ends_with(head(f), "...") and Str.starts_with(easy_head, Str.drop_suffix(head(f), "..."))))
 		and List.all(List.keep_if(fs, |f| !(Str.starts_with(f.name, "beginner power"))), |f| !(Str.contains(head(f), "easy efforts")))
 }
 
@@ -768,12 +775,11 @@ expect {
 		and List.all(flagged, |f| Shapes.dotted(f.model))
 }
 
-# a window too narrow for five tiles side by side, as the views' share
-# beside the coach panel is on the default window, has one list: each
-# area's tile as a row, then the thresholds' card and the easy training's
-# card, each under its heading, every box its own; a window wide enough,
-# every window of the views' own and a wide display beside the panel, stands
-# the five tiles side by side over two cards
+# a view narrower than Full (Theme.width), as every share beside the coach
+# panel is, has one list: each area's tile as a row, then the thresholds'
+# card and the easy training's card, each under its heading, every box its
+# own; a Full view, every window of the views' own, stands the five tiles
+# side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
 	narrow = List.keep_if(rich, |f| !(Health.wide(f.model.win.w)))
@@ -784,7 +790,7 @@ expect {
 			_ => { cards: 0, lists: [] }
 		}
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
-	!(List.is_empty(narrow)) and List.any(wide, |f| GateKit.beside(f.model.win)) and List.all(narrow, |f| GateKit.beside(f.model.win))
+	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
 		and List.all(List.keep_if(narrow, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 3] })

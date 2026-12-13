@@ -1531,6 +1531,6 @@ expect {
 # split, and not while the panel stays as it was
 expect {
 	o = { ..Pane.closed, open: Bool.True }
-	Map.refits(Pane.closed, o) and Map.refits(o, Pane.closed) and Map.refits(o, { ..o, split: 0.5 })
-		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.5 }))
+	Map.refits(Pane.closed, o) and Map.refits(o, Pane.closed) and Map.refits(o, { ..o, split: 0.4 })
+		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.4 }))
 }

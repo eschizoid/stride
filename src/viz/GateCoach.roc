@@ -39,7 +39,7 @@ expect {
 	)
 	# what the chip says when input was lost, and when it was not
 	lost = ["", "a paste was cut short: stride-term did not take the input", "typing was lost: stride-term did not take the input", "nothing pasted: the clipboard holds no text"]
-	List.len(GateKit.panel_windows) == 5
+	List.len(GateKit.panel_windows) == 6
 		and List.all(
 			GateKit.panel_windows,
 			|pw|

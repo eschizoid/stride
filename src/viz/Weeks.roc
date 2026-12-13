@@ -4,7 +4,6 @@ import core.Fmt
 import core.Load
 import Chart
 import Db
-import DisplayScale
 import Labels
 import Marks
 import Scene
@@ -306,20 +305,17 @@ Weeks :: [].{
 	card_gap = 12.0
 
 	# ── the narrow layouts ─────────────────────────────────────────────────
-	# Beside the coach panel the tab can be narrower than the smallest
-	# window. Narrower than that, the header line keeps the parts that fit
-	# left of the room at the header's right, an empty tab's line wraps to
-	# the panel, a row under the bars too wide for its slot drops, and the
-	# load mode's note takes the row under its key. Tight, the mode's title
-	# and the load mode's second reading drop.
+	# Beside the coach panel the tab is narrower than Full (Theme.width).
+	# There the header line keeps the parts that fit left of the room at the
+	# header's right, an empty tab's line wraps to the panel, a row under the
+	# bars too wide for its slot drops, and the load mode's note takes the
+	# row under its key; the mode's title and the load mode's second reading
+	# drop (tight, the same breakpoint).
 	narrow : F32 -> Bool
-	narrow = |win_w| win_w < I32.to_f32(DisplayScale.min_width)
+	narrow = |win_w| !(Theme.full(win_w))
 
 	tight : F32 -> Bool
-	tight = |win_w| win_w < tight_below
-
-	tight_below : F32
-	tight_below = 760.0
+	tight = |win_w| !(Theme.full(win_w))
 
 	tight_card_w : F32
 	tight_card_w = 210.0
@@ -426,6 +422,6 @@ expect {
 		and Weeks.fit_parts(m, line, 10.0, 130.0) == "wk of 2026-11-09   7.0 h"
 		and Weeks.fit_parts(m, line, 10.0, 1000.0) == line
 		and Weeks.wrap_to(m, "aa bb cc", 10.0, 25.0) == ["aa bb", "cc"]
-		and !(Weeks.narrow(980.0)) and !(Weeks.tight(980.0)) and Weeks.narrow(923.0) and !(Weeks.tight(923.0)) and Weeks.tight(632.0)
+		and !(Weeks.narrow(980.0)) and !(Weeks.tight(980.0)) and Weeks.narrow(923.0) and Weeks.tight(923.0) and Weeks.tight(632.0)
 		and (Weeks.card_box(980.0)).w == 260.0 and (Weeks.card_box(632.0)).w == Weeks.tight_card_w
 }
