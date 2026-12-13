@@ -41,71 +41,11 @@ fmt-check: _roc-pin
 build: _roc-pin
     {{roc}} build src/cli/main.roc --output=stride --opt=dev {{linker}}
 
-# full suite: pure expects -> fresh build (must succeed!) -> effectful e2e
+# full suite: pure expects -> fresh build (must succeed!) -> effectful e2e.
+# tools/engine-tests.sh holds the list of engine test runs and checks that
+# every expect an engine module declares passed in one of them.
 test: _roc-pin
-    # core first: both binaries depend on it, and its modules are
-    # self-contained so they need no app context
-    {{roc}} test src/core/Fit.roc
-    {{roc}} test src/core/Fmt.roc
-    {{roc}} test src/core/Sports.roc
-    {{roc}} test src/core/Units.roc
-    {{roc}} test src/core/Series.roc
-    {{roc}} test src/core/Bus.roc
-    {{roc}} test src/core/Route.roc
-    {{roc}} test src/core/Laps.roc
-    {{roc}} test src/core/RepMax.roc
-    {{roc}} test src/core/Load.roc
-    {{roc}} test src/core/Words.roc
-    {{roc}} test src/core/Weather.roc
-    {{roc}} test src/core/Platform.roc
-    {{roc}} test src/core/ZoneSource.roc
-    # net next: the HTTP package both binaries import. Its pure modules run
-    # bare; Client imports http, so its expects run with OpenMeteo, which
-    # imports it, below
-    {{roc}} test src/net/Seam.roc
-    {{roc}} test src/net/Status.roc
-    {{roc}} test src/net/Headers.roc
-    {{roc}} test src/net/Body.roc
-    # every engine module takes --main: core is imported TRANSITIVELY (Command
-    # reaches it through Metrics), and a bare module run carries no package
-    # map, so every expect below the import fails to resolve
-    {{roc}} test --main=src/cli/main.roc src/cli/Metrics.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Dates.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Pace.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Intensity.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Scoring.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Targets.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Fitness.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Projection.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Curves.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Durability.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Progress.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Intervals.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Thresholds.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Render.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderSync.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderActivity.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderFitness.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderPlan.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderDoctor.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderWeather.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Health.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Drain.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Csv.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Command.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Config.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Platform.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Streams.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/WorkRest.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/OpenMeteo.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Strava.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/ReportStrength.roc
-    # Strength carries the src/strength package's expects too: a package
-    # module that imports core resolves only through an app declaring both,
-    # so a bare run of src/strength/Peloton.roc cannot find Units, and
-    # --main reads its sibling import as an app path
-    {{roc}} test --main=src/cli/main.roc src/cli/Strength.roc
+    ROC="{{roc}}" sh tools/engine-tests.sh
     just build
     just e2e
 
@@ -407,6 +347,11 @@ schema-check: build
 # checkouts on one machine never share one. A mock's port is pinned for
 # debugging by the variable named beside its start_mock line (MOCK_PORT for
 # the main one, BAD_STREAM_PORT, WX_PORT and so on).
+#
+# Every driver run's output is kept together and handed to tools/e2e-checks.sh
+# at the end, which fails when a check the drivers declare in tests/e2e.roc
+# reported fewer times than the source says it runs, and tools/test-baseline.sh
+# then holds the declared count against the base branch.
 e2e-sync: build
     #!/usr/bin/env bash
     set -uo pipefail
@@ -422,6 +367,7 @@ e2e-sync: build
     kept=""
     logs="$(mktemp -d)" || exit 1
     trap 'kill $mocks 2>/dev/null; rm -f $kept; rm -rf "$logs"' EXIT
+    checks="$logs/drivers.out"
     # start_mock NAME PIN [VAR=value ...]: starts a mock with the E2E_* flags
     # given and sets NAME to the port it holds. With PIN empty the port is
     # drawn from 20000-31999, below the ephemeral range of macOS, linux and
@@ -461,47 +407,47 @@ e2e-sync: build
     }
     start_mock main "${MOCK_PORT:-}"
     # single shot, no retry — see the recipe header
-    E2E_MODE=sync STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e || exit 1
+    E2E_MODE=sync STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e | tee -a "$checks" || exit 1
     # second mock: non-UTF-8 stream bodies for the skip path (a separate instance —
     # the sync scenario's 404-marker fixture must stay as it is)
     start_mock bad_stream "${BAD_STREAM_PORT:-}" E2E_BAD_STREAM=1
-    E2E_MODE=skips STRIDE_API_BASE="http://127.0.0.1:$bad_stream" ./e2e || exit 1
+    E2E_MODE=skips STRIDE_API_BASE="http://127.0.0.1:$bad_stream" ./e2e | tee -a "$checks" || exit 1
     # budget_reached needs no special mock — just a read budget of 1 against the main one
-    E2E_MODE=stops STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e || exit 1
+    E2E_MODE=stops STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e | tee -a "$checks" || exit 1
     # rate_limited needs a mock that 429s forever on one id
     start_mock rate_limit "${RATE_LIMIT_PORT:-}" E2E_RATE_LIMIT=1
-    E2E_MODE=stops E2E_EXPECT_RATE_LIMIT=1 STRIDE_API_BASE="http://127.0.0.1:$rate_limit" ./e2e || exit 1
+    E2E_MODE=stops E2E_EXPECT_RATE_LIMIT=1 STRIDE_API_BASE="http://127.0.0.1:$rate_limit" ./e2e | tee -a "$checks" || exit 1
     # the DAILY cap (#246), against the same mock as the budget arm. It needs no 429 —
     # the stop comes from stride's own count, which is the whole point: the cap is
     # respected by counting rather than by waiting to be refused.
-    E2E_MODE=stops E2E_EXPECT_DAILY_CAP=1 STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e || exit 1
+    E2E_MODE=stops E2E_EXPECT_DAILY_CAP=1 STRIDE_API_BASE="http://127.0.0.1:$main" ./e2e | tee -a "$checks" || exit 1
     # a persistent 401, to prove the token-refresh retry is bounded
     start_mock auth401 "${AUTH401_PORT:-}" E2E_STREAM_401=1 E2E_ROTATING_TOKEN=1
-    E2E_MODE=stops E2E_EXPECT_401=1 STRIDE_API_BASE="http://127.0.0.1:$auth401" ./e2e || exit 1
+    E2E_MODE=stops E2E_EXPECT_401=1 STRIDE_API_BASE="http://127.0.0.1:$auth401" ./e2e | tee -a "$checks" || exit 1
     # a 5xx mid-drain, with rows already committed
     start_mock http500 "${HTTP500_PORT:-}" E2E_HTTP500=1
-    E2E_MODE=stops E2E_EXPECT_500=1 STRIDE_API_BASE="http://127.0.0.1:$http500" ./e2e || exit 1
+    E2E_MODE=stops E2E_EXPECT_500=1 STRIDE_API_BASE="http://127.0.0.1:$http500" ./e2e | tee -a "$checks" || exit 1
     # EVERY driver line ends `|| exit 1`: no `-e` here, so a bare line's failure is
     # swallowed unless it happens to be last.
     # a 429 on the LISTING (#235), and a FULL page then a 429 on page two (the
     # partial-progress half)
     start_mock list429 "${LIST429_PORT:-}" E2E_LIST_RATE_LIMIT=1
     start_mock list429p "${LIST429P_PORT:-}" E2E_LIST_RATE_LIMIT=2
-    E2E_MODE=stops E2E_EXPECT_LIST_429=1 E2E_LIST_PARTIAL_BASE="http://127.0.0.1:$list429p" STRIDE_API_BASE="http://127.0.0.1:$list429" ./e2e || exit 1
+    E2E_MODE=stops E2E_EXPECT_LIST_429=1 E2E_LIST_PARTIAL_BASE="http://127.0.0.1:$list429p" STRIDE_API_BASE="http://127.0.0.1:$list429" ./e2e | tee -a "$checks" || exit 1
     # the notes drain (#478): a listing with a strength Workout, whose detail
     # endpoint serves the pasted set breakdown
     start_mock strength "${STRENGTH_PORT:-}" E2E_STRENGTH=1
-    E2E_MODE=notes STRIDE_API_BASE="http://127.0.0.1:$strength" ./e2e || exit 1
+    E2E_MODE=notes STRIDE_API_BASE="http://127.0.0.1:$strength" ./e2e | tee -a "$checks" || exit 1
     # 64-bit activity ids (#901): one mock serving them as id_str, one listing
     # an activity without id_str, one an id_str past the largest I64
     start_mock ids "${IDS_PORT:-}" E2E_IDS=big
     start_mock ids_missing "${IDS_MISSING_PORT:-}" E2E_IDS=missing
     start_mock ids_overflow "${IDS_OVERFLOW_PORT:-}" E2E_IDS=overflow
-    E2E_MODE=ids STRIDE_API_BASE="http://127.0.0.1:$ids" E2E_IDS_MISSING_BASE="http://127.0.0.1:$ids_missing" E2E_IDS_OVERFLOW_BASE="http://127.0.0.1:$ids_overflow" ./e2e || exit 1
+    E2E_MODE=ids STRIDE_API_BASE="http://127.0.0.1:$ids" E2E_IDS_MISSING_BASE="http://127.0.0.1:$ids_missing" E2E_IDS_OVERFLOW_BASE="http://127.0.0.1:$ids_overflow" ./e2e | tee -a "$checks" || exit 1
     # a pool swim's laps (#887): a mock serving three swims from a fixture
     # directory, two with laps that mark their rests and one without laps
     start_mock laps "${LAPS_PORT:-}" E2E_FIXTURE_DIR="$PWD/tests/fixtures/pool-swim"
-    E2E_MODE=laps STRIDE_API_BASE="http://127.0.0.1:$laps" ./e2e || exit 1
+    E2E_MODE=laps STRIDE_API_BASE="http://127.0.0.1:$laps" ./e2e | tee -a "$checks" || exit 1
     # the waiting first sync (ADR 0021), against five mocks that send Strava's
     # read-limit headers (a two-second read window; ninety reads another app
     # already spent; a limit higher and one lower than the documented one; and
@@ -518,7 +464,7 @@ e2e-sync: build
     start_mock slow "${SLOW_PORT:-}" E2E_SLOW_READ_MS=1100
     start_mock day429 "${DAY429_PORT:-}" E2E_RATE_LIMIT=1 E2E_RATE_HEADERS=1 E2E_WINDOW_SECONDS=86400 E2E_LIMIT_HEADER=100,10 E2E_EXTERNAL_READS=2
     start_mock slow_list "${SLOW_LIST_PORT:-}" E2E_LIST_RATE_LIMIT=1 E2E_SLOW_READ_MS=1100
-    E2E_MODE=pace STRIDE_API_BASE="http://127.0.0.1:$pace" E2E_HEADER_BASE="http://127.0.0.1:$paced" E2E_PLAIN_BASE="http://127.0.0.1:$main" E2E_STRENGTH_BASE="http://127.0.0.1:$strength" E2E_HIGH_LIMIT_BASE="http://127.0.0.1:$pace_hi" E2E_LOW_LIMIT_BASE="http://127.0.0.1:$pace_lo" E2E_SLOW_BASE="http://127.0.0.1:$slow" E2E_DAY_429_BASE="http://127.0.0.1:$day429" E2E_SLOW_LIST_BASE="http://127.0.0.1:$slow_list" ./e2e || exit 1
+    E2E_MODE=pace STRIDE_API_BASE="http://127.0.0.1:$pace" E2E_HEADER_BASE="http://127.0.0.1:$paced" E2E_PLAIN_BASE="http://127.0.0.1:$main" E2E_STRENGTH_BASE="http://127.0.0.1:$strength" E2E_HIGH_LIMIT_BASE="http://127.0.0.1:$pace_hi" E2E_LOW_LIMIT_BASE="http://127.0.0.1:$pace_lo" E2E_SLOW_BASE="http://127.0.0.1:$slow" E2E_DAY_429_BASE="http://127.0.0.1:$day429" E2E_SLOW_LIST_BASE="http://127.0.0.1:$slow_list" ./e2e | tee -a "$checks" || exit 1
     # the weather driver (ADR 0023): Open-Meteo's forecast and place search, one
     # mock per answer shape, the good one also serving Strava's endpoints so
     # sync and setup run against it, and a loopback port nothing listens on for
@@ -528,7 +474,9 @@ e2e-sync: build
     start_mock wx500 "${WX500_PORT:-}" E2E_WEATHER=500
     start_mock wxbad "${WXBAD_PORT:-}" E2E_WEATHER=bad
     start_mock wxslow "${WXSLOW_PORT:-}" E2E_WEATHER=slow
-    E2E_MODE=weather STRIDE_WEATHER_BASE="http://127.0.0.1:$wx" E2E_WX_PORT="$wx" E2E_WX_400_BASE="http://127.0.0.1:$wx400" E2E_WX_500_BASE="http://127.0.0.1:$wx500" E2E_WX_BAD_BASE="http://127.0.0.1:$wxbad" E2E_WX_SLOW_BASE="http://127.0.0.1:$wxslow" E2E_WX_DEAD_BASE="http://127.0.0.1:{{wx_dead_port}}" ./e2e || exit 1
+    E2E_MODE=weather STRIDE_WEATHER_BASE="http://127.0.0.1:$wx" E2E_WX_PORT="$wx" E2E_WX_400_BASE="http://127.0.0.1:$wx400" E2E_WX_500_BASE="http://127.0.0.1:$wx500" E2E_WX_BAD_BASE="http://127.0.0.1:$wxbad" E2E_WX_SLOW_BASE="http://127.0.0.1:$wxslow" E2E_WX_DEAD_BASE="http://127.0.0.1:{{wx_dead_port}}" ./e2e | tee -a "$checks" || exit 1
+    sh tools/e2e-checks.sh sync "$checks" || exit 1
+    sh tools/test-baseline.sh e2e
 
 # build, then COPY the binary to ~/.local/bin/stride. A copy, not a link, so a later
 # build in this checkout cannot change the command the shell runs. The old file or
@@ -562,11 +510,21 @@ summary: build
 up: sync analyze summary
 
 # ── e2e test suite (native Roc: tests/e2e.roc — sandboxed HOME, no network) ──
+# The suite's output goes to tools/e2e-checks.sh, which fails when a check the
+# offline driver declares in tests/e2e.roc reported fewer times than the source
+# says it runs, and tools/test-baseline.sh then holds the declared count against
+# the base branch.
 e2e: _roc-pin
+    #!/usr/bin/env bash
+    set -euo pipefail
     # --no-cache for the reason the e2e-sync recipe gives
     {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
     test -x ./stride || {  echo "e2e needs a ./stride binary — run \`just build\` first"; exit 1; }
-    STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e
+    out="$(mktemp)"
+    trap 'rm -f "$out"' EXIT
+    STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e | tee "$out"
+    sh tools/e2e-checks.sh offline "$out"
+    sh tools/test-baseline.sh e2e
 
 # ── the app (src/viz/main.roc — the roc-ray window, ADR 0015) ─────────────────
 # The viz builds on the same compiler as the engine: the `setup-roc` action's
@@ -587,8 +545,8 @@ roc_viz := env("ROC_VIZ", viz_pin)
 viz: _roc-viz-pin
     {{roc_viz}} src/viz/main.roc "$HOME/.stride" "$PWD"
 
-# The wrapper is the one place the assertion-count pins live; otherwise `check`
-# passes roc's own exit code straight through, so a warning fails it.
+# The wrapper passes roc's own exit code straight through for `check`, so a
+# warning fails it.
 # type-check the viz without opening a window
 viz-check: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh check src/viz/main.roc
@@ -597,8 +555,8 @@ viz-check: _roc-viz-pin
 # window itself stays human-judged, but these are ordinary unit tests, and
 # `just test` enumerates engine modules by name with no viz module among
 # them, so they run only through this wrapper invocation - here and in the
-# viz-check CI job. The wrapper carries the count pins both invocations
-# share, and its own comment holds the rationale.
+# viz-check CI job. The wrapper holds the run to the expects the source
+# declares, and its own header says how.
 viz-test: _roc-viz-pin
     ROC="{{roc_viz}}" sh tools/roc-viz.sh test src/viz/main.roc
 

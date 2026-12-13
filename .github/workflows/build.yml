@@ -97,6 +97,14 @@ jobs:
           echo "--- roc check src/cli/Schema.roc (DDL-only, no expects) ---"
           roc check src/cli/Schema.roc
 
+      # Every expect an engine module declares must pass in one of the runs
+      # tools/engine-tests.sh lists, the list `just test` runs, so a module
+      # dropped from it fails here. Linux only: the list is the same everywhere.
+      - name: Every engine expect passes in the test list
+        if: ${{ runner.os == 'Linux' }}
+        shell: bash
+        run: sh tools/engine-tests.sh
+
   # Every .roc file must already be in `roc fmt` form. The formatter reads only
   # source, so one OS is enough; Linux, whose checkout keeps the files byte for
   # byte as committed.
@@ -118,12 +126,13 @@ jobs:
 
   # The two e2e suites, each in its own job, build the real binary and run
   # against it with a sandboxed HOME and no network. Neither reads what the
-  # other writes, and each driver process pins its own check count, so they
-  # run side by side. Each builds the command it tests and reads nothing
-  # another job makes, so both start with the run and wait on no other job;
-  # a failure in check-and-test still fails the run. They run on macOS,
-  # where the suites are known green; no known bug pins them there, so
-  # moving them needs a trial run. On Windows the engine's tests are
+  # other writes, so they run side by side, and each recipe ends by matching
+  # the checks its drivers declare in tests/e2e.roc against the checks they
+  # reported passing (tools/e2e-checks.sh). Each builds the command it tests
+  # and reads nothing another job makes, so both start with the run and wait
+  # on no other job; a failure in check-and-test still fails the run. They
+  # run on macOS, where the suites are known green; no known bug pins them
+  # there, so moving them needs a trial run. On Windows the engine's tests are
   # check-and-test's type-check and expects, and the Windows-only paths
   # viz-link-windows runs on the command it builds there: the home rule and
   # the timezone offset read.
@@ -230,7 +239,8 @@ jobs:
 
   # The app window (src/viz/main.roc) uses the roc-ray platform on the engine's
   # compiler, and nothing in check-and-test imports it. This job checks it through
-  # tools/roc-viz.sh, the wrapper that holds the window's assertion-count pins.
+  # tools/roc-viz.sh, the wrapper that holds a test run to the expects the source
+  # declares.
   viz-check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -891,6 +901,30 @@ jobs:
           cp stride-cli-macos-arm64 dist/
           (cd stage && ditto -c -k --sequesterRsrc --keepParent Stride.app ../dist/stride-app-macos-arm64.zip)
           bash tools/install-check.sh local dist
+
+  # The gates that run the tests catch a test that stops running; this one
+  # catches one deleted from the source. tools/test-baseline.sh counts the
+  # expects and assertion lines, the e2e reports and the TEXT decodes the
+  # source declares, here and on the base, and fails on a drop the branch's
+  # commits do not state with `Removes-tests: <kind> <count> <why>` lines. The
+  # base is the pull request's base branch, or on a push the previous tip, so a
+  # push to main compares the pushed commits rather than HEAD with itself. It
+  # needs that history, so the checkout is full, and it requires a base rather
+  # than skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh
+  # with.
+  test-baseline:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: The source declares no fewer tests than its base branch
+        env:
+          STRIDE_BASELINE_REQUIRED: "1"
+          STRIDE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || '' }}
+        run: sh tools/test-baseline.sh
 
   # ADR 0016's gate, the platform gate and the module-size gate are plain
   # shell over source text and need no toolchain, so one small job runs them,
