@@ -255,10 +255,20 @@ check_parity() {
     'seed-img|if not exist "%USERPROFILE%\.stride\img\icons" mkdir "%USERPROFILE%\.stride\img\icons" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\icons" - the tabs and the settings view will show their words alone>>"%log%" 2>nul' \
     'seed-img|if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan'"'"'s weather will show its words alone>>"%log%" 2>nul' \
     'seed-img|if not exist "%USERPROFILE%\.stride\img" mkdir "%USERPROFILE%\.stride\img" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img" - the splash will show its words alone>>"%log%" 2>nul' \
-    'home|cd /d "%USERPROFILE%"' \
-    'start|start "" "%here%stride-viz.exe" "%USERPROFILE%\.stride" "%USERPROFILE%"'; do
+    'home|cd /d "%USERPROFILE%"'; do
     grep -qxF -- "${k#*|}" <<<"$(step_block "$win" rem "${k%%|*}")" ||
       { echo "::error::the windows launcher's ${k%%|*} step lacks: ${k#*|}"; exit 1; }
+  done
+  # the start step: the window with no console window, in the home, the
+  # athlete's directory and then the home as its arguments, its log in
+  # .stride\viz.log
+  start_step="$(step_block "$win" rem start | grep '^powershell ' || true)"
+  [ "$(printf '%s\n' "$start_step" | grep -c .)" = 1 ] && grep -q '^powershell -NoProfile -NonInteractive -Command "' <<<"$start_step" ||
+    { echo "::error::the windows launcher's start step does not start the window by one powershell line"; exit 1; }
+  for k in \
+    '$s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.WorkingDirectory = $env:USERPROFILE;' \
+    "\$env:here + 'stride-viz.exe' + \$q + ' ' + \$q + \$env:USERPROFILE + '\\.stride' + \$q + ' ' + \$q + \$env:USERPROFILE + \$q + ' >' + \$q + \$env:USERPROFILE + '\\.stride\\viz.log' + \$q + ' 2>&1'"; do
+    grep -qF -- "$k" <<<"$start_step" || { echo "::error::the windows launcher's start step lacks: $k"; exit 1; }
   done
   # the repair rule the seeding step calls: copy when the copy is missing
   # or differs in size, and log a copy that fails
@@ -555,8 +565,13 @@ cd /d "%USERPROFILE%"
 rem step: start
 rem the athlete's directory first, the window's read-write grant, then
 rem the home, the launch directory a capture's status row names its
-rem file under
-start "" "%here%stride-viz.exe" "%USERPROFILE%\.stride" "%USERPROFILE%"
+rem file under. stride-viz.exe is a console program, so `start` would
+rem give it a console window of its own, whose close ends the app; it is
+rem started with no console window instead (CreateNoWindow), in the
+rem home, through a cmd that sends its log to .stride\viz.log, replaced
+rem each launch. PowerShell builds that line from the environment, so no
+rem path is parsed by this cmd
+powershell -NoProfile -NonInteractive -Command "$q = [char]34; $s = New-Object System.Diagnostics.ProcessStartInfo; $s.FileName = $env:ComSpec; $s.Arguments = '/d /c ' + $q + $q + $env:here + 'stride-viz.exe' + $q + ' ' + $q + $env:USERPROFILE + '\.stride' + $q + ' ' + $q + $env:USERPROFILE + $q + ' >' + $q + $env:USERPROFILE + '\.stride\viz.log' + $q + ' 2>&1' + $q; $s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.WorkingDirectory = $env:USERPROFILE; [void][System.Diagnostics.Process]::Start($s)"
 exit /b 0
 :seed
 rem every %var% read below sits on its OWN line - cmd expands at
@@ -703,7 +718,7 @@ check_launcher() {
   bat="$(tr -d '\r' < "$1")"
   ps="$(tr -d '\r' < "$2")"
   inst="$(tr -d '\r' < "$3")"
-  starts="$(grep -v '^rem ' <<<"$bat" | grep -ciF 'start ' || true)"
+  starts="$(grep -v '^rem ' <<<"$bat" | grep -ciE 'start |Process\]::Start\(' || true)"
   [ "$starts" = 1 ] || { echo "::error::the launcher has $starts start lines; it must have only the window's"; exit 1; }
   for k in \
     '$app = $env:STRIDE_APP' \
@@ -1234,7 +1249,7 @@ case "$os $step" in
     cp -R stage/stride-app "$fake/pkg"
     mkdir -p "$fake/other"
     cp stage/stride-app/bin/stride.exe "$fake/other/stride.exe"
-    windows_launcher | sed 's|^start "" "%here%stride-viz.exe" .*|where stride > "%USERPROFILE%\\found.txt"|' | crlf > "$fake/pkg/probe.bat"
+    windows_launcher | sed 's|^powershell -NoProfile -NonInteractive -Command .*stride-viz\.exe.*|where stride > "%USERPROFILE%\\found.txt"|' | crlf > "$fake/pkg/probe.bat"
     grep -qF 'where stride > "%USERPROFILE%\found.txt"' "$fake/pkg/probe.bat" ||
       { echo "::error::the windows launcher has no start line this probe can replace"; exit 1; }
     USERPROFILE="$(cygpath -w "$fake")" PATH="$fake/other:$PATH" cmd //C "$(cygpath -w "$fake/pkg/probe.bat")" </dev/null ||

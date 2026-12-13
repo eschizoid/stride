@@ -49,7 +49,7 @@ GateWeeks :: [].{
 				lifting = i == 4
 				easy = if (lifting) 0 else z.z1 + z.z2 - (if (i % 3 == 1) s * 30 else 0)
 				moderate = if (lifting) 0 else z.z3 + (if (i % 3 == 1) s * 30 else 0)
-				{ wk, days: if (i == 11) 4 else 7, z1: z.z1, z2: z.z2, z3: z.z3, z4: z.z4, z5: z.z5, easy, moderate, hard: if (lifting) 0 else z.z4 + z.z5, sessions: if (lifting) 0 else 10 + U64.to_i64_wrap(i % 5), easy_sessions: if (lifting) 0 else 8 + U64.to_i64_wrap(i % 3) }
+				{ wk, days: if (i == 11) 4 else 7, z1: z.z1, z2: z.z2, z3: z.z3, z4: z.z4, z5: z.z5, easy, moderate, hard: if (lifting) 0 else z.z4 + z.z5, sessions: if (lifting) 0 else 10 + U64.to_i64_wrap(i % 5), easy_sessions: if (lifting) 0 else 8 + U64.to_i64_wrap(i % 3), secs: 0, no_hr_s: 0 }
 			},
 		)
 

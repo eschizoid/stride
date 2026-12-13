@@ -416,12 +416,23 @@ Chrome :: [].{
 	day_key : Str -> I64
 	day_key = |s| I64.from_str(Str.replace_each(s, "-", "")) ?? 0
 
-	# the recording badge's dot and the text beside it, by status
+	# how long the S or V key's note stays in the badge's place: six
+	# seconds of the window's sixty ticks a second (an expect in Captures
+	# holds the two together)
+	note_ticks : U64
+	note_ticks = 360
+
+	# the recording badge's dot and the text beside it: a running recording
+	# first, then the S or V key's note while it is fresh, then how the last
+	# recording ended
 	rec_text : Ui.Model -> Try({ text : Str, at : Scene.Anchor, color : Color.Rgba, dot : Bool }, [Idle])
 	rec_text = |model| {
 		w = model.win.w
+		note = model.key_note
+		fresh = note.text != "" and model.tick >= note.at and model.tick - note.at < note_ticks
 		match model.rec_status {
 			Active(af) => Ok({ text: "rec ${U64.to_str(af.frames)}f   V stops", at: { x: w - 138.0, y: 58.0, align: Left }, color: Theme.alarm_c, dot: Bool.True })
+			_ if fresh => Ok({ text: note.text, at: { x: w - 40.0, y: 58.0, align: Right }, color: if (note.bad) Theme.alarm_c else Theme.tsb_c, dot: Bool.False })
 			Finished(ff) => Ok({ text: "recording saved to captures/ (${U64.to_str(ff.bytes / 1024)}kb)", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.tsb_c, dot: Bool.False })
 			Failed(ff2) => {
 				why = match ff2.reason {
@@ -429,7 +440,7 @@ Chrome :: [].{
 					AlreadyRecording => "already recording"
 					BudgetExceeded | OutOfMemory => "out of memory - try again shorter"
 					WriteFailed => "could not write captures/"
-					EncodeFailed | UnsupportedFormat => "encoder refused webm"
+					EncodeFailed | UnsupportedFormat => "the encoder refused the recording"
 				}
 				Ok({ text: "recording failed: ${why}   V retries", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.alarm_c, dot: Bool.False })
 			}

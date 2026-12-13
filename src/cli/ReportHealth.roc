@@ -500,6 +500,14 @@ ReportHealth :: [].{
 		ride_cp_fit = Report.cp_fit_as_of!(path, "Ride", Dates.days_to_date_str(today), cp_days)?
 		ride_cp_known : Bool
 		ride_cp_known = ride_cp_fit.status == "fitted"
+		# the cycling sessions on record: doctor prints its ride lines only for
+		# an athlete who rides
+		ride_sessions = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM activities WHERE sport_family = :f",
+			bindings: [{ name: ":f", value: String("Ride") }],
+			row: Sql.i64("n"),
+		})?
 		# every threshold stride scores by, why an absent one is absent, and
 		# what easy training shows (Health), read once for both halves: the
 		# payload's sentences in metric, the screen's in the athlete's units
@@ -618,6 +626,7 @@ ReportHealth :: [].{
 				fit_status: ride_cp_fit.status,
 				fit_reason: RenderFitness.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
 				window_days: cp_days,
+				sessions: ride_sessions,
 			},
 			zones_set: cfg.zones_set >= 4,
 			sport_zone_overrides: cfg.sport_zone_overrides,
@@ -816,12 +825,15 @@ ReportHealth :: [].{
 						no_threshold_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
+						],
+						RenderDoctor.ride_lines(
+							p.ride_cp.sessions,
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${RenderFitness.ftp_setting_line(p.ftp_setting)}",
 							if (p.ride_cp.known)
 								"  ride critical power: ${Render.fmt0(p.ride_cp.cp)} W · W′ ${Render.fmt1(p.ride_cp.w_prime / 1000.0)} kJ, from ${(p.ride_cp.fit_qualified_points).to_str()} of the 5-, 10- and 20-minute bests of the last ${(p.ride_cp.window_days).to_str()} days"
 							else
 								"  ride critical power: none, because ${p.ride_cp.fit_reason}",
-						],
+						),
 						global_zone_lines,
 						[
 							"  time: ${p.time}",

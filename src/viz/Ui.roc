@@ -168,6 +168,9 @@ Ui :: [].{
 		curve_keys : Db.CurveKeys,
 		# the power families whose only watts are Strava's estimate
 		est_power : List(Str),
+		# the sessions of the pace curve's sport that hold a recording and no
+		# best on its ladder (Db.load_unbested!), 0 for any other curve
+		curve_unbested : I64,
 		# what the power tab's top line reads: the window's fit, a marked test
 		# in force, and the engine's newest threshold for the curve
 		curve_info : Db.CurveInfo,
@@ -331,6 +334,13 @@ Ui :: [].{
 		pending_capture : PendingCapture,
 		# the file the running (or last) recording writes, absolute
 		rec_path : Str,
+		# the extension of the format a recording is written in on the
+		# window's system (Platform.recording_ext), "" until the load has
+		# asked the system
+		rec_ext : Str,
+		# what the S or V key's last answer said, where the recording badge
+		# sits, and the tick it landed at; "" before any
+		key_note : { text : Str, bad : Bool, at : U64 },
 		# the last directive this window applied, what it refused and the file
 		# it produced - a re-delivered id re-reports this outcome instead of
 		# re-applying

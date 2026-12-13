@@ -17,12 +17,24 @@ DbHealth :: [].{
 
 	# What easy training shows, as doctor's markers carry it. A marker whose
 	# `known` is false has its numbers at 0, which the view never prints, and
-	# durability's `reason` says why it is absent, "" when doctor names none.
+	# durability's and the work share's `reason` say why it is absent, ""
+	# when doctor names none, and the work share's `next` the sessions that
+	# would measure it. The work share is the share of each session
+	# spent working, its later half's median against its earlier half's,
+	# and the longest continuous working stretch in each (doctor's
+	# `markers.work_share`); a doctor that predates it reads as not known with
+	# no reason.
 	HealthMarkers : {
 		efficiency : { known : Bool, name : Str, lens : Str, delta_pct : F64 },
 		durability : { known : Bool, drift_pct : F64, held : Bool, reason : Str },
 		zone_check : { known : Bool, z4_start : I64 },
+		work_share : WorkShare,
 	}
+
+	WorkShare : { known : Bool, name : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, reason : Str, next : Str }
+
+	no_work_share : WorkShare
+	no_work_share = { known: Bool.False, name: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, reason: "", next: "" }
 
 	Doctor : { verdict : Str, areas : List(HealthArea), markers : HealthMarkers }
 
@@ -74,15 +86,20 @@ DbHealth :: [].{
 
 	# The envelope's data, decoded by the builtin JSON parser, which takes
 	# the keys the record names and leaves every other key alone. A
-	# durability marker's reason is read apart, so a payload without one
-	# still reads. An error envelope's message is the reason it did not
-	# read. Every string is made one the font atlases draw (plain).
+	# durability marker's reason and the work share are each read apart, so
+	# a payload without them still reads. An error envelope's message is the
+	# reason it did not read. Every string is made one the font atlases draw
+	# (plain).
 	parse_health : Str -> HealthRead
 	parse_health = |out| {
 		got : Try({ data : DoctorWire }, _)
 		got = Json.parse(out)
 		why : Try({ data : { markers : { durability : { reason : Str } } } }, _)
 		why = Json.parse(out)
+		share : Try({ data : { markers : { work_share : { known : Bool, name : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, reason : Str } } } }, _)
+		share = Json.parse(out)
+		share_next : Try({ data : { markers : { work_share : { next : Str } } } }, _)
+		share_next = Json.parse(out)
 		refused : Try({ error : { message : Str } }, _)
 		refused = Json.parse(out)
 		match got {
@@ -95,7 +112,18 @@ DbHealth :: [].{
 					Err(_) => ""
 				}
 				du = m.durability
-				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { ..m.efficiency, name: plain(m.efficiency.name) }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check } })
+				ws = match share {
+					Ok(s) => {
+						w = s.data.markers.work_share
+						next = match share_next {
+							Ok(n) => plain(n.data.markers.work_share.next)
+							Err(_) => ""
+						}
+						{ known: w.known, name: plain(w.name), early_pct: w.early_pct, late_pct: w.late_pct, early_longest_s: w.early_longest_s, late_longest_s: w.late_longest_s, reason: plain(w.reason), next }
+					}
+					Err(_) => no_work_share
+				}
+				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { ..m.efficiency, name: plain(m.efficiency.name) }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws } })
 			}
 
 			Err(_) =>
@@ -152,6 +180,27 @@ DbHealth :: [].{
 			and run_why(CommandNotFound) == "stride is not installed where the window looks for it"
 			and run_why(Busy) == "the window is running as many programs as it allows"
 			and !(health_flagged(parse_health("")))
+	}
+
+	# the work share reads with its numbers when doctor measured it, with
+	# doctor's reason when it did not, and as not known with no reason from
+	# a doctor that predates it
+	expect {
+		of = |ws| "{\"schema_version\":\"3\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"zone_check\":{\"known\":false,\"z4_start\":0}${ws}},\"verdict\":\"\"}}"
+		known = ",\"work_share\":{\"early_longest_s\":282,\"early_pct\":67.2,\"early_sessions\":13,\"known\":true,\"late_longest_s\":278,\"late_pct\":71.1,\"late_sessions\":13,\"name\":\"swimming\",\"place\":\"\",\"reason\":\"\",\"reason_code\":\"\",\"since\":\"2026-09-16\",\"sport\":\"Swim\",\"verb\":\"swimming\"}"
+		absent = ",\"work_share\":{\"early_longest_s\":0,\"early_pct\":0,\"early_sessions\":0,\"known\":false,\"late_longest_s\":0,\"late_pct\":0,\"late_sessions\":0,\"name\":\"\",\"place\":\"\",\"next\":\"a run, row, swim or ride recorded with its cadence, distance, laps or power measures it\",\"reason\":\"no session in 90 days was read as working and resting with its share told\",\"reason_code\":\"no_sessions\",\"since\":\"\",\"sport\":\"\",\"verb\":\"\"}"
+		share = |h|
+			match h {
+				Read(d) => Ok(d.markers.work_share)
+				_ => Err(Unread)
+			}
+		match (share(parse_health(of(known))), share(parse_health(of(absent))), share(parse_health(of("")))) {
+			(Ok(k), Ok(a), Ok(old)) =>
+				k.known and k.name == "swimming" and (k.late_pct - 71.1).abs() < 0.001 and (k.early_pct - 67.2).abs() < 0.001 and k.late_longest_s == 278 and k.early_longest_s == 282
+					and !(a.known) and a.reason == "no session in 90 days was read as working and resting with its share told" and a.next == "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it" and k.next == ""
+					and old == no_work_share
+			_ => Bool.False
+		}
 	}
 
 	# doctor runs exactly, under the two-minute deadline docs/viz.md states

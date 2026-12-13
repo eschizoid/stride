@@ -295,9 +295,11 @@ lands on this tab in that mode, and a capture is named for its mode
 
 One week is in focus across both modes: the bar under the pointer, else the
 one last clicked (clicking it again drops it). One line reads that week
-the same way in either mode: the hours of its split and their easy share,
-its load beside the load that would hold fitness ("340 holds fitness"),
-and the fitness it gained. In zones it is the header line under the chips,
+the same way in either mode: the hours of every session in it, the easy
+share of its split and the hours its sessions carried no heart rate to
+split (`1.3 h, easy 100%, 0.8 h no heart rate`, or `1.4 h, no heart rate`
+for a week with none), its load beside the load that would hold fitness
+("340 holds fitness"), and the fitness it gained. In zones it is the header line under the chips,
 the headline with no week in focus; in load it ends on the chart card's
 key row, the parts that fit beside the key, and is empty with no week in
 focus.
@@ -334,7 +336,10 @@ Over the chart a headline counts the full weeks with polarized time that
 held 80/20 and reads the newest full week: `6 of your 11 full weeks were at
 least 80% easy. Last week was 73%: more moderate time than usual.` Below
 80%, it names the class whose share grew most against its usual share over
-the other full weeks. When heart rate classified the split under zones
+the other full weeks. A newest full week whose endurance sessions carried
+no heart rate says so and what splits them: `Last week's 1.4 h had no heart
+rate, so none of it splits into easy, moderate or hard - a heart-rate strap
+on your sessions fills it.` When heart rate classified the split under zones
 built from one number no test measured (core `ZoneSource`: an age formula,
 or one heart rate given at setup), read sport by sport as analyze split
 them, each sport's own keys where set, the headline adds that the
@@ -346,15 +351,19 @@ While a week is in focus, that week's header line stands in the headline's
 place.
 
 Under the bars three rows, each named in the gutter: `week`, the date;
-`hours`, the week's hours of polarized time to the tenth, the running
-week's `3.5 so far` (or, where its slot has no room, `so far` over its
-bar); and `easy`, the week's easy share, floored as the CLI floors it, gold
-under 80% and muted for the running week. A week with no polarized time
-keeps an empty stub and reads `0.0` and `-`. When no week holds any,
-heart-rate zones are set, and sessions in them carry an average heart rate
-and no heart-rate stream, which no time-in-zone split can be made of, the
-chart's line says so: `these sessions have an average heart rate, not a
-second-by-second one, so no split`.
+`hours`, the moving time of every session in the week to the tenth, with
+heart rate or without, lifting included, the time `stride review` counts,
+the running week's `3.5 so far` (or, where its slot has no room, `so far`
+over its bar); and `easy`, the week's easy share, floored as the CLI floors
+it, gold under 80% and muted for the running week. A week with no polarized
+time keeps an empty stub, its hours (`0.0` for a week with no session) and
+`-`, or `no HR` when heart-rate zones are set and its endurance sessions
+carried no heart-rate stream to split; its hours still count. When no week holds any, heart-rate zones are set,
+and sessions in them carry an average heart rate and no heart-rate stream,
+which no time-in-zone split can be made of, the chart's line says so:
+`these sessions have an average heart rate, not a second-by-second one, so
+no split`; when they carry no heart rate at all, it gives their hours and
+the strap that splits them.
 
 The key names the three classes and, with heart-rate zones set, the zones
 each spans: `easy, zones 1-2`, `moderate, zone 3`, `hard, zones 4-5`, then
@@ -584,7 +593,13 @@ the sport, then the threshold with a teal dot (`FTP 71 W`, `pace 4:52 /km`)
 and where it came from, or, with a gold dot, that none is set (`no FTP`,
 `no pace`), doctor's reason and what sets one after `next:`. With no sport
 scored by a threshold the list says so in doctor's words. In a card at the
-right, `what your easy training shows` gives the three markers: the
+right, `what your easy training shows` gives four markers. The work share
+leads them when doctor measured it (`markers.work_share`): the share of
+each session spent working in the later half of 90 days, `71% of each
+session working`, in the fitness azure, with doctor's own sentence on how
+it and the longest continuous working stretch grew under it; when doctor
+could not measure it, it closes the list with doctor's `reason` and, after
+`next:`, the sessions that would measure it. Then the
 efficiency trend, as power or speed per heartbeat on the sport and place
 doctor read it on (`+6% power per heartbeat`, in the fitness azure),
 durability, as the heart-rate drift of the longest steady session (teal
@@ -592,9 +607,9 @@ when doctor's `held` says it is under the mark of an aerobic base, gold
 when not), and the zone check, where zone 4 starts and what the recorded
 heart rate says of the zones, with what would set them when doctor names
 it. A marker doctor could not measure says `not measured yet` and doctor's
-reason: durability's own `reason`, or the EASY WORK area's item for it, or
-the area's summary when neither trend could be measured, and `doctor gave
-no reason` when it gave none. A view narrower than Full (`Theme.width`)
+reason: durability's and the work share's own `reason`, or the EASY WORK
+area's item for durability, or the area's summary when neither trend
+could be measured, and `doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`)
 is too narrow for five tiles side by side and has one list instead, as
 beside the coach panel: each area in a tile
 of its own as a row, the area and its verdict at the left, then the
@@ -877,7 +892,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `R` | reload everything from the database without reopening |
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
-| `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
+| `V` | toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the packaged app, whose launcher starts it there), named for the view it started on: a WebM on macOS and linux, a GIF on Windows, where the platform's WebM encoder ends the process; FixedStep timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was saved or why it failed |
 | nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its pill's ink alone |
 | `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health / settings; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
@@ -900,7 +915,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `←` / `→` (table view) | scroll the window through the whole series (rows fill the window height) |
 | click a date (table view) | open that day's detail panel: sessions, minutes, km, load, NP |
 | window edges | drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow down to 600 points wide) |
-| `S` | save a PNG of the current view into `captures/` under the window's working directory |
+| `S` | save a PNG of the current view into `captures/` under the window's working directory; the badge's place names the file, or why none was written, for a few seconds |
 | mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
 | `Ctrl` + `` ` `` or the `coach` chip (title row) | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn |
@@ -1510,8 +1525,10 @@ shortcut runs `stride-app.bat` through cmd with its window minimized, from
 the home directory, and shows `stride.ico`. A Desktop that cannot take a
 shortcut is named and skipped; only a failed Start-menu shortcut stops the
 install, and its message waits for a key only when the install runs in a
-console. `stride-viz.exe` is a console program, so its own console opens
-beside the window. The running window's title bar and taskbar button show
+console. `stride-viz.exe` is a console program; the launcher starts it with no
+console window, whose close would end it, and sends its log to
+`%USERPROFILE%\.stride\viz.log`, replaced each launch. The running window's
+title bar and taskbar button show
 the generic program icon: roc-ray has no call that sets a window's icon,
 and the exe carries no icon resource.
 
@@ -2068,7 +2085,8 @@ INSERT INTO viz_directives (trace_id, ghost_id) VALUES (20355183143, 20342052869
 -- half a second elsewhere - and no trace fetch in flight), to
 -- captures/<view>.png under the window's working directory
 -- (your home folder for the app bundle, the repo for `just viz`);
--- 'webm_start' / 'webm_stop' begin and end a WebM recording of it. A row
+-- 'webm_start' / 'webm_stop' begin and end a recording of it, a WebM on macOS and linux and
+-- a GIF on Windows (the V key's row above says why). A row
 -- written at launch waits for the boot load, so its capture shows the
 -- loaded view and never the splash. The row stays pending until the host
 -- answers - a PNG written, a recording running, a recording finished -
@@ -2517,7 +2535,13 @@ in the same commands): `No ride behind these bests, in the last 90 days or
 the 90 before, was hard, so they are easy efforts, not your limits. On
 steady cycling, your power per heartbeat is up 6% against the 90 days
 before.`, or `The last 90 days held a hard ride and the 90 before did not,
-so their bests do not compare: ...`.
+so their bests do not compare: ...`. Where the engine compares the bests
+only because some sessions behind them carried no heart rate to split,
+neither window holding a session it calls hard, the window reads them as
+easy efforts too, in the words of what it knows: `No walk behind these
+bests, in the last 90 days or the 90 before, was hard where heart rate
+could tell, so they read as easy efforts, not your limits.` The engine
+counts such a session toward no threshold unless it is marked as a test.
 
 Under it, the chart's card at the left and the table's card at the right.
 The chart puts duration across on a log axis from the ladder's shortest rung
@@ -2553,7 +2577,11 @@ below). Under it, where the card has room, one sentence on what would lift the
 curve: where it fell most, the efforts that train that end (`Sprints and
 1-minute efforts would bring the left of the curve back up.`); with no fall,
 the longest duration with no best this window; with neither, that harder
-efforts lift all of it.
+efforts lift all of it. Over bests the engine reads as easy efforts in both
+windows, the sentence says what the curve shows instead and asks for no
+harder effort: `These bests come from easy walks: the curve shows the pace
+your easy walks hold at each duration, not a limit.`, or, with a duration
+that has no best, the session that puts one there.
 
 The threshold is the engine's own, the number it scores with and `stride
 zones` reports for rides: `stride power-curve` names it as `ftp_w` (`stride
@@ -2590,7 +2618,8 @@ engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by
   from a hard effort (the engine's `fit_status` `no_hard_effort`): the line
   adds `No critical power yet: too few of your 5, 10 and 20-minute bests of
   the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out
-  effort in one ride would set it.`;
+  effort in one ride would set it.`, the effort named for the curve's sport;
+  a walk's or a hike's pace curve, whose speed never scores, asks for none;
 - no threshold, by the engine's own answer: `No FTP yet - ` followed by
   the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
   `threshold_reason` and `threshold_next`), for example `best 20 minutes 96 W,
@@ -2626,8 +2655,8 @@ curve is one click away. An athlete with swims gets a swim segment, one with
 no rows gets no row segment. With one sport in the mode on screen there is
 nothing to pick and the title already names it, so the sport control is not
 drawn; with no curve on record it is not drawn either. A family's segment
-carries its own short word (`bike`, `row`, `run`), and a sport outside every
-family its name in plain words, the career view's `sport_word` (`stand up
+carries its own short word (`bike`, `row`, `run`, `walk`, and `hike`
+beside it), and a sport outside every family its name in plain words, the career view's `sport_word` (`stand up
 paddling`), the segment widening to hold it; the title names the sport the
 same way (`your best cycling power`, `your best trail run pace`). Left of
 the sport control, a power and pace control switches between the two curves
@@ -2636,9 +2665,19 @@ pace curve, so a bike curve shows none. The range and the sport control
 keep their places whether the pair shows or not. Each switch reloads the curve, the
 window before, the record book and the fit. At launch the tab opens on the
 athlete's most-trained family of the last 90 days: its power curve when it
-has one, else its most-used pace sport. A directive's `family` field steers
-the same switch, and the focus row reports the curve on screen as
-`curve_family`, in the same vocabulary.
+has one, else its most-used pace sport, else the first curve on record.
+With no curve on record it opens on that family's own: its pace for a
+pace sport, whose note says why it is empty (`none of your 47 swims holds
+5 minutes of swimming without a rest at the wall, the shortest best this
+view reads - ...` when every recorded session of it rests or stops before
+the shortest rung), its power for cycling; and an athlete who trains no
+sport the tab reads, lifting or the gym alone, gets no curve, titled `your
+best power and pace`, with `none of the sports you train records power or
+pace - ...`, never another sport's empty curve. A directive's `family`
+field steers the same switch, and the focus row reports the curve on
+screen as `curve_family`, in the same vocabulary, `none` for no curve,
+a name no family or pace sport has, which a directive cannot ask for. R,
+and a sync that changes the data, choose again while no curve is shown.
 
 A pace curve plots pace up the value axis, the fastest highest, so the
 faster effort is the higher point and equal steps of pace are equal heights.
