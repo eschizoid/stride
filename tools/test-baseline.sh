@@ -100,11 +100,9 @@ awk '
   if (ok) print "ok", kind, count
   else print "bad", $0
 }' "$tmp/notes" > "$tmp/stated"
-while IFS= read -r line; do
+grep '^bad ' "$tmp/stated" | while IFS= read -r line; do
   echo "test-baseline: ignored '${line#bad }': the form is 'Removes-tests: <kind> <count> <why>', kind one of viz-expects viz-asserts engine-expects engine-asserts e2e-reports blob-decodes" >&2
-done <<EOF
-$(grep '^bad ' "$tmp/stated" || true)
-EOF
+done
 
 fail=0
 for k in $kinds; do
