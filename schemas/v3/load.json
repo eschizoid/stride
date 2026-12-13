@@ -12,7 +12,8 @@
       "tss",
       "families",
       "sessions",
-      "unscored_sessions"
+      "unscored_sessions",
+      "fitness_start"
     ],
     "additionalKeys": false,
     "properties": {
@@ -66,6 +67,15 @@
       "unscored_sessions": {
         "type": "integer",
         "description": "The day's sessions that carry no load (no metrics row, or load_model none); tss sums the others, so a day whose sessions are all unscored has tss 0 and unscored_sessions above 0."
+      },
+      "fitness_start": {
+        "type": "string",
+        "enum": [
+          "seeded",
+          "zero_rising",
+          "zero_pending",
+          "zero_unjudged"
+        ]
       }
     }
   }

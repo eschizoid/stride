@@ -18,16 +18,49 @@ import RenderActivity
 
 RenderFitness :: [].{
 
-	# One line saying where fitness started while that still moves the numbers above
-	# (two 42-day constants), or "" once it does not (ADR 0029). A seeded series names
-	# its seed. A series that started from zero while its start is not yet known to be
-	# right (`warming`) warns that fitness is still converging and form reads low; one
-	# whose opening rose from nothing started where the athlete did, and says nothing.
-	# Empty string renders as a blank line the caller already allows for.
+	# The sentence that labels a seeded start (ADR 0029) while the seed still
+	# moves the numbers shown, which `days` counts from the history's first day
+	# to the earliest day a surface shows (two 42-day constants), or "" for any
+	# other start or once it does not. Every surface that shows fitness,
+	# fatigue or form near a seeded start prints this one sentence.
+	seeded_note : { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 }, I64 -> Str
+	seeded_note = |from, days|
+		if from.start == "seeded" and days < 90 {
+			"fitness and fatigue start ${start_line(from)}"
+		} else {
+			""
+		}
+
+	# Where fitness and fatigue started, for every start code (ADR 0029): the
+	# line doctor prints whatever the history's length, since that is where the
+	# athlete checks what the numbers stand on.
+	start_line : { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 } -> Str
+	start_line = |from|
+		if from.start == "seeded" {
+			"at ${Load.reading(from.seed)} on ${from.first_date}, seeded from the history's first four weeks, which carry steady load"
+		} else if from.start == "zero_rising" {
+			"at zero on ${from.first_date}: the history's first four weeks ramp up from nothing or hold load in one fortnight only"
+		} else if from.start == "zero_pending" {
+			"at zero on ${from.first_date} until the history's first four weeks are in, which show whether they carry steady load"
+		} else {
+			"at zero, from a series built before the start was judged — `stride analyze` judges it"
+		}
+
+	# a screen with a note on its own line under it, or the screen alone when the
+	# note is empty
+	with_note : Str, Str -> Str
+	with_note = |screen, note| if (Str.is_empty(note)) screen else "${screen}\n${note}"
+
+	# One line saying where fitness started while that still moves the numbers above,
+	# or "" once it does not (ADR 0029). A seeded series names its seed (seeded_note).
+	# A series that started from zero while its start is not yet known to be right
+	# (`warming`) warns that fitness is still converging and form reads low; one whose
+	# opening rose from nothing started where the athlete did, and says nothing. Empty
+	# string renders as a blank line the caller already allows for.
 	warming_up_note : Bool, I64, { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 } -> Str
 	warming_up_note = |warming, days, from|
 		if from.start == "seeded" and days < 90 {
-			"  fitness and fatigue start at ${Load.reading(from.seed)} on ${from.first_date}, the mean daily load of the history's first four weeks, which carry steady load"
+			"  ${seeded_note(from, days)}"
 		} else if warming and from.start == "zero_pending" {
 			"  ⚠ only ${I64.to_str(days)} days of history — fitness starts from zero until four weeks show whether training was already under way, so form may read low"
 		} else if warming {
@@ -1275,7 +1308,7 @@ expect {
 		RenderFitness.warming_up_note(True, 30, unjudged),
 	]
 	List.all(notes, |n| !(Metrics.has_coaching_language(n)) and !(Str.is_empty(n)))
-		and RenderFitness.warming_up_note(False, 40, seeded) == "  fitness and fatigue start at 48.0 on 2026-10-01, the mean daily load of the history's first four weeks, which carry steady load"
+		and RenderFitness.warming_up_note(False, 40, seeded) == "  fitness and fatigue start at 48.0 on 2026-10-01, seeded from the history's first four weeks, which carry steady load"
 		and RenderFitness.warming_up_note(False, 90, seeded) == ""
 		and RenderFitness.warming_up_note(False, 40, rising) == ""
 		and RenderFitness.warming_up_note(False, 400, unjudged) == ""
@@ -1354,3 +1387,19 @@ expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0
 
 # rows with a total distance alone are pointed at the erg's monitor
 expect RenderFitness.pace_absent_text(90, "Rowing") == "no rowing session in the last 90 days with a distance stream, which an erg's monitor connected through the row records one; `stride power-curve 90 Rowing` reads its power"
+
+# Every start reads as what it is, seeded or zero and why, with no advice;
+# the seeded sentence labels `load`, `analyze` and `summary` while the seed
+# still moves the numbers shown, and goes under a screen on its own line.
+expect {
+	from = |start, seed| { start, seed, first_date: "2026-10-01", opening_date: "2026-10-01", early_load: 700.0, late_load: 700.0 }
+	lines = List.map(["seeded", "zero_rising", "zero_pending", "zero_unjudged"], |c| RenderFitness.start_line(from(c, if (c == "seeded") 50.0 else 0.0)))
+	RenderFitness.start_line(from("seeded", 50.0)) == "at 50.0 on 2026-10-01, seeded from the history's first four weeks, which carry steady load"
+		and RenderFitness.start_line(from("zero_rising", 0.0)) == "at zero on 2026-10-01: the history's first four weeks ramp up from nothing or hold load in one fortnight only"
+		and List.all(lines, |l| !(Str.is_empty(l)) and !(Metrics.has_coaching_language(l)))
+		and RenderFitness.seeded_note(from("seeded", 50.0), 89) == "fitness and fatigue start at 50.0 on 2026-10-01, seeded from the history's first four weeks, which carry steady load"
+		and RenderFitness.seeded_note(from("seeded", 50.0), 90) == ""
+		and RenderFitness.seeded_note(from("zero_rising", 0.0), 10) == ""
+		and RenderFitness.with_note("table", "note") == "table\nnote"
+		and RenderFitness.with_note("table", "") == "table"
+}

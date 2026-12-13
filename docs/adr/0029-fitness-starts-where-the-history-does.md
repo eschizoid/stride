@@ -25,40 +25,44 @@ already established when the history began.
 
 ## Decision
 
-1. **Seed from the opening when it shows established training.** Coggan's performance
-   manager chart starts from a fitness and fatigue the athlete enters, conventionally the
-   recent average daily load, because the chart has no history before its first day.
-   Stride takes that load from the history itself: the mean daily load of the history's
-   opening, the 28 days (`Load.opening_days`) from the first day that carries load, so an
-   unscored first session does not read as an empty week. Fitness and fatigue both start
-   from it on the history's first day, so form starts at zero, the steady state of an
-   athlete training at that load. This is a labelled approximation of the training before
-   the history (ADR 0026 §1), not a measurement.
-2. **Seed a steady opening; start from zero only when it ramps up from nothing.** A load
-   that rises steadily from nothing across the four weeks puts a third of the second
-   fortnight's load in the first. A steady load puts the same load in both. The cut sits
-   halfway between, at two thirds: a first fortnight carrying at least two thirds of the
-   second's load is seeded, and one carrying less is a start from nothing, which keeps zero.
-   The test reads the shape of the load alone, so a history whose opening weeks carry steady
-   load is seeded whether the athlete trained before it or began with it at that load, as a
-   beginner does whose first sessions run as long as her later ones. The data cannot tell
-   those two apart. A seeded beginner reads balanced form from her first week instead of a
-   fatigue debt, the seed is small because her load is, and the payload labels it. Only a
-   history that ramps up from nothing starts at zero.
+1. **Seed from the opening when it shows steady load.** Coggan's performance manager chart
+   starts from a fitness and fatigue the athlete enters, conventionally the recent average
+   daily load, because the chart has no history before its first day. Stride takes that
+   load from the history itself. The opening is the 28 days (`Load.opening_days`) from the
+   first day that carries load, so an unscored first session does not read as an empty
+   week. The seed is the mean daily load of the opening's lighter fortnight: the load the
+   athlete held across the whole opening, so a single large session cannot set it. Fitness
+   and fatigue both start from it on the history's first day, so form starts at zero, the
+   steady state of an athlete training at that load. This is a labelled approximation of
+   the training before the history (ADR 0026 §1), not a measurement.
+2. **Seed a steady opening; start from zero only when it ramps up from nothing.** An opening
+   is seeded only when both fortnights carry load: one that stops after its first fortnight
+   shows no load held. A load that rises steadily from nothing across the four weeks puts a
+   third of the second fortnight's load in the first. A steady load puts the same load in
+   both. The cut sits halfway between, at two thirds: a first fortnight carrying at least
+   two thirds of the second's load is seeded, and one carrying less is a start from
+   nothing, which keeps zero. The test reads the shape of the load alone, so a history
+   whose opening weeks carry steady load is seeded whether the athlete trained before it
+   or began with it at that load, as a beginner does whose first sessions run as long as
+   her later ones. The data cannot tell those two apart. A seeded beginner reads balanced
+   form from her first week instead of a fatigue debt, the seed is small because her load
+   is, and the payload labels it. Only a history that ramps up from nothing starts at zero.
 3. **Wait when the opening is not complete.** An opening shorter than four weeks cannot be
    read either way. The history starts at zero until the opening is four weeks long, and
    says so.
-4. **Label the start.** `analyze` writes the start beside `daily_load` in `load_start`: the
-   first day, the opening's first day, the start's code (`seeded`, `zero_rising`,
-   `zero_pending`), the seed and the two fortnights it judged. `summary` carries it as
-   `fitness_start`, with `zero_unjudged` for a series an earlier engine walked before the
-   start was judged. The human summary says where fitness started while that still moves the
-   numbers.
+4. **Label the start everywhere it shows.** `analyze` writes the start beside `daily_load`
+   in `load_start`: the first day, the opening's first day, the start's code (`seeded`,
+   `zero_rising`, `zero_pending`), the seed and the two fortnights it judged. `summary`,
+   `analyze` and `doctor` carry it as `fitness_start`, with `zero_unjudged` for a series an
+   earlier engine walked before the start was judged, and every `load` row carries its
+   code. The human screens of `summary`, `analyze` and `load`, and the window's form board,
+   say where fitness started while the seed still moves the numbers they show; `doctor`
+   says it always.
 5. **Every walk starts from the same place.** A sport family that carried load in the opening
-   starts from its own share of the seed: its opening load over the opening's days. The shares
-   sum to the seed and the recurrence is linear, so the families still sum to the overall
-   fitness on every day, in the engine's walks and in the shared view alike (ADR 0017). The
-   window's first ramp week starts from the stored seed.
+   starts from its own share of the seed: the seed times its part of the opening's load.
+   The shares sum to the seed and the recurrence is linear, so the families still sum to
+   the overall fitness on every day, in the engine's walks and in the shared view alike
+   (ADR 0017). The window's first ramp week starts from the stored seed.
 
 ## Consequences
 

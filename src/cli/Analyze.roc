@@ -18,6 +18,7 @@ import core.Laps
 import core.Series
 import core.Sports
 import Render
+import RenderFitness
 import RenderSync
 import Streams
 import Strength
@@ -56,6 +57,16 @@ Analyze :: [].{
 				rebuild_strength_sets!(path)?
 				after!(path)?
 				form = form_now!(path)?
+				start = load_start!(path)?
+				# the days the rebuilt series covers, its first through today, read
+				# from the series rather than the clock so the run resolves its time
+				# zone once
+				since_start = Sql.query!({
+					path: Path.utf8(path),
+					query: "SELECT COUNT(*) AS n FROM daily_load",
+					bindings: [],
+					row: Sql.i64("n"),
+				})?
 				# ANNOTATED Bool, not a bare `True`/`False` tag. The builtin JSON serializes
 				# an unconstrained tag as the STRING "True", and this payload is
 				# ENCODE-ONLY, so nothing else constrains it. A neighbouring Bool field
@@ -100,6 +111,8 @@ Analyze :: [].{
 						form_delta_known: delta_known,
 						form_tsb_known: tsb_known,
 						converged: res.converged,
+						# where fitness and fatigue started (ADR 0029), as summary carries it
+						fitness_start: start,
 					})
 				} else {
 					Stdout.line!("computed metrics for ${U64.to_str(res.computed)} activities")?
@@ -118,7 +131,10 @@ Analyze :: [].{
 						Ok({}))?
 					# one verdict line; the full report lives in `stride summary`
 					verdict = RenderSync.today_verdict(form.tsb, form.delta)
-					if (Str.is_empty(verdict)) Ok({}) else Stdout.line!(verdict)
+					(if (Str.is_empty(verdict)) Ok({}) else Stdout.line!(verdict))?
+					# where fitness started, while the seed still moves today's numbers
+					seeded = RenderFitness.seeded_note(start, since_start)
+					if (Str.is_empty(seeded)) Ok({}) else Stdout.line!(seeded)
 				}
 			}
 		}
@@ -1952,6 +1968,31 @@ Analyze :: [].{
 			)?
 			walk_days!(run!, by_day, day + 1, last_day, step.ctl, step.atl)
 		}
+
+	# Where daily_load's fitness and fatigue started, as the rebuild wrote
+	# it (load_start). No row beside a non-empty daily_load means the series
+	# was walked before the engine judged its start, so it started from
+	# zero: `zero_unjudged`, which the next analyze replaces.
+	LoadStart : { first_date : Str, opening_date : Str, start : Str, seed : F64, early_load : F64, late_load : F64 }
+
+	load_start! : Str => Try(LoadStart, _)
+	load_start! = |path| {
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(first_day AS TEXT) AS d, CAST(opening_day AS TEXT) AS o, CAST(start AS TEXT) AS s, CAST(seed AS REAL) AS seed, CAST(early_load AS REAL) AS e, CAST(late_load AS REAL) AS l FROM load_start LIMIT 1",
+			bindings: [],
+			rows: |cols| |stmt| {
+				first_date = Sql.str("d")(cols)(stmt)?
+				opening_date = Sql.str("o")(cols)(stmt)?
+				start = Sql.str("s")(cols)(stmt)?
+				seed = Sql.f64("seed")(cols)(stmt)?
+				early_load = Sql.f64("e")(cols)(stmt)?
+				late_load = Sql.f64("l")(cols)(stmt)?
+				Ok({ first_date, opening_date, start, seed, early_load, late_load })
+			},
+		})?
+		Ok(List.first(rows).ok_or({ first_date: "", opening_date: "", start: "zero_unjudged", seed: 0.0, early_load: 0.0, late_load: 0.0 }))
+	}
 
 	# ── the tonnage spine's computed half ─────────────────────────────
 	# Parse every activity's stored strength text (strength_texts!) into set

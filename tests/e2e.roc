@@ -11934,6 +11934,18 @@ b_migration! = |ctx| {
 	check!("a history that opens at a steady 50 a day starts seeded at 50 and reads balanced and level, the family summing to it (${mid})", mid == "seeded/500/balanced/500/0/false/500")?
 	mid_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' summary 2>&1"))
 	check!("...and the summary says where fitness started", Str.contains(mid_text, "fitness and fatigue start at 50.0 on "))?
+	# every other surface that shows the seeded numbers labels them: `load`'s
+	# rows and screen, `analyze`'s payload and screen, `doctor`'s payload and
+	# details
+	mid_load = strjq!(mid_ctx, ["load", "7"], "[.data[].fitness_start] | unique | join(\",\")")
+	mid_load_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' load 50 2>&1"))
+	check!("...and load labels every seeded row and names the seed under its table (${mid_load})", mid_load == "seeded" and Str.contains(mid_load_text, "fitness and fatigue start at 50.0 on "))?
+	mid_an = strjq!(mid_ctx, ["analyze"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round)] | map(tostring) | join(\"/\")")
+	mid_an_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' analyze 2>&1"))
+	check!("...and analyze carries the seed and says so under its verdict (${mid_an})", mid_an == "seeded/500" and Str.contains(mid_an_text, "fitness and fatigue start at 50.0 on "))?
+	mid_doc = strjq!(mid_ctx, ["doctor"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round)] | map(tostring) | join(\"/\")")
+	mid_doc_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' doctor 2>&1"))
+	check!("...and doctor carries the seed and prints where fitness started (${mid_doc})", mid_doc == "seeded/500" and Str.contains(mid_doc_text, "fitness start: at 50.0 on "))?
 	_ = sql!(mid_db, "UPDATE activities SET moving_time = 600 + (id - 9950) * 120; DELETE FROM activity_metrics;")
 	_ = stride!(ctx.bin, mid_ctx.home, ["analyze"])
 	rising = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, .data.fitness_start.seed] | map(tostring) | join(\"/\")")

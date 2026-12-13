@@ -786,14 +786,14 @@ Schema :: [].{
 	# family's sessions alone, whatever scored them. A family's walk starts
 	# from zero on its first session day, or, when daily_load starts seeded
 	# (load_start), on the history's first day from the family's share of
-	# the seed: its load in the opening, which begins on load_start's
-	# opening_day, over the opening's days, as Fitness.family_seed takes it.
-	# It steps every calendar day through the series' today (series_clock),
-	# a day without a session stepping with zero load, exactly as
-	# rebuild_daily_load! walks every session. A month's value is its last
-	# day's, and the open month's is today's. The recurrence is linear in
-	# load and in its start, and the shares sum to the seed, so the
-	# families' values on one day sum to daily_load's ctl on that day.
+	# the seed: the seed times the family's part of the opening's load, the
+	# opening beginning on load_start's opening_day, as Fitness.family_seed
+	# takes it. It steps every calendar day through the series' today
+	# (series_clock), a day without a session stepping with zero load,
+	# exactly as rebuild_daily_load! walks every session. A month's value is
+	# its last day's, and the open month's is today's. The recurrence is
+	# linear in load and in its start, and the shares sum to the seed, so
+	# the families' values on one day sum to daily_load's ctl on that day.
 	monthly_family_fitness_drop =
 		\\DROP VIEW IF EXISTS monthly_family_fitness
 	monthly_family_fitness =
@@ -804,7 +804,7 @@ Schema :: [].{
 		\\  JOIN activity_family_month fm ON fm.activity_id = a.id
 		\\  GROUP BY fm.fam, day),
 		\\fs AS (
-		\\  SELECT f.fam AS fam, s.first_day AS day, SUM(f.tss) / ${Load.opening_days.to_str()}.0 AS seed
+		\\  SELECT f.fam AS fam, s.first_day AS day, SUM(f.tss) * s.seed / (s.early_load + s.late_load) AS seed
 		\\  FROM fd f JOIN load_start s ON s.start = 'seeded'
 		\\  WHERE f.day >= s.opening_day AND f.day < date(s.opening_day, '+${Load.opening_days.to_str()} days')
 		\\  GROUP BY f.fam HAVING SUM(f.tss) > 0),

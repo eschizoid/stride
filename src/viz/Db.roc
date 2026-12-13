@@ -61,7 +61,9 @@ Db :: [].{
 	last_sync! = DbKit.last_sync!
 	working_dir! = DbKit.working_dir!
 	Filled : DbKit.Filled
+	Seed : DbKit.Seed
 	load_filled! = DbKit.load_filled!
+	load_seed! = DbKit.load_seed!
 	units! = DbKit.units!
 	note_for = DbKit.note_for
 	held = DbKit.held

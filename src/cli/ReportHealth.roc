@@ -648,6 +648,8 @@ ReportHealth :: [].{
 			junk_filtered_pct_30d: junk.pooled,
 			junk_worst_session_pct_30d: junk.worst,
 			forecast_check,
+			# where fitness and fatigue started (ADR 0029), as summary carries it
+			fitness_start: Analyze.load_start!(path)?,
 			weather: wx,
 			database_path: path,
 			home_variable: home.variable,
@@ -788,6 +790,7 @@ ReportHealth :: [].{
 							"  implausible heart-rate and power samples dropped (30d): ${Render.fmt1(p.junk_filtered_pct_30d)}% overall · worst session ${Render.fmt1(p.junk_worst_session_pct_30d)}%",
 							"  zero load (no usable data): ${(p.zero_load).to_str()}",
 							"  not yet analyzed: ${(p.unanalyzed).to_str()}",
+							"  fitness start: ${RenderFitness.start_line(p.fitness_start)}",
 							# Beside "not yet analyzed", not replacing it: one is what has
 							# never been scored, the other is what `analyze` would rescore.
 							# They are equal in the ordinary case and diverge exactly when it

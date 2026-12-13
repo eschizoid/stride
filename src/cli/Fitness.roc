@@ -116,23 +116,26 @@ Fitness :: [].{
 	# athlete never had. Coggan's performance manager chart starts from a
 	# fitness and fatigue the athlete enters, conventionally the recent
 	# daily load, and stride takes that load from the history itself: the
-	# mean daily load of its opening four weeks, for fitness and fatigue
-	# alike, so form starts at zero. The walk still starts on the history's
-	# first day, so a seed placed before an unscored first session decays
-	# through it as any rest day does.
+	# mean daily load of the lighter fortnight of its opening four weeks, for
+	# fitness and fatigue alike, so form starts at zero. The lighter
+	# fortnight is the load the athlete held across the whole opening, so a
+	# single large session cannot set the seed. The walk still starts on the
+	# history's first day, so a seed placed before an unscored first session
+	# decays through it as any rest day does.
 	#
 	# The opening is the four weeks from the first day that carries load: a
 	# history whose first sessions went unscored carries nothing before that
-	# day to read. A load that rises steadily from nothing across the four
-	# weeks puts a third of the second fortnight's load in the first; a
-	# steady load puts the same in both. The cut sits halfway between, at
-	# two thirds: a first fortnight carrying less than two thirds of the
-	# second's is a start from nothing, and fitness starts at zero. The load
-	# cannot tell an athlete who trained before the history from one who
-	# began with it at a steady load, so a steady opening is seeded either
-	# way, and the start is labelled. A history whose opening is not yet
-	# four weeks long cannot be read either way, and starts at zero until it
-	# is.
+	# day to read. It is seeded only when both fortnights carry load, since
+	# an opening that stops after its first fortnight shows no load held.
+	# A load that rises steadily from nothing across the four weeks puts a
+	# third of the second fortnight's load in the first; a steady load puts
+	# the same in both. The cut sits halfway between, at two thirds: a first
+	# fortnight carrying less than two thirds of the second's is a start from
+	# nothing, and fitness starts at zero. The load cannot tell an athlete
+	# who trained before the history from one who began with it at a steady
+	# load, so a steady opening is seeded either way, and the start is
+	# labelled. A history whose opening is not yet four weeks long cannot be
+	# read either way, and starts at zero until it is.
 	opening_days : I64
 	opening_days = Load.opening_days
 
@@ -147,7 +150,7 @@ Fitness :: [].{
 			Pending
 		} else {
 			f = opening_fortnights(loads)
-			if (f.early + f.late > 0.0 and f.early * 3.0 >= f.late * 2.0) Seeded((f.early + f.late) / opening_days.to_f64()) else Rising
+			if (f.early > 0.0 and f.late > 0.0 and f.early * 3.0 >= f.late * 2.0) Seeded(f.early.min(f.late) / (opening_days // 2).to_f64()) else Rising
 		}
 	}
 
@@ -432,15 +435,17 @@ Fitness :: [].{
 	FamilyDay : { family : Str, tss : F64, ctl : F64, atl : F64 }
 
 	# The history's first day, where its walk starts; the first day of its
-	# opening (opening_offset); and whether its series starts seeded.
-	Opening : { first_day : I64, opening_day : I64, seeded : Bool }
+	# opening (opening_offset); the seed, zero unless the series starts
+	# seeded; and the opening's whole load, which the seed is shared over.
+	Opening : { first_day : I64, opening_day : I64, seed : F64, opening_load : F64 }
 
-	# a family's share of the seed: its load in the opening over the
-	# opening's days, or zero when the series starts from zero
+	# a family's share of the seed: the seed times the family's part of the
+	# opening's load, so the shares sum to the seed; zero when the series
+	# starts from zero
 	family_seed : Opening, List({ day : I64, family : Str, tss : F64 }) -> F64
 	family_seed = |opening, fam_loads|
-		if opening.seeded {
-			List.fold(fam_loads, 0.0, |t, l| if (l.day >= opening.opening_day and l.day < opening.opening_day + opening_days) t + l.tss else t) / opening_days.to_f64()
+		if opening.seed > 0.0 and opening.opening_load > 0.0 {
+			List.fold(fam_loads, 0.0, |t, l| if (l.day >= opening.opening_day and l.day < opening.opening_day + opening_days) t + l.tss else t) * opening.seed / opening.opening_load
 		} else {
 			0.0
 		}
@@ -1056,7 +1061,7 @@ expect {
 
 # the family expects above walk a series that starts from zero
 unseeded : Fitness.Opening
-unseeded = { first_day: 0, opening_day: 0, seeded: Bool.False }
+unseeded = { first_day: 0, opening_day: 0, seed: 0.0, opening_load: 0.0 }
 
 # ── where fitness and fatigue start ─────────────────────────────────
 
@@ -1094,13 +1099,29 @@ expect {
 }
 
 # the cut is two thirds: a first fortnight at exactly two thirds of the
-# second's is established, a hair under it is not; a history with no load
-# yet has no opening to read
+# second's is seeded, from the lighter first fortnight, and a hair under it
+# is not; a history with no load yet has no opening to read
 expect {
 	opening = |early| List.concat(List.repeat(early, 14), List.repeat(30.0, 14))
-	Fitness.fitness_start(opening(20.0)) == Seeded(25.0)
+	Fitness.fitness_start(opening(20.0)) == Seeded(20.0)
 		and Fitness.fitness_start(opening(19.99)) == Rising
 		and Fitness.fitness_start(List.repeat(0.0, 40)) == Pending
+}
+
+# An opening seeds only when both fortnights carry load, and from the
+# lighter: one 300-load session and nothing after starts at zero, where an
+# opening mean would seed 10.7; 300 and then 20 a day seeds the 20 held
+# across the opening, where its mean would seed 30. A one-week opening
+# followed by nothing, and an empty first fortnight, start at zero too.
+expect {
+	one_session = List.concat([300.0], List.repeat(0.0, 27))
+	then_steady = List.concat([300.0], List.repeat(20.0, 27))
+	one_week = List.concat(List.repeat(40.0, 7), List.repeat(0.0, 21))
+	empty_first = List.concat([1.0], List.concat(List.repeat(0.0, 13), List.repeat(50.0, 14)))
+	Fitness.fitness_start(one_session) == Rising
+		and Fitness.fitness_start(then_steady) == Seeded(20.0)
+		and Fitness.fitness_start(one_week) == Rising
+		and Fitness.fitness_start(empty_first) == Rising
 }
 
 # a history shorter than the opening is not judged yet, and starts at zero
@@ -1121,7 +1142,7 @@ expect {
 		),
 		[{ day: 140, family: "Swim", tss: 30.0 }],
 	)
-	opening = { first_day: 100, opening_day: 100, seeded: Bool.True }
+	opening = { first_day: 100, opening_day: 100, seed: 50.0, opening_load: 1400.0 }
 	total = List.fold(loads, 0.0, |t, l| if (l.day < 128) t + l.tss else t)
 	seed = total / 28.0
 	combined = Iter.fold(
@@ -1170,7 +1191,7 @@ expect {
 # families sum to the combined series walked from the seed on that day.
 expect {
 	loads = [{ day: 10, family: "Ride", tss: 0.0 }, { day: 12, family: "Ride", tss: 56.0 }, { day: 13, family: "Run", tss: 28.0 }, { day: 41, family: "Run", tss: 500.0 }]
-	opening = { first_day: 10, opening_day: 12, seeded: Bool.True }
+	opening = { first_day: 10, opening_day: 12, seed: 3.0, opening_load: 84.0 }
 	seed = (56.0 + 28.0) / 28.0
 	combined = Iter.fold(
 		(0.U64..<35).iter(),
