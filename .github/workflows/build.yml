@@ -894,6 +894,27 @@ jobs:
           (cd stage && ditto -c -k --sequesterRsrc --keepParent Stride.app ../dist/stride-app-macos-arm64.zip)
           bash tools/install-check.sh local dist
 
+  # The gates that run the tests catch a test that stops running; this one
+  # catches one deleted from the source. tools/test-baseline.sh counts the
+  # expects and assertion lines, the e2e reports and the TEXT decodes the
+  # source declares, here and on the base branch, and fails on a drop that no
+  # commit on the branch explains with a `Removes-tests:` line. It needs the
+  # base's history, so the checkout is full, and it requires a base rather than
+  # skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh with.
+  test-baseline:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: The source declares no fewer tests than its base branch
+        env:
+          STRIDE_BASELINE_REQUIRED: "1"
+          STRIDE_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+        run: sh tools/test-baseline.sh
+
   # ADR 0016's gate and the platform gate are plain shell over source text and
   # need no toolchain, so one small job runs both, on linux only.
   layer-check:

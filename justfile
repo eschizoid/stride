@@ -41,71 +41,88 @@ fmt-check: _roc-pin
 build: _roc-pin
     {{roc}} build src/cli/main.roc --output=stride --opt=dev {{linker}}
 
-# full suite: pure expects -> fresh build (must succeed!) -> effectful e2e
+# full suite: pure expects -> fresh build (must succeed!) -> effectful e2e.
+# Every run is `roc test --verbose`; their PASS lines together go to
+# tools/expects-ran.sh, which fails when an expect any engine module declares
+# (src/cli, src/core, src/net, src/strength) passed in none of them, so a
+# module whose expects no line below reaches fails here.
 test: _roc-pin
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ran="$(mktemp)"
+    one="$(mktemp)"
+    trap 'rm -f "$ran" "$one"' EXIT
+    t() {
+        "{{roc}}" test --verbose "$@" > "$one" 2>&1 || { cat "$one"; exit 1; }
+        grep -v '^PASS: ' "$one" || true
+        cat "$one" >> "$ran"
+    }
     # core first: both binaries depend on it, and its modules are
     # self-contained so they need no app context
-    {{roc}} test src/core/Fit.roc
-    {{roc}} test src/core/Fmt.roc
-    {{roc}} test src/core/Sports.roc
-    {{roc}} test src/core/Units.roc
-    {{roc}} test src/core/Series.roc
-    {{roc}} test src/core/Bus.roc
-    {{roc}} test src/core/Route.roc
-    {{roc}} test src/core/Laps.roc
-    {{roc}} test src/core/RepMax.roc
-    {{roc}} test src/core/Load.roc
-    {{roc}} test src/core/Words.roc
-    {{roc}} test src/core/Weather.roc
-    {{roc}} test src/core/Platform.roc
-    {{roc}} test src/core/ZoneSource.roc
+    t src/core/Fit.roc
+    t src/core/Fmt.roc
+    t src/core/Sports.roc
+    t src/core/Units.roc
+    t src/core/Series.roc
+    t src/core/Bus.roc
+    t src/core/Route.roc
+    t src/core/Laps.roc
+    t src/core/RepMax.roc
+    t src/core/Load.roc
+    t src/core/Words.roc
+    t src/core/Weather.roc
+    t src/core/Platform.roc
+    t src/core/ZoneSource.roc
     # net next: the HTTP package both binaries import. Its pure modules run
     # bare; Client imports http, so its expects run with OpenMeteo, which
     # imports it, below
-    {{roc}} test src/net/Seam.roc
-    {{roc}} test src/net/Status.roc
-    {{roc}} test src/net/Headers.roc
-    {{roc}} test src/net/Body.roc
+    t src/net/Seam.roc
+    t src/net/Status.roc
+    t src/net/Headers.roc
+    t src/net/Body.roc
     # every engine module takes --main: core is imported TRANSITIVELY (Command
     # reaches it through Metrics), and a bare module run carries no package
     # map, so every expect below the import fails to resolve
-    {{roc}} test --main=src/cli/main.roc src/cli/Metrics.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Dates.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Pace.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Intensity.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Scoring.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Targets.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Fitness.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Projection.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Curves.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Durability.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Progress.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Intervals.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Thresholds.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Render.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderSync.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderActivity.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderFitness.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderPlan.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderDoctor.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/RenderWeather.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Health.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Drain.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Csv.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Command.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Config.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Platform.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Streams.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/WorkRest.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Sql.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/OpenMeteo.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/Strava.roc
-    {{roc}} test --main=src/cli/main.roc src/cli/ReportStrength.roc
+    t --main=src/cli/main.roc src/cli/Metrics.roc
+    t --main=src/cli/main.roc src/cli/Dates.roc
+    t --main=src/cli/main.roc src/cli/Pace.roc
+    t --main=src/cli/main.roc src/cli/Intensity.roc
+    t --main=src/cli/main.roc src/cli/Scoring.roc
+    t --main=src/cli/main.roc src/cli/Targets.roc
+    t --main=src/cli/main.roc src/cli/Fitness.roc
+    t --main=src/cli/main.roc src/cli/Projection.roc
+    t --main=src/cli/main.roc src/cli/Curves.roc
+    t --main=src/cli/main.roc src/cli/Durability.roc
+    t --main=src/cli/main.roc src/cli/Progress.roc
+    t --main=src/cli/main.roc src/cli/Intervals.roc
+    t --main=src/cli/main.roc src/cli/Thresholds.roc
+    t --main=src/cli/main.roc src/cli/Render.roc
+    t --main=src/cli/main.roc src/cli/RenderSync.roc
+    t --main=src/cli/main.roc src/cli/RenderActivity.roc
+    t --main=src/cli/main.roc src/cli/RenderFitness.roc
+    t --main=src/cli/main.roc src/cli/RenderPlan.roc
+    t --main=src/cli/main.roc src/cli/RenderDoctor.roc
+    t --main=src/cli/main.roc src/cli/RenderWeather.roc
+    t --main=src/cli/main.roc src/cli/Health.roc
+    t --main=src/cli/main.roc src/cli/Drain.roc
+    t --main=src/cli/main.roc src/cli/Csv.roc
+    t --main=src/cli/main.roc src/cli/Command.roc
+    t --main=src/cli/main.roc src/cli/Config.roc
+    t --main=src/cli/main.roc src/cli/Platform.roc
+    t --main=src/cli/main.roc src/cli/Streams.roc
+    t --main=src/cli/main.roc src/cli/WorkRest.roc
+    t --main=src/cli/main.roc src/cli/Sql.roc
+    t --main=src/cli/main.roc src/cli/OpenMeteo.roc
+    t --main=src/cli/main.roc src/cli/Strava.roc
+    t --main=src/cli/main.roc src/cli/ReportStrength.roc
     # Strength carries the src/strength package's expects too: a package
     # module that imports core resolves only through an app declaring both,
     # so a bare run of src/strength/Peloton.roc cannot find Units, and
     # --main reads its sibling import as an app path
-    {{roc}} test --main=src/cli/main.roc src/cli/Strength.roc
+    t --main=src/cli/main.roc src/cli/Strength.roc
+    just build
+    sh tools/expects-ran.sh engine "$ran"
+    sh tools/test-baseline.sh engine
     just build
     just e2e
 
@@ -410,7 +427,8 @@ schema-check: build
 #
 # Every driver run's output is kept together and handed to tools/e2e-checks.sh
 # at the end, which fails when a check the drivers declare in tests/e2e.roc
-# never reported passing in any of the runs.
+# reported fewer times than the source says it runs, and tools/test-baseline.sh
+# then holds the declared count against the base branch.
 e2e-sync: build
     #!/usr/bin/env bash
     set -uo pipefail
@@ -534,7 +552,8 @@ e2e-sync: build
     start_mock wxbad "${WXBAD_PORT:-}" E2E_WEATHER=bad
     start_mock wxslow "${WXSLOW_PORT:-}" E2E_WEATHER=slow
     E2E_MODE=weather STRIDE_WEATHER_BASE="http://127.0.0.1:$wx" E2E_WX_PORT="$wx" E2E_WX_400_BASE="http://127.0.0.1:$wx400" E2E_WX_500_BASE="http://127.0.0.1:$wx500" E2E_WX_BAD_BASE="http://127.0.0.1:$wxbad" E2E_WX_SLOW_BASE="http://127.0.0.1:$wxslow" E2E_WX_DEAD_BASE="http://127.0.0.1:{{wx_dead_port}}" ./e2e | tee -a "$checks" || exit 1
-    sh tools/e2e-checks.sh sync "$checks"
+    sh tools/e2e-checks.sh sync "$checks" || exit 1
+    sh tools/test-baseline.sh e2e
 
 # build, then COPY the binary to ~/.local/bin/stride. A copy, not a link, so a later
 # build in this checkout cannot change the command the shell runs. The old file or
@@ -569,7 +588,9 @@ up: sync analyze summary
 
 # ── e2e test suite (native Roc: tests/e2e.roc — sandboxed HOME, no network) ──
 # The suite's output goes to tools/e2e-checks.sh, which fails when a check the
-# offline driver declares in tests/e2e.roc never reported passing.
+# offline driver declares in tests/e2e.roc reported fewer times than the source
+# says it runs, and tools/test-baseline.sh then holds the declared count against
+# the base branch.
 e2e: _roc-pin
     #!/usr/bin/env bash
     set -euo pipefail
@@ -580,6 +601,7 @@ e2e: _roc-pin
     trap 'rm -f "$out"' EXIT
     STRIDE_WEATHER_BASE=http://127.0.0.1:{{wx_dead_port}} ./e2e | tee "$out"
     sh tools/e2e-checks.sh offline "$out"
+    sh tools/test-baseline.sh e2e
 
 # ── the app (src/viz/main.roc — the roc-ray window, ADR 0015) ─────────────────
 # The viz builds on the same compiler as the engine: the `setup-roc` action's

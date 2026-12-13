@@ -20,41 +20,64 @@
 # column prefers the blob, since SQLite orders BLOB above TEXT.
 #
 # Coverage is checked against the source, with no count to keep. The source declares
-# a decode by mentioning `Sql.str` or `Sql.nullable_str` on a code line of any .roc
-# file under src/; the scan reads one only as a call with a literal alias in a file
-# under src/cli. Each file's count of the two must agree, so a decode written in
-# another shape (an alias held in a variable, a call split across lines) or moved to
-# another folder fails as a decode the scan cannot read, and a scan that reads no
-# decode at all fails as blind. Every decode read then resolves to a projection, a
-# PRAGMA, a bare column, or a reported problem. What this cannot see: a second
-# projection of an alias, in a shape the ` AS <alias>` match misses, beside one it
-# finds; and a TEXT decoder other than these two, which the scan does not know to
-# read.
+# a decode by mentioning `str` or `nullable_str` on the Sql module, under its own
+# name or the one an `import Sql as X` gives it, on a code line of any .roc file
+# under src/; an import exposing either decoder bare declares one too. The scan
+# reads a decode only as `Sql.str("alias")` or `Sql.nullable_str("alias")` on one
+# line of a file under src/cli. Each file's count of the two must agree, so a
+# decode written in another shape (an alias held in a variable, a call split
+# across lines, the module renamed on import) or moved to another folder fails as
+# a decode the scan cannot read, and a scan that reads no decode at all fails as
+# blind. Every decode read then resolves to a projection, a PRAGMA, a bare column,
+# or a reported problem. `sh tools/blob-safety.sh count` prints the declared
+# count, which tools/test-baseline.sh blob holds against the base branch, so a
+# decode deleted from the source is a visible change rather than a silent one.
+#
+# What this cannot see: a second projection of an alias, in a shape the
+# ` AS <alias>` match misses, beside one it finds; a TEXT decoder other than these
+# two, which the scan does not know to read; and the Sql module reached by a name
+# other than an `import ... as`.
 set -eu
 export LC_ALL=C
-cd "$(dirname "$0")/.."
+cd "${STRIDE_ROOT:-$(dirname "$0")/..}"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 : > "$tmp/problems"
 decodes=0
 
 # The decodes the source declares against the decodes the scan reads, per file.
+# A file names the module `Sql`, or whatever `import Sql as X` calls it; every
+# `<name>.str` or `<name>.nullable_str` on a code line is a declared decode, and
+# an import exposing either decoder bare is one the scan can never read.
 declared=0
 for f in $(find src -name '*.roc' | sort); do
-  said=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE 'Sql\.(nullable_)?str([^a-z_0-9]|$)' | wc -l | tr -d ' ')
+  code=$(grep -vE '^[[:space:]]*#' "$f" || true)
+  names=$(printf '%s\n' "$code" | sed -n 's/^import \([a-z_]*\.\)\{0,1\}Sql as \([A-Za-z_][A-Za-z0-9_]*\).*/\2/p')
+  said=0
+  for name in Sql $names; do
+    n=$(printf '%s\n' "$code" | grep -oE "(^|[^A-Za-z0-9_.])$name\\.(nullable_)?str([^a-z_0-9]|\$)" | wc -l | tr -d ' ')
+    said=$((said + n))
+  done
+  n=$(printf '%s\n' "$code" | grep -cE '^import ([a-z_]*\.)?Sql .*exposing.*[^a-z_](nullable_)?str([^a-z_0-9]|$)' || true)
+  said=$((said + n))
   [ "$said" = 0 ] && continue
   declared=$((declared + said))
   case "$f" in
-    src/cli/*) read=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE 'Sql\.(nullable_)?str\("[^"]*"\)' | wc -l | tr -d ' ') ;;
+    src/cli/*) read=$(printf '%s\n' "$code" | grep -oE 'Sql\.(nullable_)?str\("[^"]*"\)' | wc -l | tr -d ' ') ;;
     *) read=0 ;;
   esac
   if [ "$said" != "$read" ]; then
     printf "  %s: %s decoder mention(s), %s the scan reads\n" "$f" "$said" "$read" >> "$tmp/unread"
   fi
 done
+if [ "${1:-}" = count ]; then
+  echo "$declared"
+  exit 0
+fi
 if [ -s "$tmp/unread" ]; then
   echo "blob-safety: a TEXT decode the scan cannot read: each must be a Sql.str(\"alias\") or"
-  echo "blob-safety: Sql.nullable_str(\"alias\") call on one line of a file under src/cli."
+  echo "blob-safety: Sql.nullable_str(\"alias\") call on one line of a file under src/cli, with"
+  echo "blob-safety: the module imported under its own name."
   cat "$tmp/unread"
   exit 1
 fi
@@ -171,3 +194,4 @@ if [ "$n" -gt 0 ]; then
   exit 1
 fi
 echo "blob-safety: all $declared decoder calls the source declares were read, as $decodes (file, alias) decode pairs, every projection CAST to TEXT"
+sh tools/test-baseline.sh blob

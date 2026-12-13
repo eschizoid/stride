@@ -83,19 +83,24 @@ A green `just test` is not a green build. The gates below are the jobs of
 `.github/workflows/build.yml` (`tools/roc-version-check.sh` runs locally only); run
 each one your change can reach. Each script's header is its full statement: what it
 checks, what it cannot see, and how to move its pins on purpose. The test and decode
-gates keep no count: `tools/roc-viz.sh` matches the expects the source declares
-against the runner's per-test report, `tools/e2e-checks.sh` matches the checks
-`tests/e2e.roc` declares against the checks its drivers report passing, and
-`tools/blob-safety.sh` matches the decodes the source declares against the decodes
-its scan read, so adding a test or a decode edits no gate file.
+gates keep no count to edit. Each compares what the source declares with what ran:
+`tools/expects-ran.sh` (through `just test` and `tools/roc-viz.sh`) matches every
+expect against the runner's per-test report, `tools/e2e-checks.sh` every check in
+`tests/e2e.roc` against the reports its drivers print, and `tools/blob-safety.sh`
+every decode against what its scan read. `tools/test-baseline.sh` then holds the
+declared counts against the base branch: adding a test or a decode edits no file,
+and removing one fails unless a commit on the branch carries a line
+`Removes-tests: <why>`.
 
 | Script | Recipe | Guards | Network |
 |---|---|---|---|
 | `tools/roc-version-check.sh` | every roc recipe | the `roc` in use is the pinned release | no |
 | `roc check src/cli/main.roc` | `just check` | the engine type-checks, `main.roc` included (it carries no expects) | no |
 | `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
+| `tools/expects-ran.sh` | `just test`, `just viz-test` | every expect an engine module or the window declares is one the runner reports passing | no |
+| `tools/test-baseline.sh` | `just test`, `just e2e`, `just viz-test`, `just blob-safety` | the declared tests and decodes are no fewer than the base branch's, or a commit says why | no |
 | `tests/e2e.roc` | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
-| `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check `tests/e2e.roc` declares reported passing in its drivers' output | no |
+| `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check `tests/e2e.roc` declares reported passing as many times as the source runs it | no |
 | `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
 | `tools/skill-shapes.sh` | `just skill-shapes` | the skill's payload keys (SKILL.md and its references) against `schemas/v3/` | no |
 | `tools/blob-safety.sh` | `just blob-safety` | every TEXT decode is one the scan reads, and is projected through `CAST(... AS TEXT)` | no |

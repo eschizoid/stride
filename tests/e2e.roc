@@ -1721,9 +1721,9 @@ run_weather! = || {
 			status = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE='${b}' ${extra} '${bin}' weather >'${out}' 2>'${err}'; echo $?"))
 			check!("a ${label} answers with the failure and exits 0", status == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "false\tfailed")?
 			check!("...naming it (${wq!(".data.last_error")})", Str.contains(wq!(".data.last_error"), want))?
-			check!("...keeping all sixteen stored days and their fetch time", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16" and Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;")) == kept_at and wq!("[(.data.days | map(select(.forecast_known)) | length), .data.fetched_known] | @tsv") == "16\ttrue")?
-			check!("...recording when it tried", Str.trim(sql!(db, "SELECT attempted_at > fetched_at FROM weather_fetch;")) == "1")?
-			check!("...and the failed payload conforms to its schema", conforms!("weather"))
+			check!("...keeping all sixteen stored days and their fetch time after a ${label}", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16" and Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;")) == kept_at and wq!("[(.data.days | map(select(.forecast_known)) | length), .data.fetched_known] | @tsv") == "16\ttrue")?
+			check!("...recording when it tried the ${label}", Str.trim(sql!(db, "SELECT attempted_at > fetched_at FROM weather_fetch;")) == "1")?
+			check!("...and the payload after a ${label} conforms to its schema", conforms!("weather"))
 		}
 	fail!("400 with a reason", b400, "", "Open-Meteo refused the request (HTTP 400): Cannot initialize WeatherVariable")?
 	fail!("server error", b500, "", "Open-Meteo answered HTTP 500")?
@@ -1765,7 +1765,7 @@ run_weather! = || {
 	_ = wx!(base, "week add 2091-03-05 endurance 'far ride' 'base'")
 	check!("a session years out adds one row to plan's weather, not one per day up to it", wx!(dead, "plan") == "0" and wq!("[(.data.weather.days | length), .data.weather.days[-2].date, .data.weather.days[-1].date, .data.weather.days[-1].absent_reason] | @tsv") == "18\t${far}\t2091-03-05\tbeyond_horizon")?
 	check!("...while every day the forecast reaches still carries it", wq!("[.data.weather.days[0:16][] | select(.forecast_known)] | length") == "16" and Str.contains(human!(dead, "plan"), "${soon} endurance: Thunderstorm, high "))?
-	check!("...in a payload that conforms to its schema", conforms!("plan"))?
+	check!("...in a plan payload that conforms to its schema", conforms!("plan"))?
 	check!("...and the weather command answers with the same rows", wx!(dead, "weather") == "0" and wq!("[(.data.days | length), .data.days[-1].date, .data.days[-1].absent_reason] | @tsv") == "18\t2091-03-05\tbeyond_horizon")?
 	_ = sql!(db, "DELETE FROM planned_sessions WHERE target_date = '2091-03-05';")
 
@@ -1781,7 +1781,7 @@ run_weather! = || {
 	check!("...and the weather screen stays metric", Str.contains(human!(dead, "weather"), "high °C"))?
 	_ = sql!(db, "INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,2,'Dumbbell Row',3,10,13.6077711,'e2e'),(8802,3,'Curl',3,10,9.0718474,'e2e');")
 	check!("with three pound weights stored, doctor reads imperial, inferred from them", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason] | @tsv") == "imperial\tinferred_from_weights")?
-	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
+	check!("...in an imperial doctor payload that conforms to its schema", conforms!("doctor"))?
 	check!("...and names the source to a human", Str.contains(human!(dead, "doctor"), "  units: imperial, inferred from the logged lifting weights"))?
 	wx_inferred = human!(dead, "weather")
 	check!("the weather screen reads in those units with none configured", Str.contains(wx_inferred, "high °F") and Str.contains(wx_inferred, "wind mph") and !(Str.contains(wx_inferred, "°C")))?
@@ -1828,7 +1828,7 @@ run_weather! = || {
 	_ = sql!(db, "DROP VIEW weather_forecast; CREATE VIEW weather_forecast AS SELECT 1 AS nope;")
 	check!("a sync whose weather tables fail exits as its Strava work decides", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "false\tfalse\terror\t2")?
 	check!("...naming the fault in the payload and the step line", Str.contains(wq!(".data.weather.error"), "the weather step could not run: the database refused it") and Str.contains(Str.trim(sh!("cat '${err}'")), "the weather step could not run"))?
-	check!("...in a payload that conforms to its schema", conforms!("sync"))?
+	check!("...in a sync payload that conforms to its schema", conforms!("sync"))?
 	_ = sql!(db, "PRAGMA user_version = 53;")
 	_ = wx!(base, "config get timezone")
 	check!("...and a migration puts the view back", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_forecast WHERE date IS NOT NULL;")) == "16")?
@@ -1850,7 +1850,7 @@ run_weather! = || {
 
 	# ── doctor ──
 	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
-	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
+	check!("...in a doctor payload with the weather that conforms to its schema", conforms!("doctor"))?
 	check!("...and in one line for a human", Str.contains(human!(dead, "doctor"), "  weather: Chicago, Illinois, United States, 16 days stored, fetched"))?
 
 	# ── setup asks for units after the timezone, then offers the place ──
@@ -2641,7 +2641,7 @@ run_pace! = || {
 	dq_rc = exit_status!("HOME='${dq}' STRIDE_API_BASE='${day429base}' perl -e 'alarm 4; exec @ARGV' '${bin}' sync >'${dq}/out' 2>'${dq}/err'")
 	dq_err = sh!("cat '${dq}/err'")
 	check!("a 429 reporting the day spent waits for the daily allowance (exit ${dq_rc})", (dq_rc == "0" or Str.starts_with(dq_rc, "142:")) and Str.contains(dq_err, "daily allowance     ") and Str.contains(dq_err, " left"))?
-	check!("...never for the read window", !(Str.contains(dq_err, "waiting for Strava")))?
+	check!("...never for the read window on a 429 with the day spent", !(Str.contains(dq_err, "waiting for Strava")))?
 	_ = sh!("rm -rf '${dq}'")
 
 	# ── a refused list waits for the period the refusal was counted in: a mock
@@ -2658,7 +2658,7 @@ run_pace! = || {
 	sl_err = sh!("cat '${sl}/err'")
 	check!("a list refused on a day ending in flight waits for that day, and the run ends (exit ${sl_rc})", sl_rc == "0" and Str.contains(sl_err, "daily allowance     returned "))?
 	check!("...naming the day it was counted in as the limit that refused it", Str.contains(sh!("cat '${sl}/out'"), "Strava refused the activity list with today's read allowance used up"))?
-	check!("...never for the read window", !(Str.contains(sl_err, "waiting for Strava")))?
+	check!("...never for the read window on a refused list", !(Str.contains(sl_err, "waiting for Strava")))?
 	_ = sh!("rm -rf '${sl}'")
 
 	# ── ...and a day that is still spent once its reset has passed (here Strava
@@ -5403,7 +5403,7 @@ b_seed_analyze! = |ctx| {
 	# "it refused for the reason it names". A `contains` accepts every
 	# superstring.
 	check!("a malformed daily_load day is refused, not absorbed", !(Str.contains(bad_day, "span_weeks")) and Str.contains(bad_day, "error"))?
-	check!("...naming the code, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day")?
+	check!("...naming the code unreadable_daily_load_day, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day")?
 	check!("...and quoting the unreadable day back", Str.contains(strjq!(ctx, ["season"], ".error.message"), "'not-a-date'"))?
 	check!("...with a remedy that is a real command form", Str.contains(strjq!(ctx, ["season"], ".error.message"), "`stride analyze`"))?
 	# ...and EVERY command that anchors on that day refuses it: `compare` ran the
@@ -6026,7 +6026,7 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (933,40.0,300.0,3600,1);")
 	bad_act = stride!(ctx.bin, ctx.home, ["season"])
 	check!("a malformed activity date is refused, not absorbed", Str.contains(bad_act, "error") and !(Str.contains(bad_act, "blocks")))?
-	check!("...naming the code, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_activity_date")?
+	check!("...naming the code unreadable_activity_date, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_activity_date")?
 	# THE point of the issue: a date is not something a caller can act on. The id is.
 	check!("...and naming the ROW, so a caller can repair or delete it", Str.contains(strjq!(ctx, ["season"], ".error.message"), "activity 933"))?
 	# The quoted value, asserted — and asserted as a PREFIX claim. The query reads
@@ -6789,7 +6789,7 @@ b_agent_loop! = |ctx| {
 		# `week` made that live: a one-word form that appears in the two-word list
 		# because `week add` exists, so every bare `week` probe resolved to nothing.
 		form = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r --arg a '${args}' '[.data.commands[].name | . as $n | select(($a + \" \") | startswith($n + \" \"))] | (sort_by(length) | last) // \"\"'"))
-		check!("...the probed form `${form}` is one the command table declares", form != "")?
+		check!("...the probed form `${form}` for ${label} is one the command table declares", form != "")?
 		codes = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r --arg f '${form}' '((.data.universal_error_codes // []) + ([.data.commands[] | select(.name == $f) | .error_codes // []] | flatten)) | unique | join(\" \")'"))
 		check!("...and `${want}` is declared for `${form}` (declared: ${codes})", Str.contains(" ${codes} ", " ${want} "))
 	}
@@ -8727,7 +8727,7 @@ b_threshold_reasons! = |ctx| {
 	check!("...and the seconds above zone 3 measured as none, against the five minutes needed", strjq!(ectx, ["doctor"], "[.data.thresholds[] | [.max_z4_s, .max_z4_known, .needed_s, .bests, .judged, .hard] | map(tostring) | join(\"/\")] | join(\",\")") == "0/true/300/2/2/0,0/true/300/2/2/0")?
 	check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .verdict + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "attention:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
 	check!("...and its verdict says no threshold is set", Str.contains(strjq!(ectx, ["doctor"], ".data.verdict"), "no threshold is set yet"))?
-	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor"))?
+	check!("...in a doctor payload with no threshold that conforms to its schema", conforms!("doctor", "doctor"))?
 	shown = stride_human!(ctx.bin, e.home, ["doctor"])
 	check!("...and to a human, the area, the reason and the test that sets it", Str.contains(shown, "THRESHOLDS  check    0 of 2 set; none yet for cycling, running") and Str.contains(shown, "best 20 minutes 200 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them") and Str.contains(shown, "-> one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"))?
 	check!("summary carries the same rows", strjq!(ectx, ["summary"], "[.data.thresholds[] | .reason_code] | join(\",\")") == "none_hard,none_hard" and conforms!("summary", "summary"))?
@@ -8855,7 +8855,7 @@ b_steady_drift! = |ctx| {
 	_ = stride!(ctx.bin, e.home, ["analyze"])
 	dura = strjq!(ectx, ["doctor"], ".data.markers.durability | [.known, .reason_code] | map(tostring) | join(\",\")")
 	check!("a ride whose second half is easier at the same heart rate stores ${stored!(9771)}% drift, and durability reads none from it (${dura})", stored!(9771) == "25" and dura == "false,output_not_held")?
-	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor") and conforms!("summary", "summary"))?
+	check!("...in doctor and summary payloads that conform to their schemas", conforms!("doctor", "doctor") and conforms!("summary", "summary"))?
 	check!("...and a human reads why", Str.contains(stride_human!(ctx.bin, e.home, ["doctor"]), "the one steady session in 90 days with a heart-rate drift reading did not hold its output within 5.0% between its halves"))?
 	_ = ride!(9772, "warm-up", ago!(4), 2400, |_| "200", |i| U64.to_str(if (i < 480) 95 + 40 * i // 480 else 135))
 	_ = stride!(ctx.bin, e.home, ["analyze"])
@@ -11495,9 +11495,9 @@ b_empty_reports! = |ctx| {
 	check!("a filtered list with no such sport lists the sports there are", human!(["activities", "5", "Run"]) == "no 'Run' activities — sports in your data: Ride")?
 	check!("a top board no session carries names the session that fills it", human!(["top", "power"]) == "no session carries power (np) data yet — a ride recorded with a power meter fills it, once `stride analyze` scores it")?
 	check!("a summary over activities analyze has not scored names analyze", human!(["summary"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
-	check!("...the planning bundle", human!(["plan"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
+	check!("...and so does the planning bundle", human!(["plan"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
 	check!("...and so does a period comparison", human!(["compare", "week"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
-	check!("...the season", human!(["season"]) == "no scored training days yet — run `stride analyze` to score your activities")?
+	check!("...and the season names analyze", human!(["season"]) == "no scored training days yet — run `stride analyze` to score your activities")?
 	check!("...and the progress table", human!(["progress"]) == "nothing to compare yet — run `stride analyze` to score your activities (and `stride rate` your strength sessions)")?
 	check!("...and their error envelopes name analyze too, codes unchanged", json_err!("compare week") == "no_data: nothing analyzed yet — run `stride analyze` to score your activities" and json_err!("season") == "no_activities: no scored training days yet — run `stride analyze` to score your activities")?
 	check!("a strength log with rides on record says where strength sessions come from", human!(["strength"]) == "no strength sessions yet — they arrive with `stride sync` like every other activity")?

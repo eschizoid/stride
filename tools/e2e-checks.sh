@@ -1,95 +1,141 @@
 #!/usr/bin/env sh
-# e2e-checks: every check tests/e2e.roc declares for a set of drivers is a check
-# those drivers reported passing.
+# e2e-checks: every check tests/e2e.roc declares for a set of drivers reported
+# passing as many times as the source says it runs.
 #
 # Usage: sh tools/e2e-checks.sh offline|sync LOG...
+#        sh tools/e2e-checks.sh count
 #
 # The DECLARED side is read from the source. A check is a `check!(` or
 # `check_near!(` call whose first argument is a string literal; its name becomes
-# a pattern, each `${...}` interpolation standing for any text. A top-level
-# definition's checks belong to every driver that reaches it through the calls
-# in the source: `offline` is everything `run_all!` reaches, `sync` everything
-# the other `run_*!` drivers `init!` dispatches to reach. A check in a definition
-# no entry point of `program` reaches belongs to no driver and fails both sets.
+# a pattern, each `${...}` interpolation standing for any text. A check belongs
+# to the innermost definition around it: a top-level definition, or a closure
+# defined inside one (`name! = |...|` on its own line, its body the lines
+# indented under it). A check or a call is UNCONDITIONAL in its definition when
+# its line sits at the definition's own body indent; anything indented deeper
+# (an `if` branch, a `match` arm, a lambda) is conditional.
+#
+# How many times a check must report: a driver runs once per banner it printed
+# (`ALL E2E CHECKS PASS` and the like, the `Stdout.line!` text each `run_*!`
+# ends on, counted in the LOGs); any other definition runs once for each
+# unconditional call of it, times the runs of the definition making the call.
+# An unconditional check must report that many times; every check must report
+# at least once. So a closure called five times with five labels owes five
+# reports, a driver run six times owes its closing check six, and a check
+# discarded with `_ =` that failed in one run comes up one short. `offline` is
+# what `run_all!` reaches through the calls in the source; `sync` what the other
+# `run_*!` drivers `init!` dispatches to reach. A check in a definition no entry
+# point of `program` reaches belongs to no driver and fails both sets.
 #
 # The RAN side is what the harness reports: the `  ok   <name>` line `check!`
 # prints for each check that passed, read from the LOGs given. `check!` prints a
 # newline in a name, its own or one an interpolated value carries, as `\n`, so
 # each report is one line and a source `\n` is matched as those two characters.
-# `just e2e` passes the offline suite's output; `just e2e-sync` passes every
-# driver run's output together, so a check in one branch of a driver run several
-# times with different flags (`run_stops!`) counts when any of those runs
-# reached it.
+# Every report must match exactly one declared pattern, so each report counts
+# for one check: a report no pattern matches means the source scan misread,
+# and one that two patterns match must be renamed until it names its check.
+# Within one driver run (the lines up to its banner) no two reports may be the
+# same line, so every case of a closure says which case it is.
 #
-# The gate fails when a declared check has fewer passing reports than the
-# source has checks with that same pattern: a scenario call removed from its
-# driver, a branch that stopped being taken, a check whose result is discarded
-# with `_ =` and fails, a loop over a list that came up empty. Adding a check
-# needs no edit here. A check whose name is not a literal cannot be matched to
-# its report and fails the gate, except inside a `check*!` helper that passes
-# its caller's name through; the helper's call sites are the checks.
+# `count` prints the number of reports the source declares with every driver
+# run once, which tools/test-baseline.sh holds against the base branch.
 #
 # What it cannot see:
-# - How many times a check ran. A check in a loop that ran three times instead
-#   of five, or a check two drivers share that ran in only one of them, passes.
-# - Which of several checks with the same name ran. Checks whose patterns are
-#   equal are counted together, and a report matching two different patterns
-#   counts for both, so a broad pattern (a name that is mostly interpolation)
-#   can be satisfied by another check's report.
+# - A conditional check that ran fewer times than before: it owes one report.
+# - A loop over a list (a `List.for_each!` lambda) owes one report per check in
+#   its body, however long the list.
+# - An unconditional call in a one-line `if ... else ...` counts as made, which
+#   can only demand more reports than run.
 # - Reachability is lexical: a mention of a definition's name inside a string
 #   or a trailing comment counts as a call, which can only add checks to a set.
-# - A check deleted from the source is not reported; nothing in the run can
-#   say it was ever there.
+# - A check, or a call of a closure that checks, deleted from the source; the
+#   count tools/test-baseline.sh e2e holds against the base branch drops.
 set -eu
 export LC_ALL=C
-cd "$(dirname "$0")/.."
+cd "${STRIDE_ROOT:-$(dirname "$0")/..}"
 
 case "${1:-}" in
-  offline|sync) set_name=$1 ;;
-  *) echo "usage: sh tools/e2e-checks.sh offline|sync LOG..." >&2; exit 2 ;;
+  offline|sync) set_name=$1; shift
+    [ "$#" -gt 0 ] || { echo "e2e-checks: no log given" >&2; exit 2; } ;;
+  count) set_name=count; shift ;;
+  *) echo "usage: sh tools/e2e-checks.sh offline|sync LOG... | count" >&2; exit 2 ;;
 esac
-shift
-[ "$#" -gt 0 ] || { echo "e2e-checks: no log given" >&2; exit 2; }
 for log in "$@"; do
   [ -r "$log" ] || { echo "e2e-checks: cannot read $log" >&2; exit 2; }
 done
 
 awk -v set_name="$set_name" -v src=tests/e2e.roc '
 # W marks an interpolation in a pattern: a control character no check name holds.
-BEGIN { W = "\037"; cur = ""; pending = 0 }
+BEGIN { W = "\037"; top = ""; depth = 0; pending = 0; run = 1 }
 
-# ── the RAN side: every passing check line from the logs ──
+function indent(s,    n) { n = 0; while (substr(s, n + 1, 1) == "\t") n++; return n }
+
+# ── the RAN side: every passing check line from the logs, split into runs ──
 FILENAME != src {
-  if (substr($0, 1, 7) == "  ok   ") { name = substr($0, 8); ran[++nran] = name; exact[name]++ }
+  if (substr($0, 1, 7) == "  ok   ") {
+    name = substr($0, 8); ran[++nran] = name
+    if (((run, name) in inrun) && !(name in dupseen)) { dupseen[name] = 1; dup[++ndup] = name }
+    inrun[run, name] = 1
+  } else if ($0 ~ / CHECKS PASS$/) { banners[$0]++; run++ }
   next
 }
 
-# ── the DECLARED side: definitions, the names each one mentions, its checks ──
+# ── the DECLARED side ──
 {
   line = $0
+  ind = indent(line)
+  blank = (line ~ /^[ \t]*$/)
+  comment = (line ~ /^[ \t]*#/)
   if (line ~ /^program = \{/) {
     s = line; sub(/^program = \{/, "", s); sub(/\}.*/, "", s)
     n = split(s, parts, /[ ,]+/)
     for (k = 1; k <= n; k++) if (parts[k] != "") entries[parts[k]] = 1
   }
+  # a top-level definition starts; any closure stack ends
   if (line ~ /^[a-z_][a-z0-9_]*!? = /) {
-    cur = line; sub(/ = .*/, "", cur); defined[cur] = FNR
+    top = line; sub(/ = .*/, "", top); defined[top] = FNR; depth = 0
+    base[top] = 1
   } else if (line ~ /^[A-Za-z_]/) {
-    cur = ""
+    top = ""; depth = 0
   }
-  if (line ~ /^[ \t]*#/) next
-  # every effectful name this line mentions
-  s = line
+  # a closure ends at the first code line indented no deeper than its own line
+  if (!blank && !comment) while (depth > 0 && ind <= cl_ind[depth]) depth--
+  # a closure defined on this line
+  is_def = 0; one = ""
+  if (top != "" && line ~ /^\t+[a-z_][a-z0-9_]*! = \|/) {
+    cname = line; sub(/^\t+/, "", cname); sub(/ = .*/, "", cname)
+    id = top "::" cname
+    defined[id] = FNR; is_def = 1
+    scope[top, cname] = id
+    if (line ~ /[{|] *$/) { depth++; stack[depth] = id; cl_ind[depth] = ind; base[id] = -1 }
+    else one = id
+  } else if (depth > 0 && base[stack[depth]] == -1 && !blank && !comment) {
+    base[stack[depth]] = ind + (line ~ /^\t+\{ *$/ ? 1 : 0)
+  }
+  if (comment) next
+  # who runs this line, and whether every run of it reaches the line
+  if (one != "") { owner = one; uncond = 1 }
+  else {
+    owner = (depth > 0 && !is_def) ? stack[depth] : top
+    if (is_def && depth > 1) owner = stack[depth - 1]
+    uncond = (ind == base[owner]) || (owner == top && FNR == defined[top])
+  }
+  if (owner == "") next
+  # every effectful name this line mentions: a call, or a reference
+  s = line; skipdef = is_def
   while (match(s, /[a-z_][a-z0-9_]*!/)) {
     tok = substr(s, RSTART, RLENGTH)
     before = RSTART > 1 ? substr(s, RSTART - 1, 1) : ""
-    if (before !~ /[A-Za-z0-9_.]/ && cur != "") mentions[cur] = mentions[cur] " " tok
     s = substr(s, RSTART + RLENGTH)
+    if (before ~ /[A-Za-z0-9_.]/) continue
+    if (skipdef) { skipdef = 0; continue }
+    callee = ((top, tok) in scope) ? scope[top, tok] : tok
+    ncall++; call_from[ncall] = owner; call_to[ncall] = callee; call_uncond[ncall] = uncond
+    mentions[top] = mentions[top] " " tok
   }
   # a check call left its first argument for this line
   if (pending) {
     t = line; sub(/^[ \t]+/, "", t)
-    if (t != "") { site(pend_line, pend_def, t); pending = 0 }
+    if (t != "") { site(pend_line, pend_def, pend_uncond, t); pending = 0 }
   }
   s = line
   while (match(s, /check(_near)?!\(/)) {
@@ -98,21 +144,24 @@ FILENAME != src {
     s = rest
     if (before ~ /[A-Za-z0-9_.]/) continue
     t = rest; sub(/^[ \t]+/, "", t)
-    if (t == "") { pending = 1; pend_line = FNR; pend_def = cur; continue }
-    site(FNR, cur, t)
+    if (t == "") { pending = 1; pend_line = FNR; pend_def = owner; pend_uncond = uncond; continue }
+    site(FNR, owner, uncond, t)
   }
+  # the banner a driver ends on
+  if (top ~ /^run_[a-z_]*!$/ && match(line, /Stdout\.line!\("[^"]*CHECKS PASS"\)/))
+    banner_of[top] = substr(line, RSTART + 14, RLENGTH - 16)
 }
 
 # Records a check at line ln in definition d whose first argument starts text t.
-function site(ln, d, t,    pat) {
+function site(ln, d, u, t,    pat) {
   if (substr(t, 1, 1) != "\"") {
-    if (d !~ /^check/) bad[++nbad] = ln " (" d "): a check named by an expression, not a literal, cannot be matched to its report"
+    if (d !~ /(^|::)check/) bad[++nbad] = ln " (" d "): a check named by an expression, not a literal, cannot be matched to its report"
     return
   }
   pos = 2
   pat = str_body(t)
   nsites++
-  site_line[nsites] = ln; site_def[nsites] = d; site_pat[nsites] = pat
+  site_line[nsites] = ln; site_def[nsites] = d; site_pat[nsites] = pat; site_uncond[nsites] = u
 }
 
 # Reads a string literal body from t starting at global pos (just past the
@@ -138,13 +187,13 @@ function str_body(t,    out, c, nx) {
 
 # Skips an interpolation body from global pos to just past its closing brace,
 # stepping over nested braces and the string literals inside it.
-function skip_interp(t,    depth, c) {
-  depth = 1
+function skip_interp(t,    dep, c) {
+  dep = 1
   while (pos <= length(t)) {
     c = substr(t, pos, 1)
     if (c == "\"") { pos++; str_body(t); continue }
-    if (c == "{") depth++
-    else if (c == "}") { depth--; if (depth == 0) { pos++; return } }
+    if (c == "{") dep++
+    else if (c == "}") { dep--; if (dep == 0) { pos++; return } }
     pos++
   }
 }
@@ -169,57 +218,98 @@ function matches(n, p,    k, segs, i, at, rest, first, last) {
   return 1
 }
 
+function top_of(d) { sub(/::.*/, "", d); return d }
+
 function reach(root,    queue, head, tail, d, n, toks, k) {
   head = 1; tail = 0
-  if (root in defined && !((root, "") in seen)) { seen[root, ""] = 1; queue[++tail] = root }
+  if ((root in defined) && !(root in seen)) { seen[root] = 1; queue[++tail] = root }
   while (head <= tail) {
     d = queue[head++]; mark[d] = 1
     n = split(mentions[d], toks, " ")
     for (k = 1; k <= n; k++)
-      if ((toks[k] in defined) && !((toks[k], "") in seen)) { seen[toks[k], ""] = 1; queue[++tail] = toks[k] }
+      if ((toks[k] in defined) && !(toks[k] in seen)) { seen[toks[k]] = 1; queue[++tail] = toks[k] }
   }
 }
 
+# How many times definition d runs: a driver by its banners, anything else by
+# the unconditional calls made to it.
+function runs(d,    total, c) {
+  if (d in memo) return memo[d]
+  if (d in busy) return 0
+  busy[d] = 1
+  if (d in isdriver) total = drv_runs[d]
+  else {
+    total = 0
+    for (c = 1; c <= ncall; c++)
+      if (call_to[c] == d && call_uncond[c] && call_from[c] != d) total += runs(call_from[c])
+  }
+  delete busy[d]
+  memo[d] = total
+  return total
+}
+
 END {
-  # every definition a program entry point reaches
   for (e in entries) reach(e)
   for (d in mark) live[d] = 1
   for (d in mark) delete mark[d]
   for (k in seen) delete seen[k]
-  # the drivers of this set: run_all! offline, the other run_*! init! names for sync
   n = split(mentions["init!"], toks, " ")
   ndrivers = 0
   for (k = 1; k <= n; k++) {
-    if (toks[k] !~ /^run_[a-z_]*!$/ || !(toks[k] in defined) || (toks[k] in isdriver)) continue
-    if ((set_name == "offline") == (toks[k] == "run_all!")) { isdriver[toks[k]] = 1; ndrivers++; reach(toks[k]) }
+    dr = toks[k]
+    if (dr !~ /^run_[a-z_]*!$/ || !(dr in defined) || (dr in isdriver)) continue
+    if (set_name != "count" && (set_name == "offline") != (dr == "run_all!")) continue
+    isdriver[dr] = 1; ndrivers++; reach(dr)
+    if (set_name == "count") { drv_runs[dr] = 1; continue }
+    if (!(dr in banner_of)) { bad[++nbad] = defined[dr] " (" dr "): this driver prints no `... CHECKS PASS` banner, so its runs cannot be counted"; continue }
+    drv_runs[dr] = banners[banner_of[dr]] + 0
+    if (drv_runs[dr] == 0) bad[++nbad] = defined[dr] " (" dr "): the logs hold no run of this driver (no \"" banner_of[dr] "\" line)"
   }
   if (ndrivers == 0) { print "e2e-checks: init! dispatches to no " set_name " driver in " src; exit 1 }
 
   for (i = 1; i <= nsites; i++) {
-    d = site_def[i]
-    if (!(d in live)) { bad[++nbad] = site_line[i] " (" d "): no entry point of program reaches this definition, so no driver runs its checks"; continue }
-    if (!(d in mark)) continue
+    d = site_def[i]; t = top_of(d)
+    if (!(t in live)) { bad[++nbad] = site_line[i] " (" d "): no entry point of program reaches this definition, so no driver runs its checks"; continue }
+    if (!(t in mark)) continue
     p = site_pat[i]
-    declared++
-    want[p]++
+    need = site_uncond[i] ? runs(d) : 0
+    if (need < 1) need = 1
+    declared += need
+    want[p] += need
     lines[p] = lines[p] " " site_line[i]
+    if (index(p, W)) wild[p] = 1
   }
+  if (set_name == "count") {
+    if (nbad > 0) { for (i = 1; i <= nbad; i++) print "e2e-checks: " src ":" bad[i] > "/dev/stderr"; exit 1 }
+    print declared + 0; exit 0
+  }
+
+  # attribute every report to the one pattern it matches
+  for (r = 1; r <= nran; r++) {
+    nm = ran[r]; hit = ""; other = ""; nhit = 0
+    if (nm in want) { hit = nm; nhit = 1 }
+    for (p in wild) if (matches(nm, p)) { nhit++; if (hit == "") hit = p; else other = p }
+    if (nhit == 1) have[hit]++
+    else if (nhit == 0) bad[++nbad] = " a report no declared check matches, so the source scan misread: \"" nm "\""
+    else if (!((hit, other) in ambiguous)) {
+      ambiguous[hit, other] = 1
+      a = hit; gsub(W, "*", a); o = other; gsub(W, "*", o)
+      bad[++nbad] = substr(lines[hit], 2) " and" lines[other] ": \"" a "\" and \"" o "\" both match the report \"" nm "\"; rename one so each report names its check"
+    }
+  }
+  for (k = 1; k <= ndup; k++) bad[++nbad] = " one driver run reported \"" dup[k] "\" twice; name each case so every report is its own"
   for (p in want) {
-    have = 0
-    if (index(p, W) == 0) have = exact[p] + 0
-    else for (r = 1; r <= nran; r++) if (matches(ran[r], p)) have++
-    if (have < want[p]) {
+    if ((have[p] + 0) < want[p]) {
       shown = p; gsub(W, "*", shown)
-      bad[++nbad] = substr(lines[p], 2) ": declares \"" shown "\" " want[p] " time(s), and the run reported it passing " have " time(s)"
+      bad[++nbad] = substr(lines[p], 2) ": declares \"" shown "\" to report " want[p] " time(s), and the run reported it " (have[p] + 0)
     }
   }
   if (nbad > 0) {
-    print "e2e-checks: " nbad " declared check(s) in " src " the " set_name " drivers did not report passing:"
+    print "e2e-checks: " nbad " problem(s) with the checks " src " declares for the " set_name " drivers:"
     for (i = 1; i <= nbad; i++) print "  " src ":" bad[i]
     exit 1
   }
   if (declared == 0) { print "e2e-checks: the " set_name " drivers declare no checks in " src "; the scan read nothing"; exit 1 }
-  if (nran == 0) { print "e2e-checks: the logs hold no passing check"; exit 1 }
-  print "e2e-checks: every one of the " declared " checks the " set_name " drivers declare reported passing (" nran " passing reports)"
+  print "e2e-checks: all " declared " reports the " set_name " drivers declare came in (" nran " passing reports)"
 }
 ' tests/e2e.roc "$@"
