@@ -490,15 +490,23 @@ months it was trained. Under them one card holds the three panels, which
 label the sport's peak and latest fitness and its threshold's best on the
 lines themselves, and at the foot a card of its own holds the strip, which
 splits every session by sport, widest first, each sport in its own colour:
-cycling volt, running periwinkle, rowing green, swimming ultramarine, walking
-and hiking pale sage, strength olive, yoga and pilates mauve, and any other
-sport the neutral grey. Each segment wide enough for its name is named
-under it; the segments too narrow are named together in one run, in strip
-order, beside the strip's end when the run fits the margin and else under
-the strip, ending at its end (`walking 20  yoga 15`). A name is in its
-sport's colour where that colour reads as text on the card, 4.5:1 or more,
-and in the muted ink where it does not, as swimming's ultramarine does not
-(`Theme.as_text`).
+cycling volt, running periwinkle, rowing green, swimming ultramarine,
+walking and hiking pale sage, strength olive, yoga and pilates mauve, and
+any other sport the neutral grey. Under the strip a legend lists every
+segment in the strip's order: a swatch in the sport's colour, the sport's
+name, and right-aligned its session count and its share of every session
+to a tenth of a percent, so the thinnest segment reads as a sport and a
+number (`elliptical 2 0.4%`) rather than a sliver to hunt for. The list
+runs down its columns and takes as many as the width allows: five on a
+Full view, two on a Half one and one on a Narrow one, more where a long
+list would run past five rows and a column fits, fewer where its widest
+entry does not fit, and the card grows a row at a time to hold it. On a
+window shorter than the smallest, where a row per sport would leave the
+panels too short to label their axes, the legend flows instead: each
+entry its swatch, name and count, side by side and wrapping to the
+width, in at most two rows; where every sport would need more, the
+smallest fold into one `other` segment, on the strip as in its legend.
+Hovering a segment shows its sport, sessions and share above the strip.
 
 Three panels share one month axis, a hairline of the grid's ink where
 one year meets the next and the years named under the last. The first is the sport's fitness at the close of
@@ -1855,24 +1863,23 @@ with no clear spot is dropped, unless it is kept, in which case it takes its
 first spot and the gate below decides whether that was clear.
 
 `src/viz/Scene.roc` is the layer a view writes its strings through. Fixed
-text (titles, chips, tile and card text, axis labels, legends, table cells,
-footers, and every string of the power view) keeps one spot and never drops.
-Essential text with somewhere else to go keeps, trying its spots in order:
-the career view's peak and latest fitness, the threshold's best and test
-kinds; the form board's line-end values, its event warning, the zero rule's
-"fresh above" caption and the projection's key; and the session trace's
-unit label and zoom note. Text that another surface also shows may drop: the
-career view's year names and strip names (the strip's tooltip), the form
-board's event marker name (the event tile) and its key hint when the stale
-note needs the footer row (the controls section lists the keys), and the
-trace footer's shared keys (every other view's footer carries them). The
-map's place and street names may drop too, being the street map's own
-detail rather than anything the engine measured. The view's own placement
-rules are the candidate lists: a strip name tries under its segment, then
-the run of narrow segments' names beside the strip's end or under it,
-ending at its end; the zero rule's caption tries the rule's right end,
-its left end, steps inward from the right, the column past the rule's end,
-and last the same row lifted to just above the tallest load bar.
+text (titles, chips, tile and card text, axis labels, legends, the career
+strip's legend among them, table cells, footers, and every string of the
+power view) keeps one spot and never drops. Essential text with somewhere
+else to go keeps, trying its spots in order: the career view's peak and
+latest fitness, the threshold's best and test kinds; the form board's
+line-end values, its event warning, the zero rule's "fresh above" caption
+and the projection's key; and the session trace's unit label and zoom
+note. Text that another surface also shows may drop: the career view's
+year names, the form board's event marker name (the event tile) and its
+key hint when the stale note needs the footer row (the controls section
+lists the keys), and the trace footer's shared keys (every other view's
+footer carries them). The map's place and street names may drop too,
+being the street map's own detail rather than anything the engine
+measured. The view's own placement rules are the candidate lists: the
+zero rule's caption tries the rule's right end, its left end, steps
+inward from the right, the column past the rule's end, and last the same
+row lifted to just above the tallest load bar.
 
 Hover cards and tooltips (the form board's day card, the XP rail's sheet,
 the map's route card) draw over everything through the same layer, as
