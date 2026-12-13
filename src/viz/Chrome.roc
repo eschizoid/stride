@@ -29,11 +29,11 @@ Chrome :: [].{
 	# The window's sync (Sync), or a focus write that failed while no sync
 	# runs (Sync.header), said in a small chip on the title row, right
 	# of the wordmark: a dot in the chip's tone, then the words, and for a
-	# run that brought new activities a drawn middle dot before their count,
-	# since the atlases carry no middle dot. The chip claims a fixed slot
-	# that ends a gap short of the first nav pill, and its words are cut
-	# with three dots to the slot's room, so no state's words can reach the
-	# pills at any window width; the chip itself is as wide as its words.
+	# run that brought new activities a drawn middle dot before their count.
+	# The chip claims a fixed slot that ends a gap short of the first nav
+	# pill, and its words are cut with three dots to the slot's room, so no
+	# state's words can reach the pills at any window width; the chip itself
+	# is as wide as its words.
 	sync_x : F32
 	sync_x = 126.0
 

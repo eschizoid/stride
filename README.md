@@ -66,7 +66,7 @@ The app syncs and analyzes by itself when you open it and your data is over an h
 
 ### Coaching with an AI agent
 
-In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions, and the reference files it links when a task needs them. Then talk to your agent about your training, and a coaching session goes like this:
+In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`. In Google's Antigravity, run `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride` installed and enabled. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions, and the reference files it links when a task needs them. Then talk to your agent about your training, and a coaching session goes like this:
 
 1. `stride sync` brings your data up to date and analyzes it as it lands.
 2. `stride plan` gives the agent your form, zones, recent sessions, open sessions, how closely you followed the plan, and the weather for the days ahead.
@@ -146,7 +146,7 @@ Everything Stride knows lives in one SQLite file, `~/.stride/db.sqlite`, so you 
 
 ### It works with the agent you already use
 
-Every command answers in plain text for you, or in versioned JSON for an agent when you add `--json`. When a value is missing, the JSON says so with a `_known` flag instead of reporting a zero. The coaching instructions ship with the repo as a plugin for Claude Code and for Codex, and any agent that can run a shell command can read the same instructions.
+Every command answers in plain text for you, or in versioned JSON for an agent when you add `--json`. When a value is missing, the JSON says so with a `_known` flag instead of reporting a zero. The coaching instructions ship with the repo as a plugin for Claude Code, for Codex and for Antigravity, and any agent that can run a shell command can read the same instructions.
 
 ## How it fits together
 

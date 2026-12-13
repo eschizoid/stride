@@ -14,9 +14,12 @@
 > repo-local shim (`.claude/skills`) exists, that the core stays under the 24,000 bytes
 > Antigravity inlines, and that the core links every reference file. Claude Code loads
 > it as a plugin (`.claude-plugin/plugin.json` and `marketplace.json`; `/plugin
-> marketplace add eschizoid/stride`), Codex through `.codex-plugin/plugin.json`. Both
-> manifests resolve the same `skills/` folder, release-please writes both versions, and
-> e2e holds the versions to the release manifest and the three descriptions equal.
+> marketplace add eschizoid/stride`), Codex through `.codex-plugin/plugin.json`, and
+> Antigravity through `.antigravity-plugin/plugin.json` (`agy plugin install
+> https://github.com/eschizoid/stride`), the place Antigravity reads a manifest in a
+> repository that ships other tools' plugins too. The three manifests resolve the same
+> `skills/` folder, release-please writes their versions, and e2e holds the versions
+> to the release manifest and the four descriptions equal.
 
 stride is a local-first, deterministic training analytics engine in **Roc**, with
 Strava as one ingestion layer. The engine computes every number; an LLM coach (you,

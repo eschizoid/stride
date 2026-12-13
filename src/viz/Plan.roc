@@ -634,10 +634,9 @@ Plan :: [].{
 		List.concat(block_lines(c), stale)
 	}
 
-	# The window's font atlases carry printable ASCII alone, so a line's
-	# degree signs and middle dots are drawn as marks: the placed text holds
-	# a space where each stands (stand_in), and the mark sits in that space
-	# (glyph_shapes).
+	# A line's degree signs and middle dots are drawn as marks: the placed
+	# text holds a space where each stands (stand_in), and the mark sits in
+	# that space (glyph_shapes).
 	stand_in : Str -> Str
 	stand_in = |s| Str.replace_each(Str.replace_each(s, "°", " "), "·", " ")
 

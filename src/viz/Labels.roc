@@ -1,4 +1,5 @@
 import rr.Math
+import Glyphs
 
 Labels :: [].{
 	# ── the label placer every view routes its text through ───────────────
@@ -141,7 +142,7 @@ Labels :: [].{
 
 	# what the gate reports for one scene: every box outside its region,
 	# every pair of boxes that overlap, each named by its keys, and every text
-	# holding a character the window's font atlases lack (glyphs). Every
+	# holding a character the window draws no glyph for (glyphs). Every
 	# check of placed text runs through here, so no drawn text escapes the
 	# glyph rule. Empty is a clean scene.
 	check : List(Owned) -> List(Str)
@@ -160,12 +161,11 @@ Labels :: [].{
 		List.join([outside, overlaps, glyphs(boxes)])
 	}
 
-	# The glyph rule: the window's font atlases carry printable ASCII alone
-	# (code points 32 to 126), and a character outside them draws as a
-	# question mark, so every placed text holds only those. A sign the
-	# atlases lack, as the plan's degree sign, is drawn as a mark instead.
+	# The glyph rule: the window draws printable ASCII and the characters
+	# it loads pages for (Glyphs.wanted), and any other character as the
+	# face's placeholder, so every placed text holds only those.
 	glyphs : List(Owned) -> List(Str)
-	glyphs = |texts| List.keep_oks(texts, |t| if (List.all(Str.to_utf8(t.key), |b| b >= 32 and b <= 126)) Err(Printable) else Ok("${t.key} holds a character no font atlas of the window carries"))
+	glyphs = |texts| List.keep_oks(texts, |t| if (List.all(Glyphs.points(t.key), |p| Glyphs.drawable(p.cp))) Err(Printable) else Ok("${t.key} holds a character no font atlas of the window carries"))
 
 	# a shape the gate holds text off: a bar, a dot, a chip, a tile or a
 	# card, named for the failure message
