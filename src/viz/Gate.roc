@@ -28,6 +28,7 @@ import Theme
 import Trace
 import Ui
 import Zones
+import "../../docs/design.md" as design_doc : Str
 import "Agent.roc" as agent_src : Str
 import "Board.roc" as board_src : Str
 import "Career.roc" as career_src : Str
@@ -252,6 +253,16 @@ expect {
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
 expect List.len(Gate.sources) == 71
+
+# the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
+# role) is named only by Theme, which defines it, Chart, which maps the
+# role, and Career, the one view that draws a new best, a threshold change
+# and a test result
+expect List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "highlight_c") or Str.contains(f.src, "Highlight")), |f| f.name) == ["Career", "Chart", "Theme"]
+
+# the design reference names every design token, so a token added to
+# assets/design/tokens.json is shown and explained in docs/design.md
+expect List.all(Theme.tokens, |t| Str.contains(design_doc, "`${t.path}`")) and List.len(Theme.tokens) > 0
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every

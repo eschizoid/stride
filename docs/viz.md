@@ -2259,7 +2259,10 @@ change and a test result; no data series wears it. Theme's expects hold
 every colour it defines at least `Theme.strava_apart` (CIEDE2000) from
 Strava's orange, every text colour to 4.5:1 on a card, and every sport
 colour to the distance rule against every other sport and every meaning
-colour, the highlight among them.
+colour, the highlight among them. `assets/design/tokens.json` carries the
+same palette and the two faces as W3C design tokens, held to Theme by its
+expects, and [the design reference](design.md) shows each role and why,
+the rules a new view or mockup follows, and the reference designs.
 
 **A new module** joins `Gate.sources` in `src/viz/Gate.roc`, imported as text
 and listed, or `tools/layer-check.sh` fails. A new or removed assertion moves
