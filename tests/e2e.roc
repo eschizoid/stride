@@ -873,10 +873,10 @@ run_sync! = || {
 	# sync analyzes as data lands: no analyze call has run in this home yet
 	check!("the first sync analyzed everything it fetched, with no analyze call", Str.contains(first_sync, "\"analyzed\":true") and Str.trim(sql!(db, "SELECT COUNT(*) FROM activity_metrics;")) == "2")?
 	check!("...and owes nothing, so it names no time to continue", Str.contains(first_sync, "\"resume_at\":\"\""))?
-	# one read for the list's page and one for each stream, route and detail
-	# asked for: the moving, grade and cadence streams ride the streams read
+	# one read for the list's page and one for each stream and route asked
+	# for: the moving, grade and cadence streams ride the streams read
 	reads_first = Str.trim(sql!(db, "SELECT value FROM config WHERE key='strava_reads_today';"))
-	check!("the first sync spends one read on the list and one per stream, route and detail, asking for no read of its own for the added stream types (${reads_first})", reads_first == "7")?
+	check!("the first sync spends one read on the list and one per stream and route, asking for no read of its own for the added stream types (${reads_first})", reads_first == "5")?
 	# the list's indoor flag, power-meter flag and workout type, as the mock
 	# lists them: set on 501; on 502 the flag is set, the workout type null
 	# and the power-meter flag left out, so those two read unknown
@@ -1473,10 +1473,11 @@ run_notes! = || {
 	check!("a null description stores the empty marker", Str.trim(sql!(db, "SELECT COUNT(*) || '/' || COALESCE((SELECT length(description) FROM strength_notes WHERE activity_id = 505), -1) FROM strength_notes WHERE activity_id = 505;")) == "1/0")?
 	check!("...leaving no notes pending and none skipped", sq!(".data.pending_notes") == "0" and sq!(".data.notes_skipped") == "0")?
 	check!("...with the run complete and not resumable", sq!(".data.stopped") == "complete" and sq!(".data.resumable") == "false")?
-	# the details drain reads each other activity's detail once for the rating
-	# given in Strava, a strength session's coming with its description read
-	check!("every non-strength activity's detail is read once for its Strava rating", sq!(".data.details_fetched") == "3" and sq!(".data.pending_details") == "0" and sq!(".data.details_skipped") == "0")?
-	check!("...storing each rating with its ask, a 404 as no rating, and a strength session's from its description read", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || COALESCE(perceived_exertion, '-') || ':' || COALESCE(prefer_perceived_exertion, '-'), ',') FROM (SELECT * FROM activity_details ORDER BY activity_id);")) == "501:-:-,502:6.0:1,503:7.0:0,504:-:-,505:-:-,510:5.0:0")?
+	# the details drain reads the detail of each other activity of the last 31
+	# days for the rating given in Strava, a strength session's coming with its
+	# description read; the older ride and row are left to `--all`
+	check!("only the recent walk's detail is read for its Strava rating", sq!(".data.details_fetched") == "1" and sq!(".data.pending_details") == "0" and sq!(".data.details_skipped") == "0")?
+	check!("...storing its rating with its ask, and each strength session's from its description read, while the older history has no detail", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || COALESCE(perceived_exertion, '-') || ':' || COALESCE(prefer_perceived_exertion, '-'), ',') FROM (SELECT * FROM activity_details ORDER BY activity_id);")) == "503:7.0:0,504:-:-,505:-:-,510:5.0:0")?
 	check!("the sync payload conforms to its schema with the notes keys", Str.trim(sh!("jq '.data' '${so}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
 	check!("the stored note carries the pasted text", Str.contains(sql!(db, "SELECT description FROM strength_notes WHERE activity_id = 503;"), "Dumbbell Crush Press"))?
 	# the two directions of the cache policy in one run: a description is
@@ -1485,7 +1486,7 @@ run_notes! = || {
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
 	check!("a second run re-reads only the in-window description — the aged row is retired", sq!(".data.notes_fetched") == "1" and sq!(".data.pending_notes") == "0")?
 	check!("...and stays not resumable: the re-read is maintenance, not owed work", sq!(".data.resumable") == "false")?
-	check!("...and reads no detail again: a stored rating is final, and an unrated one outside the window is too", sq!(".data.details_fetched") == "0")?
+	check!("...and reads no detail again: a stored rating is final, and the older history is not owed", sq!(".data.details_fetched") == "0")?
 	# a rating set in Strava after the first read: an unrated stored detail
 	# inside the window is read again on every sync until a rating lands
 	_ = sql!(db, "UPDATE activity_details SET perceived_exertion = NULL, prefer_perceived_exertion = NULL WHERE activity_id = 510;")
@@ -1502,7 +1503,7 @@ run_notes! = || {
 	# is reachable from the CLI, without the raw-SQL delete
 	_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync --all >'${so}' 2>/dev/null")
 	check!("sync --all re-reads every stored description, window or not", sq!(".data.notes_fetched") == "3")?
-	check!("...and every detail too", sq!(".data.details_fetched") == "3")?
+	check!("...and every detail too, the older history's included", sq!(".data.details_fetched") == "3" and Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || COALESCE(perceived_exertion, '-') || ':' || COALESCE(prefer_perceived_exertion, '-'), ',') FROM (SELECT * FROM activity_details WHERE activity_id IN (501, 502) ORDER BY activity_id);")) == "501:-:-,502:6.0:1")?
 	# the manual refresh stays safe: deleting a row is the
 	# not-yet-fetched state, and the next run refetches it (plus the in-window
 	# re-read — two rows, which is what tells this apart from the steady state)

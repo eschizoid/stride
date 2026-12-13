@@ -36,11 +36,10 @@
 # streams hold positions, the detail of each activity the shape gave a
 # description or a rating on Strava's save screen, and a 404 for every
 # other route and every other detail. It reports a read limit as high as
-# stride accepts, so a shape syncs in one quarter-hour, or in two when its
-# reads pass that limit. No real network, no real data: the token is the
-# mock's, and it and the app's credentials are deleted once the shape is
-# built, leaving a sync recorded as of the build, so a window opened on the
-# home right away runs none.
+# stride accepts, so a shape syncs in one quarter-hour. No real network, no
+# real data: the token is the mock's, and it and the app's credentials are
+# deleted once the shape is built, leaving a sync recorded as of the build,
+# so a window opened on the home right away runs none.
 #
 # The nopower shape is built entirely by the stride 0.29.0 release passed
 # as --old, so its database is on that release's schema, and the window
@@ -2062,19 +2061,27 @@ EOF5
 }
 
 # A session the athlete rated on Strava's save screen, as stride reads it
-# from the activity's detail. The rating in force is the one given with
-# `stride rate` when there is one, scored as `session_rpe`, and otherwise
-# the Strava rating, scored as `strava_rpe`, either at hours × rating × 10.
-# It scores a strength-class session, a session without heart rate, and a
-# session whose Strava rating asks Strava to score from it; any other keeps
-# a heart-rate rung. The stored detail holds the rating and the ask as
-# served. The shapes rate on Strava only sessions without power or pace.
-# Prints one line per session that differs, nothing when all agree.
+# from the activity's detail. Sync reads the detail of a session of the last
+# 31 days, and of a strength-class session of any date with its description;
+# an older session's rating is not read, so it scores as if unrated. Of a
+# read session, the rating in force is the one given with `stride rate` when
+# there is one, scored as `session_rpe`, and otherwise the Strava rating,
+# scored as `strava_rpe`, either at hours × rating × 10. It scores a
+# strength-class session, a session without heart rate, and a session whose
+# Strava rating asks Strava to score from it; any other keeps a heart-rate
+# rung. The stored detail holds the rating and the ask as served. The window
+# is read from the build's sync start, and a session within an hour of its
+# edge is left out, since the sync read the window a moment later. The
+# shapes rate on Strava only sessions without power or pace. Prints one line
+# per session that differs, nothing when all agree.
 strava_rating_check() {
   cat <<'EOF5'
-WITH x AS (
+WITH b AS (SELECT CAST((SELECT value FROM h.config WHERE key = 'last_sync_epoch') AS INTEGER) AS t),
+x AS (
   SELECT r.id, r.pe, r.prefer, a.moving_time AS mt, a.avg_hr IS NOT NULL AS has_hr,
          a.sport_type IN ('WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining', 'Yoga', 'Pilates') AS strength,
+         a.start_local >= datetime((SELECT t FROM b) + 3600, 'unixepoch', '-31 days') AS recent,
+         a.start_local < datetime((SELECT t FROM b) - 3600, 'unixepoch', '-31 days') AS older,
          t.rpe AS stride_rpe, m.load_model AS model, m.tss, d.perceived_exertion AS stored_pe, d.prefer_perceived_exertion AS stored_prefer
   FROM strava_rates_fx r
   JOIN h.activities a ON a.id = r.id + (SELECT v FROM id_base)
@@ -2083,11 +2090,12 @@ WITH x AS (
   LEFT JOIN h.activity_details d ON d.activity_id = a.id)
 SELECT 'session ' || id || ': ' || COALESCE(model, 'unscored') || ' ' || COALESCE(ROUND(tss, 2), '-') || ' (stored ' || COALESCE(stored_pe, '-') || '/' || COALESCE(stored_prefer, '-') || ')'
 FROM x
-WHERE stored_pe IS NOT pe OR stored_prefer IS NOT prefer
+WHERE ((strength OR recent) AND (stored_pe IS NOT pe OR stored_prefer IS NOT prefer
    OR CASE WHEN strength OR prefer = 1 OR NOT has_hr
            THEN model IS NOT (CASE WHEN stride_rpe IS NOT NULL THEN 'session_rpe' ELSE 'strava_rpe' END)
                 OR ABS(tss - COALESCE(stride_rpe, pe) * mt / 3600.0 * 10.0) > 0.01
-           ELSE model NOT IN ('hr_zones', 'hr_avg') END
+           ELSE model NOT IN ('hr_zones', 'hr_avg') END))
+   OR (NOT strength AND older AND (stored_pe IS NOT NULL OR model IS 'strava_rpe'))
 ORDER BY id;
 EOF5
 }
@@ -2374,17 +2382,6 @@ for s in $shapes; do
   fi
   echo fakecode | STRAVA_CLIENT_ID=fake-athletes STRAVA_CLIENT_SECRET=fake-athletes run auth > "$fx/auth.log" 2>&1 || fail "stride auth failed"
   run sync --json > "$fx/sync.json" 2> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
-  # a shape whose reads pass one quarter-hour's limit stops on its budget,
-  # and syncs again once the quarter-hour has turned, as the athlete's next
-  # sync would; the limit holds per quarter-hour of the clock, so the wait
-  # is at most fifteen minutes
-  tries=0
-  while [ "$(jq -r '.data.stopped' "$fx/sync.json")" = budget_reached ] && [ "$tries" -lt 4 ]; do
-    now="$(date +%s)"
-    sleep $((900 - now % 900 + 1))
-    run sync --json > "$fx/sync.json" 2>> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
-    tries=$((tries + 1))
-  done
   got="$(jq -r '.data | [.stopped, .pending_streams, .pending_routes, .pending_notes] | @tsv' "$fx/sync.json")"
   [ "$got" = "$(printf 'complete\t0\t0\t0')" ] || fail "the sync did not finish its drain: $got"
   if [ -f "$fx/strava/logs.json" ]; then

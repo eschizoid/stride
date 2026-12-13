@@ -956,21 +956,24 @@ Strava :: [].{
 					],
 					rows: Sql.i64("id"),
 				})
-			# Every activity's detail is read once for the rating the athlete gave
-			# in Strava, newest first, a strength session's by the Notes queue,
-			# which reads the same detail. An athlete rates on Strava's save
-			# screen, usually before stride syncs, but may rate later, so an
-			# activity whose stored detail holds no rating is read again while it
-			# lies inside the rolling window the listing re-checks (the Notes
-			# queue's window and its slack); a stored rating is final, and `--all`
-			# reads every detail again, so a rating changed later is reachable.
+			# The detail of an activity inside the rolling window the listing
+			# re-checks (the Notes queue's window and its slack) is read for the
+			# rating the athlete gave in Strava, newest first, a strength
+			# session's by the Notes queue, which reads the same detail. The
+			# activity list sends the rating's keys but always null, so the
+			# detail is the only source. An athlete may rate after the first
+			# read, so a stored detail without a rating is read again while the
+			# activity stays in the window, and a stored rating is final. Older
+			# history is read only by `--all`, which reads every detail again:
+			# one read per activity of a whole history would spend most of a
+			# day's read allowance on the first sync after this queue began.
 			Details =>
 				Sql.query_many!({
 					path: Path.utf8(path),
 					query: \\SELECT a.id AS id FROM activities a
 						\\LEFT JOIN activity_details d ON d.activity_id = a.id
 						\\WHERE COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
-						\\  AND (:all = 1 OR d.activity_id IS NULL OR (d.perceived_exertion IS NULL AND a.start_local >= datetime('now', '-31 days')))
+						\\  AND (:all = 1 OR ((d.activity_id IS NULL OR d.perceived_exertion IS NULL) AND a.start_local >= datetime('now', '-31 days')))
 						\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}
 					,
 					bindings: [{ name: ":all", value: Integer(if (all) 1 else 0) }],
@@ -1430,10 +1433,11 @@ Strava :: [].{
 			row: Sql.i64("n"),
 		})
 
-	# the details twin of pending_notes!: the activities whose detail no read
-	# has answered yet, a strength session's left to the Notes queue; the
-	# unrated details the queue re-reads in the window are maintenance, not
-	# owed work
+	# the details twin of pending_notes!: the activities inside the window
+	# whose detail no read has answered yet, a strength session's left to the
+	# Notes queue; the unrated details the queue re-reads in the window are
+	# maintenance, not owed work, and older history is never owed (`--all`
+	# reads it)
 	pending_details! : Str => Try(I64, _)
 	pending_details! = |path|
 		Sql.query!({
@@ -1442,6 +1446,7 @@ Strava :: [].{
 				\\LEFT JOIN activity_details d ON d.activity_id = a.id
 				\\WHERE d.activity_id IS NULL
 				\\  AND COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
+				\\  AND a.start_local >= datetime('now', '-31 days')
 			,
 			bindings: [],
 			row: Sql.i64("n"),
