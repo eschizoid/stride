@@ -674,7 +674,7 @@ config_unset! = |key| {
 			} else if p.key == "coach_panel" {
 				"${p.key} removed — the window's coach panel is off from its next launch"
 			} else if p.key == "coach_agent" {
-				"${p.key} removed — the coach panel runs whichever of Claude Code and Codex it finds, or the shell, from its next start"
+				"${p.key} removed — the coach panel runs whichever of Claude Code, Codex and Antigravity it finds, or the shell, from its next start"
 			} else if p.key == "coach_resume" {
 				"${p.key} removed — the coach panel resumes the coach's last conversation from its next start"
 			} else if Config.is_bookkeeping(p.key) {
@@ -762,7 +762,7 @@ config_store! = |key, val|
 	else if (key == "coach_agent" and !(Config.is_agent_value(val)))
 		Output.err_out!(
 			"bad_value",
-			"coach_agent takes claude, codex or shell — got '${val}'",
+			"coach_agent takes claude, codex, agy or shell — got '${val}'",
 		)
 	else if (key == "coach_resume" and !(Config.is_resume_value(val)))
 		Output.err_out!(

@@ -94,10 +94,11 @@ program = { init!, update!, render! }
 # coach's paste chord and which program answers the coach terminal's
 # questions, reads that terminal's token and nonces from /dev/urandom, asks
 # `command -v` whether the PATH holds stride-term (Term) and which of Claude
-# Code and Codex it holds (Agent). `powershell` asks Windows for that offset
-# where the tz database is absent (core.Platform), and asks the coach terminal's
-# questions on Windows, which has no `sh` of its own: the token and nonces
-# from Windows' random number generator, and stride-term and the agents
+# Code, Codex and Antigravity it holds (Agent). `powershell` asks Windows for
+# that offset where the tz database is absent (core.Platform), and asks the
+# coach terminal's questions on Windows, which has no `sh` of its own: the
+# token and nonces from Windows' random number generator, and stride-term
+# and the agents
 # from `Get-Command`. roc-ray names no operating system to grant by, so both
 # programs are declared on every system, and the window runs `powershell`
 # only when `sh` yields no offset for a name CLDR maps to a Windows zone, or

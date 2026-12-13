@@ -46,13 +46,15 @@
 #   after Claude Code's window quits, waits out the helper still running
 #   Claude Code and starts a new one rather than reuse it, with the first
 #   prompt naming the skill's file and no plugin flag, and started again
-#   resumes with `resume --last`; an agent that fails to start leaves its
-#   words and how to choose another on the screen; and a coach_agent row
-#   the window cannot read starts nothing.
+#   resumes with `resume --last`; a stand-in `agy`, chosen, starts with its
+#   first prompt by `-i` and no plugin flag, and started again resumes with
+#   `--continue` and the resume prompt by `-i`; an agent that fails to start
+#   leaves its words and how to choose another on the screen; and a
+#   coach_agent row the window cannot read starts nothing.
 #
 # No AI program runs: the shell runs while config names it, and the agent
 # runs stop before starting the window when the system's directories hold
-# a real `claude` or `codex`.
+# a real `claude`, `codex` or `agy`.
 #
 # usage: sh tools/viz-term.sh <stride command> <window binary> <stride-term binary> [capture dir]
 set -eu
@@ -469,14 +471,14 @@ done
 ok "the helper exits and removes its session file once the window is gone"
 
 # ── the coach's agent ────────────────────────────────────────────────────────
-# The window runs Claude Code or Codex found on its PATH. These runs give it
-# a PATH of the system's own directories and this suite's, holding stand-in
-# agents and never the real ones, so no AI program runs and nothing reaches
-# the network. A stand-in reports where it started and with what, runs
-# stride's doctor and summary as the first prompt asks, greets, and echoes
-# what it is typed. The launch directory holds the stride plugin as a
-# checkout does, so the window hands Claude Code the plugin and names the
-# skill's file in the first prompt.
+# The window runs Claude Code, Codex or Antigravity found on its PATH.
+# These runs give it a PATH of the system's own directories and this
+# suite's, holding stand-in agents and never the real ones, so no AI
+# program runs and nothing reaches the network. A stand-in reports where it
+# started and with what, runs stride's doctor and summary as the first
+# prompt asks, greets, and echoes what it is typed. The launch directory
+# holds the stride plugin as a checkout does, so the window hands Claude
+# Code the plugin and names the skill's file in the first prompt.
 agents="$work/agents"; mkdir -p "$agents" "$launch/skills/stride" "$launch/.claude-plugin"
 command cp -Rf "$repo_root/skills/stride/." "$launch/skills/stride/"
 command cp -f "$repo_root/.claude-plugin/plugin.json" "$launch/.claude-plugin/plugin.json"
@@ -485,17 +487,19 @@ cat > "$work/stand-in" <<'EOF2'
 me="$(basename "$0")"
 echo "stand-in $me started"
 [ "$(pwd -P)" = "$(cd "$HOME/.stride/coach" && pwd -P)" ] && echo "cwd: the coach directory"
-# the two resumes, as each agent spells its own: Claude Code's --continue
-# refuses when it has no conversation, and Codex's resume --last starts a
-# new one; the stand-in keeps its record of a conversation in the home, as
-# the real agents keep theirs outside the coach directory
+# the resumes, as each agent spells its own: Claude Code's --continue
+# refuses when it has no conversation, Codex's resume --last and
+# Antigravity's --continue start a new one; Antigravity takes its prompt by
+# -i. The stand-in keeps its record of a conversation in the home, as the
+# real agents keep theirs outside the coach directory
 mode=fresh
 if [ "${1:-}" = --continue ]; then mode=continue; shift
 elif [ "${1:-}" = resume ] && [ "${2:-}" = --last ]; then mode=last; shift 2
 fi
+if [ "${1:-}" = -i ]; then echo "prompt: by -i"; shift; fi
 record="$HOME/.stand-in-$me-conversation"
 if [ "$mode" = fresh ] || [ ! -e "$record" ]; then
-  [ "$mode" = continue ] && { echo "No conversation found to continue"; exit 1; }
+  [ "$mode" = continue ] && [ "$me" = claude ] && { echo "No conversation found to continue"; exit 1; }
   echo "conversation: new"
   : > "$record"
 else
@@ -515,7 +519,7 @@ while IFS= read -r line; do echo "heard: $line"; done
 EOF2
 chmod +x "$work/stand-in"
 winpath="$agents:$bin:/usr/bin:/bin:/usr/sbin:/sbin"
-for real in claude codex; do
+for real in claude codex agy; do
   if PATH="$winpath" command -v "$real" >/dev/null 2>&1; then
     echo "viz-term: a $real sits in the system's directories, so these runs would start it; they stop here" >&2
     exit 2
@@ -561,7 +565,7 @@ stop_window
 # no setting and no agent: the shell, saying how to install one
 st config unset coach_agent >/dev/null
 open_panel "no agent installed"
-await_screen "No Claude Code or Codex is on the PATH"
+await_screen "No Claude Code, Codex or Antigravity is on the PATH"
 grep -qF 'coach_agent shell' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "the shell's note does not say how to keep the shell"; }
 ok "with no agent installed the panel runs the shell and says how to install one"
 capture "coach-agent-none"
@@ -661,6 +665,32 @@ ok "Codex started again in the coach directory resumes its last session with the
 capture "coach-agent-codex-resumed"
 stop_window
 await_gone "codex resumed"
+
+# Antigravity, chosen: it starts in the coach directory with its first
+# prompt given by -i, which names the skill's file, and no plugin flag;
+# started again it resumes with --continue and the resume prompt by -i
+ln -s "$work/stand-in" "$agents/agy"
+st config set coach_agent agy >/dev/null
+open_panel "agy chosen"
+await_screen "coach-greeting from agy: doctor answered data, summary answered"
+for want in 'stand-in agy started' 'cwd: the coach directory' 'prompt: by -i' 'conversation: new' 'prompt: doctor and summary' "prompt: the skill's file"; do
+  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for agy did not report '$want'"; }
+done
+grep -qxF 'prompt: resume' "$work/screen.txt" && fail "Antigravity's first start was given the resume prompt"
+grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "agy was given Claude Code's plugin flag"
+ok "Antigravity, chosen, starts in the coach directory with its first prompt by -i naming the skill's file"
+capture "coach-agent-agy"
+stop_window
+await_gone "agy chosen"
+open_panel "agy resumed"
+await_screen "coach-greeting from agy: doctor answered data, summary answered"
+for want in 'conversation: resumed by continue' 'prompt: by -i' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file"; do
+  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for agy, started again, did not report '$want'"; }
+done
+ok "Antigravity started again in the coach directory resumes its last conversation with --continue and the resume prompt"
+capture "coach-agent-agy-resumed"
+stop_window
+await_gone "agy resumed"
 
 # an agent that fails to start: the terminal keeps what it printed and says
 # how to choose another
