@@ -331,6 +331,13 @@ Ui :: [].{
 		pending_capture : PendingCapture,
 		# the file the running (or last) recording writes, absolute
 		rec_path : Str,
+		# the extension of the format a recording is written in on the
+		# window's system (Platform.recording_ext), "" until the load has
+		# asked the system
+		rec_ext : Str,
+		# what the S or V key's last answer said, where the recording badge
+		# sits, and the tick it landed at; "" before any
+		key_note : { text : Str, bad : Bool, at : U64 },
 		# the last directive this window applied, what it refused and the file
 		# it produced - a re-delivered id re-reports this outcome instead of
 		# re-applying
