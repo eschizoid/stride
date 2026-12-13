@@ -123,12 +123,14 @@ Fitness :: [].{
 	#
 	# The opening is the four weeks from the first day that carries load: a
 	# history whose first sessions went unscored carries nothing before that
-	# day to read. It shows which athlete the history holds. A load that
-	# rises steadily from nothing across the four weeks puts a third of the
-	# second fortnight's load in the first; a load already established puts
-	# the same in both. The cut sits halfway between, at two thirds: a first
-	# fortnight carrying less than two thirds of the second's is a start from
-	# nothing, and fitness starts at zero. A history whose opening is not yet
+	# day to read. A load that rises steadily from nothing across the four
+	# weeks puts a third of the second fortnight's load in the first; a
+	# steady load puts the same in both. The cut sits halfway between, at
+	# two thirds: a first fortnight carrying less than two thirds of the
+	# second's is a start from nothing, and fitness starts at zero. The load
+	# cannot tell an athlete who trained before the history from one who
+	# began with it at a steady load, so a steady opening is seeded either
+	# way, and the start is labelled. A history whose opening is not yet
 	# four weeks long cannot be read either way, and starts at zero until it
 	# is.
 	opening_days : I64

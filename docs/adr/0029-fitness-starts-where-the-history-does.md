@@ -34,12 +34,17 @@ already established when the history began.
    from it on the history's first day, so form starts at zero, the steady state of an
    athlete training at that load. This is a labelled approximation of the training before
    the history (ADR 0026 §1), not a measurement.
-2. **Start from zero when the opening rises from nothing.** A load that rises steadily from
-   nothing across the four weeks puts a third of the second fortnight's load in the first. A
-   load already established puts the same load in both. The cut sits halfway between, at two
-   thirds: a first fortnight carrying at least two thirds of the second's load is established
-   training and is seeded, and one carrying less is a start from nothing, which keeps zero. A
-   true beginner's fitness started at zero, and seeding her would invent fitness she lacked.
+2. **Seed a steady opening; start from zero only when it ramps up from nothing.** A load
+   that rises steadily from nothing across the four weeks puts a third of the second
+   fortnight's load in the first. A steady load puts the same load in both. The cut sits
+   halfway between, at two thirds: a first fortnight carrying at least two thirds of the
+   second's load is seeded, and one carrying less is a start from nothing, which keeps zero.
+   The test reads the shape of the load alone, so a history whose opening weeks carry steady
+   load is seeded whether the athlete trained before it or began with it at that load, as a
+   beginner does whose first sessions run as long as her later ones. The data cannot tell
+   those two apart. A seeded beginner reads balanced form from her first week instead of a
+   fatigue debt, the seed is small because her load is, and the payload labels it. Only a
+   history that ramps up from nothing starts at zero.
 3. **Wait when the opening is not complete.** An opening shorter than four weeks cannot be
    read either way. The history starts at zero until the opening is four weeks long, and
    says so.
@@ -60,10 +65,9 @@ already established when the history began.
 - A history that opens mid-training reads as balanced and level in its first weeks rather
   than as a fatigue debt and a ramp. Once the history is long, the seed's weight has decayed
   (e^(-n/42)) and the numbers are those a zero start gives.
-- An athlete whose recorded opening is flat but who did begin training with it, at a low
-  steady load, is seeded at that low load. The data cannot tell that athlete from one
-  already training at the same load; the seed is small when the load is, and `fitness_start`
-  states the assumption.
+- A history whose opening weeks carry steady load is seeded, a beginner's included, and the
+  seed is labelled in `fitness_start`. Only a history that ramps up from nothing starts at
+  zero.
 - The start changes when the opening's sessions change, for example when an older session is
   synced, and when a history reaches four weeks; `analyze` rebuilds `daily_load` and its
   start together on every run, so nothing goes stale.

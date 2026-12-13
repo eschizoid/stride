@@ -27,7 +27,7 @@ RenderFitness :: [].{
 	warming_up_note : Bool, I64, { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 } -> Str
 	warming_up_note = |warming, days, from|
 		if from.start == "seeded" and days < 90 {
-			"  fitness and fatigue start at ${Load.reading(from.seed)} on ${from.first_date}, the mean daily load of the history's first four weeks, which show training already under way"
+			"  fitness and fatigue start at ${Load.reading(from.seed)} on ${from.first_date}, the mean daily load of the history's first four weeks, which carry steady load"
 		} else if warming and from.start == "zero_pending" {
 			"  ⚠ only ${I64.to_str(days)} days of history — fitness starts from zero until four weeks show whether training was already under way, so form may read low"
 		} else if warming {
@@ -1275,7 +1275,7 @@ expect {
 		RenderFitness.warming_up_note(True, 30, unjudged),
 	]
 	List.all(notes, |n| !(Metrics.has_coaching_language(n)) and !(Str.is_empty(n)))
-		and RenderFitness.warming_up_note(False, 40, seeded) == "  fitness and fatigue start at 48.0 on 2026-10-01, the mean daily load of the history's first four weeks, which show training already under way"
+		and RenderFitness.warming_up_note(False, 40, seeded) == "  fitness and fatigue start at 48.0 on 2026-10-01, the mean daily load of the history's first four weeks, which carry steady load"
 		and RenderFitness.warming_up_note(False, 90, seeded) == ""
 		and RenderFitness.warming_up_note(False, 40, rising) == ""
 		and RenderFitness.warming_up_note(False, 400, unjudged) == ""
