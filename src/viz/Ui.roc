@@ -214,10 +214,17 @@ Ui :: [].{
 		# the window's own run of `stride sync` (Sync.State), carried across
 		# reloads; the last sync on record in seconds since 1970, -1 for none,
 		# read at load and again when a run lands; and the wall clock in
-		# seconds, read every frame, which the chip's age is counted against
+		# seconds, read every frame, which the chip's age is counted against,
+		# held at the last sync on record while the window runs still
 		sync : Sync.State,
 		last_sync : I64,
 		now_secs : I64,
+		# whether the window runs still: started with STRIDE_VIZ_STILL=1, as
+		# the capture tools start it, it takes nothing a capture draws from
+		# the moment (main's still_frame and still_settled), so two runs over
+		# the same data capture the same bytes. Off, as an athlete runs it, it
+		# changes nothing.
+		still : Bool,
 		# the last focus write: Clear while it landed, Failed with its words,
 		# when the failure began and whether its record reached the bus
 		# (Sync.FocusErr); carried across reloads, and the header chip says it
