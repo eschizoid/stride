@@ -10,6 +10,17 @@ import Theme
 import Ui
 
 GateCareer :: [].{
+	# the threshold panel's note as the page writes it: whole, or on a
+	# Narrow view (Theme.width) its start, the panel holding the lines it
+	# has room for
+	writes_note : Ui.Model -> Bool
+	writes_note = |m| {
+		cur = Career.spine_at(m.career_spines, m.spine_idx)
+		note = Career.strip_note(m.units, cur, Career.why_of(m, cur.fam))
+		owned = Career.owned(m, GateKit.measure)
+		GateKit.writes(owned, note) or (Theme.narrow(m.win.w) and GateKit.writes(owned, Str.join_with(List.take_first(Str.split_on(note, " "), 3), " ")))
+	}
+
 	# The career view's gate: its fixtures here, its expects below the block,
 	# on the athletes, faces, sizes and judges of GateKit.
 
@@ -240,7 +251,7 @@ expect {
 	one_ok = |e| {
 		g = Career.geom(e.model)
 		!(g.ready) and List.is_empty(Career.threshold_dots(g)) and List.is_empty(Career.threshold_ticks(e.model, g))
-			and GateKit.writes(Career.owned(e.model, GateKit.measure), Career.strip_note(e.model.units, cur(e), Career.why_of(e.model, cur(e).fam)))
+			and GateCareer.writes_note(e.model)
 			and Str.starts_with(Career.strip_note(e.model.units, cur(e), Career.why_of(e.model, cur(e).fam)), "measured once: ")
 	}
 	lined = |e| {
@@ -253,7 +264,7 @@ expect {
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
-		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and GateKit.writes(Career.owned(e.model, GateKit.measure), Career.strip_note(e.model.units, cur(e), Career.why_of(e.model, cur(e).fam))))
+		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and GateCareer.writes_note(e.model))
 }
 
 # every hours bar is narrower than an eighth of the plot, however few
@@ -325,8 +336,8 @@ expect {
 	rides = List.keep_if(at("Ride"), |e| (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == "power")
 	says = |e, t| GateKit.writes(Career.owned(e.model, GateKit.measure), t)
 	!(List.is_empty(runs)) and !(List.is_empty(rides))
-		and List.all(runs, |e| Career.subtitle(e.model) == "career - running   F  next sport" and says(e, "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
-		and List.all(rides, |e| Career.subtitle(e.model) == "career - cycling   F  next sport" and (Career.geom(e.model)).ready and says(e, "threshold watts - cycling"))
+		and List.all(runs, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - running" else "career - running   F  next sport") and says(e, if (Theme.narrow(e.model.win.w)) "not measured yet" else "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
+		and List.all(rides, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - cycling" else "career - cycling   F  next sport") and (Career.geom(e.model)).ready and says(e, if (Theme.narrow(e.model.win.w)) "threshold watts" else "threshold watts - cycling"))
 }
 
 # On the career view no strip label shares the rail's column: in both
@@ -373,7 +384,7 @@ expect {
 	sup = List.keep_if(long, |e| (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == "StandUpPaddling")
 	raw = ["standuppaddling", "StandUpPaddling", "highintensityintervaltraining", "HighIntensityIntervalTraining", "backcountryski", "BackcountrySki", "ebikeride", "EBikeRide"]
 	!(List.is_empty(sup))
-		and List.all(sup, |e| Career.subtitle(e.model) == "career - stand up paddling   F  next sport")
+		and List.all(sup, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - stand up paddling" else "career - stand up paddling   F  next sport"))
 		and List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(long, |e| List.all(Career.owned(e.model, measure), |o| !(List.any(raw, |r| Str.contains(o.key, r))))),
@@ -391,7 +402,7 @@ expect List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(
 				Career.owned(e.model, measure),
-				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.card_top + Career.card_h or o.box.y > g.bars_bot,
+				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model.win.w) or o.box.y > g.bars_bot,
 			),
 		)
 	},
@@ -403,7 +414,7 @@ expect List.all(
 expect {
 	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
 	rides = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == "Ride")
-	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.card_top + Career.card_h), |o| o.key)
+	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m.win.w)), |o| o.key)
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
 }
@@ -439,11 +450,11 @@ expect {
 # A threshold that stops being measured carries on as the faded dash of a
 # value not measured, from its last measured month to the axis's end; the
 # panel's title row says since when and what effort would measure it
-# again, in the sport's words, and from the default window size up a
-# label on the line names the value and that month; a month with
-# no threshold between measured ones carries the value across the gap as
-# the step the data would draw. A threshold measured through the axis's
-# last month is not stale.
+# again, in the sport's words, on every view wider than Narrow, and from
+# the default window size up a label on the line names the value and that
+# month; a month with no threshold between measured ones carries the value
+# across the gap as the step the data would draw. A threshold measured
+# through the axis's last month is not stale.
 expect {
 	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| ((Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power") or (Str.starts_with(e.name, "Rowing only career at ") and (cur(e.model)).kind == "pace")) and Career.p_done(Career.geom(e.model)))
@@ -461,7 +472,7 @@ expect {
 				last_x = Career.xf(g, g.n - 1)
 				tail = List.last(Career.carry_runs(g)) ?? []
 				(m.win.w < 1470.0 or List.contains(keys(m), "'${Career.stale_text(m.units, c.kind, c.fam, st)}'"))
-					and List.any(keys(m), |k| GateKit.opens(k, Career.stale_note(c.fam, c.kind, st.month)))
+					and (Theme.narrow(m.win.w) or List.any(keys(m), |k| GateKit.opens(k, Career.stale_note(c.fam, c.kind, st.month))))
 					and List.last(tail) == Ok({ x: last_x, y: st.y }) and List.first(tail) == Ok({ x: st.x, y: st.y })
 			}
 			Err(_) => Bool.False
@@ -495,7 +506,7 @@ expect {
 		g = Career.geom(m)
 		keys = List.map(Career.owned(m, GateKit.measure), |o| o.key)
 		!(g.scored) and List.is_empty(Career.spine_segs(g)) and List.is_empty(Career.page_ticks(m, g))
-			and List.contains(keys, "'${Career.unscored_text((cur(m)).fam)}'")
+			and List.any(keys, |k| k == "'${Career.unscored_text((cur(m)).fam)}'" or Str.starts_with(k, "'no scored load yet"))
 			and !(List.any(keys, |k| Str.starts_with(k, "'now ") or Str.starts_with(k, "'peak ") or k == "'peak fitness'" or k == "'now'"))
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ok(zero(e.model)))

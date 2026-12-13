@@ -398,7 +398,7 @@ tiles above it read where fitness stands and how fast it is moving, the
 second captioned with the span the change covers ("fitness since Monday
 11-23" for the running week, "fitness in the week of 11-16" for a finished
 one), since `stride summary`'s ramp counts a rolling seven days instead; a
-window narrower than `Weeks.tight_below` keeps the first tile.
+view narrower than Full (`Theme.width`) keeps the first tile.
 
 The scale runs from the lowest change of any week shown to the highest,
 rounded outward to whole points and always holding zero, so gains alone
@@ -581,8 +581,9 @@ heart rate says of the zones, with what would set them when doctor names
 it. A marker doctor could not measure says `not measured yet` and doctor's
 reason: durability's own `reason`, or the EASY WORK area's item for it, or
 the area's summary when neither trend could be measured, and `doctor gave
-no reason` when it gave none. A window too narrow for five tiles side by
-side, as beside the coach panel, has one list instead: each area in a tile
+no reason` when it gave none. A view narrower than Full (`Theme.width`)
+is too narrow for five tiles side by side and has one list instead, as
+beside the coach panel: each area in a tile
 of its own as a row, the area and its verdict at the left, then the
 thresholds' card and the easy training's card, every box card_gap from the
 next. Each list scrolls a block at a time, and a box the scroll cuts ends
@@ -708,7 +709,7 @@ its lines and names are as sharp as the text drawn straight to the screen.
 The picture and heat's counting texture each hold the whole window, so they
 are painted and laid back at the whole window's size whatever share the views
 hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the open
-panel at the default split and the widest, and with it closed, and fails when
+panel at the default split and the narrowest, and with it closed, and fails when
 the routes leave the middle of the map, anything a view draws crosses the
 divider, or the text is not the size it is with the panel closed. CI runs it
 on the beginner fake athlete in her `viz-shapes` job, under Xvfb.
@@ -828,7 +829,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `ESC` | quit; on the map with a card up, close the card |
 | `Ctrl` + `` ` `` or the `coach` chip (title row) | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn |
 | `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section) |
-| drag the gap between the panels | move the split between the views and the coach, down to 600 points of views or 320 of coach; a double click puts it back at 5/8 and 3/8 |
+| drag the gap between the panels | move the split between the views and the coach, down to 400 points of views or 320 of coach; a double click puts it back at half each |
 
 The trace picks each session's channel by what its stream carries: power
 when watts exist; PACE for a run, walk or swim carrying distance and time
@@ -945,21 +946,22 @@ ends: an idle window reads its input only a few times a second, and a quick
 view 13 opens the panel beside the view showing (`INSERT INTO
 viz_directives (view, capture) VALUES (13, 'png')`); view 13 is not a tab and
 is not among the views `stride viz` publishes. The views take the left of
-the window and the coach the right, 5/8 and 3/8 of the width between the
-window's edges at first, with a 12-point gap between the two panels. The gap
+the window and the coach the right, half the width between the window's
+edges each at first, with a 12-point gap between the two panels. The gap
 is the divider: dragging it moves the split, a double click puts it back,
-and it stops where the views would be narrower than 600 points or the coach
+and it stops where the views would be narrower than 400 points or the coach
 narrower than 320. Both minimums fit side by side in the narrowest window
 the window lays out (980 points), so every scale leaves each side its
 minimum. Opening the panel keeps the scale asked for (150% unless
 `Ctrl +/-` changed it, fitted to the window as with the panel closed), so
 text is the same size on both sides of a toggle, and `Ctrl +/-` scales the
 views and the coach together. The views reflow to the width left to them:
-the default window at 150% is the narrowest layout, where the views keep
-their 600 points and the coach gets the rest, about forty columns, and
-`Ctrl+-` or a wider window gives both more room. On a share too narrow for
-the wordmark, the update chip and the nav on one row, the pills take a row
-of their own under the wordmark and the views move down under it.
+on the default window at 150% each side gets 468 points, about sixty
+columns of the coach's terminal, and dragging the divider to the views'
+minimum gives the coach about seventy; `Ctrl+-` or a wider window gives
+both more room. On a share too narrow for the wordmark, the update chip and
+the nav on one row, the pills take a row of their own under the wordmark
+and the views move down under it.
 
 One side has the keyboard, and every launch starts with it on the views.
 Opening the panel gives it to the coach and closing it gives it back to the
@@ -1635,6 +1637,43 @@ another, and prove the check on a board given a card inside its chart's
 card. A text inside a card names the card, or a region inside it, as its
 region, so the label gate fails text that leaves its card, and an expect
 holds the power view's card padding to `Theme.card_pad`.
+
+## Widths
+
+Every view takes its arrangement from the width it is handed, at two
+breakpoints defined once (`Theme.width`): Full from 980 points, the
+smallest window's width, where every view keeps the arrangement it is
+designed at; Half from 600, a share beside the coach panel on a wide
+display or at 100%; and Narrow below 600, the views' share at half the
+default window and at the narrowest share the panel allows. The shared
+helpers act on them, so a view does not keep a width of its own:
+
+- the tab bar shows each pill's mark alone on a Narrow view
+  (`Chrome.labelled`), and every view below Full stacks its title row; the
+  lifts tab and the weeks tab tighten below Full too;
+- a row of tiles keeps at most two to a row on a Narrow view
+  (`Theme.tile_cell`), or keeps its most needed tiles: the form board its
+  three numbers, the career page moving time and distance, the zones mode
+  its two readings;
+- a card beside another stands under it on a Narrow view: the power view's
+  table under its chart, keeping the rows it has room for, the chart
+  keeping at least 150 points; the lifts tab's session card under its list,
+  the weeks and tonnage charts giving way;
+- a row of labels under an axis names the ticks it has room for
+  (`Chart.roomy`, from the left, or `Chart.roomy_right`, from the newest
+  week), every other week on a Narrow weeks tab; the load mode writes the
+  changes its chips have room for, and a value label with no room inside
+  its region gives way (`Chart.value_texts`);
+- a long line wraps, or ends in three dots where its box holds fewer
+  lines: the power view's headline keeps three lines on a Narrow view, and
+  the plan's week load, the zones note, the career threshold note and the
+  power view's threshold source keep what their boxes hold; a title with
+  no room beside the chip row's controls gives way, and the plan drops its
+  weather column on a Narrow view.
+
+The label gate holds every view to its boxes at every size it judges,
+which includes the views' share at half the default window, at the
+narrowest share, at 100% and on a wide display (`GateKit.panel_windows`).
 
 ## Labels: one placer, and a gate
 

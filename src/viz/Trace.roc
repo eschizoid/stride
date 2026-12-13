@@ -467,7 +467,8 @@ Trace :: [].{
 			else if (!(List.is_empty(model.trace_laps.laps))) (if (nsegs == 1) " - 1 interval from its laps" else " - ${U64.to_str(nsegs)} intervals from its laps")
 			else if (nsegs == 0) (" - no intervals detected")
 			else if (nsegs == 1) (" - 1 detected block") else " - ${U64.to_str(nsegs)} detected blocks"
-		stream_rests = if (Str.is_empty(blocks) or !(List.is_empty(model.trace_laps.laps)) or model.trace_laps.rests != "stream") "" else ", rests from its stream"
+		# a Narrow view (Theme.width) names the blocks alone
+		stream_rests = if (Str.is_empty(blocks) or !(List.is_empty(model.trace_laps.laps)) or model.trace_laps.rests != "stream" or Theme.narrow(model.win.w)) "" else ", rests from its stream"
 		if (List.is_empty(model.trace_ids)) "session trace" else "${primary_word(model.trace_unit)} trace${blocks}${stream_rests}"
 	}
 
@@ -591,11 +592,14 @@ Trace :: [].{
 	keys : Ui.Model, Scene.Measure -> List(Key)
 	keys = |model, measure|
 		if hr_drawn(model) {
-			first = "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
+			# a Narrow view (Theme.width) names each line alone, without its unit
+			# or its axis's side
+			slim = Theme.narrow(model.win.w)
+			first = if (slim) primary_word(model.trace_unit) else "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
 			x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
 			[
 				{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
-				{ x: x2, text: "heart rate (bpm, right)", role: HeartRate, beside: Bool.True },
+				{ x: x2, text: (if (slim) "heart rate" else "heart rate (bpm, right)"), role: HeartRate, beside: Bool.True },
 			]
 		} else {
 			[]

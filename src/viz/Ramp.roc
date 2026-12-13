@@ -283,10 +283,43 @@ Ramp :: [].{
 	chip_box : Bar, Scene.Measure -> Labels.Rect
 	chip_box = |b, measure| if (down(b)) Chart.chip_box(measure, (look(b)).text, b.cx, b.box.y + b.box.h + 4.0, Below) else Chart.chip_box(measure, (look(b)).text, b.cx, b.box.y - 4.0, Above)
 
+	# the drawn bars whose chips have room: from the left, a chip stands
+	# only where its box starts Chart.label_gap past the last one kept, so a
+	# plot too narrow for every chip writes fewer changes; every bar stays
+	chipped : Ui.Model, Scene.Measure -> List(Bar)
+	chipped = |model, measure|
+		(
+			List.fold(
+				drawn_bars(model),
+				{ end: -1000000.0, out: [] },
+				|acc, b| {
+					c = chip_box(b, measure)
+					# the running week's chip carries "so far" over it, so it keeps the
+					# room of the wider of the two
+					half = if (b.running) F32.max(c.w, measure("so far", 10.0, Data)) / 2.0 else c.w / 2.0
+					if (b.cx - half >= acc.end + Chart.label_gap) { end: b.cx + half, out: List.append(acc.out, b) } else acc
+				},
+			)
+		).out
+
 	# where "so far" sits over the running week: over its chip on a gain,
 	# over the bar's top at the line on a loss
 	so_far_y : Bar, Scene.Measure -> F32
 	so_far_y = |b, measure| if (down(b)) (b.box.y - 14.0) else (chip_box(b, measure)).y - 14.0
+
+	# whether a week's slot holds "so far" across it, which a plot too narrow
+	# for it, as on a Narrow view, leaves out
+	so_far_room : Ui.Model, Scene.Measure -> Bool
+	so_far_room = |model, measure| measure("so far", 10.0, Data) <= Weeks.slot_w_in(span(model.win.w), List.len(model.ramp_weeks)) - 4.0
+
+	# the slots whose date and load have room under them (Chart.roomy_right,
+	# from the newest week, judged by the wider of the two), so a plot too
+	# narrow for every week names every other
+	named_cxs : Ui.Model, Scene.Measure -> List(F32)
+	named_cxs = |model, measure| {
+		wider = |b| if (measure(Weeks.load_text(b.w), 10.0, Data) > measure(Weeks.week_label(b.w.wk), 10.0, Data)) Weeks.load_text(b.w) else Weeks.week_label(b.w.wk)
+		List.map(Chart.roomy_right(measure, List.map(bars(model), |b| { x: b.cx, label: wider(b) }), 10.0), |t| t.x)
+	}
 
 	newest : Ui.Model -> Db.RampWeek
 	newest = |model| (List.last(model.ramp_weeks)) ?? blank
@@ -373,6 +406,8 @@ Ramp :: [].{
 				# under every week its date, and under it the week's load
 				# when it has one to write; at each drawn bar's end its
 				# change, and "so far" over the running week
+				chips = chipped(model, measure)
+				named = named_cxs(model, measure)
 				per_bar = List.join(
 					List.map(
 						bars(model),
@@ -380,10 +415,10 @@ Ramp :: [].{
 							cb = chip_box(b, measure)
 							l = look(b)
 							List.join([
-								[fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, card)],
-								if (Weeks.load_text(b.w) != "") [fix(Scene.data(Weeks.load_text(b.w), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, card)] else [],
-								if (b.drawn) [Chart.chip_text(measure, l.text, cb)] else [],
-								if (b.drawn and b.running) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, card)] else [],
+								if (List.contains(named, b.cx)) [fix(Scene.data(Weeks.week_label(b.w.wk), 10.0, ink_faint), b.cx, Weeks.date_row(win_h), Center, card)] else [],
+								if (Weeks.load_text(b.w) != "" and List.contains(named, b.cx)) [fix(Scene.data(Weeks.load_text(b.w), 10.0, ink_faint), b.cx, Weeks.figure_row(win_h), Center, card)] else [],
+								if (b.drawn and List.any(chips, |c| c.cx == b.cx)) [Chart.chip_text(measure, l.text, cb)] else [],
+								if (b.drawn and b.running and List.any(chips, |c| c.cx == b.cx) and so_far_room(model, measure)) [fix(Scene.data("so far", 10.0, ink_faint), b.cx, so_far_y(b, measure), Center, card)] else [],
 							])
 						},
 					),
@@ -437,7 +472,7 @@ Ramp :: [].{
 				boxes(model, measure),
 				[{ key: "the holds-fitness line", box: line_box(model.win, scale_of(model.ramp_weeks)) }],
 				List.map(key_row(measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
-				List.join(List.map(drawn_bars(model), |b| [{ key: "the ${b.w.wk} bar", box: b.box }, { key: "the ${b.w.wk} change", box: chip_box(b, measure) }])),
+				List.concat(List.map(drawn_bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
 			])
 		} else {
 			List.join([Chrome.marks(model), Weeks.chip_marks, boxes(model, measure)])

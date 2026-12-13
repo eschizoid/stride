@@ -369,9 +369,9 @@ expect {
 			says = |m, note| List.any(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, note))
 			Board.filled_text(at(30, gate_filled)) == "includes 5 sessions scored from your usual effort or ratings"
 				and Board.filled_text(at(90, gate_filled)) == "includes 6 sessions scored from your usual effort or ratings"
-				and says(at(30, gate_filled), "includes 5 sessions scored from your usual effort or ratings")
+				and says(at(30, gate_filled), if (Theme.narrow(sz.w)) "includes 5" else "includes 5 sessions scored from your usual effort or ratings")
 				and Board.filled_text(at(30, gate_scaled)) == "includes 1 session scored from heart rate and your ratings"
-				and says(at(30, gate_scaled), "includes 1 session scored from heart rate and your ratings")
+				and says(at(30, gate_scaled), if (Theme.narrow(sz.w)) "includes 1" else "includes 1 session scored from heart rate and your ratings")
 				and Board.filled_text(at(30, [{ sport: "Walk", day: "2026-09-01", scaled: False }])) == ""
 				and Board.filled_text(at(30, [])) == ""
 				and !(says(at(30, []), "usual effort")) and !(says(at(30, []), "your ratings"))

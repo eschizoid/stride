@@ -30,6 +30,55 @@ Theme :: [].{
 	right_edge : F32 -> F32
 	right_edge = |ww| ww - edge_r
 
+	# ── widths: the breakpoints every view lays out by ──────────────────────
+	# A view takes its arrangement from the width of the window it is handed
+	# (the model's `win`), at these two breakpoints and no others, the way a
+	# phone app's layout follows its screen. From full_w up, the smallest
+	# window's width, a view is Full and keeps the arrangement it is
+	# designed at. Below it, as beside the coach panel on a wide display or
+	# at 100%, it is Half: the title row stacks, a row of cards keeps its
+	# row while each card keeps its minimum, and a view's second column
+	# tightens. Below half_w, as at half the default window and at the
+	# narrowest share the panel allows, it is Narrow: the tab bar shows its
+	# marks alone (Chrome.labelled), a row of tiles keeps at most two to a
+	# row (tile_cell) or drops its least needed tile, a card beside another
+	# stands under it, a table or a list drops the columns it has no room
+	# for, an axis or a row of labels names the ticks it has room for
+	# (Chart.roomy, roomy_right), and a long line wraps or ends in three dots.
+	Width : [Full, Half, Narrow]
+
+	full_w : F32
+	full_w = 980
+
+	half_w : F32
+	half_w = 600
+
+	width : F32 -> Width
+	width = |ww| if (ww >= full_w) Full else if (ww >= half_w) Half else Narrow
+
+	full : F32 -> Bool
+	full = |ww| width(ww) == Full
+
+	narrow : F32 -> Bool
+	narrow = |ww| width(ww) == Narrow
+
+	# A row of n tiles on the content's width at a breakpoint: one row while
+	# the view is wider than Narrow, two to a row when it is Narrow; each
+	# cell's left edge, width and row, gap apart
+	tile_cell : F32, U64, U64, F32 -> { x : F32, w : F32, row : U64 }
+	tile_cell = |ww, n, i, gap| {
+		per = if (narrow(ww)) U64.min(2, n) else n
+		w = (right_edge(ww) - edge_l - U64.to_f32(per - 1) * gap) / U64.to_f32(U64.max(1, per))
+		{ x: edge_l + U64.to_f32(i % per) * (w + gap), w, row: i // per }
+	}
+
+	# the rows tile_cell lays n tiles in
+	tile_rows : F32, U64 -> U64
+	tile_rows = |ww, n| {
+		per = if (narrow(ww)) U64.min(2, n) else n
+		if (per == 0) 0 else (n + per - 1) // per
+	}
+
 	# ── the chip row under the nav pills, one geometry on every view ──────
 	# Every choice row on it is a segmented control (Segmented): one joined
 	# pill per group, group_gap apart from the next group or from the title
@@ -816,4 +865,19 @@ Theme :: [].{
 		sport_apart_exceptions,
 		|e| List.contains(founding_sports, e.sport) and (List.contains(founding_sports, e.other) or List.any(meaning_colors, |m| m.name == e.other)),
 	)
+}
+
+# the breakpoints: the smallest window is Full, the views' share at half
+# the default window and at the narrowest the panel allows is Narrow, and
+# a share between is Half
+expect Theme.width(980.0) == Full and Theme.width(979.0) == Half and Theme.width(600.0) == Half and Theme.width(500.0) == Narrow and Theme.width(432.0) == Narrow
+
+# a row of four tiles is one row at Full and Half, and two by two at
+# Narrow, each pair filling the content's width
+expect {
+	full = Theme.tile_cell(1470.0, 4, 3, 12.0)
+	slim = List.map([0, 1, 2, 3], |i| Theme.tile_cell(500.0, 4, i, 12.0))
+	full.row == 0 and Theme.tile_rows(1470.0, 4) == 1 and Theme.tile_rows(500.0, 4) == 2
+		and List.map(slim, |c| c.row) == [0, 0, 1, 1]
+		and List.all(slim, |c| (c.x + c.w <= Theme.right_edge(500.0) + 0.01) and c.x >= Theme.edge_l - 0.01)
 }

@@ -269,34 +269,46 @@ Table :: [].{
 	# block instead of running off the card), a load line, a physiology line
 	# and a zone bar. Only the blocks that fit the panel draw; the tail
 	# becomes a count.
-	Detail : { box : Labels.Rect, blocks : List({ ln : Db.DayLine, lines : List(Str), top : F32 }), hidden : U64, more_y : F32 }
+	# a block: the session, its title's lines, its numbers' lines and its
+	# physiology's lines, each wrapped to the panel (two lines at most),
+	# and its top
+	Block : { ln : Db.DayLine, lines : List(Str), stats : List(Str), extra : List(Str), top : F32 }
+
+	Detail : { box : Labels.Rect, blocks : List(Block), hidden : U64, more_y : F32 }
 
 	detail_geom : Ui.Model -> Detail
 	detail_geom = |model| {
 		px = panel_edge(model.win.w) + 24.0
 		pw2 = model.win.w - 36.0 - px
 		title_cols = Wrap.cols_for(pw2 - 36.0, 7.8)
+		data_cols = Wrap.cols_for(pw2 - 36.0, 7.4)
 		blocks = List.map(
 			model.detail,
 			|ln| {
 				lines = Wrap.fit(ln.title, title_cols, 2)
-				{ ln, lines, h: 92.0 + (U64.to_f32(List.len(lines)) - 1.0) * 16.0 }
+				stats = Wrap.fit(ln.stats, data_cols, 2)
+				extra = Wrap.fit(ln.extra, data_cols, 2)
+				{ ln, lines, stats, extra, h: 92.0 + (U64.to_f32(List.len(lines)) - 1.0) * 16.0 + more_lines(stats, extra) }
 			},
 		)
 		ph2 = 78.0 + List.fold(blocks, 0.0, |acc, b| acc + b.h)
 		room = model.win.h - 150.0 - 48.0 - 20.0
-		taken = List.fold(List.take_first(blocks, blocks_fit(List.map(blocks, |b| b.h), room)), { out: [], y: 148.0 }, |st, b| { out: List.append(st.out, { ln: b.ln, lines: b.lines, top: st.y }), y: st.y + b.h })
+		taken = List.fold(List.take_first(blocks, blocks_fit(List.map(blocks, |b| b.h), room)), { out: [], y: 148.0 }, |st, b| { out: List.append(st.out, { ln: b.ln, lines: b.lines, stats: b.stats, extra: b.extra, top: st.y }), y: st.y + b.h })
 		{ box: { x: px, y: 100.0, w: pw2, h: F32.min(ph2, model.win.h - 150.0) }, blocks: taken.out, hidden: List.len(model.detail) - List.len(taken.out), more_y: taken.y }
 	}
 
+	# the height a block's numbers and physiology take past one line each
+	more_lines : List(Str), List(Str) -> F32
+	more_lines = |stats, extra| (U64.to_f32(U64.max(1, List.len(stats))) - 1.0) * 16.0 + (U64.to_f32(U64.max(1, List.len(extra))) - 1.0) * 15.0
+
 	# a block's body starts under its title's last line
-	body_y : { ln : Db.DayLine, lines : List(Str), top : F32 } -> F32
+	body_y : Block -> F32
 	body_y = |b| b.top + (U64.to_f32(List.len(b.lines)) - 1.0) * 16.0
 
 	# the session's TIME by zone (seconds in, proportions out), as a stacked
 	# bar under the block
-	zone_bar : Detail, { ln : Db.DayLine, lines : List(Str), top : F32 } -> Labels.Rect
-	zone_bar = |d, b| { x: d.box.x + 18.0, y: body_y(b) + 56.0, w: d.box.w - 36.0, h: 8.0 }
+	zone_bar : Detail, Block -> Labels.Rect
+	zone_bar = |d, b| { x: d.box.x + 18.0, y: body_y(b) + 56.0 + more_lines(b.stats, b.extra), w: d.box.w - 36.0, h: 8.0 }
 
 	# ── every string the view writes, placed ───────────────────────────────
 	# All of it is fixed: the title, the headers, the position note, every
@@ -377,11 +389,11 @@ Table :: [].{
 							d.blocks,
 							|b| List.concat(
 								List.map_with_index(b.lines, |tl, ti| in_card(Scene.data(tl, 13.0, Theme.ink_muted), b.top + U64.to_f32(ti) * 16.0)),
-								[in_card(Scene.data(b.ln.stats, 12.0, Theme.ink), body_y(b) + 19.0), in_card(Scene.data(b.ln.extra, 11.0, ink_muted), body_y(b) + 37.0)],
+								List.concat(List.map_with_index(b.stats, |l, i| in_card(Scene.data(l, 12.0, Theme.ink), body_y(b) + 19.0 + U64.to_f32(i) * 16.0)), List.map_with_index(b.extra, |l, i| in_card(Scene.data(l, 11.0, ink_muted), body_y(b) + 37.0 + more_lines(b.stats, []) + U64.to_f32(i) * 15.0))),
 							),
 						),
 					),
-					if (d.hidden > 0) [in_card(Scene.data("+ ${U64.to_str(d.hidden)} more (enlarge the window)", 11.0, ink_faint), d.more_y)] else [],
+					if (d.hidden > 0) [in_card(Scene.data(if (Theme.narrow(model.win.w)) "+ ${U64.to_str(d.hidden)} more" else "+ ${U64.to_str(d.hidden)} more (enlarge the window)", 11.0, ink_faint), d.more_y)] else [],
 				])
 			} else {
 				[]

@@ -433,10 +433,44 @@ Chart :: [].{
 	side_texts : Scene.Measure, List(Tick), Labels.Rect, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	side_texts = |measure, ts, box, prio, region| List.map(ts, |t| Scene.free(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), [{ x: box.x + box.w + Theme.tick_gap, y: t.y - Theme.tick_size / 2.0, align: Left }], prio, region))
 
-	# a time axis's labels under the plot, each centred on its x, tick_gap
-	# below the plot, in the ticks' face
+	# An axis row's labels, each centred under its x: from the left, a label
+	# stands only where it starts label_gap past the end of the last one
+	# kept, so a plot too narrow for every tick names fewer of them rather
+	# than overlapping two.
 	x_texts : Scene.Measure, List({ x : F32, label : Str }), Labels.Rect, Labels.Rect -> List(Labels.Label(Scene.Item))
-	x_texts = |measure, xs, box, region| List.map(xs, |t| Scene.fixed(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), { x: t.x, y: box.y + box.h + Theme.tick_gap, align: Center }, region))
+	x_texts = |measure, xs, box, region| List.map(roomy(measure, xs, Theme.tick_size), |t| Scene.fixed(measure, Scene.data(t.label, Theme.tick_size, Theme.ink_faint), { x: t.x, y: box.y + box.h + Theme.tick_gap, align: Center }, region))
+
+	label_gap : F32
+	label_gap = 6.0
+
+	# the labels of a row that keep label_gap between them, from the left
+	roomy : Scene.Measure, List({ x : F32, label : Str }), F32 -> List({ x : F32, label : Str })
+	roomy = |measure, xs, size|
+		(
+			List.fold(
+				xs,
+				{ end: -1000000.0, out: [] },
+				|acc, t| {
+					half = measure(t.label, size, Data) / 2.0
+					if (t.x - half >= acc.end + label_gap) { end: t.x + half, out: List.append(acc.out, t) } else acc
+				},
+			)
+		).out
+
+	# the labels of a row that keep label_gap between them, from the right,
+	# for a row whose newest label matters most, as a weeks chart's
+	roomy_right : Scene.Measure, List({ x : F32, label : Str }), F32 -> List({ x : F32, label : Str })
+	roomy_right = |measure, xs, size|
+		(
+			List.fold_rev(
+				xs,
+				{ start: 1000000.0, out: [] },
+				|t, acc| {
+					half = measure(t.label, size, Data) / 2.0
+					if (t.x + half <= acc.start - label_gap) { start: t.x - half, out: List.prepend(acc.out, t) } else acc
+				},
+			)
+		).out
 
 	# The days a date axis names, oldest first, for n days: every day on
 	# seven or fewer; else four to seven labels the same number of whole
@@ -762,19 +796,24 @@ Chart :: [].{
 	# step only when every clear spot meets another label or a mark; then
 	# the crossed spots above and below; and last, beside the dot, for a
 	# dot so close to the plot's edge or its neighbours that nothing above
-	# or below fits.
+	# or below fits. A spot whose label would leave the region is never
+	# offered, and a label left with none gives way.
 	value_texts : Scene.Measure, List(Stated), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	value_texts = |measure, ss, segs, prio, region|
-		List.map(
+		List.keep_oks(
 			ss,
 			|s| {
 				it = value_item(s.text)
 				w = Scene.width(measure, it)
+				box_at = |a| { x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }
 				all = value_spots(s.at)
-				crossed = |a| List.any(segs, |sg| Labels.crosses({ x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }, sg))
+				crossed = |a| List.any(segs, |sg| Labels.crosses(box_at(a), sg))
 				r = Marks.dot_r(Mid) + Theme.label_gap
 				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
-				Scene.kept(measure, it, List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside]), prio, region)
+				# only the spots inside the region: a label with none, as on a
+				# plot too small for it, gives way
+				spots = List.keep_if(List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside]), |a| Labels.inside(box_at(a), region))
+				if (List.is_empty(spots)) Err(NoRoom) else Ok(Scene.kept(measure, it, spots, prio, region))
 			},
 		)
 
@@ -1230,4 +1269,13 @@ expect {
 	ts = Chart.side_texts(m, [{ v: 50.0, y: 300.0, label: "50" }, { v: 100.0, y: 200.0, label: "100 bpm" }], box, 0, { x: 0.0, y: 0.0, w: 600.0, h: 600.0 })
 	List.map(ts, |t| t.spots) == [[{ x: 64.0 + 400.0 + Theme.tick_gap, y: 300.0 - Theme.tick_size / 2.0 }], [{ x: 64.0 + 400.0 + Theme.tick_gap, y: 200.0 - Theme.tick_size / 2.0 }]]
 		and List.all(ts, |t| t.item.size == Theme.tick_size and t.item.color == Theme.ink_faint)
+}
+
+# an axis row keeps every label that has room, and on a plot too narrow
+# for all of them the ones that keep label_gap from the last kept
+expect {
+	m = |s, _size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * 6.0
+	xs = [{ x: 20.0, label: "0:00" }, { x: 40.0, label: "10:00" }, { x: 60.0, label: "20:00" }, { x: 80.0, label: "30:00" }]
+	List.map(Chart.roomy(m, xs, 10.0), |t| t.label) == ["0:00", "20:00"]
+		and List.len(Chart.roomy(m, List.map(xs, |t| { ..t, x: t.x * 3.0 }), 10.0)) == 4
 }

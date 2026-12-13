@@ -28,12 +28,15 @@ Board :: [].{
 	# on every side; the event tile's text sits in the fourth card by the
 	# same rule as the three numbers.
 	#
-	# A window narrower than the smallest (narrow), as the views are beside
-	# the coach panel, keeps the event card as wide as the smallest window's,
-	# which its lines are cut to (ev_room), and gives the three numbers the
-	# rest of the row while each keeps kpi_min_w, a number's card under
-	# kpi_full_w naming its line alone; narrower still, the four cards
-	# stand two by two, each half the row.
+	# A window narrower than the smallest (narrow, Theme.width's Half and
+	# Narrow), as the views are beside the coach panel, keeps the event card
+	# as wide as the smallest window's, which its lines are cut to (ev_room),
+	# and gives the three numbers the rest of the row while each keeps
+	# kpi_min_w, a number's card under kpi_full_w naming its line alone;
+	# narrower still, the event card takes a row of its own and the three
+	# numbers share the row under it. A Narrow view drops the event card,
+	# whose event the plot's marker still names, and the three numbers share
+	# one row.
 	tile_gap : F32
 	tile_gap = Theme.card_gap
 
@@ -47,7 +50,7 @@ Board :: [].{
 	tile_x = |win_w, i| Theme.edge_l + U64.to_f32(i) * (tile_w(win_w) + tile_gap)
 
 	narrow : F32 -> Bool
-	narrow = |win_w| win_w < I32.to_f32(DisplayScale.min_width)
+	narrow = |win_w| !(Theme.full(win_w))
 
 	ev_w : F32
 	ev_w = ev_room + 2.0 * tile_pad
@@ -77,8 +80,10 @@ Board :: [].{
 			kw = (content_w(win_w) - ev_w - 3.0 * tile_gap) / 3.0
 			if (i == 3) { x: Theme.right_edge(win_w) - ev_w, w: ev_w, row: 0 } else { x: Theme.edge_l + U64.to_f32(i) * (kw + tile_gap), w: kw, row: 0 }
 		} else {
-			hw = (content_w(win_w) - tile_gap) / 2.0
-			{ x: Theme.edge_l + U64.to_f32(i % 2) * (hw + tile_gap), w: hw, row: i // 2 }
+			# the event card takes the first row's whole width, and the three
+			# numbers share the second
+			nw = (content_w(win_w) - 2.0 * tile_gap) / 3.0
+			if (i == 3) { x: Theme.edge_l, w: content_w(win_w), row: 0 } else { x: Theme.edge_l + U64.to_f32(i) * (nw + tile_gap), w: nw, row: if (Theme.narrow(win_w)) 0 else 1 }
 		}
 
 	tile_text_x : F32, U64 -> F32
@@ -95,7 +100,7 @@ Board :: [].{
 	# the cards in two rows: a narrow window's cards with the numbers among
 	# them; the event card alone keeps the first row
 	two_rows : Ui.Model -> Bool
-	two_rows = |model| !(tiles_in_row(model.win.w)) and !(List.is_empty(model.data))
+	two_rows = |model| !(tiles_in_row(model.win.w)) and !(List.is_empty(model.data)) and !(Theme.narrow(model.win.w))
 
 	tile_box : Ui.Model, U64 -> Labels.Rect
 	tile_box = |model, i| {
@@ -113,7 +118,7 @@ Board :: [].{
 	# a day to read them from, since a 0.0 there would stand for "nothing
 	# yet"; the event card always
 	tiles_shown : Ui.Model -> List(U64)
-	tiles_shown = |model| if (List.is_empty(model.data)) [3] else [0, 1, 2, 3]
+	tiles_shown = |model| if (List.is_empty(model.data)) [3] else if (Theme.narrow(model.win.w)) [0, 1, 2] else [0, 1, 2, 3]
 
 	# the width a line of the event tile may take: the card at the narrowest
 	# window, less its padding each side. The window cuts the event's lines
@@ -925,16 +930,26 @@ Board :: [].{
 	# day says so in its header and names where its load came from
 	# (planned_load_row); it carries no done line, since nothing on it has
 	# been done yet.
+	# the note lines the day card has room for under its rows: the plot's
+	# height past the card's 116 points, 14 a line
+	note_room : Geom -> U64
+	note_room = |g| F32.floor_to_u64_try((g.ph - 116.0) / 14.0) ?? 0
+
 	tip_card : Ui.Model, Geom, U64, Db.Point, Scene.Measure -> { box : Labels.Rect, lines : List(Labels.Label(Scene.Item)), dots : List({ at : Marks.Pt, role : Chart.Role }) }
 	tip_card = |model, g, i, hp, measure| {
 		hx = x_at(g, i)
 		day = (List.get(g.days, i)) ?? ""
-		tip_w = 240.0
+		# no wider than the plot, which a Narrow view's may be
+		tip_w = F32.min(240.0, g.pw)
 		planned = proj_day(model, g, i)
 		note_lines =
 			match planned {
 				Ok(_) => []
-				Err(_) => Wrap.fit(Db.note_for(model.day_notes, day), Wrap.cols_for(tip_w - 20.0, 6.7), 4)
+				# up to four lines, and no more than a short plot holds under the rows
+				Err(_) => {
+					room_lines = note_room(g)
+					if (room_lines == 0) [] else Wrap.fit(Db.note_for(model.day_notes, day), Wrap.cols_for(tip_w - 20.0, 6.7), U64.min(4, room_lines))
+				}
 			}
 		tip_h = 107.0 + U64.to_f32(List.len(note_lines)) * 14.0 + 9.0
 		beside = if (hx + 14.0 + tip_w > g.left + g.pw) (hx - 14.0 - tip_w) else hx + 14.0
@@ -1070,7 +1085,11 @@ Board :: [].{
 		ev_box = tile_box(model, 3)
 		ev_x = tile_text_x(win_w, 3)
 		stack = ev_stack(model)
-		ev_tile = List.map2(stack, stack_tops(ev_box.y + tile_pad, List.map(stack, |l| l.t.size)), |l, y| fix(Scene.txt(l.t, Prose, l.c), ev_x, y, Left, ev_box))
+		# a line wider than the card, as a face wider than the one that cut it
+		# at load may draw it, is cut again after its last word that fits
+		ev_room_at = ev_box.w - 2.0 * tile_pad
+		ev_fit = |t| if (measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(t.s, " "), t.size, ev_room_at), prep: Fresh }
+		ev_tile = if (List.contains(tiles_shown(model), 3)) List.map2(stack, stack_tops(ev_box.y + tile_pad, List.map(stack, |l| l.t.size)), |l, y| fix({ ..ev_fit(l.t), color: l.c }, ev_x, y, Left, ev_box)) else []
 		chips = Segmented.texts(range_of(model), measure, List.map(model.subs, |s| s.chip))
 		# the subtitle, the view's title line, names the range and the series'
 		# last day, so a board with no day carries none; a narrow window,
@@ -1177,13 +1196,18 @@ Board :: [].{
 			if ft == "" {
 				[]
 			} else {
-				[Scene.kept(measure, Scene.prose(ft, 11.0, ink_faint), [{ x: card_right(model.win.w), y: key_row_y(model, g, Filled), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Filled), align: Left }], prio_check, kb)]
+				# on a Narrow view (Theme.width), cut to half the plot's width, leaving
+				# the zero line's name the other half
+				filled_room = (card_right(model.win.w) - g.left - 6.0) / 2.0
+				fits = if (!(Theme.narrow(model.win.w)) or measure(ft, 11.0, Prose) <= filled_room) ft else cut_words(measure, Str.split_on(ft, " "), 11.0, filled_room)
+				[Scene.kept(measure, Scene.prose(fits, 11.0, ink_faint), [{ x: card_right(model.win.w), y: key_row_y(model, g, Filled), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Filled), align: Left }], prio_check, kb)]
 			}
 		# each family's own fitness on the legend's row (fam_box): the overall
 		# fitness sums every sport, so this line says how much of it each
-		# sport built
+		# sport built. A row too short for even one family, as on a Narrow
+		# view, drops the line; the career tab names every family's fitness.
 		sports =
-			if List.is_empty(range_fams(model)) {
+			if List.is_empty(range_fams(model)) or measure(fam_text(range_fams(model), 1), fam_size, Prose) > fam_room(model, measure) {
 				[]
 			} else {
 				fb = fam_box(model, measure)
