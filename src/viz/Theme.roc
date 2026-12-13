@@ -122,59 +122,67 @@ Theme :: [].{
 	range_labels : List(Str)
 	range_labels = ["30d", "60d", "90d"]
 
-	# ── the palette: one colour per meaning (issue #825) ─────────────────
-	# The ground is near-black. The three load lines take the logo's colours:
-	# azure fitness from the S's middle, violet fatigue from the summit
-	# arrow, teal form from the S's foot. Fatigue's violet sits at 3.9:1 on
-	# the panel, so it marks lines and dots and never colours text. Every
-	# colour here clears 3:1 on the panel, the least a 2 px line needs.
+	# ── the palette: one colour per meaning ─────────────────────────────
+	# Glacier: ice and steel carry the chrome, on a blue-black ground. The
+	# three load lines take the logo's colours: azure fitness from the S's
+	# middle, violet fatigue from the summit arrow, teal form from the S's
+	# foot. Fatigue's violet sits at 4.9:1 on the panel and 4.4:1 on a card,
+	# so it marks lines and dots and never colours text. Every colour here
+	# clears 3:1 on the panel, the least a 2 px line needs, and every colour
+	# drawn as text clears 4.5:1 on a card (the expects under the rule
+	# below). No colour sits within strava_apart of Strava's orange.
 	bg : Color.Rgba
-	bg = Color.from_hex_rgb(0x0b0b0e)
+	bg = Color.from_hex_rgb(0x090c11)
 	panel : Color.Rgba
-	panel = Color.from_hex_rgb(0x131318)
+	panel = Color.from_hex_rgb(0x10151c)
 	card : Color.Rgba
-	card = Color.from_hex_rgb(0x1b1b22)
+	card = Color.from_hex_rgb(0x172029)
 	ink_muted : Color.Rgba
-	ink_muted = Color.from_hex_rgb(0xb1bccb)
+	ink_muted = Color.from_hex_rgb(0xb3c1d1)
 	ink_faint : Color.Rgba
-	ink_faint = Color.from_hex_rgb(0x8998aa)
+	ink_faint = Color.from_hex_rgb(0x8a9bb0)
 	ctl_c : Color.Rgba
 	ctl_c = Color.from_hex_rgb(0x3cb6f5)
 	atl_c : Color.Rgba
-	atl_c = Color.from_hex_rgb(0x8c47f8)
+	atl_c = Color.from_hex_rgb(0x8c6cf8)
 	# form, and anything that improved
 	tsb_c : Color.Rgba
-	tsb_c = Color.from_hex_rgb(0x01e2c7)
-	# something that broke a rule or got worse
+	tsb_c = Color.from_hex_rgb(0x19e3c4)
+	# something that broke a rule or got worse: a coral red leaning to
+	# rose, the warm colour furthest from Strava's orange that still reads
+	# as a warning
 	alarm_c : Color.Rgba
-	alarm_c = Color.from_hex_rgb(0xe0645b)
-	# a loss too small to alarm: the soft coral a period comparison writes a
+	alarm_c = Color.from_hex_rgb(0xff5470)
+	# a loss too small to alarm: the soft pink a period comparison writes a
 	# modest drop in, alarm_c kept for a large one
 	loss_c : Color.Rgba
-	loss_c = Color.from_hex_rgb(0xf0957f)
-	# heart rate, wherever it is drawn: a crimson apart from alarm's coral,
-	# so a heart-rate line never reads as "worse". Against coral it differs
-	# mostly in lightness (OKLab distance 12 in normal vision, 10 or more
-	# under protan and deutan simulation), which is what keeps the two apart
-	# for a red-blind reader; 3.4:1 on the panel
+	loss_c = Color.from_hex_rgb(0xff9db0)
+	# heart rate, wherever it is drawn: a crimson apart from alarm's coral
+	# red, so a heart-rate line never reads as "worse"; 3.7:1 on the panel,
+	# so it is a line and never text
 	hr_c : Color.Rgba
-	hr_c = Color.from_hex_rgb(0xd0143f)
-	# the reward pair: gold for earned things (a peak, a best, a record, a
-	# level, a test), ember for the streak
+	hr_c = Color.from_hex_rgb(0xd81b60)
+	# the reward pair: gold for earned things (a peak, a level, a plan's
+	# done day), and ice for the streak, ember_c
 	gold_c : Color.Rgba
-	gold_c = Color.from_hex_rgb(0xffc857)
+	gold_c = Color.from_hex_rgb(0xf7d354)
 	ember_c : Color.Rgba
-	ember_c = Color.from_hex_rgb(0xff6b35)
+	ember_c = Color.from_hex_rgb(0x9ff0ff)
+	# the one vivid accent, volt, for the rare moments the window wants
+	# noticed: a new best, a threshold change and a test result. It colours
+	# nothing else, so it stands out because it is rare.
+	highlight_c : Color.Rgba
+	highlight_c = Color.from_hex_rgb(0xc8ff3d)
 	# the brightest ink: headline text, a lit chip's label, a value label
 	ink : Color.Rgba
 	ink = Color.from_hex_rgb(0xffffff)
 	# lifting's one colour, on every view: the lifts, the plan's lifting
 	# sessions and the strength family's sport colour
 	strength_c : Color.Rgba
-	strength_c = Color.from_hex_rgb(0x857013)
-	# the faint violet the window's backdrop glows with at its top
+	strength_c = Color.from_hex_rgb(0xacac53)
+	# the faint steel the window's backdrop glows with at its top
 	glow_c : Color.Rgba
-	glow_c = Color.from_hex_rgb(0x232332)
+	glow_c = Color.from_hex_rgb(0x1c2733)
 	# a series drawn for comparison (before, without, another session): the
 	# faint ink, never a colour of its own, so it borrows no meaning
 	compare_c : Color.Rgba
@@ -188,7 +196,7 @@ Theme :: [].{
 	on_c = ink
 
 	# intensity: easy a deep azure step, moderate the neutral grey, hard the
-	# alarm coral
+	# alarm's coral red
 	easy_c : Color.Rgba
 	easy_c = Color.from_hex_rgb(0x2b6fa8)
 	moderate_c : Color.Rgba
@@ -203,11 +211,11 @@ Theme :: [].{
 
 	# A deliberate exception: the map's playback colours each stretch of a
 	# route by its speed against that route's own moving speed, slowest
-	# first, in a ramp of its own rather than a meaning's: azure, an azure
-	# leaning teal, teal, gold and ember. It is the one data colour that
-	# names no meaning, and only playback wears it.
+	# first, in a ramp of its own rather than a meaning's, cool to warm:
+	# azure, an azure leaning teal, teal, gold and coral red. It is the one
+	# data colour that names no meaning, and only playback wears it.
 	speed_ramp : List(Color.Rgba)
-	speed_ramp = [ctl_c, Color.rgb(62, 177, 219), tsb_c, gold_c, ember_c]
+	speed_ramp = [ctl_c, Color.rgb(62, 177, 219), tsb_c, gold_c, alarm_c]
 
 	# a heat pass's ink: one 255th of white, so passes drawn with added
 	# colours sum to a count per pixel, which the heat's shader tone-maps
@@ -216,8 +224,8 @@ Theme :: [].{
 	count_c = Color.rgba(1, 1, 1, 255)
 
 	# the plan's weather icons: sun in the gold, wet skies in the map's
-	# water blue rather than fitness azure, a storm in the alarm coral, and
-	# the grey skies in the inks
+	# water blue rather than fitness azure, a storm in the alarm's coral
+	# red, and the grey skies in the inks
 	sun_c : Color.Rgba
 	sun_c = gold_c
 	wet_c : Color.Rgba
@@ -268,14 +276,17 @@ Theme :: [].{
 	# ── the coach's terminal ─────────────────────────────────────────────
 	# A program on the coach's terminal names its colours as the sixteen
 	# ANSI colours, and each is drawn in a palette colour of the same hue,
-	# so its output reads in the window's palette. Magenta takes the Run
-	# colour and bright magenta yoga's, since the fatigue violet never
-	# colours text; bright cyan is the volume ramp's lightest step. Text
+	# so its output reads in the window's palette. Green takes the rowing
+	# colour, magenta the Run colour and bright magenta yoga's, since the
+	# fatigue violet never colours text; blue is the volume ramp's second
+	# step, since the swim colour is too dark to read as text on the panel,
+	# and bright cyan the ramp's lightest step. Every colour but black, the
+	# card, clears 4.5:1 on the panel (an expect under the rule below). Text
 	# with no colour of its own is the muted ink, bold the bright ink and
 	# faint the faint ink, on the panel; the cursor is the bright ink. A
 	# 256-colour or truecolour value is drawn as the program sent it.
 	term_ansi : List(Color.Rgba)
-	term_ansi = [card, alarm_c, park_c, gold_c, swim_c, sport_color("Run"), tsb_c, ink_muted, ink_faint, loss_c, walk_c, gold_c, ctl_c, yoga_c, (List.get(volume_ramp, 3)) ?? ctl_c, ink]
+	term_ansi = [card, alarm_c, sport_color("Rowing"), gold_c, (List.get(volume_ramp, 1)) ?? ctl_c, sport_color("Run"), tsb_c, ink_muted, ink_faint, loss_c, walk_c, gold_c, ctl_c, yoga_c, (List.get(volume_ramp, 3)) ?? ctl_c, ink]
 	term_text : Color.Rgba
 	term_text = ink_muted
 	term_bold : Color.Rgba
@@ -555,7 +566,7 @@ Theme :: [].{
 	# the five heart-rate zones, easy to hard: the recovery grey, then the
 	# intensity colours with a step between moderate and hard
 	zone_ramp : List(Color.Rgba)
-	zone_ramp = [Color.from_hex_rgb(0x4d5a68), easy_c, moderate_c, Color.from_hex_rgb(0xb57a7a), hard_c]
+	zone_ramp = [Color.from_hex_rgb(0x4d5a68), easy_c, moderate_c, Color.from_hex_rgb(0xc47284), hard_c]
 
 	# Sport IDENTITY colours, one per row: the six families in the order of
 	# the shared sports table, then yoga and pilates, which no family holds
@@ -566,19 +577,20 @@ Theme :: [].{
 	# means something else. Every family of the shared sports table has a
 	# row here or is named, by its head, in neutral_sports, which wears the
 	# grey on purpose. A sport's colour is allowed only when it meets the
-	# rule under this table.
+	# rule under this table. Cycling wears a hi-vis fuchsia rather than a
+	# volt, which is the highlight's alone.
 	swim_c : Color.Rgba
-	swim_c = Color.from_hex_rgb(0x5a82ff)
+	swim_c = Color.from_hex_rgb(0x4354ea)
 	walk_c : Color.Rgba
-	walk_c = Color.from_hex_rgb(0xc8e48c)
+	walk_c = Color.from_hex_rgb(0xdbe6b3)
 	yoga_c : Color.Rgba
-	yoga_c = Color.from_hex_rgb(0xf8bcf8)
+	yoga_c = Color.from_hex_rgb(0xdebadc)
 
 	sport_hues : List({ sports : List(Str), color : Color.Rgba })
 	sport_hues = [
-		{ sports: ["Ride"], color: Color.from_hex_rgb(0xf27b28) },
-		{ sports: ["Run"], color: Color.from_hex_rgb(0xc25f98) },
-		{ sports: ["Rowing"], color: Color.from_hex_rgb(0x5cbf7f) },
+		{ sports: ["Ride"], color: Color.from_hex_rgb(0xd100ab) },
+		{ sports: ["Run"], color: Color.from_hex_rgb(0xef6cd5) },
+		{ sports: ["Rowing"], color: Color.from_hex_rgb(0x6ecf8b) },
 		{ sports: ["Swim"], color: swim_c },
 		{ sports: ["Walk"], color: walk_c },
 		{ sports: ["WeightTraining"], color: strength_c },
@@ -625,28 +637,62 @@ Theme :: [].{
 		{ name: "form", color: tsb_c },
 		{ name: "heart rate", color: hr_c },
 		{ name: "gold", color: gold_c },
+		{ name: "streak", color: ember_c },
+		{ name: "highlight", color: highlight_c },
 		{ name: "alarm", color: alarm_c },
+		{ name: "loss", color: loss_c },
 		{ name: "easy", color: easy_c },
 		{ name: "moderate", color: moderate_c },
 		{ name: "grey", color: other_c },
 	]
 
-	# Ride, run, rowing and strength keep the colours their athletes know
-	# them by, rule or no rule. Their pairs that fall short of it are listed
-	# in sport_apart_exceptions, each with its least simulated distance; the
-	# list is exactly the failing pairs, so a pair that starts or stops
-	# failing changes it. Every pair holding any other sport colour meets
-	# the rule in full.
-	founding_sports : List(Str)
-	founding_sports = ["Ride", "Run", "Rowing", "WeightTraining"]
-	sport_apart_exceptions : List({ sport : Str, other : Str, least : F64 })
-	sport_apart_exceptions = [
-		{ sport: "Ride", other: "alarm", least: 4.37 },
-		{ sport: "Run", other: "easy", least: 5.89 },
-		{ sport: "Run", other: "moderate", least: 2.96 },
-		{ sport: "Run", other: "grey", least: 5.32 },
-		{ sport: "WeightTraining", other: "heart rate", least: 4.56 },
+	# A colour drawn as text clears text_contrast against a card, the
+	# ground most text sits on (WCAG AA for normal text). A sport colour is
+	# a line colour first: where one names its sport in text, it is drawn
+	# through as_text, which keeps it when it reads and gives the muted ink
+	# when it does not.
+	text_contrast : F64
+	text_contrast = 4.5
+
+	as_text : Color.Rgba -> Color.Rgba
+	as_text = |c| if (contrast(c, card) >= text_contrast) c else ink_muted
+
+	# the colours drawn as text: the inks and every meaning colour that
+	# writes words or numbers
+	text_colors : List({ name : Str, color : Color.Rgba })
+	text_colors = [
+		{ name: "ink", color: ink },
+		{ name: "muted", color: ink_muted },
+		{ name: "faint", color: ink_faint },
+		{ name: "fitness", color: ctl_c },
+		{ name: "form", color: tsb_c },
+		{ name: "gold", color: gold_c },
+		{ name: "streak", color: ember_c },
+		{ name: "highlight", color: highlight_c },
+		{ name: "alarm", color: alarm_c },
+		{ name: "loss", color: loss_c },
+		{ name: "moderate", color: moderate_c },
 	]
+
+	# Strava's orange, which no colour of the window comes near: every
+	# colour the palette defines is at least strava_apart from it, CIEDE2000
+	# in normal vision. At that distance an ember or a ride orange is
+	# refused, and a coral red that leans to rose is allowed.
+	strava_c : Color.Rgba
+	strava_c = Color.from_hex_rgb(0xfc4c02)
+	strava_apart : F64
+	strava_apart = 20.0
+
+	# every colour the palette defines, the opaque ones
+	palette_all : List(Color.Rgba)
+	palette_all = List.join([
+		[bg, panel, card, ink, ink_muted, ink_faint, ctl_c, atl_c, tsb_c, alarm_c, loss_c, hr_c, gold_c, ember_c, highlight_c, strength_c, glow_c, easy_c, moderate_c, water_c, park_c, water_fill_c, park_fill_c],
+		volume_ramp,
+		speed_ramp,
+		zone_ramp,
+		term_ansi,
+		sport_palette,
+	])
 
 	# CIELAB (D65 white) of a colour as seen in normal vision or under one
 	# simulated colour-vision deficiency
@@ -774,8 +820,11 @@ Theme :: [].{
 
 	# the sixteen ANSI colours, black to white and then the bright eight, are
 	# these colours and no others
-	expect term_ansi == List.map([0x1b1b22, 0xe0645b, 0x6abf69, 0xffc857, 0x5a82ff, 0xc25f98, 0x01e2c7, 0xb1bccb, 0x8998aa, 0xf0957f, 0xc8e48c, 0xffc857, 0x3cb6f5, 0xf8bcf8, 0xa6e2fb, 0xffffff], Color.from_hex_rgb)
+	expect term_ansi == List.map([0x172029, 0xff5470, 0x6ecf8b, 0xf7d354, 0x3384c6, 0xef6cd5, 0x19e3c4, 0xb3c1d1, 0x8a9bb0, 0xff9db0, 0xdbe6b3, 0xf7d354, 0x3cb6f5, 0xdebadc, 0xa6e2fb, 0xffffff], Color.from_hex_rgb)
 	expect term_text == ink_muted and term_bold == ink and term_faint == ink_faint and term_ground == panel and term_cursor == ink
+
+	# every ANSI colour but black, the card, reads as text on the panel
+	expect List.all(List.drop_first(term_ansi, 1), |c| contrast(c, term_ground) >= text_contrast)
 
 	# every row's colour is its sport's, and the seven are distinct
 	expect List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Yoga"], sport_color) == sport_palette
@@ -827,11 +876,10 @@ Theme :: [].{
 	expect List.all(sport_palette, |c| contrast(c, panel) >= sport_contrast)
 
 	# every pair holding a sport colour, against another sport colour or a
-	# meaning colour, meets the rule, but for exactly the listed exceptions,
-	# each of which holds in normal vision and falls short under simulation
-	# by its listed least distance
+	# meaning colour, meets the rule in normal vision and under each
+	# simulated deficiency
 	expect {
-		sports = List.map(sport_hues, |h| { name: (List.first(h.sports)).ok_or(""), color: h.color })
+		sports = List.map(sport_hues, |h| h.color)
 		least_cvd = |x, y|
 			List.fold(
 				[Protan, Deutan, Tritan],
@@ -841,30 +889,27 @@ Theme :: [].{
 					if (d < m) d else m
 				},
 			)
-		pairs = List.join(
-			List.map_with_index(
-				sports,
-				|s, i|
-					List.map(
-						List.concat(List.drop_first(sports, i + 1), meaning_colors),
-						|o| { sport: s.name, other: o.name, normal: delta_e(Normal, s.color, o.color), cvd: least_cvd(s.color, o.color) },
-					),
-			),
+		List.all(
+			List.map_with_index(sports, |s, i| { s, others: List.concat(List.drop_first(sports, i + 1), List.map(meaning_colors, |m| m.color)) }),
+			|x| List.all(x.others, |o| delta_e(Normal, x.s, o) >= sport_apart_normal and least_cvd(x.s, o) >= sport_apart_cvd),
 		)
-		failing = List.keep_if(pairs, |p| p.normal < sport_apart_normal or p.cvd < sport_apart_cvd)
-		List.len(failing) == List.len(sport_apart_exceptions)
-			and List.all(
-				sport_apart_exceptions,
-				|e| List.any(failing, |p| p.sport == e.sport and p.other == e.other and p.normal >= sport_apart_normal and (p.cvd - e.least).abs() < 0.01),
-			)
 	}
 
-	# only a founding sport is excused, and only against a colour the rule
-	# measures it from
-	expect List.all(
-		sport_apart_exceptions,
-		|e| List.contains(founding_sports, e.sport) and (List.contains(founding_sports, e.other) or List.any(meaning_colors, |m| m.name == e.other)),
-	)
+	# every colour drawn as text clears text_contrast on a card, and so on
+	# the darker panel and ground too
+	expect List.all(text_colors, |t| contrast(t.color, card) >= text_contrast and contrast(t.color, panel) >= text_contrast)
+
+	# a sport colour names its sport in text only where it reads: the swim
+	# blue gives the muted ink, the Run pink stays itself
+	expect as_text(swim_c) == ink_muted and as_text(sport_color("Run")) == sport_color("Run")
+
+	# no colour the palette defines comes within strava_apart of Strava's
+	# orange
+	expect List.all(palette_all, |c| delta_e(Normal, c, strava_c) >= strava_apart)
+
+	# the distance refuses what reads as Strava's: an ember orange, a ride
+	# orange, an orange coral and a salmon each fall inside it
+	expect List.all([0xff6b35, 0xf27b28, 0xe0645b, 0xf0957f], |h| delta_e(Normal, Color.from_hex_rgb(h), strava_c) < strava_apart)
 }
 
 # the breakpoints: the smallest window is Full, the views' share at half

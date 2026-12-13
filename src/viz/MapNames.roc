@@ -719,7 +719,7 @@ expect {
 	s = MapNames.street_ink
 	f = Theme.ink_faint
 	m = Theme.ink_muted
-	s.r > f.r and s.r < m.r and s.g > f.g and s.g < m.g and s.b > f.b and s.b < m.b and s == Color.rgba(167, 179, 195, 255)
+	s.r > f.r and s.r < m.r and s.g > f.g and s.g < m.g and s.b > f.b and s.b < m.b and s == Color.rgba(169, 184, 201, 255)
 		and List.all([0, 1, 2, 3, 4], |k| (MapNames.look(k)).color == MapNames.place_ink) and List.all([5, 6, 7, 8], |k| (MapNames.look(k)).color == MapNames.street_ink)
 		and MapNames.place_ink == m
 }
