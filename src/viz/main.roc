@@ -26,6 +26,7 @@ import rr.Task
 import rr.Text
 import rr.Texture
 import rr.Time
+import rr.Url
 import rr.Window
 import core.Bus
 import core.Series
@@ -115,8 +116,12 @@ program = { init!, update!, render! }
 # configured output directory, `capture_dir`, relative to the working
 # directory. One network origin is OpenFreeMap's, which serves the street
 # map's TileJSON and its tiles (Tiles); a redirect to any other origin is
-# refused. The other is the loopback port stride-term serves the terminal on
-# (Term.origin), which a declaration names exactly, port included.
+# refused. The others are the sixteen loopback ports stride-term may serve
+# the terminal on (Term.origins), each named exactly, port included, since
+# roc-ray grants HTTP by origin or everywhere and has no loopback range: the
+# helper listens on the first of them free and names it in its session
+# file, so two windows or test runs on one machine never ask for the same
+# port, and no origin off this machine is granted.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
@@ -151,7 +156,9 @@ config_for_args = |args| {
 			HttpOrigin("https://tiles.openfreemap.org"),
 			Command("stride-term"),
 			Command("term/zig-out/bin/stride-term"),
-			HttpOrigin("http://127.0.0.1:47821"),
+		],
+		List.keep_oks(Term.origins, |o| Url.parse(o).map_ok(|u| HttpOrigin(u))),
+		[
 			ClipboardRead,
 			EnvVar(still_var),
 		],
@@ -177,13 +184,14 @@ config_for_args = |args| {
 }
 
 # the launcher's two arguments land where the loaders read them, and the
-# config grants exactly the eleven facilities the window uses: the athlete's
+# config grants exactly the facilities the window uses: the athlete's
 # directory read-write, the launch directory read-only, the five programs,
 # the system's by the very names Platform runs and stride-term by both
 # names Term runs it by, the tile origin, whose URL is the one Tiles fetches
-# from, the loopback origin Term sends to, the clipboard's read and not its
-# write, and the one environment variable that starts the window still;
-# launched with no directory it grants ten
+# from, the sixteen loopback origins Term may send to and no other port,
+# the clipboard's read and not its write, and the one environment variable
+# that starts the window still: twenty-six, and twenty-five launched with
+# no directory
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
@@ -193,10 +201,10 @@ expect {
 		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
 		and List.contains(p, Command(Term.helper)) and List.contains(p, Command(Term.dev_helper)) and Term.helper == "stride-term" and Term.dev_helper == "term/zig-out/bin/stride-term"
-		and List.contains(p, HttpOrigin("http://127.0.0.1:47821")) and Term.origin == "http://127.0.0.1:47821"
+		and List.len(Term.origins) == 16 and List.all(Term.origins, |o| (Url.parse(o).map_ok(|u| List.contains(p, HttpOrigin(u)))) ?? Bool.False) and !(List.contains(p, HttpOrigin("http://127.0.0.1:47837"))) and !(List.contains(p, HttpOrigin("http://127.0.0.1:47820")))
 		and List.contains(p, ClipboardRead) and !(List.contains(p, ClipboardWrite))
 		and List.contains(p, EnvVar("STRIDE_VIZ_STILL")) and still_var == "STRIDE_VIZ_STILL"
-		and List.len(p) == 11 and List.len(config_for_args(["stride-viz"]).permissions) == 10
+		and List.len(p) == 26 and List.len(config_for_args(["stride-viz"]).permissions) == 25
 }
 
 # the path a capture reports is the working directory joined to the very
