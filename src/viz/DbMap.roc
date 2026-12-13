@@ -143,12 +143,12 @@ DbMap :: [].{
 	route_page_sql = "SELECT r.activity_id AS id, CAST(r.raw_json AS TEXT) AS j, CAST(COALESCE(strftime('%s', a.start_local), 0) AS INTEGER) AS t, CAST(COALESCE(a.name, '') AS TEXT) AS nm, CAST(COALESCE(substr(a.start_local, 1, 10), '') AS TEXT) AS dy, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sp, CAST(COALESCE(a.distance, 0) AS REAL) AS dm, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS mt, CAST(CASE WHEN COALESCE(a.device_watts, 1) <> 0 THEN ROUND(COALESCE(a.avg_watts, 0)) ELSE 0 END AS INTEGER) AS w FROM routes r LEFT JOIN activities a ON a.id = r.activity_id WHERE r.raw_json IS NOT NULL AND r.raw_json <> '{}' AND r.activity_id > :a ORDER BY r.activity_id LIMIT :n"
 
 	# a route row's session; its names pass the same gate and cap the trace
-	# picker's do, since the brand atlases carry ASCII
+	# picker's do
 	route_session : I64, Sqlite.Row -> RouteSession
 	route_session = |id, r| {
 		id,
 		start: r.i64("t") ?? 0,
-		name: DbKit.cap_name(DbKit.ascii_safe(r.str("nm") ?? "")),
+		name: DbKit.cap_name(DbKit.drawn(r.str("nm") ?? "")),
 		day: r.str("dy") ?? "",
 		sport: r.str("sp") ?? "",
 		dist_m: r.f64("dm") ?? 0.0,

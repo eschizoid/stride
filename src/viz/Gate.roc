@@ -34,6 +34,7 @@ import "Career.roc" as career_src : Str
 import "Chart.roc" as chart_src : Str
 import "Chrome.roc" as chrome_src : Str
 import "Curve.roc" as curve_src : Str
+import "Glyphs.roc" as glyphs_src : Str
 import "Days.roc" as days_src : Str
 import "Db.roc" as db_src : Str
 import "DbBoard.roc" as db_board_src : Str
@@ -93,7 +94,7 @@ Gate :: [].{
 	# minimum, default and wide window sizes. Every scene's placed text, the
 	# chrome's, the splash's, the XP sheet's and every hover card's included,
 	# must hold no two overlapping boxes, no box outside its region and no
-	# character outside the font atlases' printable ASCII (Labels.check); on
+	# character the window draws no glyph for (Labels.check); on
 	# every view no text may cover a shape but the one it is written inside
 	# (Labels.covers), and no text may call a load TSS (wording); the boot
 	# splash and the XP rail's sheet run the first check and the wording
@@ -140,6 +141,7 @@ Gate :: [].{
 		{ name: "DisplayScale", src: display_scale_src },
 		{ name: "Earcut", src: earcut_src },
 		{ name: "Geo", src: geo_src },
+		{ name: "Glyphs", src: glyphs_src },
 		{ name: "Heat", src: heat_src },
 		{ name: "Health", src: health_src },
 		{ name: "Hud", src: hud_src },
@@ -224,7 +226,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 58
+expect List.len(Gate.sources) == 59
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every

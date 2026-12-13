@@ -624,7 +624,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1846)?
+	checks_ran_exactly!(1848)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -4736,13 +4736,21 @@ b_seed_analyze! = |ctx| {
 	# skills/ directory, same release-written version, same rot risk
 	claude_plugin_version = Str.trim(sh!("jq -r '.version // empty' .claude-plugin/plugin.json"))
 	check!("...and the Claude plugin manifest names it too", claude_plugin_version == rp_version)?
-	# the three manifest descriptions (claude plugin, marketplace entry, codex
-	# plugin) are marketing copy, not routing - but they are the one ungated
-	# triple-copy left, so equality is pinned in the shim-pin spirit
+	# and the Antigravity one, at the path Antigravity reads in a repository
+	# that also ships other tools' plugins; the skills it loads are the same
+	# canonical skills/ directory at the plugin root
+	agy_plugin_version = Str.trim(sh!("jq -r '.version // empty' .antigravity-plugin/plugin.json"))
+	check!("...and the Antigravity plugin manifest names it too", agy_plugin_version == rp_version)?
+	check!("...which release-please writes, as it writes the other two", Str.trim(sh!("jq -r '[.packages[\".\"][\"extra-files\"][] | objects | .path] | sort | join(\",\")' release-please-config.json")) == ".antigravity-plugin/plugin.json,.claude-plugin/plugin.json,.codex-plugin/plugin.json")?
+	# the four manifest descriptions (claude plugin, marketplace entry, codex
+	# plugin, antigravity plugin) are marketing copy, not routing, but they
+	# are the one ungated copy left, so equality is pinned in the shim-pin
+	# spirit
 	desc_a = Str.trim(sh!("jq -r '.description // empty' .claude-plugin/plugin.json"))
 	desc_b = Str.trim(sh!("jq -r '.plugins[0].description // empty' .claude-plugin/marketplace.json"))
 	desc_c = Str.trim(sh!("jq -r '.description // empty' .codex-plugin/plugin.json"))
-	check!("the three plugin-manifest descriptions are one string", !(Str.is_empty(desc_a)) and desc_a == desc_b and desc_a == desc_c)?
+	desc_d = Str.trim(sh!("jq -r '.description // empty' .antigravity-plugin/plugin.json"))
+	check!("the four plugin-manifest descriptions are one string", !(Str.is_empty(desc_a)) and desc_a == desc_b and desc_a == desc_c and desc_a == desc_d)?
 	# the in-checkout shim (.claude/skills) is RETIRED: the Claude plugin
 	# resolves the canonical skills/ directory for every session, so the one
 	# copy of the routing description is SKILL.md's own frontmatter. A shim

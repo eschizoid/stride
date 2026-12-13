@@ -107,14 +107,10 @@ DbHealth :: [].{
 	}
 
 	# Engine text as the window draws it: the backticks that mark a command
-	# in a terminal dropped, the punctuation ascii_safe knows mapped, every
-	# other character the atlases lack a `?`, and a control character a space.
+	# in a terminal dropped, a control character a space, and every other
+	# character as `drawn` has it.
 	plain : Str -> Str
-	plain = |s| {
-		bytes = Str.to_utf8(DbKit.ascii_safe(Str.replace_each(s, "`", "")))
-		kept = List.keep_oks(bytes, |b| if (b >= 0x80 and b < 0xC0) Err(Continuation) else if (b >= 0xC0) Ok('?') else if (b < 32) Ok(' ') else Ok(b))
-		Str.from_utf8_lossy(kept)
-	}
+	plain = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(DbKit.drawn(Str.replace_each(s, "`", ""))), |b| if (b < 32) ' ' else b))
 
 	# whether doctor found anything to check: some area's verdict other than
 	# sound, which lights the health tab's gold dot
@@ -161,6 +157,6 @@ DbHealth :: [].{
 	# doctor runs exactly, under the two-minute deadline docs/viz.md states
 	expect health_command.program == "stride" and health_command.args == ["doctor", "--json"] and health_command.timeout_ms == 120_000
 
-	# engine text reaches the atlases as printable ASCII
-	expect plain("`stride sync` fetches them—nowé\n") == "stride sync fetches them-now? "
+	# engine text reaches the window as the characters it draws
+	expect plain("`stride sync` fetches them—nowé 中\n") == "stride sync fetches them—nowé ? "
 }

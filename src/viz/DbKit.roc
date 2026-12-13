@@ -3,6 +3,7 @@ import core.Load
 import core.Units
 import rr.Sqlite
 import rr.Cmd
+import Glyphs
 import Platform
 
 DbKit :: [].{
@@ -11,12 +12,25 @@ DbKit :: [].{
 	# day notes, the filled sessions several views count, and the readers of
 	# the engine's JSON.
 
-	# the brand atlases carry ASCII; human-authored text (plan details, session
-	# names, rationales) arrives with em-dashes, arrows, checkmarks and
-	# ellipses that would render as '?'. One gate maps them to ASCII at load
-	# time. The window's OWN literals must not rely on it either: a glyph the
-	# atlas lacks draws as '?' wherever it is written, so a literal carries
-	# three dots, never the single ellipsis character.
+	# Human-authored text (plan details, session names, rationales) as the
+	# window draws it: every character the window carries a glyph for
+	# (Glyphs.drawable: ASCII, accented letters, dashes, arrows, ticks,
+	# ellipses) as itself, and any other character as the question mark the
+	# face would draw for it, so what the measure and the gate read is what
+	# is drawn.
+	drawn : Str -> Str
+	drawn = |s|
+		if List.all(Str.to_utf8(s), |c| c < 0x80) {
+			s
+		} else {
+			Str.from_utf8_lossy(List.join_map(Glyphs.points(s), |p| if (p.cp < 0x80 or Glyphs.drawable(p.cp)) p.bytes else ['?']))
+		}
+
+	expect drawn("Café — 1–10 → ✓") == "Café — 1–10 → ✓" and drawn("ride 🚴 中") == "ride ? ?" and drawn("plain") == "plain"
+
+	# Text the window states in ASCII, the sync chip's clause and SQLite's
+	# own words: the dashes and arrows mapped to the ASCII a reader expects
+	# of them.
 	ascii_safe : Str -> Str
 	ascii_safe = |s|
 		Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(s, "—", "-"), "–", "-"), "→", "->"), "←", "<-"), "✓", "ok"), "≤", "<="), "≥", ">="), "·", "-"), "…", "...")
@@ -123,7 +137,7 @@ DbKit :: [].{
 					|r| {
 						dy = r.str("day") ? |_| "bad day"
 						nt = r.str("note") ? |_| "bad note"
-						Ok({ day: dy, note: ascii_safe(nt) })
+						Ok({ day: dy, note: drawn(nt) })
 					},
 				)
 		}
@@ -278,22 +292,25 @@ DbKit :: [].{
 
 	expect held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-28") and !(held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-29"))
 
-	# The cap runs AFTER the ascii_safe gate, because the gate can grow what
-	# it maps (an arrow becomes "->"): capping first would let a gated name
-	# outgrow the bound the cap exists to hold. A capped name is MARKED -
-	# Strava names are unbounded free text, the header draws the name
-	# right-aligned on the same line as the subtitle, so an uncapped name
-	# overruns it at narrow widths, and a bare cut reads as a complete name
-	# that is wrong. ".." rather than an ellipsis glyph because the brand
-	# atlases carry ASCII. The count is BYTES, taking 48 so the bound
-	# survives the worst input: a cut landing mid-sequence becomes a 3-byte
-	# replacement character, and 48 + 3 + 2 marker bytes still sits inside
-	# the 52-byte budget. A glyph a byte count over-counts is cut harder
-	# than its display width requires - the bound holds for every input,
+	# A name longer than 52 bytes is cut to at most 48 and MARKED: Strava
+	# names are unbounded free text, the header draws the name right-aligned
+	# on the same line as the subtitle, so an uncapped name overruns it at
+	# narrow widths, and a bare cut reads as a complete name that is wrong.
+	# The cut falls on a code point boundary, so no character is split. A
+	# byte count over-counts a character past ASCII, which is cut harder
+	# than its display width requires: the bound holds for every input,
 	# which is the property the layout needs.
 	cap_name : Str -> Str
-	cap_name = |s|
-		if (Str.count_utf8_bytes(s) > 52) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), 48)), "..")) else s
+	cap_name = |s| {
+		b = Str.to_utf8(s)
+		if List.len(b) > 52 {
+			starts = |i| ((List.get(b, i)) ?? 0) < 0x80 or ((List.get(b, i)) ?? 0) >= 0xC0
+			cut = List.fold(List.map_with_index(List.repeat(0.U8, 48), |_, i| i + 1), 0, |at, i| if (starts(i)) i else at)
+			Str.concat(Str.from_utf8_lossy(List.take_first(b, cut)), "..")
+		} else {
+			s
+		}
+	}
 
 	expect {
 		cap_name("short") == "short"
@@ -302,9 +319,8 @@ DbKit :: [].{
 			and cap_name(Str.repeat("a", 53)) == Str.concat(Str.repeat("a", 48), "..")
 			# the marker fits INSIDE the bound rather than pushing past it
 			and Str.count_utf8_bytes(cap_name(Str.repeat("a", 200))) == 50
-			# and the bound holds when the cut lands mid-sequence: the partial
-			# character becomes a 3-byte replacement, not an overrun
-			and Str.count_utf8_bytes(cap_name(Str.concat("a", Str.repeat("é", 26)))) <= 52
+			# and a cut that would land mid-character falls before it
+			and cap_name(Str.concat("a", Str.repeat("é", 26))) == Str.concat(Str.concat("a", Str.repeat("é", 23)), "..")
 	}
 
 	# The number that follows `"<key>":` in a JSON object, as text. A scan for

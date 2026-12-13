@@ -124,13 +124,12 @@ DbDays :: [].{
 		lk = r.i64("lk") ? |_| BadRow
 		td = r.i64("td") ? |_| BadRow
 		ps = r.i64("pst") ? |_| BadRow
-		Ok({ day, wi, typ: sport, detail: unlinked_detail(DbKit.ascii_safe(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: DbKit.ascii_safe(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
+		Ok({ day, wi, typ: sport, detail: unlinked_detail(DbKit.drawn(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: DbKit.drawn(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
 	}
 
 	# an unlinked activity's line, with what the engine's `week` row
 	# writes: the name, its time and, once scored, the load. The time reads
-	# in the window's duration form (duration_text). The dash is ASCII,
-	# since the brand atlases carry no em dash.
+	# in the window's duration form (duration_text). The dash is ASCII.
 	unlinked_detail : Str, I64, I64 -> Str
 	unlinked_detail = |name, secs, load| {
 		time = DbKit.duration_text(secs)
@@ -171,7 +170,7 @@ DbDays :: [].{
 		det_watts = r.f64("sgw") ? |_| BadRow
 		dlk = r.i64("dlk") ? |_| BadRow
 		day_load = r.f64("dlt") ? |_| BadRow
-		Ok({ day, wi, typ, detail: DbKit.ascii_safe(detail), rationale: DbKit.ascii_safe(rationale), status, reason: DbKit.ascii_safe(reason), today: td == 1, past: ps == 1, done_day, act_name: DbKit.ascii_safe(act_name), act_secs, act_load, act_load_known: clk == 1, sub_id, sub_name: DbKit.ascii_safe(sub_name), tgt_reps, tgt_dur_s, tgt_watts, tgt_lit, tgt_res: DbKit.ascii_safe(tgt_res), det_reps, det_dur_s, det_watts, day_load_known: dlk == 1, day_load })
+		Ok({ day, wi, typ, detail: DbKit.drawn(detail), rationale: DbKit.drawn(rationale), status, reason: DbKit.drawn(reason), today: td == 1, past: ps == 1, done_day, act_name: DbKit.drawn(act_name), act_secs, act_load, act_load_known: clk == 1, sub_id, sub_name: DbKit.drawn(sub_name), tgt_reps, tgt_dur_s, tgt_watts, tgt_lit, tgt_res: DbKit.drawn(tgt_res), det_reps, det_dur_s, det_watts, day_load_known: dlk == 1, day_load })
 	}
 
 	# This week's load beside last week's, the progress strip's two numbers,
@@ -293,7 +292,7 @@ DbDays :: [].{
 							matches_config = (r.i64("mc") ?? 0) != 0
 							stale : Bool
 							stale = fetched_known and Weather.stale(r.i64("fa") ?? 0, c.now)
-							st = { ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: DbKit.ascii_safe(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" }
+							st = { ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: DbKit.drawn(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" }
 							match forecast_days!(db, c.today) {
 								Ok(days) => { ..st, days }
 								Err(_) => { ..unread, today: c.today }
@@ -407,7 +406,7 @@ DbDays :: [].{
 		p2 = if (hr > 0) "${I64.to_str(hr)} bpm avg${Fmt.recorded_note(hr, hr_rec, hr_known == 1)}" else ""
 		p3 = if (rpe != "0.0" and rpe != "0") "rpe ${rpe}" else "unrated"
 		extra = Str.join_with(List.keep_if([p1, p2, p3], |s| s != ""), "   ")
-		Ok({ title: DbKit.ascii_safe("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
+		Ok({ title: DbKit.drawn("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
 	}
 
 	# one day's sessions as the detail panel reads them: the average heart rate

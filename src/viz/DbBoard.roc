@@ -120,7 +120,7 @@ DbBoard :: [].{
 					} else {
 						# the gate every drawn human-authored string passes: an
 						# em-dash in an event name would render as unmapped glyphs do
-						{ day: d, name: DbKit.ascii_safe(nm), ago: ag, err: "" }
+						{ day: d, name: DbKit.drawn(nm), ago: ag, err: "" }
 					}
 				}
 			}
@@ -139,7 +139,7 @@ DbBoard :: [].{
 					decoded = match r.str("event_date") {
 						Ok(d) => match r.str("name") {
 							Ok(nm) => match r.i64("ahead") {
-								Ok(ah) => { day: d, name: DbKit.ascii_safe(nm), ahead: ah, err: "" }
+								Ok(ah) => { day: d, name: DbKit.drawn(nm), ahead: ah, err: "" }
 								Err(_) => { day: "", name: "", ahead: 0, err: event_unreadable_text }
 							}
 							Err(_) => { day: "", name: "", ahead: 0, err: event_unreadable_text }

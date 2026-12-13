@@ -34,7 +34,7 @@ DbLifts :: [].{
 						kg = r.f64("skg") ? |_| "bad skg"
 						hs = r.i64("shs") ? |_| "bad shs"
 						sps = r.i64("sps") ? |_| "bad sps"
-						Ok({ exercise: DbKit.ascii_safe(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
+						Ok({ exercise: DbKit.drawn(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
 					},
 				)
 		}
@@ -195,7 +195,7 @@ DbLifts :: [].{
 						ex = r.str("lx") ? |_| "bad lx"
 						d = r.str("ld") ? |_| "bad ld"
 						kg = r.f64("lkg") ? |_| "bad lkg"
-						Ok({ exercise: DbKit.ascii_safe(ex), day: d, kg })
+						Ok({ exercise: DbKit.drawn(ex), day: d, kg })
 					},
 				)
 		}
@@ -213,7 +213,7 @@ DbLifts :: [].{
 						reps = r.i64("rr") ? |_| "bad rr"
 						kg = r.f64("rkg") ? |_| "bad rkg"
 						side = r.i64("rs") ? |_| "bad rs"
-						Ok({ exercise: DbKit.ascii_safe(ex), day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
+						Ok({ exercise: DbKit.drawn(ex), day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
 					},
 				)
 		}
@@ -227,7 +227,7 @@ DbLifts :: [].{
 						sd = r.str("sd") ? |_| "bad sd"
 						sn = r.str("sn") ? |_| "bad sn"
 						hs = r.i64("shs") ? |_| "bad shs"
-						Ok({ id: sid, day: sd, name: DbKit.ascii_safe(sn), has_sets: hs == 1 })
+						Ok({ id: sid, day: sd, name: DbKit.drawn(sn), has_sets: hs == 1 })
 					},
 				)
 		}

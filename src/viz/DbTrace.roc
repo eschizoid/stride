@@ -128,10 +128,8 @@ DbTrace :: [].{
 		nm = r.str("name") ? |_| "bad name"
 		sp = r.str("sport") ? |_| "bad sport"
 		ch = r.str("chan") ? |_| "bad chan"
-		# names pass the ascii_safe gate - the brand atlases carry
-		# ASCII, and an unmapped glyph draws as '?'. Gate first,
-		# THEN cap: the gate can grow what it maps
-		Ok({ id: i, day: d, name: DbKit.cap_name(DbKit.ascii_safe(nm)), sport: sp, chan: ch })
+		# names pass through drawn, THEN the cap, which cuts what is drawn
+		Ok({ id: i, day: d, name: DbKit.cap_name(DbKit.drawn(nm)), sport: sp, chan: ch })
 	}
 
 	# the picker row of one session, for a session the map opens that the

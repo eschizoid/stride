@@ -324,6 +324,7 @@ GateKit :: [].{
 			wx_icons: [],
 			font: data_font,
 			prose: prose_font,
+			pages: { data: [], prose: [] },
 			hint: p,
 			empty: p,
 			range: 90,
@@ -562,9 +563,15 @@ expect (GateKit.measure("Stride", 24.0, Prose) - (10.0 + 6.0 + 7.0 + 3.0 + 11.0 
 expect List.len(GateKit.athletes) == List.len(Sports.families) + List.len(Sports.pace_target_families) + 1
 expect !(List.contains(List.join(List.map(Sports.families, |f| f.sports)), GateKit.rare))
 
-# the glyph rule: a degree sign or a middle dot in a placed text fails,
-# and printable ASCII passes
-expect Labels.glyphs([{ key: "'12° / 4°'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'60% rain · 25 km/h'", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) != [] and Labels.glyphs([{ key: "'12  / 4 '", box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }]) == []
+# the glyph rule: a character the window loads no page for, as a CJK
+# ideograph or an emoji, in a placed text fails; printable ASCII and the
+# characters it loads, the degree sign, the middle dot and accented
+# letters among them, pass
+expect {
+	at = |key| { key, box: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, region: { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } }
+	Labels.glyphs([at("'中文'")]) != [] and Labels.glyphs([at("'ride 🚴'")]) != []
+		and Labels.glyphs([at("'12° / 4°'"), at("'60% rain · 25 km/h'"), at("'Café ride – 1–10 → ✓'"), at("'12  / 4 '")]) == []
+}
 
 # the wording rule: "tss" as a word fails in any case and beside any
 # punctuation; a word holding those letters, and the word load, pass
