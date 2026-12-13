@@ -2462,12 +2462,15 @@ run_pace! = || {
 	# stored and their details read a day ago without a rating, beside the
 	# plain mock's two new activities, against a window of eight reads: the
 	# list and the four owed stream and route reads fit, a few re-reads fit
-	# after them, and the run ends rather than waiting for the rest.
+	# after them, and the run ends rather than waiting for the rest. The
+	# window is the quarter-hour, and the run starts clear of its mark, so no
+	# window opens while it runs and refills the count; a run that waited for
+	# the next one would outlast the deadline the check gives it.
 	rr = Str.trim(sh!("mktemp -d"))
 	_ = sh!("HOME='${rr}' '${bin}' init >/dev/null 2>&1")
 	_ = sql!("${rr}/.stride/db.sqlite", "${token_rows} INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) WITH RECURSIVE seq(x) AS (SELECT 921 UNION ALL SELECT x+1 FROM seq WHERE x<926) SELECT x,'recent','Ride',strftime('%Y-%m-%dT10:00:00Z','now','-2 days'),3600,0.0,0.0 FROM seq; INSERT INTO streams (activity_id, raw_json) SELECT id, '{}' FROM activities WHERE id BETWEEN 921 AND 926; INSERT INTO activity_details (activity_id, perceived_exertion, prefer_perceived_exertion, fetched_at) SELECT id, NULL, NULL, 0 FROM activities WHERE id BETWEEN 921 AND 926;")
-	clear_of_quarter_mark!(10)
-	rr_rc = exit_status!("HOME='${rr}' STRIDE_API_BASE='${pbase}' STRIDE_WINDOW_SECONDS=2 STRIDE_READS_PER_WINDOW=8 '${bin}' sync >'${rr}/out' 2>'${rr}/err'")
+	clear_of_quarter_mark!(60)
+	rr_rc = exit_status_within!("HOME='${rr}' STRIDE_API_BASE='${pbase}' STRIDE_READS_PER_WINDOW=8 '${bin}' sync >'${rr}/out' 2>'${rr}/err'", 45)
 	rr_err = sh!("cat '${rr}/err'")
 	rr_read = Str.trim(sql!("${rr}/.stride/db.sqlite", "SELECT COUNT(*) FROM activity_details WHERE activity_id BETWEEN 921 AND 926 AND fetched_at > 0;"))
 	check!("a human sync owing only re-reads of unrated details ends rather than waiting a read window (exit ${rr_rc}, ${rr_read} re-read)", rr_rc == "0" and !(Str.contains(rr_err, "waiting for Strava")) and rr_read != "0" and rr_read != "6")?
