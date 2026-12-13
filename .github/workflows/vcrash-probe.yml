@@ -5,18 +5,16 @@ on:
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Provide unzip on Windows runners that lack it
-        uses: ./.github/actions/unzip-shim
-      - name: Set up Roc
-        uses: ./.github/actions/setup-roc
-      - name: Build the probes
-        shell: bash
-        run: |
-          set -euo pipefail
-          for n in none_stay gif_stay png_stay; do sh tools/roc-viz.sh build .github/probe/$n.roc --output=$n.exe --opt=dev; done
-      - name: Run the probes
+      - name: Fetch the released package
         shell: pwsh
-        run: ./.github/probe/run.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.32.0 -R eschizoid/stride -p stride-app-windows-x86_64.zip
+          Expand-Archive stride-app-windows-x86_64.zip -DestinationPath rel
+      - name: Drive the released window with real keys
+        shell: pwsh
+        run: ./tools/viz-keys-windows.ps1 rel/stride-app/stride-viz.exe rel/stride-app/bin/stride.exe
