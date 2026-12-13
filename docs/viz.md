@@ -2040,6 +2040,15 @@ stays in `src/viz`: it draws through the window's `Labels`, `Scene` and
 package to be imported by the map view and by `main`, `Ui`, `Db` and `Gate`,
 which hold every view's wiring, model, queries and expects.
 
+**The coach terminal's boundary.** The coach panel's modules (`Term`,
+`TermGrid`, `TermKeys`, `TermView`, `Agent`) are the window's side of the
+protocol whose one source is `term/src/protocol.zig`. They live in `src/viz`,
+because each reaches the window's `Labels`, `Theme`, `DisplayScale` or
+`Platform`, which a package cannot import. `tools/layer-check.sh` holds the
+boundary instead: outside those modules, only `main`, `Ui` and `Gate` import
+them, and the rest of the window reaches the panel through `Pane`, which only
+`Chrome`, `Db` and `Map` import beside those three.
+
 **Grants.** What the window may touch is declared in its own source and listed
 under "Boundaries this compiler imposes" below. A new effect is a new
 declaration, and an undeclared facility stops the app rather than failing
