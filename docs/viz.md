@@ -1040,6 +1040,25 @@ passes it. roc-ray passes on only the text an input method commits:
 composed input arrives, but what is being composed is not shown while it
 is typed.
 
+The helper keeps the terminal's history, at least `scrollback_lines` rows
+above the screen (`term/src/protocol.zig`), and the panel scrolls back through
+it. The mouse wheel over the grid, whichever side has the keyboard, moves
+it three rows a notch, and Shift+Page Up and Shift+Page Down a screen at a
+time while the coach has the keyboard; the rows shown stay on the text
+being read while new output arrives, and any key or paste sent to the
+program brings the live screen back, as Shift+Page Down or the wheel does
+on reaching it. A thin scrollbar in the gutter right of the grid shows
+where the rows shown sit in the history once any row has scrolled off,
+and the hint line says how far back the panel is and how to return. The
+wheel goes where a terminal sends it (`TermKeys.wheel`): a program that
+asked for mouse reports hears it as wheel presses at the cell under the
+pointer, in SGR's form or X10's; a full-screen program on the alternate
+screen, which keeps no history, hears it as three up or down arrows a
+notch unless it turned alternate scroll (mode 1007) off; and there the
+hint line says the wheel goes to the program and Shift+Page Up and Page
+Down go to it too. The window asks the helper for the rows it shows
+(`/grid?top=`), and the helper reads them without moving its live screen.
+
 The window keeps whether the panel is open and where the split is in its
 own table, `viz_state` (keys `coach_open` and `coach_split`), written in one
 transaction when the panel opens or closes and when a drag or a double click
@@ -1119,7 +1138,7 @@ own record of past sessions there belongs to the coach and to no project.
 Its first prompt, held once in `Agent.first_prompt`, asks it to coach with
 the stride skill, to run `stride doctor --json` and `stride summary --json`,
 and to greet the athlete in a few lines with where their training stands.
-The skill reaches it without a second copy of `skills/stride/SKILL.md`.
+The skill reaches it without a second copy of `skills/stride/`.
 Launched from a checkout (`just
 viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
 window passes Claude Code `--plugin-dir <checkout>`, which loads the plugin
@@ -1638,13 +1657,16 @@ fonts it draws with; the gate measures with headless fonts that carry the
 shipped faces' advances as the window's 24 px atlas truncates them, so the
 gate needs no font file and measures what the window measures.
 
-**The gate** (`src/viz/Gate.roc`, run by `just viz-test` and so by CI's
-viz job) lays every view out headless over fixture athletes at the minimum
-window, the default window at 100%, and a wide display (the default window
-at the default scale is the minimum layout). The athletes come from the
-families in `core.Sports`: one per family, each pace family again in
-imperial units, and a mixed athlete with a single session of a strength-like
-sport no family holds. The fixtures per view:
+**The gate** (`src/viz/Gate.roc` and a `Gate<View>` module per view beside
+it, run by `just viz-test` and so by CI's viz job) lays every view out
+headless over fixture athletes at the minimum window, the default window at
+100%, and a wide display (the default window at the default scale is the
+minimum layout). Each `Gate<View>` module holds its view's fixtures and
+expects, `GateKit` the athletes, faces, sizes and judges they share, and
+`Gate` the source guards and the rules that read every view at once. The
+athletes come from the families in `core.Sports`: one per family, each pace
+family again in imperial units, and a mixed athlete with a single session of
+a strength-like sport no family holds. The fixtures per view:
 
 - power: every curve each athlete has, at 30, 60 and 90 days (a usable fit,
   a test due on a fit through steady efforts, a marked test that set the
@@ -1771,7 +1793,7 @@ rail's sheet, the form board's day card and the map's card run the first two
 checks alone; the day card must also lie inside the plot and clear of the
 projection key, and name its day, a measured day's with its note and a
 projected day's as projected, and the map's card must lie inside the map.
-`roc test` reports only that the expect failed; `Gate.failures` names each
+`roc test` reports only that the expect failed; `GateKit.failures` names each
 failure by fixture, size and the texts and shapes involved, so `dbg` it
 inside the expect to read them.
 
@@ -2063,18 +2085,20 @@ roc-ray's `Math.Vec2`, the type every window module draws with, so only the
 window can import it, and `tools/layer-check.sh` holds it to the same roc-ray
 release `src/viz/main.roc` names. The map view (`Map`, `MapNames`, `Motion`)
 stays in `src/viz`: it draws through the window's `Labels`, `Scene` and
-`Theme`, and a package cannot import an app's modules. The gate allows the
-package to be imported by the map view and by `main`, `Ui`, `Db` and `Gate`,
-which hold every view's wiring, model, queries and expects.
+`Theme`, and a package cannot import an app's modules. The layer check
+allows the package to be imported by the map view, by its queries and tile
+cache (`DbMap`, `DbTiles`), and by `main`, `Ui` and the label gate's modules
+(`Gate` and its `Gate<View>` modules), which hold every view's wiring, model
+and expects.
 
 **The coach terminal's boundary.** The coach panel's modules (`Term`,
 `TermGrid`, `TermKeys`, `TermView`, `Agent`) are the window's side of the
 protocol whose one source is `term/src/protocol.zig`. They live in `src/viz`,
 because each reaches the window's `Labels`, `Theme`, `DisplayScale` or
 `Platform`, which a package cannot import. `tools/layer-check.sh` holds the
-boundary instead: outside those modules, only `main`, `Ui` and `Gate` import
+boundary instead: outside those modules, only `main`, `Ui` and the gate import
 them, and the rest of the window reaches the panel through `Pane`, which only
-`Chrome`, `Db` and `Map` import beside those three.
+`Chrome`, `DbState` and `Map` import beside those.
 
 **Grants.** What the window may touch is declared in its own source and listed
 under "Boundaries this compiler imposes" below. A new effect is a new

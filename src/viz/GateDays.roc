@@ -1,0 +1,656 @@
+import rr.Text
+import core.Weather
+import core.Sports
+import Curve
+import Db
+import GateKit
+import Heat
+import Labels
+import Marks
+import Plan
+import Scene
+import Scroll
+import Strength
+import Table
+import Theme
+import Ui
+
+GateDays :: [].{
+	# The day tab's gate, the week, the log and the year: their fixtures
+	# here, their expects below the block, on the athletes, faces, sizes and
+	# judges of GateKit.
+
+	# ── the day tab's fixtures ──────────────────────────────────────────────
+
+	# a session's target in its own signal and the result `complete` stored
+	# for it: watts on a power family, a pace in the family's unit, an RPE on
+	# strength work
+	with_target : Db.PlanRow, [Metric, Imperial], Str -> Db.PlanRow
+	with_target = |p, units, sport| {
+		fam = Sports.canonical(sport)
+		label = (Curve.pace_unit_for(units, fam)).label
+		if List.contains(Sports.pace_target_families, fam) {
+			{ ..p, tgt_lit: "5x4:00@4:10${label}", tgt_res: "whole session at 4:14${label}" }
+		} else if Sports.class(fam) == Endurance {
+			{ ..p, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }
+		} else {
+			{ ..p, tgt_lit: "1x45:00@RPE6", tgt_res: "rated 7.0" }
+		}
+	}
+
+	long_detail : Str
+	long_detail = "Warm up 15 min easy, then 3 x 12 min at threshold with 4 min easy between, keeping the effort steady and the cadence high; cool down 10 min, and if the legs are heavy from the weekend cut the third rep and finish with 20 min easy instead"
+
+	long_rationale : Str
+	long_rationale = "Fatigue is high after the weekend block, so the threshold work stays short and the long day moves to Saturday, two easy days after it"
+
+	# A planned week from Monday 11-09 to the Wednesday after the as-of
+	# Thursday: past sessions done, skipped with and without a substitute
+	# and several a day, more of them than the widest window's ladder holds,
+	# a rest day rested, today's session open with a long prescription
+	# beside one already done, and the days ahead open with prescriptions
+	# long enough to wrap.
+	plan_rows : GateKit.Athlete -> List(Db.PlanRow)
+	plan_rows = |a| {
+		at = |day, wi, typ, i| { ..Plan.blank_row, day, wi, typ, detail: "${GateKit.sport_at(a, i)}: ${typ} as written, 60 min", today: Bool.False, past: wi < 3, day_load_known: Bool.True, day_load: 60.0 }
+		done = |p, i| with_target({ ..p, status: "done", act_name: "Morning ${GateKit.sport_at(a, i)} on the river loop", act_secs: 3720, act_load: 64 }, a.units, GateKit.sport_at(a, i))
+		ahead = |p| { ..p, detail: long_detail, rationale: long_rationale }
+		# a past day's extra sessions, each done
+		more = |day, wi| List.map(GateKit.seq(5), |n| done(at(day, wi, if (n % 2 == 0) "endurance" else "strength", I64.to_u64_wrap(n)), I64.to_u64_wrap(n)))
+		List.join([
+			[
+				done(at("2026-11-09", 0, "endurance", 0), 0),
+				done(at("2026-11-09", 0, "strength", 1), 1),
+				{ ..at("2026-11-09", 0, "vo2", 2), status: "skipped", reason: "the pool was closed for a meet" },
+			],
+			more("2026-11-09", 0),
+			[
+				done(at("2026-11-10", 1, "threshold", 3), 3),
+				{ ..at("2026-11-10", 1, "threshold", 4), status: "skipped", reason: "sick", sub_id: 7, sub_name: "Easy ${GateKit.sport_at(a, 4)} with the club" },
+			],
+			more("2026-11-10", 1),
+			[
+				{ ..at("2026-11-11", 2, "rest", 0), day_load: 0.0 },
+				{ ..done(at("2026-11-11", 2, "endurance", 5), 5), done_day: "2026-11-12" },
+				{ ..at("2026-11-11", 2, "strength", 2), status: "skipped", reason: "travel day, the hotel gym was closed" },
+			],
+			more("2026-11-11", 2),
+			[
+				done(at("2026-11-12", 3, "strength", 6), 6),
+				{ ..ahead(at("2026-11-12", 3, "threshold", 0)), today: Bool.True, past: Bool.False },
+				ahead(at("2026-11-13", 4, "vo2", 1)),
+				ahead(at("2026-11-14", 5, "endurance", 2)),
+				{ ..at("2026-11-15", 6, "rest", 0), past: Bool.False, day_load_known: Bool.False },
+				ahead(at("2026-11-16", 7, "strength", 3)),
+				ahead(at("2026-11-17", 8, "threshold", 4)),
+				ahead(at("2026-11-18", 9, "endurance", 5)),
+			],
+		])
+	}
+
+	plan_models : List({ name : Str, model : Ui.Model })
+	plan_models =
+		List.join(
+			List.map(
+				GateKit.athletes,
+				|a| List.join(
+					List.map(
+						GateKit.sizes,
+						|sz| {
+							base = { ..GateKit.athlete_model(a, sz), view: 4, plan: plan_rows(a), plan_wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
+							[
+								{ name: "${a.name} week at ${GateKit.size_name(sz)}", model: base },
+								{ name: "${a.name} week scrolled with the quest complete at ${GateKit.size_name(sz)}", model: { ..Plan.at_row(base, 4), plan_week: { done: 6, total: 6 } } },
+								{ name: "${a.name} week no coach has steered at ${GateKit.size_name(sz)}", model: { ..base, bus_note: NoDirective } },
+								{ name: "${a.name} week with a session unscored at ${GateKit.size_name(sz)}", model: { ..base, week_tss: { ..base.week_tss, unscored: 1 } } },
+								{ name: "${a.name} week with no session scored at ${GateKit.size_name(sz)}", model: { ..base, week_tss: { ..base.week_tss, this: 0, unscored: 6 } } },
+								{ name: "${a.name} week with the bus unreadable at ${GateKit.size_name(sz)}", model: { ..base, bus_note: Unreadable } },
+								{ name: "${a.name} week scrolled to today at ${GateKit.size_name(sz)}", model: Plan.at_row(base, List.count_if(base.plan, |p| p.past)) },
+								{ name: "${a.name} week with no weather place set at ${GateKit.size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12" } } },
+								{ name: "${a.name} week whose forecast could not be fetched at ${GateKit.size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "HTTP 400: the place is outside every model" } } },
+								{ name: "${a.name} week whose forecast is for another place at ${GateKit.size_name(sz)}", model: { ..base, plan_wx: { ..plan_forecast, matches_config: Bool.False } } },
+								{ name: "${a.name} week whose forecast could not be read at ${GateKit.size_name(sz)}", model: Plan.at_row({ ..base, plan_wx: { ..plan_forecast, readable: Bool.False } }, List.count_if(base.plan, |p| p.past)) },
+							]
+						},
+					),
+				),
+			),
+		)
+
+	# A stored forecast over the plan's week, fetched two days before the
+	# as-of Thursday, so its credit carries the fetch time: today rain, then
+	# a storm at the widest values each part takes (a high and a low below
+	# zero, a certain rain, a gale), a partly cloudy day, a code no icon
+	# draws, and snow with no wind; the days after it lie beyond the forecast.
+	plan_forecast_day : Weather.Day
+	plan_forecast_day = {
+		temp_known: Bool.True,
+		temp_max_c: 12.0,
+		temp_min_c: 4.0,
+		feels_known: Bool.True,
+		feels_max_c: 9.0,
+		feels_min_c: 1.0,
+		precip_known: Bool.True,
+		precip_mm: 6.0,
+		rain_chance_known: Bool.True,
+		rain_chance_pct: 60.0,
+		wind_known: Bool.True,
+		wind_max_ms: 7.0,
+		gust_max_ms: 14.0,
+		code_known: Bool.True,
+		weather_code: 61,
+	}
+
+	plan_forecast : Db.Forecast
+	plan_forecast = {
+		known = plan_forecast_day
+		{
+			today: "2026-11-12",
+			readable: Bool.True,
+			place_known: Bool.True,
+			fetched_known: Bool.True,
+			matches_config: Bool.True,
+			stale: Bool.True,
+			fetched_local: "11-10 09:14",
+			last_error: "",
+			days_stored: 5,
+			first: "2026-11-12",
+			last: "2026-11-16",
+			days: [
+				{ date: "2026-11-12", day: known },
+				{ date: "2026-11-13", day: { ..known, temp_max_c: -12.4, temp_min_c: -20.4, rain_chance_pct: 100.0, wind_max_ms: 33.4, weather_code: 95 } },
+				{ date: "2026-11-14", day: { ..known, rain_chance_pct: 0.0, weather_code: 2 } },
+				{ date: "2026-11-15", day: { ..known, rain_chance_known: Bool.False, weather_code: 42 } },
+				{ date: "2026-11-16", day: { ..known, wind_known: Bool.False, weather_code: 73 } },
+			],
+		}
+	}
+
+	# the open day's activities: three blocks with long titles and their
+	# load, physiology and zone lines
+	detail_lines : GateKit.Athlete -> List(Db.DayLine)
+	detail_lines = |a| {
+		du = Str.drop_prefix((Curve.pace_unit_for(a.units, "Run")).label, "/")
+		List.map([0, 1, 2], |i| { title: "Evening ${GateKit.sport_at(a, i)} along the lakefront path and back through the park [${GateKit.sport_at(a, i)}]", stats: Db.stats_line({ secs: 3720, dist: "42.1 ${du}", load: 85, np: 230 }), extra: "IF 0.84   142 bpm avg   rpe 6.0", zones: [600, 1500, 900, 420, 60] })
+	}
+
+	table_models : List({ name : Str, model : Ui.Model })
+	table_models =
+		List.join(
+			List.map_with_index(
+				GateKit.athletes,
+				|a, k| List.join(
+					List.map(
+						GateKit.sizes,
+						|sz| {
+							base = { ..GateKit.athlete_model(a, sz), view: 3, data: GateKit.board_series(k), days: GateKit.series_days, day_notes: GateKit.day_notes_of(a), table_head: List.map(Table.head_texts, |_t| Text.Prepared.stub) }
+							[
+								{ name: "${a.name} log at ${GateKit.size_name(sz)}", model: base },
+								{ name: "${a.name} log scrolled with a day open at ${GateKit.size_name(sz)}", model: { ..base, cursor: 30, detail_day: "2026-10-13", detail: detail_lines(a) } },
+								{ name: "${a.name} log with a day loading at ${GateKit.size_name(sz)}", model: { ..base, detail_day: "2026-11-12", detail: [] } },
+							]
+						},
+					),
+				),
+			),
+		)
+
+	# 2025-10-01, a Wednesday, through the as-of day: more weeks than the
+	# widest window holds
+	year_days : List(Db.HeatDay)
+	year_days = {
+		spans = [{ y: 2025, m: 10, n: 31 }, { y: 2025, m: 11, n: 30 }, { y: 2025, m: 12, n: 31 }, { y: 2026, m: 1, n: 31 }, { y: 2026, m: 2, n: 28 }, { y: 2026, m: 3, n: 31 }, { y: 2026, m: 4, n: 30 }, { y: 2026, m: 5, n: 31 }, { y: 2026, m: 6, n: 30 }, { y: 2026, m: 7, n: 31 }, { y: 2026, m: 8, n: 31 }, { y: 2026, m: 9, n: 30 }, { y: 2026, m: 10, n: 31 }, { y: 2026, m: 11, n: 12 }]
+		days = List.join(List.map(spans, |mo| List.map(GateKit.seq(mo.n), |d| "${I64.to_str(mo.y)}-${GateKit.two(mo.m)}-${GateKit.two(d)}")))
+		List.map_with_index(days, |day, i| { day, tss: if (i % 7 == 4) 0 else 30 + U64.to_i64_wrap(i % 9) * 15, dow: U64.to_i64_wrap((i + 3) % 7) })
+	}
+
+	# a history that begins on a Thursday, its first session that day and
+	# none after it, two weeks before the as-of day
+	fresh_days : List(Db.HeatDay)
+	fresh_days = {
+		days = List.concat(List.map([26, 27, 28, 29, 30], |d| "2026-11-${GateKit.two(d)}"), List.map(GateKit.seq(9), |d| "2026-12-${GateKit.two(d)}"))
+		List.map_with_index(days, |day, i| { day, tss: if (i == 0) 55 else 0, dow: U64.to_i64_wrap((i + 4) % 7) })
+	}
+
+	# a year of Monday weeks from 2025-12-01, whose lower band opens on the
+	# second Monday of June, June's first Monday closing the upper band
+	split_june_days : List(Db.HeatDay)
+	split_june_days = {
+		spans = [{ y: 2025, m: 12, n: 31 }, { y: 2026, m: 1, n: 31 }, { y: 2026, m: 2, n: 28 }, { y: 2026, m: 3, n: 31 }, { y: 2026, m: 4, n: 30 }, { y: 2026, m: 5, n: 31 }, { y: 2026, m: 6, n: 30 }, { y: 2026, m: 7, n: 31 }, { y: 2026, m: 8, n: 31 }, { y: 2026, m: 9, n: 30 }, { y: 2026, m: 10, n: 31 }, { y: 2026, m: 11, n: 30 }, { y: 2026, m: 12, n: 6 }]
+		days = List.join(List.map(spans, |mo| List.map(GateKit.seq(mo.n), |d| "${I64.to_str(mo.y)}-${GateKit.two(mo.m)}-${GateKit.two(d)}")))
+		List.map_with_index(days, |day, i| { day, tss: if (i % 3 == 0) 40 + U64.to_i64_wrap(i % 5) * 10 else 0, dow: U64.to_i64_wrap((i + 1) % 7) })
+	}
+
+	# the hover card's failures over the cells it is read from: the year's
+	# first day, which has no session note, and its last week, whose days
+	# carry short and long ones. A line outside the card, over another, or
+	# naming a load TSS fails, and so does a hovered cell with no card.
+	tip_judge : Ui.Model, Scene.Measure -> List(Str)
+	tip_judge = |m, ms| {
+		cells = (Heat.layout(m)).cells
+		hovered = List.concat(List.take_first(cells, 1), List.take_last(cells, 7))
+		List.join(
+			List.map(
+				hovered,
+				|c| match Heat.tip({ ..m, mouse_x: c.x + 1.0, mouse_y: c.y + 1.0 }, ms) {
+					Ok(t) => List.map(GateKit.judge(Scene.owned(Labels.place(t.lines, { boxes: [], segs: [] })), []), |e| "${c.h.day}: ${e}")
+					Err(_) => ["${c.h.day}: no card is up"]
+				},
+			),
+		)
+	}
+
+	heat_models : List({ name : Str, model : Ui.Model })
+	heat_models = {
+		per_athlete = List.join(
+			List.map(
+				GateKit.athletes,
+				|a| List.join(
+					List.map(
+						GateKit.sizes,
+						|sz| {
+							base = { ..GateKit.athlete_model(a, sz), view: 5, heat: year_days, day_notes: GateKit.day_notes_of(a) }
+							[
+								{ name: "${a.name} year at ${GateKit.size_name(sz)}", model: base },
+								{ name: "${a.name} year with event days at ${GateKit.size_name(sz)}", model: { ..base, heat_events: ["2026-06-27", "2026-11-08"] } },
+							]
+						},
+					),
+				),
+			),
+		)
+		empty = List.map(GateKit.sizes, |sz| { name: "year with no history at ${GateKit.size_name(sz)}", model: { ..GateKit.empty_model(sz), view: 5 } })
+		# a history begun mid-week, and a year whose bands split a month
+		shapes = List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| [
+					{ name: "history begun on a Thursday at ${GateKit.size_name(sz)}", model: { ..GateKit.empty_model(sz), view: 5, heat: fresh_days } },
+					{ name: "year split in June at ${GateKit.size_name(sz)}", model: { ..GateKit.empty_model(sz), view: 5, heat: split_june_days } },
+				],
+			),
+		)
+		List.join([per_athlete, empty, shapes])
+	}
+}
+
+# the day tab's gates: the week with its card, ladder, scroll hints and
+# quest, the log with a day open and loading, and the year with and without
+# event days, for every athlete at every size
+expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models) == []
+expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models) == []
+expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m)), GateDays.heat_models) == []
+
+# the same three in the built-in face the window falls back to without the
+# brand fonts, and the heat tab's hover card in both faces
+expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models) == []
+expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
+expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m)), GateDays.heat_models) == []
+expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models) == []
+expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models) == []
+
+# the weather column's cells: a day gone by is blank; a covered day reads
+# its parts in the athlete's units, a part the forecast did not supply left
+# empty and a code no icon draws left without one
+expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-11") == Blank
+expect Plan.cell(Db.no_forecast, Metric, "2026-11-12") == Blank
+expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-12") == Shown({ sky: Ok(Rain), temp: "12° / 4° C", rain: "60% rain", wind: "25 km/h" })
+expect Plan.cell(GateDays.plan_forecast, Imperial, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "10° / -5° F", rain: "100% rain", wind: "75 mph" })
+expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-13") == Shown({ sky: Ok(Storm), temp: "-12° / -20° C", rain: "100% rain", wind: "120 km/h" })
+expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-15") == Shown({ sky: Err(NoIcon), temp: "12° / 4° C", rain: "", wind: "25 km/h" })
+expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-16") == Shown({ sky: Ok(Snow), temp: "12° / 4° C", rain: "60% rain", wind: "" })
+
+# every day the forecast does not cover says why in words
+expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-17") == Absent("beyond the forecast")
+expect Plan.cell({ ..GateDays.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent("no weather place set")
+expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True }, Metric, "2026-11-12") == Absent("no forecast fetched yet")
+expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "timeout after 10 s" }, Metric, "2026-11-12") == Absent("could not fetch the forecast")
+expect Plan.cell({ ..GateDays.plan_forecast, matches_config: Bool.False }, Metric, "2026-11-13") == Absent("forecast is for another place")
+expect Plan.cell({ ..GateDays.plan_forecast, days: List.drop_first(GateDays.plan_forecast.days, 1), first: "2026-11-13" }, Metric, "2026-11-12") == Absent("before the forecast starts")
+expect Plan.cell({ ..GateDays.plan_forecast, days: List.drop_at(GateDays.plan_forecast.days, 2) }, Metric, "2026-11-14") == Absent("no forecast stored for this day")
+expect Plan.cell({ ..GateDays.plan_forecast, days: [], days_stored: 0 }, Metric, "2026-11-13") == Absent("no forecast stored for this day")
+expect Plan.cell({ ..GateDays.plan_forecast, days: [{ date: "2026-11-13", day: { ..GateDays.plan_forecast_day, temp_known: Bool.False, rain_chance_known: Bool.False, wind_known: Bool.False, code_known: Bool.False } }] }, Metric, "2026-11-13") == Absent("no forecast values for this day")
+
+# a forecast the window could not read says so on every day from today on,
+# even before it knows today, and a day gone by stays blank
+expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-11") == Blank
+
+# A reason that holds for every day (no place set, a forecast fetched for
+# another place, a forecast that could not be read) is said once, in
+# today's card: with the ladder at today, no row carries a block and the
+# words are placed once, in both faces at every size. A reason a day has
+# of its own still shows on that day's row.
+expect {
+	at_today = |m| Plan.at_row(m, List.count_if(m.plan, |p| p.past))
+	pick = |tag| List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, tag))
+	once = |e, words|
+		List.all(
+			[GateKit.measure, GateKit.builtin_measure],
+			|face| {
+				m = at_today(e.model)
+				List.is_empty(Plan.wx_rows(m, (Plan.shown_rows(m)).rows))
+					and List.count_if(Plan.scene(m, face), |p| Ok(p.item.text) == (List.first(Plan.block_lines(Absent(words)))).map_ok(|l| l.text)) == 1
+			},
+		)
+	place = pick("no weather place set")
+	other = pick("for another place")
+	unread = pick("could not be read")
+	own = pick("could not be fetched")
+	List.len(place) > 0
+		and List.all(place, |e| once(e, "no weather place set"))
+		and List.all(other, |e| once(e, "forecast is for another place"))
+		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
+		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0)
+}
+
+# the focus row names what today's card shows: the sky in a word and the
+# parts as drawn, or the words of a day without a forecast
+expect {
+	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: GateDays.plan_rows(GateKit.first_athlete), plan_wx: GateDays.plan_forecast }
+	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
+		and Plan.weather_focus({ ..m, plan_wx: { ..GateDays.plan_forecast, readable: Bool.False } }) == "could not read the forecast - run stride sync"
+		and Plan.weather_focus({ ..m, plan_wx: { ..GateDays.plan_forecast, place_known: Bool.False } }) == "no weather place set"
+		and Plan.weather_focus({ ..m, plan_wx: Db.no_forecast }) == ""
+}
+
+# Today's card carries today's weather block on its head line, its icon
+# inside the card and its fetch time under it while the forecast is over a
+# day old; on the ladder each day from today on carries its block on its
+# first row alone, past days none; in both faces at every size. The degree
+# signs and middle dots are spaces in the placed text, drawn as marks.
+expect List.all(
+	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	|e| {
+		card = Plan.card_box(e.model.win.w, (Plan.today_card(e.model)).h)
+		shown = Plan.whole_rows(e.model)
+		skies = Plan.sky_marks(e.model, shown)
+		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
+		reads = |measure| {
+			placed = Plan.scene(e.model, measure)
+			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.wx_x(e.model)), |p| p.item.text)
+			in_card == ["12  / 4  C", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39  F", "60% rain   16 mph", "forecast from 11-10 09:14"]
+		}
+		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
+			and List.len(ahead) > 0
+			and List.map(Plan.wx_rows(e.model, shown), |w| w.day) == ahead
+			and List.all(ahead, |d| List.any(skies, |m| m.key == "the ${d} weather icon") or d == "2026-11-15" or d == "2026-11-17" or d == "2026-11-18")
+			and reads(GateKit.measure)
+			and reads(GateKit.builtin_measure)
+	},
+)
+
+# The prescription never reaches the weather block: in both faces at every
+# size, every line of a row from today on ends short of the block's left
+# edge, and a day gone by, which has no block, runs no further than the
+# status column.
+expect List.all(
+	GateDays.plan_models,
+	|e| {
+		m = e.model
+		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_at(m.win.w) + measure(ln, 12.0, Data)))
+		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
+		fits(GateKit.measure) and fits(GateKit.builtin_measure)
+	},
+)
+
+# A sign's mark sits in the middle of the space it stands in: the space
+# starts after its prefix and the text's glyph spacing, which a measure of
+# the prefix with the space after it reads, in both faces, and at the
+# line's left edge for a sign that opens the line.
+expect {
+	l = { text: "12° / 4°", dx: 0.0, dy: 0.0, size: 12.0, color: Theme.ink }
+	mid = |measure, g| measure(Str.concat(g.prefix, " "), 12.0, Data) - measure(" ", 12.0, Data) / 2.0
+	ok = |measure| List.all(Plan.glyphs_of(l.text), |g| (Plan.glyph_x(measure, l, g) - mid(measure, g)).abs() < 0.01)
+	ok(GateKit.measure) and ok(GateKit.builtin_measure) and (Plan.glyph_x(GateKit.measure, l, { prefix: "", kind: Dot }) - GateKit.measure(" ", 12.0, Data) / 2.0).abs() < 0.01
+}
+
+# Every weather block on the plan tab shares one x: with the ladder resting
+# on today, today's card and today's row show the same day's block, and in
+# both faces at every size the card's icon, its high and low and its muted
+# line sit at the same x as the row's. Each block's first line tops its
+# own first text line: the card's the head's, the row's the day's.
+expect List.all(
+	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	|e| {
+		m = e.model
+		icons = Plan.sky_marks(m, Plan.whole_rows(m))
+		card_icon = List.keep_if(icons, |i| i.key == "today's weather icon")
+		row_icon = List.keep_if(icons, |i| i.key == "the ${m.plan_wx.today} weather icon")
+		same_icon = List.all(card_icon, |c| List.all(row_icon, |r| (c.box.x - r.box.x).abs() < 0.01)) and !(List.is_empty(card_icon)) and !(List.is_empty(row_icon))
+		aligned = |measure| {
+			placed = Plan.scene(m, measure)
+			lines = List.map(Plan.card_lines(m), |l| Plan.stand_in(l.text))
+			List.all(
+				lines,
+				|t| {
+					xs = List.map(List.keep_if(placed, |p| p.item.text == t), |p| p.box.x)
+					List.len(xs) >= 1 and List.all(xs, |x| List.all(xs, |y| (x - y).abs() < 0.01))
+				},
+			)
+		}
+		today_row = List.take_first(List.keep_if(Plan.whole_rows(m), |r| r.p.day == m.plan_wx.today), 1)
+		tops = |measure| {
+			placed = Plan.scene(m, measure)
+			temp = Plan.stand_in((List.first(Plan.card_lines(m))).map_ok(|l| l.text) ?? "")
+			ys = List.map(List.keep_if(placed, |p| p.item.text == temp), |p| p.box.y)
+			head = List.keep_if(placed, |p| p.item.text == (Plan.today_card(m)).head)
+			days = List.keep_if(placed, |p| List.any(today_row, |r| r.p.day == p.item.text and (p.box.y - r.top).abs() < 0.01))
+			List.len(head) == 1
+				and List.len(days) == 1
+				and List.all(head, |h| List.any(ys, |y| (y - h.box.y).abs() < 0.01))
+				and List.all(days, |d| List.any(ys, |y| (y - d.box.y).abs() < 0.01))
+		}
+		same_icon and aligned(GateKit.measure) and aligned(GateKit.builtin_measure) and tops(GateKit.measure) and tops(GateKit.builtin_measure)
+	},
+)
+
+# The heat grid shows the whole period and uses the view: at every size it
+# draws a column for every week the period touches, up to a year, the
+# period's first day among its cells unless a year's columns shed it, in
+# two stacked bands inside the calendar card's padding, its square cells
+# as large as the tighter of the width and the height allows, up to their
+# cap; each band's month ticks name months in words, the upper band's
+# first with its year; and with any day on record the card's last row
+# carries the load key, "less" to "more", whose swatches no text covers.
+expect List.all(
+	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat))),
+	|e| {
+		lay = Heat.layout(e.model)
+		bottom = Heat.grid_bottom(lay.sz, lay.cells)
+		right = List.fold(lay.cells, 0.0, |a, c| a.max(c.x + lay.sz.cell))
+		begun_mid_week = List.any(List.take_first(e.model.heat, 1), |h| h.dow != 1)
+		touched = List.count_if(e.model.heat, |h| h.dow == 1) + (if (begun_mid_week) 1 else 0)
+		first_drawn = touched > Heat.max_weeks or List.map(List.take_first(lay.cells, 1), |c| c.h.day) == List.map(List.take_first(e.model.heat, 1), |h| h.day)
+		all_weeks = lay.cols == U64.min(touched, Heat.max_weeks) and first_drawn and right <= e.model.win.w - Heat.right_margin + 0.01
+		fills = all_weeks and (lay.sz.cell >= Heat.max_cell - 0.01 or bottom >= e.model.win.h - Heat.under_grid - lay.sz.step or right >= e.model.win.w - Heat.right_margin - lay.sz.step)
+		owned = Heat.owned(e.model, GateKit.measure)
+		keys = List.map(owned, |o| o.key)
+		placed = Heat.scene(e.model, GateKit.measure)
+		tick_row = |b| List.keep_if(placed, |p| (p.box.y - (Heat.band_top(lay.sz, b) - 16.0)).abs() < 1.0)
+		ticks = List.concat(tick_row(0), tick_row(1))
+		named = List.all(ticks, |p| List.any(Heat.month_names, |n| Str.starts_with(p.item.text, n)))
+		first_year = match List.first(tick_row(0)) {
+			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
+			Err(_) => Bool.True
+		}
+		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model), |m| m.key == "the load key")
+	},
+)
+
+# The heat grid names each month once, in both faces at every size: no two
+# ticks in a row, across both bands, name the same month, so a month the
+# bands split is named over its first Monday alone, and a history begun in
+# the days before a month's first Monday names that month there and not
+# over its first column too.
+expect List.all(
+	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat))),
+	|e| {
+		lay = Heat.layout(e.model)
+		once = |measure| {
+			ticks = List.join(List.map(Heat.bands_of(lay.cells), |b| Heat.month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0)))
+			names = List.map(ticks, |t| Str.from_utf8_lossy(List.take_first(Str.to_utf8(t.label), 3)))
+			!(List.is_empty(names)) and List.all(List.map2(List.drop_last(names, 1), List.drop_first(names, 1), |a, b| a != b), |d| d)
+		}
+		once(GateKit.measure) and once(GateKit.builtin_measure)
+	},
+)
+
+# A year draws in two bands, its block centred in the panel's content
+# width, and a hover reads the day of the cell under the pointer in either:
+# over every cell of the lower band the card names that cell's day, the
+# grids moved right of the left edge to centre included.
+expect {
+	years = List.keep_if(GateDays.heat_models, |e| List.any((Heat.layout(e.model)).cells, |c| c.band == 1))
+	centred = |e| {
+		lay = Heat.layout(e.model)
+		band_w = U64.to_f32(Heat.band_cols(lay.cols)) * lay.sz.step - lay.sz.gap
+		left = lay.x0 - Heat.grid_x
+		right = e.model.win.w - Heat.right_margin - (lay.x0 + band_w)
+		(left - right).abs() < 0.5 or (lay.x0 - Heat.grid_x).abs() < 0.01
+	}
+	!(List.is_empty(years))
+		and List.all(years, centred)
+		and List.any(years, |e| (Heat.layout(e.model)).x0 > Heat.grid_x + 1.0)
+		and List.all(
+			years,
+			|e| List.all(
+				List.keep_if((Heat.layout(e.model)).cells, |c| c.band == 1),
+				|c| match Heat.tip({ ..e.model, mouse_x: c.x + 1.0, mouse_y: c.y + 1.0 }, GateKit.measure) {
+					Ok(t) => List.any(Labels.place(t.lines, { boxes: [], segs: [] }), |p| Str.starts_with(p.item.text, c.h.day))
+					Err(_) => Bool.False
+				},
+			),
+		)
+}
+
+# The data table's numbers line up: in both faces at every size, every
+# fitness, fatigue, form and load cell and its header end at their
+# column's right edge, so the digits and decimal points stack. Its page
+# fills the height down to its card's inner foot: no older row would fit
+# under the rows it shows.
+expect {
+	ok = |measure|
+		List.all(
+			GateDays.table_models,
+			|e| {
+				m = e.model
+				placed = Table.scene(m, measure)
+				aligned = List.all(
+					[1, 2, 3, 4],
+					|j| {
+						left = ((List.get(Table.col_x, j)) ?? 0.0) - 1.0
+						right = left + 1.0 + Table.num_w
+						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
+						shown = left + 1.0 < Table.table_edge(m.win.w, m.detail_day) - 60.0
+						!(shown) or (!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6))
+					},
+				)
+				page = Table.page_for(m, m.cursor)
+				used = List.fold(page.rows, 0.0, |a, r| a + r.h)
+				older = match List.first(page.rows) {
+					Ok(r) if r.i > 0 => Table.row_h_at(m.day_notes, (List.get(m.days, r.i - 1)) ?? "", m.win.w)
+					_ => 0.0
+				}
+				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
+				aligned and fills and (Table.rows_avail(m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.detail_day))).h - Table.rows_top)).abs() < 0.01
+			},
+		)
+	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+}
+
+# a line's degree signs and middle dots: each is a space in the placed
+# text, found with the text before it, so its mark sits in that space
+expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
+# The high and low name their scale once: a degree mark after each number
+# and the scale's letter one space after the last mark, C under metric and
+# F under imperial, on the rows' blocks and today's card alike.
+expect {
+	pieces = |units, date|
+		match Plan.cell(GateDays.plan_forecast, units, date) {
+			Shown(s) => { placed: Plan.stand_in(s.temp), glyphs: Plan.glyphs_of(s.temp) }
+			_ => { placed: "", glyphs: [] }
+		}
+	metric = pieces(Metric, "2026-11-12")
+	imperial = pieces(Imperial, "2026-11-13")
+	last_then = |p, letter| match List.last(p.glyphs) {
+		Ok(g) => Str.concat(g.prefix, "  ${letter}") == p.placed
+		Err(_) => Bool.False
+	}
+	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: GateDays.plan_rows(GateKit.first_athlete), plan_wx: GateDays.plan_forecast }
+	card = List.map(Plan.card_lines(m), |l| l.text)
+	metric.placed == "12  / 4  C"
+		and metric.glyphs == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }]
+		and last_then(metric, "C")
+		and imperial.placed == "10  / -5  F"
+		and imperial.glyphs == [{ prefix: "10", kind: Degree }, { prefix: "10  / -5", kind: Degree }]
+		and last_then(imperial, "F")
+		and List.contains(card, "12° / 4° C")
+}
+expect Plan.glyphs_of("12° / 4°") == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }] and Plan.glyphs_of("60% rain · 25 km/h") == [{ prefix: "60% rain ", kind: Dot }] and Plan.glyphs_of("no forecast") == []
+
+# The ladder fills the window's height: its room runs from under today's
+# card to the `more below` line over the load strip at every size, and
+# when the rows outrun it the rows it shows reach its bottom edge, the
+# last cut there rather than leaving the room empty.
+expect List.all(
+	GateDays.plan_models,
+	|e| {
+		l = Plan.ladder(e.model)
+		s = Plan.shown_rows(e.model)
+		reach = List.fold(s.rows, 0.0, |acc, r| acc.max(r.top + r.h))
+		(l.top + l.room - (e.model.win.h - Plan.list_foot)).abs() < 0.01
+			and (Scroll.px_last(l.heights, l.room) <= 0.0 or reach >= l.top + l.room - 0.01)
+			and List.all(s.rows, |r| r.top < l.top + l.room and r.top + r.h > l.top)
+	},
+)
+
+# every row is clipped to the list: the clip holds the room and the row
+# highlight's lead above it, and ends where the room does, over the hints
+# and the load strip
+expect List.all(
+	GateDays.plan_models,
+	|e| {
+		s = Plan.shown_rows(e.model)
+		(s.clip.y - (s.at.top - 4.0)).abs() < 0.01 and (s.clip.y + s.clip.h - s.at.bottom).abs() < 0.01 and s.clip.y + s.clip.h <= e.model.win.h - Plan.list_foot + 0.01
+	},
+)
+
+# a ladder a few pixels into its rows draws the row the offset cuts at the
+# top, and the gate judges only the rows shown whole
+expect {
+	e = (List.first(List.keep_if(GateDays.plan_models, |x| Str.contains(x.name, "week at")))) ?? { name: "", model: GateKit.empty_model({ w: 1280.0, h: 800.0 }) }
+	m = { ..e.model, week_off: 9.0 }
+	s = Plan.shown_rows(m)
+	match List.first(s.rows) {
+		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows)
+		Err(_) => Bool.False
+	}
+}
+
+# the coach corner draws nothing until a directive exists, the directive
+# once one does, and says so when the bus cannot be read
+expect {
+	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, GateKit.measure), |t| t.key), |k| Str.starts_with(k, "'coach:"))
+	coach(NoDirective) == [] and coach(Note("11-12 08:14  ->  plan / 30d")) == ["'coach: 11-12 08:14  ->  plan / 30d'"] and coach(Unreadable) == ["'coach: last request unreadable'"]
+}
+
+# a notch moves the plan's pixel ladder by one lift row's height, the
+# step the lifts list moves a row at a time, so both lists read the wheel
+# alike
+expect Theme.scroll_step == Strength.row_h
+
+# On every year with history, an event day on screen draws one gold ring
+# under its cell, and the legend's swatch joins the grid's shapes; a year
+# with no event day draws neither.
+expect List.all(
+	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat)) and !(List.is_empty(e.model.heat_events))),
+	|e| {
+		lay = Heat.layout(e.model)
+		on = List.count_if(lay.cells, |c| List.contains(e.model.heat_events, c.h.day))
+		plain = { ..e.model, heat_events: [] }
+		on > 0 and List.len(Heat.shapes(e.model)) == List.len(Heat.shapes(plain)) + on + 1
+	},
+)
