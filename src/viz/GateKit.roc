@@ -300,6 +300,7 @@ GateKit :: [].{
 			curve_family: "Ride",
 			curve_keys: { power: [], pace: [] },
 			est_power: [],
+			curve_unbested: 0,
 			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" },
 			data: [],
 			days: [],

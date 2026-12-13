@@ -283,14 +283,16 @@ Shapes :: [].{
 	# twelve weeks of nothing (the break), the same week twelve times, lifting
 	# alone (zone time and no polarized time), a first fortnight after ten
 	# empty weeks whose running week holds one session that scored no load,
-	# and a full history, each over a scored series, so a mode with nothing
-	# to chart owes the session that fills it rather than an analyze
+	# a full history, twelve weeks of sessions with no heart rate, and weeks
+	# with a strap every other week and half their hours strapless, each
+	# over a scored series, so a mode with nothing to chart owes the session
+	# or the strap that fills it rather than an analyze
 	weeks_shapes : List({ name : Str, zones : List(Db.ZoneWeek), ramp : List(Db.RampWeek), empty6 : Str, empty7 : Str })
 	weeks_shapes = {
 		zw = GateWeeks.zone_weeks_of(0)
 		rw = GateWeeks.ramp_weeks_of(0)
 		nothing = |w| { ..w, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
-		first = List.first(zw) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
+		first = List.first(zw) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
 		[
 			{
 				name: "long break",
@@ -309,6 +311,8 @@ Shapes :: [].{
 				empty7: "",
 			},
 			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
+			{ name: "strapless", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, no_hr_s: 5400 }), ramp: rw, empty6: Zones.no_hr_empty(12 * 5400), empty7: "" },
+			{ name: "strapped every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 5400, no_hr_s: 5400 } else { ..w, secs: 2 * Zones.split_s(w), no_hr_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
 		]
 	}
 
@@ -331,13 +335,15 @@ Shapes :: [].{
 	# each shape's curve on the gate's ranges (GateCurve.curve_model): a new
 	# athlete with bests to 5 minutes, none before and no threshold yet; a
 	# cyclist whose watts are all estimated, a rower's rides with heart rate
-	# and no power meter, and an easy swimmer who never swims five minutes
-	# without a rest, none with a curve, each saying so; a phone runner's, a
-	# rower's and a swimmer's pace; a rower's power; bests the same in both
-	# windows; a break that left this window empty; a long history's
-	# test-due curve; and a beginner whose every ride behind both windows'
-	# bests was easy, with her steady rides' power per heartbeat up against
-	# the window before
+	# and no power meter, an easy swimmer whose 47 recorded swims never hold
+	# five minutes without a rest, and a gym-goer who trains no sport the
+	# view reads, on no curve, none with a curve, each saying so; a phone
+	# runner's, a rower's and a swimmer's pace; a rower's power; bests the
+	# same in both windows; a break that left this window empty; a long
+	# history's test-due curve; a beginner whose every ride behind both
+	# windows' bests was easy, with her steady rides' power per heartbeat up
+	# against the window before; and a walker whose walks behind both
+	# windows' bests were easy where heart rate could tell, many strapless
 	power_shapes : List({ name : Str, a : GateKit.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
 	power_shapes = {
 		keep = |m| m
@@ -351,11 +357,13 @@ Shapes :: [].{
 			{ name: "rower", a: { name: "rower", units: Metric, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "Rowing", days: 60, edit: keep },
 			{ name: "rower pace", a: { name: "rower pace", units: Imperial, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "pace:Rowing", days: 30, edit: keep },
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
-			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
+			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [], curve_unbested: 47 } },
+			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve_keys: { power: [], pace: [] }, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
 			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
+			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } },
 		]
 	}
 
@@ -716,8 +724,9 @@ expect {
 
 # A beginner's easy rides read as easy efforts, with what her steady rides
 # changed, never as a gain in her bests, at every size, a Narrow view's
-# headline cut to its first three lines; no other shape's headline reads
-# its bests as easy efforts.
+# headline cut to its first three lines; no other shape's headline but
+# the walker's, whose walks read as easy where heart rate could tell,
+# reads its bests as easy efforts.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
 	head = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).head, " ")
@@ -726,7 +735,7 @@ expect {
 	!(List.is_empty(easy))
 		# a Narrow view (Theme.width) writes its first three lines, the last cut
 		and List.all(easy, |f| head(f) == easy_head or (Theme.narrow(f.model.win.w) and Str.ends_with(head(f), "...") and Str.starts_with(easy_head, Str.drop_suffix(head(f), "..."))))
-		and List.all(List.keep_if(fs, |f| !(Str.starts_with(f.name, "beginner power"))), |f| !(Str.contains(head(f), "easy efforts")))
+		and List.all(List.keep_if(fs, |f| !(Str.starts_with(f.name, "beginner power")) and !(Str.starts_with(f.name, "walker power"))), |f| !(Str.contains(head(f), "easy efforts")))
 }
 
 # every doctor answer the health fixtures hold reads through the window's
@@ -742,8 +751,8 @@ expect List.all(
 
 # On the health tab, on the widest window, the beginner's thresholds each
 # say why none is set and what sets one, in doctor's words, beside the
-# sport; the easy training list names its three markers; and her gold dot
-# is on the health pill.
+# sport; the easy training list names its four markers, her work share
+# among them; and her gold dot is on the health pill.
 expect {
 	widest = List.keep_if(Shapes.health_fixtures, |f| f.name == "beginner health at 2560x1440")
 	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
@@ -756,7 +765,7 @@ expect {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
 							and List.all(absent, |i| Str.contains(words(f), i.label) and Str.contains(words(f), i.value) and Str.contains(words(f), i.evidence) and Str.contains(words(f), "next: ${i.next}"))
-							and List.all(["EFFICIENCY", "DURABILITY", "ZONE CHECK"], |l| Str.contains(words(f), l))
+							and List.all(["WORK SHARE - running", "EFFICIENCY", "DURABILITY", "ZONE CHECK"], |l| Str.contains(words(f), l))
 							and Shapes.dotted(f.model)
 					}
 
@@ -791,9 +800,9 @@ expect {
 		}
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
-		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
+		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
 		and List.all(List.keep_if(narrow, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
-		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 3] })
+		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
 # The box rule (docs/viz.md, "Boxes") on the health tab: over every
@@ -815,4 +824,45 @@ expect {
 					_ => Bool.False
 				},
 		)
+}
+
+# The work share doctor reports reaches the health tab: the easy swimmer's
+# leads her easy training list with its share and doctor's own sentence
+# on how it grew; the walker's, which doctor could not read, closes it with
+# doctor's reason, never a share of 0%.
+expect {
+	at = |name| List.keep_if(Shapes.health_fixtures, |f| f.name == "${name} health at 2560x1440")
+	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
+	first_mark = |f|
+		match f.model.health {
+			Read(d) => (List.first(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
+			_ => { label: "", value: "", color: Theme.ink, sub: "", next: "" }
+		}
+	last_mark = |f|
+		match f.model.health {
+			Read(d) => (List.last(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
+			_ => { label: "", value: "", color: Theme.ink, sub: "", next: "" }
+		}
+	swim = at("easy-swimmer")
+	walk = at("walker")
+	List.len(swim) == 1 and List.len(walk) == 1
+		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
+		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "no session in 90 days was read as working and resting with its share told" and !(Str.contains(words(f), "0% of each session")))
+}
+
+# The power tab opens on what the athlete trains and says why it is empty:
+# the easy swimmer's pace view names her swims' rests, never no pace data,
+# and the gym-goer's names that no sport she trains records power or pace,
+# never cycling; the walker's easy walks read as easy efforts, with no
+# all-out effort asked of her.
+expect {
+	of = |name| List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "${name} power"))
+	swim = of("easy swimmer")
+	gym = of("gym only")
+	walk = of("walker")
+	head = |m| Curve.head_text(m.curve_family, m.units, m.curve_days, Curve.model_bests(m), m.curve_info.bests, m.curve_info.eff)
+	!(List.is_empty(swim)) and !(List.is_empty(gym)) and !(List.is_empty(walk))
+		and List.all(swim, |f| f.empty == Curve.unbested_note("Swim", 47, 300))
+		and List.all(gym, |f| f.empty == Curve.no_curve_text and Curve.title_text(f.model.curve_family) == "your best power and pace")
+		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains((Curve.source_text(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).text, "all-out")))
 }

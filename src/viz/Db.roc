@@ -97,8 +97,10 @@ Db :: [].{
 	load_estimated_power! = DbCurve.load_estimated_power!
 	load_top_family! = DbCurve.load_top_family!
 	default_curve = DbCurve.default_curve
+	no_curve = DbCurve.no_curve
 	PrRung : DbCurve.PrRung
 	load_prs! = DbCurve.load_prs!
+	load_unbested! = DbCurve.load_unbested!
 	load_fit! = DbCurve.load_fit!
 	parse_fit = DbCurve.parse_fit
 	CurveEff : DbCurve.CurveEff
@@ -183,6 +185,8 @@ Db :: [].{
 	HealthArea : DbHealth.HealthArea
 	Doctor : DbHealth.Doctor
 	HealthRead : DbHealth.HealthRead
+	WorkShare : DbHealth.WorkShare
+	no_work_share = DbHealth.no_work_share
 	load_health! = DbHealth.load_health!
 	parse_health = DbHealth.parse_health
 	health_flagged = DbHealth.health_flagged
