@@ -16,7 +16,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for n in png_seq gif_short gif_stay png_stay; do sh tools/roc-viz.sh build .github/probe/$n.roc --output=$n.exe --opt=dev; done
+          for n in none_stay gif_stay png_stay; do sh tools/roc-viz.sh build .github/probe/$n.roc --output=$n.exe --opt=dev; done
       - name: Run the probes
         shell: pwsh
         run: ./.github/probe/run.ps1
