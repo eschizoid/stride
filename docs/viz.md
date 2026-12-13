@@ -885,7 +885,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `R` | reload everything from the database without reopening |
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
-| `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
+| `V` | toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the packaged app, whose launcher starts it there), named for the view it started on: a WebM on macOS and linux, a GIF on Windows, where the platform's WebM encoder ends the process; FixedStep timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was saved or why it failed |
 | nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its pill's ink alone |
 | `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health / settings; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
@@ -908,7 +908,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `←` / `→` (table view) | scroll the window through the whole series (rows fill the window height) |
 | click a date (table view) | open that day's detail panel: sessions, minutes, km, load, NP |
 | window edges | drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow down to 600 points wide) |
-| `S` | save a PNG of the current view into `captures/` under the window's working directory |
+| `S` | save a PNG of the current view into `captures/` under the window's working directory; the badge's place names the file, or why none was written, for a few seconds |
 | mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
 | `ESC` | quit; on the map with a card up, close the card |
 | `Ctrl` + `` ` `` or the `coach` chip (title row) | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn |
@@ -1529,8 +1529,10 @@ shortcut runs `stride-app.bat` through cmd with its window minimized, from
 the home directory, and shows `stride.ico`. A Desktop that cannot take a
 shortcut is named and skipped; only a failed Start-menu shortcut stops the
 install, and its message waits for a key only when the install runs in a
-console. `stride-viz.exe` is a console program, so its own console opens
-beside the window. The running window's title bar and taskbar button show
+console. `stride-viz.exe` is a console program; the launcher starts it with no
+console window, whose close would end it, and sends its log to
+`%USERPROFILE%\.stride\viz.log`, replaced each launch. The running window's
+title bar and taskbar button show
 the generic program icon: roc-ray has no call that sets a window's icon,
 and the exe carries no icon resource.
 
@@ -2087,7 +2089,8 @@ INSERT INTO viz_directives (trace_id, ghost_id) VALUES (20355183143, 20342052869
 -- half a second elsewhere - and no trace fetch in flight), to
 -- captures/<view>.png under the window's working directory
 -- (your home folder for the app bundle, the repo for `just viz`);
--- 'webm_start' / 'webm_stop' begin and end a WebM recording of it. A row
+-- 'webm_start' / 'webm_stop' begin and end a recording of it, a WebM on macOS and linux and
+-- a GIF on Windows (the V key's row above says why). A row
 -- written at launch waits for the boot load, so its capture shows the
 -- loaded view and never the splash. The row stays pending until the host
 -- answers - a PNG written, a recording running, a recording finished -

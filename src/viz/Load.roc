@@ -19,6 +19,7 @@ import Heat
 import Map
 import NavIcons
 import Pane
+import Platform
 import Plan
 import Ramp
 import Table
@@ -458,6 +459,8 @@ Load :: [].{
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",
+			rec_ext: if (boot) "" else Platform.recording_ext((Platform.system!(acc.io)).system),
+			key_note: { text: "", bad: Bool.False, at: 0 },
 			glow: Unbuilt,
 			last_directive: { id: -1.I64, refused: "", result: "" },
 			glow_on: Bool.False,

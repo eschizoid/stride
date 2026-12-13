@@ -2,6 +2,7 @@ import rr.App
 import rr.Capture
 import rr.Files
 import Career
+import Chrome
 import Directive
 import Frame
 import Map
@@ -177,19 +178,61 @@ Captures :: [].{
 	# relative path never reaches it
 	RecAnswer : Try({}, [StartRefused(Capture.StartError), StopRefused(Capture.StopError), BadRecording])
 
-	# a recording of whatever is on screen, by V or by a directive: WebM, full
-	# scale, 30fps, FixedStep timing, so the same session records the same
-	# frames every time, running until a stop ends it
-	start_webm! : App.Io, Str => RecAnswer
-	start_webm! = |io, name|
+	# the file a recording of a view is written to, in the format its
+	# extension names (Platform.recording_ext); none until the window knows
+	# its system, since the wrong format can end the window
+	recording_name : Str, Str -> Try(Str, [SystemUnknown])
+	recording_name = |view_name, ext| if (ext == "") Err(SystemUnknown) else Ok("${view_name}.${ext}")
+
+	# a recording of whatever is on screen, by V or by a directive: GIF when
+	# the name ends in .gif and WebM otherwise, full scale, 30fps, FixedStep
+	# timing, so the same session records the same frames every time,
+	# running until a stop ends it
+	start_recording! : App.Io, Str => RecAnswer
+	start_recording! = |io, name|
 		match Files.RelativePath.from_str(name) {
 			Err(_) => Err(BadRecording)
 			Ok(path) =>
-				match Capture.recording({ path, format: WebM, fps: 30, limit: UntilStopped, scale: Full, timing: FixedStep }) {
+				match Capture.recording({ path, format: if (Str.ends_with(name, ".gif")) Gif else WebM, fps: 30, limit: UntilStopped, scale: Full, timing: FixedStep }) {
 					Err(_) => Err(BadRecording)
 					Ok(rec) => io.capture().start!(rec).map_err(|e| StartRefused(e))
 				}
 		}
+
+	# what the S and V keys' answers say on screen: where a screenshot was
+	# saved or why none was, and why a recording did not start or stop; a
+	# start or stop the host took says nothing here, since the recording
+	# badge reports it from the recorder's status
+	KeyNote : { text : Str, bad : Bool }
+
+	key_note : [ShotAnswer(Str, Try({}, ShotError)), RecAnswered(RecAnswer), RecWaits] -> Try(KeyNote, [Quiet])
+	key_note = |answer| {
+		failed = |why| Ok({ text: "recording failed: ${why}", bad: Bool.True })
+		match answer {
+			ShotAnswer(name, Ok(_)) => Ok({ text: "screenshot saved to ${capture_path("", name)}", bad: Bool.False })
+			ShotAnswer(_, Err(e)) => Ok({ text: Str.replace_first(shot_error_text(e), "capture png failed", "screenshot failed"), bad: Bool.True })
+			RecWaits => Ok({ text: "recording waits for the window to finish loading", bad: Bool.True })
+			RecAnswered(Ok(_)) => Err(Quiet)
+			RecAnswered(Err(BadRecording)) => failed("the recording's name or settings were refused")
+			RecAnswered(Err(StartRefused(AlreadyRecording))) => failed("a recording is already running")
+			RecAnswered(Err(StartRefused(PermissionDenied))) => failed("the host refused the recording")
+			RecAnswered(Err(StopRefused(e))) =>
+				failed(
+					match e {
+						NotRecording => "no recording is running"
+						PermissionDenied => "the host refused the stop"
+						AlreadyRecording => "a recording is already running"
+						BudgetExceeded => "the recording budget is spent"
+						PathInvalid => "the path is invalid"
+						PathEscapesOutputDir => "the path leaves ./captures"
+						UnsupportedFormat => "the format is unsupported here"
+						OutOfMemory => "the host ran out of memory"
+						WriteFailed => "the file could not be written"
+						EncodeFailed => "the encoder failed"
+					},
+				)
+		}
+	}
 
 	# why the recorder refused or died, in the status row's words
 	rec_failure_text : Capture.FailureReason -> Str
@@ -309,3 +352,23 @@ expect {
 		and !Captures.view_settled({ view: 8, view_anim: 100, tick: 100 + Career.sweep_ticks - 1, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: Bool.False })
 		and Captures.view_settled({ view: 8, view_anim: 100, tick: 100 + Career.sweep_ticks, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: Bool.False })
 }
+
+# a recording is named for its view in the format its system records, and
+# has no name until the system is known
+expect Captures.recording_name("power", "gif") == Ok("power.gif") and Captures.recording_name("power", "webm") == Ok("power.webm") and Captures.recording_name("power", "") == Err(SystemUnknown)
+
+# the S key's answer names the file saved or why none was, the V key's
+# names why a recording did not start or stop, and a start or stop the host
+# took leaves the badge to speak
+expect
+	Captures.key_note(ShotAnswer("power.png", Ok({}))) == Ok({ text: "screenshot saved to captures/power.png", bad: Bool.False })
+		and Captures.key_note(ShotAnswer("power.png", Err(Host(WriteFailed)))) == Ok({ text: "screenshot failed: the file could not be written", bad: Bool.True })
+		and Captures.key_note(ShotAnswer("power.png", Err(NoFile))) == Ok({ text: "screenshot failed: the host answered but wrote no file", bad: Bool.True })
+		and Captures.key_note(RecWaits) == Ok({ text: "recording waits for the window to finish loading", bad: Bool.True })
+		and Captures.key_note(RecAnswered(Ok({}))) == Err(Quiet)
+		and Captures.key_note(RecAnswered(Err(StartRefused(AlreadyRecording)))) == Ok({ text: "recording failed: a recording is already running", bad: Bool.True })
+		and Captures.key_note(RecAnswered(Err(StopRefused(EncodeFailed)))) == Ok({ text: "recording failed: the encoder failed", bad: Bool.True })
+		and Captures.key_note(RecAnswered(Err(BadRecording))) == Ok({ text: "recording failed: the recording's name or settings were refused", bad: Bool.True })
+
+# a key's note stays on screen six seconds of the window's clock
+expect Chrome.note_ticks == 6 * Frame.ticks_per_second
