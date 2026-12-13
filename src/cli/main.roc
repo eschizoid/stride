@@ -67,7 +67,7 @@ import net.Client
 import net.Seam
 
 version : Str
-version = "stride 0.31.0" # x-release-please-version
+version = "stride 0.32.0" # x-release-please-version
 
 help_text =
 	\\stride — a local-first, deterministic training analytics engine (built in Roc)
