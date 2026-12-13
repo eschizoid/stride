@@ -1,7 +1,34 @@
 #!/usr/bin/env sh
 # Builds one fake athlete per data shape, each a sandboxed home filled the
-# way an athlete's is: through `stride sync` against a Strava that serves
-# the shape, then `stride strength import` for the lifting logs and `stride
+# way an athlete's is (ADR 0028 says why the shapes exist and how they
+# change).
+#
+# The shapes are a grid of sport by level, and edge cases beside it. Every
+# major sport has an athlete who trains it as most athletes do, hard
+# sessions among the easy ones, and one who never trains hard, so a method
+# checked on one is checked on the other; a new sport fills both columns.
+#
+#   sport           trained         never trains hard
+#   cycling         rich            beginner
+#   running         phone-runner    beginner (run/walks)
+#   rowing          rower           beginner
+#   swimming        swimmer         easy-swimmer
+#   strength        strength-only   easy-hr
+#   walking/hiking  rich            walker
+#
+#   edge case  the fault it catches
+#   new        a history too short for a window, a trend or a fit
+#   gaps       a six-month break: windows, trends and fits across months
+#              with no session
+#   nopower    an older schema's migration, the window opening a database
+#              an older release wrote
+#   flat       every session hard: nothing easy to split from, and a curve
+#              that never moves
+#   rich       every sport at once: families sharing zones, fitness and the
+#              window's layouts
+#
+# Each is filled through `stride sync` against a Strava that serves the
+# shape, then `stride strength import` for the lifting logs and `stride
 # rate` for the ratings, then `stride analyze`. The Strava is the e2e
 # mock (tests/e2e.roc, E2E_MODE=mock) on a loopback port, answering from
 # files this script writes (E2E_FIXTURE_DIR): the activity list's pages,
@@ -31,7 +58,6 @@
 #                 walks, hikes and ski days the phone records too, with
 #                 distance, some with a chest strap's heart rate and the
 #                 rest with none
-#   hr-only       rides, runs, swims and walks with heart rate alone
 #   strength-only lifting alone, every lift progressing, logged in Strava
 #                 with heart rate on most sessions and a rating on about
 #                 half, with rated classes from a strength app whose
@@ -46,9 +72,8 @@
 #   flat          EVERY SESSION HARD: rides at the same power every week,
 #                 each holding it for twenty minutes, and lifts at the
 #                 same weight every session, a year of them
-#   gaps          rides with power and timed runs, then six months with no
-#                 session at all, then both again
-#   single-sport  rides with power and nothing else, two years
+#   gaps          rides with power and no heart rate, and timed runs, then
+#                 six months with no session at all, then both again
 #   rich          four years of every sport: rides with power and heart
 #                 rate, timed runs, rows, swims, rated lifts, yoga, walks,
 #                 and gravel rides on Strava's estimated power
@@ -63,6 +88,19 @@
 #                 bike with power, a few erg rows, and lifts rated and
 #                 unrated (shape_beginner says where each shape comes
 #                 from)
+#   easy-swimmer  twenty-two weeks of easy pool swims, repeats of 100 m
+#                 and 200 m with long rests at the wall, a sample per
+#                 length and a lap per interval and per rest, no test and
+#                 no rating, a chest strap on every third swim
+#                 (shape_easy_swimmer)
+#   walker        twenty-six weeks of walks and hikes on a phone's GPS,
+#                 sampled unevenly, with stops and positions, a chest
+#                 strap on some, her zones from an age formula
+#                 (shape_walker)
+#   easy-hr       twenty-six weeks in a gym with a chest strap and no
+#                 power or distance: the elliptical, the stair machine,
+#                 classes, lifting and yoga, all easy, nothing rated or
+#                 logged (shape_easy_hr)
 #
 # Some sessions of the trained shapes carry the habits real recordings
 # have, so a number derived from those shapes meets them as it meets a real
@@ -94,31 +132,39 @@
 # while every other shape's build fails unless its database holds them
 # (fields_check).
 #
-# Every shape but flat and beginner trains the way most athletes do. A
-# session lasts 30 to 120 minutes, in 15-minute steps, and is one of three
-# kinds, picked from its id: a quarter are hard, with a 5- to 20-minute
-# block after a 10-minute warm-up (every other hard session holds the full
-# 20, so a 60-day window always finds a threshold); an eighth are moderate,
-# with half the session in zone 3; the rest are easy throughout. A sport
-# trained only every week or two makes every other session a twenty-minute
-# effort instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60%
-# of threshold power and 68% of threshold speed; moderate 152 (zone 3),
-# 80% and 85%; hard 174 (zone 5), 100% of threshold speed and, in power,
-# what a maximal effort of the block's length holds (wprime_s), which is
-# threshold power over 20 minutes and more over a shorter block, against
-# the zones every shape but beginner sets. An erg row (`c2`) rows each of
-# those powers at the speed Concept2's formula gives it, 84.3% and 92.8%
-# of threshold speed easy and moderate. A session's `hro` moves its every
-# heart rate by that many beats, for a sport whose heart rate sits at
-# another height for the same effort. Flat makes every session hard, and
-# beginner none: her sessions are built apart (shape_beginner), and her
-# build fails unless her heart rate stays at or under her zone 3 ceiling,
-# no stored session holds a second in zone 4 or 5, and her stored runs
-# keep Smart recording's spacing and hold pace bests read between their
-# samples (beginner_check), unless `stride summary` gives her riding a
-# fitness of its own under her larger running one, the families adding up
-# to her overall fitness, and unless `stride doctor` says her running has
-# no threshold pace because none of her judged bests was hard.
+# Every trained shape but flat trains the way most athletes do. A session
+# lasts 30 to 120 minutes, in 15-minute steps, and is one of three kinds,
+# picked from its id: a quarter are hard, with a 5- to 20-minute block
+# after a 10-minute warm-up (every other hard session holds the full 20, so
+# a 60-day window always finds a threshold); an eighth are moderate, with
+# half the session in zone 3; the rest are easy throughout. A sport trained
+# only every week or two makes every other session a twenty-minute effort
+# instead (kind_of's sparse). Easy is heart rate 128 (zone 2), 60% of
+# threshold power and 68% of threshold speed; moderate 152 (zone 3), 80%
+# and 85%; hard 174 (zone 5), 100% of threshold speed and, in power, what a
+# maximal effort of the block's length holds (wprime_s), which is threshold
+# power over 20 minutes and more over a shorter block, against the zones
+# every shape but the beginner and the walker sets. An erg row (`c2`) rows
+# each of those powers at the speed Concept2's formula gives it, 84.3% and
+# 92.8% of threshold speed easy and moderate. A session's `hro` moves its
+# every heart rate by that many beats, for a sport whose heart rate sits at
+# another height for the same effort. Flat makes every session hard.
+#
+# The four who never train hard (beginner, easy-swimmer, walker, easy-hr)
+# are built apart, each in its own section below. The beginner's build fails
+# unless her heart rate stays at or under her zone 3 ceiling, no stored
+# session holds a second in zone 4 or 5, and her stored runs keep Smart
+# recording's spacing and hold pace bests read between their samples
+# (beginner_check), unless `stride summary` gives her riding a fitness of
+# its own under her larger running one, the families adding up to her
+# overall fitness, and unless `stride doctor` says her running has no
+# threshold pace because none of her judged bests was hard, with the span
+# of those bests carried to its row and to her pace curve. Each of the
+# other three fails unless no stored heart-rate sample passes the zone 3
+# ceiling, no session holds a second in zone 4 or 5 or the hard minutes of
+# ADR 0024 in its best 20, and no session is scored against a derived
+# threshold (easy_check), and unless it holds the sessions its section
+# names.
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
 # `stride analyze` detects and stores for them: its build fails unless
@@ -158,9 +204,9 @@
 #
 # Rich's rides and the rower's rows are held to a fit that stands on their
 # hard blocks, with a W' within half of the one they were built with
-# (wprime_s, seconds of their 20-minute best), and the beginner and
-# single-sport, whose rides are easy or carry no heart rate, to no ride fit
-# for want of a hard effort (curve_check).
+# (wprime_s, seconds of their 20-minute best), and the beginner and gaps,
+# whose rides are easy or carry no heart rate, to no ride fit for want of a
+# hard effort (curve_check).
 #
 # The rich shape, stored twice over to the size of a real athlete's years
 # of history, is held to `stride doctor` answering it within
@@ -182,7 +228,7 @@
 #   shape builds them; CI's matrix of fake athletes is read from it.
 set -eu
 
-all_shapes="new nopower phone-runner hr-only strength-only rower flat gaps single-sport rich swimmer beginner"
+all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner easy-swimmer walker easy-hr"
 usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
        sh tools/fake-athletes.sh --list"
 
@@ -629,14 +675,6 @@ shape_phone_runner() {
   streams "id BETWEEN 3000 AND 3499 AND hr = 0" "dist moving grade"
 }
 
-shape_hr_only() {
-  series 1000 Ride 100 1 7 7.5 1 NULL NULL mixed
-  series 1200 Run 100 3 7 2.8 1 NULL NULL mixed
-  series 1400 Swim 60 5 10 0.8 1 NULL NULL mixed
-  series 1600 Walk 80 2 8 1.4 1 NULL NULL mixed
-  streams "id BETWEEN 1000 AND 1799" "hr moving"
-}
-
 # Lifting logged in Strava every three days, with a chest strap on most
 # sessions and a rating on about half, so an unrated lift has rated ones
 # with heart rate near it to be calibrated by; and a class from a
@@ -760,11 +798,6 @@ shape_gaps() {
   streams "sport = 'Run'" "dist moving grade cadence"
   # the runs, recorded by a watch's GPS
   gps_runs "sport = 'Run'"
-}
-
-shape_single_sport() {
-  series 1000 Ride 220 1 3 8.0 0 "230 + ((i / 20) % 4) * 8" NULL mixed
-  streams "sport = 'Ride'" "watts moving cadence"
 }
 
 # four years of every sport, few enough sessions that the whole history
@@ -1220,33 +1253,8 @@ SELECT *, COALESCE(SUM(dur + rest_after) OVER (PARTITION BY id ORDER BY k ROWS B
        COALESCE(SUM(dist) OVER (PARTITION BY id ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS d0,
        k = MAX(k) OVER (PARTITION BY id) AS last
 FROM b;
--- the stream's samples: the start, the end of every length, half a length
--- on a second after every rest, and the distance held 12 s after the last
--- length
-CREATE TABLE pool_smp AS
-WITH RECURSIVE q(q) AS (SELECT 1 UNION ALL SELECT q + 1 FROM q WHERE q < 60),
-s AS (
-  SELECT id, 0 AS t, 0.0 AS d, hb, 'start' AS what FROM rep_fx WHERE k = 1
-  UNION ALL
-  SELECT r.id, CAST(ROUND(r.t0 + CASE WHEN q.q = r.lengths THEN r.dur ELSE q.q * r.pool_m / r.v END) AS INTEGER), r.d0 + q.q * r.pool_m, r.hb, 'length' FROM rep_fx r JOIN q ON q.q <= r.lengths
-  UNION ALL
-  SELECT id, CAST(ROUND(t0 + dur + rest_after) AS INTEGER) + 1, d0 + dist + pool_m / 2, hb - 10, 'rest' FROM rep_fx WHERE rest_after > 0 AND NOT last
-  UNION ALL
-  SELECT id, CAST(ROUND(t0 + dur) AS INTEGER) + 12, d0 + dist, hb - 10, 'end' FROM rep_fx WHERE last)
-SELECT id, row_number() OVER (PARTITION BY id ORDER BY t) - 1 AS i, t, d, what,
-       hb + ((((id * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 13 - 6 AS hr
-FROM s;
--- the laps: each interval, then the rest after it as a lap of its own
-CREATE TABLE pool_lap AS
-WITH l AS (
-  SELECT id, 2 * k - 1 AS ord, CAST(ROUND(t0) AS INTEGER) AS ts, CAST(ROUND(t0 + dur) AS INTEGER) + CASE WHEN last THEN 12 ELSE 0 END AS te, dist, v FROM rep_fx
-  UNION ALL
-  SELECT id, 2 * k, CAST(ROUND(t0 + dur) AS INTEGER), CAST(ROUND(t0 + dur + rest_after) AS INTEGER), 0.0, 0.0 FROM rep_fx WHERE rest_after > 0 AND NOT last)
-SELECT l.id, row_number() OVER (PARTITION BY l.id ORDER BY l.ord) AS n, l.ts, l.te, l.dist, l.v,
-       (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.ts + CASE WHEN l.dist > 0 THEN 1 ELSE 0 END) AS si,
-       (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.te + CASE WHEN l.dist > 0 THEN 0 ELSE 1 END) AS ei
-FROM l;
 EOF
+  pool_laps
   swim_one_lap
   cat <<'EOF'
 INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, stopped)
@@ -1286,16 +1294,8 @@ FROM m;
 INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
 SELECT id, 'Swim', day, secs, NULL, 0, NULL, NULL, CASE WHEN varied = 1 THEN 'moderate' ELSE 'easy' END, 0 FROM ow_fx;
 
--- the streams: a pool swim's time, distance and moving flag, an open-water
--- swim's with its positions, swum out and back along a 500 m line 20 m
--- apart in a lake, and the heart rate where the swim has one
-INSERT INTO streams_fx (id, body)
-SELECT p.id, (SELECT json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(d)),
-                                 'moving', json_object('data', json_group_array(json(CASE WHEN what = 'end' THEN 'false' ELSE 'true' END))))
-              FROM (SELECT t, d, what FROM pool_smp s WHERE s.id = p.id ORDER BY i))
-FROM pool_fx p;
-UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM pool_smp s WHERE s.id = streams_fx.id ORDER BY i))))
-WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
+-- the open-water streams, with their positions, swum out and back along a
+-- 500 m line 20 m apart in a lake, and the heart rate where the swim has one
 INSERT INTO streams_fx (id, body)
 SELECT o.id, (SELECT json_object('time', json_object('data', json_group_array(e)), 'distance', json_object('data', json_group_array(d)),
                                  'moving', json_object('data', json_group_array(json('true'))),
@@ -1307,19 +1307,8 @@ FROM ow_fx o;
 UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM ow_smp s WHERE s.id = streams_fx.id ORDER BY i))))
 WHERE id IN (SELECT id FROM ow_fx WHERE hr = 1);
 
--- the laps, as the reference's Lap model, and the listing's distance and
--- heart rate, which the laps and the stream fix
-INSERT INTO laps_fx (id, body)
-SELECT p.id, (SELECT json_group_array(json(lap)) FROM (
-  SELECT json_object('id', l.id * 1000 + l.n, 'resource_state', 2, 'name', 'Lap ' || l.n,
-                     'activity', json_object('id', l.id, 'resource_state', 1), 'athlete', json_object('id', 1, 'resource_state', 1),
-                     'elapsed_time', l.te - l.ts, 'moving_time', l.te - l.ts,
-                     'start_date', strftime('%Y-%m-%dT%H:%M:%SZ', p.day || ' 07:30:00', '+' || l.ts || ' seconds'),
-                     'start_date_local', strftime('%Y-%m-%dT%H:%M:%SZ', p.day || ' 07:30:00', '+' || l.ts || ' seconds'),
-                     'distance', ROUND(l.dist, 2), 'start_index', l.si, 'end_index', l.ei, 'total_elevation_gain', 0.0,
-                     'average_speed', ROUND(l.dist / (l.te - l.ts), 3), 'max_speed', ROUND(l.v, 3), 'lap_index', l.n, 'split', l.n) AS lap
-  FROM pool_lap l WHERE l.id = p.id ORDER BY l.n))
-FROM pool_fx p;
+-- the open-water laps, as the reference's Lap model, and the listing's
+-- distance and heart rate, which the lap and the stream fix
 INSERT INTO laps_fx (id, body)
 SELECT o.id, json_array(json_object('id', o.id * 1000 + 1, 'resource_state', 2, 'name', 'Lap 1',
                      'activity', json_object('id', o.id, 'resource_state', 1), 'athlete', json_object('id', 1, 'resource_state', 1),
@@ -1331,15 +1320,306 @@ SELECT o.id, json_array(json_object('id', o.id * 1000 + 1, 'resource_state', 2, 
                      'max_speed', ROUND(1.10 * o.zig, 3), 'lap_index', 1, 'split', 1))
 FROM ow_fx o;
 INSERT INTO list_patch_fx (id, patch)
-SELECT p.id, json_object('distance', ROUND((SELECT SUM(dist) FROM pool_lap l WHERE l.id = p.id), 1)) FROM pool_fx p;
-INSERT INTO list_patch_fx (id, patch)
 SELECT o.id, json_object('distance', (SELECT d FROM ow_smp s WHERE s.id = o.id ORDER BY i DESC LIMIT 1)) FROM ow_fx o;
-UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM pool_smp s WHERE s.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM pool_smp s WHERE s.id = list_patch_fx.id))
-WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
 UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM ow_smp s WHERE s.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM ow_smp s WHERE s.id = list_patch_fx.id))
 WHERE id IN (SELECT id FROM ow_fx WHERE hr = 1);
 EOF
+  pool_fixtures
   rate "id IN (SELECT id FROM pool_fx WHERE hr = 0 AND id % 4 = 1 UNION ALL SELECT id FROM ow_fx WHERE hr = 0 AND id % 4 = 2)"
+}
+
+# A pool swim's samples and laps, from `rep_fx`, one row per interval in its
+# order (k), with its pool, lengths, speed, seconds, heart rate and the rest
+# after it, t0 when it starts and d0 the distance before it, and `last` on
+# the final one: the samples as the swimmer's paragraph on pool swims gives
+# them, and each interval a lap, with the rest after it a lap of its own.
+pool_laps() {
+  cat <<'EOF'
+-- the stream's samples: the start, the end of every length, half a length
+-- on a second after every rest, and the distance held 12 s after the last
+-- length
+CREATE TABLE pool_smp AS
+WITH RECURSIVE q(q) AS (SELECT 1 UNION ALL SELECT q + 1 FROM q WHERE q < 60),
+s AS (
+  SELECT id, 0 AS t, 0.0 AS d, hb, 'start' AS what FROM rep_fx WHERE k = 1
+  UNION ALL
+  SELECT r.id, CAST(ROUND(r.t0 + CASE WHEN q.q = r.lengths THEN r.dur ELSE q.q * r.pool_m / r.v END) AS INTEGER), r.d0 + q.q * r.pool_m, r.hb, 'length' FROM rep_fx r JOIN q ON q.q <= r.lengths
+  UNION ALL
+  SELECT id, CAST(ROUND(t0 + dur + rest_after) AS INTEGER) + 1, d0 + dist + pool_m / 2, hb - 10, 'rest' FROM rep_fx WHERE rest_after > 0 AND NOT last
+  UNION ALL
+  SELECT id, CAST(ROUND(t0 + dur) AS INTEGER) + 12, d0 + dist, hb - 10, 'end' FROM rep_fx WHERE last)
+SELECT id, row_number() OVER (PARTITION BY id ORDER BY t) - 1 AS i, t, d, what,
+       hb + ((((id * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 13 - 6 AS hr
+FROM s;
+-- the laps: each interval, then the rest after it as a lap of its own
+CREATE TABLE pool_lap AS
+WITH l AS (
+  SELECT id, 2 * k - 1 AS ord, CAST(ROUND(t0) AS INTEGER) AS ts, CAST(ROUND(t0 + dur) AS INTEGER) + CASE WHEN last THEN 12 ELSE 0 END AS te, dist, v FROM rep_fx
+  UNION ALL
+  SELECT id, 2 * k, CAST(ROUND(t0 + dur) AS INTEGER), CAST(ROUND(t0 + dur + rest_after) AS INTEGER), 0.0, 0.0 FROM rep_fx WHERE rest_after > 0 AND NOT last)
+SELECT l.id, row_number() OVER (PARTITION BY l.id ORDER BY l.ord) AS n, l.ts, l.te, l.dist, l.v,
+       (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.ts + CASE WHEN l.dist > 0 THEN 1 ELSE 0 END) AS si,
+       (SELECT MAX(i) FROM pool_smp s WHERE s.id = l.id AND s.t <= l.te + CASE WHEN l.dist > 0 THEN 0 ELSE 1 END) AS ei
+FROM l;
+EOF
+}
+
+# What the mock serves for every pool swim in `pool_fx` (id, day, pool_m,
+# hr), from its samples and laps: the stream's time, distance and moving
+# flag, its heart rate where the swim has one, its laps as the reference's
+# Lap model, and the listing's distance and heart rate, which the laps and
+# the stream fix.
+pool_fixtures() {
+  cat <<'EOF'
+INSERT INTO streams_fx (id, body)
+SELECT p.id, (SELECT json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(d)),
+                                 'moving', json_object('data', json_group_array(json(CASE WHEN what = 'end' THEN 'false' ELSE 'true' END))))
+              FROM (SELECT t, d, what FROM pool_smp s WHERE s.id = p.id ORDER BY i))
+FROM pool_fx p;
+UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM pool_smp s WHERE s.id = streams_fx.id ORDER BY i))))
+WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
+INSERT INTO laps_fx (id, body)
+SELECT p.id, (SELECT json_group_array(json(lap)) FROM (
+  SELECT json_object('id', l.id * 1000 + l.n, 'resource_state', 2, 'name', 'Lap ' || l.n,
+                     'activity', json_object('id', l.id, 'resource_state', 1), 'athlete', json_object('id', 1, 'resource_state', 1),
+                     'elapsed_time', l.te - l.ts, 'moving_time', l.te - l.ts,
+                     'start_date', strftime('%Y-%m-%dT%H:%M:%SZ', p.day || ' 07:30:00', '+' || l.ts || ' seconds'),
+                     'start_date_local', strftime('%Y-%m-%dT%H:%M:%SZ', p.day || ' 07:30:00', '+' || l.ts || ' seconds'),
+                     'distance', ROUND(l.dist, 2), 'start_index', l.si, 'end_index', l.ei, 'total_elevation_gain', 0.0,
+                     'average_speed', ROUND(l.dist / (l.te - l.ts), 3), 'max_speed', ROUND(l.v, 3), 'lap_index', l.n, 'split', l.n) AS lap
+  FROM pool_lap l WHERE l.id = p.id ORDER BY l.n))
+FROM pool_fx p;
+INSERT INTO list_patch_fx (id, patch)
+SELECT p.id, json_object('distance', ROUND((SELECT SUM(dist) FROM pool_lap l WHERE l.id = p.id), 1)) FROM pool_fx p;
+UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM pool_smp s WHERE s.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM pool_smp s WHERE s.id = list_patch_fx.id))
+WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
+EOF
+}
+
+# ── the easy swimmer ───────────────────────────────────────────────────────
+# An adult who swims easy laps twice a week for twenty-two weeks in a 25 m
+# pool and never swims hard or tests: a 200 m warm-up, repeats of 100 m or,
+# on alternate swims, 200 m, then a 100 m cool-down, resting at the wall
+# between every two, the repeats growing from four 100s or two 200s to ten
+# and five over the weeks. She swims her repeats at 0.72 m/s, 0.002 m/s
+# faster each week (2:19 to 2:12 per 100 m), the warm-up at 0.96 of that and
+# the cool-down at 0.94; she rests 40 to 120 s after each repeat, and once a
+# swim, after the middle one, 3 to 4 minutes. A chest strap that reads under
+# water is on every third swim: 112 bpm in the warm-up, 120 to 123 in the
+# repeats and 110 in the cool-down, 10 lower at the wall, with up to 6 bpm of
+# noise, in zones 1 and 2 throughout; she rates none. The paces and heart
+# rates are assumptions a real easy swimmer's history confirms or corrects.
+# Every swim is recorded as the swimmer's pool swims are, a sample per
+# length and a lap per interval and per rest (the swimmer's paragraph on
+# pool swims cites each part), so the swimmer's swim and lap checks hold her
+# swims too.
+shape_easy_swimmer() {
+  cat <<'EOF'
+CREATE TABLE pool_fx (id INTEGER PRIMARY KEY, day TEXT, pool_m REAL, hr INTEGER, plan TEXT);
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 44)
+INSERT INTO pool_fx (id, day, pool_m, hr, plan)
+SELECT 1000 + i, date('now', '-' || ((21 - i / 2) * 7 + CASE i % 2 WHEN 0 THEN 4 ELSE 1 END) || ' days'), 25.0,
+       CASE WHEN i % 3 = 0 THEN 1 ELSE 0 END, CASE WHEN i % 2 = 0 THEN '100s' ELSE '200s' END
+FROM k;
+-- one row per interval: the warm-up (j 0), each repeat (j 1, r its
+-- number) and the cool-down (j 2), with its lengths, speed and heart rate
+-- and the rest after it
+CREATE TABLE es_int AS
+WITH RECURSIVE n(r) AS (SELECT 0 UNION ALL SELECT r + 1 FROM n WHERE r < 11),
+p AS (SELECT id, pool_m, plan, 0.72 + 0.002 * ((id - 1000) / 2) AS v,
+             CASE plan WHEN '100s' THEN 4 + ((id - 1000) / 2) * 6 / 21 ELSE 2 + ((id - 1000) / 2) * 3 / 21 END AS reps
+      FROM pool_fx)
+SELECT id, pool_m, 0 AS j, 0 AS r, 8 AS lengths, v * 0.96 AS v, 112 AS hb, 60 + (id * 7) % 31 AS rest_after FROM p
+UNION ALL
+SELECT p.id, p.pool_m, 1, n.r, CASE p.plan WHEN '100s' THEN 4 ELSE 8 END, p.v, 120 + p.id % 4,
+       CASE WHEN n.r = p.reps / 2 THEN 180 + (p.id * 13) % 61 ELSE 40 + ((((p.id * 7919 + n.r * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 81 END
+FROM p JOIN n ON n.r < p.reps
+UNION ALL
+SELECT id, pool_m, 2, 0, 4, v * 0.94, 110, 0 FROM p;
+CREATE TABLE rep_fx AS
+WITH b AS (SELECT *, lengths * pool_m AS dist, lengths * pool_m / v AS dur, row_number() OVER (PARTITION BY id ORDER BY j, r) AS k FROM es_int)
+SELECT *, COALESCE(SUM(dur + rest_after) OVER (PARTITION BY id ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS t0,
+       COALESCE(SUM(dist) OVER (PARTITION BY id ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS d0,
+       k = MAX(k) OVER (PARTITION BY id) AS last
+FROM b;
+EOF
+  pool_laps
+  cat <<'EOF'
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, stopped)
+SELECT p.id, 'Swim', p.day, (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist > 0), NULL, 0, NULL, NULL, 'easy', 0,
+       (SELECT SUM(te - ts) FROM pool_lap l WHERE l.id = p.id AND l.dist = 0)
+FROM pool_fx p;
+-- no open water: the swim and lap checks read these and find nothing
+CREATE TABLE ow_fx (id INTEGER PRIMARY KEY, day TEXT, secs INTEGER, varied INTEGER, zig REAL, hr INTEGER);
+CREATE TABLE ow_smp (id INTEGER, i INTEGER, e INTEGER, d REAL);
+EOF
+  pool_fixtures
+}
+
+# ── the walker ─────────────────────────────────────────────────────────────
+# A walker of 64 who walks four days a week and hikes every other Saturday,
+# for twenty-six weeks, recording both on a phone, and never trains hard. She
+# sets her zones as `stride setup max_hr=` sets them from a maximum, Tanaka's
+# age formula (the beginner's paragraph cites it) at her age, so 163 bpm,
+# and her age too.
+walker_age=64
+walker_max_hr=163
+#
+# Walks last 30 to 60 minutes at 1.38 to 1.56 m/s, a little faster over the
+# weeks, and hikes 90 to 150 minutes at 1.10 to 1.16 m/s. The phone records
+# each as gps_streams records a phone's GPS: samples 1 to 3 s apart, the
+# distance in 7 m steps, and four stops, two recorded and two paused. Its
+# positions follow that distance round a 2,000 m loop in a park for a walk,
+# 600 m by 400 m, and out and back along a straight trail for a hike, each
+# up to 5 m off the line, and Strava lists each as Walk or Hike, outdoors,
+# with the stream's last distance and its default name for a morning
+# session. A chest strap is on every fourth walk and on two hikes in three:
+# on a walk it rises from 84 bpm to 102 to 108 over five minutes, and on a
+# hike it swings from 116 to 128 and back every 30 minutes, the climbs, with
+# up to 3 bpm of noise, under her zone 3 ceiling throughout; the rest carry
+# none, and she rates none. The speeds, the loop and the heart rates are
+# assumptions a real walker's history confirms or corrects.
+shape_walker() {
+  cat <<'EOF'
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 104)
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, trn)
+SELECT 1000 + i, 'Walk', date('now', '-' || ((25 - i / 4) * 7 + CASE i % 4 WHEN 0 THEN 7 WHEN 1 THEN 5 WHEN 2 THEN 3 ELSE 1 END) || ' days'),
+       1800 + ((i * 37) % 5) * 450, NULL, CASE WHEN i % 4 = 1 THEN 1 ELSE 0 END, NULL, (1.38 + 0.0008 * i + ((i * 13) % 5) * 0.02) / 0.68, 'easy', 0, 0
+FROM k;
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 13)
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, trn)
+SELECT 2000 + i, 'Hike', date('now', '-' || (2 + (12 - i) * 14) || ' days'), 5400 + (i % 3) * 1800, NULL,
+       CASE WHEN i % 3 <> 1 THEN 1 ELSE 0 END, NULL, (1.10 + (i % 3) * 0.03) / 0.68, 'easy', 0, 0
+FROM k;
+EOF
+  # an easy session's distance runs at 0.68 of `v` (sess_x's `fe`), so each
+  # `v` above is its walking speed over 0.68
+  gps_streams "sport IN ('Walk', 'Hike')"
+  cat <<'EOF'
+CREATE TABLE walk_smp AS
+WITH hv AS (SELECT id, MAX(d) / 2 AS half FROM gps_fx GROUP BY id),
+g AS (SELECT g.id, g.i, g.e, g.d, s.sport, s.hr AS has_hr, hv.half,
+             ((((g.id * 7919 + g.i * 104729 + 12345) * 2654435761) % 4294967296) >> 20) AS h
+      FROM gps_fx g JOIN sess s ON s.id = g.id JOIN hv ON hv.id = g.id),
+p AS (SELECT *, d - 2000 * CAST(d / 2000 AS INTEGER) AS lap_m, CASE WHEN d <= half THEN d ELSE 2 * half - d END AS along FROM g)
+SELECT id, i, e, d, sport,
+       CASE WHEN has_hr = 0 THEN NULL
+            WHEN sport = 'Walk' THEN CAST(ROUND(84 + (102 + id % 7 - 84) * MIN(e / 300.0, 1.0)) AS INTEGER) + h % 7 - 3
+            ELSE CAST(ROUND(84 + (116 + 12 * ABS(e % 1800 - 900) / 900.0 - 84) * MIN(e / 300.0, 1.0)) AS INTEGER) + h % 7 - 3 END AS hr,
+       CASE WHEN sport = 'Walk' THEN CASE WHEN lap_m < 600 THEN lap_m WHEN lap_m < 1000 THEN 600 WHEN lap_m < 1600 THEN 1600 - lap_m ELSE 0 END ELSE along * 0.8 END
+         + ((h >> 4) % 11) - 5 AS x,
+       CASE WHEN sport = 'Walk' THEN CASE WHEN lap_m < 600 THEN 0 WHEN lap_m < 1000 THEN lap_m - 600 WHEN lap_m < 1600 THEN 400 ELSE 2000 - lap_m END ELSE along * 0.6 END
+         + ((h >> 8) % 11) - 5 AS y
+FROM p;
+CREATE INDEX walk_smp_by_id ON walk_smp (id, i);
+UPDATE streams_fx SET body = json_set(body, '$.latlng', json_object('data', (SELECT json_group_array(json_array(ROUND(45.52 + y / 111320.0, 6), ROUND(-122.68 + x / 78050.0, 6))) FROM (SELECT x, y FROM walk_smp w WHERE w.id = streams_fx.id ORDER BY i))))
+WHERE id IN (SELECT id FROM walk_smp);
+UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM walk_smp w WHERE w.id = streams_fx.id ORDER BY i))))
+WHERE id IN (SELECT id FROM sess WHERE hr = 1);
+-- the listing's distance is the stream's last, its heart rate over time
+-- (each sample holding until the next), and its name Strava's default
+INSERT INTO list_patch_fx (id, patch)
+SELECT id, json_object('distance', (SELECT d FROM walk_smp w WHERE w.id = s.id ORDER BY i DESC LIMIT 1), 'name', 'Morning ' || sport) FROM sess s;
+UPDATE list_patch_fx SET patch = json_set(patch,
+  '$.average_heartrate', (SELECT ROUND(SUM(hr * dt) * 1.0 / SUM(dt), 1) FROM (SELECT hr, COALESCE(LEAD(e) OVER (ORDER BY i), e + 1) - e AS dt FROM walk_smp w WHERE w.id = list_patch_fx.id)),
+  '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM walk_smp w WHERE w.id = list_patch_fx.id))
+WHERE id IN (SELECT id FROM sess WHERE hr = 1);
+EOF
+}
+
+# ── the heart-rate-only gym-goer ───────────────────────────────────────────
+# A gym-goer who trains by a chest strap paired to a watch and has no power
+# meter and no distance: for twenty-six weeks, the elliptical on Mondays (30
+# to 45 minutes), lifting on Wednesdays (40 or 50), a group class on
+# Saturdays (45 or 60), yoga on Thursdays every other week (60) and the stair
+# machine on Tuesdays in the weeks between (20 to 30), all easy. Strava lists
+# the elliptical and the stair machine as Elliptical and StairStepper with
+# trainer true, the class as Workout, the lifting as WeightTraining and the
+# yoga as Yoga with trainer false, each with no distance and Strava's default
+# name for a morning session, and the watch records one sample a second:
+# time, heart rate and the moving flag, true throughout. Her zones are the
+# ones every shape but the beginner and the walker sets; she rates nothing
+# and logs no sets.
+#
+# Her heart rate, with up to 3 bpm of noise on each sample: on the elliptical
+# it rises from 88 to 124 to 128 bpm over six minutes and drifts 4 bpm a half
+# hour, and on the stair machine from 90 to 132 to 135 over five, drifting 3;
+# in a class it rises from 92 to 120 over a five-minute warm-up, then holds
+# four minutes at 146, in zone 3, and four at 120 in turn, and falls to 102
+# over a five-minute cool-down; lifting, 98 between sets and 120 in a
+# 45-second set every two and a half minutes; yoga, 82, and 94 through a
+# four-minute flow every ten. The strap starts dry on every fifth session,
+# reading 0 bpm for its first one to three minutes (hr_gaps says why), and
+# the listing's average is over the samples it delivered. The levels are
+# assumptions a real gym-goer's history confirms or corrects.
+shape_easy_hr() {
+  cat <<'EOF'
+CREATE TABLE ew (w INTEGER PRIMARY KEY);
+WITH RECURSIVE k(w) AS (SELECT 0 UNION ALL SELECT w + 1 FROM k WHERE w < 25) INSERT INTO ew SELECT w FROM k;
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, trn)
+SELECT 1000 + w, 'Elliptical', date('now', '-' || ((25 - w) * 7 + 7) || ' days'), 1800 + (w % 3) * 450, NULL, 1, NULL, NULL, 'easy', 0, 1 FROM ew
+UNION ALL
+SELECT 2000 + w, 'WeightTraining', date('now', '-' || ((25 - w) * 7 + 5) || ' days'), 2400 + (w % 2) * 600, NULL, 1, NULL, NULL, 'easy', 0, 0 FROM ew
+UNION ALL
+SELECT 3000 + w, 'Workout', date('now', '-' || ((25 - w) * 7 + 2) || ' days'), 2700 + (w % 2) * 900, NULL, 1, NULL, NULL, 'easy', 0, 0 FROM ew
+UNION ALL
+SELECT 4000 + w, 'Yoga', date('now', '-' || ((25 - w) * 7 + 4) || ' days'), 3600, NULL, 1, NULL, NULL, 'easy', 0, 0 FROM ew WHERE w % 2 = 0
+UNION ALL
+SELECT 5000 + w, 'StairStepper', date('now', '-' || ((25 - w) * 7 + 6) || ' days'), 1200 + (w % 3) * 300, NULL, 1, NULL, NULL, 'easy', 0, 1 FROM ew WHERE w % 2 = 1;
+CREATE TABLE ehr AS
+WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 3600),
+x AS (SELECT x.id, x.sport, x.secs, s.t, (s.t - 300) % 480 AS ph,
+             ((((x.id * 7919 + s.t * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 7 - 3 AS noise
+      FROM sess x JOIN s ON s.t < x.secs)
+SELECT id, t,
+       CASE WHEN id % 5 = 2 AND t < 60 + (id % 3) * 60 THEN 0
+            ELSE CAST(ROUND(CASE sport
+              WHEN 'Elliptical' THEN 88 + (124 + id % 5 - 88) * MIN(t / 360.0, 1.0) + 4.0 * t / 1800
+              WHEN 'StairStepper' THEN 90 + (132 + id % 4 - 90) * MIN(t / 300.0, 1.0) + 3.0 * t / 1800
+              WHEN 'Workout' THEN CASE WHEN t < 300 THEN 92 + 28.0 * t / 300
+                                       WHEN t >= secs - 300 THEN 120 - 18.0 * (t - secs + 300) / 300
+                                       WHEN ph < 240 THEN 120 + 26 * MIN(ph / 40.0, 1.0)
+                                       ELSE 146 - 26 * MIN((ph - 240) / 40.0, 1.0) END
+              WHEN 'WeightTraining' THEN CASE WHEN t < 120 THEN 85 + 13.0 * t / 120 WHEN t % 150 < 45 THEN 120 ELSE 98 END
+              ELSE CASE WHEN t % 600 >= 120 AND t % 600 < 360 THEN 94 ELSE 82 END END) AS INTEGER) + noise END AS hr
+FROM x;
+CREATE INDEX ehr_by_id ON ehr (id, t);
+INSERT INTO streams_fx (id, body)
+SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t)), 'heartrate', json_object('data', json_group_array(hr)),
+                                 'moving', json_object('data', json_group_array(json('true'))))
+              FROM (SELECT t, hr FROM ehr e WHERE e.id = x.id ORDER BY t))
+FROM sess x;
+INSERT INTO list_patch_fx (id, patch)
+SELECT id, json_object('average_heartrate', ROUND(AVG(CASE WHEN hr > 0 THEN hr END), 1), 'max_heartrate', MAX(hr) + 0.0) FROM ehr GROUP BY id;
+UPDATE list_patch_fx SET patch = json_set(patch, '$.name', (SELECT 'Morning ' || CASE sport WHEN 'WeightTraining' THEN 'Weight Training' WHEN 'StairStepper' THEN 'Stair-Stepper' ELSE sport END FROM sess WHERE sess.id = list_patch_fx.id));
+EOF
+}
+
+# What a shape of an athlete who never trains hard must hold, as SQL over
+# the fixture with the athlete's database attached as `h`: no stored
+# heart-rate sample above the zone 3 ceiling her zones set, no session with
+# a second in zone 4 or 5, no best 20 minutes holding the five minutes above
+# zone 3 that make a session hard (ADR 0024), so no session scored against a
+# derived FTP or threshold pace, and at least one heart-rate stream stored.
+# Prints one line per difference, nothing when all agree.
+easy_check() {
+  cat <<'EOF7'
+WITH z3 AS (SELECT CAST(value AS INTEGER) AS v FROM h.config WHERE key = 'hr_z3_max')
+SELECT 'session ' || (s.activity_id - (SELECT v FROM id_base)) || ': heart rate reaches ' || MAX(e.value) || ' bpm, above the zone 3 ceiling of ' || COALESCE((SELECT v FROM z3), 'none')
+FROM h.streams s, json_each(CAST(s.raw_json AS TEXT), '$.heartrate.data') e
+GROUP BY s.activity_id HAVING MAX(e.value) > COALESCE((SELECT v FROM z3), 0)
+UNION ALL
+SELECT 'session ' || (activity_id - (SELECT v FROM id_base)) || ': ' || (COALESCE(z4_s, 0) + COALESCE(z5_s, 0)) || ' s in zone 4 or 5'
+FROM h.activity_metrics WHERE COALESCE(z4_s, 0) + COALESCE(z5_s, 0) > 0
+UNION ALL
+SELECT 'session ' || (activity_id - (SELECT v FROM id_base)) || ': its best 20 minutes hold ' || best_20min_z4_s || ' s above zone 3'
+FROM h.activity_metrics WHERE COALESCE(best_20min_z4_s, 0) >= 300
+UNION ALL
+SELECT 'session ' || (activity_id - (SELECT v FROM id_base)) || ': scored against an FTP of ' || COALESCE(ftp_used, 0) || ' W and a threshold pace of ' || COALESCE(threshold_pace_used, 0) || ' m/s'
+FROM h.activity_metrics WHERE COALESCE(ftp_used, 0) > 0 OR COALESCE(threshold_pace_used, 0) > 0
+UNION ALL
+SELECT 'no heart-rate stream stored' WHERE NOT EXISTS (SELECT 1 FROM h.streams WHERE json_type(CAST(raw_json AS TEXT), '$.heartrate') IS NOT NULL);
+EOF7
 }
 
 # What the engine must detect in a GPS-recorded session (gps_streams), as
@@ -1364,18 +1644,19 @@ WHERE ABS(g.start_s - w.e) > 30 OR g.dur_s < w.l - 30 OR g.dur_s > w.l + 90;
 EOF
 }
 
-# What the engine must store as the pace of a GPS-recorded session, as SQL
-# over the fixture with the athlete's database attached as `h`: no 5- or
-# 20-minute best faster than the fastest that many seconds the session was
-# run at by more than 3% (its block, or as many repeat seconds as the
-# window holds, and easy for the rest), and a derived threshold pace on
-# every session, none faster than 0.95 of the threshold speed it was built
-# with by more than 3%, and all of them within 5% of it on average. Prints
-# one line per difference, nothing when all agree.
+# What the engine must store as the pace of a run recorded by GPS
+# (gps_streams), as SQL over the fixture with the athlete's database
+# attached as `h`: no 5- or 20-minute best faster than the fastest that many
+# seconds the run was run at by more than 3% (its block, or as many repeat
+# seconds as the window holds, and easy for the rest), and a derived
+# threshold pace on every run, none faster than 0.95 of the threshold speed
+# it was built with by more than 3%, and all of them within 5% of it on
+# average. A walk or a hike scores on no pace, so it holds none of this.
+# Prints one line per difference, nothing when all agree.
 pace_check() {
   cat <<'EOF2'
 WITH w(w) AS (SELECT 300 UNION ALL SELECT 1200),
-x AS (SELECT * FROM sess_x WHERE id IN (SELECT id FROM stops_fx)),
+x AS (SELECT * FROM sess_x WHERE id IN (SELECT id FROM stops_fx) AND sport = 'Run'),
 f AS (SELECT x.id, w.w, x.v, x.fv, x.fe,
              CASE WHEN x.l = 0 THEN 0 ELSE MIN(x.reps * x.l, (w.w / (x.l + x.rec)) * x.l + MIN(w.w % (x.l + x.rec), x.l)) END AS hs
       FROM x, w),
@@ -1949,13 +2230,18 @@ for s in $shapes; do
   done
 
   # the athlete's own steps: a database, heart-rate zones (so a heart-rate
-  # stream judges its hard minutes; the beginner's from her age's maximum,
-  # through setup), an authorization, a sync, the lifting logs, the ratings
-  # and an analyze
+  # stream judges its hard minutes; the beginner's and the walker's from
+  # their age's maximum, through setup), an authorization, a sync, the
+  # lifting logs, the ratings and an analyze
   run init > /dev/null || fail "stride init failed"
-  if [ "$s" = beginner ]; then
-    run setup --json max_hr="$beginner_max_hr" > "$fx/setup.log" 2>&1 || fail "stride setup max_hr=$beginner_max_hr failed"
-    run config set age "$beginner_age" > /dev/null || fail "stride config set age $beginner_age failed"
+  case "$s" in
+    beginner) age="$beginner_age" max_hr="$beginner_max_hr" ;;
+    walker) age="$walker_age" max_hr="$walker_max_hr" ;;
+    *) age="" max_hr="" ;;
+  esac
+  if [ -n "$max_hr" ]; then
+    run setup --json max_hr="$max_hr" > "$fx/setup.log" 2>&1 || fail "stride setup max_hr=$max_hr failed"
+    run config set age "$age" > /dev/null || fail "stride config set age $age failed"
   else
     for kv in "hr_z1_max 125" "hr_z2_max 145" "hr_z3_max 158" "hr_z4_max 168"; do
       # shellcheck disable=SC2086
@@ -2057,23 +2343,33 @@ $unlike"
     tested="$(HOME="$fx/tested" STRIDE_FORMAT=json "$cli" doctor | jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")')"
     [ "$tested" = "$untested" ] || fail "her work share changed once a test set her threshold mid-window (known, sport, later runs read: $tested, before the test $untested)"
   fi
-  # The work share is a beginner's marker: every other shape trains
+  # The work share reads sessions of working and resting with no threshold
+  # in force: the beginner's run/walks above, and the easy swimmer's swims,
+  # her repeats at the wall a larger share of each swim in the later half of
+  # the window than the earlier as her sets grow. Every other shape trains
   # without rests, or against a threshold, and its doctor shows none.
-  if [ "$s" != beginner ]; then
-    run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
-    shown="$(jq -r '.data.markers.work_share.known // false' "$fx/doctor.json")"
-    [ "$shown" = false ] || fail "doctor shows a work share for an athlete who is no beginner: $(jq -c '.data.markers.work_share' "$fx/doctor.json")"
-  fi
-  if [ "$s" = swimmer ]; then
+  run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
+  case "$s" in
+    beginner) ;;
+    easy-swimmer)
+      share="$(jq -r '.data.markers.work_share | [.known, .sport, (.late_pct > .early_pct)] | map(tostring) | join(",")' "$fx/doctor.json")"
+      [ "$share" = "true,Swim,true" ] || fail "doctor's work share does not show her swims' progress (known, sport, share grew: $share)" ;;
+    *)
+      shown="$(jq -r '.data.markers.work_share.known // false' "$fx/doctor.json")"
+      [ "$shown" = false ] || fail "doctor shows a work share for an athlete who trains without rests or against a threshold: $(jq -c '.data.markers.work_share' "$fx/doctor.json")" ;;
+  esac
+  # No shape records a session too sparse for a best: the beginner's Smart
+  # recording samples under 30 s apart, and a pool swim's stream, which
+  # steps by a length, is never counted as sparse.
+  sparse="$(jq -r '[.data.thresholds[] | .too_sparse] | add // 0' "$fx/doctor.json")"
+  [ "$sparse" = 0 ] || fail "doctor counts $sparse sessions too sparse for a best: $(jq -c '[.data.thresholds[] | {sport, too_sparse}]' "$fx/doctor.json")"
+  if [ "$s" = swimmer ] || [ "$s" = easy-swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"
     [ -z "$unswum" ] || fail "the swims differ from their shape:
 $unswum"
     unlapped="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(lap_check)")" || fail "the lap check's SQL failed"
     [ -z "$unlapped" ] || fail "the swims' laps are not what the engine read:
 $unlapped"
-    uncss="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(css_check)")" || fail "the css check's SQL failed"
-    [ -z "$uncss" ] || fail "the swims' threshold is not the critical swim speed their laps hold:
-$uncss"
     # the laps as the mock answers them, which sync stores as sent,
     # under the activity's served id, and each lap naming that activity
     for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id + (SELECT v FROM id_base) FROM laps_fx"); do
@@ -2082,6 +2378,25 @@ $uncss"
       strays="$(sqlite3 :memory: "SELECT COUNT(*) FROM json_each(readfile('$fx/strava/laps/$id.json')) WHERE json_extract(value, '\$.activity.id') IS NOT $id")"
       [ "$strays" = 0 ] || fail "$strays laps served for $id name another activity"
     done
+  fi
+  if [ "$s" = swimmer ]; then
+    uncss="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(css_check)")" || fail "the css check's SQL failed"
+    [ -z "$uncss" ] || fail "the swims' threshold is not the critical swim speed their laps hold:
+$uncss"
+  fi
+  # the three who never train hard: each is held to easy_check, and each
+  # must hold the sessions its paragraph says, so the check reads them
+  case "$s" in
+    easy-swimmer) held="SELECT (SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NOT NULL) > 0 AND (SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL) > 0" ;;
+    walker) held="SELECT (SELECT COUNT(DISTINCT sport_type) FROM activities WHERE sport_type IN ('Walk', 'Hike') AND avg_hr IS NOT NULL) = 2 AND (SELECT COUNT(DISTINCT sport_type) FROM activities WHERE sport_type IN ('Walk', 'Hike') AND avg_hr IS NULL) = 2 AND (SELECT COUNT(*) FROM routes WHERE json_type(CAST(raw_json AS TEXT), '\$.latlng') IS NOT NULL) > 0" ;;
+    easy-hr) held="SELECT (SELECT COUNT(*) FROM activities WHERE avg_hr IS NULL OR COALESCE(distance, 0) > 0 OR avg_watts IS NOT NULL) = 0 AND (SELECT COUNT(DISTINCT sport_type) FROM activities) = 5" ;;
+    *) held="" ;;
+  esac
+  if [ -n "$held" ]; then
+    [ "$(sqlite3 "$db" "$held")" = 1 ] || fail "the shape does not hold the sessions its paragraph says ($held)"
+    hard="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(easy_check)")" || fail "the easy check's SQL failed"
+    [ -z "$hard" ] || fail "an athlete who never trains hard reads as one who does:
+$hard"
   fi
   # the rich shape's swims are steady, with no laps, rating or relative
   # effort: those with heart rate hold it in easy zones, so none shows a
@@ -2149,12 +2464,12 @@ $misrowed"
   # bests come from sessions at different threshold powers, so the fit is
   # near the built W' rather than on it): rich's rides, and the rower's rows
   # under the rowing zones it sets. The beginner, who never rides hard, and
-  # single-sport, whose rides carry no heart rate and no marked test, have
-  # none and are told why.
+  # gaps, whose rides carry power with no heart rate and no marked test,
+  # have none and are told why.
   case "$s" in
     rich) want="fitted" fam=Ride ;;
     rower) want="fitted" fam=Rowing ;;
-    beginner|single-sport) want="no_hard_effort" fam=Ride ;;
+    beginner|gaps) want="no_hard_effort" fam=Ride ;;
     *) want="" fam="" ;;
   esac
   if [ -n "$want" ]; then

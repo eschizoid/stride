@@ -34,7 +34,8 @@ Health :: [].{
 	# judged best spent there (read only when `judged` > 0); `best` the
 	# highest best (W or m/s, 0 with no best); `awaiting` the sessions a plain
 	# `stride sync` still owes a stream (Strava.stream_owed_sql); `too_sparse`
-	# the sessions of `long_signal` whose recording is too sparse for a best,
+	# the sessions of `long_signal` of any sport but a swim (whose stream steps
+	# by a length) whose recording is too sparse for a best,
 	# its median sample interval past the longest gap a recording bridges
 	# (Metrics.too_sparse); `best_span_s` the moving seconds the highest best
 	# covers, 1200 at 1 Hz and more for a pace best read between a sparse

@@ -3,12 +3,13 @@ import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
 import "fixtures/doctor-nopower.json" as doctor_nopower : Str
 import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
-import "fixtures/doctor-hr-only.json" as doctor_hr_only : Str
+import "fixtures/doctor-easy-swimmer.json" as doctor_easy_swimmer : Str
 import "fixtures/doctor-strength-only.json" as doctor_strength_only : Str
 import "fixtures/doctor-rower.json" as doctor_rower : Str
 import "fixtures/doctor-flat.json" as doctor_flat : Str
 import "fixtures/doctor-gaps.json" as doctor_gaps : Str
-import "fixtures/doctor-single-sport.json" as doctor_single_sport : Str
+import "fixtures/doctor-walker.json" as doctor_walker : Str
+import "fixtures/doctor-easy-hr.json" as doctor_easy_hr : Str
 import "fixtures/doctor-rich.json" as doctor_rich : Str
 import "fixtures/doctor-swimmer.json" as doctor_swimmer : Str
 import "fixtures/doctor-empty.json" as doctor_empty : Str
@@ -37,17 +38,17 @@ Shapes :: [].{
 	# trace and the health tab, laid out headless over one fake athlete per
 	# data shape, the same shapes tools/fake-athletes.sh builds as databases
 	# for the window itself: a new athlete, a cyclist with no power meter and
-	# one month of indoor power, a phone-only runner, heart rate alone,
-	# lifting alone, a rower, a flat history, a long break, one sport only, a
-	# long history of every sport, a swimmer in pools and open water, and a
-	# beginner who never trains hard and so has no threshold to trend. The
-	# health tab reads doctor's answer for each of those databases, kept
-	# beside this file under fixtures/. Beside the label gate (Gate.judge),
-	# every scene must hold four properties a degenerate shape breaks while
-	# every text still sits clear of the rest: no axis repeats a tick label,
-	# no value is written twice at one point, no number prints as NaN or
-	# infinity, and a view with nothing to draw says so in its own words with
-	# no measured-looking 0% or 100%.
+	# one month of indoor power, a phone-only runner, lifting alone, a rower,
+	# a flat history, a long break, a long history of every sport, a swimmer
+	# in pools and open water, and four athletes who never train hard and so
+	# have no threshold to trend: a beginner, an easy swimmer, a walker and a
+	# gym-goer with heart rate alone. The health tab reads doctor's answer for
+	# each of those databases, kept beside this file under fixtures/. Beside
+	# the label gate (Gate.judge), every scene must hold four properties a
+	# degenerate shape breaks while every text still sits clear of the rest:
+	# no axis repeats a tick label, no value is written twice at one point,
+	# no number prints as NaN or infinity, and a view with nothing to draw
+	# says so in its own words with no measured-looking 0% or 100%.
 
 	Fixture : { name : Str, model : Ui.Model, empty : Str }
 
@@ -87,7 +88,6 @@ Shapes :: [].{
 			],
 		},
 		{ name: "phone-only runner", months: 19, rest: [], sports: [{ sport: "Run", sessions: 180 }], spines: [{ fam: "Run", kind: "pace", vals: vals(19, |i| 2900 + 15 * U64.to_i64_wrap(i)) }] },
-		{ name: "heart rate only", months: 24, rest: [], sports: [{ sport: "Ride", sessions: 100 }, { sport: "Run", sessions: 100 }, { sport: "Walk", sessions: 80 }, { sport: "Swim", sessions: 60 }], spines: [] },
 		{ name: "strength only", months: 13, rest: [], sports: [{ sport: "WeightTraining", sessions: 120 }], spines: [] },
 		{ name: "rower", months: 27, rest: [], sports: [{ sport: "Rowing", sessions: 200 }, { sport: "Ride", sessions: 17 }], spines: [{ fam: "Rowing", kind: "power", vals: vals(27, |i| if (i >= 23) 0 else 1620 + 15 * U64.to_i64_wrap(i)) }] },
 		{ name: "flat", months: 13, rest: [], sports: [{ sport: "Ride", sessions: 52 }, { sport: "WeightTraining", sessions: 52 }], spines: [{ fam: "Ride", kind: "power", vals: vals(13, |_i| 2380) }] },
@@ -101,9 +101,11 @@ Shapes :: [].{
 				{ fam: "Run", kind: "pace", vals: vals(22, |i| if (i >= 12 and i < 18) 0 else if (i < 12) 3100 else 2900) },
 			],
 		},
-		{ name: "one sport", months: 23, rest: [], sports: [{ sport: "Ride", sessions: 220 }], spines: [{ fam: "Ride", kind: "power", vals: vals(23, |i| 2300 + 80 * U64.to_i64_wrap((i / 6) % 4)) }] },
 		{ name: "swimmer", months: 7, rest: [], sports: [{ sport: "Swim", sessions: 90 }], spines: [{ fam: "Swim", kind: "pace", vals: vals(7, |i| if (i == 2 or i == 3 or i == 5 or i == 6) 1105 else 1071) }] },
 		{ name: "beginner", months: 6, rest: [], sports: [{ sport: "Run", sessions: 42 }, { sport: "Ride", sessions: 21 }, { sport: "WeightTraining", sessions: 11 }, { sport: "Rowing", sessions: 5 }], spines: [] },
+		{ name: "easy swimmer", months: 6, rest: [], sports: [{ sport: "Swim", sessions: 44 }], spines: [] },
+		{ name: "walker", months: 7, rest: [], sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }], spines: [] },
+		{ name: "heart-rate gym-goer", months: 7, rest: [], sports: [{ sport: "WeightTraining", sessions: 52 }, { sport: "Elliptical", sessions: 26 }, { sport: "Yoga", sessions: 13 }, { sport: "StairStepper", sessions: 13 }], spines: [] },
 		{
 			name: "long history",
 			months: 49,
@@ -254,7 +256,7 @@ Shapes :: [].{
 			{ name: "new", strength: { ..sv, lifts: [lift("Back Squat", [{ day: "2026-11-10", kg: 60.0 }], est(60.0, 5)), lift("Bench Press", [{ day: "2026-11-10", kg: 40.0 }], est(40.0, 8))], unlogged: [], weeks: List.map_with_index(zero_weeks, |w, i| if (i == 11) { ..w, total: 1, with_sets: 1 } else w), tonnage: [{ month: "2026-11", kg: 2700.0, covered: 1, total: 1, partial: Bool.True }] }, empty: "" },
 			{ name: "strength only", strength: sv, empty: "" },
 			{ name: "high reps", strength: { ..sv, lifts: List.map(["Kettlebell Swing", "Goblet Squat", "Farmer Hold"], |e| lift(e, List.map(Gate.seq(4), |d| { day: "2026-10-${Gate.two(d * 6)}", kg: 16.0 }), if (e == "Farmer Hold") HoldsOnly else OverCeiling)) }, empty: "" },
-			{ name: "heart rate only", strength: { ..Db.empty_strength_view, weeks: zero_weeks }, empty: Strength.no_lifts_text },
+			{ name: "walker", strength: { ..Db.empty_strength_view, weeks: zero_weeks }, empty: Strength.no_lifts_text },
 		]
 	}
 
@@ -321,12 +323,14 @@ Shapes :: [].{
 	# ── the power tab ───────────────────────────────────────────────────────
 	# each shape's curve on the gate's ranges (Gate.curve_model): a new
 	# athlete with bests to 5 minutes, none before and no threshold yet; a
-	# cyclist whose watts are all estimated and a heart-rate athlete with no
-	# curve at all, each saying so; a phone runner's, a rower's and a
-	# swimmer's pace; a rower's power; bests the same in both windows; a
-	# break that left this window empty; a long history's test-due curve;
-	# and a beginner whose every ride behind both windows' bests was easy,
-	# with her steady rides' power per heartbeat up against the window before
+	# cyclist whose watts are all estimated, a rower's rides with heart rate
+	# and no power meter, and an easy swimmer who never swims five minutes
+	# without a rest, none with a curve, each saying so; a phone runner's, a
+	# rower's and a swimmer's pace; a rower's power; bests the same in both
+	# windows; a break that left this window empty; a long history's
+	# test-due curve; and a beginner whose every ride behind both windows'
+	# bests was easy, with her steady rides' power per heartbeat up against
+	# the window before
 	power_shapes : List({ name : Str, a : Gate.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
 	power_shapes = {
 		keep = |m| m
@@ -335,11 +339,12 @@ Shapes :: [].{
 		[
 			{ name: "new", a: ride("new"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), curve: List.keep_if(m.curve, |p| p.dur_s <= 300), curve_prev: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True } } } },
 			{ name: "no power meter", a: ride("no power meter"), key: "Ride", days: 90, edit: |m| { ..m, est_power: ["Ride"], prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
-			{ name: "heart rate only", a: ride("heart rate only"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
+			{ name: "rower rides", a: ride("rower rides"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
 			{ name: "phone-only runner", a: { name: "phone-only runner", units: Metric, sports: [{ sport: "Run", sessions: 180 }] }, key: "pace:Run", days: 90, edit: keep },
 			{ name: "rower", a: { name: "rower", units: Metric, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "Rowing", days: 60, edit: keep },
 			{ name: "rower pace", a: { name: "rower pace", units: Imperial, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "pace:Rowing", days: 30, edit: keep },
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
+			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 44 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
 			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
@@ -397,12 +402,13 @@ Shapes :: [].{
 		{ name: "new", json: doctor_new, empty: "" },
 		{ name: "nopower", json: doctor_nopower, empty: "" },
 		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },
-		{ name: "hr-only", json: doctor_hr_only, empty: "" },
+		{ name: "easy-swimmer", json: doctor_easy_swimmer, empty: "" },
 		{ name: "strength-only", json: doctor_strength_only, empty: "" },
 		{ name: "rower", json: doctor_rower, empty: "" },
 		{ name: "flat", json: doctor_flat, empty: "" },
 		{ name: "gaps", json: doctor_gaps, empty: "" },
-		{ name: "single-sport", json: doctor_single_sport, empty: "" },
+		{ name: "walker", json: doctor_walker, empty: "" },
+		{ name: "easy-hr", json: doctor_easy_hr, empty: "" },
 		{ name: "rich", json: doctor_rich, empty: "" },
 		{ name: "swimmer", json: doctor_swimmer, empty: "" },
 		{ name: "empty history", json: doctor_empty, empty: "no activities yet" },
@@ -612,7 +618,7 @@ expect {
 # no trend at all, lifts logged on one day each, and weeks with nothing
 expect {
 	page = |name, fam| List.any(Shapes.career_fixtures, |f| Str.starts_with(f.name, "${name} career ${fam}"))
-	page("no power meter", "Ride power") and page("flat", "Ride power") and page("long break", "Run pace") and page("heart rate only", "Swim none")
+	page("no power meter", "Ride power") and page("flat", "Ride power") and page("long break", "Run pace") and page("easy swimmer", "Swim none") and page("heart-rate gym-goer", "Elliptical none")
 		and List.any(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "no power meter lifts"))
 		and List.any(Shapes.weeks_fixtures(6), |f| Str.starts_with(f.name, "long break zones"))
 }
@@ -755,9 +761,10 @@ expect {
 		and List.all(flagged, |f| Shapes.dotted(f.model))
 }
 
-# beside the coach panel the tab is one list: the five areas as rows,
-# then both lists, each under its heading; in a window of its own the
-# five cards stand side by side over two lists
+# beside the coach panel the tab is one list: each area's tile as a row,
+# then the thresholds' card and the easy training's card, each under its
+# heading, every box its own; in a window of its own the five tiles stand
+# side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
 	beside = List.keep_if(rich, |f| Gate.beside(f.model.win))
@@ -767,10 +774,17 @@ expect {
 			Read(d) => { cards: List.len(Health.cards(f.model, Gate.measure, d)), lists: List.map(Health.lists(f.model, Gate.measure, d), |l| List.len(l.blocks)) }
 			_ => { cards: 0, lists: [] }
 		}
+	tops = |f| List.map(List.take_first(Health.boxes(f.model, Gate.measure), 2), |b| b.key)
 	!(List.is_empty(beside)) and !(List.is_empty(alone))
 		and List.all(beside, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
+		and List.all(List.keep_if(beside, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
 		and List.all(alone, |f| parts(f) == { cards: 5, lists: [4, 3] })
 }
+
+# The box rule (docs/viz.md, "Boxes") on the health tab: over every
+# answer, at every size, at the top of its lists and scrolled, no tile or
+# card sits inside another or overlaps one.
+expect Gate.failures(|m| Labels.nested(Health.boxes(m, Gate.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model })) == []
 
 # A durability marker doctor could not measure says so and gives doctor's
 # reason, never a drift of 0%.

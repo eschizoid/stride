@@ -860,7 +860,7 @@
           },
           "too_sparse": {
             "type": "integer",
-            "description": "Of the sessions lasting 20 minutes or more, the ones recorded too sparsely for a best: their median sample interval is longer than the 30 s a recording bridges."
+            "description": "Of the sessions lasting 20 minutes or more, the ones recorded too sparsely for a best: their median sample interval is longer than the 30 s a recording bridges. Never a swim, whose stream steps by a length."
           },
           "best_span_s": {
             "type": "integer",

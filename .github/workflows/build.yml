@@ -311,8 +311,9 @@ jobs:
           set -euo pipefail
           groups='rich strength-only flat
           rower nopower swimmer
-          phone-runner single-sport gaps
-          hr-only new beginner'
+          phone-runner gaps easy-hr
+          walker easy-swimmer
+          new beginner'
           listed="$(sh tools/fake-athletes.sh --list | LC_ALL=C sort)"
           grouped="$(printf '%s\n' $groups | LC_ALL=C sort)"
           [ -n "$listed" ] || { echo "::error::tools/fake-athletes.sh --list named no athlete"; exit 1; }

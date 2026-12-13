@@ -204,8 +204,7 @@ Platform :: [].{
 
 	# a zone the engine can resolve: on Windows the test is the engine's own
 	# offset read (zone_offset_now!); elsewhere the system zone database
-	# names it, and with no zoneinfo directory to ask, any name of the IANA
-	# shape passes
+	# names it (zone_in_database)
 	zone_known! : Str => Bool
 	zone_known! = |name|
 		if windows!({}) {
@@ -213,15 +212,45 @@ Platform :: [].{
 				Ok(_) => True
 				Err(_) => False
 			}
-		} else if name == "UTC" {
+		} else {
+			zone_in_database(name, zone_entry!("UTC"), zone_entry!(name))
+		}
+
+	# Whether the system zone database names a zone, from its entries at the
+	# name and at UTC. A link is a zone as a file is: Debian's and Ubuntu's
+	# tzdata keep UTC and every alias as links (UTC to Etc/UTC). With no entry
+	# at UTC there is no database to ask, and any name of the IANA shape passes.
+	zone_in_database : Str, [File, Link, Absent], [File, Link, Absent] -> Bool
+	zone_in_database = |name, at_utc, at_name| {
+		present = |entry|
+			match entry {
+				Absent => False
+				_ => True
+			}
+		if name == "UTC" {
 			True
 		} else if !(Str.contains(name, "/")) or Str.contains(name, "..") {
 			False
-		} else if (Path.is_file!(Path.utf8("/usr/share/zoneinfo/UTC"))) ?? False {
-			(Path.is_file!(Path.utf8("/usr/share/zoneinfo/${name}"))) ?? False
+		} else if present(at_utc) {
+			present(at_name)
 		} else {
 			True
 		}
+	}
+
+	# what the zone database holds at a name; Path.is_file! answers False for
+	# a link, so a link is asked for on its own
+	zone_entry! : Str => [File, Link, Absent]
+	zone_entry! = |rel| {
+		p = Path.utf8("/usr/share/zoneinfo/${rel}")
+		if (Path.is_file!(p)) ?? False {
+			File
+		} else if (Path.is_sym_link!(p)) ?? False {
+			Link
+		} else {
+			Absent
+		}
+	}
 
 	# the system's own zone, when the engine can resolve it: TZ, else the
 	# /etc/localtime link, else Windows' `tzutil /g`; "" when none names one
@@ -335,6 +364,18 @@ Platform :: [].{
 expect Platform.tz_from_windows("Central Standard Time") == Ok("America/Chicago")
 expect Platform.tz_from_windows("W. Europe Standard Time") == Ok("Europe/Berlin")
 expect Platform.tz_from_windows("Martian Standard Time") == Err(NoZone)
+
+# the zone database: a link is a zone as a file is, so where UTC is a link a
+# name with no entry is refused and an alias kept as a link is known
+expect Platform.zone_in_database("Not/AZone", Link, Absent) == False
+expect Platform.zone_in_database("US/Central", Link, Link) == True
+expect Platform.zone_in_database("US/Central", File, Link) == True
+expect Platform.zone_in_database("America/Chicago", File, File) == True
+expect Platform.zone_in_database("Not/AZone", File, Absent) == False
+expect Platform.zone_in_database("Any/Name", Absent, Absent) == True
+expect Platform.zone_in_database("UTC", Absent, Absent) == True
+expect Platform.zone_in_database("Chicago", File, File) == False
+expect Platform.zone_in_database("../etc/passwd", File, File) == False
 
 # the home rule: on Windows USERPROFILE wins over any HOME, the window's launcher
 # opening `%USERPROFILE%\.stride`, and a HOME naming another folder is kept as

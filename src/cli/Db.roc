@@ -532,7 +532,7 @@ Db :: [].{
 			query: \\SELECT COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${carries} THEN 1 ELSE 0 END), 0) AS signal_n,
 				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 THEN 1 ELSE 0 END), 0) AS long_n,
-				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 AND COALESCE(m.best_spacing_s, 0) > :sparse THEN 1 ELSE 0 END), 0) AS sparse_n,
+				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 AND COALESCE(m.best_spacing_s, 0) > :sparse AND a.sport_family <> :swim THEN 1 ELSE 0 END), 0) AS sparse_n,
 				\\       COALESCE(SUM(CASE WHEN ${owed_sql} THEN 1 ELSE 0 END), 0) AS owed_n,
 				\\       COUNT(NULLIF(${best}, 0)) AS bests,
 				\\       COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END) AS judged,
@@ -547,7 +547,7 @@ Db :: [].{
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id LEFT JOIN stream_retries r ON r.activity_id = a.id
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff
 			,
-			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":head", value: String(Sports.family_head(population)) }],
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":swim", value: String(Sports.canonical("Swim")) }, { name: ":head", value: String(Sports.family_head(population)) }],
 			row: |cols| |stmt| {
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				signal_sessions = Sql.i64("signal_n")(cols)(stmt)?

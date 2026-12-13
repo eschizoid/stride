@@ -2,7 +2,6 @@ import rr.Draw
 import core.Bus
 import core.Fmt
 import core.Laps
-import core.RepMax
 import core.Series
 import core.Sports
 import core.Units
@@ -146,25 +145,8 @@ Trace :: [].{
 	strength_session : Str -> Bool
 	strength_session = |sport| Sports.canonical(sport) == "WeightTraining"
 
-	# one stored row as the panel prints it: the exercise name cut to 32
-	# columns, the set as its source wrote it (RepMax.logged_shape: sets x
-	# reps or sets x seconds for a hold, one side's count marked /side on a
-	# set done per side), then the weight when one was moved, in the units
-	# the lifts tab uses (Db.units!), so the same set reads the same weight on
-	# both
-	set_line : [Metric, Imperial], Db.SetRow -> Str
-	set_line = |units, r| {
-		shape = RepMax.logged_shape(r.sets, r.reps, r.hold_s, r.per_side)
-		w = if (r.kg > 0.0) " @ ${Units.mass_label(units, r.kg)}" else ""
-		name = match List.first(Wrap.fit(r.exercise, 32, 1)) {
-			Ok(n) => n
-			Err(_) => ""
-		}
-		"${name}  ${shape}${w}"
-	}
-
-	# the empty panel says which absence it is: text in the description that
-	# no adapter read, or nothing logged at all
+	# what a lifting session's sets say when there are none: text in the
+	# description that no adapter read, or nothing logged at all
 	no_sets_note : Bool -> Str
 	no_sets_note = |pasted| if (pasted) "no sets read - the description holds text no adapter parsed" else "no sets logged"
 
@@ -175,13 +157,23 @@ Trace :: [].{
 		Err(_) => Bool.False
 	}
 
-	# the lines a lifting session's sets panel prints: the stored rows, at
-	# most 18, or the empty-state note
-	panel_lines : Ui.Model -> List(Str)
-	panel_lines = |model|
-		if (!lifting_shown(model)) []
-		else if (List.is_empty(model.trace_sets.rows)) [no_sets_note(model.trace_sets.pasted)]
-		else List.map(List.take_first(model.trace_sets.rows, 18), |r| set_line(model.strength.mass, r))
+	# A lifting session's sets carry no times, so no heart-rate spike can be
+	# tied to a lift, and the lifts tab lists them. The trace gives its
+	# chart the card's whole width, and one line on the card's first row
+	# counts the exercises logged and points to that tab, or says which
+	# absence it is.
+	exercises_text : Db.StrengthLog -> Str
+	exercises_text = |log|
+		if List.is_empty(log.rows) {
+			no_sets_note(log.pasted)
+		} else {
+			n = List.len(List.fold(log.rows, [], |seen, r| if (List.contains(seen, r.exercise)) seen else List.append(seen, r.exercise)))
+			"${U64.to_str(n)} ${if (n == 1) "exercise" else "exercises"} - sets on the lifts tab"
+		}
+
+	# the line for the session on screen, empty unless it is a lifting one
+	lift_line : Ui.Model -> Str
+	lift_line = |model| if (lifting_shown(model)) exercises_text(model.trace_sets) else ""
 
 	# the splits a pace session's panel prints, at most 14
 	shown_splits : Ui.Model -> List(Series.Split)
@@ -221,15 +213,12 @@ Trace :: [].{
 	expect lap_dist("25 yd", 91.44) == "100 yd" and lap_dist("25 m", 400.0) == "400 m" and lap_dist("", 100.0) == "100 m"
 
 	# what the right column prints at column_size, its heading first: a
-	# lifting session's sets, a swim's laps or a pace session's splits,
-	# nothing otherwise
+	# swim's laps or a pace session's splits, nothing otherwise
 	column_lines : Ui.Model -> List(Str)
 	column_lines = |model| {
-		sets = panel_lines(model)
 		laps = shown_laps(model)
 		splits = shown_splits(model)
-		if (!(List.is_empty(sets))) List.prepend(sets, "sets")
-		else if (!(List.is_empty(laps))) List.prepend(List.map_with_index(laps, |l, i| lap_row(model, i, l)), lap_head(model.trace_laps.pool))
+		if (!(List.is_empty(laps))) List.prepend(List.map_with_index(laps, |l, i| lap_row(model, i, l)), lap_head(model.trace_laps.pool))
 		else if (List.is_empty(splits)) []
 		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace_unit, model.units))
 	}
@@ -238,11 +227,12 @@ Trace :: [].{
 	column_size = 11.0
 
 	# The trace is one figure in one card with its key, its caption (the
-	# picker row), the comparison row, its axes and its zoom note; a
-	# session's sets, splits or laps are a list in a card of their own at
-	# its right, as wide as its longest line and card_pad either side, so
-	# the trace never runs under the text (docs/viz.md, "Boxes"). Both cards
-	# run from under the chip row to card_floor above the window's foot.
+	# picker row), a lifting session's exercises line, the comparison row,
+	# its axes and its zoom note; a session's splits or laps are a list in
+	# a card of their own at its right, as wide as its longest line and
+	# card_pad either side, so the trace never runs under the text
+	# (docs/viz.md, "Boxes"). Both cards run from under the chip row to
+	# card_floor above the window's foot.
 	cards_top : F32
 	cards_top = Theme.body_top
 
@@ -285,7 +275,7 @@ Trace :: [].{
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure| {
 		chart = Marks.figure("trace", chart_box(model, measure))
-		if (column_w(model, measure) > 0.0) [chart, Marks.figure(if (lifting_shown(model)) "sets" else "splits", column_box(model, measure))] else [chart]
+		if (column_w(model, measure) > 0.0) [chart, Marks.figure("splits", column_box(model, measure))] else [chart]
 	}
 
 	# the room right of the plot inside the chart's card for the heart-rate
@@ -465,7 +455,7 @@ Trace :: [].{
 	# swim read from its laps names its intervals as the laps', since nothing
 	# was detected, and a swim read from its stream says its rests came from
 	# there, the approximation `stride activity` flags too. A lifting session has no power or pace for the detector
-	# to read, so its heading names the channel only and the sets panel speaks
+	# to read, so its heading names the channel only and its exercises line speaks
 	# for it. With no session in the picker there is no channel to name. The
 	# count holds while the blocks layer is off: the blocks were found either
 	# way.
@@ -619,6 +609,20 @@ Trace :: [].{
 			Err(_) => key_x0
 		}
 
+	# where a lifting session's exercises line starts on the card's first
+	# row: after the key while heart rate is drawn, else at the card's inner
+	# left edge
+	lift_x : Ui.Model, Scene.Measure -> F32
+	lift_x = |model, measure| if (List.is_empty(keys(model, measure))) key_x0 else keys_end(model, measure) + key_gap
+
+	# where the first row's lead ends, the picker row taking the room right
+	# of it: the exercises line, else the key, else nothing
+	lead_end : Ui.Model, Scene.Measure -> Try(F32, [NoLead])
+	lead_end = |model, measure|
+		if (!(Str.is_empty(lift_line(model)))) Ok(lift_x(model, measure) + measure(lift_line(model), key_size, Data))
+		else if (List.is_empty(keys(model, measure))) Err(NoLead)
+		else Ok(keys_end(model, measure))
+
 	# a key's sample, centred on its words' row
 	key_box : Key -> Labels.Rect
 	key_box = |k| { x: k.x, y: key_top + (key_size - Theme.key_line_h) / 2.0, w: Theme.key_line_w, h: Theme.key_line_h }
@@ -712,7 +716,7 @@ Trace :: [].{
 	# drops while its rule still draws. The camera's zoom note keeps: at the
 	# top of the right column, else inside the plot's top-left corner, else
 	# one row lower there, under a comparison row that runs across the
-	# plot's top, since the sets and splits panels start just below the first.
+	# plot's top, since the splits panel starts just below the first.
 	# The keys every view shares are free and drop when the footer row has no
 	# room for them.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -762,7 +766,7 @@ Trace :: [].{
 				name_room = right - (head_row_end(model, measure) + column_gap)
 				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
 				plot_left = if (List.is_empty(model.trace)) cin.x else (geom(model, measure)).left
-				picker_room = if (List.is_empty(keys(model, measure))) (cin_right - cin.x) else cin_right - (keys_end(model, measure) + column_gap)
+				picker_room = (lead_end(model, measure)).map_ok(|e| cin_right - (e + column_gap)) ?? (cin_right - cin.x)
 				ghost =
 					if model.ghost_day != "" {
 						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
@@ -789,11 +793,10 @@ Trace :: [].{
 		# The right column, the plot narrowed to leave it clear: a pace
 		# session's splits, one row per pace unit's distance (100 m swimming,
 		# 500 m rowing, the athlete's kilometre or mile on foot) read on the
-		# trace's own axis, or a lifting session's stored sets in order,
-		# holds included. Each is capped to what fits beside the plot, and the
-		# overflow line says how many rows it holds back rather than letting
-		# the session appear to end early. A line wider than the column is
-		# cut to it.
+		# trace's own axis, or a swim's laps. Each is capped to what fits
+		# beside the plot, and the overflow line says how many rows it holds
+		# back rather than letting the session appear to end early. A line
+		# wider than the column is cut to it.
 		col_room = column_room(model, measure)
 		col = |text, ink, y| in_col(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), col_right, y, Right)
 		more = |n, y| if (n > 0) [in_col(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), col_right, y, Right)] else []
@@ -815,17 +818,14 @@ Trace :: [].{
 			} else {
 				[]
 			}
-		sets =
-			if lifting_shown(model) {
-				lines = panel_lines(model)
-				extra = if (List.is_empty(model.trace_sets.rows)) 0 else List.len(model.trace_sets.rows) - List.len(lines)
-				List.join([
-					[col("sets", ink_muted, row1_y)],
-					List.map_with_index(lines, |l, i| col(l, ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
-					more(extra, row1_y + 18.0 + 18.0 * 16.0),
-				])
-			} else {
+		# a lifting session's exercises line, on the card's first row after
+		# the key, cut to the card's room
+		lift =
+			if Str.is_empty(lift_line(model)) {
 				[]
+			} else {
+				x = lift_x(model, measure)
+				[in_chart(Scene.data(fit_text(measure, lift_line(model), key_size, cin_right - x), key_size, ink_muted), x, row1_y, Left)]
 			}
 		# The plot is blank for one of two reasons, and they must not read
 		# alike. A LOAD IN FLIGHT: only the boot-cached session is in memory,
@@ -879,7 +879,7 @@ Trace :: [].{
 					Scene.free(measure, Scene.prose(keys_text, 13.0, ink_faint), [{ x: 36.0 + measure("${hint_for(offered(model))}      ", 13.0, Prose), y: win_h - 30.0, align: Left }], 1, panel),
 				]
 			}
-		List.join([head, picker, splits, sets, plot, hint])
+		List.join([head, picker, lift, splits, plot, hint])
 	}
 
 	# what the ticks, the zoom note and the shared keys keep off: the chrome
@@ -1010,17 +1010,22 @@ expect Chart.color(Trace.line_role("W", "Ride")) == Theme.sport_color("Ride") an
 # rebuild does not, hold none
 expect Trace.strength_session("WeightTraining") and Trace.strength_session("Workout")
 expect !Trace.strength_session("Ride") and !Trace.strength_session("Yoga")
-expect Trace.set_line(Metric, { exercise: "Incline Barbell Bench Press", sets: 1, reps: 8, kg: 54.4, hold_s: 0, per_side: Bool.False }) == "Incline Barbell Bench Press  1x8 @ 54.4 kg"
-expect Trace.set_line(Imperial, { exercise: "Curl", sets: 3, reps: 0, kg: 9.0718474, hold_s: 60, per_side: Bool.False }) == "Curl  3x60s hold @ 20 lb"
-expect Trace.set_line(Metric, { exercise: "Push Up", sets: 3, reps: 12, kg: 0.0, hold_s: 0, per_side: Bool.False }) == "Push Up  3x12"
 expect Trace.no_sets_note(Bool.True) == "no sets read - the description holds text no adapter parsed"
 expect Trace.no_sets_note(Bool.False) == "no sets logged"
+# a lifting session's line counts each exercise once, however many rows
+# it was logged in, and with no rows says which absence it is
+expect {
+	row = |name| { exercise: name, sets: 3, reps: 8, kg: 10.0, hold_s: 0, per_side: Bool.False }
+	Trace.exercises_text({ rows: [row("Squat"), row("Row"), row("Squat")], pasted: Bool.False }) == "2 exercises - sets on the lifts tab"
+		and Trace.exercises_text({ rows: [row("Plank")], pasted: Bool.False }) == "1 exercise - sets on the lifts tab"
+		and Trace.exercises_text({ rows: [], pasted: Bool.True }) == Trace.no_sets_note(Bool.True)
+		and Trace.exercises_text({ rows: [], pasted: Bool.False }) == "no sets logged"
+}
 # the column takes what it wants up to its share of the plot's room, and
 # never a negative width
 expect Trace.panel_room(300.0, 1600.0) == 300.0
 expect Trace.panel_room(900.0, 1000.0) == 450.0
 expect Trace.panel_room(300.0, -50.0) == 0.0
-expect Trace.set_line(Metric, { exercise: "An Extremely Long Exercise Name That Keeps Going", sets: 3, reps: 8, kg: 10.0, hold_s: 0, per_side: Bool.False }) == "An Extremely Long Exercise Na...  3x8 @ 10 kg"
 
 # a line cut to a width keeps the longest opening that fits with three
 # dots after it, cuts between code points and never inside one, and is
@@ -1063,8 +1068,3 @@ expect {
 	ts = Trace.ticks_in(Units.pace_unit(Metric), s, 1000.0, { x: 0.0, y: 100.0, w: 500.0, h: 434.0 })
 	List.map(ts, |t| t.label) == ["6:30", "6:00", "5:30", "5:00", "4:30 ${Trace.unit_word(Units.pace_unit(Metric))}"]
 }
-
-# the trace's panel prints a per-side set as logged too: 1 × 8 reps/side,
-# stored as one set of 16, reads 1x8/side, and a hold per side its own holds
-expect Trace.set_line(Imperial, { exercise: "Concentrated Curl", sets: 1, reps: 16, kg: 11.3398, hold_s: 0, per_side: Bool.True }) == "Concentrated Curl  1x8/side @ 25 lb"
-expect Trace.set_line(Imperial, { exercise: "Plank", sets: 6, reps: 0, kg: 9.0718474, hold_s: 30, per_side: Bool.True }) == "Plank  3x30s/side hold @ 20 lb"
