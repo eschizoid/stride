@@ -126,29 +126,93 @@ GateCareer :: [].{
 		}
 	}
 
-	# the career view's text on the composition strip's band: every
-	# 10-point text from just above the strip to below its name row
+	# the career view's text in the strip's card: its legend
 	strip_band : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	strip_band = |m, face| {
-		row = Career.comp_y(m.win.h)
-		List.keep_if(Career.scene(m, face), |p| p.item.size == 10.0 and p.box.y >= row - 6.0 and p.box.y <= row + 30.0)
-	}
+	strip_band = |m, face|
+		match strip_card(m) {
+			Ok(card) => List.keep_if(Career.scene(m, face), |p| Labels.same(p.region, card))
+			Err(_) => []
+		}
 
-	# the career strip lines up with the plots and names its sports under
-	# itself: its first segment starts at plot_l and its last ends the
-	# plots' width, at the sweep's progress, past it; every text on its band
-	# sits in the one row under the strip, inside the plots' width
+	# the career strip lines up with the plots and its legend sits under
+	# it: its first segment starts at plot_l and its last ends the plots'
+	# width, at the sweep's progress, past it; every text in its card
+	# starts at or right of plot_l, below the strip's foot
 	strip_lined : Ui.Model, Scene.Measure -> Bool
 	strip_lined = |m, face| {
 		g = Career.geom(m)
 		segs = Career.strip(m, g)
 		start = (List.first(List.map(segs, |s| s.x0))) ?? g.plot_l
 		end = List.fold(segs, g.plot_l, |a, s| F32.max(a, s.x0 + s.seg))
-		row = Career.comp_y(m.win.h)
+		foot = Career.comp_y(m) + Career.strip_h
 		spans = List.is_empty(segs) or (start - g.plot_l).abs() < 0.01 and (end - (g.plot_l + g.plot_w * g.p)).abs() < 0.01
-		under = |p| (p.box.y - (row + 15.0)).abs() < 0.01 and p.box.x >= g.plot_l - 0.01 and p.box.x + p.box.w <= g.plot_l + g.plot_w + 0.01
+		under = |p| p.box.y >= foot and p.box.x >= g.plot_l - 0.01
 		spans and List.all(strip_band(m, face), under)
 	}
+
+	# ── the strip's legend ──────────────────────────────────────────────────
+	# an athlete whose five sports run from hundreds of sessions down to two,
+	# so the strip carries a sliver beside wide segments
+	five_sports : GateKit.Athlete
+	five_sports = { name: "five sports down to a sliver", units: Metric, sports: [{ sport: "Rowing", sessions: 223 }, { sport: "Ride", sessions: 165 }, { sport: "WeightTraining", sessions: 100 }, { sport: "Run", sessions: 24 }, { sport: "Elliptical", sessions: 2 }] }
+
+	# the narrowest the views get beside the open coach panel, and the
+	# default window at 100% with the panel closed
+	legend_sizes : List({ w : F32, h : F32 })
+	legend_sizes = {
+		full = { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }
+		narrowest = List.fold(GateKit.panel_sizes, full, |a, sz| if (sz.w < a.w) sz else a)
+		[narrowest, full]
+	}
+
+	# the career view's first page at both legend sizes, for the athletes
+	# with the most sports on the strip
+	legend_models : List({ name : Str, model : Ui.Model })
+	legend_models =
+		List.join(
+			List.map(
+				legend_sizes,
+				|sz| List.map(
+					List.append([five_sports, long_names], (List.last(GateKit.athletes)) ?? five_sports),
+					|a| { name: "${a.name} career at ${GateKit.size_name(sz)}", model: career_model(GateKit.athlete_model(a, sz), a) },
+				),
+			),
+		)
+
+	# the strip's card, where the page draws one
+	strip_card : Ui.Model -> Try(Labels.Rect, [NoStrip])
+	strip_card = |m|
+		match List.find_first(Career.boxes(m), |b| b.key == "the sport strip card") {
+			Ok(b) => Ok(b.box)
+			Err(_) => Err(NoStrip)
+		}
+
+	# What is wrong with the strip's legend on a settled page: a text or a
+	# swatch written in the strip's card that leaves the card, two of them
+	# that overlap, and a segment of the strip whose sport the card does not
+	# name. A text belongs to the card when the card is its region; a swatch
+	# is a mark whose key names it a legend swatch.
+	legend_failures : Ui.Model, Scene.Measure -> List(Str)
+	legend_failures = |m, face|
+		match strip_card(m) {
+			Err(_) => []
+			Ok(card) => {
+				texts = List.keep_if(Career.scene(m, face), |p| Labels.same(p.region, card))
+				swatches = List.keep_if(Career.marks(m, face), |k| Str.ends_with(k.key, "legend swatch"))
+				parts = List.concat(List.map(texts, |p| { key: "'${p.item.text}'", box: p.box }), swatches)
+				outside = List.keep_oks(parts, |p| if (Labels.inside(p.box, card)) Err(In) else Ok("${p.key} leaves the strip's card"))
+				pairs = List.join(List.map_with_index(parts, |a, i| List.keep_oks(List.drop_first(parts, i + 1), |b| if (Labels.intersects(a.box, b.box)) Ok("${a.key} overlaps ${b.key}") else Err(Clear))))
+				words = List.map(texts, |p| p.item.text)
+				unnamed = List.keep_oks(
+					Career.strip(m, Career.geom(m)),
+					|s| {
+						w = Career.sport_word(s.sport)
+						if (List.contains(words, w)) Err(Named) else Ok("the ${w} segment is not named")
+					},
+				)
+				List.join([outside, pairs, unnamed])
+			}
+		}
 
 	career_models : List({ name : Str, model : Ui.Model })
 	career_models = {
@@ -340,31 +404,34 @@ expect {
 		and List.all(rides, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - cycling" else "career - cycling   F  next sport") and (Career.geom(e.model)).ready and says(e, if (Theme.narrow(e.model.win.w)) "threshold watts" else "threshold watts - cycling"))
 }
 
-# On the career view no strip label shares the rail's column: in both
-# faces at every size, every label on the strip's row starts a gap past
-# the column the rail and its "level" end in.
+# On the career view no legend text shares the rail's column: in both
+# faces at every size, every text in the strip's card starts a gap past
+# the column the rail and its "level" end in, and some page writes one.
 expect {
-	ok = |measure|
-		List.all(
-			GateCareer.career_models,
-			|f| {
-				row = Career.comp_y(f.model.win.h)
-				labels = List.keep_if(Career.scene(f.model, measure), |p| p.item.size == 10.0 and (p.box.y - (row + 15.0)).abs() < 2.0)
-				List.all(labels, |p| p.box.x >= Chrome.gauge_col_w + Chrome.gauge_gap - 0.01)
-			},
-		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure) and List.any(GateCareer.career_models, |f| List.any(Career.scene(f.model, GateKit.measure), |p| p.item.size == 10.0 and (p.box.y - (Career.comp_y(f.model.win.h) + 15.0)).abs() < 2.0))
+	ok = |measure| List.all(GateCareer.career_models, |f| List.all(GateCareer.strip_band(f.model, measure), |p| p.box.x >= Chrome.gauge_col_w + Chrome.gauge_gap - 0.01))
+	ok(GateKit.measure) and ok(GateKit.builtin_measure) and List.any(GateCareer.career_models, |f| !(List.is_empty(GateCareer.strip_band(f.model, GateKit.measure))))
 }
 
-# On the career view the composition strip spans the plots' width and
-# every sport's name sits in one row under it: in both faces, at every
-# size and on every page, mid-sweep as well as settled, GateCareer.strip_lined
-# holds, and some page names its strip.
+# On the career view the composition strip spans the plots' width and its
+# legend sits under it: in both faces, at every size and on every page,
+# mid-sweep as well as settled, GateCareer.strip_lined holds, and some page
+# writes its legend.
 expect {
 	sweep = |m| { ..m, view_anim: 1, tick: 21 }
 	models = List.join(List.map(GateCareer.career_models, |f| [f.model, sweep(f.model)]))
 	List.all(models, |m| GateCareer.strip_lined(m, GateKit.measure) and GateCareer.strip_lined(m, GateKit.builtin_measure))
 		and List.any(GateCareer.career_models, |f| !(List.is_empty(GateCareer.strip_band(f.model, GateKit.measure))))
+}
+
+# The career view's strip legend names every segment of the strip, and its
+# texts and swatches stay inside the strip's card without overlapping, in
+# both faces, at the narrowest the views get beside the coach panel and at
+# the default window with the panel closed, for every athlete with several
+# sports, the five-sport one with its sliver among them; every one of those
+# pages draws the strip.
+expect {
+	got = List.concat(GateKit.failures(|m| GateCareer.legend_failures(m, GateKit.measure), GateCareer.legend_models), GateKit.failures(|m| GateCareer.legend_failures(m, GateKit.builtin_measure), GateCareer.legend_models))
+	List.len(GateCareer.legend_sizes) == 2 and List.all(GateCareer.legend_models, |f| GateCareer.strip_card(f.model).is_ok()) and got == []
 }
 
 # the long-named sports are in the career gate at every size: stand-up

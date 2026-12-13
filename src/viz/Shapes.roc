@@ -647,14 +647,19 @@ Shapes :: [].{
 	# every shape property of one fixture's scene. The lifts tab is a list
 	# whose cells repeat by right (two lifts at one weight, a set done
 	# twice), and the form board writes each line's end value beside the
-	# others at one x, so neither is held to the axis and point rules
+	# others at one x, so neither is held to the axis and point rules; the
+	# career view's strip legend is a list too, whose counts and shares
+	# repeat where two sports hold as many sessions, so its texts are not
+	# held to the axis rule
 	shape_judge : Scene.Measure -> (Fixture -> List(Str))
 	shape_judge = |face| |f| {
 		placed = scene_of(f.model, face)
 		# the lifts tab, the health tab and the settings view draw no plot, so
 		# no point to judge
 		charted = f.model.view != 9 and f.model.view != 14 and f.model.view != Settings.view
-		List.join([if (charted) axis_repeats(placed) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
+		legend = if (f.model.view == 8) GateCareer.strip_band(f.model, face) else []
+		axes = List.keep_if(placed, |p| !(List.any(legend, |l| Labels.same(l.box, p.box) and l.item.text == p.item.text)))
+		List.join([if (charted) axis_repeats(axes) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
 	}
 
 	failures : (Fixture -> List(Str)), List(Fixture) -> List(Str)
@@ -750,11 +755,13 @@ expect {
 }
 
 # on every shape's career pages the composition strip spans the plots'
-# width and every sport's name sits under it; the no power meter shape's
-# rowing, too narrow a segment for its name, is still named there
+# width and its legend sits under it, every entry clear of the others and
+# inside the strip's card, in both faces; the no power meter shape's
+# rowing, a narrow segment, is named in the legend
 expect {
-	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| Str.starts_with(p.item.text, "rowing "))
+	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing")
 	List.all(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure))
+		and List.all(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure) == [] and GateCareer.legend_failures(f.model, GateKit.builtin_measure) == [])
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)
 }
 
