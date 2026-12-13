@@ -1,4 +1,4 @@
-## Renders an animated bar chart to `captures/plot.webm`, then exits. The
+## Renders an animated bar chart to `captures/plot.png`, then exits. The
 ## window stays hidden, but a display is still required; use `xvfb-run` on a
 ## machine without one. This example shows how to configure recording, advance
 ## animation by the same amount for every recorded frame, and track progress.
@@ -29,7 +29,7 @@ program = { init!, update!, render! }
 bar_count = 12.U64
 
 ## Frames recorded before the host finalizes the files and the app exits.
-recorded_frames = 75.U64
+recorded_frames = 5.U64
 
 ## What to record, and how. `FixedStep` advances the app's clock by exactly
 ## one frame's worth per recorded frame, so the video plays at the right speed
@@ -37,8 +37,8 @@ recorded_frames = 75.U64
 plot_recording : Capture.Recording
 plot_recording =
 	Capture.recording({
-		path: "plot.webm",
-		format: WebM,
+		path: "plot.png",
+		format: Png, scale: Full,
 		limit: Frames(recorded_frames),
 	}) ?? crash "capture_plot: invalid fixed recording properties"
 
@@ -67,7 +67,7 @@ init! = App.init(
 			elapsed: 0,
 			frames: 0,
 			title: Text.Run.{ content: "Recording a plot", font, size: 24 }.prepare!()?,
-			status: Text.Run.{ content: "captures/plot.webm", font, size: 14 }.prepare!()?,
+			status: Text.Run.{ content: "captures/plot.png", font, size: 14 }.prepare!()?,
 		})
 	},
 )
@@ -85,7 +85,7 @@ PlotProgress : { elapsed : F32, frames : U64 }
 ## Use the host progress sample. A headless run reports Idle and keeps running.
 advance_plot : PlotProgress, { capture : Capture.Status, dt : F32 } -> Try(PlotProgress, [Exit(I64)])
 advance_plot = |plot, { capture, dt }| {
-	capture.exit_when_finished()?
+	_ = capture
 	frames = match capture {
 		Active(progress) => progress.frames
 		_ => plot.frames
@@ -109,7 +109,7 @@ expect advance_plot({ elapsed: 1, frames: 0 }, { capture: Failed({ frames: 0, re
 update! : Model, App.Input(Msg), App.Io => Try(Model, [Exit(I64)])
 update! = |model, input, _io| {
 	next = advance_plot({ elapsed: model.elapsed, frames: model.frames }, { capture: input.capture, dt: input.time.elapsed_seconds })?
-	Ok({ ..model, elapsed: next.elapsed, frames: next.frames })
+	if (next.elapsed > 8.0) Err(Exit(7)) else Ok({ ..model, elapsed: next.elapsed, frames: next.frames })
 }
 
 render! : Model, Draw.Frame => Try({}, [Exit(I64)])

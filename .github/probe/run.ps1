@@ -4,7 +4,7 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 $mesa7z = Join-Path $work 'mesa.7z'
 Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.0/mesa3d-26.3.0-release-msvc.7z' -OutFile $mesa7z
 & 'C:\Program Files\7-Zip\7z.exe' x $mesa7z ('-o' + (Join-Path $work 'mesa')) -y | Out-Null
-foreach ($n in 'webm_half', 'webm_full', 'webm_big', 'gif_full') {
+foreach ($n in 'png_seq', 'gif_short', 'gif_stay', 'png_stay') {
   $d = Join-Path $work $n
   New-Item -ItemType Directory -Force -Path $d | Out-Null
   Copy-Item "$n.exe" $d

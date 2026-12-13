@@ -1,4 +1,4 @@
-## Renders an animated bar chart to `captures/plot.webm`, then exits. The
+## Renders an animated bar chart to `captures/plot.png`, then exits. The
 ## window stays hidden, but a display is still required; use `xvfb-run` on a
 ## machine without one. This example shows how to configure recording, advance
 ## animation by the same amount for every recorded frame, and track progress.
@@ -29,7 +29,7 @@ program = { init!, update!, render! }
 bar_count = 12.U64
 
 ## Frames recorded before the host finalizes the files and the app exits.
-recorded_frames = 75.U64
+recorded_frames = 10.U64
 
 ## What to record, and how. `FixedStep` advances the app's clock by exactly
 ## one frame's worth per recorded frame, so the video plays at the right speed
@@ -37,8 +37,8 @@ recorded_frames = 75.U64
 plot_recording : Capture.Recording
 plot_recording =
 	Capture.recording({
-		path: "plot.webm",
-		format: WebM, scale: Full, fps: 30, timing: FixedStep,
+		path: "plot.png",
+		format: Png, scale: Full,
 		limit: Frames(recorded_frames),
 	}) ?? crash "capture_plot: invalid fixed recording properties"
 
@@ -67,7 +67,7 @@ init! = App.init(
 			elapsed: 0,
 			frames: 0,
 			title: Text.Run.{ content: "Recording a plot", font, size: 24 }.prepare!()?,
-			status: Text.Run.{ content: "captures/plot.webm", font, size: 14 }.prepare!()?,
+			status: Text.Run.{ content: "captures/plot.png", font, size: 14 }.prepare!()?,
 		})
 	},
 )
