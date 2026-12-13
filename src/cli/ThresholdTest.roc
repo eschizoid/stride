@@ -7,6 +7,7 @@ import pf.Path
 import Dates
 import Intensity
 import Metrics
+import Pace
 import Thresholds
 import Render
 import core.Sports
@@ -69,7 +70,7 @@ ThresholdTest :: [].{
 		Ok(n > 0)
 	}
 
-	Session : { id : I64, sport : Str, day : Str, dw : Bool, raw : Str, trn : I64 }
+	Session : { id : I64, sport : Str, day : Str, dw : Bool, raw : Str, trn : I64, rgps : I64 }
 
 	session! : Str, I64 => Try(Try(Session, [NotFound]), _)
 	session! = |path, activity_id| {
@@ -78,7 +79,7 @@ ThresholdTest :: [].{
 			query: \\SELECT a.id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 				\\       COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS day,
 				\\       COALESCE(a.device_watts, 1) AS dw, COALESCE(CAST(s.raw_json AS TEXT), '') AS raw,
-				\\       COALESCE(a.trainer, -1) AS trn
+				\\       COALESCE(a.trainer, -1) AS trn, ${Analyze.e_rgps} AS rgps
 				\\FROM activities a LEFT JOIN streams s ON s.activity_id = a.id
 				\\WHERE a.id = :id
 			,
@@ -90,7 +91,8 @@ ThresholdTest :: [].{
 				dw = Sql.i64("dw")(cols)(stmt)?
 				raw = Sql.str("raw")(cols)(stmt)?
 				trn = Sql.i64("trn")(cols)(stmt)?
-				Ok({ id, sport, day, dw: dw != 0, raw, trn })
+				rgps = Sql.i64("rgps")(cols)(stmt)?
+				Ok({ id, sport, day, dw: dw != 0, raw, trn, rgps })
 			},
 		})?
 		Ok(List.first(rows).map_err(|_| NotFound))
@@ -118,7 +120,7 @@ ThresholdTest :: [].{
 			# a css test times its swims over the series analyze reads the swim
 			# by, its laps when they mark a rest, so a rest is inside neither
 			laps = if (kind == "css") Analyze.load_laps!(path, s.id)? else []
-			swim = (Analyze.pace_input(streams, Sports.on_water(s.sport, place), laps, s.sport)).swim
+			swim = (Analyze.pace_input(streams, Sports.on_water(s.sport, place), laps, s.sport, Pace.recorded(s.sport, Analyze.route_of(s.rgps)))).swim
 			match Thresholds.test_threshold(kind, swim, watts, hr, td.time, td.dist) {
 				Err(NeedsPower) => Output.err_out!("test_needs_power", "activity ${I64.to_str(s.id)} has no measured power stream long enough for a ${kind} test")
 				Err(NeedsHr) => Output.err_out!("test_needs_hr", "activity ${I64.to_str(s.id)} has no heart-rate stream holding 20 unbroken minutes, which a tt30 test reads")

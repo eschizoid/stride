@@ -722,7 +722,7 @@ expect {
 # the work the engine's pace detection finds in a GPS run
 gps_work = |run| {
 	flat = List.repeat(0.0, List.len(run.time))
-	pairs = Pace.pace_detect_1s(run.time, run.dist, flat, Pace.pace_fill_gap("Run"))
+	pairs = Pace.pace_detect_1s(run.time, run.dist, flat, Sampled("Run"))
 	List.keep_if(Intervals.detect_segments(pairs, Intervals.detect_pace_params), |s| s.kind == Work)
 }
 
