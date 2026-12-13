@@ -576,9 +576,10 @@
         "",
         "not_analyzed",
         "no_css",
+        "no_threshold_pace",
         "no_signal"
       ],
-      "description": "Why the session carries no load: \"\" when it is scored; not_analyzed with no metrics row; no_css for a swim with a distance and no threshold pace (critical swim speed, from a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test) and nothing else to score on; no_signal for any other session with nothing the load ladder reads."
+      "description": "Why the session carries no load: \"\" when it is scored; not_analyzed with no metrics row; no_css for a swim with a distance and no threshold pace (critical swim speed, from a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test) and nothing else to score on; no_threshold_pace for a run with a distance and no threshold pace, its 60 days holding no hard effort, and no heart rate, rating or relative effort (`stride rate <id> <1-10>` scores it on session-RPE); no_signal for any other session with nothing the load ladder reads."
     },
     "work": {
       "description": "the session read as working and resting stretches, from the one signal its sport is read by: a run by cadence (70 strides a minute and over is running) else by speed (2 m/s and over), an erg by stroke rate else its distance, a swim by laps that mark a rest else its distance, a ride by measured watts else cadence. Samples are bridged up to twice the recording's median interval, at least 10 s and at most 30 s (120 s for a swim read from its stream); a longer gap is a pause, neither working nor resting. A run read by speed alone splits at its own two paces when its speeds are bimodal (Otsu split, Ashman D over 2), else at 2 m/s outside 1.7 to 2.3 m/s. A ride coasting on the move is working; only a stop is rest",

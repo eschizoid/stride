@@ -283,6 +283,14 @@ ReportHealth :: [].{
 			bindings: [],
 			row: Sql.i64("n"),
 		})?
+		# runs left unscored for want of a threshold pace and anything else the
+		# ladder reads (Thresholds.unscored_reason_sql), which a rating scores
+		no_threshold = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE ${Thresholds.unscored_reason_sql("a", "m")} = '${Thresholds.unscored_no_threshold_pace}'",
+			bindings: [],
+			row: Sql.i64("n"),
+		})?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
@@ -491,6 +499,7 @@ ReportHealth :: [].{
 			conf_medium: conf.med,
 			conf_low: conf.lo,
 			conf_none: conf.non,
+			runs_without_threshold: no_threshold,
 			hr_missing_streak: hr_missing_streak.to_i64_wrap(),
 			pending_streams: pending,
 			pending_routes: pending_r,
@@ -530,6 +539,7 @@ ReportHealth :: [].{
 			conf_medium: conf.med,
 			conf_low: conf.lo,
 			conf_none: conf.non,
+			runs_without_threshold: no_threshold,
 			pending_streams: pending,
 			pending_routes: pending_r,
 			streams_retry_capped: capped,
@@ -666,6 +676,13 @@ ReportHealth :: [].{
 						["  swims unscored for want of a threshold pace (critical swim speed): ${(p.swims_without_css).to_str()} — ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
 					else
 						[]
+				# runs unscored for want of a threshold pace, named with what scores
+				# them meanwhile and what sets one
+				no_threshold_line =
+					if (p.runs_without_threshold > 0)
+						["  runs unscored for want of a threshold pace (no hard effort in their 60 days) and of heart rate: ${(p.runs_without_threshold).to_str()} — `stride rate <id> <1-10>` scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold"]
+					else
+						[]
 				# silent when no set is shared, like the fault lines above. Zones of a
 				# sport's own are named as the fix only when a family on the set has a
 				# threshold today beside one the set refused: otherwise no sport's heart
@@ -746,6 +763,7 @@ ReportHealth :: [].{
 						capped_routes_line,
 						capped_laps_line,
 						no_css_line,
+						no_threshold_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
 							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${RenderFitness.ftp_setting_line(p.ftp_setting)}",
