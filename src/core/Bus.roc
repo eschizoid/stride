@@ -341,6 +341,20 @@ Bus :: [].{
 	agent_values : List(Str)
 	agent_values = ["claude", "codex", "shell"]
 
+	# ── whether the coach picks up its last conversation ──────────────────
+	# `stride config set coach_resume off` starts each coach with a new
+	# conversation. Only "off" does: absent, "on" or unreadable, the panel
+	# resumes the coach folder's last conversation, so a value the window
+	# cannot read never loses one.
+	resume_key : Str
+	resume_key = "coach_resume"
+
+	resume_values : List(Str)
+	resume_values = ["on", "off"]
+
+	resume_on : Try(Str, Str) -> Bool
+	resume_on = |read| read != Ok("off")
+
 	# what the focus row's sync_state says, the window's own run of `stride
 	# sync`: idle (none run since the window opened), running, synced (the
 	# run finished; sync_new counts the new activities it brought), limited
@@ -459,6 +473,10 @@ expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus
 expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True } and Bus.layers_stored("HR") == Bus.default_layers
 # the coach panel is on only when config says "on"
 expect Bus.coach_on("on") and !(Bus.coach_on("")) and !(Bus.coach_on("off")) and !(Bus.coach_on("ON")) and List.all(Bus.coach_values, |v| Bus.coach_on(v) == (v == "on"))
+
+# the coach resumes unless config says "off", a setting it cannot read
+# included
+expect Bus.resume_on(Ok("")) and Bus.resume_on(Ok("on")) and !(Bus.resume_on(Ok("off"))) and Bus.resume_on(Err("database is locked")) and List.all(Bus.resume_values, |v| Bus.resume_on(Ok(v)) == (v == "on"))
 expect Str.contains(Bus.winner_sql, "AS ly, ") and Str.contains(Bus.winner_sql, "AS pn FROM") and Str.contains(Bus.focus_upsert_sql, "layers = excluded.layers, pane = excluded.pane")
 
 # a directive's pane names one side of the window or asks for no change,
