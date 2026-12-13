@@ -18,10 +18,10 @@ Health :: [].{
 	# THRESHOLDS, ZONES, SYNC), the data areas with what they found; under
 	# them the "thresholds, by sport" card gives each threshold, or why it is
 	# missing and what sets it, and the "what your easy training shows" card
-	# gives the efficiency trend, durability and the zone check. A window too
-	# narrow for five tiles side by side has one list instead: each area's
-	# tile as a row, then both cards, each box its own (docs/viz.md,
-	# "Boxes"). Each list scrolls a block at a time.
+	# gives the work share, the efficiency trend, durability and the zone
+	# check (markers). A window too narrow for five tiles side by side has
+	# one list instead: each area's tile as a row, then both cards, each box
+	# its own (docs/viz.md, "Boxes"). Each list scrolls a block at a time.
 
 	view : U8
 	view = 14
@@ -253,13 +253,40 @@ Health :: [].{
 	no_reason : Str
 	no_reason = "doctor gave no reason"
 
-	# The three markers as the list states them. A marker doctor could not
-	# measure says so and gives doctor's reason: durability's own, or the
-	# area's item for it; the area's summary when neither trend could be
-	# measured, which durability names as efficiency's too; else that doctor
-	# gave none.
+	# The four markers as the list states them. A marker doctor could not
+	# measure says so and gives doctor's reason: durability's and the work
+	# share's own, or the area's item for durability; the area's summary
+	# when neither trend could be measured, which durability names as
+	# efficiency's too; else that doctor gave none. The work share, the
+	# marker that shows progress for an athlete who trains in work and rest,
+	# leads the list when doctor measured it and closes it when not.
 	markers : Db.Doctor -> List({ label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str })
 	markers = |d| {
+		three = trends(d)
+		if (d.markers.work_share.known) List.prepend(three, work_share_marker(d)) else List.append(three, work_share_marker(d))
+	}
+
+	# the work share as its row states it: the later half's share of each
+	# session spent working, with doctor's own sentence on how it grew under
+	# it (the EASY WORK area's "work share" item), or the earlier half's
+	# share when doctor gave no item; not measured, doctor's reason and the
+	# sessions that would measure it after `next:`
+	work_share_marker : Db.Doctor -> { label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str }
+	work_share_marker = |d| {
+		ws = d.markers.work_share
+		whole = |p| ((p.round_to_i64_try()) ?? 0).to_str()
+		if ws.known {
+			said = (item_of(area_of(d, "EASY WORK"), "work share")).map_ok(|i| i.evidence) ?? ""
+			sub = if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
+			{ label: "WORK SHARE - ${ws.name}", value: "${whole(ws.late_pct)}% of each session working", color: Theme.ctl_c, sub, next: "" }
+		} else {
+			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: ws.next }
+		}
+	}
+
+	# efficiency, durability and the zone check, in that order
+	trends : Db.Doctor -> List({ label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str })
+	trends = |d| {
 		easy = area_of(d, "EASY WORK")
 		zones = area_of(d, "ZONES")
 		e = d.markers.efficiency
@@ -591,7 +618,7 @@ Health :: [].{
 
 # an area doctor's answer lacks is not reported, never sound
 expect {
-	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 } } }
+	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share } }
 	a = Health.area_of(d, "SYNC")
 	a.verdict == "not reported" and Health.verdict_word(a.verdict) == "not reported" and Health.verdict_c(a.verdict) == Theme.ink_faint
 }
@@ -601,7 +628,7 @@ expect {
 # gave none, never an empty line
 expect {
 	eff = { known: Bool.True, name: "running", lens: "speed", delta_pct: 2.0 }
-	base = { verdict: "", areas: [], markers: { efficiency: eff, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.True, z4_start: 150 } } }
+	base = { verdict: "", areas: [], markers: { efficiency: eff, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.True, z4_start: 150 }, work_share: Db.no_work_share } }
 	sub = |d| ((List.get(Health.markers(d), 1)) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }).sub
 	item = { label: "durability", value: "", evidence: "no steady session held its output", next: "", reason_code: "" }
 	sub(base) == "doctor gave no reason"

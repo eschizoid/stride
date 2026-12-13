@@ -18,10 +18,15 @@ DbWeeks :: [].{
 	# and `easy_sessions` those of them the view does not call a hard session.
 	# `days` is how many of the week's seven days the series covers, through
 	# series_clock's today: 7 for every finished week, fewer for the current one.
-	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64 }
+	# `secs` is the moving time of every session in the week, lifting
+	# included, the time `stride review` counts. `no_hr_s` is the moving time
+	# of the polarized sessions the view split by nothing while heart-rate
+	# zones are set and that carry no heart-rate stream: time a chest strap
+	# would have split, and that no zone setting can.
+	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64, secs : I64, no_hr_s : I64 }
 	load_zone_weeks! : Sqlite.Database => List(ZoneWeek)
 	load_zone_weeks! = |db|
-		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, SUM(z1_s) AS z1, SUM(z2_s) AS z2, SUM(z3_s) AS z3, SUM(z4_s) AS z4, SUM(z5_s) AS z5, SUM(CASE WHEN polarized = 1 THEN easy_s ELSE 0 END) AS easy, SUM(CASE WHEN polarized = 1 THEN moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN polarized = 1 THEN hard_s ELSE 0 END) AS hard, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN polarized = 1 AND easy_s + moderate_s + hard_s > 0 AND hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess FROM activity_intensity WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(a.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(a.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(a.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(a.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(a.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(a.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(a.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(a.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(a.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(a.easy_sess, 0) AS INTEGER) AS easy_sess FROM mondays m LEFT JOIN agg a ON a.awk = m.wk ORDER BY m.wk ASC", []) {
+		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(ai.day, '-6 days', 'weekday 1') AS awk, SUM(ai.z1_s) AS z1, SUM(ai.z2_s) AS z2, SUM(ai.z3_s) AS z3, SUM(ai.z4_s) AS z4, SUM(ai.z5_s) AS z5, SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END) AS easy, SUM(CASE WHEN ai.polarized = 1 THEN ai.moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END) AS hard, SUM(CASE WHEN ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0 AND ai.hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess, SUM(COALESCE(a.moving_time, 0)) AS secs, SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'none' AND hz.zones_set = 1 AND m.avg_hr_stream IS NULL THEN COALESCE(a.moving_time, 0) ELSE 0 END) AS nohr FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id LEFT JOIN activity_metrics m ON m.activity_id = ai.activity_id CROSS JOIN hr_zone_config hz WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(g.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(g.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(g.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(g.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(g.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(g.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(g.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(g.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(g.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(g.easy_sess, 0) AS INTEGER) AS easy_sess, CAST(COALESCE(g.secs, 0) AS INTEGER) AS secs, CAST(COALESCE(g.nohr, 0) AS INTEGER) AS nohr FROM mondays m LEFT JOIN agg g ON g.awk = m.wk ORDER BY m.wk ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -39,7 +44,9 @@ DbWeeks :: [].{
 						hd = r.i64("hard") ? |_| "bad"
 						se = r.i64("sess") ? |_| "bad"
 						es = r.i64("easy_sess") ? |_| "bad"
-						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd, sessions: se, easy_sessions: es })
+						secs = r.i64("secs") ? |_| "bad"
+						nohr = r.i64("nohr") ? |_| "bad"
+						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd, sessions: se, easy_sessions: es, secs, no_hr_s: nohr })
 					},
 				)
 		}
