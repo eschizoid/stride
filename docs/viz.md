@@ -1549,10 +1549,15 @@ squares, triangles, diamonds and circles of Geometric Shapes, and ⚠ ⚡ ✓ �
 ✶ ❮ ❯ ➔ ➜. Quicksand carries the accented letters and most of the
 punctuation itself; a character it lacks, an arrow or a tick, is drawn from
 JetBrains Mono's page. Box drawing and block elements are not among them:
-the coach panel draws those as shapes. Any other character, a CJK
-ideograph or an emoji, draws as a question mark in the views and as a
-hollow box in the coach panel, and the label gate fails a placed text that
-holds one.
+the coach panel draws those as shapes. The symbols Claude Code, Codex and
+Antigravity print that JetBrains Mono lacks (`Glyphs.coach_symbols`, with
+where each set was read) are drawn as the closest character the window
+draws (`Glyphs.stand_ins`): ⏺ as ●, ⎿ as └, ✻ ✳ ✽ as *, ✢ as +, ✔ as ✓,
+and the braille spinner frames as dots. Only the drawing changes: the
+terminal, its scrollback and copied text keep the program's own
+characters. Any other character, a CJK ideograph or an emoji, draws as a
+question mark in the views and as a hollow box in the coach panel, and the
+label gate fails a placed text that holds one.
 
 ## Boxes
 
