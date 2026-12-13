@@ -108,6 +108,7 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `tools/issue-claims.sh` | `just issue-claims` | no comment or doc calls a closed issue open | **yes** |
 | `tools/layer-check.sh` | `just layer-check` | every import points down its layer; viz stays behind the database | no |
 | `tools/platform-check.sh` | `just platform-check` | no file outside the Platform modules and the helper's system files names or branches on an operating system | no |
+| `tools/module-size.sh` | `just module-size` | no module under `src/` is longer than the line budget the script sets | no |
 | `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and its expects run at their pinned counts | no |
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
 | `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits and the text size it has with the panel closed, and the map centres its routes | no |
