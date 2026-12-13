@@ -981,7 +981,7 @@ expect {
 		# an athlete who trains easily reads what her easy training shows in
 		# the gap's place, never the gap
 		and !(Str.contains(easy, "zone gap"))
-		and Str.contains(easy, "\n    easy training: no hard session in 28 days and no threshold set, so no time in zone 5; efficiency and durability need steady sessions of 20 minutes or more with heart rate\n")
+		and Str.contains(easy, "\n    easy training: no hard session in 28 days and no threshold set, so no time in zone 5; no steady session carries both heart rate and a reading of its power or speed; no steady session in 90 days has a heart-rate drift reading, which needs heart rate and power, or speed on a run or swim\n")
 		# zones from an age formula name the split's boundary an estimate, for
 		# every sport or for the sports named, and no estimate reads as none
 		and Str.contains(aged, "\n    easy/moderate boundary: estimated, your zones come from an age formula, not a test\n")

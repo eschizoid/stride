@@ -356,7 +356,7 @@
           },
           "unscored_reason": {
             "type": "string",
-            "description": "Why the session carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, no_signal), or empty when it was scored."
+            "description": "Why the session carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, too_few_measured, no_signal), or empty when it was scored."
           }
         }
       }
