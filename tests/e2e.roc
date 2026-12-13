@@ -10559,6 +10559,39 @@ b_cross_surface! = |ctx| {
 	pace_unpivot = Str.trim(sql!(ctx.db, "SELECT group_concat(rung || '=' || secs) FROM (SELECT DISTINCT rung, secs FROM activity_pace_ladder ORDER BY secs);"))
 	check!("the speed rung view and its unpivot name the same rungs (${pace_rungs})", pace_rungs == "5min=300,10min=600,20min=1200" and pace_rungs == pace_unpivot)?
 	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9641; DELETE FROM activities WHERE id = 9641;")
+	# the weeks tab's hours and the time no heart rate could split, and the
+	# power tab's count of a pace sport's recorded sessions that hold no
+	# best: each query is read out of the window's Db modules, so the text
+	# this runs IS the text the window runs, and selecting its aliases by
+	# name pins them to its decoder. A strapless swim on the newest week's
+	# Monday, its metrics row holding no zone time, no split and no stream
+	# average, adds its moving time to the week's hours and, with zones set,
+	# to its time without heart rate; once its stream is stored it is a swim
+	# with no best, and once it holds a 5-minute best it is not
+	zw_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"WITH mondays\\(wk\\)[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	ub_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(COUNT\\(\\*\\) AS INTEGER\\) AS n FROM activities a JOIN activity_metrics m[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//' | sed \"s/:sp/'Swim'/\""))
+	week_sums! = || Str.trim(sql!(ctx.db, "SELECT COALESCE(SUM(secs), 0) || '|' || COALESCE(SUM(nohr), 0) FROM (${zw_q});"))
+	unbested! = || Str.trim(sql!(ctx.db, "SELECT n FROM (${ub_q});"))
+	zones_on = Str.trim(sql!(ctx.db, "SELECT zones_set FROM hr_zone_config;")) == "1"
+	weeks0 = week_sums!()
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) SELECT 96420,'Strapless Swim','Swim',(SELECT mon FROM week_bounds) || 'T07:00:00',1500,1500,0;")
+	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,metrics_rev) VALUES (96420,1);")
+	weeks1 = week_sums!()
+	ub0 = unbested!()
+	_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (96420, '[]');")
+	ub1 = unbested!()
+	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = 1.1 WHERE activity_id = 96420;")
+	ub2 = unbested!()
+	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id = 96420; DELETE FROM activity_metrics WHERE activity_id = 96420; DELETE FROM activities WHERE id = 96420;")
+	sums = |s|
+		match Str.split_on(s, "|") {
+			[a, b] => { secs: I64.from_str(a) ?? -1, nohr: I64.from_str(b) ?? -1 }
+			_ => { secs: -1, nohr: -1 }
+		}
+	w0 = sums(weeks0)
+	w1 = sums(weeks1)
+	check!("the window's zone-weeks query, read from its source, counts a strapless swim's 1500 s in its week's hours and, with zones set, in its time without heart rate (${weeks0} then ${weeks1})", !Str.is_empty(zw_q) and w0.secs >= 0 and w1.secs - w0.secs == 1500 and w1.nohr - w0.nohr == (if (zones_on) 1500 else 0))?
+	check!("the window's unbested-sessions query, read from its source, counts a recorded swim with no best and stops counting it once it holds one (${ub0}, ${ub1}, ${ub2})", !Str.is_empty(ub_q) and I64.from_str(ub1) == I64.from_str(ub0).map_ok(|n| n + 1) and ub2 == ub0)?
 	# the series clock and the family-month keys are views the window reads
 	# rather than expressions it copies: each window query is read out of the
 	# window's Db modules so the text this checks IS the text the window

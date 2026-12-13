@@ -269,7 +269,8 @@ Health :: [].{
 	# the work share as its row states it: the later half's share of each
 	# session spent working, with doctor's own sentence on how it grew under
 	# it (the EASY WORK area's "work share" item), or the earlier half's
-	# share when doctor gave no item; not measured, doctor's reason
+	# share when doctor gave no item; not measured, doctor's reason and the
+	# sessions that would measure it after `next:`
 	work_share_marker : Db.Doctor -> { label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str }
 	work_share_marker = |d| {
 		ws = d.markers.work_share
@@ -279,7 +280,7 @@ Health :: [].{
 			sub = if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
 			{ label: "WORK SHARE - ${ws.name}", value: "${whole(ws.late_pct)}% of each session working", color: Theme.ctl_c, sub, next: "" }
 		} else {
-			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: "" }
+			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: ws.next }
 		}
 	}
 

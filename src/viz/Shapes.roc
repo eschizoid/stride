@@ -829,7 +829,8 @@ expect {
 # The work share doctor reports reaches the health tab: the easy swimmer's
 # leads her easy training list with its share and doctor's own sentence
 # on how it grew; the walker's, which doctor could not read, closes it with
-# doctor's reason, never a share of 0%.
+# doctor's reason and the sessions that would measure it, never a share of
+# 0%.
 expect {
 	at = |name| List.keep_if(Shapes.health_fixtures, |f| f.name == "${name} health at 2560x1440")
 	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
@@ -847,7 +848,7 @@ expect {
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
 		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
-		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "no session in 90 days was read as working and resting with its share told" and !(Str.contains(words(f), "0% of each session")))
+		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "no session in 90 days was read as working and resting with its share told" and (last_mark(f)).next == "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share" and !(Str.contains(words(f), "0% of each session")))
 }
 
 # The power tab opens on what the athlete trains and says why it is empty:
@@ -865,4 +866,14 @@ expect {
 		and List.all(swim, |f| f.empty == Curve.unbested_note("Swim", 47, 300))
 		and List.all(gym, |f| f.empty == Curve.no_curve_text and Curve.title_text(f.model.curve_family) == "your best power and pace")
 		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains((Curve.source_text(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).text, "all-out")))
+}
+
+# The walker's and the beginner's power views, whose bests are easy efforts,
+# tell neither to go harder at any size where the advice fits.
+expect {
+	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "walker power") or Str.starts_with(f.name, "beginner power"))
+	advice = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).advice, " ")
+	!(List.is_empty(fs))
+		and List.all(fs, |f| !(Str.contains(advice(f), "harder")) and !(Str.contains(advice(f), "all-out")) and !(Str.contains(advice(f), "Hard ")))
+		and List.any(fs, |f| Str.starts_with(advice(f), "These bests come from easy"))
 }

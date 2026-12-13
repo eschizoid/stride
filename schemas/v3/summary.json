@@ -1057,7 +1057,8 @@
             "late_sessions",
             "since",
             "reason_code",
-            "reason"
+            "reason",
+            "next"
           ],
           "properties": {
             "known": {
@@ -1118,6 +1119,10 @@
             },
             "reason": {
               "description": "the reason in one sentence, for the sport type and place with the most sessions, naming the date of the first session scored against a threshold for `threshold`; \"\" when known",
+              "type": "string"
+            },
+            "next": {
+              "description": "what would measure the work share when it is not known: a session of a sport read as working and resting (`no_sessions`), two sessions of the sport in each half (`too_few`), or its sessions with rests between their efforts (`no_rests`); \"\" when known and for `threshold`, which no session measures",
               "type": "string"
             }
           }

@@ -350,6 +350,24 @@ Curve :: [].{
 	}
 
 	# ── what would lift the curve ──────────────────────────────────────────
+	# The line under the source, by the engine's reading of the two windows:
+	# over bests that are easy efforts in both ("easy", "easy_untold"), what
+	# the curve shows, the power or pace the athlete's easy sessions hold, and
+	# no effort to make harder; a duration this window has no best at still
+	# names the session that puts one there. Any other reading, what would
+	# lift the curve (suggestion).
+	advice_text : Str, [Metric, Imperial], List(Best), Str -> Str
+	advice_text = |curve, units, bs, bests| {
+		easy = bests == "easy" or bests == "easy_untold"
+		some = List.any(bs, |b| b.now > 0)
+		gap = List.any(bs, |b| b.now <= 0)
+		noun = effort_noun(curve)
+		kind = if (is_pace(curve)) "pace" else "power"
+		if (easy and some and !gap) "These bests come from easy ${noun}s: the curve shows the ${kind} your easy ${noun}s hold at each duration, not a limit."
+		else if (easy and some) suggestion(curve, units, List.map(bs, |b| { ..b, prev: 0 }))
+		else suggestion(curve, units, bs)
+	}
+
 	# Where the curve fell most, the efforts that train that part: up to a
 	# minute, or the ladder's shortest rung, its left; to 10 minutes short of
 	# the longest rung its middle; longer, its right. With no fall, what
@@ -622,7 +640,7 @@ Curve :: [].{
 		# the advice, whole, where the card has room for it under the source
 		# line, else left out
 		advice_y = source_y + note_pitch * U64.to_f32(List.len(source)) + 10.0
-		advice_all = wrap_to(measure, suggestion(curve, units, bs), note_size, Prose, note_w)
+		advice_all = wrap_to(measure, advice_text(curve, units, bs, model.curve_info.bests), note_size, Prose, note_w)
 		advice = if (advice_y + note_pitch * U64.to_f32(List.len(advice_all)) <= side.y + side.h - 8.0) advice_all else []
 		thr = threshold(curve, units, model.curve_info)
 		any_prev = List.any(bs, |b| b.prev > 0)
@@ -1977,4 +1995,20 @@ expect {
 		and Curve.unbested_note("Run", 3, 300) == "none of your 3 runs holds 5 minutes of running without a stop, the shortest best this view reads - 5 minutes of running without a stop fills it"
 		and Curve.shortest_rung([{ secs: 600, w: 0 }, { secs: 300, w: 0 }, { secs: 1200, w: 0 }]) == 300 and Curve.shortest_rung([]) == 300
 		and Curve.title_text(Db.no_curve) == "your best power and pace"
+}
+
+# Over bests that are easy efforts in both windows the advice says what the
+# curve shows and asks for no harder effort, whatever moved; a duration with
+# no best still names the session that fills it; a curve read as it is keeps
+# what would lift it.
+expect {
+	held = [{ secs: 300, now: 1557, prev: 1557 }, { secs: 600, now: 1549, prev: 1549 }, { secs: 1200, now: 1541, prev: 1541 }]
+	fell = [{ secs: 300, now: 1400, prev: 1557 }, { secs: 600, now: 1549, prev: 1549 }, { secs: 1200, now: 1541, prev: 1541 }]
+	gap = [{ secs: 300, now: 1557, prev: 1524 }, { secs: 600, now: 1549, prev: 1520 }, { secs: 1200, now: 0, prev: 1515 }]
+	walk = "These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit."
+	Curve.advice_text("pace:Walk", Metric, held, "easy_untold") == walk
+		and Curve.advice_text("pace:Walk", Metric, fell, "easy_untold") == walk
+		and Curve.advice_text("Ride", Metric, held, "easy") == "These bests come from easy rides: the curve shows the power your easy rides hold at each duration, not a limit."
+		and Curve.advice_text("pace:Walk", Metric, gap, "easy") == "A 20-minute walk would put a best on the curve where it has none."
+		and Curve.advice_text("Ride", Metric, held, "compare") == "Nothing fell: harder efforts at any duration lift the whole curve."
 }

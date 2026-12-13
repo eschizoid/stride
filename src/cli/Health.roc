@@ -664,8 +664,22 @@ Health :: [].{
 	# `reason_code` and `reason` say why (ADR 0009), for the sport and place
 	# with the most sessions: `no_sessions`, `too_few`, `no_rests`, or
 	# `threshold`, the earlier half holding a session scored against a
-	# threshold, with the date of the first.
-	WorkShare : { known : Bool, sport : Str, place : Str, name : Str, verb : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str }
+	# threshold, with the date of the first; and `next` names the sessions
+	# that would measure it (work_share_next).
+	WorkShare : { known : Bool, sport : Str, place : Str, name : Str, verb : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str, next : Str }
+
+	# What measures a work share doctor could not: a session of a sport
+	# WorkRest reads, for an athlete with none; two of the sport's sessions
+	# in each half, for one with too few; its sessions with rests between
+	# their efforts, for one trained without rests. An athlete scored against
+	# a threshold from the window's start is not the beginner the marker
+	# follows, so nothing measures it: "". `name` is the sport in words.
+	work_share_next : Str, Str -> Str
+	work_share_next = |code, name|
+		if (code == "no_sessions") "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share"
+		else if (code == "too_few") "two ${name} sessions in each half of ${marker_days.to_str()} days measure it"
+		else if (code == "no_rests") "${name} sessions with rests between their efforts measure it"
+		else ""
 
 	# the median share of work, in percent, at and above which a sport's
 	# sessions are trained without rests
@@ -674,7 +688,7 @@ Health :: [].{
 
 	work_share : List(WorkSession), I64 -> WorkShare
 	work_share = |sessions, today| {
-		none = { known: Bool.False, sport: "", place: "", name: "", verb: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "no_sessions", reason: "no session in ${marker_days.to_str()} days was read as working and resting with its share told" }
+		none = { known: Bool.False, sport: "", place: "", name: "", verb: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "no_sessions", reason: "no session in ${marker_days.to_str()} days was read as working and resting with its share told", next: work_share_next("no_sessions", "") }
 		read = List.keep_if(sessions, |s| s.read_s > 0)
 		keys = List.fold(read, [], |acc, s| if (List.contains(acc, { sport: s.sport, place: s.place })) acc else List.append(acc, { sport: s.sport, place: s.place }))
 		mid = today - marker_days // 2
@@ -715,6 +729,7 @@ Health :: [].{
 					since: since.date,
 					reason_code: why.code,
 					reason: why.text,
+					next: work_share_next(why.code, name),
 				}
 			},
 		)
@@ -1889,6 +1904,11 @@ expect {
 		and !(rides.known) and rides.reason_code == "no_rests" and Health.work_share_line(rides) == "" and both.sport == "Run"
 		and !(few.known) and few.reason_code == "too_few"
 		and Health.work_share([], today).reason_code == "no_sessions"
+		and (Health.work_share([], today)).next == "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share"
+		and few.next == "two running sessions in each half of 90 days measure it"
+		and rides.next == "indoor cycling sessions with rests between their efforts measure it"
+		and w.next == ""
+		and List.all([(Health.work_share([], today)).next, few.next, rides.next], |s| !(Metrics.has_coaching_language(s)))
 		and List.len(Health.marker_lines(Health.efficiency([], 0), Health.durability([]), Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), w)) == 1
 }
 

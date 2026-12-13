@@ -590,7 +590,8 @@ leads them when doctor measured it (`markers.work_share`): the share of
 each session spent working in the later half of 90 days, `71% of each
 session working`, in the fitness azure, with doctor's own sentence on how
 it and the longest continuous working stretch grew under it; when doctor
-could not measure it, it closes the list with doctor's `reason`. Then the
+could not measure it, it closes the list with doctor's `reason` and, after
+`next:`, the sessions that would measure it. Then the
 efficiency trend, as power or speed per heartbeat on the sport and place
 doctor read it on (`+6% power per heartbeat`, in the fitness azure),
 durability, as the heart-rate drift of the longest steady session (teal
@@ -2453,7 +2454,11 @@ below). Under it, where the card has room, one sentence on what would lift the
 curve: where it fell most, the efforts that train that end (`Sprints and
 1-minute efforts would bring the left of the curve back up.`); with no fall,
 the longest duration with no best this window; with neither, that harder
-efforts lift all of it.
+efforts lift all of it. Over bests the engine reads as easy efforts in both
+windows, the sentence says what the curve shows instead and asks for no
+harder effort: `These bests come from easy walks: the curve shows the pace
+your easy walks hold at each duration, not a limit.`, or, with a duration
+that has no best, the session that puts one there.
 
 The threshold is the engine's own, the number it scores with and `stride
 zones` reports for rides: `stride power-curve` names it as `ftp_w` (`stride
