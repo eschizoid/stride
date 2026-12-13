@@ -5,14 +5,14 @@
 #
 # - with the coach panel's flag off, a directive naming the panel's number
 #   is refused as an unknown view and no helper starts;
-# - a program holding the window's port, named by a session file the
-#   window finds, is asked the challenge without the token and never sent
-#   it; the helper the window then launches cannot bind the port, and the
-#   window stops the terminal with the helper's sentence;
-# - a program on the port answering as a stride-term of protocol 1 does is
-#   asked the challenge and sent no token, and no helper runs (the capture
-#   shows the panel naming the older helper and how to stop it);
-# - with the port free, a directive naming the panel opens it beside the
+# - a program holding one of the window's ports, named by a session file
+#   the window finds, is asked the challenge without the token and never
+#   sent it, and the window's own helper starts on another of its ports;
+# - with the window started with STRIDE_TERM_PORT pinning its helper to a
+#   port a program answering as a stride-term of protocol 1 holds, the
+#   holder is sent no token and no helper runs (the capture shows the panel
+#   saying the port is held);
+# - with a port free, a directive naming the panel opens it beside the
 #   views, the panel starts the helper with the size its grid holds, and
 #   the window keeps polling it past the helper's idle exit;
 # - a shell on the terminal runs `ls --color`, `git log --color` and a
@@ -54,7 +54,7 @@
 set -eu
 
 [ $# -ge 3 ] || { echo "usage: sh tools/viz-term.sh <stride command> <window binary> <stride-term binary> [capture dir]" >&2; exit 2; }
-for t in sqlite3 curl git nc od; do
+for t in sqlite3 curl git nc od lsof; do
   command -v "$t" >/dev/null 2>&1 || { echo "viz-term: needs $t" >&2; exit 2; }
 done
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -75,21 +75,25 @@ done
 # the window's paste chord here: Cmd+V on macOS, Ctrl+Shift+V elsewhere
 if [ "$(uname -s)" = Darwin ]; then paste_keys="343+86"; else paste_keys="341+340+86"; fi
 
-# the port the window launches its helper on and its network grant names,
-# read from the window's source. It is the window's own constant rather
-# than a port this suite picks, so two runs of it on one machine contend
-# for it.
-port="$(sed -n 's/^	port = "\([0-9]*\)"$/\1/p' "$repo_root/src/viz/Term.roc")"
-[ -n "$port" ] || { echo "viz-term: cannot read the helper's port from src/viz/Term.roc" >&2; exit 2; }
+# the ports the window may launch its helper on and its network grant
+# names, read from the window's source. The helper listens on the first one
+# free and names it in its session file, where this suite reads it, so two
+# runs of this suite on one machine, or a run beside the athlete's own
+# window, each reach their own helper.
+port_first="$(sed -n 's/^	port_first = \([0-9]*\)$/\1/p' "$repo_root/src/viz/Term.roc")"
+port_count="$(sed -n 's/^	port_count = \([0-9]*\)$/\1/p' "$repo_root/src/viz/Term.roc")"
+[ -n "$port_first" ] && [ -n "$port_count" ] || { echo "viz-term: cannot read the helper's ports from src/viz/Term.roc" >&2; exit 2; }
+port_last=$((port_first + port_count - 1))
+ports="$port_first-$port_last"
 # the protocol the window and this helper speak, from its one source
 proto="$(sed -n 's/^pub const version: u16 = \([0-9]*\);$/\1/p' "$repo_root/term/src/protocol.zig")"
 [ -n "$proto" ] || { echo "viz-term: cannot read the protocol version from term/src/protocol.zig" >&2; exit 2; }
 work="$(mktemp -d)"
 pid=""
-nc_pid=""
+nc_pids=""
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
-  [ -n "$nc_pid" ] && kill "$nc_pid" 2>/dev/null || true
+  for p in $nc_pids; do kill "$p" 2>/dev/null || true; done
   # a helper this run started exits on its own once no window polls it
   rm -rf "$work"
 }
@@ -141,13 +145,17 @@ await() {
   fail "no answer within 30 s for $1"
 }
 
-helper_running() { pgrep -f "stride-term $proto $port " >/dev/null 2>&1; }
+# a helper of this run's, the one launched for its fake home
+helper_running() { pgrep -f "stride-term $proto $ports $home/.stride " >/dev/null 2>&1; }
 
+# starts the window; with $term_port set, it starts with STRIDE_TERM_PORT
+# naming that port, which pins the helper to it
 start_window() {
-  if [ -n "$shots" ]; then
-    (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
+  if [ -n "$shots" ]; then shown=""; else shown="--host-headless --host-headless-frames=1000000"; fi
+  if [ -n "${term_port:-}" ]; then
+    (cd "$launch" && HOME="$home" PATH="$winpath" STRIDE_TERM_PORT="$term_port" exec "$viz" $shown "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
   else
-    (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
+    (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" $shown "$home/.stride" "$launch") > "$work/window.log" 2>&1 &
   fi
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
@@ -189,8 +197,9 @@ capture() {
 
 # the helper's grid, fetched with the session file's token
 token() { cut -d' ' -f5 "$session"; }
+session_port() { cut -d' ' -f3 "$session"; }
 grid() {
-  curl -s -o "$work/grid.bin" -w '%{http_code}' -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$port/grid?gen=0"
+  curl -s -o "$work/grid.bin" -w '%{http_code}' -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$(session_port)/grid?gen=0"
 }
 # a little-endian u16 of the grid's header
 header_u16() { od -An -tu2 -j "$1" -N2 "$work/grid.bin" | tr -d ' '; }
@@ -202,13 +211,8 @@ grid_text() {
     awk -v cols="$cols" '{ c = ($1 >= 32 && $1 < 127) ? sprintf("%c", $1) : "."; line = line c; if (NR % cols == 0) { print line; line = "" } }'
 }
 type_text() {
-  curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary "$1" -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$port/input"
+  curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary "$1" -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$(session_port)/input"
 }
-
-if helper_running; then
-  echo "viz-term: a stride-term already serves 127.0.0.1:$port; quit the window that started it and run again" >&2
-  exit 2
-fi
 
 # ── the flag off: the view is unknown and nothing starts ────────────────────
 start_window
@@ -223,56 +227,87 @@ st config set coach_panel on >/dev/null
 # the shell, whatever agents the caller's PATH holds
 st config set coach_agent shell >/dev/null
 
-# ── an impostor on the port ──────────────────────────────────────────────────
-# a session file naming the port with a token, and a program on the port
-# that answers nothing; it must hear a challenge and never the token
+# ── an impostor on one of the ports ─────────────────────────────────────────
+# A session file naming a port with a token, and a program on that port
+# that answers nothing: it must hear a challenge and never the token, and
+# the window's own helper starts on another of its ports. The impostor
+# takes the first port of the range it can listen on, since another run of
+# this suite or the athlete's own window may hold the others.
+# listens with nc on the first free port of the range, sending it what the
+# command $1 prints when there is one, writing what it hears to $2, and
+# leaves the port in $held; from port $3 when given, else the first. A
+# port counts as taken only when this nc is the only one listening on it:
+# nc shares a port with another nc, as when another run of this suite
+# takes the same port at the same moment.
+listen_free() {
+  held=""
+  p=${3:-$port_first}
+  while [ "$p" -le "$port_last" ]; do
+    if [ -z "$1" ]; then nc -lk 127.0.0.1 "$p" > "$2" 2>/dev/null &
+    else ( eval "$1" ) | nc -lk 127.0.0.1 "$p" > "$2" 2>/dev/null &
+    fi
+    l=$!
+    sleep 0.3
+    if kill -0 "$l" 2>/dev/null && [ "$(lsof -t -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | sort -u)" = "$l" ]; then held=$p; nc_pids="$nc_pids $l"; return 0; fi
+    kill "$l" 2>/dev/null || true
+    p=$((p + 1))
+  done
+  return 1
+}
+stop_listeners() {
+  for p in $nc_pids; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
+  nc_pids=""
+}
 impostor_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-printf 'stride-term %s %s 1 %s\n' "$proto" "$port" "$impostor_token" > "$session"
+listen_free "" "$work/impostor.log" || fail "no port of $ports is free for the impostor"
+impostor=$held
+printf 'stride-term %s %s 1 %s\n' "$proto" "$impostor" "$impostor_token" > "$session"
 chmod 600 "$session"
-nc -lk 127.0.0.1 "$port" > "$work/impostor.log" 2>/dev/null &
-nc_pid=$!
-sleep 0.5
 start_window
 direct "view" "13"
 [ "$answer" = "applied||" ] || fail "with the flag on a directive for view 13 closed '$answer'"
 await "the window's focus row beside the opened panel" "SELECT 1 FROM viz_focus"
-sleep 6
+waited=0
+until helper_running && [ -s "$session" ] && [ "$(session_port)" != "$impostor" ]; do
+  waited=$((waited + 1)); [ "$waited" -lt 60 ] || fail "no helper of the window's own started beside the impostor on $impostor"
+  sleep 0.5
+done
 grep -q 'GET /challenge?nonce=' "$work/impostor.log" || fail "the program on the port was not asked the challenge"
 if grep -q "$impostor_token" "$work/impostor.log" || grep -qi 'authorization' "$work/impostor.log"; then
   fail "the window sent the program on the port a token"
 fi
-helper_running && fail "a helper runs although the port was held"
-ok "an impostor on the port hears the challenge and no token, and no helper runs"
-capture "coach-terminal-port-taken"
+[ "$(grid)" = 200 ] || fail "the window's own helper on $(session_port) refused the session file's token"
+ok "an impostor on 127.0.0.1:$impostor hears the challenge and no token, and the window's helper starts on $(session_port)"
+capture "coach-terminal-impostor"
 stop_window
-kill "$nc_pid" 2>/dev/null || true
-wait "$nc_pid" 2>/dev/null || true
-nc_pid=""
-rm -f "$session"
+stop_listeners
+waited=0
+while helper_running || [ -e "$session" ]; do
+  waited=$((waited + 1)); [ "$waited" -lt 40 ] || fail "the helper beside the impostor did not exit once the window was gone"
+  sleep 0.5
+done
 
-# ── a stride-term from another release on the port ──────────────────────────
-# a program on the port that answers every request as a protocol-1 helper
-# answers one in another protocol, 409 naming its version; the window's own
-# helper cannot bind the port, and the window asks the challenge, hears the
-# 409 and names the older helper rather than another program
+# ── the port the helper is pinned to held ───────────────────────────────────
+# STRIDE_TERM_PORT, set where the window starts, pins the helper to one of
+# the window's ports. With a program on that port answering every request
+# as a protocol-1 helper answers one in another protocol (409 naming its
+# version), the helper cannot bind, no holder hears a token, no helper runs,
+# and the panel says why. Only the pinned port is held, so a run of this
+# suite beside this one still finds its own.
 older_reply="HTTP/1.1 409 Conflict\r\nStride-Term-Protocol: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-( while :; do printf "$older_reply"; sleep 0.2; done ) | nc -lk 127.0.0.1 "$port" > "$work/older.log" 2>/dev/null &
-nc_pid=$!
-sleep 0.5
+listen_free "while :; do printf '$older_reply'; sleep 0.2; done" "$work/older.log" || fail "no port of $ports is free for the older helper"
+term_port=$held
 start_window
 direct "view" "13"
-[ "$answer" = "applied||" ] || fail "with an older helper on the port a directive for view 13 closed '$answer'"
+[ "$answer" = "applied||" ] || fail "with the pinned port held a directive for view 13 closed '$answer'"
 sleep 6
-grep -q 'GET /challenge?nonce=' "$work/older.log" || fail "the older helper on the port was not asked the challenge"
-grep -qi 'authorization' "$work/older.log" && fail "the window sent the older helper a token"
-helper_running && fail "a helper runs although an older one held the port"
-ok "an older helper on the port is asked the challenge, sent no token, and no helper runs"
-capture "coach-terminal-older-helper"
+helper_running && fail "a helper runs although the port it was pinned to, $term_port, was held"
+grep -qi 'authorization' "$work/older.log" && fail "the window sent the program holding $term_port a token"
+ok "with the port STRIDE_TERM_PORT pins it to held, the helper does not start and the holder hears no token"
+capture "coach-terminal-port-held"
 stop_window
-kill "$nc_pid" 2>/dev/null || true
-wait "$nc_pid" 2>/dev/null || true
-nc_pid=""
-pkill -f "nc -lk 127.0.0.1 $port" 2>/dev/null || true
+term_port=""
+stop_listeners
 rm -f "$session"
 
 # ── the shell's fixtures: a directory to list and a repository to log ───────
