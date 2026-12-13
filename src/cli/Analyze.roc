@@ -6,6 +6,7 @@ import pf.Stdout
 import pf.Path
 import Metrics
 import core.Laps
+import core.Series
 import core.Sports
 import Render
 import Streams
@@ -981,15 +982,22 @@ Analyze :: [].{
 		hr_dropped = hr_total - List.len(hr_pairs)
 		watts_total = List.len(watts_raw)
 		watts_dropped = watts_total - List.len(watts_pairs)
+		# The recording's own spacing: a held signal, watts and heart rate,
+		# carries each sample to the next across any gap up to the bound its
+		# recording bridges (Metrics.held_bound), and a pace best on a sparse
+		# recording is read between samples within the same bound.
+		rec_time = List.keep_if(stream_data(streams.time), |t| t > -99998.0)
+		rec_bound = Metrics.recording_bound(rec_time)
+		held_bound = Metrics.held_bound(row.sport, rec_time)
 		# held pairs: NP wants values, the bests need real seconds to reject pause-spanning windows
-		watts_1s_pairs = Metrics.resample_1s_pairs(watts_pairs, Hold)
+		watts_1s_pairs = Series.resample_1s_pairs_within(watts_pairs, Hold, held_bound)
 		watts_1s = List.map(watts_1s_pairs, |p| p.v)
 
 		zones = if (List.is_empty(hr_pairs)) zero_zones else Metrics.time_in_zones(hr_pairs, row_zb)
 
 		np_stream = Metrics.normalized_power(watts_1s)
 
-		hr_1s_pairs = Metrics.resample_1s_pairs(hr_pairs, Hold)
+		hr_1s_pairs = Series.resample_1s_pairs_within(hr_pairs, Hold, held_bound)
 
 		graded_triple = series.graded_triple
 		pace_triple = series.pace_triple
@@ -1076,7 +1084,17 @@ Analyze :: [].{
 				Err(_) => Real(0.0)
 			}
 		brk = if (by_laps) Laps.rest_break_s else Metrics.pace_break_s(row.sport)
-		best20_speed_win = Metrics.best_window_moving_within(gas_1s_pairs, 1200, brk)
+		# A pace best is read between samples on a sparse recording, else on
+		# the 1 Hz series (Metrics.session_pace_best), and stores the span it
+		# covers beside the recording's median spacing.
+		pace_src = {
+			speed: gas_1s_pairs,
+			triple: pace_triple,
+			sparse: !by_laps and Metrics.reads_between_samples(row.sport, rec_time),
+			rules: { bound: rec_bound, break_s: brk, still_s: Metrics.pace_still_s(row.sport) },
+		}
+		best20_speed_held = Metrics.session_pace_best(pace_src, 1200)
+		best20_speed_win = best20_speed_held.map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t })
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
 		# the session's effort over its best 20-minute window (Metrics.effort_seconds):
 		# one window for both derivations, the power best's when the session has one,
@@ -1099,8 +1117,10 @@ Analyze :: [].{
 		# the 300 s and 600 s rungs of the same grade-adjusted ladder. Same source
 		# stream as best20_speed, so a hilly rep is comparable with a flat one; together
 		# the three points are what critical speed fits S(t) = D'/t + CS against.
-		best300_speed = Metrics.best_rolling_mean_moving_within(gas_1s_pairs, 300, brk)
-		best600_speed = Metrics.best_rolling_mean_moving_within(gas_1s_pairs, 600, brk)
+		best300_speed_held = Metrics.session_pace_best(pace_src, 300)
+		best600_speed_held = Metrics.session_pace_best(pace_src, 600)
+		best300_speed = best300_speed_held.map_ok(|b| b.mean)
+		best600_speed = best600_speed_held.map_ok(|b| b.mean)
 		# ADR 0005 as amended: the threshold in force on THIS activity's date, carried on the
 		# row by the SELECT — not one global current threshold applied to all of history.
 		# An erg's one threshold is its FTP; its threshold speed is the speed whose
@@ -1206,6 +1226,17 @@ Analyze :: [].{
 		best20_speed_binding = speed_best(best20_speed)
 		best300_speed_binding = speed_best(best300_speed)
 		best600_speed_binding = speed_best(best600_speed)
+		# the moving seconds a stored pace best covers, NULL beside no best
+		span_binding = |held|
+			match held {
+				Ok(b) if speed_kept => Integer(b.span_s)
+				_ => Null
+			}
+		# the recording's median sample interval, which says whether its bests
+		# were read between samples and whether it is too sparse for one
+		# (Metrics.sparse_recording, Metrics.too_sparse); NULL with fewer than
+		# two samples
+		spacing_binding = if (List.len(rec_time) >= 2) Integer(Metrics.median_spacing(rec_time)) else Null
 		# A swim whose heart rate shows a hard effort by ADR 0024's rule
 		# (Metrics.swim_hard) stores its fastest 400 m effort and its fastest
 		# 200 m effort, the efforts its sport type's CSS is derived from
@@ -1297,8 +1328,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s, best_300s_span_s, best_600s_span_s, best_20min_span_s, best_spacing_s)
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr, :s300span, :s600span, :s1200span, :bspace)
 					,
 					[
 						{ name: ":umt", value: Integer(row.s_mt) },
@@ -1328,6 +1359,10 @@ Analyze :: [].{
 						{ name: ":wbasis", value: if (work_read) String(work.basis) else Null },
 						{ name: ":wreason", value: if (Str.is_empty(work.reason)) Null else String(work.reason) },
 						{ name: ":wspace", value: if (work_read) Integer(work.spacing_s) else Null },
+						{ name: ":s300span", value: span_binding(best300_speed_held) },
+						{ name: ":s600span", value: span_binding(best600_speed_held) },
+						{ name: ":s1200span", value: span_binding(best20_speed_held) },
+						{ name: ":bspace", value: spacing_binding },
 						{ name: ":werr", value: work_int(work.err_s) },
 						{ name: ":wlerr", value: work_int(work.longest_err_s) },
 						{ name: ":wwork", value: work_int(work.working_s) },
@@ -1951,5 +1986,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 54
+	metrics_rev = 55
 }

@@ -513,11 +513,26 @@ Db :: [].{
 		carries = if (signal == "power") Health.metered_sql("a", "m") else "${Sports.speed_counts_sql("a")} AND instr(CAST(s.raw_json AS TEXT), '\"distance\"') > 0"
 		water = if (signal == "power") " AND ${Sports.on_water_sql("a")} = :water" else " AND :water = :water"
 		hr_stream = "instr(CAST(s.raw_json AS TEXT), '\"heartrate\"') > 0"
+		span = if (signal == "power") "1200" else "COALESCE(m.best_20min_span_s, 1200)"
+		# the span of the highest best, read from the row that holds it: a
+		# power best covers its window, a pace best may cover more
+		spans = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(${span} AS INTEGER) AS span
+				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND COALESCE(${best}, 0) > 0
+				\\ORDER BY ${best} DESC, a.id LIMIT 1
+			,
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
+			rows: Sql.i64("span"),
+		})?
+		best_span_s = List.first(spans).ok_or(0)
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${carries} THEN 1 ELSE 0 END), 0) AS signal_n,
 				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 THEN 1 ELSE 0 END), 0) AS long_n,
+				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 AND COALESCE(m.best_spacing_s, 0) > :sparse AND a.sport_family <> :swim THEN 1 ELSE 0 END), 0) AS sparse_n,
 				\\       COALESCE(SUM(CASE WHEN ${owed_sql} THEN 1 ELSE 0 END), 0) AS owed_n,
 				\\       COUNT(NULLIF(${best}, 0)) AS bests,
 				\\       COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END) AS judged,
@@ -532,7 +547,7 @@ Db :: [].{
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id LEFT JOIN stream_retries r ON r.activity_id = a.id
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff
 			,
-			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }, { name: ":head", value: String(Sports.family_head(population)) }],
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":swim", value: String(Sports.canonical("Swim")) }, { name: ":head", value: String(Sports.family_head(population)) }],
 			row: |cols| |stmt| {
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				signal_sessions = Sql.i64("signal_n")(cols)(stmt)?
@@ -548,7 +563,8 @@ Db :: [].{
 				efforts_200 = Sql.i64("e200")(cols)(stmt)?
 				best_400_s = Sql.f64("b400")(cols)(stmt)?
 				best_200_s = Sql.f64("b200")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s })
+				too_sparse = Sql.i64("sparse_n")(cols)(stmt)?
+				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, too_sparse, best_span_s })
 			},
 		})
 	}
@@ -581,7 +597,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 73
+	schema_version = 74
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -857,6 +873,15 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_spacing_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_err_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_longest_err_s INTEGER")?
+		# v74: the moving seconds each stored pace best covers (Metrics.SampleBest:
+		# the window itself at 1 Hz, more between a sparse recording's samples;
+		# each NULL beside no best) and the recording's median sample interval
+		# (NULL with fewer than two samples); computed tier, filled when analyze
+		# rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_span_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_span_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_span_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_spacing_s INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

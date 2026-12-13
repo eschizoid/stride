@@ -405,7 +405,9 @@ Curve :: [].{
 	# the window's 5 to 20-minute bests give. When the engine has no fit
 	# because too few of those bests came from a hard effort (easy_only), it
 	# says so and what would set one: bests from easy sessions are not the
-	# athlete's limits.
+	# athlete's limits. A best read between a sparse recording's samples,
+	# which covers more moving time than its rung, is named with its span in
+	# the engine's own sentence (span_note).
 	source_text : Str, [Metric, Imperial], I64, Db.CurveInfo, List(Best) -> { text : Str, due : Bool }
 	source_text = |curve, units, days, info, bs| {
 		fits = fit_bests(bs)
@@ -416,7 +418,9 @@ Curve :: [].{
 			if (fit_usable_for(curve, info.fit) and info.thr_known and cp > 0 and !(List.is_empty(fits))) " ${named} ${v_text(curve, units, cp)}, from ${bests_named(fits)}."
 			else if (info.easy_only and !(List.is_empty(fits))) " No ${Str.with_ascii_lowercased(named)} yet: too few of ${bests_named(fits)} of the ${now_name(days)} came from a hard effort. A 3-minute and a 12-minute all-out effort in one ${effort_noun(curve)} would set it."
 			else ""
-		{ text: "${note.text}${if (extra == "") "" else "."}${extra}", due: note.due }
+		base = "${note.text}${if (extra == "") "" else "."}${extra}"
+		spanned = if (info.span_note == "") base else if (extra == "") "${base}. ${info.span_note}" else "${base} ${info.span_note}"
+		{ text: spanned, due: note.due }
 	}
 
 	# the window's bests the fit reads: this window's 5, 10 and 20-minute
@@ -1415,7 +1419,7 @@ expect {
 # value; none for a threshold of 0, an unread answer, or a walk
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
-	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W" })
 		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}" })
 		and Curve.threshold("Ride", Metric, { ..info, thr: 0.0 }) == Err(NoThreshold)
@@ -1429,7 +1433,7 @@ expect {
 expect {
 	good = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }
+	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }
 	(Curve.source_text("Ride", Metric, 90, info, ride_bests)).text == "FTP 235 W - no test due. Critical power 252 W, from your 5, 10 and 20-minute bests."
 		and (Curve.source_text("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, [])).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
 }
@@ -1438,9 +1442,19 @@ expect {
 # what would set one, beside what sets her FTP
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True }
+	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True, span_note: "" }
 	(Curve.source_text("Ride", Metric, 90, easy, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one. No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out effort in one ride would set it."
-		and (Curve.source_text("Ride", Metric, 90, { ..easy, easy_only: Bool.False }, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
+		and (Curve.source_text("Ride", Metric, 90, { ..easy, easy_only: Bool.False, span_note: "" }, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
+}
+
+# a pace curve whose bests were read between a sparse recording's samples
+# says so under the table in the engine's own sentence, read from its JSON
+expect {
+	note = "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
+	read = Db.parse_fit("{\"schema_version\":3,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":0,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
+	read.span_note == note
+		and Str.ends_with((Curve.source_text("pace:Run", Metric, 90, read, [])).text, ". ${note}")
+		and (Curve.source_text("pace:Run", Metric, 90, { ..read, span_note: "" }, [])).text != (Curve.source_text("pace:Run", Metric, 90, read, [])).text
 }
 
 # the table reads five durations of the power ladder and every rung of the
@@ -1508,7 +1522,7 @@ expect Curve.fit_bests(List.map(ride_bests, |b| if (b.secs == 600) { ..b, now: 0
 expect {
 	weak = { cp: 252.9, w_prime: 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }
+	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }
 	all3 = [300, 600, 1200]
 	due = Curve.top_line("Ride", Metric, 90, info, all3)
 	due == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)", due: Bool.True }
@@ -1565,15 +1579,15 @@ expect {
 	good = { cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
 	all3 = [300, 600, 1200]
-	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }, all3)
-	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }, all3)
-	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }, all3)
+	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }, all3)
+	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }, all3)
+	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }, all3)
 	low == { text: "FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14", due: Bool.False }
 		and !(Str.contains(low.text, "set by your test"))
 		and high == { text: "FTP 247 W - set by your test on 10-27", due: Bool.False }
 		and usable == { text: "FTP 241 W - no test due", due: Bool.False }
 		and !(Str.contains(usable.text, "flat out"))
-		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
+		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
 }
 
 # a curve with no threshold says how to get one, in the sport's own verb,
@@ -1581,7 +1595,7 @@ expect {
 # 200 m its critical swim speed is read from
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }
 	Curve.top_line("Ride", Metric, 90, info, []) == { text: "No FTP yet - ride 20 minutes hard twice within 60 days to set one", due: Bool.True }
 		and (Curve.top_line("Rowing", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
 		and (Curve.top_line("RowingOnWater", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
@@ -1595,7 +1609,7 @@ expect {
 # engine answered, and asks for no test
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }
 	Curve.top_line("pace:Walk", Metric, 90, info, []) == { text: "No threshold pace for walking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		and (Curve.top_line("pace:Hike", Imperial, 90, { ..info, thr: 1.4 }, [])).text == "No threshold pace for hiking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"
 }
@@ -1603,7 +1617,7 @@ expect {
 # a pace curve's due line asks for the effort without stopping and reads
 # the threshold as a pace in the sport's unit
 expect {
-	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False }
+	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }
 	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out - run 20 minutes as hard as you can without stopping to update your threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
 }
 

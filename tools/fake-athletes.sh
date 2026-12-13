@@ -154,13 +154,17 @@
 # are built apart, each in its own section below. The beginner's build fails
 # unless her heart rate stays at or under her zone 3 ceiling, no stored
 # session holds a second in zone 4 or 5, and her stored runs keep Smart
-# recording's spacing (beginner_check), and unless `stride summary` gives
-# her riding a fitness of its own under her larger running one, the
-# families adding up to her overall fitness. Each of the other three fails
-# unless no stored heart-rate sample passes the zone 3 ceiling, no session
-# holds a second in zone 4 or 5 or the hard minutes of ADR 0024 in its best
-# 20, and no session is scored against a derived threshold (easy_check),
-# and unless it holds the sessions its section names.
+# recording's spacing and hold pace bests read between their samples
+# (beginner_check), unless `stride summary` gives her riding a fitness of
+# its own under her larger running one, the families adding up to her
+# overall fitness, and unless `stride doctor` says her running has no
+# threshold pace because none of her judged bests was hard, with the span
+# of those bests carried to its row and to her pace curve. Each of the
+# other three fails unless no stored heart-rate sample passes the zone 3
+# ceiling, no session holds a second in zone 4 or 5 or the hard minutes of
+# ADR 0024 in its best 20, and no session is scored against a derived
+# threshold (easy_check), and unless it holds the sessions its section
+# names.
 #
 # A shape whose runs are recorded by GPS (gps_streams) is held to what
 # `stride analyze` detects and stores for them: its build fails unless
@@ -1070,10 +1074,15 @@ EOF
 # more). Every run is read as working and resting by its cadence, its
 # running seconds within two seconds a repeat of those it was built with
 # (n x r), its longest continuous run within two of one repeat (r), and
-# the working stretches at the running speed within 0.05 m/s; and the
-# runs of her last four weeks ran a larger share of their time than those
-# of her first four by more than 30 points, the progress Couch to 5K
-# builds. Prints one line per difference, nothing when all agree.
+# the working stretches at the running speed within 0.05 m/s. Every run
+# stores 5-, 10- and 20-minute pace bests read between its samples, each
+# over its window or less than one 20 s interval more, beside a spacing of
+# 6 to 20 s, its 20 minutes judged by the heart rate held across its
+# samples, and a run without walks holds its 20 minutes within 0.05 m/s of
+# its running speed. And the runs of her last four weeks ran a larger
+# share of their time than those of her first four by more than 30
+# points, the progress Couch to 5K builds. Prints one line per
+# difference, nothing when all agree.
 beginner_check() {
   cat <<'EOF6'
 WITH z3 AS (SELECT CAST(value AS INTEGER) AS v FROM h.config WHERE key = 'hr_z3_max'),
@@ -1094,6 +1103,13 @@ UNION ALL
 SELECT 'run ' || b.id || ': read by ' || COALESCE(m.work_basis, 'nothing (' || COALESCE(m.work_reason, '') || ')') || ', ' || COALESCE(m.work_s, 0) || ' s working of the ' || (b.n * b.r) || ' it ran, longest ' || COALESCE(m.work_longest_s, 0) || ' s of ' || b.r || ', at ' || printf('%.2f', COALESCE(m.work_speed, 0)) || ' m/s of ' || printf('%.2f', b.rv)
 FROM brun b LEFT JOIN h.activity_metrics m ON m.activity_id = b.id + (SELECT v FROM id_base)
 WHERE m.work_basis IS NOT 'cadence' OR ABS(m.work_s - b.n * b.r) > 2 * b.n OR ABS(m.work_longest_s - b.r) > 2 OR ABS(m.work_speed - b.rv) > 0.05
+UNION ALL
+SELECT 'run ' || b.id || ': pace bests ' || CASE WHEN m.best_300s_speed IS NULL THEN 'none' ELSE printf('%.2f', m.best_300s_speed) END || ', ' || CASE WHEN m.best_600s_speed IS NULL THEN 'none' ELSE printf('%.2f', m.best_600s_speed) END || ', ' || CASE WHEN m.best_20min_speed IS NULL THEN 'none' ELSE printf('%.2f', m.best_20min_speed) END || ' m/s over ' || COALESCE(m.best_300s_span_s, 0) || ', ' || COALESCE(m.best_600s_span_s, 0) || ', ' || COALESCE(m.best_20min_span_s, 0) || ' s, samples ' || COALESCE(m.best_spacing_s, 0) || ' s apart, ' || COALESCE(m.best_20min_z4_s || ' s above zone 3', 'unjudged') || ', running at ' || printf('%.2f', b.rv)
+FROM brun b LEFT JOIN h.activity_metrics m ON m.activity_id = b.id + (SELECT v FROM id_base)
+WHERE m.best_300s_speed IS NULL OR m.best_600s_speed IS NULL OR m.best_20min_speed IS NULL
+   OR COALESCE(m.best_300s_span_s, 0) NOT BETWEEN 300 AND 319 OR COALESCE(m.best_600s_span_s, 0) NOT BETWEEN 600 AND 619 OR COALESCE(m.best_20min_span_s, 0) NOT BETWEEN 1200 AND 1219
+   OR COALESCE(m.best_spacing_s, 0) NOT BETWEEN 6 AND 20 OR m.best_20min_z4_s IS NULL
+   OR (b.wk = 0 AND ABS(m.best_20min_speed - b.rv) > 0.05)
 UNION ALL
 SELECT 'runs of her last four weeks ran ' || printf('%.0f', late) || '% of their time, her first four ' || printf('%.0f', early) || '%'
 FROM (SELECT AVG(CASE WHEN b.w >= 17 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS late, AVG(CASE WHEN b.w <= 3 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS early
@@ -2300,6 +2316,18 @@ $unlike"
     run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
     share="$(jq -r '.data.markers.work_share | [.known, .sport, (.late_pct > .early_pct), (.late_longest_s > .early_longest_s)] | map(tostring) | join(",")' "$fx/doctor.json")"
     [ "$share" = "true,Run,true,true" ] || fail "doctor's work share does not show her runs' progress (known, sport, share grew, longest grew: $share)"
+    # her runs' 20-minute bests, read between her Smart recording's samples,
+    # are judged by the heart rate held across them, and none is hard: doctor
+    # says so, rather than that her pace is unreadable or, with her bests
+    # unjudged, deriving a threshold pace from her easy running
+    running="$(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "running") | .reason_code] | join(",")' "$fx/doctor.json")"
+    [ "$running" = none_hard ] || fail "doctor's running threshold reads '$running', not none_hard (her bests judged, none hard)"
+    # and every surface her bests feed says they cover more than their
+    # windows: doctor's running row and each point of her pace curve carry
+    # the span, and the curve names it in its sentence
+    run pace-curve 90 Run --json > "$fx/pace-curve.json" 2> "$fx/pace-curve.log" || fail "stride pace-curve 90 Run --json failed"
+    spanned="$(jq -r '[.data.thresholds[] | select(.sport == "Run") | .best_span_s > 1200] | map(tostring) | join(",")' "$fx/doctor.json"),$(jq -r '.data | [(.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording"))] | map(tostring) | join(",")' "$fx/pace-curve.json")"
+    [ "$spanned" = "true,true,true" ] || fail "her bests' spans are not carried to doctor's running row, the pace curve's points and its sentence: $spanned"
     # the athlete, not each session, decides: a 5 km test on her run 37
     # days ago (1031), early in the window's later half, scores every
     # run after it against a threshold pace, and
@@ -2330,6 +2358,14 @@ $unlike"
       shown="$(jq -r '.data.markers.work_share.known // false' "$fx/doctor.json")"
       [ "$shown" = false ] || fail "doctor shows a work share for an athlete who trains without rests or against a threshold: $(jq -c '.data.markers.work_share' "$fx/doctor.json")" ;;
   esac
+  # No shape records a session too sparse for a best: the beginner's Smart
+  # recording samples under 30 s apart, and a pool swim's stream, which
+  # steps by a length, is never counted as sparse. Read by this build's
+  # doctor over the database it scored (`scored`), so the shape an older
+  # release built is held to it too, on the copy this build rescored.
+  HOME="$(dirname "$(dirname "$scored")")" STRIDE_API_BASE="$base" "$cli" doctor --json > "$fx/doctor-now.json" 2> "$fx/doctor-now.log" || fail "this build's stride doctor --json failed"
+  sparse="$(jq -r '[.data.thresholds[] | .too_sparse] | add // 0' "$fx/doctor-now.json")"
+  [ "$sparse" = 0 ] || fail "doctor counts $sparse sessions too sparse for a best: $(jq -c '[.data.thresholds[] | {sport, too_sparse}]' "$fx/doctor-now.json")"
   if [ "$s" = swimmer ] || [ "$s" = easy-swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"
     [ -z "$unswum" ] || fail "the swims differ from their shape:

@@ -33,7 +33,13 @@ Health :: [].{
 	# Metrics.effort_hard_s above the Z3 ceiling; `max_z4_s` is the most any
 	# judged best spent there (read only when `judged` > 0); `best` the
 	# highest best (W or m/s, 0 with no best); `awaiting` the sessions a plain
-	# `stride sync` still owes a stream (Strava.stream_owed_sql).
+	# `stride sync` still owes a stream (Strava.stream_owed_sql); `too_sparse`
+	# the sessions of `long_signal` of any sport but a swim (whose stream steps
+	# by a length) whose recording is too sparse for a best,
+	# its median sample interval past the longest gap a recording bridges
+	# (Metrics.too_sparse); `best_span_s` the moving seconds the highest best
+	# covers, 1200 at 1 Hz and more for a pace best read between a sparse
+	# recording's samples (Metrics.sample_best), 0 with no best.
 	# A swimmer's threshold pace is critical swim speed (Metrics.css_window),
 	# read from 400 m and 200 m efforts rather than 20-minute bests, so its
 	# window also counts, among the head sport type's sessions, `with_hr`
@@ -41,7 +47,7 @@ Health :: [].{
 	# `efforts_200` those storing a hard 400 m and 200 m effort, and
 	# `best_400_s` and `best_200_s` the fastest of each in seconds (0 with
 	# none). Every other population counts them 0.
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64 }
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, too_sparse : I64, best_span_s : I64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -56,7 +62,7 @@ Health :: [].{
 
 	# Why a window yields no threshold. A window with two bests and evidence
 	# always yields one, so `NotDerived` names the state no count explains.
-	Absence : [NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived, NoHard400, No200, OnePace, PastRecord]
+	Absence : [NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NotDerived, NoHard400, No200, OnePace, PastRecord]
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
@@ -68,6 +74,8 @@ Health :: [].{
 			NoPower
 		} else if signal == "pace" and w.signal_sessions == 0 {
 			NoPace
+		} else if w.bests < 2 and w.too_sparse > 0 {
+			TooSparse
 		} else if w.bests == 0 and (signal == "power" or w.long_signal == 0) {
 			NoBest
 		} else if signal == "pace" and w.bests < 2 and w.long_signal > w.bests {
@@ -128,6 +136,7 @@ Health :: [].{
 			NoPace => "no_pace"
 			NoBest => "no_best"
 			PaceUnreadable => "pace_unreadable"
+			TooSparse => "too_sparse"
 			OneBest => "one_best"
 			NoneHard => "none_hard"
 			NoHrToJudge => "no_hr_to_judge"
@@ -140,7 +149,7 @@ Health :: [].{
 
 	# every code a reason can carry, "" being a threshold that is set
 	reason_codes : List(Str)
-	reason_codes = List.map([NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, OneBest, NoneHard, NoHrToJudge, NotDerived, NoHard400, No200, OnePace, PastRecord], code_name)
+	reason_codes = List.map([NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NotDerived, NoHard400, No200, OnePace, PastRecord], code_name)
 
 	# The threshold a row names, in words: an FTP for power, a threshold pace
 	# for speed.
@@ -189,6 +198,7 @@ Health :: [].{
 					NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
 					NoBest => "no ${r.name} session in ${window_days.to_str()} days holds 20 minutes of ${if (r.signal == "power") "power" else "pace that counts"}"
 					PaceUnreadable => "${w.bests.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
+					TooSparse => "${w.too_sparse.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more ${plural(w.too_sparse, "is", "are")} recorded too sparsely for a best, ${plural(w.too_sparse, "its", "their")} samples a median of more than ${Metrics.max_sample_gap_s.to_str()} s apart; ${what(r.signal)} needs two sessions with a 20-minute best"
 					OneBest => "one ${r.name} session in ${window_days.to_str()} days holds a 20-minute best (${best}); ${what(r.signal)} needs two sessions with one"
 					NoneHard => "best 20 minutes ${best}, with ${Fmt.mmss(w.max_z4_s)} above zone 3 at most; ${what(r.signal)} needs ${hard_line} there in one of them"
 					NoHrToJudge => "${(w.bests - w.judged).to_str()} of ${w.bests.to_str()} 20-minute bests carry too little heart rate to judge, and none of the rest spent ${hard_line} above zone 3"
@@ -241,6 +251,7 @@ Health :: [].{
 			NoPower => if (Sports.erg_paced(r.family)) "an erg monitor recording power or distance gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
 			NoPace => "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
 			PaceUnreadable => "a watch recording every second keeps 20 minutes of pace unbroken${if (Str.is_empty(test)) "" else "; a marked test sets one too: ${test}"}"
+			TooSparse => "a device recording a sample at least every ${Metrics.max_sample_gap_s.to_str()} s gives a session its bests${if (Str.is_empty(test) or r.signal == "power") "" else "; a marked test, timed over its samples, sets one too: ${test}"}"
 			NoHrToJudge => "the same effort with heart rate recorded sets it${if (Str.is_empty(test)) "" else ", or a marked test: ${test}"}"
 			OneBest => "a second session with a 20-minute best sets it, if one of them spent ${Fmt.mmss(Metrics.effort_hard_s.to_i64_wrap())} above zone 3"
 			_ => marked
@@ -289,6 +300,8 @@ Health :: [].{
 		efforts_200 : I64,
 		best_400_s : F64,
 		best_200_s : F64,
+		too_sparse : I64,
+		best_span_s : I64,
 	}
 
 	# `test` is the test in force today (value 0 when none), `expired` the
@@ -331,13 +344,15 @@ Health :: [].{
 			efforts_200: w.efforts_200,
 			best_400_s: w.best_400_s,
 			best_200_s: w.best_200_s,
+			too_sparse: w.too_sparse,
+			best_span_s: w.best_span_s,
 		}
 		in_units(units, said)
 	}
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, too_sparse: r.too_sparse, best_span_s: r.best_span_s }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -1070,7 +1085,7 @@ Health :: [].{
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, too_sparse: 0, best_span_s: 1200 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -1085,7 +1100,22 @@ expect Health.absence("power", { ..w0, hard: 1 }) == NotDerived
 # a window no heart rate judged derives (ADR 0024), so no count names it
 expect Health.absence("power", { ..w0, judged: 0 }) == NotDerived
 
-expect Health.reason_codes == ["no_sessions", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "one_best", "none_hard", "no_hr_to_judge", "not_derived", "no_hard_400", "no_200", "one_pace", "past_record"]
+expect Health.reason_codes == ["no_sessions", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "not_derived", "no_hard_400", "no_200", "one_pace", "past_record"]
+
+# A window whose long sessions are recorded too sparsely for a best says so
+# while it holds fewer than two bests, on either signal; with two bests the
+# sparse sessions do not matter
+expect Health.absence("pace", { ..w0, bests: 1, judged: 1, too_sparse: 3 }) == TooSparse
+expect Health.absence("power", { ..w0, bests: 0, judged: 0, too_sparse: 2 }) == TooSparse
+expect Health.absence("pace", { ..w0, too_sparse: 2 }) == NoneHard
+expect {
+	s = |sig, w| Health.sentence(Metric, { signal: sig, sport: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running", expired: "" }, w)
+	n = |sig, w| Health.next({ signal: sig, family: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running" }, w)
+	s("pace", { ..w0, bests: 0, judged: 0, too_sparse: 1 }) == "1 of 6 running sessions of 20 minutes or more is recorded too sparsely for a best, its samples a median of more than 30 s apart; a threshold pace needs two sessions with a 20-minute best"
+		and s("power", { ..w0, bests: 1, judged: 1, too_sparse: 4 }) == "4 of 6 cycling sessions of 20 minutes or more are recorded too sparsely for a best, their samples a median of more than 30 s apart; an FTP needs two sessions with a 20-minute best"
+		and n("pace", { ..w0, bests: 0, judged: 0, too_sparse: 1 }) == "a device recording a sample at least every 30 s gives a session its bests; a marked test, timed over its samples, sets one too: `stride test <id> 5k`"
+		and n("power", { ..w0, bests: 0, judged: 0, too_sparse: 1 }) == "a device recording a sample at least every 30 s gives a session its bests"
+}
 
 # A swimmer's window, judged by critical swim speed's rules rather than
 # 20-minute bests: six swims with distance and heart rate, two of them

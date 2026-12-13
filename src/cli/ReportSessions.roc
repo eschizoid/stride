@@ -65,6 +65,8 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS erg_scale,
 				\\       CASE WHEN m.erg_scale IS NULL THEN 0 ELSE 1 END AS erg_scale_known,
 				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from,
+				\\       CAST(COALESCE(m.best_300s_speed, 0) AS REAL) AS s300, CAST(COALESCE(m.best_600s_speed, 0) AS REAL) AS s600, CAST(COALESCE(m.best_20min_speed, 0) AS REAL) AS s1200,
+				\\       COALESCE(m.best_300s_span_s, 0) AS span300, COALESCE(m.best_600s_span_s, 0) AS span600, COALESCE(m.best_20min_span_s, 0) AS span1200, COALESCE(m.best_spacing_s, 0) AS best_spacing,
 				\\       COALESCE(CAST(m.work_basis AS TEXT), '') AS work_basis, COALESCE(CAST(m.work_reason AS TEXT), '') AS work_reason,
 				\\       COALESCE(m.work_s, 0) AS work_s, COALESCE(m.rest_s, 0) AS rest_s, COALESCE(m.work_longest_s, 0) AS work_longest_s,
 				\\       CASE WHEN m.work_s IS NULL THEN 0 ELSE 1 END AS work_told, COALESCE(m.work_err_s, 0) AS work_err_s, COALESCE(m.work_longest_err_s, 0) AS work_longest_err_s, COALESCE(m.work_spacing_s, 0) AS work_spacing_s,
@@ -111,6 +113,18 @@ ReportSessions :: [].{
 				erg_scale = Sql.f64("erg_scale")(cols)(stmt)?
 				erg_scale_known = Sql.i64("erg_scale_known")(cols)(stmt)?
 				rests_from = Sql.str("rests_from")(cols)(stmt)?
+				pace_bests = Metrics.pace_bests_view(
+					sport,
+					{
+						s300: Sql.f64("s300")(cols)(stmt)?,
+						s600: Sql.f64("s600")(cols)(stmt)?,
+						s1200: Sql.f64("s1200")(cols)(stmt)?,
+						span300_s: Sql.i64("span300")(cols)(stmt)?,
+						span600_s: Sql.i64("span600")(cols)(stmt)?,
+						span1200_s: Sql.i64("span1200")(cols)(stmt)?,
+						spacing_s: Sql.i64("best_spacing")(cols)(stmt)?,
+					},
+				)
 				work = WorkRest.view({
 					basis: Sql.str("work_basis")(cols)(stmt)?,
 					reason: Sql.str("work_reason")(cols)(stmt)?,
@@ -130,7 +144,7 @@ ReportSessions :: [].{
 				})
 				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, work, unscored_reason })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason })
 			},
 		})?
 		match List.first(rows) {
@@ -401,6 +415,10 @@ ReportSessions :: [].{
 						power_intensity: { easy_s: pintensity.easy_s, moderate_s: pintensity.moderate_s, hard_s: pintensity.hard_s },
 						hard_by_power_s: if (has_power_intensity) pintensity.hard_s else 0,
 						power_bests: { w60: detail.best_60, w180: detail.best_180, w300: detail.best_300, w1200: detail.best_1200 },
+						# the stored pace bests, each with the moving seconds it covers, and
+						# the recording's spacing: read between samples on a sparse one, or
+						# too sparse for any (Metrics.PaceBests)
+						pace_bests: a.pace_bests,
 						max_hr: detail.max_hr,
 						avg_hr: a.avg_hr,
 						avg_hr_scored: a.avg_hr_scored,
@@ -508,6 +526,8 @@ ReportSessions :: [].{
 						Stdout.line!("power  1min ${Render.fmt0(detail.best_60)}W · 3min ${Render.fmt0(detail.best_180)}W · 5min ${Render.fmt0(detail.best_300)}W · 20min ${Render.fmt0(detail.best_1200)}W")?
 					else
 						Ok({})?
+					pace_text = Render.pace_bests_line(units, a.sport, a.pace_bests)
+					(if (Str.is_empty(pace_text)) Ok({}) else Stdout.line!("pace   ${pace_text}"))?
 					# the SCORED average (the activity_hr view), for the reason `progress`'s hr
 					# column shows it: this line shares a screen with an EF verdict, which reads
 					# the scored value. When the two differ as printed, the recorded value is

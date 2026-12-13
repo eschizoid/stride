@@ -2887,7 +2887,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 73
+	engine_schema = 74
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -2968,7 +2968,7 @@ Db :: [].{
 	# of the window's 5- to 20-minute bests came from a hard effort (its
 	# `fit_status` `no_hard_effort`); a `stride` that predates the field
 	# never says so.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str, easy_only : Bool }
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -2994,6 +2994,11 @@ Db :: [].{
 			# read as they are when the engine gave no reading
 			bests: if (Str.is_empty(json_string(out, "bests_reading"))) "compare" else json_string(out, "bests_reading"),
 			easy_only: json_string(out, "fit_status") == "no_hard_effort",
+			# the engine's sentence naming each best that covers more moving
+			# time than its rung, read between a sparse recording's samples
+			# (`bests_span_note`); "" from a power curve and from a `stride`
+			# that predates the field
+			span_note: json_string(out, "bests_span_note"),
 		}
 	}
 
