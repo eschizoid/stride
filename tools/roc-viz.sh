@@ -13,10 +13,11 @@ printf '%s\n' "$out"
 # execute whether roc succeeded or not.
 #
 # The first never reads roc's output: the SOURCE count of assertion lines
-# under src/viz, lines beginning with `expect` or `and `, must equal its pin.
-# The summary pin below counts the whole import graph, so on its own a deleted
-# viz expect paid for by a new core expect would leave it standing; and a
-# count of expect blocks alone is blind to one assertion deleted from inside a
+# under src/viz and src/map, the window and the package only it imports,
+# lines beginning with `expect` or `and `, must equal its pin. The summary
+# pin below counts the whole import graph, so on its own a deleted viz
+# expect paid for by a new core expect would leave it standing; and a count
+# of expect blocks alone is blind to one assertion deleted from inside a
 # multi-line block, which counting continuation lines catches.
 #
 # The second is the OUTPUT shape: a clean exit, an all-passed summary carrying
@@ -31,9 +32,9 @@ printf '%s\n' "$out"
 case "${1:-}" in test)
   want="${EXPECT_TESTS:-1608}"
   want_viz="${EXPECT_VIZ_ASSERTS:-2650}"
-  have_viz=$(grep -ch '^[[:space:]]*\(expect\|and \)' src/viz/*.roc 2>/dev/null | awk '{s+=$1} END {print s+0}')
+  have_viz=$(grep -ch '^[[:space:]]*\(expect\|and \)' src/viz/*.roc src/map/*.roc 2>/dev/null | awk '{s+=$1} END {print s+0}')
   if [ "$have_viz" != "$want_viz" ]; then
-    echo "roc-viz: src/viz declares $have_viz assertion lines (expect + and), the pin says $want_viz - update the pin ON PURPOSE or restore the assertion" >&2
+    echo "roc-viz: src/viz and src/map declare $have_viz assertion lines (expect + and), the pin says $want_viz - update the pin ON PURPOSE or restore the assertion" >&2
     exit 1
   fi
   if [ "$rc" = "0" ] &&

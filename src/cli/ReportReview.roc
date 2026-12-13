@@ -4,7 +4,11 @@ import Plan
 import Report
 import Sql
 import pf.Path
-import Metrics
+import Dates
+import Fitness
+import Progress
+import Projection
+import Targets
 import Render
 import core.Sports
 import core.Fmt
@@ -17,7 +21,7 @@ import core.Load
 # intensity split, a row per sport family present, strength bookkeeping, and
 # fitness at both ends. It composes the definitions other commands already
 # publish rather than restating them: execution is Plan.target_match! (what
-# `complete` reports), planned load is Metrics.projected_load under the same
+# `complete` reports), planned load is Projection.projected_load under the same
 # inputs `project` prices with, intensity reads the activity_intensity view, a
 # hard day is one holding a session with 5+ hard minutes (summary's rule), and
 # an unclaimed activity is Plan.unclaimed_sql (what `week` lists as unlinked).
@@ -31,7 +35,7 @@ ReportReview :: [].{
 			if date_str == "" {
 				Ok(today)
 			} else {
-				(Metrics.date_str_to_days(date_str)).map_err(|_| BadDate)
+				(Dates.date_str_to_days(date_str)).map_err(|_| BadDate)
 			}
 		match anchor {
 			Err(_) => Output.err_out!("bad_date", "review takes a calendar date written YYYY-MM-DD, or `week` for this week — got '${date_str}'")
@@ -39,7 +43,7 @@ ReportReview :: [].{
 				# activity dates feed every window below; refuse an unreadable one by
 				# name rather than letting it fall out of a filter
 				_ = Report.guard_activity_dates!(path)?
-				payload = review_payload!(path, Metrics.week_monday(day), today)?
+				payload = review_payload!(path, Dates.week_monday(day), today)?
 				# a week with nothing planned in a database with no activity at all is
 				# the unfinished first run, not a week to review
 				first_run = !(Report.has_activities!(path)?)
@@ -50,8 +54,8 @@ ReportReview :: [].{
 
 	review_payload! = |path, mon, today| {
 		sun = mon + 6
-		mon_s = Metrics.days_to_date_str(mon)
-		next_s = Metrics.days_to_date_str(mon + 7)
+		mon_s = Dates.days_to_date_str(mon)
+		next_s = Dates.days_to_date_str(mon + 7)
 		inp = Plan.projection_inputs!(path, today)?
 		sessions_raw = Sql.query_many!({
 			path: Path.utf8(path),
@@ -79,7 +83,7 @@ ReportReview :: [].{
 				tdur = Sql.i64("target_dur_s")(cols)(stmt)?
 				twatts = Sql.f64("target_watts")(cols)(stmt)?
 				tlit = Sql.str("target_literal")(cols)(stmt)?
-				Ok({ id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, substitute_activity_id, target: Metrics.stored_target(tlit, treps, tdur, twatts) })
+				Ok({ id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, substitute_activity_id, target: Targets.stored_target(tlit, treps, tdur, twatts) })
 			},
 		})?
 		sessions = List.map_try!(
@@ -89,7 +93,7 @@ ReportReview :: [].{
 				# a session with no linked activity has no execution to measure, whatever
 				# its target; `not_done` says so instead of a stream-absence reason
 				execution = if (s.completed_activity_id == 0) { ..m, exec_known: Bool.False, exec_reason: "not_done" } else m
-				priced = Metrics.projected_load(s.target, inp)
+				priced = Projection.projected_load(s.target, inp)
 				planned_load_known : Bool
 				planned_load_known = match priced {
 					Load(_) => True
@@ -131,7 +135,7 @@ ReportReview :: [].{
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\WHERE a.start_local >= :mon AND a.start_local < :next
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Asc)}, a.id
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Asc)}, a.id
 			,
 			bindings: [{ name: ":mon", value: String(mon_s) }, { name: ":next", value: String(next_s) }],
 			rows: |cols| |stmt| {
@@ -170,13 +174,13 @@ ReportReview :: [].{
 		})?
 		priced = List.keep_oks(
 			sessions,
-			|s| if (s.planned_load_known) (Metrics.date_str_to_days(s.target_date)).map_ok(|d| { d, load: s.planned_load }) else Err(Unpriced),
+			|s| if (s.planned_load_known) (Dates.date_str_to_days(s.target_date)).map_ok(|d| { d, load: s.planned_load }) else Err(Unpriced),
 		)
-		planned_by_day = Metrics.week_day_loads(mon, priced)
+		planned_by_day = Projection.week_day_loads(mon, priced)
 		days = List.map_with_index(
 			planned_by_day,
 			|planned, i| {
-				ds = Metrics.days_to_date_str(mon + i.to_i64_wrap())
+				ds = Dates.days_to_date_str(mon + i.to_i64_wrap())
 				actual = List.first(List.keep_if(day_rows, |r| r.day == ds))
 				actual_known : Bool
 				actual_known = actual.is_ok()
@@ -190,7 +194,7 @@ ReportReview :: [].{
 		polarization_known : Bool
 		polarization_known = total > 0
 		hard_day_strs = List.fold(acts, [], |acc, a| if (a.hsess == 1 and !(List.contains(acc, a.adate))) List.append(acc, a.adate) else acc)
-		spacing = Metrics.median_gap_days(List.keep_oks(hard_day_strs, |d| Metrics.date_str_to_days(d)))
+		spacing = Progress.median_gap_days(List.keep_oks(hard_day_strs, |d| Dates.date_str_to_days(d)))
 		spacing_known : Bool
 		spacing_known = match spacing {
 			Known(_) => True
@@ -220,7 +224,7 @@ ReportReview :: [].{
 			Sql.query_many!({
 				path: Path.utf8(path),
 				query: "SELECT COALESCE(CAST(day AS TEXT), '') AS day, CAST(COALESCE(ctl, 0) AS REAL) AS ctl, CAST(COALESCE(atl, 0) AS REAL) AS atl, CAST(COALESCE(tsb, 0) AS REAL) AS tsb FROM daily_load WHERE day <= :d AND day >= :floor ORDER BY day DESC LIMIT 1",
-				bindings: [{ name: ":d", value: String(Metrics.days_to_date_str(d)) }, { name: ":floor", value: String(floor) }],
+				bindings: [{ name: ":d", value: String(Dates.days_to_date_str(d)) }, { name: ":floor", value: String(floor) }],
 				rows: |cols| |stmt| {
 					day = Sql.str("day")(cols)(stmt)?
 					ctl = Sql.f64("ctl")(cols)(stmt)?
@@ -232,7 +236,7 @@ ReportReview :: [].{
 		point = |rows, d| {
 			known : Bool
 			known = !(List.is_empty(rows))
-			r = List.first(rows).ok_or({ day: Metrics.days_to_date_str(d), ctl: 0.0, atl: 0.0, tsb: 0.0 })
+			r = List.first(rows).ok_or({ day: Dates.days_to_date_str(d), ctl: 0.0, atl: 0.0, tsb: 0.0 })
 			{ day: r.day, ctl: r.ctl, atl: r.atl, tsb: r.tsb, known }
 		}
 		# Fitness at both ends of the week. The start is the daily_load row for the
@@ -241,13 +245,13 @@ ReportReview :: [].{
 		# already lived: Sunday, or today in a week still running. `day` names the
 		# row read, which trails today until analyze has run.
 		end_day = if (today < sun) today else sun
-		start_rows = at!(mon - 1, Metrics.days_to_date_str(mon - 1))?
+		start_rows = at!(mon - 1, Dates.days_to_date_str(mon - 1))?
 		end_rows = at!(end_day, mon_s)?
 		in_progress : Bool
-		in_progress = Metrics.week_in_progress(today, mon, sun)
+		in_progress = Fitness.week_in_progress(today, mon, sun)
 		Ok({
 			week_start: mon_s,
-			week_end: Metrics.days_to_date_str(sun),
+			week_end: Dates.days_to_date_str(sun),
 			in_progress,
 			sessions,
 			unplanned,

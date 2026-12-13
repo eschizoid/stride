@@ -2,7 +2,7 @@ import Db
 import Output
 import Sql
 import Config
-import Metrics
+import Dates
 import Render
 import core.Weather
 import net.Body
@@ -186,7 +186,7 @@ OpenMeteo :: [].{
 					Err("the answer held no days")
 				} else if uneven {
 					Err("the answer's daily arrays differ in length")
-				} else if !(List.all(r.daily.time, Metrics.is_canonical_date)) {
+				} else if !(List.all(r.daily.time, Dates.is_canonical_date)) {
 					Err("the answer's dates were not YYYY-MM-DD")
 				} else {
 					at = |a, i|
@@ -312,8 +312,8 @@ OpenMeteo :: [].{
 	# leaves the place unknown (`config set` refuses one that is not)
 	place_of : Str, Str, Str -> Place
 	place_of = |lat_text, lon_text, name| {
-		la = Metrics.arg_f64(Str.trim(lat_text))
-		lo = Metrics.arg_f64(Str.trim(lon_text))
+		la = Dates.arg_f64(Str.trim(lat_text))
+		lo = Dates.arg_f64(Str.trim(lon_text))
 		match (la, lo) {
 			(Ok(lat), Ok(lon)) => {
 				known : Bool
@@ -437,7 +437,7 @@ OpenMeteo :: [].{
 	# them.
 	block : Place, Status, List(Stored), I64, List(I64), I64 -> Block
 	block = |pl, st, stored, today, sessions, now| {
-		last_stored = List.fold(stored, today, |m, s| m.max((Metrics.date_str_to_days(s.date)) ?? m))
+		last_stored = List.fold(stored, today, |m, s| m.max((Dates.date_str_to_days(s.date)) ?? m))
 		reach = today + forecast_days.to_i64_wrap() - 1
 		last_near = List.fold(sessions, today, |m, d| if (d <= reach) m.max(d) else m)
 		last = today.max(last_stored.max(last_near))
@@ -446,7 +446,7 @@ OpenMeteo :: [].{
 		days = List.map(
 			day_ns,
 			|n| {
-				ds = Metrics.days_to_date_str(n)
+				ds = Dates.days_to_date_str(n)
 				match List.find_first(stored, |s| s.date == ds) {
 					Ok(s) => block_day(ds, Bool.True, "", s.day)
 					Err(_) => block_day(ds, Bool.False, absence(pl.known, st, n), empty_day)
@@ -463,7 +463,7 @@ OpenMeteo :: [].{
 			timezone: st.timezone,
 			timezone_source: st.tz_source,
 			fetched_known: st.fetched_known,
-			fetched_at: if (st.fetched_known) Metrics.epoch_to_iso(st.fetched_at) else "",
+			fetched_at: if (st.fetched_known) Dates.epoch_to_iso(st.fetched_at) else "",
 			stale,
 			matches_config: st.matches_config,
 			last_error: st.last_error,
@@ -513,7 +513,7 @@ OpenMeteo :: [].{
 				fetched_known = fk != 0
 				matches_config : Bool
 				matches_config = mc != 0
-				Ok({ fetched_known, fetched_at: fa, matches_config, last_error: err, timezone: tz, tz_source: tzs, place: fplace, days_stored: n, days_fetched: nf, first_day: (Metrics.date_str_to_days(first)) ?? 0, last_day: (Metrics.date_str_to_days(last)) ?? 0 })
+				Ok({ fetched_known, fetched_at: fa, matches_config, last_error: err, timezone: tz, tz_source: tzs, place: fplace, days_stored: n, days_fetched: nf, first_day: (Dates.date_str_to_days(first)) ?? 0, last_day: (Dates.date_str_to_days(last)) ?? 0 })
 			},
 		})?
 		Ok(List.first(rows) ?? no_status)
@@ -592,8 +592,8 @@ OpenMeteo :: [].{
 	block! : Str, Db.TimeMode => Try(Block, _)
 	block! = |path, mode| {
 		today_n = Db.today_days!(mode)
-		today = Metrics.days_to_date_str(today_n)
-		sessions = List.keep_oks(open_session_dates!(path, today)?, Metrics.date_str_to_days)
+		today = Dates.days_to_date_str(today_n)
+		sessions = List.keep_oks(open_session_dates!(path, today)?, Dates.date_str_to_days)
 		Ok(block(place!(path)?, status!(path)?, stored_days!(path, today)?, today_n, sessions, Db.now_secs!({})))
 	}
 
@@ -718,7 +718,7 @@ OpenMeteo :: [].{
 	keep! : Str, Ask, Forecast => Try(Outcome, _)
 	keep! = |path, c, f| {
 		today_n = c.today
-		kept = List.keep_if(f.days, |row| ((Metrics.date_str_to_days(row.date)) ?? 0) >= today_n)
+		kept = List.keep_if(f.days, |row| ((Dates.date_str_to_days(row.date)) ?? 0) >= today_n)
 		store!(path, { now: c.now, pl: c.pl, zone: c.zone, config_tz: c.config_tz, forecast: f, kept })?
 		Ok({ attempted: Bool.True, ok: Bool.True, reason: due_reason(c.due), days: List.len(kept).to_i64_wrap(), error: "" })
 	}
@@ -905,8 +905,8 @@ OpenMeteo :: [].{
 							matches,
 							picked: pick,
 							place: label,
-							lat: (Metrics.arg_f64(lat_text)) ?? 0.0,
-							lon: (Metrics.arg_f64(lon_text)) ?? 0.0,
+							lat: (Dates.arg_f64(lat_text)) ?? 0.0,
+							lon: (Dates.arg_f64(lon_text)) ?? 0.0,
 							timezone: m.timezone,
 						}),
 					)
@@ -938,7 +938,7 @@ OpenMeteo :: [].{
 		st = status!(path)?
 		stale : Bool
 		stale = st.fetched_known and Weather.stale(st.fetched_at, Db.now_secs!({}))
-		Ok({ place_known: pl.known, place: pl.name, fetched_known: st.fetched_known, fetched_at: if (st.fetched_known) Metrics.epoch_to_iso(st.fetched_at) else "", stale, matches_config: st.matches_config, last_error: st.last_error, timezone_source: st.tz_source, days_stored: st.days_stored })
+		Ok({ place_known: pl.known, place: pl.name, fetched_known: st.fetched_known, fetched_at: if (st.fetched_known) Dates.epoch_to_iso(st.fetched_at) else "", stale, matches_config: st.matches_config, last_error: st.last_error, timezone_source: st.tz_source, days_stored: st.days_stored })
 	}
 
 	# sync's step: fetch on the rule and narrate it as one step line. Nothing in
@@ -1094,7 +1094,7 @@ expect OpenMeteo.place_of("41.88", "-87.63", "").name == "41.88, -87.63" and Ope
 expect !(OpenMeteo.place_of("", "-87.63", "Chicago").known) and !(OpenMeteo.place_of("north", "-87.63", "Chicago").known)
 
 expect {
-	today = (Metrics.date_str_to_days("2026-12-02")) ?? 0
+	today = (Dates.date_str_to_days("2026-12-02")) ?? 0
 	pl = OpenMeteo.place_of("41.88", "-87.63", "Chicago")
 	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, matches_config: Bool.True, timezone: "America/Chicago", tz_source: "config", days_stored: 1, days_fetched: 1, first_day: today + 1, last_day: today + 1 }
 	stored = [{ date: "2026-12-03", day: { ..OpenMeteo.empty_day, code_known: Bool.True, weather_code: 95, temp_known: Bool.True, temp_max_c: 34.0, temp_min_c: 22.0 } }]
@@ -1108,7 +1108,7 @@ expect {
 				Err(_) => Bool.False
 			}
 		)
-		and b.fetched_at == Metrics.epoch_to_iso(1000)
+		and b.fetched_at == Dates.epoch_to_iso(1000)
 }
 
 # one second past a day old the stored forecast is stale
@@ -1136,7 +1136,7 @@ expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "")
 	gone = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, days_fetched: 16 }
 	gap = { ..gone, days_stored: 2, first_day: 101, last_day: 103 }
-	stored = [{ date: Metrics.days_to_date_str(101), day: OpenMeteo.empty_day }, { date: Metrics.days_to_date_str(103), day: OpenMeteo.empty_day }]
+	stored = [{ date: Dates.days_to_date_str(101), day: OpenMeteo.empty_day }, { date: Dates.days_to_date_str(103), day: OpenMeteo.empty_day }]
 	List.map(OpenMeteo.block(pl, gone, [], 100, [101], 0).days, |d| d.absent_reason) == ["not_stored", "not_stored"]
 		and List.map(OpenMeteo.block(pl, gap, stored, 100, [104], 0).days, |d| d.absent_reason) == ["before_forecast", "", "not_stored", "", "beyond_horizon"]
 }
@@ -1147,12 +1147,12 @@ expect {
 expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "")
 	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, days_stored: 16, days_fetched: 16, first_day: 100, last_day: 115 }
-	stored = List.map_with_index(List.repeat(0, 16), |_, i| { date: Metrics.days_to_date_str(100 + i.to_i64_wrap()), day: OpenMeteo.empty_day })
+	stored = List.map_with_index(List.repeat(0, 16), |_, i| { date: Dates.days_to_date_str(100 + i.to_i64_wrap()), day: OpenMeteo.empty_day })
 	b = OpenMeteo.block(pl, st, stored, 100, [101, 115, 120, 5000, 40000], 0)
 	far = List.drop_first(b.days, 16)
 	List.len(b.days) == 19
 		and List.all(List.take_first(b.days, 16), |d| d.forecast_known)
-		and List.map(far, |d| d.date) == [Metrics.days_to_date_str(120), Metrics.days_to_date_str(5000), Metrics.days_to_date_str(40000)]
+		and List.map(far, |d| d.date) == [Dates.days_to_date_str(120), Dates.days_to_date_str(5000), Dates.days_to_date_str(40000)]
 		and List.all(far, |d| !(d.forecast_known) and d.absent_reason == "beyond_horizon")
 }
 
@@ -1161,7 +1161,7 @@ expect {
 expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "")
 	b = OpenMeteo.block(pl, OpenMeteo.no_status, [], 100, [115, 116, 9000], 0)
-	List.map(b.days, |d| d.date) == List.concat(List.map_with_index(List.repeat(0, 16), |_, i| Metrics.days_to_date_str(100 + i.to_i64_wrap())), [Metrics.days_to_date_str(116), Metrics.days_to_date_str(9000)])
+	List.map(b.days, |d| d.date) == List.concat(List.map_with_index(List.repeat(0, 16), |_, i| Dates.days_to_date_str(100 + i.to_i64_wrap())), [Dates.days_to_date_str(116), Dates.days_to_date_str(9000)])
 		and List.all(b.days, |d| d.absent_reason == "not_fetched")
 }
 
@@ -1171,7 +1171,7 @@ expect {
 expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "")
 	b = OpenMeteo.block(pl, OpenMeteo.no_status, [], 100, [116], 0)
-	List.map(b.days, |d| d.date) == [Metrics.days_to_date_str(100), Metrics.days_to_date_str(116)]
+	List.map(b.days, |d| d.date) == [Dates.days_to_date_str(100), Dates.days_to_date_str(116)]
 }
 
 # the timeout seam only shortens: a longer, zero or unreadable value is the default

@@ -5,7 +5,10 @@ import pf.OsStr
 import pf.Path
 import Config
 import Schema
+import Dates
 import Metrics
+import Scoring
+import Thresholds
 import Health
 import core.Sports
 import core.Units
@@ -110,8 +113,8 @@ Db :: [].{
 		match config_opt!(path, "last_sync_epoch")? {
 			NotFound => Ok("")
 			Found(raw) =>
-				match Metrics.arg_i64(raw) {
-					Ok(e) => Ok(if (e >= 0) Metrics.epoch_to_iso(e) else "")
+				match Dates.arg_i64(raw) {
+					Ok(e) => Ok(if (e >= 0) Dates.epoch_to_iso(e) else "")
 					Err(_) => Ok("")
 				}
 		}
@@ -222,7 +225,7 @@ Db :: [].{
 		fixed =
 			match config_get!(path, "utc_offset_minutes") {
 				Ok(s) =>
-					match Metrics.arg_i64(s) {
+					match Dates.arg_i64(s) {
 						Ok(n) => Ok(n)
 						Err(_) => Err(Unreadable(s))
 					}
@@ -302,7 +305,7 @@ Db :: [].{
 		# An FTP needs two sessions of the family with a best in the window, and
 		# a window holding threshold evidence (ADR 0024), the rules period_ftp_sql
 		# scores by; without either the estimate reads 0, as ftp_used does.
-		cutoff = Metrics.days_to_date_str(today - Health.window_days)
+		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pop = Sports.population_columns(Sports.power_population(sport))
 		best = Sql.query!({
 			path: Path.utf8(path),
@@ -310,16 +313,16 @@ Db :: [].{
 			# sport_family column, bound, keeping the predicate sargable (same
 			# rule period_ftp_sql uses in Analyze), and whether the rows are on
 			# the water, which period_ftp_sql scores as a population of its own
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water AND a.start_local >= :cutoff",
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water AND a.start_local >= :cutoff",
 			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
 		test = test_in_force_today!(path, today, "power", sport)?
-		Ok(Metrics.threshold_with_test(Metrics.ftp_from_best_20min(best), test.value))
+		Ok(Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value))
 	}
 	# The newest threshold test on `signal` in force today for the power population
 	# a word names (Sports.power_population): one whose session is no older than
-	# Metrics.test_in_force_days. `value` is 0 and the text fields empty when none
+	# Thresholds.test_in_force_days. `value` is 0 and the text fields empty when none
 	# is, so callers take the higher of it and their derivation without a branch.
 	# Family-wide for pace too: today's figures are family figures, while analyze
 	# scores each pace session against its own sport type's tests. A test on a row
@@ -327,7 +330,7 @@ Db :: [].{
 	# session whose speed does not count (Sports.speed_counts_sql) sets nothing.
 	test_in_force_today! : Str, I64, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
 	test_in_force_today! = |path, today, signal, family| {
-		cutoff = Metrics.days_to_date_str(today - Metrics.test_in_force_days)
+		cutoff = Dates.days_to_date_str(today - Thresholds.test_in_force_days)
 		pop = Sports.population_columns(Sports.power_population(family))
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
@@ -399,7 +402,7 @@ Db :: [].{
 	}
 	# a family's threshold SPEED (m/s) today over the last 60 days, raised to a pace test
 	# in force, else 0. For swimming it is critical swim speed through the window's
-	# fastest 400 m and 200 m swum between rests (Metrics.css_window); for every other
+	# fastest 400 m and 200 m swum between rests (Thresholds.css_window); for every other
 	# family, by the rules derive_sport_ftp! uses for power, the best 20-minute speed
 	# × 0.95, once two sessions of the family carry one and the window holds threshold
 	# evidence. The projection prices a planned pace target with it. Only a family
@@ -407,14 +410,14 @@ Db :: [].{
 	# walk or any other sport answers 0 whatever its speeds. An erg's one threshold is its FTP
 	# (Sports.erg_paced), so its threshold speed is the speed whose Concept2
 	# watts are its FTP today, in the whole watts analyze stores, over the
-	# athlete's erg scale today (Metrics.erg_scale, 1 without one).
+	# athlete's erg scale today (Scoring.erg_scale, 1 without one).
 	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
 	derive_family_threshold_speed! = |path, today, family|
 		if Sports.erg_paced(Sports.family_head(family)) {
 			ftp = sport_ftp!(path, today, Sports.family_head(family))?
 			ratios = erg_ratio_rows!(path)?
-			scale = Metrics.erg_scale(ratios, today * 86400) ?? 1.0
-			Ok(Metrics.concept2_speed(ftp / scale))
+			scale = Scoring.erg_scale(ratios, today * 86400) ?? 1.0
+			Ok(Scoring.concept2_speed(ftp / scale))
 		} else if Sports.speed_scores(Sports.family_head(family)) {
 			derive_speed_threshold!(path, today, family)
 		} else {
@@ -423,11 +426,11 @@ Db :: [].{
 
 	# Every erg row (Sports.erg_paced, not on the water) that recorded both
 	# watts and distance, with the ratio analyze stored for it and its start
-	# in seconds: what the athlete's erg scale is read from (Metrics.erg_scale).
+	# in seconds: what the athlete's erg scale is read from (Scoring.erg_scale).
 	# A row whose start does not read as a time is left out.
 	# whether any erg row (Sports.erg_paced, not on the water) holds a stored
 	# stream with distance: while the athlete's erg scale is not known, the
-	# erg FTP is then derived from those rows alone (Metrics.erg_kind)
+	# erg FTP is then derived from those rows alone (Scoring.erg_kind)
 	erg_speed_rows_exist! : Str => Try(Bool, _)
 	erg_speed_rows_exist! = |path| {
 		n = Sql.query!({
@@ -439,11 +442,11 @@ Db :: [].{
 		Ok(n > 0)
 	}
 
-	erg_ratio_rows! : Str => Try(List(Metrics.ErgRatioRow), _)
+	erg_ratio_rows! : Str => Try(List(Scoring.ErgRatioRow), _)
 	erg_ratio_rows! = |path|
 		Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT m.activity_id AS id, CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) AS at, CAST(m.erg_ratio AS REAL) AS r FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND m.erg_ratio IS NOT NULL AND ${Metrics.rankable_sql("a.start_local")}",
+			query: "SELECT m.activity_id AS id, CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) AS at, CAST(m.erg_ratio AS REAL) AS r FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND m.erg_ratio IS NOT NULL AND ${Dates.rankable_sql("a.start_local")}",
 			bindings: [],
 			rows: |cols| |stmt| {
 				id = Sql.i64("id")(cols)(stmt)?
@@ -455,7 +458,7 @@ Db :: [].{
 
 	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family| {
-		cutoff = Metrics.days_to_date_str(today - Health.window_days)
+		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		binds = [{ name: ":fam", value: String(Sports.canonical(family)) }, { name: ":cutoff", value: String(cutoff) }]
 		derived =
 			if Sports.canonical(family) == "Swim" {
@@ -477,23 +480,23 @@ Db :: [].{
 						Ok({ c400, c200 })
 					},
 				})?
-				Metrics.css_window(List.map(covers, |c| c.c400), List.map(covers, |c| c.c200)) ?? 0.0
+				Thresholds.css_window(List.map(covers, |c| c.c400), List.map(covers, |c| c.c200)) ?? 0.0
 			} else {
 				Sql.query!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
 					bindings: binds,
 					row: Sql.f64("s"),
 				})?
 			}
 		test = test_in_force_today!(path, today, "pace", Sports.canonical(family))?
-		Ok(Metrics.threshold_with_test(derived, test.value))
+		Ok(Thresholds.threshold_with_test(derived, test.value))
 	}
 
 	# The window today's threshold on `signal` ("power" or "pace") is derived
 	# over, counted for Health.absence: the population and the 60 days
 	# derive_sport_ftp! and derive_speed_threshold! read, and the best column
-	# and effort seconds Metrics.threshold_evidence_sql judges. A power
+	# and effort seconds Thresholds.threshold_evidence_sql judges. A power
 	# population is a family split by whether its rows are on the water
 	# (Sports.power_population), and a session carries its signal when it has
 	# metered power (Health.metered_sql). A pace population is the family
@@ -501,13 +504,13 @@ Db :: [].{
 	# distance series and it was recorded where speed counts
 	# (Sports.speed_counts_sql), the only sessions given a speed best.
 	# Among the population's head sport type it also counts what critical
-	# swim speed derives from (Metrics.css_window, which keys on the sport
+	# swim speed derives from (Thresholds.css_window, which keys on the sport
 	# type): the sessions with a heart-rate stream, those
 	# storing a 400 m and a 200 m effort, and the fastest of each; for every
 	# population but swimming they are 0.
 	threshold_window! : Str, I64, Str, Str, Str => Try(Health.Window, _)
 	threshold_window! = |path, today, signal, population, owed_sql| {
-		cutoff = Metrics.days_to_date_str(today - Health.window_days)
+		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pop = Sports.population_columns(if (signal == "power") Sports.power_population(population) else Sports.family_head(population))
 		best = if (signal == "power") "m.best_20min_w" else "m.best_20min_speed"
 		carries = if (signal == "power") Health.metered_sql("a", "m") else "${Sports.speed_counts_sql("a")} AND instr(CAST(s.raw_json AS TEXT), '\"distance\"') > 0"
@@ -547,7 +550,7 @@ Db :: [].{
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id LEFT JOIN stream_retries r ON r.activity_id = a.id
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff
 			,
-			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Metrics.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":swim", value: String(Sports.canonical("Swim")) }, { name: ":head", value: String(Sports.family_head(population)) }],
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":hard", value: Integer(Thresholds.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":swim", value: String(Sports.canonical("Swim")) }, { name: ":head", value: String(Sports.family_head(population)) }],
 			row: |cols| |stmt| {
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				signal_sessions = Sql.i64("signal_n")(cols)(stmt)?
@@ -571,7 +574,7 @@ Db :: [].{
 
 	# The newest test on `signal` for a population, whatever its age: the one
 	# whose threshold the derivation alone replaces once it is past
-	# Metrics.test_in_force_days. Empty fields when the population has none.
+	# Thresholds.test_in_force_days. Empty fields when the population has none.
 	newest_test! : Str, Str, Str => Try({ kind : Str, date : Str }, _)
 	newest_test! = |path, signal, population| {
 		pop = Sports.population_columns(Sports.power_population(population))
@@ -766,9 +769,9 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN after_90min_300s_speed REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN after_90min_1200s_speed REAL")?
 		# v58: the seconds of the session's best 20-minute window (power's, else
-		# speed's) whose heart rate sat in Z4 or above (Metrics.effort_seconds); NULL
+		# speed's) whose heart rate sat in Z4 or above (Thresholds.effort_seconds); NULL
 		# when there is no best or no usable HR over it. The derived thresholds read it
-		# through Metrics.threshold_evidence_sql.
+		# through Thresholds.threshold_evidence_sql.
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_z4_s INTEGER")?
 		# v58: the power rung the stored normalized_power came from (power_stream,
 		# weighted_watts, avg_watts; NULL without power), whichever rung scored the
@@ -851,7 +854,7 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN erg_scale REAL")?
 		# v72: a swim stores the fastest 400 m and 200 m it covered in the series
 		# its pace bests read, in seconds, which its sport type's critical swim
-		# speed is derived from (Metrics.css_window); NULL on every other row
+		# speed is derived from (Thresholds.css_window); NULL on every other row
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_400m_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_200m_s REAL")?
 		# v73: the session read as working and resting stretches (WorkRest):
@@ -873,7 +876,7 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_spacing_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_err_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_longest_err_s INTEGER")?
-		# v74: the moving seconds each stored pace best covers (Metrics.SampleBest:
+		# v74: the moving seconds each stored pace best covers (Curves.SampleBest:
 		# the window itself at 1 Hz, more between a sparse recording's samples;
 		# each NULL beside no best) and the recording's median sample interval
 		# (NULL with fewer than two samples); computed tier, filled when analyze

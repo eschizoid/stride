@@ -379,7 +379,7 @@ Schema :: [].{
 		\\FROM daily_load
 
 	# the Monday of the series' current week — the week alignment every
-	# weekly number must share (matches Metrics.weekly_rollup) — derived
+	# weekly number must share (matches Fitness.weekly_rollup) — derived
 	# from the clock so the plot and the week agree on today
 	week_bounds_drop =
 		\\DROP VIEW IF EXISTS week_bounds
@@ -394,7 +394,7 @@ Schema :: [].{
 	# global ceilings, 0 where absent; `override_sports` lists, comma
 	# separated and sorted, the sports a per-sport key (hr_z<n>_max_<sport>)
 	# names, lowercase keys only, since analyze reads a sport's zones through
-	# Metrics.hr_zone_key, which lowercases the sport. The intensity split
+	# Intensity.hr_zone_key, which lowercases the sport. The intensity split
 	# below reads `zones_set`, and the window's legend reads the whole row,
 	# so the two agree on whether zones exist.
 	hr_zone_config_drop =
@@ -556,7 +556,7 @@ Schema :: [].{
 	# open-water swim do not share a speed model. `span_s` is the moving
 	# seconds the best covers: the rung's seconds on a 1 Hz recording, more
 	# for a best read between a sparse recording's samples
-	# (Metrics.sample_best). The rung list stands beside
+	# (Curves.sample_best). The rung list stands beside
 	# it for the same reason power_ladder_rungs does, and the two are pinned
 	# equal by the e2e suite.
 	pace_ladder_rungs_drop =

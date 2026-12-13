@@ -67,7 +67,7 @@ honestly.
 Smoothing uses a 15 s rolling mean for power and a 30 s rolling mean for pace. A level shift
 counts when the smoothed mean moves ≥ 20% of the session's interquartile spread and holds
 for ≥ 60 s in power or ≥ 90 s in pace. Segments are gap-bridged across pauses under the
-existing `max_sample_gap_s` rules. The constants live in `Metrics.roc` beside their expects,
+existing `max_sample_gap_s` rules. The constants live in `Intervals.roc` beside their expects,
 and every change to them bumps `metrics_rev`.
 
 ## Risk and the acceptance bar
@@ -120,7 +120,7 @@ Fifth, a work-fraction ceiling requires the work to be a fraction of the ride, a
 `work_frac ≤ 0.93`. Rescoring history surfaced dozens of steady rides reporting one
 44-minute "rep" covering 0.98 of the session.
 
-The three cases are frozen as pins in Metrics.roc. One is a real ride at 15 s resolution,
+The three cases are frozen as pins in Intervals.roc. One is a real ride at 15 s resolution,
 whose behavior was verified identical to full resolution, and it is the anchor because no
 synthetic reproduced the false negative. The other two are synthetics built at 1 Hz. The
 3×12 must detect three reps of about 12 minutes, the progressive ride must report nothing,

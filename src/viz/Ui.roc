@@ -5,14 +5,14 @@ import rr.Draw
 import rr.Shader
 import rr.Text
 import rr.Texture
+import map.Geo
+import map.Tiles
 import Db
-import Geo
 import Motion
 import Sync
 import Pane
 import Term
 import TermKeys
-import Tiles
 
 Ui :: [].{
 	# one month as the career view draws it: screen position, and whether the

@@ -6,6 +6,9 @@ import core.Words
 import core.Weather
 import core.Sports
 import core.ZoneSource
+import map.Geo
+import map.Mvt
+import map.Tiles
 import Agent
 import Board
 import Career
@@ -16,12 +19,10 @@ import Db
 import DisplayScale
 import Heat
 import Hud
-import Geo
 import Labels
 import Map
 import Marks
 import MapNames
-import Mvt
 import Pane
 import Plan
 import Ramp
@@ -35,7 +36,6 @@ import Term
 import TermGrid
 import TermView
 import Theme
-import Tiles
 import Trace
 import Ui
 import Weeks
@@ -49,8 +49,8 @@ import "Curve.roc" as curve_src : Str
 import "Days.roc" as days_src : Str
 import "Db.roc" as db_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
-import "Earcut.roc" as earcut_src : Str
-import "Geo.roc" as geo_src : Str
+import "../map/Earcut.roc" as earcut_src : Str
+import "../map/Geo.roc" as geo_src : Str
 import "Heat.roc" as heat_src : Str
 import "Health.roc" as health_src : Str
 import "Hud.roc" as hud_src : Str
@@ -59,9 +59,9 @@ import "Map.roc" as map_src : Str
 import "Marks.roc" as marks_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "Motion.roc" as motion_src : Str
-import "Mvt.roc" as mvt_src : Str
+import "../map/Mvt.roc" as mvt_src : Str
 import "Pane.roc" as pane_src : Str
-import "Pbf.roc" as pbf_src : Str
+import "../map/Pbf.roc" as pbf_src : Str
 import "Plan.roc" as plan_src : Str
 import "Platform.roc" as platform_src : Str
 import "Ramp.roc" as ramp_src : Str
@@ -78,7 +78,7 @@ import "TermGrid.roc" as term_grid_src : Str
 import "TermKeys.roc" as term_keys_src : Str
 import "TermView.roc" as term_view_src : Str
 import "Theme.roc" as theme_src : Str
-import "Tiles.roc" as tiles_src : Str
+import "../map/Tiles.roc" as tiles_src : Str
 import "Trace.roc" as trace_src : Str
 import "Ui.roc" as ui_src : Str
 import "Weeks.roc" as weeks_src : Str

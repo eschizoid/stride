@@ -165,6 +165,6 @@ Hud :: [].{
 }
 
 # the chip at form -18.3 reads the words `stride summary` prints for the
-# same value (Metrics.form_label, in the engine's expects), in the alarm color
+# same value (Fitness.form_label, in the engine's expects), in the alarm color
 expect Hud.form_band(-18.3) == { label: "high modeled fatigue", c: Theme.alarm_c }
 expect (Hud.form_band(-14.2)).label == "modeled fatigue building" and (Hud.form_band(0.0)).label == "balanced" and (Hud.form_band(20.0)).label == "very fresh"

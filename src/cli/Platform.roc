@@ -5,7 +5,7 @@ import pf.Path
 import pf.System
 import pf.Duration
 import Config
-import Metrics
+import Dates
 import core.Platform as Shared
 
 # ── the engine's operating systems ─────────────────────────────────────────
@@ -175,7 +175,7 @@ Platform :: [].{
 			windows_zone_offset!(tz)
 		} else {
 			match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", Shared.offset_script, "sh", tz], OsStr.from_str)).capture!() {
-				Ok(out) => Metrics.parse_utc_offset(out).map_err(|_| BadTz)
+				Ok(out) => Dates.parse_utc_offset(out).map_err(|_| BadTz)
 				Err(_) => Err(BadTz)
 			}
 		}

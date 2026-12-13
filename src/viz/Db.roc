@@ -12,10 +12,10 @@ import Platform
 import core.ZoneSource
 import rr.Sqlite
 import rr.Cmd
-import Geo
+import map.Geo
+import map.Tiles
 import Motion
 import Pane
-import Tiles
 
 Db :: [].{
 	CurvePt : { dur_s : I64, watts : F32 }
@@ -2771,7 +2771,7 @@ Db :: [].{
 		}
 
 	# CP / W' / r2 come from the ENGINE, not from a second regression here: the
-	# fit is Metrics.hyperbolic_fit's job and a copy would drift from it. The
+	# fit is Curves.hyperbolic_fit's job and a copy would drift from it. The
 	# engine binary is run directly, with no shell between: the window names
 	# `stride` in its grants, so no interpreter is handed an argument here. A
 	# field that does not parse is -1, and the view says the fit

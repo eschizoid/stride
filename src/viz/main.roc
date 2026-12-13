@@ -10,7 +10,7 @@
 ## the http package roc-ray's requests and responses are written in, and the
 ## net package the street map's tile fetches go through, handed roc-ray's
 ## send function.
-app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.14.0/default-FVprsBFbDLgQMWXEvpcuwJTuakRAeq1dV6jcfG71n8B8.tar.zst" }
+app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", map: "../map/package.roc", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.14.0/default-FVprsBFbDLgQMWXEvpcuwJTuakRAeq1dV6jcfG71n8B8.tar.zst" }
 
 import rr.App
 import rr.Assets
@@ -33,13 +33,14 @@ import core.Units
 import Platform
 import net.Client
 import http.Response
+import map.Geo
+import map.Mvt
+import map.Tiles
 import Board
 import Heat
 import Health
-import Geo
 import Map
 import Motion
-import Mvt
 import Pane
 import Plan
 import Ramp
@@ -66,7 +67,6 @@ import Theme
 import Term
 import TermKeys
 import TermView
-import Tiles
 import Trace
 import Ui
 

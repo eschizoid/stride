@@ -1,5 +1,5 @@
 import rr.Color
-import Geo
+import map.Geo
 import Theme
 
 Motion :: [].{
