@@ -7,6 +7,7 @@ import DisplayScale
 import Hud
 import Labels
 import Marks
+import NavIcons
 import Pane
 import Scene
 import Sync
@@ -208,21 +209,44 @@ Chrome :: [].{
 	draw_sync! : Ui.Model, Draw.Frame => {}
 	draw_sync! = |model, frame| Marks.draw!(frame, List.concat(sync_marks(model, Scene.measure_of(model)), coach_marks(model)))
 
-	# One nav density: every pill carries its 12x12 vector mark beside its
-	# label at every window width, since a tier that switched information
-	# off by width would go dark for whole classes of displays at the 150%
-	# default. The render and both hit tests read these. A pill is as narrow
-	# as its widest label in the built-in face allows beside the mark, so at
-	# the minimum window width the pills leave the title row's update chip
-	# room for its longest words whole (the gate's chip expects hold both).
-	nav_pitch : F32
-	nav_pitch = 67.0
-
-	nav_width : F32
-	nav_width = 63.0
-
+	# The pills' geometry, which the render and both hit tests read. A pill
+	# on the title row is as wide as its own label beside its icon (label_w),
+	# so at the minimum window width the pills leave the title row's update
+	# chip room for its longest words whole (the gate's chip and label
+	# expects hold both). A stacked row shares the content's width evenly.
 	nav_gap : F32
-	nav_gap = nav_pitch - nav_width
+	nav_gap = 4.0
+
+	# a label's width at nav_label_size in the wider of the window's two
+	# faces, rounded up
+	label_w : U8 -> F32
+	label_w = |v|
+		if (v == 0) 26.0
+		else if (v == 4) 24.0
+		else if (v == 6) 35.0
+		else if (v == 2) 33.0
+		else if (v == 10) 22.0
+		else if (v == 1) 35.0
+		else if (v == 9) 24.0
+		else if (v == 8) 42.0
+		else if (v == 14) 37.0
+		else 48.0
+
+	# the room the widest label takes right of the icon
+	label_room : F32
+	label_room = List.fold(nav_views, 0.0, |acc, v| F32.max(acc, label_w(v)))
+
+	# the margin right of a label in its pill
+	label_pad : F32
+	label_pad = 6.0
+
+	# a pill's width on the title row
+	row_w : U8 -> F32
+	row_w = |v| nav_mark_w + label_w(v) + label_pad
+
+	# the title row's pills and the gaps between them, end to end
+	row_span : F32
+	row_span = List.fold(nav_views, 0.0, |acc, v| acc + row_w(v) + nav_gap) - nav_gap
 
 	nav_top : F32
 	nav_top = 30.0
@@ -236,7 +260,7 @@ Chrome :: [].{
 	nav_mark_w = 17.0
 
 	nav_mark_x : F32
-	nav_mark_x = 5.0
+	nav_mark_x = 4.0
 
 	# a pill label's size, at which the widest label in the built-in face
 	# fits beside the mark on a stacked row as narrow as the coach panel
@@ -266,7 +290,7 @@ Chrome :: [].{
 
 	# the views the nav offers, left to right, and each pill's label
 	nav_views : List(U8)
-	nav_views = [0, 4, 6, 2, 10, 1, 9, 8, 14]
+	nav_views = [0, 4, 6, 2, 10, 1, 9, 8, 14, 15]
 
 	nav_name : U8 -> Str
 	nav_name = |v|
@@ -279,12 +303,13 @@ Chrome :: [].{
 		else if (v == 8) "career"
 		else if (v == 10) "map"
 		else if (v == 14) "health"
+		else if (v == 15) "settings"
 		else ""
 
-	# the left edge of the i-th of n pills on the title row: the last pill
-	# ends on the content's right edge
+	# the left edge of the i-th pill on the title row: the last pill ends on
+	# the content's right edge
 	row_nav_x : F32, U64, U64 -> F32
-	row_nav_x = |win_w, n, i| Theme.right_edge(win_w) + nav_gap - U64.to_f32(n - i) * nav_pitch
+	row_nav_x = |win_w, _n, i| Theme.right_edge(win_w) - row_span + List.fold(List.take_first(nav_views, i), 0.0, |acc, v| acc + row_w(v) + nav_gap)
 
 	# a stacked row's pitch: n pills and the gaps between them span the
 	# content's width exactly
@@ -295,18 +320,35 @@ Chrome :: [].{
 	nav_x : F32, U64, U64 -> F32
 	nav_x = |win_w, n, i| if (stacked(win_w)) Theme.edge_l + U64.to_f32(i) * stack_pitch(win_w, n) else row_nav_x(win_w, n, i)
 
-	# a pill's width: the title row's, or a stacked row's share
-	nav_w : F32, U64 -> F32
-	nav_w = |win_w, n| if (stacked(win_w)) stack_pitch(win_w, n) - nav_gap else nav_width
+	# the i-th pill's width: its own on the title row, or a stacked row's share
+	nav_w : F32, U64, U64 -> F32
+	nav_w = |win_w, n, i| if (stacked(win_w)) stack_pitch(win_w, n) - nav_gap else row_w((List.get(nav_views, i)) ?? 15)
 
 	nav_pill : F32, U64, U64 -> Labels.Rect
-	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_w(win_w, n), h: nav_h }
+	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_w(win_w, n, i), h: nav_h }
 
-	# A Narrow view's tab bar (Theme.width) holds each pill's mark alone,
-	# centred, and writes no label: the mark is the tab, as on a phone's tab
-	# bar. A wider view's pills carry their labels.
+	# A Narrow view's tab bar (Theme.width) holds each pill's icon alone,
+	# centred, and writes no label: the icon is the tab, as on a phone's tab
+	# bar. So does a stacked row whose pills are too narrow for the widest
+	# label beside the icon. A wider view's pills carry their labels.
 	labelled : F32, U64 -> Bool
-	labelled = |win_w, _n| !(Theme.narrow(win_w))
+	labelled = |win_w, n| !(Theme.narrow(win_w)) and (!(stacked(win_w)) or stack_pitch(win_w, n) - nav_gap - nav_mark_w - label_pad >= label_room)
+
+	# the icon's square, and its top, centred on the pill's height
+	nav_mark_side : F32
+	nav_mark_side = 13.0
+
+	nav_mark_y : F32
+	nav_mark_y = nav_top + (nav_h - nav_mark_side) / 2.0
+
+	# A tab's icon in its pill, tinted in the ink its pill hands it
+	# (NavIcons.nav_ink); a tab whose icon did not load draws none.
+	nav_icon! : Ui.Model, Draw.Frame, U8, Labels.Rect, Bool => {}
+	nav_icon! = |model, frame, v, pill, on|
+		match List.find_first(model.icons, |i| i.name == NavIcons.nav_file(v)) {
+			Ok(i) => Marks.icon!(frame, i.tex, { x: mark_x(model.win.w, List.len(model.nav), pill), y: nav_mark_y, w: nav_mark_side, h: nav_mark_side }, NavIcons.nav_ink(on))
+			Err(_) => {}
+		}
 
 	# where a pill's mark stands: its inset from the pill's left edge, or
 	# centred in a pill that holds it alone
@@ -618,7 +660,7 @@ Chrome :: [].{
 	}
 }
 
-expect Chrome.nav_x(980.0, 7, 0) == Theme.right_edge(980.0) + Chrome.nav_gap - 7.0 * Chrome.nav_pitch and Chrome.nav_x(980.0, 7, 6) + Chrome.nav_width == Theme.right_edge(980.0)
+expect (Chrome.nav_x(980.0, 10, 0) - (Theme.right_edge(980.0) - Chrome.row_span)).abs() < 0.01 and (Chrome.nav_x(980.0, 10, 9) + Chrome.nav_w(980.0, 10, 9) - Theme.right_edge(980.0)).abs() < 0.01 and Chrome.label_room == 48.0
 expect List.all(Chrome.nav_views, |v| Chrome.nav_name(v) != "")
 
 # a narrow window stacks the title row: the pills span the content's width
@@ -629,7 +671,7 @@ expect {
 	first = Chrome.nav_pill(632.0, n, 0)
 	last = Chrome.nav_pill(632.0, n, n - 1)
 	Chrome.stacked(632.0) and !(Chrome.stacked(980.0)) and !(Chrome.stacked(913.0))
-		and first.x == Theme.edge_l and (last.x + last.w - Theme.right_edge(632.0)).abs() < 0.01 and first.w > 58.0
+		and first.x == Theme.edge_l and (last.x + last.w - Theme.right_edge(632.0)).abs() < 0.01 and first.w > 50.0
 		and (Chrome.sync_slot({ w: 632.0, h: 566.0 }, Bool.False)).w == Chrome.sync_max_w
 }
 
@@ -688,11 +730,15 @@ expect {
 		and Chrome.filled_between([], "", "") == []
 }
 
-# a Narrow view's tab bar writes no label and centres each mark in its
-# pill; a Half view's stacked bar keeps its labels
+# a Narrow view's tab bar writes no label and centres each icon in its
+# pill, and so does a stacked bar too narrow for the labels; a wider
+# stacked bar keeps them
 expect {
 	n = List.len(Chrome.nav_views)
 	pill = Chrome.nav_pill(500.0, n, 0)
-	!(Chrome.labelled(500.0, n)) and Chrome.labelled(745.0, n) and Chrome.labelled(1470.0, n)
+	!(Chrome.labelled(500.0, n)) and !(Chrome.labelled(745.0, n)) and Chrome.labelled(830.0, n) and Chrome.labelled(1470.0, n)
 		and (Chrome.mark_x(500.0, n, pill) + (Chrome.nav_mark_w - Chrome.nav_mark_x) / 2.0 - (pill.x + pill.w / 2.0)).abs() < 0.01
 }
+
+# every tab the nav offers has a Lucide icon of its own
+expect List.all(Chrome.nav_views, |v| NavIcons.nav_file(v) != "" and List.contains(NavIcons.tab_views, v)) and List.len(Chrome.nav_views) == List.len(NavIcons.tab_views)

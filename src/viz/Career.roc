@@ -11,6 +11,7 @@ import DisplayScale
 import Heat
 import Hud
 import Labels
+import NavIcons
 import Marks
 import Scene
 import Segmented
@@ -1216,12 +1217,10 @@ Career :: [].{
 		Marks.draw!(frame, List.concat(Marks.boxes(boxes(model)), sheet_shapes(model, measure)))
 		shown = sheet(model, measure)
 		if shown.level and shown.streak {
-			match model.flame {
-				Flame(ft) => {
-					fb = flame_box(model.win.w)
-					Marks.icon!(frame, ft, fb, Theme.ink)
-				}
-				NoFlame => {}
+			# Lucide's flame, in the streak's ice
+			match List.find_first(model.icons, |i| i.name == NavIcons.flame_file) {
+				Ok(i) => Marks.icon!(frame, i.tex, flame_box(model.win.w), Theme.ember_c)
+				Err(_) => {}
 			}
 		}
 		g = geom(model)

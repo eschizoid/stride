@@ -17,6 +17,7 @@ import DisplayScale
 import Glyphs
 import Heat
 import Map
+import NavIcons
 import Pane
 import Plan
 import Ramp
@@ -134,23 +135,15 @@ Load :: [].{
 			Err(_) => NoLogo
 		}
 
-	# the flame loads once at boot; Reloaded carries the boot model's texture
-	# forward, so a later load has nothing to read
-	load_flame! : Access, Bool => [NoFlame, Flame(Texture.Texture)]
-	load_flame! = |acc, boot|
-		if (!boot) NoFlame
-		else match img_texture!(acc, "flame.png") {
-			Ok(t) => Flame(t)
-			Err(_) => NoFlame
-		}
-
-	# the plan view's weather icons load once at boot, like the flame; an icon
-	# missing from both places is left out, and its days show their words alone
-	load_wx_icons! : Access, Bool => List({ name : Str, tex : Texture.Texture })
-	load_wx_icons! = |acc, boot| {
+	# Every icon loads once at boot, the weather's and the rest (NavIcons),
+	# and Reloaded carries the boot model's textures forward, so a later load
+	# has nothing to read. An icon missing from both places is left out, and
+	# its place shows its words alone.
+	load_icons! : Access, Bool => List({ name : Str, tex : Texture.Texture })
+	load_icons! = |acc, boot| {
 		var $icons = []
 		if boot {
-			for name in Plan.sky_files {
+			for name in List.concat(Plan.sky_files, NavIcons.files) {
 				match img_texture!(acc, name) {
 					Ok(tex) => {
 						$icons = List.append($icons, { name, tex })
@@ -168,7 +161,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [] }, ep: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "" }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [] }, ep: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -253,8 +246,9 @@ Load :: [].{
 				ls = Db.last_sync!(db)
 				ly = Db.load_layers!(db)
 				co = Db.load_coach!(db)
+				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, ff, prs, tcache, un, cf, keys, ep, ub, sv, ls, ly, co, pn, pb }
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, ff, prs, tcache, un, cf, keys, ep, ub, sv, ls, ly, co, pn, pb, sn }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -434,7 +428,7 @@ Load :: [].{
 			view_anim: 0,
 			bus_out: Bool.False,
 			bus_clock: 0,
-			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "" },
+			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "" },
 			day_notes: loaded.nts,
 			plan: loaded.pl,
 			week_tss: loaded.wk,
@@ -498,6 +492,8 @@ Load :: [].{
 			typing: Ui.no_typing,
 			full: { w: initial_layout.w, h: initial_layout.h },
 			shift: 0.0,
+			settings: loaded.sn,
+			set_ui: Ui.no_set_ui,
 			ramp_title: mk!(Ramp.title_text, 15)?,
 			ramp_hint: mk!(Ramp.hint_text, 13)?,
 			zones_title: mk!(Zones.title_text, 15)?,
@@ -521,8 +517,7 @@ Load :: [].{
 			focus_err: Clear,
 			scale_at: 0,
 			logo: load_logo!(acc, boot),
-			flame: load_flame!(acc, boot),
-			wx_icons: load_wx_icons!(acc, boot),
+			icons: load_icons!(acc, boot),
 			font: mono,
 			prose: head,
 			pages: { data: brand_pages!(Data, 24, boot)?, prose: brand_pages!(Prose, 24, boot)? },

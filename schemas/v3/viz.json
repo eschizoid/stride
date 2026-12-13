@@ -83,7 +83,8 @@
         "write_error_at",
         "layers",
         "pane",
-        "week"
+        "week",
+        "setting"
       ],
       "additionalKeys": false,
       "properties": {
@@ -209,6 +210,10 @@
         "week": {
           "type": "string",
           "description": "the week picked on the weeks tab, by its Monday (YYYY-MM-DD), by a click on its bar or a directive's cursor_day; empty while another view shows, no week is picked, or the window has not reported it. The bar under the pointer is not a pick"
+        },
+        "setting": {
+          "type": "string",
+          "description": "the settings view's selected setting while that view shows, as key=value with the value the window holds (empty after the = when the key is not set), then what became of its last write from the window: saving <value>, saved, was <value>, or refused <value>: <the engine's message>. The Strava connection reads strava=connected or strava=not connected, never a stored credential. Empty while another view shows or the window has not reported it"
         }
       }
     },

@@ -4,8 +4,9 @@
 # their text size. The window runs hidden (roc-ray's --host-hidden, which
 # still draws and so needs a display server, and takes no focus) and still
 # (STRIDE_VIZ_STILL=1, Ui.Model's `still`, so two runs capture the same
-# bytes) on a copy of a fake athlete's home (tools/fake-athletes.sh) with
-# the coach_panel flag on: once with the panel kept open at the default
+# bytes) on a copy of a fake athlete's home (tools/fake-athletes.sh), its
+# ~/.stride/img seeded as a package's launcher seeds it, with the
+# coach_panel flag on: once with the panel kept open at the default
 # split, half each, once with the split at its narrowest, where the views
 # keep their minimum and the coach takes the rest, and once with the panel
 # kept closed. Each view is captured through the bus (view, capture 'png')
@@ -65,7 +66,7 @@ EOF
 printf '#!/bin/sh\nexit 1\n' > "$bin/stride-term"
 chmod +x "$bin/stride" "$bin/stride-term"
 
-views="0 4 3 5 6 7 2 10 11 12 1 9 8 14"
+views="0 4 3 5 6 7 2 10 11 12 1 9 8 14 15"
 limit="${STRIDE_PANE_TIMEOUT:-90}"
 failed=""
 fail() { echo "viz-pane: FAIL $1" >&2; failed=1; }
@@ -148,6 +149,13 @@ for tag in split-0.5 split-0 closed; do
   case "$tag" in closed) open=0; split=0.5 ;; *) open=1; split="${tag#split-}" ;; esac
   home="$work/$tag"
   cp -R "$src" "$home"
+  # the images every package's launcher seeds into ~/.stride/img (its
+  # seed-img step): the splash's mark and every icon, so each capture draws
+  # the window's icons as an installed app does
+  mkdir -p "$home/.stride/img/weather" "$home/.stride/img/icons"
+  cp img/splash-mark.png "$home/.stride/img/"
+  cp img/weather/*.png "$home/.stride/img/weather/"
+  cp img/icons/*.png "$home/.stride/img/icons/"
   launch="$work/$tag-launch"
   mkdir -p "$launch" "$out/$tag"
   db="$home/.stride/db.sqlite"

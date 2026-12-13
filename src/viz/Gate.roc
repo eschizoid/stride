@@ -47,6 +47,7 @@ import "DbHealth.roc" as db_health_src : Str
 import "DbKit.roc" as db_kit_src : Str
 import "DbLifts.roc" as db_lifts_src : Str
 import "DbMap.roc" as db_map_src : Str
+import "DbSettings.roc" as db_settings_src : Str
 import "DbState.roc" as db_state_src : Str
 import "DbTiles.roc" as db_tiles_src : Str
 import "DbTrace.roc" as db_trace_src : Str
@@ -71,6 +72,7 @@ import "Ramp.roc" as ramp_src : Str
 import "Scene.roc" as scene_src : Str
 import "Scroll.roc" as scroll_src : Str
 import "Segmented.roc" as segmented_src : Str
+import "Settings.roc" as settings_src : Str
 import "Digest.roc" as digest_src : Str
 import "Shapes.roc" as shapes_src : Str
 import "Strength.roc" as strength_src : Str
@@ -98,6 +100,7 @@ import "UpdateCoach.roc" as update_coach_src : Str
 import "UpdateCurve.roc" as update_curve_src : Str
 import "UpdateLists.roc" as update_lists_src : Str
 import "UpdateMap.roc" as update_map_src : Str
+import "UpdateSettings.roc" as update_settings_src : Str
 import "UpdateTrace.roc" as update_trace_src : Str
 import "main.roc" as main_src : Str
 
@@ -147,6 +150,7 @@ Gate :: [].{
 		{ name: "DbKit", src: db_kit_src },
 		{ name: "DbLifts", src: db_lifts_src },
 		{ name: "DbMap", src: db_map_src },
+		{ name: "DbSettings", src: db_settings_src },
 		{ name: "DbState", src: db_state_src },
 		{ name: "DbTiles", src: db_tiles_src },
 		{ name: "DbTrace", src: db_trace_src },
@@ -172,6 +176,7 @@ Gate :: [].{
 		{ name: "Scene", src: scene_src },
 		{ name: "Scroll", src: scroll_src },
 		{ name: "Segmented", src: segmented_src },
+		{ name: "Settings", src: settings_src },
 		{ name: "Digest", src: digest_src },
 		{ name: "Shapes", src: shapes_src },
 		{ name: "Strength", src: strength_src },
@@ -199,6 +204,7 @@ Gate :: [].{
 		{ name: "UpdateCurve", src: update_curve_src },
 		{ name: "UpdateLists", src: update_lists_src },
 		{ name: "UpdateMap", src: update_map_src },
+		{ name: "UpdateSettings", src: update_settings_src },
 		{ name: "UpdateTrace", src: update_trace_src },
 		{ name: "main", src: main_src },
 	]
@@ -252,13 +258,14 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 71
+expect List.len(Gate.sources) == 74
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
-# role, and Career, the one view that draws a new best, a threshold change
-# and a test result
-expect List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "highlight_c") or Str.contains(f.src, "Highlight")), |f| f.name) == ["Career", "Chart", "Theme"]
+# role, Career, the one view that draws a new best, a threshold change
+# and a test result, and Settings, which marks a setting changed within
+# the last minute
+expect List.map(List.keep_if(Gate.sources, |f| Str.contains(f.src, "highlight_c") or Str.contains(f.src, "Highlight")), |f| f.name) == ["Career", "Chart", "Settings", "Theme"]
 
 # the design reference names every design token, so a token added to
 # assets/design/tokens.json is shown and explained in docs/design.md

@@ -9,6 +9,7 @@ import DbHealth
 import DbKit
 import DbLifts
 import DbMap
+import DbSettings
 import DbState
 import DbTiles
 import DbTrace
@@ -67,6 +68,12 @@ Db :: [].{
 	cap_name = DbKit.cap_name
 	json_string = DbKit.json_string
 	json_number = DbKit.json_number
+
+	SettingsRead : DbSettings.SettingsRead
+	no_settings = DbSettings.no_settings
+	load_settings! = DbSettings.load_settings!
+	Written : DbSettings.Written
+	write_setting! = DbSettings.write!
 
 	Point : DbBoard.Point
 	point_of = DbBoard.point_of
