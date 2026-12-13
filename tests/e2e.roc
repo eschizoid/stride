@@ -2942,6 +2942,18 @@ b_init_config! = |ctx| {
 	_ = sh!("rm -rf '${corrupt}' && mkdir -p '${corrupt}/.stride' && printf 'definitely not sqlite' > '${corrupt}/.stride/db.sqlite'")
 	check!("a corrupt database is an envelope too", Str.contains(sh!("HOME='${corrupt}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null"), "\"code\":\"corrupt_database\""))?
 	check!("...naming the database it could not read", Str.contains(sh!("HOME='${corrupt}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null"), "${corrupt}/.stride/db.sqlite is not"))?
+	# A directory where the database should be is present and unopenable in
+	# a folder this process may write, so the remedy is the permissions one
+	# and names no sandbox, and asking whether the folder is writable leaves
+	# no file in it. A folder this process may not write is the viz-link-linux
+	# step headed "The command says why it cannot open a database in a
+	# folder it may not write" in build.yml.
+	unopenable = "${ctx.home}/unopenable-probe"
+	_ = sh!("rm -rf '${unopenable}' && mkdir -p '${unopenable}/.stride/db.sqlite'")
+	unopenable_out = sh!("HOME='${unopenable}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null")
+	check!("a directory at the database path is unreadable_database", Str.contains(unopenable_out, "\"code\":\"unreadable_database\""))?
+	check!("...with the permissions remedy in a folder this process may write", Str.contains(unopenable_out, "check its permissions and the ownership of its directory") and !(Str.contains(unopenable_out, "sandbox")))?
+	check!("...and asking whether it may write the folder leaves no file there", Str.trim(sh!("ls -A '${unopenable}/.stride'")) == "db.sqlite")?
 	# the home rule off Windows: HOME decides alone, and doctor names the
 	# database it opened and the variable that placed it. Windows, where
 	# USERPROFILE decides, is proven by the viz-link-windows step headed

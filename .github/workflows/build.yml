@@ -412,12 +412,14 @@ jobs:
 
   # Packaging the linked binary with the release's own script keeps the
   # release job from being the first place the tarball or its launcher is
-  # exercised. The window is first driven through its bus headless; then the
-  # packaged launcher starts it under Xvfb, rendered in software by Mesa's
-  # llvmpipe, and the window must come up, land its boot load and capture
-  # the form board through its own bus. The command and the coach panel's
-  # helper are packaged with it, and the package is installed by install.sh
-  # over the latest release. Nothing is uploaded.
+  # exercised. The command first meets a database in a folder it may not
+  # write and must say why it cannot open it; the window is then driven
+  # through its bus headless, and the packaged launcher starts it under
+  # Xvfb, rendered in software by Mesa's llvmpipe, where the window must
+  # come up, land its boot load and capture the form board through its own
+  # bus. The command and the coach panel's helper are packaged with it, and
+  # the package is installed by install.sh over the latest release. Nothing
+  # is uploaded.
   viz-link-linux:
     needs: [viz-build-linux, viz-helper-linux]
     runs-on: ubuntu-latest
@@ -450,6 +452,38 @@ jobs:
           set -euo pipefail
           tar -xzf viz-linux-binaries.tar.gz stride-viz-linux stride-cli-linux-x86_64
           tar -xzf viz-linux-helper.tar.gz
+
+      # A process that may read the stride folder and not write it, as an
+      # agent's sandbox that lets the agent write only its own folder makes
+      # one, sees the database and cannot open it: SQLite creates a WAL
+      # database's -wal and -shm files beside it. A read-only bind mount of
+      # the folder is such a process. The error keeps its code, names the
+      # folder and the one-folder grant, and never asks for full access; the
+      # same database opens once the mount is gone, so the mount alone
+      # refused it.
+      - name: The command says why it cannot open a database in a folder it may not write
+        run: |
+          set -euo pipefail
+          home="$(mktemp -d)"
+          dir="$home/.stride"
+          HOME="$home" ./stride-cli-linux-x86_64 init >/dev/null
+          rm -f "$dir/db.sqlite-wal" "$dir/db.sqlite-shm"
+          sudo mount --bind "$dir" "$dir"
+          sudo mount -o remount,ro,bind "$dir"
+          out="$(HOME="$home" STRIDE_FORMAT=json ./stride-cli-linux-x86_64 summary || true)"
+          sudo umount "$dir"
+          echo "$out"
+          code="$(jq -r '.error.code' <<<"$out")"
+          msg="$(jq -r '.error.message' <<<"$out")"
+          [ "$code" = unreadable_database ] ||
+            { echo "::error::a folder this process may not write gave $code, not unreadable_database"; exit 1; }
+          case "$msg" in
+            "$dir/db.sqlite exists but could not be opened: this program may not write $dir,"*"allow it to write $dir (\`--add-dir\` in Claude Code, Codex and Antigravity"*"), rather than giving it full access"*) ;;
+            *) echo "::error::the message does not name the folder and the one-folder grant"; exit 1 ;;
+          esac
+          after="$(HOME="$home" STRIDE_FORMAT=json ./stride-cli-linux-x86_64 summary || true)"
+          [ "$(jq -r '.error.code // ""' <<<"$after")" != unreadable_database ] ||
+            { echo "::error::the database stayed unreadable with its folder writable"; echo "$after"; exit 1; }
 
       # headless: the host draws nothing and needs no display
       - name: Drive the window through its bus, headless

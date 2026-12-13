@@ -5,6 +5,13 @@
   message names the variable), `database_elsewhere` (Windows: the message names both
   files and the command that moves them, which the athlete runs, not you),
   `internal_error` (a bug) and `usage`. A misspelled command is `unknown_command`.
+- **Stride cannot write its folder:** an `unreadable_database`, or a `database_error`
+  naming `ReadOnly`, whose message says this program may not write the folder that
+  holds the database, means the program running stride, often an agent's sandbox and
+  perhaps yours, may read that folder but not write it. Ask the athlete to allow writes
+  to that one folder (`--add-dir` in Claude Code, Codex and Antigravity; a resumed Codex
+  session reads `sandbox_workspace_write.writable_roots` instead), never full access.
+  In the window's coach panel, read [window](window.md).
 - **`not_authenticated`:** no Strava connection, or a credential Strava rejected.
   `stride setup --json` tells them apart: a `next_step` of `strava_app` or `authorize`
   means none yet; past those, relay the message.

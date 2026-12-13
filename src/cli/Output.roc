@@ -216,6 +216,39 @@ Output :: [].{
 		Err(Exit(error_status))
 	}
 
+	# Why stride cannot open or change a database it can see, when this process
+	# may not write the stride folder `dir`, and the fix. SQLite keeps a WAL
+	# database's -wal and -shm files beside it and creates or writes them to
+	# open and to change it, so a process that may read the folder but not
+	# write it either cannot open the database or opens it and cannot change
+	# it. An agent's sandbox that lets it write only its own working folder is
+	# such a process, and allowing writes to the one folder is enough.
+	unwritable_folder_msg : Str -> Str
+	unwritable_folder_msg = |dir|
+		"this program may not write ${dir}, where SQLite keeps the files it needs beside the database. The program running stride may not be allowed to write the stride folder, for example an AI agent's sandbox: allow it to write ${dir} (`--add-dir` in Claude Code, Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access"
+
+	# A database at `path` that SQLite could not open, with whether this
+	# process may write its folder `dir`: when it may not, that is why;
+	# otherwise the file's own permissions or its folder's owner are.
+	unreadable_database_msg : Str, Str, Bool -> Str
+	unreadable_database_msg = |path, dir, writable|
+		if writable {
+			"${path} exists but could not be opened — check its permissions and the ownership of its directory (`init` will not fix this)"
+		} else {
+			"${path} exists but could not be opened: ${unwritable_folder_msg(dir)} (`init` will not fix this)"
+		}
+
+	# A statement SQLite refused, by its code and message, with the folder
+	# this process may not write ("" when it may), which is why a database
+	# opened read-only refuses a write.
+	refused_msg : Str, Str, Str -> Str
+	refused_msg = |code, msg, unwritable|
+		if Str.is_empty(unwritable) {
+			"the database refused this operation (${code}): ${msg}"
+		} else {
+			"the database refused this operation (${code}): ${msg}; ${unwritable_folder_msg(unwritable)}"
+		}
+
 	# The setup remedy for a client credential neither in the environment nor stored.
 	# ONE definition, two call sites (`auth!` and the main.roc boundary arm) — two
 	# spellings of one remedy is how they drift. NOT split into a `_msg` half: only
@@ -350,4 +383,23 @@ Output :: [].{
 			Stdout.line!(zone_config_help))?
 		Err(Exit(error_status))
 	}
+}
+
+# A database this process may not write the folder of names that folder, the
+# sandbox an agent may run stride in, and the one-folder grant that fixes it,
+# never full access; a writable folder keeps the permissions remedy, and both
+# keep `init` out of the fix
+expect {
+	sandboxed = Output.unreadable_database_msg("/h/.stride/db.sqlite", "/h/.stride", Bool.False)
+	plain = Output.unreadable_database_msg("/h/.stride/db.sqlite", "/h/.stride", Bool.True)
+	Str.starts_with(sandboxed, "/h/.stride/db.sqlite exists but could not be opened: this program may not write /h/.stride,")
+		and Str.contains(sandboxed, "for example an AI agent's sandbox: allow it to write /h/.stride (`--add-dir` in Claude Code, Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access")
+		and !(Str.contains(plain, "sandbox")) and Str.contains(plain, "check its permissions and the ownership of its directory")
+		and List.all([sandboxed, plain], |m| Str.ends_with(m, "(`init` will not fix this)"))
+}
+
+# a refused write names the folder this process may not write, and only then
+expect {
+	Output.refused_msg("ReadOnly", "attempt to write a readonly database", "") == "the database refused this operation (ReadOnly): attempt to write a readonly database"
+		and Output.refused_msg("ReadOnly", "attempt to write a readonly database", "C:\\Users\\A\\.stride") == "the database refused this operation (ReadOnly): attempt to write a readonly database; ${Output.unwritable_folder_msg("C:\\Users\\A\\.stride")}"
 }

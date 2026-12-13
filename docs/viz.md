@@ -1287,6 +1287,49 @@ ended on signal 9` when the agent ended. Until input lands after a refusal
 the words say why it was lost instead (`typing was lost`), and the dot
 keeps the state.
 
+Every agent's command line, fresh and resumed, ends by letting the
+commands the coach runs write `~/.stride`, the folder that holds
+the database and the coach folder, so they may write the database without
+the athlete widening the agent's sandbox. SQLite keeps a WAL database's
+`-wal` and `-shm` files beside it and creates or writes them to open and
+to change it, so a sandbox that lets the agent write only the coach folder
+leaves `stride` unable to open the database (`unreadable_database`) or,
+once those files exist, unable to change it (`database_error`,
+`ReadOnly`), while the window, outside the sandbox, reads it as usual.
+Each agent documents the one-folder grant:
+
+- Codex's [command reference](https://developers.openai.com/codex/cli/reference)
+  describes `--add-dir` as granting "additional directories write access
+  alongside the main workspace", and advises it rather than `--sandbox
+  danger-full-access`; a fresh start takes it. A resumed session restores
+  the permissions it saved, and Codex replaces its saved writable folders
+  only from the `sandbox_workspace_write.writable_roots` setting, which its
+  [configuration reference](https://developers.openai.com/codex/config-reference)
+  lists as the "additional writable roots" of `workspace-write`, and never
+  from `--add-dir`. So `codex resume --last` takes `-c
+  sandbox_workspace_write.writable_roots=['<folder>']`, the folder as a
+  TOML literal string, which keeps Windows' backslashes. The grant
+  applies under `workspace-write`, the sandbox the athlete's own setting
+  chooses; the panel does not choose one. That sandbox keeps the network
+  off unless config turns it on, so a `stride sync` the coach runs there
+  needs the athlete's approval or that setting.
+- Claude Code's [CLI reference](https://code.claude.com/docs/en/cli-reference)
+  describes `--add-dir` as adding "additional working directories for
+  Claude to read and edit files", and its [sandbox
+  reference](https://code.claude.com/docs/en/sandbox-reference) counts a
+  folder given by `--add-dir` among those its Bash sandbox, off until the
+  athlete turns it on, lets commands write. Both lines take it; it takes
+  every argument after it up to the next flag as another folder, so it
+  comes last.
+- Antigravity's [CLI reference](https://antigravity.google/docs/cli/reference)
+  describes `--add-dir` as adding "a directory to the workspace", and its
+  [terminal sandbox](https://antigravity.google/docs/sandbox) mounts the
+  workspace's folders read-write. Both lines take it.
+
+When the command sees the database and cannot open or change it, it asks
+whether it may create a file in that folder; when it may not, the
+error says so and names the one-folder grant, never full access.
+
 The coach remembers. The first start of an agent in `~/.stride/coach`
 begins a new conversation and leaves a marker there (`.started-claude`,
 `.started-codex`, `.started-agy`); every later start resumes the coach

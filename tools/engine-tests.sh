@@ -79,6 +79,7 @@ t --main=src/cli/main.roc src/cli/Csv.roc
 t --main=src/cli/main.roc src/cli/Command.roc
 t --main=src/cli/main.roc src/cli/Config.roc
 t --main=src/cli/main.roc src/cli/Platform.roc
+t --main=src/cli/main.roc src/cli/Output.roc
 t --main=src/cli/main.roc src/cli/Streams.roc
 t --main=src/cli/main.roc src/cli/WorkRest.roc
 t --main=src/cli/main.roc src/cli/Sql.roc
