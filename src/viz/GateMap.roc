@@ -299,7 +299,7 @@ expect {
 	!(List.is_empty(routes)) and List.all(routes, |s| role(s) == Ok(Sport("Ride")))
 		and List.len(passes) == List.len(routes) and List.all(passes, |s| role(s) == Ok(Count)) and Chart.color(Count) == Theme.count_c
 		and !(List.is_empty(speed)) and List.all(speed, |s| role(s) == Ok(Speed(2)) or role(s) == Ok(Speed(3)))
-		and List.map([0, 1, 2, 3, 4, 9], |i| Chart.color(Speed(i))) == List.append(Theme.speed_ramp, Theme.ember_c)
+		and List.map([0, 1, 2, 3, 4, 9], |i| Chart.color(Speed(i))) == List.append(Theme.speed_ramp, Theme.alarm_c)
 		and Chart.color(Sport("Ride")) == Theme.sport_color("Ride")
 }
 

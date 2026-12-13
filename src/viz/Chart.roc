@@ -21,12 +21,14 @@ Chart :: [].{
 	# What a series means, which picks its colour. A comparison (a before,
 	# a without, another session) and the load rug are the neutral ink; a
 	# value with no verdict, one that held or fell short of a gain, is the
-	# muted ink. Volume is a step of the one volume ramp, how much was done,
+	# muted ink. Reward is the gold of earned things; Highlight is the one
+	# vivid accent, kept for a new best, a threshold change and a test
+	# result. Volume is a step of the one volume ramp, how much was done,
 	# the darkest the least; a step past the ramp is its last. Speed is a
 	# step of playback's speed ramp, the one labelled exception (Theme's
 	# speed_ramp). Count is a heat pass's ink, which only a sum of passes
 	# shows; Focus is the ink of the one item picked out of many.
-	Role : [Fitness, Fatigue, Form, Reward, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug, Neutral, Volume(U64), Speed(U64), Count, Focus]
+	Role : [Fitness, Fatigue, Form, Reward, Highlight, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug, Neutral, Volume(U64), Speed(U64), Count, Focus]
 
 	color : Role -> Color.Rgba
 	color = |role|
@@ -35,6 +37,7 @@ Chart :: [].{
 			Fatigue => Theme.atl_c
 			Form => Theme.tsb_c
 			Reward => Theme.gold_c
+			Highlight => Theme.highlight_c
 			Alarm => Theme.alarm_c
 			HeartRate => Theme.hr_c
 			Sport(s) => Theme.sport_color(s)
@@ -714,8 +717,8 @@ Chart :: [].{
 	# ── value labels ─────────────────────────────────────────────────────
 	# A value a chart states at a point: a peak, the latest value (now), a
 	# best, or the value a line ends on. Its text is the ink and its colour
-	# sits on the dot beside it: gold for a peak or a best, the series'
-	# colour for now and an end.
+	# sits on the dot beside it: the highlight for a best, gold for a peak,
+	# the series' colour for now and an end.
 	Kind : [Peak, Now, Best, End]
 
 	Value : { kind : Kind, at : Pt, value : Str, role : Role }
@@ -737,16 +740,21 @@ Chart :: [].{
 	# A labelled point as it is drawn: its dot, its colour, its words.
 	Stated : { at : Pt, value : Str, text : Str, dot : Color.Rgba }
 
-	# The dot's colour: the reward gold for a peak or a best, else the
-	# series' colour.
+	# The dot's colour: the highlight for a best, the reward gold for a
+	# peak, else the series' colour.
 	dot_color : Kind, Role -> Color.Rgba
-	dot_color = |k, role| if (k == Peak or k == Best) Theme.gold_c else color(role)
+	dot_color = |k, role|
+		match k {
+			Best => color(Highlight)
+			Peak => color(Reward)
+			_ => color(role)
+		}
 
 	# Values at one point state ONE label and draw one dot: two values at
 	# the same point with the same number read as the first's words and the
-	# second's kind, "peak 13, now"; the dot is gold when any of them is a
-	# peak or a best. Values at different points, or at one point with
-	# different numbers, keep their own labels.
+	# second's kind, "peak 13, now"; the dot is the highlight when any of
+	# them is a best, else gold when any is a peak. Values at different
+	# points, or at one point with different numbers, keep their own labels.
 	stated : List(Value) -> List(Stated)
 	stated = |vs|
 		List.fold(
@@ -759,8 +767,8 @@ Chart :: [].{
 							acc,
 							|s, k|
 								if k == i {
-									gold = s.dot == Theme.gold_c or v.kind == Peak or v.kind == Best
-									{ ..s, text: if (kind_word(v.kind) == "") s.text else "${s.text}, ${kind_word(v.kind)}", dot: if (gold) Theme.gold_c else s.dot }
+									dot = if (s.dot == color(Highlight) or v.kind == Best) color(Highlight) else if (s.dot == color(Reward) or v.kind == Peak) color(Reward) else s.dot
+									{ ..s, text: if (kind_word(v.kind) == "") s.text else "${s.text}, ${kind_word(v.kind)}", dot }
 								} else {
 									s
 								},
@@ -1036,6 +1044,17 @@ expect {
 		and Chart.words(Best, "271 W") == "best 271 W"
 }
 
+# a best draws the highlight's dot, alone or merged with a peak and a now
+# at the same point, and the highlight is no sport's colour
+expect {
+	p = { x: 100.0, y: 50.0 }
+	alone = Chart.stated([{ kind: Best, at: p, value: "254 W", role: Sport("Ride") }])
+	merged = Chart.stated([{ kind: Peak, at: p, value: "9", role: Fitness }, { kind: Best, at: p, value: "9", role: Sport("Ride") }, { kind: Now, at: p, value: "9", role: Fitness }])
+	List.map(alone, |s| s.dot) == [Theme.highlight_c] and List.map(merged, |s| s.dot) == [Theme.highlight_c]
+		and Chart.color(Highlight) == Theme.highlight_c
+		and !(List.contains(Theme.sport_palette, Theme.highlight_c))
+}
+
 # a value label is the ink at value_size in the data face, its first spot
 # centred above its dot clear of the dot's edge, then above ending and
 # starting at it, then the same three below, then above and below clear
@@ -1045,7 +1064,7 @@ expect {
 expect {
 	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
 	region = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
-	s = { at: { x: 200.0, y: 100.0 }, value: "1", text: "best 1", dot: Theme.gold_c }
+	s = { at: { x: 200.0, y: 100.0 }, value: "1", text: "best 1", dot: Theme.highlight_c }
 	flat = [{ x0: 0.0, y0: 100.0, x1: 400.0, y1: 100.0 }]
 	over = [{ x0: 0.0, y0: 82.0, x1: 400.0, y1: 82.0 }]
 	riser = { x0: 200.0, y0: 100.0, x1: 200.0, y1: 140.0 }
