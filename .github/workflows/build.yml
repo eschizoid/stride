@@ -906,11 +906,14 @@ jobs:
   # catches one deleted from the source. tools/test-baseline.sh counts the
   # expects and assertion lines, the e2e reports and the TEXT decodes the
   # source declares, here and on the base, and fails on a drop the branch's
-  # commits do not state with `Removes-tests: <kind> <count> <why>` lines. The
-  # base is the pull request's base branch, or on a push the previous tip, so a
-  # push to main compares the pushed commits rather than HEAD with itself. It
-  # needs that history, so the checkout is full, and it requires a base rather
-  # than skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh
+  # commits do not state with `Removes-tests: <kind> <count> <why>` lines. A
+  # pull request's checkout is GitHub's merge commit, so its base is that
+  # commit's first parent, the base branch as the merge was built: the base
+  # branch's current tip can be newer, and its added tests would read as the
+  # branch's drop. A push compares with the previous tip, so a push to main
+  # compares the pushed commits rather than HEAD with itself. It needs that
+  # history, so the checkout is full, and it requires a base rather than
+  # skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh
   # with.
   test-baseline:
     runs-on: macos-latest
@@ -923,7 +926,7 @@ jobs:
       - name: The source declares no fewer tests than its base branch
         env:
           STRIDE_BASELINE_REQUIRED: "1"
-          STRIDE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || '' }}
+          STRIDE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || '' }}
         run: sh tools/test-baseline.sh
 
   # ADR 0016's gate, the platform gate and the module-size gate are plain
