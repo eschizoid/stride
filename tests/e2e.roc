@@ -540,48 +540,9 @@ shutdown! = |_reason, _ctx| Ok({})
 
 run_all! : () => Try({}, _)
 run_all! = || {
-	# ── the litter sweep's safety property, exercised through the SHIPPED CALL
-	# PATH. Sentinels are planted BEFORE `reset_checks!` and read after
-	# it, so what is under test is "reset_checks! collects litter", not
-	# "sweep_litter! would if called": a direct call passes with the call site
-	# deleted. The sweep keys on pid liveness, not a blanket `rm -f`, because a
-	# blanket delete removes a concurrent run's live tally.
-	#
-	# `${mode}-sweepprobe`, not bare `sweepprobe`: that IS a valid E2E_MODE, so
-	# under `E2E_MODE=sweepprobe` the run's own tally would be the file the
-	# probe deletes. Suffixing the mode can never equal
-	# `.e2e-checks.<mode>.<pid>` for any mode, and still carries the two dots
-	# the sweep's glob requires.
-	probe_mypid = Str.trim(sh!("echo $PPID"))
-	probe_mode = "${env_or!("E2E_MODE", "e2e")}-sweepprobe"
-	_ = sh!("touch '.e2e-checks.${probe_mode}.${probe_mypid}' '.e2e-checks.${probe_mode}.999999' '.e2e-checks.${probe_mode}.notapid'")
-	reset_checks!({})?
-	check!("the litter sweep keeps a tally whose owner is still running", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.${probe_mypid}' ] && echo kept || echo swept")) == "kept")?
-	# ...CONDITIONALLY, because asserting collection unconditionally cancels the
-	# `ps` guard on the one platform that guard exists for (on a PATH with no `ps`,
-	# the suite died at its second check under a message about litter collection).
-	# This asserts the DEGRADATION instead: where `ps -p` works, the dead owner's
-	# file is collected; where it does not, nothing is — and the guard becomes
-	# detectable on the degraded platform, where removing it deletes the LIVE
-	# sentinel and fails check 1. Where `ps` works the guard stays undetectable,
-	# which is inherent: detection lapses exactly where the thing detected stops
-	# existing. `ps_usable!`, not a second copy of its probe: one definition.
-	ps_ok = ps_usable!({})
-	check!("...collects one whose owner is gone, or with no `ps` collects nothing at all", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.999999' ] && echo kept || echo swept")) == (if (ps_ok) "swept" else "kept"))?
-	# ...and leaves a suffix that is not a pid alone. That is the shape a quoting regression
-	# produces — a literal `.e2e-checks.<mode>.$PPID` — and collecting it would hide exactly
-	# the defect `tally_is_scoped!` exists to catch.
-	check!("...and skips a suffix that is not a pid at all", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.notapid' ] && echo kept || echo swept")) == "kept")?
-	_ = sh!("rm -f '.e2e-checks.${probe_mode}.'*")
 	# every fetch this suite could make goes to loopback, so none reaches Open-Meteo
 	check!("the suite points STRIDE_WEATHER_BASE at loopback", Str.starts_with(env_or!("STRIDE_WEATHER_BASE", ""), "http://127.0.0.1:"))?
 	reset_sqlite_errors!({})
-	# ── the tally the guard at the end of this driver counts must belong to
-	# THIS process — asserted rather than trusted, because the property was
-	# documented for months while the code did not have it. Two halves, both
-	# needed: the positive alone passes if the path gains a pid AND keeps the
-	# shared name; the negative alone passes on any machine where no run has ever
-	# created the shared file — on a fresh checkout, every machine.
 	bin = env_or!("STRIDE_BIN", "./stride")
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	# Anchor the harness to the SAME clock the binary will use. These were computed
@@ -623,8 +584,6 @@ run_all! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(1863)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -711,7 +670,6 @@ run_scenarios! = |ctx| {
 # has no power, so it falls to HR. ───────────────────────────────────────────────────
 run_sync! : () => Try({}, _)
 run_sync! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -766,7 +724,7 @@ run_sync! = || {
 	# STRIDE_FORMAT=json, which never reaches `--json`'s re-exec in main.roc — a
 	# different mechanism that has to preserve stdin (the paste), stdout (the
 	# envelope) and the exit code. A break there breaks `stride auth --json |
-	# tail -1 | jq` while this driver still reports its exact count.
+	# tail -1 | jq` while every check above still passes.
 	auth_flag = Str.trim(sh!("echo fakecode | env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret HOME='${ahome}' STRIDE_API_BASE='${base}' '${bin}' auth --json 2>/dev/null | tail -1 | jq -r '.data.authorized'"))
 	check!("...and --json, the flag the bug report names, survives its re-exec with stdin", auth_flag == "true")?
 	# a STRIDE_API_BASE naming another host is refused before anything is sent:
@@ -1145,8 +1103,6 @@ run_sync! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(84)?
 	Stdout.line!("SYNC E2E CHECKS PASS")
 }
 
@@ -1223,7 +1179,6 @@ b_stream_retry! = |ctx| {
 # branch on. Runs under `just e2e-sync` (in CI).
 run_skips! : () => Try({}, _)
 run_skips! = || {
-	reset_checks!({})?
 	# Every driver resets the run-scoped failure log on entry and asserts it empty
 	# before finishing; a driver without both leaves fixture-write errors
 	# unreported.
@@ -1345,8 +1300,6 @@ run_skips! = || {
 
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(31)?
 	Stdout.line!("SKIPS E2E CHECKS PASS")
 }
 
@@ -1367,7 +1320,6 @@ run_skips! = || {
 # lap's start and its elapsed time can make.
 run_laps! : () => Try({}, _)
 run_laps! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -1428,8 +1380,6 @@ run_laps! = || {
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(25)?
 	Stdout.line!("LAPS E2E CHECKS PASS")
 }
 
@@ -1442,7 +1392,6 @@ run_laps! = || {
 # row the career spine can draw.
 run_notes! : () => Try({}, _)
 run_notes! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -1561,8 +1510,6 @@ run_notes! = || {
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(12)?
 	Stdout.line!("NOTES E2E CHECKS PASS")
 }
 
@@ -1577,7 +1524,6 @@ run_notes! = || {
 # `missing` and `overflow` mocks, whose list pages must fail the sync.
 run_ids! : () => Try({}, _)
 run_ids! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -1649,8 +1595,6 @@ run_ids! = || {
 	_ = sh!("rm -rf '${home}' '${mhome}' '${ohome}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(26)?
 	Stdout.line!("IDS E2E CHECKS PASS")
 }
 
@@ -1662,7 +1606,6 @@ run_ids! = || {
 # port nothing listens on. No request leaves loopback.
 run_weather! : () => Try({}, _)
 run_weather! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_WEATHER_BASE")?
@@ -1780,9 +1723,9 @@ run_weather! = || {
 			status = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE='${b}' ${extra} '${bin}' weather >'${out}' 2>'${err}'; echo $?"))
 			check!("a ${label} answers with the failure and exits 0", status == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "false\tfailed")?
 			check!("...naming it (${wq!(".data.last_error")})", Str.contains(wq!(".data.last_error"), want))?
-			check!("...keeping all sixteen stored days and their fetch time", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16" and Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;")) == kept_at and wq!("[(.data.days | map(select(.forecast_known)) | length), .data.fetched_known] | @tsv") == "16\ttrue")?
-			check!("...recording when it tried", Str.trim(sql!(db, "SELECT attempted_at > fetched_at FROM weather_fetch;")) == "1")?
-			check!("...and the failed payload conforms to its schema", conforms!("weather"))
+			check!("...keeping all sixteen stored days and their fetch time after a ${label}", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16" and Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;")) == kept_at and wq!("[(.data.days | map(select(.forecast_known)) | length), .data.fetched_known] | @tsv") == "16\ttrue")?
+			check!("...recording when it tried the ${label}", Str.trim(sql!(db, "SELECT attempted_at > fetched_at FROM weather_fetch;")) == "1")?
+			check!("...and the payload after a ${label} conforms to its schema", conforms!("weather"))
 		}
 	fail!("400 with a reason", b400, "", "Open-Meteo refused the request (HTTP 400): Cannot initialize WeatherVariable")?
 	fail!("server error", b500, "", "Open-Meteo answered HTTP 500")?
@@ -1824,7 +1767,7 @@ run_weather! = || {
 	_ = wx!(base, "week add 2091-03-05 endurance 'far ride' 'base'")
 	check!("a session years out adds one row to plan's weather, not one per day up to it", wx!(dead, "plan") == "0" and wq!("[(.data.weather.days | length), .data.weather.days[-2].date, .data.weather.days[-1].date, .data.weather.days[-1].absent_reason] | @tsv") == "18\t${far}\t2091-03-05\tbeyond_horizon")?
 	check!("...while every day the forecast reaches still carries it", wq!("[.data.weather.days[0:16][] | select(.forecast_known)] | length") == "16" and Str.contains(human!(dead, "plan"), "${soon} endurance: Thunderstorm, high "))?
-	check!("...in a payload that conforms to its schema", conforms!("plan"))?
+	check!("...in a plan payload that conforms to its schema", conforms!("plan"))?
 	check!("...and the weather command answers with the same rows", wx!(dead, "weather") == "0" and wq!("[(.data.days | length), .data.days[-1].date, .data.days[-1].absent_reason] | @tsv") == "18\t2091-03-05\tbeyond_horizon")?
 	_ = sql!(db, "DELETE FROM planned_sessions WHERE target_date = '2091-03-05';")
 
@@ -1840,7 +1783,7 @@ run_weather! = || {
 	check!("...and the weather screen stays metric", Str.contains(human!(dead, "weather"), "high °C"))?
 	_ = sql!(db, "INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,2,'Dumbbell Row',3,10,13.6077711,'e2e'),(8802,3,'Curl',3,10,9.0718474,'e2e');")
 	check!("with three pound weights stored, doctor reads imperial, inferred from them", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason] | @tsv") == "imperial\tinferred_from_weights")?
-	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
+	check!("...in an imperial doctor payload that conforms to its schema", conforms!("doctor"))?
 	check!("...and names the source to a human", Str.contains(human!(dead, "doctor"), "  units: imperial, inferred from the logged lifting weights"))?
 	wx_inferred = human!(dead, "weather")
 	check!("the weather screen reads in those units with none configured", Str.contains(wx_inferred, "high °F") and Str.contains(wx_inferred, "wind mph") and !(Str.contains(wx_inferred, "°C")))?
@@ -1887,7 +1830,7 @@ run_weather! = || {
 	_ = sql!(db, "DROP VIEW weather_forecast; CREATE VIEW weather_forecast AS SELECT 1 AS nope;")
 	check!("a sync whose weather tables fail exits as its Strava work decides", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "false\tfalse\terror\t2")?
 	check!("...naming the fault in the payload and the step line", Str.contains(wq!(".data.weather.error"), "the weather step could not run: the database refused it") and Str.contains(Str.trim(sh!("cat '${err}'")), "the weather step could not run"))?
-	check!("...in a payload that conforms to its schema", conforms!("sync"))?
+	check!("...in a sync payload that conforms to its schema", conforms!("sync"))?
 	_ = sql!(db, "PRAGMA user_version = 53;")
 	_ = wx!(base, "config get timezone")
 	check!("...and a migration puts the view back", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_forecast WHERE date IS NOT NULL;")) == "16")?
@@ -1909,7 +1852,7 @@ run_weather! = || {
 
 	# ── doctor ──
 	check!("doctor reports the place and the stored days", wx!(dead, "doctor") == "0" and wq!("[.data.weather.place_known, .data.weather.days_stored, .data.weather.fetched_known, .data.weather.timezone_source] | @tsv") == "true\t16\ttrue\tconfig")?
-	check!("...in a payload that conforms to its schema", conforms!("doctor"))?
+	check!("...in a doctor payload with the weather that conforms to its schema", conforms!("doctor"))?
 	check!("...and in one line for a human", Str.contains(human!(dead, "doctor"), "  weather: Chicago, Illinois, United States, 16 days stored, fetched"))?
 
 	# ── setup asks for units after the timezone, then offers the place ──
@@ -1945,8 +1888,6 @@ run_weather! = || {
 	_ = sh!("rm -f '${reqlog}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(133)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 
@@ -1955,11 +1896,10 @@ run_weather! = || {
 # cost 940 reads and `rate_limited` cost two 15-minute sleeps — so of the three
 # StopReason values only `complete` was ever observed, and a transposition in BOTH
 # the WindowFull and DayFull arms (`stored: counted.skipped`) passed the entire suite.
-# These two runs are what catches THAT (the check-count floor
-# below catches a whole branch going dead, which is a different failure).
+# These runs are what catch THAT; tools/e2e-checks.sh, run on every stops run's
+# output together, catches a whole branch going dead, which is a different failure.
 run_stops! : () => Try({}, _)
 run_stops! = || {
-	reset_checks!({})?
 	# same contract as every other driver — see run_skips!
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
@@ -2362,29 +2302,6 @@ run_stops! = || {
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	# Per MODE. run_stops! has three branches of very different size, and a single floor
-	# has to be the smallest of them — which makes it loosest where the branch is biggest.
-	# At a shared floor of 8 the budget branch could lose a third of its checks unseen.
-	tally_is_scoped!({})?
-	checks_ran_at_least!(
-		if env_or!("E2E_EXPECT_LIST_429", "") == "1" {
-			# its own floor: this branch returns before the shared drain assertions, so
-			# the default arm's count would never be reachable here
-			28
-		} else if env_or!("E2E_EXPECT_DAILY_CAP", "") == "1" {
-			# its own floor, and TIGHT: a floor below the arm's own count lets a check be
-			# deleted unseen — the slack this floor's own doctrine forbids.
-			19
-		} else if env_or!("E2E_EXPECT_500", "") == "1" {
-			9
-		} else if env_or!("E2E_EXPECT_401", "") == "1" {
-			10
-		} else if rate_limited {
-			17
-		} else {
-			16
-		},
-	)?
 	Stdout.line!("STOP-REASON E2E CHECKS PASS")
 }
 
@@ -2401,7 +2318,6 @@ run_stops! = || {
 # seconds late.
 run_pace! : () => Try({}, _)
 run_pace! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -2727,7 +2643,7 @@ run_pace! = || {
 	dq_rc = exit_status!("HOME='${dq}' STRIDE_API_BASE='${day429base}' perl -e 'alarm 4; exec @ARGV' '${bin}' sync >'${dq}/out' 2>'${dq}/err'")
 	dq_err = sh!("cat '${dq}/err'")
 	check!("a 429 reporting the day spent waits for the daily allowance (exit ${dq_rc})", (dq_rc == "0" or Str.starts_with(dq_rc, "142:")) and Str.contains(dq_err, "daily allowance     ") and Str.contains(dq_err, " left"))?
-	check!("...never for the read window", !(Str.contains(dq_err, "waiting for Strava")))?
+	check!("...never for the read window on a 429 with the day spent", !(Str.contains(dq_err, "waiting for Strava")))?
 	_ = sh!("rm -rf '${dq}'")
 
 	# ── a refused list waits for the period the refusal was counted in: a mock
@@ -2744,7 +2660,7 @@ run_pace! = || {
 	sl_err = sh!("cat '${sl}/err'")
 	check!("a list refused on a day ending in flight waits for that day, and the run ends (exit ${sl_rc})", sl_rc == "0" and Str.contains(sl_err, "daily allowance     returned "))?
 	check!("...naming the day it was counted in as the limit that refused it", Str.contains(sh!("cat '${sl}/out'"), "Strava refused the activity list with today's read allowance used up"))?
-	check!("...never for the read window", !(Str.contains(sl_err, "waiting for Strava")))?
+	check!("...never for the read window on a refused list", !(Str.contains(sl_err, "waiting for Strava")))?
 	_ = sh!("rm -rf '${sl}'")
 
 	# ── ...and a day that is still spent once its reset has passed (here Strava
@@ -2867,8 +2783,6 @@ run_pace! = || {
 
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(75)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 
@@ -5491,7 +5405,7 @@ b_seed_analyze! = |ctx| {
 	# "it refused for the reason it names". A `contains` accepts every
 	# superstring.
 	check!("a malformed daily_load day is refused, not absorbed", !(Str.contains(bad_day, "span_weeks")) and Str.contains(bad_day, "error"))?
-	check!("...naming the code, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day")?
+	check!("...naming the code unreadable_daily_load_day, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day")?
 	check!("...and quoting the unreadable day back", Str.contains(strjq!(ctx, ["season"], ".error.message"), "'not-a-date'"))?
 	check!("...with a remedy that is a real command form", Str.contains(strjq!(ctx, ["season"], ".error.message"), "`stride analyze`"))?
 	# ...and EVERY command that anchors on that day refuses it: `compare` ran the
@@ -6114,7 +6028,7 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (933,40.0,300.0,3600,1);")
 	bad_act = stride!(ctx.bin, ctx.home, ["season"])
 	check!("a malformed activity date is refused, not absorbed", Str.contains(bad_act, "error") and !(Str.contains(bad_act, "blocks")))?
-	check!("...naming the code, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_activity_date")?
+	check!("...naming the code unreadable_activity_date, not internal_error", strjq!(ctx, ["season"], ".error.code") == "unreadable_activity_date")?
 	# THE point of the issue: a date is not something a caller can act on. The id is.
 	check!("...and naming the ROW, so a caller can repair or delete it", Str.contains(strjq!(ctx, ["season"], ".error.message"), "activity 933"))?
 	# The quoted value, asserted — and asserted as a PREFIX claim. The query reads
@@ -6877,7 +6791,7 @@ b_agent_loop! = |ctx| {
 		# `week` made that live: a one-word form that appears in the two-word list
 		# because `week add` exists, so every bare `week` probe resolved to nothing.
 		form = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r --arg a '${args}' '[.data.commands[].name | . as $n | select(($a + \" \") | startswith($n + \" \"))] | (sort_by(length) | last) // \"\"'"))
-		check!("...the probed form `${form}` is one the command table declares", form != "")?
+		check!("...the probed form `${form}` for ${label} is one the command table declares", form != "")?
 		codes = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r --arg f '${form}' '((.data.universal_error_codes // []) + ([.data.commands[] | select(.name == $f) | .error_codes // []] | flatten)) | unique | join(\" \")'"))
 		check!("...and `${want}` is declared for `${form}` (declared: ${codes})", Str.contains(" ${codes} ", " ${want} "))
 	}
@@ -8080,7 +7994,7 @@ b_load_stats! = |ctx| {
 	# swallowed here. The series would then be whatever it already was, the
 	# comparison below would still pass on a healthy fixture, and the check
 	# would stop measuring the rebuild while reporting ok. Folded into the
-	# existing predicate, so the check count is unchanged.
+	# existing predicate, so the check stays one check.
 	rebuild_rc = stride_status!(ctx.bin, ctx.home, ["analyze"])
 	after_day = need("date +%F after rebuild", Str.trim(sh!("TZ=${ctx.tz} date +%F")))?
 	load_last_day = strjq!(ctx, ["load"], ".data[-1].day")
@@ -8835,7 +8749,7 @@ b_threshold_reasons! = |ctx| {
 	check!("...and the seconds above zone 3 measured as none, against the five minutes needed", strjq!(ectx, ["doctor"], "[.data.thresholds[] | [.max_z4_s, .max_z4_known, .needed_s, .bests, .judged, .hard] | map(tostring) | join(\"/\")] | join(\",\")") == "0/true/300/2/2/0,0/true/300/2/2/0")?
 	check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .verdict + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "attention:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
 	check!("...and its verdict says no threshold is set", Str.contains(strjq!(ectx, ["doctor"], ".data.verdict"), "no threshold is set yet"))?
-	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor"))?
+	check!("...in a doctor payload with no threshold that conforms to its schema", conforms!("doctor", "doctor"))?
 	shown = stride_human!(ctx.bin, e.home, ["doctor"])
 	check!("...and to a human, the area, the reason and the test that sets it", Str.contains(shown, "THRESHOLDS  check    0 of 2 set; none yet for cycling, running") and Str.contains(shown, "best 20 minutes 200 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them") and Str.contains(shown, "-> one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"))?
 	check!("summary carries the same rows", strjq!(ectx, ["summary"], "[.data.thresholds[] | .reason_code] | join(\",\")") == "none_hard,none_hard" and conforms!("summary", "summary"))?
@@ -8963,7 +8877,7 @@ b_steady_drift! = |ctx| {
 	_ = stride!(ctx.bin, e.home, ["analyze"])
 	dura = strjq!(ectx, ["doctor"], ".data.markers.durability | [.known, .reason_code] | map(tostring) | join(\",\")")
 	check!("a ride whose second half is easier at the same heart rate stores ${stored!(9771)}% drift, and durability reads none from it (${dura})", stored!(9771) == "25" and dura == "false,output_not_held")?
-	check!("...in a doctor payload that conforms to its schema", conforms!("doctor", "doctor") and conforms!("summary", "summary"))?
+	check!("...in doctor and summary payloads that conform to their schemas", conforms!("doctor", "doctor") and conforms!("summary", "summary"))?
 	check!("...and a human reads why", Str.contains(stride_human!(ctx.bin, e.home, ["doctor"]), "the one steady session in 90 days with a heart-rate drift reading did not hold its output within 5.0% between its halves"))?
 	_ = ride!(9772, "warm-up", ago!(4), 2400, |_| "200", |i| U64.to_str(if (i < 480) 95 + 40 * i // 480 else 135))
 	_ = stride!(ctx.bin, e.home, ["analyze"])
@@ -11684,9 +11598,9 @@ b_empty_reports! = |ctx| {
 	check!("a filtered list with no such sport lists the sports there are", human!(["activities", "5", "Run"]) == "no 'Run' activities — sports in your data: Ride")?
 	check!("a top board no session carries names the session that fills it", human!(["top", "power"]) == "no session carries power (np) data yet — a ride recorded with a power meter fills it, once `stride analyze` scores it")?
 	check!("a summary over activities analyze has not scored names analyze", human!(["summary"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
-	check!("...the planning bundle", human!(["plan"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
+	check!("...and so does the planning bundle", human!(["plan"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
 	check!("...and so does a period comparison", human!(["compare", "week"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
-	check!("...the season", human!(["season"]) == "no scored training days yet — run `stride analyze` to score your activities")?
+	check!("...and the season names analyze", human!(["season"]) == "no scored training days yet — run `stride analyze` to score your activities")?
 	check!("...and the progress table", human!(["progress"]) == "nothing to compare yet — run `stride analyze` to score your activities (and `stride rate` your strength sessions)")?
 	check!("...and their error envelopes name analyze too, codes unchanged", json_err!("compare week") == "no_data: nothing analyzed yet — run `stride analyze` to score your activities" and json_err!("season") == "no_activities: no scored training days yet — run `stride analyze` to score your activities")?
 	check!("a strength log with rides on record says where strength sessions come from", human!(["strength"]) == "no strength sessions yet — they arrive with `stride sync` like every other activity")?
@@ -12560,169 +12474,20 @@ str_to_i64 = |s| I64.from_str(Str.trim(s)).ok_or(0)
 is_nonempty : Str -> Bool
 is_nonempty = |s| !(Str.is_empty(Str.trim(s))) and Str.trim(s) != "null"
 
-# print a check result; abort the run on the first failure.
-# the failing check is where a botched fixture write SURFACES, so the
-# real cause is printed here — check! knows no db and no HOME, and with one
+# Prints a check's result and aborts the run on the first failure. The
+# failing check is where a botched fixture write surfaces, so the fixture
+# log is printed beside it; check! knows no db and no HOME, and with one
 # fixed log path it does not need to.
-# ONE line per check that PASSED (a failing check aborts anyway), so a driver
-# can assert it ran the checks it contains. Costs ~12ms per assertion (+15%
-# on the offline suite), accepted: a whole `else if` branch in this file went
-# dead — six assertions silently stopped running while the driver printed
-# PASS — and counting is the only thing that catches that shape (`if/else if`
-# on a Bool gets no redundancy analysis; a `match` on a tag would have been a
-# build error).
-# PER PROCESS, not a fixed path: `sh` is a child of this binary, so
-# `$PPID` in the script is this driver's pid — each invocation gets its own
-# tally. Roles repeat (`E2E_MODE=stops` runs six times per `just e2e-sync`), so
-# the mode was never a per-run identity: two drivers on one file inflate each
-# other's counts, and a mid-run reset produces `498 == 774` with all 774
-# printing ok — indistinguishable from the silent-removal regression the
-# guard exists to catch. `$PPID` and not mktemp: the path must be recomputed
-# identically by check!, reset_checks! and checks_ran_exactly! without
-# threading state; the MODE stays in the name so a leftover says which driver.
-checks_log! : {} => Str
-checks_log! = |{}| ".e2e-checks.${env_or!("E2E_MODE", "e2e")}.$PPID"
-
-# Asserts on the FILE, not the string checks_log! returns: resolving the path in a
-# separate `sh -c` never observes the file the appends land in, and single-quoting
-# the path would stop `$PPID` expanding, so every run would append to one file
-# literally named `.e2e-checks.e2e.$PPID` while these checks still printed ok.
-# So: look for the file whose name carries this process's pid, require it
-# non-empty — only the real append path makes that true — at the END of a
-# driver, after hundreds of appends (at the start reset_checks! just deleted
-# it, so any statement is true under every implementation). The absence half
-# is the old shared tally name: reset removes it on entry, so finding it here
-# means something in THIS run wrote it. Called by every driver: the floor
-# drivers are exactly the ones that structurally cannot notice a shared tally.
-tally_is_scoped! : {} => Try({}, _)
-tally_is_scoped! = |{}| {
-	mypid = Str.trim(sh!("echo $PPID"))
-	mode = env_or!("E2E_MODE", "e2e")
-	check!("this driver's appends landed in a tally named for its own process", mypid != "" and Str.trim(sh!("[ -s '.e2e-checks.${mode}.${mypid}' ] && echo yes || echo no")) == "yes")?
-	check!("...and the shared name two runs would collide on is unused in this directory", Str.trim(sh!("[ -e '.e2e-checks.${mode}' ] && echo shared || echo scoped")) == "scoped")
-}
-
-# Fails LOUDLY: sh! swallows exit codes, and a reset that silently does not
-# happen leaves a stale tally that makes the floor pass for a driver that
-# ran nothing — so verify the file is gone. The litter collector is its own
-# function, so the probe exercises the SHIPPED code rather than a copy — a
-# re-derived copy agrees with itself while the real path is wrong.
-# `.e2e-checks.*.*` needs TWO dots, so the legacy name is never a candidate;
-# the numeric `case` skips a non-pid suffix, keeping a literal `.$PPID` file
-# (a quoting fault's shape) from being collected. The sweep's run-condition
-# is ONE definition with two call sites, so an edit to it cannot leave the
-# probe asserting the wrong world.
-#
-# Probe the CAPABILITY, not the binary's existence: a `ps` that exists but
-# rejects `-p` passes `command -v`, and the sweep would then delete every
-# tally including a live owner's. `$$` is the probing shell, guaranteed
-# alive. `$$` and NOT `$PPID`: real hidepid discriminates on UID and a
-# spawned shell inherits the driver's uid, so the two forms are
-# byte-identical on every shape tied to a real mechanism, and $$ needs one
-# assumption fewer (PPID is not updated on reparenting).
-#
-# NOT covered, not fixable from here: a tally owned by ANOTHER USER's live
-# run under uid-restricted /proc — invisible to ps, judged dead, deleted.
-# Another user's LIVE process can be indistinguishable from a dead one. Also
-# not covered: a ps that accepts -p, ignores it, exits 0 — tolerable because
-# it fails LOUDLY at check 2 and destroys nothing.
-ps_usable! : {} => Bool
-ps_usable! = |{}| Str.trim(sh!("ps -p $$ >/dev/null 2>&1 && echo yes || echo no")) == "yes"
-
-sweep_litter! : {} => {}
-sweep_litter! = |{}| {
-	if ps_usable!({}) {
-		_ = sh!("for f in .e2e-checks.*.*; do [ -e \"$f\" ] || continue; p=$(printf %s \"$f\" | sed 's/.*\\.//'); case \"$p\" in ''|*[!0-9]*) continue ;; esac; ps -p \"$p\" >/dev/null 2>&1 || rm -f \"$f\"; done")
-		{}
-	} else {
-		{}
-	}
-}
-
-reset_checks! : {} => Try({}, _)
-reset_checks! = |{}| {
-	_ = sh!("rm -f ${checks_log!({})}")
-	# ...and the old shared tally name, once, on entry: every checkout that ran the old
-	# code holds a stale `.e2e-checks.<mode>`, so
-	# the end-of-driver absence assertion would fire on the first run after
-	# upgrading, in a worktree where nothing wrote it. Removing HERE and asserting
-	# absence at the END makes the assertion mean "this run did not write it".
-	# QUOTED, unlike checks_log!'s sites (which must expand $PPID): unquoted,
-	# `E2E_MODE='*'` makes this `rm -f .e2e-checks.*`, deleting every concurrent
-	# run's tally. Not reachable from the justfile — which is the argument this
-	# file exists to distrust.
-	_ = sh!("rm -f '.e2e-checks.${env_or!("E2E_MODE", "e2e")}'")
-	# ...and sweep tallies whose OWNER IS GONE: a run interrupted before its guard
-	# leaks its pid-named file, pids never repeat, and a blanket `rm -f` would
-	# delete a concurrent run's live tally — so the sweep asks whether each owner
-	# is alive.
-	#
-	# `ps -p`, NOT `kill -0`: on this platform `kill -0` exits 1 for EPERM,
-	# indistinguishable from ESRCH (POSIX: the utility fails when the signal could
-	# not be SENT), so it treated "alive but not mine" as dead. Measured against
-	# pid 1: kill -0 -> 1, ps -p -> 0.
-	#
-	# GUARDED on `ps -p` WORKING via ps_usable!: unguarded, a non-zero `ps -p`
-	# fires the loop's own `|| rm -f`, so every tally goes, live ones included —
-	# the guard's `||` bails instead. Two operators, opposite effects; read each
-	# site. Stated as an EXIT-STATUS PARTITION: every non-zero exit from the guard
-	# bails (missing, flag-rejecting, visibility-restricted); only exit 0
-	# proceeds. Measured degradations: no ps -> live AND dead both kept (leaks,
-	# never destroys); ps present -> live kept, dead collected.
-	#
-	# The sweep is the only form reaching the interrupt path (Ctrl-C mid-suite);
-	# pid reuse is why this is a tidy-up, not correctness — the scoped `rm -f`
-	# above already removes THIS pid's file on entry.
-	sweep_litter!({})
-	left = Str.trim(sh!("wc -l 2>/dev/null < ${checks_log!({})} || echo 0"))
-	if left == "0" {
-		Ok({})
-	} else {
-		Stdout.line!("  FAIL could not reset the check tally — the floor guard would be meaningless")?
-		Err(CheckFailed("could not reset the check tally"))
-	}
-}
-
-# A floor, NOT an exact count — `>=`, so setting one to today's count does not
-# make it exact: adding checks never fails it. It must be TIGHT (a floor far BELOW
-# the actual count lets that many checks vanish silently); a tight
-# floor only needs touching when checks are REMOVED, exactly the event that
-# should force a conversation. run_all uses checks_ran_exactly!; the mock
-# drivers keep floors. A tight floor costs something: one lost tally append
-# (check!'s `echo x >>` under sh!'s swallowed exit code) reddens the run
-# rather than being absorbed — loud is the right default for a guard.
-# A driver that forgets reset_checks! or this call gets NO guard, silently.
-checks_ran_at_least! : I64 => Try({}, _)
-checks_ran_at_least! = |floor| {
-	ran = str_to_i64(Str.trim(sh!("wc -l 2>/dev/null < ${checks_log!({})} || echo 0")))
-	res = check!("this driver ran its checks (${I64.to_str(ran)} >= ${I64.to_str(floor)})", ran >= floor)
-	_ = sh!("rm -f ${checks_log!({})}")
-	res
-}
-
-# The EXACT variant, for a driver whose count is pinned rather than floored.
-# A tight `>=` floor is not an exact one: `>=` never fails on a check ADDED, so
-# a driver set to its exact count drifts back into slack silently (two checks
-# added against a floor of 595 ran 597 and passed). `==` costs a deliberate
-# bump per added check — but a forgotten bump FAILS THE RUN, where decay is
-# silent.
-# Both variants REMOVE the tally when done: per-process paths mean one file
-# per invocation, and `just e2e-sync` starts fifteen with pids that never repeat.
-# Deleted AFTER the guard's own `check!` (which appends a line); the result is
-# bound and returned rather than ?-chained, so a failing guard still cleans up.
-checks_ran_exactly! : I64 => Try({}, _)
-checks_ran_exactly! = |expected| {
-	ran = str_to_i64(Str.trim(sh!("wc -l 2>/dev/null < ${checks_log!({})} || echo 0")))
-	res = check!("this driver ran exactly its checks (${I64.to_str(ran)} == ${I64.to_str(expected)})", ran == expected)
-	_ = sh!("rm -f ${checks_log!({})}")
-	res
-}
-
+# The `  ok   <name>` line is the harness's report that a check ran and
+# passed: tools/e2e-checks.sh, which `just e2e` and `just e2e-sync` run on
+# the output, matches every `check!` the source declares against these lines,
+# so the prefix and the name printed whole are its input. A newline in the
+# name, its own or one an interpolated value carries, prints as `\n`, so each
+# report is one line.
 check! : Str, Bool => Try({}, _)
 check! = |name, cond|
 	if cond {
-		_ = sh!("echo x >> ${checks_log!({})}")
-		Stdout.line!("  ok   ${name}")
+		Stdout.line!("  ok   ${Str.replace_each(name, "\n", "\\n")}")
 	} else {
 		Stdout.line!("  FAIL ${name}")?
 		errs = sqlite_errors!({})

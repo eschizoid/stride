@@ -1,5 +1,6 @@
 import rr.Color
 import core.Sports
+import "../../assets/design/tokens.json" as tokens_src : Str
 
 Theme :: [].{
 	# window geometry — every view maps through the same paddings
@@ -697,6 +698,168 @@ Theme :: [].{
 		sport_palette,
 	])
 
+	# ── the design tokens ───────────────────────────────────────────────
+	# assets/design/tokens.json carries this palette and the window's two
+	# faces in the W3C design tokens format, for design work outside the
+	# window. design_colors names the Theme colour each colour token holds.
+	# The expects under the rule hold the file to it: the same tokens in the
+	# same order, each with its Theme colour's value and a description,
+	# and every colour palette_all defines among them, so neither the file
+	# nor this module changes alone. The file keeps one token per line,
+	# which is the form token_lines reads.
+	design_colors : List({ token : Str, color : Color.Rgba })
+	design_colors = [
+		{ token: "color.surface.ground", color: bg },
+		{ token: "color.surface.panel", color: panel },
+		{ token: "color.surface.card", color: card },
+		{ token: "color.surface.glow", color: glow_c },
+		{ token: "color.ink.bright", color: ink },
+		{ token: "color.ink.muted", color: ink_muted },
+		{ token: "color.ink.faint", color: ink_faint },
+		{ token: "color.load.fitness", color: ctl_c },
+		{ token: "color.load.fatigue", color: atl_c },
+		{ token: "color.load.form", color: tsb_c },
+		{ token: "color.meaning.gain", color: tsb_c },
+		{ token: "color.meaning.warning", color: alarm_c },
+		{ token: "color.meaning.loss", color: loss_c },
+		{ token: "color.meaning.heart-rate", color: hr_c },
+		{ token: "color.meaning.earned", color: gold_c },
+		{ token: "color.meaning.streak", color: ember_c },
+		{ token: "color.meaning.highlight", color: highlight_c },
+		{ token: "color.intensity.easy", color: easy_c },
+		{ token: "color.intensity.moderate", color: moderate_c },
+		{ token: "color.intensity.hard", color: hard_c },
+		{ token: "color.sport.cycling", color: sport_color("Ride") },
+		{ token: "color.sport.running", color: sport_color("Run") },
+		{ token: "color.sport.rowing", color: sport_color("Rowing") },
+		{ token: "color.sport.swimming", color: swim_c },
+		{ token: "color.sport.walking", color: walk_c },
+		{ token: "color.sport.strength", color: strength_c },
+		{ token: "color.sport.yoga", color: yoga_c },
+		{ token: "color.ramp.volume-1", color: step(volume_ramp, 0) },
+		{ token: "color.ramp.volume-2", color: step(volume_ramp, 1) },
+		{ token: "color.ramp.volume-3", color: step(volume_ramp, 2) },
+		{ token: "color.ramp.volume-4", color: step(volume_ramp, 3) },
+		{ token: "color.ramp.speed-1", color: step(speed_ramp, 0) },
+		{ token: "color.ramp.speed-2", color: step(speed_ramp, 1) },
+		{ token: "color.ramp.speed-3", color: step(speed_ramp, 2) },
+		{ token: "color.ramp.speed-4", color: step(speed_ramp, 3) },
+		{ token: "color.ramp.speed-5", color: step(speed_ramp, 4) },
+		{ token: "color.ramp.zone-1", color: step(zone_ramp, 0) },
+		{ token: "color.ramp.zone-2", color: step(zone_ramp, 1) },
+		{ token: "color.ramp.zone-3", color: step(zone_ramp, 2) },
+		{ token: "color.ramp.zone-4", color: step(zone_ramp, 3) },
+		{ token: "color.ramp.zone-5", color: step(zone_ramp, 4) },
+		{ token: "color.map.water", color: water_c },
+		{ token: "color.map.park", color: park_c },
+		{ token: "color.map.water-fill", color: water_fill_c },
+		{ token: "color.map.park-fill", color: park_fill_c },
+		{ token: "color.terminal.black", color: step(term_ansi, 0) },
+		{ token: "color.terminal.red", color: step(term_ansi, 1) },
+		{ token: "color.terminal.green", color: step(term_ansi, 2) },
+		{ token: "color.terminal.yellow", color: step(term_ansi, 3) },
+		{ token: "color.terminal.blue", color: step(term_ansi, 4) },
+		{ token: "color.terminal.magenta", color: step(term_ansi, 5) },
+		{ token: "color.terminal.cyan", color: step(term_ansi, 6) },
+		{ token: "color.terminal.white", color: step(term_ansi, 7) },
+		{ token: "color.terminal.bright-black", color: step(term_ansi, 8) },
+		{ token: "color.terminal.bright-red", color: step(term_ansi, 9) },
+		{ token: "color.terminal.bright-green", color: step(term_ansi, 10) },
+		{ token: "color.terminal.bright-yellow", color: step(term_ansi, 11) },
+		{ token: "color.terminal.bright-blue", color: step(term_ansi, 12) },
+		{ token: "color.terminal.bright-magenta", color: step(term_ansi, 13) },
+		{ token: "color.terminal.bright-cyan", color: step(term_ansi, 14) },
+		{ token: "color.terminal.bright-white", color: step(term_ansi, 15) },
+		{ token: "color.identity.strava-orange", color: strava_c },
+	]
+
+	# a list's colour at a position, the ground past its end so a missing
+	# step reads as a colour no token holds
+	step : List(Color.Rgba), U64 -> Color.Rgba
+	step = |cs, i| (List.get(cs, i)) ?? bg
+
+	# A token as the file states it: its dotted path, its $type, its
+	# $value, its $description and its stride.file extension, each empty
+	# where the line has none.
+	Token : { path : Str, kind : Str, value : Str, description : Str, file : Str }
+
+	tokens : List(Token)
+	tokens = token_lines(tokens_src)
+
+	# The tokens of a file in one-token-per-line form: a line holding a
+	# $type is a token named by its first key, under the groups the lines
+	# above it opened (a key ending its line with a brace) and have not
+	# closed (a line starting with a closing brace).
+	token_lines : Str -> List(Token)
+	token_lines = |src|
+		(
+			List.fold(
+				Str.split_on(src, "\n"),
+				{ groups: [], out: [] },
+				|st, line| {
+					t = Str.trim(line)
+					if Str.contains(t, "\"$type\": ") {
+						path = Str.join_with(List.append(st.groups, key_of(t)), ".")
+						{ ..st, out: List.append(st.out, { path, kind: field_of(t, "$type"), value: field_of(t, "$value"), description: field_of(t, "$description"), file: field_of(t, "stride.file") }) }
+					} else if Str.starts_with(t, "\"") and Str.ends_with(t, "{") {
+						{ ..st, groups: List.append(st.groups, key_of(t)) }
+					} else if Str.starts_with(t, "}") {
+						{ ..st, groups: List.drop_last(st.groups, 1) }
+					} else {
+						st
+					}
+				},
+			)
+		).out
+
+	# a line's first quoted text, its key
+	key_of : Str -> Str
+	key_of = |line|
+		match Str.split_first(line, "\"") {
+			Ok({ before: _, after }) => quoted_head(after)
+			Err(_) => ""
+		}
+
+	# the quoted text a line gives a key, or empty
+	field_of : Str, Str -> Str
+	field_of = |line, key|
+		match Str.split_first(line, "\"${key}\": \"") {
+			Ok({ before: _, after }) => quoted_head(after)
+			Err(_) => ""
+		}
+
+	quoted_head : Str -> Str
+	quoted_head = |s|
+		match Str.split_first(s, "\"") {
+			Ok({ before, after: _ }) => before
+			Err(_) => ""
+		}
+
+	# a token's colour from its value, which the file writes as a hash and
+	# six lowercase hex digits
+	hex_color : Str -> Try(Color.Rgba, [NotHex])
+	hex_color = |s| {
+		bytes = Str.to_utf8(s)
+		if List.len(bytes) == 7 and List.first(bytes) == Ok('#') {
+			digit = |d| if (d >= '0' and d <= '9') Ok(U8.to_u32(d - '0')) else if (d >= 'a' and d <= 'f') Ok(U8.to_u32(d - 'a') + 10) else Err(NotHex)
+			v = List.fold(
+				List.drop_first(bytes, 1),
+				Ok(0.U32),
+				|acc, d|
+					match (acc, digit(d)) {
+						(Ok(n), Ok(x)) => Ok(n * 16 + x)
+						_ => Err(NotHex)
+					},
+			)
+			match v {
+				Ok(n) => Ok(Color.from_hex_rgb(n))
+				Err(_) => Err(NotHex)
+			}
+		} else {
+			Err(NotHex)
+		}
+	}
+
 	# CIELAB (D65 white) of a colour as seen in normal vision or under one
 	# simulated colour-vision deficiency
 	lab_seen : [Normal, Protan, Deutan, Tritan], Color.Rgba -> { l : F64, a : F64, b : F64 }
@@ -913,6 +1076,27 @@ Theme :: [].{
 	# the distance refuses what reads as Strava's: an ember orange, a ride
 	# orange, an orange coral and a salmon each fall inside it
 	expect List.all([0xff6b35, 0xf27b28, 0xe0645b, 0xf0957f], |h| delta_e(Normal, Color.from_hex_rgb(h), strava_c) < strava_apart)
+
+	# the file's colour tokens are design_colors, in order, each with its
+	# Theme colour's value and a description; its other tokens are the two
+	# faces
+	expect {
+		colors = List.keep_if(tokens, |t| t.kind == "color")
+		List.map(colors, |t| t.path) == List.map(design_colors, |d| d.token)
+			and List.all(List.map2(colors, design_colors, |t, d| { t, d }), |x| hex_color(x.t.value) == Ok(x.d.color) and !(Str.is_empty(x.t.description)))
+			and List.map(List.keep_if(tokens, |t| t.kind != "color"), |t| t.path) == ["font.prose", "font.data"]
+	}
+
+	# every colour the palette defines has a token
+	expect List.all(palette_all, |c| List.any(design_colors, |d| d.color == c))
+
+	# the reader takes a token's path from the groups around it and reads
+	# only a lowercase six-digit hex as a colour
+	expect {
+		src = "{\n  \"a\": {\n    \"b\": { \"$type\": \"color\", \"$value\": \"#0a0b0c\", \"$description\": \"x\" }\n  },\n  \"c\": { \"$type\": \"fontFamily\", \"$value\": \"Q\", \"$description\": \"y\", \"$extensions\": { \"stride.file\": \"Q.ttf\" } }\n}"
+		token_lines(src) == [{ path: "a.b", kind: "color", value: "#0a0b0c", description: "x", file: "" }, { path: "c", kind: "fontFamily", value: "Q", description: "y", file: "Q.ttf" }]
+			and hex_color("#0a0b0c") == Ok(Color.from_hex_rgb(0x0a0b0c)) and hex_color("#0A0B0C") == Err(NotHex) and hex_color("0a0b0c") == Err(NotHex)
+	}
 }
 
 # the breakpoints: the smallest window is Full, the views' share at half
