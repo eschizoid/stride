@@ -340,6 +340,7 @@ Load :: [].{
 			curve_title: mk!(Curve.title_text(cf), 15)?,
 			curve_days,
 			curve_family: cf,
+			curve_shown: { fam: cf, days: curve_days },
 			curve_keys: loaded.keys,
 			est_power: loaded.ep,
 			trace_ids: loaded.tids,

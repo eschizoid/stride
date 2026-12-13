@@ -42,7 +42,7 @@ UpdateCurve :: [].{
 			else model.curve_days
 		# the power view's curve: a directive's (a refused one changes nothing),
 		# or the curve or mode chip clicked on the power view
-		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left)) (Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_family, model.curve_days), m0.x, m0.y)) else ""
+		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left)) (Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_shown.fam, model.curve_shown.days), m0.x, m0.y)) else ""
 		want_family =
 			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve_keys, directive.family)) directive.family
 			else if (clicked_family != "") clicked_family

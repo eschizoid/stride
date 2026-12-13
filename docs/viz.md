@@ -2627,11 +2627,15 @@ the sport control, a power and pace control switches between the two curves
 of the sport on screen, shown only when that sport has both: a ride has no
 pace curve, so a bike curve shows none. The range and the sport control
 keep their places whether the pair shows or not. Each switch reloads the curve, the
-window before, the record book and the fit. At launch the tab opens on the
+window before, the record book and the fit. Until they land, the view keeps
+drawing the curve it shows, whole: its segment and range lit, its title,
+colour, units, threshold and values, with `loading...` on the table's card.
+One curve's numbers never stand under another's name, however long the
+engine takes to answer. At launch the tab opens on the
 athlete's most-trained family of the last 90 days: its power curve when it
 has one, else its most-used pace sport. A directive's `family` field steers
-the same switch, and the focus row reports the curve on screen as
-`curve_family`, in the same vocabulary.
+the same switch, and the focus row reports the curve asked for as
+`curve_family`, in the same vocabulary; it is on screen once its data lands.
 
 A pace curve plots pace up the value axis, the fastest highest, so the
 faster effort is the higher point and equal steps of pace are equal heights.

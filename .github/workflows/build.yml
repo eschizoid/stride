@@ -585,6 +585,33 @@ jobs:
           done
           [ -z "$failed" ]
 
+      # The beginner, who records in Garmin's Smart mode, and the phone
+      # runner, whose GPS samples unevenly, both in this group: each home with
+      # every computed table emptied, and a copy the Linux command analyzed
+      # from it, for analyze-windows to analyze again on Windows and compare
+      # (tools/analyze-tables.sh)
+      - name: Analyze two athletes from scratch for the comparison with Windows
+        if: ${{ !cancelled() && matrix.group.pane }}
+        run: |
+          set -euo pipefail
+          for s in beginner phone-runner; do
+            bash tools/analyze-tables.sh reset "shapes-homes/$s" "analyze-homes/reset/$s"
+            mkdir -p "analyze-homes/linux/$s/.stride"
+            cp "analyze-homes/reset/$s/.stride/db.sqlite" "analyze-homes/linux/$s/.stride/db.sqlite"
+            HOME="$PWD/analyze-homes/linux/$s" ./stage/stride-app/bin/stride analyze > /dev/null
+            sqlite3 "analyze-homes/linux/$s/.stride/db.sqlite" "PRAGMA wal_checkpoint(TRUNCATE)" > /dev/null
+          done
+          tar -czf analyze-homes.tgz analyze-homes
+
+      - name: Upload them
+        if: ${{ !cancelled() && matrix.group.pane }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: analyze-homes
+          path: analyze-homes.tgz
+          if-no-files-found: error
+          retention-days: 3
+
       # The window, hidden, beside the open coach panel at the default split
       # and the narrowest, on the copy of the beginner's home taken as she
       # was built; ffmpeg reads the captures' pixels. LIBGL_ALWAYS_SOFTWARE
@@ -855,6 +882,79 @@ jobs:
         run: ./tools/install-check.ps1 local dist pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # The engine computes the same tables from the same data on Windows as on
+  # Linux. viz-shapes hands over two fake athletes' homes with every computed
+  # table emptied and a copy the Linux command analyzed; this job analyzes
+  # another copy with the command built here, then dumps both with one
+  # sqlite3 and fails on any difference (tools/analyze-tables.sh). The
+  # sqlite3 comes from sqlite.org at one release, as viz-term-windows.ps1
+  # takes it.
+  analyze-windows:
+    needs: viz-shapes
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Provide unzip on Windows runners that lack it
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/unzip-shim
+
+      - name: Set up Roc
+        uses: ./.github/actions/setup-roc
+
+      - name: Build the command
+        shell: bash
+        run: roc build src/cli/main.roc --output=stride.exe --opt=dev
+
+      - name: Download the homes viz-shapes analyzed on Linux
+        uses: actions/download-artifact@v7
+        with:
+          name: analyze-homes
+
+      - name: Unpack them
+        shell: bash
+        run: tar -xzf analyze-homes.tgz
+
+      - name: Analyze them again on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path ./stride.exe).Path
+          if (Test-Path Env:HOME) { Remove-Item Env:HOME }
+          foreach ($s in 'beginner', 'phone-runner') {
+            $h = Join-Path (Get-Location) "analyze-homes\windows\$s"
+            New-Item -ItemType Directory -Force -Path "$h\.stride" | Out-Null
+            Copy-Item "analyze-homes\reset\$s\.stride\db.sqlite" "$h\.stride\db.sqlite"
+            $env:USERPROFILE = $h
+            & $exe analyze | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Output "::error::stride analyze failed on the $s home"; exit 1 }
+          }
+
+      - name: Fetch sqlite3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'sqlite.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://www.sqlite.org/2024/sqlite-tools-win-x64-3470200.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'sqlite')
+          $sq = (Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'sqlite') -Recurse -Filter 'sqlite3.exe' | Select-Object -First 1).FullName
+          if (-not $sq) { Write-Output '::error::the sqlite tools hold no sqlite3.exe'; exit 1 }
+          "SQLITE3_WIN=$sq" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compare every table with Linux's
+        shell: bash
+        run: |
+          set -uo pipefail
+          export SQLITE3="$(cygpath -u "$SQLITE3_WIN")"
+          failed=""
+          for s in beginner phone-runner; do
+            bash tools/analyze-tables.sh diff "analyze-homes/linux/$s/.stride/db.sqlite" "analyze-homes/windows/$s/.stride/db.sqlite" ||
+              { echo "::error::the $s home's computed tables differ between Linux and Windows"; failed="$failed $s"; }
+          done
+          [ -z "$failed" ]
 
   # The macOS app as the release builds it, on every pull request: the
   # bundle with the command built beside it and the coach panel's helper

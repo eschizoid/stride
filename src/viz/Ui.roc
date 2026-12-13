@@ -163,6 +163,14 @@ Ui :: [].{
 		# the curve the power view draws, a Bus curve key: a family head for
 		# that family's power, or pace:<sport_type> for that sport's speed
 		curve_family : Str,
+		# The curve key and window the power view's data was read for: the
+		# curve, the window before, the records, the engine's fit and the
+		# title belong to this key. curve_family and curve_days are the curve
+		# asked for, which a chip, a key or a directive moves at once while
+		# its data loads; the view draws its pills, title, units, colour,
+		# threshold and data from this key alone, so one frame never shows two
+		# curves at once.
+		curve_shown : { fam : Str, days : I64 },
 		# the curves the athlete has data for: the power families and the pace
 		# keys the chips offer
 		curve_keys : Db.CurveKeys,
