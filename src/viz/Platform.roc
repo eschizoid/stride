@@ -212,12 +212,38 @@ Platform :: [].{
 				}
 		}
 
-	# Runs an agent in its directory: the arguments are that directory, the
-	# agent's name, then its command line. When the agent ends with a code
-	# other than 0, the terminal says how to choose another, under whatever
-	# the agent printed.
+	# How an agent starts in the coach's directory: `fresh` is the command
+	# line that begins a new conversation, and `last` the one that picks up
+	# the directory's last conversation, or none when the panel is not to
+	# resume. `marker`, a file in the directory, says an agent started there
+	# before: until it exists the agent starts fresh, as an agent with no
+	# earlier conversation must. `retry` is for an agent that refuses to
+	# resume when it finds no conversation, rather than starting a new one
+	# itself: a resume it ends with a code other than 0 within
+	# `resume_window_s` of starting is followed by a fresh start, and the
+	# terminal says why.
+	Start : { fresh : List(Str), last : List(Str), retry : Bool, marker : Str }
+
+	# How long after its start a refused resume is taken for finding no
+	# conversation. An agent refuses within seconds of starting, before it
+	# reads any input; one that ends with an error later ended a resumed
+	# conversation, and its error stays on the terminal.
+	resume_window_s : U64
+	resume_window_s = 15
+
+	# Runs an agent in its directory. The arguments are that directory, the
+	# agent's name, its Start's marker, 1 when it retries, the count of its
+	# fresh arguments, and its command, then the fresh arguments and the last
+	# ones. `go` runs the command with one of the two lists. When the agent
+	# ends with a code other than 0, the terminal says how to choose another,
+	# under whatever the agent printed.
 	run_script : Str
-	run_script = "mkdir -p \"$1\" && cd \"$1\" || exit 1\nn=$2\nshift 2\n\"$@\"\ns=$?\n[ \"$s\" -eq 0 ] || printf '\\n%s ended with code %s. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.\\n' \"$n\" \"$s\"\nexit \"$s\""
+	run_script = "mkdir -p \"$1\" && cd \"$1\" || exit 1\nn=$2 m=$3 r=$4 k=$5 c=$6\nshift 6\ngo() {\n\tw=$1\n\tshift\n\ti=0\n\tfor a do\n\t\tshift\n\t\tcase $w in fresh) [ \"$i\" -lt \"$k\" ] ;; *) [ \"$i\" -ge \"$k\" ] ;; esac && set -- \"$@\" \"$a\"\n\t\ti=$((i + 1))\n\tdone\n\t\"$c\" \"$@\"\n}\nif [ \"$#\" -gt \"$k\" ] && [ -e \"$m\" ]; then\n\tt=$(date +%s)\n\tgo last \"$@\"\n\ts=$?\n\tif [ \"$s\" -ne 0 ] && [ \"$r\" = 1 ] && [ $(($(date +%s) - t)) -lt ${U64.to_str(resume_window_s)} ]; then\n\t\tprintf '\\n%s ${retry_text}\\n\\n' \"$n\" \"$s\"\n\t\tgo fresh \"$@\"\n\t\ts=$?\n\tfi\nelse\n\t: >\"$m\"\n\tgo fresh \"$@\"\n\ts=$?\nfi\n[ \"$s\" -eq 0 ] || printf '\\n%s ended with code %s. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.\\n' \"$n\" \"$s\"\nexit \"$s\""
+
+	# what the terminal says after the agent's name when a refused resume
+	# starts a new conversation, its code where the `%s` is
+	retry_text : Str
+	retry_text = "could not resume a conversation here (it ended with code %s), so a new one starts."
 
 	# A PowerShell string literal holding `s`. Inside single quotes nothing
 	# is expanded, and a quote is written twice; PowerShell takes the
@@ -231,18 +257,23 @@ Platform :: [].{
 
 	# run_script's work on Windows, as one PowerShell script with its data
 	# in literals: make the directory and start there, run the agent Windows
-	# finds by that name, and when it ends with a code other than 0, say how
-	# to choose another under whatever it printed. An npm install leaves the
-	# agent as a .cmd shim, and Windows runs a .cmd through cmd.exe, which
-	# reads the arguments again and acts on & | < > ^ % and ! in them, as a
-	# checkout path may hold. So the script reads the shim for the
-	# JavaScript file it starts and runs node on that file with the
-	# arguments itself; a batch file it cannot read that way runs only when
-	# no argument holds one of those characters, and otherwise it says why.
-	windows_run : Str, Str, Str, List(Str) -> Str
-	windows_run = |d, n, cmd, args| {
-		listed = Str.join_with(List.map(args, ps_quote), ",")
-		"$d=${ps_quote(d)};$n=${ps_quote(n)};[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$p=$c.Source;$a=@(${listed});${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
+	# finds by that name with its fresh or last arguments as the marker
+	# says, start it fresh after a refused resume as run_script does, and
+	# when it ends with a code other than 0, say how to choose another under
+	# whatever it printed. An npm install leaves the agent as a .cmd shim,
+	# and Windows runs a .cmd through cmd.exe, which reads the arguments
+	# again and acts on & | < > ^ % and ! in them, as a checkout path may
+	# hold. So the script reads the shim for the JavaScript file it starts
+	# and runs node on that file with the arguments itself; a batch file it
+	# cannot read that way runs only when no argument holds one of those
+	# characters, and otherwise it says why. The marker is written by its
+	# full path, since .NET's working directory is not PowerShell's location.
+	windows_run : Str, Str, Str, Start -> Str
+	windows_run = |d, n, cmd, start| {
+		listed = |args| Str.join_with(List.map(args, ps_quote), ",")
+		retry = if (start.retry) "$true" else "$false"
+		said = Str.replace_each(retry_text, "%s", "'+$s+'")
+		"$d=${ps_quote(d)};$n=${ps_quote(n)};$mark=${ps_quote(start.marker)};$retry=${retry};$fresh=@(${listed(start.fresh)});$last=@(${listed(start.last)});[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$a=$fresh;$t=$null;if($last.Count -gt 0 -and (Test-Path -LiteralPath $mark)){$a=$last;$t=[DateTime]::UtcNow}else{[IO.File]::WriteAllText((Join-Path $d $mark),'')};while($true){$p=$c.Source;${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0 -and $retry -and $null -ne $t -and ([DateTime]::UtcNow-$t).TotalSeconds -lt ${U64.to_str(resume_window_s)}){Write-Host '';Write-Host ($n+' ${said}');Write-Host '';$a=$fresh;$t=$null}else{break}};if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
 	}
 
 	# The part of windows_run that turns a batch file in $p, with the
@@ -250,15 +281,15 @@ Platform :: [].{
 	shim_script : Str
 	shim_script = "if($p -match '[.](cmd|bat)$'){$q=[char]34;$m=[regex]::Match([IO.File]::ReadAllText($p),$q+'%dp0%[\\\\]([^'+$q+']+[.][cm]?js)'+$q);if($m.Success){$h=Split-Path -Parent $p;$a=@(Join-Path $h $m.Groups[1].Value)+$a;$p=Join-Path $h 'node.exe';if(-not(Test-Path -LiteralPath $p)){$p=(Get-Command -Name 'node' -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}}elseif(@($a|Where-Object{$_ -match '[&|<>^%!]'}).Count -gt 0){Write-Host ($n+' is a batch file that cmd.exe would read its arguments through, and one of them holds a character cmd.exe acts on (& | < > ^ % !). Install it with npm, or move the stride checkout to a path without them.');exit 1}};"
 
-	# The command line that runs an agent named `n` by its command `cmd`
-	# with `args` in the directory `d`: run_script through `sh`, and on
+	# The command line that runs an agent named `n` by its command `cmd` in
+	# the directory `d`, as its Start says: run_script through `sh`, and on
 	# Windows, which has no sh, windows_run through PowerShell.
-	agent_line : System, Str, Str, Str, List(Str) -> List(Str)
-	agent_line = |system, d, n, cmd, args|
+	agent_line : System, Str, Str, Str, Start -> List(Str)
+	agent_line = |system, d, n, cmd, start|
 		if system == Windows {
-			[powershell, "-NoLogo", "-NoProfile", "-Command", windows_run(d, n, cmd, args)]
+			[powershell, "-NoLogo", "-NoProfile", "-Command", windows_run(d, n, cmd, start)]
 		} else {
-			List.concat(["sh", "-c", run_script, "sh", d, n, cmd], args)
+			List.concat(["sh", "-c", run_script, "sh", d, n, start.marker, if (start.retry) "1" else "0", U64.to_str(List.len(start.fresh)), cmd], List.concat(start.fresh, start.last))
 		}
 
 	# the system's interactive shell
@@ -360,26 +391,39 @@ expect {
 expect Platform.stop_command(Mac) == "pkill -f stride-term" and Platform.stop_command(Posix) == "pkill -f stride-term" and Platform.stop_command(Windows) == "Stop-Process -Name stride-term"
 
 # On macOS and linux an agent runs through run_script with its directory,
-# name, command and arguments after it, and the shell is sh's
+# name, marker, whether it retries, the count of its fresh arguments and
+# its command, then the fresh arguments and the last ones; the shell is
+# sh's
 expect {
-	Platform.agent_line(Posix, "/h/.stride/coach", "claude code", "claude", ["hi", "--plugin-dir", "/src/stride"]) == ["sh", "-c", Platform.run_script, "sh", "/h/.stride/coach", "claude code", "claude", "hi", "--plugin-dir", "/src/stride"]
-		and Platform.agent_line(Mac, "/h/.stride/coach", "codex", "codex", ["hi"]) == ["sh", "-c", Platform.run_script, "sh", "/h/.stride/coach", "codex", "codex", "hi"]
+	claude = { fresh: ["hi", "--plugin-dir", "/src/stride"], last: ["--continue", "again", "--plugin-dir", "/src/stride"], retry: Bool.True, marker: ".started-claude" }
+	codex = { fresh: ["hi"], last: [], retry: Bool.False, marker: ".started-codex" }
+	Platform.agent_line(Posix, "/h/.stride/coach", "claude code", "claude", claude) == ["sh", "-c", Platform.run_script, "sh", "/h/.stride/coach", "claude code", ".started-claude", "1", "3", "claude", "hi", "--plugin-dir", "/src/stride", "--continue", "again", "--plugin-dir", "/src/stride"]
+		and Platform.agent_line(Mac, "/h/.stride/coach", "codex", "codex", codex) == ["sh", "-c", Platform.run_script, "sh", "/h/.stride/coach", "codex", ".started-codex", "0", "1", "codex", "hi"]
 		and Platform.shell_line(Posix) == ["sh", "-i"] and Platform.shell_line(Mac) == ["sh", "-i"]
 		and Platform.bare_line(Posix, "note") == ["sh", "-c", "printf '%s\\n\\n' \"$1\"; exec sh -i", "sh", "note"]
+		and Str.contains(Platform.run_script, "-lt 15 ]") and Str.contains(Platform.run_script, "'\\n%s could not resume a conversation here (it ended with code %s), so a new one starts.\\n\\n'")
 }
 
-# On Windows the agent runs through PowerShell, its directory, name, command
-# and arguments written into the script as single-quoted literals, a quote
-# inside one doubled; the shell is PowerShell's, and the bare shell prints
-# the note first. The search finds programs Windows can start.
+# On Windows the agent runs through PowerShell, its directory, name,
+# marker, command and both argument lists written into the script as
+# single-quoted literals, a quote inside one doubled, and a refused resume
+# retried within the same window as on sh; the shell is PowerShell's, and
+# the bare shell prints the note first. The search finds programs Windows
+# can start.
 expect {
 	prompt = "You are my training coach, in the coach panel of Stride's window."
-	claude = Platform.agent_line(Windows, "C:\\Users\\A B\\.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "C:\\src\\stride"])
-	script = Platform.windows_run("C:\\Users\\A B\\.stride/coach", "claude code", "claude", [prompt, "--plugin-dir", "C:\\src\\stride"])
+	start = { fresh: [prompt, "--plugin-dir", "C:\\src\\stride"], last: ["--continue", prompt, "--plugin-dir", "C:\\src\\stride"], retry: Bool.True, marker: ".started-claude" }
+	claude = Platform.agent_line(Windows, "C:\\Users\\A B\\.stride/coach", "claude code", "claude", start)
+	script = Platform.windows_run("C:\\Users\\A B\\.stride/coach", "claude code", "claude", start)
+	codex = { fresh: ["hi"], last: [], retry: Bool.False, marker: ".started-codex" }
 	claude == ["powershell", "-NoLogo", "-NoProfile", "-Command", script]
 		and Str.contains(script, "$d='C:\\Users\\A B\\.stride/coach'") and Str.contains(script, "-Name 'claude' -CommandType Application")
-		and Str.contains(script, "Stride''s window") and Str.contains(script, "'--plugin-dir','C:\\src\\stride')") and Str.contains(script, Platform.shim_script) and Str.contains(script, "& $p @a")
-		and Platform.agent_line(Windows, "C:\\h/coach", "codex", "codex", ["hi"]) == ["powershell", "-NoLogo", "-NoProfile", "-Command", Platform.windows_run("C:\\h/coach", "codex", "codex", ["hi"])]
+		and Str.contains(script, "Stride''s window") and Str.contains(script, "$fresh=@('You are") and Str.contains(script, "$last=@('--continue','You are") and Str.contains(script, "'--plugin-dir','C:\\src\\stride');")
+		and Str.contains(script, "$mark='.started-claude';$retry=$true;") and Str.contains(script, "(Join-Path $d $mark)") and Str.contains(script, "TotalSeconds -lt 15)")
+		and Str.contains(script, "($n+' could not resume a conversation here (it ended with code '+$s+'), so a new one starts.')")
+		and Str.contains(script, Platform.shim_script) and Str.contains(script, "& $p @a") and !(Str.contains(script, "\""))
+		and Str.contains(Platform.windows_run("C:\\h/coach", "codex", "codex", codex), "$retry=$false;$fresh=@('hi');$last=@();")
+		and Platform.agent_line(Windows, "C:\\h/coach", "codex", "codex", codex) == ["powershell", "-NoLogo", "-NoProfile", "-Command", Platform.windows_run("C:\\h/coach", "codex", "codex", codex)]
 		and Platform.shell_line(Windows) == ["powershell", "-NoLogo"]
 		and Platform.bare_line(Windows, "note") == ["powershell", "-NoLogo", "-NoExit", "-Command", "Write-Host ${Platform.ps_quote("note")};Write-Host ''"]
 		and Str.contains(Platform.find_windows_script, "-CommandType Application") and !(Str.contains(Platform.find_windows_script, "\""))
@@ -401,7 +445,7 @@ expect {
 	s = Platform.shim_script
 	Str.contains(s, "-match '[.](cmd|bat)$'") and Str.contains(s, "%dp0%") and Str.contains(s, "'node.exe'")
 		and Str.contains(s, "-Name 'node' -CommandType Application") and Str.contains(s, "'[&|<>^%!]'") and Str.contains(s, "exit 1")
-		and !(Str.contains(s, "\"")) and !(Str.contains(Platform.windows_run("C:\\h", "codex", "codex", ["a&b"]), "\""))
+		and !(Str.contains(s, "\"")) and !(Str.contains(Platform.windows_run("C:\\h", "codex", "codex", { fresh: ["a&b"], last: ["resume", "a&b"], retry: Bool.False, marker: ".m" }), "\""))
 }
 
 # `date +%z`'s offsets, and anything else is no offset
