@@ -4,7 +4,7 @@ import Strava
 import Report
 import ReportSessions
 import Csv
-import Metrics
+import Dates
 import Analyze
 import strength.StravaLog
 import Sql
@@ -122,7 +122,7 @@ Import :: [].{
 				match StravaLog.split_input(text) {
 					Err(NotJson(why)) => Output.err_out!("bad_json", "${label} ${why} — expected the JSON Strava's connector returns: a workout { activity_id, exercise_sets: [...] } or a list of them")
 					Ok(pieces) => {
-						stamp = Metrics.epoch_to_iso(Db.now_secs!({}))
+						stamp = Dates.epoch_to_iso(Db.now_secs!({}))
 						walked = import_workouts!(db, stamp, pieces, { imported: [], skipped: [], seen: [] })?
 						Analyze.rebuild_strength_sets!(db)?
 						outcome : StrengthImportOutcome
@@ -144,7 +144,7 @@ Import :: [].{
 					match StravaLog.decode_workout(piece) {
 						Err(_) => skip("undecodable_workout", [])
 						Ok(w) =>
-							match Metrics.arg_i64(raw_id) {
+							match Dates.arg_i64(raw_id) {
 								Err(_) => skip("bad_activity_id", [])
 								Ok(aid) =>
 									if aid <= 0 {

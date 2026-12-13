@@ -2,7 +2,7 @@
 ## HERE (the pure layer), so the effectful `main!` never re-parses argv — it just
 ## dispatches on the tag. Keeping parsing pure makes every arg form unit-testable
 ## without a database or a process.
-import Metrics
+import Dates
 
 Command := [
 	Init,
@@ -183,7 +183,7 @@ Command := [
 			["review"] => Ok(Review(""))
 			["review", "week"] => Ok(Review(""))
 			["review", date] =>
-				if Metrics.is_canonical_date(date) {
+				if Dates.is_canonical_date(date) {
 					Ok(Review(date))
 				} else {
 					Err(Usage("review [week|YYYY-MM-DD] — '${date}' is not a date"))
@@ -212,7 +212,7 @@ Command := [
 			["tte", ..] => Err(Usage("tte <watts> [sport] — time to exhaustion at a power you name, or `tte pace <pace> <sport>`"))
 			["reps"] => Ok(Reps(""))
 			["reps", date] =>
-				if Metrics.is_canonical_date(date) {
+				if Dates.is_canonical_date(date) {
 					Ok(Reps(date))
 				} else {
 					# a word that is not a date is a usage error, not a data
@@ -683,7 +683,7 @@ Command := [
 
 	count : Str, (U64 -> Command) -> Try(Command, ParseErr)
 	count = |s, f|
-		match Metrics.arg_u64(s) {
+		match Dates.arg_u64(s) {
 			Ok(n) => Ok(f(n))
 			Err(_) => Err(BadCount(s))
 		}

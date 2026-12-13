@@ -1,0 +1,1341 @@
+import Metrics
+import Pace
+import Scoring
+import core.Fit
+import core.Laps
+import core.Sports
+Curves :: [].{
+	# ── curves and bests ────────────────────────────────────────────────
+	# Best rolling windows on a 1 Hz series and between a sparse recording's
+	# samples, the mean-max curve, the CP and CS fits and the hard efforts
+	# they stand on (ADR 0004, ADR 0024), time to exhaustion and W' balance.
+	# Pure: no I/O.
+
+	# ── best rolling mean (e.g. the 20-min best power used to derive FTP) ──
+
+	best_rolling_mean : List(F64), U64 -> Try(F64, [TooShort])
+	best_rolling_mean = |xs_1s, window| {
+		n = List.len(xs_1s)
+		if n < window or window == 0 {
+			Err(TooShort)
+		} else {
+			prefix = List.fold(xs_1s, [0.0.F64], |acc, w| List.append(acc, Metrics.last_or_zero(acc) + w))
+			best = Iter.fold(
+				(0.U64..<(n - window + 1)).iter(),
+				0.0.F64,
+				|acc, i| {
+					window_avg = (Metrics.get_or_zero(prefix, i + window) - Metrics.get_or_zero(prefix, i)) / window.to_f64()
+					acc.max(window_avg)
+				},
+			)
+			Ok(best)
+		}
+	}
+
+	# Best rolling mean over a CONTIGUOUS window of real seconds.
+	#
+	# `best_rolling_mean` counts SAMPLES, and resampling deletes paused time — so on a
+	# ride with a 4-minute stop, ten hard minutes either side land 1200 samples apart and
+	# register as a "20-minute best" that was never sustained for 20 continuous minutes.
+	# That number becomes MAX(best_20min_w) over 60 days, x0.95, the derived FTP that
+	# scores EVERY activity. An inflated 20-minute best rescales the whole load history.
+	#
+	# Here a window only counts when its real elapsed time matches its sample count, i.e.
+	# t[i + w - 1] - t[i] == w - 1. Windows spanning a pause are skipped, not averaged.
+	best_rolling_mean_1s : List({ t : I64, v : F64 }), U64 -> Try(F64, [TooShort])
+	best_rolling_mean_1s = |pairs, window|
+		match best_window_1s(pairs, window) {
+			Ok(b) => Ok(b.mean)
+			Err(e) => Err(e)
+		}
+
+	# The best window itself: its mean, and the wall times of its first and last
+	# sample, so what else the session recorded over those seconds can be read
+	# (the heart rate a threshold candidate is judged by). On a tie the earliest
+	# window wins.
+	BestWindow : { mean : F64, first_t : I64, last_t : I64 }
+
+	best_window_1s : List({ t : I64, v : F64 }), U64 -> Try(BestWindow, [TooShort])
+	best_window_1s = |pairs, window|
+		match best_index(pairs, window) {
+			Ok(b) => Ok({ mean: b.mean, first_t: Metrics.time_at(pairs, b.i), last_t: Metrics.time_at(pairs, b.i + window - 1) })
+			Err(e) => Err(e)
+		}
+
+	# The best contiguous window's mean and the index of its first sample. An
+	# index rather than a time, so a window found on a re-indexed axis can be
+	# placed on the series it was built from.
+	best_index : List({ t : I64, v : F64 }), U64 -> Try({ mean : F64, i : U64 }, [TooShort])
+	best_index = |axis, window| {
+		n = List.len(axis)
+		if n < window or window == 0 {
+			Err(TooShort)
+		} else {
+			vals = List.map(axis, |p| p.v)
+			prefix = List.fold(vals, [0.0.F64], |acc, w| List.append(acc, Metrics.last_or_zero(acc) + w))
+			best = Iter.fold(
+				(0.U64..<(n - window + 1)).iter(),
+				Err(NoWindow),
+				|acc, i|
+					if Metrics.contiguous(axis, i, window) {
+						window_mean = (Metrics.get_or_zero(prefix, i + window) - Metrics.get_or_zero(prefix, i)) / window.to_f64()
+						match acc {
+							Err(_) => Ok({ mean: window_mean, i })
+							Ok(b) => if (window_mean > b.mean) Ok({ mean: window_mean, i }) else acc
+						}
+					} else {
+						acc
+					},
+			)
+			match best {
+				Ok(b) => Ok(b)
+				# every window spanned a pause — no honest sustained effort of this length
+				Err(_) => Err(TooShort)
+			}
+		}
+	}
+
+	# The pace variant: rolls over MOVING seconds. The graded speed series is
+	# defined on moving time — grade_step re-anchors across a stopped or
+	# jittering sample precisely so stopped time cannot deflate speed — so its
+	# timestamps carry a one-second hole at every stall, and judged by wall
+	# contiguity a real outdoor run shatters into stretches far shorter than
+	# any best window: every pace best, and the threshold pace derived from
+	# the 20-minute one, comes out absent on data that plainly contains the
+	# effort.
+	#
+	# The stitch is BOUNDED per break, because this value feeds threshold
+	# derivation (best 20-min × 0.95 sets the period threshold that scores
+	# every pace activity in its window): a break of up to `break_s` wall
+	# seconds between two moving seconds collapses to one moving second,
+	# while a longer break keeps its wall length, so no best window can
+	# quietly span a real rest. A break of dt wall seconds holds dt - 1
+	# seconds without distance gained. The default bound is max_sample_gap_s,
+	# the same bound that limits countable training time; a sport passes its
+	# own through pace_break_s. An unbounded stitch would let a run's fastest
+	# fragments, harvested around genuine recoveries, set an inflated
+	# threshold for two months of scoring.
+	#
+	# POWER bests stay on wall time: Hold-resampling emits a sample for every
+	# recorded and every filled second and leaves a hole only where a gap
+	# exceeds its fill bound, so on the watts path a broken window is a real
+	# pause and wall contiguity is the right arbiter of it.
+	best_rolling_mean_moving : List({ t : I64, v : F64 }), U64 -> Try(F64, [TooShort])
+	best_rolling_mean_moving = |pairs, window| best_rolling_mean_moving_within(pairs, window, Metrics.max_sample_gap_s)
+
+	best_rolling_mean_moving_within : List({ t : I64, v : F64 }), U64, I64 -> Try(F64, [TooShort])
+	best_rolling_mean_moving_within = |pairs, window, break_s|
+		match best_window_moving_within(pairs, window, break_s) {
+			Ok(b) => Ok(b.mean)
+			Err(e) => Err(e)
+		}
+
+	# the best moving-time window, reporting the WALL times of its first and last
+	# sample: a stitched stall makes that wall span longer than the window
+	best_window_moving_within : List({ t : I64, v : F64 }), U64, I64 -> Try(BestWindow, [TooShort])
+	best_window_moving_within = |pairs, window, break_s| {
+		reindexed =
+			List.fold(
+				pairs,
+				{ out: [], prev_wall: 0.I64, prev_new: 0.I64, started: False },
+				|acc, p| {
+					dt = p.t - acc.prev_wall
+					step = if (!(acc.started)) 0.I64 else if (dt > break_s) dt else 1.I64
+					tn = acc.prev_new + step
+					{ out: List.append(acc.out, { t: tn, v: p.v }), prev_wall: p.t, prev_new: tn, started: True }
+				},
+			).out
+		match best_index(reindexed, window) {
+			Ok(b) => Ok({ mean: b.mean, first_t: Metrics.time_at(pairs, b.i), last_t: Metrics.time_at(pairs, b.i + window - 1) })
+			Err(e) => Err(e)
+		}
+	}
+
+	expect {
+		# a moving-time series with a small hole after every second sample:
+		# wall contiguity finds no 3-second window anywhere, the moving axis
+		# finds them all and picks the FASTEST — the values are ordered so the
+		# fastest window is not the last one, which is what separates "take
+		# the max" from "take whatever came last"
+		holey = [{ t: 10.I64, v: 2.0 }, { t: 11.I64, v: 2.0 }, { t: 13.I64, v: 6.0 }, { t: 14.I64, v: 6.0 }, { t: 16.I64, v: 4.0 }, { t: 17.I64, v: 4.0 }]
+		wall = best_rolling_mean_1s(holey, 3)
+		moving = best_rolling_mean_moving(holey, 3)
+		(
+			match wall {
+				Ok(_) => Bool.False
+				Err(_) => Bool.True
+			}
+		)
+			and (
+				match moving {
+					Ok(m) => (m - 16.0 / 3.0).abs() < 0.001
+					Err(_) => Bool.False
+				}
+			)
+	}
+
+	expect {
+		# a break LONGER than max_sample_gap_s keeps its wall length on the
+		# moving axis too: windows inside either segment succeed, a window
+		# that would have to span the rest does not — a pace best must never
+		# stitch across a real recovery
+		rested = [{ t: 0.I64, v: 5.0 }, { t: 1.I64, v: 5.0 }, { t: 2.I64, v: 5.0 }, { t: 40.I64, v: 5.0 }, { t: 41.I64, v: 5.0 }, { t: 42.I64, v: 5.0 }]
+		within = best_rolling_mean_moving(rested, 3)
+		spanning = best_rolling_mean_moving(rested, 4)
+		(
+			match within {
+				Ok(m) => (m - 5.0).abs() < 0.001
+				Err(_) => Bool.False
+			}
+		)
+			and (
+				match spanning {
+					Ok(_) => Bool.False
+					Err(_) => Bool.True
+				}
+			)
+	}
+
+	# ── a sparse recording ──────────────────────────────────────────────
+	# Garmin's Smart recording "records key points where you change
+	# direction, pace, or heart rate" where Every Second "records points
+	# every second" (Forerunner 230 owner's manual, System Settings, Data
+	# Recording Settings), so a Smart recording's samples fall several
+	# seconds apart on a steady stretch, and the interval between two of
+	# them is a stretch in which nothing changed. A recording's spacing is
+	# the median interval between its samples, and the longest gap it
+	# bridges is twice that, at least max_fill_gap (the 1 Hz fill bound) and
+	# at most max_sample_gap_s (the longest gap stride credits as training
+	# time anywhere). Twice the median is a labelled best approximation
+	# (ADR 0026): no device documentation states how far apart a Smart
+	# recording's samples may fall. A recording whose bound is past the 1 Hz
+	# fill bound is sparse; one whose median interval is past
+	# max_sample_gap_s is too sparse to read, since every interval is
+	# longer than any gap it may bridge.
+
+	# The median interval between a recording's samples, in whole seconds,
+	# counted from a tally of the intervals so a long 1 Hz stream is never
+	# sorted. 0 with fewer than two samples.
+	median_spacing : List(F64) -> I64
+	median_spacing = |time| {
+		gaps = List.keep_if(List.map2(List.drop_last(time, 1), List.drop_first(time, 1), |a, b| (b - a).round_to_i64_try().ok_or(0)), |g| g > 0)
+		n = List.len(gaps)
+		if n == 0 {
+			0
+		} else {
+			tally = List.fold(gaps, Dict.empty(), |d, g| Dict.insert(d, g, Dict.get(d, g).ok_or(0.U64) + 1))
+			# walk the seconds upward until half the intervals are counted
+			top = List.fold(gaps, 0.I64, |m, g| I64.max(m, g))
+			(
+				Iter.fold(
+					(1.I64..=top).iter(),
+					{ seen: 0.U64, at: 0.I64 },
+					|acc, s|
+						if acc.at > 0 {
+							acc
+						} else {
+							seen = acc.seen + Dict.get(tally, s).ok_or(0)
+							if (seen * 2 > n) { seen, at: s } else { seen, at: 0 }
+						},
+				)
+			).at
+		}
+	}
+
+	# the longest gap between two samples a recording bridges, from its
+	# samples or from its median spacing
+	recording_bound : List(F64) -> I64
+	recording_bound = |time| spacing_bound(median_spacing(time))
+
+	spacing_bound : I64 -> I64
+	spacing_bound = |spacing| I64.min(Metrics.max_sample_gap_s, I64.max(Metrics.max_fill_gap, 2 * spacing))
+
+	# whether a recording bridges more than the 1 Hz fill bound
+	sparse_recording : List(F64) -> Bool
+	sparse_recording = |time| spacing_bound(median_spacing(time)) > Metrics.max_fill_gap
+
+	# whether a recording's median interval is longer than any gap it may bridge
+	too_sparse : List(F64) -> Bool
+	too_sparse = |time| median_spacing(time) > Metrics.max_sample_gap_s
+
+	# A session's stored pace bests as `activity` shows them: each best's
+	# speed in m/s and the moving seconds it covers, both 0 beside no best
+	# (a speed is never 0, ADR 0009's impossible zero); the recording's
+	# median sample interval, 0 without one; whether its bests are read
+	# between samples (`between_samples`: a sparse recording of any sport
+	# but a swim, reads_between_samples); and `reason`, "too_sparse" when a
+	# recording of any sport but a swim is too sparse for any best, else "".
+	PaceBests : { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64, between_samples : Bool, reason : Str }
+
+	pace_bests_view : Str, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
+	pace_bests_view = |sport, b| {
+		swim = Sports.canonical(sport) == "Swim"
+		between_samples : Bool
+		between_samples = !swim and spacing_bound(b.spacing_s) > Metrics.max_fill_gap
+		{
+			s300: b.s300,
+			s600: b.s600,
+			s1200: b.s1200,
+			span300_s: b.span300_s,
+			span600_s: b.span600_s,
+			span1200_s: b.span1200_s,
+			spacing_s: b.spacing_s,
+			between_samples,
+			reason: if (!swim and b.spacing_s > Metrics.max_sample_gap_s) "too_sparse" else "",
+		}
+	}
+
+	# ── pace bests between samples ──────────────────────────────────────
+	# A recording's time and distance are exact at its samples and unknown
+	# between them, so the speed over a stretch that starts and ends on a
+	# sample is measured, while the speed inside one interval is not. A pace
+	# best on a sparse recording is read between samples: the fastest
+	# stretch from one sample to the first sample at least `window` moving
+	# seconds later, its speed the grade-adjusted distance between the two
+	# over those seconds. Its span is the moving seconds it covers, `window`
+	# or more and less than `window` plus one interval, and is stated beside
+	# it rather than scaled away: the best is the speed held over that span.
+	# On a 1 Hz recording the span is the window and the best is the 1 Hz
+	# series' (session_pace_best).
+	#
+	# The intervals are read as the 1 Hz series reads them (pace_speed_1s):
+	# a stretch without distance gained up to the still bound is a GPS step
+	# not yet taken (collapse_still); an interval longer than the
+	# recording's bound is a pause and ends a stretch; an interval without
+	# distance gained is a stop, no moving second, and stops in a row longer
+	# than `break_s` together end a stretch, as a break longer than
+	# `break_s` does on the 1 Hz moving axis (best_window_moving_within).
+	# Each moving interval's distance is graded by the interval's own grade
+	# (minetti_ratio), the grade the 1 Hz series reads at every second
+	# inside it. `first_t` is the first second the best covers and `last_t`
+	# the sample it ends on, so the heart rate over the same seconds can be
+	# read (effort_seconds).
+	SampleBest : { mean : F64, first_t : I64, last_t : I64, span_s : I64 }
+
+	SampleRules : { bound : I64, break_s : I64, still_s : I64 }
+
+	# one moving interval: the samples it lies between, its seconds and its
+	# grade-adjusted metres
+	Piece : { t0 : I64, t1 : I64, dt : I64, gd : F64 }
+
+	sample_best : { time : List(F64), dist : List(F64), alt : List(F64) }, U64, SampleRules -> Try(SampleBest, [TooShort])
+	sample_best = |triple, window, rules| {
+		still = Pace.collapse_still(triple.time, triple.dist, triple.alt, rules.still_s)
+		List.fold(
+			sample_runs(still, rules.bound, rules.break_s),
+			Err(TooShort),
+			|acc, run|
+				match (run_best(run, window.to_i64_wrap()), acc) {
+					(Ok(b), Ok(a)) => if (b.mean > a.mean) Ok(b) else acc
+					(Ok(b), Err(_)) => Ok(b)
+					(Err(_), _) => acc
+				},
+		)
+	}
+
+	# a recording's moving intervals, in stretches that no pause and no long
+	# stop breaks
+	sample_runs : { time : List(F64), dist : List(F64), alt : List(F64) }, I64, I64 -> List(List(Piece))
+	sample_runs = |s, bound, break_s| {
+		samples = List.map2(List.map2(s.time, s.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), d }), s.alt, |x, a| { t: x.t, d: x.d, a })
+		close = |runs, cur| if (List.is_empty(cur)) runs else List.append(runs, cur)
+		walked = List.fold(
+			samples,
+			{ runs: [], cur: [], prev: Err(NoPrev), stopped: 0.I64 },
+			|acc, x|
+				match acc.prev {
+					Err(_) => { ..acc, prev: Ok(x) }
+					Ok(p) => {
+						dt = x.t - p.t
+						dd = x.d - p.d
+						if dt <= 0 {
+							acc
+						} else if dt > bound {
+							{ runs: close(acc.runs, acc.cur), cur: [], prev: Ok(x), stopped: 0 }
+						} else if dd <= 0.0 {
+							stopped = acc.stopped + dt
+							if (stopped > break_s) { runs: close(acc.runs, acc.cur), cur: [], prev: Ok(x), stopped } else { ..acc, prev: Ok(x), stopped }
+						} else {
+							gd = dd * Pace.minetti_ratio((x.a - p.a) / dd)
+							{ ..acc, cur: List.append(acc.cur, { t0: p.t, t1: x.t, dt, gd }), prev: Ok(x), stopped: 0 }
+						}
+					}
+				},
+		)
+		close(walked.runs, walked.cur)
+	}
+
+	# the fastest stretch of one run of moving intervals covering `window`
+	# seconds, from each interval to the first one that completes the window;
+	# on a tie the earliest wins
+	run_best : List(Piece), I64 -> Try(SampleBest, [TooShort])
+	run_best = |run, window| {
+		secs_to = List.fold(run, [0.I64], |acc, p| List.append(acc, (List.last(acc) ?? 0) + p.dt))
+		metres_to = List.fold(run, [0.0.F64], |acc, p| List.append(acc, (List.last(acc) ?? 0.0) + p.gd))
+		n = List.len(run)
+		(
+			Iter.fold(
+				(0.U64..<n).iter(),
+				{ j: 0.U64, best: Err(TooShort) },
+				|acc, i| {
+					j = reach(secs_to, i, U64.max(acc.j, i), window)
+					if j >= n {
+						{ ..acc, j }
+					} else {
+						secs = (List.get(secs_to, j + 1) ?? 0) - (List.get(secs_to, i) ?? 0)
+						speed = ((List.get(metres_to, j + 1) ?? 0.0) - (List.get(metres_to, i) ?? 0.0)) / secs.to_f64()
+						first_t = (List.get(run, i) ?? { t0: 0, t1: 0, dt: 0, gd: 0.0 }).t0 + 1
+						last_t = (List.get(run, j) ?? { t0: 0, t1: 0, dt: 0, gd: 0.0 }).t1
+						cand = { mean: speed, first_t, last_t, span_s: secs }
+						match acc.best {
+							Ok(b) => if (speed > b.mean) { j, best: Ok(cand) } else { ..acc, j }
+							Err(_) => { j, best: Ok(cand) }
+						}
+					}
+				},
+			)
+		).best
+	}
+
+	# the first interval at or after `j` whose stretch from interval `i`
+	# covers `window` seconds, read from the running sum of seconds; the
+	# count of intervals when none does
+	reach : List(I64), U64, U64, I64 -> U64
+	reach = |secs_to, i, j, window|
+		if j + 1 >= List.len(secs_to) {
+			j
+		} else if (List.get(secs_to, j + 1) ?? 0) - (List.get(secs_to, i) ?? 0) >= window {
+			j
+		} else {
+			reach(secs_to, i, j + 1, window)
+		}
+
+	# A session's pace best held for `window` seconds, and the span it
+	# covers: between samples on a sparse recording (sample_best), else on
+	# the 1 Hz speed series, where the span is the window. A swim's series
+	# is per length or per lap, read by its own bounds, and never sparse
+	# here.
+	PaceSource : { speed : List({ t : I64, v : F64 }), triple : { time : List(F64), dist : List(F64), alt : List(F64) }, sparse : Bool, rules : SampleRules }
+
+	session_pace_best : PaceSource, U64 -> Try(SampleBest, [TooShort])
+	session_pace_best = |src, window|
+		if src.sparse {
+			sample_best(src.triple, window, src.rules)
+		} else {
+			best_window_moving_within(src.speed, window, src.rules.break_s).map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t, span_s: window.to_i64_wrap() })
+		}
+
+	# whether a session's pace bests are read between samples: a sparse
+	# recording of any sport but a swim
+	reads_between_samples : Str, List(F64) -> Bool
+	reads_between_samples = |sport, time| Sports.canonical(sport) != "Swim" and sparse_recording(time)
+
+	# The gap a session's held signals, watts and heart rate, bridge from one
+	# sample to the next: its recording's bound, the 1 Hz fill bound on a
+	# recording sampled every second or few and more on a sparse one. A
+	# swim's stream steps by a length and its heart rate is read by the
+	# swim's own rules (swim_hard), so a swim keeps the 1 Hz fill bound.
+	held_bound : Str, List(F64) -> I64
+	held_bound = |sport, time| if (Sports.canonical(sport) == "Swim") Metrics.max_fill_gap else recording_bound(time)
+
+	# the standard power-duration ladder (seconds): 5s sprint .. 60min endurance
+	power_curve_durations : List(U64)
+	power_curve_durations = [5, 15, 30, 60, 300, 600, 1200, 3600]
+
+	# best rolling-mean power at each ladder duration, from a 1 Hz watts stream. A duration
+	# longer than the ride yields 0 (best_rolling_mean_1s -> TooShort). Feeds the stored
+	# best_<dur>_w columns and, aggregated across activities, the power-duration curve.
+	mean_max_curve : List({ t : I64, v : F64 }), List(U64) -> List({ dur_s : U64, watts : F64 })
+	mean_max_curve = |watts_1s, durations|
+		List.map(
+			durations,
+			|d| {
+				w =
+					match best_rolling_mean_1s(watts_1s, d) {
+						Ok(v) => v
+						Err(_) => 0.0
+					}
+				{ dur_s: d, watts: w }
+			},
+		)
+
+	# Both performance models are the SAME line. Power says P(t) = W'/t + CP;
+	# speed says S(t) = D'/t + CS. Fit either by least-squares regression of the
+	# measured value (y) against 1/duration (x): the slope is the finite capacity
+	# spent above the ceiling, the intercept is the sustainable ceiling itself.
+	# Only the units differ — joules over watts for power, metres over metres per
+	# second for speed — so this is kept as ONE regression rather than two. A
+	# twin would let a correction to the refusal rules below land in one copy and
+	# silently miss the other, and those refusals are the whole point of it.
+	# Needs >= 2 points at distinct durations.
+	hyperbolic_fit : List({ dur_s : F64, y : F64 }) -> Try({ intercept : F64, slope : F64, r2 : F64 }, [TooFew])
+	hyperbolic_fit = |points| {
+		pts = List.keep_if(points, |p| p.dur_s > 0.0 and p.y > 0.0)
+		n = List.len(pts)
+		if (n < 2)
+			Err(TooFew)
+		else {
+			nf = n.to_f64()
+			mx = List.fold(pts, 0.0, |a, p| a + 1.0 / p.dur_s) / nf
+			my = List.fold(pts, 0.0, |a, p| a + p.y) / nf
+			sxx = List.fold(
+				pts,
+				0.0,
+				|a, p| {
+					dx = 1.0 / p.dur_s - mx
+					a + dx * dx
+				},
+			)
+			sxy = List.fold(
+				pts,
+				0.0,
+				|a, p| {
+					dx = 1.0 / p.dur_s - mx
+					dy = p.y - my
+					a + dx * dy
+				},
+			)
+			syy = List.fold(
+				pts,
+				0.0,
+				|a, p| {
+					dy = p.y - my
+					a + dy * dy
+				},
+			)
+			# sxx == 0 means every point is at the same duration — can't fit a line
+			if (sxx < 0.0000001)
+				Err(TooFew)
+			else {
+				slope = sxy / sxx
+				intercept = my - slope * mx
+				# A fit can land on a negative ceiling or capacity (noisy or
+				# near-collinear points). Neither is physically meaningful, so refuse
+				# rather than hand back a nonsense number the caller has to remember
+				# to check.
+				# How well the line actually fits, so a caller has ONE number
+				# that does not depend on what it is later asked to predict.
+				# Without it the only quality signal is the point COUNT, which
+				# is 3 for a good fit and 3 for a degenerate one. Note r2 is 1
+				# by construction at two points -- there the count is the
+				# signal and this carries no information.
+				r2 = if (syy < 0.0000001) 0.0 else (sxy * sxy) / (sxx * syy)
+				if (intercept <= 0.0 or slope <= 0.0) Err(TooFew) else Ok({ intercept, slope, r2 })
+			}
+		}
+	}
+
+	# Critical Power model: P(t) = W'/t + CP. Pass the mid-range bests (~2-20 min)
+	# where the 2-parameter model holds. CP is the sustainable aerobic ceiling in
+	# watts, W' the finite anaerobic work capacity in joules.
+	critical_power : List({ dur_s : F64, watts : F64 }) -> Try({ cp : F64, w_prime : F64, r2 : F64 }, [TooFew])
+	critical_power = |points|
+		match hyperbolic_fit(List.map(points, |p| { dur_s: p.dur_s, y: p.watts })) {
+			Ok(f) => Ok({ cp: f.intercept, w_prime: f.slope, r2: f.r2 })
+			Err(e) => Err(e)
+		}
+
+	# Critical Speed model: S(t) = D'/t + CS — the pace-sport twin of critical
+	# power. CS is the sustainable speed in METRES PER SECOND, D' the finite
+	# distance capacity above it in METRES (the running analog of W', and the reason
+	# the slope is a distance here and an energy there).
+	#
+	# Feed this a GRADE-ADJUSTED speed curve. Raw speed makes a hilly interval look
+	# slower than an identical effort on the flat, which drags CS down for exactly
+	# the athletes whose terrain varies most; GAS is what makes the ladder's points
+	# comparable to each other. That choice is stated here rather than left to be
+	# inferred from whichever field the caller happened to pass.
+	critical_speed : List({ dur_s : F64, speed : F64 }) -> Try({ cs : F64, d_prime : F64, r2 : F64 }, [TooFew])
+	critical_speed = |points|
+		match hyperbolic_fit(List.map(points, |p| { dur_s: p.dur_s, y: p.speed })) {
+			Ok(f) => Ok({ cs: f.intercept, d_prime: f.slope, r2: f.r2 })
+			Err(e) => Err(e)
+		}
+
+	# ── a fit stands on a hard effort ──────────────────────────────────
+	# The critical power and critical speed models describe MAXIMAL efforts:
+	# P(t) = W'/t + CP is the most an athlete can hold for t. Submaximal bests
+	# fit the same line, often with a high r², and then describe the efforts
+	# rather than the athlete: an easy rider's 5-, 10- and 20-minute bests sit
+	# within a few watts of each other, and the line through them puts CP at
+	# her easy power with a W' near zero. A best's power or speed cannot say
+	# whether it was maximal; the heart rate its session recorded can, by the
+	# judgement a derived threshold stands on (ADR 0024): a session is hard
+	# when its best 20 minutes held effort_hard_s or more of heart rate above
+	# the Z3 ceiling. A session marked as a test (ADR 0020) is the athlete's
+	# statement that it was all-out, and counts as hard. A session without a
+	# heart rate is never judged hard, so without one only a marked test
+	# qualifies: a flat line through unjudged bests is no model of anyone.
+	#
+	# A rung of the fit (one of its durations) qualifies when a session that
+	# carries a best at that rung is hard or marked. A qualifying rung's value
+	# is the MAX over every best at it: a best held above a hard one's power is
+	# evidence of a higher limit, never of a lower one. Only qualifying rungs
+	# are fitted, and how well a line fits them never qualifies one.
+	#
+	# The judgement is the session's, over its best 20 minutes, so a hard
+	# session's shorter bests qualify with it even where they are a stretch of
+	# its longer effort rather than efforts of their own. Such bests sit on a
+	# near-flat line, and the fit they give is refused by its capacity (Fit).
+	#
+	# The SQL condition, inside an aggregate over a window's sessions, under
+	# which one rung qualifies: `carries` says the row carries a best at the
+	# rung, `hard` that its session is hard or marked.
+	fit_evidence_sql : Str, Str -> Str
+	fit_evidence_sql = |carries, hard|
+		"(SUM(CASE WHEN ${carries} AND ${hard} THEN 1 ELSE 0 END) > 0)"
+
+	# The hyperbolic fit over a ladder's rungs, from the qualifying ones alone,
+	# kept only when `usable` accepts its ceiling and capacity (the intercept
+	# and the slope: CP and W', or CS and D', by the rule in core Fit) and no
+	# qualifying best sits above its curve (core Fit.contradiction).
+	# `available` counts the rungs with a best, `qualified`
+	# those that qualify, and `over_dur_s` and `over` name the best a
+	# `contradicted` fit sits under and by how much (0 otherwise). `status`
+	# says which:
+	#   fitted          two or more rungs qualify and the hyperbola through
+	#                   them has a positive ceiling, a usable capacity and
+	#                   every best on or under it
+	#   too_few_bests   fewer than two rungs carry a best
+	#   no_hard_effort  two or more carry one and fewer than two qualify
+	#   inconsistent    two or more qualify and no physical hyperbola fits
+	#                   them (a longer best at or above a shorter one)
+	#   implausible     the hyperbola through them leaves a capacity no
+	#                   athlete holds, so they are not all maximal efforts
+	#   contradicted    its capacity is plausible and a best sits above its
+	#                   curve, which the best outlasts
+	# Every status but `fitted` leaves the ceiling, capacity and r² at 0.
+	gated_fit : List({ dur_s : F64, y : F64, qualified : Bool }), (F64, F64 -> Bool) -> { intercept : F64, slope : F64, r2 : F64, available : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
+	gated_fit = |rungs, usable| {
+		avail = List.keep_if(rungs, |r| r.dur_s > 0.0 and r.y > 0.0)
+		q = List.keep_if(avail, |r| r.qualified)
+		na = (List.len(avail)).to_i64_wrap()
+		nq = (List.len(q)).to_i64_wrap()
+		absent = |status| { intercept: 0.0, slope: 0.0, r2: 0.0, available: na, qualified: nq, status, over_dur_s: 0.0, over: 0.0 }
+		if na < 2 {
+			absent("too_few_bests")
+		} else if nq < 2 {
+			absent("no_hard_effort")
+		} else {
+			pts = List.map(q, |r| { dur_s: r.dur_s, y: r.y })
+			match hyperbolic_fit(pts) {
+				Ok(f) =>
+					if !(usable(f.intercept, f.slope)) {
+						absent("implausible")
+					} else {
+						match Fit.contradiction(f.intercept, f.slope, pts) {
+							Ok(c) => { ..absent("contradicted"), over_dur_s: c.dur_s, over: c.over }
+							Err(_) => { intercept: f.intercept, slope: f.slope, r2: f.r2, available: na, qualified: nq, status: "fitted", over_dur_s: 0.0, over: 0.0 }
+						}
+					}
+				Err(_) => absent("inconsistent")
+			}
+		}
+	}
+
+	expect {
+		# an easy rider's bests fit a line almost exactly, and none qualifies:
+		# no fit, however well the line would fit them
+		easy = gated_fit([{ dur_s: 300.0, y: 96.0, qualified: Bool.False }, { dur_s: 600.0, y: 95.0, qualified: Bool.False }, { dur_s: 1200.0, y: 94.5, qualified: Bool.False }], |_, w| Fit.usable_power(w))
+		easy.status == "no_hard_effort" and easy.intercept == 0.0 and easy.slope == 0.0 and easy.r2 == 0.0 and easy.available == 3 and easy.qualified == 0
+	}
+
+	expect {
+		# a shaped curve recovers CP 250 W and W' 20 kJ from its qualifying
+		# rungs alone, leaving out the one that does not qualify
+		shaped = gated_fit([{ dur_s: 300.0, y: 316.6667, qualified: Bool.True }, { dur_s: 600.0, y: 150.0, qualified: Bool.False }, { dur_s: 1200.0, y: 266.6667, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		shaped.status == "fitted" and (shaped.intercept - 250.0).abs() < 0.1 and (shaped.slope - 20000.0).abs() < 1.0 and shaped.available == 3 and shaped.qualified == 2
+	}
+
+	expect {
+		# one qualifying rung is too few to fit; one best on record is too few
+		# to ask; qualifying bests that rise with duration do not fit
+		one_q = gated_fit([{ dur_s: 300.0, y: 300.0, qualified: Bool.True }, { dur_s: 1200.0, y: 250.0, qualified: Bool.False }], |_, w| Fit.usable_power(w))
+		one_best = gated_fit([{ dur_s: 300.0, y: 300.0, qualified: Bool.True }, { dur_s: 1200.0, y: 0.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		rising = gated_fit([{ dur_s: 300.0, y: 200.0, qualified: Bool.True }, { dur_s: 1200.0, y: 300.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		one_q.status == "no_hard_effort" and one_best.status == "too_few_bests" and one_best.available == 1 and rising.status == "inconsistent" and rising.intercept == 0.0
+	}
+
+	expect {
+		# a threshold ride's own 5- and 10-minute bests, every rung qualified by
+		# its one hard session, sit on a near-flat line: the fit's W' of 3 kJ
+		# is refused, so no model spends it
+		flat = gated_fit([{ dur_s: 300.0, y: 262.0, qualified: Bool.True }, { dur_s: 600.0, y: 260.0, qualified: Bool.True }, { dur_s: 1200.0, y: 254.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		flat.status == "implausible" and flat.intercept == 0.0 and flat.slope == 0.0 and flat.qualified == 3
+	}
+
+	expect {
+		# an all-out 5 minutes beside two submaximal longer bests, 340, 256 and
+		# 255 W, fit CP 213 W with a plausible W' of 36 kJ and r² 0.9, and the
+		# 20-minute best sits 5% above that curve: refused, naming that best
+		mixed = gated_fit([{ dur_s: 300.0, y: 340.0, qualified: Bool.True }, { dur_s: 600.0, y: 256.0, qualified: Bool.True }, { dur_s: 1200.0, y: 255.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		mixed.status == "contradicted" and mixed.intercept == 0.0 and mixed.over_dur_s == 1200.0 and mixed.over > 0.04 and mixed.over < 0.06
+	}
+
+	expect {
+		# all-out bests on a CP 250 W, W' 20 kJ curve, each off it by 2% (low,
+		# high, low), leave the 10-minute one 2.6% above the line through them:
+		# inside the tolerance, so the fit stands
+		cp = |t| 250.0 + 20000.0 / t
+		noisy = gated_fit([{ dur_s: 300.0, y: cp(300.0) * 0.98, qualified: Bool.True }, { dur_s: 600.0, y: cp(600.0) * 1.02, qualified: Bool.True }, { dur_s: 1200.0, y: cp(1200.0) * 0.98, qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		noisy.status == "fitted" and (noisy.intercept - 250.7).abs() < 0.1
+	}
+
+	# ── spending the CP and CS models ───────────────────────────────────
+	#
+	# Time to exhaustion ABOVE the ceiling of a two-parameter hyperbolic model:
+	# the finite capacity (W' in joules, D' in metres) drains at the excess
+	# over the ceiling (CP in watts, CS in m/s), so it lasts capacity / excess
+	# seconds. P(t) = W'/t + CP and S(t) = D'/t + CS are the same hyperbola
+	# with different units, so one function answers both and two honest
+	# refusals hold for both:
+	#   - at or below the ceiling the model divides by zero or goes negative,
+	#     which reads as "forever". The model believes that; bodies do not.
+	#   - the 2-parameter model is only meaningful over roughly 2-20 minutes.
+	#     Outside that it overshoots badly (anaerobic capacity dominates below,
+	#     unmodelled fatigue above), so a result outside the window is returned
+	#     as OutsideModel WITH the number, letting a caller show it labelled
+	#     rather than silently trusting it.
+	hyperbolic_hold : F64, F64, F64 -> [Seconds(F64), OutsideModel(F64), Below]
+	hyperbolic_hold = |ceiling, capacity, target| {
+		over = target - ceiling
+		if over <= 0.0 {
+			Below
+		} else {
+			t = capacity / over
+			if (t < 120.0 or t > 1200.0) OutsideModel(t) else Seconds(t)
+		}
+	}
+
+	time_to_exhaustion : { cp : F64, w_prime : F64 }, F64 -> [Seconds(F64), OutsideModel(F64), BelowCp]
+	time_to_exhaustion = |fit, watts|
+		match hyperbolic_hold(fit.cp, fit.w_prime, watts) {
+			Seconds(t) => Seconds(t)
+			OutsideModel(t) => OutsideModel(t)
+			Below => BelowCp
+		}
+
+	# the critical-speed twin: a target speed in m/s against CS and D'
+	time_to_exhaustion_speed : { cs : F64, d_prime : F64 }, F64 -> [Seconds(F64), OutsideModel(F64), BelowCs]
+	time_to_exhaustion_speed = |fit, speed|
+		match hyperbolic_hold(fit.cs, fit.d_prime, speed) {
+			Seconds(t) => Seconds(t)
+			OutsideModel(t) => OutsideModel(t)
+			Below => BelowCs
+		}
+
+	# The longest of a fit's own points held at or above a target, or a zero
+	# point when none was. These are the bests the fit was built from, so a
+	# prediction shorter than the point returned is refuted by its own inputs.
+	longest_at_or_above : List({ dur_s : F64, value : F64 }), F64 -> { dur_s : F64, value : F64 }
+	longest_at_or_above = |points, target|
+		List.fold(
+			List.keep_if(points, |p| p.value >= target),
+			{ dur_s: 0.0, value: 0.0 },
+			|acc, p| if (p.dur_s > acc.dur_s) p else acc,
+		)
+
+	# W' balance through a ride: what is left of the anaerobic capacity at each
+	# moment. Above CP it drains at (P - CP); below CP it reconstitutes toward
+	# full, exponentially, with a time constant that depends on HOW far below CP
+	# the athlete is — recovery at 100 W under CP is much faster than at 10 W
+	# under it. This is the Skiba 2012 INTEGRAL form, evaluated as an
+	# exponential recurrence. It is NOT the Froncioni/Skiba differential form,
+	# which carries no tau and reconstitutes nothing at exactly CP — the two
+	# can land far apart on a real session, so the name is load-bearing.
+	# Tau follows Skiba's fit, 546*e^(-0.01*DCP) + 316, computed from the
+	# INSTANTANEOUS sub-CP deficit per sample rather than Skiba's ride-mean,
+	# a variant that moves W' by a few percent on real data.
+	#
+	# Returns the balance AFTER each sample, so the minimum over the list is the
+	# deepest the athlete went. Pauses are bridged at max_sample_gap_s like
+	# everywhere else — an unrecorded hour is not an hour of recovery.
+	w_prime_balance : List({ t : I64, v : F64 }), { cp : F64, w_prime : F64 } -> List(F64)
+	w_prime_balance = |pairs, fit|
+		(
+			List.fold(
+				pairs,
+				{ bal: fit.w_prime, prev_t: Err({}), out: [] },
+				|acc, p| {
+					dt =
+						match acc.prev_t {
+							Ok(pt) => {
+								raw = p.t - pt
+								if (raw > Metrics.max_sample_gap_s) Metrics.max_sample_gap_s else if (raw < 0) 0 else raw
+							}
+							Err(_) => 0
+						}
+					dtf = (dt).to_f64()
+					over = p.v - fit.cp
+					next =
+						if over > 0.0 {
+							# NOT floored at zero. A balance that goes negative is the
+							# model telling you it does not fit this rider — clamping
+							# converts "the CP fit is wrong" into the entirely plausible
+							# "you emptied the tank and got some back", and because
+							# clamping resets the deficit, everything AFTER the first
+							# clamp is wrong too, not just the minimum. GoldenCheetah and the Skiba/Froncioni literature
+							# both let it go negative for exactly this reason.
+							acc.bal - over * dtf
+						} else {
+							# DCP is how far below CP this sample sits; deeper recovery
+							# refills faster, which is what the exponent encodes
+							dcp = fit.cp - p.v
+							tau = 546.0 * Metrics.exp_neg(0.01 * dcp) + 316.0
+							deficit = fit.w_prime - acc.bal
+							acc.bal + deficit * (1.0 - Metrics.exp_neg(dtf / tau))
+						}
+					# The clock never runs backwards. A stamp EARLIER than the last
+					# one charges dt = 0 above, but advancing prev_t to it would then
+					# re-charge the span up to the next stamp — t = 0,10,5,20 would bill
+					# 25s of drain across a 20s window. Callers resample sorted, so
+					# this guard is the function's own.
+					latest = match acc.prev_t {
+						Ok(pt) => if (p.t > pt) p.t else pt
+						Err(_) => p.t
+					}
+					{ bal: next, prev_t: Ok(latest), out: List.append(acc.out, next) }
+				},
+			)
+		).out
+
+	# a rest of three seconds still ends a stretch of the lap series at the
+	# laps' break, where a swim's turn bound would stitch the two intervals
+	expect {
+		laps = [
+			{ start_s: 0, elapsed_s: 10, distance_m: 12.0, start_index: 0, end_index: 1 },
+			{ start_s: 10, elapsed_s: 3, distance_m: 0.0, start_index: 1, end_index: 2 },
+			{ start_s: 13, elapsed_s: 10, distance_m: 12.0, start_index: 2, end_index: 3 },
+		]
+		s = Laps.speed_1s(laps)
+		at_laps = best_window_moving_within(s, 15, Laps.rest_break_s).is_ok()
+		at_turn = best_window_moving_within(s, 15, Pace.pace_break_s("Swim")).is_ok()
+		!at_laps and at_turn
+	}
+}
+
+# ── tests ───────────────────────────────────────────────────────────
+
+# critical_power refuses a physically meaningless fit instead of returning a negative CP
+expect {
+	# power RISING with duration -> negative W', which no athlete has
+	match Curves.critical_power([{ dur_s: 300.0, watts: 200.0 }, { dur_s: 1200.0, watts: 300.0 }]) {
+		Err(TooFew) => 1 == 1
+		Ok(_) => 1 == 0
+	}
+}
+
+# best rolling mean of a constant series is that constant
+expect
+	match Curves.best_rolling_mean(List.repeat(250.0, 100), 20) {
+		Ok(best) => (best - 250.0).abs() < 0.001
+		Err(_) => False
+	}
+
+# best rolling mean finds the hot stretch
+expect {
+	xs = List.concat(List.repeat(100.0, 50), List.concat(List.repeat(300.0, 20), List.repeat(100.0, 50)))
+	match Curves.best_rolling_mean(xs, 20) {
+		Ok(best) => (best - 300.0).abs() < 0.001
+		Err(_) => False
+	}
+}
+
+# Critical Power: two points on P(t) = W'/t + CP (CP 250, W' 20000) recover CP and W'.
+# P(300) = 20000/300 + 250 = 316.667; P(1200) = 20000/1200 + 250 = 266.667
+expect {
+	match Curves.critical_power([{ dur_s: 300.0, watts: 316.6667 }, { dur_s: 1200.0, watts: 266.6667 }]) {
+		Ok(r) => (r.cp - 250.0).abs() < 0.1 and (r.w_prime - 20000.0).abs() < 1.0
+		Err(_) => 1 == 0
+	}
+}
+# fewer than two usable points -> TooFew (can't fit a line)
+expect {
+	match Curves.critical_power([{ dur_s: 300.0, watts: 300.0 }]) {
+		Err(TooFew) => 1 == 1
+		Ok(_) => 1 == 0
+	}
+}
+
+# Critical Speed: two points on S(t) = D'/t + CS (CS 4.0 m/s == 4:10/km, D' 200 m)
+# recover CS and D'. S(300) = 200/300 + 4.0 = 4.6667; S(1200) = 200/1200 + 4.0 = 4.1667
+expect {
+	match Curves.critical_speed([{ dur_s: 300.0, speed: 4.6667 }, { dur_s: 1200.0, speed: 4.1667 }]) {
+		Ok(r) => (r.cs - 4.0).abs() < 0.01 and (r.d_prime - 200.0).abs() < 1.0
+		Err(_) => 1 == 0
+	}
+}
+# critical_speed refuses a physically meaningless fit, exactly as its power twin does:
+# speed RISING with duration means a negative D', which no athlete has.
+expect {
+	match Curves.critical_speed([{ dur_s: 300.0, speed: 4.0 }, { dur_s: 1200.0, speed: 4.5 }]) {
+		Err(TooFew) => 1 == 1
+		Ok(_) => 1 == 0
+	}
+}
+# fewer than two usable points -> TooFew (can't fit a line)
+expect {
+	match Curves.critical_speed([{ dur_s: 1200.0, speed: 4.1667 }]) {
+		Err(TooFew) => 1 == 1
+		Ok(_) => 1 == 0
+	}
+}
+
+# mean-max curve: best 1s = 300; best 3s window = (200+300+200)/3 = 233.3; 10s > 5 samples -> 0
+expect {
+	secs = |vals| List.map_with_index(vals, |v, i| { t: (i).to_i64_wrap(), v })
+	match Curves.mean_max_curve(secs([100.0, 200.0, 300.0, 200.0, 100.0]), [1, 3, 10]) {
+		[a, b, c] => (a.watts - 300.0).abs() < 0.001 and (b.watts - 233.333).abs() < 0.01 and c.watts.abs() < 0.001
+		_ => 1 == 0
+	}
+}
+
+# A window must cover CONTIGUOUS seconds. Two 3-second efforts either side of a pause sit
+# 6 samples apart but 100 seconds apart in reality, so there is no honest 6-second best,
+# and counting samples would stitch them into one. This is the guard on the
+# derived FTP: a stitched 20-min best would rescale every activity in the database.
+expect {
+	pairs = [
+		{ t: 0.I64, v: 300.0.F64 },
+		{ t: 1.I64, v: 300.0.F64 },
+		{ t: 2.I64, v: 300.0.F64 },
+		{ t: 100.I64, v: 300.0.F64 },
+		{ t: 101.I64, v: 300.0.F64 },
+		{ t: 102.I64, v: 300.0.F64 },
+	]
+	three_ok = match Curves.best_rolling_mean_1s(pairs, 3) {
+		Ok(v) => (v - 300.0).abs() < 0.001
+		Err(_) => 1 == 0
+	}
+	six_rejected = match Curves.best_rolling_mean_1s(pairs, 6) {
+		Ok(_) => 1 == 0
+		Err(TooShort) => 1 == 1
+	}
+	three_ok and six_rejected
+}
+
+# a genuinely contiguous run is unaffected — 6 consecutive seconds averages normally
+expect {
+	pairs = List.map_with_index(List.repeat(250.0, 6), |v, i| { t: (i).to_i64_wrap(), v })
+	match Curves.best_rolling_mean_1s(pairs, 6) {
+		Ok(v) => (v - 250.0).abs() < 0.001
+		Err(_) => 1 == 0
+	}
+}
+
+# graded_speed_1s: a flat course at a constant 4 m/s -> NGP speed ~ 4 (no grade adjustment),
+# and the best sustained 30 s speed is ~ 4. Exercises resample -> grade-adjust -> rolling.
+expect {
+	time = List.map_with_index(List.repeat(0.0, 121), |_, i| (i).to_f64())
+	dist = List.map_with_index(List.repeat(0.0, 121), |_, i| (i).to_f64() * 4.0)
+	alt = List.repeat(0.0, 121)
+	gas = Pace.graded_speed_1s(time, dist, alt)
+	ngp_ok = match Scoring.normalized_power(List.map(gas, |p| p.v)) {
+		Ok(v) => (v - 4.0).abs() < 0.5
+		Err(_) => 1 == 0
+	}
+	best_ok = match Curves.best_rolling_mean_1s(gas, 30) {
+		Ok(v) => (v - 4.0).abs() < 0.5
+		Err(_) => 1 == 0
+	}
+	ngp_ok and best_ok
+}
+
+# a pool swim as Strava streams it: one sample per `len_m` length, `secs` apart,
+# with `rest_s` seconds at the wall after every `rest_every`-th length recorded
+# as a sample at the same distance
+pool_lengths : U64, F64, F64, U64, U64 -> { time : List(F64), dist : List(F64) }
+pool_lengths = |n, secs, len_m, rest_every, rest_s| {
+	walked = Iter.fold(
+		(1.U64..<(n + 1)).iter(),
+		{ t: 0.0, d: 0.0, time: [0.0], dist: [0.0] },
+		|acc, i| {
+			t = acc.t + secs
+			d = acc.d + len_m
+			if rest_every > 0 and i % rest_every == 0 and i < n {
+				rt = t + (rest_s).to_f64()
+				{ t: rt, d, time: List.concat(acc.time, [t, rt]), dist: List.concat(acc.dist, [d, d]) }
+			} else {
+				{ t, d, time: List.append(acc.time, t), dist: List.append(acc.dist, d) }
+			}
+		},
+	)
+	{ time: walked.time, dist: walked.dist }
+}
+
+# a swim's pace series (Pace.pace_speed_1s) and its best held for `secs`,
+# rolled with the swim's break, or with every other sport's when `swim` is
+# false
+swim_best : { time : List(F64), dist : List(F64) }, U64, Bool -> Try(F64, [TooShort])
+swim_best = |s, secs, swim| {
+	flat = List.repeat(0.0, List.len(s.time))
+	pairs = Pace.pace_speed_1s(s.time, s.dist, flat, "Swim")
+	Curves.best_rolling_mean_moving_within(pairs, secs, if (swim) Pace.pace_break_s("Swim") else Pace.pace_break_s("Run"))
+}
+
+near_or_false = |r, want|
+	match r {
+		Ok(v) => (v - want).abs() < 0.001
+		Err(_) => Bool.False
+	}
+
+absent = |r|
+	match r {
+		Ok(_) => Bool.False
+		Err(_) => Bool.True
+	}
+
+# 42 minutes of 25 m lengths 28 s apart: under the swim fill bound every second
+# of it is motion at 25/28 m/s and the 20-minute best exists; under the 1 Hz
+# bound every interval is a gap, so the same stream carries no speed at all,
+# which is what a run's dropout must still get
+expect {
+	s = pool_lengths(90, 28.0, 25.0, 0, 0)
+	flat = List.repeat(0.0, List.len(s.time))
+	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap("Swim"))
+	steady = List.len(swim) == 2520 and List.all(swim, |p| (p.v - 25.0 / 28.0).abs() < 0.001)
+	steady and near_or_false(swim_best(s, 1200, Bool.True), 25.0 / 28.0) and List.is_empty(Pace.graded_speed_1s(s.time, s.dist, flat))
+}
+
+# a sprint set is not a sustained swim: 80 lengths of 25 m in 20 s with 29 s at
+# the wall after each has no 20-minute best under the swim rule, where the
+# run's 30 s bound would stitch the lengths into 1.25 m/s held for 20 minutes
+expect {
+	set = pool_lengths(80, 20.0, 25.0, 1, 29)
+	absent(swim_best(set, 1200, Bool.True)) and absent(swim_best(set, 300, Bool.True)) and near_or_false(swim_best(set, 1200, Bool.False), 1.25)
+}
+
+# the rule's edge: 5 s without distance gained after every length is a turn and
+# the 20 minutes stand, 6 s is a rest and they do not; a 45 s rest after every
+# 16 lengths still leaves the 5-minute best between rests
+expect {
+	turns = pool_lengths(90, 28.0, 25.0, 1, 5)
+	rests = pool_lengths(90, 28.0, 25.0, 1, 6)
+	sets = pool_lengths(90, 28.0, 25.0, 16, 45)
+	near_or_false(swim_best(turns, 1200, Bool.True), 25.0 / 28.0) and absent(swim_best(rests, 1200, Bool.True)) and absent(swim_best(sets, 1200, Bool.True)) and near_or_false(swim_best(sets, 300, Bool.True), 25.0 / 28.0)
+}
+
+# slow lengths are still swimming: 25 m in 40 s and 50 m in 65 s, each stream
+# sampled once per length, hold their 20 minutes at the lengths' own speed
+expect {
+	near_or_false(swim_best(pool_lengths(40, 40.0, 25.0, 0, 0), 1200, Bool.True), 25.0 / 40.0) and near_or_false(swim_best(pool_lengths(25, 65.0, 50.0, 0, 0), 1200, Bool.True), 50.0 / 65.0)
+}
+
+# A GPS run's 5-, 10- and 20-minute bests and its NGP, from the series the
+# stored numbers read, and the 20-minute best from the stream as recorded.
+gps_bests = |run| {
+	flat = List.repeat(0.0, List.len(run.time))
+	pairs = Pace.pace_speed_1s(run.time, run.dist, flat, "Run")
+	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap("Run"))
+	brk = Pace.pace_break_s("Run")
+	{
+		b5: Curves.best_rolling_mean_moving_within(pairs, 300, brk),
+		b10: Curves.best_rolling_mean_moving_within(pairs, 600, brk),
+		b20: Curves.best_rolling_mean_moving_within(pairs, 1200, brk),
+		ngp: Scoring.normalized_power(List.map(pairs, |p| p.v)),
+		recorded20: Curves.best_rolling_mean_moving_within(recorded, 1200, brk),
+	}
+}
+
+# within `frac` of `want`, and false when there is no value
+near_frac = |r, want, frac|
+	match r {
+		Ok(v) => ((v - want) / want).abs() < frac
+		Err(_) => Bool.False
+	}
+
+# two stops, one recorded standing still and one paused
+two_stops : List({ at : I64, secs : I64, paused : Bool })
+two_stops = [{ at: 300, secs: 25, paused: Bool.False }, { at: 2400, secs: 30, paused: Bool.True }]
+
+# A steady run recorded by GPS, stops and all, holds its 5-, 10- and
+# 20-minute bests and its NGP within 3% of the speed it was run at, easy and
+# brisk, on several sample spacings. Read as recorded, an easy run with two
+# stops has a 20-minute best over 20% faster than it was run, and with every
+# stop it has none: its seconds without gain drop out, and no stretch
+# between the longer stops holds 20 moving minutes.
+expect {
+	steady = |seed, cms| {
+		b = gps_bests(Pace.gps_run(seed, [{ secs: 3600, cms }], Pace.gps_stops))
+		want = cms.to_f64() / 100.0
+		near_frac(b.b5, want, 0.03) and near_frac(b.b10, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03)
+	}
+	fast_as_recorded = |seed| {
+		b = gps_bests(Pace.gps_run(seed, [{ secs: 3600, cms: 245 }], two_stops))
+		near_frac(b.b20, 2.45, 0.03)
+			and (
+				match b.recorded20 {
+					Ok(v) => v > 2.45 * 1.2
+					Err(_) => Bool.False
+				}
+			)
+	}
+	none_as_recorded = |seed| absent(gps_bests(Pace.gps_run(seed, [{ secs: 3600, cms: 245 }], Pace.gps_stops)).recorded20)
+	steady(1, 245) and steady(7, 245) and steady(42, 320) and steady(3, 360) and fast_as_recorded(1) and fast_as_recorded(7) and none_as_recorded(1)
+}
+
+# A 20-minute threshold block inside an easy run recorded by GPS gives a
+# 20-minute and a 5-minute best within 3% of the block's speed, so the
+# threshold derived from it is the athlete's.
+expect {
+	block = |seed| gps_bests(Pace.gps_run(seed, [{ secs: 600, cms: 245 }, { secs: 1200, cms: 360 }, { secs: 1800, cms: 245 }], two_stops))
+	held = |b| near_frac(b.b20, 3.6, 0.03) and near_frac(b.b5, 3.6, 0.03)
+	held(block(1)) and held(block(7))
+}
+
+# TTE: the model's own arithmetic, and its two honest refusals
+expect {
+	fit = { cp: 250.0, w_prime: 20000.0 }
+	# 300W is 50 over CP: 20000/50 = 400s, inside the 2-20min window
+	at300 = match Curves.time_to_exhaustion(fit, 300.0) {
+		Seconds(t) => (t - 400.0).abs() < 0.001
+		_ => False
+	}
+	# at CP the model says forever; below it, worse than forever
+	at_cp = Curves.time_to_exhaustion(fit, 250.0) == BelowCp
+	below = Curves.time_to_exhaustion(fit, 200.0) == BelowCp
+	# 600W is 350 over: 57s — real, but far outside where the model holds
+	sprint = match Curves.time_to_exhaustion(fit, 600.0) {
+		OutsideModel(t) => (t - 57.142857).abs() < 0.001
+		_ => False
+	}
+	# 265W is 15 over: 1333s, past twenty minutes
+	long = match Curves.time_to_exhaustion(fit, 265.0) {
+		OutsideModel(_) => True
+		_ => False
+	}
+	at300 and at_cp and below and sprint and long
+}
+
+# TTE on critical speed: CS 4.0 m/s and D' 240 m. 3:45/km is 4.4444 m/s,
+# 0.4444 over CS, so D' lasts 240/0.4444 = 540 s, inside the band; 4:00/km is
+# 4.1667 m/s, 0.1667 over, so 1440 s, past twenty minutes; at and below CS
+# the model has no limit.
+expect {
+	fit = { cs: 4.0, d_prime: 240.0 }
+	inside = match Curves.time_to_exhaustion_speed(fit, 1000.0 / 225.0) {
+		Seconds(t) => (t - 540.0).abs() < 0.001
+		_ => False
+	}
+	long = match Curves.time_to_exhaustion_speed(fit, 1000.0 / 240.0) {
+		OutsideModel(t) => (t - 1440.0).abs() < 0.001
+		_ => False
+	}
+	# 8.0 m/s is 4.0 over: 60 s, real arithmetic below the band
+	sprint = match Curves.time_to_exhaustion_speed(fit, 8.0) {
+		OutsideModel(t) => (t - 60.0).abs() < 0.001
+		_ => False
+	}
+	inside and long and sprint and Curves.time_to_exhaustion_speed(fit, 4.0) == BelowCs and Curves.time_to_exhaustion_speed(fit, 3.0) == BelowCs
+}
+
+# the 120 s and 1200 s edges are inside the band on both models
+expect {
+	short_edge = match Curves.time_to_exhaustion_speed({ cs: 4.0, d_prime: 240.0 }, 6.0) {
+		Seconds(t) => (t - 120.0).abs() < 0.001
+		_ => False
+	}
+	long_edge = match Curves.time_to_exhaustion({ cp: 250.0, w_prime: 12000.0 }, 260.0) {
+		Seconds(t) => (t - 1200.0).abs() < 0.001
+		_ => False
+	}
+	short_edge and long_edge
+}
+
+# the longest point at or above a target, from the points given and no others
+expect {
+	pts = [{ dur_s: 300.0, value: 4.8 }, { dur_s: 600.0, value: 4.4 }, { dur_s: 1200.0, value: 4.2 }]
+	a = Curves.longest_at_or_above(pts, 4.4)
+	b = Curves.longest_at_or_above(pts, 4.5)
+	c = Curves.longest_at_or_above(pts, 5.0)
+	(a.dur_s - 600.0).abs() < 0.001 and (a.value - 4.4).abs() < 0.001
+		and (b.dur_s - 300.0).abs() < 0.001
+		and (c.dur_s).abs() < 0.001 and (c.value).abs() < 0.001
+}
+
+# W' balance: drains above CP, reconstitutes below it, is ALLOWED to go
+# negative, and a recording gap is bridged rather than credited as recovery
+expect {
+	fit = { cp: 250.0, w_prime: 20000.0 }
+	hard = Iter.fold((0.I64..<100).iter(), [], |acc, i| List.append(acc, { t: i, v: 350.0 }))
+	bal = Curves.w_prime_balance(hard, fit)
+	# 100 samples at 100W over CP = 10 kJ spent, half the tank
+	spent = match List.last(bal) {
+		Ok(b) => (b - 10000.0).abs() < 200.0
+		Err(_) => False
+	}
+	# then easy riding puts some back
+	rest = List.concat(hard, Iter.fold((0.I64..<300).iter(), [], |acc, i| List.append(acc, { t: 100 + i, v: 150.0 })))
+	recovered = match List.last(Curves.w_prime_balance(rest, fit)) {
+		Ok(b) => b > 10000.0 and b <= 20000.0
+		Err(_) => False
+	}
+	# An effort past the tank's capacity goes NEGATIVE, and must: clamping at
+	# zero would reset the accumulated deficit, so every sample after the first
+	# clamp is scored against a tank that silently refilled. The negative is
+	# also the only signal that the FIT does not describe this rider, which is
+	# information the caller needs (Report flags it as `model_exceeded`).
+	epic = Iter.fold((0.I64..<1000).iter(), [], |acc, i| List.append(acc, { t: i, v: 400.0 }))
+	epic_bal = Curves.w_prime_balance(epic, fit)
+	# 1000s at 150W over CP = 150 kJ against a 20 kJ tank: 130 kJ past empty.
+	# A floor here reports 0 and hides a 7.5x model failure as "emptied".
+	overdrawn = match List.last(epic_bal) {
+		Ok(b) => (b + 130000.0).abs() < 500.0
+		Err(_) => False
+	}
+	# monotone down throughout, since the power never drops back below CP
+	never_refills = match (List.first(epic_bal), List.last(epic_bal)) {
+		(Ok(f), Ok(l)) => l < f
+		_ => False
+	}
+	spent and recovered and overdrawn and never_refills
+}
+
+# the clock never runs backwards: a stamp EARLIER than the last charges no
+# time AND does not let the next stamp re-bill the span it already covered
+expect {
+	fit = { cp: 250.0, w_prime: 20000.0 }
+	p = |t, v| { t, v }
+	# 0,10,5,20 spans 20s at 100W over CP = 2000 J spent, not 2500
+	jumbled = Curves.w_prime_balance([p(0, 350.0), p(10, 350.0), p(5, 350.0), p(20, 350.0)], fit)
+	correct = match List.last(jumbled) {
+		Ok(b) => (b - 18000.0).abs() < 0.001
+		Err(_) => False
+	}
+	# and sorted input is completely unaffected -- the guard is defensive, and
+	# a guard that changed the normal path would be a regression
+	sorted = Curves.w_prime_balance([p(0, 350.0), p(5, 350.0), p(10, 350.0), p(20, 350.0)], fit)
+	unchanged = match List.last(sorted) {
+		Ok(b) => (b - 18000.0).abs() < 0.001
+		Err(_) => False
+	}
+	correct and unchanged
+}
+
+# ── pace bests between samples ──────────────────────────────────────────
+# A run built from legs of steady speed, sampled every `gap` seconds and at
+# its end, on flat ground: each sample's distance is the legs' distance to
+# that second, as a device records it.
+spaced_run : I64, List({ secs : I64, v : F64 }) -> { time : List(F64), dist : List(F64), alt : List(F64) }
+spaced_run = |gap, legs| {
+	total = List.fold(legs, 0.I64, |a, l| a + l.secs)
+	dist_at = |t|
+		(
+			List.fold(
+				legs,
+				{ from: 0.I64, d: 0.0.F64 },
+				|acc, l| {
+					inside = I64.max(0, I64.min(t, acc.from + l.secs) - acc.from)
+					{ from: acc.from + l.secs, d: acc.d + l.v * inside.to_f64() }
+				},
+			)
+		).d
+	ts = List.append(List.keep_if(Iter.fold((0.I64..<total).iter(), [], |acc, t| if (t % gap == 0) List.append(acc, t) else acc), |t| t < total), total)
+	{ time: List.map(ts, |t| t.to_f64()), dist: List.map(ts, dist_at), alt: List.map(ts, |_| 0.0) }
+}
+
+run_rules : { time : List(F64), dist : List(F64), alt : List(F64) } -> Curves.SampleRules
+run_rules = |r| { bound: Curves.recording_bound(r.time), break_s: Pace.pace_break_s("Run"), still_s: Pace.pace_still_s("Run") }
+
+# A steady 30-minute run sampled every 15 s, as a Garmin in Smart recording
+# mode samples one: the 1 Hz series bridges no interval of it and holds no
+# 20-minute best, while between samples its 20 minutes are read at the
+# speed it was run, over exactly 20 minutes
+expect {
+	r = spaced_run(15, [{ secs: 1800, v: 2.5 }])
+	one_hz = Curves.best_window_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, "Run"), 1200, Pace.pace_break_s("Run"))
+	src = { speed: Pace.pace_speed_1s(r.time, r.dist, r.alt, "Run"), triple: r, sparse: Curves.reads_between_samples("Run", r.time), rules: run_rules(r) }
+	one_hz.is_err()
+		and Curves.sparse_recording(r.time)
+		and (
+			match Curves.session_pace_best(src, 1200) {
+				Ok(b) => (b.mean - 2.5).abs() < 0.000001 and b.span_s == 1200
+				Err(_) => Bool.False
+			}
+		)
+		and Curves.session_pace_best(src, 600).is_ok()
+		and Curves.session_pace_best(src, 300).is_ok()
+}
+
+# Samples 14 s apart cannot close a window on 20 minutes: the best runs to
+# the first sample past it, and its span says so, 86 intervals of 14 s
+expect {
+	r = spaced_run(14, [{ secs: 1800, v: 2.5 }])
+	match Curves.sample_best(r, 1200, run_rules(r)) {
+		Ok(b) => b.span_s == 1204 and (b.mean - 2.5).abs() < 0.000001 and b.last_t - b.first_t + 1 == 1204
+		Err(_) => Bool.False
+	}
+}
+
+# The fastest stretch is the one found: ten minutes at 3.0 m/s between two
+# at 2.5, its seconds those the fast leg was run in
+expect {
+	r = spaced_run(15, [{ secs: 600, v: 2.5 }, { secs: 600, v: 3.0 }, { secs: 600, v: 2.5 }])
+	match Curves.sample_best(r, 600, run_rules(r)) {
+		Ok(b) => (b.mean - 3.0).abs() < 0.000001 and b.first_t == 601 and b.last_t == 1200 and b.span_s == 600
+		Err(_) => Bool.False
+	}
+}
+
+# A gap past the recording's bound is a pause, and no best spans it: two
+# 15-minute halves 45 s apart hold ten minutes each and not twenty
+expect {
+	a = spaced_run(15, [{ secs: 900, v: 2.5 }])
+	b = spaced_run(15, [{ secs: 900, v: 2.5 }])
+	r = { time: List.concat(a.time, List.map(List.drop_first(b.time, 1), |t| t + 930.0)), dist: List.concat(a.dist, List.map(List.drop_first(b.dist, 1), |d| d + 2250.0)), alt: List.repeat(0.0, List.len(a.time) + List.len(b.time) - 1) }
+	run_rules(r).bound == 30 and Curves.sample_best(r, 1200, run_rules(r)).is_err() and Curves.sample_best(r, 600, run_rules(r)).is_ok()
+}
+
+# A stop is no moving second: 30 s standing at a light inside a run is
+# left out of its 20 minutes, which then span 20:30 of the clock, while 45 s
+# standing ends the stretch, as a break past 30 s does at 1 Hz
+expect {
+	stand = |secs| {
+		a = spaced_run(15, [{ secs: 900, v: 2.5 }])
+		b = spaced_run(15, [{ secs: 900, v: 2.5 }])
+		held = Iter.fold((1.I64..=(secs // 15)).iter(), [], |acc, k| List.append(acc, 900.0 + (k * 15).to_f64()))
+		after = List.map(List.drop_first(b.time, 1), |t| t + 900.0 + secs.to_f64())
+		time = List.concat(List.concat(a.time, held), after)
+		dist = List.concat(List.concat(a.dist, List.map(held, |_| 2250.0)), List.map(List.drop_first(b.dist, 1), |d| d + 2250.0))
+		{ time, dist, alt: List.map(time, |_| 0.0) }
+	}
+	short = stand(30)
+	long = stand(45)
+	(
+		match Curves.sample_best(short, 1200, run_rules(short)) {
+			Ok(b) => (b.mean - 2.5).abs() < 0.000001 and b.span_s == 1200 and b.last_t - b.first_t + 1 == 1230
+			Err(_) => Bool.False
+		}
+	)
+		and Curves.sample_best(long, 1200, run_rules(long)).is_err()
+}
+
+# On a recording sampled every second the best between samples is the
+# 1 Hz series' best, so a 1 Hz recording reads as it always has
+expect {
+	legs = Iter.fold((0.I64..<30).iter(), [], |acc, k| List.append(acc, { secs: 60, v: if (k % 3 == 0) 3.2 else if (k % 3 == 1) 2.6 else 2.9 }))
+	r = spaced_run(1, legs)
+	one_hz = Curves.best_rolling_mean_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, "Run"), 1200, Pace.pace_break_s("Run"))
+	between = Curves.sample_best(r, 1200, run_rules(r))
+	!(Curves.sparse_recording(r.time))
+		and (
+			match (one_hz, between) {
+				(Ok(a), Ok(b)) => (a - b.mean).abs() < 0.000001 and b.span_s == 1200
+				_ => Bool.False
+			}
+		)
+}
+
+# Samples a minute apart are too sparse for any best: every interval is
+# past the longest gap a recording bridges
+expect {
+	r = spaced_run(60, [{ secs: 3600, v: 2.5 }])
+	Curves.too_sparse(r.time) and Curves.sample_best(r, 300, run_rules(r)).is_err()
+}
+
+# A swim keeps the 1 Hz fill bound for its held signals whatever its
+# stream's spacing; any other sport holds across its recording's bound
+expect {
+	per_length = List.map(Iter.fold((0.I64..<40).iter(), [], |acc, k| List.append(acc, k * 30)), |t| t.to_f64())
+	Curves.held_bound("Swim", per_length) == Metrics.max_fill_gap and Curves.held_bound("Run", per_length) == 30
+}

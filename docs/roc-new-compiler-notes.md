@@ -326,7 +326,7 @@ round-trips through `days_to_date_str`, so `week add 1e3-08-17 …` still refuse
 
 **Narrowed deliberately (#201), not pinned.** #197 pinned the accepting behaviour so a
 bump could not move it silently; #201 then decided the surface on purpose. User-supplied
-numbers go through `Metrics.arg_i64` / `arg_u64` (optional minus, then digits) and
+numbers go through `Dates.arg_i64` / `arg_u64` (optional minus, then digits) and
 `arg_f64` (the same, plus at most one dot), so the SHAPE stride accepts is defined by
 those functions rather than inherited from whatever `from_str` does this month. The shape,
 not the whole set — overflow stays the stdlib's call.
@@ -490,9 +490,9 @@ changes above.
 - **`{ ..r, f: v }` only updates fields; it cannot add one.** To widen a
   record, construct it field by field (the `enriched` build in `Plan.roc`).
 - **`Str` has no ordering operator.** `a < b` on two `Str`s fails with MISSING
-  METHOD. Parse dates to a day number with `Metrics.date_str_to_days` and
+  METHOD. Parse dates to a day number with `Dates.date_str_to_days` and
   compare `I64`. SQLite does compare text, which is why a stored date must be
-  canonical `YYYY-MM-DD` (`Metrics.is_canonical_date`).
+  canonical `YYYY-MM-DD` (`Dates.is_canonical_date`).
 - **A fractional literal that only arithmetic and `==` constrain defaults to
   `Dec`**, a decimal, so `0.1 * 3.0 == 0.3` holds; in `F64`,
   `0.1.F64 * 3.0 == 0.3` is false.

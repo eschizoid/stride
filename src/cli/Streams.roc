@@ -45,7 +45,7 @@ Streams :: [].{
 	# pair cumulative-distance + altitude samples by index, for grade-adjusted pace.
 	# A pair drops out only when either value is the -99999 null sentinel; a genuinely
 	# negative altitude (below sea level) is KEPT — the whole point of a sentinel far below
-	# any real reading. Feed the aligned {dist, alt} to Metrics.grade_adjusted_distance.
+	# any real reading. Feed the aligned {dist, alt} to Pace.grade_adjusted_distance.
 	dist_alt_pairs : Try(StreamSeq, [Missing]), Try(StreamSeq, [Missing]) -> { dist : List(F64), alt : List(F64) }
 	dist_alt_pairs = |dist_opt, alt_opt|
 		match (dist_opt, alt_opt) {
@@ -59,7 +59,7 @@ Streams :: [].{
 
 	# align time+distance+altitude by index into THREE equal-length lists, for the pace
 	# engine (grade-adjusted speed stream). This exists because a naive per-stream filter
-	# would desync the lists: Metrics.grade_adjusted_speeds combines the three with a nested
+	# would desync the lists: Pace.grade_adjusted_speeds combines the three with a nested
 	# map2 that truncates to the SHORTEST, so its inputs must already be equal-length and
 	# index-aligned. Here we zip all three FIRST (one unit), then drop any sample whose
 	# time, distance, OR altitude is the -99999 null sentinel — removing that index from ALL

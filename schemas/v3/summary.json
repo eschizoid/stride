@@ -746,7 +746,7 @@
           },
           "efforts_400": {
             "type": "integer",
-            "description": "For swimming's pace, the swims storing a hard 400 m effort (Metrics.css_window); 0 for every other row."
+            "description": "For swimming's pace, the swims storing a hard 400 m effort (Thresholds.css_window); 0 for every other row."
           },
           "efforts_200": {
             "type": "integer",

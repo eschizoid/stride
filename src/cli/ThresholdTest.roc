@@ -4,7 +4,10 @@ import Output
 import Sql
 import Streams
 import pf.Path
+import Dates
+import Intensity
 import Metrics
+import Thresholds
 import Render
 import core.Sports
 
@@ -21,9 +24,9 @@ ThresholdTest :: [].{
 	mark! : Str, Str, Bool => Try({}, _)
 	mark! = |id_str, kind, apply_zones| {
 		path = Db.open_db!({})?
-		match (Metrics.arg_i64(id_str), Metrics.test_signal(kind)) {
-			(Err(_), _) => Output.err_out!("bad_id", "test needs an activity id: test <activity_id> <${Str.join_with(Metrics.test_kinds, "|")}> [--apply-zones]")
-			(_, Err(_)) => Output.err_out!("bad_test_kind", "'${kind}' is not a test kind — one of ${Str.join_with(Metrics.test_kinds, ", ")}")
+		match (Dates.arg_i64(id_str), Thresholds.test_signal(kind)) {
+			(Err(_), _) => Output.err_out!("bad_id", "test needs an activity id: test <activity_id> <${Str.join_with(Thresholds.test_kinds, "|")}> [--apply-zones]")
+			(_, Err(_)) => Output.err_out!("bad_test_kind", "'${kind}' is not a test kind — one of ${Str.join_with(Thresholds.test_kinds, ", ")}")
 			(Ok(activity_id), Ok(signal)) =>
 				if apply_zones and signal != "hr" {
 					Output.err_out!("zones_need_lthr", "--apply-zones sets heart-rate zones from a lactate-threshold heart rate, which only a tt30 test measures; ${kind} sets a ${signal} threshold")
@@ -39,7 +42,7 @@ ThresholdTest :: [].{
 	remove! : Str => Try({}, _)
 	remove! = |id_str| {
 		path = Db.open_db!({})?
-		match Metrics.arg_i64(id_str) {
+		match Dates.arg_i64(id_str) {
 			Err(_) => Output.err_out!("bad_id", "test remove needs an activity id: test remove <activity_id>")
 			Ok(activity_id) =>
 				if !(is_marked!(path, activity_id)?) {
@@ -96,7 +99,7 @@ ThresholdTest :: [].{
 	mark_session! : Str, Session, Str, Str, Bool => Try({}, _)
 	mark_session! = |path, s, kind, signal, apply_zones| {
 		family = Sports.canonical(s.sport)
-		wanted = Metrics.test_family(kind)
+		wanted = Thresholds.test_family(kind)
 		# where the session was recorded (Sports.setting): a pace test reads the
 		# session's speed, and a treadmill's belt or a boat on the water does not
 		# measure the speed its type's threshold is set from (Sports.speed_counts)
@@ -116,13 +119,13 @@ ThresholdTest :: [].{
 			# by, its laps when they mark a rest, so a rest is inside neither
 			laps = if (kind == "css") Analyze.load_laps!(path, s.id)? else []
 			swim = (Analyze.pace_input(streams, Sports.on_water(s.sport, place), laps, s.sport)).swim
-			match Metrics.test_threshold(kind, swim, watts, hr, td.time, td.dist) {
+			match Thresholds.test_threshold(kind, swim, watts, hr, td.time, td.dist) {
 				Err(NeedsPower) => Output.err_out!("test_needs_power", "activity ${I64.to_str(s.id)} has no measured power stream long enough for a ${kind} test")
 				Err(NeedsHr) => Output.err_out!("test_needs_hr", "activity ${I64.to_str(s.id)} has no heart-rate stream holding 20 unbroken minutes, which a tt30 test reads")
 				Err(NeedsDistance) => Output.err_out!("test_needs_distance", "activity ${I64.to_str(s.id)} has no distance stream covering the ${kind} distance")
 				Err(NotCovered) => Output.err_out!("test_distance_not_covered", "activity ${I64.to_str(s.id)} has a distance stream, but no 400 m and separate 200 m swum between rests, which a ${kind} test times; a 400 yd swim is 365.76 m and covers no 400 m")
 				Err(Implausible) => Output.err_out!("test_implausible", "activity ${I64.to_str(s.id)}'s efforts do not fit a ${kind} test: its longer best is not below its shorter one")
-				Err(UnknownKind) => Output.err_out!("bad_test_kind", "'${kind}' is not a test kind — one of ${Str.join_with(Metrics.test_kinds, ", ")}")
+				Err(UnknownKind) => Output.err_out!("bad_test_kind", "'${kind}' is not a test kind — one of ${Str.join_with(Thresholds.test_kinds, ", ")}")
 				Ok(value) => {
 					Sql.execute!({
 						path: Path.utf8(path),
@@ -132,17 +135,17 @@ ThresholdTest :: [].{
 							{ name: ":kind", value: String(kind) },
 							{ name: ":sig", value: String(signal) },
 							{ name: ":v", value: Real(value) },
-							{ name: ":at", value: String(Metrics.epoch_to_iso(Db.now_secs!({}))) },
+							{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
 						],
 					})?
-					zones = if (apply_zones) Metrics.lthr_zone_bounds(value) else { z1_max: 0.0, z2_max: 0.0, z3_max: 0.0, z4_max: 0.0 }
+					zones = if (apply_zones) Intensity.lthr_zone_bounds(value) else { z1_max: 0.0, z2_max: 0.0, z3_max: 0.0, z4_max: 0.0 }
 					zone_sports = if (apply_zones) Sports.members(s.sport) else []
 					_ = if apply_zones {
 						write_zones!(path, zone_sports, zones)?
 					} else {}
 					until =
-						match Metrics.date_str_to_days(s.day) {
-							Ok(d) => Metrics.days_to_date_str(d + Metrics.test_in_force_days)
+						match Dates.date_str_to_days(s.day) {
+							Ok(d) => Dates.days_to_date_str(d + Thresholds.test_in_force_days)
 							Err(_) => s.day
 						}
 					payload = {
@@ -171,10 +174,10 @@ ThresholdTest :: [].{
 		_ = List.map_try!(
 			sports,
 			|sport| {
-				Db.config_set!(path, Metrics.hr_zone_key(1, sport), Render.fmt0(z.z1_max))?
-				Db.config_set!(path, Metrics.hr_zone_key(2, sport), Render.fmt0(z.z2_max))?
-				Db.config_set!(path, Metrics.hr_zone_key(3, sport), Render.fmt0(z.z3_max))?
-				Db.config_set!(path, Metrics.hr_zone_key(4, sport), Render.fmt0(z.z4_max))
+				Db.config_set!(path, Intensity.hr_zone_key(1, sport), Render.fmt0(z.z1_max))?
+				Db.config_set!(path, Intensity.hr_zone_key(2, sport), Render.fmt0(z.z2_max))?
+				Db.config_set!(path, Intensity.hr_zone_key(3, sport), Render.fmt0(z.z3_max))?
+				Db.config_set!(path, Intensity.hr_zone_key(4, sport), Render.fmt0(z.z4_max))
 			},
 		)?
 		Ok({})

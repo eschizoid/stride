@@ -8,7 +8,10 @@ import Streams
 import pf.Stdout
 import pf.Path
 import Analyze
+import Dates
 import Metrics
+import Projection
+import Targets
 import Render
 import core.Sports
 
@@ -21,7 +24,7 @@ Plan :: [].{
 	rate! = |target, rpe_str| {
 		path = Db.open_db!({})?
 		rpe_result =
-			match Metrics.arg_f64(rpe_str) {
+			match Dates.arg_f64(rpe_str) {
 				Ok(r) if r >= 1.0 and r <= 10.0 => Ok(r)
 				_ => Err(BadRpe)
 			}
@@ -40,7 +43,7 @@ Plan :: [].{
 							Err(e) => Err(e)
 						}
 					} else {
-						Metrics.arg_i64(target).map_err(|_| BadId)
+						Dates.arg_i64(target).map_err(|_| BadId)
 					}
 				match id_result {
 					Err(BadId) => Output.err_out!("bad_id", "rate needs an activity id or 'latest': rate <activity_id|latest> <1-10>")
@@ -56,7 +59,7 @@ Plan :: [].{
 								bindings: [
 									{ name: ":id", value: Integer(activity_id) },
 									{ name: ":rpe", value: Real(rpe) },
-									{ name: ":at", value: String(Metrics.epoch_to_iso(Db.now_secs!({}))) },
+									{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
 								],
 							})?
 							# a rating is a metric input: invalidating it makes analyze
@@ -82,7 +85,7 @@ Plan :: [].{
 		path = Db.open_db!({})?
 		# default view is the CURRENT training week (Mon-Sun containing today) so `week`
 		# is "this week at a glance", not the whole history spilling into next week. The
-		# Monday offset is rem(days+3,7) — the same convention as Metrics.day_of_week.
+		# Monday offset is rem(days+3,7) — the same convention as Dates.day_of_week.
 		today = Db.today_days!(Db.resolve_time_mode!(path))
 		mon = today - (today + 3) % (7)
 		# default `week` is the LIVE current-week log. Re-planning a date leaves skipped
@@ -126,7 +129,7 @@ Plan :: [].{
 				\\WHERE (:all = 1 OR (target_date >= :mon AND target_date <= :sun AND id IN (SELECT id FROM plan_current)))
 				\\ORDER BY target_date DESC, id DESC LIMIT :lim
 			,
-			bindings: [{ name: ":all", value: Integer(scope_all) }, { name: ":lim", value: Integer(row_limit) }, { name: ":mon", value: String(Metrics.days_to_date_str(mon)) }, { name: ":sun", value: String(Metrics.days_to_date_str(mon + 6)) }],
+			bindings: [{ name: ":all", value: Integer(scope_all) }, { name: ":lim", value: Integer(row_limit) }, { name: ":mon", value: String(Dates.days_to_date_str(mon)) }, { name: ":sun", value: String(Dates.days_to_date_str(mon + 6)) }],
 			rows: |cols| |stmt| {
 				id = Sql.i64("id")(cols)(stmt)?
 				created_at = Sql.str("created_at")(cols)(stmt)?
@@ -146,7 +149,7 @@ Plan :: [].{
 				tdur = Sql.i64("target_dur_s")(cols)(stmt)?
 				twatts = Sql.f64("target_watts")(cols)(stmt)?
 				tlit = Sql.str("target_literal")(cols)(stmt)?
-				tgt = Metrics.stored_target(tlit, treps, tdur, twatts)
+				tgt = Targets.stored_target(tlit, treps, tdur, twatts)
 				Ok({ id, created_at, target_date, session_type, detail, rationale, completed_activity_id, superseded_activity_id, status, skipped_reason, substitute_activity_id, done_date, day_tss, day_load_known, tgt })
 			},
 		})?
@@ -155,8 +158,8 @@ Plan :: [].{
 		# the whole accumulator every step and is quadratic over `week all`'s full log.
 		ordered = Render.reverse_list(rows)
 		dow = |date_str|
-			match Metrics.date_str_to_days(date_str) {
-				Ok(d) => Metrics.day_of_week(d)
+			match Dates.date_str_to_days(date_str) {
+				Ok(d) => Dates.day_of_week(d)
 				Err(_) => ""
 			}
 		# enrich ONCE with the day-of-week; both output modes consume the same rows
@@ -183,7 +186,7 @@ Plan :: [].{
 				done_date: p.done_date,
 				# the structured target, in its canonical literal; "" for a prose-only session
 				target_kind: p.tgt.kind,
-				target_literal: Metrics.target_literal(p.tgt),
+				target_literal: Targets.target_literal(p.tgt),
 				# A session completed by an activity from ANOTHER day would otherwise render
 				# exactly like one completed on time, so the plan would silently imply the
 				# work happened on the date it was prescribed for. Show the real day when
@@ -208,7 +211,7 @@ Plan :: [].{
 					# costs a line of wrapping in the detail column; that is the cheaper loss.
 					"done (${dow(p.done_date)} ${p.done_date})"
 				} else if p.status == "open" and p.session_type == "rest" and p.day_load_known == 1 and p.day_tss < 1.0 and (
-					match Metrics.date_str_to_days(p.target_date) {
+					match Dates.date_str_to_days(p.target_date) {
 						Ok(d) => d < today
 						Err(_) => False
 					}
@@ -243,13 +246,13 @@ Plan :: [].{
 				\\       COALESCE(CAST(a.name AS TEXT),'') AS aname, COALESCE(a.moving_time,0) AS mt,
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
-				\\WHERE a.start_local >= '${Metrics.days_to_date_str(actuals_from)}'
-				\\  AND a.start_local < '${Metrics.days_to_date_str(mon + 7)}'
+				\\WHERE a.start_local >= '${Dates.days_to_date_str(actuals_from)}'
+				\\  AND a.start_local < '${Dates.days_to_date_str(mon + 7)}'
 				\\  AND ${unclaimed_sql}
 				\\-- the flag is DEFENSIVE here: this order is discarded downstream by a
 				\\-- List.sort_with over (day, rank, activity_id), a strict total order, so no
 				\\-- database can make this clause observable. Kept in case that sort changes.
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Asc)}
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Asc)}
 			,
 			bindings: [],
 			rows: |cols| |stmt| {
@@ -316,7 +319,7 @@ Plan :: [].{
 		# merge the sort is skipped entirely.
 		# Keys are computed ONCE per row, never inside the comparator.
 		day_key = |ds|
-			match Metrics.date_str_to_days(ds) {
+			match Dates.date_str_to_days(ds) {
 				Ok(n) => n
 				Err(_) => 0
 			}
@@ -397,7 +400,7 @@ Plan :: [].{
 		# first-run sentence.
 		first_run = !(Report.has_activities!(path)?)
 		fills_week = "`stride week add` plans a session, and ${if (first_run) "`stride setup` syncs the activities that list here" else "an activity recorded this week lists here"}"
-		week_none = "nothing planned or recorded this week (${Metrics.days_to_date_str(mon)} to ${Metrics.days_to_date_str(mon + 6)}) — ${fills_week}"
+		week_none = "nothing planned or recorded this week (${Dates.days_to_date_str(mon)} to ${Dates.days_to_date_str(mon + 6)}) — ${fills_week}"
 		Output.out!(
 			with_actuals,
 			|rows_enriched|
@@ -424,7 +427,7 @@ Plan :: [].{
 						keyed = List.map(
 							rows_enriched,
 							|p|
-								match Metrics.date_str_to_days(p.target_date) {
+								match Dates.date_str_to_days(p.target_date) {
 									Ok(n) => { row: p, n, dated: True }
 									Err(_) => { row: p, n: 0, dated: False }
 								},
@@ -486,7 +489,7 @@ Plan :: [].{
 		# in the table stays until someone edits SQL by hand. It would also belong to no
 		# training week, matching no completion or adherence query, and would surface only
 		# as a number in `week all`'s undated count.
-		if !(Metrics.is_canonical_date(target_date)) {
+		if !(Dates.is_canonical_date(target_date)) {
 			Output.err_out!("bad_date", "week add needs a calendar date written YYYY-MM-DD — got '${target_date}'")
 		} else {
 			# the target literal is refused at the door too (ADR 0014 §1): a target that
@@ -494,7 +497,7 @@ Plan :: [].{
 			match tgt {
 				NoTarget => plan_add_checked!(target_date, session_type, detail, rationale, NoT)
 				Target(lit) =>
-					match Metrics.parse_any_target(lit) {
+					match Targets.parse_any_target(lit) {
 						Ok(t) => plan_add_checked!(target_date, session_type, detail, rationale, T(t))
 						Err(BadTarget) => Output.err_out!("bad_target", target_grammar(lit))
 					}
@@ -505,7 +508,7 @@ Plan :: [].{
 	target_grammar : Str -> Str
 	target_grammar = |lit|
 		"a target is <reps>x<rep>@<signal>: power 3x12:00@230W, heart rate 1x60:00@HR125-147, HR zone 1x90:00@Z2, session rating 1x45:00@RPE6, or pace 5x4:00@4:10/km, 3x10:00@6:45/mi, 10x100m@1:40/100m, 6x500m@1:55/500m — got '${lit}' (reps 1-99, a timed rep at least 0:30; power keeps mm:ss, the others also take h:mm:ss; only a pace rep may be a distance)"
-	plan_add_checked! : Str, Str, Str, Str, [NoT, T(Metrics.Target)] => Try({}, _)
+	plan_add_checked! : Str, Str, Str, Str, [NoT, T(Targets.Target)] => Try({}, _)
 	plan_add_checked! = |target_date, session_type, detail, rationale, pt| {
 		path = Db.open_db!({})?
 		# a zone target means the athlete's zones, so it needs them configured, like analyze
@@ -548,25 +551,25 @@ Plan :: [].{
 	# power columns hold a power target's numbers and stay NULL for any other kind,
 	# so the readers that mean power (the projection, the window's curve) need no
 	# kind test to keep a heart-rate or pace target out.
-	target_bindings : [NoT, T(Metrics.Target)] -> List(Sql.Binding)
+	target_bindings : [NoT, T(Targets.Target)] -> List(Sql.Binding)
 	target_bindings = |pt| {
 		t =
 			match pt {
 				T(x) => x
-				NoT => Metrics.no_target
+				NoT => Targets.no_target
 			}
 		power = t.kind == "power"
 		[
 			{ name: ":treps", value: if (power) Integer(t.reps) else Null },
 			{ name: ":tdur", value: if (power) Integer(t.dur_s) else Null },
 			{ name: ":twatts", value: if (power) Real(t.watts) else Null },
-			{ name: ":tlit", value: if (t.kind == "") Null else String(Metrics.target_literal(t)) },
+			{ name: ":tlit", value: if (t.kind == "") Null else String(Targets.target_literal(t)) },
 		]
 	}
 	# a revise REPLACES the prescription wholesale — type, detail, rationale and target
 	# together, so omitting the target on a re-plan CLEARS it rather than silently
 	# keeping numbers the new prose no longer describes (ADR 0014 §5)
-	revise_planned_session! : Str, I64, Str, Str, Str, Str, [NoT, T(Metrics.Target)] => Try({}, _)
+	revise_planned_session! : Str, I64, Str, Str, Str, Str, [NoT, T(Targets.Target)] => Try({}, _)
 	revise_planned_session! = |path, id, target_date, session_type, detail, rationale, pt| {
 		Sql.execute!({
 			path: Path.utf8(path),
@@ -576,7 +579,7 @@ Plan :: [].{
 					{ name: ":type", value: String(session_type) },
 					{ name: ":detail", value: String(detail) },
 					{ name: ":rationale", value: String(rationale) },
-					{ name: ":at", value: String(Metrics.epoch_to_iso(Db.now_secs!({}))) },
+					{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
 					{ name: ":id", value: Integer(id) },
 				],
 				target_bindings(pt),
@@ -587,16 +590,16 @@ Plan :: [].{
 	# the ADR 0009 impossible-zero shape for the echo: reps 0 cannot be a real target,
 	# so the magnitudes ride at 0 behind target_known, and a magnitude another kind
 	# carries rides at 0 (or "") behind target_kind
-	plan_echo : I64, Str, Str, [NoT, T(Metrics.Target)] -> { id : I64, target_date : Str, session_type : Str, target_known : Bool, target_kind : Str, target_literal : Str, target_reps : I64, target_dur_s : I64, target_dist_m : F64, target_watts : F64, target_hr_lo : I64, target_hr_hi : I64, target_zone : I64, target_pace_s : F64, target_pace_unit : Str, target_rpe : I64 }
+	plan_echo : I64, Str, Str, [NoT, T(Targets.Target)] -> { id : I64, target_date : Str, session_type : Str, target_known : Bool, target_kind : Str, target_literal : Str, target_reps : I64, target_dur_s : I64, target_dist_m : F64, target_watts : F64, target_hr_lo : I64, target_hr_hi : I64, target_zone : I64, target_pace_s : F64, target_pace_unit : Str, target_rpe : I64 }
 	plan_echo = |id, target_date, session_type, pt| {
 		t =
 			match pt {
 				T(x) => x
-				NoT => Metrics.no_target
+				NoT => Targets.no_target
 			}
-		{ id, target_date, session_type, target_known: t.kind != "", target_kind: t.kind, target_literal: Metrics.target_literal(t), target_reps: t.reps, target_dur_s: t.dur_s, target_dist_m: t.dist_m, target_watts: t.watts, target_hr_lo: t.hr_lo, target_hr_hi: t.hr_hi, target_zone: t.zone, target_pace_s: t.pace_s, target_pace_unit: t.pace_unit, target_rpe: t.rpe }
+		{ id, target_date, session_type, target_known: t.kind != "", target_kind: t.kind, target_literal: Targets.target_literal(t), target_reps: t.reps, target_dur_s: t.dur_s, target_dist_m: t.dist_m, target_watts: t.watts, target_hr_lo: t.hr_lo, target_hr_hi: t.hr_hi, target_zone: t.zone, target_pace_s: t.pace_s, target_pace_unit: t.pace_unit, target_rpe: t.rpe }
 	}
-	insert_planned_session! : Str, Str, Str, Str, Str, [NoT, T(Metrics.Target)] => Try({}, _)
+	insert_planned_session! : Str, Str, Str, Str, Str, [NoT, T(Targets.Target)] => Try({}, _)
 	insert_planned_session! = |path, target_date, session_type, detail, rationale, pt| {
 		Sql.execute!({
 			path: Path.utf8(path),
@@ -605,7 +608,7 @@ Plan :: [].{
 			,
 			bindings: List.concat(
 				[
-					{ name: ":at", value: String(Metrics.epoch_to_iso(Db.now_secs!({}))) },
+					{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
 					{ name: ":date", value: String(target_date) },
 					{ name: ":type", value: String(session_type) },
 					{ name: ":detail", value: String(detail) },
@@ -666,7 +669,7 @@ Plan :: [].{
 				Ok({ tr, td, tw, tl })
 			},
 		})?
-		t = Metrics.stored_target(tgt.tl, tgt.tr, tgt.td, tgt.tw)
+		t = Targets.stored_target(tgt.tl, tgt.tr, tgt.td, tgt.tw)
 		seg! = |signal|
 			Sql.query!({
 				path: Path.utf8(path),
@@ -687,7 +690,7 @@ Plan :: [].{
 		Ok({
 			target_known: t.kind != "",
 			target_kind: t.kind,
-			target_literal: Metrics.target_literal(t),
+			target_literal: Targets.target_literal(t),
 			target_reps: t.reps,
 			target_dur_s: t.dur_s,
 			target_dist_m: t.dist_m,
@@ -768,7 +771,7 @@ Plan :: [].{
 
 	# the execution of one target on its own signal; every magnitude another kind
 	# would carry stays at 0 or ""
-	exec_for! : Str, I64, Metrics.Target, Bool => Try({ known : Bool, reason : Str, hr : { under_s : I64, in_s : I64, over_s : I64 }, hr_mean : F64, zone : { below_s : I64, in_s : I64, above_s : I64 }, pace : { basis : Str, actual_s : F64, reps : I64 }, rpe : F64 }, _)
+	exec_for! : Str, I64, Targets.Target, Bool => Try({ known : Bool, reason : Str, hr : { under_s : I64, in_s : I64, over_s : I64 }, hr_mean : F64, zone : { below_s : I64, in_s : I64, above_s : I64 }, pace : { basis : Str, actual_s : F64, reps : I64 }, rpe : F64 }, _)
 	exec_for! = |path, activity_id, t, power_detected| {
 		none = { known: Bool.False, reason: "", hr: { under_s: 0, in_s: 0, over_s: 0 }, hr_mean: 0.0, zone: { below_s: 0, in_s: 0, above_s: 0 }, pace: { basis: "", actual_s: 0.0, reps: 0 }, rpe: 0.0 }
 		if t.kind == "" {
@@ -792,7 +795,7 @@ Plan :: [].{
 			if List.is_empty(hr_pairs) {
 				Ok({ ..none, reason: "no_hr_stream" })
 			} else {
-				band = Metrics.hr_band_seconds(hr_pairs, t.hr_lo, t.hr_hi)
+				band = Targets.hr_band_seconds(hr_pairs, t.hr_lo, t.hr_hi)
 				mean = List.fold(hr_pairs, 0.0, |a, p| a + p.v) / (List.len(hr_pairs)).to_f64()
 				Ok({ ..none, known: Bool.True, hr: band, hr_mean: mean })
 			}
@@ -854,12 +857,12 @@ Plan :: [].{
 						0.0
 					} else {
 						s = stream_of!(path, activity_id)?
-						Metrics.windows_speed(Streams.stream_pairs(s.time, s.distance), windows)
+						Targets.windows_speed(Streams.stream_pairs(s.time, s.distance), windows)
 					}
 				if rep_speed > 0.0 {
-					Ok({ ..none, known: Bool.True, pace: { basis: "detected", actual_s: Metrics.pace_s_per_unit(rep_speed, t.pace_unit), reps: List.len(windows).to_i64_wrap() } })
+					Ok({ ..none, known: Bool.True, pace: { basis: "detected", actual_s: Targets.pace_s_per_unit(rep_speed, t.pace_unit), reps: List.len(windows).to_i64_wrap() } })
 				} else if a.dist > 0.0 and a.mt > 0 {
-					Ok({ ..none, known: Bool.True, pace: { basis: "whole", actual_s: Metrics.pace_s_per_unit(a.dist / (a.mt).to_f64(), t.pace_unit), reps: 0 } })
+					Ok({ ..none, known: Bool.True, pace: { basis: "whole", actual_s: Targets.pace_s_per_unit(a.dist / (a.mt).to_f64(), t.pace_unit), reps: 0 } })
 				} else {
 					Ok({ ..none, reason: "no_distance" })
 				}
@@ -914,7 +917,7 @@ Plan :: [].{
 	complete! : Str, Str => Try({}, _)
 	complete! = |session_id_str, activity_id_str| {
 		path = Db.open_db!({})?
-		match (Metrics.arg_i64(session_id_str), Metrics.arg_i64(activity_id_str)) {
+		match (Dates.arg_i64(session_id_str), Dates.arg_i64(activity_id_str)) {
 			(Ok(session_id), Ok(activity_id)) =>
 			# SQLite UPDATE matching 0 rows is not an error — check existence
 			# ourselves so a typo'd id can't report false success and silently
@@ -1049,7 +1052,7 @@ Plan :: [].{
 				\\JOIN planned_sessions p ON p.id = :pid
 				\\WHERE a.start_local >= date(p.target_date, '-1 day')
 				\\  AND a.start_local <  date(p.target_date, '+2 day')
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}, a.id DESC
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}, a.id DESC
 				\\LIMIT 5
 			,
 			bindings: [{ name: ":pid", value: Integer(session_id) }],
@@ -1067,7 +1070,7 @@ Plan :: [].{
 	complete_rest! : Str => Try({}, _)
 	complete_rest! = |session_id_str| {
 		path = Db.open_db!({})?
-		match Metrics.arg_i64(session_id_str) {
+		match Dates.arg_i64(session_id_str) {
 			Err(_) => Output.err_out!("bad_id", "complete needs a numeric id: complete <session_id> [activity_id]")
 			Ok(session_id) =>
 				if (!(Report.row_exists!(path, "planned_sessions", session_id)?))
@@ -1196,7 +1199,7 @@ Plan :: [].{
 	skip! : Str, Str, [NoSub, Sub(Str)] => Try({}, _)
 	skip! = |session_id_str, reason, sub| {
 		path = Db.open_db!({})?
-		match Metrics.arg_i64(session_id_str) {
+		match Dates.arg_i64(session_id_str) {
 			Ok(session_id) =>
 				if !(Report.row_exists!(path, "planned_sessions", session_id)?) {
 					session_not_found!(session_id)
@@ -1277,7 +1280,7 @@ Plan :: [].{
 									}
 								}
 								Sub(activity_id_str) =>
-									match Metrics.arg_i64(activity_id_str) {
+									match Dates.arg_i64(activity_id_str) {
 										Ok(activity_id) =>
 											if !(Report.row_exists!(path, "activities", activity_id)?) {
 												Output.err_out!("activity_not_found", "activity ${activity_id_str} not found (run `stride activities` to list ids)")
@@ -1329,7 +1332,7 @@ Plan :: [].{
 	relabel! : Str, Str, Str, [KeepRationale, SetRationale(Str)] => Try({}, _)
 	relabel! = |session_id_str, session_type, detail, rat| {
 		path = Db.open_db!({})?
-		match Metrics.arg_i64(session_id_str) {
+		match Dates.arg_i64(session_id_str) {
 			Err(_) =>
 				Output.err_out!("bad_id", "relabel needs a numeric id: relabel <session_id> <type> \"<detail>\" [\"<rationale>\"]")
 			Ok(session_id) =>
@@ -1381,9 +1384,9 @@ Plan :: [].{
 	# ── event targets (ADR 0010's projection side) ─────────────────────────
 	# `event add` stores a date the athlete is training toward (judgment tier,
 	# REMOVABLE — a target is not a record of training done). `events` projects
-	# CTL/ATL/TSB onto each date: the same Metrics.load_step recurrence daily_load
+	# CTL/ATL/TSB onto each date: the same Fitness.load_step recurrence daily_load
 	# runs, folded forward from the last computed row over the OPEN plan's structured
-	# targets (Metrics.tss_from_target — deterministic arithmetic, no modeling).
+	# targets (Projection.tss_from_target — deterministic arithmetic, no modeling).
 	# Untargeted sessions contribute zero and are COUNTED, so the projection's
 	# blindness is data. Whether to change the plan in response stays with the coach:
 	# nothing here proposes, ranks, or solves for a plan (ADR 0010's direction rule).
@@ -1391,10 +1394,10 @@ Plan :: [].{
 	event_add! = |event_date, name| {
 		path = Db.open_db!({})?
 		today = Db.today_days!(Db.resolve_time_mode!(path))
-		match Metrics.date_str_to_days(event_date) {
+		match Dates.date_str_to_days(event_date) {
 			Err(_) => Output.err_out!("bad_date", "event add needs a calendar date written YYYY-MM-DD — got '${event_date}'")
 			Ok(ev_days) =>
-				if !(Metrics.is_canonical_date(event_date)) {
+				if !(Dates.is_canonical_date(event_date)) {
 					Output.err_out!("bad_date", "event add needs a calendar date written YYYY-MM-DD — got '${event_date}'")
 				} else if ev_days <= today {
 					# a past target has nothing to project. A stored event that AGES
@@ -1406,7 +1409,7 @@ Plan :: [].{
 						path: Path.utf8(path),
 						query: "INSERT INTO events (created_at, event_date, name) VALUES (:at, :date, :name)",
 						bindings: [
-							{ name: ":at", value: String(Metrics.epoch_to_iso(Db.now_secs!({}))) },
+							{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
 							{ name: ":date", value: String(event_date) },
 							{ name: ":name", value: String(name) },
 						],
@@ -1424,7 +1427,7 @@ Plan :: [].{
 	event_remove! : Str => Try({}, _)
 	event_remove! = |event_id_str| {
 		path = Db.open_db!({})?
-		match Metrics.arg_i64(event_id_str) {
+		match Dates.arg_i64(event_id_str) {
 			Err(_) => Output.err_out!("bad_id", "event remove needs a numeric id: event remove <event_id>")
 			Ok(event_id) =>
 				if !(Report.row_exists!(path, "events", event_id)?) {
@@ -1460,7 +1463,7 @@ Plan :: [].{
 		Ok(
 			match List.first(base_rows) {
 				Ok(b) => { day: b.day, ctl: b.ctl, atl: b.atl, known: True }
-				Err(_) => { day: Metrics.days_to_date_str(today), ctl: 0.0, atl: 0.0, known: False }
+				Err(_) => { day: Dates.days_to_date_str(today), ctl: 0.0, atl: 0.0, known: False }
 			},
 		)
 	}
@@ -1469,7 +1472,7 @@ Plan :: [].{
 	# HR zones (a session's sport is not known until the day), and each pace
 	# family's threshold speed. Absent zones are NoZones, which leaves an HR-band
 	# target unpriced; an unreadable zone value is the same fault analyze reports.
-	projection_inputs! : Str, I64 => Try(Metrics.ProjectionInputs, _)
+	projection_inputs! : Str, I64 => Try(Projection.ProjectionInputs, _)
 	projection_inputs! = |path, today| {
 		ftp = power_target_ftp!(path, today)?
 		zones =
@@ -1490,7 +1493,7 @@ Plan :: [].{
 	# next one with an FTP prices it; with none, power targets are unprojected.
 	power_target_ftp! : Str, I64 => Try(F64, _)
 	power_target_ftp! = |path, today| {
-		cutoff = Metrics.days_to_date_str(today - 90)
+		cutoff = Dates.days_to_date_str(today - 90)
 		fams = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(a.sport_family AS TEXT) AS fam FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE COALESCE(m.best_20min_w, 0) > 0 AND a.start_local >= :cutoff AND COALESCE(a.sport_family, '') <> '' GROUP BY a.sport_family ORDER BY COUNT(*) DESC, a.sport_family",
@@ -1513,7 +1516,7 @@ Plan :: [].{
 	# every open session's date, target, type and detail, the target read
 	# back through stored_target so a row from before schema v42 keeps its
 	# power numbers
-	open_targets! : Str => Try(List(Metrics.PlanSession), _)
+	open_targets! : Str => Try(List(Projection.PlanSession), _)
 	open_targets! = |path| {
 		opens = Sql.query_many!({
 			path: Path.utf8(path),
@@ -1538,7 +1541,7 @@ Plan :: [].{
 				Ok({ target_date, treps, tdur, twatts, tlit, kind, detail })
 			},
 		})?
-		Ok(List.keep_oks(opens, |o| (Metrics.date_str_to_days(o.target_date)).map_ok(|d| { date: o.target_date, d, target: Metrics.stored_target(o.tlit, o.treps, o.tdur, o.twatts), kind: o.kind, detail: o.detail })))
+		Ok(List.keep_oks(opens, |o| (Dates.date_str_to_days(o.target_date)).map_ok(|d| { date: o.target_date, d, target: Targets.stored_target(o.tlit, o.treps, o.tdur, o.twatts), kind: o.kind, detail: o.detail })))
 	}
 
 	# The history a recorded plan is filled from (ADR 0022), from the day
@@ -1546,9 +1549,9 @@ Plan :: [].{
 	# the type of the planned session it completed, and every recorded day
 	# of daily load. A session is scored when analyze gave it a load model;
 	# an unrated strength session has none and is left out.
-	history_since! : Str, I64 => Try({ hist : List(Metrics.HistoryRow), days : List(Metrics.RecordedDay) }, _)
+	history_since! : Str, I64 => Try({ hist : List(Projection.HistoryRow), days : List(Projection.RecordedDay) }, _)
 	history_since! = |path, from_days| {
-		from_day = Metrics.days_to_date_str(from_days)
+		from_day = Dates.days_to_date_str(from_days)
 		sessions = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE((SELECT CAST(p.session_type AS TEXT) FROM planned_sessions p WHERE p.completed_activity_id = a.id ORDER BY p.id DESC LIMIT 1), '') AS kind,
@@ -1585,8 +1588,8 @@ Plan :: [].{
 			},
 		})?
 		Ok({
-			hist: List.keep_oks(sessions, |s| (Metrics.date_str_to_days(s.day)).map_ok(|d| { day: d, session: s.session })),
-			days: List.keep_oks(days, |x| (Metrics.date_str_to_days(x.day)).map_ok(|d| { d, tss: x.tss, ctl: x.ctl, atl: x.atl, tsb: x.tsb })),
+			hist: List.keep_oks(sessions, |s| (Dates.date_str_to_days(s.day)).map_ok(|d| { day: d, session: s.session })),
+			days: List.keep_oks(days, |x| (Dates.date_str_to_days(x.day)).map_ok(|d| { d, tss: x.tss, ctl: x.ctl, atl: x.atl, tsb: x.tsb })),
 		})
 	}
 
@@ -1595,14 +1598,14 @@ Plan :: [].{
 	# and the habit as SQLite's AVG over the habit's window, the mean the
 	# recorded days' own arithmetic gives. The forecast check's pure mean
 	# over the same rows can differ from it in the last digit.
-	projection_history! : Str, I64 => Try(Metrics.Fill, _)
+	projection_history! : Str, I64 => Try(Projection.Fill, _)
 	projection_history! = |path, base_days| {
-		set = Metrics.estimate_settings
+		set = Projection.estimate_settings
 		h = history_since!(path, base_days - set.window_days + 1)?
 		habit_rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT COUNT(*) AS n, CAST(COALESCE(AVG(COALESCE(tss, 0)), 0) AS REAL) AS mean FROM daily_load WHERE day >= :habit_from AND day <= :base_day",
-			bindings: [{ name: ":habit_from", value: String(Metrics.days_to_date_str(base_days - set.habit_days + 1)) }, { name: ":base_day", value: String(Metrics.days_to_date_str(base_days)) }],
+			bindings: [{ name: ":habit_from", value: String(Dates.days_to_date_str(base_days - set.habit_days + 1)) }, { name: ":base_day", value: String(Dates.days_to_date_str(base_days)) }],
 			rows: |cols| |stmt| {
 				n = Sql.i64("n")(cols)(stmt)?
 				mean = Sql.f64("mean")(cols)(stmt)?
@@ -1614,7 +1617,7 @@ Plan :: [].{
 				Ok(r) if r.n > 0 => Habit(r.mean)
 				_ => NoHabit
 			}
-		match Metrics.fill_at(h.hist, [], base_days, set) {
+		match Projection.fill_at(h.hist, [], base_days, set) {
 			FromHistory(f) => Ok(FromHistory({ ..f, habit }))
 			AsWritten => Ok(AsWritten)
 		}
@@ -1625,7 +1628,7 @@ Plan :: [].{
 	# seconds since 1970; anything else reads as no day. The target counts
 	# are CAST to INTEGER, which reads text, bytes or a fraction stored in
 	# them as a number, so one malformed old row cannot stop the check.
-	plan_rows! : Str => Try(List(Metrics.PlanRow), _)
+	plan_rows! : Str => Try(List(Projection.PlanRow), _)
 	plan_rows! = |path| {
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
@@ -1659,14 +1662,14 @@ Plan :: [].{
 			List.keep_oks(
 				rows,
 				|o|
-					(Metrics.date_str_to_days(o.target_date)).map_ok(
+					(Dates.date_str_to_days(o.target_date)).map_ok(
 						|d| {
 							created =
-								match Metrics.date_str_to_days(o.created_day) {
+								match Dates.date_str_to_days(o.created_day) {
 									Ok(c) => On(c)
 									Err(_) => Unknown
 								}
-							{ id: o.id, created, session: { date: o.target_date, d, target: Metrics.stored_target(o.tlit, o.treps, o.tdur, o.twatts), kind: o.kind, detail: o.detail } }
+							{ id: o.id, created, session: { date: o.target_date, d, target: Targets.stored_target(o.tlit, o.treps, o.tdur, o.twatts), kind: o.kind, detail: o.detail } }
 						},
 					),
 			),
@@ -1676,33 +1679,33 @@ Plan :: [].{
 	# The forecast check (ADR 0022) over the record up to `last`, the last
 	# recorded day: the history the checked weeks need and the whole plan,
 	# read once, with targets priced against the inputs given.
-	forecast_check! : Str, I64, Metrics.ProjectionInputs => Try(Metrics.ForecastCheck, _)
+	forecast_check! : Str, I64, Projection.ProjectionInputs => Try(Projection.ForecastCheck, _)
 	forecast_check! = |path, last, inp| {
-		set = Metrics.estimate_settings
-		h = history_since!(path, Metrics.check_history_from(last, set))?
+		set = Projection.estimate_settings
+		h = history_since!(path, Projection.check_history_from(last, set))?
 		plan = plan_rows!(path)?
-		Ok(Metrics.forecast_check({ days: h.days, hist: h.hist, plan, inp, settings: set }, last))
+		Ok(Projection.forecast_check({ days: h.days, hist: h.hist, plan, inp, settings: set }, last))
 	}
 
 	# The forecast check, or why it could not run: a stored row it cannot
 	# read ends the check, never the command that reports it, so a forecast
 	# is never lost to its own check.
-	forecast_check_soft! : Str, I64, Metrics.ProjectionInputs => Metrics.ForecastCheck
+	forecast_check_soft! : Str, I64, Projection.ProjectionInputs => Projection.ForecastCheck
 	forecast_check_soft! = |path, last, inp|
 		match forecast_check!(path, last, inp) {
 			Ok(c) => c
-			Err(e) => Metrics.check_failed("a stored planned session or recorded day could not be read (${Str.inspect(e)})")
+			Err(e) => Projection.check_failed("a stored planned session or recorded day could not be read (${Str.inspect(e)})")
 		}
 
 	# the forecast check from the last recorded day, with targets priced
 	# against today's inputs, the check `project` reports; the inputs
 	# failing is a check that could not run, as a row failing is
-	forecast_check_today! : Str, I64 => Metrics.ForecastCheck
+	forecast_check_today! : Str, I64 => Projection.ForecastCheck
 	forecast_check_today! = |path, today|
 		match (projection_base!(path, today), projection_inputs!(path, today)) {
-			(Ok(base), Ok(inp)) => forecast_check_soft!(path, (Metrics.date_str_to_days(base.day)).ok_or(0), inp)
-			(Err(e), _) => Metrics.check_failed("the last recorded day could not be read (${Str.inspect(e)})")
-			(_, Err(e)) => Metrics.check_failed("the heart-rate zones or thresholds could not be read (${Str.inspect(e)})")
+			(Ok(base), Ok(inp)) => forecast_check_soft!(path, (Dates.date_str_to_days(base.day)).ok_or(0), inp)
+			(Err(e), _) => Projection.check_failed("the last recorded day could not be read (${Str.inspect(e)})")
+			(_, Err(e)) => Projection.check_failed("the heart-rate zones or thresholds could not be read (${Str.inspect(e)})")
 		}
 
 	events! : {} => Try({}, _)
@@ -1710,7 +1713,7 @@ Plan :: [].{
 		path = Db.open_db!({})?
 		today = Db.today_days!(Db.resolve_time_mode!(path))
 		base = projection_base!(path, today)?
-		base_days = (Metrics.date_str_to_days(base.day)).ok_or(today)
+		base_days = (Dates.date_str_to_days(base.day)).ok_or(today)
 		inp = projection_inputs!(path, today)?
 		ftp_known : Bool
 		ftp_known = inp.ftp > 0.0
@@ -1730,8 +1733,8 @@ Plan :: [].{
 		projected = List.map(
 			evs,
 			|ev| {
-				ev_days = (Metrics.date_str_to_days(ev.event_date)).ok_or(today)
-				proj = Metrics.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, ev_days, opens, inp, fill)
+				ev_days = (Dates.date_str_to_days(ev.event_date)).ok_or(today)
+				proj = Projection.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, ev_days, opens, inp, fill)
 				# the written plan's last day before the event, the horizon the
 				# window's event card projects to when the event is far: past it
 				# every day is filled from the athlete's history, so the plan's
@@ -1739,8 +1742,8 @@ Plan :: [].{
 				last_d = List.fold(opens, today, |acc, o| if (o.d > acc and o.d < ev_days) o.d else acc)
 				ends_early : Bool
 				ends_early = last_d > today and !(List.any(opens, |o| o.d >= ev_days))
-				pe = if (ends_early) Metrics.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, last_d, opens, inp, fill) else proj
-				plan_end = { known: ends_early, date: if (ends_early) Metrics.days_to_date_str(last_d) else "", ctl: if (ends_early) pe.ctl else 0.0, atl: if (ends_early) pe.atl else 0.0, tsb: if (ends_early) pe.tsb else 0.0 }
+				pe = if (ends_early) Projection.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, last_d, opens, inp, fill) else proj
+				plan_end = { known: ends_early, date: if (ends_early) Dates.days_to_date_str(last_d) else "", ctl: if (ends_early) pe.ctl else 0.0, atl: if (ends_early) pe.atl else 0.0, tsb: if (ends_early) pe.tsb else 0.0 }
 				{ id: ev.id, event_date: ev.event_date, name: ev.name, days_away: ev_days - today, ctl: proj.ctl, atl: proj.atl, tsb: proj.tsb, planned_in_window: proj.considered, sessions_projected: proj.projected, unprojected: proj.unprojected, plan_end, load_sources: proj.sources }
 			},
 		)
@@ -1763,16 +1766,16 @@ Plan :: [].{
 	project! = |date_str, mode| {
 		path = Db.open_db!({})?
 		today = Db.today_days!(Db.resolve_time_mode!(path))
-		match Metrics.date_str_to_days(date_str) {
+		match Dates.date_str_to_days(date_str) {
 			Err(_) => Output.err_out!("bad_date", "project needs a calendar date written YYYY-MM-DD — got '${date_str}'")
 			Ok(horizon) =>
-				if !(Metrics.is_canonical_date(date_str)) {
+				if !(Dates.is_canonical_date(date_str)) {
 					Output.err_out!("bad_date", "project needs a calendar date written YYYY-MM-DD — got '${date_str}'")
 				} else {
 					parsed = match mode {
 						Recorded => Ok(Recorded)
 						Hypothetical(lit) =>
-							match Metrics.parse_plan_literal(lit) {
+							match Projection.parse_plan_literal(lit) {
 								Ok(pairs) => Ok(Hypo(pairs))
 								Err(PairDate(bad)) => Err(BadDatePart(bad))
 								Err(PairTarget(bad)) => Err(BadTargetPart(bad))
@@ -1783,7 +1786,7 @@ Plan :: [].{
 						Err(BadTargetPart(bad)) => Output.err_out!("bad_target", "each hypothetical session is <YYYY-MM-DD>=<target>; ${target_grammar(bad)}")
 						Ok(plan_mode) => {
 							base = projection_base!(path, today)?
-							base_days = (Metrics.date_str_to_days(base.day)).ok_or(today)
+							base_days = (Dates.date_str_to_days(base.day)).ok_or(today)
 							inp = projection_inputs!(path, today)?
 							ftp_known : Bool
 							ftp_known = inp.ftp > 0.0
@@ -1795,10 +1798,10 @@ Plan :: [].{
 								}
 								Hypo(pairs) => {
 									sessions = List.map(pairs, |p2| { date: p2.date, d: p2.days, target: p2.target, kind: "", detail: "" })
-									{ sessions, label: "hypothetical", echo: List.map(pairs, |p2| { date: p2.date, target_kind: p2.target.kind, target_literal: Metrics.target_literal(p2.target), reps: p2.target.reps, dur_s: p2.target.dur_s, watts: p2.target.watts }), fill: AsWritten }
+									{ sessions, label: "hypothetical", echo: List.map(pairs, |p2| { date: p2.date, target_kind: p2.target.kind, target_literal: Targets.target_literal(p2.target), reps: p2.target.reps, dur_s: p2.target.dur_s, watts: p2.target.watts }), fill: AsWritten }
 								}
 							}
-							proj = Metrics.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, horizon, source.sessions, inp, source.fill)
+							proj = Projection.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, horizon, source.sessions, inp, source.fill)
 							check = forecast_check_soft!(path, base_days, inp)
 							Output.out!(
 								{
@@ -1844,11 +1847,11 @@ Plan :: [].{
 					Err(NoDataYet) => Output.err_out!("no_data", Report.no_series_msg!(path)?)
 					Err(e) => Err(e)
 					Ok(s) => {
-						anchor = (Metrics.date_str_to_days(s.as_of)).ok_or(0)
+						anchor = (Dates.date_str_to_days(s.as_of)).ok_or(0)
 						# anchor-13, not anchor-14: the range is INCLUSIVE of both ends, so
 						# `>= anchor - 14` spans fifteen days while the section header and the
 						# `recent_activities_14d` field both promise fourteen.
-						cutoff14 = Metrics.days_to_date_str(anchor - 13)
+						cutoff14 = Dates.days_to_date_str(anchor - 13)
 						recent = Sql.query_many!({
 							path: Path.utf8(path),
 							query: \\SELECT a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COALESCE(CAST(a.name AS TEXT), '') AS name,
@@ -1869,7 +1872,7 @@ Plan :: [].{
 								\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 								\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 								\\WHERE a.start_local >= :cutoff
-								\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}, a.id DESC
+								\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}, a.id DESC
 							,
 							bindings: [{ name: ":cutoff", value: String(cutoff14) }],
 							rows: |cols| |stmt| {
@@ -1922,10 +1925,10 @@ Plan :: [].{
 								dur_s = Sql.i64("target_dur_s")(cols)(stmt)?
 								watts = Sql.f64("target_watts")(cols)(stmt)?
 								literal = Sql.str("target_literal")(cols)(stmt)?
-								t = Metrics.stored_target(literal, reps, dur_s, watts)
+								t = Targets.stored_target(literal, reps, dur_s, watts)
 								target_known : Bool
 								target_known = t.kind != ""
-								Ok({ id, target_date, session_type, detail, rationale, target_known, target_kind: t.kind, target_literal: Metrics.target_literal(t), target_reps: t.reps, target_dur_s: t.dur_s, target_dist_m: t.dist_m, target_watts: t.watts, target_hr_lo: t.hr_lo, target_hr_hi: t.hr_hi, target_zone: t.zone, target_pace_s: t.pace_s, target_pace_unit: t.pace_unit, target_rpe: t.rpe })
+								Ok({ id, target_date, session_type, detail, rationale, target_known, target_kind: t.kind, target_literal: Targets.target_literal(t), target_reps: t.reps, target_dur_s: t.dur_s, target_dist_m: t.dist_m, target_watts: t.watts, target_hr_lo: t.hr_lo, target_hr_hi: t.hr_hi, target_zone: t.zone, target_pace_s: t.pace_s, target_pace_unit: t.pace_unit, target_rpe: t.rpe })
 							},
 						})?
 						# ── plan history: planned-vs-actual as deterministic memory.
@@ -1935,7 +1938,7 @@ Plan :: [].{
 						# questions and the id disambiguates. completed_on is the DATE OF THE
 						# LINKED ACTIVITY — the fact of when the work happened — not a status-
 						# change timestamp stride does not store.
-						cutoff28p = Metrics.days_to_date_str(anchor - 27)
+						cutoff28p = Dates.days_to_date_str(anchor - 27)
 						history = Sql.query_many!({
 							path: Path.utf8(path),
 							query: \\SELECT p.id AS id, COALESCE(CAST(p.target_date AS TEXT),'') AS target_date,
@@ -2166,7 +2169,7 @@ Plan :: [].{
 									Render.indices(14),
 									|i| {
 										d = anchor - (i).to_i64_wrap()
-										ds = Metrics.days_to_date_str(d)
+										ds = Dates.days_to_date_str(d)
 										on_day = List.keep_if(recent, |a| a.date == ds)
 										day_rows =
 											if List.is_empty(on_day) {
@@ -2191,7 +2194,7 @@ Plan :: [].{
 											} else {
 												List.map(on_day, |a| [a.date, a.sport, a.name, Render.mins(a.moving_time), Render.fmt0(a.tss), Render.mins(a.hard_s)])
 											}
-										if i > 0 and Metrics.day_of_week(d) == "Sun" {
+										if i > 0 and Dates.day_of_week(d) == "Sun" {
 											List.prepend(day_rows, week_div)
 										} else {
 											day_rows
