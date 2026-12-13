@@ -18,11 +18,14 @@ Term :: [].{
 	#
 	# The values the two sides share are term/src/protocol.zig's: the
 	# protocol version, its header, the variable the token travels in, the
-	# session file, the ready word and the exit codes. The port is the
-	# window's: its network grant names it, and the window passes it at
-	# launch.
+	# session file, the ready word and the exit codes. The ports are the
+	# window's: its network grant names each of them, and the window passes
+	# them at launch. The helper listens on the first one no other program
+	# holds and names it in its ready line and its session file, where the
+	# window reads it, so two windows, or a test run beside the athlete's
+	# own window, each reach a helper of their own.
 	protocol : Str
-	protocol = "3"
+	protocol = "4"
 
 	version_header : Str
 	version_header = "Stride-Term-Protocol"
@@ -39,12 +42,37 @@ Term :: [].{
 	exit_port_taken : I64
 	exit_port_taken = 3
 
-	port : Str
-	port = "47821"
+	# The loopback ports a helper may listen on: sixteen, from 47821, room
+	# for as many windows and test runs on one machine at once.
+	port_first : U64
+	port_first = 47821
 
-	# the origin the window's HttpOrigin grant names
-	origin : Str
-	origin = "http://127.0.0.1:47821"
+	port_count : U64
+	port_count = 16
+
+	ports : List(U64)
+	ports = List.map_with_index(List.repeat(0.U8, port_count), |_, i| port_first + i)
+
+	# the ports as the launch passes them, `<first>-<last>`
+	ports_arg : Str
+	ports_arg = "${U64.to_str(port_first)}-${U64.to_str(port_first + port_count - 1)}"
+
+	# the origin of the helper on a port
+	origin_of : U64 -> Str
+	origin_of = |p| "http://127.0.0.1:${U64.to_str(p)}"
+
+	# the origins the window's HttpOrigin grants name, one a port
+	origins : List(Str)
+	origins = List.map(ports, origin_of)
+
+	# a port a session file or a ready line names, when it is one of the
+	# window's
+	port_of : Str -> Try(U64, [NotOurs])
+	port_of = |text|
+		match U64.from_str(text) {
+			Ok(p) if List.contains(ports, p) => Ok(p)
+			_ => Err(NotOurs)
+		}
 
 	# The helper, as the window's Command grants name it: the `stride-term`
 	# the launcher puts on the PATH, and otherwise the build in a dev
@@ -81,12 +109,13 @@ Term :: [].{
 	# live screen on leaves the rows the athlete reads where they are.
 	Scroll : [Bottom, From(U64)]
 
-	# a helper the window has proven holds its token, and whether the
-	# window's keyboard is the Command one (Platform.command_keys), which
-	# decides the paste chord and what Alt sends
-	Session :: { token : Str, command : Bool }.{
+	# a helper the window has proven holds its token, the port it listens
+	# on, and whether the window's keyboard is the Command one
+	# (Platform.command_keys), which decides the paste chord and what Alt
+	# sends
+	Session :: { token : Str, port : U64, command : Bool }.{
 		is_eq : Session, Session -> Bool
-		is_eq = |Session.(a), Session.(b)| a.token == b.token
+		is_eq = |Session.(a), Session.(b)| a.token == b.token and a.port == b.port
 
 		uses_command : Session -> Bool
 		uses_command = |Session.(s)| s.command
@@ -126,7 +155,7 @@ Term :: [].{
 	# token no helper takes, with the Command keyboard or the other: what
 	# the gate lays the view out over
 	drawn : TermGrid.Grid, Bool -> Link
-	drawn = |g, command| live_of(Session.({ token: "", command }), g)
+	drawn = |g, command| live_of(Session.({ token: "", port: 0, command }), g)
 
 	# the session a live terminal types through, whether or not a poll is out
 	session_of : Link -> Try(Session, [NotLive])
@@ -239,26 +268,36 @@ Term :: [].{
 	answer_for = |token, nonce| Digest.hex(Digest.hmac(Str.to_utf8(token), Str.to_utf8(nonce)))
 
 	# A session file's line, `stride-term <protocol> <port> <pid> <token>`,
-	# as its token, when it names this window's protocol and port.
-	session_token : Str -> Try(Str, [Unread])
+	# as its token and port, when it names this window's protocol and one
+	# of its ports.
+	session_token : Str -> Try({ token : Str, port : U64 }, [Unread])
 	session_token = |text|
 		match List.keep_if(Str.split_on(Str.trim(text), " "), |w| w != "") {
-			[w, p, pt, _, token] if w == ready_word and p == protocol and pt == port and is_token(token) => Ok(token)
+			[w, p, pt, _, token] if w == ready_word and p == protocol and is_token(token) =>
+				match port_of(pt) {
+					Ok(port) => Ok({ token, port })
+					Err(_) => Err(Unread)
+				}
 			_ => Err(Unread)
 		}
 
-	# the ready line the launching process prints, `stride-term <protocol>
-	# <port> <pid>`, read for this window's protocol and port
-	ready : Str -> Bool
+	# the port the ready line the launching process prints, `stride-term
+	# <protocol> <port> <pid>`, names, when it is in this window's protocol
+	# and one of its ports
+	ready : Str -> Try(U64, [NotReady])
 	ready = |out|
 		match List.keep_if(Str.split_on(Str.trim(out), " "), |w| w != "") {
-			[w, p, pt, _] => w == ready_word and p == protocol and pt == port
-			_ => Bool.False
+			[w, p, pt, _] if w == ready_word and p == protocol =>
+				match port_of(pt) {
+					Ok(port) => Ok(port)
+					Err(_) => Err(NotReady)
+				}
+			_ => Err(NotReady)
 		}
 
-	request : Str, Str -> Request
-	request = |method_path, token| {
-		base = Request.from_method(GET).with_uri(Str.concat(origin, method_path)).with_timeout(TimeoutMilliseconds(request_ms)).add_header(version_header, protocol)
+	request : U64, Str, Str -> Request
+	request = |port, method_path, token| {
+		base = Request.from_method(GET).with_uri(Str.concat(origin_of(port), method_path)).with_timeout(TimeoutMilliseconds(request_ms)).add_header(version_header, protocol)
 		if (token == "") base else base.add_header("Authorization", "Bearer ${token}")
 	}
 
@@ -291,18 +330,18 @@ Term :: [].{
 
 	# Whether the process on the port holds the token: it is asked with a
 	# fresh nonce and no token, and its answer is checked here.
-	proven! : App.Io, Platform.System, Str => Try({}, Str)
-	proven! = |io, system, token| {
+	proven! : App.Io, Platform.System, U64, Str => Try({}, Str)
+	proven! = |io, system, port, token| {
 		nonce = random_hex!(io, system)?
-		match send_twice!(io, request("/challenge?nonce=${nonce}", "")) {
+		match send_twice!(io, request(port, "/challenge?nonce=${nonce}", "")) {
 			Ok(r) if Response.status(r) == 200 and Str.from_utf8_lossy(Response.body(r)) == answer_for(token, nonce) => Ok({})
-			Ok(_) => Err("the program on 127.0.0.1:${port} did not prove it is the window's stride-term, so the window sent it nothing")
-			Err(_) => Err("stride-term did not answer on 127.0.0.1:${port}")
+			Ok(_) => Err("the program on 127.0.0.1:${U64.to_str(port)} did not prove it is the window's stride-term, so the window sent it nothing")
+			Err(_) => Err("stride-term did not answer on 127.0.0.1:${U64.to_str(port)}")
 		}
 	}
 
-	# the session file's token, when the athlete's directory holds one
-	stored_token! : App.Io, Str => Try(Str, [Unread])
+	# the session file's token and port, when the athlete's directory holds one
+	stored_token! : App.Io, Str => Try({ token : Str, port : U64 }, [Unread])
 	stored_token! = |io, dir|
 		match (io.files().open_dir_read!(dir), Files.RelativePath.from_str(session_file)) {
 			(Ok(d), Ok(p)) =>
@@ -354,9 +393,9 @@ Term :: [].{
 	start! : App.Io, Platform.System, Str, Size, List(Str) => Try(Session, Str)
 	start! = |io, system, dir, size, program|
 		match stored_token!(io, dir) {
-			Ok(t) if proven!(io, system, t).is_ok() =>
+			Ok(t) if proven!(io, system, t.port, t.token).is_ok() =>
 				if reused(stored_program!(io, dir), program) {
-					Ok(Session.({ token: t, command: Platform.command_keys(system) }))
+					Ok(Session.({ token: t.token, port: t.port, command: Platform.command_keys(system) }))
 				} else {
 					outlived!(io, system, dir)?
 					launch!(io, system, dir, size, program)
@@ -424,17 +463,21 @@ Term :: [].{
 	launch! = |io, system, dir, size, program| {
 		token = random_hex!(io, system)?
 		path = helper_path!(io, system)
-		args = List.concat([protocol, port, dir, U64.to_str(size.cols), U64.to_str(size.rows)], program)
+		args = List.concat([protocol, ports_arg, dir, U64.to_str(size.cols), U64.to_str(size.rows)], program)
 		match io.commands().run_utf8!({ program: path, args, envs: [{ name: token_env, value: token }], timeout_ms: launch_ms }) {
-			Ok(o) if o.status == Exited(0) and ready(o.stdout) => {
-				proven!(io, system, token)?
-				kept!(io, dir, program)
-				Ok(Session.({ token, command: Platform.command_keys(system) }))
-			}
+			Ok(o) if o.status == Exited(0) =>
+				match ready(o.stdout) {
+					Ok(port) => {
+						proven!(io, system, port, token)?
+						kept!(io, dir, program)
+						Ok(Session.({ token, port, command: Platform.command_keys(system) }))
+					}
+					Err(_) => Err("${path} ended without naming a port the window may reach")
+				}
 			Ok(o) if o.status == Exited(exit_port_taken) =>
 				match other_release!(io, system) {
 					Ok(why) => Err(why)
-					Err(_) => Err(if (Str.trim(o.stderr) != "") Str.trim(o.stderr) else "127.0.0.1:${port} is held by another program")
+					Err(_) => Err(if (Str.trim(o.stderr) != "") Str.trim(o.stderr) else "every port of 127.0.0.1:${ports_arg} is held by another program")
 				}
 			Ok(o) =>
 				if (Str.trim(o.stderr) != "") Err(Str.trim(o.stderr))
@@ -463,7 +506,7 @@ Term :: [].{
 	settled : Want, Size, U64 -> Size
 	settled = |w, have, now| if (now >= w.at + settle_ms) w.size else have
 
-	# A port another program holds may hold a stride-term from another
+	# When every port is held, the first may hold a stride-term from another
 	# release, which answers a request in this window's protocol with 409
 	# and its own version in the protocol header. Asked with a fresh nonce
 	# and no token, it says which.
@@ -471,7 +514,7 @@ Term :: [].{
 	other_release! = |io, system|
 		match random_hex!(io, system) {
 			Ok(nonce) =>
-				match io.http().send!(request("/challenge?nonce=${nonce}", "")) {
+				match io.http().send!(request(port_first, "/challenge?nonce=${nonce}", "")) {
 					Ok(r) => release_text(Response.status(r), List.map(Response.headers(r), |h| h.to_str()), Platform.stop_command(system))
 					Err(_) => Err(NotOther)
 				}
@@ -493,7 +536,7 @@ Term :: [].{
 				_ => "another"
 			}
 			named = if (theirs == "") "" else " (protocol ${theirs}; this window speaks ${protocol})"
-			Ok("127.0.0.1:${port} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `${stop}`, then open the panel again.")
+			Ok("127.0.0.1:${U64.to_str(port_first)} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `${stop}`, then open the panel again.")
 		}
 
 	# Asks for the rows `scroll` names past generation `gen`. When the
@@ -503,9 +546,9 @@ Term :: [].{
 	poll! = |io, Session.(s), gen, scroll, have, want| {
 		resized = want != have and (resize!(io, Session.(s), want)).is_ok()
 		ask = if (resized) 0 else gen
-		match send_twice!(io, request(grid_path(ask, scroll), s.token)) {
+		match send_twice!(io, request(s.port, grid_path(ask, scroll), s.token)) {
 			Ok(r) => answer_of(Response.status(r), Response.body(r))
-			Err(_) => Lost("stride-term stopped answering on 127.0.0.1:${port}")
+			Err(_) => Lost("stride-term stopped answering on 127.0.0.1:${U64.to_str(s.port)}")
 		}
 	}
 
@@ -538,7 +581,7 @@ Term :: [].{
 	# reached the helper before its connection dropped would type twice.
 	type! : App.Io, Session, List(U8) => Try({}, Str)
 	type! = |io, Session.(s), bytes| {
-		req = request("/input", s.token).with_method(POST).with_body(bytes)
+		req = request(s.port, "/input", s.token).with_method(POST).with_body(bytes)
 		match io.http().send!(req) {
 			Ok(r) if Response.status(r) == 204 => Ok({})
 			Ok(r) => Err(Str.trim(Str.from_utf8_lossy(Response.body(r))))
@@ -548,7 +591,7 @@ Term :: [].{
 
 	resize! : App.Io, Session, Size => Try({}, Str)
 	resize! = |io, Session.(s), size| {
-		req = request("/resize?cols=${U64.to_str(size.cols)}&rows=${U64.to_str(size.rows)}", s.token).with_method(POST)
+		req = request(s.port, "/resize?cols=${U64.to_str(size.cols)}&rows=${U64.to_str(size.rows)}", s.token).with_method(POST)
 		match send_twice!(io, req) {
 			Ok(r) if Response.status(r) == 204 => Ok({})
 			Ok(r) => Err(Str.trim(Str.from_utf8_lossy(Response.body(r))))
@@ -570,24 +613,30 @@ expect Term.hex_of("00112233445566778899aabbccddeeff\r\n") == Ok("00112233445566
 # 4231's case 2 pins
 expect Term.answer_for("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
 
-# a session file names this window's protocol and port, or it is not
-# reused
+# a session file names this window's protocol and one of its ports, read
+# back as its token and port, or it is not reused
 expect {
 	t = "00112233445566778899aabbccddeeff"
-	Term.session_token("stride-term 3 47821 4242 ${t}\n") == Ok(t)
+	p = Term.protocol
+	Term.session_token("stride-term ${p} 47821 4242 ${t}\n") == Ok({ token: t, port: 47821 })
+		and Term.session_token("stride-term ${p} 47836 4242 ${t}\n") == Ok({ token: t, port: 47836 })
 		and Term.session_token("stride-term 1 47821 4242 ${t}\n") == Err(Unread)
-		and Term.session_token("stride-term 3 40000 4242 ${t}\n") == Err(Unread)
-		and Term.session_token("stride-term 3 47821 4242 0011\n") == Err(Unread)
-		and Term.session_token("stride-term 3 47821 4242 ${t} x\n") == Err(Unread)
+		and Term.session_token("stride-term ${p} 47837 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term ${p} 40000 4242 ${t}\n") == Err(Unread)
+		and Term.session_token("stride-term ${p} 47821 4242 0011\n") == Err(Unread)
+		and Term.session_token("stride-term ${p} 47821 4242 ${t} x\n") == Err(Unread)
 		and Term.session_token("") == Err(Unread)
 }
 # the PATH's helper, which a package's launcher puts first, wins over a
 # build under the launch directory, which runs only when the PATH has none
 expect Term.helper_choice(Bool.True, Bool.True) == "stride-term" and Term.helper_choice(Bool.False, Bool.True) == "term/zig-out/bin/stride-term" and Term.helper_choice(Bool.True, Bool.False) == "stride-term" and Term.helper_choice(Bool.False, Bool.False) == "stride-term"
-expect Term.ready("stride-term 3 47821 4242\n") and !(Term.ready("stride-term 3 47822 4242\n")) and !(Term.ready("stride-term 1 47821 4242")) and !(Term.ready(""))
 
-# the origin the grant names is the port the helper is launched on
-expect Term.origin == "http://127.0.0.1:${Term.port}"
+# the ready line names the port the helper bound, one of the window's
+expect Term.ready("stride-term ${Term.protocol} 47821 4242\n") == Ok(47821) and Term.ready("stride-term ${Term.protocol} 47830 4242\n") == Ok(47830) and Term.ready("stride-term ${Term.protocol} 47837 4242\n") == Err(NotReady) and Term.ready("stride-term 1 47821 4242") == Err(NotReady) and Term.ready("") == Err(NotReady)
+
+# the launch passes every port the grant names, sixteen from 47821, as one
+# range, and each port's origin is loopback on it
+expect Term.ports_arg == "47821-47836" and List.len(Term.ports) == 16 and List.first(Term.origins) == Ok("http://127.0.0.1:47821") and List.last(Term.origins) == Ok("http://127.0.0.1:47836")
 
 # a grid request's reply: 204 is the same screen, 200 a new one, and
 # anything else ends the session with the helper's own sentence
@@ -617,7 +666,7 @@ expect {
 		and Term.pollable(gone).is_err()
 }
 expect {
-	s = Term.Session.({ token: "t", command: Bool.False })
+	s = Term.Session.({ token: "t", port: 47821, command: Bool.False })
 	live = Term.started(Ok(s))
 	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
 	out = Term.asking(live)
@@ -652,7 +701,7 @@ expect {
 	g = { ..TermGrid.empty, cols: 2, rows: 10, gen: 5, total: 50, top: 40 }
 	live = Term.drawn(g, Bool.False)
 	back = Term.scrolled(live, -3)
-	ask = |link| Term.pollable(link) ?? { session: Term.Session.({ token: "", command: Bool.False }), grid: g, scroll: Bottom, gen: 99 }
+	ask = |link| Term.pollable(link) ?? { session: Term.Session.({ token: "", port: 0, command: Bool.False }), grid: g, scroll: Bottom, gen: 99 }
 	(ask(live)).gen == 5 and (ask(live)).scroll == Bottom
 		and (ask(back)).gen == 0 and (ask(back)).scroll == From(37)
 		and (ask(Term.landed(Term.asking(back), Fresh({ ..g, top: 37, gen: 6 })))).gen == 6
@@ -683,7 +732,7 @@ expect {
 # modes set and no Command keyboard
 expect {
 	g = { ..TermGrid.empty, cols: 2, rows: 1, modes: { ..TermGrid.modes_of(0), bracketed: Bool.True } }
-	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", command: Bool.True }))), Fresh(g)))
+	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", port: 47821, command: Bool.True }))), Fresh(g)))
 	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.command_keys(Term.asking(live)) and !(Term.command_keys(Starting))
 		and Term.modes(live) == g.modes and Term.modes(Idle) == TermGrid.modes_of(0)
 }

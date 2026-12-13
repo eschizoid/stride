@@ -4,14 +4,15 @@
 //! draw and type through its ordinary HTTP effect. `protocol.zig` is the
 //! contract with the window.
 //!
-//! The launching process binds the port before anything else, so a port
-//! another program holds is reported before a child starts. It then
-//! starts the helper apart from itself (`plat.detach`: a fork on macOS and
-//! Linux, a second process on Windows), and the helper writes the session
-//! file and starts the program; only then does the launching process print
-//! the ready line and exit. The window's run-to-completion command call
-//! therefore returns once the helper can answer, and never waits on the
-//! helper itself.
+//! The launching process binds a port before anything else, the first of
+//! the ports the window passed that no other program holds, so ports all
+//! held are reported before a child starts. It then starts the helper
+//! apart from itself (`plat.detach`: a fork on macOS and Linux, a second
+//! process on Windows), and the helper writes the session file, which
+//! names the port, and starts the program; only then does the launching
+//! process print the ready line and exit. The window's run-to-completion
+//! command call therefore returns once the helper can answer, and never
+//! waits on the helper itself.
 //!
 //! Everything that differs between systems is in `plat`, which `plat.zig`
 //! picks: `posix.zig` (forkpty) or `windows.zig` (ConPTY), which define the
@@ -84,7 +85,7 @@ fn quit(code: protocol.Exit, comptime fmt: []const u8, args: anytype) noreturn {
 
 pub fn main(init: std.process.Init.Minimal) void {
     const args = init.args.toSlice(gpa) catch quit(.failed, "stride-term: cannot read its arguments\n", .{});
-    const usage = "usage: STRIDE_TERM_TOKEN=<token> stride-term <protocol> <port> <session-dir> <cols> <rows> <program> [args...]\n";
+    const usage = "usage: STRIDE_TERM_TOKEN=<token> stride-term <protocol> <ports> <session-dir> <cols> <rows> <program> [args...]\n";
 
     // The protocol comes first: a window from another release may pass
     // arguments of another shape, and it should hear why, not a usage line.
@@ -96,29 +97,28 @@ pub fn main(init: std.process.Init.Minimal) void {
 
     // On Windows the helper is a process of its own, started with these
     // same arguments, which the launching process has already checked; it
-    // finds what it was handed here and goes straight to its work.
+    // finds what it was handed here, the port it bound among them, and
+    // goes straight to its work.
     if (plat.handedOver()) |h| {
         token = h.token;
         idle_ns = h.idle_ns;
         session_path = sessionPath(args[3], h.ready);
-        const port = std.fmt.parseInt(u16, args[2], 10) catch refuse(h.ready, "stride-term: port '{s}' is not a port number\n", .{args[2]});
-        daemon(h.ready, h.listener, port, parseSide(args[4], "cols"), parseSide(args[5], "rows"), args[6..]);
+        daemon(h.ready, h.listener, h.port, parseSide(args[4], "cols"), parseSide(args[5], "rows"), args[6..]);
     }
 
-    readEnvironment();
-    const port = std.fmt.parseInt(u16, args[2], 10) catch quit(.usage, "stride-term: port '{s}' is not a port number\n", .{args[2]});
-    if (port == 0) quit(.usage, "stride-term: port 0 is not a port the window can name\n", .{});
+    const given = protocol.parsePorts(args[2]) orelse quit(.usage, "stride-term: '{s}' is not a port, nor a range of ports first-last\n", .{args[2]});
+    const ports = readEnvironment(given);
     const cols = parseSide(args[4], "cols");
     const rows = parseSide(args[5], "rows");
     session_path = std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ args[3], protocol.session_file }, 0) catch quit(.failed, "stride-term: out of memory\n", .{});
 
-    const listener = listenLoopback(port);
-    switch (plat.detach(listener, &token, idle_ns)) {
-        .launcher => |l| awaitReady(l.read, port, l.pid),
+    const bound = listenLoopback(ports);
+    switch (plat.detach(bound.socket, bound.port, &token, idle_ns)) {
+        .launcher => |l| awaitReady(l.read, bound.port, l.pid),
         .failed => |f| quit(.failed, "stride-term: cannot {s} (error {d})\n", .{ f.what, f.code }),
         .helper => |ready| {
             if (plat.quietStreams()) |e| refuse(ready, "stride-term: cannot open /dev/null (errno {d})\n", .{e});
-            daemon(ready, listener, port, cols, rows, args[6..]);
+            daemon(ready, bound.socket, bound.port, cols, rows, args[6..]);
         },
     }
 }
@@ -127,21 +127,31 @@ fn sessionPath(dir: []const u8, ready: plat.Ready) [:0]u8 {
     return std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ dir, protocol.session_file }, 0) catch refuse(ready, "stride-term: out of memory\n", .{});
 }
 
-fn readEnvironment() void {
+/// Reads the token and the two test and debugging seams from the
+/// environment, and returns the ports to listen on: those the window
+/// passed, or the one of them `port_env` names.
+fn readEnvironment(given: protocol.Ports) protocol.Ports {
     var buf: [256]u8 = undefined;
     // takeEnv removes each value from the environment after reading it, so
-    // the program on the terminal inherits neither the token nor the test
-    // seam. It can still read the session file, as can any process of
+    // the program on the terminal inherits neither the token nor the
+    // seams. It can still read the session file, as can any process of
     // this user: ADR 0027 states that boundary.
-    const given = plat.takeEnv(protocol.token_env, &buf) orelse quit(.bad_token, "stride-term: {s} is not set; the window passes its token there\n", .{protocol.token_env});
-    if (!protocol.isLowerHex(given, protocol.token_len)) quit(.bad_token, "stride-term: {s} must be the window's 128-bit token as {d} lowercase hexadecimal characters\n", .{ protocol.token_env, protocol.token_len });
-    @memcpy(&token, given);
+    const tok = plat.takeEnv(protocol.token_env, &buf) orelse quit(.bad_token, "stride-term: {s} is not set; the window passes its token there\n", .{protocol.token_env});
+    if (!protocol.isLowerHex(tok, protocol.token_len)) quit(.bad_token, "stride-term: {s} must be the window's 128-bit token as {d} lowercase hexadecimal characters\n", .{ protocol.token_env, protocol.token_len });
+    @memcpy(&token, tok);
 
     if (plat.takeEnv(protocol.idle_env, &buf)) |text| {
         const ms = std.fmt.parseInt(u64, text, 10) catch 0;
         if (ms == 0 or ms > protocol.idle_ms_default) quit(.usage, "stride-term: {s} may only shorten the idle exit, to 1 to {d} milliseconds; it is '{s}'\n", .{ protocol.idle_env, protocol.idle_ms_default, text });
         idle_ns = ms * std.time.ns_per_ms;
     }
+
+    if (plat.takeEnv(protocol.port_env, &buf)) |text| {
+        const port = std.fmt.parseInt(u16, text, 10) catch 0;
+        if (!given.has(port)) quit(.usage, "stride-term: {s} may only pick one of the ports the window passed, {d} to {d}; it is '{s}'\n", .{ protocol.port_env, given.first, given.last, text });
+        return .{ .first = port, .last = port };
+    }
+    return given;
 }
 
 fn parseSide(text: []const u8, name: []const u8) u16 {
@@ -150,14 +160,22 @@ fn parseSide(text: []const u8, name: []const u8) u16 {
     return n;
 }
 
-fn listenLoopback(port: u16) plat.Socket {
+/// Listens on the first of the ports no other program holds. A port
+/// Windows reserves for another use is passed over as one in use is; when
+/// every port is held, or the one port asked for is reserved, the launch
+/// says so and stops before any program starts.
+fn listenLoopback(ports: protocol.Ports) struct { socket: plat.Socket, port: u16 } {
     var buf: [512]u8 = undefined;
-    return switch (plat.listenLoopback(port, listen_backlog)) {
-        .ok => |s| s,
-        .taken => quit(.port_taken, "{s}", .{protocol.portTakenMessage(&buf, port)}),
-        .reserved => quit(.failed, "stride-term: Windows reserves 127.0.0.1:{d} for another use, so the coach panel cannot start there; `netsh interface ipv4 show excludedportrange protocol=tcp` lists the reserved ranges.\n", .{port}),
-        .failed => |f| quit(.failed, "stride-term: cannot {s} 127.0.0.1:{d} (error {d})\n", .{ f.what, port, f.code }),
-    };
+    var port = ports.first;
+    while (true) : (port += 1) {
+        switch (plat.listenLoopback(port, listen_backlog)) {
+            .ok => |s| return .{ .socket = s, .port = port },
+            .taken => {},
+            .reserved => if (ports.first == ports.last) quit(.failed, "stride-term: Windows reserves 127.0.0.1:{d} for another use, so the coach panel cannot start there; `netsh interface ipv4 show excludedportrange protocol=tcp` lists the reserved ranges.\n", .{port}),
+            .failed => |f| quit(.failed, "stride-term: cannot {s} 127.0.0.1:{d} (error {d})\n", .{ f.what, port, f.code }),
+        }
+        if (port == ports.last) quit(.port_taken, "{s}", .{protocol.portTakenMessage(&buf, ports)});
+    }
 }
 
 /// The launching process: relays the helper's verdict and exits. The

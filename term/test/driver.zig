@@ -97,6 +97,10 @@ const Options = struct {
     protocol: []const u8 = version_text,
     token: ?[]const u8 = token,
     idle_ms: ?[]const u8 = null,
+    /// The ports argument as written, in place of the one port a launch is given.
+    ports: ?[]const u8 = null,
+    /// The value of protocol.port_env, when set.
+    port_env: ?[]const u8 = null,
     cols: []const u8 = "40",
     rows: []const u8 = "8",
 };
@@ -527,7 +531,7 @@ fn launch(opts: Options, port: u16, dir: []const u8, program: []const []const u8
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(alloc);
     var port_text: [8]u8 = undefined;
-    try argv.appendSlice(alloc, &.{ build_options.helper, opts.protocol, std.fmt.bufPrint(&port_text, "{d}", .{port}) catch unreachable, dir, opts.cols, opts.rows });
+    try argv.appendSlice(alloc, &.{ build_options.helper, opts.protocol, opts.ports orelse (std.fmt.bufPrint(&port_text, "{d}", .{port}) catch unreachable), dir, opts.cols, opts.rows });
     try argv.appendSlice(alloc, program);
 
     var env: std.ArrayList([]const u8) = .empty;
@@ -537,6 +541,7 @@ fn launch(opts: Options, port: u16, dir: []const u8, program: []const []const u8
     }
     if (opts.token) |t| try env.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ protocol.token_env, t }));
     if (opts.idle_ms) |ms| try env.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ protocol.idle_env, ms }));
+    if (opts.port_env) |p| try env.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ protocol.port_env, p }));
     return os.run(argv.items, env.items);
 }
 
@@ -1279,4 +1284,86 @@ test "the rows scrolled off the screen are read back from the scrollback, and th
     try std.testing.expectEqual(u32At(live.body, 24), u32At(again.body, 24));
 
     try std.testing.expectEqual(@as(u16, 400), try sendStatus(h.port, .{ .target = "/grid?gen=0&top=x" }));
+}
+
+/// The port a ready line names.
+fn readyPort(out: []const u8) !u16 {
+    var it = std.mem.tokenizeAny(u8, out, " \n");
+    _ = it.next();
+    _ = it.next();
+    return std.fmt.parseInt(u16, it.next() orelse "", 10);
+}
+
+test "a launch over a range of ports listens on the first one free, and its session file names it" {
+    const dir = try Dir.make();
+    const squatter = try squat(false);
+    defer os.close(squatter.socket);
+    const first = squatter.port;
+    if (first > std.math.maxInt(u16) - 4) {
+        dir.remove();
+        return error.SkipZigTest;
+    }
+    var range: [16]u8 = undefined;
+    const l = try launch(.{ .ports = try std.fmt.bufPrint(&range, "{d}-{d}", .{ first, first + 3 }) }, 0, dir.path, &programs.sleeper);
+    defer l.deinit();
+    if (l.status != 0) {
+        dir.remove();
+        std.debug.print("launch failed ({d}): {s}\n", .{ l.status, l.err });
+        return error.LaunchFailed;
+    }
+    const port = try readyPort(l.out);
+    var it = std.mem.tokenizeAny(u8, l.out, " \n");
+    _ = it.next();
+    _ = it.next();
+    _ = it.next();
+    const h: Helper = .{ .pid = try std.fmt.parseInt(i32, it.next() orelse "", 10), .port = port, .dir = dir };
+    defer h.stop();
+
+    try std.testing.expect(port > first and port <= first + 3);
+    const text = try h.dir.read(protocol.session_file);
+    defer alloc.free(text);
+    const s = protocol.parseSession(text) orelse return error.Unparsed;
+    try std.testing.expectEqual(port, s.port);
+    const g = try h.grid();
+    defer g.deinit();
+    try std.testing.expectEqual(@as(u16, 200), g.status);
+}
+
+test "a range whose every port is held is reported in words" {
+    const dir = try Dir.make();
+    defer dir.remove();
+    const squatter = try squat(false);
+    defer os.close(squatter.socket);
+    const first = squatter.port;
+    if (first == std.math.maxInt(u16)) return error.SkipZigTest;
+    const second = os.socket();
+    defer os.close(second);
+    if (!os.bindListen(second, first + 1, false)) return error.SkipZigTest;
+
+    var range: [16]u8 = undefined;
+    const l = try launch(.{ .ports = try std.fmt.bufPrint(&range, "{d}-{d}", .{ first, first + 1 }) }, 0, dir.path, &programs.sleeper);
+    defer l.deinit();
+    try std.testing.expectEqual(@backingInt(protocol.Exit.port_taken), l.status);
+    var want: [64]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, l.err, try std.fmt.bufPrint(&want, "every port from 127.0.0.1:{d} to {d}", .{ first, first + 1 })) != null);
+    try std.testing.expect(!dir.exists(protocol.session_file));
+}
+
+test "the port seam picks one of the ports passed, and refuses any other" {
+    const dir = try Dir.make();
+    defer dir.remove();
+    const port = try os.freePort();
+    if (port > std.math.maxInt(u16) - 10) return error.SkipZigTest;
+    var range: [16]u8 = undefined;
+    var pick: [8]u8 = undefined;
+    const ports = try std.fmt.bufPrint(&range, "{d}-{d}", .{ port - 2, port });
+    const outside = try launch(.{ .ports = ports, .port_env = try std.fmt.bufPrint(&pick, "{d}", .{port + 5}) }, 0, dir.path, &programs.sleeper);
+    defer outside.deinit();
+    try std.testing.expectEqual(@backingInt(protocol.Exit.usage), outside.status);
+    try std.testing.expect(std.mem.indexOf(u8, outside.err, protocol.port_env) != null);
+    try std.testing.expect(!dir.exists(protocol.session_file));
+
+    const bad = try launch(.{ .ports = "47836-47821" }, 0, dir.path, &programs.sleeper);
+    defer bad.deinit();
+    try std.testing.expectEqual(@backingInt(protocol.Exit.usage), bad.status);
 }

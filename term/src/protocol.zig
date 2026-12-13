@@ -3,16 +3,20 @@
 //!
 //! Launch:
 //!
-//!   STRIDE_TERM_TOKEN=<token> stride-term <protocol> <port> <session-dir> <cols> <rows> <program> [args...]
+//!   STRIDE_TERM_TOKEN=<token> stride-term <protocol> <ports> <session-dir> <cols> <rows> <program> [args...]
 //!
 //! The window creates the token, 32 lowercase hexadecimal characters
 //! (128 bits), and passes it in the environment, where `ps` does not show
 //! it to other users as it would an argument. `<protocol>` is the version
-//! the window speaks and `<port>` the loopback port its network grant
-//! names; the helper keeps no port of its own. On success the launching
-//! process prints the ready line and exits 0 while the helper keeps
-//! running in its own session; on failure it prints one sentence to
-//! stderr and exits with one of the codes in `Exit`.
+//! the window speaks and `<ports>` the loopback ports its network grant
+//! names, `<first>-<last>` or a single port (`Ports`); the helper keeps
+//! no port of its own. It listens on the first of them no other program
+//! holds, and names that port in its ready line and its session file, so
+//! two windows, or a test run beside the athlete's own window, each get a
+//! helper of their own. On success the launching process prints the ready
+//! line and exits 0 while the helper keeps running in its own session; on
+//! failure it prints one sentence to stderr and exits with one of the
+//! codes in `Exit`.
 //!
 //! Every request carries `Stride-Term-Protocol: <version>`, and every
 //! reply carries the helper's. Every route but `/challenge` also requires
@@ -47,7 +51,7 @@ const std = @import("std");
 
 /// Bumped whenever a route, a header, the grid layout or the session file
 /// changes shape; the two sides compare it before anything else.
-pub const version: u16 = 3;
+pub const version: u16 = 4;
 
 pub const version_header = "Stride-Term-Protocol";
 pub const token_env = "STRIDE_TERM_TOKEN";
@@ -56,18 +60,46 @@ pub const token_env = "STRIDE_TERM_TOKEN";
 pub const idle_env = "STRIDE_TERM_IDLE_MS";
 pub const idle_ms_default: u64 = 5000;
 
+/// Narrows the ports the window passed to one of them, for debugging with
+/// a port known in advance; it can only pick a port the window passed,
+/// which its network grant names.
+pub const port_env = "STRIDE_TERM_PORT";
+
 pub const token_len = 32;
 pub const nonce_len = 32;
 pub const answer_len = 64;
 
-/// The session file a second window reads to reuse a running helper. One
+/// The session file a second window reads to reuse a running helper, and
+/// the only place a window learns the port the helper listens on. One
 /// line, mode 0600, removed when the helper exits:
 ///
 ///   stride-term <protocol> <port> <pid> <token>
+///
+/// `<port>` is the port the helper bound, one of the ports the window
+/// passed.
 pub const session_file = "term-session";
 
 /// What the launching process prints on success: `stride-term <protocol> <port> <pid>`.
 pub const ready_word = "stride-term";
+
+/// The loopback ports a launch names, first to last inclusive: one port
+/// written `47821`, or a range written `47821-47836`. Port 0 is none.
+pub const Ports = struct {
+    first: u16,
+    last: u16,
+
+    pub fn has(self: Ports, port: u16) bool {
+        return port >= self.first and port <= self.last;
+    }
+};
+
+pub fn parsePorts(text: []const u8) ?Ports {
+    const dash = std.mem.indexOfScalar(u8, text, '-');
+    const first = std.fmt.parseInt(u16, if (dash) |d| text[0..d] else text, 10) catch return null;
+    const last = if (dash) |d| std.fmt.parseInt(u16, text[d + 1 ..], 10) catch return null else first;
+    if (first == 0 or last < first) return null;
+    return .{ .first = first, .last = last };
+}
 
 pub const Exit = enum(u8) {
     ready = 0,
@@ -218,8 +250,11 @@ pub fn parseSession(text: []const u8) ?Session {
     return .{ .protocol = protocol, .port = port, .pid = pid, .token = token[0..token_len].* };
 }
 
-pub fn portTakenMessage(buf: []u8, port: u16) []const u8 {
-    return std.fmt.bufPrint(buf, "stride-term: 127.0.0.1:{d} is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.\n", .{port}) catch buf;
+pub fn portTakenMessage(buf: []u8, ports: Ports) []const u8 {
+    if (ports.first == ports.last) {
+        return std.fmt.bufPrint(buf, "stride-term: 127.0.0.1:{d} is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.\n", .{ports.first}) catch buf;
+    }
+    return std.fmt.bufPrint(buf, "stride-term: every port from 127.0.0.1:{d} to {d} is already in use by another program, so the coach panel cannot start. Close another Stride window, or the programs holding those ports, and open the panel again.\n", .{ ports.first, ports.last }) catch buf;
 }
 
 pub fn launchMismatchMessage(buf: []u8, window: []const u8) []const u8 {
@@ -277,4 +312,16 @@ test "a session line with a bad token or extra fields does not parse" {
     try std.testing.expect(parseSession("stride-term 1 40000 4242 0011\n") == null);
     try std.testing.expect(parseSession("stride-term 1 40000 4242 00112233445566778899aabbccddeeff x\n") == null);
     try std.testing.expect(parseSession("other 1 40000 4242 00112233445566778899aabbccddeeff\n") == null);
+}
+
+test "the ports a launch names are one port or a range, first to last" {
+    try std.testing.expectEqual(Ports{ .first = 47821, .last = 47821 }, parsePorts("47821").?);
+    try std.testing.expectEqual(Ports{ .first = 47821, .last = 47836 }, parsePorts("47821-47836").?);
+    try std.testing.expect(parsePorts("0") == null);
+    try std.testing.expect(parsePorts("47836-47821") == null);
+    try std.testing.expect(parsePorts("47821-") == null);
+    try std.testing.expect(parsePorts("x") == null);
+    try std.testing.expect(parsePorts("70000") == null);
+    const r = parsePorts("47821-47836").?;
+    try std.testing.expect(r.has(47821) and r.has(47836) and !r.has(47837) and !r.has(47820));
 }

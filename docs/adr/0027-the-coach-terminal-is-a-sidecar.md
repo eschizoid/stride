@@ -162,3 +162,28 @@ which needs nothing beyond what Zig ships; with Zig's native MSVC ABI on a Windo
 the Kitty-graphics image decoder's C did not compile. The window starts the helper by its
 `Command("stride-term")` grant on every system and asks PowerShell, through its `powershell`
 grant, the questions it asks `sh` elsewhere.
+
+## Update, 2026-12-13
+
+The helper no longer listens on one fixed port (#1026). With one port, two windows from
+different homes on one machine, a test run of the panel beside another, or a test run while
+the athlete's own panel is open all asked for 127.0.0.1:47821, and the second could not
+start its helper. Point 2 stands, the ports still the window's: the window grants sixteen
+loopback origins, `http://127.0.0.1:47821` to `:47836`, and passes them at launch as
+`47821-47836`. The helper listens on the first of them no other program holds (on Windows,
+one the system has not reserved), names that port in its ready line and in the session file
+it already writes, and the window reads the port from there as it reads the token. When all
+sixteen are held the launch says so in words. `STRIDE_TERM_PORT`, set to one of the ports,
+pins the helper to it for debugging; like the idle-time seam it can only narrow what the
+window passed. On Windows the launching process hands the bound port to the helper's
+second process with the socket, since that process rereads the launch's arguments, which
+name the range.
+
+roc-ray grants HTTP by exact origin or everywhere (`HttpAny`), with no loopback range, so the
+grant names each port. Sixteen is room for every window and test run one athlete's machine
+holds at once, and the grant still names no origin off the machine and no port outside the
+sixteen. Point 4's guards are unchanged: every port needs the token, and the window sends the
+token or a keystroke only to the process that answers its challenge on the port the session
+file names, so a program that takes another of the sixteen gains nothing. The launch
+argument changed shape, so the protocol moved to 4 (point 3), and a helper and window from
+releases on either side of the change refuse each other in words.

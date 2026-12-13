@@ -134,7 +134,7 @@ pub fn shutdownSocket(s: Socket) void {
 
 /// What the launching process passed the helper, on systems where the
 /// helper is a new process rather than a fork. Never on these.
-pub const Handoff = struct { listener: Socket, ready: Ready, token: [32]u8, idle_ns: u64 };
+pub const Handoff = struct { listener: Socket, port: u16, ready: Ready, token: [32]u8, idle_ns: u64 };
 
 pub fn handedOver() ?Handoff {
     return null;
@@ -150,9 +150,10 @@ pub const Detached = union(enum) {
 
 /// Forks the helper off the launching process. The helper starts its own
 /// session, so the window's process group and terminal are not its own.
-/// The token and idle time are already in this process's memory, which
-/// the fork keeps.
-pub fn detach(listener: Socket, token: *const [32]u8, idle_ns: u64) Detached {
+/// The port, the token and the idle time are already in this process's
+/// memory, which the fork keeps.
+pub fn detach(listener: Socket, port: u16, token: *const [32]u8, idle_ns: u64) Detached {
+    _ = port;
     _ = token;
     _ = idle_ns;
     var ready: [2]sys.fd_t = undefined;
