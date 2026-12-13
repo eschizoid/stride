@@ -403,13 +403,15 @@ TermGrid :: [].{
 		}
 	}
 
-	# What a code point is drawn as. A space, the empty cell and the
+	# What a code point is drawn as, after its stand-in (Glyphs.stand_in,
+	# so ⎿ is drawn as └ and ✢ as +). A space, the empty cell and the
 	# no-break space are blank; printable ASCII is text in the font. Any
 	# other character is Missing from the shapes: the panel draws it as
 	# text when the data face covers it (runs) and as the placeholder
 	# otherwise.
 	glyph : U32 -> Glyph
-	glyph = |cp|
+	glyph = |cp0| {
+		cp = Glyphs.stand_in(cp0)
 		if cp == 0 or cp == 0x20 or cp == 0xA0 {
 			Blank
 		} else if cp > 0x20 and cp < 0x7F {
@@ -432,6 +434,7 @@ TermGrid :: [].{
 		} else {
 			Missing
 		}
+	}
 
 	# ── a glyph's pieces, in the window's units ─────────────────────────────
 	# A piece is a filled box or a stroked path, and a tone: solid, the
@@ -792,3 +795,7 @@ expect {
 	covers = |cp| cp == 0xE9 or cp == 0x2713 or cp == 0x2014
 	List.map(TermGrid.runs({ ..TermGrid.empty, cols: 5, rows: 1, cells }, 0, covers), |r| r.text) == ["é✓ a—"]
 }
+
+# a character the face lacks is drawn as its stand-in: ⎿ as the corner └,
+# ✢ as +
+expect TermGrid.glyph(0x23BF) == Lines({ l: No, r: Light, u: Light, d: No }) and TermGrid.glyph(0x2722) == Ascii('+') and TermGrid.glyph(0x2514) == TermGrid.glyph(0x23BF)
