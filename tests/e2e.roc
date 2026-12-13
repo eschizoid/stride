@@ -7848,13 +7848,15 @@ b_events! = |ctx| {
 	check!("...and a malformed pair target with the target's", strjq!(ctx, ["project", ten_days_out!(ctx), "2099-12-25=junk"], ".error.code") == "bad_target")?
 	check!("the project payload conforms to its schema", validate_schema!(ctx, "project ${ten_days_out!(ctx)}", "project") == "")?
 	_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE id = ${tsid};")
-	# ── every target kind is priced (ADR 0019). Two run sessions inside the
-	# 60-day window give the run family a threshold of 6.0 × 0.95 = 5.7 m/s, so
-	# 2:55/km (1000/175 m/s) is intensity ~1.0: about 100 load for the hour. The
+	# ── every target kind is priced (ADR 0019). A run at 6.0 m/s beside an easy
+	# one at 4.0 inside the 60-day window, neither with heart rate, gives the run
+	# family a threshold of 6.0 × 0.95 = 5.7 m/s, the easy run what makes the
+	# faster one a hard effort (Thresholds.pace_contrast), so 2:55/km
+	# (1000/175 m/s) is intensity ~1.0: about 100 load for the hour. The
 	# fixture's zones put an HR125-147 band's midpoint (136) in zone 2, 55 an hour,
 	# and 45 minutes at RPE 6 is 45. One session at a time, the projection must
 	# order exactly as those loads do, each above pure decay.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9811,'threshold run a','Run','${ctx.today}T06:00:00Z',1800,9000),(9812,'threshold run b','Run','${ctx.today}T07:00:00Z',1800,9000); INSERT INTO activity_metrics (activity_id,best_20min_speed,metrics_rev) VALUES (9811,6.0,1),(9812,6.0,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9811,'threshold run a','Run','${ctx.today}T06:00:00Z',1800,9000),(9812,'easy run b','Run','${ctx.today}T07:00:00Z',1800,7200); INSERT INTO activity_metrics (activity_id,best_20min_speed,metrics_rev) VALUES (9811,6.0,1),(9812,4.0,1);")
 	five = five_days_out!(ctx)
 	ten = ten_days_out!(ctx)
 	hyp_ctl! = |tgt| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' project ${ten} \"${five}=${tgt}\" | jq -r '.data.ctl'"))
@@ -8155,17 +8157,22 @@ b_period_ftp! = |ctx| {
 # one number and requeue all history.
 b_period_pace! : Ctx => Try({}, _)
 b_period_pace! = |ctx| {
-	# a threshold needs two sessions in its window, so each run has a mate
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (810,'Old Run Mate','Run','2024-02-03T09:00:00Z',1800,2400),(811,'Old Run','Run','2024-02-10T09:00:00Z',1800,2400);")
-	_ = seed_pace_stream!(ctx.db, 810, 1300, 1)
-	_ = seed_pace_stream!(ctx.db, 811, 1300, 1)
+	# a threshold needs two sessions in its window, so each run has a mate, and
+	# with no heart rate a window derives only when its fastest best stands
+	# above most of its bests (Thresholds.pace_contrast), so each era holds
+	# one hard run beside two easy ones
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (810,'Old Run Mate','Run','2024-02-03T09:00:00Z',1800,3600),(811,'Old Run','Run','2024-02-10T09:00:00Z',1800,3600),(8101,'Old Hard Run','Run','2024-02-06T09:00:00Z',1800,5400);")
+	_ = seed_pace_stream!(ctx.db, 810, 1300, 2)
+	_ = seed_pace_stream!(ctx.db, 8101, 1300, 3)
+	_ = seed_pace_stream!(ctx.db, 811, 1300, 2)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	old = Str.trim(sql!(ctx.db, "SELECT ROUND(tss,3) FROM activity_metrics WHERE activity_id=811;"))
 	check!("old run scored on pace", sfloat(old) > 0.0)?
 
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (809,'Fast Run Mate','Run','2026-02-03T09:00:00Z',1800,4800),(812,'Fast Run','Run','2026-02-10T09:00:00Z',1800,4800);")
-	_ = seed_pace_stream!(ctx.db, 809, 1300, 2)
-	_ = seed_pace_stream!(ctx.db, 812, 1300, 2)
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (809,'Fast Run Mate','Run','2026-02-03T09:00:00Z',1800,7200),(812,'Fast Run','Run','2026-02-10T09:00:00Z',1800,7200),(8091,'Fast Hard Run','Run','2026-02-06T09:00:00Z',1800,10800);")
+	_ = seed_pace_stream!(ctx.db, 809, 1300, 4)
+	_ = seed_pace_stream!(ctx.db, 8091, 1300, 6)
+	_ = seed_pace_stream!(ctx.db, 812, 1300, 4)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	after = Str.trim(sql!(ctx.db, "SELECT ROUND(tss,3) FROM activity_metrics WHERE activity_id=811;"))
 	check!("a later faster run does NOT rescore the old one", old == after)?
@@ -8185,9 +8192,9 @@ b_period_pace! = |ctx| {
 	check!("dropping a recent row leaves older rows untouched", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=811;")) == "SENTINEL")?
 	check!("the dropped row itself is rescored", str_to_i64(Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id=812;"))) == 1)?
 
-	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (809,810,811,812);")
-	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (809,810,811,812);")
-	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (809,810,811,812);")
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (809,810,811,812,8091,8101);")
+	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (809,810,811,812,8091,8101);")
+	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (809,810,811,812,8091,8101);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
 	# A stalled stream - cumulative distance repeating every fifth second, the
@@ -8241,19 +8248,21 @@ b_period_pace! = |ctx| {
 
 	# a lone session's threshold would be its own best, so a sport type with
 	# ONE pace-bearing session in the window derives no threshold and falls to the
-	# humble rungs; the second session gives both a threshold, and the first is
-	# rescored through the threshold-change invalidation. A virtual run, a sport
-	# type no other fixture holds, so no other session sits in its window.
+	# humble rungs; the second session, run at one and a half times the first's
+	# speed so the pair holds a hard effort (Thresholds.pace_contrast), gives both
+	# a threshold, and the first is rescored through the threshold-change
+	# invalidation. A virtual run, a sport type no other fixture holds, so no
+	# other session sits in its window.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (819,'Lone Treadmill Run','VirtualRun','2020-03-01T09:00:00Z',2400,2400,120);")
 	_ = seed_steady_pace_stream!(ctx.db, 819, 2400, 1, 1)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	lone = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) FROM activity_metrics WHERE activity_id=819;"))
 	check!("a lone virtual run derives no threshold and scores the HR rung, not its own pace (${lone})", lone == "hr_avg/0")?
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (820,'Second Treadmill Run','VirtualRun','2020-03-05T09:00:00Z',2400,2400,120);")
-	_ = seed_steady_pace_stream!(ctx.db, 820, 2400, 1, 1)
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (820,'Second Treadmill Run','VirtualRun','2020-03-05T09:00:00Z',2400,3600,120);")
+	_ = seed_steady_pace_stream!(ctx.db, 820, 2400, 3, 2)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	pair = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (819,820) ORDER BY activity_id);"))
-	check!("the second virtual run gives both a threshold, and the first is rescored onto pace (${pair})", pair == "rtss/95,rtss/95")?
+	check!("the second virtual run gives both a threshold, and the first is rescored onto pace (${pair})", pair == "rtss/143,rtss/143")?
 	# a lone virtual run years later is outside the sport's first 60 days, so the
 	# cold-start arm does not hand it the 2020 pair's threshold either
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (822,'Lone Treadmill Run Years Later','VirtualRun','2026-06-01T09:00:00Z',2400,3360,120);")
@@ -8577,8 +8586,18 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(strapless.db, 9681, "Run", "2026-03-02", 0, 3, 0)
 	_ = gate_session!(strapless.db, 9682, "Run", "2026-03-04", 0, 3, 0)
 	_ = stride!(ctx.bin, strapless.home, ["analyze"])
-	check!("runs with no HR anywhere in the window derive the threshold as they always did", gate_val!(strapless.db, "best_20min_z4_s", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "2.85")?
+	check!("runs with no HR anywhere in the window and none faster than the rest derive no threshold pace", gate_val!(strapless.db, "best_20min_z4_s", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "0.0")?
 	_ = sh!("rm -rf '${strapless.home}'")
+	# with no heart rate, a run half again as fast as the easy runs beside it
+	# is the window's hard effort (Thresholds.pace_contrast), and the window
+	# derives 0.95 x its best speed
+	contrast = gate_home!(ctx.bin)?
+	_ = gate_session!(contrast.db, 9691, "Run", "2026-03-02", 0, 2, 0)
+	_ = gate_session!(contrast.db, 9692, "Run", "2026-03-04", 0, 2, 0)
+	_ = gate_session!(contrast.db, 9693, "Run", "2026-03-06", 0, 3, 0)
+	_ = stride!(ctx.bin, contrast.home, ["analyze"])
+	check!("runs with no HR whose fastest stands well above the easy ones derive the threshold from it", gate_val!(contrast.db, "best_20min_z4_s", 9693) == "null" and gate_val!(contrast.db, "ROUND(threshold_pace_used, 3)", 9693) == "2.85")?
+	_ = sh!("rm -rf '${contrast.home}'")
 	Ok({})
 }
 
@@ -8896,20 +8915,23 @@ gate_session! = |db, id, sport, day, w, mps, hr| {
 # home of its own with the threshold gate's zones and sessions: 1500 s at 1 Hz,
 # so a session's 20-minute best is its steady level and the threshold that
 # derives is 0.95 of the highest one. No session carries heart rate, so every
-# window derives.
+# power window derives, and a run window derives beside easy runs
+# (Thresholds.pace_contrast).
 b_indoor! : Ctx => Try({}, _)
 b_indoor! = |ctx| {
 	val! = |db, col, id| Str.trim(sql!(db, "SELECT COALESCE(CAST(${col} AS TEXT), 'null') FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
 	flag! = |db, ids, v| sql!(db, "UPDATE activities SET trainer = ${v} WHERE id IN (${ids});")
 	# ── a treadmill run faster than every road run: the road runs at 3 m/s set
-	# the threshold (2.85 m/s), the treadmill at 4 m/s stores no speed best and
-	# is scored against the road's threshold, and a run listed without the flag
-	# counts as the road runs do
+	# the threshold (2.85 m/s) beside two easy ones at 2 m/s, the treadmill at
+	# 4 m/s stores no speed best and is scored against the road's threshold, and
+	# a run listed without the flag counts as the road runs do
 	run = gate_home!(ctx.bin)?
+	_ = gate_session!(run.db, 9698, "Run", "2026-02-26", 0, 2, 0)
+	_ = gate_session!(run.db, 9699, "Run", "2026-02-28", 0, 2, 0)
 	_ = gate_session!(run.db, 9701, "Run", "2026-03-02", 0, 3, 0)
 	_ = gate_session!(run.db, 9702, "Run", "2026-03-04", 0, 3, 0)
 	_ = gate_session!(run.db, 9703, "Run", "2026-03-06", 0, 4, 0)
-	_ = flag!(run.db, "9701, 9702", "0")
+	_ = flag!(run.db, "9698, 9699, 9701, 9702", "0")
 	_ = flag!(run.db, "9703", "1")
 	_ = stride!(ctx.bin, run.home, ["analyze"])
 	check!("a treadmill run stores no speed best (${val!(run.db, "best_20min_speed", 9703)})", val!(run.db, "best_20min_speed", 9703) == "null" and val!(run.db, "best_300s_speed", 9703) == "null")?
@@ -10767,13 +10789,13 @@ b_cross_surface! = |ctx| {
 b_viz_caps! : Ctx => Try({}, _)
 b_viz_caps! = |ctx| {
 	check!("viz before any window publish answers no_viz_capabilities", strjq!(ctx, ["viz"], ".error.code") == "no_viz_capabilities")?
-	# the payload's flagship guarantee is published == enforced, and the range
-	# row once claimed a "-1 clears" the binary never performed. Both spellings
-	# live in src/viz/main.roc (caps_fields and refusals_for); this compares the
-	# number sets across all three spellings — published (caps_fields), refused
-	# (refusals_for) and applied (the two directive.range arms) — so widening
-	# or narrowing any one alone fails here by name.
-	range_parity = Str.trim(sh!("caps=$(grep 'name: \"range\"' src/viz/main.roc | grep -oE '[0-9]+' | LC_ALL=C sort -n | tr '\\n' ' '); enf=$(grep 'not 30/60/90' src/viz/main.roc | grep -oE 'dv.range != [0-9]+' | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); app=$(grep -oE 'directive.range == [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); if [ -n \"$caps\" ] && [ \"$caps\" = \"$enf\" ] && [ \"$caps\" = \"$app\" ]; then echo same; else echo \"caps=$caps enf=$enf app=$app\"; fi"))
+	# the payload's flagship guarantee is published == enforced. The range is
+	# spelled three times: published (caps_fields) and refused (refusals_for)
+	# in src/viz/Directive.roc, and applied by the two directive.range arms in
+	# src/viz/UpdateBoard.roc and src/viz/UpdateCurve.roc. This compares the
+	# number sets across the three, so widening or narrowing any one alone
+	# fails here by name.
+	range_parity = Str.trim(sh!("caps=$(grep 'name: \"range\"' src/viz/Directive.roc | grep -oE '[0-9]+' | LC_ALL=C sort -n | tr '\\n' ' '); enf=$(grep 'not 30/60/90' src/viz/Directive.roc | grep -oE 'dv.range != [0-9]+' | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appb=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateBoard.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appc=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateCurve.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); if [ -n \"$caps\" ] && [ -n \"$enf\" ] && [ -n \"$appb\" ] && [ -n \"$appc\" ] && [ \"$caps\" = \"$enf\" ] && [ \"$caps\" = \"$appb\" ] && [ \"$caps\" = \"$appc\" ]; then echo same; else echo \"caps=$caps enf=$enf board=$appb curve=$appc\"; fi"))
 	check!("the published range set equals the enforced range set (${range_parity})", range_parity == "same")?
 	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
 	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL);")
@@ -10889,7 +10911,7 @@ b_viz_caps! = |ctx| {
 	# published fails here. Not pinned: the
 	# accepts text (prose), and whether update!'s resolver acts on a field. An
 	# empty extraction fails rather than matching empty against empty.
-	field_parity = Str.trim(sh!("pub=$(awk '/^caps_fields = \\[/{p=1} p{print} p&&/\\]/{exit}' src/viz/main.roc | grep -oE 'name: \"[a-z_]+\"' | sed 's/name: \"//; s/\"//' | LC_ALL=C sort -u | tr '\\n' ' '); q=$({ grep 'CREATE TABLE IF NOT EXISTS viz_directives (' src/core/Bus.roc | sed 's/.*viz_directives (//; s/)[^)]*$//' | tr ',' '\\n' | awk '{print $1}'; grep -oE 'ALTER TABLE viz_directives ADD COLUMN [a-z_]+' src/core/Bus.roc | awk '{print $NF}'; } | grep -vxE 'id|created_at|consumed|status|error|applied_at|result' | LC_ALL=C sort -u | tr '\\n' ' '); if [ -n \"$pub\" ] && [ \"$pub\" = \"$q\" ]; then echo same; else echo \"pub=$pub q=$q\"; fi"))
+	field_parity = Str.trim(sh!("pub=$(awk '/^[[:space:]]*caps_fields = \\[/{p=1} p{print} p&&/\\]/{exit}' src/viz/Directive.roc | grep -oE 'name: \"[a-z_]+\"' | sed 's/name: \"//; s/\"//' | LC_ALL=C sort -u | tr '\\n' ' '); q=$({ grep 'CREATE TABLE IF NOT EXISTS viz_directives (' src/core/Bus.roc | sed 's/.*viz_directives (//; s/)[^)]*$//' | tr ',' '\\n' | awk '{print $1}'; grep -oE 'ALTER TABLE viz_directives ADD COLUMN [a-z_]+' src/core/Bus.roc | awk '{print $NF}'; } | grep -vxE 'id|created_at|consumed|status|error|applied_at|result' | LC_ALL=C sort -u | tr '\\n' ' '); if [ -n \"$pub\" ] && [ \"$pub\" = \"$q\" ]; then echo same; else echo \"pub=$pub q=$q\"; fi"))
 	check!("the published field names equal the columns the poll reads (${field_parity})", field_parity == "same")?
 	# the accepts text of every field is prose the binary never reads, so each
 	# claim it makes that the code also makes is compared across the two
@@ -10898,17 +10920,17 @@ b_viz_caps! = |ctx| {
 	# refusals_for refuses every id caps_views does not list, and caps_views
 	# ends on last_view. The tabs that text names are pinned to caps_views by
 	# the window's own expects.
-	view_parity = Str.trim(sh!("acc=$(grep -E '^last_view = [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$'); wired=$(grep -c 'name: \"view\", kind: \"integer\", accepts: view_accepts' src/viz/main.roc); from=$(grep -c 'view_accepts = \"[$][{]Str[.]join_with[(]List[.]map[(]caps_views, ' src/viz/main.roc); enf=$(grep -c 'dv[.]view >= 0 and !(List[.]any(caps_views, |cv| cv[.]id == dv[.]view))' src/viz/main.roc); lst=$(grep -oE 'caps_views = List\\.map\\(\\[[^]]*\\]' src/viz/main.roc | grep -oE '[0-9]+' | tail -1); if [ -n \"$acc\" ] && [ \"$wired\" = 1 ] && [ \"$from\" = 1 ] && [ \"$enf\" = 1 ] && [ \"$acc\" = \"$lst\" ]; then echo same; else echo \"acc=$acc wired=$wired from=$from enf=$enf list=$lst\"; fi"))
+	view_parity = Str.trim(sh!("acc=$(grep -E '^[[:space:]]*last_view = [0-9]+' src/viz/Directive.roc | grep -oE '[0-9]+$'); wired=$(grep -c 'name: \"view\", kind: \"integer\", accepts: view_accepts' src/viz/Directive.roc); from=$(grep -c 'view_accepts = \"[$][{]Str[.]join_with[(]List[.]map[(]caps_views, ' src/viz/Directive.roc); enf=$(grep -c 'dv[.]view >= 0 and !(List[.]any(caps_views, |cv| cv[.]id == dv[.]view))' src/viz/Directive.roc); lst=$(grep -oE 'caps_views = List\\.map\\(\\[[^]]*\\]' src/viz/Directive.roc | grep -oE '[0-9]+' | tail -1); if [ -n \"$acc\" ] && [ \"$wired\" = 1 ] && [ \"$from\" = 1 ] && [ \"$enf\" = 1 ] && [ \"$acc\" = \"$lst\" ]; then echo same; else echo \"acc=$acc wired=$wired from=$from enf=$enf list=$lst\"; fi"))
 	check!("the published view ids equal the refused ids and the listed views (${view_parity})", view_parity == "same")?
 	# each day and id field names WHERE a value must exist - the form-board
 	# series or the trace picker - and its refusal names the same place. The
 	# accepts side reads the FIRST of the two nouns it finds, so an accepts
 	# string must name only the place its value lives in, never both.
-	noun_parity = Str.trim(sh!("out=''; for f in cursor_day trace_day ghost_day trace_id ghost_id; do a=$(grep \"name: \\\"$f\\\"\" src/viz/main.roc | grep -oE 'series|picker' | head -1); r=$(grep -oE \"\\\"$f [$][{][^\\\"]*not in the (series|picker)\" src/viz/main.roc | grep -oE '(series|picker)$' | head -1); if [ -z \"$a\" ] || [ \"$a\" != \"$r\" ]; then out=\"$out $f:$a/$r\"; fi; done; if [ -z \"$out\" ]; then echo same; else echo \"$out\"; fi"))
+	noun_parity = Str.trim(sh!("out=''; for f in cursor_day trace_day ghost_day trace_id ghost_id; do a=$(grep \"name: \\\"$f\\\"\" src/viz/Directive.roc | grep -oE 'series|picker' | head -1); r=$(grep -oE \"\\\"$f [$][{][^\\\"]*not in the (series|picker)\" src/viz/Directive.roc | grep -oE '(series|picker)$' | head -1); if [ -z \"$a\" ] || [ \"$a\" != \"$r\" ]; then out=\"$out $f:$a/$r\"; fi; done; if [ -z \"$out\" ]; then echo same; else echo \"$out\"; fi"))
 	check!("every day and id field's accepts names the place its refusal names (${noun_parity})", noun_parity == "same")?
 	# an id takes precedence over a day: both id accepts say so, and in both
 	# resolvers the id branch is tried before the day branch
-	prec_parity = Str.trim(sh!("ti=$(grep -nE 'directive\\.trace_id >= 0\\)? \\(sel_for_id' src/viz/main.roc | cut -d: -f1); td=$(grep -nE 'directive\\.trace_day != \"\"\\)? \\(sel_for_day' src/viz/main.roc | cut -d: -f1); gi=$(grep -nE 'directive\\.ghost_id >= 0\\)? \\(ghost_for_id' src/viz/main.roc | cut -d: -f1); gd=$(grep -nE 'directive\\.ghost_day != \"\"\\)? \\(ghost_for_day' src/viz/main.roc | cut -d: -f1); pr=$(grep -cE 'name: \"(trace_id|ghost_id)\".*precedence' src/viz/main.roc); if [ -n \"$ti\" ] && [ -n \"$gi\" ] && [ \"$ti\" -lt \"$td\" ] && [ \"$gi\" -lt \"$gd\" ] && [ \"$pr\" = 2 ]; then echo same; else echo \"ti=$ti td=$td gi=$gi gd=$gd precedence=$pr\"; fi"))
+	prec_parity = Str.trim(sh!("ti=$(grep -nE 'directive\\.trace_id >= 0\\)? \\(sel_for_id' src/viz/UpdateTrace.roc | cut -d: -f1); td=$(grep -nE 'directive\\.trace_day != \"\"\\)? \\(sel_for_day' src/viz/UpdateTrace.roc | cut -d: -f1); gi=$(grep -nE 'directive\\.ghost_id >= 0\\)? \\(ghost_for_id' src/viz/UpdateTrace.roc | cut -d: -f1); gd=$(grep -nE 'directive\\.ghost_day != \"\"\\)? \\(ghost_for_day' src/viz/UpdateTrace.roc | cut -d: -f1); pr=$(grep -cE 'name: \"(trace_id|ghost_id)\".*precedence' src/viz/Directive.roc); if [ -n \"$ti\" ] && [ -n \"$td\" ] && [ -n \"$gi\" ] && [ -n \"$gd\" ] && [ \"$ti\" -lt \"$td\" ] && [ \"$gi\" -lt \"$gd\" ] && [ \"$pr\" = 2 ]; then echo same; else echo \"ti=$ti td=$td gi=$gi gd=$gd precedence=$pr\"; fi"))
 	check!("an id resolves before a day in both resolvers, and both id accepts say so (${prec_parity})", prec_parity == "same")?
 	# 'none' dismisses: both ghost accepts say so, the resolver has the
 	# branch, and every ghost refusal segment stands down on it. A segment opens
@@ -10916,7 +10938,7 @@ b_viz_caps! = |ctx| {
 	# on the next when its branch is a block; the pattern takes both. The six
 	# segments are pinned, so a layout the pattern misses fails here rather than
 	# shrinking both counts together.
-	none_parity = Str.trim(sh!("na=$(grep -cE \"name: \\\"ghost_(day|id)\\\".*'none'\" src/viz/main.roc); nr=$(grep -c 'directive.ghost_day == \"none\"' src/viz/main.roc); m=$(grep -cE '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/main.roc); g=$(grep -E '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/main.roc | grep -c '!= \"none\"'); if [ \"$na\" = 2 ] && [ \"$nr\" = 1 ] && [ \"$m\" = 6 ] && [ \"$m\" = \"$g\" ]; then echo same; else echo \"accepts=$na resolver=$nr segments=$m guarded=$g\"; fi"))
+	none_parity = Str.trim(sh!("na=$(grep -cE \"name: \\\"ghost_(day|id)\\\".*'none'\" src/viz/Directive.roc); nr=$(grep -c 'directive.ghost_day == \"none\"' src/viz/UpdateTrace.roc); m=$(grep -cE '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/Directive.roc); g=$(grep -E '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/Directive.roc | grep -c '!= \"none\"'); if [ \"$na\" = 2 ] && [ \"$nr\" = 1 ] && [ \"$m\" = 6 ] && [ \"$m\" = \"$g\" ]; then echo same; else echo \"accepts=$na resolver=$nr segments=$m guarded=$g\"; fi"))
 	check!("'none' dismisses in the accepts, the resolver, and every ghost refusal segment (${none_parity})", none_parity == "same")?
 	# the directive history, newest first, capped at ten: an agent reads its
 	# outcome from the payload rather than from the table. No table, or a
@@ -10939,7 +10961,7 @@ b_viz_caps! = |ctx| {
 	# the field the window publishes for it names the three kinds the bus
 	# vocabulary holds; the parity pin below keeps the field itself beside the
 	# column the poll reads, this keeps its accepts beside Bus.capture_kinds
-	cap_accepts = Str.trim(sh!("grep 'name: \"capture\"' src/viz/main.roc | grep -oE \"'(png|webm_start|webm_stop)'\" | LC_ALL=C sort -u | tr -d \"'\" | tr '\\n' ' '"))
+	cap_accepts = Str.trim(sh!("grep 'name: \"capture\"' src/viz/Directive.roc | grep -oE \"'(png|webm_start|webm_stop)'\" | LC_ALL=C sort -u | tr -d \"'\" | tr '\\n' ' '"))
 	cap_kinds = Str.trim(sh!("grep -oE 'capture_kinds = \\[[^]]*\\]' src/core/Bus.roc | grep -oE '\"[a-z_]+\"' | tr -d '\"' | LC_ALL=C sort -u | tr '\\n' ' '"))
 	check!("the capture field's accepts names every kind the bus vocabulary holds (${cap_accepts}| ${cap_kinds})", !Str.is_empty(cap_kinds) and cap_accepts == cap_kinds)?
 	_ = sql!(ctx.db, "INSERT INTO viz_directives (view) VALUES (0),(0),(0),(0),(0),(0),(0),(0),(0),(0),(0);")
@@ -11672,7 +11694,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v49home, ["init"])
 	_ = sql!(v49db, "CREATE TABLE map_ways (way_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, points TEXT NOT NULL); CREATE TABLE map_blocks (lat_block INTEGER NOT NULL, lng_block INTEGER NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (lat_block, lng_block)); INSERT INTO map_ways VALUES (11, 'arterial', '[41.88,-87.63,41.89,-87.64]'); INSERT INTO map_blocks VALUES (418, -877, '2026-11-19'); INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9851,'ride with a route','Ride','2026-05-04T08:00:00Z',3600,30000); INSERT INTO routes (activity_id, raw_json) VALUES (9851, '{}'); PRAGMA user_version = 49;")
 	_ = stride!(ctx.bin, v49home, ["config", "get", "timezone"])
-	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "74")?
+	check!("migrating a v49 database drops the base map's two tables and keeps its routes", Str.trim(sql!(v49db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('map_ways', 'map_blocks');")) == "0" and Str.trim(sql!(v49db, "SELECT COUNT(*) FROM routes WHERE activity_id = 9851;")) == "1" and Str.trim(sql!(v49db, "PRAGMA user_version;")) == "75")?
 	_ = sh!("rm -rf '${v49home}'")
 	# v67 adds a swim's laps (mirror), the views both binaries read them
 	# through, and the metrics row's laps input, pool length, rests source and
@@ -11682,7 +11704,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v66home, ["init"])
 	_ = sql!(v66db, "DROP VIEW lap_rows; DROP VIEW lap_state; DROP TABLE laps; ALTER TABLE activity_metrics DROP COLUMN laps_len_used; ALTER TABLE activity_metrics DROP COLUMN pool_length_m; ALTER TABLE activity_metrics DROP COLUMN rests_from; ALTER TABLE activity_metrics DROP COLUMN route_gps_used; INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9861,'swim before laps','Swim','2026-05-04T08:00:00Z',2400,2000); PRAGMA user_version = 66;")
 	_ = stride!(ctx.bin, v66home, ["config", "get", "timezone"])
-	check!("migrating a v66 database creates the laps table, its views and columns, and owes its swim a laps read", Str.trim(sql!(v66db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('laps', 'lap_rows', 'lap_state')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('laps_len_used', 'pool_length_m', 'rests_from', 'route_gps_used')) || '/' || (SELECT COUNT(*) FROM lap_state WHERE asked = 0 AND activity_id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/4/1/74")?
+	check!("migrating a v66 database creates the laps table, its views and columns, and owes its swim a laps read", Str.trim(sql!(v66db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('laps', 'lap_rows', 'lap_state')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('laps_len_used', 'pool_length_m', 'rests_from', 'route_gps_used')) || '/' || (SELECT COUNT(*) FROM lap_state WHERE asked = 0 AND activity_id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/4/1/75")?
 	_ = sh!("rm -rf '${v66home}'")
 	# v72 adds the fastest 400 m and 200 m efforts a swim swam
 	# between rests, which its critical swim speed is derived from: a v67
@@ -11692,7 +11714,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v67home, ["init"])
 	_ = sql!(v67db, "ALTER TABLE activity_metrics DROP COLUMN best_400m_s; ALTER TABLE activity_metrics DROP COLUMN best_200m_s; PRAGMA user_version = 67;")
 	_ = stride!(ctx.bin, v67home, ["config", "get", "timezone"])
-	check!("migrating a v67 database adds a swim's 400 m and 200 m columns", Str.trim(sql!(v67db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/74")?
+	check!("migrating a v67 database adds a swim's 400 m and 200 m columns", Str.trim(sql!(v67db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/75")?
 	_ = sh!("rm -rf '${v67home}'")
 	# a database at v71, the version before this step, gains them too: the
 	# step adds a column only where it is missing and runs for any database
@@ -11702,7 +11724,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v71home, ["init"])
 	_ = sql!(v71db, "ALTER TABLE activity_metrics DROP COLUMN best_400m_s; ALTER TABLE activity_metrics DROP COLUMN best_200m_s; PRAGMA user_version = 71;")
 	_ = stride!(ctx.bin, v71home, ["config", "get", "timezone"])
-	check!("migrating a v71 database adds a swim's 400 m and 200 m columns", Str.trim(sql!(v71db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/74")?
+	check!("migrating a v71 database adds a swim's 400 m and 200 m columns", Str.trim(sql!(v71db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_400m_s', 'best_200m_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/75")?
 	_ = sh!("rm -rf '${v71home}'")
 	# v73 adds each session's working and resting reading to its metrics row:
 	# a v72 database gains the eleven columns, empty until analyze rescores
@@ -11711,7 +11733,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v72home, ["init"])
 	_ = sql!(v72db, "ALTER TABLE activity_metrics DROP COLUMN work_basis; ALTER TABLE activity_metrics DROP COLUMN work_reason; ALTER TABLE activity_metrics DROP COLUMN work_s; ALTER TABLE activity_metrics DROP COLUMN rest_s; ALTER TABLE activity_metrics DROP COLUMN work_longest_s; ALTER TABLE activity_metrics DROP COLUMN work_speed; ALTER TABLE activity_metrics DROP COLUMN work_watts; ALTER TABLE activity_metrics DROP COLUMN work_hr; ALTER TABLE activity_metrics DROP COLUMN work_spacing_s; ALTER TABLE activity_metrics DROP COLUMN work_err_s; ALTER TABLE activity_metrics DROP COLUMN work_longest_err_s; PRAGMA user_version = 72;")
 	_ = stride!(ctx.bin, v72home, ["config", "get", "timezone"])
-	check!("migrating a v72 database adds the working and resting columns", Str.trim(sql!(v72db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('work_basis', 'work_reason', 'work_s', 'rest_s', 'work_longest_s', 'work_speed', 'work_watts', 'work_hr', 'work_spacing_s', 'work_err_s', 'work_longest_err_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "11/74")?
+	check!("migrating a v72 database adds the working and resting columns", Str.trim(sql!(v72db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('work_basis', 'work_reason', 'work_s', 'rest_s', 'work_longest_s', 'work_speed', 'work_watts', 'work_hr', 'work_spacing_s', 'work_err_s', 'work_longest_err_s')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "11/75")?
 	_ = sh!("rm -rf '${v72home}'")
 	# v74 adds the span each pace best covers and the recording's spacing: a
 	# v73 database gains the four columns, empty until analyze rescores, and
@@ -11721,8 +11743,17 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v73home, ["init"])
 	_ = sql!(v73db, "DROP VIEW activity_pace_ladder; ALTER TABLE activity_metrics DROP COLUMN best_300s_span_s; ALTER TABLE activity_metrics DROP COLUMN best_600s_span_s; ALTER TABLE activity_metrics DROP COLUMN best_20min_span_s; ALTER TABLE activity_metrics DROP COLUMN best_spacing_s; PRAGMA user_version = 73;")
 	_ = stride!(ctx.bin, v73home, ["config", "get", "timezone"])
-	check!("migrating a v73 database adds the pace bests' spans and the recording's spacing, and the pace ladder reads them", Str.trim(sql!(v73db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_300s_span_s', 'best_600s_span_s', 'best_20min_span_s', 'best_spacing_s')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_pace_ladder') WHERE name = 'span_s') || '/' || (SELECT user_version FROM pragma_user_version);")) == "4/1/74")?
+	check!("migrating a v73 database adds the pace bests' spans and the recording's spacing, and the pace ladder reads them", Str.trim(sql!(v73db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('best_300s_span_s', 'best_600s_span_s', 'best_20min_span_s', 'best_spacing_s')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_pace_ladder') WHERE name = 'span_s') || '/' || (SELECT user_version FROM pragma_user_version);")) == "4/1/75")?
 	_ = sh!("rm -rf '${v73home}'")
+	# v75 adds whether the working and resting reader read a session as a
+	# run/walk: a v74 database gains the column, empty until analyze rescores
+	v74home = Str.trim(sh!("mktemp -d"))
+	v74db = "${v74home}/.stride/db.sqlite"
+	_ = stride!(ctx.bin, v74home, ["init"])
+	_ = sql!(v74db, "ALTER TABLE activity_metrics DROP COLUMN work_run_walk; PRAGMA user_version = 74;")
+	_ = stride!(ctx.bin, v74home, ["config", "get", "timezone"])
+	check!("migrating a v74 database adds the run/walk column", Str.trim(sql!(v74db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'work_run_walk') || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/75")?
+	_ = sh!("rm -rf '${v74home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there
 	# reads as no heart-rate data for the zone proposal until the next sync
@@ -11731,7 +11762,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v50home, ["init"])
 	_ = sql!(v50db, "ALTER TABLE activities DROP COLUMN max_hr; PRAGMA user_version = 50; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9861,'ride before max_hr','Ride','2026-05-04T08:00:00Z',3600,140);")
 	_ = stride!(ctx.bin, v50home, ["config", "get", "timezone"])
-	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/74")?
+	check!("migrating a v50 database adds the max_hr mirror column, NULL on the rows it had", Str.trim(sql!(v50db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name = 'max_hr') || '/' || (SELECT COALESCE(max_hr, 'null') || ',' || CAST(avg_hr AS INTEGER) FROM activities WHERE id = 9861) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,140/75")?
 	_ = sh!("rm -rf '${v50home}'")
 	# v54 adds the weather forecast's two mirror tables and the view every surface
 	# reads them through; a v53 database gains them, empty, and keeps its config
@@ -11740,7 +11771,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v53home, ["init"])
 	_ = sql!(v53db, "DROP VIEW weather_forecast; DROP TABLE weather_days; DROP TABLE weather_fetch; PRAGMA user_version = 53; INSERT INTO config (key, value) VALUES ('weather_lat', '41.88');")
 	_ = stride!(ctx.bin, v53home, ["config", "get", "timezone"])
-	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/74")?
+	check!("migrating a v53 database adds the weather tables and their view, empty, keeping the config", Str.trim(sql!(v53db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('weather_days', 'weather_fetch', 'weather_forecast')) || '/' || (SELECT COUNT(*) FROM weather_forecast) || '/' || (SELECT value FROM config WHERE key = 'weather_lat') || '/' || (SELECT user_version FROM pragma_user_version);")) == "3/0/41.88/75")?
 	_ = sh!("rm -rf '${v53home}'")
 	# v55 adds the view the unit system is resolved from; a v54 database gains
 	# it, one row carrying the units row it already had and no weight
@@ -11749,7 +11780,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v54home, ["init"])
 	_ = sql!(v54db, "DROP VIEW units_evidence; PRAGMA user_version = 54; INSERT INTO config (key, value) VALUES ('units', 'imperial');")
 	_ = stride!(ctx.bin, v54home, ["config", "get", "timezone"])
-	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/74")?
+	check!("migrating a v54 database adds the units view, one row with no weight stored, carrying the config", Str.trim(sql!(v54db, "SELECT COUNT(*) || '/' || MAX(config) || '/' || COALESCE(MAX(w), 'null') || '/' || (SELECT user_version FROM pragma_user_version) FROM units_evidence;")) == "1/imperial/null/75")?
 	_ = sh!("rm -rf '${v54home}'")
 	# v58 records which power rung a row's NP came from, and fills it for the rows a
 	# v57 database already scored from their load model, so progress keeps a power
@@ -11760,7 +11791,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v57home, ["init"])
 	_ = sql!(v57db, "ALTER TABLE activity_metrics DROP COLUMN np_source; PRAGMA user_version = 57; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9871,'power row','Ride','2026-05-04T08:00:00Z',3600),(9872,'hr row','Ride','2026-05-05T08:00:00Z',3600); INSERT INTO activity_metrics (activity_id,tss,load_model,normalized_power) VALUES (9871,80.0,'power_stream',200.0),(9872,60.0,'hr_zones',200.0);")
 	_ = stride!(ctx.bin, v57home, ["config", "get", "timezone"])
-	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/74")?
+	check!("migrating a v57 database names the NP source of the rows the power rung scored, and only those", Str.trim(sql!(v57db, "SELECT group_concat(COALESCE(np_source, 'null'), ',') || '/' || (SELECT user_version FROM pragma_user_version) FROM (SELECT np_source FROM activity_metrics WHERE activity_id IN (9871, 9872) ORDER BY activity_id);")) == "power_stream,null/75")?
 	_ = sh!("rm -rf '${v57home}'")
 	# v63 adds the activity list's indoor flag and workout type to the mirror:
 	# a v62 database gains both columns, and the rows it had read them unknown
@@ -11772,7 +11803,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v62home, ["init"])
 	_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
 	_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
-	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/74")?
+	check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/75")?
 	_ = sh!("rm -rf '${v62home}'")
 	# v64 adds whether a set was written per side to the computed set rows: a
 	# v63 database gains the column with its rows unknown (NULL), and the next
@@ -11782,7 +11813,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v63home, ["init"])
 	_ = sql!(v63db, "ALTER TABLE strength_sets DROP COLUMN per_side; PRAGMA user_version = 63; INSERT OR REPLACE INTO config (key,value) VALUES ('hr_z1_max','120'),('hr_z2_max','140'),('hr_z3_max','160'),('hr_z4_max','175'); INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9891,'lift before the flag','WeightTraining','2026-05-04T08:00:00Z',2700); INSERT INTO strength_notes (activity_id, description) VALUES (9891, 'Lunge' || char(10) || '3 × 8 reps/side • 20 lbs/side'); INSERT INTO strength_sets (activity_id, ordinal, exercise, sets, reps, hold_s, weight_kg, source) VALUES (9891, 0, 'Lunge', 3, 16, 0, 9.0718474, 'peloton');")
 	_ = stride!(ctx.bin, v63home, ["config", "get", "timezone"])
-	check!("migrating a v63 database adds the per_side column, NULL on the set rows it had", Str.trim(sql!(v63db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('strength_sets') WHERE name = 'per_side') || '/' || (SELECT COALESCE(per_side, 'null') || ',' || reps FROM strength_sets WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,16/74")?
+	check!("migrating a v63 database adds the per_side column, NULL on the set rows it had", Str.trim(sql!(v63db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('strength_sets') WHERE name = 'per_side') || '/' || (SELECT COALESCE(per_side, 'null') || ',' || reps FROM strength_sets WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,16/75")?
 	_ = stride!(ctx.bin, v63home, ["analyze"])
 	check!("...and the next analyze reads the flag from the kept text, the reps still counting both sides", Str.trim(sql!(v63db, "SELECT group_concat(per_side || ',' || reps, ' ') FROM strength_sets WHERE activity_id = 9891;")) == "1,16")?
 	# v66 adds the trainer flag a metrics row was scored from and recreates
@@ -11797,7 +11828,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v65home, ["init"])
 	_ = sql!(v65db, "DROP VIEW activity_power_ladder; CREATE VIEW activity_power_ladder AS SELECT a.id AS activity_id, a.sport_family AS sport_family FROM activities a; ALTER TABLE activity_metrics DROP COLUMN trainer_used; PRAGMA user_version = 65; INSERT INTO activities (id,name,sport_type,start_local,moving_time,trainer) VALUES (9891,'run before the input','Run','2026-05-04T08:00:00Z',1800,1); INSERT INTO activity_metrics (activity_id,tss,metrics_rev) VALUES (9891,40,1);")
 	_ = stride!(ctx.bin, v65home, ["config", "get", "timezone"])
-	check!("migrating a v65 database adds trainer_used to the metrics rows, NULL on the rows it had", Str.trim(sql!(v65db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'trainer_used') || '/' || (SELECT COALESCE(trainer_used, 'null') FROM activity_metrics WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null/74")?
+	check!("migrating a v65 database adds trainer_used to the metrics rows, NULL on the rows it had", Str.trim(sql!(v65db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'trainer_used') || '/' || (SELECT COALESCE(trainer_used, 'null') FROM activity_metrics WHERE activity_id = 9891) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null/75")?
 	check!("...and recreates activity_power_ladder keyed by power population", Str.trim(sql!(v65db, "SELECT instr(sql, 'RowingOnWater') > 0 FROM sqlite_master WHERE type = 'view' AND name = 'activity_power_ladder';")) == "1")?
 	_ = sh!("rm -rf '${v65home}'")
 	# v71 adds the erg ratio and scale columns to the metrics rows, NULL on
@@ -11807,7 +11838,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v70home, ["init"])
 	_ = sql!(v70db, "ALTER TABLE activity_metrics DROP COLUMN erg_ratio; ALTER TABLE activity_metrics DROP COLUMN erg_scale; PRAGMA user_version = 70; INSERT INTO activities (id,name,sport_type,start_local,moving_time,trainer) VALUES (9892,'row before the scale','Rowing','2026-05-04T08:00:00Z',1800,1); INSERT INTO activity_metrics (activity_id,tss,metrics_rev) VALUES (9892,40,1);")
 	_ = stride!(ctx.bin, v70home, ["config", "get", "timezone"])
-	check!("migrating a v70 database adds erg_ratio and erg_scale to the metrics rows, NULL on the rows it had", Str.trim(sql!(v70db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('erg_ratio', 'erg_scale')) || '/' || (SELECT COALESCE(erg_ratio, 'null') || ',' || COALESCE(erg_scale, 'null') FROM activity_metrics WHERE activity_id = 9892) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null/74")?
+	check!("migrating a v70 database adds erg_ratio and erg_scale to the metrics rows, NULL on the rows it had", Str.trim(sql!(v70db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('erg_ratio', 'erg_scale')) || '/' || (SELECT COALESCE(erg_ratio, 'null') || ',' || COALESCE(erg_scale, 'null') FROM activity_metrics WHERE activity_id = 9892) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null/75")?
 	_ = sh!("rm -rf '${v70home}'")
 	_ = sh!("rm -rf '${v63home}'")
 	# v65 adds each metrics row's heart-rate load: a v64 database gains the
@@ -11817,7 +11848,7 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v64home, ["init"])
 	_ = sql!(v64db, "ALTER TABLE activity_metrics DROP COLUMN hr_load; PRAGMA user_version = 64; INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (9901,'lift before the heart-rate load','WeightTraining','2026-05-04T08:00:00Z',3600,100); INSERT INTO activity_metrics (activity_id, tss, load_model) VALUES (9901, 30, 'hr_avg');")
 	_ = stride!(ctx.bin, v64home, ["config", "get", "timezone"])
-	check!("migrating a v64 database adds the heart-rate load column, NULL on the rows it had", Str.trim(sql!(v64db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'hr_load') || '/' || (SELECT COALESCE(hr_load, 'null') || ',' || load_model FROM activity_metrics WHERE activity_id = 9901) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,hr_avg/74")?
+	check!("migrating a v64 database adds the heart-rate load column, NULL on the rows it had", Str.trim(sql!(v64db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'hr_load') || '/' || (SELECT COALESCE(hr_load, 'null') || ',' || load_model FROM activity_metrics WHERE activity_id = 9901) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/null,hr_avg/75")?
 	_ = sh!("rm -rf '${v64home}'")
 	# v70 makes the sport family a column SQLite generates from sport_type.
 	# A v69 database holds it as a plain column two triggers keep; one that
@@ -11832,9 +11863,9 @@ b_migration! = |ctx| {
 	_ = sql!(v69db, "${v69_plain} INSERT INTO activities (id,name,sport_type,sport_family,start_local,moving_time) VALUES (9911,'trainer ride','VirtualRide',NULL,'2026-05-04T08:00:00Z',3600),(9912,'erg','VirtualRow','','2026-05-05T08:00:00Z',1800);")
 	check!("a v69 fixture without its family triggers holds blank families", Str.trim(sql!(v69db, fam_probe)) == "0/null,/0/1/69")?
 	_ = stride!(ctx.bin, v69home, ["config", "get", "timezone"])
-	check!("migrating a v69 database that lost its family triggers computes every family, keeps no trigger, and indexes the column", Str.trim(sql!(v69db, fam_probe)) == "2/Ride,Rowing/0/1/74")?
+	check!("migrating a v69 database that lost its family triggers computes every family, keeps no trigger, and indexes the column", Str.trim(sql!(v69db, fam_probe)) == "2/Ride,Rowing/0/1/75")?
 	_ = sql!(v69db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9913,'gravel','GravelRide','2026-05-06T08:00:00Z',3600); UPDATE activities SET sport_type = 'TrailRun' WHERE id = 9911;")
-	check!("...where an insert and a sport_type edit read their families with no trigger", Str.trim(sql!(v69db, fam_probe)) == "2/Run,Rowing,Ride/0/1/74")?
+	check!("...where an insert and a sport_type edit read their families with no trigger", Str.trim(sql!(v69db, fam_probe)) == "2/Run,Rowing,Ride/0/1/75")?
 	_ = sh!("rm -rf '${v69home}'")
 	# the same column kept by both triggers, as every v69 database that
 	# never lost them holds it: a trigger left behind would fail every
@@ -11845,7 +11876,7 @@ b_migration! = |ctx| {
 	_ = sql!(v69kdb, "${v69_plain} CREATE TRIGGER activities_family_ai AFTER INSERT ON activities BEGIN UPDATE activities SET sport_family = NEW.sport_type WHERE id = NEW.id; END; CREATE TRIGGER activities_family_au AFTER UPDATE OF sport_type ON activities BEGIN UPDATE activities SET sport_family = NEW.sport_type WHERE id = NEW.id; END; INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9911,'trainer ride','VirtualRide','2026-05-04T08:00:00Z',3600);")
 	_ = stride!(ctx.bin, v69khome, ["config", "get", "timezone"])
 	_ = sql!(v69kdb, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9912,'erg','VirtualRow','2026-05-05T08:00:00Z',1800);")
-	check!("migrating a v69 database whose triggers keep the family drops them, and the next insert reads its family", Str.trim(sql!(v69kdb, fam_probe)) == "2/Ride,Rowing/0/1/74")?
+	check!("migrating a v69 database whose triggers keep the family drops them, and the next insert reads its family", Str.trim(sql!(v69kdb, fam_probe)) == "2/Ride,Rowing/0/1/75")?
 	_ = sh!("rm -rf '${v69khome}'")
 	Ok({})
 }

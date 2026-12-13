@@ -43,8 +43,14 @@ are hard, not all-out: a 400 m short of all-out pulls the derived CSS down and a
 records every swim as `Swim`, so pool and open-water swims share one CSS there. A
 swim with no heart rate sets no derived CSS: only a `css` test does. A swim left
 unscored for want of one says so: `activity`'s `unscored_reason` is `no_css` (else
-`""` when scored, `not_analyzed` or `no_signal`), and `doctor`'s `swims_without_css`
-counts them.
+`""` when scored, `not_analyzed`, `no_threshold_pace` or `no_signal`), and `doctor`'s
+`swims_without_css` counts them. A run is the same: with no heart rate its window
+sets a threshold pace only when its fastest 20 minutes stand about 1.2 times above a
+quarter of its runs, so a strapless runner of easy runs has none, and a run without
+one and without heart rate, a rating or relative effort is unscored
+(`unscored_reason: no_threshold_pace`, counted by `doctor`'s `runs_without_threshold`).
+Its pace is never scored against an invented threshold; ask the athlete to rate it,
+`stride rate <id> <1-10>`, which scores it on session-RPE.
 
 Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with
 `derived_ftp_w`, `best_20min_w_60d` and `source`); any power family in

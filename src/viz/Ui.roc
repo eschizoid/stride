@@ -25,6 +25,9 @@ Ui :: [].{
 	# and the tick the wait began
 	CaptureWait : { id : I64, refused : Str, path : Str, name : Str, since : U64 }
 	PendingCapture : [NoCapture, ArmedShot(CaptureWait), AwaitingShot(CaptureWait), AwaitingStart(CaptureWait), AwaitingStop(CaptureWait)]
+	# a directive as the frame reads it: whether one arrived this frame, and
+	# each field it names
+	Asked : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }
 	# a left press that began on the map: where the cursor was last, where
 	# the press began, and whether the cursor has since strayed past the
 	# distance a click allows, which makes the press a drag
@@ -222,7 +225,7 @@ Ui :: [].{
 		now_secs : I64,
 		# whether the window runs still: started with STRIDE_VIZ_STILL=1, as
 		# the capture tools start it, it takes nothing a capture draws from
-		# the moment (main's still_frame and still_settled), so two runs over
+		# the moment (Still.still_frame and Still.still_settled), so two runs over
 		# the same data capture the same bytes. Off, as an athlete runs it, it
 		# changes nothing.
 		still : Bool,
@@ -401,7 +404,7 @@ Ui :: [].{
 		map_source : Tiles.Source,
 		# the camera and tick the tiles were last planned at, and whether
 		# something has changed them since (a tile landed, the source was read,
-		# the map was read); main's plan_now says when a frame plans again
+		# the map was read); UpdateMap.plan_now says when a frame plans again
 		map_planned : { cam : Geo.Cam, tick : U64 },
 		map_plan_due : Bool,
 		# why the last tile the window fetched could not be kept in the

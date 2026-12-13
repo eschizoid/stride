@@ -915,8 +915,9 @@ jobs:
           STRIDE_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
         run: sh tools/test-baseline.sh
 
-  # ADR 0016's gate and the platform gate are plain shell over source text and
-  # need no toolchain, so one small job runs both, on linux only.
+  # ADR 0016's gate, the platform gate and the module-size gate are plain
+  # shell over source text and need no toolchain, so one small job runs them,
+  # on linux only.
   layer-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -930,6 +931,11 @@ jobs:
       # helper's system files; the same plain shell over source text.
       - name: Platform check (one Platform module per app)
         run: sh tools/platform-check.sh
+
+      # No module under src/ is longer than the line budget, so no file grows
+      # back to holding several reasons to change.
+      - name: Module size (a line budget per module)
+        run: sh tools/module-size.sh
 
   # stride-term (term/), the coach panel's terminal helper, is a Zig program
   # built from the Zig release and ghostty commit term/build.zig.zon pins,

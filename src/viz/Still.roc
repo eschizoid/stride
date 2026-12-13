@@ -1,0 +1,111 @@
+import Gate
+import Ui
+import UpdateMap
+
+Still :: [].{
+
+	# ── a still window (Ui.Model's `still`) ─────────────────────────────────
+	# Two captures of one view over one database are the same bytes only if
+	# nothing drawn comes from the moment: the frame's tick, the wall clock, the
+	# pointer, the time a directive was written, or how far a task has got. A
+	# still window takes none of them. Its frames draw at a tick whose every
+	# animation phase is the one it starts at, with the coach corner's
+	# directive time masked (still_frame); its clock is the last sync on record
+	# (still_now); it sees no pointer, its map playback holds at its start, and
+	# it starts no sync of its own (update!); and its captures wait until
+	# doctor's answer, the coach terminal's start and the playback's routes
+	# have landed (still_settled).
+
+	# the period every tick-driven animation repeats within: the XP rail's head
+	# and the plan's done pips breathe every 40 ticks, the loading dots cycle
+	# every 90 and the syncing dot every 120, and 360 is a multiple of each
+	still_period : U64
+	still_period = 360
+
+	# the tick a still frame is drawn at: the first multiple of still_period at
+	# or after the frame's own tick, and never before the first, so every age a
+	# frame counts from an earlier stamp only grows and the XP rail's 90-tick
+	# arrival has run its course
+	still_tick : U64 -> U64
+	still_tick = |t| {
+		n = U64.max(t, still_period)
+		(n + still_period - 1) // still_period * still_period
+	}
+
+	# the model a frame draws: a still window's at its still tick, with the
+	# coach corner's time of the newest directive masked (still_note), since a
+	# capture's own directive is written at the moment it is asked for; a live
+	# window's as it is
+	still_frame : Ui.Model -> Ui.Model
+	still_frame = |m|
+		if m.still {
+			{
+				..m,
+				tick: still_tick(m.tick),
+				bus_note: match m.bus_note {
+					Note(s) => Note(still_note(s))
+					other => other
+				},
+			}
+		} else {
+			m
+		}
+
+	# a directive told as Db.directive_text tells it, its time masked: what
+	# comes before the first arrow becomes dashes, the rest stays
+	still_note : Str -> Str
+	still_note = |s|
+		match Str.split_first(s, "  ->  ") {
+			Ok(parts) => "--:--  ->  ${parts.after}"
+			Err(_) => s
+		}
+
+	# the clock a frame counts ages against: the wall's, or a still window's
+	# last sync on record once a load has read one
+	still_now : Ui.Model, I64 -> I64
+	still_now = |m, wall| if (m.still and m.last_sync >= 0) m.last_sync else wall
+
+	# whether a still window's capture may fire: doctor has answered the health
+	# tab, whose dot the header draws on every view; the coach terminal is not
+	# mid-start; and the map's playback has built the routes its markers ride.
+	# A live window's capture waits on none of them.
+	still_settled : Ui.Model -> Bool
+	still_settled = |m| {
+		doctor = m.stride_dir == "" or (
+			match m.health {
+				Unasked => Bool.False
+				_ => Bool.True
+			}
+		)
+		coach = match m.coach {
+			Starting => Bool.False
+			_ => Bool.True
+		}
+		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map_speed, m.tick)))
+	}
+}
+
+expect Still.still_tick(0) == 360 and Still.still_tick(360) == 360 and Still.still_tick(361) == 720 and Still.still_tick(719) == 720 and Still.still_tick(720) == 720
+expect List.all([0, 1, 359, 360, 361, 5000, 123_457], |t| Still.still_tick(t) >= t and Still.still_tick(t) % 40 == 0 and Still.still_tick(t) % 90 == 0 and Still.still_tick(t) % 120 == 0 and Still.still_tick(t) >= 90)
+
+expect Still.still_note("11-12 08:14  ->  plan / 30d") == "--:--  ->  plan / 30d" and Still.still_note("unarrowed") == "unarrowed"
+
+expect {
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), tick: 1001, bus_note: Note("11-12 08:14  ->  plan") }
+	s = Still.still_frame({ ..m, still: Bool.True })
+	s.tick == 1080 and s.bus_note == Note("--:--  ->  plan") and (Still.still_frame(m)).tick == 1001 and (Still.still_frame(m)).bus_note == Note("11-12 08:14  ->  plan")
+}
+
+expect {
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), last_sync: 5000 }
+	Still.still_now({ ..m, still: Bool.True }, 9000) == 5000 and Still.still_now(m, 9000) == 9000 and Still.still_now({ ..m, still: Bool.True, last_sync: -1 }, 9000) == 9000
+}
+
+expect {
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), stride_dir: "/h/.stride", view: 0 }
+	s = { ..m, still: Bool.True }
+	Still.still_settled(m) and !(Still.still_settled(s)) and Still.still_settled({ ..s, health: Unread("slow") })
+		and !(Still.still_settled({ ..s, health: Unread("slow"), coach: Starting }))
+		and !(Still.still_settled({ ..s, health: Unread("slow"), view: 12, map_speed: Unbuilt, tick: 9 }))
+		and Still.still_settled({ ..s, health: Unread("slow"), view: 12, map_speed: Built({ tick: 3, longest: 60.0 }), tick: 9 })
+}

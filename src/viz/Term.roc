@@ -329,7 +329,12 @@ Term :: [].{
 		}
 
 	# Whether the process on the port holds the token: it is asked with a
-	# fresh nonce and no token, and its answer is checked here.
+	# fresh nonce and no token, and its answer is checked here. The check is
+	# plain string equality, which needs no constant time: the answer is
+	# never secret from the process that sent it, a timing difference could
+	# tell that process only how much of one nonce's answer it guessed, and
+	# the window checks one answer per nonce and sends that port nothing
+	# after a wrong one.
 	proven! : App.Io, Platform.System, U64, Str => Try({}, Str)
 	proven! = |io, system, port, token| {
 		nonce = random_hex!(io, system)?

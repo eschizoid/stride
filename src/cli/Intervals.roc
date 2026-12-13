@@ -92,8 +92,11 @@ Intervals :: [].{
 	# interval lap gives the same length to the centimetre and every length
 	# took longer than a turn (swim_turn_s), which a stream sampled every one
 	# to three seconds never does. `time` and `dist` are the stream's own
-	# arrays, index for index, a null as the -99999 sentinel.
-	pool_length : List(Laps.Lap), List(F64), List(F64) -> [Known(F64), Unknown]
+	# arrays, index for index, a null sample as Err(Null). A sample with a
+	# null distance, or a null time where a length starts, ends no length; a
+	# length whose end time is null cannot be timed, so its lap is not read
+	# per length.
+	pool_length : List(Laps.Lap), List(Try(F64, [Null])), List(Try(F64, [Null])) -> [Known(F64), Unknown]
 	pool_length = |laps, time, dist| {
 		intervals = List.keep_if(laps, |l| !(Laps.is_rest(l)))
 		per_lap = List.map(
@@ -105,12 +108,17 @@ Intervals :: [].{
 					ks,
 					|k|
 						match (at(dist, k - 1), at(dist, k), at(time, k - 1), at(time, k)) {
-							(Ok(d0), Ok(d1), Ok(t0), Ok(t1)) if d0 >= 0.0 and d1 > d0 and t0 >= 0.0 => Ok(t1 - t0)
+							(Ok(Ok(d0)), Ok(Ok(d1)), Ok(Ok(t0)), Ok(t1)) if d0 >= 0.0 and d1 > d0 and t0 >= 0.0 => Ok(t1.map_ok(|t| t - t0))
 							_ => Err(NoGain)
 						},
 				)
 				in_range = l.start_index >= 0 and l.end_index < U64.to_i64_wrap(List.len(dist))
-				if !in_range or List.is_empty(steps) or List.any(steps, |dt| dt <= I64.to_f64(Pace.swim_turn_s)) {
+				untimed_or_turn = |step|
+					match step {
+						Ok(dt) => dt <= I64.to_f64(Pace.swim_turn_s)
+						Err(Null) => True
+					}
+				if !in_range or List.is_empty(steps) or List.any(steps, untimed_or_turn) {
 					Err(NotPerLength)
 				} else {
 					Ok(l.distance_m / U64.to_f64(List.len(steps)))
@@ -134,7 +142,7 @@ Intervals :: [].{
 	# positions has one. A pool swim records no GPS, so its route is stored
 	# without positions, while an open-water swim's holds them; one whose route
 	# is not stored yet has no pool length until it is.
-	pool_reading : [NoPositions, Positions, NotStored], List(Laps.Lap), List(F64), List(F64) -> [Known(F64), Unknown]
+	pool_reading : [NoPositions, Positions, NotStored], List(Laps.Lap), List(Try(F64, [Null])), List(Try(F64, [Null])) -> [Known(F64), Unknown]
 	pool_reading = |route, laps, time, dist|
 		match route {
 			NoPositions => pool_length(laps, time, dist)
@@ -145,8 +153,8 @@ Intervals :: [].{
 	# that the per-length reading alone would call it a 25 m pool
 	expect {
 		ow = [{ start_s: 0, elapsed_s: 40, distance_m: 100.0, start_index: 0, end_index: 4 }]
-		time = [0.0, 10.0, 20.0, 30.0, 40.0]
-		dist = [0.0, 25.0, 50.0, 75.0, 100.0]
+		time = List.map([0.0, 10.0, 20.0, 30.0, 40.0], |x| Ok(x))
+		dist = List.map([0.0, 25.0, 50.0, 75.0, 100.0], |x| Ok(x))
 		pool_length(ow, time, dist) == Known(25.0) and pool_reading(Positions, ow, time, dist) == Unknown and pool_reading(NotStored, ow, time, dist) == Unknown and pool_reading(NoPositions, ow, time, dist) == Known(25.0)
 	}
 
@@ -159,8 +167,8 @@ Intervals :: [].{
 			{ start_s: 80, elapsed_s: 20, distance_m: 0.0, start_index: 4, end_index: 5 },
 			{ start_s: 100, elapsed_s: 52, distance_m: 50.0, start_index: 5, end_index: 8 },
 		]
-		time = [0.0, 20.0, 40.0, 60.0, 80.0, 101.0, 125.0, 140.0, 152.0]
-		dist = [0.0, 25.0, 50.0, 75.0, 100.0, 112.5, 125.0, 150.0, 150.0]
+		time = List.map([0.0, 20.0, 40.0, 60.0, 80.0, 101.0, 125.0, 140.0, 152.0], |x| Ok(x))
+		dist = List.map([0.0, 25.0, 50.0, 75.0, 100.0, 112.5, 125.0, 150.0, 150.0], |x| Ok(x))
 		pool_length(laps, time, dist) == Known(25.0)
 			and lap_segments(laps) == [
 				{ kind: Work, start_s: 0, end_s: 80, dur_s: 80, avg_signal: 1.25 },
@@ -173,13 +181,23 @@ Intervals :: [].{
 	# are laps that disagree on the length
 	expect {
 		one_hz = [{ start_s: 0, elapsed_s: 4, distance_m: 4.0, start_index: 0, end_index: 4 }]
-		pool_length(one_hz, [0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 2.0, 3.0, 4.0]) == Unknown
+		pool_length(one_hz, List.map([0.0, 1.0, 2.0, 3.0, 4.0], |x| Ok(x)), List.map([0.0, 1.0, 2.0, 3.0, 4.0], |x| Ok(x))) == Unknown
 			and pool_length(
 				[{ start_s: 0, elapsed_s: 40, distance_m: 50.0, start_index: 0, end_index: 2 }, { start_s: 40, elapsed_s: 40, distance_m: 50.0, start_index: 2, end_index: 3 }],
-				[0.0, 20.0, 40.0, 80.0],
-				[0.0, 25.0, 50.0, 100.0],
+				List.map([0.0, 20.0, 40.0, 80.0], |x| Ok(x)),
+				List.map([0.0, 25.0, 50.0, 100.0], |x| Ok(x)),
 			)
 				== Unknown
+	}
+
+	# a length whose end time is null cannot be timed, so its lap gives no
+	# pool, where the same lap timed throughout gives one
+	expect {
+		lap = [{ start_s: 0, elapsed_s: 80, distance_m: 100.0, start_index: 0, end_index: 4 }]
+		dist = List.map([0.0, 25.0, 50.0, 75.0, 100.0], |x| Ok(x))
+		untimed = [Ok(0.0), Ok(20.0), Err(Null), Ok(60.0), Ok(80.0)]
+		timed = List.map([0.0, 20.0, 40.0, 60.0, 80.0], |x| Ok(x))
+		pool_length(lap, untimed, dist) == Unknown and pool_length(lap, timed, dist) == Known(25.0)
 	}
 
 	# inclusive-prefix sums with a leading 0, so mean over [i, j) is O(1)
