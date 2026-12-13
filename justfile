@@ -681,6 +681,10 @@ layer-check:
 platform-check:
     sh tools/platform-check.sh
 
+# no module under src/ is longer than the line budget tools/module-size.sh sets
+module-size:
+    sh tools/module-size.sh
+
 # no workflow chooses its own compiler, and the justfile's viz_pin names the one pin
 pin-check:
     sh tools/pin-check.sh
