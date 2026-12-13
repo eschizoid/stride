@@ -183,6 +183,38 @@ for f in src/viz/*.roc; do
   done
 done
 
+# ── viz: the coach terminal is reached only through the panel ──
+# The coach terminal's modules (Term, TermGrid, TermKeys, TermView, Agent)
+# are the window's side of the protocol whose one source is
+# term/src/protocol.zig, plus the panel that draws and drives it. Outside
+# them, only main (the wiring), Ui (the model, which holds the session) and
+# Gate (the expects) import them. Pane, the split between the views and the
+# coach, is the panel's door for the rest of the window: beside those three,
+# Chrome (the header and hint line), Db (the stored split) and Map (which
+# keeps its routes off the panel) import it, and no other module does. Each
+# named module must exist, so a rename cannot leave the rule excusing nothing.
+coach_inner="Term TermGrid TermKeys TermView Agent"
+coach_all="$coach_inner Pane"
+for c in $coach_all main Ui Gate Chrome Db Map; do
+  [ -f "src/viz/$c.roc" ] || { echo "layer-check: the coach rule names $c, which is not a viz module — update the rule in tools/layer-check.sh" >&2; fail=1; }
+done
+for f in src/viz/*.roc; do
+  m=$(basename "$f" .roc)
+  case " $coach_all main Ui Gate " in *" $m "*) continue ;; esac
+  deps=$(scan "$f") || exit 1
+  for dep in $deps; do
+    case " $coach_inner " in
+      *" $dep "*) echo "layer-check: viz/$m imports $dep — only the coach's own modules, main, Ui and Gate may; a view reaches the coach through Pane" >&2; fail=1 ;;
+    esac
+    if [ "$dep" = Pane ]; then
+      case "$m" in
+        Chrome|Db|Map) ;;
+        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, Ui, Gate, Chrome, Db and Map may" >&2; fail=1 ;;
+      esac
+    fi
+  done
+done
+
 # ── the window's source guards read every module ──
 # Gate.roc's words gate and marks guard read the window's sources listed in
 # Gate.sources, each imported as text and named in an entry. Every module
@@ -204,5 +236,5 @@ if [ "$want" != "$imported" ] || [ "$want_names" != "$listed" ]; then
   fail=1
 fi
 
-[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; net names no platform; map stays beneath the map view; Gate reads every window module"
+[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; net names no platform; map stays beneath the map view; the coach is reached through the panel; Gate reads every window module"
 exit "$fail"
