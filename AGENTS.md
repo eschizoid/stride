@@ -357,6 +357,7 @@ Decisions (docs/adr/):
 | 0026 | how stride decides a number |
 | 0027 | the coach terminal is a sidecar |
 | 0028 | the fake athletes are a sport-by-level grid |
+| 0029 | where fitness and fatigue start when a history opens mid-training |
 
 References:
 

@@ -25,6 +25,13 @@ Load :: [].{
 	atl_alpha : F64
 	atl_alpha = 0.1331221
 
+	# The days of a history's opening, whose load says whether training was
+	# already under way when the history began and, when it was, the load
+	# fitness and fatigue start from (the engine's Fitness.fitness_start).
+	# The family view in the engine's schema reads the same span.
+	opening_days : I64
+	opening_days = 28
+
 	step : { ctl_prev : F64, atl_prev : F64, tss : F64 } -> { ctl : F64, atl : F64, tsb : F64 }
 	step = |{ ctl_prev, atl_prev, tss }| {
 		ctl = ctl_prev + (tss - ctl_prev) * ctl_alpha

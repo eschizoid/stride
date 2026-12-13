@@ -413,11 +413,13 @@ each, and the line's 0.
 The running week is an outline, still filling in, with "so far" over it.
 The weeks come from the `weekly_ramp` view - the one definition of weekly
 ramp; a week's start is its end-of-week CTL less its ramp, except a week
-that begins on or before the first day of history, which started from zero
-CTL (the engine walks `daily_load` from zero), so the first week of history
-counts its whole CTL as its change. A week before the athlete's history,
-with no load and no CTL yet, draws no bar and no change. A directive with
-view 7 opens it.
+that begins on or before the first day of history, which started where the
+engine started `daily_load`: from `load_start`'s seed when the history
+opened with training under way, else from zero (ADR 0029). The first week
+of history counts its CTL less that start as its change, so a history that
+opens mid-training does not read as a ramp. A week before the athlete's
+history, with no load and no CTL yet, draws no bar and no change. A
+directive with view 7 opens it.
 
 ![The ramp view](img/ramp.png)
 

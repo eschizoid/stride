@@ -156,10 +156,12 @@ DbWeeks :: [].{
 	# The CTL a week started from. The view's ramp is its end-of-week CTL less
 	# the previous week's, so the start is the end less the ramp; but a week
 	# that begins on or before the first day of history has no previous week,
-	# and the view reports its ramp as zero there. The engine walks daily_load
-	# from zero, so such a week started at zero.
-	week_start_ctl : Bool, F64, F64 -> F64
-	week_start_ctl = |before_history, ctl_end, ramp| if (before_history) 0.0 else ctl_end - ramp
+	# and the view reports its ramp as zero there. Such a week started where
+	# the engine started daily_load: the week holding the history's first day
+	# from load_start's seed (zero unless the history opened with training
+	# under way, ADR 0029), and a week wholly before it from zero.
+	week_start_ctl : Bool, F64, F64, F64 -> F64
+	week_start_ctl = |before_history, ctl_end, ramp, start| if (before_history) start else ctl_end - ramp
 
 	# A week's fitness change in tenths, by the rule every surface prints a
 	# change with (core Load.change_tenths): the difference of the week's end
@@ -175,7 +177,7 @@ DbWeeks :: [].{
 
 	load_ramp_weeks! : Sqlite.Database => List(RampWeek)
 	load_ramp_weeks! = |db|
-		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre, (SELECT COUNT(*) FROM activities a WHERE substr(CAST(a.start_local AS TEXT), 1, 10) >= weekly_ramp.wk AND substr(CAST(a.start_local AS TEXT), 1, 10) < date(weekly_ramp.wk, '+7 days')) AS ns FROM weekly_ramp ORDER BY wk ASC", []) {
+		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre, CAST(COALESCE((SELECT s.seed FROM load_start s WHERE s.first_day >= weekly_ramp.wk AND s.first_day < date(weekly_ramp.wk, '+7 days')), 0) AS REAL) AS s0, (SELECT COUNT(*) FROM activities a WHERE substr(CAST(a.start_local AS TEXT), 1, 10) >= weekly_ramp.wk AND substr(CAST(a.start_local AS TEXT), 1, 10) < date(weekly_ramp.wk, '+7 days')) AS ns FROM weekly_ramp ORDER BY wk ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -187,8 +189,9 @@ DbWeeks :: [].{
 						ce = r.f64("ce") ? |_| "bad"
 						rp = r.f64("rp") ? |_| "bad"
 						pre = r.i64("pre") ? |_| "bad"
+						s0 = r.f64("s0") ? |_| "bad"
 						ns = r.i64("ns") ? |_| "bad"
-						Ok({ wk, days: dy, tss: ts, ctl10: Fmt.tenths_of(ce), ramp10: ramp_tenths(pre != 0, ce, rp), ctl_start: week_start_ctl(pre != 0, ce, rp), sessions: ns })
+						Ok({ wk, days: dy, tss: ts, ctl10: Fmt.tenths_of(ce), ramp10: ramp_tenths(pre != 0, ce, rp), ctl_start: week_start_ctl(pre != 0, ce, rp, s0), sessions: ns })
 					},
 				)
 		}

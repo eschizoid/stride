@@ -1880,9 +1880,9 @@ Analyze :: [].{
 			# scored activities, and answering `converged: true` would tell the athlete
 			# "no scored training days yet" while `stats` reports their sessions — so it
 			# names the row instead.
-			Err(_) => Sql.execute!({ path: Path.utf8(path), query: "DELETE FROM daily_load", bindings: [] })
-			Ok(seed) => {
-				bounds = List.fold(valid_days, { lo: seed, hi: seed }, |b, d| { lo: (b.lo).min(d), hi: (b.hi).max(d) })
+			Err(_) => Sql.transaction!(Path.utf8(path), clear_txn!)
+			Ok(first) => {
+				bounds = List.fold(valid_days, { lo: first, hi: first }, |b, d| { lo: (b.lo).min(d), hi: (b.hi).max(d) })
 				# extend through today so rest days decay ATL/CTL and TSB is true as-of-now
 				today = Db.today_days!(Db.resolve_time_mode!(path))
 				last_day = (bounds.hi).max(today)
@@ -1904,9 +1904,33 @@ Analyze :: [].{
 			Err(_) => Ok({})
 		}
 	}
+	# the series and where it starts, cleared together
+	clear_txn! = |run!| {
+		_ = run!("DELETE FROM daily_load", [])?
+		_ = run!("DELETE FROM load_start", [])?
+		Ok({})
+	}
+	# The walk starts where Fitness.fitness_start says, from the history's
+	# load one entry per day through `last_day`, and the start is written
+	# beside the series it starts, in the same transaction.
 	rebuild_txn! = |run!, by_day, lo, last_day| {
-		run!("DELETE FROM daily_load", [])?
-		walk_days!(run!, by_day, lo, last_day, 0.0, 0.0)
+		clear_txn!(run!)?
+		span = (last_day - lo + 1).max(0).to_u64_wrap()
+		loads = List.map_with_index(List.repeat(0.0, span), |_, i| (Dict.get(by_day, lo + (i).to_i64_wrap())).ok_or(0.0))
+		start = Fitness.fitness_start(loads)
+		halves = Fitness.opening_fortnights(loads)
+		seed = Fitness.start_load(start)
+		_ = run!(
+			"INSERT INTO load_start (first_day, start, seed, early_load, late_load) VALUES (:d, :s, :seed, :e, :l)",
+			[
+				{ name: ":d", value: String(Dates.days_to_date_str(lo)) },
+				{ name: ":s", value: String(Fitness.start_code(start)) },
+				{ name: ":seed", value: Real(seed) },
+				{ name: ":e", value: Real(halves.early) },
+				{ name: ":l", value: Real(halves.late) },
+			],
+		)?
+		walk_days!(run!, by_day, lo, last_day, seed, seed)
 	}
 	walk_days! = |run!, by_day, day, last_day, ctl_prev, atl_prev|
 		if (day > last_day)

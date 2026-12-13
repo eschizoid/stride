@@ -12,6 +12,7 @@ import "fixtures/doctor-walker.json" as doctor_walker : Str
 import "fixtures/doctor-easy-hr.json" as doctor_easy_hr : Str
 import "fixtures/doctor-rich.json" as doctor_rich : Str
 import "fixtures/doctor-swimmer.json" as doctor_swimmer : Str
+import "fixtures/doctor-midblock.json" as doctor_midblock : Str
 import "fixtures/doctor-empty.json" as doctor_empty : Str
 import "fixtures/doctor-set.json" as doctor_set : Str
 import "fixtures/doctor-durability-absent.json" as doctor_durability_absent : Str
@@ -420,6 +421,7 @@ Shapes :: [].{
 		{ name: "easy-hr", json: doctor_easy_hr, empty: "" },
 		{ name: "rich", json: doctor_rich, empty: "" },
 		{ name: "swimmer", json: doctor_swimmer, empty: "" },
+		{ name: "midblock", json: doctor_midblock, empty: "" },
 		{ name: "empty history", json: doctor_empty, empty: "no activities yet" },
 		{ name: "everything set", json: doctor_set, empty: "" },
 		{ name: "durability absent", json: doctor_durability_absent, empty: "" },

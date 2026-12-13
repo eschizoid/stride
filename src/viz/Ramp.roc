@@ -558,12 +558,23 @@ expect {
 	win = { w: 980.0, h: 600.0 }
 	sep = (List.first(Ramp.real_weeks)) ?? Ramp.blank
 	six = { wk: "2026-11-16", days: 7, tss: 600, ctl10: 551, ramp10: 60, ctl_start: 49.04, sessions: 1 }
-	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 11.3, 0.0), sessions: 1 }
+	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 11.3, 0.0, 0.0), sessions: 1 }
 	reads = |w, text, color| Ramp.change_text(w) == text and List.all(Ramp.bars_of([w], win), |b| Ramp.look(b) == { text, color })
 	reads(sep, "+0.9", Theme.ctl_c)
 		and reads(six, "+6.0", Theme.ctl_c)
 		and List.all(Ramp.real_weeks, |w| Ramp.delta10(w) == w.ramp10)
 		and Ramp.delta10(first) == 113
+}
+
+# A history that opens at a steady 50 a day starts its first week from the
+# seed the engine stored, so that week reads level, not as a ramp past the
+# limit; walked from zero, the same week reads as one.
+expect {
+	seeded = { wk: "2026-09-21", days: 7, tss: 350, ctl10: 500, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 50.0, 0.0, 50.0), sessions: 7 }
+	zero = { wk: "2026-09-21", days: 7, tss: 350, ctl10: 78, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 7.8, 0.0, 0.0), sessions: 7 }
+	Ramp.delta10(seeded) == 0
+		and Ramp.verdict_role(Ramp.delta10(seeded)) == Neutral
+		and Ramp.verdict_role(Ramp.delta10(zero)) == Alarm
 }
 
 # equal changes stand equal: a finished week and a running week three days

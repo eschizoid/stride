@@ -1,0 +1,67 @@
+# 0029. Fitness starts where the history's training does
+
+Accepted 2026-12-13. Applies to where the fitness and fatigue recurrence starts (`daily_load`,
+the per-family walks in `summary` and `load`, the `monthly_family_fitness` view and the
+window's first ramp week), and to every surface that reads them.
+
+## Context
+
+Fitness (CTL) and fatigue (ATL) are exponentially weighted averages of daily load with time
+constants of 42 and 7 days (ADR 0000 §4). The recurrence needs a value for the day before the
+history. Stride used zero.
+
+Zero is right for an athlete whose training begins with the history. It is wrong for one whose
+history begins while training is already under way, such as an athlete who trained before
+recording on Strava. For that athlete fatigue reaches the training level within days while
+fitness takes months, so the opening weeks read as a large fatigue debt and a steep ramp that
+the athlete never had. An athlete who has trained at 50 a day reads as high modeled fatigue
+for weeks, with fitness rising by several points a week. The zero start understates fitness by
+the prior load times e^(-n/42) on day n, so the error is still a third of that load after six
+weeks.
+
+The data cannot see the training before the history, so any start is an assumption. Two
+readings of the opening weeks are possible: the training began with the history, or it was
+already established when the history began.
+
+## Decision
+
+1. **Seed from the opening when it shows established training.** Coggan's performance
+   manager chart starts from a fitness and fatigue the athlete enters, conventionally the
+   recent average daily load, because the chart has no history before its first day.
+   Stride takes that load from the history itself: the mean daily load of the history's
+   opening 28 days (`Load.opening_days`). Fitness and fatigue both start from it, so form
+   starts at zero, the steady state of an athlete training at that load. This is a labelled
+   approximation of the training before the history (ADR 0026 §1), not a measurement.
+2. **Start from zero when the opening rises from nothing.** A load that rises steadily from
+   nothing across the four weeks puts a third of the second fortnight's load in the first. A
+   load already established puts the same load in both. The cut sits halfway between, at two
+   thirds: a first fortnight carrying at least two thirds of the second's load is established
+   training and is seeded, and one carrying less is a start from nothing, which keeps zero. A
+   true beginner's fitness started at zero, and seeding her would invent fitness she lacked.
+3. **Wait when the opening is not complete.** A history shorter than the opening cannot be
+   read either way. It starts at zero until it is four weeks long, and says so.
+4. **Label the start.** `analyze` writes the start beside `daily_load` in `load_start`: the
+   first day, the start's code (`seeded`, `zero_rising`, `zero_pending`), the seed and the
+   two fortnights it judged. `summary` carries it as `fitness_start`, with `zero_unjudged`
+   for a series an earlier engine walked before the start was judged. The human summary says
+   where fitness started while that still moves the numbers.
+5. **Every walk starts from the same place.** A sport family that carried load in the opening
+   starts from its own share of the seed: its opening load over the opening's days. The shares
+   sum to the seed and the recurrence is linear, so the families still sum to the overall
+   fitness on every day, in the engine's walks and in the shared view alike (ADR 0017). The
+   window's first ramp week starts from the stored seed.
+
+## Consequences
+
+- A history that opens mid-training reads as balanced and level in its first weeks rather
+  than as a fatigue debt and a ramp. Once the history is long, the seed's weight has decayed
+  (e^(-n/42)) and the numbers are those a zero start gives.
+- An athlete whose recorded opening is flat but who did begin training with it, at a low
+  steady load, is seeded at that low load. The data cannot tell that athlete from one
+  already training at the same load; the seed is small when the load is, and `fitness_start`
+  states the assumption.
+- The start changes when the opening's sessions change, for example when an older session is
+  synced, and when a history reaches four weeks; `analyze` rebuilds `daily_load` and its
+  start together on every run, so nothing goes stale.
+- The two-thirds cut is a judgment between two readings, stated here and pinned by expects in
+  `src/cli/Fitness.roc`. Moving it is a change to this decision.
