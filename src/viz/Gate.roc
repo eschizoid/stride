@@ -404,6 +404,30 @@ gate_filled = [{ sport: "Walk", day: "2026-09-01", scaled: False }, { sport: "Wa
 gate_scaled : List(Db.Filled)
 gate_scaled = [{ sport: "WeightTraining", day: "2026-11-11", scaled: True }]
 
+# A seeded start (Db.load_seed!) labels the form board while the seed still
+# moves its numbers, on the key band's last row beside the filled sessions'
+# note, inside the plot's card; a zero seed, or a history 90 days old, is
+# not labelled.
+expect {
+	a = GateKit.first_athlete
+	List.all(
+		GateKit.sizes,
+		|sz| {
+			at = |seed, filled| { ..GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, 30, 0), seed, filled }
+			says = |m, note| List.any(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, note))
+			label = "fitness and fatigue start at 50.0 on 2026-10-20, seeded from the history's first four weeks"
+			young = { seed: 50.0, first: "2026-10-20", age: 40 }
+			Board.seed_text(at(young, [])) == label
+				and Board.note_text(at(young, [])) == label
+				and Board.note_text(at(young, gate_scaled)) == "includes 1 session scored from heart rate and your ratings · ${label}"
+				and says(at(young, []), if (Theme.narrow(sz.w)) "fitness and" else label)
+				and Board.seed_text(at({ ..young, age: 90 }, [])) == ""
+				and Board.seed_text(at({ seed: 0.0, first: "", age: 0 }, [])) == ""
+				and !(says(at({ seed: 0.0, first: "", age: 0 }, []), "seeded"))
+		},
+	)
+}
+
 expect {
 	a = GateKit.first_athlete
 	List.all(

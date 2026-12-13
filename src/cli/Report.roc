@@ -1007,8 +1007,10 @@ Report :: [].{
 		# over its own load alone (the families `load` reports), for every
 		# family with load in the same 90 days the form coverage spans. The
 		# overall fitness, fatigue and form above stay the combined series'.
+		# Both start where the combined series started (load_start!).
+		start = Analyze.load_start!(path)?
 		family_fitness = List.map(
-			Fitness.family_standing(family_loads(family_load_rows!(path)?), anchor - 89, anchor),
+			Fitness.family_standing(opening_of(start), family_loads(family_load_rows!(path)?), anchor - 89, anchor),
 			|f| { family: f.family, ctl: f.ctl, last_date: Dates.days_to_date_str(f.last_day) },
 		)
 
@@ -1100,12 +1102,12 @@ Report :: [].{
 		sh28 = Fmt.shares(easy, zsum.moderate, hard)
 		sh7 = Fmt.shares(easy7, zsum7.moderate, hard7)
 
-		# CTL/ATL seed at zero on the first day with any activity, so a short history reads
-		# LOW rather than unknown. One 42-day time constant only gets CTL to ~63% of its true
-		# value, so 42 days is where it is still MOST wrong, not where it becomes right; the
-		# threshold is two constants (~90 d, ~88% converged), past which the form bands —
-		# absolute numbers — start meaning something. COUNT(*) always returns a row, so this
-		# query cannot hit the absent-key crash.
+		# The days the series covers. A series that started from zero without knowing zero
+		# was right (fitness_start) reads LOW rather than unknown while it is short: one
+		# 42-day time constant only gets CTL to ~63% of its true value, so the warning holds
+		# for two constants (~90 d, ~88% converged), past which the form bands, absolute
+		# numbers, start meaning something. COUNT(*) always returns a row, so this query
+		# cannot hit the absent-key crash.
 		load_days = Sql.query!({
 			path: Path.utf8(path),
 			query: "SELECT COUNT(*) AS n FROM daily_load",
@@ -1254,7 +1256,12 @@ Report :: [].{
 			# Bool for the same reason delta_known is.
 			form_band_days_capped: band_capped,
 			load_days: load_days,
-			ctl_warming_up: load_days < 90,
+			# true while fitness started from zero and the start is not yet known
+			# to be right: the opening is under four weeks, or the series predates
+			# the judgment and is under two 42-day constants long
+			ctl_warming_up: load_days < 90 and start.start != "seeded" and start.start != "zero_rising",
+			# where fitness and fatigue started (ADR 0029)
+			fitness_start: start,
 			last_hard_session_date: last_hard,
 			# stimulus features — counts and spacing are MEASUREMENTS; the
 			# spacing/days-since flags are the ADR 0009 null (0 with known false)
@@ -1447,6 +1454,15 @@ Report :: [].{
 	family_loads : List({ day : Str, fam : Str, t : F64 }) -> List({ day : I64, family : Str, tss : F64 })
 	family_loads = |rows| List.keep_oks(rows, |r| Dates.usable_date_days(r.day).map_ok(|d| { day: d, family: r.fam, tss: r.t }))
 
+	# the start as the family walks read it; a start that is not seeded
+	# walks every family from zero, so its days do not matter
+	opening_of : Analyze.LoadStart -> Fitness.Opening
+	opening_of = |s|
+		match (Dates.usable_date_days(s.first_date), Dates.usable_date_days(s.opening_date)) {
+			(Ok(d), Ok(o)) => { first_day: d, opening_day: o, seed: if (s.start == "seeded") s.seed else 0.0, opening_load: s.early_load + s.late_load }
+			_ => { first_day: 0, opening_day: 0, seed: 0.0, opening_load: 0.0 }
+		}
+
 	load_series! : U64 => Try({}, _)
 	load_series! = |days| {
 		path = Db.open_db!({})?
@@ -1482,7 +1498,8 @@ Report :: [].{
 		# rows arrive newest first
 		hi = List.first(days_known).ok_or(0)
 		lo = List.last(days_known).ok_or(0)
-		by_day = List.fold(Fitness.family_fitness(loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
+		start = Analyze.load_start!(path)?
+		by_day = List.fold(Fitness.family_fitness(opening_of(start), loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
 		# each day's sessions and those of them that carry no load, analyzed or
 		# not, so the table counts a day's sessions rather than its load and
 		# reads an unscored one as unscored, never as rest or a 0
@@ -1503,19 +1520,27 @@ Report :: [].{
 		})?
 		by_count = List.fold(day_counts, Dict.empty(), |acc, r| Dict.insert(acc, r.day, { n: r.n, u: r.u }))
 		count_of = |day| Dict.get(by_count, day).ok_or({ n: 0, u: 0 })
-		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, tss : F64, ctl : F64, atl : F64, tsb : F64, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
+		# every row carries where the series started (ADR 0029), so a row whose
+		# fitness and fatigue hold a seed says so; the screen labels it under the
+		# table while the window reaches the seeded weeks
+		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, tss : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
 		payload = List.map2(
 			ordered,
 			Render.reverse_list(days_known),
-			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, families: Dict.get(by_day, d).ok_or([]) },
+			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: Dict.get(by_day, d).ok_or([]) },
 		)
+		since_start = match Dates.usable_date_days(start.first_date) {
+			Ok(first) => lo - first
+			Err(_) => 0
+		}
+		note = RenderFitness.seeded_note(start, since_start)
 		# an empty series is a sentence rather than a header row: `analyze`
 		# builds daily_load from the activities on record, and with none on
 		# record the first run is what is missing. A zero-day window is empty
 		# by request, so it says nothing about what the history holds.
 		no_history = List.is_empty(payload) and days > 0
 		empty = if (no_history) empty_line!(path, "no load history yet — run `stride analyze` to score your activities")? else "-"
-		Output.out!(payload, |p| if (no_history) empty else RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
+		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })), note))
 	}
 
 	# Whether a session stands for a hard effort in a critical power or speed

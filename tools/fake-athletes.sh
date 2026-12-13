@@ -26,6 +26,8 @@
 #              that never moves
 #   rich       every sport at once: families sharing zones, fitness and the
 #              window's layouts
+#   midblock   a history that begins while training is under way: fitness
+#              and fatigue starting where the athlete stood, not from zero
 #
 # Each is filled through `stride sync` against a Strava that serves the
 # shape, then `stride strength import` for the lifting logs and `stride
@@ -47,6 +49,9 @@
 #
 # The shapes:
 #   new           two weeks, three sessions: a run, a ride, a logged lift
+#   midblock      six weeks of rides with power and heart rate, one a day
+#                 from the history's first day, at the load the athlete
+#                 rode before the history began (shape_midblock)
 #   nopower       outdoor rides with distance and heart-rate streams and
 #                 no power meter, three indoor power rides in one
 #                 month, two rows on an erg and three timed runs in
@@ -233,7 +238,7 @@
 #   shape builds them; CI's matrix of fake athletes is read from it.
 set -eu
 
-all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner easy-swimmer walker easy-hr"
+all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner easy-swimmer walker easy-hr midblock"
 usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
        sh tools/fake-athletes.sh --list"
 
@@ -607,6 +612,19 @@ shape_new() {
   one 3 WeightTraining "date('now', '-2 days')" 2700 NULL 0 NULL NULL easy 0
   streams "id = 1" "dist moving grade"
   log 3 "Back Squat:60:5" "Bench Press:40:8"
+}
+
+# A history that begins mid-training, as an athlete's does who trained
+# before recording on Strava: from its first day the opening carries the
+# load of the weeks after it, so fitness and fatigue start from the
+# opening's mean load rather than from zero (ADR 0029), and the first
+# weeks read neither as a fatigue debt nor as a ramp. The build fails
+# unless `stride summary` says the series started seeded, its form is not
+# high modeled fatigue, and its 28-day ramp stays inside the window's
+# ramp limit.
+shape_midblock() {
+  series 1000 Ride 42 1 1 8.0 1 250 NULL mixed
+  streams "sport = 'Ride'" "watts hr moving cadence"
 }
 
 # the one month the indoor rides, the erg rows and the timed runs fall in:
@@ -2411,6 +2429,18 @@ $paced"
     [ "$rated" = "session_rpe/0,session_rpe/0" ] || fail "a rated run with no threshold pace does not score on its rating (load model/threshold: $rated)"
     unrated="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.runs_without_threshold')"
     [ "$unrated" -gt 0 ] || fail "doctor counts no run unscored for want of a threshold pace ($unrated)"
+  fi
+  # the midblock athlete's history opens mid-training (shape_midblock):
+  # its fitness starts seeded, its form is not high modeled fatigue, and
+  # its fitness has risen by no more than the window's ramp limit, 6 a
+  # week (src/viz/Ramp.roc), over the last 28 days
+  if [ "$s" = midblock ]; then
+    started="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '[.data.fitness_start.start, .data.form_state, (.data.ramp_28d_avg <= 6)] | map(tostring) | join("/")')"
+    case "$started" in
+      seeded/high_modeled_fatigue/*) fail "a history that opens mid-training reads as high modeled fatigue (start/form/ramp within limit: $started)" ;;
+      seeded/*/true) ;;
+      *) fail "a history that opens mid-training reads as a start from nothing (start/form/ramp within limit: $started)" ;;
+    esac
   fi
   misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
   [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:

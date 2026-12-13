@@ -370,6 +370,7 @@ GateKit :: [].{
 			career_sports: [],
 			career_fam_months: [],
 			filled: [],
+			seed: { seed: 0.0, first: "", age: 0 },
 			fam_fit: [],
 			spine_idx: 0,
 			zones_title: p,

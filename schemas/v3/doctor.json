@@ -62,7 +62,8 @@
     "verdict",
     "thresholds",
     "markers",
-    "ride_cp"
+    "ride_cp",
+    "fitness_start"
   ],
   "additionalKeys": false,
   "properties": {
@@ -1301,6 +1302,44 @@
         "sessions": {
           "description": "the cycling sessions on record; with none, doctor prints neither ride line, and `known` is false",
           "type": "integer"
+        }
+      }
+    },
+    "fitness_start": {
+      "type": "object",
+      "additionalKeys": false,
+      "required": [
+        "start",
+        "first_date",
+        "opening_date",
+        "seed",
+        "early_load",
+        "late_load"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "enum": [
+            "seeded",
+            "zero_rising",
+            "zero_pending",
+            "zero_unjudged"
+          ]
+        },
+        "first_date": {
+          "type": "string"
+        },
+        "opening_date": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "early_load": {
+          "type": "number"
+        },
+        "late_load": {
+          "type": "number"
         }
       }
     }

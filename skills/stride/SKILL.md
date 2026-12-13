@@ -77,6 +77,14 @@ FTP as `erg_unverified`. Session-RPE load is hours × rating × 10. Load is a mi
 
 **Form and time.** CTL, ATL and TSB are as of today, rest days included. "Today" is the
 local day from config `timezone`; `timezone_known: false` means it may be the UTC day.
+`summary`, `analyze` and `doctor` carry `fitness_start`, where fitness and fatigue
+started, and each `load` row its code: `seeded` means the history's first four weeks
+carried steady load and both start from the load held across them (`seed`), whether the
+athlete trained before the history or began with it at that load; `zero_rising` means
+the opening ramped up from nothing, or held load in one fortnight only, and both start at
+zero; `zero_pending` means the opening is under four weeks and starts at zero until it
+can be read, so early form can read low (`ctl_warming_up`). Say which when you read
+early form.
 Weeks run Monday to Sunday. `units` sets only what the human screens show:
 `stride config set units imperial --json` (or `metric`) pins it, and without it Stride
 follows the units of the athlete's logged weights, else metric (`doctor`'s `units` and

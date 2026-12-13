@@ -640,7 +640,8 @@ Board :: [].{
 	# The key rows' band between the legend and the plot: a row for an event
 	# record the database could not read, one for the projection's key, one
 	# for the forecast check when the board draws one, and one for the filled
-	# sessions the drawn days hold (filled_text), in that order. The plot
+	# sessions the drawn days hold and a seeded start (note_text), in that
+	# order. The plot
 	# starts under it, so no line the plot draws crosses their text.
 	key_row : F32
 	key_row = 18.0
@@ -649,7 +650,7 @@ Board :: [].{
 	key_rows = |model| {
 		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1 else 0
 		warn = if (model.ev_warn_found) 1 else 0
-		filled = if (filled_text(model) == "") 0 else 1
+		filled = if (note_text(model) == "") 0 else 1
 		warn + key + check_rows(model) + filled
 	}
 
@@ -748,6 +749,23 @@ Board :: [].{
 			_ => ""
 		}
 	}
+
+	# The label of a seeded start (ADR 0029, Db.load_seed!): where the engine
+	# started fitness and fatigue, while the seed still moves today's numbers
+	# (under 90 days of history, the rule `stride summary` labels by). A start
+	# from zero, or a board with no plot, writes none.
+	seed_text : Ui.Model -> Str
+	seed_text = |model|
+		if plotted(model) and model.seed.seed > 0.0 and model.seed.age < 90 {
+			"fitness and fatigue start at ${Db.reading(F64.to_f32_wrap(model.seed.seed))} on ${model.seed.first}, seeded from the history's first four weeks"
+		} else {
+			""
+		}
+
+	# the key band's last row: the filled sessions' note and the seeded
+	# start's label, each when it has something to say
+	note_text : Ui.Model -> Str
+	note_text = |model| Str.join_with(List.keep_if([filled_text(model), seed_text(model)], |t| !(Str.is_empty(t))), " · ")
 
 	key_band : Ui.Model -> F32
 	key_band = |model| {
@@ -1189,9 +1207,10 @@ Board :: [].{
 				}
 				_ => []
 			}
-		# the filled sessions' note on the band's last row, at the content's
-		# right edge, else from the plot's left
-		ft = filled_text(model)
+		# the filled sessions' note and the seeded start's label (note_text) on
+		# the band's last row, at the content's right edge, else from the
+		# plot's left
+		ft = note_text(model)
 		filled =
 			if ft == "" {
 				[]

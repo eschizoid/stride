@@ -117,6 +117,11 @@ with none, the row is not there. The career page's fitness panel and the
 weeks tab's load mode carry the same note, counting the page's family over
 its whole arc and every sport from the first drawn week on; on a narrow
 window the load mode writes it on the row under its key.
+When the engine seeded fitness and fatigue (ADR 0029) and the history is
+under 90 days old, the same row labels the seed after that count, or
+alone ("fitness and fatigue start at 50.0 on 2026-10-20, seeded from the
+history's first four weeks"), the start `stride summary` names; a
+start from zero writes nothing.
 The legend's row, right of the legend inside the chart card, names each
 sport family with load on a measured day the range draws beside its own
 fitness, fittest first ("fitness by sport: cycling 34.0, strength 13.3,
@@ -422,11 +427,13 @@ each, and the line's 0.
 The running week is an outline, still filling in, with "so far" over it.
 The weeks come from the `weekly_ramp` view - the one definition of weekly
 ramp; a week's start is its end-of-week CTL less its ramp, except a week
-that begins on or before the first day of history, which started from zero
-CTL (the engine walks `daily_load` from zero), so the first week of history
-counts its whole CTL as its change. A week before the athlete's history,
-with no load and no CTL yet, draws no bar and no change. A directive with
-view 7 opens it.
+that begins on or before the first day of history, which started where the
+engine started `daily_load`: from `load_start`'s seed when the history
+opened with training under way, else from zero (ADR 0029). The first week
+of history counts its CTL less that start as its change, so a history that
+opens mid-training does not read as a ramp. A week before the athlete's
+history, with no load and no CTL yet, draws no bar and no change. A
+directive with view 7 opens it.
 
 ![The ramp view](img/ramp.png)
 

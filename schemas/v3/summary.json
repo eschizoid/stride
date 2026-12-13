@@ -14,6 +14,7 @@
     "form_band_days",
     "form_band_days_capped",
     "ctl_warming_up",
+    "fitness_start",
     "load_days",
     "ramp_7d",
     "ramp_28d_avg",
@@ -96,6 +97,44 @@
     },
     "ctl_warming_up": {
       "type": "boolean"
+    },
+    "fitness_start": {
+      "type": "object",
+      "additionalKeys": false,
+      "required": [
+        "start",
+        "first_date",
+        "opening_date",
+        "seed",
+        "early_load",
+        "late_load"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "enum": [
+            "seeded",
+            "zero_rising",
+            "zero_pending",
+            "zero_unjudged"
+          ]
+        },
+        "first_date": {
+          "type": "string"
+        },
+        "opening_date": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "early_load": {
+          "type": "number"
+        },
+        "late_load": {
+          "type": "number"
+        }
+      }
     },
     "load_days": {
       "type": "integer"

@@ -261,6 +261,24 @@ DbKit :: [].{
 				)
 		}
 
+	# Where the engine started fitness and fatigue when it seeded them (ADR
+	# 0029): the seed, the history's first day and the days from it to the
+	# series' today. A start from zero, a database no engine has judged, or a
+	# failed read is the zero seed, which no view labels.
+	Seed : { seed : F64, first : Str, age : I64 }
+
+	load_seed! : Sqlite.Database => Seed
+	load_seed! = |db|
+		match db.query!("SELECT CAST(seed AS REAL) AS v, CAST(first_day AS TEXT) AS d, CAST(julianday((SELECT today FROM series_clock)) - julianday(first_day) AS INTEGER) AS a FROM load_start WHERE start = 'seeded' LIMIT 1", []) {
+			Ok([r, ..]) =>
+				match (r.f64("v"), r.str("d"), r.i64("a")) {
+					(Ok(v), Ok(d), Ok(a)) => { seed: v, first: d, age: a }
+					_ => { seed: 0.0, first: "", age: 0 }
+				}
+
+			_ => { seed: 0.0, first: "", age: 0 }
+		}
+
 	# The unit system every view renders in, by core Units.resolve over the
 	# `units_evidence` view: the rule and the rows `stride` reads, so a `units`
 	# config that reads as metric or imperial wins, else the stored lifting

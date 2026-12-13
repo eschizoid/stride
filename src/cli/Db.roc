@@ -644,7 +644,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 76
+	schema_version = 77
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -655,6 +655,8 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.metrics, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.segments, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.daily_load, bindings: [] })?
+		# v77: where daily_load's fitness and fatigue start (computed)
+		Sql.execute!({ path: Path.utf8(path), query: Schema.load_start, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.planned_sessions, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.config, bindings: [] })?
 		# v56: the one sync running on this database (coordination, disposable)
@@ -1051,7 +1053,8 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_threshold_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_threshold, bindings: [] })?
 		# v61: each family's fitness by month, on the family-month keys above
-		# and the series clock; the career view's fitness panel
+		# and the series clock; the career view's fitness panel. v77 starts a
+		# family from its share of a seeded start (load_start, created above).
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_family_fitness_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.monthly_family_fitness, bindings: [] })?
 		# v55: what the unit system is resolved from, read by both binaries

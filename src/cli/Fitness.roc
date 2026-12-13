@@ -107,6 +107,89 @@ Fitness :: [].{
 	load_step : { ctl_prev : F64, atl_prev : F64, tss : F64 } -> { ctl : F64, atl : F64, tsb : F64 }
 	load_step = Load.step
 
+	# ── where fitness and fatigue start (ADR 0029) ──────────────────────
+	# The recurrence needs a value for the day before the history. Zero is
+	# right for an athlete whose training begins with the history, and wrong
+	# for one whose history begins while training is under way: fatigue
+	# reaches that athlete's level within days and fitness within months, so
+	# the opening weeks read as a large fatigue debt and a steep ramp the
+	# athlete never had. Coggan's performance manager chart starts from a
+	# fitness and fatigue the athlete enters, conventionally the recent
+	# daily load, and stride takes that load from the history itself: the
+	# mean daily load of the lighter fortnight of its opening four weeks, for
+	# fitness and fatigue alike, so form starts at zero. The lighter
+	# fortnight is the load the athlete held across the whole opening, so a
+	# single large session cannot set the seed. The walk still starts on the
+	# history's first day, so a seed placed before an unscored first session
+	# decays through it as any rest day does.
+	#
+	# The opening is the four weeks from the first day that carries load: a
+	# history whose first sessions went unscored carries nothing before that
+	# day to read. It is seeded only when both fortnights carry load, since
+	# an opening that stops after its first fortnight shows no load held.
+	# A load that rises steadily from nothing across the four weeks puts a
+	# third of the second fortnight's load in the first; a steady load puts
+	# the same in both. The cut sits halfway between, at two thirds: a first
+	# fortnight carrying less than two thirds of the second's is a start from
+	# nothing, and fitness starts at zero. The load cannot tell an athlete
+	# who trained before the history from one who began with it at a steady
+	# load, so a steady opening is seeded either way, and the start is
+	# labelled. A history whose opening is not yet four weeks long cannot be
+	# read either way, and starts at zero until it is.
+	opening_days : I64
+	opening_days = Load.opening_days
+
+	FitnessStart : [Seeded(F64), Rising, Pending]
+
+	# `loads` is the history's load one entry per day, its first day first,
+	# rest days as zero, through the last day the series is walked to.
+	fitness_start : List(F64) -> FitnessStart
+	fitness_start = |loads| {
+		opening = List.drop_first(loads, (opening_offset(loads)).to_u64_wrap())
+		if (List.len(opening)).to_i64_wrap() < opening_days {
+			Pending
+		} else {
+			f = opening_fortnights(loads)
+			if (f.early > 0.0 and f.late > 0.0 and f.early * 3.0 >= f.late * 2.0) Seeded(f.early.min(f.late) / (opening_days // 2).to_f64()) else Rising
+		}
+	}
+
+	# the days before the first that carries load, where the opening begins
+	opening_offset : List(F64) -> I64
+	opening_offset = |loads|
+		match List.find_first_index(loads, |t| t > 0.0) {
+			Ok(i) => (i).to_i64_wrap()
+			Err(_) => (List.len(loads)).to_i64_wrap()
+		}
+
+	# the load of the opening's first fortnight and of its second, as far
+	# as `loads` reaches
+	opening_fortnights : List(F64) -> { early : F64, late : F64 }
+	opening_fortnights = |loads| {
+		opening = List.drop_first(loads, (opening_offset(loads)).to_u64_wrap())
+		half = (opening_days // 2).to_u64_wrap()
+		{ early: List.sum(List.take_first(opening, half)), late: List.sum(List.take_first(List.drop_first(opening, half), half)) }
+	}
+
+	# the value fitness and fatigue both start from: the seed, or zero
+	start_load : FitnessStart -> F64
+	start_load = |s|
+		match s {
+			Seeded(v) => v
+			Rising => 0.0
+			Pending => 0.0
+		}
+
+	# snake_case, enum-stable: the payload's `fitness_start.start` and the
+	# `load_start.start` column
+	start_code : FitnessStart -> Str
+	start_code = |s|
+		match s {
+			Seeded(_) => "seeded"
+			Rising => "zero_rising"
+			Pending => "zero_pending"
+		}
+
 	# ── form interpretation (standard TSB bands) ────────────────────────
 	# NAMES the modeled state; never prescribes. The engine sees modeled load only, not
 	# sleep, illness, soreness or life stress, so a band cannot know what the athlete
@@ -338,21 +421,41 @@ Fitness :: [].{
 	# family's own scored load. A family's walk starts on its first loaded
 	# day, so it has no entry before it was ever trained rather than a zero
 	# that reads as detraining, and a day without its load decays it as a
-	# rest day decays the combined series. The recurrence is linear in load
-	# and every walk starts from zero, so on any day the families' CTLs sum
-	# to the combined CTL and their ATLs to the combined ATL.
+	# rest day decays the combined series. When the combined series starts
+	# seeded (fitness_start), each family that carried load in the opening
+	# starts on the history's first day from its own share of the seed: its
+	# opening load over the opening's days. The recurrence is linear in load
+	# and in its start, and the shares sum to the seed, so on any day the
+	# families' CTLs sum to the combined CTL and their ATLs to the combined
+	# ATL.
 	#
 	# Only families with load inside [lo, hi] are reported; a family last
 	# trained before the window is absent from it. Families appear in the
 	# order their first load arrives in `loads`.
 	FamilyDay : { family : Str, tss : F64, ctl : F64, atl : F64 }
 
-	family_fitness : List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ day : I64, families : List(FamilyDay) })
-	family_fitness = |loads, lo, hi| {
+	# The history's first day, where its walk starts; the first day of its
+	# opening (opening_offset); the seed, zero unless the series starts
+	# seeded; and the opening's whole load, which the seed is shared over.
+	Opening : { first_day : I64, opening_day : I64, seed : F64, opening_load : F64 }
+
+	# a family's share of the seed: the seed times the family's part of the
+	# opening's load, so the shares sum to the seed; zero when the series
+	# starts from zero
+	family_seed : Opening, List({ day : I64, family : Str, tss : F64 }) -> F64
+	family_seed = |opening, fam_loads|
+		if opening.seed > 0.0 and opening.opening_load > 0.0 {
+			List.fold(fam_loads, 0.0, |t, l| if (l.day >= opening.opening_day and l.day < opening.opening_day + opening_days) t + l.tss else t) * opening.seed / opening.opening_load
+		} else {
+			0.0
+		}
+
+	family_fitness : Opening, List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ day : I64, families : List(FamilyDay) })
+	family_fitness = |opening, loads, lo, hi| {
 		scored = List.keep_if(loads, |l| l.tss > 0.0)
 		names = List.fold(scored, [], |acc, l| if (List.contains(acc, l.family)) acc else List.append(acc, l.family))
 		active = List.keep_if(names, |n| List.any(scored, |l| l.family == n and l.day >= lo and l.day <= hi))
-		series = List.map(active, |n| family_walk(List.keep_if(scored, |l| l.family == n), n, lo, hi))
+		series = List.map(active, |n| family_walk(opening, List.keep_if(scored, |l| l.family == n), n, lo, hi))
 		span = if (hi >= lo) (hi - lo + 1).to_u64_wrap() else 0
 		Iter.fold(
 			(0.U64..<span).iter(),
@@ -364,14 +467,15 @@ Fitness :: [].{
 		)
 	}
 
-	family_walk : List({ day : I64, family : Str, tss : F64 }), Str, I64, I64 -> Dict(I64, FamilyDay)
-	family_walk = |fam_loads, family, lo, hi| {
+	family_walk : Opening, List({ day : I64, family : Str, tss : F64 }), Str, I64, I64 -> Dict(I64, FamilyDay)
+	family_walk = |opening, fam_loads, family, lo, hi| {
 		by_day = List.fold(fam_loads, Dict.empty(), |acc, l| Dict.insert(acc, l.day, Dict.get(acc, l.day).ok_or(0.0) + l.tss))
-		start = List.fold(fam_loads, hi, |m, l| m.min(l.day))
+		seed = family_seed(opening, fam_loads)
+		start = if (seed > 0.0) opening.first_day else List.fold(fam_loads, hi, |m, l| m.min(l.day))
 		span = if (hi >= start) (hi - start + 1).to_u64_wrap() else 0
 		Iter.fold(
 			(0.U64..<span).iter(),
-			{ ctl: 0.0.F64, atl: 0.0.F64, out: Dict.empty() },
+			{ ctl: seed, atl: seed, out: Dict.empty() },
 			|acc, i| {
 				d = start + (i).to_i64_wrap()
 				tss = Dict.get(by_day, d).ok_or(0.0)
@@ -387,9 +491,9 @@ Fitness :: [].{
 	# load: the fittest family first, and families of equal fitness in the
 	# order family_fitness lists them. Fatigue stays whole-body, so no
 	# family's fatigue is reported here.
-	family_standing : List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ family : Str, ctl : F64, last_day : I64 })
-	family_standing = |loads, lo, hi| {
-		on_hi = match List.last(family_fitness(loads, lo, hi)) {
+	family_standing : Opening, List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ family : Str, ctl : F64, last_day : I64 })
+	family_standing = |opening, loads, lo, hi| {
+		on_hi = match List.last(family_fitness(opening, loads, lo, hi)) {
 			Ok(d) => d.families
 			Err(_) => []
 		}
@@ -878,7 +982,7 @@ expect {
 		{ day: 10, family: "Ride", tss: 80.0 },
 		{ day: 10, family: "Run", tss: 30.0 },
 	]
-	days = Fitness.family_fitness(loads, 5, 12)
+	days = Fitness.family_fitness(unseeded, loads, 5, 12)
 	combined = Iter.fold(
 		(0.U64..<13).iter(),
 		[],
@@ -899,7 +1003,7 @@ expect {
 				fam_ctl = List.fold(d.families, 0.0, |t, f| t + f.ctl)
 				fam_atl = List.fold(d.families, 0.0, |t, f| t + f.atl)
 				# the swim decays outside the window but still sits in the combined series
-				swim = List.get(Fitness.family_fitness(loads, 0, 12), (d.day).to_u64_wrap()).ok_or({ day: 0, families: [] })
+				swim = List.get(Fitness.family_fitness(unseeded, loads, 0, 12), (d.day).to_u64_wrap()).ok_or({ day: 0, families: [] })
 				swim_ctl = List.fold(List.keep_if(swim.families, |f| f.family == "Swim"), 0.0, |t, f| t + f.ctl)
 				swim_atl = List.fold(List.keep_if(swim.families, |f| f.family == "Swim"), 0.0, |t, f| t + f.atl)
 				(fam_ctl + swim_ctl - c.ctl).abs() < 0.0001 and (fam_atl + swim_atl - c.atl).abs() < 0.0001
@@ -918,7 +1022,7 @@ expect {
 
 # a window holding no load at all reports no family on any day, not zeros
 expect {
-	days = Fitness.family_fitness([{ day: 0, family: "Ride", tss: 100.0 }], 30, 31)
+	days = Fitness.family_fitness(unseeded, [{ day: 0, family: "Ride", tss: 100.0 }], 30, 31)
 	List.len(days) == 2 and List.all(days, |d| List.is_empty(d.families))
 }
 
@@ -937,8 +1041,8 @@ expect {
 		{ day: 9, family: "Ride", tss: 80.0 },
 		{ day: 10, family: "Run", tss: 30.0 },
 	]
-	s = Fitness.family_standing(loads, 5, 12)
-	day12 = (List.last(Fitness.family_fitness(loads, 5, 12)).ok_or({ day: 0, families: [] })).families
+	s = Fitness.family_standing(unseeded, loads, 5, 12)
+	day12 = (List.last(Fitness.family_fitness(unseeded, loads, 5, 12)).ok_or({ day: 0, families: [] })).families
 	walked = |fam| List.fold(day12, -1.0, |v, f| if (f.family == fam) f.ctl else v)
 	List.map(s, |r| r.family) == ["Ride", "Run"]
 		and List.map(s, |r| r.last_day) == [9, 10]
@@ -949,8 +1053,163 @@ expect {
 # the order is fitness, not the order the families arrive in, and families
 # of equal fitness keep their arrival order
 expect {
-	s = Fitness.family_standing([{ day: 0, family: "Ride", tss: 20.0 }, { day: 0, family: "Run", tss: 90.0 }, { day: 1, family: "Rowing", tss: 20.0 }, { day: 1, family: "Swim", tss: 20.0 }], 0, 3)
+	s = Fitness.family_standing(unseeded, [{ day: 0, family: "Ride", tss: 20.0 }, { day: 0, family: "Run", tss: 90.0 }, { day: 1, family: "Rowing", tss: 20.0 }, { day: 1, family: "Swim", tss: 20.0 }], 0, 3)
 	List.map(s, |r| r.family) == ["Run", "Rowing", "Swim", "Ride"]
-		and List.map(Fitness.family_standing([{ day: 0, family: "Swim", tss: 20.0 }, { day: 0, family: "Rowing", tss: 20.0 }], 0, 3), |r| r.family) == ["Swim", "Rowing"]
-		and List.is_empty(Fitness.family_standing([{ day: 0, family: "Ride", tss: 100.0 }], 30, 31))
+		and List.map(Fitness.family_standing(unseeded, [{ day: 0, family: "Swim", tss: 20.0 }, { day: 0, family: "Rowing", tss: 20.0 }], 0, 3), |r| r.family) == ["Swim", "Rowing"]
+		and List.is_empty(Fitness.family_standing(unseeded, [{ day: 0, family: "Ride", tss: 100.0 }], 30, 31))
+}
+
+# the family expects above walk a series that starts from zero
+unseeded : Fitness.Opening
+unseeded = { first_day: 0, opening_day: 0, seed: 0.0, opening_load: 0.0 }
+
+# ── where fitness and fatigue start ─────────────────────────────────
+
+# A history that opens at a steady 50 a day starts seeded at 50, so its
+# first weeks read as balanced and level rather than as a fatigue debt and
+# a ramp: walked from the seed, form stays at zero and fitness does not
+# move; walked from zero, the same weeks read high modeled fatigue and a
+# ramp of several points a week.
+expect {
+	steady = List.repeat(50.0, 42)
+	start = Fitness.fitness_start(steady)
+	walk = |s0| List.fold(
+		steady,
+		[],
+		|acc, t| {
+			prev = List.last(acc).ok_or({ ctl: s0, atl: s0, tsb: 0.0 })
+			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss: t }))
+		},
+	)
+	seeded = walk(Fitness.start_load(start))
+	zero = walk(0.0)
+	day = |xs, i| List.get(xs, i).ok_or({ ctl: 0.0, atl: 0.0, tsb: 0.0 })
+	start == Seeded(50.0)
+		and Fitness.start_code(start) == "seeded"
+		and List.all(seeded, |d| Fitness.form_state(d.tsb) == "balanced" and (d.ctl - 50.0).abs() < 0.000001)
+		and Fitness.form_state((day(zero, 10)).tsb) == "high_modeled_fatigue"
+		and (day(zero, 13)).ctl - (day(zero, 6)).ctl > 5.0
+}
+
+# A load rising from nothing across the opening starts at zero: the first
+# fortnight carries a third of the second's, under the two-thirds cut.
+expect {
+	ramp = List.map_with_index(List.repeat(0.0, 42), |_, i| (i).to_f64() * 2.0)
+	Fitness.fitness_start(ramp) == Rising and Fitness.start_code(Rising) == "zero_rising" and Fitness.start_load(Rising) == 0.0
+}
+
+# the cut is two thirds: a first fortnight at exactly two thirds of the
+# second's is seeded, from the lighter first fortnight, and a hair under it
+# is not; a history with no load yet has no opening to read
+expect {
+	opening = |early| List.concat(List.repeat(early, 14), List.repeat(30.0, 14))
+	Fitness.fitness_start(opening(20.0)) == Seeded(20.0)
+		and Fitness.fitness_start(opening(19.99)) == Rising
+		and Fitness.fitness_start(List.repeat(0.0, 40)) == Pending
+}
+
+# An opening seeds only when both fortnights carry load, and from the
+# lighter: one 300-load session and nothing after starts at zero, where an
+# opening mean would seed 10.7; 300 and then 20 a day seeds the 20 held
+# across the opening, where its mean would seed 30. A one-week opening
+# followed by nothing, and an empty first fortnight, start at zero too.
+expect {
+	one_session = List.concat([300.0], List.repeat(0.0, 27))
+	then_steady = List.concat([300.0], List.repeat(20.0, 27))
+	one_week = List.concat(List.repeat(40.0, 7), List.repeat(0.0, 21))
+	empty_first = List.concat([1.0], List.concat(List.repeat(0.0, 13), List.repeat(50.0, 14)))
+	Fitness.fitness_start(one_session) == Rising
+		and Fitness.fitness_start(then_steady) == Seeded(20.0)
+		and Fitness.fitness_start(one_week) == Rising
+		and Fitness.fitness_start(empty_first) == Rising
+}
+
+# a history shorter than the opening is not judged yet, and starts at zero
+expect Fitness.fitness_start(List.repeat(50.0, 27)) == Pending and Fitness.start_code(Pending) == "zero_pending" and Fitness.start_load(Pending) == 0.0
+
+# Seeded, each family that trained in the opening starts on the first day
+# from its own share, a family first trained after the opening starts from
+# zero on its first day, and on every day the families still sum to the
+# combined series walked from the whole seed.
+expect {
+	loads = List.concat(
+		List.map_with_index(
+			List.repeat(0, 28),
+			|_, i| {
+				d = (i).to_i64_wrap()
+				{ day: 100 + d, family: if (d % 2 == 0) "Ride" else "Run", tss: if (d % 2 == 0) 60.0 else 40.0 }
+			},
+		),
+		[{ day: 140, family: "Swim", tss: 30.0 }],
+	)
+	opening = { first_day: 100, opening_day: 100, seed: 50.0, opening_load: 1400.0 }
+	total = List.fold(loads, 0.0, |t, l| if (l.day < 128) t + l.tss else t)
+	seed = total / 28.0
+	combined = Iter.fold(
+		(0.U64..<50).iter(),
+		[],
+		|acc, i| {
+			d = 100 + (i).to_i64_wrap()
+			tss = List.fold(loads, 0.0, |t, l| if (l.day == d) t + l.tss else t)
+			prev = List.last(acc).ok_or({ ctl: seed, atl: seed, tsb: 0.0 })
+			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss }))
+		},
+	)
+	days = Fitness.family_fitness(opening, loads, 100, 149)
+	sums = List.all(
+		days,
+		|d| {
+			c = List.get(combined, (d.day - 100).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })
+			(List.fold(d.families, 0.0, |t, f| t + f.ctl) - c.ctl).abs() < 0.0001 and (List.fold(d.families, 0.0, |t, f| t + f.atl) - c.atl).abs() < 0.0001
+		},
+	)
+	first = List.first(days).ok_or({ day: 0, families: [] })
+	run_day0 = List.fold(first.families, -1.0, |v, f| if (f.family == "Run") f.ctl else v)
+	swim_before = List.any(List.keep_if(days, |d| d.day < 140), |d| List.any(d.families, |f| f.family == "Swim"))
+	sums
+		and (Fitness.family_seed(opening, List.keep_if(loads, |l| l.family == "Ride")) - 30.0).abs() < 0.000001
+		and (run_day0 - 20.0 * (1.0 - Fitness.ctl_alpha)).abs() < 0.000001
+		and !(swim_before)
+		and Fitness.family_seed(unseeded, loads) == 0.0
+}
+
+# An unscored first session carries no load, so the opening begins at the
+# first day that does: three empty days before a steady 50 a day still
+# open established, and a history whose loaded days fall short of the
+# opening is not judged yet, however long its empty start.
+expect {
+	late_start = List.concat(List.repeat(0.0, 3), List.repeat(50.0, 30))
+	Fitness.opening_offset(late_start) == 3
+		and Fitness.fitness_start(late_start) == Seeded(50.0)
+		and Fitness.opening_fortnights(late_start) == { early: 700.0, late: 700.0 }
+		and Fitness.fitness_start(List.concat(List.repeat(0.0, 10), List.repeat(50.0, 20))) == Pending
+		and Fitness.opening_offset(List.repeat(0.0, 5)) == 5
+}
+
+# Seeded with an opening that begins after the first day, each family still
+# starts on the first day from its share of the opening's load, and the
+# families sum to the combined series walked from the seed on that day.
+expect {
+	loads = [{ day: 10, family: "Ride", tss: 0.0 }, { day: 12, family: "Ride", tss: 56.0 }, { day: 13, family: "Run", tss: 28.0 }, { day: 41, family: "Run", tss: 500.0 }]
+	opening = { first_day: 10, opening_day: 12, seed: 3.0, opening_load: 84.0 }
+	seed = (56.0 + 28.0) / 28.0
+	combined = Iter.fold(
+		(0.U64..<35).iter(),
+		[],
+		|acc, i| {
+			d = 10 + (i).to_i64_wrap()
+			tss = List.fold(loads, 0.0, |t, l| if (l.day == d) t + l.tss else t)
+			prev = List.last(acc).ok_or({ ctl: seed, atl: seed, tsb: 0.0 })
+			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss }))
+		},
+	)
+	days = Fitness.family_fitness(opening, loads, 10, 44)
+	List.len(days) == 35
+		and List.all(
+			days,
+			|d| {
+				c = List.get(combined, (d.day - 10).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })
+				(List.fold(d.families, 0.0, |t, f| t + f.ctl) - c.ctl).abs() < 0.0001
+			},
+		)
 }

@@ -22,7 +22,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 76
+	engine_schema = 77
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -61,7 +61,9 @@ Db :: [].{
 	last_sync! = DbKit.last_sync!
 	working_dir! = DbKit.working_dir!
 	Filled : DbKit.Filled
+	Seed : DbKit.Seed
 	load_filled! = DbKit.load_filled!
+	load_seed! = DbKit.load_seed!
 	units! = DbKit.units!
 	note_for = DbKit.note_for
 	held = DbKit.held
