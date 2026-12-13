@@ -59,6 +59,7 @@ import DisplayScale
 import Hud
 import Labels
 import Gate
+import Glyphs
 import Agent
 import Shapes
 import Scene
@@ -274,18 +275,45 @@ checkout_bytes! = |acc, sub, name|
 		}
 	}
 
-# One brand face at one size, from wherever it lives: the repo's assets/ in a
-# dev checkout, ~/.stride/fonts when launched from a packaged app, and the
-# platform default font when neither answers — the board must open regardless.
+# A brand font's bytes, from wherever it lives: the repo's assets/fonts in
+# a dev checkout, ~/.stride/fonts when launched from a packaged app; empty
+# when neither answers.
+brand_bytes! : Access, Str => List(U8)
+brand_bytes! = |acc, name| {
+	from_checkout = checkout_bytes!(acc, "assets/fonts", name)
+	if (!List.is_empty(from_checkout)) from_checkout else stride_bytes!(acc, "fonts/${name}")
+}
+
+# One brand face at one size, and the platform default font when its bytes
+# cannot be read or decoded: the board must open regardless.
 brand_font! : Access, Str, I32, Text.Font => Text.Font
 brand_font! = |acc, name, size, fallback| {
-	from_checkout = checkout_bytes!(acc, "assets/fonts", name)
-	bytes = if (!List.is_empty(from_checkout)) from_checkout else stride_bytes!(acc, "fonts/${name}")
+	bytes = brand_bytes!(acc, name)
 	if (List.is_empty(bytes)) fallback
 	else match Draw.decode_font!({ format: Ttf, bytes, size }) {
 		Ok(f) => f
 		Err(_) => fallback
 	}
+}
+
+# The pages of a brand font that draw the characters past ASCII the window
+# loads (Glyphs), each an atlas at `size`. They load once at boot, like the
+# flame, and Reloaded carries them forward; a font that cannot be read has
+# none, and its characters past ASCII draw as its placeholder.
+brand_pages! : Access, Str, I32, Bool => List(Glyphs.Loaded)
+brand_pages! = |acc, name, size, boot| {
+	var $loaded = []
+	if boot {
+		for p in Glyphs.pages(brand_bytes!(acc, name), Glyphs.wanted) {
+			match Draw.decode_font!({ format: Ttf, bytes: p.bytes, size }) {
+				Ok(font) => {
+					$loaded = List.append($loaded, { font, cps: p.cps })
+				}
+				Err(_) => {}
+			}
+		}
+	}
+	$loaded
 }
 
 # an authored PNG from img/: the repo's in a dev checkout, ~/.stride/img
@@ -697,6 +725,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		wx_icons: load_wx_icons!(acc, boot),
 		font: mono,
 		prose: head,
+		pages: { data: brand_pages!(acc, "JetBrainsMono-Regular.ttf", 24, boot), prose: brand_pages!(acc, "Quicksand-Medium.ttf", 24, boot) },
 		hint: mk!(Board.hint_text, 13)?,
 		empty: mk!(Board.empty_text, 16)?,
 		range: 90.U64,
@@ -3030,7 +3059,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, pages: acc.pages, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree

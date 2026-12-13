@@ -8,6 +8,7 @@ import rr.Texture
 import map.Geo
 import map.Tiles
 import Db
+import Glyphs
 import Motion
 import Sync
 import Pane
@@ -246,6 +247,10 @@ Ui :: [].{
 		# prose face (Quicksand) the prepared titles, legends and hints use
 		font : Text.Font,
 		prose : Text.Font,
+		# the pages of each face that draw the characters past ASCII the
+		# window loads (Glyphs), the data face's and the prose face's own;
+		# none when a face could not be read
+		pages : { data : List(Glyphs.Loaded), prose : List(Glyphs.Loaded) },
 		hint : Text.Prepared,
 		empty : Text.Prepared,
 		range : U64,

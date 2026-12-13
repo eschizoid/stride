@@ -15,18 +15,32 @@ import rr.Cmd
 import map.Geo
 import map.Tiles
 import Motion
+import Glyphs
 import Pane
 
 Db :: [].{
 	CurvePt : { dur_s : I64, watts : F32 }
 	DayLine : { title : Str, stats : Str, extra : Str, zones : List(I64) }
 
-	# the brand atlases carry ASCII; human-authored text (plan details, session
-	# names, rationales) arrives with em-dashes, arrows, checkmarks and
-	# ellipses that would render as '?'. One gate maps them to ASCII at load
-	# time. The window's OWN literals must not rely on it either: a glyph the
-	# atlas lacks draws as '?' wherever it is written, so a literal carries
-	# three dots, never the single ellipsis character.
+	# Human-authored text (plan details, session names, rationales) as the
+	# window draws it: every character the window carries a glyph for
+	# (Glyphs.drawable: ASCII, accented letters, dashes, arrows, ticks,
+	# ellipses) as itself, and any other character as the question mark the
+	# face would draw for it, so what the measure and the gate read is what
+	# is drawn.
+	drawn : Str -> Str
+	drawn = |s|
+		if List.all(Str.to_utf8(s), |c| c < 0x80) {
+			s
+		} else {
+			Str.from_utf8_lossy(List.join_map(Glyphs.points(s), |p| if (p.cp < 0x80 or Glyphs.drawable(p.cp)) p.bytes else ['?']))
+		}
+
+	expect drawn("Café — 1–10 → ✓") == "Café — 1–10 → ✓" and drawn("ride 🚴 中") == "ride ? ?" and drawn("plain") == "plain"
+
+	# Text the window states in ASCII, the sync chip's clause and SQLite's
+	# own words: the dashes and arrows mapped to the ASCII a reader expects
+	# of them.
 	ascii_safe : Str -> Str
 	ascii_safe = |s|
 		Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(s, "—", "-"), "–", "-"), "→", "->"), "←", "<-"), "✓", "ok"), "≤", "<="), "≥", ">="), "·", "-"), "…", "...")
@@ -237,7 +251,7 @@ Db :: [].{
 					} else {
 						# the gate every drawn human-authored string passes: an
 						# em-dash in an event name would render as unmapped glyphs do
-						{ day: d, name: ascii_safe(nm), ago: ag, err: "" }
+						{ day: d, name: drawn(nm), ago: ag, err: "" }
 					}
 				}
 			}
@@ -256,7 +270,7 @@ Db :: [].{
 					decoded = match r.str("event_date") {
 						Ok(d) => match r.str("name") {
 							Ok(nm) => match r.i64("ahead") {
-								Ok(ah) => { day: d, name: ascii_safe(nm), ahead: ah, err: "" }
+								Ok(ah) => { day: d, name: drawn(nm), ahead: ah, err: "" }
 								Err(_) => { day: "", name: "", ahead: 0, err: event_unreadable_text }
 							}
 							Err(_) => { day: "", name: "", ahead: 0, err: event_unreadable_text }
@@ -400,7 +414,7 @@ Db :: [].{
 					|r| {
 						dy = r.str("day") ? |_| "bad day"
 						nt = r.str("note") ? |_| "bad note"
-						Ok({ day: dy, note: ascii_safe(nt) })
+						Ok({ day: dy, note: drawn(nt) })
 					},
 				)
 		}
@@ -944,13 +958,12 @@ Db :: [].{
 		lk = r.i64("lk") ? |_| BadRow
 		td = r.i64("td") ? |_| BadRow
 		ps = r.i64("pst") ? |_| BadRow
-		Ok({ day, wi, typ: sport, detail: unlinked_detail(ascii_safe(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: ascii_safe(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
+		Ok({ day, wi, typ: sport, detail: unlinked_detail(drawn(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: drawn(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
 	}
 
 	# an unlinked activity's line, with what the engine's `week` row
 	# writes: the name, its time and, once scored, the load. The time reads
-	# in the window's duration form (duration_text). The dash is ASCII,
-	# since the brand atlases carry no em dash.
+	# in the window's duration form (duration_text). The dash is ASCII.
 	unlinked_detail : Str, I64, I64 -> Str
 	unlinked_detail = |name, secs, load| {
 		time = duration_text(secs)
@@ -991,7 +1004,7 @@ Db :: [].{
 		det_watts = r.f64("sgw") ? |_| BadRow
 		dlk = r.i64("dlk") ? |_| BadRow
 		day_load = r.f64("dlt") ? |_| BadRow
-		Ok({ day, wi, typ, detail: ascii_safe(detail), rationale: ascii_safe(rationale), status, reason: ascii_safe(reason), today: td == 1, past: ps == 1, done_day, act_name: ascii_safe(act_name), act_secs, act_load, act_load_known: clk == 1, sub_id, sub_name: ascii_safe(sub_name), tgt_reps, tgt_dur_s, tgt_watts, tgt_lit, tgt_res: ascii_safe(tgt_res), det_reps, det_dur_s, det_watts, day_load_known: dlk == 1, day_load })
+		Ok({ day, wi, typ, detail: drawn(detail), rationale: drawn(rationale), status, reason: drawn(reason), today: td == 1, past: ps == 1, done_day, act_name: drawn(act_name), act_secs, act_load, act_load_known: clk == 1, sub_id, sub_name: drawn(sub_name), tgt_reps, tgt_dur_s, tgt_watts, tgt_lit, tgt_res: drawn(tgt_res), det_reps, det_dur_s, det_watts, day_load_known: dlk == 1, day_load })
 	}
 
 	# This week's load beside last week's, the progress strip's two numbers,
@@ -1593,7 +1606,7 @@ Db :: [].{
 							matches_config = (r.i64("mc") ?? 0) != 0
 							stale : Bool
 							stale = fetched_known and Weather.stale(r.i64("fa") ?? 0, c.now)
-							st = { ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: ascii_safe(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" }
+							st = { ..base, fetched_known, matches_config, stale, fetched_local: r.str("fl") ?? "", last_error: drawn(r.str("err") ?? ""), days_stored: r.i64("n") ?? 0, first: r.str("first") ?? "", last: r.str("last") ?? "" }
 							match forecast_days!(db, c.today) {
 								Ok(days) => { ..st, days }
 								Err(_) => { ..unread, today: c.today }
@@ -1807,7 +1820,7 @@ Db :: [].{
 		p2 = if (hr > 0) "${I64.to_str(hr)} bpm avg${Fmt.recorded_note(hr, hr_rec, hr_known == 1)}" else ""
 		p3 = if (rpe != "0.0" and rpe != "0") "rpe ${rpe}" else "unrated"
 		extra = Str.join_with(List.keep_if([p1, p2, p3], |s| s != ""), "   ")
-		Ok({ title: ascii_safe("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
+		Ok({ title: drawn("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
 	}
 
 	# one day's sessions as the detail panel reads them: the average heart rate
@@ -1885,22 +1898,25 @@ Db :: [].{
 	trace_one_q : Str
 	trace_one_q = "SELECT id, day, name, sport, chan FROM (${trace_menu_from}) WHERE id = :id"
 
-	# The cap runs AFTER the ascii_safe gate, because the gate can grow what
-	# it maps (an arrow becomes "->"): capping first would let a gated name
-	# outgrow the bound the cap exists to hold. A capped name is MARKED -
-	# Strava names are unbounded free text, the header draws the name
-	# right-aligned on the same line as the subtitle, so an uncapped name
-	# overruns it at narrow widths, and a bare cut reads as a complete name
-	# that is wrong. ".." rather than an ellipsis glyph because the brand
-	# atlases carry ASCII. The count is BYTES, taking 48 so the bound
-	# survives the worst input: a cut landing mid-sequence becomes a 3-byte
-	# replacement character, and 48 + 3 + 2 marker bytes still sits inside
-	# the 52-byte budget. A glyph a byte count over-counts is cut harder
-	# than its display width requires - the bound holds for every input,
+	# A name longer than 52 bytes is cut to at most 48 and MARKED: Strava
+	# names are unbounded free text, the header draws the name right-aligned
+	# on the same line as the subtitle, so an uncapped name overruns it at
+	# narrow widths, and a bare cut reads as a complete name that is wrong.
+	# The cut falls on a code point boundary, so no character is split. A
+	# byte count over-counts a character past ASCII, which is cut harder
+	# than its display width requires: the bound holds for every input,
 	# which is the property the layout needs.
 	cap_name : Str -> Str
-	cap_name = |s|
-		if (Str.count_utf8_bytes(s) > 52) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), 48)), "..")) else s
+	cap_name = |s| {
+		b = Str.to_utf8(s)
+		if List.len(b) > 52 {
+			starts = |i| ((List.get(b, i)) ?? 0) < 0x80 or ((List.get(b, i)) ?? 0) >= 0xC0
+			cut = List.fold(List.map_with_index(List.repeat(0.U8, 48), |_, i| i + 1), 0, |at, i| if (starts(i)) i else at)
+			Str.concat(Str.from_utf8_lossy(List.take_first(b, cut)), "..")
+		} else {
+			s
+		}
+	}
 
 	expect {
 		cap_name("short") == "short"
@@ -1909,9 +1925,8 @@ Db :: [].{
 			and cap_name(Str.repeat("a", 53)) == Str.concat(Str.repeat("a", 48), "..")
 			# the marker fits INSIDE the bound rather than pushing past it
 			and Str.count_utf8_bytes(cap_name(Str.repeat("a", 200))) == 50
-			# and the bound holds when the cut lands mid-sequence: the partial
-			# character becomes a 3-byte replacement, not an overrun
-			and Str.count_utf8_bytes(cap_name(Str.concat("a", Str.repeat("é", 26)))) <= 52
+			# and a cut that would land mid-character falls before it
+			and cap_name(Str.concat("a", Str.repeat("é", 26))) == Str.concat(Str.concat("a", Str.repeat("é", 23)), "..")
 	}
 
 	watts_chan : Str
@@ -1987,10 +2002,8 @@ Db :: [].{
 		nm = r.str("name") ? |_| "bad name"
 		sp = r.str("sport") ? |_| "bad sport"
 		ch = r.str("chan") ? |_| "bad chan"
-		# names pass the ascii_safe gate - the brand atlases carry
-		# ASCII, and an unmapped glyph draws as '?'. Gate first,
-		# THEN cap: the gate can grow what it maps
-		Ok({ id: i, day: d, name: cap_name(ascii_safe(nm)), sport: sp, chan: ch })
+		# names pass through drawn, THEN the cap, which cuts what is drawn
+		Ok({ id: i, day: d, name: cap_name(drawn(nm)), sport: sp, chan: ch })
 	}
 
 	# the picker row of one session, for a session the map opens that the
@@ -2442,7 +2455,7 @@ Db :: [].{
 						kg = r.f64("skg") ? |_| "bad skg"
 						hs = r.i64("shs") ? |_| "bad shs"
 						sps = r.i64("sps") ? |_| "bad sps"
-						Ok({ exercise: ascii_safe(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
+						Ok({ exercise: drawn(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
 					},
 				)
 		}
@@ -2603,7 +2616,7 @@ Db :: [].{
 						ex = r.str("lx") ? |_| "bad lx"
 						d = r.str("ld") ? |_| "bad ld"
 						kg = r.f64("lkg") ? |_| "bad lkg"
-						Ok({ exercise: ascii_safe(ex), day: d, kg })
+						Ok({ exercise: drawn(ex), day: d, kg })
 					},
 				)
 		}
@@ -2621,7 +2634,7 @@ Db :: [].{
 						reps = r.i64("rr") ? |_| "bad rr"
 						kg = r.f64("rkg") ? |_| "bad rkg"
 						side = r.i64("rs") ? |_| "bad rs"
-						Ok({ exercise: ascii_safe(ex), day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
+						Ok({ exercise: drawn(ex), day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
 					},
 				)
 		}
@@ -2635,7 +2648,7 @@ Db :: [].{
 						sd = r.str("sd") ? |_| "bad sd"
 						sn = r.str("sn") ? |_| "bad sn"
 						hs = r.i64("shs") ? |_| "bad shs"
-						Ok({ id: sid, day: sd, name: ascii_safe(sn), has_sets: hs == 1 })
+						Ok({ id: sid, day: sd, name: drawn(sn), has_sets: hs == 1 })
 					},
 				)
 		}
@@ -3140,14 +3153,10 @@ Db :: [].{
 	}
 
 	# Engine text as the window draws it: the backticks that mark a command
-	# in a terminal dropped, the punctuation ascii_safe knows mapped, every
-	# other character the atlases lack a `?`, and a control character a space.
+	# in a terminal dropped, a control character a space, and every other
+	# character as `drawn` has it.
 	plain : Str -> Str
-	plain = |s| {
-		bytes = Str.to_utf8(ascii_safe(Str.replace_each(s, "`", "")))
-		kept = List.keep_oks(bytes, |b| if (b >= 0x80 and b < 0xC0) Err(Continuation) else if (b >= 0xC0) Ok('?') else if (b < 32) Ok(' ') else Ok(b))
-		Str.from_utf8_lossy(kept)
-	}
+	plain = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(drawn(Str.replace_each(s, "`", ""))), |b| if (b < 32) ' ' else b))
 
 	# whether doctor found anything to check: some area's verdict other than
 	# sound, which lights the health tab's gold dot
@@ -3194,8 +3203,8 @@ Db :: [].{
 	# doctor runs exactly, under the two-minute deadline docs/viz.md states
 	expect health_command.program == "stride" and health_command.args == ["doctor", "--json"] and health_command.timeout_ms == 120_000
 
-	# engine text reaches the atlases as printable ASCII
-	expect plain("`stride sync` fetches them—nowé\n") == "stride sync fetches them-now? "
+	# engine text reaches the window as the characters it draws
+	expect plain("`stride sync` fetches them—nowé 中\n") == "stride sync fetches them—nowé ? "
 
 	find_idx = |days, target|
 		List.fold(
@@ -3339,12 +3348,12 @@ Db :: [].{
 	route_page_sql = "SELECT r.activity_id AS id, CAST(r.raw_json AS TEXT) AS j, CAST(COALESCE(strftime('%s', a.start_local), 0) AS INTEGER) AS t, CAST(COALESCE(a.name, '') AS TEXT) AS nm, CAST(COALESCE(substr(a.start_local, 1, 10), '') AS TEXT) AS dy, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sp, CAST(COALESCE(a.distance, 0) AS REAL) AS dm, CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS mt, CAST(CASE WHEN COALESCE(a.device_watts, 1) <> 0 THEN ROUND(COALESCE(a.avg_watts, 0)) ELSE 0 END AS INTEGER) AS w FROM routes r LEFT JOIN activities a ON a.id = r.activity_id WHERE r.raw_json IS NOT NULL AND r.raw_json <> '{}' AND r.activity_id > :a ORDER BY r.activity_id LIMIT :n"
 
 	# a route row's session; its names pass the same gate and cap the trace
-	# picker's do, since the brand atlases carry ASCII
+	# picker's do
 	route_session : I64, Sqlite.Row -> RouteSession
 	route_session = |id, r| {
 		id,
 		start: r.i64("t") ?? 0,
-		name: cap_name(ascii_safe(r.str("nm") ?? "")),
+		name: cap_name(drawn(r.str("nm") ?? "")),
 		day: r.str("dy") ?? "",
 		sport: r.str("sp") ?? "",
 		dist_m: r.f64("dm") ?? 0.0,
