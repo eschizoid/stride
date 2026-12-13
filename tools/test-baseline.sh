@@ -27,9 +27,9 @@
 # STRIDE_BASELINE_REQUIRED=1, as CI's test-baseline job sets.
 #
 # What it cannot see: a test deleted while another is added in the same branch,
-# since it compares totals; an assertion line rewritten to assert less; and a
-# deletion made in the working tree's uncommitted files is held to the
-# committed trailers only.
+# since it compares totals; an assertion line rewritten to assert less; a second
+# drop on a branch that already carries a `Removes-tests:` line, which covers
+# every drop between the base and HEAD; and, with no base resolved, any drop.
 set -eu
 export LC_ALL=C
 here=$(cd "$(dirname "$0")/.." && pwd)
