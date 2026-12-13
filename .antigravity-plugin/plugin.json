@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "stride",
+  "displayName": "Stride",
+  "version": "0.31.0",
+  "description": "Local-first, deterministic multi-sport training analytics. The engine computes the numbers; the agent adds judgment.",
+  "suggestedPrompts": [
+    "How is my training load trending?",
+    "Plan my week from my recent sessions.",
+    "Which sessions were unusually hard for me?"
+  ],
+  "author": {
+    "name": "Mariano Gonzalez",
+    "url": "https://github.com/eschizoid"
+  },
+  "homepage": "https://github.com/eschizoid/stride#readme",
+  "repository": "https://github.com/eschizoid/stride",
+  "license": "MIT",
+  "keywords": [
+    "training",
+    "cycling",
+    "running",
+    "strava",
+    "analytics",
+    "coaching"
+  ]
+}
