@@ -1458,32 +1458,34 @@ Report :: [].{
 	# it (load_start). No row beside a non-empty daily_load means the series
 	# was walked before the engine judged its start, so it started from
 	# zero: `zero_unjudged`, which the next analyze replaces.
-	LoadStart : { first_date : Str, start : Str, seed : F64, early_load : F64, late_load : F64 }
+	LoadStart : { first_date : Str, opening_date : Str, start : Str, seed : F64, early_load : F64, late_load : F64 }
 
 	load_start! : Str => Try(LoadStart, _)
 	load_start! = |path| {
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(first_day AS TEXT) AS d, CAST(start AS TEXT) AS s, CAST(seed AS REAL) AS seed, CAST(early_load AS REAL) AS e, CAST(late_load AS REAL) AS l FROM load_start LIMIT 1",
+			query: "SELECT CAST(first_day AS TEXT) AS d, CAST(opening_day AS TEXT) AS o, CAST(start AS TEXT) AS s, CAST(seed AS REAL) AS seed, CAST(early_load AS REAL) AS e, CAST(late_load AS REAL) AS l FROM load_start LIMIT 1",
 			bindings: [],
 			rows: |cols| |stmt| {
 				first_date = Sql.str("d")(cols)(stmt)?
+				opening_date = Sql.str("o")(cols)(stmt)?
 				start = Sql.str("s")(cols)(stmt)?
 				seed = Sql.f64("seed")(cols)(stmt)?
 				early_load = Sql.f64("e")(cols)(stmt)?
 				late_load = Sql.f64("l")(cols)(stmt)?
-				Ok({ first_date, start, seed, early_load, late_load })
+				Ok({ first_date, opening_date, start, seed, early_load, late_load })
 			},
 		})?
-		Ok(List.first(rows).ok_or({ first_date: "", start: "zero_unjudged", seed: 0.0, early_load: 0.0, late_load: 0.0 }))
+		Ok(List.first(rows).ok_or({ first_date: "", opening_date: "", start: "zero_unjudged", seed: 0.0, early_load: 0.0, late_load: 0.0 }))
 	}
 
-	# the start as the family walks read it
+	# the start as the family walks read it; a start that is not seeded
+	# walks every family from zero, so its days do not matter
 	opening_of : LoadStart -> Fitness.Opening
 	opening_of = |s|
-		match Dates.usable_date_days(s.first_date) {
-			Ok(d) => { first_day: d, seeded: s.start == "seeded" }
-			Err(_) => { first_day: 0, seeded: Bool.False }
+		match (Dates.usable_date_days(s.first_date), Dates.usable_date_days(s.opening_date)) {
+			(Ok(d), Ok(o)) => { first_day: d, opening_day: o, seeded: s.start == "seeded" }
+			_ => { first_day: 0, opening_day: 0, seeded: Bool.False }
 		}
 
 	load_series! : U64 => Try({}, _)

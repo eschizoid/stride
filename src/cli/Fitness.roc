@@ -113,20 +113,24 @@ Fitness :: [].{
 	# for one whose history begins while training is under way: fatigue
 	# reaches that athlete's level within days and fitness within months, so
 	# the opening weeks read as a large fatigue debt and a steep ramp the
-	# athlete never had. Coggan's performance manager starts such an athlete
-	# from a starting fitness equal to the recent daily load, and stride
-	# takes that load from the history itself: the mean daily load of its
-	# opening four weeks, for fitness and fatigue alike, so form starts at
-	# zero.
+	# athlete never had. Coggan's performance manager chart starts from a
+	# fitness and fatigue the athlete enters, conventionally the recent
+	# daily load, and stride takes that load from the history itself: the
+	# mean daily load of its opening four weeks, for fitness and fatigue
+	# alike, so form starts at zero. The walk still starts on the history's
+	# first day, so a seed placed before an unscored first session decays
+	# through it as any rest day does.
 	#
-	# The opening shows which athlete the history holds. A load that rises
-	# steadily from nothing across the four weeks puts a third of the second
-	# fortnight's load in the first; a load already established puts the
-	# same in both. The cut sits halfway between, at two thirds: a first
-	# fortnight carrying less than two thirds of the second's is a start
-	# from nothing, and fitness starts at zero. A history shorter than the
-	# opening cannot be read either way yet, and starts at zero until it is
-	# four weeks long.
+	# The opening is the four weeks from the first day that carries load: a
+	# history whose first sessions went unscored carries nothing before that
+	# day to read. It shows which athlete the history holds. A load that
+	# rises steadily from nothing across the four weeks puts a third of the
+	# second fortnight's load in the first; a load already established puts
+	# the same in both. The cut sits halfway between, at two thirds: a first
+	# fortnight carrying less than two thirds of the second's is a start from
+	# nothing, and fitness starts at zero. A history whose opening is not yet
+	# four weeks long cannot be read either way, and starts at zero until it
+	# is.
 	opening_days : I64
 	opening_days = Load.opening_days
 
@@ -135,20 +139,31 @@ Fitness :: [].{
 	# `loads` is the history's load one entry per day, its first day first,
 	# rest days as zero, through the last day the series is walked to.
 	fitness_start : List(F64) -> FitnessStart
-	fitness_start = |loads|
-		if (List.len(loads)).to_i64_wrap() < opening_days {
+	fitness_start = |loads| {
+		opening = List.drop_first(loads, (opening_offset(loads)).to_u64_wrap())
+		if (List.len(opening)).to_i64_wrap() < opening_days {
 			Pending
 		} else {
 			f = opening_fortnights(loads)
 			if (f.early + f.late > 0.0 and f.early * 3.0 >= f.late * 2.0) Seeded((f.early + f.late) / opening_days.to_f64()) else Rising
+		}
+	}
+
+	# the days before the first that carries load, where the opening begins
+	opening_offset : List(F64) -> I64
+	opening_offset = |loads|
+		match List.find_first_index(loads, |t| t > 0.0) {
+			Ok(i) => (i).to_i64_wrap()
+			Err(_) => (List.len(loads)).to_i64_wrap()
 		}
 
 	# the load of the opening's first fortnight and of its second, as far
 	# as `loads` reaches
 	opening_fortnights : List(F64) -> { early : F64, late : F64 }
 	opening_fortnights = |loads| {
+		opening = List.drop_first(loads, (opening_offset(loads)).to_u64_wrap())
 		half = (opening_days // 2).to_u64_wrap()
-		{ early: List.sum(List.take_first(loads, half)), late: List.sum(List.take_first(List.drop_first(loads, half), half)) }
+		{ early: List.sum(List.take_first(opening, half)), late: List.sum(List.take_first(List.drop_first(opening, half), half)) }
 	}
 
 	# the value fitness and fatigue both start from: the seed, or zero
@@ -414,15 +429,16 @@ Fitness :: [].{
 	# order their first load arrives in `loads`.
 	FamilyDay : { family : Str, tss : F64, ctl : F64, atl : F64 }
 
-	# The history's first day, and whether its series starts seeded.
-	Opening : { first_day : I64, seeded : Bool }
+	# The history's first day, where its walk starts; the first day of its
+	# opening (opening_offset); and whether its series starts seeded.
+	Opening : { first_day : I64, opening_day : I64, seeded : Bool }
 
 	# a family's share of the seed: its load in the opening over the
 	# opening's days, or zero when the series starts from zero
 	family_seed : Opening, List({ day : I64, family : Str, tss : F64 }) -> F64
 	family_seed = |opening, fam_loads|
 		if opening.seeded {
-			List.fold(fam_loads, 0.0, |t, l| if (l.day >= opening.first_day and l.day < opening.first_day + opening_days) t + l.tss else t) / opening_days.to_f64()
+			List.fold(fam_loads, 0.0, |t, l| if (l.day >= opening.opening_day and l.day < opening.opening_day + opening_days) t + l.tss else t) / opening_days.to_f64()
 		} else {
 			0.0
 		}
@@ -1038,7 +1054,7 @@ expect {
 
 # the family expects above walk a series that starts from zero
 unseeded : Fitness.Opening
-unseeded = { first_day: 0, seeded: Bool.False }
+unseeded = { first_day: 0, opening_day: 0, seeded: Bool.False }
 
 # ── where fitness and fatigue start ─────────────────────────────────
 
@@ -1077,12 +1093,12 @@ expect {
 
 # the cut is two thirds: a first fortnight at exactly two thirds of the
 # second's is established, a hair under it is not; a history with no load
-# in its opening has nothing to seed from
+# yet has no opening to read
 expect {
 	opening = |early| List.concat(List.repeat(early, 14), List.repeat(30.0, 14))
 	Fitness.fitness_start(opening(20.0)) == Seeded(25.0)
 		and Fitness.fitness_start(opening(19.99)) == Rising
-		and Fitness.fitness_start(List.repeat(0.0, 40)) == Rising
+		and Fitness.fitness_start(List.repeat(0.0, 40)) == Pending
 }
 
 # a history shorter than the opening is not judged yet, and starts at zero
@@ -1103,7 +1119,7 @@ expect {
 		),
 		[{ day: 140, family: "Swim", tss: 30.0 }],
 	)
-	opening = { first_day: 100, seeded: Bool.True }
+	opening = { first_day: 100, opening_day: 100, seeded: Bool.True }
 	total = List.fold(loads, 0.0, |t, l| if (l.day < 128) t + l.tss else t)
 	seed = total / 28.0
 	combined = Iter.fold(
@@ -1132,4 +1148,45 @@ expect {
 		and (run_day0 - 20.0 * (1.0 - Fitness.ctl_alpha)).abs() < 0.000001
 		and !(swim_before)
 		and Fitness.family_seed(unseeded, loads) == 0.0
+}
+
+# An unscored first session carries no load, so the opening begins at the
+# first day that does: three empty days before a steady 50 a day still
+# open established, and a history whose loaded days fall short of the
+# opening is not judged yet, however long its empty start.
+expect {
+	late_start = List.concat(List.repeat(0.0, 3), List.repeat(50.0, 30))
+	Fitness.opening_offset(late_start) == 3
+		and Fitness.fitness_start(late_start) == Seeded(50.0)
+		and Fitness.opening_fortnights(late_start) == { early: 700.0, late: 700.0 }
+		and Fitness.fitness_start(List.concat(List.repeat(0.0, 10), List.repeat(50.0, 20))) == Pending
+		and Fitness.opening_offset(List.repeat(0.0, 5)) == 5
+}
+
+# Seeded with an opening that begins after the first day, each family still
+# starts on the first day from its share of the opening's load, and the
+# families sum to the combined series walked from the seed on that day.
+expect {
+	loads = [{ day: 10, family: "Ride", tss: 0.0 }, { day: 12, family: "Ride", tss: 56.0 }, { day: 13, family: "Run", tss: 28.0 }, { day: 41, family: "Run", tss: 500.0 }]
+	opening = { first_day: 10, opening_day: 12, seeded: Bool.True }
+	seed = (56.0 + 28.0) / 28.0
+	combined = Iter.fold(
+		(0.U64..<35).iter(),
+		[],
+		|acc, i| {
+			d = 10 + (i).to_i64_wrap()
+			tss = List.fold(loads, 0.0, |t, l| if (l.day == d) t + l.tss else t)
+			prev = List.last(acc).ok_or({ ctl: seed, atl: seed, tsb: 0.0 })
+			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss }))
+		},
+	)
+	days = Fitness.family_fitness(opening, loads, 10, 44)
+	List.len(days) == 35
+		and List.all(
+			days,
+			|d| {
+				c = List.get(combined, (d.day - 10).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })
+				(List.fold(d.families, 0.0, |t, f| t + f.ctl) - c.ctl).abs() < 0.0001
+			},
+		)
 }

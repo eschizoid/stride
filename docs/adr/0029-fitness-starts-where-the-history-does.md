@@ -29,22 +29,26 @@ already established when the history began.
    manager chart starts from a fitness and fatigue the athlete enters, conventionally the
    recent average daily load, because the chart has no history before its first day.
    Stride takes that load from the history itself: the mean daily load of the history's
-   opening 28 days (`Load.opening_days`). Fitness and fatigue both start from it, so form
-   starts at zero, the steady state of an athlete training at that load. This is a labelled
-   approximation of the training before the history (ADR 0026 §1), not a measurement.
+   opening, the 28 days (`Load.opening_days`) from the first day that carries load, so an
+   unscored first session does not read as an empty week. Fitness and fatigue both start
+   from it on the history's first day, so form starts at zero, the steady state of an
+   athlete training at that load. This is a labelled approximation of the training before
+   the history (ADR 0026 §1), not a measurement.
 2. **Start from zero when the opening rises from nothing.** A load that rises steadily from
    nothing across the four weeks puts a third of the second fortnight's load in the first. A
    load already established puts the same load in both. The cut sits halfway between, at two
    thirds: a first fortnight carrying at least two thirds of the second's load is established
    training and is seeded, and one carrying less is a start from nothing, which keeps zero. A
    true beginner's fitness started at zero, and seeding her would invent fitness she lacked.
-3. **Wait when the opening is not complete.** A history shorter than the opening cannot be
-   read either way. It starts at zero until it is four weeks long, and says so.
+3. **Wait when the opening is not complete.** An opening shorter than four weeks cannot be
+   read either way. The history starts at zero until the opening is four weeks long, and
+   says so.
 4. **Label the start.** `analyze` writes the start beside `daily_load` in `load_start`: the
-   first day, the start's code (`seeded`, `zero_rising`, `zero_pending`), the seed and the
-   two fortnights it judged. `summary` carries it as `fitness_start`, with `zero_unjudged`
-   for a series an earlier engine walked before the start was judged. The human summary says
-   where fitness started while that still moves the numbers.
+   first day, the opening's first day, the start's code (`seeded`, `zero_rising`,
+   `zero_pending`), the seed and the two fortnights it judged. `summary` carries it as
+   `fitness_start`, with `zero_unjudged` for a series an earlier engine walked before the
+   start was judged. The human summary says where fitness started while that still moves the
+   numbers.
 5. **Every walk starts from the same place.** A sport family that carried load in the opening
    starts from its own share of the seed: its opening load over the opening's days. The shares
    sum to the seed and the recurrence is linear, so the families still sum to the overall

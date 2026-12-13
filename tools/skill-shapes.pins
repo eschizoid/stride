@@ -143,7 +143,7 @@ summary.json	distance_m,easy_pct,hard_pct,hr_streams,intensity_streams,load_cove
 summary.json	distance_m,easy_pct,hard_pct,hr_streams,intensity_streams,load_coverage,measured_pct,moderate_pct,moving_time,polarization_known,sessions,tss,unscored_sessions,z1_s,z2_s,z3_s,z4_s,z5_s	distance_m,easy_pct,hard_pct,hr_streams,intensity_streams,load_coverage,moderate_pct,moving_time,polarization_known,sessions,tss,unscored_sessions	-	properties.last_7d
 summary.json	distance_m,last_date,moving_time,sessions,sport,tss,unscored_reason,unscored_sessions	distance_m,last_date,moving_time,sessions,sport,tss,unscored_reason,unscored_sessions	doc	properties.sports_28d.items
 summary.json	durability,efficiency,work_share,zone_check	durability,efficiency,work_share,zone_check	doc	properties.markers
-summary.json	early_load,first_date,late_load,seed,start	early_load,first_date,late_load,seed,start	doc	properties.fitness_start
+summary.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	doc	properties.fitness_start
 summary.json	early_longest_s,early_pct,early_sessions,known,late_longest_s,late_pct,late_sessions,name,place,reason,reason_code,since,sport,verb	early_longest_s,early_pct,early_sessions,known,late_longest_s,late_pct,late_sessions,name,place,reason,reason_code,since,sport,verb	doc	properties.markers.properties.work_share
 summary.json	high_pct,known,low_pct,medium_pct	high_pct,known,low_pct,medium_pct	doc	properties.form_coverage_90d
 summary.json	high_pct,known,low_pct,medium_pct	high_pct,known,low_pct,medium_pct	doc	properties.last_28d.properties.load_coverage

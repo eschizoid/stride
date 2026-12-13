@@ -104,6 +104,7 @@
       "required": [
         "start",
         "first_date",
+        "opening_date",
         "seed",
         "early_load",
         "late_load"
@@ -119,6 +120,9 @@
           ]
         },
         "first_date": {
+          "type": "string"
+        },
+        "opening_date": {
           "type": "string"
         },
         "seed": {

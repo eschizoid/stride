@@ -76,17 +76,19 @@ Schema :: [].{
 		\\)
 
 	# Where daily_load's fitness and fatigue start (Fitness.fitness_start,
-	# ADR 0029): the history's first day, the start's code, the load both
-	# start from (zero unless seeded), and the opening's two fortnights of
-	# load the start was judged on. One row, rewritten in daily_load's
-	# transaction, and none while daily_load is empty.
+	# ADR 0029): the history's first day, where the walk starts; the first
+	# day of its opening, the first that carries load; the start's code; the
+	# load both start from (zero unless seeded); and the opening's two
+	# fortnights of load the start was judged on. One row, rewritten in
+	# daily_load's transaction, and none while daily_load is empty.
 	load_start =
 		\\CREATE TABLE IF NOT EXISTS load_start (
-		\\  first_day  TEXT NOT NULL,
-		\\  start      TEXT NOT NULL,
-		\\  seed       REAL NOT NULL,
-		\\  early_load REAL NOT NULL,
-		\\  late_load  REAL NOT NULL
+		\\  first_day   TEXT NOT NULL,
+		\\  opening_day TEXT NOT NULL,
+		\\  start       TEXT NOT NULL,
+		\\  seed        REAL NOT NULL,
+		\\  early_load  REAL NOT NULL,
+		\\  late_load   REAL NOT NULL
 		\\)
 
 	planned_sessions =
@@ -784,14 +786,14 @@ Schema :: [].{
 	# family's sessions alone, whatever scored them. A family's walk starts
 	# from zero on its first session day, or, when daily_load starts seeded
 	# (load_start), on the history's first day from the family's share of
-	# the seed: its load in the opening over the opening's days, as
-	# Fitness.family_seed takes it. It steps every calendar day through the
-	# series' today (series_clock), a day without a session stepping with
-	# zero load, exactly as rebuild_daily_load! walks every session. A
-	# month's value is its last day's, and the open month's is today's. The
-	# recurrence is linear in load and in its start, and the shares sum to
-	# the seed, so the families' values on one day sum to daily_load's ctl
-	# on that day.
+	# the seed: its load in the opening, which begins on load_start's
+	# opening_day, over the opening's days, as Fitness.family_seed takes it.
+	# It steps every calendar day through the series' today (series_clock),
+	# a day without a session stepping with zero load, exactly as
+	# rebuild_daily_load! walks every session. A month's value is its last
+	# day's, and the open month's is today's. The recurrence is linear in
+	# load and in its start, and the shares sum to the seed, so the
+	# families' values on one day sum to daily_load's ctl on that day.
 	monthly_family_fitness_drop =
 		\\DROP VIEW IF EXISTS monthly_family_fitness
 	monthly_family_fitness =
@@ -804,7 +806,7 @@ Schema :: [].{
 		\\fs AS (
 		\\  SELECT f.fam AS fam, s.first_day AS day, SUM(f.tss) / ${Load.opening_days.to_str()}.0 AS seed
 		\\  FROM fd f JOIN load_start s ON s.start = 'seeded'
-		\\  WHERE f.day >= s.first_day AND f.day < date(s.first_day, '+${Load.opening_days.to_str()} days')
+		\\  WHERE f.day >= s.opening_day AND f.day < date(s.opening_day, '+${Load.opening_days.to_str()} days')
 		\\  GROUP BY f.fam HAVING SUM(f.tss) > 0),
 		\\walk(fam, day, ctl) AS (
 		\\  SELECT f.fam, f.day, f.tss * ${Load.ctl_alpha.to_str()} FROM fd f

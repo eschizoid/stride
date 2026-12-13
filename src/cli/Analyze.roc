@@ -1921,9 +1921,10 @@ Analyze :: [].{
 		halves = Fitness.opening_fortnights(loads)
 		seed = Fitness.start_load(start)
 		_ = run!(
-			"INSERT INTO load_start (first_day, start, seed, early_load, late_load) VALUES (:d, :s, :seed, :e, :l)",
+			"INSERT INTO load_start (first_day, opening_day, start, seed, early_load, late_load) VALUES (:d, :o, :s, :seed, :e, :l)",
 			[
 				{ name: ":d", value: String(Dates.days_to_date_str(lo)) },
+				{ name: ":o", value: String(Dates.days_to_date_str(lo + Fitness.opening_offset(loads))) },
 				{ name: ":s", value: String(Fitness.start_code(start)) },
 				{ name: ":seed", value: Real(seed) },
 				{ name: ":e", value: Real(halves.early) },
