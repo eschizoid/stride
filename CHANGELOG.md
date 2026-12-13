@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.32.0](https://github.com/eschizoid/stride/compare/v0.31.0...v0.32.0) (2026-12-13)
+
+
+### Features
+
+* pace bests are read through sparse recordings, so a beginner on a Garmin in Smart mode gets them ([c7e3da3](https://github.com/eschizoid/stride/commit/c7e3da3d671d34ce640c7f675de67836753ea5ec))
+* the coach panel can run Google's Antigravity CLI as the coach ([308f46f](https://github.com/eschizoid/stride/commit/308f46f4fac1bb2929d0af1869cad83b2ee8a7c4))
+* the coach panel resumes the coach's last conversation ([34e75d5](https://github.com/eschizoid/stride/commit/34e75d537e7fb1abc99fec69db27e31fd4c6a4dd))
+* the coach panel scrolls back through the terminal's history ([8b6754b](https://github.com/eschizoid/stride/commit/8b6754b854170f8572452c54e0e926f2f497ee7d))
+* the stride skill ships to Google's Antigravity as a plugin ([c1221db](https://github.com/eschizoid/stride/commit/c1221dba13ae72ac39670ce2de8b509530a04084))
+* **viz:** the views adapt to the width they get, and the coach panel opens at half the window ([eff2023](https://github.com/eschizoid/stride/commit/eff20235b6ec1a9f0e623677b21b226de5b65c31))
+* **viz:** the window takes the Glacier palette, with an ice highlight for new bests, and no colour near Strava's orange ([9cc1197](https://github.com/eschizoid/stride/commit/9cc119742fd125ceaec1b388c1b86399a93cfe01))
+
+
+### Bug Fixes
+
+* a runner without a heart-rate strap gets no threshold pace from a window of easy runs ([8c3f86e](https://github.com/eschizoid/stride/commit/8c3f86e5ccdc6be35f33f4ac7541ce542634a914))
+* an easy run without heart rate reads as easy, judged by running pace bands rather than cycling's ([67a986a](https://github.com/eschizoid/stride/commit/67a986a3b0875c408067ed36cf84f94d0624dc9a))
+* commands say why a number is missing and what fills it, and never count an unscored session as zero ([2bdbf8a](https://github.com/eschizoid/stride/commit/2bdbf8ab08d61102a32ebb4ace5c486844272cae))
+* doctor and activity call a sparse open-water swim too sparse for a best, and never a pool swim ([bebf6c3](https://github.com/eschizoid/stride/commit/bebf6c361fc00be4ae6af97d63454b18e3941caf))
+* open-water swims and slow walks read the distance their GPS covered, not spikes at each lost fix or step ([b63c412](https://github.com/eschizoid/stride/commit/b63c4128a2ce607182af3a6ea906df6462116e21))
+* setup refuses a timezone the system doesn't know on linux ([27cd87c](https://github.com/eschizoid/stride/commit/27cd87cf1a2af04870d515fed8440d3a057a6837))
+* Strava responses decode a null as an absent value instead of rewriting it to -99999 ([b2adb7c](https://github.com/eschizoid/stride/commit/b2adb7c12c2c74735f82d1d43de3fdb73ded771f))
+* the window draws accented letters, dashes and symbols instead of boxes ([4909f5b](https://github.com/eschizoid/stride/commit/4909f5b8e5134013237316d28b886f20c1321313))
+* **viz:** on macOS the hints name the click that reaches the coach, since Control+Tab does not arrive there yet ([e30b8c2](https://github.com/eschizoid/stride/commit/e30b8c218a6d3d5afaea44027022ed2f01e91dee))
+* **viz:** opening the coach panel keeps the views' text size ([068c31d](https://github.com/eschizoid/stride/commit/068c31dcde3d328d08932e9a0b79de42249c05fd))
+* **viz:** the coach panel draws every symbol the coaches print, mapping what the font lacks to its closest glyph ([4dcd4ba](https://github.com/eschizoid/stride/commit/4dcd4ba16d7e098945a3196c66258a44b88be64c))
+* **viz:** the coach panel's helper takes a free port, so two windows or test runs never collide ([fb717a5](https://github.com/eschizoid/stride/commit/fb717a5f9b2b204d67f16392b367bf73ed161921))
+* **viz:** the lifts tab places its lifts once a frame, so it scrolls smoothly ([3d0852a](https://github.com/eschizoid/stride/commit/3d0852afa116de8a784abe2f9441c6034cb640e9))
+* **viz:** the window draws its compiled-in fonts and stops rather than falling back to raylib's ([df326cc](https://github.com/eschizoid/stride/commit/df326ccde5a377c9222b26a2c6ed5883d69e67e5))
+* **viz:** weeks, health, trace and lifts follow the box rule, and the trace gives its chart the full width ([5c27a24](https://github.com/eschizoid/stride/commit/5c27a246158582471bdfbdf7dc295741b44e418a))
+
 ## [0.31.0](https://github.com/eschizoid/stride/compare/v0.30.0...v0.31.0) (2026-12-12)
 
 
