@@ -16,15 +16,17 @@
 #
 # Run from the repository root. A package holds the binary, the stride
 # command from the same build (the release's own CLI asset, byte for byte),
-# the brand fonts with their licences, Lucide's and the CLDR zone table's,
-# the splash's mark, the streak flame and the plan's weather icons, a
-# launcher, an install step and an icon. Every package also holds
-# stride-term, the coach panel's helper (term/, ADR 0027), built for the
-# package's own target and kept beside the command. The launcher puts the
-# package's own command and helper first on the PATH the window inherits,
-# seeds the fonts into ~/.stride/fonts and the images into ~/.stride/img,
-# where the window reads them, then starts the window from the home
-# directory with the athlete's directory as its first argument. The install
+# assets/fonts as it stands (the brand faces the window compiles in, with
+# their licences, Lucide's and the CLDR zone table's), the splash's mark,
+# the streak flame and the plan's weather icons, a launcher, an install step
+# and an icon. Every package also holds stride-term, the coach panel's
+# helper (term/, ADR 0027), built for the package's own target and kept
+# beside the command. The launcher puts the package's own command and helper
+# first on the PATH the window inherits, seeds the images into
+# ~/.stride/img, where the window reads them, and writes no ~/.stride/fonts,
+# since the window draws in its compiled-in faces; then it starts the window
+# from the home directory with the athlete's directory as its first
+# argument. The install
 # step puts the app in the system's menu with its icon and the command on
 # the athlete's PATH, then names `stride setup` as the next step and starts
 # the app unless STRIDE_APP_START is 0: on linux a desktop entry under
@@ -44,8 +46,8 @@
 # or when the archive lacks any file listed above. `macos verify` holds the
 # bundle's helper to the same check, against the window's own target.
 # `prove` runs the staged launcher against an empty home, checks that every
-# face and image arrives, truncates one of each and checks that the next
-# launch repairs them, and checks that the launcher finds the package's own
+# image arrives and no font folder does, truncates two images and checks
+# that the next launch repairs them, and checks that the launcher finds the package's own
 # command and its own helper before another of each earlier on the PATH;
 # then it runs the install step against fresh homes
 # from a folder whose path needs quoting and checks the menu entries, the
@@ -80,7 +82,7 @@ need() {
 }
 
 stage_common() {
-  for f in $faces; do need "assets/fonts/$f" "a face the window loads"; done
+  for f in $faces; do need "assets/fonts/$f" "a face the window compiles in"; done
   for f in $licences; do need "assets/fonts/$f" "a licence the packages carry"; done
   for f in $images; do need "img/$f" "an image the window loads"; done
   rm -rf stage/stride-app
@@ -109,12 +111,11 @@ carried() {
   for f in $images; do echo "img/$f"; done
 }
 
-# every face in assets/fonts and every image in the home given, byte for
-# byte as shipped
+# every image in the home given, byte for byte as shipped, and no fonts
+# folder: the window reads its faces from its own binary, so a launcher
+# that writes ~/.stride/fonts writes what nothing reads
 check_seeded() {
-  for f in assets/fonts/*.ttf; do
-    cmp -s "$f" "$1/.stride/fonts/${f##*/}" || { echo "::error::launcher did not seed fonts/${f##*/}"; exit 1; }
-  done
+  [ ! -e "$1/.stride/fonts" ] || { echo "::error::launcher wrote .stride/fonts, which the window never reads"; exit 1; }
   for f in $images; do
     cmp -s "img/$f" "$1/.stride/img/$f" || { echo "::error::launcher did not seed img/$f"; exit 1; }
   done
@@ -201,7 +202,7 @@ step_block() {
 # it; the linux and macOS ones also add the folders a desktop launch leaves
 # off a minimal PATH. A step added to the macOS launcher fails here until
 # the list below and the other two launchers carry it.
-mac_steps="locate path log seed-fonts seed-img home start "
+mac_steps="locate path log seed-img home start "
 check_parity() {
   local mac linux win s k
   mac="$(mac_launcher)"
@@ -214,7 +215,7 @@ check_parity() {
     { echo "::error::the linux launcher's steps are '$(steps_of "$linux" '#')', not the macOS launcher's '$mac_steps'"; exit 1; }
   [ "$(steps_of "$win" rem)" = "$mac_steps" ] ||
     { echo "::error::the windows launcher's steps are '$(steps_of "$win" rem)', not the macOS launcher's '$mac_steps'"; exit 1; }
-  for s in log seed-fonts seed-img home start; do
+  for s in log seed-img home start; do
     [ "$(step_block "$mac" '#' "$s")" = "$(step_block "$linux" '#' "$s")" ] ||
       { echo "::error::the linux launcher's $s step differs from the macOS launcher's"; exit 1; }
   done
@@ -224,13 +225,11 @@ check_parity() {
     'path|PATH="$here:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"' \
     'path|export PATH' \
     'log|log="$HOME/.stride/seed.log"' \
-    'seed-fonts|    for f in "$assets"/fonts/*.ttf; do' \
-    'seed-fonts|      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then' \
-    'seed-fonts|        cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"' \
     'seed-img|  if mkdir -p "$HOME/.stride/img/weather" 2>/dev/null; then' \
     'seed-img|    for f in "$assets"/img/*.png "$assets"/img/weather/*.png; do' \
     'seed-img|      dst="$HOME/.stride/img/${f#"$assets"/img/}"' \
     'seed-img|      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then' \
+    'seed-img|        cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"' \
     'home|cd "$HOME"' \
     'start|exec "$here/stride-viz" "$HOME/.stride" "$HOME"'; do
     grep -qxF -- "${k#*|}" <<<"$(step_block "$mac" '#' "${k%%|*}")" ||
@@ -248,8 +247,6 @@ check_parity() {
     'locate|set "here=%~dp0"' \
     'path|set "PATH=%here%bin;%PATH%"' \
     'log|set "log=%USERPROFILE%\.stride\seed.log"' \
-    'seed-fonts|for %%f in ("%here%fonts\*.ttf") do call :seed "%%~ff" fonts' \
-    'seed-fonts|if not exist "%USERPROFILE%\.stride\fonts" mkdir "%USERPROFILE%\.stride\fonts" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\fonts" - the window will use its fallback font>>"%log%" 2>nul' \
     'seed-img|for %%f in ("%here%img\*.png") do call :seed "%%~ff" img' \
     'seed-img|for %%f in ("%here%img\weather\*.png") do call :seed "%%~ff" img\weather' \
     'seed-img|if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan'"'"'s weather will show its words alone>>"%log%" 2>nul' \
@@ -259,7 +256,7 @@ check_parity() {
     grep -qxF -- "${k#*|}" <<<"$(step_block "$win" rem "${k%%|*}")" ||
       { echo "::error::the windows launcher's ${k%%|*} step lacks: ${k#*|}"; exit 1; }
   done
-  # the repair rule both seeding steps call: copy when the copy is missing
+  # the repair rule the seeding step calls: copy when the copy is missing
   # or differs in size, and log a copy that fails
   for k in \
     'if not exist "%dst%" goto :put' \
@@ -407,26 +404,11 @@ PATH="$here/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
 export PATH
 # step: log
 log="$HOME/.stride/seed.log"
-# step: seed-fonts
-# the window reads ~/.stride/fonts; seed it from the copies shipped with
-# the app, copying any that are missing or differ in size, so a copy cut
-# short is repaired on the next launch
-if [ -d "$assets/fonts" ]; then
-  if mkdir -p "$HOME/.stride/fonts" 2>/dev/null; then
-    for f in "$assets"/fonts/*.ttf; do
-      [ -e "$f" ] || continue
-      dst="$HOME/.stride/fonts/$(basename "$f")"
-      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then
-        cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"
-      fi
-    done
-  else
-    echo "$(date): could not create $HOME/.stride/fonts - the window will use its fallback font" >> "$log" 2>/dev/null || true
-  fi
-fi
 # step: seed-img
 # the splash's mark, the streak flame and the plan's weather icons render
-# from ~/.stride/img, seeded the same way, the icons into its weather folder
+# from ~/.stride/img; seed it from the copies shipped with the app, the
+# icons into its weather folder, copying any that are missing or differ in
+# size, so a copy cut short is repaired on the next launch
 if [ -d "$assets/img" ]; then
   if mkdir -p "$HOME/.stride/img/weather" 2>/dev/null; then
     for f in "$assets"/img/*.png "$assets"/img/weather/*.png; do
@@ -551,16 +533,12 @@ rem whole PATH, so nothing else needs adding
 set "PATH=%here%bin;%PATH%"
 rem step: log
 set "log=%USERPROFILE%\.stride\seed.log"
-rem step: seed-fonts
-rem the window reads %USERPROFILE%\.stride\fonts; seed it from the copies
-rem shipped beside this script, copying any that are missing or differ in
-rem size, so a copy cut short is repaired on the next launch
-if not exist "%USERPROFILE%\.stride\fonts" mkdir "%USERPROFILE%\.stride\fonts" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\fonts" - the window will use its fallback font>>"%log%" 2>nul
-for %%f in ("%here%fonts\*.ttf") do call :seed "%%~ff" fonts
 rem step: seed-img
 rem the splash's mark, the streak flame and the plan's weather icons
-rem render from %USERPROFILE%\.stride\img, seeded the same way, the icons
-rem into its weather folder
+rem render from %USERPROFILE%\.stride\img; seed it from the copies shipped
+rem beside this script, the icons into its weather folder, copying any
+rem that are missing or differ in size, so a copy cut short is repaired on
+rem the next launch
 if not exist "%USERPROFILE%\.stride\img" mkdir "%USERPROFILE%\.stride\img" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img" - the splash and the streak chip will show text alone>>"%log%" 2>nul
 for %%f in ("%here%img\*.png") do call :seed "%%~ff" img
 if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan's weather will show its words alone>>"%log%" 2>nul
@@ -1146,7 +1124,6 @@ case "$os $step" in
     pid=$!
     wait_seeded "$fake"
     stop "$pid"
-    printf 'x' > "$fake/.stride/fonts/Quicksand-Medium.ttf"
     printf 'x' > "$fake/.stride/img/flame.png"
     printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
     HOME="$fake" "$app/Contents/MacOS/launcher" >/dev/null 2>&1 &
@@ -1175,7 +1152,6 @@ case "$os $step" in
     pid=$!
     wait_seeded "$fake"
     stop "$pid"
-    printf 'x' > "$fake/.stride/fonts/Quicksand-Medium.ttf"
     printf 'x' > "$fake/.stride/img/flame.png"
     printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
     HOME="$fake" ./stage/stride-app/stride-app >/dev/null 2>&1 &
@@ -1270,7 +1246,6 @@ case "$os $step" in
     USERPROFILE="$fakewin" cmd //C "$bat" </dev/null || true
     wait_seeded "$fake"
     taskkill //IM stride-viz.exe //F >/dev/null 2>&1 || true
-    printf 'x' > "$fake/.stride/fonts/Quicksand-Medium.ttf"
     printf 'x' > "$fake/.stride/img/flame.png"
     printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
     USERPROFILE="$fakewin" cmd //C "$bat" </dev/null || true

@@ -119,7 +119,8 @@
         "hr_streams",
         "intensity_streams",
         "load_coverage",
-        "polarization_known"
+        "polarization_known",
+        "unscored_sessions"
       ],
       "additionalKeys": false,
       "properties": {
@@ -196,6 +197,10 @@
         "polarization_known": {
           "type": "boolean",
           "description": "true when the window's polarized activities (every session except weight training, yoga, pilates and a workout with recorded sets) carry intensity time; easy_pct, moderate_pct and hard_pct are measurements only then. A window of lifting alone is false, and its shares are absent, not 0%."
+        },
+        "unscored_sessions": {
+          "type": "integer",
+          "description": "Sessions in the window that carry no load (no metrics row, or load_model none); tss sums the scored ones only."
         }
       }
     },
@@ -213,7 +218,8 @@
         "intensity_streams",
         "load_coverage",
         "measured_pct",
-        "polarization_known"
+        "polarization_known",
+        "unscored_sessions"
       ],
       "additionalKeys": false,
       "properties": {
@@ -290,6 +296,10 @@
         "polarization_known": {
           "type": "boolean",
           "description": "true when the window's polarized activities (every session except weight training, yoga, pilates and a workout with recorded sets) carry intensity time; easy_pct, moderate_pct and hard_pct are measurements only then. A window of lifting alone is false, and its shares are absent, not 0%."
+        },
+        "unscored_sessions": {
+          "type": "integer",
+          "description": "Sessions in the window that carry no load (no metrics row, or load_model none); tss sums the scored ones only."
         }
       }
     },
@@ -512,7 +522,9 @@
           "tss",
           "moving_time",
           "distance_m",
-          "last_date"
+          "last_date",
+          "unscored_sessions",
+          "unscored_reason"
         ],
         "additionalKeys": false,
         "properties": {
@@ -533,6 +545,14 @@
           },
           "last_date": {
             "type": "string"
+          },
+          "unscored_sessions": {
+            "type": "integer",
+            "description": "The sport's sessions in the 28 days that carry no load (no metrics row, or load_model none); tss sums the scored ones only."
+          },
+          "unscored_reason": {
+            "type": "string",
+            "description": "Why one of the sport's unscored sessions carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, no_signal), or empty when every session was scored."
           }
         }
       }

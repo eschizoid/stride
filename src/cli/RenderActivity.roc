@@ -171,7 +171,7 @@ RenderActivity :: [].{
 		} else if w.reason == "too_sparse" {
 			"not read: most samples lie further apart than the longest gap stride bridges"
 		} else if w.reason == "no_signal" {
-			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor an erg's distance" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else "cadence or distance stream"
+			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else "cadence or distance stream"
 			"not read: no ${signals}"
 		} else {
 			""
@@ -218,12 +218,26 @@ RenderActivity :: [].{
 		"${(reps).to_str()}×[~${Render.mmss(mean_dur)}] ${sig} intervals (${example})"
 
 	# display label for a progress group, from anchor_filter's structured kind
-	progress_group_label : [Metric, Imperial], Str, [Exact, SimilarDistance(F64), LoneNoDistance] -> Str
-	progress_group_label = |units, name, kind|
+	# what a sport's sessions are called in a sentence: rides, runs, walks
+	# and so on by family, and sessions for a sport no family names
+	sessions_noun : Str -> Str
+	sessions_noun = |sport| {
+		fam = Sports.canonical(sport)
+		if (fam == "Ride") "rides"
+		else if (fam == "Run") "runs"
+		else if (fam == "Rowing") "rows"
+		else if (fam == "Swim") "swims"
+		else if (sport == "Hike") "hikes"
+		else if (fam == "Walk") "walks"
+		else "sessions"
+	}
+
+	progress_group_label : [Metric, Imperial], Str, Str, [Exact, SimilarDistance(F64), LoneNoDistance] -> Str
+	progress_group_label = |units, sport, name, kind|
 		match kind {
 			Exact => name
-			SimilarDistance(m) => "${name} (~${Render.fmt1(Render.dist_value(units, m))} ${Render.dist_unit(units)} rides)"
-			LoneNoDistance => "${name} (no distance recorded — can't match similar rides)"
+			SimilarDistance(m) => "${name} (~${Render.fmt1(Render.dist_value(units, m))} ${Render.dist_unit(units)} ${sessions_noun(sport)})"
+			LoneNoDistance => "${name} (no distance recorded — can't match similar ${sessions_noun(sport)})"
 		}
 
 	# ONE number for the operator and for the sentence describing it. `··· = a break
@@ -298,7 +312,7 @@ RenderActivity :: [].{
 					# never a fabricated 0 (0.0 is a real, perfect result)
 					("drift", |row| if (row.decoupling_known) "${Render.signed(row.decoupling_pct)}%" else "-"),
 					("kJ", |row| Render.fmt0(row.output_kj)),
-					("load", |row| Render.fmt0(row.tss)),
+					("load", |row| if (row.tss >= 0.5) Render.fmt0(row.tss) else "-"),
 				]
 				SpeedHr => [
 					(Units.split_rate_head(units, (List.first(rows)).map_ok(|r| r.sport).ok_or("")), |row| Units.split_rate(units, row.sport, row.distance_m, row.moving_time)),
@@ -308,7 +322,7 @@ RenderActivity :: [].{
 					# same rule: the speed/HR lens requires `distance_m > 0`, so 0.0 km on
 					# a row it refused is an absence rather than a measurement
 					(Render.dist_unit(units), |row| if (row.distance_m > 0.0) Render.fmt1(Render.dist_value(units, row.distance_m)) else "-"),
-					("load", |row| Render.fmt0(row.tss)),
+					("load", |row| if (row.tss >= 0.5) Render.fmt0(row.tss) else "-"),
 				]
 				Rpe => [
 					# "-" at zero here too, but NOT for the neighbours' reason: `lens_score(Rpe, r)`
@@ -318,7 +332,7 @@ RenderActivity :: [].{
 					("duration", |row| if (row.moving_time > 0) Render.mins(row.moving_time) else "-"),
 					("hr", hr_of),
 					("rpe", prim_of),
-					("load", |row| Render.fmt0(row.tss)),
+					("load", |row| if (row.tss >= 0.5) Render.fmt0(row.tss) else "-"),
 				]
 			}
 		headers = List.prepend(List.map(cols, |c| c.0), "date")
@@ -598,6 +612,55 @@ RenderActivity :: [].{
 		}
 	}
 
+	# Each sport family in `rows` (its sessions counted by the rung that
+	# scored them, most first), in plain words, with how its sessions were
+	# scored: the rungs that scored any, and the unscored count. A family a
+	# threshold row names is dropped by the THRESHOLDS area itself.
+	scored_without_threshold : List({ fam : Str, lm : Str, n : I64 }) -> List({ name : Str, how : Str })
+	scored_without_threshold = |rows| {
+		fams = List.fold(rows, [], |acc, r| if (List.contains(acc, r.fam)) acc else List.append(acc, r.fam))
+		List.map(
+			fams,
+			|f| {
+				mine = List.keep_if(rows, |r| r.fam == f)
+				scored = List.map(List.keep_if(mine, |r| !(Scoring.unscored(r.lm))), |r| load_model_name(r.lm))
+				unscored_n = List.fold(List.keep_if(mine, |r| Scoring.unscored(r.lm)), 0, |a, r| a + r.n)
+				scored_text = if (List.is_empty(scored)) "" else "scored from ${Str.join_with(scored, ", ")}, which ${if (List.len(scored) == 1) "needs" else "need"} no threshold"
+				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} unscored: ${unscored_why("no_signal", f)}"
+				{ name: Sports.plain_name(f), how: Str.join_with(List.keep_if([scored_text, unscored_text], |t| !(Str.is_empty(t))), "; ") }
+			},
+		)
+	}
+
+	# What a session's zone row says when it holds no heart-rate stream:
+	# a recorded average alone cannot place time in zones, and a session
+	# with no heart rate at all has none to place; a chest strap or a watch
+	# recording heart rate through the session records the stream.
+	no_hr_stream_text : Bool, F64 -> Str
+	no_hr_stream_text = |hr_known, avg_hr|
+		if (hr_known and avg_hr > 0.0) "no heart-rate stream, only an average (${Render.fmt0(avg_hr)} bpm), which places no time in a zone; a chest strap or a watch recording heart rate through the session fills it"
+		else "no heart-rate stream; a chest strap or a watch recording heart rate through the session fills it"
+
+	# Why a session carries no load, from its unscored reason
+	# (Thresholds.unscored_reason_sql's codes) and its sport: a strength-like
+	# session scores from a rating or heart rate, a swim with a distance from
+	# a threshold pace too, and any other session from a threshold for its
+	# power or pace as well.
+	unscored_why : Str, Str -> Str
+	unscored_why = |reason, sport|
+		if (reason == "not_analyzed") "not analyzed yet"
+		else if (reason == "no_css") "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
+		else if (reason == "no_threshold_pace") "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
+		else if (List.contains(Sports.strength_like, sport)) "no heart rate and no rating"
+		else "no heart rate or rating, and no threshold for its power or pace"
+
+	# The one command that scores an unscored session, `id` its activity id
+	# or a placeholder: analyze for one it has not reached, else the
+	# athlete's rating of it, which scores any sport.
+	unscored_fix : Str, Str -> Str
+	unscored_fix = |reason, id|
+		if (reason == "not_analyzed") "`stride analyze` scores it" else "`stride rate ${id} <1-10>` scores it from your rating"
+
 	# ── compare command screen ──────────────────────────────────────────
 	# this rolling window vs the prior one, metric by metric, with a signed delta
 	# The compare verdict as a PURE producer, extracted so the boundary guard can
@@ -621,12 +684,36 @@ RenderActivity :: [].{
 						"load steady (${Render.fmt0(pct)}%)"
 					}
 			}
-		fit_word =
-			if (ctl_d > 0.5) "fitness building"
-			else if (ctl_d < -0.5) "fitness slipping"
-			else "fitness holding"
-		"${load_word} · ${fit_word}"
+		"${load_word} · ${fitness_word(ctl_d)}"
 	}
+
+	fitness_word : F64 -> Str
+	fitness_word = |ctl_d|
+		if (ctl_d > 0.5) "fitness building"
+		else if (ctl_d < -0.5) "fitness slipping"
+		else "fitness holding"
+
+	# The verdict when either window holds an unscored session: its load is
+	# no reading, so the two totals are not compared and no trend is drawn
+	# from them; the fitness half stands, since fitness is what the scored
+	# load built.
+	compare_verdict_unscored : I64, I64, F64, Str -> Str
+	compare_verdict_unscored = |prior_n, cur_n, ctl_d, lab| {
+		n_word = |n| if (n == 1) "1 session" else "${n.to_str()} sessions"
+		spread =
+			if (prior_n > 0 and cur_n > 0) "${n_word(prior_n)} the prior ${lab} and ${n_word(cur_n)} the last ${lab}"
+			else if (prior_n > 0) "${n_word(prior_n)} the prior ${lab}"
+			else "${n_word(cur_n)} the last ${lab}"
+		"load not compared: ${spread} unscored · ${fitness_word(ctl_d)}"
+	}
+
+	# a window's load cell: its scored total, and its unscored sessions beside
+	# it, or the word alone when nothing in it was scored
+	window_load_cell : F64, I64 -> Str
+	window_load_cell = |tss, unscored_n|
+		if (unscored_n == 0) Render.fmt0(tss)
+		else if (tss < 0.5) "unscored"
+		else "${Render.fmt0(tss)} + ${unscored_n.to_str()} unscored"
 
 	compare_screen = |p| {
 		c = p.current
@@ -656,10 +743,13 @@ RenderActivity :: [].{
 		# rule is that absence is flagged or discriminated, never zeroed.
 		zc = |known, v| if (known) v else "-"
 		zd = |v| if (c.polarization_known and pr.polarization_known) v else "-"
+		# an unscored session's load is no reading, so a window holding one
+		# has no total to subtract
+		unscored_any = c.unscored_sessions > 0 or pr.unscored_sessions > 0
 		table = Render.render_table(
 			["metric", "prior ${lab}", "last ${lab}", "Δ"],
 			[
-				["load", Render.fmt0(pr.tss), Render.fmt0(c.tss), df(c.tss, pr.tss)],
+				["load", window_load_cell(pr.tss, pr.unscored_sessions), window_load_cell(c.tss, c.unscored_sessions), if (unscored_any) "-" else df(c.tss, pr.tss)],
 				["sessions", I64.to_str(pr.sessions), I64.to_str(c.sessions), di(c.sessions, pr.sessions)],
 				["hard (min)", zc(pr.polarization_known, I64.to_str(pr.hard_min)), zc(c.polarization_known, I64.to_str(c.hard_min)), zd(di(c.hard_min, pr.hard_min))],
 				["easy %", zc(pr.polarization_known, I64.to_str(pr.easy_pct)), zc(c.polarization_known, I64.to_str(c.easy_pct)), zd(di(c.easy_pct, pr.easy_pct))],
@@ -682,14 +772,18 @@ RenderActivity :: [].{
 		# takes whatever it is given; this caller hands it displayed values,
 		# and a caller passing raw deltas could print a verdict the table
 		# beside it does not show.
-		"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}"
+		if unscored_any {
+			"${table}\n\n→ ${compare_verdict_unscored(pr.unscored_sessions, c.unscored_sessions, ctl_d, lab)}\n  an unscored session has no heart rate, rating or threshold to score it from; ${unscored_fix("", "<id>")} (`stride activities` shows its load as -)"
+		} else {
+			"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}"
+		}
 	}
 }
 
-expect RenderActivity.progress_group_label(Metric, "Morning Ride", SimilarDistance(31400.0)) == "Morning Ride (~31.4 km rides)"
+expect RenderActivity.progress_group_label(Metric, "Ride", "Morning Ride", SimilarDistance(31400.0)) == "Morning Ride (~31.4 km rides)"
 # The same distance under the other system — 31400 m is 19.5 mi. Both are asserted
 # because a converter tested on one system only proves the identity path.
-expect RenderActivity.progress_group_label(Imperial, "Morning Ride", SimilarDistance(31400.0)) == "Morning Ride (~19.5 mi rides)"
+expect RenderActivity.progress_group_label(Imperial, "Ride", "Morning Ride", SimilarDistance(31400.0)) == "Morning Ride (~19.5 mi rides)"
 
 # EF lens: gap row for >90-day breaks, asked marker, last-vs-best all present.
 # The gap half COUNTS markers: the legend ends with `··· = a break over 90 days`,
@@ -802,7 +896,7 @@ expect {
 
 # compare table + verdict render; ramp shows in the load word
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True }
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
 	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(227.0, 6.I64, 18.I64, 17.I64, 26.0), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0) })
 	Str.contains(s, "load") and Str.contains(s, "+34") and Str.contains(s, "ramping") and Str.contains(s, "building")
 }
@@ -826,7 +920,7 @@ expect RenderActivity.session_load_text(0.0, "none") == "no usable data"
 # zero prior load must NOT read as "steady 0%" — it's a resumption. The
 # window total blends TSS with session-RPE load, so the screen names it load.
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True }
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
 	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 4.I64, 10.I64, 40.I64, 20.0), prior: w(0.0, 0.I64, 0.I64, 0.I64, 18.0) })
 	Str.contains(s, "load resumed (200 load vs none the prior 7d)") and !(Str.contains(s, "steady")) and !(Str.contains(s, "TSS"))
 }
@@ -836,7 +930,7 @@ expect {
 # delta -43.6 rounds to -44, which contradicts the subtraction every reader
 # performs on the printed cells
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True }
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
 	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(232.8, 5.I64, 10.I64, 40.I64, 24.0), prior: w(276.4, 6.I64, 12.I64, 38.I64, 24.0) })
 	Str.contains(s, "276") and Str.contains(s, "233") and Str.contains(s, "-43") and !(Str.contains(s, "-44"))
 }
@@ -850,7 +944,7 @@ expect {
 # beside a suppressed cell hand the reader the suppressed values back by
 # subtraction (12 + 76 and 37 + 62 recover exactly what the "-" hid).
 expect {
-	w = |tss, sessions, hard, easy, ctl, zk| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: zk }
+	w = |tss, sessions, hard, easy, ctl, zk| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: zk, unscored_sessions: 0.I64 }
 	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 4.I64, 88.I64, 99.I64, 20.0, Bool.False), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0, Bool.True) })
 	Str.contains(s, "-") and Str.contains(s, "37") and Str.contains(s, "12") and !(Str.contains(s, "88")) and !(Str.contains(s, "99")) and !(Str.contains(s, "+76")) and !(Str.contains(s, "+62"))
 }
@@ -860,7 +954,7 @@ expect {
 # holding, though the raw change of 0.54 is over the ±0.5 line; and a
 # printed +0.6 says building
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True }
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
 	h = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
 	b = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
 	Str.contains(h, "23.7") and Str.contains(h, "24.2") and Str.contains(h, "+0.5") and Str.contains(h, "fitness holding") and !(Str.contains(h, "building"))
@@ -871,10 +965,37 @@ expect {
 # 0, so the verdict must say "vs none" — a percentage against a baseline the
 # table prints as none (250% here) would contradict the column it sits under
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True }
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
 	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(1.4, 1.I64, 0.I64, 50.I64, 5.0), prior: w(0.4, 1.I64, 0.I64, 50.I64, 5.0) })
 	Str.contains(s, "vs none") and !(Str.contains(s, "250"))
 }
+
+# an unscored session's 0 is no reading: a week whose only session is an
+# unscored lift after a scored ride reads unscored, draws no load trend and
+# names what scores it, and a week of unscored swims before a scored one
+# draws no "resumed"
+expect {
+	w = |tss, sessions, unscored| { tss, sessions, hard_min: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, unscored_sessions: unscored }
+	lift = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(0.0, 1.I64, 1.I64), prior: w(55.0, 2.I64, 1.I64) })
+	swims = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(18.0, 2.I64, 1.I64), prior: w(0.0, 3.I64, 3.I64) })
+	Str.contains(lift, "│ load          │ 55 + 1 unscored │ unscored │ -  ")
+		and Str.contains(lift, "→ load not compared: 1 session the prior 7d and 1 session the last 7d unscored · fitness holding")
+		and Str.contains(lift, "`stride rate <id> <1-10>`")
+		and !(Str.contains(lift, "backed off"))
+		and Str.contains(swims, "load not compared: 3 sessions the prior 7d and 1 session the last 7d unscored")
+		and !(Str.contains(swims, "resumed"))
+		and !(Metrics.has_coaching_language(RenderActivity.compare_verdict_unscored(1, 0, 0.0, "7d")))
+}
+
+expect RenderActivity.window_load_cell(55.0, 0) == "55" and RenderActivity.window_load_cell(0.0, 2) == "unscored" and RenderActivity.window_load_cell(18.0, 1) == "18 + 1 unscored"
+
+# the reason and the fix for an unscored session, by its reason and sport
+expect RenderActivity.unscored_why("no_signal", "WeightTraining") == "no heart rate and no rating"
+	and RenderActivity.unscored_why("no_signal", "Run") == "no heart rate or rating, and no threshold for its power or pace"
+	and RenderActivity.unscored_why("no_css", "Swim") == "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
+	and RenderActivity.unscored_why("no_threshold_pace", "Run") == "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
+	and RenderActivity.unscored_fix("no_signal", "42") == "`stride rate 42 <1-10>` scores it from your rating"
+	and RenderActivity.unscored_fix("not_analyzed", "42") == "`stride analyze` scores it"
 
 # ── interval structure rendering ────────────────────────────────────
 
@@ -1114,3 +1235,21 @@ expect {
 		and !(Curves.pace_bests_view(Bool.True, sparse).between_samples)
 		and !(Metrics.has_coaching_language(RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, sparse))))
 }
+
+# a session with only an average heart rate, and one with none, say why the
+# zone row is empty and what records a stream
+expect Str.starts_with(RenderActivity.no_hr_stream_text(Bool.True, 140.0), "no heart-rate stream, only an average (140 bpm)")
+	and RenderActivity.no_hr_stream_text(Bool.False, 0.0) == "no heart-rate stream; a chest strap or a watch recording heart rate through the session fills it"
+
+# a group of walks of one distance is named walks, never rides
+expect RenderActivity.progress_group_label(Metric, "Walk", "Morning Walk", SimilarDistance(3500.0)) == "Morning Walk (~3.5 km walks)"
+	and RenderActivity.progress_group_label(Metric, "Hike", "Hill", LoneNoDistance) == "Hill (no distance recorded — can't match similar hikes)"
+	and RenderActivity.sessions_noun("VirtualRide") == "rides" and RenderActivity.sessions_noun("Yoga") == "sessions"
+
+# a walker's families read how each was scored, a family with unscored
+# sessions says why
+expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n: 30 }, { fam: "Walk", lm: "hr_zones", n: 10 }, { fam: "Walk", lm: "none", n: 4 }, { fam: "Yoga", lm: "hr_zones", n: 3 }])
+	== [
+		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 unscored: no heart rate or rating, and no threshold for its power or pace" },
+		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold" },
+	]

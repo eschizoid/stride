@@ -8,7 +8,8 @@
 - **How hard it was:** `hard_s` and the easy, moderate and hard split come from
   heart-rate zones when the session has a usable heart-rate stream, and from power or
   pace against a threshold only without one (ADR 0025), so a ride hard by power with
-  heart rate in Z2 counts as easy. The zone seconds `z1_s..z5_s` are heart rate only.
+  heart rate in Z2 counts as easy. `hard_known: false` (on `activities` and `plan`)
+  means the session holds neither, and its `hard_s` of 0 is no reading. The zone seconds `z1_s..z5_s` are heart rate only.
   `hard_by_power_s` and `power_intensity` give the power split on its own (0 without
   power or a threshold), `power_bests` the best 1, 3, 5 and 20 minutes, and
   `pace_bests` the 5-, 10- and 20-minute pace bests, each with the moving seconds it

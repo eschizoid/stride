@@ -624,7 +624,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1855)?
+	checks_ran_exactly!(1863)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -652,6 +652,7 @@ run_scenarios! = |ctx| {
 	b_indoor!(ctx)?
 	b_global_zones!(ctx)?
 	b_threshold_reasons!(ctx)?
+	b_unscored_states!(ctx)?
 	b_easy_verdicts!(ctx)?
 	b_steady_drift!(ctx)?
 	b_hr_split!(ctx)?
@@ -4149,7 +4150,7 @@ b_seed_analyze! = |ctx| {
 	# line; do not lower the number. A comment containing `dist_unit(` would also count
 	# toward `examined`. Both are loud false positives, which is the safe direction.
 	units_static = Str.trim(sh!("n=0; fmt=0; bad=0; for f in src/cli/*.roc; do while IFS= read -r l; do case \"$l\" in expect*) continue;; esac; case \"$l\" in *'dist_unit('*|*'pace_unit('*|*'seg_unit('*|*'elev_unit('*|*'split_rate_head('*) ;; *) continue;; esac; n=$((n+1)); case \"$l\" in *'fmt0('*|*'fmt1('*|*'fmt2('*|*'seg_value('*|*'signed('*|*'pace_per_dist('*|*'split_rate('*) fmt=$((fmt+1));; *) continue;; esac; case \"$l\" in *'dist_value(units'*|*'pace_per_dist(units'*|*'seg_value(units'*|*'elev_value(units'*|*'split_rate(units'*) ;; *) bad=$((bad+1));; esac; done < $f; done; echo \"examined=$n formatted=$fmt unconverted=$bad\""))
-	check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=17 formatted=13 unconverted=0")?
+	check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=15 formatted=11 unconverted=0")?
 	# The window's own half of the same rule. `src/cli/*.roc` above is non-recursive
 	# on purpose, so src/viz never enters that sweep; since the window converts
 	# (career card, pace spine, day-detail line, the map's route card) it needs
@@ -7823,9 +7824,10 @@ b_threshold_tests! = |ctx| {
 	check!("...as summary does", strjq!(ctx, ["summary"], ".data.ftp | [.source, .test_known] | map(tostring) | join(\",\")") == "derived,false")?
 	# the fixture's recent rides hold heart rate and no hard 20 minutes (the test
 	# ride sits in Z3), so without the test the family has no derived FTP (ADR 0024),
-	# and the power curve and the zones both say so; the zones refuse with
-	# no_threshold, since those rides carry power and none was hard
-	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".error.code") == "no_threshold")?
+	# and the power curve and the zones both say so; the zones show the heart-rate
+	# zones and no power zones, with a reason that is not a want of power, since
+	# those rides carry power and none was hard
+	check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".data | [.ftp_known, (.power_reason_code | IN(\"\", \"no_power\", \"no_sessions\") | not), .hr_zones.set] | map(tostring) | join(\",\")") == "false,true,true")?
 	check!("a curve over no named sport carries no FTP and no threshold speed", strjq!(ctx, ["power-curve"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["pace-curve"], ".data | [.threshold_speed, .threshold_source] | map(tostring) | join(\",\")") == "0,derived")?
 	check!("removing a session that is no test is refused by name", strjq!(ctx, ["test", "remove", "9901"], ".error.code") == "test_not_found")?
 	# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
@@ -8839,7 +8841,7 @@ b_threshold_reasons! = |ctx| {
 	check!("...and leads with the reason, then what easy training shows", Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  cycling: no FTP — best 20 minutes 200 W") and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n  durability: "))?
 	check!("power-curve names the ride's reason", strjq!(ectx, ["power-curve", "60", "Ride"], ".data.ftp_reason_code") == "none_hard" and conforms!("power_curve", "power-curve 60 Ride"))?
 	check!("pace-curve names the run's", strjq!(ectx, ["pace-curve", "60", "Run"], ".data.threshold_reason_code") == "none_hard" and conforms!("pace_curve", "pace-curve 60 Run"))?
-	check!("zones refuses with no_threshold and the same reason, since these rides carry power", Str.contains(stride!(ctx.bin, e.home, ["zones"]), "(none_hard)") and Str.contains(stride!(ctx.bin, e.home, ["zones"]), "\"code\":\"no_threshold\""))?
+	check!("zones gives the same reason beside the heart-rate zones in force, since these rides carry power", strjq!(ectx, ["zones"], ".data | [.ftp_known, .power_reason_code, .hr_zones.set] | map(tostring) | join(\",\")") == "false,none_hard,true" and Str.contains(stride_human!(ctx.bin, e.home, ["zones"]), "(none_hard)") and conforms!("zones", "zones"))?
 	# an erg rower with no power meter has an FTP read from the erg's pace (an
 	# erg's one threshold), so rowing has a power row and no pace row; and a
 	# swim whose stream sync still owes is waiting, not missing its pace
@@ -8994,6 +8996,42 @@ gate_session! = |db, id, sport, day, w, mps, hr| {
 	sid = I64.to_str(id)
 	_ = sql!(db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${sid}, 'gate ${sid}', '${sport}', '${day}T09:00:00Z', ${U64.to_str(n)}, ${U64.to_str(n * mps)}); INSERT OR REPLACE INTO streams (activity_id, raw_json) VALUES (${sid}, '{${times}${watts}${dist}${hrs}}');")
 	{}
+}
+
+# ── an unscored session reads unscored, never 0 (ADR 0009): a ride scored by
+# its heart rate nine days ago, then a lift and a walk with no heart rate,
+# rating or threshold in the last week. Every surface that sums or compares
+# load counts the two apart and says why and what scores one; the sessions
+# with no heart-rate stream show no zone minutes and no hard minutes; zones
+# shows the heart-rate zones in force.
+b_unscored_states! : Ctx => Try({}, _)
+b_unscored_states! = |ctx| {
+	e = gate_home!(ctx.bin)?
+	ectx = { ..ctx, home: e.home, db: e.db }
+	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	human! = |args| stride_human!(ctx.bin, e.home, args)
+	_ = gate_session!(e.db, 9851, "Ride", ago!(9), 0, 0, 130)
+	_ = gate_session!(e.db, 9852, "WeightTraining", ago!(2), 0, 0, 0)
+	_ = gate_session!(e.db, 9853, "Walk", ago!(3), 0, 1, 0)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	models = strjq!(ectx, ["activities"], "[.data[] | .load_model] | join(\",\")")
+	check!("the lift and the walk are unscored and the ride is scored (${models})", models == "none,none,hr_zones")?
+	cmp = human!(["compare", "week"])
+	check!("compare counts the two unscored sessions and draws no load trend from their 0", strjq!(ectx, ["compare", "week"], ".data | [.current.unscored_sessions, .prior.unscored_sessions] | map(tostring) | join(\",\")") == "2,0" and Str.contains(cmp, "→ load not compared: 2 sessions the last 7d unscored") and !(Str.contains(cmp, "backed off")) and conforms!("compare", "compare week"))?
+	summ = human!(["summary"])
+	lift = strjq!(ectx, ["summary"], ".data.sports_28d[] | select(.sport == \"WeightTraining\") | [.unscored_sessions, .unscored_reason] | map(tostring) | join(\",\")")
+	check!("summary counts the lift unscored with its reason and the command that scores it, with no distance cell (${lift})", lift == "1,no_signal" and strjq!(ectx, ["summary"], ".data.last_7d.unscored_sessions | tostring") == "2" and Str.contains(summ, "    strength: 1 sessions · 0.4h · unscored\n      unscored: no heart rate and no rating; `stride rate <id> <1-10>` scores it from your rating") and Str.contains(summ, "fitness by sport: cycling 0.") and Str.contains(summ, " unscored in the 28 days (sport mix below)") and conforms!("summary", "summary"))?
+	day = strjq!(ectx, ["load", "14"], ".data[] | select(.day == \"${ago!(2)}\") | [.sessions, .unscored_sessions, .tss] | map(tostring) | join(\",\")")
+	check!("load counts the lift's day as a session with no load, not a rest day (${day})", day == "1,1,0" and Str.contains(human!(["load", "30"]), "unscored") and conforms!("load", "load 30"))?
+	check!("activities flags the hard minutes of a session with no heart-rate stream as absent", strjq!(ectx, ["activities"], "[.data[] | .hard_known | tostring] | join(\",\")") == "false,false,true" and Str.contains(human!(["activities"]), "│ 25m  │ -    │ -              │ -    │") and conforms!("activities", "activities"))?
+	act = human!(["activity", "9852"])
+	check!("activity says why the lift carries no load and what scores it, and that it holds no heart-rate stream", Str.contains(act, "       no heart rate and no rating; `stride rate 9852 <1-10>` scores it from your rating") and Str.contains(act, "zones  no heart-rate stream; a chest strap or a watch") and Str.contains(act, "hard   not read: no heart-rate stream") and !(Str.contains(act, "Z1 0m")))?
+	rev = human!(["review", ago!(2)])
+	check!("review reads the unlinked lift as unscored with its reason, never 0 load", Str.contains(rev, "strength — unlinked, unscored: no heart rate and no rating; `stride rate 9852 <1-10>`") and !(Str.contains(rev, "0 load")) and conforms!("review", "review ${ago!(2)}"))?
+	zones = human!(["zones"])
+	check!("zones shows the heart-rate zones in force beside the missing FTP's reason", strjq!(ectx, ["zones"], ".data | [.ftp_known, .hr_zones.z2_max] | map(tostring) | join(\",\")") == "false,145" and Str.contains(zones, "│ Z2   │ 121-145 │") and Str.contains(zones, "power zones: none — ") and conforms!("zones", "zones"))?
+	Ok({})
 }
 
 # ── where a session was recorded (Sports.setting): Strava's trainer flag, 1 on
@@ -11432,7 +11470,7 @@ b_human! = |ctx| {
 	check!("human activities header", Str.contains(stride_human!(ctx.bin, ctx.home, ["activities"]), "sport"))?
 	check!("human load verdict line", Str.contains(stride_human!(ctx.bin, ctx.home, ["load", "7"]), "today: form"))?
 	check!("human stats section", Str.contains(stride_human!(ctx.bin, ctx.home, ["stats"]), "ALL TIME"))?
-	check!("human activity zones row", Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "101"]), "Z1"))?
+	check!("human activity zones row", Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "101"]), "\nzones  "))?
 	# one session's load line names its unit by the rung that scored it: a
 	# power ride scores in TSS
 	act101 = stride_human!(ctx.bin, ctx.home, ["activity", "101"])

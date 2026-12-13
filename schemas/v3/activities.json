@@ -29,7 +29,8 @@
       "z4_s",
       "z5_s",
       "zones_known",
-      "avg_hr_scored"
+      "avg_hr_scored",
+      "hard_known"
     ],
     "additionalKeys": false,
     "properties": {
@@ -52,6 +53,10 @@
       },
       "hard_s": {
         "type": "integer"
+      },
+      "hard_known": {
+        "type": "boolean",
+        "description": "Whether hard_s is a reading: true when the session holds heart rate through it or power or pace against a threshold to split it by (the activity_intensity view's split), false when it holds none, and hard_s is then 0 with no meaning."
       },
       "hr_known": {
         "type": "boolean"

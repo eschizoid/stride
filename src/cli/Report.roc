@@ -79,7 +79,7 @@ Report :: [].{
 		})
 
 	# zone + TSS totals for activities on/after a cutoff date
-	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, tss : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64 }, _)
+	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, tss : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64 }, _)
 	zone_sum! = |path, cutoff|
 		Sql.query!({
 			path: Path.utf8(path),
@@ -97,7 +97,8 @@ Report :: [].{
 				\\       COUNT(*) AS sessions, COALESCE(SUM(a.moving_time),0) AS moving_time,
 				\\       CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
 				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' THEN 1 ELSE 0 END),0) AS hr_streams,
-				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' OR s.raw_json LIKE '%"watts"%' OR s.raw_json LIKE '%"distance"%' THEN 1 ELSE 0 END),0) AS intensity_streams
+				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' OR s.raw_json LIKE '%"watts"%' OR s.raw_json LIKE '%"distance"%' THEN 1 ELSE 0 END),0) AS intensity_streams,
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored
 				\\FROM activities a
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -121,7 +122,8 @@ Report :: [].{
 				distance_m = Sql.f64("distance_m")(cols)(stmt)?
 				hr_streams = Sql.i64("hr_streams")(cols)(stmt)?
 				intensity_streams = Sql.i64("intensity_streams")(cols)(stmt)?
-				Ok({ z1, z2, z3, z4, z5, tss, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams })
+				unscored = Sql.i64("unscored")(cols)(stmt)?
+				Ok({ z1, z2, z3, z4, z5, tss, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored })
 			},
 		})
 
@@ -130,14 +132,15 @@ Report :: [].{
 	# p_* sums are the activity_intensity view's easy, hard and total split over
 	# the activities it marks `polarized`: the same classes and the same
 	# population `summary`, `season`, `review` and the window read.
-	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, tss : F64, sessions : I64 }, _)
+	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, tss : F64, sessions : I64, unscored : I64 }, _)
 	window_stats! = |path, from_str, to_str|
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END),0) AS p_easy,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS p_hard,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s + ai.moderate_s + ai.hard_s ELSE 0 END),0) AS p_total,
-				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss, COUNT(*) AS sessions
+				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss, COUNT(*) AS sessions,
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\WHERE a.start_local >= :from AND a.start_local < :to
@@ -149,7 +152,8 @@ Report :: [].{
 				p_total = Sql.i64("p_total")(cols)(stmt)?
 				tss = Sql.f64("tss")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
-				Ok({ p_easy, p_hard, p_total, tss, sessions })
+				unscored = Sql.i64("unscored")(cols)(stmt)?
+				Ok({ p_easy, p_hard, p_total, tss, sessions, unscored })
 			},
 		})
 
@@ -212,6 +216,8 @@ Report :: [].{
 					block = |w, ctl| {
 						tss: w.tss,
 						sessions: w.sessions,
+						# sessions whose load is no reading; tss sums the scored ones
+						unscored_sessions: w.unscored,
 						hard_min: Fmt.minutes(w.p_hard),
 						easy_pct: (Fmt.shares(w.p_easy, w.p_total - w.p_easy - w.p_hard, w.p_hard)).easy,
 						polarization_known: w.p_total > 0,
@@ -928,7 +934,9 @@ Report :: [].{
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS sessions, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss,
 				\\       COALESCE(SUM(a.moving_time),0) AS moving_time, CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
-				\\       COALESCE(MAX(substr(CAST(a.start_local AS TEXT), 1, 10)), '') AS last_date
+				\\       COALESCE(MAX(substr(CAST(a.start_local AS TEXT), 1, 10)), '') AS last_date,
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored_sessions,
+				\\       COALESCE(CAST(MAX(${Thresholds.unscored_reason_sql("a", "m")}) AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff
 				\\GROUP BY a.sport_type ORDER BY tss DESC, a.sport_type
@@ -943,7 +951,9 @@ Report :: [].{
 				# when this sport was last seen — '' can't happen inside the
 				# window filter, but COALESCE keeps the decoder total
 				last_date = Sql.str("last_date")(cols)(stmt)?
-				Ok({ sport, sessions, tss, moving_time, distance_m, last_date })
+				unscored_sessions = Sql.i64("unscored_sessions")(cols)(stmt)?
+				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
+				Ok({ sport, sessions, tss, moving_time, distance_m, last_date, unscored_sessions, unscored_reason })
 			},
 		})?
 
@@ -1259,6 +1269,7 @@ Report :: [].{
 				moderate_pct: sh7.moderate,
 				hard_pct: sh7.hard,
 				sessions: zsum7.sessions,
+				unscored_sessions: zsum7.unscored,
 				moving_time: zsum7.moving_time,
 				distance_m: zsum7.distance_m,
 				hr_streams: zsum7.hr_streams,
@@ -1278,6 +1289,7 @@ Report :: [].{
 				hard_pct: sh28.hard,
 				measured_pct: measured_pct,
 				sessions: zsum.sessions,
+				unscored_sessions: zsum.unscored,
 				moving_time: zsum.moving_time,
 				distance_m: zsum.distance_m,
 				hr_streams: zsum.hr_streams,
@@ -1445,11 +1457,31 @@ Report :: [].{
 		hi = List.first(days_known).ok_or(0)
 		lo = List.last(days_known).ok_or(0)
 		by_day = List.fold(Fitness.family_fitness(loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
-		payload : List({ day : Str, tss : F64, ctl : F64, atl : F64, tsb : F64, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
+		# each day's sessions and those of them that carry no load, analyzed or
+		# not, so the table counts a day's sessions rather than its load and
+		# reads an unscored one as unscored, never as rest or a 0
+		day_counts = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS day, COUNT(*) AS n,
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END), 0) AS u
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\GROUP BY day
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				day = Sql.str("day")(cols)(stmt)?
+				n = Sql.i64("n")(cols)(stmt)?
+				u = Sql.i64("u")(cols)(stmt)?
+				Ok({ day, n, u })
+			},
+		})?
+		by_count = List.fold(day_counts, Dict.empty(), |acc, r| Dict.insert(acc, r.day, { n: r.n, u: r.u }))
+		count_of = |day| Dict.get(by_count, day).ok_or({ n: 0, u: 0 })
+		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, tss : F64, ctl : F64, atl : F64, tsb : F64, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
 		payload = List.map2(
 			ordered,
 			Render.reverse_list(days_known),
-			|r, d| { day: r.day, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, families: Dict.get(by_day, d).ok_or([]) },
+			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, families: Dict.get(by_day, d).ok_or([]) },
 		)
 		# an empty series is a sentence rather than a header row: `analyze`
 		# builds daily_load from the activities on record, and with none on
@@ -1457,10 +1489,7 @@ Report :: [].{
 		# by request, so it says nothing about what the history holds.
 		no_history = List.is_empty(payload) and days > 0
 		empty = if (no_history) empty_line!(path, "no load history yet — run `stride analyze` to score your activities")? else "-"
-		# the days an analyzed activity sits on, one that scored no load included,
-		# so the human table reads a zero-load day with a session as unscored, not rest
-		held_days = List.fold(fam_loads, Dict.empty(), |acc, r| Dict.insert(acc, r.day, {}))
-		Output.out!(payload, |p| if (no_history) empty else RenderFitness.load_screen(List.map(p, |r| { day: r.day, held: Dict.get(held_days, r.day).is_ok(), tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
+		Output.out!(payload, |p| if (no_history) empty else RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
 	}
 
 	# Whether a session stands for a hard effort in a critical power or speed
