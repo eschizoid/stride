@@ -6,6 +6,8 @@
 #   install-check.ps1 static                         any OS with PowerShell 7
 #   install-check.ps1 release <older tag> [<shell>]  Windows, the GitHub releases
 #   install-check.ps1 local <folder> [<shell>]       Windows, packages built from this checkout
+#   install-check.ps1 upgrade <folder> -Older <tag> -Case <case> [-Shell <shell>]
+#                                                    Windows, those packages over an older release
 #
 # <shell> is the PowerShell that runs install.ps1 and every new shell the
 # checks open: powershell (Windows PowerShell, the default, which every
@@ -19,7 +21,9 @@
 # a cut-off download runs nothing. It then runs the installer's functions on
 # local files: a download that fails its checksum or is not listed is
 # refused, an installed tree is replaced in place and loses the files the new
-# one lacks, and only the files the installer moved aside are cleared.
+# one lacks, and only the files the installer moved aside are cleared. On
+# Windows, a tree stopped partway by a file held open without sharing
+# deletion is put back whole.
 #
 # `release` runs install.ps1 cut off at every line, as `irm | iex` would run
 # a cut-off download, and checks that no cut writes an install or changes the
@@ -33,9 +37,9 @@
 # the app into STRIDE_INSTALL_DIR, checks that an app failing its checksum
 # leaves the older command and app in place, holds the command and the
 # window open, installs the latest over them, and checks that both are
-# replaced while running, that the athlete's directory is kept, that the
-# files moved aside are cleared by the next install, and that no installed
-# file carries the Mark of the Web.
+# replaced, that the install closed the two programs and named them, that
+# nothing is left moved aside, that the athlete's directory is kept, and
+# that no installed file carries the Mark of the Web.
 #
 # `local` takes a folder holding this checkout's stride-cli-windows-x86_64.exe
 # and stride-app-windows-x86_64.zip, writes its SHA256SUMS.txt, installs the
@@ -47,17 +51,57 @@
 # shell runs the folder's command, that the athlete's directory survives
 # each update, and that no installed file carries the Mark of the Web.
 #
+# `upgrade` takes the same folder, installs the older release <tag> with the
+# app in a fake profile, then the folder's packages over it through
+# STRIDE_DOWNLOAD_BASE, in one of four cases. Each case runs every one of
+# its checks and fails at the end naming each that did not hold.
+#
+#   running    while the older release's window runs headless with its
+#              coach panel open, so its stride-term runs too, and a stride
+#              command waits on its input: the install closes the three,
+#              names them, and leaves the new release whole with nothing
+#              moved aside. Before that, an app file held open without
+#              sharing deletion stops the install, which names the file and
+#              leaves the command and every app file the older release's.
+#              After it, an install run from inside a program in the app
+#              folder finishes, leaves that program running and says so.
+#   elevated   the older release installed, and a stride command started,
+#              as administrator, then the folder's packages installed over
+#              them without administrator rights: the install succeeds,
+#              names the command it could not close and what to do, the
+#              new command writes to the database the administrator made,
+#              and the next install clears what that command held. The
+#              install run as administrator says it need not be.
+#   system32   both installs without administrator rights from a terminal
+#              started in C:\Windows\System32, a folder that user cannot
+#              write; a new terminal started there runs the new command.
+#   app-again  the folder's app package unpacked over the installed app and
+#              its install.cmd run twice without administrator rights, from
+#              the app's folder and from System32: each run succeeds, keeps
+#              the Start-menu shortcut on the app and its bin on the PATH
+#              once.
+#
+# The runner is an administrator. A program "without administrator rights"
+# runs on the token Windows gives a standard user's program, as
+# `runas /trustlevel:0x20000` makes it: the administrators group deny-only
+# and medium integrity, so it can neither write System32 nor close a
+# program the administrator started. Its fake profile carries the access a
+# real profile has: the user, SYSTEM and Administrators, nothing inherited.
+#
 # The latest release is the newest one with every asset this check
 # downloads attached, and Resolve-Latest says when that is not GitHub's
 # latest release.
 #
 # Run from the repository root. `release` and `local` read the releases
 # from GitHub, and release runs from its API with GH_TOKEN when it is set,
-# so both need the network.
+# so both need the network; `upgrade` downloads the older release and the
+# sqlite3 tools.
 param(
   [Parameter(Mandatory = $true, Position = 0)][string]$Mode,
   [Parameter(Position = 1)][string]$Arg,
-  [Parameter(Position = 2)][ValidateSet('powershell', 'pwsh')][string]$Shell = 'powershell'
+  [Parameter(Position = 2)][ValidateSet('powershell', 'pwsh')][string]$Shell = 'powershell',
+  [string]$Older,
+  [ValidateSet('running', 'elevated', 'system32', 'app-again')][string]$Case
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -153,8 +197,9 @@ function Test-Static {
   }
 
   # a tree installed over an older one: replaced file by file, the folder
-  # kept, a file the new tree lacks gone, a file moved aside left for the
-  # sweep, and the sweep clearing only what the installer moved aside
+  # kept, a file the new tree lacks gone, the old copies the journal moved
+  # aside removed once it completes, and the sweep clearing only what the
+  # installer moved aside
   $old = Join-Path $d 'app'
   New-Item -ItemType Directory -Force -Path (Join-Path $old 'bin') | Out-Null
   [IO.File]::WriteAllText(([IO.Path]::Combine($old, 'bin', 'stride.exe')), 'old')
@@ -164,7 +209,10 @@ function Test-Static {
   [IO.File]::WriteAllText(([IO.Path]::Combine($new, 'bin', 'stride.exe')), 'new')
   [IO.File]::WriteAllText((Join-Path $new 'launch.bat'), 'new')
   $folder = (Get-Item -LiteralPath $old).CreationTimeUtc
-  Install-StrideTree $new $old
+  $journal = New-Object Collections.ArrayList
+  Install-StrideTree $new $old $journal
+  $held = @(Complete-StrideJournal $journal)
+  if ($held.Count -ne 0) { Fail "Complete-StrideJournal kept old copies of $($held -join ', ') that nothing holds" }
   if ([IO.File]::ReadAllText(([IO.Path]::Combine($old, 'bin', 'stride.exe'))) -ne 'new') { Fail 'Install-StrideTree did not replace bin\stride.exe' }
   if ([IO.File]::ReadAllText((Join-Path $old 'launch.bat')) -ne 'new') { Fail 'Install-StrideTree did not add launch.bat' }
   if (Test-Path -LiteralPath (Join-Path $old 'gone.txt')) { Fail 'Install-StrideTree kept a file the new tree lacks' }
@@ -182,7 +230,33 @@ function Test-Static {
   if (-not (Test-Path -LiteralPath (Join-Path $shared 'theirs.old'))) { Fail 'Clear-StrideOld removed a file the installer never moved aside' }
   Clear-StrideOld $shared -Recurse
   if (Test-Path -LiteralPath ([IO.Path]::Combine($shared, 'sub', 'a.0.stride-old'))) { Fail 'Clear-StrideOld -Recurse kept a file beneath the folder' }
-  Write-Host 'install-check: a download failing its checksum or unlisted is refused, and a tree is replaced in place'
+
+  if ($onWindows) {
+    # a file held open without sharing deletion, which Windows refuses to
+    # rename, stops a tree partway with an error naming it, and undoing the
+    # journal leaves every file as it was, with nothing moved aside
+    $before = Join-Path $d 'before'
+    New-Item -ItemType Directory -Force -Path (Join-Path $before 'sub') | Out-Null
+    $after = Join-Path $d 'after'
+    New-Item -ItemType Directory -Force -Path (Join-Path $after 'sub') | Out-Null
+    foreach ($n in 'a.txt', 'sub\b.txt', 'z.txt', 'gone.txt') { [IO.File]::WriteAllText((Join-Path $before $n), "old $n") }
+    foreach ($n in 'a.txt', 'sub\b.txt', 'z.txt', 'added.txt') { [IO.File]::WriteAllText((Join-Path $after $n), "new $n") }
+    $snap = { @(Get-ChildItem -LiteralPath $before -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($before.Length) + '=' + [IO.File]::ReadAllText($_.FullName) }) -join ';' }
+    $was = & $snap
+    $journal = New-Object Collections.ArrayList
+    $lock = [IO.File]::Open((Join-Path $before 'z.txt'), 'Open', 'Read', 'Read')
+    $msg = ''
+    try {
+      try { Install-StrideTree $after $before $journal } catch { $msg = $_.Exception.Message }
+      if ($msg -notlike '*could not replace*z.txt*') { Fail "Install-StrideTree over a held file said '$msg', not that it could not replace z.txt" }
+      if ($journal.Count -eq 0) { Fail 'Install-StrideTree replaced nothing before the held file, so undoing it proves nothing' }
+      $lost = @(Undo-StrideJournal $journal)
+    } finally { $lock.Close() }
+    if ($lost.Count -ne 0) { Fail "Undo-StrideJournal could not restore $($lost -join ', ')" }
+    $now = & $snap
+    if ($now -ne $was) { Fail "undoing the journal left '$now', not '$was'" }
+  }
+  Write-Host 'install-check: a download failing its checksum or unlisted is refused, a tree is replaced in place, and one stopped by a held file is put back whole'
 }
 
 # ---- Windows ------------------------------------------------------------
@@ -577,26 +651,25 @@ function Test-Release([string]$Older) {
   Write-Host 'install-check: an app failing its checksum leaves the older command and app in place'
   $holders = @((Start-Holder $exe), (Start-Holder (Join-Path $app 'stride-viz.exe')))
   try {
-    Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
+    $r = Invoke-Installer $installer $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
+    Write-Host $r.Out
+    if ($r.Code -ne 0) { Fail "install.ps1 failed (exit $($r.Code))" }
     $v = Get-Version $exe
     if ($v -ne "stride $($latest.TrimStart('v'))") { Fail "the update left a command saying '$v', not stride $($latest.TrimStart('v'))" }
     if ((Get-Item -LiteralPath (Join-Path $app 'stride-viz.exe')).Length -eq (Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE')).Length) { Fail 'the update did not replace the running stride-viz.exe' }
     if (Test-Path -LiteralPath (Join-Path $app 'from-the-older-install')) { Fail "the update kept a file the new app lacks in $app" }
+    foreach ($h in $holders) { if (-not $h.HasExited) { Fail "the update left running the program at $($h.Path), from the install it replaced" } }
+    $closed = @($r.Out -split "`r?`n" | Where-Object { $_ -like "closed Stride's programs*" })
+    if ($closed.Count -ne 1 -or $closed[0] -notlike '*stride.exe (pid*' -or $closed[0] -notlike '*stride-viz.exe (pid*') { Fail 'the update did not name the two programs it closed' }
     $held = @(Get-ChildItem -LiteralPath $tools, $app -Recurse -Force -File -Filter '*.stride-old')
-    if ($held.Count -ne 2) { Fail "the update moved aside $($held.Count) running files, not 2: $($held.Name -join ', ')" }
+    if ($held.Count -ne 0) { Fail "the update left $($held.Name -join ', ') moved aside although it closed the programs that held them" }
   } finally {
     foreach ($h in $holders) { if (-not $h.HasExited) { $h.Kill(); $h.WaitForExit() } }
   }
   Assert-AthleteDir $prof
   Assert-PathOnce $tools
-  # the next install clears what the last one moved aside, once nothing holds it
-  Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
-  $held = @(Get-ChildItem -LiteralPath $tools, $app -Recurse -Force -File -Filter '*.stride-old')
-  if ($held.Count -ne 0) { Fail "a later install left $($held.Name -join ', ')" }
-  Assert-AthleteDir $prof
-  Assert-PathOnce $tools
   Assert-NoMark @($tools, $app)
-  Write-Host "install-check: $latest installs over $Older in place while both programs run, and the athlete's directory is kept"
+  Write-Host "install-check: $latest installs over $Older in place, closing both programs that ran from the older install, and the athlete's directory is kept"
 }
 
 function Test-Local([string]$Folder) {
@@ -637,6 +710,446 @@ function Test-Local([string]$Folder) {
   Write-Host "install-check: this checkout's packages install over the latest release, and over themselves, in place"
 }
 
+# ---- upgrade ------------------------------------------------------------
+
+$failed = New-Object Collections.ArrayList
+
+# records one check, so a case runs every check and reports each that
+# failed rather than stopping at the first
+function Assert-That([bool]$Ok, [string]$What) {
+  if ($Ok) { Write-Host "install-check: ok - $What" } else { Write-Host "::error::install-check: FAILED - $What"; [void]$failed.Add($What) }
+}
+
+function Test-Admin {
+  ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# every file under a folder by its path beneath it, with its hash; the
+# files an install moved aside are left out
+function Get-TreeHashes([string]$Dir) {
+  $root = (Get-Item -LiteralPath $Dir).FullName.TrimEnd('\')
+  $t = @{}
+  foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {
+    if ($f.Name -like '*.stride-old') { continue }
+    $t[$f.FullName.Substring($root.Length + 1)] = Get-Sha $f.FullName
+  }
+  $t
+}
+
+# how a tree differs from the one wanted, one entry per path; none when equal
+function Compare-Trees($Want, $Got) {
+  @(foreach ($k in $Want.Keys) { if (-not $Got.ContainsKey($k)) { "missing $k" } elseif ($Got[$k] -ne $Want[$k]) { "differs $k" } }
+    foreach ($k in $Got.Keys) { if (-not $Want.ContainsKey($k)) { "extra $k" } })
+}
+
+# a folder holding this checkout's command and app package, as a release:
+# its SHA256SUMS.txt written, its file:// address, the command's hash and
+# the app's files with their hashes
+function Read-FolderRelease([string]$Folder) {
+  $src = (Resolve-Path -LiteralPath $Folder).Path
+  $cli = Join-Path $src 'stride-cli-windows-x86_64.exe'
+  $zip = Join-Path $src 'stride-app-windows-x86_64.zip'
+  foreach ($f in $cli, $zip) { if (-not (Test-Path -LiteralPath $f)) { Fail "$src holds no $(Split-Path -Leaf $f)" } }
+  $lines = foreach ($f in $cli, $zip) { "$(Get-Sha $f)  $(Split-Path -Leaf $f)" }
+  [IO.File]::WriteAllText((Join-Path $src 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"))
+  $unpacked = Join-Path $scratch 'unpacked'
+  Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+  @{ Zip = $zip; Sha = (Get-Sha $cli); Base = [Uri]::new((Join-Path $src '')).AbsoluteUri.TrimEnd('/'); Tree = (Get-TreeHashes (Join-Path $unpacked 'stride-app')) }
+}
+
+# the install a profile holds: its command and app folder
+function Get-Install($Profile) {
+  $root = Join-Path $Profile.Env.LOCALAPPDATA 'Programs\stride'
+  @{ Bin = (Join-Path $root 'bin'); Exe = (Join-Path $root 'bin\stride.exe'); App = (Join-Path $root 'stride-app') }
+}
+
+# whether a profile's install is the folder's release, file for file
+function Assert-Release($Inst, $Rel, [string]$What) {
+  $diff = @(Compare-Trees $Rel.Tree (Get-TreeHashes $Inst.App))
+  Assert-That ((Test-Path -LiteralPath $Inst.Exe) -and (Get-Sha $Inst.Exe) -eq $Rel.Sha -and $diff.Count -eq 0) "$What ($(if ($diff.Count) { $diff -join ', ' } else { 'app whole' }))"
+}
+
+# the files an install moved aside and left under a profile's install
+function Get-Aside($Inst) {
+  @(Get-ChildItem -LiteralPath $Inst.Bin, $Inst.App -Recurse -Force -File -Filter '*.stride-old' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+}
+
+# gives a profile folder the access a real profile has: this user, SYSTEM
+# and Administrators with full control, nothing inherited
+function Set-ProfileAccess($Profile) {
+  $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  & icacls.exe $Profile.Dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${me}:(OI)(CI)F" | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "icacls could not set the access of $($Profile.Dir)" }
+}
+
+# runs a command line on the token Windows gives a standard user's program
+# (SAFER's normal-user level, at medium integrity), in a folder, stdin
+# empty, stdout and stderr to a file; returns its exit code
+$unelevatedSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace StrideCheck {
+  public static class Unelevated {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo {
+      public int cb; public string reserved; public string desktop; public string title;
+      public int x, y, xSize, ySize, xChars, yChars, fill, flags;
+      public short show, reserved2Size; public IntPtr reserved2, stdIn, stdOut, stdErr;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo { public IntPtr process, thread; public int pid, tid; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Label { public IntPtr sid; public uint attributes; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct SecurityAttributes { public int length; public IntPtr descriptor; public int inherit; }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool SaferCreateLevel(uint scope, uint level, uint flags, out IntPtr handle, IntPtr reserved);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool SaferComputeTokenFromLevel(IntPtr level, IntPtr token, out IntPtr result, uint flags, IntPtr reserved);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool SaferCloseLevel(IntPtr level);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool ConvertStringSidToSid(string text, out IntPtr sid);
+    [DllImport("advapi32.dll")]
+    static extern int GetLengthSid(IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool SetTokenInformation(IntPtr token, int kind, ref Label info, int length);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessAsUser(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateFile(string name, uint access, uint share, ref SecurityAttributes sa, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr handle, out uint code);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr handle, uint code);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr mem);
+
+    public static int Run(string commandLine, string dir, string log, uint timeoutMs) {
+      IntPtr level, token, sid;
+      if (!SaferCreateLevel(2, 0x20000, 1, out level, IntPtr.Zero)) throw new Win32Exception();
+      try {
+        if (!SaferComputeTokenFromLevel(level, IntPtr.Zero, out token, 0, IntPtr.Zero)) throw new Win32Exception();
+      } finally { SaferCloseLevel(level); }
+      if (!ConvertStringSidToSid("S-1-16-8192", out sid)) throw new Win32Exception();
+      Label label = new Label(); label.sid = sid; label.attributes = 0x20;
+      if (!SetTokenInformation(token, 25, ref label, Marshal.SizeOf(typeof(Label)) + GetLengthSid(sid))) throw new Win32Exception();
+      SecurityAttributes sa = new SecurityAttributes(); sa.length = Marshal.SizeOf(typeof(SecurityAttributes)); sa.inherit = 1;
+      IntPtr output = CreateFile(log, 0x40000000, 3, ref sa, 2, 0x80, IntPtr.Zero);
+      if (output == new IntPtr(-1)) throw new Win32Exception();
+      IntPtr input = CreateFile("NUL", 0x80000000, 3, ref sa, 3, 0x80, IntPtr.Zero);
+      if (input == new IntPtr(-1)) throw new Win32Exception();
+      StartupInfo si = new StartupInfo(); si.cb = Marshal.SizeOf(typeof(StartupInfo)); si.flags = 0x100;
+      si.stdIn = input; si.stdOut = output; si.stdErr = output;
+      ProcessInfo pi;
+      bool ok = CreateProcessAsUser(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, 0x08000400, IntPtr.Zero, dir, ref si, out pi);
+      int err = Marshal.GetLastWin32Error();
+      CloseHandle(output); CloseHandle(input); CloseHandle(token); LocalFree(sid);
+      if (!ok) throw new Win32Exception(err);
+      try {
+        if (WaitForSingleObject(pi.process, timeoutMs) != 0) { TerminateProcess(pi.process, 1); throw new TimeoutException(commandLine + " ran past its time"); }
+        uint code; GetExitCodeProcess(pi.process, out code); return (int)code;
+      } finally { CloseHandle(pi.process); CloseHandle(pi.thread); }
+    }
+  }
+}
+'@
+
+# runs a command line without administrator rights, in $Dir, with $Vars
+# added to an environment holding no STRIDE_ variable of the check's own,
+# for at most ten minutes; returns its exit code and everything it printed
+function Invoke-Unelevated([string]$CommandLine, [string]$Dir, [hashtable]$Vars) {
+  if (-not ('StrideCheck.Unelevated' -as [type])) { Add-Type -TypeDefinition $unelevatedSource }
+  $log = Join-Path $scratch ('unelevated-' + [Guid]::NewGuid().ToString('N') + '.log')
+  $names = @($Vars.Keys) + @(Get-ChildItem Env: | Where-Object { $_.Name -like 'STRIDE_*' } | ForEach-Object { $_.Name })
+  $saved = @{}
+  foreach ($k in $names) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+  try {
+    foreach ($k in $names) { [Environment]::SetEnvironmentVariable($k, $null) }
+    foreach ($k in $Vars.Keys) { [Environment]::SetEnvironmentVariable($k, [string]$Vars[$k]) }
+    $code = [StrideCheck.Unelevated]::Run($CommandLine, $Dir, $log, 600000)
+  } finally {
+    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+  }
+  @{ Code = $code; Out = [IO.File]::ReadAllText($log) }
+}
+
+# Runs install.ps1 as Invoke-Installer does, without administrator rights,
+# in a shell started in $Dir, or with -Terminal in cmd started there first,
+# as a command typed in a terminal opened there runs. The shell first says
+# whether it runs as administrator, where it runs, and whether it can write
+# there.
+function Invoke-UnelevatedInstaller($Profile, [hashtable]$Vars, [string]$Dir, [switch]$Terminal) {
+  $all = @{}
+  foreach ($k in $Profile.Env.Keys) { $all[$k] = $Profile.Env[$k] }
+  foreach ($k in $Vars.Keys) { $all[$k] = $Vars[$k] }
+  $all['STRIDE_CHECK_FILE'] = $installer
+  $script = @'
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$here = (Get-Location).Path
+$probe = Join-Path $here ('install-check-' + [Guid]::NewGuid().ToString('N'))
+$writable = $true
+try { [IO.File]::WriteAllText($probe, 'x'); Remove-Item -LiteralPath $probe -Force } catch { $writable = $false }
+Write-Host "install-check: administrator $admin, in $here, writable $writable"
+Invoke-Expression ([IO.File]::ReadAllText($env:STRIDE_CHECK_FILE))
+'@
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+  if ($Terminal) {
+    $line = "`"$env:SystemRoot\System32\cmd.exe`" /d /c $shell -NoProfile -NonInteractive -EncodedCommand $enc"
+  } else {
+    $line = "`"$((Get-Command $shell -CommandType Application | Select-Object -First 1).Source)`" -NoProfile -NonInteractive -EncodedCommand $enc"
+  }
+  $r = Invoke-Unelevated $line $Dir $all
+  Write-Host $r.Out
+  if ($r.Out -notmatch 'install-check: administrator False, in ') { Fail "the installer meant to run without administrator rights did not: $($r.Out)" }
+  $r
+}
+
+# starts a program with $Vars added to its environment, stdin a pipe kept
+# open, so a program that reads its input waits
+function Start-Waiting([string]$File, [string]$Arguments, [hashtable]$Vars) {
+  $psi = New-Object Diagnostics.ProcessStartInfo
+  $psi.FileName = $File
+  $psi.Arguments = $Arguments
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  foreach ($v in @($psi.EnvironmentVariables.Keys)) { if ($v -like 'STRIDE_*') { $psi.EnvironmentVariables.Remove($v) } }
+  foreach ($v in $Vars.Keys) { $psi.EnvironmentVariables[$v] = [string]$Vars[$v] }
+  [Diagnostics.Process]::Start($psi)
+}
+
+# a stride command from a profile's install that waits on its input with the
+# database open, as a running `stride` does; fails when it does not wait
+function Start-StrideCommand($Inst, $Profile) {
+  $p = Start-Waiting $Inst.Exe 'strength import -' $Profile.Env
+  Start-Sleep -Seconds 3
+  if ($p.HasExited) { Fail "the waiting stride command exited ($($p.ExitCode))" }
+  $p
+}
+
+# sqlite3, at one release, for the one row the window reads at launch
+function Get-Sqlite {
+  $dir = Join-Path $scratch 'sqlite'
+  $zip = Join-Path $scratch 'sqlite.zip'
+  if (-not (Test-Path -LiteralPath $dir)) {
+    & curl.exe -fsSL -o $zip 'https://www.sqlite.org/2024/sqlite-tools-win-x64-3470200.zip'
+    if ($LASTEXITCODE -ne 0) { Fail 'could not download the sqlite3 tools' }
+    Expand-Archive -LiteralPath $zip -DestinationPath $dir
+  }
+  (Get-ChildItem -LiteralPath $dir -Recurse -Filter 'sqlite3.exe' | Select-Object -First 1).FullName
+}
+
+# a profile's running program whose path is $Path, or $null
+function Get-RunningAt([string]$Path) {
+  Get-CimInstance -ClassName Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -eq $Path } | Select-Object -First 1
+}
+
+# a stand-in coach agent, installed by npm as `codex` into a folder of its
+# own, which waits once started; returns that folder
+function Get-StandIn {
+  $npm = Join-Path $scratch 'npm'
+  if (-not (Test-Path -LiteralPath (Join-Path $npm 'codex.cmd'))) {
+    $pkg = Join-Path $scratch 'stand-in'
+    New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+    [IO.File]::WriteAllText((Join-Path $pkg 'package.json'), '{"name":"stride-codex-stand-in","version":"1.0.0","bin":{"codex":"cli.js"}}')
+    [IO.File]::WriteAllText((Join-Path $pkg 'cli.js'), "#!/usr/bin/env node`nsetInterval(() => {}, 1000);`n")
+    & npm install --global --prefix $npm $pkg --no-audit --no-fund | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail 'npm could not install the stand-in agent' }
+  }
+  $npm
+}
+
+# Starts the installed window headless with its coach panel open on a
+# stand-in agent, so it starts its stride-term from the app's bin as it
+# does for an athlete; returns the window's process and the helper's id
+function Start-Window($Inst, $Profile) {
+  $env1 = @{}
+  foreach ($k in $Profile.Env.Keys) { $env1[$k] = $Profile.Env[$k] }
+  $r = Invoke-Child $Inst.Exe 'init --json' $env1
+  if ($r.Code -ne 0) { Fail "stride init failed: $($r.Out)" }
+  foreach ($a in 'config set coach_panel on --json', 'config set coach_agent codex --json') {
+    $r = Invoke-Child $Inst.Exe $a $env1
+    if ($r.Code -ne 0) { Fail "stride $a failed: $($r.Out)" }
+  }
+  $dot = Join-Path $Profile.Dir '.stride'
+  & (Get-Sqlite) (Join-Path $dot 'db.sqlite') "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1'), ('coach_split', '0.625');"
+  if ($LASTEXITCODE -ne 0) { Fail 'sqlite3 could not open the coach panel' }
+  $log = Join-Path $scratch ('window-' + [Guid]::NewGuid().ToString('N') + '.log')
+  $env1['PATH'] = (Join-Path $Inst.App 'bin') + ';' + (Get-StandIn) + ';' + $env:PATH
+  $saved = @{}
+  foreach ($k in $env1.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+  try {
+    foreach ($k in $env1.Keys) { [Environment]::SetEnvironmentVariable($k, $env1[$k]) }
+    $win = Start-Process -FilePath (Join-Path $Inst.App 'stride-viz.exe') -ArgumentList @('--host-headless', '--host-headless-frames=100000000', ('"' + $dot + '"'), ('"' + $Profile.Dir + '"')) -WorkingDirectory $Profile.Dir -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
+  } finally {
+    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+  }
+  $helper = Join-Path $Inst.App 'bin\stride-term.exe'
+  $deadline = (Get-Date).AddSeconds(90)
+  $h = $null
+  while (-not $h -and (Get-Date) -lt $deadline -and -not $win.HasExited) { Start-Sleep -Milliseconds 500; $h = Get-RunningAt $helper }
+  if (-not $h) {
+    Get-Content -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue | Select-Object -Last 40 | Write-Host
+    Fail "the window never started $helper (the window $(if ($win.HasExited) { 'exited' } else { 'still runs' }))"
+  }
+  @{ Window = $win; HelperId = [int]$h.ProcessId }
+}
+
+# the line an install's output names the programs it closed on, or ''
+function Get-ClosedLine([string]$Out) {
+  $l = @($Out -split "`r?`n" | Where-Object { $_ -like "closed Stride's programs*" })
+  if ($l.Count) { $l[0] } else { '' }
+}
+
+function Test-UpgradeRunning($Rel) {
+  $prof = New-Profile 'running'
+  $inst = Get-Install $prof
+  $vars = @{ STRIDE_INSTALL_APP = '1'; STRIDE_DOWNLOAD_BASE = $Rel.Base }
+  Install-Ok $prof @{ STRIDE_VERSION = $Older; STRIDE_INSTALL_APP = '1' }
+  $old = @{ Sha = (Get-Sha $inst.Exe); Tree = (Get-TreeHashes $inst.App) }
+
+  # an app file another program holds open without sharing deletion,
+  # which Windows refuses to rename, stops the install
+  $held = [IO.File]::Open((Join-Path $inst.App 'stride.ico'), 'Open', 'Read', 'Read')
+  try { $r = Invoke-Installer $installer $prof $vars } finally { $held.Close() }
+  Write-Host $r.Out
+  Assert-That ($r.Code -ne 0) 'an install that cannot replace a file another program holds open fails'
+  Assert-That ($r.Out -like '*stride.ico*') 'and names that file'
+  $diff = @(Compare-Trees $old.Tree (Get-TreeHashes $inst.App))
+  Assert-That ((Get-Sha $inst.Exe) -eq $old.Sha) "and leaves the command $Older's"
+  Assert-That ($diff.Count -eq 0) "and leaves every app file $Older's ($($diff -join ', '))"
+  Assert-That ((Get-Aside $inst).Count -eq 0) "and leaves nothing moved aside ($((Get-Aside $inst) -join ', '))"
+  if ((Get-Sha $inst.Exe) -ne $old.Sha -or $diff.Count -gt 0) { Install-Ok $prof @{ STRIDE_VERSION = $Older; STRIDE_INSTALL_APP = '1' } }
+
+  # the window, its coach panel's helper and a stride command, all running
+  $w = Start-Window $inst $prof
+  $cmd = Start-StrideCommand $inst $prof
+  $r = Invoke-Installer $installer $prof $vars
+  Write-Host $r.Out
+  Assert-That ($r.Code -eq 0) 'an install while the window, its stride-term and a stride command run succeeds'
+  Assert-Release $inst $Rel 'and installs the new release'
+  Assert-That ($w.Window.HasExited) 'and closes the window'
+  Assert-That (-not (Get-Process -Id $w.HelperId -ErrorAction SilentlyContinue)) "and closes the window's stride-term"
+  Assert-That ($cmd.HasExited) 'and closes the stride command'
+  $closed = Get-ClosedLine $r.Out
+  foreach ($n in 'stride-viz.exe', 'stride-term.exe', 'stride.exe') { Assert-That ($closed -like "*$n (pid*") "and names $n among the programs it closed: '$closed'" }
+  Assert-That ((Get-Aside $inst).Count -eq 0) "and leaves nothing moved aside ($((Get-Aside $inst) -join ', '))"
+  $r = Invoke-Child $inst.Exe 'config set units metric --json' $prof.Env
+  Assert-That ($r.Code -eq 0) "and the new command writes to the athlete's database: $($r.Out)"
+  foreach ($p in @($w.Window, $cmd)) { if (-not $p.HasExited) { $p.Kill() } }
+
+  # an install run from inside a program in the app folder, as an agent in
+  # the coach panel runs it, finishes and leaves that program running
+  $inside = Join-Path $inst.App 'bin\stride-term.exe'
+  Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\cmd.exe') -Destination $inside -Force
+  $all = @{ STRIDE_CHECK_FILE = $installer }
+  foreach ($k in $prof.Env.Keys) { $all[$k] = $prof.Env[$k] }
+  foreach ($k in $vars.Keys) { $all[$k] = $vars[$k] }
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('Invoke-Expression ([IO.File]::ReadAllText($env:STRIDE_CHECK_FILE))'))
+  $r = Invoke-Child $inside "/d /c $shell -NoProfile -NonInteractive -EncodedCommand $enc" $all
+  Write-Host $r.Out
+  Assert-That ($r.Code -eq 0) 'an install run from inside a program in the app folder finishes, that program still running'
+  Assert-That ($r.Out -like '*this install runs inside stride-term.exe (pid*') 'and says the program it runs inside keeps the old release until closed'
+  Assert-Release $inst $Rel 'and installs the new release'
+}
+
+function Test-UpgradeElevated($Rel) {
+  if (-not (Test-Admin)) { Fail 'the elevated case runs as an administrator, who makes the older install' }
+  $prof = New-Profile 'elevated'
+  Set-ProfileAccess $prof
+  $inst = Get-Install $prof
+  $vars = @{ STRIDE_INSTALL_APP = '1'; STRIDE_DOWNLOAD_BASE = $Rel.Base }
+  $r = Invoke-Installer $installer $prof @{ STRIDE_VERSION = $Older; STRIDE_INSTALL_APP = '1' }
+  Write-Host $r.Out
+  if ($r.Code -ne 0) { Fail "$Older did not install as administrator" }
+  Assert-That ($r.Out -like '*runs as administrator, which Stride does not need*') 'an install run as administrator says it need not be'
+  Assert-That ((Test-Path -LiteralPath $inst.Exe) -and (Test-Path -LiteralPath $inst.App)) "and installs into this user's profile as usual"
+  $r = Invoke-Child $inst.Exe 'init --json' $prof.Env
+  if ($r.Code -ne 0) { Fail "stride init as administrator failed: $($r.Out)" }
+  $cmd = Start-StrideCommand $inst $prof
+
+  $r = Invoke-UnelevatedInstaller $prof $vars $prof.Dir
+  Assert-That ($r.Code -eq 0) "an install without administrator rights over the administrator's install succeeds"
+  Assert-That ($r.Out -notlike '*runs as administrator, which*') 'and does not say it runs as administrator'
+  Assert-Release $inst $Rel 'and installs the new release'
+  if ($cmd.HasExited) {
+    Write-Host 'install-check: the install closed the stride command the administrator started'
+  } else {
+    Assert-That ($r.Out -like '*still running (stride.exe*administrator*') 'and names the stride command the administrator started, which it cannot close, and what to do'
+  }
+  $d = Invoke-Unelevated "`"$($inst.Exe)`" config set units metric --json" $prof.Dir $prof.Env
+  Assert-That ($d.Code -eq 0) "the new command, without administrator rights, writes to the database the administrator made: $($d.Out)"
+  if (-not $cmd.HasExited) { $cmd.Kill(); $cmd.WaitForExit() }
+  $r = Invoke-UnelevatedInstaller $prof $vars $prof.Dir
+  Assert-That ($r.Code -eq 0) 'once that command ends, the next install without administrator rights succeeds'
+  Assert-That ((Get-Aside $inst).Count -eq 0) "and clears what it held ($((Get-Aside $inst) -join ', '))"
+  Assert-Release $inst $Rel 'and leaves the new release'
+}
+
+function Test-UpgradeSystem32($Rel) {
+  $prof = New-Profile 'system32'
+  Set-ProfileAccess $prof
+  $inst = Get-Install $prof
+  $sys = Join-Path $env:SystemRoot 'System32'
+  $r = Invoke-UnelevatedInstaller $prof @{ STRIDE_VERSION = $Older; STRIDE_INSTALL_APP = '1' } $sys -Terminal
+  if ($r.Out -notlike "*, in $sys, writable False*") { Fail "the terminal did not run in $sys, unable to write it" }
+  Assert-That ($r.Code -eq 0) "from a terminal started in $sys, without administrator rights, $Older installs"
+  $r = Invoke-UnelevatedInstaller $prof @{ STRIDE_INSTALL_APP = '1'; STRIDE_DOWNLOAD_BASE = $Rel.Base } $sys -Terminal
+  Assert-That ($r.Code -eq 0) 'and the new release installs over it from there'
+  Assert-Release $inst $Rel 'as the new release'
+  $path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+  $all = @{ Path = $path }
+  foreach ($k in $prof.Env.Keys) { $all[$k] = $prof.Env[$k] }
+  $v = Invoke-Unelevated "`"$sys\cmd.exe`" /d /c `"where stride & stride --version`"" $sys $all
+  $lines = @($v.Out -split "`r?`n" | Where-Object { $_ -ne '' })
+  Assert-That ($v.Code -eq 0 -and $lines[0] -eq $inst.Exe) "a new terminal started there runs $($inst.Exe): $($v.Out)"
+}
+
+function Test-UpgradeAppAgain($Rel) {
+  $prof = New-Profile 'app-again'
+  Set-ProfileAccess $prof
+  $inst = Get-Install $prof
+  $sys = Join-Path $env:SystemRoot 'System32'
+  $r = Invoke-UnelevatedInstaller $prof @{ STRIDE_VERSION = $Older; STRIDE_INSTALL_APP = '1' } $prof.Dir
+  if ($r.Code -ne 0) { Fail "$Older did not install" }
+  # the newer package unpacked over the installed app, as Explorer's
+  # extraction into the same folder leaves it
+  Expand-Archive -LiteralPath $Rel.Zip -DestinationPath (Split-Path -Parent $inst.App) -Force
+  $all = @{ STRIDE_APP_START = '0' }
+  foreach ($k in $prof.Env.Keys) { $all[$k] = $prof.Env[$k] }
+  $step = Join-Path $inst.App 'install.cmd'
+  $programs = Get-ProfileFolder $prof 'Programs'
+  foreach ($from in $inst.App, $sys) {
+    $r = Invoke-Unelevated "`"$sys\cmd.exe`" /d /c call `"$step`"" $from $all
+    Write-Host $r.Out
+    Assert-That ($r.Code -eq 0) "install.cmd, run again over the installed app from $from, succeeds"
+    $lnk = Join-Path $programs 'Stride.lnk'
+    $args_ = ''
+    if (Test-Path -LiteralPath $lnk) { $args_ = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).Arguments }
+    Assert-That ($args_ -like "*$($inst.App)\stride-app.bat*") "and keeps the Start-menu shortcut on the app: '$args_'"
+    $n = @(Get-UserPathEntries | Where-Object { $_ -eq (Join-Path $inst.App 'bin') }).Count
+    Assert-That ($n -eq 1) "and the user's PATH names the app's bin once, not $n times"
+  }
+  $own = Join-Path $inst.App 'bin\stride.exe'
+  Assert-That ((Get-Sha $own) -eq $Rel.Sha) "the app's own command is the new release's"
+}
+
+function Test-Upgrade([string]$Folder) {
+  if (-not $Older) { Fail 'upgrade needs -Older, the release to upgrade from' }
+  if (-not $Case) { Fail 'upgrade needs -Case: running, elevated, system32 or app-again' }
+  $rel = Read-FolderRelease $Folder
+  switch ($Case) {
+    'running' { Test-UpgradeRunning $rel }
+    'elevated' { Test-UpgradeElevated $rel }
+    'system32' { Test-UpgradeSystem32 $rel }
+    'app-again' { Test-UpgradeAppAgain $rel }
+  }
+  if ($failed.Count -gt 0) { Fail "$($failed.Count) of the $Case case's checks failed: $($failed -join '; ')" }
+  Write-Host "install-check: the $Case case holds"
+}
+
 $code = 0
 $saved = $null
 $onWindows = $PSVersionTable.PSEdition -ne 'Core' -or $IsWindows
@@ -655,7 +1168,13 @@ try {
       $saved = @{ Path = Get-UserPathRaw }
       Test-Local $Arg
     }
-    default { Write-Host 'usage: install-check.ps1 static | release <older tag> | local <folder>'; $code = 2 }
+    'upgrade' {
+      if (-not $onWindows) { Fail 'upgrade runs on Windows' }
+      if (-not $Arg) { Fail 'upgrade needs the folder holding the command and app package' }
+      $saved = @{ Path = Get-UserPathRaw }
+      Test-Upgrade $Arg
+    }
+    default { Write-Host 'usage: install-check.ps1 static | release <older tag> | local <folder> | upgrade <folder> -Older <tag> -Case <case>'; $code = 2 }
   }
 } catch {
   Write-Host "::error::$($_.Exception.Message)"
@@ -664,6 +1183,9 @@ try {
 } finally {
   if ($saved) { Set-UserPathRaw $saved.Path }
   Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($scratch, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  # and the stand-in agent, a node.exe that runs a script from the scratch folder
+  Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($scratch) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
 exit $code

@@ -1424,14 +1424,19 @@ per-user folder: `~/Applications/Stride.app`, `~/.local/share/stride-app`
 runs the package's install step, described below, without starting the
 window. Running the installer again replaces the app with the newer
 release's in place: `install.sh` unpacks the new app beside the old one and
-renames it over it, and `install.ps1` replaces it file by file, renaming a
-file in use aside first, since Windows refuses to overwrite a running
-program but lets it be renamed, and removing what it renamed once nothing
-holds it. The folder the shortcuts and the menu entry name stays where it
-is, and `~/.stride` is never touched. `curl` and PowerShell mark nothing
-they download as coming from the internet, so neither Gatekeeper nor
-SmartScreen stops the first start; CI checks that no installed file carries
-macOS's quarantine attribute or Windows' Mark of the Web.
+renames it over it. `install.ps1` first closes the programs running from
+the command's file and the app's folder, by their path, except one it runs
+inside, such as the coach panel, and one started as administrator, which an
+ordinary terminal cannot close; it names each. It then replaces the
+command and the app file by file as one change, renaming each old file
+aside first, since Windows refuses to overwrite a running program but lets
+it be renamed; a file it cannot rename puts every file back as it was, and
+once all are in place it removes what it renamed that nothing holds. The
+folder the shortcuts and the menu entry name stays where it is, and
+`~/.stride` is never touched. `curl` and PowerShell mark nothing they
+download as coming from the internet, so neither Gatekeeper nor SmartScreen
+stops the first start; CI checks that no installed file carries macOS's
+quarantine attribute or Windows' Mark of the Web.
 
 Releases attach `stride-app-macos-arm64.zip`, `stride-app-macos-x86_64.zip`,
 `stride-app-linux-x86_64.tar.gz` and `stride-app-windows-x86_64.zip`, each
