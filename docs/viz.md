@@ -708,8 +708,9 @@ its lines and names are as sharp as the text drawn straight to the screen.
 The picture and heat's counting texture each hold the whole window, so they
 are painted and laid back at the whole window's size whatever share the views
 hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the open
-panel at the default split and the narrowest and fails when the routes leave
-the middle of the map or anything a view draws crosses the divider. CI runs it
+panel at the default split and the widest, and with it closed, and fails when
+the routes leave the middle of the map, anything a view draws crosses the
+divider, or the text is not the size it is with the panel closed. CI runs it
 on the beginner fake athlete in her `viz-shapes` job, under Xvfb.
 Each line keeps a dense point list for close zooms and a sparse one for wide
 zooms, since a full backfill holds millions of points and every repaint
@@ -948,15 +949,17 @@ the window and the coach the right, 5/8 and 3/8 of the width between the
 window's edges at first, with a 12-point gap between the two panels. The gap
 is the divider: dragging it moves the split, a double click puts it back,
 and it stops where the views would be narrower than 600 points or the coach
-narrower than 320. While the panel is open the window draws at the largest
-scale, between 100% and the one asked for (150% unless `Ctrl +/-` changed
-it), that gives the views their 600 points and the coach about seventy
-columns at the default split (`Pane.scale`): the default window lands at
-100%, a wide display keeps 150%, and closing the panel returns to the scale
-asked for. The views reflow to the width left to them, as at the smallest
-window; on a share too narrow for the wordmark, the update chip and the nav
-on one row, the pills take a row of their own under the wordmark and the
-views move down under it.
+narrower than 320. Both minimums fit side by side in the narrowest window
+the window lays out (980 points), so every scale leaves each side its
+minimum. Opening the panel keeps the scale asked for (150% unless
+`Ctrl +/-` changed it, fitted to the window as with the panel closed), so
+text is the same size on both sides of a toggle, and `Ctrl +/-` scales the
+views and the coach together. The views reflow to the width left to them:
+the default window at 150% is the narrowest layout, where the views keep
+their 600 points and the coach gets the rest, about forty columns, and
+`Ctrl+-` or a wider window gives both more room. On a share too narrow for
+the wordmark, the update chip and the nav on one row, the pills take a row
+of their own under the wordmark and the views move down under it.
 
 One side has the keyboard, and every launch starts with it on the views.
 Opening the panel gives it to the coach and closing it gives it back to the
@@ -2276,7 +2279,10 @@ best only one window holds shows `-`.
 Under the table, one line on the threshold's source (the lines below),
 and with a usable fit the critical power or pace
 the window's 5 to 20-minute bests give (`Critical power 252 W, from your 5,
-10 and 20-minute bests.`). Under it, where the card has room, one sentence on what would lift the
+10 and 20-minute bests.`). A source longer than the card has room for, as on
+a short window or beside the coach panel, keeps the lines that fit and ends
+the last in an ellipsis; the whole text is the command's own (the lines
+below). Under it, where the card has room, one sentence on what would lift the
 curve: where it fell most, the efforts that train that end (`Sprints and
 1-minute efforts would bring the left of the curve back up.`); with no fall,
 the longest duration with no best this window; with neither, that harder

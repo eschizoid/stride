@@ -110,7 +110,7 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `tools/platform-check.sh` | `just platform-check` | no file outside the Platform modules and the helper's system files names or branches on an operating system | no |
 | `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and its expects run at their pinned counts | no |
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
-| `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits, and the map centres its routes | no |
+| `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits and the text size it has with the panel closed, and the map centres its routes | no |
 | `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
 | `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
 | `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |

@@ -1,4 +1,7 @@
 import Metrics
+import Intervals
+import Pace
+import Scoring
 import core.Laps
 import core.Sports
 import core.Units
@@ -123,12 +126,13 @@ Intensity :: [].{
 			)
 		}
 
-	# Pace twin of time_in_power_intensity, on the grade-adjusted speed stream. Takes
-	# the (second, speed) PAIRS — not bare speeds — so it sums the same real elapsed
-	# time the power path does, never one second per sample. Bands mirror the power
-	# split: easy < 0.76 x threshold, moderate below 0.91, hard at or above. No Skip band —
-	# grade_adjusted_speeds emits samples only where the athlete moved, so there is no
-	# coasting equivalent; gaps still contribute at most max_sample_gap_s.
+	# Pace twin of time_in_power_intensity, on the speed stream of a swim (a run
+	# has bands of its own, time_in_run_pace_intensity). Takes the (second, speed)
+	# PAIRS, not bare speeds, so it sums the same real elapsed time the power path
+	# does, never one second per sample. Bands mirror the power split: easy < 0.76 x
+	# threshold, moderate below 0.91, hard at or above. No Skip band: the speed
+	# series emits samples only where the athlete moved, so there is no coasting
+	# equivalent; gaps still contribute at most max_sample_gap_s.
 	time_in_pace_intensity : List({ t : I64, v : F64 }), F64 -> PowerIntensity
 	time_in_pace_intensity = |speed_pairs, threshold|
 		if threshold <= 0.0 {
@@ -148,6 +152,136 @@ Intensity :: [].{
 	# the band one speed falls in against a threshold speed
 	pace_band : F64, F64 -> [Easy, Moderate, Hard]
 	pace_band = |v, threshold| if (v < threshold * 0.76) Easy else if (v < threshold * 0.91) Moderate else Hard
+
+	# ── a run's split: running pace bands on its held pace ──────────────
+	# Friel's run pace zones, in the speed terms TrainingPeaks publishes them
+	# ("Joe Friel's quick guide to setting zones"): zone 2 runs at 78 to 88% of
+	# threshold speed, zone 3 at 88 to 94%, zone 4 from 95%. The split names
+	# the same zones the heart-rate split does (easy zones 1 and 2, moderate
+	# zone 3, hard zone 4 and up), so a run is easy below 0.88 of its
+	# threshold speed and hard from 0.95. Daniels' intensities agree on a
+	# threshold read as the one-hour pace: by the Daniels and Gilbert oxygen
+	# cost of speed, the top of easy running (74% of VO2max) is 0.87 of T
+	# pace's speed (88%), and T pace's slowest end (83%) is 0.95 of it.
+	run_easy_below : F64
+	run_easy_below = 0.88
+
+	run_hard_from : F64
+	run_hard_from = 0.95
+
+	run_pace_band : F64, F64 -> [Easy, Moderate, Hard]
+	run_pace_band = |v, threshold|
+		if (v < threshold * run_easy_below) Easy else if (v < threshold * run_hard_from) Moderate else Hard
+
+	# The samples of a run's 1 Hz pace held together before it is banded: the
+	# 30-sample rolling mean normalized graded pace reads the same series
+	# through for the run's load (Scoring.np_window, after Coggan's normalized
+	# power). A GPS stream steps its distance a few metres at a time, so one
+	# second's speed is a step over the second or three it arrived in, far
+	# above or below the pace run; over 30 s one step is a small part of the
+	# distance covered.
+	run_hold_n : U64
+	run_hold_n = Scoring.np_window
+
+	# Each sample's speed as the mean of the `w` samples ending at it, on its
+	# own second; a series' first samples, with fewer than `w` before them,
+	# take the mean of its first `w`, so every second is read over a full
+	# window when the series has one.
+	held_speeds : List({ t : I64, v : F64 }), U64 -> List({ t : I64, v : F64 })
+	held_speeds = |pairs, w| {
+		n = List.len(pairs)
+		prefix = List.fold(pairs, [0.0], |acc, p| List.append(acc, Metrics.last_or_zero(acc) + p.v))
+		List.map_with_index(
+			pairs,
+			|p, i| {
+				lo = if (i + 1 >= w) i + 1 - w else 0
+				hi = (i + 1).max(w.min(n))
+				{ t: p.t, v: (Metrics.get_or_zero(prefix, hi) - Metrics.get_or_zero(prefix, lo)) / (hi - lo).to_f64() }
+			},
+		)
+	}
+
+	# The series cut where each of `cuts` (a second, ascending) begins: the
+	# samples before the first cut, then those from each cut to the next.
+	cut_at : List({ t : I64, v : F64 }), List(I64) -> List(List({ t : I64, v : F64 }))
+	cut_at = |pairs, cuts| {
+		walked = List.fold(
+			pairs,
+			{ done: [], cur: [], rest: cuts },
+			|acc, p|
+				match acc.rest {
+					[c, .. as later] if p.t >= c =>
+						{ done: if (List.is_empty(acc.cur)) acc.done else List.append(acc.done, acc.cur), cur: [p], rest: List.drop_first(later, List.len(List.keep_if(later, |x| x <= p.t))) }
+					_ => { done: acc.done, cur: List.append(acc.cur, p), rest: acc.rest }
+				},
+		)
+		if (List.is_empty(walked.cur)) walked.done else List.append(walked.done, walked.cur)
+	}
+
+	# the seconds a run's detected segments begin at, past its first
+	segment_cuts : List(Intervals.Segment) -> List(I64)
+	segment_cuts = |segs| List.map(List.drop_first(segs, 1), |s| s.start_s)
+
+	# A run's pace split: its graded 1 Hz speed held over run_hold_n samples,
+	# each second in its running pace band against the threshold speed. The
+	# hold never reaches across `cuts`, the seconds the run's detected
+	# segments begin at (ADR 0008): a mean across a change of pace reads
+	# neither pace, and where the hard line sits nearer one pace than the
+	# other it moves the block's edge, so a block of exactly five minutes
+	# would read short. Within a segment the hold is whole. A hard second
+	# counts only inside a stretch of hard seconds as long as the hold
+	# (held_hard).
+	time_in_run_pace_intensity : List({ t : I64, v : F64 }), F64, List(I64) -> PowerIntensity
+	time_in_run_pace_intensity = |speed_pairs, threshold, cuts|
+		if threshold <= 0.0 {
+			{ easy_s: 0, moderate_s: 0, hard_s: 0 }
+		} else {
+			held = List.join(List.map(cut_at(speed_pairs, cuts), |piece| held_speeds(piece, run_hold_n)))
+			bands = held_hard(List.map(held, |p| run_pace_band(p.v, threshold)), run_hold_n)
+			coded = List.map2(held, bands, |p, b| { t: p.t, v: band_code(b) })
+			time_in_bands(coded, |c| if (c >= 2.0) Hard else if (c >= 1.0) Moderate else Easy)
+		}
+
+	band_code : [Easy, Moderate, Hard] -> F64
+	band_code = |b|
+		match b {
+			Easy => 0.0
+			Moderate => 1.0
+			Hard => 2.0
+		}
+
+	# The bands with every stretch of hard seconds shorter than `n` in a row
+	# read as moderate. A held pace is the mean of `n` samples, so a stretch
+	# of it above the hard line shorter than `n` is shorter than one window:
+	# a single GPS step entering and leaving the window makes such a stretch,
+	# where a run held at hard pace for a window holds the stretch for the
+	# window's whole length. A run held a few percent under the line crosses
+	# it this way again and again without running a hard second.
+	held_hard : List([Easy, Moderate, Hard]), U64 -> List([Easy, Moderate, Hard])
+	held_hard = |bands, n| {
+		is_hard = |b|
+			match b {
+				Hard => Bool.True
+				_ => Bool.False
+			}
+		same = |a, b| if (is_hard(a) or is_hard(b)) is_hard(a) == is_hard(b) else band_code(a) == band_code(b)
+		walked = List.fold(
+			bands,
+			{ runs: [], cur: Err(NoRun) },
+			|acc, b|
+				match acc.cur {
+					Ok(r) if same(r.band, b) => { runs: acc.runs, cur: Ok({ band: r.band, len: r.len + 1 }) }
+					Ok(r) => { runs: List.append(acc.runs, r), cur: Ok({ band: b, len: 1 }) }
+					Err(_) => { runs: acc.runs, cur: Ok({ band: b, len: 1 }) }
+				},
+		)
+		runs =
+			match walked.cur {
+				Ok(r) => List.append(walked.runs, r)
+				Err(_) => walked.runs
+			}
+		List.join(List.map(runs, |r| List.repeat(if (is_hard(r.band) and r.len < n) Moderate else r.band, r.len)))
+	}
 
 	# The pace split of a swim read from its laps: each interval lap's elapsed
 	# seconds in the band of its own speed, and nothing for a rest, so only
@@ -365,6 +499,78 @@ expect {
 	coarse = [{ t: 0.I64, v: 4.0.F64 }, { t: 5.I64, v: 4.0.F64 }, { t: 10.I64, v: 4.0.F64 }]
 	Intensity.time_in_pace_intensity(coarse, 4.0) == { easy_s: 0, moderate_s: 0, hard_s: 10 }
 }
+
+# ── a run's split on running pace bands ──
+# Each run below is a phone's GPS recording of it (Pace.gps_run: a sample
+# every 1 to 3 s, distance in 7 m steps, stops at lights), split as analyze
+# splits it: the graded speed on a flat course, cut where the pace
+# detector's segments begin.
+gps_split : { time : List(F64), dist : List(F64) }, F64 -> Intensity.PowerIntensity
+gps_split = |r, threshold| {
+	flat = List.repeat(0.0, List.len(r.time))
+	segs = Intervals.detect_segments(Pace.pace_detect_1s(r.time, r.dist, flat, Pace.pace_fill_gap("Run")), Intervals.detect_pace_params)
+	Intensity.time_in_run_pace_intensity(Pace.pace_speed_1s(r.time, r.dist, flat, "Run"), threshold, Intensity.segment_cuts(segs))
+}
+
+gps_run_split : List({ secs : I64, cms : I64 }), F64 -> Intensity.PowerIntensity
+gps_run_split = |legs, threshold| gps_split(Pace.gps_run(877, legs, Pace.gps_stops), threshold)
+
+# the same recording with a road's turns and GPS jumps (Pace.gps_rough)
+gps_rough_split : List({ secs : I64, cms : I64 }), F64 -> Intensity.PowerIntensity
+gps_rough_split = |legs, threshold| gps_split(Pace.gps_record(877, Pace.gps_rough(Pace.gps_seconds(legs)), Pace.gps_stops), threshold)
+
+# the bands' edges: easy below 0.88 of threshold speed, hard from 0.95
+expect List.map([3.5, 3.52, 3.79, 3.8], |v| Intensity.run_pace_band(v, 4.0)) == [Easy, Moderate, Moderate, Hard]
+
+# an hour at Daniels' easy pace, 0.80 of threshold speed, is easy throughout
+expect {
+	r = gps_run_split([{ secs: 3600, cms: 320 }], 4.0)
+	r.easy_s >= 3600 and r.moderate_s == 0 and r.hard_s == 0
+}
+
+# twenty minutes at threshold between ten-minute easy legs reads hard for
+# the block and easy for the legs
+expect {
+	r = gps_run_split([{ secs: 600, cms: 320 }, { secs: 1200, cms: 400 }, { secs: 600, cms: 320 }], 4.0)
+	r.hard_s >= 1190 and r.hard_s <= 1230 and r.easy_s >= 1190 and r.moderate_s <= 30
+}
+
+# A five-minute block run at the speed the fake athletes run their hard
+# blocks, 1.05 of the threshold their bests derive (0.95 of it), between
+# easy legs at 0.72 of it, as phone-runner and gaps record it: the block's
+# own seconds are hard, so it holds the 300 s a hard session needs.
+expect {
+	r = gps_run_split([{ secs: 600, cms: 272 }, { secs: 300, cms: 400 }, { secs: 900, cms: 272 }], 3.8)
+	r.hard_s >= 300 and r.hard_s <= 310 and r.moderate_s <= 10
+}
+
+# an easy hour at 0.72 of threshold speed, the GPS stepping its distance,
+# turning and jumping, holds no hard second and no moderate one
+expect {
+	r = gps_rough_split([{ secs: 3600, cms: 288 }], 4.0)
+	r.easy_s >= 3600 and r.moderate_s == 0 and r.hard_s == 0
+}
+
+# no threshold, no split
+expect gps_run_split([{ secs: 600, cms: 320 }], 0.0) == { easy_s: 0, moderate_s: 0, hard_s: 0 }
+
+# a series cut at two seconds keeps every sample once, in order, in three
+# pieces; a cut past the series or before it adds no piece
+expect {
+	at_1hz = |vals| List.map_with_index(vals, |v, i| { t: (i).to_i64_wrap(), v })
+	s = at_1hz([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+	ts = |pieces| List.map(pieces, |p| List.map(p, |x| x.t))
+	ts(Intensity.cut_at(s, [2, 4])) == [[0, 1], [2, 3], [4, 5]] and ts(Intensity.cut_at(s, [0, 9])) == [[0, 1, 2, 3, 4, 5]] and ts(Intensity.cut_at(s, [])) == [[0, 1, 2, 3, 4, 5]]
+}
+
+# each second held over the samples ending at it; the first seconds over the
+# series' first window, and a series shorter than the window over all of it
+expect {
+	at_1hz = |vals| List.map_with_index(vals, |v, i| { t: (i).to_i64_wrap(), v })
+	held = |vals, w| List.map(Intensity.held_speeds(at_1hz(vals), w), |p| p.v)
+	held([1.0, 2.0, 3.0, 4.0], 2) == [1.5, 1.5, 2.5, 3.5] and held([1.0, 3.0], 30) == [2.0, 2.0] and held([], 30) == []
+}
+
 # LTHR 172 -> zone ceilings 146 / 153 / 162 / 170
 expect {
 	z = Intensity.lthr_zone_bounds(172.0)
@@ -441,4 +647,60 @@ expect {
 	z1 = List.first(zs).ok_or({ z: "", name: "", lo_w: 9.0, hi_w: 0.0 })
 	z7 = List.last(zs).ok_or({ z: "", name: "", lo_w: 0.0, hi_w: 9.0 })
 	(z1.lo_w).abs() < 0.001 and (z7.hi_w).abs() < 0.001
+}
+
+# The same block over twelve recordings, each sampled on its own draw: a
+# recording places the block's edges only to within its samples, so one
+# reads a few seconds over and another a few under, and none is cut short
+# by the hold: their mean is the block's 300 s within 2.
+expect {
+	seeds = [877, 1, 2, 3, 42, 99, 1234, 5555, 7, 8, 9, 10]
+	reads = List.map(seeds, |s| (gps_split(Pace.gps_run(s, [{ secs: 600, cms: 272 }, { secs: 300, cms: 400 }, { secs: 900, cms: 272 }], Pace.gps_stops), 3.8)).hard_s)
+	mean = List.fold(reads, 0.I64, |a, x| a + x).to_f64() / List.len(reads).to_f64()
+	(mean - 300.0).abs() <= 2.0 and List.all(reads, |x| x >= 290 and x <= 310)
+}
+
+# A steady hour at 0.92 of threshold speed, zone 3, three points under the
+# hard line, over twelve recordings in phone-runner's and gaps' habits: a
+# 7 m step moves the held pace by more than that margin, but never for a
+# whole window at a time, so no recording holds a hard stretch and none is
+# a hard session. With the road's GPS jumps (Pace.gps_rough) each jump
+# holds a stretch, and still none reaches 300 s; nor does a 20-minute
+# tempo at the same pace between easy legs.
+expect {
+	seeds = [877, 1, 2, 3, 42, 99, 1234, 5555, 7, 8, 9, 10]
+	steady = |s| (gps_split(Pace.gps_run(s, [{ secs: 3600, cms: 350 }], Pace.gps_stops), 3.8)).hard_s
+	rough = |s| (gps_split(Pace.gps_record(s, Pace.gps_rough(Pace.gps_seconds([{ secs: 3600, cms: 350 }])), Pace.gps_stops), 3.8)).hard_s
+	tempo = |s| (gps_split(Pace.gps_run(s, [{ secs: 600, cms: 272 }, { secs: 1200, cms: 350 }, { secs: 600, cms: 272 }], Pace.gps_stops), 3.8)).hard_s
+	List.all(seeds, |s| steady(s) < 300 and rough(s) < 300 and tempo(s) < 300)
+}
+
+# five one-minute repeats at 1.2 of threshold speed, shorter than the
+# detector's hold and so not segments of their own, still read hard: each
+# holds its pace above the line for longer than the window
+expect {
+	rep = [{ secs: 60, cms: 460 }, { secs: 120, cms: 272 }]
+	legs = List.join([[{ secs: 600, cms: 272 }], rep, rep, rep, rep, [{ secs: 60, cms: 460 }, { secs: 600, cms: 272 }]])
+	(gps_run_split(legs, 3.8)).hard_s >= 300
+}
+
+# a hard stretch one short of the window reads moderate, one of the window's
+# length stays hard, and easy and moderate seconds keep their bands
+expect {
+	got = Intensity.held_hard(List.join([List.repeat(Hard, 2), [Easy], List.repeat(Hard, 3), [Moderate]]), 3)
+	List.map(got, Intensity.band_code) == [1.0, 1.0, 0.0, 2.0, 2.0, 2.0, 1.0]
+}
+
+# The limit of reading hard by pace (ADR 0025's update, a labelled limit): an
+# effort shorter than the hold is not resolved by pace, so twelve 25 s hill
+# repeats and six 20 s surges at 1.2 of threshold speed read moderate, not
+# hard, on the GPS recordings phone-runner and gaps carry; heart rate, where
+# a run has it, judges them instead.
+expect {
+	hills = List.join(List.map(List.repeat({}, 12), |_| [{ secs: 25, cms: 456 }, { secs: 60, cms: 272 }]))
+	surges = List.join(List.map(List.repeat({}, 6), |_| [{ secs: 20, cms: 456 }, { secs: 90, cms: 272 }]))
+	around = |reps| List.join([[{ secs: 600, cms: 272 }], reps, [{ secs: 600, cms: 272 }]])
+	h = gps_run_split(around(hills), 3.8)
+	s = gps_run_split(around(surges), 3.8)
+	h.hard_s == 0 and h.moderate_s > 0 and s.hard_s == 0 and s.moderate_s > 0
 }
