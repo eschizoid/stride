@@ -1176,8 +1176,9 @@ Map :: [].{
 				Ok(it) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
 				Err(_) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map_play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
 			}
-		# the title gives way where its row cannot hold it beside the chips
-		title_fits = title_x + measure(title_text(model.view), 15.0, Prose) <= panel.x + panel.w
+		# the title gives way where its row cannot hold it between the chips
+		# and the content's right edge
+		title_fits = title_x + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
 		List.join([
 			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), title_x, 70.0, Left, panel)] else [],
 			[fix(Chrome.hint(model, measure, Scene.prose(hint_text(model.view), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],

@@ -1,24 +1,32 @@
 #!/usr/bin/env sh
 # Captures every view of the real window beside the open coach panel and
-# checks that the views keep to the views' pane. The window runs hidden
-# (roc-ray's --host-hidden, which still draws and so needs a display
-# server, and takes no focus) and still (STRIDE_VIZ_STILL=1, Ui.Model's
-# `still`, so two runs capture the same bytes) on a copy of a fake
-# athlete's home (tools/fake-athletes.sh) with the coach_panel flag on and
-# the panel kept open, once at the default split and once with the split at
-# its narrowest, where the views stack their title row. Each view is
-# captured through the bus (view, capture 'png') and copied to <out
-# dir>/<split>/<view>.png.
+# with it closed, and checks that the views keep to the views' pane and keep
+# their text size. The window runs hidden (roc-ray's --host-hidden, which
+# still draws and so needs a display server, and takes no focus) and still
+# (STRIDE_VIZ_STILL=1, Ui.Model's `still`, so two runs capture the same
+# bytes) on a copy of a fake athlete's home (tools/fake-athletes.sh) with
+# the coach_panel flag on: once with the panel kept open at the default
+# split, once with the split at its widest, where the coach keeps its
+# minimum and the views take the rest, and once with the panel kept closed.
+# At the default window and scale the default split leaves the views their
+# minimum, where they stack their title row. Each view is captured through
+# the bus (view, capture 'png') and copied to <out dir>/<run>/<view>.png, the
+# runs named split-0.625, split-1 and closed.
 #
-# Every capture must hold the divider clean: the gap between the views'
-# panel and the coach's is the window's ground from top to bottom but for
-# the handle, so nothing a view draws crosses into the coach's side. On the
-# map's three modes (routes, heat, play) the routes, the pixels drawn in a
-# strong colour, must also sit inside the map's rectangle (Map.rect: 36
+# Every open capture must hold the divider clean: the gap between the
+# views' panel and the coach's is the window's ground from top to bottom but
+# for the handle, so nothing a view draws crosses into the coach's side. On
+# the map's three modes (routes, heat, play) the routes, the pixels drawn in
+# a strong colour, must also sit inside the map's rectangle (Map.rect: 36
 # points in from the views' sides, 96 below the top, 48 above the bottom),
 # centred across it and clear of its bottom edge, so a picture laid back at
 # the wrong size or place fails here. The scale is read from the capture:
 # the views' panel starts 16 points in from the window's left edge (Pane.edge).
+#
+# Every view's wordmark, the bright ink of the title row's first word, must
+# measure the same pixels wide and high beside the open panel, at both
+# splits, as with the panel closed, so opening the panel never changes the
+# size text is drawn at.
 #
 # A home whose sessions carry no GPS draws no routes; the map's check then
 # fails by name, so run it on a shape with routes (the beginner's).
@@ -70,6 +78,25 @@ pixels() {
 }
 size() { ffmpeg -i "$1" 2>&1 | sed -n 's/.*, \([0-9][0-9]*\)x\([0-9][0-9]*\).*/\1 \2/p' | head -n 1; }
 
+# The wordmark's ink as "<width> <height>" in pixels: the bright pixels in
+# the title row's first word's box (from 26 to 125 points in, from 20 to 58
+# points down, the scale read from the views' panel's left edge as check
+# reads it).
+mark() {
+  png="$1"
+  set -- $(size "$png")
+  h="$2"
+  set -- $(pixels "$png" 1 1 2 2 | awk '{ print $3, $4, $5 }')
+  br="$1"; bg="$2"; bb="$3"
+  left="$(pixels "$png" "$(($(size "$png" | cut -d' ' -f1) / 4))" 1 0 "$((h / 2))" |
+    awk -v br="$br" -v bg="$bg" -v bb="$bb" '(($3 - br) ^ 2 > 16 || ($4 - bg) ^ 2 > 16 || ($5 - bb) ^ 2 > 16) { print $1; exit }')"
+  [ -n "$left" ] && [ "$left" -gt 0 ] || { echo "0 0"; return; }
+  set -- $(awk -v s="$left" 'BEGIN { printf "%d %d %d %d\n", 26 * s / 16, 20 * s / 16, 99 * s / 16, 38 * s / 16 }')
+  pixels "$png" "$3" "$4" "$1" "$2" |
+    awk '$3 > 200 && $4 > 200 && $5 > 200 { if (n == 0 || $1 < x0) x0 = $1; if ($1 > x1) x1 = $1; if (n == 0 || $2 < y0) y0 = $2; if ($2 > y1) y1 = $2; n++ }
+      END { if (n == 0) print "0 0"; else print x1 - x0 + 1, y1 - y0 + 1 }'
+}
+
 check() {
   png="$1"; view="$2"; tag="$3"
   set -- $(size "$png")
@@ -118,8 +145,8 @@ check() {
   [ -z "$verdict" ] || fail "$tag view $view: $verdict"
 }
 
-for split in 0.625 0; do
-  tag="split-$split"
+for tag in split-0.625 split-1 closed; do
+  case "$tag" in closed) open=0; split=0.625 ;; *) open=1; split="${tag#split-}" ;; esac
   home="$work/$tag"
   cp -R "$src" "$home"
   launch="$work/$tag-launch"
@@ -127,7 +154,7 @@ for split in 0.625 0; do
   db="$home/.stride/db.sqlite"
   q() { sqlite3 -cmd '.timeout 5000' "$db" "$1"; }
   HOME="$home" PATH="$bin:$PATH" stride config set coach_panel on >/dev/null
-  q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1'), ('coach_split', '$split');"
+  q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '$open'), ('coach_split', '$split');"
   (cd "$launch" && HOME="$home" PATH="$bin:$PATH" STRIDE_VIZ_STILL=1 exec "$viz" --host-hidden "$home/.stride" "$launch") > "$work/$tag.log" 2>&1 &
   pid=$!
   for v in $views; do
@@ -143,12 +170,22 @@ for split in 0.625 0; do
     file="${answer#*|}"
     [ "${answer%%|*}" = applied ] && [ -f "$file" ] || { echo "viz-pane: $tag view $v closed as '$answer'" >&2; exit 1; }
     cp "$file" "$out/$tag/$v.png"
-    check "$out/$tag/$v.png" "$v" "$tag"
+    [ "$open" = 0 ] || check "$out/$tag/$v.png" "$v" "$tag"
   done
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=""
 done
 
+# the wordmark beside the open panel measures as it does with the panel closed
+for v in $views; do
+  shut="$(mark "$out/closed/$v.png")"
+  [ "$shut" != "0 0" ] || { fail "closed view $v: no wordmark found"; continue; }
+  for tag in split-0.625 split-1; do
+    beside="$(mark "$out/$tag/$v.png")"
+    [ "$beside" = "$shut" ] || fail "$tag view $v: the wordmark measures $beside pixels (width height) beside the panel and $shut with it closed, so opening the panel changed the text's size"
+  done
+done
+
 [ -z "$failed" ] || exit 1
-echo "viz-pane: beside the open coach panel, at the default split and the narrowest, every view kept off the divider and the map's routes sat centred inside the map in all three modes (captures in $out)"
+echo "viz-pane: beside the open coach panel, at the default split and the widest, every view kept off the divider, the map's routes sat centred inside the map in all three modes, and every view's wordmark measured $(mark "$out/closed/0.png") pixels as with the panel closed (captures in $out)"

@@ -3196,16 +3196,17 @@ update! = |model0, program_input, io| {
 		# coach chip open and close it, Ctrl+Tab moves the keyboard between the
 		# views and the coach, a directive naming the coach's view opens it, a
 		# press on either panel gives that panel the keyboard, and the divider
-		# drags the split, a double click putting it back. Open, the window
-		# draws at the panel's scale and the views lay out in their share of
-		# it; a views share too narrow for one title row stacks it and moves
-		# the views down. The chip is hit where the last frame drew it.
+		# drags the split, a double click putting it back. Open or closed, the
+		# window draws at the scale asked for (DisplayScale.layout), and the
+		# views lay out in their share of it; a views share too narrow for one
+		# title row stacks it and moves the views down. The chip is hit where
+		# the last frame drew it.
 		chip_press = model.coach_on and d0.mouse.is_button_pressed(Left) and Chrome.on_coach_chip(model.win, DisplayScale.point(d0.mouse.position(), model.ui_scale))
 		pane_key = Pane.keyed(model.pane, { on: model.coach_on, ctrl, chip: chip_press }, dk)
 		pane_dir = if (directive.has_d and model.coach_on) Pane.directed(pane_key, coach_view(model.coach_on, directive.view), directive.pane) else pane_key
 		panel_on = model.coach_on and pane_dir.open
 		at = Pane.layout(ui_percent, pane_dir.split, pixels)
-		scale = if (panel_on) at.scale else (DisplayScale.layout(ui_percent, pixels)).scale
+		scale = at.scale
 		raw = DisplayScale.point(d0.mouse.position(), scale)
 		pressed = d0.mouse.is_button_pressed(Left)
 		on_div = panel_on and Pane.on_divider(at, raw)
@@ -3215,7 +3216,7 @@ update! = |model0, program_input, io| {
 		focus = if (panel_on and pressed and !chip_press) (Pane.clicked(pane_dir, at, raw)).focus else pane_dir.focus
 		pane2 = { ..pane_dir, split, focus, drag: dragging, pressed_at: (if (double) 0 else if (on_div and pressed) tick else pane_dir.pressed_at) }
 		lay = Pane.layout(ui_percent, split, pixels)
-		full = if (panel_on) lay.full else { w: pixels.w / scale, h: pixels.h / scale }
+		full = lay.full
 		views_w = if (panel_on) Pane.views_w(lay) else full.w
 		shift = if (Chrome.stacked(views_w)) Chrome.stack_shift else 0.0
 		win = { w: views_w, h: full.h - shift }

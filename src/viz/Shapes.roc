@@ -761,24 +761,26 @@ expect {
 		and List.all(flagged, |f| Shapes.dotted(f.model))
 }
 
-# beside the coach panel the tab is one list: each area's tile as a row,
-# then the thresholds' card and the easy training's card, each under its
-# heading, every box its own; in a window of its own the five tiles stand
-# side by side over two cards
+# a window too narrow for five tiles side by side, as the views' share
+# beside the coach panel is on the default window, has one list: each
+# area's tile as a row, then the thresholds' card and the easy training's
+# card, each under its heading, every box its own; a window wide enough,
+# every window of the views' own and a wide display beside the panel, stands
+# the five tiles side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
-	beside = List.keep_if(rich, |f| Gate.beside(f.model.win))
-	alone = List.keep_if(rich, |f| !(Gate.beside(f.model.win)))
+	narrow = List.keep_if(rich, |f| !(Health.wide(f.model.win.w)))
+	wide = List.keep_if(rich, |f| Health.wide(f.model.win.w))
 	parts = |f|
 		match f.model.health {
 			Read(d) => { cards: List.len(Health.cards(f.model, Gate.measure, d)), lists: List.map(Health.lists(f.model, Gate.measure, d), |l| List.len(l.blocks)) }
 			_ => { cards: 0, lists: [] }
 		}
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, Gate.measure), 2), |b| b.key)
-	!(List.is_empty(beside)) and !(List.is_empty(alone))
-		and List.all(beside, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
-		and List.all(List.keep_if(beside, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
-		and List.all(alone, |f| parts(f) == { cards: 5, lists: [4, 3] })
+	!(List.is_empty(narrow)) and List.any(wide, |f| Gate.beside(f.model.win)) and List.all(narrow, |f| Gate.beside(f.model.win))
+		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
+		and List.all(List.keep_if(narrow, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 3] })
 }
 
 # The box rule (docs/viz.md, "Boxes") on the health tab: over every
