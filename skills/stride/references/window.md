@@ -31,6 +31,12 @@ them is often the clearest answer.
      gives the keyboard to the views. It is refused while the panel's flag is off. When
      you run inside the panel, never send `'views'` while you expect the athlete to type
      to you.
+   - `setting`: the settings view's row by its config key. `'units'` selects it, so the
+     athlete sees the setting you discuss; `'units=imperial'` writes the value through
+     `stride config set` exactly as the athlete's own edit does, and `'units='` removes
+     it. Write a value only when the athlete asked you to change it; `stride config set`
+     in a terminal does the same without the window. `focus.setting` then reads
+     `units=imperial saved, was metric`, or `refused <value>: <the engine's message>`.
 3. **Verify by id** in `history`, the last ten directives: `applied`; `applied_partial`,
    with `error` naming each refused field and why; `superseded` (a newer row won); or
    `stale` (no window read it within 600 seconds). A refused field is a fact about the

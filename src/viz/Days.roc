@@ -25,8 +25,8 @@ Days :: [].{
 	group = |v| if (is_day(v)) 4 else v
 
 	# TAB walks the nav left to right, from today outward: form, the day
-	# tab, the weeks tab, trace, the map, power, lifts, career, health, and
-	# back to form. Any day mode steps on to the weeks tab, either weeks mode
+	# tab, the weeks tab, trace, the map, power, lifts, career, health,
+	# settings, and back to form. Any day mode steps on to the weeks tab, either weeks mode
 	# (zones 6, load 7) to trace, and any map mode (10 to 12) to power.
 	next_view : U8 -> U8
 	next_view = |v|
@@ -38,6 +38,7 @@ Days :: [].{
 		else if (v == 1) 9
 		else if (v == 9) 8
 		else if (v == 8) 14
+		else if (v == 14) 15
 		else 0
 
 	# a click on the day tab's pill keeps the mode on screen; from any other
@@ -80,10 +81,10 @@ Days :: [].{
 expect Days.group(3) == 4 and Days.group(4) == 4 and Days.group(5) == 4 and Days.group(9) == 9
 # TAB visits every pill once, in nav order, and comes back to form
 expect {
-	walk = List.fold([0, 1, 2, 3, 4, 5, 6, 7, 8], [0.U8], |acc, _| List.append(acc, Days.next_view((List.last(acc)).ok_or(0))))
-	walk == [0, 4, 6, 2, 10, 1, 9, 8, 14, 0]
+	walk = List.fold([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [0.U8], |acc, _| List.append(acc, Days.next_view((List.last(acc)).ok_or(0))))
+	walk == [0, 4, 6, 2, 10, 1, 9, 8, 14, 15, 0]
 }
-expect Days.next_view(3) == 6 and Days.next_view(5) == 6 and Days.next_view(7) == 2 and Days.next_view(11) == 1 and Days.next_view(12) == 1
+expect Days.next_view(14) == 15 and Days.next_view(15) == 0 and Days.next_view(3) == 6 and Days.next_view(5) == 6 and Days.next_view(7) == 2 and Days.next_view(11) == 1 and Days.next_view(12) == 1
 expect Days.from_pill(4, 5) == 5 and Days.from_pill(4, 1) == 4 and Days.from_pill(6, 5) == 6
 # a click on a segment picks its mode, the mode on screen chosen; above,
 # below and past the control picks none

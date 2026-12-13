@@ -75,6 +75,11 @@
 #   up in the frame the backtick goes down in, as a quick press lands
 #   between two idle frames, the panel opens with the keyboard on the coach,
 #   which the focus row and `stride viz` report, and stays kept open.
+# - the settings view: a directive's setting writes through `stride config
+#   set`, the focus row says it was saved and what it was, a value the
+#   engine refuses leaves config as it was and the focus row carries the
+#   engine's message, a relaunched window reads the setting back, and no
+#   stored credential reaches the bus.
 #
 # usage: sh tools/viz-bus.sh <stride command> <window binary>
 set -eu
@@ -592,4 +597,51 @@ seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus.pa
 [ "$seen" = coach ] || fail "stride viz's focus.pane after Control+backtick: got '$seen'"
 await "the panel's open state kept" "SELECT value FROM viz_state WHERE key = 'coach_open' AND value = '1'"
 
-echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it, and answered the coach steering the views within three quarters of a second (the slowest in ${slowest} ms) with the keyboard left on the coach, and opened the panel on a Control+backtick whose Control came up in the frame the backtick went down in"
+# The settings view: a directive's setting writes through the engine's own
+# `stride config set`, so the row lands in config as the command line would
+# leave it, the focus row says it was saved and what it was, and a
+# relaunched window reads it back. A value the engine refuses leaves config
+# as it was, and the focus row carries the engine's message. A key the view
+# does not show is refused by name. The Strava connection reads connected
+# while its credentials are stored, and no credential's value reaches the
+# focus row, the window's own table, the directives or `stride viz`.
+stop_window
+q "DELETE FROM viz_focus; DELETE FROM config WHERE key = 'units'; INSERT OR REPLACE INTO config (key, value) VALUES ('age', '41'), ('strava_access_token', 'tok-s3cr3t-access'), ('strava_refresh_token', 'tok-s3cr3t-refresh'), ('strava_expires_at', '2000000000'), ('strava_client_secret', 'tok-s3cr3t-client');"
+id="$(direct "view, setting" "15, 'units=imperial'")"
+HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+closed "$id"
+expect "a setting written from the settings view" "applied||"
+await "the engine storing the setting" "SELECT value FROM config WHERE key = 'units' AND value = 'imperial'"
+grep -qx -- "--json config set units -- imperial" "$work/stride.log" || fail "the window did not write the setting through stride config set"
+await "the write's outcome in focus" "SELECT setting FROM viz_focus WHERE view = 15 AND setting LIKE 'units=imperial saved%'"
+expect "the focus row after the write" "units=imperial saved, was not set"
+id="$(direct "setting" "'age=210'")"
+closed "$id"
+expect "an age the engine refuses, as the window takes it" "applied||"
+await "the engine's refusal in focus" "SELECT setting FROM viz_focus WHERE view = 15 AND setting LIKE 'age=% refused %'"
+expect "the refused age" "age=41 refused 210: age takes whole years from 1 to 120 — got '210'"
+[ "$(q "SELECT value FROM config WHERE key = 'age'")" = 41 ] || fail "a refused age changed config"
+id="$(direct "setting" "'stravaa=on'")"
+closed "$id"
+expect "a key the settings view does not show" "applied_partial|setting stravaa is not one the settings view writes|"
+id="$(direct "setting" "'strava'")"
+closed "$id"
+await "the Strava connection in focus" "SELECT setting FROM viz_focus WHERE view = 15 AND setting LIKE 'strava=%'"
+expect "the Strava connection" "strava=connected"
+stop_window
+q "DELETE FROM viz_focus;"
+id="$(direct "view, setting" "15, 'units'")"
+HOME="$home" PATH="$bin:$PATH" "$viz" --host-headless --host-headless-frames=1000000 "$home/.stride" "$launch" > "$work/window.log" 2>&1 &
+pid=$!
+closed "$id"
+await "the setting read back after a relaunch" "SELECT setting FROM viz_focus WHERE view = 15 AND setting LIKE 'units=%'"
+expect "units after a relaunch" "units=imperial"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus.setting')"
+[ "$seen" = "units=imperial" ] || fail "stride viz's focus.setting after a relaunch: got '$seen'"
+leaked="$(q "SELECT (SELECT COUNT(*) FROM viz_focus WHERE COALESCE(setting, '') LIKE '%s3cr3t%' OR COALESCE(weather, '') LIKE '%s3cr3t%') + (SELECT COUNT(*) FROM viz_state WHERE value LIKE '%s3cr3t%') + (SELECT COUNT(*) FROM viz_directives WHERE COALESCE(error, '') LIKE '%s3cr3t%')")"
+[ "$leaked" = 0 ] || fail "a stored credential reached the window's tables"
+viz_out="$(HOME="$home" PATH="$bin:$PATH" stride viz --json)"
+case "$viz_out" in *s3cr3t*) fail "a stored credential reached stride viz" ;; esac
+
+echo "viz-bus: the window waited for its boot load, held the bus contract on the board, the table and the plan, read the forecast on a migrated, an unmigrated and an unreadable database, kept the trace's layers across a launch, selected a session by an id above 2^53, named no file it did not write, ran no sync on a database never synced, and ran one sync on opening an hour past the last, which reloaded the views and reached the bus, named a refused focus write through stride viz, outlasted a held write lock, published its capabilities once a writer holding the database across its boot let go, and opened the coach panel it kept, reported it, sized its terminal to it and captured a view beside it, and answered the coach steering the views within three quarters of a second (the slowest in ${slowest} ms) with the keyboard left on the coach, and opened the panel on a Control+backtick whose Control came up in the frame the backtick went down in, and wrote a setting through stride config set, said what the engine refused, read the setting back after a relaunch and let no stored credential reach the bus"

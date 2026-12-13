@@ -937,7 +937,7 @@ Plan :: [].{
 	icons! = |frame, model, ms|
 		List.for_each!(
 			ms,
-			|m| match List.find_first(model.wx_icons, |i| i.name == sky_file(m.sky)) {
+			|m| match List.find_first(model.icons, |i| i.name == sky_file(m.sky)) {
 				Ok(i) => Marks.icon!(frame, i.tex, m.box, sky_tint(m.sky))
 				Err(_) => {}
 			},
