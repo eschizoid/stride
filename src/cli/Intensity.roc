@@ -690,3 +690,17 @@ expect {
 	got = Intensity.held_hard(List.join([List.repeat(Hard, 2), [Easy], List.repeat(Hard, 3), [Moderate]]), 3)
 	List.map(got, Intensity.band_code) == [1.0, 1.0, 0.0, 2.0, 2.0, 2.0, 1.0]
 }
+
+# The limit of reading hard by pace (ADR 0025's update, a labelled limit): an
+# effort shorter than the hold is not resolved by pace, so twelve 25 s hill
+# repeats and six 20 s surges at 1.2 of threshold speed read moderate, not
+# hard, on the GPS recordings phone-runner and gaps carry; heart rate, where
+# a run has it, judges them instead.
+expect {
+	hills = List.join(List.map(List.repeat({}, 12), |_| [{ secs: 25, cms: 456 }, { secs: 60, cms: 272 }]))
+	surges = List.join(List.map(List.repeat({}, 6), |_| [{ secs: 20, cms: 456 }, { secs: 90, cms: 272 }]))
+	around = |reps| List.join([[{ secs: 600, cms: 272 }], reps, [{ secs: 600, cms: 272 }]])
+	h = gps_run_split(around(hills), 3.8)
+	s = gps_run_split(around(surges), 3.8)
+	h.hard_s == 0 and h.moderate_s > 0 and s.hard_s == 0 and s.moderate_s > 0
+}
