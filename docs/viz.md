@@ -351,9 +351,9 @@ heart rate or without, lifting included, the time `stride review` counts,
 the running week's `3.5 so far` (or, where its slot has no room, `so far`
 over its bar); and `easy`, the week's easy share, floored as the CLI floors
 it, gold under 80% and muted for the running week. A week with no polarized
-time keeps an empty stub and reads `-`, or `no HR` when heart-rate zones
-are set and its endurance sessions carried no heart-rate stream to split;
-its hours still count. When no week holds any, heart-rate zones are set,
+time keeps an empty stub, its hours (`0.0` for a week with no session) and
+`-`, or `no HR` when heart-rate zones are set and its endurance sessions
+carried no heart-rate stream to split; its hours still count. When no week holds any, heart-rate zones are set,
 and sessions in them carry an average heart rate and no heart-rate stream,
 which no time-in-zone split can be made of, the chart's line says so:
 `these sessions have an average heart rate, not a second-by-second one, so
