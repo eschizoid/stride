@@ -883,6 +883,7 @@ jobs:
         run: bash tools/package-viz.sh windows prove
 
       - name: Gather this checkout's command and app as a release folder
+        id: gather
         shell: bash
         run: |
           set -euo pipefail
@@ -900,6 +901,32 @@ jobs:
         run: ./tools/install-check.ps1 local dist pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+
+      # The same packages over v0.32.0 in four ways an athlete's upgrade
+      # runs, each a case tools/install-check.ps1 states: with Stride's
+      # programs running, without administrator rights over an
+      # administrator's install, from a terminal started in System32, and by
+      # the app's own install.cmd run again. Each case runs whether or not
+      # the others pass.
+      - name: Upgrade while Stride's window, its stride-term and a stride command run
+        if: ${{ !cancelled() && steps.gather.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/install-check.ps1 upgrade dist -Older v0.32.0 -Case running
+
+      - name: Upgrade without administrator rights over an administrator's install
+        if: ${{ !cancelled() && steps.gather.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/install-check.ps1 upgrade dist -Older v0.32.0 -Case elevated
+
+      - name: Upgrade from a terminal started in System32
+        if: ${{ !cancelled() && steps.gather.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/install-check.ps1 upgrade dist -Older v0.32.0 -Case system32
+
+      - name: Run the app's install.cmd again over the installed app
+        if: ${{ !cancelled() && steps.gather.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/install-check.ps1 upgrade dist -Older v0.32.0 -Case app-again
 
   # The engine computes the same tables from the same data on Windows as on
   # Linux. viz-shapes hands over two fake athletes' homes with every computed

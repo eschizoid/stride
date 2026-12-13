@@ -44,3 +44,5 @@
 /term/zig-out/
 /term/.zig-cache/
 /term/zig-pkg/
+# the e2e check tally files an older harness wrote per process
+/.e2e-checks.*

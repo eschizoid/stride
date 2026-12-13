@@ -1020,10 +1020,11 @@ grants for the helper and its port are declared either way, since declaring
 a facility does not use it.
 
 With it on, ``Ctrl+` `` opens the panel beside the views and closes it, and
-so does a click on the `coach` chip on the title row: it sits between the
-update chip and the first nav pill, or at the content's right edge when the
-pills take a row of their own, and is filled as the active nav pill is while
-the panel is open. A Control chord reads Control as it was when its key went
+so does a click on the `coach` chip on the title row: it wears Lucide's
+whistle beside its word (Icons), sits between the update chip and the first
+nav pill, or at the content's right edge when the pills take a row of their
+own, and is filled as the active nav pill is while the panel is open. A
+Control chord reads Control as it was when its key went
 down, from the order of the frame's key events, not as it is when the frame
 ends: an idle window reads its input only a few times a second, and a quick
 ``Ctrl+` `` can land whole between two of its frames. A directive naming
@@ -1423,14 +1424,19 @@ per-user folder: `~/Applications/Stride.app`, `~/.local/share/stride-app`
 runs the package's install step, described below, without starting the
 window. Running the installer again replaces the app with the newer
 release's in place: `install.sh` unpacks the new app beside the old one and
-renames it over it, and `install.ps1` replaces it file by file, renaming a
-file in use aside first, since Windows refuses to overwrite a running
-program but lets it be renamed, and removing what it renamed once nothing
-holds it. The folder the shortcuts and the menu entry name stays where it
-is, and `~/.stride` is never touched. `curl` and PowerShell mark nothing
-they download as coming from the internet, so neither Gatekeeper nor
-SmartScreen stops the first start; CI checks that no installed file carries
-macOS's quarantine attribute or Windows' Mark of the Web.
+renames it over it. `install.ps1` first closes the programs running from
+the command's file and the app's folder, by their path, except one it runs
+inside, such as the coach panel, and one started as administrator, which an
+ordinary terminal cannot close; it names each. It then replaces the
+command and the app file by file as one change, renaming each old file
+aside first, since Windows refuses to overwrite a running program but lets
+it be renamed; a file it cannot rename puts every file back as it was, and
+once all are in place it removes what it renamed that nothing holds. The
+folder the shortcuts and the menu entry name stays where it is, and
+`~/.stride` is never touched. `curl` and PowerShell mark nothing they
+download as coming from the internet, so neither Gatekeeper nor SmartScreen
+stops the first start; CI checks that no installed file carries macOS's
+quarantine attribute or Windows' Mark of the Web.
 
 Releases attach `stride-app-macos-arm64.zip`, `stride-app-macos-x86_64.zip`,
 `stride-app-linux-x86_64.tar.gz` and `stride-app-windows-x86_64.zip`, each
@@ -1747,14 +1753,17 @@ of at most 16 points:
 | career tab | a mountain | `mountain` |
 | health tab | a heart | `heart` |
 | settings tab | sliders | `sliders-horizontal` |
+| the coach chip | a whistle | `whistle` |
 | the career view's streak chip | a flame, in the streak's ice | `flame` |
 | the settings view's read-only card | a lock | `lock` |
 | the settings view's Strava card | a check, in the form colour | `check` |
 
 A tab's icon is 13 points square in the pill's ink, white on the lit pill
 and muted on the rest (`NavIcons`); a Narrow view's tab bar shows the
-icons alone. An icon that did not load leaves its place empty and its
-words standing.
+icons alone. The coach chip's whistle is as tall as its word, in the
+word's ink, and the chip is as wide as the whistle, the word and a pill's
+label margin, as a pill is. An icon that did not load leaves its place
+empty and its words standing.
 
 ## Boxes
 

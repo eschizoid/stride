@@ -3,13 +3,16 @@
 #
 #   irm https://raw.githubusercontent.com/eschizoid/stride/main/install.ps1 | iex
 #
-# It needs no administrator rights. The command goes to
-# %LOCALAPPDATA%\Programs\stride\bin, which is added to your user PATH, and
-# the app to %LOCALAPPDATA%\Programs\stride\stride-app, whose install.cmd puts
-# it in the Start menu and its own stride command on the PATH. Running this
-# again installs the newer release over the old one in place, file by file;
-# %USERPROFILE%\.stride and the shortcuts are kept. On macOS and Linux,
-# install.sh in this repository does the same.
+# It needs no administrator rights, and it works from any folder, System32
+# included. The command goes to %LOCALAPPDATA%\Programs\stride\bin, which is
+# added to your user PATH, and the app to
+# %LOCALAPPDATA%\Programs\stride\stride-app, whose install.cmd puts it in the
+# Start menu and its own stride command on the PATH. Running this again
+# installs the newer release over the old one in place: it closes the Stride
+# programs running from those folders, then replaces the command and the app
+# file by file as one change, so a file it cannot replace puts every file
+# back as it was; %USERPROFILE%\.stride and the shortcuts are kept. On macOS
+# and Linux, install.sh in this repository does the same.
 #
 # Environment:
 #   STRIDE_VERSION       a release tag such as v0.20.0 (default: the latest release)
@@ -61,23 +64,67 @@
     $dest
   }
 
-  # Moves the file at $Path out of the way. Windows refuses to overwrite or
-  # delete a program that is running but lets it be renamed, so the file is
-  # renamed aside to a name ending .stride-old, then removed if nothing holds
-  # it; one still held is removed by Clear-StrideOld on a later install.
-  function Remove-StrideAside([string]$Path) {
+  # Every change to installed files goes through a journal, a list of moves
+  # that Undo-StrideJournal reverses and Complete-StrideJournal keeps, so an
+  # install that fails partway leaves the files it found, not a mix of two
+  # releases.
+  #
+  # Moves the file at $Path out of the way, to a name ending .stride-old
+  # beside it, and records the move. Windows refuses to overwrite or delete
+  # a program that is running but lets it be renamed. A file some program
+  # opened without sharing deletion, which Windows refuses to rename, throws
+  # an error naming the file.
+  function Move-StrideAside([string]$Path, [Collections.ArrayList]$Journal) {
     $old = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.stride-old'
-    Move-Item -LiteralPath $Path -Destination $old -Force
-    Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+    try { Move-Item -LiteralPath $Path -Destination $old -Force } catch { throw "could not replace $Path ($($_.Exception.Message))" }
+    [void]$Journal.Add(@{ Path = $Path; Aside = $old })
   }
 
   # puts a new file at $Dest, the old one moved aside first
-  function Install-StrideFile([string]$Source, [string]$Dest) {
-    if (Test-Path -LiteralPath $Dest) { Remove-StrideAside $Dest }
+  function Install-StrideFile([string]$Source, [string]$Dest, [Collections.ArrayList]$Journal) {
+    if (Test-Path -LiteralPath $Dest) { Move-StrideAside $Dest $Journal } else { [void]$Journal.Add(@{ Path = $Dest; Aside = $null }) }
     Move-Item -LiteralPath $Source -Destination $Dest -Force
   }
 
-  # removes the files Remove-StrideAside left in a folder ($Recurse: and
+  # puts every file the journal moved back where it was, newest move first,
+  # removing any new file in its place; returns the paths it could not
+  # restore, each with where its old copy is
+  function Undo-StrideJournal([Collections.ArrayList]$Journal) {
+    $failed = @()
+    for ($i = $Journal.Count - 1; $i -ge 0; $i--) {
+      $e = $Journal[$i]
+      try {
+        if (Test-Path -LiteralPath $e.Path) {
+          $new = $e.Path + '.' + [Guid]::NewGuid().ToString('N') + '.stride-old'
+          Move-Item -LiteralPath $e.Path -Destination $new -Force
+          Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
+        }
+        if ($e.Aside) { Move-Item -LiteralPath $e.Aside -Destination $e.Path -Force }
+      } catch {
+        $what = $e.Path
+        if ($e.Aside) { $what = "$($e.Path) (its old copy is $($e.Aside))" }
+        $failed += $what
+      }
+    }
+    $Journal.Clear()
+    $failed
+  }
+
+  # removes the old copies the journal moved aside, and returns the paths
+  # whose old copy a running program still holds, which Clear-StrideOld
+  # removes on a later install
+  function Complete-StrideJournal([Collections.ArrayList]$Journal) {
+    $held = @()
+    foreach ($e in $Journal) {
+      if (-not $e.Aside) { continue }
+      Remove-Item -LiteralPath $e.Aside -Force -ErrorAction SilentlyContinue
+      if (Test-Path -LiteralPath $e.Aside) { $held += $e.Path }
+    }
+    $Journal.Clear()
+    $held
+  }
+
+  # removes the files Move-StrideAside left in a folder ($Recurse: and
   # beneath it) that nothing holds any more; no other file is touched, so a
   # STRIDE_INSTALL_DIR shared with other programs keeps theirs
   function Clear-StrideOld([string]$Dir, [switch]$Recurse) {
@@ -91,7 +138,7 @@
   # Install-StrideFile, and moves aside every file there that the new tree no
   # longer holds, so the folder ends up holding exactly the new package while
   # the folder itself, which the shortcuts and the PATH name, stays.
-  function Install-StrideTree([string]$Source, [string]$Dest) {
+  function Install-StrideTree([string]$Source, [string]$Dest, [Collections.ArrayList]$Journal) {
     $src = (Get-Item -LiteralPath $Source).FullName.TrimEnd('\', '/')
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
     $dst = (Get-Item -LiteralPath $Dest).FullName.TrimEnd('\', '/')
@@ -101,13 +148,69 @@
       $keep[$rel] = $true
       $to = Join-Path $dst $rel
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
-      Install-StrideFile $f.FullName $to
+      Install-StrideFile $f.FullName $to $Journal
     }
     foreach ($f in @(Get-ChildItem -LiteralPath $dst -Recurse -File -Force)) {
       $rel = $f.FullName.Substring($dst.Length + 1)
       if ($rel -like '*.stride-old' -or $keep.ContainsKey($rel)) { continue }
-      Remove-StrideAside $f.FullName
+      Move-StrideAside $f.FullName $Journal
     }
+  }
+
+  # Closes the programs running from what this install replaces, found by
+  # their path: the command at $Exe and, with $AppDir, anything under that
+  # folder, so none keeps running the old release against the new one's
+  # database. A program this install runs inside, such as the coach panel an
+  # agent runs it from, is left running, since closing it would end the
+  # install. Windows shows a session that is not elevated neither the path
+  # of a program started as administrator nor a way to close it, so such a
+  # program runs on, and the file it runs is moved aside like any other.
+  # Returns, each as 'name (pid N)', the programs closed (Closed), those
+  # this install runs inside (Inside) and those it could not close (Open).
+  function Stop-StridePrograms([string]$Exe, [string]$AppDir) {
+    $closed = @(); $inside = @(); $open = @()
+    try { $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop) } catch { return @{ Closed = $closed; Inside = $inside; Open = $open } }
+    $byId = @{}
+    foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }
+    # this install's process and its ancestors; a parent id names an
+    # ancestor only when that process started first, since Windows gives
+    # the id of a process that ended to a new one
+    $mine = @{}
+    $id = [int]$PID
+    while ($byId.ContainsKey($id) -and -not $mine.ContainsKey($id)) {
+      $mine[$id] = $true
+      $parent = [int]$byId[$id].ParentProcessId
+      if (-not $byId.ContainsKey($parent) -or $byId[$parent].CreationDate -gt $byId[$id].CreationDate) { break }
+      $id = $parent
+    }
+    $app = $null
+    if ($AppDir) { $app = $AppDir.TrimEnd('\') + '\' }
+    $stopped = @()
+    foreach ($p in $all) {
+      $path = [string]$p.ExecutablePath
+      if (-not $path) { continue }
+      if ($path -ne $Exe -and -not ($app -and $path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase))) { continue }
+      $name = "$(Split-Path -Leaf $path) (pid $($p.ProcessId))"
+      if ($mine.ContainsKey([int]$p.ProcessId)) { $inside += $name; continue }
+      try {
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
+        $stopped += [int]$p.ProcessId
+        $closed += $name
+      } catch {
+        # one that ended meanwhile, as the coach panel's helper ends with
+        # the window, is closed all the same
+        if (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue) { $open += $name } else { $closed += $name }
+      }
+    }
+    foreach ($s in $stopped) { Wait-Process -Id $s -Timeout 15 -ErrorAction SilentlyContinue }
+    @{ Closed = $closed; Inside = $inside; Open = $open }
+  }
+
+  # whether this PowerShell runs as administrator
+  function Test-StrideAdmin {
+    try {
+      ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { $false }
   }
 
   # Appends $Dir to the user's PATH unless an entry already names it, in any
@@ -162,6 +265,12 @@
 
     $version = if ($env:STRIDE_VERSION) { $env:STRIDE_VERSION } else { 'latest' }
     $root = Join-Path $env:LOCALAPPDATA 'Programs\stride'
+    # an administrator's PowerShell installs into the profile of the account
+    # it runs as, as any other does, and its programs are ones a later
+    # install from an ordinary terminal cannot close
+    if (Test-StrideAdmin) {
+      Write-Host "note: this PowerShell runs as administrator, which Stride does not need. It installs for $env:USERNAME into $root as usual; next time, open PowerShell normally, not as administrator."
+    }
     $dir = if ($env:STRIDE_INSTALL_DIR) { $env:STRIDE_INSTALL_DIR } else { Join-Path $root 'bin' }
     $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dir)
     $appdir = Join-Path $root 'stride-app'
@@ -222,9 +331,29 @@
         if (-not (Test-Path -LiteralPath (Join-Path $new 'stride-app.bat'))) { throw 'stride install: the app archive holds no stride-app\stride-app.bat' }
       }
 
-      New-Item -ItemType Directory -Force -Path $dir | Out-Null
-      Clear-StrideOld $dir
-      Install-StrideFile $cli $exe
+      # Stride's own programs are closed only now, once everything is
+      # downloaded and checked, and then the command and the app are
+      # replaced as one: a failure puts back every file already replaced
+      $appRunning = $null
+      if ($want -eq '1') { $appRunning = $appdir }
+      $programs = Stop-StridePrograms $exe $appRunning
+      if ($programs.Closed.Count -gt 0) { Write-Host "closed Stride's programs, which ran the release this replaces: $($programs.Closed -join ', ')" }
+      $journal = New-Object Collections.ArrayList
+      try {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Clear-StrideOld $dir
+        Install-StrideFile $cli $exe $journal
+        if ($want -eq '1') {
+          Clear-StrideOld $appdir -Recurse
+          Install-StrideTree $new $appdir $journal
+        }
+      } catch {
+        $why = $_.Exception.Message
+        $lost = @(Undo-StrideJournal $journal)
+        if ($lost.Count -gt 0) { throw "stride install: $why. Putting the earlier install back failed for $($lost -join '; '), so move each old copy back by hand or run the installer again." }
+        throw "stride install: $why. Nothing changed: the earlier install is back in place. Close the program holding that file and run the installer again."
+      }
+      $held = @(Complete-StrideJournal $journal)
       $said = 'version unknown'
       try { $said = (& $exe --version) -join ' ' } catch {}
       Write-Host "installed $exe ($said)"
@@ -240,8 +369,6 @@
       }
 
       if ($want -eq '1') {
-        Clear-StrideOld $appdir -Recurse
-        Install-StrideTree $new $appdir
         Write-Host "installed $appdir"
         $step = Join-Path $appdir 'install.cmd'
         if (Test-Path -LiteralPath $step) {
@@ -259,6 +386,18 @@
         } else {
           Write-Host "note: this release's app has no install step; start it with $appdir\stride-app.bat"
         }
+      }
+
+      # a program left running keeps the release this replaced until it
+      # ends; the files it holds are cleared by the next install
+      if ($programs.Inside.Count -gt 0) {
+        Write-Host ''
+        Write-Host "note: this install runs inside $($programs.Inside -join ', '), which keeps running the release this replaced. Close Stride's window, and any terminal or agent started from it, then open Stride again to run the new release."
+      }
+      if ($programs.Open.Count -gt 0 -or ($held.Count -gt 0 -and $programs.Inside.Count -eq 0)) {
+        $names = @($held | ForEach-Object { Split-Path -Leaf $_ }) + @($programs.Open) | Sort-Object -Unique
+        Write-Host ''
+        Write-Host "note: a program from the release this replaced is still running ($($names -join ', ')), and runs that release until it ends. This install could not close it, as happens to a program started as administrator. Close Stride's window and any stride command still running, including in a terminal opened as administrator, then open Stride again."
       }
     } finally {
       Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
