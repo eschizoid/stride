@@ -27,8 +27,8 @@
 #   paste run as typed lines, and the same paste framed for a script that
 #   set bracketed paste; paste reads a file the window's third argument
 #   names, so no run touches the system's clipboard;
-# - a window reopened at a wider split reuses the helper and resizes its
-#   terminal, which `stty size` in the shell reports;
+# - a window reopened with the coach at its narrowest reuses the helper
+#   and resizes its terminal, which `stty size` in the shell reports;
 # - with a capture directory, the window runs on the display and each
 #   state is captured as a PNG of the window with the panel open; without
 #   one it runs headless and captures nothing, since a headless host
@@ -300,10 +300,14 @@ cat > "$work/show.sh" <<'EOF'
 e=$(printf '\033')
 b() { printf '%s[1m%s%s[0m\n' "$e" "$1" "$e"; }
 cd "$1"
+case "$2" in
+list)
 b 'ls --color'
 ls --color -F
 b 'git log --color --graph --decorate'
 git --no-pager log --color --graph --decorate --oneline
+;;
+glyphs)
 b 'box drawing'
 printf '┌──────┬───────┐  ╔══╦══╗  ╭────╮  ┏━━┳━━┓  ┄┄┄ ┅┅┅ ╌╌\n'
 printf '│ zone │ hours │  ║ab║cd║  │ ok │  ┃  ┃  ┃  ┆ ┇ ┊ ┋ ╎ ╏\n'
@@ -312,6 +316,8 @@ printf '│ easy │  6.5  │  ╚══╩══╝  ╒═╕╓─╖  ┗�
 printf '└──────┴───────┘  ╞══╡╟─╢  ╘═╛╙─╜  ┝┥┠┨┿╂╋ ╪╫ ╬\n'
 b 'blocks and shades'
 printf '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▀▔▐▕ ░▒▓ ▖▗▘▙▚▛▜▝▞▟\n'
+;;
+colours)
 b 'the sixteen ANSI colours, then on their backgrounds'
 for i in 0 1 2 3 4 5 6 7; do printf '%s[3%dm col%-3d%s[0m' "$e" "$i" "$i" "$e"; done
 for i in 0 1 2 3 4 5 6 7; do printf '%s[9%dm col%-3d%s[0m' "$e" "$i" "$((i + 8))" "$e"; done; printf '\n'
@@ -324,6 +330,8 @@ i=232; while [ $i -le 255 ]; do printf '%s[48;5;%dm    %s[0m' "$e" "$i" "$e"; i=
 b 'truecolour'
 i=0; while [ $i -lt 108 ]; do printf '%s[38;2;%d;%d;%dm█%s[0m' "$e" $((255 - i * 2)) $((i * 2)) 128 "$e"; i=$((i + 1)); done; printf '\n'
 printf '%s[1mbold%s[0m %s[2mfaint%s[0m %s[3mitalic%s[0m %s[4munderline%s[0m %s[7minverse%s[0m %s[9mstrike%s[0m %s[1;33mbold yellow%s[0m  not in the font: 中文 ✓ é → …\n' "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e" "$e"
+;;
+esac
 EOF
 
 # ── the terminal ─────────────────────────────────────────────────────────────
@@ -345,14 +353,24 @@ cols="$(header_u16 0)"; rows="$(header_u16 2)"
 ok "the panel started the helper at ${cols}x${rows}, and the window's polls keep it past its idle time"
 capture "coach-terminal-prompt"
 
-[ "$(type_text "clear; sh $work/show.sh $demo
+# the demo in three screens, each short enough for the panel's narrowest
+# grid, so none scrolls what it is checked for off the screen
+shown() {
+  [ "$(type_text "clear; sh $work/show.sh $demo $1
 ")" = 204 ] || fail "the helper refused the typed command"
-sleep 3
-grid >/dev/null
-grid_text > "$work/screen.txt"
-for want in 'ls --color' 'notes.txt' 'run.sh*' 'git log --color' 'merge the interval week' 'box drawing' 'col15' 'not in the font'; do
-  grep -qF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the screen lacks '$want'"; }
-done
+  sleep 3
+  grid >/dev/null
+  grid_text > "$work/screen.txt"
+  # the rows joined, so a line the grid wrapped reads whole
+  tr -d '\n' < "$work/screen.txt" > "$work/joined.txt"
+  shift
+  for want in "$@"; do
+    grep -qF -- "$want" "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "the screen lacks '$want'"; }
+  done
+}
+shown list 'ls --color' 'notes.txt' 'run.sh*' 'git log --color' 'merge the interval week'
+shown glyphs 'box drawing' 'blocks and shades'
+shown colours 'col15' 'not in the font'
 ok "the shell's output is on the screen the window polls"
 capture "coach-terminal-colour"
 stop_window
@@ -418,10 +436,11 @@ capture "coach-terminal-typed"
 cols1="$(header_u16 0)"; rows1="$(header_u16 2)"
 stop_window
 
-# the window reopens at a split that gives the coach more room and reuses
+# the window reopens with the divider dragged to the coach's minimum, a
+# split that gives the coach less room at every window size, and reuses
 # the running helper, which it resizes to the panel's new grid; the
 # shell's own terminal reports the new size
-q "UPDATE viz_state SET value = '0.400' WHERE key = 'coach_split';"
+q "UPDATE viz_state SET value = '1.000' WHERE key = 'coach_split';"
 start_scripted "$o:$ctrl_tab,$(at 70):$enter~,$(at 130):$enter~" "$(text_at "$(at 40)" 'stty size'),$(text_at "$(at 100)" 'echo resized')"
 waited=0
 until grep -qx 'resized' "$work/screen.txt" 2>/dev/null; do
@@ -432,9 +451,9 @@ until grep -qx 'resized' "$work/screen.txt" 2>/dev/null; do
 done
 [ "$(cut -d' ' -f4 "$session")" = "$helper_pid" ] || fail "the reopened window started a new helper, so no resize was made"
 cols2="$(header_u16 0)"; rows2="$(header_u16 2)"
-[ "$cols2" -gt "$cols1" ] || fail "the terminal is ${cols2} columns at the wider split, as at the narrower (${cols1})"
+[ "$cols2" -lt "$cols1" ] || fail "the terminal is ${cols2} columns with the coach at its minimum, as at the split before (${cols1})"
 grep -qx "$rows2 $cols2" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "stty size does not report the panel's ${rows2}x${cols2}"; }
-ok "a wider panel resizes the terminal from ${cols1}x${rows1} to ${cols2}x${rows2}, and stty size reports it"
+ok "a narrower panel resizes the terminal from ${cols1}x${rows1} to ${cols2}x${rows2}, and stty size reports it"
 capture "coach-terminal-resized"
 
 stop_window

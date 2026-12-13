@@ -108,7 +108,37 @@ atomic_shape() {
     ! printf '%s\n' "$body" | grep -q 'execute!(' || { echo "$fn! sends a statement of its own through execute!"; return 1; }
   done
 }
+viz_src="$(cd "$(dirname "$0")/.." && pwd -P)/src/viz"
 shape="$(atomic_shape "$(cd "$(dirname "$0")/.." && pwd -P)/src/viz")" || { echo "viz-bus: FAIL $shape" >&2; exit 1; }
+
+# The grid the open panel's terminal holds at the split kept, by the
+# window's own rule, from the constants in the window's source: the scale
+# DisplayScale.layout fits to the headless window (Theme's default size),
+# the coach's panel Pane.layout gives at that scale and split, the
+# terminal's area inside it (TermView.area) and the cell, term_line tall
+# and the data face's advance at term_size wide. The advance depends on the
+# face the window loaded, so the columns are bounded by an advance between
+# 0.5 and 0.65 of term_size, which holds the brand face's and the built-in
+# face's; the rows are exact.
+src_num() { sed -n "s/^[[:space:]]*$2 = \([0-9.]*\)\$/\1/p" "$viz_src/$1.roc" | head -n 1; }
+panel_grid() {
+  awk -v share="$1" -v w="$(src_num Theme win_w)" -v h="$(src_num Theme win_h)" \
+    -v pct="$(src_num DisplayScale default_percent)" -v mw="$(src_num DisplayScale min_width)" -v mh="$(src_num DisplayScale min_height)" \
+    -v edge="$(src_num Pane edge)" -v gap="$(src_num Pane gap)" -v vmin="$(src_num Pane views_min)" -v cmin="$(src_num Pane coach_min)" -v pad="$(src_num Pane coach_pad)" \
+    -v top="$(src_num TermView top)" -v bottom="$(src_num TermView bottom)" -v line="$(src_num Theme term_line)" -v size="$(src_num Theme term_size)" '
+    function min(a, b) { return a < b ? a : b }
+    function max(a, b) { return a > b ? a : b }
+    BEGIN {
+      s = max(1, min(pct / 100, min(w / mw, h / mh)))
+      fw = w / s; fh = h / s
+      room = max(0, fw - 2 * edge - gap)
+      hi = max(0, room - cmin); lo = min(vmin, hi)
+      views = max(lo, min(hi, share * room))
+      aw = room - views - 2 * pad
+      ah = fh - 2 * edge - top - bottom
+      printf "%d %d %d\n", int(aw / (0.65 * size)), int(aw / (0.5 * size)), int(ah / line)
+    }'
+}
 
 work="$(mktemp -d)"
 pid=""
@@ -470,7 +500,9 @@ until [ -s "$work/term.log" ]; do
 done
 set -- $(head -n 1 "$work/term.log")
 [ "$#" -ge 7 ] && [ "$6" = sh ] || fail "the panel ran its helper as '$(head -n 1 "$work/term.log")'"
-[ "$4" -ge 60 ] && [ "$4" -lt 125 ] && [ "$5" -ge 20 ] || fail "the panel's terminal is ${4}x${5}, not the grid of a panel beside the views"
+cols="$4"; rows="$5"
+set -- $(panel_grid 0.625)
+[ "$cols" -ge "$1" ] && [ "$cols" -le "$2" ] && [ "$rows" -eq "$3" ] || fail "the panel's terminal is ${cols}x${rows}, not the grid of a panel beside the views at the split kept ($1 to $2 columns, $3 rows)"
 id="$(direct "view, capture" "6, 'png'")"
 closed "$id"
 expect "a capture of the weeks view beside the coach panel" "applied_partial|capture png failed: the host answered but wrote no file|"
