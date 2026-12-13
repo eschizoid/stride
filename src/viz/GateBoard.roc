@@ -1,0 +1,730 @@
+import rr.Text
+import core.Load
+import Board
+import Chart
+import Db
+import GateKit
+import Labels
+import Marks
+import Scene
+import Theme
+import Ui
+
+GateBoard :: [].{
+	# The form board's gate, its day card's among them: its fixtures here,
+	# its expects below the block, on the athletes, faces, sizes and judges
+	# of GateKit.
+
+	# each family a fixture athlete trains, fittest first as the engine lists
+	# them, with a fitness of three digits so every reading is as wide as one
+	# gets: the first trained on the as-of day and each later one 20 days
+	# before the one ahead of it, so a 30-day board names fewer families than
+	# a 90-day one, and a family past the 90 days is named by none
+	fam_fit_of : GateKit.Athlete -> List(Db.FamFit)
+	fam_fit_of = |a| {
+		n = List.len(GateKit.series_days)
+		List.map_with_index(a.sports, |s, i| { fam: s.sport, fit: 148.24 - 6.5 * U64.to_f64(i), last: if (20 * i < n) (List.get(GateKit.series_days, n - 1 - 20 * i)) ?? "" else "2026-05-01" })
+	}
+
+	# a prepared copy the gate stands in for: the string and size it was
+	# prepared from, which is all the scene measures
+	txt : Str, F32 -> Ui.Txt
+	txt = |s, size| { p: Text.Prepared.stub, s, size }
+
+	# ── the form board's fixtures ───────────────────────────────────────────
+
+	# the projection a board continues into, walked by the engine's step
+	# from the series' last point over a weekly pattern holding every load
+	# source - a target, a day of recent training, an estimate, a day
+	# nothing could estimate, a rest session and a heavy day - so the dashed
+	# lines rise and fall, the hollow bars run to the rug's top, and the key
+	# names all five sources at its longest. The short walk is a week, the
+	# plan ending on its last day, under every range's cap. The long walk
+	# is 120 days, on to an event past the plan, whose last session is its
+	# eighteenth day: past the 30d and 60d caps, short of the 90d one.
+	proj_days : List(Str)
+	proj_days = List.map(GateKit.seq(7), |d| "2026-11-${GateKit.two(d + 12)}")
+
+	long_proj_days : List(Str)
+	long_proj_days = List.join([
+		List.map(GateKit.seq(18), |d| "2026-11-${GateKit.two(d + 12)}"),
+		List.map(GateKit.seq(31), |d| "2026-12-${GateKit.two(d)}"),
+		List.map(GateKit.seq(31), |d| "2027-01-${GateKit.two(d)}"),
+		List.map(GateKit.seq(28), |d| "2027-02-${GateKit.two(d)}"),
+		List.map(GateKit.seq(12), |d| "2027-03-${GateKit.two(d)}"),
+	])
+
+	# the long walk's plan ends on its eighteenth day
+	long_plan_end : Str
+	long_plan_end = "2026-11-30"
+
+	# the day the long projection's event falls on: inside the walk, past
+	# the plan's last session
+	long_event_at : U64
+	long_event_at = 100
+
+	# the forecast checks the boards carry: one measured over every week,
+	# one with too little history to check
+	board_check : Db.ProjCheck
+	board_check = Check({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: Load.check_line_days, mae: 2.14, unchanged: 2.08 })
+
+	short_check : Db.ProjCheck
+	short_check = Check({ known: Bool.False, weeks: 8, through: "", days_out: Load.check_line_days, mae: 0.0, unchanged: 0.0 })
+
+	board_proj : U64, List(Db.Point), List(Str) -> List(Db.ProjDay)
+	board_proj = |k, data, days| {
+		scale = 0.6 + 0.15 * U64.to_f32(k % 7)
+		plan = [70.0, 55.0, 40.0, 95.0, 0.0, 0.0, 210.0]
+		day_sources = ["target", "habit", "estimate", "target", "none", "rest", "target"]
+		last = (List.last(data)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
+		walk = List.fold(
+			List.map_with_index(days, |d, i| { d, i }),
+			{ ctl: last.ctl, atl: last.atl, out: [] },
+			|acc, e| {
+				t = ((List.get(plan, e.i % 7)) ?? 0.0) * scale
+				s = Load.step({ ctl_prev: F32.to_f64(acc.ctl), atl_prev: F32.to_f64(acc.atl), tss: F32.to_f64(t) })
+				ctl = F64.to_f32_wrap(s.ctl)
+				atl = F64.to_f32_wrap(s.atl)
+				{ ctl, atl, out: List.append(acc.out, { day: e.d, ctl, atl, tsb: ctl - atl, tss: t, known: e.i % 7 != 4, source: (List.get(day_sources, e.i % 7)) ?? "target" }) }
+			},
+		)
+		walk.out
+	}
+
+	# One board per athlete, range and event state. `ev` picks the event
+	# tile's story: 0 an event inside the long walk but past the plan's last
+	# session, which no range draws, whose date the tile reads; 1 an event
+	# today marked on the plot, a recent ridden event, an event record the
+	# database could not read and no plan ahead; 2 an event on the short
+	# plan's last day, marked there. The board holds the walk through the
+	# plan's last session, as the window does (Board.plan_span).
+	# The event name is fitted in `face`, as the window fits it in the face
+	# it draws with. Each measured day carries the athlete's session note,
+	# so a day card opened on it is as tall as its note makes it.
+	board_model : Ui.Model, GateKit.Athlete, U64, U64, U64 -> Ui.Model
+	board_model = |base, a, k, range, ev| board_model_in(GateKit.prose_font, base, a, k, range, ev)
+
+	board_model_in : Text.Font, Ui.Model, GateKit.Athlete, U64, U64, U64 -> Ui.Model
+	board_model_in = |face, base, a, k, range, ev| {
+		data = GateKit.board_series(k)
+		walk = if (ev == 1) [] else if (ev == 0) board_proj(k, data, long_proj_days) else board_proj(k, data, proj_days)
+		plan_end = if (ev == 0) long_plan_end else if (ev == 2) "2026-11-19" else ""
+		proj = Board.plan_span(walk, plan_end)
+		event = "${(List.first(GateKit.athlete_heads(a))) ?? "Ride"} championship, the long course with every hill"
+		name = Board.ev_name(face, event)
+		p = Text.Prepared.stub
+		projection = { ok: Bool.True, ctl: 54.2, tsb: -9.8, considered: 20, projected: 14, days: proj, check: NoCheck }
+		long_day = (List.get(long_proj_days, long_event_at - 1)) ?? ""
+		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(walk, long_event_at), check: NoCheck }
+		{
+			..base,
+			view: 0,
+			range,
+			data,
+			days: GateKit.series_days,
+			day_notes: GateKit.day_notes_of(a),
+			kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
+			ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
+			ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
+			ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
+			proj,
+			proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.key_text(plan_end, Board.drawn(proj, r)), 11.0) }),
+			proj_check: if (ev == 1) [] else List.map(Board.check_key_text(if (ev == 0) board_check else short_check), |l| txt(l, 11.0)),
+			ridden_found: ev == 1,
+			ridden_note: txt(Board.ev_line(face, event, " done, 3d ago", 10.0), 10.0),
+			ev_label: txt(event, 13.0),
+			ev_found: Bool.True,
+			ev_idx: if (ev == 2) List.len(GateKit.series_days) + List.len(proj) - 1 else if (ev == 0) List.len(GateKit.series_days) + long_event_at - 1 else List.len(GateKit.series_days) - 1,
+			ev_warn: txt(Db.event_unreadable_text, 13.0),
+			ev_warn_found: ev == 1,
+			stale_found: Bool.True,
+			fam_fit: fam_fit_of(a),
+		}
+	}
+
+	board_models : List({ name : Str, model : Ui.Model })
+	board_models = board_models_in(GateKit.prose_font)
+
+	# every board fixture, its event names fitted in `face`
+	board_models_in : Text.Font -> List({ name : Str, model : Ui.Model })
+	board_models_in = |face| {
+		per_athlete = List.join(
+			List.map_with_index(
+				GateKit.athletes,
+				|a, k| List.join(
+					List.map(
+						GateKit.sizes,
+						|sz| {
+							base = GateKit.athlete_model(a, sz)
+							List.concat(
+								List.join(List.map([30.U64, 60, 90], |r| List.map([0.U64, 1, 2], |ev| { name: "${a.name} form ${U64.to_str(r)}d event=${U64.to_str(ev)} at ${GateKit.size_name(sz)}", model: board_model_in(face, base, a, k, r, ev) }))),
+								List.map([30.U64, 90], |r| { name: "${a.name} form ${U64.to_str(r)}d event=2 with filled sessions at ${GateKit.size_name(sz)}", model: { ..board_model_in(face, base, a, k, r, 2), filled: GateKit.filled_of(a) } }),
+							)
+						},
+					),
+				),
+			),
+		)
+		# the three boards with no plot: an error loading the series, an
+		# empty database, and a series one day long
+		bare = List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| {
+					base = GateKit.empty_model(sz)
+					[
+						{ name: "form with a load error at ${GateKit.size_name(sz)}", model: { ..base, view: 0, has_error: Bool.True, status: txt(Db.load_error_text, 16.0) } },
+						{ name: "form with no data at ${GateKit.size_name(sz)}", model: { ..base, view: 0 } },
+						{ name: "form with one day at ${GateKit.size_name(sz)}", model: { ..base, view: 0, data: [{ ctl: 1.0, atl: 7.0, tsb: -6.0, tss: 50.0 }], days: ["2026-11-26"] } },
+					]
+				},
+			),
+		)
+		List.concat(per_athlete, bare)
+	}
+
+	# the day card the cursor opens over every day a plotted board with a
+	# key draws: each measured day counted back from the latest, and each
+	# projected day counted on past it. Its lines clear one another and stay
+	# inside the card, and the card stays inside the plot and clear of the
+	# key along the plot's top and of the forecast check's line under it. A
+	# measured day's header is the day and its note is on the card; a
+	# projected day's header says projected and no line says what was done.
+	card_failures : List({ name : Str, model : Ui.Model }), Scene.Measure -> List(Str)
+	card_failures = |boards, face_measure|
+		List.join(
+			List.map(
+				List.keep_if(boards, |f| Board.plotted(f.model) and !(List.is_empty(f.model.proj_keys))),
+				|f| {
+					g = Board.geom(f.model)
+					plot = Board.plot_box(g)
+					key_heads = List.concat(List.keep_oks(f.model.proj_keys, |k| if (k.r == f.model.range) Ok(k.t.s) else Err(Other)), List.map(f.model.proj_check, |t| t.s))
+					key = List.keep_if(Board.owned(f.model, face_measure), |o| List.any(key_heads, |h| GateKit.opens(o.key, h)))
+					cursors = List.concat(
+						List.map_with_index(List.repeat({}, g.meas), |_u, b| { back: U64.to_i64_wrap(b), ahead: 0, at: "day -${U64.to_str(b)}" }),
+						List.map_with_index(List.repeat({}, List.len(Board.shown_proj(f.model))), |_u, k| { back: 0, ahead: k + 1, at: "day +${U64.to_str(k + 1)}" }),
+					)
+					if List.is_empty(key) {
+						["${f.name}: the board placed no projection key"]
+					} else {
+						List.join(
+							List.map(
+								cursors,
+								|c| {
+									mk = { ..f.model, cursor: c.back, cursor_ahead: c.ahead }
+									at = "${f.name} ${c.at}"
+									match Board.hovered(mk, g) {
+										Err(_) => ["${at}: no day under the cursor"]
+										Ok(i) => {
+											hp = (List.get(g.data, i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
+											day = (List.get(g.days, i)) ?? ""
+											card = Board.tip_card(mk, g, i, hp, face_measure)
+											owned = Scene.owned(Labels.place(card.lines, { boxes: [], segs: [] }))
+											texts = List.map(owned, |o| o.key)
+											b = card.box
+											inside = b.x >= plot.x and b.y >= plot.y and b.x + b.w <= plot.x + plot.w and b.y + b.h <= plot.y + plot.h
+											note = Db.note_for(mk.day_notes, day)
+											says =
+												if c.ahead > 0 {
+													List.join([
+														if (List.contains(texts, "'${day} projected'")) [] else ["the card does not say projected"],
+														if (List.any(texts, |t| t == "'rest day'" or t == "'${note}'")) ["the card says what was done on a day still to come"] else [],
+													])
+												} else {
+													List.join([
+														if (List.contains(texts, "'${day}'")) [] else ["the card does not name its day"],
+														if (List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
+													])
+												}
+											List.map(
+												List.join([
+													Labels.check(owned),
+													if (inside) [] else ["the card leaves the plot"],
+													if (List.any(key, |o| Labels.intersects(o.box, b))) ["the card covers the key or the forecast check"] else [],
+													says,
+												]),
+												|e| "${at}: ${e}",
+											)
+										}
+									}
+								},
+							),
+						)
+					}
+				},
+			),
+		)
+}
+
+# the form board's gate: every athlete's board at every range, with an
+# event ahead and a projection, with the event-day story, and with an event
+# the projection reaches, at every size, and the two boards with no plot,
+# in the brand faces and in the built-in face; no text over a chip, a
+# tile, a load bar or a planned load bar
+expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
+expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_in(GateKit.builtin_font)) == []
+
+# the forecast check's line is placed on every board with a projection,
+# in the brand faces and in the built-in face alike: the measured check
+# on the long projection's boards, the line saying there is too little
+# history on the short one's, and no line where nothing is projected
+expect {
+	shows = |models, measure|
+		List.all(
+			models,
+			|f| {
+				texts = List.map(Board.owned(f.model, measure), |o| o.key)
+				drawn = |s| List.any(texts, |t| Str.starts_with(t, "'${s}"))
+				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
+				short = drawn("too little history yet to check the forecast at 2 weeks out")
+				if (Str.contains(f.name, "event=0")) measured and !short
+				else if (Str.contains(f.name, "event=2")) short and !measured
+				else !measured and !short
+			},
+		)
+	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+}
+
+# the projection fixtures draw what the gate claims: a board whose event
+# ends the short plan carries its week and draws all of it, and a board
+# with the long walk holds the plan's eighteen days and draws as many as
+# its range's cap allows, ending on the cap's day or the plan's last and
+# never past it; each draws hollow bars among its load bars and the
+# projection's key on the plot, the key naming only the days its range
+# draws. A board with no plan ahead draws no projection, no hollow bar,
+# and a key that says so
+expect List.all(
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
+	|f| {
+		keys = List.map(Board.marks(f.model), |m| m.key)
+		texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
+		r = f.model.range
+		drawn = Board.shown_proj(f.model)
+		cap = U64.min(Board.reach_cap(r), 18)
+		if Str.contains(f.name, "event=1") {
+			List.is_empty(drawn)
+				and List.any(texts, |t| GateKit.opens(t, Board.no_plan_text))
+				and !(List.any(keys, |k| Str.starts_with(k, "the planned load bar")))
+		} else {
+			reach =
+				if Str.contains(f.name, "event=2") {
+					List.len(f.model.proj) == 7 and List.len(drawn) == 7
+				} else {
+					List.len(f.model.proj) == 18 and List.len(drawn) == cap and (List.last(List.map(drawn, |d| d.day)) ?? "") == (List.get(GateBoard.long_proj_days, cap - 1) ?? "?") and Board.geom(f.model).n == r + cap
+				}
+			reach
+				and List.any(keys, |k| Str.starts_with(k, "the planned load bar on 2026-11-1"))
+				and List.any(texts, |t| GateKit.opens(t, Board.proj_key_text(drawn)))
+		}
+	},
+)
+
+# The pointer picks the day whose slot it is over: just inside either edge
+# of a slot and at its centre, for the first day, the last measured day,
+# the first projected day and the last day, at every range.
+expect List.all(
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=2") and Str.contains(f.name, "at ${GateKit.size_name(GateKit.default_size)}")),
+	|f| {
+		g = Board.geom(f.model)
+		s = Board.slot(g)
+		at = |x| Board.hovered({ ..f.model, cursor: -1, cursor_ahead: 0, mouse_in: Bool.True, mouse_x: x }, g)
+		picks = |i| {
+			x0 = g.left + s * U64.to_f32(i)
+			at(x0 + 0.1) == Ok(i) and at(Board.x_at(g, i)) == Ok(i) and at(x0 + s - 0.1) == Ok(i)
+		}
+		g.n > g.meas and List.all([0, g.meas - 1, g.meas, g.n - 1], picks)
+	},
+)
+
+# Every bar on the board is one width, a measured day's and a planned
+# day's alike, across the boundary between them, and lies whole inside the
+# plot, the first and the last included, at every range, event state and
+# size; and the boards hold both kinds of bar, the last day's among them.
+expect {
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.plotted(f.model))
+	List.all(
+		plotted,
+		|f| {
+			g = Board.geom(f.model)
+			w = Board.bar_w(g)
+			List.all(Board.bars(g), |b| (b.box.w - w).abs() < 0.001 and b.box.x >= g.left - 0.001 and b.box.x + b.box.w <= g.left + g.pw + 0.001)
+		},
+	)
+		and List.any(plotted, |f| List.any(Board.bars(Board.geom(f.model)), |b| b.planned))
+		and List.any(plotted, |f| List.any(Board.bars(Board.geom(f.model)), |b| !(b.planned)))
+		and List.any(
+			plotted,
+			|f| {
+				g = Board.geom(f.model)
+				List.any(Board.bars(g), |b| (b.box.x + b.box.w - (g.left + g.pw - (Board.slot(g) - Board.bar_w(g)) / 2.0)).abs() < 0.01)
+			},
+		)
+}
+# the drawn forecast takes no more of the plot's width than its range's
+# cap in day slots, so on every board drawing one over a series that fills
+# its range the latest measured day's slot ends at least four fifths of
+# the way across
+expect List.all(
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=0") or Str.contains(f.name, "event=2")),
+	|f| {
+		g = Board.geom(f.model)
+		cap = Board.reach_cap(f.model.range)
+		step = Board.slot(g)
+		g.n > g.meas
+			and g.n - g.meas <= cap
+			and g.left + g.pw - Board.x_at(g, g.meas - 1) <= step * (U64.to_f32(cap) + 0.5) + 0.01
+			and Board.x_at(g, g.meas - 1) + step / 2.0 - g.left >= 0.8 * g.pw
+	},
+)
+
+# a series shorter than its range keeps less of the width: twenty measured
+# days on 30d still draw the 7-day cap, so the latest measured day stands
+# 19 slots and a half of 27 across, each day at its slot's centre
+expect {
+	a = GateKit.first_athlete
+	m = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 30, 0)
+	g = Board.geom({ ..m, data: List.take_last(m.data, 20), days: List.take_last(m.days, 20) })
+	share = (Board.x_at(g, g.meas - 1) - g.left) / g.pw
+	g.meas == 20 and g.n == 27 and (share - 19.5 / 27.0).abs() < 0.001
+}
+
+# a board whose plan exists but whose projection could not be read draws
+# no forecast, and its key says the forecast could not be worked out, never
+# that no plan lies ahead; at every size, in the brand faces and in the
+# built-in face, no text lands on a mark and the day card clears the key
+expect {
+	a = GateKit.first_athlete
+	failed = |face|
+		List.map(
+			GateKit.sizes,
+			|sz| {
+				m = GateBoard.board_model_in(face, GateKit.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with a failed projection at ${GateKit.size_name(sz)}", model: { ..m, proj: [], proj_check: [], ev_tile_proj: [], proj_keys: List.map([30.U64, 60, 90], |r| { r, t: GateBoard.txt(Board.key_text("2026-11-19", []), 11.0) }) } }
+			},
+		)
+	says = |boards, measure|
+		List.all(
+			boards,
+			|f| {
+				texts = List.map(Board.owned(f.model, measure), |o| o.key)
+				List.is_empty(Board.shown_proj(f.model))
+					and List.any(texts, |t| GateKit.opens(t, Board.no_forecast_text))
+					and !(List.any(texts, |t| GateKit.opens(t, Board.no_plan_text)))
+			},
+		)
+	brand = failed(GateKit.prose_font)
+	builtin = failed(GateKit.builtin_font)
+	says(brand, GateKit.measure)
+		and says(builtin, GateKit.builtin_measure)
+		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), brand) == []
+		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), builtin) == []
+		and GateBoard.card_failures(brand, GateKit.measure) == []
+		and GateBoard.card_failures(builtin, GateKit.builtin_measure) == []
+}
+
+# a warning takes the key band's first row, the key its second and the
+# forecast check its third, all above the plot; at every size, in the brand
+# faces and in the built-in face, no text lands on a mark, and the day card
+# over every drawn day stays clear of them
+expect {
+	a = GateKit.first_athlete
+	warn = "event record unreadable - the events table holds a row the window could not read, so no event is marked"
+	low = |face|
+		List.map(
+			GateKit.sizes,
+			|sz| {
+				m = GateBoard.board_model_in(face, GateKit.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with its check on the lowest row at ${GateKit.size_name(sz)}", model: { ..m, ev_warn_found: Bool.True, ev_warn: GateBoard.txt(warn, 13.0), fam_fit: [] } }
+			},
+		)
+	lowest = |boards, measure|
+		List.all(
+			boards,
+			|f| {
+				g = Board.geom(f.model)
+				owned = Board.owned(f.model, measure)
+				checks = List.keep_if(owned, |o| List.any(f.model.proj_check, |t| GateKit.opens(o.key, t.s)))
+				warns = List.keep_if(owned, |o| GateKit.opens(o.key, warn))
+				Board.key_rows(f.model) == 3
+					and !(List.is_empty(checks))
+					and !(List.is_empty(warns))
+					and List.all(checks, |o| o.box.y + o.box.h <= g.top + 0.5 and List.all(warns, |w| o.box.y >= w.box.y + Board.key_row * 2.0 - 0.5))
+			},
+		)
+	brand = low(GateKit.prose_font)
+	builtin = low(GateKit.builtin_font)
+	lowest(brand, GateKit.measure)
+		and lowest(builtin, GateKit.builtin_measure)
+		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), brand) == []
+		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), builtin) == []
+		and GateBoard.card_failures(brand, GateKit.measure) == []
+		and GateBoard.card_failures(builtin, GateKit.builtin_measure) == []
+}
+
+# an event inside the projection's walk but past the plan's last session
+# gets no marker on the plot, and one the drawn days reach does
+expect List.all(
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=0") or Str.contains(f.name, "event=2")),
+	|f| Board.marks_event(f.model, Board.geom(f.model)) == Str.contains(f.name, "event=2"),
+)
+
+# a board with a projection plots the range's measured days and then the
+# projected ones, its lines ending on the plan's last day at the plot's
+# right edge and the line-end values reading that day; a hollow bar marks
+# each projected day a planned session carries a load on, from its target
+# or an estimate, and none marks a day of recent training, though it
+# carries a load, a rest day or a day with no estimate
+expect {
+	m = GateBoard.board_model(GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), GateKit.first_athlete, 0, 30, 2)
+	g = Board.geom(m)
+	bs = Board.bars(g)
+	planned = List.keep_if(bs, |b| b.planned)
+	last = (List.last(m.proj)) ?? { day: "", ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0, known: Bool.False, source: "" }
+	g.meas == 30
+		and g.n == 37
+		and List.last(g.days) == Ok("2026-11-19")
+		and (Board.x_at(g, g.n - 1) + Board.slot(g) / 2.0 - (g.left + g.pw)).abs() < 0.01
+		and Board.end_text(g.data, 0) == Db.fmt_f(last.ctl)
+		and List.map(planned, |b| b.day) == List.keep_oks(m.proj, |d| if ((d.source == "target" or d.source == "estimate") and d.tss > 0.0) Ok(d.day) else Err(NoBar))
+		and List.len(planned) == 4
+		and List.any(m.proj, |d| d.source == "habit" and d.tss > 0.0)
+		and List.all(bs, |b| b.box.x + b.box.w <= g.left + g.pw + 0.01)
+		and List.all(List.keep_if(bs, |b| !(b.planned)), |b| !(List.contains(GateBoard.proj_days, b.day)))
+}
+
+# the board's arrow cursor counts back from the latest measured day, and
+# the pointer reads every day the board draws, the projected end included,
+# whose card says it is projected and reads the plan's load
+expect {
+	a = GateKit.first_athlete
+	m = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 30, 2)
+	g = Board.geom(m)
+	at_right = { ..m, mouse_in: Bool.True, mouse_x: g.left + g.pw, mouse_y: g.top + 10.0 }
+	card = Board.tip_card(at_right, g, g.n - 1, (List.last(g.data)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }, GateKit.measure)
+	texts = List.map(Scene.owned(Labels.place(card.lines, { boxes: [], segs: [] })), |o| o.key)
+	Board.hovered({ ..m, cursor: 0 }, g) == Ok(29)
+		and Board.hovered({ ..m, cursor: 3 }, g) == Ok(26)
+		and Board.hovered(at_right, g) == Ok(36)
+		and List.contains(texts, "'2026-11-19 projected'")
+		and List.contains(texts, "'Planned load'")
+}
+
+# a measured day's card reads a zero load as unscored when the day held a
+# session, and as rest when it held none
+expect {
+	a = GateKit.first_athlete
+	m = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 30, 2)
+	g = Board.geom(m)
+	day = (List.get(g.days, 5)) ?? ""
+	hp = { ctl: 1.3, atl: 7.3, tsb: -6.0, tss: 0.0 }
+	texts_of = |notes| List.map(Scene.owned(Labels.place((Board.tip_card({ ..m, day_notes: notes }, g, 5, hp, GateKit.measure)).lines, { boxes: [], segs: [] })), |o| o.key)
+	held = texts_of([{ day, note: "Run session 1" }])
+	rested = texts_of([])
+	day != "" and List.contains(held, "'unscored'") and !(List.contains(held, "'rest'"))
+		and List.contains(rested, "'rest'") and !(List.contains(rested, "'unscored'"))
+}
+
+# the arrow cursor walks on past the latest measured day into each
+# projected day the board draws, and past the last of them turns off; a
+# directive's day finds a measured day by days back and a projected one by
+# days ahead on the board, and is refused with its reason otherwise: a
+# projected day on the table, a day past the projection, before the
+# series, after it with no plan projected, or no date at all. Focus reads
+# a projected cursor's day, held to the last drawn; the table holds the
+# latest measured day in place of a projected one; a parked cursor holds
+# the crosshair while the pointer rests inside the plot
+expect {
+	a = GateKit.first_athlete
+	m = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 30, 2)
+	g = Board.geom(m)
+	walk = List.fold(List.repeat({}, 7), [{ back: 0, ahead: 0 }], |acc, _u| List.append(acc, Board.step((List.last(acc)) ?? { back: -1, ahead: 0 }, Newer, 7)))
+	at = |c| Board.hovered({ ..m, cursor: c.back, cursor_ahead: c.ahead }, g)
+	short = { ..m, data: List.take_first(m.data, 1), days: List.take_first(m.days, 1) }
+	unplanned = { ..m, proj: [] }
+	long = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 90, 0)
+	List.len(Board.shown_proj(m)) == 7
+		and List.map(walk, at) == List.map_with_index(List.repeat({}, 8), |_u, i| Ok(29 + i))
+		and Board.step({ back: 0, ahead: 7 }, Newer, 7) == { back: -1, ahead: 0 }
+		and Board.step({ back: 0, ahead: 1 }, Older, 7) == { back: 0, ahead: 0 }
+		and at({ back: 0, ahead: 25 }) == Ok(36)
+		and Board.hovered({ ..m, cursor: 0, cursor_ahead: 5, mouse_in: Bool.True, mouse_x: g.left, mouse_y: g.top + 10.0 }, g) == Ok(34)
+		and Board.hovered({ ..m, mouse_in: Bool.True, mouse_x: g.left, mouse_y: g.top + 10.0 }, g) == Ok(0)
+		and Board.cursor_at(m, "2026-11-12", 0) == Ok({ back: 0, ahead: 0 })
+		and Board.cursor_at(m, "2026-11-09", 0) == Ok({ back: 3, ahead: 0 })
+		and Board.cursor_at(m, "2026-11-09", 3) == Ok({ back: 3, ahead: 0 })
+		and Board.cursor_at(m, "2026-11-13", 0) == Ok({ back: 0, ahead: 1 })
+		and Board.cursor_at(m, "2026-11-19", 0) == Ok({ back: 0, ahead: 7 })
+		and Board.cursor_at(m, "2026-11-13", 3) == Err("a projected day, and this view draws no projection")
+		and Board.cursor_at(m, "2026-11-20", 0) == Err("past the projection's last day, 2026-11-19")
+		and Board.cursor_at(long, "2026-12-05", 0) == Err("past the projection's last day, 2026-11-30")
+		and Board.cursor_at(m, "2026-08-01", 0) == Err("before the series, which starts 2026-08-15")
+		and Board.cursor_at(unplanned, "2026-11-13", 0) == Err("after the last measured day, 2026-11-12, and no plan is projected")
+		and Board.cursor_at(short, "2026-11-13", 0) == Err("after the last measured day, 2026-08-15, and no plan is projected")
+		and Board.cursor_at(m, "2026-13-45x", 0) == Err("not a YYYY-MM-DD date")
+		and Board.held({ back: 0, ahead: 5 }, 3) == { back: 0, ahead: 0 }
+		and Board.held({ back: 0, ahead: 5 }, 0) == { back: 0, ahead: 5 }
+		and Board.held({ back: 4, ahead: 0 }, 3) == { back: 4, ahead: 0 }
+		and Board.held({ back: -1, ahead: 0 }, 3) == { back: -1, ahead: 0 }
+		and Board.ahead_day(m, 1) == "2026-11-13"
+		and Board.ahead_day(m, 99) == "2026-11-19"
+		and Board.ahead_day(m, 0) == ""
+		and Board.ahead_day(short, 1) == ""
+}
+
+# the arrow keys' steps: older from off lands on the latest measured day,
+# newer from a measured day walks toward it and from it on into the
+# projected days, and a board with none turns off there
+expect {
+	today = { back: 0, ahead: 0 }
+	Board.step({ back: -1, ahead: 0 }, Older, 3) == today
+		and Board.step(today, Older, 3) == { back: 1, ahead: 0 }
+		and Board.step({ back: 2, ahead: 0 }, Newer, 3) == { back: 1, ahead: 0 }
+		and Board.step(today, Newer, 3) == { back: 0, ahead: 1 }
+		and Board.step({ back: 0, ahead: 2 }, Newer, 3) == { back: 0, ahead: 3 }
+		and Board.step({ back: 0, ahead: 3 }, Newer, 3) == { back: -1, ahead: 0 }
+		and Board.step({ back: 0, ahead: 2 }, Older, 3) == { back: 0, ahead: 1 }
+		and Board.step(today, Newer, 0) == { back: -1, ahead: 0 }
+		and Board.step({ back: -1, ahead: 0 }, Newer, 3) == { back: -1, ahead: 0 }
+}
+
+# the day card the cursor opens over every measured and projected day of
+# every board that draws a projection, judged as GateBoard.card_failures states,
+# in the brand faces and in the built-in face
+expect GateBoard.card_failures(GateBoard.board_models, GateKit.measure) == []
+expect GateBoard.card_failures(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure) == []
+
+# the event the projection reaches is marked on the projection's last day
+expect {
+	a = GateKit.first_athlete
+	m = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 60, 2)
+	g = Board.geom(m)
+	m.ev_found and (Board.x_at(g, m.ev_idx - g.off) + Board.slot(g) / 2.0 - (g.left + g.pw)).abs() < 0.01
+}
+
+# a series too short to plot draws no projection after it
+expect {
+	a = GateKit.first_athlete
+	m = GateBoard.board_model(GateKit.athlete_model(a, GateKit.default_size), a, 0, 30, 2)
+	g = Board.geom({ ..m, data: List.take_first(m.data, 1), days: List.take_first(m.days, 1) })
+	g.n == 1 and g.meas == 1
+}
+
+# The board's key rows sit in their own band over the plot, and the
+# families' fitness on the legend's row above it: in both faces on every
+# board that plots, the projection's key, the forecast check and the
+# families' fitness end above the plot's top, and no fitness, fatigue or
+# form point the plot draws falls inside any of their text; boards with
+# the key, the check and the families' line are among them.
+expect {
+	ok = |models, measure|
+		List.all(
+			List.keep_if(models, |f| Board.plotted(f.model)),
+			|f| {
+				g = Board.geom(f.model)
+				keys = List.join([List.map(List.keep_if(f.model.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.proj_check, |t| t.s), [Board.fam_line(f.model, measure)]])
+				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
+				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
+				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
+			},
+		)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.proj_check)) and !(List.is_empty(Board.range_fams(f.model))))
+}
+
+# on every board fixture, the date labels under the plot stand the same
+# number of days apart, the last on the board's last day and the first
+# within two days of its first
+expect List.all(
+	GateBoard.board_models,
+	|f| {
+		g = Board.geom(f.model)
+		idx = Chart.date_idxs(g.n)
+		gaps = List.map2(List.drop_first(idx, 1), idx, |b, a| b - a)
+		!(Board.plotted(f.model))
+			or (List.last(idx) == Ok(g.n - 1) and List.all(gaps, |d| Ok(d) == List.first(gaps)) and List.len(idx) >= U64.min(g.n, 4) and (List.first(idx) ?? 0) <= 2)
+	},
+)
+
+# On every board that plots, in both faces: the value axis states each
+# number once, bottom up, every tick inside the plot; the board's values
+# are points, so no tick carries a unit; and every tick the scene keeps
+# sits tick_gap left of the plot, right-aligned, in the ticks' size and
+# faint ink.
+expect {
+	ok = |models, measure|
+		List.all(
+			List.keep_if(models, |f| Board.plotted(f.model)),
+			|f| {
+				g = Board.geom(f.model)
+				ts = Board.ticks(g)
+				labels = List.map(ts, |t| t.label)
+				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(labels, p.item.text) and p.item.size == Theme.tick_size)
+				List.len(ts) >= 3
+					and List.all(labels, |l| List.count_if(labels, |m| m == l) == 1)
+					and List.all(List.map2(List.drop_last(ts, 1), List.drop_first(ts, 1), |a, b| b.v > a.v and b.y < a.y), |x| x)
+					and List.all(ts, |t| t.y >= g.top - 0.5 and t.y <= g.top + g.ph + 0.5)
+					and List.all(labels, |l| !(Str.contains(l, " ")))
+					and List.all(placed, |p| (p.box.x + p.box.w - (g.left - Theme.tick_gap)).abs() < 0.5 and p.item.color == Theme.ink_faint)
+			},
+		)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+}
+
+# On every board that plots: the end values are ink at value_size, each
+# wearing its line's colour on the dot at the line's end, and no text the
+# board places is in the fatigue violet.
+expect {
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.plotted(f.model))
+	List.all(
+		plotted,
+		|f| {
+			g = Board.geom(f.model)
+			ends = Board.end_values(g)
+			texts = List.map(ends, |e| e.text)
+			placed = List.keep_if(Board.scene(f.model, GateKit.measure), |p| List.contains(texts, p.item.text) and p.item.size == Theme.value_size)
+			List.len(ends) >= 1
+				and List.all(placed, |p| p.item.color == Theme.ink)
+				and List.all(ends, |e| e.dot == Theme.ctl_c or e.dot == Theme.atl_c or e.dot == Theme.tsb_c)
+				and List.all(Board.scene(f.model, GateKit.measure), |p| p.item.color != Theme.atl_c)
+		},
+	)
+		and List.any(plotted, |f| List.len(Board.end_values(Board.geom(f.model))) == 3)
+}
+
+# The families' fitness on the form board. Three families last trained on
+# the as-of day, 20 and 40 days before it: a 30-day board names the two its
+# range holds, fittest first, each beside its sport's plain name, and a
+# 60-day board all three; the line sits on the legend's row over the plot,
+# inside the chart card's room; a board with no family, or no plot, names
+# none; and on every board fixture at every size the line fits the room
+# past the legend or is cut after a whole family, never between a sport
+# and its number.
+expect {
+	a = { name: "three sports", units: Metric, sports: [{ sport: "Ride", sessions: 90 }, { sport: "Run", sessions: 40 }, { sport: "Rowing", sessions: 20 }] }
+	List.all(
+		GateKit.sizes,
+		|sz| {
+			at = |r| GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0)
+			line = |m| Board.fam_line(m, GateKit.measure)
+			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, "fitness by sport"))
+			List.map(Board.range_fams(at(30)), |f| f.fam) == ["Ride", "Run"]
+				and List.map(Board.range_fams(at(60)), |f| f.fam) == ["Ride", "Run", "Rowing"]
+				and (line(at(60)) == "fitness by sport: cycling 148.2, running 141.7, rowing 135.2" or (Board.narrow(sz.w) and Str.ends_with(line(at(60)), ", ...")))
+				and List.len(owned(at(30))) == 1
+				and List.all(owned(at(30)), |o| o.box.y + o.box.h <= (Board.geom(at(30))).top + 0.5)
+				and List.all([30, 60], |r| List.all(owned(at(r)), |o| Labels.inside(o.box, Marks.room(Board.chart_card(at(r))))))
+				and List.is_empty(Board.range_fams({ ..at(30), fam_fit: [] }))
+				and List.is_empty(owned({ ..at(30), fam_fit: [] }))
+				and List.is_empty(Board.range_fams({ ..at(30), data: [], days: [] }))
+		},
+	)
+		and List.all(
+			GateBoard.board_models,
+			|f| {
+				l = Board.fam_line(f.model, GateKit.measure)
+				fams = Board.range_fams(f.model)
+				room = Board.fam_room(f.model, GateKit.measure)
+				List.is_empty(fams) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(fams))
+			},
+		)
+}

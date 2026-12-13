@@ -130,9 +130,10 @@ done
 # the package names the same roc-ray release main.roc does, and a bump of one
 # without the other fails here. Its modules import one another and, qualified,
 # rr only. On the window's side, map.* is imported by the map view (Map, its
-# street names MapNames and its playback and heat Motion) and by the four
-# modules that hold every view's share: main's wiring, Ui's model, Db's
-# queries and Gate's expects. Any other window module importing it fails.
+# street names MapNames and its playback and heat Motion) and by the modules
+# that hold every view's share: main's wiring, Ui's model, Db's queries and
+# the gate's expects (Gate and the Gate<View> modules beside it). Any other
+# window module importing it fails.
 rr_of() { grep -oE 'rr: platform "[^"]*"' "$1" || true; }
 map_deps=$(sed -n 's/^package \[[^]]*\] *{\(.*\)}.*$/\1/p' src/map/package.roc | grep -oE '(^|[,{ ])[a-z][a-z_]*:' | tr -d ' ,{:' | sort | tr '\n' ' ')
 [ "$map_deps" = "rr " ] || {
@@ -165,8 +166,8 @@ for f in src/viz/*.roc; do
   m=$(basename "$f" .roc)
   grep -qE '^import map\.' "$f" || continue
   case "$m" in
-    Map|MapNames|Motion|main|Ui|Db|Gate) ;;
-    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion) and main, Ui, Db and Gate may" >&2; fail=1 ;;
+    Map|MapNames|Motion|main|Ui|Db|Gate|Gate[A-Z]*) ;;
+    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion) and main, Ui, Db and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
   esac
 done
 
@@ -188,11 +189,12 @@ done
 # are the window's side of the protocol whose one source is
 # term/src/protocol.zig, plus the panel that draws and drives it. Outside
 # them, only main (the wiring), Ui (the model, which holds the session) and
-# Gate (the expects) import them. Pane, the split between the views and the
-# coach, is the panel's door for the rest of the window: beside those three,
-# Chrome (the header and hint line), Db (the stored split) and Map (which
-# keeps its routes off the panel) import it, and no other module does. Each
-# named module must exist, so a rename cannot leave the rule excusing nothing.
+# the gate (Gate and its Gate<View> modules, the expects) import them. Pane,
+# the split between the views and the coach, is the panel's door for the
+# rest of the window: beside those, Chrome (the header and hint line), Db
+# (the stored split) and Map (which keeps its routes off the panel) import
+# it, and no other module does. Each named module must exist, so a rename
+# cannot leave the rule excusing nothing.
 coach_inner="Term TermGrid TermKeys TermView Agent"
 coach_all="$coach_inner Pane"
 for c in $coach_all main Ui Gate Chrome Db Map; do
@@ -201,15 +203,16 @@ done
 for f in src/viz/*.roc; do
   m=$(basename "$f" .roc)
   case " $coach_all main Ui Gate " in *" $m "*) continue ;; esac
+  case "$m" in Gate[A-Z]*) continue ;; esac
   deps=$(scan "$f") || exit 1
   for dep in $deps; do
     case " $coach_inner " in
-      *" $dep "*) echo "layer-check: viz/$m imports $dep — only the coach's own modules, main, Ui and Gate may; a view reaches the coach through Pane" >&2; fail=1 ;;
+      *" $dep "*) echo "layer-check: viz/$m imports $dep — only the coach's own modules, main, Ui and the gate (Gate, Gate<View>) may; a view reaches the coach through Pane" >&2; fail=1 ;;
     esac
     if [ "$dep" = Pane ]; then
       case "$m" in
         Chrome|Db|Map) ;;
-        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, Ui, Gate, Chrome, Db and Map may" >&2; fail=1 ;;
+        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, Ui, the gate (Gate, Gate<View>), Chrome, Db and Map may" >&2; fail=1 ;;
       esac
     fi
   done
@@ -218,17 +221,18 @@ done
 # ── the window's source guards read every module ──
 # Gate.roc's words gate and marks guard read the window's sources listed in
 # Gate.sources, each imported as text and named in an entry. Every module
-# of src/viz but Gate itself, imported by its bare file name, and every
-# module of src/map, imported from ../map/, must be both, and nothing else
-# may be, so a new module cannot slip past either guard and a removed one
-# leaves no stale entry.
+# of src/viz but the gate's own (Gate and the Gate<View> modules, whose
+# literals are fixtures), imported by its bare file name, and every module
+# of src/map, imported from ../map/, must be both, and nothing else may be,
+# so a new module cannot slip past either guard and a removed one leaves no
+# stale entry.
 gate=src/viz/Gate.roc
-want=$( { printf '%s\n' $viz_members | grep -vx Gate; printf '../map/%s\n' $map_members; } | sort)
+want=$( { printf '%s\n' $viz_members | grep -vE '^Gate([A-Z][A-Za-z]*)?$'; printf '../map/%s\n' $map_members; } | sort)
 imported=$( (grep -oE '^import "(\.\./map/)?[A-Za-z]+\.roc" as [a-z_]+ : Str' "$gate" || true) | sed -E 's/^import "([./A-Za-z]+)\.roc".*/\1/' | sort)
 listed=$( (grep -oE '\{ name: "[A-Za-z]+", src: [a-z_]+ \}' "$gate" || true) | sed -E 's/^\{ name: "([A-Za-z]+)".*/\1/' | sort)
 want_names=$(printf '%s\n' "$want" | sed 's|^\.\./map/||' | sort)
 if [ "$want" != "$imported" ] || [ "$want_names" != "$listed" ]; then
-  echo "layer-check: Gate.sources does not match src/viz and src/map — every module but Gate must be imported as text and listed, and nothing else:" >&2
+  echo "layer-check: Gate.sources does not match src/viz and src/map — every module but the gate's own (Gate, Gate<View>) must be imported as text and listed, and nothing else:" >&2
   echo "  missing an import: $(comm -23 <(echo "$want") <(echo "$imported") | tr '\n' ' ')" >&2
   echo "  imported, no module: $(comm -13 <(echo "$want") <(echo "$imported") | tr '\n' ' ')" >&2
   echo "  missing an entry: $(comm -23 <(echo "$want_names") <(echo "$listed") | tr '\n' ' ')" >&2

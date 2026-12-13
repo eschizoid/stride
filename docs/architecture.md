@@ -28,7 +28,8 @@ sharing:
    ([ADR 0016](adr/0016-layers-before-folders.md)), and the window's modules
    import only one another, the two shared packages and `src/map`, the
    street map's package, which only the map view and the modules holding
-   every view's share (`main`, `Ui`, `Db`, `Gate`) import.
+   every view's share (`main`, `Ui`, `Db`, and `Gate` with its `Gate<View>`
+   modules) import.
 
 The consequence that makes this more than tidiness: because the window's
 whole interface is shared state, an agent can drive it and read it **without
