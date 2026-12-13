@@ -61,8 +61,8 @@ ends flag parsing, so `stride skip 5 --json -- --json` stores the literal reason
 **Load ladder** (`load_model`), endurance sports: `power_stream`, `weighted_watts`,
 `avg_watts` (measured power only), `erg_pace` (an erg row's pace read as Concept2
 watts and scored with the power formula), `rtss` (pace; runs, rows and swims
-only), `hr_zones`, `hr_avg`, `session_rpe`, `relative_effort`. Strength-class sports rank
-`session_rpe` above heart rate. `imputed` fills a session with no signal from the
+only), `hr_zones`, `hr_avg`, `session_rpe` (a rating given with `stride rate`), `strava_rpe` (a rating given on Strava's save screen, which `stride rate` always overrides), `relative_effort`. A Strava rating the athlete asked Strava to score from ranks above heart rate for that session. Strength-class sports rank
+either rating above heart rate. `imputed` fills a session with no signal from the
 athlete's own median load per hour for that sport (five measured sessions in 90 days
 needed); `calibrated_hr` scales an unrated lift's heart-rate load by the athlete's own
 ratings (five rated lifts needed). Both count toward daily load only, and `none` is
@@ -102,7 +102,8 @@ you speak.
    `session_not_found`, `activity_not_found` and `bad_id`.
 3. **Ask for ratings.** After every strength, HIIT, yoga or other session without a
    power or heart-rate signal, ask how hard it felt from 1 to 10 and run
-   `stride rate <activity_id|latest> <n> --json`. `doctor`'s `strength_unrated` counts
+   `stride rate <activity_id|latest> <n> --json`, unless the athlete already rated it on
+   Strava's save screen (`load_model: strava_rpe`). `doctor`'s `strength_unrated` counts
    sessions still waiting.
 4. **Bring in strength sets** for each id in `data_freshness.strength_without_sets_ids`
    ([strength](references/strength.md)).

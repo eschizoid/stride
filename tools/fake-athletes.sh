@@ -34,12 +34,13 @@
 # files this script writes (E2E_FIXTURE_DIR): the activity list's pages,
 # each activity's streams, a swim's laps, the route of a session whose
 # streams hold positions, the detail of each activity the shape gave a
-# description, and a 404 for every other route and every other
-# description. It reports a read limit as high as stride accepts, so a
-# shape syncs in one quarter-hour. No real network, no real data: the token
-# is the mock's, and it and the app's credentials are deleted once the
-# shape is built, leaving a sync recorded as of the build, so a window
-# opened on the home right away runs none.
+# description or a rating on Strava's save screen, and a 404 for every
+# other route and every other detail. It reports a read limit as high as
+# stride accepts, so a shape syncs in one quarter-hour, or in two when its
+# reads pass that limit. No real network, no real data: the token is the
+# mock's, and it and the app's credentials are deleted once the shape is
+# built, leaving a sync recorded as of the build, so a window opened on the
+# home right away runs none.
 #
 # The nopower shape is built entirely by the stride 0.29.0 release passed
 # as --old, so its database is on that release's schema, and the window
@@ -97,7 +98,8 @@
 #                 (shape_easy_swimmer)
 #   walker        twenty-six weeks of walks and hikes on a phone's GPS,
 #                 sampled unevenly, with stops and positions, a chest
-#                 strap on some, her zones from an age formula
+#                 strap on some, a rating on Strava's save screen on
+#                 some walks, her zones from an age formula
 #                 (shape_walker)
 #   easy-hr       twenty-six weeks in a gym with a chest strap and no
 #                 power or distance: the elliptical, the stair machine,
@@ -319,6 +321,7 @@ CREATE TABLE streams_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE logs_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE notes_fx (id INTEGER PRIMARY KEY, description TEXT);
 CREATE TABLE rates_fx (id INTEGER PRIMARY KEY, rpe INTEGER);
+CREATE TABLE strava_rates_fx (id INTEGER PRIMARY KEY, pe REAL, prefer INTEGER);
 CREATE TABLE laps_fx (id INTEGER PRIMARY KEY, body TEXT);
 CREATE TABLE list_patch_fx (id INTEGER PRIMARY KEY, patch TEXT);
 CREATE TABLE erg_k_fx (k REAL);
@@ -450,7 +453,7 @@ FROM (SELECT DISTINCT page FROM r) r1;
 SELECT writefile('$1/streams/' || (id + (SELECT v FROM id_base)) || '.json', body) FROM streams_fx;
 SELECT writefile('$1/laps/' || (id + (SELECT v FROM id_base)) || '.json', (SELECT json_group_array(json_set(lap.value, '\$.activity.id', laps_fx.id + (SELECT v FROM id_base))) FROM (SELECT value FROM json_each(laps_fx.body) ORDER BY key) lap)) FROM laps_fx;
 SELECT writefile('$1/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT json_set(body, '\$.activity_id', CAST(id + (SELECT v FROM id_base) AS TEXT)) AS body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
-SELECT writefile('$1/detail/' || (id + (SELECT v FROM id_base)) || '.json', json_object('id', id + (SELECT v FROM id_base), 'description', description)) FROM notes_fx;
+SELECT writefile('$1/detail/' || (id + (SELECT v FROM id_base)) || '.json', json_object('id', id + (SELECT v FROM id_base), 'description', (SELECT n.description FROM notes_fx n WHERE n.id = u.id), 'perceived_exertion', (SELECT r.pe FROM strava_rates_fx r WHERE r.id = u.id), 'prefer_perceived_exertion', (SELECT CASE r.prefer WHEN 1 THEN json('true') WHEN 0 THEN json('false') END FROM strava_rates_fx r WHERE r.id = u.id))) FROM (SELECT id FROM notes_fx UNION SELECT id FROM strava_rates_fx) u;
 SELECT writefile('$1/rates.txt', (SELECT group_concat((id + (SELECT v FROM id_base)) || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
 EOF
 }
@@ -718,6 +721,9 @@ shape_strength_only() {
   echo "UPDATE sess SET p = 150 WHERE id BETWEEN 1000 AND 1199 AND id % 10 = 3;"
   logs 1000 120 1
   printf "INSERT OR REPLACE INTO rates_fx (id, rpe) SELECT id, CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE CASE WHEN id %% 3 = 0 THEN 5 ELSE 4 END END FROM sess WHERE id BETWEEN 1000 AND 1199 AND id %% 11 < 6 AND id %% 20 <> 7;\n"
+  # a fifth of the rated lifts rated on Strava's save screen too, two
+  # points harder and asking Strava to score from it: `stride rate` wins
+  printf "INSERT OR REPLACE INTO strava_rates_fx (id, pe, prefer) SELECT id, MIN(rpe + 2, 10), 1 FROM rates_fx WHERE id %% 5 = 0;\n"
   series 1200 WeightTraining 40 2 9 NULL 0 NULL NULL mixed
   pastes 1200 40
   rate "id BETWEEN 1200 AND 1299"
@@ -1528,8 +1534,11 @@ walker_max_hr=163
 # on a walk it rises from 84 bpm to 102 to 108 over five minutes, and on a
 # hike it swings from 116 to 128 and back every 30 minutes, the climbs, with
 # up to 3 bpm of noise, under her zone 3 ceiling throughout; the rest carry
-# none, and she rates none. The speeds, the loop and the heart rates are
-# assumptions a real walker's history confirms or corrects.
+# none. She rates some walks on Strava's save screen and none with `stride
+# rate`: a walk without a strap, and a strapped walk that asks Strava to
+# score it from the rating and one that does not. The speeds, the loop, the
+# heart rates and the ratings are assumptions a real walker's history
+# confirms or corrects.
 shape_walker() {
   cat <<'EOF'
 WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i + 1 < 104)
@@ -1542,6 +1551,11 @@ INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, trn)
 SELECT 2000 + i, 'Hike', date('now', '-' || (2 + (12 - i) * 14) || ' days'), 5400 + (i % 3) * 1800, NULL,
        CASE WHEN i % 3 <> 1 THEN 1 ELSE 0 END, NULL, (1.10 + (i % 3) * 0.03) / 0.68, 'easy', 0, 0
 FROM k;
+-- her ratings on Strava's save screen: 3 of 10, on every walk with i % 4 = 3,
+-- which carries no strap, and on every strapped walk with i % 8 = 1, asking
+-- Strava to score it from the rating, or i % 8 = 5, not asking
+INSERT INTO strava_rates_fx (id, pe, prefer)
+SELECT id, 3.0, CASE WHEN (id - 1000) % 8 = 1 THEN 1 ELSE 0 END FROM sess WHERE sport = 'Walk' AND (id - 1000) % 4 IN (1, 3);
 EOF
   # an easy session's distance runs at 0.68 of `v` (sess_x's `fe`), so each
   # `v` above is its walking speed over 0.68
@@ -1897,10 +1911,11 @@ EOF6
 # run, a row or a swim, as SQL over the athlete's database attached as
 # `h`: none scored on pace, none carrying a threshold speed, none without
 # power split by its speed, every endurance session without power that has
-# a heart rate scored from it, and every session with no power, heart
-# rate, rating or relative effort unscored or filled from the median
-# (fill_check holds which). Prints one line per session that differs,
-# nothing when all agree.
+# a heart rate scored from it unless the athlete asked Strava to score it
+# from their rating (strava_rating_check holds those), and every session
+# with no power, heart rate, rating of either source or relative effort
+# unscored or filled from the median (fill_check holds which). Prints one
+# line per session that differs, nothing when all agree.
 speed_check() {
   cat <<'EOF3'
 WITH r AS (
@@ -1908,12 +1923,13 @@ WITH r AS (
          COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) AS split,
          m.load_model IN ('power_stream', 'weighted_watts', 'avg_watts') AS powered, a.avg_hr IS NOT NULL AS has_hr,
          a.sport_type IN ('WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining', 'Yoga', 'Pilates') AS strength,
-         EXISTS (SELECT 1 FROM h.ratings t WHERE t.activity_id = a.id) OR a.relative_effort IS NOT NULL AS judged
+         EXISTS (SELECT 1 FROM h.session_ratings t WHERE t.activity_id = a.id) OR a.relative_effort IS NOT NULL AS judged,
+         EXISTS (SELECT 1 FROM h.activity_details d WHERE d.activity_id = a.id AND d.perceived_exertion IS NOT NULL AND d.prefer_perceived_exertion = 1) AS preferred
   FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id
   WHERE a.sport_type NOT IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim'))
 SELECT 'session ' || id || ' (' || sport || '): scored ' || model || ', threshold speed ' || printf('%.3f', thr) || ', speed split ' || split || ' s'
 FROM r WHERE model = 'rtss' OR thr <> 0 OR (NOT powered AND split > 0)
-   OR (NOT powered AND NOT strength AND has_hr AND model NOT IN ('hr_zones', 'hr_avg'))
+   OR (NOT powered AND NOT strength AND has_hr AND NOT preferred AND model NOT IN ('hr_zones', 'hr_avg'))
    OR (NOT powered AND NOT has_hr AND NOT judged AND model NOT IN ('none', 'imputed'));
 EOF3
 }
@@ -2042,6 +2058,37 @@ WHERE rpe IS NOT NULL AND NOT powered AND (model <> 'session_rpe' OR ABS(tss - r
 UNION ALL
 SELECT 'session ' || id || ' (' || sport || '): heart rate, no rating, scored ' || model FROM s
 WHERE has_hr AND rpe IS NULL AND NOT powered AND hrl = 0;
+EOF5
+}
+
+# A session the athlete rated on Strava's save screen, as stride reads it
+# from the activity's detail. The rating in force is the one given with
+# `stride rate` when there is one, scored as `session_rpe`, and otherwise
+# the Strava rating, scored as `strava_rpe`, either at hours × rating × 10.
+# It scores a strength-class session, a session without heart rate, and a
+# session whose Strava rating asks Strava to score from it; any other keeps
+# a heart-rate rung. The stored detail holds the rating and the ask as
+# served. The shapes rate on Strava only sessions without power or pace.
+# Prints one line per session that differs, nothing when all agree.
+strava_rating_check() {
+  cat <<'EOF5'
+WITH x AS (
+  SELECT r.id, r.pe, r.prefer, a.moving_time AS mt, a.avg_hr IS NOT NULL AS has_hr,
+         a.sport_type IN ('WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining', 'Yoga', 'Pilates') AS strength,
+         t.rpe AS stride_rpe, m.load_model AS model, m.tss, d.perceived_exertion AS stored_pe, d.prefer_perceived_exertion AS stored_prefer
+  FROM strava_rates_fx r
+  JOIN h.activities a ON a.id = r.id + (SELECT v FROM id_base)
+  LEFT JOIN h.activity_metrics m ON m.activity_id = a.id
+  LEFT JOIN h.ratings t ON t.activity_id = a.id
+  LEFT JOIN h.activity_details d ON d.activity_id = a.id)
+SELECT 'session ' || id || ': ' || COALESCE(model, 'unscored') || ' ' || COALESCE(ROUND(tss, 2), '-') || ' (stored ' || COALESCE(stored_pe, '-') || '/' || COALESCE(stored_prefer, '-') || ')'
+FROM x
+WHERE stored_pe IS NOT pe OR stored_prefer IS NOT prefer
+   OR CASE WHEN strength OR prefer = 1 OR NOT has_hr
+           THEN model IS NOT (CASE WHEN stride_rpe IS NOT NULL THEN 'session_rpe' ELSE 'strava_rpe' END)
+                OR ABS(tss - COALESCE(stride_rpe, pe) * mt / 3600.0 * 10.0) > 0.01
+           ELSE model NOT IN ('hr_zones', 'hr_avg') END
+ORDER BY id;
 EOF5
 }
 # What the engine must store for every row of the rowing family that is not
@@ -2327,6 +2374,17 @@ for s in $shapes; do
   fi
   echo fakecode | STRAVA_CLIENT_ID=fake-athletes STRAVA_CLIENT_SECRET=fake-athletes run auth > "$fx/auth.log" 2>&1 || fail "stride auth failed"
   run sync --json > "$fx/sync.json" 2> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
+  # a shape whose reads pass one quarter-hour's limit stops on its budget,
+  # and syncs again once the quarter-hour has turned, as the athlete's next
+  # sync would; the limit holds per quarter-hour of the clock, so the wait
+  # is at most fifteen minutes
+  tries=0
+  while [ "$(jq -r '.data.stopped' "$fx/sync.json")" = budget_reached ] && [ "$tries" -lt 4 ]; do
+    now="$(date +%s)"
+    sleep $((900 - now % 900 + 1))
+    run sync --json > "$fx/sync.json" 2>> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
+    tries=$((tries + 1))
+  done
   got="$(jq -r '.data | [.stopped, .pending_streams, .pending_routes, .pending_notes] | @tsv' "$fx/sync.json")"
   [ "$got" = "$(printf 'complete\t0\t0\t0')" ] || fail "the sync did not finish its drain: $got"
   if [ -f "$fx/strava/logs.json" ]; then
@@ -2566,6 +2624,13 @@ $misplaced"
   miscalibrated="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(calibration_check)")" || fail "the calibration check's SQL failed"
   [ -z "$miscalibrated" ] || fail "a strength session is not scored by its rating or its calibrated heart rate as the rule says:
 $miscalibrated"
+  misrated="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$scored' AS h; $(strava_rating_check)")" || fail "the Strava rating check's SQL failed"
+  [ -z "$misrated" ] || fail "a session rated on Strava's save screen is not scored by the rating the rule says:
+$misrated"
+  if [ "$s" = walker ]; then
+    kinds="$(sqlite3 "$scored" "SELECT (SELECT COUNT(*) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model = 'strava_rpe' AND a.avg_hr IS NULL) > 0 AND (SELECT COUNT(*) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model = 'strava_rpe' AND a.avg_hr IS NOT NULL) > 0 AND (SELECT COUNT(*) FROM activity_metrics m JOIN activity_details d ON d.activity_id = m.activity_id WHERE d.perceived_exertion IS NOT NULL AND m.load_model IN ('hr_zones', 'hr_avg')) > 0")"
+    [ "$kinds" = 1 ] || fail "the walker lacks a Strava-rated walk without heart rate, one that asks over its heart rate, or one that does not ask"
+  fi
   if [ "$s" = rower ]; then
     ergs="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE load_model = 'erg_pace'")"
     [ "$ergs" -gt 0 ] || fail "the shape holds no erg row scored from its distance alone, so its erg check would hold nothing"

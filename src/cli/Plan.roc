@@ -784,7 +784,7 @@ Plan :: [].{
 		} else if t.kind == "rpe" {
 			rated = Sql.query_many!({
 				path: Path.utf8(path),
-				query: "SELECT CAST(rpe AS REAL) AS rpe FROM ratings WHERE activity_id = :id",
+				query: "SELECT CAST(rpe AS REAL) AS rpe FROM session_ratings WHERE activity_id = :id",
 				bindings: [{ name: ":id", value: Integer(activity_id) }],
 				rows: Sql.f64("rpe"),
 			})?

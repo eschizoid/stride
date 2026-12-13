@@ -311,7 +311,7 @@ ReportHealth :: [].{
 		# list can't drift from Sports.class
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, CASE WHEN r.activity_id IS NULL THEN 0 ELSE 1 END AS rated FROM activities a LEFT JOIN ratings r ON r.activity_id = a.id",
+			query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, CASE WHEN r.activity_id IS NULL THEN 0 ELSE 1 END AS rated FROM activities a LEFT JOIN session_ratings r ON r.activity_id = a.id",
 			bindings: [],
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
@@ -619,7 +619,7 @@ ReportHealth :: [].{
 				model_lines = List.map(p.scored_by, |mrow| "    ${RenderActivity.load_model_name(mrow.model)}: ${(mrow.n).to_str()}")
 				hint =
 					if (p.strength_unrated > 0)
-						["", "  → ${(p.strength_unrated).to_str()} strength-class sessions have no rating — `stride rate <id> <1-10>` scores them honestly"]
+						["", "  → ${(p.strength_unrated).to_str()} strength-class sessions have no rating — ${Health.rating_how} scores them honestly"]
 					else
 						[]
 				missing_sets_hint =
@@ -680,7 +680,7 @@ ReportHealth :: [].{
 				# them meanwhile and what sets one
 				no_threshold_line =
 					if (p.runs_without_threshold > 0)
-						["  runs unscored for want of a threshold pace (no hard effort in their 60 days) and of heart rate: ${(p.runs_without_threshold).to_str()} — `stride rate <id> <1-10>` scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold"]
+						["  runs unscored for want of a threshold pace (no hard effort in their 60 days) and of heart rate: ${(p.runs_without_threshold).to_str()} — ${Health.rating_how} scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold"]
 					else
 						[]
 				# silent when no set is shared, like the fault lines above. Zones of a

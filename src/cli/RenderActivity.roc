@@ -575,6 +575,7 @@ RenderActivity :: [].{
 		else if (m == "hr_zones") "time in heart-rate zones"
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"
+		else if (m == "strava_rpe") "your rating in Strava (session-RPE)"
 		else if (m == "relative_effort") "Strava's relative effort"
 		else if (m == Scoring.imputed_load_model) "your median for the sport"
 		else if (m == Scoring.calibrated_load_model) "heart rate scaled by your ratings"
@@ -1079,7 +1080,7 @@ expect {
 }
 
 # doctor names each scoring step in words; a name the list lacks reads as stored
-expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], RenderActivity.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
+expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "strava_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], RenderActivity.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "your rating in Strava (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
 
 # A run/walk read by its cadence: its share, give or take its error, its
 # working time of the read time, its longest run, its running pace and
