@@ -1352,12 +1352,13 @@ Releases attach `stride-app-macos-arm64.zip`, `stride-app-macos-x86_64.zip`,
 `stride-app-linux-x86_64.tar.gz` and `stride-app-windows-x86_64.zip`, each
 built from the tagged commit. Every package carries the window's binary, the
 `stride` command from the same release build, byte for byte the CLI asset
-the release attaches beside it, the brand fonts, the splash's mark and the
-streak flame (`img/splash-mark.png` and `img/flame.png`), and a launcher
-that puts the package's own command first on the PATH the window inherits,
-so the window runs the command from its own release before any other
-install of it, and seeds those files into `~/.stride/fonts` and
-`~/.stride/img` before it starts the window. The window's grant names the
+the release attaches beside it, the brand fonts with their licences, the
+splash's mark and the streak flame (`img/splash-mark.png` and
+`img/flame.png`), and a launcher that puts the package's own command first
+on the PATH the window inherits, so the window runs the command from its
+own release before any other install of it, and seeds the images into
+`~/.stride/img` before it starts the window. The window draws in the fonts
+compiled into it and reads none from disk. The window's grant names the
 program `stride`, which the platform looks up on that PATH, so the grant
 needs no path of its own. Every package also carries `stride-term`, the
 coach panel's helper, beside the command and first on the same PATH, built
@@ -1393,7 +1394,7 @@ name that folder, so run it again after moving the folder.
 The linux tarball holds `stride-viz`, the command as `bin/stride`, the
 helper as `bin/stride-term`, the
 fonts, the images, a `stride-app` launcher that widens PATH and seeds the
-fonts and images, a desktop entry (`stride.desktop`), the menu icon
+images, a desktop entry (`stride.desktop`), the menu icon
 (`stride.png`, 256 px) and `install.sh`.
 
 ```
@@ -1421,7 +1422,7 @@ app; `install.sh` offers the app on linux x86_64 only.
 
 The windows zip holds `stride-viz.exe`, the command as `bin\stride.exe`,
 the coach panel's helper as `bin\stride-term.exe`, the fonts, the images, a `stride-app.bat` launcher that seeds
-`%USERPROFILE%\.stride\fonts` and `%USERPROFILE%\.stride\img` and starts the
+`%USERPROFILE%\.stride\img` and starts the
 window, `shortcut.ps1`, the icon (`stride.ico`: 16, 24, 32, 48 and 256 px)
 and `install.cmd`. Double-click `install.cmd`: through `shortcut.ps1` it
 writes a `Stride` shortcut to the Start menu, creating that folder when it
@@ -1475,7 +1476,7 @@ same steps, in order, each marked `step:` in the launcher: `locate`,
 `path` (the package's own command first; the linux and macOS launchers
 also add the folders a desktop launch leaves off a minimal PATH, which a
 program started from Explorer on windows already has), `log`
-(`~/.stride/seed.log`), `seed-fonts`, `seed-img`, `home` (change to the
+(`~/.stride/seed.log`), `seed-img`, `home` (change to the
 athlete's home) and `start` (the athlete's directory first, the home
 second). The linux and macOS launchers match line for line in every step
 but `locate` and `path`; the windows launcher does each step in cmd. Every
@@ -1580,12 +1581,11 @@ once. The script's `static` mode, which needs only PowerShell, parses
 statement, and runs its download and file-replacing functions on local
 files.
 
-On every launch the launcher copies a font or image when the athlete's
-directory lacks it or holds a copy of a different size, so an interrupted
-copy is repaired on the next launch. Every launcher logs a failed copy to
-`~/.stride/seed.log`. If the fonts cannot be seeded the window falls back to
-its default font; if the images cannot, the splash shows its words alone and
-the streak chip its text.
+On every launch the launcher copies an image when the athlete's directory
+lacks it or holds a copy of a different size, so an interrupted copy is
+repaired on the next launch, and writes no `~/.stride/fonts`. Every launcher
+logs a failed copy to `~/.stride/seed.log`. If the images cannot be seeded,
+the splash shows its words alone and the streak chip its text.
 
 Both binaries build on **one compiler** — the Roc release named by the
 `setup-roc` action's `roc-release` default — and `tools/pin-check.sh` holds the
@@ -1600,9 +1600,13 @@ warning anywhere in a viz build, roc-ray's own source included, fails it.
 Quicksand (the wordmark's rounded face) carries prose — titles, legends,
 captions, hints. JetBrains Mono (the tagline's voice) carries data surfaces —
 KPI digits, axis ticks, readouts and the table, mixed words included, so a
-data line never switches face mid-string. Both ship in `assets/fonts/` (OFL) and
-every packaged app's launcher copies them to `~/.stride/fonts`; when neither
-location answers, the platform default font appears instead of a crash.
+data line never switches face mid-string. Both live in `assets/fonts/` (OFL)
+and are compiled into the window (`Glyphs.shipped`), so every window draws
+in them whatever its working directory or home holds. A face that does not
+decode into its own atlas stops the window at startup with a line on stderr
+naming the face: raylib answers bytes it cannot read with its own default
+face, which has other widths, so a window drawing in it would lay out and
+measure text the athlete never sees (`Glyphs.is_face`).
 
 roc-ray loads a font with raylib's default glyph set, the printable ASCII
 characters, and its loading call takes no other set, so the window draws

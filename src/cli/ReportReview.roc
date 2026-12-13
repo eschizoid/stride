@@ -10,6 +10,10 @@ import Progress
 import Projection
 import Targets
 import Render
+import RenderActivity
+import RenderFitness
+import Scoring
+import Thresholds
 import core.Sports
 import core.Fmt
 import core.Load
@@ -127,6 +131,7 @@ ReportReview :: [].{
 				\\       COALESCE(CAST(a.sport_type AS TEXT),'') AS sport, COALESCE(CAST(a.sport_family AS TEXT),'') AS fam,
 				\\       COALESCE(CAST(a.name AS TEXT),'') AS aname, COALESCE(a.moving_time,0) AS mt,
 				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, COALESCE(CAST(m.load_model AS TEXT),'') AS lm,
+				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS why,
 				\\       CASE WHEN EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 1 ELSE 0 END AS has_sets,
 				\\       CASE WHEN EXISTS (SELECT 1 FROM session_ratings r WHERE r.activity_id = a.id) THEN 1 ELSE 0 END AS rated,
 				\\       CASE WHEN ${Plan.unclaimed_sql} THEN 1 ELSE 0 END AS unclaimed,
@@ -147,6 +152,7 @@ ReportReview :: [].{
 				mt = Sql.i64("mt")(cols)(stmt)?
 				tss = Sql.f64("tss")(cols)(stmt)?
 				lm = Sql.str("lm")(cols)(stmt)?
+				why = Sql.str("why")(cols)(stmt)?
 				has_sets = Sql.i64("has_sets")(cols)(stmt)?
 				rated = Sql.i64("rated")(cols)(stmt)?
 				unclaimed = Sql.i64("unclaimed")(cols)(stmt)?
@@ -155,12 +161,12 @@ ReportReview :: [].{
 				ms = Sql.i64("ms")(cols)(stmt)?
 				hs = Sql.i64("hs")(cols)(stmt)?
 				hsess = Sql.i64("hsess")(cols)(stmt)?
-				Ok({ aid, adate, sport, fam, aname, mt, tss, lm, has_sets, rated, unclaimed, pol, es, ms, hs, hsess })
+				Ok({ aid, adate, sport, fam, aname, mt, tss, lm, why, has_sets, rated, unclaimed, pol, es, ms, hs, hsess })
 			},
 		})?
 		unplanned = List.map(
 			List.keep_if(acts, |a| a.unclaimed == 1),
-			|a| { activity_id: a.aid, date: a.adate, sport: a.sport, name: a.aname, moving_time: a.mt, load: a.tss, load_model: a.lm },
+			|a| { activity_id: a.aid, date: a.adate, sport: a.sport, name: a.aname, moving_time: a.mt, load: a.tss, load_model: a.lm, unscored_reason: a.why },
 		)
 		day_rows = Sql.query_many!({
 			path: Path.utf8(path),
@@ -203,7 +209,8 @@ ReportReview :: [].{
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.sport_family AS TEXT),'') AS fam, COUNT(*) AS n, COALESCE(SUM(a.moving_time),0) AS mt,
-				\\       CAST(COALESCE(SUM(a.distance),0) AS REAL) AS dist, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss
+				\\       CAST(COALESCE(SUM(a.distance),0) AS REAL) AS dist, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss,
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :mon AND a.start_local < :next
 				\\GROUP BY fam ORDER BY n DESC, fam
@@ -215,7 +222,8 @@ ReportReview :: [].{
 				mt = Sql.i64("mt")(cols)(stmt)?
 				dist = Sql.f64("dist")(cols)(stmt)?
 				tss = Sql.f64("tss")(cols)(stmt)?
-				Ok({ family: fam, sessions: n, moving_time: mt, distance_m: dist, load: tss })
+				unscored = Sql.i64("unscored")(cols)(stmt)?
+				Ok({ family: fam, sessions: n, moving_time: mt, distance_m: dist, load: tss, unscored_sessions: unscored })
 			},
 		})?
 		strength_fam = (List.first(Sports.family("strength"))).ok_or("")
@@ -261,6 +269,8 @@ ReportReview :: [].{
 				actual_total: List.fold(days, 0.0, |acc, d| if (d.actual_known) acc + d.actual_load else acc),
 				sessions_planned: List.len(sessions).to_i64_wrap(),
 				sessions_priced: List.len(priced).to_i64_wrap(),
+				# the week's sessions that carry no load; actual_total sums the others
+				unscored_sessions: List.len(List.keep_if(acts, |a| Scoring.unscored(a.lm))).to_i64_wrap(),
 			},
 			intensity: {
 				easy_s: easy,
@@ -298,8 +308,10 @@ ReportReview :: [].{
 				"  ${s.target_date} ${Str.with_ascii_lowercased(s.session_type)} — ${s.status}${tgt}${load}"
 			},
 		)
-		unplanned_lines = List.map(p.unplanned, |u| "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, ${Render.fmt0(u.load)} load")
-		sport_lines = List.map(Render.by_plain_name(p.sports, |s| s.family, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, load: a.load + b.load }), |e| "  ${e.name}: ${(e.row.sessions).to_str()} sessions, ${Render.mins(e.row.moving_time)}, ${Render.fmt0(e.row.load)} load")
+		# an unlinked session with no load reads unscored, with why and what
+		# scores it, never as 0 load
+		unplanned_lines = List.map(p.unplanned, |u| if (Scoring.unscored(u.load_model)) "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, unscored: ${RenderActivity.unscored_why(u.unscored_reason, u.sport)}; ${RenderActivity.unscored_fix(u.unscored_reason, u.activity_id.to_str())}" else "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, ${Render.fmt0(u.load)} load")
+		sport_lines = List.map(Render.by_plain_name(p.sports, |s| s.family, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, load: a.load + b.load, unscored_sessions: a.unscored_sessions + b.unscored_sessions }), |e| "  ${e.name}: ${(e.row.sessions).to_str()} sessions, ${Render.mins(e.row.moving_time)}, ${RenderFitness.load_cell(e.row.load, e.row.unscored_sessions)}")
 		intensity =
 			if p.intensity.polarization_known {
 				"intensity  easy ${(p.intensity.easy_pct).to_str()}%  moderate ${(p.intensity.moderate_pct).to_str()}%  hard ${(p.intensity.hard_pct).to_str()}%"
@@ -311,7 +323,7 @@ ReportReview :: [].{
 			[head, "", "sessions"],
 			if (List.is_empty(session_lines)) ["  none planned"] else session_lines,
 			unplanned_lines,
-			["", "load  planned ${Render.fmt0(p.load.planned_total)} (${(p.load.sessions_priced).to_str()} of ${(p.load.sessions_planned).to_str()} from targets)  actual ${Render.fmt0(p.load.actual_total)}", intensity, "", "sports"],
+			["", "load  planned ${Render.fmt0(p.load.planned_total)} (${(p.load.sessions_priced).to_str()} of ${(p.load.sessions_planned).to_str()} from targets)  actual ${RenderFitness.week_load_text(p.load.actual_total, p.load.unscored_sessions)}", intensity, "", "sports"],
 			if (List.is_empty(sport_lines)) ["  none"] else sport_lines,
 			[
 				"",

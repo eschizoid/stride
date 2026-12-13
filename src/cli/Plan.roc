@@ -16,6 +16,7 @@ import Render
 import RenderFitness
 import RenderPlan
 import RenderWeather
+import Scoring
 import core.Sports
 
 Plan :: [].{
@@ -1863,6 +1864,9 @@ Plan :: [].{
 								\\       COALESCE(m.z1_s,0) AS z1_s, COALESCE(m.z2_s,0) AS z2_s, COALESCE(m.z3_s,0) AS z3_s,
 								\\       COALESCE(m.z4_s,0) AS z4_s, COALESCE(m.z5_s,0) AS z5_s,
 								\\       COALESCE(ai.hard_s, 0) AS hard_s,
+								\\       -- whether the session holds a split to read hard time from: none
+								\\       -- without heart rate through the session, power or pace against a threshold
+								\\       CASE WHEN COALESCE(ai.split_by, 'none') <> 'none' THEN 1 ELSE 0 END AS hard_known,
 								\\       CAST(COALESCE(a.distance,0) AS REAL) AS distance_m,
 								\\       CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
 								\\       CAST(COALESCE(a.relative_effort,0) AS REAL) AS relative_effort,
@@ -1892,6 +1896,7 @@ Plan :: [].{
 								z4_s = Sql.i64("z4_s")(cols)(stmt)?
 								z5_s = Sql.i64("z5_s")(cols)(stmt)?
 								hard_s = Sql.i64("hard_s")(cols)(stmt)?
+								hard_known = Sql.i64("hard_known")(cols)(stmt)?
 								distance_m = Sql.f64("distance_m")(cols)(stmt)?
 
 								np_w = Sql.f64("np_w")(cols)(stmt)?
@@ -1904,7 +1909,7 @@ Plan :: [].{
 								hr_known = Sql.i64("hr_known")(cols)(stmt)?
 								zones_known = Sql.i64("zones_known")(cols)(stmt)?
 								load_model = Sql.str("load_model")(cols)(stmt)?
-								Ok({ id, date, sport, name, moving_time, tss, load_model, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, distance_m, np_w, power_known: power_known != 0, relative_effort, avg_hr, hr_known: hr_known != 0 })
+								Ok({ id, date, sport, name, moving_time, tss, load_model, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, hard_known: hard_known != 0, distance_m, np_w, power_known: power_known != 0, relative_effort, avg_hr, hr_known: hr_known != 0 })
 							},
 						})?
 						open_p = Sql.query_many!({
@@ -2195,7 +2200,7 @@ Plan :: [].{
 													),
 												]
 											} else {
-												List.map(on_day, |a| [a.date, a.sport, a.name, Render.mins(a.moving_time), Render.fmt0(a.tss), Render.mins(a.hard_s)])
+												List.map(on_day, |a| [a.date, a.sport, a.name, Render.mins(a.moving_time), if (Scoring.unscored(a.load_model)) "unscored" else Render.fmt0(a.tss), if (a.hard_known) Render.mins(a.hard_s) else "-"])
 											}
 										if i > 0 and Dates.day_of_week(d) == "Sun" {
 											List.prepend(day_rows, week_div)

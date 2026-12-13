@@ -377,14 +377,13 @@ expect List.all(
 	},
 )
 
-# every map mode at the size the window opens, judged in the built-in face
-# the window falls back to without its brand fonts, which runs wider: the
-# title and every note still keep apart
+# every map mode at the size the window opens, judged in the built-in face,
+# which runs wider than the brand faces: the title and every note still
+# keep apart
 expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), List.keep_if(GateMap.map_models, |e| Str.ends_with(e.name, " at ${GateKit.size_name(GateKit.default_size)}"))) == []
 
 # the map's card holds its lines inside it and apart, and stays inside the
 # map, at the default window in the brand faces and in the built-in face
-# the window falls back to without them
 expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.measure), GateMap.card_models) == []
 expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.builtin_measure), GateMap.card_models) == []
 

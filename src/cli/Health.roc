@@ -207,7 +207,7 @@ Health :: [].{
 				match absence(r.signal, w) {
 					NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
 					AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
-					NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter"
+					NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter${if (Sports.erg_paced(r.sport)) " or a distance stream from an erg's monitor; a total distance alone holds no 20-minute best" else ""}"
 					NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
 					NoBest => "no ${r.name} session in ${window_days.to_str()} days holds 20 minutes of ${if (r.signal == "power") "power" else "pace that counts"}"
 					PaceUnreadable => "${w.bests.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
@@ -264,7 +264,7 @@ Health :: [].{
 		marked = if (Str.is_empty(test)) "${effort} sets it" else "${effort} sets it, or a marked test: ${test}"
 		match absence(r.signal, w) {
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
-			NoPower => if (Sports.erg_paced(r.family)) "an erg monitor recording power or distance gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
+			NoPower => if (Sports.erg_paced(r.family)) "rowing with the erg's monitor connected, which records power and distance through the row, gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
 			NoPace => "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
 			PaceUnreadable => "a watch recording every second keeps 20 minutes of pace unbroken${if (Str.is_empty(test)) "" else "; a marked test sets one too: ${test}"}"
 			TooSparse => "a device recording a sample at least every ${Metrics.max_sample_gap_s.to_str()} s gives a session its bests${if (Str.is_empty(test) or r.signal == "power") "" else "; a marked test, timed over its samples, sets one too: ${test}"}"
@@ -1021,22 +1021,39 @@ Health :: [].{
 		{ area: "SYNC", verdict: verdict_of(List.map(found, |f| f.v)), summary, items: List.map(found, |f| f.i) }
 	}
 
-	thresholds_area : [Metric, Imperial], List(Row) -> Area
-	thresholds_area = |units, rows| {
+	# The value a THRESHOLDS item shows for a sport trained in the window that
+	# no threshold scores: walking, a class, a session on a machine, scored
+	# from heart rate, a rating or the athlete's own median for it.
+	no_threshold_value : Str
+	no_threshold_value = "none to set"
+
+	# THRESHOLDS: one item per threshold row, then one per sport trained in
+	# the window that no threshold scores (`others`, each with how its
+	# sessions were scored), so a sport left out reads as scored without one
+	# rather than missing.
+	thresholds_area : [Metric, Imperial], List(Row), List({ name : Str, how : Str }) -> Area
+	thresholds_area = |units, rows, others_in| {
 		absent = List.keep_if(rows, |r| !r.known)
 		n = List.len(rows).to_i64_wrap()
 		k = n - List.len(absent).to_i64_wrap()
-		items = List.map(
-			rows,
-			|r| {
-				label = r.name
-				value = value_line(units, r)
-				if (r.known) { label, value, evidence: set_line(units, r), next: "", reason_code: "" } else { label, value, evidence: r.reason, next: r.next, reason_code: r.reason_code }
-			},
+		row_names = List.map(rows, |r| r.name)
+		others = List.keep_if(others_in, |o| !(List.contains(row_names, o.name)))
+		items = List.concat(
+			List.map(
+				rows,
+				|r| {
+					label = r.name
+					value = value_line(units, r)
+					if (r.known) { label, value, evidence: set_line(units, r), next: "", reason_code: "" } else { label, value, evidence: r.reason, next: r.next, reason_code: r.reason_code }
+				},
+			),
+			List.map(others, |o| item(o.name, no_threshold_value, o.how, "")),
 		)
 		names = Str.join_with(dedup(List.map(absent, |r| r.name)), ", ")
+		other_names = Str.join_with(List.map(others, |o| o.name), ", ")
 		summary =
-			if (n == 0) "no sport in the last ${window_days.to_str()} days is scored by one"
+			if (n == 0 and List.is_empty(others)) "no sport in the last ${window_days.to_str()} days is scored by one"
+			else if (n == 0) "none to set: ${other_names} ${if (List.len(others) == 1) "scores" else "score"} without a threshold"
 			else if (List.is_empty(absent)) "${k.to_str()} of ${n.to_str()} set"
 			else "${k.to_str()} of ${n.to_str()} set; none yet for ${names}"
 		{ area: "THRESHOLDS", verdict: if (List.is_empty(absent)) "sound" else "attention", summary, items }
@@ -1091,11 +1108,11 @@ Health :: [].{
 		thr =
 			match of("THRESHOLDS") {
 				Ok(a) =>
-					if List.is_empty(a.items) {
+					if List.is_empty(List.keep_if(a.items, |i| i.value != no_threshold_value)) {
 						""
 					} else {
 						absent = List.len(List.keep_if(a.items, |i| !Str.is_empty(i.reason_code))).to_i64_wrap()
-						total = List.len(a.items).to_i64_wrap()
+						total = List.len(List.keep_if(a.items, |i| i.value != no_threshold_value)).to_i64_wrap()
 						if (absent == 0) "every threshold is set" else if (absent == total) "no threshold is set yet" else "${absent.to_str()} of ${total.to_str()} thresholds ${if (absent == 1) "is" else "are"} not set yet"
 					}
 
@@ -1447,7 +1464,7 @@ expect {
 		Health.row(Metric, { sport: "Ride", signal: "power", value: 0.0, test: t0, expired: no }, w0),
 		Health.row(Metric, { sport: "Run", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 }),
 	]
-	a = Health.thresholds_area(Metric, rows)
+	a = Health.thresholds_area(Metric, rows, [])
 	e = { known: Bool.True, sport: "VirtualRide", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14" }
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
 	a.summary == "1 of 3 set; none yet for cycling, running"
@@ -1522,7 +1539,7 @@ expect {
 
 # an erg with neither watts nor a distance series is told what gives an erg
 # its FTP, which its pace does as well as its power
-expect Health.next({ signal: "power", family: "Rowing", name: "rowing" }, { ..w0, signal_sessions: 0, bests: 0 }) == "an erg monitor recording power or distance gives rowing its FTP; heart rate scores it meanwhile"
+expect Health.next({ signal: "power", family: "Rowing", name: "rowing" }, { ..w0, signal_sessions: 0, bests: 0 }) == "rowing with the erg's monitor connected, which records power and distance through the row, gives rowing its FTP; heart rate scores it meanwhile"
 
 # an easy-only athlete is one with endurance time, no hard session in 28
 # days and no threshold set; lifting alone, one threshold or one hard day
@@ -1614,4 +1631,19 @@ expect {
 		and !(trained.known) and trained.reason_code == "threshold"
 		and trained.reason == "running sessions scored against a threshold since ${Dates.days_to_date_str(today - 60)}; the work share follows an athlete who began the window without one"
 		and !(Metrics.has_coaching_language(trained.reason))
+}
+
+# rows on an erg without its monitor's power or distance stream: the
+# sentence names the stream an erg row derives from, since each row's total
+# distance alone holds no 20-minute best
+expect Health.sentence(Metric, { signal: "power", sport: "Rowing", name: "rowing", expired: "" }, { ..w0, sessions: 2, signal_sessions: 0, bests: 0 }) == "2 rowing sessions in 60 days, none with power from a power meter or a distance stream from an erg's monitor; a total distance alone holds no 20-minute best"
+
+# a walker with no threshold row reads each sport she trains and how it is
+# scored, and the verdict counts no threshold for it
+expect {
+	a = Health.thresholds_area(Metric, [], [{ name: "walking", how: "scored from your median for the sport and time in heart-rate zones, which need no threshold" }, { name: "hiking", how: "scored from time in heart-rate zones, which needs no threshold" }])
+	a.summary == "none to set: walking, hiking score without a threshold"
+		and a.verdict == "sound"
+		and List.map(a.items, |i| "${i.label}|${i.value}") == ["walking|none to set", "hiking|none to set"]
+		and Health.verdict_sentence([Health.data_area(counts0), a], Health.efficiency([], 0)) == Health.verdict_sentence([Health.data_area(counts0)], Health.efficiency([], 0))
 }
