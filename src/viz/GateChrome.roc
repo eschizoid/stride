@@ -1,0 +1,238 @@
+import rr.Text
+import Board
+import Career
+import Chrome
+import Curve
+import GateBoard
+import GateEmpty
+import GateKit
+import Heat
+import Hud
+import Labels
+import Map
+import Pane
+import Plan
+import Ramp
+import Scene
+import Strength
+import Sync
+import Table
+import Theme
+import Trace
+import Ui
+import Zones
+
+GateChrome :: [].{
+	# The chrome's gate: the title row's chips, the footers, the boot splash
+	# and the XP rail's sheet. Its fixtures here, its expects below the
+	# block, on the athletes, faces, sizes and judges of GateKit and the
+	# board and empty fixtures.
+
+	# the placement check and the wording rule, for a scene drawn over no
+	# shapes of its own
+	# the chrome's text and shapes clear of each other: the view's, and on a
+	# stacked title row the strip and the view's chrome together, the view's
+	# moved down by the shift into the window's own rows, as they are drawn
+	chrome_clean : Ui.Model, Scene.Measure -> Bool
+	chrome_clean = |m, face|
+		GateKit.judge(Scene.owned(Chrome.placed(m, face)), Chrome.marks(m)) == []
+			and (!(Chrome.stacked(m.win.w)) or GateKit.judge(title_row(m, face), title_marks(m)) == [])
+
+	# a stacked title row's text as drawn: the strip's words, and the view's
+	# chrome text moved down by the shift
+	title_row : Ui.Model, Scene.Measure -> List(Labels.Owned)
+	title_row = |m, face| {
+		down = |r| { ..r, y: r.y + Chrome.stack_shift }
+		List.concat(Scene.owned(Chrome.strip_placed(m, face)), List.map(Scene.owned(Chrome.placed(m, face)), |o| { ..o, box: down(o.box), region: down(o.region) }))
+	}
+
+	title_marks : Ui.Model -> List(Labels.Mark)
+	title_marks = |m| List.concat(Chrome.strip_marks(m), List.map(Chrome.marks(m), |k| { ..k, box: { ..k.box, y: k.box.y + Chrome.stack_shift } }))
+
+	# ── the boot splash's fixtures: its words at every size, at each dot
+	# count, with and without the note a slow load earns ─────────────────
+	splash_models : List({ name : Str, model : Ui.Model, slow : Str })
+	splash_models =
+		List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| List.join(
+					List.map(
+						[10.U64, 40, 70],
+						|tick| List.map(["", "still loading after 25 s - R retries, ESC quits"], |slow| { name: "splash at tick ${U64.to_str(tick)}${if (slow == "") "" else " running slow"} at ${GateKit.size_name(sz)}", model: { ..GateKit.empty_model(sz), booting: Bool.True, tick }, slow }),
+					),
+				),
+			),
+		)
+}
+
+# the boot splash's gate: its words at every size and dot count, slow or not
+expect List.join(List.map(GateChrome.splash_models, |f| List.map(GateKit.check_words(Scene.owned(Chrome.splash(f.model, GateKit.measure, f.slow))), |e| "${f.name}: ${e}"))) == []
+
+# the XP rail's sheet holds its lines inside its card for every athlete at
+# every size
+expect List.join(List.map(GateBoard.board_models, |f| List.map(GateKit.check_words(Scene.owned(Labels.place((Hud.sheet(f.model, GateKit.measure)).lines, { boxes: [], segs: [] }))), |e| "${f.name}: ${e}"))) == []
+
+# The update chip on the title row, at every gate size in both faces, in
+# every state it words: its words are inside the chip and whole where the
+# views fill the window alone (beside the coach panel the slot is
+# narrower and a long state is cut with three dots), the chip inside its
+# slot, the slot clear of the wordmark and, on a title row the
+# pills share, a gap short of the first of them, and the chrome's text and
+# shapes clear of each other, the stacked strip's apart from the view's.
+# A message too long for the slot is cut with three dots and still fits.
+expect {
+	now = 1_000_000
+	states = [
+		{ s: Idle, last: now - 7200 },
+		{ s: Idle, last: -1 },
+		{ s: Running({ since: 0 }), last: now - 7200 },
+		{ s: Synced({ at: 0, new: 2 }), last: now },
+		{ s: Synced({ at: 0, new: 0 }), last: now },
+		{ s: Synced({ at: 0, new: 1234 }), last: now - 23 * 3600 },
+		{ s: Stopped({ at: 0, why: Limit }), last: now },
+		{ s: Stopped({ at: 0, why: DailyLimit }), last: now },
+		{ s: Stopped({ at: 0, why: NoAuth }), last: now },
+		{ s: Stopped({ at: 0, why: Held("") }), last: now },
+		{ s: Stopped({ at: 0, why: Held("14:15") }), last: now },
+		{ s: Stopped({ at: 0, why: Other("no network, try later") }), last: now },
+		{ s: Stopped({ at: 0, why: Other("update timed out") }), last: now },
+	]
+	long = { s: Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") }), last: now }
+	model = |sz, st| { ..GateKit.empty_model(sz), sync: st.s, last_sync: st.last, now_secs: now }
+	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
+	ok = |m, face, c| {
+		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
+		words = (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+		inside(c.box, c.slot) and inside(words.box, c.box) and words.key != ""
+			and (Chrome.stacked(m.win.w) or c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01)
+			and c.slot.x >= 34.0 + face(Chrome.wordmark, 30.0, Prose) + 8.0
+			and GateChrome.chrome_clean(m, face)
+	}
+	placed = |m, face| ok(m, face, Chrome.sync_chip(m, face))
+	whole = |m, face| {
+		c = Sync.chip(m.sync, m.last_sync, m.now_secs, m.tick)
+		(Chrome.sync_chip(m, face)).text == (if (c.extra == "") c.text else "${c.text}   ${c.extra}")
+	}
+	faces = [GateKit.measure, GateKit.builtin_measure]
+	List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all(states, |st| placed(model(sz, st), face) and (GateKit.beside(sz) or whole(model(sz, st), face)))))
+		and List.all(GateKit.sizes, |sz| List.all(faces, |face| placed(model(sz, long), face)))
+		and List.any(faces, |face| Str.ends_with((Chrome.sync_chip(model({ w: 980.0, h: 600.0 }, long), face)).text, "..."))
+}
+
+# A failed focus write's chip, at every gate size in both faces: the
+# lock's words and a constraint's are placed as the sync's are, the lock's
+# are whole in the brand face at every size the views fill alone and in
+# the fallback face from the default window up, a run in flight keeps the chip, and a cleared
+# failure gives the sync's words back.
+expect {
+	now = 1_000_000
+	locked = "database is locked"
+	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
+	model = |sz, why| { ..GateKit.empty_model(sz), sync: Idle, last_sync: now - 7200, now_secs: now, focus_err: Failed({ why, at: now, recorded: Bool.True }) }
+	placed = |m, face| {
+		c = Chrome.sync_chip(m, face)
+		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
+		words = (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${c.text}'"))) ?? { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+		inside(c.box, c.slot) and inside(words.box, c.box) and words.key != ""
+			and (Chrome.stacked(m.win.w) or c.slot.x + c.slot.w <= pill.x - Chrome.sync_gap + 0.01)
+			and GateChrome.chrome_clean(m, face)
+	}
+	whole = |sz, face| (Chrome.sync_chip(model(sz, locked), face)).text == "focus not saved - database is locked"
+	faces = [GateKit.measure, GateKit.builtin_measure]
+	List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all([locked, "NOT NULL constraint failed: viz_focus.view"], |why| placed(model(sz, why), face))))
+		and List.all(List.keep_if(GateKit.sizes, |sz| !(GateKit.beside(sz))), |sz| whole(sz, GateKit.measure))
+		and List.all(List.keep_if(GateKit.sizes, |sz| sz.w > 980.0), |sz| whole(sz, GateKit.builtin_measure))
+		and (Chrome.sync_chip({ ..model({ w: 980.0, h: 600.0 }, locked), sync: Running({ since: 0 }) }, GateKit.measure)).text == "syncing..."
+		and (Chrome.sync_chip({ ..model({ w: 980.0, h: 600.0 }, locked), focus_err: Clear }, GateKit.measure)).text == "synced 2 h ago"
+		and (Chrome.sync_chip(model({ w: 980.0, h: 600.0 }, locked), GateKit.measure)).tone == Alarm
+}
+
+# the middle dot stands in the middle space between the age and the count,
+# and only there: words with no count, or cut short, draw none
+expect {
+	now = 1_000_000
+	m = { ..GateKit.empty_model({ w: 980.0, h: 600.0 }), sync: Synced({ at: 0, new: 2 }), last_sync: now, now_secs: now }
+	c = Chrome.sync_chip(m, GateKit.measure)
+	at = Chrome.sync_text_x + GateKit.measure("synced just now ", Chrome.sync_size, Prose) + Text.default_spacing + GateKit.measure(" ", Chrome.sync_size, Prose) / 2.0
+	bare = Chrome.sync_chip({ ..m, sync: Synced({ at: 0, new: 0 }) }, GateKit.measure)
+	c.text == "synced just now   2 new"
+		and (
+			match c.mid {
+				Ok(p) => (p.x - at).abs() < 0.01
+				Err(_) => Bool.False
+			}
+		)
+		and (
+			match bare.mid {
+				Ok(_) => Bool.False
+				Err(_) => Bool.True
+			}
+		)
+}
+
+# The coach chip, at every gate size in both faces, with the coach panel's
+# flag on and the panel closed and open: its word whole inside it, the chip
+# ending a gap short of the first nav pill on one title row and at the
+# content's right edge on a stacked one, the update chip's slot ending a
+# gap short of it, a press on it read as one and a press beside it not,
+# and the chrome clean; with the flag off neither the chip nor its word is
+# there.
+expect {
+	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
+	nothing = { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+	model = |sz, open| { ..GateKit.empty_model(sz), coach_on: Bool.True, pane: { ..Pane.closed, open } }
+	word_of = |m, face| (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${Chrome.coach_label}'"))) ?? nothing
+	ok = |m, face| {
+		c = Chrome.coach_chip(m.win)
+		pill = Chrome.nav_pill(m.win.w, List.len(m.nav), 0)
+		slot = (Chrome.sync_chip(m, face)).slot
+		word = word_of(m, face)
+		ends = if (Chrome.stacked(m.win.w)) (c.x + c.w - Theme.right_edge(m.win.w)).abs() < 0.01 else (c.x + c.w + Chrome.sync_gap - pill.x).abs() < 0.01
+		word.key != "" and inside(word.box, c) and ends
+			and slot.x + slot.w <= c.x - Chrome.sync_gap + 0.01
+			and Chrome.on_coach_chip(m.win, { x: c.x + c.w / 2.0, y: c.y + c.h / 2.0 })
+			and !(Chrome.on_coach_chip(m.win, { x: c.x - 1.0, y: c.y + c.h / 2.0 }))
+			and GateChrome.chrome_clean(m, face)
+	}
+	off = { ..GateKit.empty_model({ w: 980.0, h: 600.0 }), coach_on: Bool.False }
+	faces = [GateKit.measure, GateKit.builtin_measure]
+	List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all([Bool.False, Bool.True], |open| ok(model(sz, open), face))))
+		and !(List.any(Chrome.marks(off), |k| k.key == "the coach chip"))
+		and (word_of(off, GateKit.measure)).key == ""
+}
+
+# every footer lists U for the update and Ctrl +/- for the scale, which
+# left the title row for the update chip
+expect {
+	feet = [Board.hint_text, Curve.hint_text, Table.hint_text, Plan.hint_text, Strength.hint_text, Career.hint_text, Ramp.hint_text, Zones.hint_text, Heat.hint_text, Trace.keys_text, Trace.bare_hint_text, Map.hint_text(10), Map.hint_text(11), Map.hint_text(12)]
+	List.all(feet, |t| (Str.contains(t, "U  update") or Str.contains(t, "U update")) and Str.contains(t, "Ctrl +/-"))
+}
+
+# and the footer is on screen with them: on every view a scored ride
+# fills, at every gate size the views fill alone, in both faces, some
+# placed text names U; beside the open coach panel the window's keys may
+# drop for room, and some placed text names the panel's keys instead
+expect {
+	scored = List.keep_if(GateEmpty.empty_models, |e| Str.contains(e.name, " with a scored ride at "))
+	names = |e, face, key| List.any(GateEmpty.view_owned(e.model, face), |o| Str.contains(o.key, key))
+	alone = List.keep_if(scored, |e| !(GateKit.beside(e.model.win)))
+	beside = List.keep_if(scored, |e| GateKit.beside(e.model.win))
+	!(List.is_empty(alone)) and !(List.is_empty(beside))
+		and List.all(alone, |e| names(e, GateKit.measure, "U update") and names(e, GateKit.builtin_measure, "U update"))
+		and List.all(beside, |e| names(e, GateKit.measure, "Ctrl+Tab coach") and names(e, GateKit.builtin_measure, "Ctrl+` hide coach"))
+}
+
+# the scale beside the chip after a Ctrl +/- press, at every gate size in
+# both faces and beside every state's words: inside the slot, clear of the
+# chip's words and of the pills, for Chrome.scale_ticks and then gone
+expect {
+	now = 1_000_000
+	states = [Idle, Running({ since: 0 }), Synced({ at: 0, new: 1234 }), Stopped({ at: 0, why: DailyLimit }), Stopped({ at: 0, why: NoAuth }), Stopped({ at: 0, why: Other("the database refused this operation while another program was writing to it") })]
+	model = |sz, s, tick| { ..GateKit.empty_model(sz), sync: s, last_sync: now - 23 * 3600, now_secs: now, tick, scale_at: 400, ui_percent: 200, ui_scale: 2.0 }
+	shows = |m, face| List.any(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'200%'")
+	clean = |m, face| GateChrome.chrome_clean(m, face)
+	faces = [GateKit.measure, GateKit.builtin_measure]
+	List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
+		and !(shows({ ..GateKit.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, GateKit.measure))
+}

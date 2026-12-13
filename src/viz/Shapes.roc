@@ -20,7 +20,14 @@ import Chrome
 import Career
 import Curve
 import Db
-import Gate
+import GateBoard
+import GateCareer
+import GateCurve
+import GateEmpty
+import GateKit
+import GateLifts
+import GateTrace
+import GateWeeks
 import Health
 import Labels
 import Ramp
@@ -44,7 +51,7 @@ Shapes :: [].{
 	# have no threshold to trend: a beginner, an easy swimmer, a walker and a
 	# gym-goer with heart rate alone. The health tab reads doctor's answer for
 	# each of those databases, kept beside this file under fixtures/. Beside
-	# the label gate (Gate.judge), every scene must hold four properties a
+	# the label gate (GateKit.judge), every scene must hold four properties a
 	# degenerate shape breaks while every text still sits clear of the rest:
 	# no axis repeats a tick label, no value is written twice at one point,
 	# no number prints as NaN or infinity, and a view with nothing to draw
@@ -64,7 +71,7 @@ Shapes :: [].{
 			|_u, k| {
 				back = U64.to_i64_wrap(n - 1 - k)
 				idx = 2026 * 12 + 10 - back
-				"${I64.to_str(idx // 12)}-${Gate.two(idx % 12 + 1)}"
+				"${I64.to_str(idx // 12)}-${GateKit.two(idx % 12 + 1)}"
 			},
 		)
 
@@ -119,7 +126,7 @@ Shapes :: [].{
 		},
 	]
 
-	athlete_of : Shape -> Gate.Athlete
+	athlete_of : Shape -> GateKit.Athlete
 	athlete_of = |s| { name: s.name, units: Metric, sports: s.sports }
 
 	# ── the career view ─────────────────────────────────────────────────────
@@ -139,8 +146,8 @@ Shapes :: [].{
 		fam_k = |fam| List.find_first_index(s.sports, |sp| sp.sport == fam) ?? 0
 		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
 		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
-		base = Gate.athlete_model(athlete_of(s), sz)
-		pages = Gate.career_pages(spines, base.career_sports)
+		base = GateKit.athlete_model(athlete_of(s), sz)
+		pages = GateCareer.career_pages(spines, base.career_sports)
 		{
 			..base,
 			view: 8,
@@ -159,14 +166,14 @@ Shapes :: [].{
 				shapes,
 				|s| List.join(
 					List.map(
-						Gate.sizes,
+						GateKit.sizes,
 						|sz| {
 							m = career_model(s, sz)
 							List.map_with_index(
 								m.career_spines,
 								|p, i| {
 									empty = if (s.months < 2) Career.one_month_text else ""
-									{ name: "${s.name} career ${p.fam} ${p.kind} at ${Gate.size_name(sz)}", model: { ..m, spine_idx: i }, empty }
+									{ name: "${s.name} career ${p.fam} ${p.kind} at ${GateKit.size_name(sz)}", model: { ..m, spine_idx: i }, empty }
 								},
 							)
 						},
@@ -180,7 +187,7 @@ Shapes :: [].{
 	# over the last `n` of the fixture days
 	walk : U64, (U64 -> F32) -> { data : List(Db.Point), days : List(Str) }
 	walk = |n, tss| {
-		days = List.take_last(Gate.series_days, n)
+		days = List.take_last(GateKit.series_days, n)
 		w = List.fold(
 			List.map_with_index(days, |_d, i| i),
 			{ ctl: 0.0, atl: 0.0, out: [] },
@@ -201,31 +208,31 @@ Shapes :: [].{
 	board_series : List({ name : Str, data : List(Db.Point), days : List(Str) })
 	board_series = {
 		named = |name, s| { name, data: s.data, days: s.days }
-		flat_days = List.take_last(Gate.series_days, 90)
+		flat_days = List.take_last(GateKit.series_days, 90)
 		[
 			named("new", walk(14, |i| if (i == 2) 40.0 else if (i == 7) 85.0 else if (i == 12) 30.0 else 0.0)),
 			{ name: "flat", data: List.map(flat_days, |_d| { ctl: 50.0, atl: 50.0, tsb: 0.0, tss: 50.0 }), days: flat_days },
 			named("long break", walk(90, |i| if (i < 30 and i % 2 == 0) 90.0 else 0.0)),
 			named("strength only", walk(90, |i| if (i % 3 == 0) 35.0 else 0.0)),
 			named("no power meter", walk(90, |i| if (i % 7 == 0) 60.0 else if (i % 7 == 3) 25.0 else 0.0)),
-			{ name: "long history", data: Gate.board_series(1), days: Gate.series_days },
+			{ name: "long history", data: GateKit.board_series(1), days: GateKit.series_days },
 		]
 	}
 
 	board_fixtures : List(Fixture)
 	board_fixtures = {
-		a = Gate.first_athlete
+		a = GateKit.first_athlete
 		List.join(
 			List.map(
 				board_series,
 				|s| List.join(
 					List.map(
-						Gate.sizes,
+						GateKit.sizes,
 						|sz| List.map(
 							[30.U64, 60, 90],
 							|r| {
-								m = Gate.board_model(Gate.athlete_model(a, sz), a, 0, r, 1)
-								{ name: "${s.name} form ${U64.to_str(r)}d at ${Gate.size_name(sz)}", model: { ..m, data: s.data, days: s.days, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False }, empty: "" }
+								m = GateBoard.board_model(GateKit.athlete_model(a, sz), a, 0, r, 1)
+								{ name: "${s.name} form ${U64.to_str(r)}d at ${GateKit.size_name(sz)}", model: { ..m, data: s.data, days: s.days, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False }, empty: "" }
 							},
 						),
 					),
@@ -248,14 +255,14 @@ Shapes :: [].{
 	# and no lifting at all
 	lifts_shapes : List({ name : Str, strength : Db.StrengthView, empty : Str })
 	lifts_shapes = {
-		sv = Gate.strength_of(Metric)
-		zero_weeks = List.map(Gate.week_starts, |mon| { mon, total: 0, with_sets: 0 })
+		sv = GateLifts.strength_of(Metric)
+		zero_weeks = List.map(GateKit.week_starts, |mon| { mon, total: 0, with_sets: 0 })
 		[
 			{ name: "no power meter", strength: { ..sv, lifts: [lift("Goblet Squat", [{ day: "2026-09-03", kg: 24.0 }], est(24.0, 10)), lift("Dumbbell Row", [{ day: "2026-09-03", kg: 22.0 }], est(22.0, 10)), lift("Kettlebell Swing", [{ day: "2026-10-14", kg: 20.0 }], OverCeiling), lift("Landmine Press", [{ day: "2026-11-09", kg: 15.0 }], est(15.0, 8))] }, empty: "" },
-			{ name: "flat", strength: { ..sv, lifts: List.map(["Back Squat", "Romanian Deadlift", "Bench Press"], |e| lift(e, List.map(Gate.seq(6), |d| { day: "2026-10-${Gate.two(d * 4)}", kg: 60.0 }), est(60.0, 5))) }, empty: "" },
+			{ name: "flat", strength: { ..sv, lifts: List.map(["Back Squat", "Romanian Deadlift", "Bench Press"], |e| lift(e, List.map(GateKit.seq(6), |d| { day: "2026-10-${GateKit.two(d * 4)}", kg: 60.0 }), est(60.0, 5))) }, empty: "" },
 			{ name: "new", strength: { ..sv, lifts: [lift("Back Squat", [{ day: "2026-11-10", kg: 60.0 }], est(60.0, 5)), lift("Bench Press", [{ day: "2026-11-10", kg: 40.0 }], est(40.0, 8))], unlogged: [], weeks: List.map_with_index(zero_weeks, |w, i| if (i == 11) { ..w, total: 1, with_sets: 1 } else w), tonnage: [{ month: "2026-11", kg: 2700.0, covered: 1, total: 1, partial: Bool.True }] }, empty: "" },
 			{ name: "strength only", strength: sv, empty: "" },
-			{ name: "high reps", strength: { ..sv, lifts: List.map(["Kettlebell Swing", "Goblet Squat", "Farmer Hold"], |e| lift(e, List.map(Gate.seq(4), |d| { day: "2026-10-${Gate.two(d * 6)}", kg: 16.0 }), if (e == "Farmer Hold") HoldsOnly else OverCeiling)) }, empty: "" },
+			{ name: "high reps", strength: { ..sv, lifts: List.map(["Kettlebell Swing", "Goblet Squat", "Farmer Hold"], |e| lift(e, List.map(GateKit.seq(4), |d| { day: "2026-10-${GateKit.two(d * 6)}", kg: 16.0 }), if (e == "Farmer Hold") HoldsOnly else OverCeiling)) }, empty: "" },
 			{ name: "walker", strength: { ..Db.empty_strength_view, weeks: zero_weeks }, empty: Strength.no_lifts_text },
 		]
 	}
@@ -266,8 +273,8 @@ Shapes :: [].{
 			List.map(
 				lifts_shapes,
 				|s| List.map(
-					Gate.sizes,
-					|sz| { name: "${s.name} lifts at ${Gate.size_name(sz)}", model: { ..Gate.athlete_model(Gate.first_athlete, sz), view: 9, strength: s.strength }, empty: s.empty },
+					GateKit.sizes,
+					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 9, strength: s.strength }, empty: s.empty },
 				),
 			),
 		)
@@ -280,8 +287,8 @@ Shapes :: [].{
 	# to chart owes the session that fills it rather than an analyze
 	weeks_shapes : List({ name : Str, zones : List(Db.ZoneWeek), ramp : List(Db.RampWeek), empty6 : Str, empty7 : Str })
 	weeks_shapes = {
-		zw = Gate.zone_weeks_of(0)
-		rw = Gate.ramp_weeks_of(0)
+		zw = GateWeeks.zone_weeks_of(0)
+		rw = GateWeeks.ramp_weeks_of(0)
 		nothing = |w| { ..w, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
 		first = List.first(zw) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
 		[
@@ -289,11 +296,11 @@ Shapes :: [].{
 				name: "long break",
 				zones: List.map(zw, nothing),
 				ramp: List.map_with_index(rw, |w, i| { ..w, tss: 0, ctl10: 300 - U64.to_i64_wrap(i) * 20, ramp10: -20, ctl_start: I64.to_f64(320 - U64.to_i64_wrap(i) * 20) / 10.0, sessions: 0 }),
-				empty6: Gate.empty_line_for(6, "a scored ride"),
+				empty6: GateEmpty.empty_line_for(6, "a scored ride"),
 				empty7: "",
 			},
 			{ name: "flat", zones: List.map(zw, |w| { ..first, wk: w.wk, days: w.days }), ramp: List.map(rw, |w| { ..w, tss: 350, ctl10: 500, ramp10: 0, ctl_start: 50.0 }), empty6: "", empty7: "" },
-			{ name: "strength only", zones: List.map(zw, |w| { ..w, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }), ramp: rw, empty6: Gate.empty_line_for(6, "a scored ride"), empty7: "" },
+			{ name: "strength only", zones: List.map(zw, |w| { ..w, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }), ramp: rw, empty6: GateEmpty.empty_line_for(6, "a scored ride"), empty7: "" },
 			{
 				name: "new",
 				zones: List.map_with_index(zw, |w, i| if (i < 10) nothing(w) else w),
@@ -311,17 +318,17 @@ Shapes :: [].{
 			List.map(
 				weeks_shapes,
 				|s| List.map(
-					Gate.sizes,
+					GateKit.sizes,
 					|sz| {
-						base = { ..Gate.athlete_model(Gate.first_athlete, sz), data: Gate.board_series(0), days: Gate.series_days }
-						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${Gate.size_name(sz)}", model: { ..base, view, zone_weeks: s.zones, ramp_weeks: s.ramp, hr_zones: Gate.hr_zones_of(0) }, empty: if (view == 6) s.empty6 else s.empty7 }
+						base = { ..GateKit.athlete_model(GateKit.first_athlete, sz), data: GateKit.board_series(0), days: GateKit.series_days }
+						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${GateKit.size_name(sz)}", model: { ..base, view, zone_weeks: s.zones, ramp_weeks: s.ramp, hr_zones: GateWeeks.hr_zones_of(0) }, empty: if (view == 6) s.empty6 else s.empty7 }
 					},
 				),
 			),
 		)
 
 	# ── the power tab ───────────────────────────────────────────────────────
-	# each shape's curve on the gate's ranges (Gate.curve_model): a new
+	# each shape's curve on the gate's ranges (GateCurve.curve_model): a new
 	# athlete with bests to 5 minutes, none before and no threshold yet; a
 	# cyclist whose watts are all estimated, a rower's rides with heart rate
 	# and no power meter, and an easy swimmer who never swims five minutes
@@ -331,7 +338,7 @@ Shapes :: [].{
 	# test-due curve; and a beginner whose every ride behind both windows'
 	# bests was easy, with her steady rides' power per heartbeat up against
 	# the window before
-	power_shapes : List({ name : Str, a : Gate.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
+	power_shapes : List({ name : Str, a : GateKit.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
 	power_shapes = {
 		keep = |m| m
 		none = { value: 0.0, kind: "none", date: "none" }
@@ -360,10 +367,10 @@ Shapes :: [].{
 			List.map(
 				power_shapes,
 				|s| List.map(
-					Gate.sizes,
+					GateKit.sizes,
 					|sz| {
-						m = (s.edit)(Gate.curve_model({ ..Gate.athlete_model(s.a, sz), data: Gate.board_series(0), days: Gate.series_days }, s.a, s.key, s.days))
-						{ name: "${s.name} power ${s.key} at ${Gate.size_name(sz)}", model: m, empty: if (Curve.has_records(m)) "" else Curve.none_text(m) }
+						m = (s.edit)(GateCurve.curve_model({ ..GateKit.athlete_model(s.a, sz), data: GateKit.board_series(0), days: GateKit.series_days }, s.a, s.key, s.days))
+						{ name: "${s.name} power ${s.key} at ${GateKit.size_name(sz)}", model: m, empty: if (Curve.has_records(m)) "" else Curve.none_text(m) }
 					},
 				),
 			),
@@ -371,7 +378,7 @@ Shapes :: [].{
 
 	# ── the session trace ───────────────────────────────────────────────────
 	# every session of each shape zoomed, with a ghost and heart rate on
-	# beside power or pace (Gate.trace_model), so the toggles, the key and
+	# beside power or pace (GateTrace.trace_model), so the toggles, the key and
 	# the heart-rate axis are judged over every shape. A heart-rate session,
 	# lifting among them, offers no heart-rate layer and draws none, and a
 	# lifting session's sets stand in a column beside its trace.
@@ -382,7 +389,7 @@ Shapes :: [].{
 				shapes,
 				|s| {
 					a = athlete_of(s)
-					List.join(List.map(Gate.sizes, |sz| List.map_with_index(a.sports, |sp, sel| { name: "${s.name} trace ${sp.sport} at ${Gate.size_name(sz)}", model: Gate.trace_model(Gate.athlete_model(a, sz), a, sel, 1), empty: "" })))
+					List.join(List.map(GateKit.sizes, |sz| List.map_with_index(a.sports, |sp, sel| { name: "${s.name} trace ${sp.sport} at ${GateKit.size_name(sz)}", model: GateTrace.trace_model(GateKit.athlete_model(a, sz), a, sel, 1), empty: "" })))
 				},
 			),
 		)
@@ -418,11 +425,11 @@ Shapes :: [].{
 
 	health_fixtures : List(Fixture)
 	health_fixtures = {
-		at = |name, sz, health, off, empty| { name: "${name} health at ${Gate.size_name(sz)}", model: { ..Gate.athlete_model(Gate.first_athlete, sz), view: 14, health, health_off: off }, empty }
+		at = |name, sz, health, off, empty| { name: "${name} health at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 14, health, health_off: off }, empty }
 		top = { thr: 0, easy: 0 }
 		List.join(
 			List.map(
-				Gate.sizes,
+				GateKit.sizes,
 				|sz| List.concat(
 					List.join(List.map(health_answers, |s| [at(s.name, sz, Db.parse_health(s.json), top, s.empty), at("${s.name} scrolled", sz, Db.parse_health(s.json), { thr: 1, easy: 1 }, "")])),
 					[at("waiting", sz, Unasked, top, Health.waiting_text), at("unread", sz, Unread("database is locked"), top, Health.unread_text("database is locked"))],
@@ -641,12 +648,12 @@ expect {
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
-expect Shapes.failures(|f| Gate.judge(Shapes.owned_of(f.model, Gate.measure), Shapes.marks_of(f.model, Gate.measure)), Shapes.fixtures) == []
+expect Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures) == []
 
 # the shape properties over every shape, in the brand faces and in the
 # built-in face
-expect Shapes.failures(Shapes.shape_judge(Gate.measure), Shapes.fixtures) == []
-expect Shapes.failures(Shapes.shape_judge(Gate.builtin_measure), List.map(Shapes.fixtures, |f| { ..f, model: { ..f.model, font: Gate.builtin_font } })) == []
+expect Shapes.failures(Shapes.shape_judge(GateKit.measure), Shapes.fixtures) == []
+expect Shapes.failures(Shapes.shape_judge(GateKit.builtin_measure), List.map(Shapes.fixtures, |f| { ..f, model: { ..f.model, font: GateKit.builtin_font } })) == []
 
 # the new athlete's running week, whose one session scored no load, reads
 # unscored under its date in the load mode at every size, never a 0
@@ -656,7 +663,7 @@ expect {
 		and List.all(
 			fs,
 			|f| {
-				placed = Ramp.scene(f.model, Gate.measure)
+				placed = Ramp.scene(f.model, GateKit.measure)
 				under = |cx| List.map(List.keep_if(placed, |p| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5), |p| p.item.text)
 				List.all(List.take_last(Ramp.bars(f.model), 1), |b| List.contains(under(b.cx), "unscored") and !(List.contains(under(b.cx), "0")))
 			},
@@ -671,7 +678,7 @@ expect {
 		and List.all(
 			fs,
 			|f| {
-				texts = List.map(Strength.scene(f.model, Gate.measure), |p| p.item.text)
+				texts = List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text)
 				List.contains(texts, "no e1RM - every set over 12 reps") and List.contains(texts, "no e1RM - holds only") and !(List.any(texts, |t| Str.starts_with(t, "e1RM ")))
 			},
 		)
@@ -681,8 +688,8 @@ expect {
 # width and every sport's name sits under it; the no power meter shape's
 # rowing, too narrow a segment for its name, is still named there
 expect {
-	rowing = |f| List.any(Gate.strip_band(f.model, Gate.measure), |p| Str.starts_with(p.item.text, "rowing "))
-	List.all(Shapes.career_fixtures, |f| Gate.strip_lined(f.model, Gate.measure) and Gate.strip_lined(f.model, Gate.builtin_measure))
+	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| Str.starts_with(p.item.text, "rowing "))
+	List.all(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure))
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)
 }
 
@@ -692,15 +699,15 @@ expect {
 # window of its own, not beside the coach, a line on what would lift it.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
-	words = |f| Str.join_with(List.map(Curve.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	words = |f| Str.join_with(List.map(Curve.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	new = List.keep_if(fs, |f| Str.starts_with(f.name, "new power"))
 	est = List.keep_if(fs, |f| Str.starts_with(f.name, "no power meter power"))
 	drawn = List.keep_if(fs, |f| Curve.has_records(f.model))
 	!(List.is_empty(new)) and !(List.is_empty(est)) and List.len(drawn) > List.len(new)
-		and List.all(new, |f| (Curve.story(f.model, Gate.measure)).thr == Err(NoThreshold) and Str.contains(words(f), "No FTP yet - ride 20 minutes hard twice within 60 days to set one"))
+		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and Str.contains(words(f), "No FTP yet - ride 20 minutes hard twice within 60 days to set one"))
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
-		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).head)))
-		and List.all(List.keep_if(drawn, |f| !(Gate.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, Gate.measure)).advice)))
+		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).head)))
+		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)))
 }
 
 # A beginner's easy rides read as easy efforts, with what her steady rides
@@ -708,7 +715,7 @@ expect {
 # headline reads its bests as easy efforts.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| f.model.view == 1)
-	head = |f| Str.join_with((Curve.story(f.model, Gate.measure)).head, " ")
+	head = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).head, " ")
 	easy = List.keep_if(fs, |f| Str.starts_with(f.name, "beginner power"))
 	!(List.is_empty(easy))
 		and List.all(easy, |f| head(f) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady indoor cycling, your power per heartbeat is up 6% against the 90 days before.")
@@ -732,7 +739,7 @@ expect List.all(
 # is on the health pill.
 expect {
 	widest = List.keep_if(Shapes.health_fixtures, |f| f.name == "beginner health at 2560x1440")
-	words = |f| Str.join_with(List.map(Health.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	List.len(widest) == 1
 		and List.all(
 			widest,
@@ -773,11 +780,11 @@ expect {
 	wide = List.keep_if(rich, |f| Health.wide(f.model.win.w))
 	parts = |f|
 		match f.model.health {
-			Read(d) => { cards: List.len(Health.cards(f.model, Gate.measure, d)), lists: List.map(Health.lists(f.model, Gate.measure, d), |l| List.len(l.blocks)) }
+			Read(d) => { cards: List.len(Health.cards(f.model, GateKit.measure, d)), lists: List.map(Health.lists(f.model, GateKit.measure, d), |l| List.len(l.blocks)) }
 			_ => { cards: 0, lists: [] }
 		}
-	tops = |f| List.map(List.take_first(Health.boxes(f.model, Gate.measure), 2), |b| b.key)
-	!(List.is_empty(narrow)) and List.any(wide, |f| Gate.beside(f.model.win)) and List.all(narrow, |f| Gate.beside(f.model.win))
+	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
+	!(List.is_empty(narrow)) and List.any(wide, |f| GateKit.beside(f.model.win)) and List.all(narrow, |f| GateKit.beside(f.model.win))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 3] })
 		and List.all(List.keep_if(narrow, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 3] })
@@ -786,13 +793,13 @@ expect {
 # The box rule (docs/viz.md, "Boxes") on the health tab: over every
 # answer, at every size, at the top of its lists and scrolled, no tile or
 # card sits inside another or overlaps one.
-expect Gate.failures(|m| Labels.nested(Health.boxes(m, Gate.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model })) == []
+expect GateKit.failures(|m| Labels.nested(Health.boxes(m, GateKit.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model })) == []
 
 # A durability marker doctor could not measure says so and gives doctor's
 # reason, never a drift of 0%.
 expect {
 	fs = List.keep_if(Shapes.health_fixtures, |f| f.name == "durability absent health at 2560x1440")
-	words = |f| Str.join_with(List.map(Health.scene(f.model, Gate.measure), |p| p.item.text), " ")
+	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	List.len(fs) == 1
 		and List.all(
 			fs,
