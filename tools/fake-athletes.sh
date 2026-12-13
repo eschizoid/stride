@@ -163,7 +163,7 @@
 # threshold pace because none of her judged bests was hard, with the span
 # of those bests carried to its row and to her pace curve, and unless her
 # runs, their heart rate taken away, still take no threshold pace, her
-# run/walks read by their running beside her jogs. Each of the
+# run/walks left out beside her jogs. Each of the
 # other three fails unless no stored heart-rate sample passes the zone 3
 # ceiling, no session holds a second in zone 4 or 5 or the hard minutes of
 # ADR 0024 in its best 20, and no session is scored against a derived
@@ -2426,9 +2426,9 @@ $unlike"
     [ "$tested" = "$untested" ] || fail "her work share changed once a test set her threshold mid-window (known, sport, later runs read: $tested, before the test $untested)"
     # Her runs without a strap: a Couch to 5K window holds run/walks, whose
     # best 20 minutes hold their walks, beside her continuous jogs, and with
-    # no heart rate it must still find no hard effort in them, reading each
-    # run/walk by the running between its walks (Thresholds.running_speed),
-    # so none of her runs takes a threshold pace
+    # no heart rate it must still find no hard effort in them, leaving each
+    # run/walk out of the comparison (Thresholds.contrast_window), so none
+    # of her runs takes a threshold pace
     mkdir -p "$fx/strapless/.stride"
     sqlite3 "$db" ".backup '$fx/strapless/.stride/db.sqlite'"
     sqlite3 "$fx/strapless/.stride/db.sqlite" "UPDATE streams SET raw_json = json_remove(CAST(raw_json AS TEXT), '\$.heartrate') WHERE activity_id IN (SELECT id FROM activities WHERE sport_type = 'Run'); UPDATE activities SET avg_hr = NULL WHERE sport_type = 'Run';" || fail "stripping her runs' heart rate failed"

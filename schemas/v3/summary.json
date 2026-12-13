@@ -611,7 +611,8 @@
           "best_200_s",
           "too_sparse",
           "best_span_s",
-          "quartile_best"
+          "quartile_best",
+          "contrast_best"
         ],
         "properties": {
           "sport": {
@@ -772,7 +773,11 @@
           },
           "quartile_best": {
             "type": "number",
-            "description": "The lower quartile, over the window's sessions with a 20-minute best on the signal, of their 20-minute bests (W) or, for a pace, their running speeds (m/s, each the faster of its 20-minute best and its speed over its working seconds, so a run/walk reads its running), 0 with no best. A pace window none of whose bests heart rate judged derives only when it lies below 0.836 of `best` (Thresholds.pace_contrast)."
+            "description": "The lower quartile of the 20-minute bests on the signal (W, or m/s for a pace) of the window's sessions the working and resting reader did not read as run/walks, 0 with none. A pace window none of whose bests heart rate judged derives only when it lies below 0.836 of `contrast_best` (Thresholds.pace_contrast)."
+          },
+          "contrast_best": {
+            "type": "number",
+            "description": "The fastest 20-minute best on the signal among the window's sessions the working and resting reader did not read as run/walks, 0 with none: what `quartile_best` is read against."
           }
         }
       }
