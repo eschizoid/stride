@@ -1191,24 +1191,40 @@ Strava :: [].{
 		}
 
 	# a laps answer: a JSON list whose every element carries the fields the
-	# lap_rows view reads. A JSON null becomes -99999 first, as the stream
-	# decoder does, so a null field still decodes and lap_rows reads it.
-	LapResp : { elapsed_time : F64, distance : F64, start_index : F64, end_index : F64, start_date_local : Str }
+	# lap_rows view reads. A number Strava sends as null decodes as Err(Null);
+	# the body is stored as sent and lap_rows reads it in SQL. A start time must
+	# be a string.
+	LapResp : { elapsed_time : Try(F64, [Null]), distance : Try(F64, [Null]), start_index : Try(F64, [Null]), end_index : Try(F64, [Null]), start_date_local : Str }
+
+	decode_laps : Str -> Try(List(LapResp), [InvalidJson(Str), MissingRequiredField(Str)])
+	decode_laps = |text| Json.parse(text)
 
 	laps_body : Str -> Bool
-	laps_body = |text| {
-		decoded : Try(List(LapResp), [InvalidJson(Str), MissingRequiredField(Str)])
-		decoded = Json.parse(Str.replace_each(text, "null", "-99999"))
-		match decoded {
-			Ok(_) => True
-			Err(_) => False
-		}
-	}
+	laps_body = |text| decode_laps(text).is_ok()
 
 	expect laps_body("[{\"id\":1,\"activity\":{\"id\":9},\"elapsed_time\":80,\"moving_time\":80,\"distance\":100.0,\"start_index\":0,\"end_index\":4,\"start_date_local\":\"2026-07-28T10:00:00Z\",\"lap_index\":1}]")
 	expect laps_body("[]")
 	expect !(laps_body("{\"message\":\"Record Not Found\"}"))
 	expect !(laps_body("[{\"distance\":100.0}]"))
+
+	# a null lap field is an absent value, not a number
+	expect {
+		laps = decode_laps("[{\"elapsed_time\":80,\"distance\":null,\"start_index\":0,\"end_index\":4,\"start_date_local\":\"2026-07-28T10:00:00Z\"}]")
+		match laps {
+			Ok([l]) => l.distance == Err(Null) and l.elapsed_time == Ok(80.0)
+			_ => False
+		}
+	}
+
+	# a lap missing a field lap_rows reads is no laps answer, null or not
+	expect !(laps_body("[{\"elapsed_time\":null,\"distance\":100.0,\"start_index\":0,\"start_date_local\":\"2026-07-28T10:00:00Z\"}]"))
+
+	# a null start time is no laps answer
+	expect !(laps_body("[{\"elapsed_time\":80,\"distance\":100.0,\"start_index\":0,\"end_index\":4,\"start_date_local\":null}]"))
+
+	# a string in the body is decoded as written: a lap named across two lines,
+	# the second starting "ull", spells "null" in the JSON text without being one
+	expect laps_body("[{\"name\":\"Nullarbor\\nullage\",\"elapsed_time\":80,\"distance\":100.0,\"start_index\":0,\"end_index\":4,\"start_date_local\":\"2026-07-28T10:00:00Z\"}]")
 
 	# A laps fetch returned a body stride cannot read as laps: count it on the
 	# row, leaving raw_json NULL, and say whether a plain sync will ask again.
@@ -1398,57 +1414,65 @@ Strava :: [].{
 
 	# THE note-response policy, the stream policy one endpoint over: 404 => ''
 	# marker (nothing visible there; don't refetch), 2xx => the detail's
-	# description — '' when Strava sends null or omits the field, because
-	# fetched-and-empty is a durable fact the queue must retire — and a
-	# non-utf8 body => skip WITHOUT storing, so it retries next run.
+	# description (note_of), and a non-utf8 body => skip WITHOUT storing, so
+	# it retries next run.
 	store_note_response! = |path, id, resp|
 		if Response.status(resp) == 404 {
 			store_note!(path, id, "")?
 			Ok(Stored)
 		} else if Status.success(Response.status(resp)) {
 			match Str.from_utf8(Response.body(resp)) {
-				Ok(text) => {
-					decoded : Try({ description : Str }, _)
-					decoded = Json.parse(text)
-					match decoded {
-						Ok(d) => {
-							store_note!(path, id, d.description)?
+				Ok(text) =>
+					match note_of(text) {
+						Note(desc) => {
+							store_note!(path, id, desc)?
 							Ok(Stored)
 						}
-						# The one-field decode fails for exactly three body shapes,
-						# and they mean two different things. `"description":null`
-						# (Strava's spelling of a blank one) and an ABSENT key are
-						# the empty case — store the '' marker, or an in-window
-						# blank re-reads forever and a never-pasted session never
-						# leaves pending. A PRESENT key the decoder still cannot
-						# read is not empty, it is unreadable — and because
-						# in-window rows are re-read every sync, storing '' there
-						# would overwrite a real stored description on every run,
-						# silently. Unreadable skips without storing, so the row
-						# keeps whatever it had and the id retries.
-						#
-						# The substring test is sound only because the Ok arm has
-						# already taken every case where description IS a string —
-						# a description whose content contains this literal decodes
-						# fine and never reaches here. The two spellings are the
-						# observed compact and single-space forms; any other
-						# (pretty-printed, spaced colon) falls to the skip arm,
-						# which never erases but does retry forever — widen the
-						# match if a new spelling is ever observed.
-						Err(_) =>
-							if Str.contains(text, "\"description\":null") or Str.contains(text, "\"description\": null") or !(Str.contains(text, "\"description\"")) {
-								store_note!(path, id, "")?
-								Ok(Stored)
-							} else {
-								Ok(Skipped)
-							}
+						Unreadable => Ok(Skipped)
 					}
-				}
 				Err(_) => Ok(Skipped)
 			}
 		} else {
 			Err(HttpStatus(Response.status(resp), Status.body_text(Response.body(resp))))
 		}
+
+	# An activity detail's description, as the note to store. A null
+	# description (Strava's spelling of a blank one) and an absent key are
+	# both the empty note '', since fetched-and-empty is a durable fact the
+	# queue must retire, or an in-window blank re-reads forever and a
+	# never-pasted session never leaves pending. A body the decoder cannot
+	# read is the empty note too when its text names no description at all.
+	# One whose description is present but neither a string nor null is
+	# Unreadable: in-window rows are re-read every sync, so storing '' there
+	# would overwrite a real stored description on every run. Unreadable
+	# stores nothing, so the row keeps what it had and the id retries.
+	note_of : Str -> [Note(Str), Unreadable]
+	note_of = |text| {
+		decoded : Try({ description : Try(Try(Str, [Null]), [Missing]) }, _)
+		decoded = Json.parse(text)
+		match decoded {
+			Ok(d) =>
+				match d.description {
+					Ok(Ok(desc)) => Note(desc)
+					Ok(Err(Null)) => Note("")
+					Err(Missing) => Note("")
+				}
+			Err(_) => if (Str.contains(text, "\"description\"")) Unreadable else Note("")
+		}
+	}
+
+	expect note_of("{\"id\":1,\"description\":\"3x5 squat 100kg\"}") == Note("3x5 squat 100kg")
+	expect note_of("{\"id\":1,\"description\":null}") == Note("")
+	expect note_of("{\"id\":1,\"description\" : null}") == Note("")
+	expect note_of("{\"id\":1,\"description\":5}") == Unreadable
+	expect note_of("not json") == Note("")
+
+	# a missing description is the empty note, though another object in the
+	# body carries a key of that name
+	expect note_of("{\"id\":1,\"gear\":{\"id\":\"b1\",\"description\":\"road bike\"}}") == Note("")
+
+	# a description that spells "null" is read as written
+	expect note_of("{\"id\":1,\"name\":\"Nullarbor\",\"description\":\"null set, then 5x5 annulled\"}") == Note("null set, then 5x5 annulled")
 
 	# no invalidation on store: strength_sets rebuilds wholesale on every
 	# analyze, so a newly arrived note is picked up by the next run with no
@@ -2059,26 +2083,25 @@ Strava :: [].{
 
 	# The two summary fields no metric scores from, one row per activity
 	# in the page's order. Strava spells an unset workout type `null` (the
-	# reference's own list sample does), and the decoder refuses a null where
-	# it expects a number, so each such key is renamed before decoding and
-	# reads as absent. The rename cannot reach a name or description: inside a
-	# JSON string every quote is escaped, so the quoted key never appears there.
-	ListedFlags : { trainer : Try(Bool, [Missing]), workout_type : Try(I64, [Missing]) }
+	# reference's own list sample does) and may leave a key out: a null reads
+	# Err(Null), an absent key Err(Missing), and summary_of reads both as
+	# unknown.
+	ListedFlags : { trainer : Try(Try(Bool, [Null]), [Missing]), workout_type : Try(Try(I64, [Null]), [Missing]) }
 
 	listed_flags : Str -> List(ListedFlags)
 	listed_flags = |text| {
-		cleaned = List.fold(
-			["trainer", "workout_type"],
-			text,
-			|acc, key|
-				acc
-					.replace_each("\"${key}\":null", "\"${key}_unset\":null")
-					.replace_each("\"${key}\": null", "\"${key}_unset\":null"),
-		)
 		decoded : Try(List(ListedFlags), _)
-		decoded = Json.parse(cleaned)
+		decoded = Json.parse(text)
 		decoded ?? []
 	}
+
+	# a listed value, or unknown when Strava sent null or left the key out
+	set_or_unknown : Try(Try(a, [Null]), [Missing]) -> Try(a, [Missing])
+	set_or_unknown = |v|
+		match v {
+			Ok(Ok(x)) => Ok(x)
+			_ => Err(Missing)
+		}
 
 	summary_of : ListedCore, I64, Try(ListedFlags, _) -> ActivitySummary
 	summary_of = |a, id, f| {
@@ -2095,8 +2118,8 @@ Strava :: [].{
 		average_heartrate: a.average_heartrate,
 		weighted_average_watts: a.weighted_average_watts,
 		max_heartrate: a.max_heartrate,
-		trainer: f.map_ok(|x| x.trainer) ?? Err(Missing),
-		workout_type: f.map_ok(|x| x.workout_type) ?? Err(Missing),
+		trainer: f.map_ok(|x| set_or_unknown(x.trainer)) ?? Err(Missing),
+		workout_type: f.map_ok(|x| set_or_unknown(x.workout_type)) ?? Err(Missing),
 	}
 
 	# the list's fields the engine scores from, the shape the page is decoded
@@ -2385,6 +2408,21 @@ expect {
 				and b.workout_type.is_err()
 				and c.trainer.is_err()
 				and c.workout_type.is_err()
+		_ => Bool.False
+	}
+}
+
+# a null flag reads unknown however the JSON spaces it, and costs the other
+# rows on the page nothing; a name spelling "null" is read as written
+expect {
+	page = "[{\"id_str\":\"1\",\"name\":\"Nullarbor null\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-28T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\" : null,\"workout_type\" : null},{\"id_str\":\"2\",\"name\":\"b\",\"sport_type\":\"Ride\",\"start_date_local\":\"2026-07-29T10:00:00Z\",\"moving_time\":3600,\"distance\":1.0,\"total_elevation_gain\":0.0,\"trainer\":true,\"workout_type\":12}]"
+	match Strava.decode_page(page) {
+		Ok([a, b]) =>
+			a.name == "Nullarbor null"
+				and a.trainer == Err(Missing)
+				and a.workout_type == Err(Missing)
+				and b.trainer == Ok(Bool.True)
+				and b.workout_type == Ok(12)
 		_ => Bool.False
 	}
 }

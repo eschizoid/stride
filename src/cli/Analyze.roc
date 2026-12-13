@@ -999,7 +999,7 @@ Analyze :: [].{
 		# carries each sample to the next across any gap up to the bound its
 		# recording bridges (Curves.held_bound), and a pace best on a sparse
 		# recording is read between samples within the same bound.
-		rec_time = List.keep_if(stream_data(streams.time), |t| t > -99998.0)
+		rec_time = Streams.recorded(streams.time)
 		rec_bound = Curves.recording_bound(rec_time)
 		held_bound = Curves.held_bound(rec, rec_time)
 		# held pairs: NP wants values, the bests need real seconds to reject pause-spanning windows
@@ -1280,7 +1280,7 @@ Analyze :: [].{
 			sport: row.sport,
 			erg: erg_row,
 			laps,
-			time: List.keep_if(stream_data(streams.time), |t| t > -99998.0),
+			time: Streams.recorded(streams.time),
 			dist: Streams.stream_pairs(streams.time, streams.distance),
 			cadence: Streams.stream_pairs(streams.time, streams.cadence),
 			watts: watts_pairs,
@@ -1525,7 +1525,7 @@ Analyze :: [].{
 	#
 	# Speed is grade-adjusted pace at 1 Hz. The graded triple (time, distance,
 	# altitude) is tried first; when it is empty, because there is no altitude
-	# stream or every altitude sample is a null sentinel, the flat time and
+	# stream or every altitude sample is null, the flat time and
 	# distance triple is used, so raw speed still scores any distance sport. A
 	# row on the water is never graded (Sports.on_water): water is flat, so its
 	# altitude stream holds only noise. With no distance stream the speed is
