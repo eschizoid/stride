@@ -521,7 +521,7 @@ ReportSessions :: [].{
 					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
 					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
-					load_str = if (a.unscored_reason == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else if (a.unscored_reason == Thresholds.unscored_no_threshold_pace) "unscored: no threshold pace yet and no heart rate — `stride rate ${a.id.to_str()} <1-10>` scores it from your rating" else RenderActivity.session_load_text(a.tss, a.load_model)
+					load_str = if (a.unscored_reason == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else if (a.unscored_reason == Thresholds.unscored_no_threshold_pace) "unscored: no threshold pace yet and no heart rate — a rating on Strava's save screen or `stride rate ${a.id.to_str()} <1-10>` scores it" else RenderActivity.session_load_text(a.tss, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
 					# underivable ratio reads back as intensity 0 with the flag false, and
 					# "(if 0.00)" beside a real NP and a plausible ftp is an impossible
@@ -1416,7 +1416,7 @@ ReportSessions :: [].{
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
 				\\FROM activities a
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
-				\\LEFT JOIN ratings rt ON rt.activity_id = a.id
+				\\LEFT JOIN session_ratings rt ON rt.activity_id = a.id
 				\\WHERE a.name IN (SELECT name FROM activities WHERE substr(start_local, 1, 10) = :date)
 				\\ORDER BY a.name, a.start_local, a.id
 			,
@@ -1470,7 +1470,7 @@ ReportSessions :: [].{
 					\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
 					\\FROM activities a
 					\\LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
-					\\LEFT JOIN ratings rt ON rt.activity_id = a.id
+					\\LEFT JOIN session_ratings rt ON rt.activity_id = a.id
 					\\WHERE a.id IN (
 					\\    SELECT s.activity_id FROM activity_segments s
 					\\    JOIN activities a2 ON a2.id = s.activity_id

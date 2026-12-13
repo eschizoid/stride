@@ -270,7 +270,7 @@ Strava :: [].{
 	# owed, re-measured from the database; `resume_at` is when a caller can
 	# continue (ISO-8601 UTC, "" when nothing is owed or nothing waits on a time);
 	# `analyzed` is whether analyze reached its fixed point after the last batch.
-	SyncPayload : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, laps_fetched : I64, laps_skipped : I64, pending_laps : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : OpenMeteo.SyncWeather }
+	SyncPayload : { synced : U64, new_activities : U64, updated_activities : U64, pruned : U64, streams_fetched : I64, streams_skipped : I64, pending_streams : I64, notes_fetched : I64, notes_skipped : I64, pending_notes : I64, routes_fetched : I64, routes_skipped : I64, pending_routes : I64, laps_fetched : I64, laps_skipped : I64, pending_laps : I64, details_fetched : I64, details_skipped : I64, pending_details : I64, stopped : Str, resumable : Bool, resume_at : Str, analyzed : Bool, computed : U64, weather : OpenMeteo.SyncWeather }
 
 	# what analyze reported after the last batch, as Analyze.settle! returns it
 	Settled : { analysis : [Settled, NoZones, Unsettled], computed : U64, verdict : Str }
@@ -282,20 +282,20 @@ Strava :: [].{
 	SyncResult : { payload : SyncPayload, stop : Drain.SyncStop, resume_epoch : I64, settled : Settled, requested : Bool, again : Bool }
 
 	# what the drains stored and skipped, summed over a run's rounds
-	Tally : { streams : I64, streams_skipped : I64, notes : I64, notes_skipped : I64, routes : I64, routes_skipped : I64, laps : I64, laps_skipped : I64 }
+	Tally : { streams : I64, streams_skipped : I64, notes : I64, notes_skipped : I64, routes : I64, routes_skipped : I64, laps : I64, laps_skipped : I64, details : I64, details_skipped : I64 }
 
 	no_tally : Tally
-	no_tally = { streams: 0, streams_skipped: 0, notes: 0, notes_skipped: 0, routes: 0, routes_skipped: 0, laps: 0, laps_skipped: 0 }
+	no_tally = { streams: 0, streams_skipped: 0, notes: 0, notes_skipped: 0, routes: 0, routes_skipped: 0, laps: 0, laps_skipped: 0, details: 0, details_skipped: 0 }
 
 	# the activities each queue has already been asked for in this run. A queue
 	# keeps an id it re-reads (a description inside the rolling window, every
 	# description under `--all`) or one whose body would not decode, and without
 	# this every round would ask for those first and the queues after them would
 	# never be reached; asked once, an id waits for the next run.
-	Seen : { streams : List(I64), notes : List(I64), routes : List(I64), laps : List(I64) }
+	Seen : { streams : List(I64), notes : List(I64), routes : List(I64), laps : List(I64), details : List(I64) }
 
 	no_seen : Seen
-	no_seen = { streams: [], notes: [], routes: [], laps: [] }
+	no_seen = { streams: [], notes: [], routes: [], laps: [], details: [] }
 
 	ListCounts : { relisted : U64, new_n : U64, updated_n : U64 }
 
@@ -650,8 +650,9 @@ Strava :: [].{
 		pn = pending_notes!(path)?
 		pr = pending_routes!(path)?
 		pl = pending_laps!(path)?
+		pd = pending_details!(path)?
 		resumable : Bool
-		resumable = f.owed_anyway or ps > 0 or pn > 0 or pr > 0 or pl > 0
+		resumable = f.owed_anyway or ps > 0 or pn > 0 or pr > 0 or pl > 0 or pd > 0
 		resume_epoch = resume_for!(path, f.stop, resumable, f.ended)?
 		analyzed : Bool
 		analyzed = f.settled.analysis == Settled
@@ -673,6 +674,9 @@ Strava :: [].{
 			laps_fetched: f.tally.laps,
 			laps_skipped: f.tally.laps_skipped,
 			pending_laps: pl,
+			details_fetched: f.tally.details,
+			details_skipped: f.tally.details_skipped,
+			pending_details: pd,
 			stopped: Drain.sync_stopped_label(f.stop),
 			resumable,
 			resume_at: if (resume_epoch == 0) "" else Dates.epoch_to_iso(resume_epoch),
@@ -697,7 +701,8 @@ Strava :: [].{
 	# (a human run) or the end. Descriptions drain only after a COMPLETE streams
 	# drain, and routes after complete descriptions: all three draw on one read
 	# window, and a drain that stopped on it would spend its refusal a second time.
-	# Laps drain after complete routes, by the same rule.
+	# Laps drain after complete routes, and details after complete laps, by
+	# the same rule.
 	# The run's stop is whichever drain stopped it: a drain that never ran inherits
 	# the stop, and the counts, of the one before it. The wait is timed from the
 	# counts that stop was decided on, so neither the analyze after the round nor
@@ -721,6 +726,11 @@ Strava :: [].{
 				Complete => drain_missing!(path, token, claim, Laps, all, (t.laps + t.laps_skipped).to_u64_wrap(), r.seen.laps)?
 				_ => { stored: 0, skipped: 0, stopped: routes.stopped, asked: [], reads: routes.reads }
 			}
+		details =
+			match laps.stopped {
+				Complete => drain_missing!(path, token, claim, Details, all, (t.details + t.details_skipped).to_u64_wrap(), r.seen.details)?
+				_ => { stored: 0, skipped: 0, stopped: laps.stopped, asked: [], reads: laps.reads }
+			}
 		ended = Db.now_secs!({})
 		tally = {
 			streams: t.streams + pull.stored,
@@ -731,22 +741,25 @@ Strava :: [].{
 			routes_skipped: t.routes_skipped + routes.skipped,
 			laps: t.laps + laps.stored,
 			laps_skipped: t.laps_skipped + laps.skipped,
+			details: t.details + details.stored,
+			details_skipped: t.details_skipped + details.skipped,
 		}
 		seen = {
 			streams: List.concat(r.seen.streams, pull.asked),
 			notes: List.concat(r.seen.notes, notes.asked),
 			routes: List.concat(r.seen.routes, routes.asked),
 			laps: List.concat(r.seen.laps, laps.asked),
+			details: List.concat(r.seen.details, details.asked),
 		}
 		settled = settle!(path)?
-		progressed = pull.stored + pull.skipped + notes.stored + notes.skipped + routes.stored + routes.skipped + laps.stored + laps.skipped > 0
+		progressed = pull.stored + pull.skipped + notes.stored + notes.skipped + routes.stored + routes.skipped + laps.stored + laps.skipped + details.stored + details.skipped > 0
 		owed = owed_this_run!(path, all, seen)?
-		match Drain.after_round({ stop: FromDrain(laps.stopped), owed, progressed, after_wait: r.after_wait, waits }) {
+		match Drain.after_round({ stop: FromDrain(details.stopped), owed, progressed, after_wait: r.after_wait, waits }) {
 			# `again`: a human run that waited, and found the period it waited for
 			# refusing its first read
-			Finish => Ok({ stop: laps.stopped, tally, settled, ended, again: waits and r.after_wait and !progressed and laps.stopped != Complete })
+			Finish => Ok({ stop: details.stopped, tally, settled, ended, again: waits and r.after_wait and !progressed and details.stopped != Complete })
 			Wait => {
-				wait_for_window!(path, claim, laps.reads)?
+				wait_for_window!(path, claim, details.reads)?
 				rounds!(path, token, claim, all, settle!, waits, { after_wait: True, tally, seen })
 			}
 		}
@@ -757,7 +770,7 @@ Strava :: [].{
 	# but the activity list, in a spent period, ends at once and names the time,
 	# so a routine sync never holds the shell for a reset.
 	owed_known! : Str => Try(Bool, _)
-	owed_known! = |path| Ok(pending_streams!(path)? + pending_notes!(path)? + pending_routes!(path)? + pending_laps!(path)? > 0)
+	owed_known! = |path| Ok(pending_streams!(path)? + pending_notes!(path)? + pending_routes!(path)? + pending_laps!(path)? + pending_details!(path)? > 0)
 
 	# whether any queue still holds an activity this run has not asked for
 	owed_this_run! : Str, Bool, Seen => Try(Bool, _)
@@ -767,7 +780,8 @@ Strava :: [].{
 		notes = queue_ids!(path, Notes, all)?
 		routes = queue_ids!(path, Routes, all)?
 		laps = queue_ids!(path, Laps, all)?
-		Ok(fresh(streams, seen.streams) or fresh(notes, seen.notes) or fresh(routes, seen.routes) or fresh(laps, seen.laps))
+		details = owed_detail_ids!(path, all)?
+		Ok(fresh(streams, seen.streams) or fresh(notes, seen.notes) or fresh(routes, seen.routes) or fresh(laps, seen.laps) or fresh(details, seen.details))
 	}
 
 	# Wait for the next read window or day: a spinner beside the local time the
@@ -942,6 +956,63 @@ Strava :: [].{
 					],
 					rows: Sql.i64("id"),
 				})
+			# The detail of an activity inside the rolling window the listing
+			# re-checks (the Notes queue's window and its slack) is read for the
+			# rating the athlete gave in Strava, newest first, a strength
+			# session's by the Notes queue, which reads the same detail. The
+			# activity list sends the rating's keys but always null, so the
+			# detail is the only source. An athlete may rate after the first
+			# read, so a stored detail without a rating is read again while the
+			# activity stays in the window, at most once a day
+			# (details_reread_secs after its last read), and a stored rating is
+			# kept. Older history, and a rating changed after it was stored, are
+			# read only by `--all`, which reads every detail again: one read per
+			# activity of a whole history would spend most of a day's read
+			# allowance on the first sync after this queue began.
+			Details =>
+				Sql.query_many!({
+					path: Path.utf8(path),
+					query: \\SELECT a.id AS id FROM activities a
+						\\LEFT JOIN activity_details d ON d.activity_id = a.id
+						\\WHERE COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
+						\\  AND (:all = 1 OR (a.start_local >= datetime('now', '-31 days')
+						\\       AND (d.activity_id IS NULL OR (d.perceived_exertion IS NULL AND d.fetched_at <= :due))))
+						\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}
+					,
+					bindings: [
+						{ name: ":all", value: Integer(if (all) 1 else 0) },
+						{ name: ":due", value: Integer(Db.now_secs!({}) - details_reread_secs) },
+					],
+					rows: Sql.i64("id"),
+				})
+		}
+
+	# how long an unrated detail of the window waits after its last read
+	# before the details queue reads it again: a day, so an athlete who
+	# never rates pays one read per activity of the window a day, not one
+	# per sync
+	details_reread_secs : I64
+	details_reread_secs = 86400
+
+	# The details a run owes: the never-read details of the window, or, under
+	# `--all`, the whole queue. A re-read of an unrated detail is maintenance,
+	# so a run never waits a read window for one.
+	owed_detail_ids! : Str, Bool => Try(List(I64), _)
+	owed_detail_ids! = |path, all|
+		if all {
+			queue_ids!(path, Details, all)
+		} else {
+			Sql.query_many!({
+				path: Path.utf8(path),
+				query: \\SELECT a.id AS id FROM activities a
+					\\LEFT JOIN activity_details d ON d.activity_id = a.id
+					\\WHERE d.activity_id IS NULL
+					\\  AND COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
+					\\  AND a.start_local >= datetime('now', '-31 days')
+				,
+				bindings: [],
+				rows: Sql.i64("id"),
+			})
 		}
 
 	# The stream types one streams read asks for. The streams endpoint takes
@@ -1004,6 +1075,7 @@ Strava :: [].{
 			Notes => "descriptions"
 			Routes => "routes"
 			Laps => "laps"
+			Details => "ratings"
 		}
 
 	# what a skip line calls the body that would not decode, so a stream and a route
@@ -1015,6 +1087,7 @@ Strava :: [].{
 			Notes => "description"
 			Routes => "route data"
 			Laps => "lap data"
+			Details => "activity detail"
 		}
 
 	store_response! : Str, DrainKind, I64, Response.Response => Try([Stored, Skipped, SkippedFinal(I64)], _)
@@ -1024,6 +1097,7 @@ Strava :: [].{
 			Notes => store_note_response!(path, id, resp)
 			Routes => store_route_response!(path, id, resp)
 			Laps => store_laps_response!(path, id, resp)
+			Details => store_detail_response!(path, id, resp)
 		}
 
 	# THE routes queue, over the route_state view (Schema.roc), which says
@@ -1393,6 +1467,25 @@ Strava :: [].{
 			row: Sql.i64("n"),
 		})
 
+	# the details twin of pending_notes!: the activities inside the window
+	# whose detail no read has answered yet, a strength session's left to the
+	# Notes queue; the unrated details the queue re-reads in the window are
+	# maintenance, not owed work, and older history is never owed (`--all`
+	# reads it)
+	pending_details! : Str => Try(I64, _)
+	pending_details! = |path|
+		Sql.query!({
+			path: Path.utf8(path),
+			query: \\SELECT COUNT(*) AS n FROM activities a
+				\\LEFT JOIN activity_details d ON d.activity_id = a.id
+				\\WHERE d.activity_id IS NULL
+				\\  AND COALESCE(a.sport_family, a.sport_type) <> 'WeightTraining'
+				\\  AND a.start_local >= datetime('now', '-31 days')
+			,
+			bindings: [],
+			row: Sql.i64("n"),
+		})
+
 	# the notes twin — but NARROWER than the Notes queue, where the streams
 	# pair mirror each other on a plain sync: pending is work the next run is OWED,
 	# and only a never-asked activity qualifies. The queue also re-reads
@@ -1415,10 +1508,14 @@ Strava :: [].{
 	# THE note-response policy, the stream policy one endpoint over: 404 => ''
 	# marker (nothing visible there; don't refetch), 2xx => the detail's
 	# description (note_of), and a non-utf8 body => skip WITHOUT storing, so
-	# it retries next run.
+	# it retries next run. The same detail carries the rating the athlete
+	# gave in Strava, stored as the Details queue stores it
+	# (store_detail_response!), so a strength session costs one read; a
+	# rating the detail cannot be read for leaves the stored one as it was.
 	store_note_response! = |path, id, resp|
 		if Response.status(resp) == 404 {
 			store_note!(path, id, "")?
+			store_detail!(path, id, { exertion: Err(Missing), prefer: Err(Missing) })?
 			Ok(Stored)
 		} else if Status.success(Response.status(resp)) {
 			match Str.from_utf8(Response.body(resp)) {
@@ -1426,6 +1523,11 @@ Strava :: [].{
 					match note_of(text) {
 						Note(desc) => {
 							store_note!(path, id, desc)?
+							_ =
+								match detail_of(text) {
+									Detail(d) => store_detail!(path, id, d)?
+									Unreadable => {}
+								}
 							Ok(Stored)
 						}
 						Unreadable => Ok(Skipped)
@@ -1487,6 +1589,99 @@ Strava :: [].{
 			bindings: [
 				{ name: ":id", value: Integer(id) },
 				{ name: ":d", value: String(desc) },
+			],
+		})
+
+	# THE detail-response policy, the note policy without the description: 404
+	# stores a row with no rating, since nothing visible there is a durable
+	# fact the queue must retire; 2xx stores the rating the detail carries
+	# (detail_of); a non-utf8 or undecodable body stores nothing, so the row
+	# keeps what it had and the id retries.
+	store_detail_response! : Str, I64, Response.Response => Try([Stored, Skipped, SkippedFinal(I64)], _)
+	store_detail_response! = |path, id, resp|
+		if Response.status(resp) == 404 {
+			store_detail!(path, id, { exertion: Err(Missing), prefer: Err(Missing) })?
+			Ok(Stored)
+		} else if Status.success(Response.status(resp)) {
+			match Str.from_utf8(Response.body(resp)) {
+				Ok(text) =>
+					match detail_of(text) {
+						Detail(d) => {
+							store_detail!(path, id, d)?
+							Ok(Stored)
+						}
+						Unreadable => Ok(Skipped)
+					}
+				Err(_) => Ok(Skipped)
+			}
+		} else {
+			Err(HttpStatus(Response.status(resp), Status.body_text(Response.body(resp))))
+		}
+
+	# The rating an activity detail carries: `perceived_exertion`, the 1 to
+	# 10 slider of Strava's save screen, and `prefer_perceived_exertion`,
+	# whether the athlete asked Strava to score the activity from it. Both
+	# are absent or null until the athlete sets the slider, read as Missing.
+	# A body whose fields are present but neither a number (a boolean) nor
+	# null is Unreadable, and a rating outside 1 to 10 is no rating: the
+	# slider has no other values.
+	DetailRating : { exertion : Try(F64, [Missing]), prefer : Try(Bool, [Missing]) }
+
+	detail_of : Str -> [Detail(DetailRating), Unreadable]
+	detail_of = |text| {
+		decoded : Try({ perceived_exertion : Try(Try(F64, [Null]), [Missing]), prefer_perceived_exertion : Try(Try(Bool, [Null]), [Missing]) }, _)
+		decoded = Json.parse(text)
+		match decoded {
+			Ok(d) => {
+				exertion =
+					match d.perceived_exertion {
+						Ok(Ok(v)) if v >= 1.0 and v <= 10.0 => Ok(v)
+						_ => Err(Missing)
+					}
+				prefer =
+					match d.prefer_perceived_exertion {
+						Ok(Ok(b)) => Ok(b)
+						_ => Err(Missing)
+					}
+				Detail({ exertion, prefer })
+			}
+			Err(_) => if (Str.contains(text, "\"perceived_exertion\"")) Unreadable else Detail({ exertion: Err(Missing), prefer: Err(Missing) })
+		}
+	}
+
+	expect detail_of("{\"id\":1,\"perceived_exertion\":6.0,\"prefer_perceived_exertion\":false}") == Detail({ exertion: Ok(6.0), prefer: Ok(Bool.False) })
+	expect detail_of("{\"id\":1,\"perceived_exertion\":7,\"prefer_perceived_exertion\":true}") == Detail({ exertion: Ok(7.0), prefer: Ok(Bool.True) })
+	expect detail_of("{\"id\":1,\"perceived_exertion\":null,\"prefer_perceived_exertion\":null}") == Detail({ exertion: Err(Missing), prefer: Err(Missing) })
+	expect detail_of("{\"id\":1,\"name\":\"Morning Run\"}") == Detail({ exertion: Err(Missing), prefer: Err(Missing) })
+	expect detail_of("{\"id\":1,\"perceived_exertion\":0,\"prefer_perceived_exertion\":false}") == Detail({ exertion: Err(Missing), prefer: Ok(Bool.False) })
+	expect detail_of("{\"id\":1,\"perceived_exertion\":\"hard\"}") == Unreadable
+	expect detail_of("not json") == Detail({ exertion: Err(Missing), prefer: Err(Missing) })
+
+	# Stores an activity's rating as read, replacing what an earlier read
+	# stored: a rating the athlete changed or cleared in Strava reads as the
+	# detail now holds it.
+	store_detail! : Str, I64, DetailRating => Try({}, _)
+	store_detail! = |path, id, d|
+		Sql.execute!({
+			path: Path.utf8(path),
+			query: "INSERT OR REPLACE INTO activity_details (activity_id, perceived_exertion, prefer_perceived_exertion, fetched_at) VALUES (:id, :pe, :pref, :at)",
+			bindings: [
+				{ name: ":id", value: Integer(id) },
+				{
+					name: ":pe",
+					value: match d.exertion {
+						Ok(v) => Real(v)
+						Err(_) => Null
+					},
+				},
+				{
+					name: ":pref",
+					value: match d.prefer {
+						Ok(b) => Integer(if (b) 1 else 0)
+						Err(_) => Null
+					},
+				},
+				{ name: ":at", value: Integer(Db.now_secs!({})) },
 			],
 		})
 
@@ -1825,7 +2020,7 @@ Strava :: [].{
 	# activity DETAIL for its description (the strength share text, #478);
 	# Routes fetch the GPS coordinates and their times (#700); Laps fetch a
 	# swim's laps, one read per swim.
-	DrainKind : [Streams, Notes, Routes, Laps]
+	DrainKind : [Streams, Notes, Routes, Laps, Details]
 
 	drain_queue! : Str, Str, Str, DrainKind, List(I64), DrainState => Try(DrainOutcome, _)
 	drain_queue! = |path, token, claim, kind, ids, st_in| {
@@ -1852,6 +2047,7 @@ Strava :: [].{
 								Notes => "/api/v3/activities/${I64.to_str(id)}"
 								Routes => "/api/v3/activities/${I64.to_str(id)}/streams?keys=latlng,time&key_by_type=true"
 								Laps => "/api/v3/activities/${I64.to_str(id)}/laps"
+								Details => "/api/v3/activities/${I64.to_str(id)}"
 							}
 						# the claim kept, or this sync stops before asking Strava
 						keep_claim!(path, claim)?
@@ -2370,6 +2566,7 @@ Strava :: [].{
 				_ = run!("DELETE FROM stream_retries WHERE activity_id = :id", b)?
 				_ = run!("DELETE FROM routes WHERE activity_id = :id", b)?
 				_ = run!("DELETE FROM laps WHERE activity_id = :id", b)?
+				_ = run!("DELETE FROM activity_details WHERE activity_id = :id", b)?
 				# the strength tables reference activities too, and the database
 				# enforces it: a strength session deleted upstream with a stored
 				# description or log would otherwise fail the activity's DELETE

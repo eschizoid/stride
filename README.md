@@ -10,6 +10,7 @@
 [![Built with Roc](https://img.shields.io/badge/built%20with-Roc-7c4dff)](https://www.roc-lang.org)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-skill-D97757?logo=claude&logoColor=white)](#coaching-with-an-ai-agent)
 [![Codex](https://img.shields.io/badge/Codex-skill%20%2B%20plugin-000000?logo=openai&logoColor=white)](#coaching-with-an-ai-agent)
+[![Antigravity](https://img.shields.io/badge/Antigravity-skill%20%2B%20plugin-5F6B7A)](#coaching-with-an-ai-agent)
 [![License](https://img.shields.io/github/license/eschizoid/stride)](LICENSE)
 
 Stride shows your fitness, fatigue and form across every sport you log on Strava, from rides and runs to rows, swims, lifting and yoga, and lets the AI agent you already use, such as Claude Code or Codex, coach you from those numbers and write your plan for the weeks ahead. Your whole training history stays in one file on your own computer.
@@ -40,6 +41,7 @@ The desktop app reads the same file as the command line and shows the same numbe
 - **Plan:** the week and the days ahead, each day with its weather forecast.
 - **Weeks:** your easy, moderate and hard time by heart rate zone against the 80/20 line, and how many sessions each week were easy.
 - **Lifts, career and map:** each lift's heaviest set over time, your whole history month by month, and your routes, a heat map, and a replay of every session at once.
+- **Settings:** each setting the app and the command line use, where its value comes from, and a place to change the ones you set.
 
 The app syncs and analyzes by itself when you open it and your data is over an hour old, and `U` updates it any time. Press `TAB` to move between views. Your agent can also switch the app's view and save a picture of it, and [docs/viz.md](docs/viz.md) explains how.
 
@@ -61,6 +63,9 @@ The app syncs and analyzes by itself when you open it and your data is over an h
   </tr>
   <tr>
     <td colspan="2"><img src="docs/img/career.png" alt="The career view" /></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/img/settings.png" alt="The settings view: each setting with where its value comes from, and Strava shown only as connected" /></td>
   </tr>
 </table>
 

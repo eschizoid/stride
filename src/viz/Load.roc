@@ -161,7 +161,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], ff: [], prs: [], tcache: [], un: Metric, cf: "", keys: { power: [], pace: [] }, ep: [], sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [] }, ep: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -187,10 +187,11 @@ Load :: [].{
 				s = Db.load_series!(db)
 				e = Db.load_event!(db)
 				tm = Db.today_mod!(acc.io.commands(), db)
-				# the curve the window opens on: the one asked for, or at launch the
-				# athlete's most-trained family's (Db.default_curve)
+				# the curve the window opens on: the one asked for, or at launch, and
+				# on every reload while it shows no curve, so a sync that records
+				# one finds it, the athlete's most-trained family's (Db.default_curve)
 				keys = Db.load_curve_keys!(db)
-				cf = if (curve_family == "") Db.default_curve(keys, Db.load_top_family!(db, tm)) else curve_family
+				cf = if (curve_family == "" or curve_family == Db.no_curve) Db.default_curve(keys, Db.load_top_family!(db, tm)) else curve_family
 				c = Db.load_curve!(db, curve_days, tm, cf)
 				tids = Db.load_trace_ids!(db)
 				# ONLY the newest session is cached by the load. The roc-ray
@@ -237,6 +238,7 @@ Load :: [].{
 				ff = Db.load_family_today!(db)
 				rw = Db.load_ramp_weeks!(db)
 				prs = Db.load_prs!(db, cf)
+				ub = Db.load_unbested!(db, cf)
 				nts = Db.load_day_notes!(db)
 				cpv = Db.load_curve_prev!(db, curve_days, tm, cf)
 				sv = Db.load_strength_view!(db, tm)
@@ -246,15 +248,17 @@ Load :: [].{
 				co = Db.load_coach!(db)
 				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, ff, prs, tcache, un, cf, keys, ep, sv, ls, ly, co, pn, pb, sn }
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, ff, prs, tcache, un, cf, keys, ep, ub, sv, ls, ly, co, pn, pb, sn }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
 		}
-		# the curve on screen: what the load chose, the ride power curve when
-		# the database could not answer, and still unchosen while booting; then
-		# the fit, which runs the engine, so the skeleton skips it
-		cf = if (boot) curve_family else if (loaded.cf == "") "Ride" else loaded.cf
+		# the curve on screen: what the load chose, which is no curve
+		# (Db.no_curve) for an athlete who trains no sport the power view reads,
+		# the ride power curve when the database could not answer, and still
+		# unchosen while booting; then the fit, which runs the engine, so the
+		# skeleton skips it
+		cf = if (boot) curve_family else loaded.cf
 		ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
 		# each career page's threshold as the engine reads it today, the reason
 		# it is absent and what sets one, from the page's curve command
@@ -342,6 +346,7 @@ Load :: [].{
 			curve_family: cf,
 			curve_keys: loaded.keys,
 			est_power: loaded.ep,
+			curve_unbested: loaded.ub,
 			trace_ids: loaded.tids,
 			trace_sel: 0.U64,
 			trace_gen: 0.U64,
@@ -539,16 +544,16 @@ Load :: [].{
 	# series, the heat, the career, the plan, the trace) is the same whatever
 	# the window says, so a chip click reads only these. R still runs the full
 	# loader, which is what R is for.
-	CurveWindow : { days : I64, fam : Str, prs : List(Db.PrRung), c : List(Db.CurvePt), cpv : List(Db.CurvePt), title : Text.Prepared, info : Db.CurveInfo }
+	CurveWindow : { days : I64, fam : Str, prs : List(Db.PrRung), c : List(Db.CurvePt), cpv : List(Db.CurvePt), unbested : I64, title : Text.Prepared, info : Db.CurveInfo }
 
 	load_curve_window! : Access, I64, Str => Try(CurveWindow, [FontUnavailable, ResourceLimit, FaceUnreadable(Str)])
 	load_curve_window! = |acc, curve_days, curve_family| {
 		read = match open_db!(acc) {
 			Ok(db) => {
 				tm = Db.today_mod!(acc.io.commands(), db)
-				{ c: Db.load_curve!(db, curve_days, tm, curve_family), cpv: Db.load_curve_prev!(db, curve_days, tm, curve_family), prs: Db.load_prs!(db, curve_family) }
+				{ c: Db.load_curve!(db, curve_days, tm, curve_family), cpv: Db.load_curve_prev!(db, curve_days, tm, curve_family), prs: Db.load_prs!(db, curve_family), ub: Db.load_unbested!(db, curve_family) }
 			}
-			Err(_) => { c: [], cpv: [], prs: [] }
+			Err(_) => { c: [], cpv: [], prs: [], ub: 0 }
 		}
 		ft = Db.load_fit!(acc.io.commands(), curve_days, curve_family)
 		# the same face the full loader prepares the title with, so a window
@@ -560,6 +565,7 @@ Load :: [].{
 			prs: read.prs,
 			c: read.c,
 			cpv: read.cpv,
+			unbested: read.ub,
 			title: Text.Run.{ content: Curve.title_text(curve_family), font: head, size: 15 }.prepare!()?,
 			info: ft,
 		})

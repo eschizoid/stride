@@ -22,7 +22,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 75
+	engine_schema = 76
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -104,8 +104,10 @@ Db :: [].{
 	load_estimated_power! = DbCurve.load_estimated_power!
 	load_top_family! = DbCurve.load_top_family!
 	default_curve = DbCurve.default_curve
+	no_curve = DbCurve.no_curve
 	PrRung : DbCurve.PrRung
 	load_prs! = DbCurve.load_prs!
+	load_unbested! = DbCurve.load_unbested!
 	load_fit! = DbCurve.load_fit!
 	parse_fit = DbCurve.parse_fit
 	CurveEff : DbCurve.CurveEff
@@ -131,6 +133,7 @@ Db :: [].{
 	load_plan_at! = DbDays.load_plan_at!
 	load_unlinked_at! = DbDays.load_unlinked_at!
 	unlinked_detail = DbDays.unlinked_detail
+	day_detail_q = DbDays.day_detail_q
 	WeekLoad : DbDays.WeekLoad
 	no_week_load = DbDays.no_week_load
 	load_week_tss! = DbDays.load_week_tss!
@@ -190,6 +193,8 @@ Db :: [].{
 	HealthArea : DbHealth.HealthArea
 	Doctor : DbHealth.Doctor
 	HealthRead : DbHealth.HealthRead
+	WorkShare : DbHealth.WorkShare
+	no_work_share = DbHealth.no_work_share
 	load_health! = DbHealth.load_health!
 	parse_health = DbHealth.parse_health
 	health_flagged = DbHealth.health_flagged
