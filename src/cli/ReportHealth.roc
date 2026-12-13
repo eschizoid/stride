@@ -1603,6 +1603,27 @@ ReportHealth :: [].{
 		}
 	}
 
+	# The speed population a sport word names (Sports.pace_population) as two
+	# filters over the alias `a`: `view` for activity_pace_ladder, whose
+	# sport_type column is the population, and `table` for the activities
+	# table. A sport type matches exactly (Report.sport_exact_sql), leaving the
+	# treadmill runs out of the runs; the treadmill runs' key selects them
+	# alone. Every block a speed curve shows reads through one of the two, so
+	# its bests, threshold, efficiency and durability are one population's.
+	pace_filters = |sport| {
+		sx = Report.sport_exact_sql(sport)
+		if Str.is_empty(sport) {
+			{ view: sx, table: sx }
+		} else if Sports.pace_population(sport) == Sports.indoor_run_population {
+			{
+				view: { frag: " AND a.sport_type = :pop", binds: [{ name: ":pop", value: String(Sports.indoor_run_population) }] },
+				table: { frag: " AND ${Sports.indoor_run_sql("a")}", binds: [] },
+			}
+		} else {
+			{ view: sx, table: { frag: "${sx.frag} AND NOT ${Sports.indoor_run_sql("a")}", binds: sx.binds } }
+		}
+	}
+
 	# power-duration curve: the best mean-max power sustained for each ladder duration,
 	# taken as the MAX across a window (per sport), plus a Critical Power / W' fit
 	# (power_fit!). Reads the stored best_<dur>_w columns — no stream re-read. 0-power
@@ -1875,7 +1896,13 @@ ReportHealth :: [].{
 		path = Db.open_db!({})?
 		today = Db.today_days!(Db.resolve_time_mode!(path))
 		units = Db.units!(path)?
-		sx = Report.sport_exact_sql(sport)
+		# the speed population the word names (Sports.pace_population), read
+		# through one pair of filters by every block below, so the curve, its
+		# threshold, efficiency, durability and the effort behind its bests are
+		# the same population's
+		pop = Sports.pace_population(sport)
+		pf = pace_filters(sport)
+		sx = pf.table
 		# only the refusal path renders this, so only the refusal path pays for it
 		avail = if (Str.is_empty(sport)) Report.sports_with_speed!(path, today, days)? else []
 		# No sport named -> no fit, and no reason to touch the ladder at all. The refusal has
@@ -1959,8 +1986,8 @@ ReportHealth :: [].{
 		# for a sport whose speed does not score (Sports.speed_scores). An
 		# erg's threshold pace is its FTP's (Sports.erg_paced), so its reason is
 		# the FTP's.
-		paced = !(Str.is_empty(sport)) and threshold_speed <= 0.0 and Sports.speed_scores(Sports.family_head(sport))
-		rows = if (paced) [Report.threshold_row!(path, today, Metric, sport, if (Sports.erg_paced(Sports.family_head(sport))) "power" else "pace")?] else []
+		paced = !(Str.is_empty(sport)) and threshold_speed <= 0.0 and Sports.speed_scores(Sports.pace_columns(sport).family)
+		rows = if (paced) [Report.threshold_row!(path, today, Metric, pop, if (Sports.erg_paced(Sports.family_head(sport))) "power" else "pace")?] else []
 		why_m = List.first(rows).map_ok(|r| { code: r.reason_code, reason: r.reason, next: r.next }).ok_or({ code: "", reason: "", next: "" })
 		why_h = List.first(List.map(rows, |r| Health.in_units(units, r))).map_ok(|r| "\n\nno threshold pace: ${r.reason}; ${r.next}").ok_or("")
 		# what easy training changed, beside bests that may all be easy: power
@@ -1970,15 +1997,30 @@ ReportHealth :: [].{
 		efficiency = Health.efficiency_across(if (Str.is_empty(sport)) [] else Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
 		# how hard the sessions behind the bests were, this window and the one
 		# before (bests_effort!); a pooled curve has no bests to read
-		bests = if (Str.is_empty(sport)) ({ now: { sessions: 0, unsplit: 0, hard: 0 }, before: { sessions: 0, unsplit: 0, hard: 0 }, reading: "compare" }) else bests_effort!(path, "activity_pace_ladder", sx, Dates.days_to_date_str(today - (days).to_i64_wrap()), Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()))?
+		bests = if (Str.is_empty(sport)) ({ now: { sessions: 0, unsplit: 0, hard: 0 }, before: { sessions: 0, unsplit: 0, hard: 0 }, reading: "compare" }) else bests_effort!(path, "activity_pace_ladder", pf.view, Dates.days_to_date_str(today - (days).to_i64_wrap()), Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()))?
+		# the sessions across the treadmill split (Sports.pace_counterpart) that
+		# hold a speed best in the window, and what an empty curve says of them
+		counter = Sports.pace_counterpart(pop)
+		other_place =
+			if Str.is_empty(counter) {
+				0
+			} else {
+				Sql.query!({
+					path: Path.utf8(path),
+					query: "SELECT COUNT(DISTINCT a.activity_id) AS n FROM activity_pace_ladder a WHERE a.start_local >= :cutoff AND a.sport_type = :c",
+					bindings: [{ name: ":cutoff", value: String(Dates.days_to_date_str(today - (days).to_i64_wrap())) }, { name: ":c", value: String(counter) }],
+					row: Sql.i64("n"),
+				})?
+			}
+		split_note = if (List.is_empty(points)) RenderFitness.split_note(days, pop, other_place) else ""
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
+			{ window_days: days, sport: pop, place: Sports.pace_place(pop), other_place_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
+				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports, split_note: p.split_note })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
 				spanned = if (Str.is_empty(p.bests_span_note)) "" else "\n\n${p.bests_span_note}"
 				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}"
@@ -1996,7 +2038,7 @@ ReportHealth :: [].{
 	# way power does.
 	speed_ladder! : Str, I64, Str, U64 => Try(List({ dur_s : U64, speed : F64, qualified : Bool }), _)
 	speed_ladder! = |path, today, sport, days| {
-		sx = Report.sport_exact_sql(sport)
+		sx = (pace_filters(sport)).view
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
 		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
 		r = Sql.query!({
@@ -2041,7 +2083,7 @@ ReportHealth :: [].{
 	# One MAX per rung, so SQLite takes `span_s` from the row holding it.
 	speed_spans! : Str, I64, Str, U64 => Try(List({ dur_s : U64, span_s : I64 }), _)
 	speed_spans! = |path, today, sport, days| {
-		sx = Report.sport_exact_sql(sport)
+		sx = (pace_filters(sport)).view
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
 		Sql.query_many!({
 			path: Path.utf8(path),
@@ -2113,7 +2155,8 @@ ReportHealth :: [].{
 				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${RenderFitness.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
 			}
 		} else {
-			f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
-			Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, RenderFitness.fit_test_kind(sport), f.over_dur_s, f.over) })
+			fam = Sports.population_family(Sports.pace_population(sport))
+			f = cs_fit(ladder, |cs, d| Fit.usable_speed(fam, cs, d))
+			Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, RenderFitness.fit_test_kind(fam), f.over_dur_s, f.over) })
 		}
 }

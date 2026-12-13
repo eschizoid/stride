@@ -585,14 +585,16 @@ Schema :: [].{
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_3600s_w, 0) > 0
 
 	# the speed twin of the power ladder: one row per activity per recorded
-	# speed rung, in m/s, keyed by the exact sport_type as well as the family
-	# - critical speed is fitted per sport, since a pool swim and an
-	# open-water swim do not share a speed model. `span_s` is the moving
-	# seconds the best covers: the rung's seconds on a 1 Hz recording, more
-	# for a best read between a sparse recording's samples
-	# (Curves.sample_best). The rung list stands beside
-	# it for the same reason power_ladder_rungs does, and the two are pinned
-	# equal by the e2e suite.
+	# speed rung, in m/s, keyed by its speed population as well as the family.
+	# The population (Sports.pace_population_sql) stands in the sport_type
+	# column, as the power ladder's stands in its family column: the exact
+	# sport type, since a pool swim and an open-water swim do not share a
+	# speed model, and the treadmill runs under a key of their own, so a
+	# belt's speed and the road's never meet in one curve. `span_s` is the
+	# moving seconds the best covers: the rung's seconds on a 1 Hz recording,
+	# more for a best read between a sparse recording's samples
+	# (Curves.sample_best). The rung list stands beside it for the same reason
+	# power_ladder_rungs does, and the two are pinned equal by the e2e suite.
 	pace_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS pace_ladder_rungs
 	pace_ladder_rungs =
@@ -603,13 +605,13 @@ Schema :: [].{
 		\\DROP VIEW IF EXISTS activity_pace_ladder
 	activity_pace_ladder =
 		\\CREATE VIEW activity_pace_ladder AS
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, '5min' AS rung, 300 AS secs, m.best_300s_speed AS speed, COALESCE(m.best_300s_span_s, 300) AS span_s
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, ${Sports.pace_population_sql("a")} AS sport_type, a.sport_family AS sport_family, '5min' AS rung, 300 AS secs, m.best_300s_speed AS speed, COALESCE(m.best_300s_span_s, 300) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_300s_speed, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, '10min' AS rung, 600 AS secs, m.best_600s_speed AS speed, COALESCE(m.best_600s_span_s, 600) AS span_s
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, ${Sports.pace_population_sql("a")} AS sport_type, a.sport_family AS sport_family, '10min' AS rung, 600 AS secs, m.best_600s_speed AS speed, COALESCE(m.best_600s_span_s, 600) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_600s_speed, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, ${Sports.pace_population_sql("a")} AS sport_type, a.sport_family AS sport_family, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0
 
 	# twelve Monday weeks of load and CTL slope: the week's TSS, its
@@ -746,7 +748,9 @@ Schema :: [].{
 		\\  SELECT fm.fam AS fam, fm.month AS month, a.start_local || ':' || printf('%020d', a.id) AS k, m.threshold_pace_used AS v
 		\\  FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
 		\\  JOIN activity_family_month fm ON fm.activity_id = a.id
-		\\  WHERE COALESCE(m.threshold_pace_used, 0) > 0 AND fm.fam IN (${pace_spine_sql})),
+		\\  -- a family's pace spine is its own population's threshold: treadmill
+		\\  -- runs score against a population of their own (Sports.indoor_run)
+		\\  WHERE COALESCE(m.threshold_pace_used, 0) > 0 AND fm.fam IN (${pace_spine_sql}) AND NOT ${Sports.indoor_run_sql("a")}),
 		\\pc_last AS (SELECT fam, month, MAX(k) AS k FROM pc GROUP BY fam, month)
 		\\SELECT pw.month AS month, pw.fam AS fam, 'power' AS kind, CAST(pw.v AS REAL) AS value
 		\\FROM pw JOIN pw_last l ON l.fam = pw.fam AND l.month = pw.month AND l.k = pw.k

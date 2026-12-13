@@ -10,7 +10,8 @@
 #
 #   sport           trained         never trains hard
 #   cycling         rich            beginner
-#   running         phone-runner    beginner (run/walks)
+#   running         phone-runner    beginner (run/walks), indoor-runner
+#                                   (her runs on a treadmill)
 #   rowing          rower           beginner
 #   swimming        swimmer         easy-swimmer
 #   strength        strength-only   easy-hr
@@ -94,6 +95,10 @@
 #                 bike with power, a few erg rows, and lifts rated and
 #                 unrated (shape_beginner says where each shape comes
 #                 from)
+#   indoor-runner the beginner with her runs of the last four weeks on a
+#                 treadmill, listed with the indoor flag, on the same
+#                 Garmin in Smart recording, with no positions
+#                 (shape_indoor_runner)
 #   easy-swimmer  twenty-two weeks of easy pool swims, repeats of 100 m
 #                 and 200 m with long rests at the wall, a sample per
 #                 length and a lap per interval and per rest, no test and
@@ -238,7 +243,7 @@
 #   shape builds them; CI's matrix of fake athletes is read from it.
 set -eu
 
-all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner easy-swimmer walker easy-hr midblock"
+all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner indoor-runner easy-swimmer walker easy-hr midblock"
 usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
        sh tools/fake-athletes.sh --list"
 
@@ -1103,6 +1108,28 @@ EOF
   done
 }
 
+# ── the indoor runner ──────────────────────────────────────────────────────
+# The beginner, her runs of the last four weeks moved onto a treadmill for
+# the winter: everything shape_beginner builds, the same Couch to 5K at the
+# same speeds and heart rate on the same Garmin in Smart recording, and her
+# rides, rows and lifts as they are. Garmin records a run with GPS off as
+# "Treadmill Running", its speed and distance from the watch's
+# accelerometer, which the manual says calibrates itself and grows more
+# accurate after a few outdoor runs with GPS (Forerunner 230 owner's
+# manual, Training Indoors, www8.garmin.com/manuals/webhelp/forerunner230/
+# EN-US), so the treadmill's speed here is her outdoor speed, an assumption
+# a real treadmill run's distance confirms or corrects. Strava lists each as
+# Run with trainer true, with time, distance, heart rate and cadence
+# samples and no positions or grade. Ids are the beginner's.
+shape_indoor_runner() {
+  shape_beginner
+  cat <<'EOF'
+UPDATE sess SET trn = 1 WHERE id IN (SELECT id FROM brun WHERE w >= 17);
+UPDATE streams_fx SET body = json_remove(body, '$.latlng', '$.grade_smooth') WHERE id IN (SELECT id FROM brun WHERE w >= 17);
+UPDATE list_patch_fx SET patch = json_set(patch, '$.name', 'Treadmill Running') WHERE id IN (SELECT id FROM brun WHERE w >= 17);
+EOF
+}
+
 # What the beginner's Strava and database must hold, as SQL over the
 # fixture with her database attached as `h`: no heart-rate sample above
 # the zone 3 ceiling her zones set, no session stored with a second in
@@ -1954,20 +1981,22 @@ EOF3
 # What the engine must store for a session by where it was recorded, as SQL
 # over the athlete's database attached as `h`, where a session is indoors
 # when its type is virtual or its trainer flag is true, outdoors when the
-# flag is false, and unknown when it has none: no speed best of any length
-# for a session whose speed does not count (a row on the water, and any
-# other indoor session of a type that is not VirtualRun or VirtualRow); a
+# flag is false, and unknown when it has none, and its speed population is
+# its type, or the treadmill runs' for a Run indoors: no speed best of any
+# length for a session that stores none (a row on the water, and any other
+# indoor session of a type that is not Run, VirtualRun or VirtualRow); a
 # 5-minute speed best for every unknown session of a type that scores on
 # speed whose stored stream holds distance over five minutes or more, so
-# an unknown flag counts; no run scored against a threshold speed above
-# 0.95 of the best 20 minutes a counting run of its type ever stored, so a
-# treadmill cannot raise it; every treadmill run without power that has a
-# threshold in force scored on pace against it; no row on the water
-# carrying a threshold speed or a pace score; and every row scored against
-# an FTP no higher than 0.95 of the best 20-minute power its own
-# population ever stored (rows on the water, or every other row), so
-# oarlock watts and erg watts never share a MAX. Prints one line per
-# session that differs, nothing when all agree.
+# an unknown flag counts, and for every treadmill run's stream that does
+# too; no run scored against a threshold speed above 0.95 of the best 20
+# minutes a run of its own population ever stored, so a treadmill never
+# raises the road's threshold nor the road a treadmill's; every treadmill
+# run without power that has a threshold in force scored on pace against
+# it; no row on the water carrying a threshold speed or a pace score; and
+# every row scored against an FTP no higher than 0.95 of the best 20-minute
+# power its own population ever stored (rows on the water, or every other
+# row), so oarlock watts and erg watts never share a MAX. Prints one line
+# per session that differs, nothing when all agree.
 indoor_check() {
   cat <<'EOF5'
 WITH r AS (
@@ -1980,17 +2009,18 @@ WITH r AS (
              COALESCE(m.after_60min_1200s_speed, 0), COALESCE(m.after_90min_300s_speed, 0), COALESCE(m.after_90min_1200s_speed, 0)) AS any_speed,
          EXISTS (SELECT 1 FROM h.streams st WHERE st.activity_id = a.id AND json_type(CAST(st.raw_json AS TEXT), '$.distance') IS NOT NULL) AS dist
   FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id),
-c AS (SELECT *, CASE WHEN sport = 'Rowing' THEN place <> 'outdoor' WHEN sport IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE place <> 'indoor' END AS counts,
+c AS (SELECT *, CASE WHEN sport = 'Rowing' THEN place <> 'outdoor' WHEN sport IN ('VirtualRun', 'VirtualRow', 'Run') THEN 1 ELSE place <> 'indoor' END AS stores,
              sport = 'Rowing' AND place = 'outdoor' AS water,
-             sport IN ('Run', 'TrailRun') AND place = 'indoor' AS treadmill FROM r)
-SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', ' || place || '): a speed best of ' || printf('%.3f', any_speed) || ' m/s stored, though its speed does not count'
-FROM c WHERE NOT counts AND any_speed > 0
+             sport = 'Run' AND place = 'indoor' AS treadmill,
+             CASE WHEN sport = 'Run' AND place = 'indoor' THEN 'IndoorRun' ELSE sport END AS pop FROM r)
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', ' || place || '): a speed best of ' || printf('%.3f', any_speed) || ' m/s stored, though it stores none'
+FROM c WHERE NOT stores AND any_speed > 0
 UNION ALL
-SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', unknown): no 5-minute speed best from its distance stream'
-FROM c WHERE place = 'unknown' AND dist AND mt >= 300 AND b5s = 0 AND sport IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim')
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', ' || place || '): no 5-minute speed best from its distance stream'
+FROM c WHERE (place = 'unknown' OR treadmill) AND dist AND mt >= 300 AND b5s = 0 AND sport IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim')
 UNION ALL
-SELECT 'session ' || (c.id - (SELECT v FROM id_base)) || ' (' || c.sport || ', ' || c.place || '): threshold speed ' || printf('%.3f', c.thr) || ' m/s, above 0.95 of its type''s best counting 20 minutes'
-FROM c WHERE c.sport IN ('Run', 'VirtualRun', 'TrailRun') AND c.thr > 0.95 * COALESCE((SELECT MAX(c2.b20s) FROM c c2 WHERE c2.sport = c.sport AND c2.counts), 0) * 1.001
+SELECT 'session ' || (c.id - (SELECT v FROM id_base)) || ' (' || c.sport || ', ' || c.place || '): threshold speed ' || printf('%.3f', c.thr) || ' m/s, above 0.95 of its population''s best 20 minutes'
+FROM c WHERE c.sport IN ('Run', 'VirtualRun', 'TrailRun') AND c.thr > 0.95 * COALESCE((SELECT MAX(c2.b20s) FROM c c2 WHERE c2.pop = c.pop AND c2.stores), 0) * 1.001
 UNION ALL
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (treadmill): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s in force'
 FROM c WHERE treadmill AND thr > 0 AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts', 'rtss')
@@ -2377,7 +2407,7 @@ for s in $shapes; do
   # lifting logs, the ratings and an analyze
   run init > /dev/null || fail "stride init failed"
   case "$s" in
-    beginner) age="$beginner_age" max_hr="$beginner_max_hr" ;;
+    beginner|indoor-runner) age="$beginner_age" max_hr="$beginner_max_hr" ;;
     walker) age="$walker_age" max_hr="$walker_max_hr" ;;
     *) age="" max_hr="" ;;
   esac
@@ -2523,6 +2553,34 @@ $unlike"
       0/*|*/[1-9]*) fail "without heart rate her easy runs set a threshold pace (runs unjudged/with a threshold: $strapless)" ;;
     esac
   fi
+  if [ "$s" = indoor-runner ]; then
+    unlike="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(beginner_check)")" || fail "the beginner check's SQL failed"
+    [ -z "$unlike" ] || fail "the indoor runner differs from the beginner's shape she shares:
+$unlike"
+    # her road curve over her last four weeks, all on the treadmill, holds
+    # no best and says where her runs went, naming the curve that draws them
+    run pace-curve 28 Run --json > "$fx/pace-road.json" 2> "$fx/pace-road.log" || fail "stride pace-curve 28 Run --json failed"
+    road="$(jq -r '.data | [.place, (.points | length), .other_place_sessions, (.split_note | test("on a treadmill") and test("stride pace-curve 28 IndoorRun"))] | map(tostring) | join(",")' "$fx/pace-road.json")"
+    [ "$road" = "outdoor,0,8,true" ] || fail "her road curve over four weeks on the treadmill does not name the treadmill runs (place, points, across the split, named: $road)"
+    # her treadmill curve holds her treadmill runs' bests, read between her
+    # Smart recording's samples as her road runs' are, its efficiency and
+    # its threshold reason her treadmill runs' alone: two weeks of them
+    # against the two before, and none of them hard
+    run pace-curve 14 IndoorRun --json > "$fx/pace-tread.json" 2> "$fx/pace-tread.log" || fail "stride pace-curve 14 IndoorRun --json failed"
+    tread="$(jq -r '.data | [.sport, .place, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.place, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
+    [ "$tread" = "IndoorRun,indoor,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, place, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
+    # her road curve over 90 days is her road runs' alone: its 20 minutes
+    # are the fastest a road run of hers stored in that window
+    run pace-curve 90 Run --json > "$fx/pace-road90.json" 2> "$fx/pace-road90.log" || fail "stride pace-curve 90 Run --json failed"
+    shown="$(jq -r '[.data.points[] | select(.dur_s == 1200) | .speed * 1000 | round] | map(tostring) | join(",")' "$fx/pace-road90.json")"
+    stored="$(sqlite3 "$db" "SELECT CAST(ROUND(MAX(m.best_20min_speed) * 1000) AS INTEGER) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Run' AND a.trainer = 0 AND a.start_local >= date('now', '-90 days')")"
+    [ "$shown" = "$stored" ] || fail "her 90-day road curve's 20 minutes ($shown mm/s) are not her road runs' fastest ($stored mm/s)"
+    # doctor gives her treadmill runs a threshold row of their own, judged
+    # by her heart rate and none hard, beside running's
+    run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
+    rows="$(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "running" or .label == "indoor running") | "\(.label):\(.reason_code)"] | join(",")' "$fx/doctor.json")"
+    [ "$rows" = "running:none_hard,indoor running:none_hard" ] || fail "doctor's running rows read '$rows', not running and indoor running, each none_hard"
+  fi
   # The work share reads sessions of working and resting with no threshold
   # in force: the beginner's run/walks above, and the easy swimmer's swims,
   # her repeats at the wall a larger share of each swim in the later half of
@@ -2531,6 +2589,10 @@ $unlike"
   run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
   case "$s" in
     beginner) ;;
+    indoor-runner)
+      # her outdoor runs' work share, read apart from her treadmill runs'
+      share="$(jq -r '.data.markers.work_share | [.known, .sport, .place] | map(tostring) | join(",")' "$fx/doctor.json")"
+      [ "$share" = "true,Run," ] || fail "doctor's work share does not read her outdoor runs apart from her treadmill runs (known, sport, place: $share)" ;;
     easy-swimmer)
       share="$(jq -r '.data.markers.work_share | [.known, .sport, (.late_pct > .early_pct)] | map(tostring) | join(",")' "$fx/doctor.json")"
       [ "$share" = "true,Swim,true" ] || fail "doctor's work share does not show her swims' progress (known, sport, share grew: $share)" ;;
@@ -2636,7 +2698,7 @@ $offspeed"
   [ -z "$misfilled" ] || fail "a session with nothing to read is not filled from the median as the rule says:
 $misfilled"
   case "$s" in
-    phone-runner) held="SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer = 1" ;;
+    phone-runner|indoor-runner) held="SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer = 1" ;;
     rower) held="SELECT MIN((SELECT COUNT(*) FROM activities WHERE sport_type = 'Rowing' AND trainer = 0), (SELECT COUNT(*) FROM activities WHERE sport_type = 'Rowing' AND trainer IS NULL))" ;;
     rich) held="SELECT MIN((SELECT COUNT(*) FROM activities WHERE sport_type = 'Ride' AND trainer = 1), (SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer = 1), (SELECT COUNT(*) FROM activities WHERE sport_type = 'Run' AND trainer IS NULL))" ;;
     *) held="" ;;
@@ -2675,7 +2737,7 @@ $misrowed"
   case "$s" in
     rich) want="fitted" fam=Ride ;;
     rower) want="fitted" fam=Rowing ;;
-    beginner|gaps) want="no_hard_effort" fam=Ride ;;
+    beginner|indoor-runner|gaps) want="no_hard_effort" fam=Ride ;;
     *) want="" fam="" ;;
   esac
   if [ -n "$want" ]; then

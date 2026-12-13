@@ -631,7 +631,7 @@ Analyze :: [].{
 	trailing_threshold_sql =
 		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s", trailing_pace_window_sql)} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
-		\\          WHERE b2.sport_type = a.sport_type
+		\\          WHERE b2.sport_type = a.sport_type AND ${Sports.indoor_run_sql("b2")} = ${Sports.indoor_run_sql("a")}
 		\\            AND b2.start_local <= a.start_local
 		\\            AND b2.start_local >= date(a.start_local, '-60 days'))
 
@@ -639,7 +639,7 @@ Analyze :: [].{
 	trailing_pace_window_sql : Str
 	trailing_pace_window_sql =
 		\\FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id
-		\\          WHERE pb.sport_type = a.sport_type
+		\\          WHERE pb.sport_type = a.sport_type AND ${Sports.indoor_run_sql("pb")} = ${Sports.indoor_run_sql("a")}
 		\\            AND pb.start_local <= a.start_local
 		\\            AND pb.start_local >= date(a.start_local, '-60 days')
 
@@ -647,19 +647,19 @@ Analyze :: [].{
 	cold_threshold_sql =
 		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s", cold_pace_window_sql)} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
-		\\          WHERE b3.sport_type = a.sport_type
+		\\          WHERE b3.sport_type = a.sport_type AND ${Sports.indoor_run_sql("b3")} = ${Sports.indoor_run_sql("a")}
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
-		\\                                              WHERE b4.sport_type = a.sport_type), '+60 days')
+		\\                                              WHERE b4.sport_type = a.sport_type AND ${Sports.indoor_run_sql("b4")} = ${Sports.indoor_run_sql("a")}), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(b5.start_local) FROM activities b5
-		\\                                              WHERE b5.sport_type = a.sport_type), '+60 days'))
+		\\                                              WHERE b5.sport_type = a.sport_type AND ${Sports.indoor_run_sql("b5")} = ${Sports.indoor_run_sql("a")}), '+60 days'))
 
 	# the cold-start pace window again, under the aliases Thresholds.pace_contrast_sql reads
 	cold_pace_window_sql : Str
 	cold_pace_window_sql =
 		\\FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id
-		\\          WHERE pb.sport_type = a.sport_type
+		\\          WHERE pb.sport_type = a.sport_type AND ${Sports.indoor_run_sql("pb")} = ${Sports.indoor_run_sql("a")}
 		\\            AND date(pb.start_local) <= date((SELECT MIN(pb4.start_local) FROM activities pb4
-		\\                                              WHERE pb4.sport_type = a.sport_type), '+60 days')
+		\\                                              WHERE pb4.sport_type = a.sport_type AND ${Sports.indoor_run_sql("pb4")} = ${Sports.indoor_run_sql("a")}), '+60 days')
 
 	# Whether the evidence rule took the outer `a`'s threshold away: its stored
 	# metrics row `m` scored with none on a signal whose deciding arm held two
@@ -712,13 +712,14 @@ Analyze :: [].{
 	# moves. Only a sport whose speed may stand for its effort has a threshold
 	# speed (Sports.speed_scores), and a row on the water has none: every other
 	# row stores 0, so nothing downstream can read a ride's, a walk's, a ski
-	# day's or a boat's speed as its threshold. A speed best is stored only where
-	# the session's speed counts (Sports.speed_counts), so a treadmill run is out
-	# of the derivation it is scored against. An erg (Sports.erg_paced, not on the
-	# water) has no threshold speed of its own here: its one threshold is its FTP,
-	# and analyze stores as its threshold speed the speed whose Concept2 watts are
-	# that FTP (Scoring.concept2_speed), which the recompute WHERE holds to the
-	# stored FTP.
+	# day's or a boat's speed as its threshold. Treadmill runs (Sports.indoor_run)
+	# form a speed population of their own: their bests are stored for it, every
+	# pace arm splits a sport type by it, and a treadmill run is scored against
+	# the threshold the treadmill runs set, never the outdoor runs', nor they
+	# against its. An erg (Sports.erg_paced, not on the water) has no threshold
+	# speed of its own here: its one threshold is its FTP, and analyze stores as
+	# its threshold speed the speed whose Concept2 watts are that FTP
+	# (Scoring.concept2_speed), which the recompute WHERE holds to the stored FTP.
 	period_ftp_sql : Str
 	period_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family")}, 0), ${derived_ftp_sql})"
 
@@ -727,12 +728,13 @@ Analyze :: [].{
 
 	# the newest test on `signal` in force for the outer `a`, NULL when none is;
 	# `key` is the activities column that names the population, split by whether
-	# the session was on the water; a pace test on a session whose speed does not
-	# count (Sports.speed_counts_sql: a treadmill run, a row on the water) sets
+	# the session was on the water and, for pace, by whether it was a treadmill
+	# run (Sports.indoor_run_sql); a pace test on a session that stores no speed
+	# best (Sports.speed_stored_sql: a row on the water, an indoor ride) sets
 	# nothing, the rule the derivation follows by storing no speed best for it
 	test_in_force_sql : Str, Str -> Str
 	test_in_force_sql = |signal, key|
-		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR ${Sports.speed_counts_sql("ta")}) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Thresholds.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
+		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${Sports.indoor_run_sql("ta")} = ${Sports.indoor_run_sql("a")})) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Thresholds.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
 
 	derived_threshold_sql : Str
 	derived_threshold_sql =
@@ -947,10 +949,11 @@ Analyze :: [].{
 	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Scoring.ErgRatioRow), speed_rows : Bool }, ActivityRow => Try(Bool, _)
 	compute_one! = |path, zb, cfg, erg_ctx, row| {
 		# where the session was recorded, from the trainer flag the list sent
-		# (Sports.setting): whether its speed counts toward its sport type's speed
-		# numbers, and whether it is a row on the water
+		# (Sports.setting): whether it stores speed bests, for its sport type or,
+		# on a treadmill, for the indoor runs (Sports.speed_stored), and whether
+		# it is a row on the water
 		place = Sports.setting(row.sport, if (row.s_trn == 1) Ok(Bool.True) else if (row.s_trn == 0) Ok(Bool.False) else Err(Missing))
-		speed_kept = Sports.speed_counts(row.sport, place)
+		speed_kept = Sports.speed_stored(row.sport, place)
 		water = Sports.on_water(row.sport, place)
 		decoded = Streams.decode_streams(row.raw)
 		streams = decoded.streams
@@ -1155,7 +1158,7 @@ Analyze :: [].{
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
 		# the session's effort over its best 20-minute window (Thresholds.effort_seconds):
 		# one window for both derivations, the power best's when the session has one,
-		# else the speed best's when its speed counts (Sports.speed_counts). NULL when
+		# else the speed best's when it stores one (Sports.speed_stored). NULL when
 		# there is no such best or no usable HR over it.
 		effort_window =
 			match best20_win {
@@ -1258,10 +1261,11 @@ Analyze :: [].{
 				Err(_) => Null
 
 			}
-		# a speed best is stored only for a session whose speed counts toward its
-		# sport type's speed numbers (Sports.speed_counts): a treadmill run, an indoor
-		# ride or a row on the water keeps its speed for its own load and split, and
-		# stores no best for a curve or a threshold to read
+		# a speed best is stored only for a session whose speed counts toward a
+		# speed population (Sports.speed_stored): its sport type, or the treadmill
+		# runs for a treadmill run. An indoor ride, a treadmill trail run or a row
+		# on the water keeps its speed for its own load and split, and stores no
+		# best for a curve or a threshold to read
 		speed_best = |b|
 			match b {
 				Ok(v) if speed_kept => Real(v)
@@ -2116,5 +2120,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 59
+	metrics_rev = 60
 }

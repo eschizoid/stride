@@ -130,7 +130,7 @@ DbCurve :: [].{
 	default_curve : CurveKeys, Str -> Str
 	default_curve = |keys, top|
 		if (List.contains(keys.power, top)) top
-		else match List.first(List.keep_if(keys.pace, |k| Sports.canonical(Str.drop_prefix(k, Bus.pace_prefix)) == top)) {
+		else match List.first(List.keep_if(keys.pace, |k| Sports.canonical(Sports.population_family(Str.drop_prefix(k, Bus.pace_prefix))) == top)) {
 			Ok(k) => k
 			Err(_) => match List.first(keys.power) {
 				Ok(k) => k
@@ -144,6 +144,7 @@ DbCurve :: [].{
 	expect default_curve({ power: ["Ride", "Rowing"], pace: ["pace:Rowing", "pace:Run"] }, "Rowing") == "Rowing"
 	expect default_curve({ power: ["Ride"], pace: ["pace:TrailRun", "pace:Run"] }, "Run") == "pace:TrailRun"
 	expect default_curve({ power: [], pace: ["pace:Swim"] }, "WeightTraining") == "pace:Swim"
+	expect default_curve({ power: ["Ride"], pace: ["pace:IndoorRun"] }, "Run") == "pace:IndoorRun"
 	expect default_curve({ power: ["Ride"], pace: [] }, "Swim") == "Ride"
 	# with nothing on record, a swimmer whose swims hold no best opens on
 	# her swim pace, a cyclist without a power meter on her ride power, and
@@ -232,7 +233,10 @@ DbCurve :: [].{
 	# of the window's 5- to 20-minute bests came from a hard effort (its
 	# `fit_status` `no_hard_effort`); a `stride` that predates the field
 	# never says so.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str }
+	# `other_place` is the engine's count of runs across the treadmill split
+	# that hold a pace best in the window (`other_place_sessions`), 0 from a
+	# power curve and from a `stride` that predates the field.
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64 }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -263,6 +267,7 @@ DbCurve :: [].{
 			# (`bests_span_note`); "" from a power curve and from a `stride`
 			# that predates the field
 			span_note: DbKit.json_string(out, "bests_span_note"),
+			other_place: if (num("other_place_sessions") > 0.0) (F32.round_to_i64_try(num("other_place_sessions")) ?? 0) else 0,
 		}
 	}
 

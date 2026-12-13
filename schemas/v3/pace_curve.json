@@ -28,7 +28,10 @@
     "fit_known",
     "fit_status",
     "fit_reason",
-    "fit_qualified_points"
+    "fit_qualified_points",
+    "place",
+    "other_place_sessions",
+    "split_note"
   ],
   "additionalKeys": false,
   "properties": {
@@ -64,7 +67,8 @@
       }
     },
     "sport": {
-      "type": "string"
+      "type": "string",
+      "description": "The speed population named: a sport type as typed, or IndoorRun (matched in any case) for the treadmill runs, whose speed stride keeps apart from the outdoor runs (ADR 0003). Every block of the payload reads this population alone. Empty when no sport is named."
     },
     "window_days": {
       "type": "integer"
@@ -152,6 +156,7 @@
       "enum": [
         "",
         "no_sessions",
+        "other_place",
         "awaiting_streams",
         "no_power",
         "no_pace",
@@ -168,7 +173,7 @@
         "one_pace",
         "past_record"
       ],
-      "description": "Why the named sport has no threshold pace today, as `doctor`'s threshold rows say it; empty when threshold_speed is above 0, when no sport is named, and for a sport whose speed does not score. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. past_record: the pair gives a speed past the 400 m world record's."
+      "description": "Why the named sport has no threshold pace today, as `doctor`'s threshold rows say it; empty when threshold_speed is above 0, when no sport is named, and for a sport whose speed does not score. other_place: no session of the population in 60 days while the runs across the treadmill split hold some. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. past_record: the pair gives a speed past the 400 m world record's."
     },
     "threshold_reason": {
       "type": "string",
@@ -355,6 +360,23 @@
     "fit_qualified_points": {
       "type": "integer",
       "description": "How many of the rungs `fit_points` counts qualify; the fit is made from these alone."
+    },
+    "place": {
+      "type": "string",
+      "enum": [
+        "",
+        "indoor",
+        "outdoor"
+      ],
+      "description": "Where the population was run: indoor for IndoorRun, outdoor for Run, whose treadmill runs are IndoorRun; empty for every other sport."
+    },
+    "other_place_sessions": {
+      "type": "integer",
+      "description": "Sessions in the window across the treadmill split from this population holding a speed best: the treadmill runs for Run, the runs off the treadmill for IndoorRun; 0 for every other sport."
+    },
+    "split_note": {
+      "type": "string",
+      "description": "With no best of its own in the window and `other_place_sessions` above 0, the sentence saying the runs were recorded across the split and naming the curve that draws them; empty otherwise."
     }
   }
 }

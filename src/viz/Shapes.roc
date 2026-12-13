@@ -1,5 +1,6 @@
 import core.Load
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
+import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
 import "fixtures/doctor-nopower.json" as doctor_nopower : Str
 import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
@@ -345,13 +346,18 @@ Shapes :: [].{
 	# same in both windows; a break that left this window empty; a long
 	# history's test-due curve; a beginner whose every ride behind both
 	# windows' bests was easy, with her steady rides' power per heartbeat up
-	# against the window before; and a walker whose walks behind both
-	# windows' bests were easy where heart rate could tell, many strapless
+	# against the window before; a walker whose walks behind both windows'
+	# bests were easy where heart rate could tell, many of them strapless;
+	# and a beginner whose runs moved onto a treadmill: her treadmill curve,
+	# and her road curve with no best in its window, which names the
+	# treadmill runs' chip
 	power_shapes : List({ name : Str, a : GateKit.Athlete, key : Str, days : I64, edit : Ui.Model -> Ui.Model })
 	power_shapes = {
 		keep = |m| m
 		none = { value: 0.0, kind: "none", date: "none" }
 		ride = |name| { name, units: Metric, sports: [{ sport: "Ride", sessions: 100 }] }
+		runner = |name| { name, units: Metric, sports: [{ sport: "Run", sessions: 42 }] }
+		run_keys = { power: [], pace: ["pace:Run", "pace:IndoorRun"] }
 		[
 			{ name: "new", a: ride("new"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), curve: List.keep_if(m.curve, |p| p.dur_s <= 300), curve_prev: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True } } } },
 			{ name: "no power meter", a: ride("no power meter"), key: "Ride", days: 90, edit: |m| { ..m, est_power: ["Ride"], prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
@@ -367,6 +373,8 @@ Shapes :: [].{
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
 			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } },
+			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:IndoorRun", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve_info: { ..m.curve_info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" } } } },
+			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } },
 		]
 	}
 
@@ -417,6 +425,7 @@ Shapes :: [].{
 	health_answers : List({ name : Str, json : Str, empty : Str })
 	health_answers = [
 		{ name: "beginner", json: doctor_beginner, empty: "" },
+		{ name: "indoor-runner", json: doctor_indoor_runner, empty: "" },
 		{ name: "new", json: doctor_new, empty: "" },
 		{ name: "nopower", json: doctor_nopower, empty: "" },
 		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },

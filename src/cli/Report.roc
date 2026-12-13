@@ -473,15 +473,16 @@ Report :: [].{
 	# metered power there, strength-like sports aside (Sports.class), and the
 	# pace of every family whose speed scores ahead of heart rate
 	# (Sports.speed_scores) on a threshold of its own: an erg's one threshold
-	# is its FTP (Sports.erg_paced), so rowing has its power row alone. Busiest
-	# first.
+	# is its FTP (Sports.erg_paced), so rowing has its power row alone. The
+	# treadmill runs (Sports.indoor_run) have a pace row of their own beside
+	# running's whenever the window holds one. Busiest first.
 	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
 	threshold_inputs! = |path, today| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pops = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(${Sports.power_population_sql("a")} AS TEXT) AS pop, CAST(a.sport_family AS TEXT) AS fam, COUNT(*) AS n,
-				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered
+				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered, MAX(${Sports.indoor_run_sql("a")}) AS treadmill
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff AND COALESCE(a.sport_family, '') <> ''
 				\\GROUP BY pop, fam ORDER BY n DESC, pop
@@ -491,7 +492,8 @@ Report :: [].{
 				pop = Sql.str("pop")(cols)(stmt)?
 				fam = Sql.str("fam")(cols)(stmt)?
 				metered = Sql.i64("metered")(cols)(stmt)?
-				Ok({ pop, fam, metered })
+				treadmill = Sql.i64("treadmill")(cols)(stmt)?
+				Ok({ pop, fam, metered, treadmill })
 			},
 		})?
 		wanted = List.fold(
@@ -500,7 +502,8 @@ Report :: [].{
 			|acc, p| {
 				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, signal: "power" }] else []
 				pace = if (Sports.speed_scores(p.fam) and !(Sports.erg_paced(p.fam)) and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
-				List.concat(acc, List.concat(power, pace))
+				indoor = if (p.treadmill == 1 and !(List.any(acc, |w| w.signal == "pace" and w.sport == Sports.indoor_run_population))) [{ sport: Sports.indoor_run_population, signal: "pace" }] else []
+				List.concat(acc, List.join([power, pace, indoor]))
 			},
 		)
 		List.map_try!(wanted, |w| threshold_input!(path, today, w.sport, w.signal))
@@ -1406,18 +1409,20 @@ Report :: [].{
 	# first NON-NULL, so a stored 0.0 in the 20-min rung would mask positive 5- and 10-min
 	# ones — and Db.roc documents these columns as "0/NULL = no data", so 0 is an admitted
 	# stored value, and a COALESCEd test would deny a sport whose curve fits.
+	# Each is a speed population (Sports.pace_population_sql), so the treadmill
+	# runs are named apart from the runs.
 	# Ordered by row count so the sport they train most is named first.
 	sports_with_speed! : Str, I64, U64 => Try(List(Str), _)
 	sports_with_speed! = |path, today, days| {
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
 		Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS s
+			query: \\SELECT COALESCE(CAST(${Sports.pace_population_sql("a")} AS TEXT), '') AS s
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\WHERE a.start_local >= :cutoff
 				\\  AND (COALESCE(m.best_20min_speed, 0) > 0 OR COALESCE(m.best_600s_speed, 0) > 0
 				\\       OR COALESCE(m.best_300s_speed, 0) > 0)
-				\\GROUP BY a.sport_type
+				\\GROUP BY s
 				\\ORDER BY COUNT(*) DESC
 			,
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],

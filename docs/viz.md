@@ -2178,9 +2178,10 @@ INSERT INTO viz_directives (view, capture) VALUES (1, 'png');
 -- 'RowingOnWater' to the rows on the water's, a power population apart from
 -- the rowing family's erg;
 -- 'pace:' and a sport type ('pace:Run', 'pace:Swim', 'pace:Rowing') to that
--- sport's pace curve and critical-speed fit. A value outside that
--- vocabulary is refused by name, and so is a valid one the athlete has no
--- data for.
+-- sport's pace curve and critical-speed fit; 'pace:IndoorRun' to the
+-- treadmill runs', a speed population apart from the runs off the
+-- treadmill. A value outside that vocabulary is refused by name, and so is
+-- a valid one the athlete has no data for.
 INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
 -- layers: the trace's layers, set exactly - 'blocks', 'heart_rate', both
 -- joined by a comma ('blocks,heart_rate'), or 'none'. They are kept for
@@ -2714,6 +2715,10 @@ SPEED curve. Speed is keyed by the exact sport type because critical speed is
 fitted per sport, a pool swim and an open-water swim sharing no speed model,
 and only the sports whose effort is their pace (the run, walk, swim and
 rowing families) take a pace curve: a ride's speed follows the terrain.
+Treadmill runs take `pace:IndoorRun`, a curve of their own whose chip reads
+`indoor run`, since a belt's speed is never the road's (ADR 0003); a run
+curve with no best in its window while the other side of that split holds
+some says the runs were there and names the chip that draws them.
 
 The chip row's controls come from the data. Left of the range control,
 right-aligned, the sport control lists the curves the athlete has on record,

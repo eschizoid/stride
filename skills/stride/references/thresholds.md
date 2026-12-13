@@ -78,11 +78,19 @@ older one. `--apply-zones` (tt30 only) writes all four heart-rate zone keys for 
 sport type in the test's family from that threshold. Run `stride analyze --json`
 afterwards; it rescores the sessions the test moves. `stride test remove <activity_id>
 --json` unmarks one. Refusals: `test_wrong_sport`, `test_speed_not_counted` (a
-treadmill run or a row on the water, whose speed sets no pace), `test_needs_power`,
+row on the water or an indoor ride, whose speed sets no pace), `test_needs_power`,
 `test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between rests, as in a yards pool), `test_implausible`, `zones_need_lthr`,
 `bad_test_kind`.
 
-**Indoor and outdoor.** A treadmill run, an indoor ride and a row on the water store no
-speed best, so their speed sets no threshold pace. Rides share one FTP indoors and out;
+**Indoor and outdoor.** An indoor ride and a row on the water store no speed best, so
+their speed sets no threshold pace. Treadmill runs (a Run with Strava's `trainer` flag)
+are a speed population of their own, `IndoorRun`: their bests, curve, threshold pace and
+5k tests are theirs alone, never mixed with the outdoor runs' (`Run`) either way, and
+`doctor` gives them a row named `indoor running`. Read `stride pace-curve <days>
+IndoorRun --json` for them; every block of either payload reads one population, and
+`place` says which. A row with `reason_code` `other_place`, or a curve with a
+`split_note`, means the window's runs were all on the other side: say so and read
+that curve, rather than telling the athlete their running stopped. Rides share one
+FTP indoors and out;
 `ftp_setting` says where the sessions behind it were recorded, which is worth naming,
 since riders usually hold more power outdoors.

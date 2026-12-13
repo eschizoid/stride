@@ -175,6 +175,7 @@
       "enum": [
         "",
         "no_sessions",
+        "other_place",
         "awaiting_streams",
         "no_power",
         "no_pace",
