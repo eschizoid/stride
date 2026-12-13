@@ -933,7 +933,7 @@ update! = |model0, program_input, io| {
 				# matched the same way
 				CurveReloaded(w) =>
 					if (w.days != acc.curve_days or w.fam != acc.curve_family) acc
-					else { ..acc, prs: w.prs, curve: w.c, curve_prev: w.cpv, curve_unbested: w.unbested, curve_title: w.title, curve_info: w.info, reloading: Bool.False }
+					else { ..acc, curve_shown: { fam: w.fam, days: w.days }, prs: w.prs, curve: w.c, curve_prev: w.cpv, curve_unbested: w.unbested, curve_title: w.title, curve_info: w.info, reloading: Bool.False }
 				CurveReloadFailed(days, fam) => if (days != acc.curve_days or fam != acc.curve_family) acc else { ..acc, reloading: Bool.False }
 				# a failed fetch lowers the loading flag only if it was the current
 				# fetch: a failure for a superseded switch must not clear the flag
@@ -1006,7 +1006,7 @@ update! = |model0, program_input, io| {
 					# chosen no curve yet, and one showing no curve offers no chip to
 					# click, so each takes the one the load chose.
 					if (acc.curve_family == "" or acc.curve_family == Db.no_curve or (fresh.curve_days == acc.curve_days and fresh.curve_family == acc.curve_family)) merged
-					else { ..merged, curve_family: acc.curve_family, prs: acc.prs, curve_unbested: acc.curve_unbested, curve: acc.curve, curve_prev: acc.curve_prev, curve_title: acc.curve_title, curve_days: acc.curve_days, curve_info: acc.curve_info, reloading: acc.reloading }
+					else { ..merged, curve_family: acc.curve_family, curve_shown: acc.curve_shown, prs: acc.prs, curve_unbested: acc.curve_unbested, curve: acc.curve, curve_prev: acc.curve_prev, curve_title: acc.curve_title, curve_days: acc.curve_days, curve_info: acc.curve_info, reloading: acc.reloading }
 				}
 				# only the reply for the current trace generation lands: two switches
 				# faster than the first fetch resolves would otherwise let the first,
@@ -1396,7 +1396,7 @@ update! = |model0, program_input, io| {
 		}
 		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 and Segmented.hit(Board.range_control(win.w, model.range), m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(win.w, model.curve_keys, model.curve_family, m.x, m.y).is_ok() or (view2 == 1 and Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_family, model.curve_days), m.x, m.y) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
+		over_chip = m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 0 and Segmented.hit(Board.range_control(win.w, model.range), m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(win.w, model.curve_keys, model.curve_shown.fam, m.x, m.y).is_ok() or (view2 == 1 and Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_shown.fam, model.curve_shown.days), m.x, m.y) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and Map.mode_at(m.x, m.y) >= 0))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True

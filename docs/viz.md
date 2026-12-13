@@ -2733,7 +2733,11 @@ the sport control, a power and pace control switches between the two curves
 of the sport on screen, shown only when that sport has both: a ride has no
 pace curve, so a bike curve shows none. The range and the sport control
 keep their places whether the pair shows or not. Each switch reloads the curve, the
-window before, the record book and the fit. At launch the tab opens on the
+window before, the record book and the fit. Until they land, the view keeps
+drawing the curve it shows, whole: its segment and range lit, its title,
+colour, units, threshold and values, with `loading...` on the table's card.
+One curve's numbers never stand under another's name, however long the
+engine takes to answer. At launch the tab opens on the
 athlete's most-trained family of the last 90 days: its power curve when it
 has one, else its most-used pace sport, else the first curve on record.
 With no curve on record it opens on that family's own: its pace for a
@@ -2744,10 +2748,11 @@ the shortest rung), its power for cycling; and an athlete who trains no
 sport the tab reads, lifting or the gym alone, gets no curve, titled `your
 best power and pace`, with `none of the sports you train records power or
 pace - ...`, never another sport's empty curve. A directive's `family`
-field steers the same switch, and the focus row reports the curve on
-screen as `curve_family`, in the same vocabulary, `none` for no curve,
-a name no family or pace sport has, which a directive cannot ask for. R,
-and a sync that changes the data, choose again while no curve is shown.
+field steers the same switch, and the focus row reports the curve asked
+for as `curve_family`, in the same vocabulary, `none` for no curve, a name
+no family or pace sport has, which a directive cannot ask for; it is on
+screen once its data lands. R, and a sync that changes the data, choose
+again while no curve is shown.
 
 A pace curve plots pace up the value axis, the fastest highest, so the
 faster effort is the higher point and equal steps of pace are equal heights.

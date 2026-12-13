@@ -129,7 +129,7 @@ UpdateBoard :: [].{
 		# Curve.row on the power view)
 		clicked_chip =
 			if (view == 0 or view == 1) and d.mouse.is_button_pressed(Left) {
-				match (if (view == 0) Segmented.hit(Board.range_control(win.w, model.range), m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_family, m0.x, m0.y)) {
+				match (if (view == 0) Segmented.hit(Board.range_control(win.w, model.range), m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_shown.fam, m0.x, m0.y)) {
 					Ok(0) => 30.U64
 					Ok(1) => 60.U64
 					Ok(2) => 90.U64

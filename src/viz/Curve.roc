@@ -61,7 +61,7 @@ Curve :: [].{
 				chips,
 				Marks.card(s.chart),
 				Marks.card(s.side),
-				Chart.shapes(series(s, now_role(model.curve_family))),
+				Chart.shapes(series(s, now_role(model.curve_shown.fam))),
 			])
 		} else {
 			chips
@@ -590,9 +590,9 @@ Curve :: [].{
 
 	story : Ui.Model, Scene.Measure -> Story
 	story = |model, measure| {
-		curve = model.curve_family
+		curve = model.curve_shown.fam
 		units = model.units
-		days = model.curve_days
+		days = model.curve_shown.days
 		win = model.win
 		bs = model_bests(model)
 		left = Theme.edge_l
@@ -877,9 +877,9 @@ Curve :: [].{
 		# the title gives way where the chip row's first control leaves it no
 		# room, as on a Narrow view
 		first_control = List.fold([crow.sports.box, crow.range.box, crow.modes.box], panel.x + panel.w, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
-		title_fits = 36.0 + measure(title_text(model.curve_family), 15.0, Prose) + Theme.group_gap <= first_control
+		title_fits = 36.0 + measure(title_text(model.curve_shown.fam), 15.0, Prose) + Theme.group_gap <= first_control
 		head = List.concat(
-			if (title_fits) [fix(Scene.prepared(model.curve_title, title_text(model.curve_family), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
+			if (title_fits) [fix(Scene.prepared(model.curve_title, title_text(model.curve_shown.fam), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
 			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve_hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, [])])
@@ -891,7 +891,7 @@ Curve :: [].{
 	story_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	story_texts = |model, measure| {
 		s = story(model, measure)
-		curve = model.curve_family
+		curve = model.curve_shown.fam
 		units = model.units
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
@@ -1231,7 +1231,7 @@ Curve :: [].{
 	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
 	row_of : Ui.Model -> Row
-	row_of = |model| row(model.win.w, model.curve_keys, model.curve_family, model.curve_days)
+	row_of = |model| row(model.win.w, model.curve_keys, model.curve_shown.fam, model.curve_shown.days)
 
 	row_beside : F32, Db.CurveKeys, Str, I64, F32 -> Row
 	row_beside = |win_w, keys, cur, days, title_reserve| {
@@ -1390,11 +1390,11 @@ Curve :: [].{
 	none_text = |model|
 		Chrome.empty_line(
 			model,
-			if (model.curve_family == Db.no_curve) no_curve_text
-			else match Bus.curve_key(model.curve_family) {
+			if (model.curve_shown.fam == Db.no_curve) no_curve_text
+			else match Bus.curve_key(model.curve_shown.fam) {
 				Pace(sp) if model.curve_unbested > 0 => unbested_note(sp, model.curve_unbested, shortest_rung(model.prs))
-				Pace(_) => "${empty_note(model.curve_family, model.est_power)} - a session recorded with its distance fills it"
-				Power(_) => "${empty_note(model.curve_family, model.est_power)} - a session recorded with a power meter fills it"
+				Pace(_) => "${empty_note(model.curve_shown.fam, model.est_power)} - a session recorded with its distance fills it"
+				Power(_) => "${empty_note(model.curve_shown.fam, model.est_power)} - a session recorded with a power meter fills it"
 			},
 		)
 

@@ -298,6 +298,7 @@ GateKit :: [].{
 			trace_cache: [],
 			curve_days: 90,
 			curve_family: "Ride",
+			curve_shown: { fam: "Ride", days: 90 },
 			curve_keys: { power: [], pace: [] },
 			est_power: [],
 			curve_unbested: 0,

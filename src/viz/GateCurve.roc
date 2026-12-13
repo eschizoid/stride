@@ -49,6 +49,7 @@ GateCurve :: [].{
 			curve_keys: GateKit.curve_keys_of(a),
 			est_power: [],
 			curve_days: days,
+			curve_shown: { fam: key, days },
 			prs,
 			curve,
 			curve_prev: prev,
@@ -202,4 +203,24 @@ expect {
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+}
+
+# A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
+# directive applied while its data is on its way) changes nothing the view
+# draws but the loading note: the pills, the title, the units, the colour,
+# the threshold and the data all stay those of the curve on screen
+# (Ui.Model.curve_shown) until the asked curve's data replaces it whole.
+expect {
+	models = List.take_first(GateCurve.curve_models, 12)
+	List.all(
+		models,
+		|f| {
+			on_screen = { ..f.model, reloading: Bool.True }
+			asked = if (f.model.curve_family == "pace:Rowing") "pace:Run" else "pace:Rowing"
+			pending = { ..on_screen, curve_family: asked, curve_days: if (f.model.curve_days == 30) 90 else 30 }
+			Curve.owned(pending, GateKit.measure) == Curve.owned(on_screen, GateKit.measure)
+				and Curve.marks(pending, GateKit.measure) == Curve.marks(on_screen, GateKit.measure)
+				and Curve.shapes(pending, GateKit.measure) == Curve.shapes(on_screen, GateKit.measure)
+		},
+	)
 }
