@@ -3931,7 +3931,7 @@ b_seed_analyze! = |ctx| {
 	check!("ftp trajectory prior window is flagged honestly", strjq!(ctx, ["summary"], ".data.ftp | ((.prior_60d_known | type) == \"boolean\") and (.prior_60d_known == false) and (.prior_60d_best_20min_w == 0)") == "true")?
 	# ── load coverage: TSS-weighted confidence tiers on the aggregates.
 	# The invariant is EXACT-100 (largest-remainder rounding, pure-pinned in
-	# Metrics); the fixture mixes power_stream and HR/RPE-scored rows so both
+	# Scoring); the fixture mixes power_stream and HR/RPE-scored rows so both
 	# high and medium tiers are live, and known is a typed boolean (ADR 0009).
 	check!("28d load coverage sums to exactly 100", strjq!(ctx, ["summary"], ".data.last_28d.load_coverage | (.high_pct + .medium_pct + .low_pct == 100) and .known == true") == "true")?
 	# ── units: a DISPLAY preference, and the whole contract is that it changes the human

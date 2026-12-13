@@ -26,7 +26,7 @@ Report :: [].{
 
 	# the load_model confidence tiers as SQL IN-lists. doctor's session counts
 	# and summary's load-weighted coverage read these, and the names come from
-	# Metrics' tier lists, the same lists the activity screen's unit reads.
+	# Scoring's tier lists, the same lists the activity screen's unit reads.
 	high_models_sql = Metrics.sql_names(Scoring.high_load_models)
 
 	# "is this activity's stored date readable", in SQL, for the sites that need the

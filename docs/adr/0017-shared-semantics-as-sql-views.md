@@ -29,7 +29,7 @@ The first two views are these.
 - `week_bounds` returns the Monday of the series' current week as
   `date(today, '-6 days', 'weekday 1')` over `series_clock` (whose `today` is
   `COALESCE(MAX(day), date('now','localtime'))`), verified for all seven weekdays and matching the alignment of
-  `Metrics.weekly_rollup`. An empty daily_load anchors the result on the wall
+  `Fitness.weekly_rollup`. An empty daily_load anchors the result on the wall
   clock.
 
 ## What the eleven review rounds in #403 established
@@ -64,7 +64,7 @@ columns are used, which family words apply, and that 0 means unrecorded.
 Windowed bests, all-time PRs and health reports aggregate that view
 differently and unpivot it identically. `weekly_ramp` holds Monday-week TSS,
 end-of-week CTL and week-over-week ramp. The `ramp_7d` and `ramp_28d_avg`
-values in `Metrics.roc` are rolling daily rates, which is a different quantity
+values in `Fitness.roc` are rolling daily rates, which is a different quantity
 that keeps its own name.
 
 The views are a workaround raised to a decision, and the constraint behind

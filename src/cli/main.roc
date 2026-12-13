@@ -14,7 +14,8 @@ app [main!] {
 # Import, and the report family (Report plus ReportSessions/ReportHealth/
 # ReportSeason, split by read-command family in #196). See ADR 0001.
 #
-# The logic worth testing lives in pure modules — Metrics (training math),
+# The logic worth testing lives in pure modules — the training math by concern
+# (Scoring, Fitness, Curves, Thresholds and the rest, Metrics for what they share),
 # Sports (sport vocabulary), Render (tables/formatting), Command (argv parsing),
 # Config, Csv, Streams and Drain. Schema (DDL) is pure but carries no expects;
 # it is type-checked only, and is not in the `just test` recipe.

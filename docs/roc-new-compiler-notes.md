@@ -23,7 +23,7 @@ looks, and `ROC=` / `ROC_VIZ=` name any other copy.
 
 Two source changes, both in the type checker:
 
-**A float literal whose type nothing fixes has no methods.** In a Metrics expect,
+**A float literal whose type nothing fixes has no methods.** In a Projection expect,
 `(4.0 / 3.0).pow(3.0)` fails with `missing method` ("this number's type never
 resolved to a concrete type"), because no annotation or argument decides the
 literal's type before `.pow` is looked up. A suffix on one literal, `4.0.F64`,

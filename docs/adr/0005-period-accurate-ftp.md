@@ -100,7 +100,7 @@ August. A training log whose past changes when the present does is not a log.
 ### The tradeoff we assumed does not exist
 
 A single threshold was assumed to buy cross-time comparability, meaning the same standard
-for a 2021 ride and a 2026 ride. Inspection of `Metrics.lens_score` shows that the
+for a 2021 ride and a 2026 ride. Inspection of `Progress.lens_score` shows that the
 comparison commands do not use FTP at all.
 
 | Lens | Score | Uses FTP? |
