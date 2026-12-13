@@ -473,6 +473,25 @@ ReportHealth :: [].{
 		# what easy training shows (Health), read once for both halves: the
 		# payload's sentences in metric, the screen's in the athlete's units
 		thr_inputs = Report.threshold_inputs!(path, today)?
+		# each sport family trained in the threshold window, with how its
+		# sessions were scored, most sessions first: the THRESHOLDS area lists
+		# a family no threshold row names as scored without one
+		fam_models = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT), '') AS fam, COALESCE(CAST(m.load_model AS TEXT), '') AS lm, COUNT(*) AS n
+				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.start_local >= :cutoff
+				\\GROUP BY fam, lm ORDER BY fam, n DESC, lm
+			,
+			bindings: [{ name: ":cutoff", value: String(Dates.days_to_date_str(today - Health.window_days)) }],
+			rows: |cols| |stmt| {
+				fam = Sql.str("fam")(cols)(stmt)?
+				lm = Sql.str("lm")(cols)(stmt)?
+				n = Sql.i64("n")(cols)(stmt)?
+				Ok({ fam, lm, n })
+			},
+		})?
+		unthresholded = RenderActivity.scored_without_threshold(fam_models)
 		marks = Report.markers!(path, today)?
 		counts : Health.Counts
 		counts = {
@@ -502,7 +521,7 @@ ReportHealth :: [].{
 				Health.data_area(counts),
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
-				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs)),
+				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded),
 				Health.zones_area(marks.zone_check),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
@@ -1278,8 +1297,13 @@ ReportHealth :: [].{
 			Stdout.line!(if (out.found) RenderDoctor.tick_line({ id: out.id, status: out.status, view: out.view, range: out.range, trace_day: out.trace_day, trace_id: out.trace_id, ghost_day: out.ghost_day, ghost_id: out.ghost_id }) else "tick: nothing pending")
 	}
 
-	# power-zone reference chart: the 7 Coggan/Peloton zones as watt ranges from your
-	# cycling FTP — derived from recent ride power, not configured (targets for a PZ ride).
+	# The zones in force: the heart-rate zones every sport without zones of
+	# its own is split by, and the 7 Coggan/Peloton power zones as watt ranges
+	# from the cycling FTP, derived from recent ride power, not configured
+	# (targets for a PZ ride). With no FTP the payload flags it and carries
+	# why, with doctor's reason code for the ride family; only with neither
+	# heart-rate zones nor an FTP, or with no activity on record and no FTP,
+	# is there nothing to show, and the command refuses.
 	pz! : {} => Try({}, _)
 	pz! = |{}| {
 		path = Db.open_db!({})?
@@ -1290,34 +1314,42 @@ ReportHealth :: [].{
 		# derivation (ADR 0020), or the derivation
 		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"))?
 		source = if (Thresholds.test_sets_threshold(test.value, ftp)) "test" else "derived"
-		if ftp <= 0.0 {
-			# why there is none, and what sets one, from Health's one source;
-			# the reason code is the payload doctor and summary carry for it
-			r = Report.threshold_row!(path, today, Metric, "Ride", "power")?
-			said = "no cycling FTP yet, so no power zones — ${r.reason} (${r.reason_code}); ${r.next}. Sessions not yet analyzed count once `stride analyze` scores them."
+		hr =
+			match Analyze.load_zone_config!(path) {
+				Ok(zb) => Ok({ set: Bool.True, z1_max: zb.z1_max, z2_max: zb.z2_max, z3_max: zb.z3_max, z4_max: zb.z4_max })
+				Err(MissingConfig) => Ok({ set: Bool.False, z1_max: 0.0, z2_max: 0.0, z3_max: 0.0, z4_max: 0.0 })
+				Err(e) => Err(e)
+			}?
+		ftp_known : Bool
+		ftp_known = ftp > 0.0
+		# why there is none, and what sets one, from Health's one source;
+		# the reason code is the payload doctor and summary carry for it
+		row = if (ftp_known) Ok({ reason: "", reason_code: "", next: "" }) else Report.threshold_row!(path, today, Metric, "Ride", "power").map_ok(|t| { reason: t.reason, reason_code: t.reason_code, next: t.next })
+		r = row?
+		said = "no cycling FTP yet, so no power zones — ${r.reason} (${r.reason_code}); ${r.next}. Sessions not yet analyzed count once `stride analyze` scores them."
+		# with no activity on record there is nothing to set an FTP from, and the
+		# refusal carries the first-run sentence, as every other empty report does
+		nothing = !(ftp_known) and !(hr.set and Report.has_activities!(path)?)
+		if nothing {
 			# no_power_data when the rides carry no power to derive from, and
 			# no_threshold when they do and the derivation still found none
 			msg = Report.empty_line!(path, said)?
 			if (r.reason_code == "no_power" or r.reason_code == "no_sessions") Output.err_out!("no_power_data", msg) else Output.err_out!("no_threshold", msg)
 		} else {
-			zones = Intensity.power_zones(ftp)
-			if (Output.json_mode!({}))
-				Output.emit_ok!({ ftp, source, test_kind: test.kind, test_date: test.date, zones })
-			else {
-				range = |z|
-					if (z.lo_w <= 0.0)
-						"< ${Render.fmt0(z.hi_w)}"
-					else if (z.hi_w <= 0.0)
-						"${Render.fmt0(z.lo_w)}+"
-					else
-						"${Render.fmt0(z.lo_w)}-${Render.fmt0(z.hi_w)}"
-				Stdout.line!(
-					Render.render_table(
-						["zone", "name", "watts (ftp ${Render.fmt0(ftp)})"],
-						List.map(zones, |z| [z.z, z.name, range(z)]),
-					),
-				)
-			}
+			Output.out!(
+				{
+					ftp,
+					ftp_known,
+					source,
+					test_kind: test.kind,
+					test_date: test.date,
+					zones: if (ftp_known) Intensity.power_zones(ftp) else [],
+					power_reason_code: r.reason_code,
+					power_reason: if (ftp_known) "" else "${r.reason} (${r.reason_code}); ${r.next}",
+					hr_zones: hr,
+				},
+				RenderFitness.zones_screen,
+			)
 		}
 	}
 	# Time to exhaustion at a caller-named power, against the CP fit of ONE whole
@@ -1618,6 +1650,25 @@ ReportHealth :: [].{
 		# before (bests_effort!), so a reader of the curve knows what its
 		# bests can say
 		bests = bests_effort!(path, "activity_power_ladder", pf.view, cutoff, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()))?
+		# with no power in the window, the sports it holds and those of them
+		# with a speed best, so the empty curve names where the athlete's
+		# training is read instead
+		trained =
+			if List.is_empty(points) {
+				Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS s FROM activities a WHERE a.start_local >= :cutoff GROUP BY a.sport_type ORDER BY COUNT(*) DESC, s",
+					bindings: [{ name: ":cutoff", value: String(cutoff) }],
+					rows: Sql.str("s"),
+				})?
+			} else {
+				[]
+			}
+		speedy = if (List.is_empty(points)) Report.sports_with_speed!(path, today, days)? else []
+		absent_text = RenderFitness.power_absent_text(days, sport, trained, speedy)
+		# a sport that records no power has no FTP to set, so the screen
+		# gives no power-meter advice for it
+		capable = Str.is_empty(sport) or RenderFitness.power_capable(sport)
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		fit_known : Bool
@@ -1625,10 +1676,10 @@ ReportHealth :: [].{
 		Output.out!(
 			{ window_days: days, sport, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: RenderFitness.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else RenderFitness.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions })
+				screen = if (first_run) Report.no_activities_text else RenderFitness.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions, absent_text })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
 				with_eff = if (first_run or Str.is_empty(eff)) screen else "${screen}\n\nsteady sessions: ${eff}"
-				if (first_run or Str.is_empty(p.ftp_reason)) with_eff else "${with_eff}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
+				if (first_run or Str.is_empty(p.ftp_reason) or !capable) with_eff else "${with_eff}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
 			},
 		)
 	}

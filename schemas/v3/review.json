@@ -326,7 +326,8 @@
           "load_model",
           "moving_time",
           "name",
-          "sport"
+          "sport",
+          "unscored_reason"
         ],
         "properties": {
           "activity_id": {
@@ -352,6 +353,10 @@
           },
           "load_model": {
             "type": "string"
+          },
+          "unscored_reason": {
+            "type": "string",
+            "description": "Why the session carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_signal), or empty when it was scored."
           }
         }
       }
@@ -394,7 +399,8 @@
         "actual_total",
         "planned_total",
         "sessions_planned",
-        "sessions_priced"
+        "sessions_priced",
+        "unscored_sessions"
       ],
       "properties": {
         "planned_total": {
@@ -410,6 +416,10 @@
         "sessions_priced": {
           "type": "integer",
           "description": "Sessions whose planned_load is known; the gap to sessions_planned is how much of the plan planned_total cannot see."
+        },
+        "unscored_sessions": {
+          "type": "integer",
+          "description": "The week's sessions that carry no load (no metrics row, or load_model none); actual_total sums the others."
         }
       }
     },
@@ -480,7 +490,8 @@
           "family",
           "load",
           "moving_time",
-          "sessions"
+          "sessions",
+          "unscored_sessions"
         ],
         "properties": {
           "family": {
@@ -499,6 +510,10 @@
           },
           "load": {
             "type": "number"
+          },
+          "unscored_sessions": {
+            "type": "integer",
+            "description": "The family's sessions in the week that carry no load; load sums the others."
           }
         }
       }

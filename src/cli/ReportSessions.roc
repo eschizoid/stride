@@ -83,8 +83,10 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CASE WHEN m.work_speed IS NULL THEN 0 ELSE 1 END AS work_speed_known,
 				\\       CAST(COALESCE(m.work_watts, 0) AS REAL) AS work_watts, CASE WHEN m.work_watts IS NULL THEN 0 ELSE 1 END AS work_watts_known,
 				\\       CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr, CASE WHEN m.work_hr IS NULL THEN 0 ELSE 1 END AS work_hr_known,
-				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason
+				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason,
+				\\       COALESCE(CAST(ai.split_by AS TEXT), 'none') AS split_by, COALESCE(ai.hard_s, 0) AS split_hard_s
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
+				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\WHERE a.id = :id LIMIT 1
 			,
 			bindings: [{ name: ":id", value: Integer(aid) }],
@@ -153,8 +155,10 @@ ReportSessions :: [].{
 					hr_known: Sql.i64("work_hr_known")(cols)(stmt)? != 0,
 				})
 				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
+				split_by = Sql.str("split_by")(cols)(stmt)?
+				split_hard_s = Sql.i64("split_hard_s")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason, split_by, split_hard_s })
 			},
 		})?
 		match List.first(rows) {
@@ -527,11 +531,18 @@ ReportSessions :: [].{
 					np_str = if (a.np_w > 0 and a.ftp_used > 0) " · np ${Render.fmt0(a.np_w)}W @ ftp ${Render.fmt0(a.ftp_used)}${if_str}" else if (a.np_w > 0) " · np ${Render.fmt0(a.np_w)}W, no FTP in force (`stride doctor` says why)" else ""
 					scale_str = if (a.erg_scale_known and a.load_model == Scoring.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
 					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
-					Stdout.line!("zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}")?
+					# an unscored session's reason and what scores it, on its own line
+					(if (Scoring.unscored(a.load_model) and a.unscored_reason != Thresholds.unscored_no_css) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason, a.sport)}; ${RenderActivity.unscored_fix(a.unscored_reason, a.id.to_str())}") else Ok({}))?
+					# zone times are a reading only with a heart-rate stream: without one
+					# the row says so and what records one, never five zeros
+					hr_text = RenderActivity.no_hr_stream_text(a.hr_known, a.avg_hr)
+					Stdout.line!(if (a.zones_known) "zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}" else "zones  ${hr_text}")?
 					(if (has_power_intensity)
-						Stdout.line!("hard   ${Render.mins(pintensity.hard_s)} at/above threshold (by power) · ${Render.mins(hard_s)} in HR Z4+Z5")
+						Stdout.line!("hard   ${Render.mins(pintensity.hard_s)} at/above threshold (by power)${if (a.zones_known) " · ${Render.mins(hard_s)} in HR Z4+Z5" else ""}")
+					else if (a.zones_known)
+						Stdout.line!("hard   ${Render.mins(hard_s)} in Z4+Z5")
 					else
-						Stdout.line!("hard   ${Render.mins(hard_s)} in Z4+Z5"))?
+						Stdout.line!(if (a.split_by == "power_pace") "hard   ${Render.mins(a.split_hard_s)} at/above threshold (by pace)" else "hard   not read: no heart-rate stream, nor power or pace against a threshold"))?
 					if (detail.best_60 > 0)
 						Stdout.line!("power  1min ${Render.fmt0(detail.best_60)}W · 3min ${Render.fmt0(detail.best_180)}W · 5min ${Render.fmt0(detail.best_300)}W · 20min ${Render.fmt0(detail.best_1200)}W")?
 					else
@@ -665,6 +676,9 @@ ReportSessions :: [].{
 			\\       -- (power-derived where there are watts, pace-derived for a distance
 			\\       -- sport without them)
 			\\       COALESCE(ai.hard_s, 0) AS hard_s,
+			\\       -- whether the session holds a split to read hard time from: none
+			\\       -- without heart rate through the session, power or pace against a threshold
+			\\       CASE WHEN COALESCE(ai.split_by, 'none') <> 'none' THEN 1 ELSE 0 END AS hard_known,
 			\\       CAST(COALESCE(a.relative_effort,0) AS REAL) AS relative_effort,
 			\\       CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
 			\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
@@ -740,6 +754,7 @@ ReportSessions :: [].{
 				z4_s = Sql.i64("z4_s")(cols)(stmt)?
 				z5_s = Sql.i64("z5_s")(cols)(stmt)?
 				hard_s = Sql.i64("hard_s")(cols)(stmt)?
+				hard_known = Sql.i64("hard_known")(cols)(stmt)?
 				relative_effort = Sql.f64("relative_effort")(cols)(stmt)?
 				avg_hr = Sql.f64("avg_hr")(cols)(stmt)?
 				avg_hr_scored = Sql.f64("avg_hr_scored")(cols)(stmt)?
@@ -748,7 +763,7 @@ ReportSessions :: [].{
 				hr_known = Sql.i64("hr_known")(cols)(stmt)?
 				zones_known = Sql.i64("zones_known")(cols)(stmt)?
 				load_model = Sql.str("load_model")(cols)(stmt)?
-				Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, tss, load_model, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, relative_effort, avg_hr, avg_hr_scored, hr_known: hr_known != 0 })
+				Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, tss, load_model, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, hard_known: hard_known != 0, relative_effort, avg_hr, avg_hr_scored, hr_known: hr_known != 0 })
 			},
 		})?
 		if (Output.json_mode!({}))
@@ -776,7 +791,7 @@ ReportSessions :: [].{
 							Render.mins(a.moving_time),
 							(if (a.tss >= 1.0) Render.fmt0(a.tss) else "-"),
 							(if (a.intensity > 0) Render.fmt2(a.intensity) else "-"),
-							Render.mins(a.hard_s),
+							if (a.hard_known) Render.mins(a.hard_s) else "-",
 						],
 					),
 				),
@@ -784,7 +799,7 @@ ReportSessions :: [].{
 			Stdout.line!("")?
 			Stdout.line!("load:           session stress — TSS for power/HR, session-RPE for rated sessions; '-' = no usable data (e.g. dead HR strap)")?
 			Stdout.line!("intensity (if): vs your FTP — ~0.7 easy · 0.85-0.95 tempo · ~1.0 threshold · 1.05+ vo2max")?
-			Stdout.line!("hard:           minutes in HR Z4+Z5 where heart rate covers the session, else at/above threshold by power or pace")
+			Stdout.line!("hard:           minutes in HR Z4+Z5 where heart rate covers the session, else at/above threshold by power or pace; '-' = no heart rate through the session, nor power or pace against a threshold")
 		}
 	}
 	# metric keyword => its ORDER BY column + human table header. The column is HARDCODED
@@ -827,7 +842,7 @@ ReportSessions :: [].{
 			"hr" => "a session recorded with a heart-rate monitor fills it"
 			"tss" => "a session `stride analyze` scores from heart rate, power, pace or a rating fills it"
 			"power" => "a ride recorded with a power meter fills it, once `stride analyze` scores it"
-			"intensity" => "a power session scored against your FTP fills it"
+			"intensity" => "a power session scored against your FTP fills it, and `stride doctor` says what sets an FTP"
 			"distance" => "a session that records distance fills it"
 			"output" => "a session that records average power fills it"
 			_ => "your first activity fills it"
@@ -961,7 +976,11 @@ ReportSessions :: [].{
 					} else if Str.is_empty(sport_filter) {
 						Stdout.line!(Report.empty_line!(path, "no session carries ${header} data yet — ${top_fill(metric)}")?)
 					} else {
-						Stdout.line!(empty_hint!(path, sport_filter, header)?)
+						# a sport whose sessions exist but none carries a load is unscored:
+						# the hint names why and what scores one
+						hint = empty_hint!(path, sport_filter, header)?
+						fam = (List.first(Sports.family(sport_filter))).ok_or(sport_filter)
+						Stdout.line!(if (metric == "tss" and Str.contains(hint, "but none with")) "${hint}: unscored, with ${RenderActivity.unscored_why("no_signal", fam)}; ${RenderActivity.unscored_fix("no_signal", "<id>")}" else hint)
 					}
 				} else {
 					val = |r|
@@ -1123,7 +1142,7 @@ ReportSessions :: [].{
 		match List.first(anchor) {
 			Err(_) =>
 				if (Str.is_empty(date_arg))
-					Output.err_out!("no_detected_intervals", Report.empty_line!(path, "no session on record has detected interval structure yet — `stride activity <id>` shows what a ride's blocks look like")?)
+					Output.err_out!("no_detected_intervals", Report.empty_line!(path, "no session on record has detected interval structure yet — `stride activity <id>` shows the blocks a session with power or pace holds, and a session of repeats on a ride, a run, a row or a swim fills it")?)
 				else
 					Output.err_out!("no_intervals_on_date", "no detected interval structure on ${date_arg} — the ride may have been continuous, or its streams are missing")
 			Ok(a) => {
@@ -1586,7 +1605,7 @@ ReportSessions :: [].{
 				# agent groups sessions by, and two agents reading one database must not
 				# disagree about a group's identity because one athlete prefers miles.
 				# `display_name` carries the reader's units and never leaves the human render.
-				.map(|g| { name: RenderActivity.progress_group_label(Metric, g.name, g.kind), display_name: RenderActivity.progress_group_label(units, g.name, g.kind), rows: g.rows, total: g.total, scope_why: g.scope_why, grouped_by: "name" })
+				.map(|g| { name: RenderActivity.progress_group_label(Metric, (List.first(g.rows)).map_ok(|r| r.sport).ok_or(""), g.name, g.kind), display_name: RenderActivity.progress_group_label(units, (List.first(g.rows)).map_ok(|r| r.sport).ok_or(""), g.name, g.kind), rows: g.rows, total: g.total, scope_why: g.scope_why, grouped_by: "name" })
 		labeled = List.concat(structure_groups, name_labeled)
 		# choose each group's lens, keep only rows it can score; drop unscorable groups
 		keep_scored = |lens, g| {
