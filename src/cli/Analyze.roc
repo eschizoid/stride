@@ -1194,13 +1194,20 @@ Analyze :: [].{
 		# only a run, a row or a swim is split by its speed. A Workout with the watch
 		# left running would read as hours of hard work, and a ride's, a walk's or a
 		# ski day's speed follows the terrain, so a session of any other sport
-		# without power has no split here and the view reads its heart rate.
+		# without power has no split here and the view reads its heart rate. A run
+		# is split on running pace bands over its held pace (ADR 0025, update of
+		# 2026-12-12), every other speed sport on the power split's bands.
+		speed_split = |pairs|
+			if (Sports.canonical(row.sport) == Sports.canonical("Run"))
+				Intensity.time_in_run_pace_intensity(pairs, threshold_speed)
+			else
+				Intensity.time_in_pace_intensity(pairs, threshold_speed)
 		pintensity =
 			match Scoring.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
 				ErgWatts => Intensity.time_in_power_intensity(erg_pairs, pi_ftp)
 				Watts => Intensity.time_in_power_intensity(watts_pairs, pi_ftp)
 				Laps => Intensity.lap_pace_intensity(laps, threshold_speed)
-				Speed => Intensity.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
+				Speed => speed_split(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [])
 			}
 
 		np_binding =
@@ -1996,5 +2003,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 55
+	metrics_rev = 56
 }
