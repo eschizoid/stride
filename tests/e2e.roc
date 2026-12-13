@@ -624,7 +624,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1852)?
+	checks_ran_exactly!(1853)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -7933,13 +7933,15 @@ b_events! = |ctx| {
 	check!("...and a malformed pair target with the target's", strjq!(ctx, ["project", ten_days_out!(ctx), "2099-12-25=junk"], ".error.code") == "bad_target")?
 	check!("the project payload conforms to its schema", validate_schema!(ctx, "project ${ten_days_out!(ctx)}", "project") == "")?
 	_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE id = ${tsid};")
-	# ── every target kind is priced (ADR 0019). Two run sessions inside the
-	# 60-day window give the run family a threshold of 6.0 × 0.95 = 5.7 m/s, so
-	# 2:55/km (1000/175 m/s) is intensity ~1.0: about 100 load for the hour. The
+	# ── every target kind is priced (ADR 0019). A run at 6.0 m/s beside an easy
+	# one at 4.0 inside the 60-day window, neither with heart rate, gives the run
+	# family a threshold of 6.0 × 0.95 = 5.7 m/s, the easy run what makes the
+	# faster one a hard effort (Thresholds.pace_contrast), so 2:55/km
+	# (1000/175 m/s) is intensity ~1.0: about 100 load for the hour. The
 	# fixture's zones put an HR125-147 band's midpoint (136) in zone 2, 55 an hour,
 	# and 45 minutes at RPE 6 is 45. One session at a time, the projection must
 	# order exactly as those loads do, each above pure decay.
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9811,'threshold run a','Run','${ctx.today}T06:00:00Z',1800,9000),(9812,'threshold run b','Run','${ctx.today}T07:00:00Z',1800,9000); INSERT INTO activity_metrics (activity_id,best_20min_speed,metrics_rev) VALUES (9811,6.0,1),(9812,6.0,1);")
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9811,'threshold run a','Run','${ctx.today}T06:00:00Z',1800,9000),(9812,'easy run b','Run','${ctx.today}T07:00:00Z',1800,7200); INSERT INTO activity_metrics (activity_id,best_20min_speed,metrics_rev) VALUES (9811,6.0,1),(9812,4.0,1);")
 	five = five_days_out!(ctx)
 	ten = ten_days_out!(ctx)
 	hyp_ctl! = |tgt| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' project ${ten} \"${five}=${tgt}\" | jq -r '.data.ctl'"))
@@ -8240,17 +8242,22 @@ b_period_ftp! = |ctx| {
 # one number and requeue all history.
 b_period_pace! : Ctx => Try({}, _)
 b_period_pace! = |ctx| {
-	# a threshold needs two sessions in its window, so each run has a mate
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (810,'Old Run Mate','Run','2024-02-03T09:00:00Z',1800,2400),(811,'Old Run','Run','2024-02-10T09:00:00Z',1800,2400);")
-	_ = seed_pace_stream!(ctx.db, 810, 1300, 1)
-	_ = seed_pace_stream!(ctx.db, 811, 1300, 1)
+	# a threshold needs two sessions in its window, so each run has a mate, and
+	# with no heart rate a window derives only when its fastest best stands
+	# above most of its bests (Thresholds.pace_contrast), so each era holds
+	# one hard run beside two easy ones
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (810,'Old Run Mate','Run','2024-02-03T09:00:00Z',1800,3600),(811,'Old Run','Run','2024-02-10T09:00:00Z',1800,3600),(8101,'Old Hard Run','Run','2024-02-06T09:00:00Z',1800,5400);")
+	_ = seed_pace_stream!(ctx.db, 810, 1300, 2)
+	_ = seed_pace_stream!(ctx.db, 8101, 1300, 3)
+	_ = seed_pace_stream!(ctx.db, 811, 1300, 2)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	old = Str.trim(sql!(ctx.db, "SELECT ROUND(tss,3) FROM activity_metrics WHERE activity_id=811;"))
 	check!("old run scored on pace", sfloat(old) > 0.0)?
 
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (809,'Fast Run Mate','Run','2026-02-03T09:00:00Z',1800,4800),(812,'Fast Run','Run','2026-02-10T09:00:00Z',1800,4800);")
-	_ = seed_pace_stream!(ctx.db, 809, 1300, 2)
-	_ = seed_pace_stream!(ctx.db, 812, 1300, 2)
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (809,'Fast Run Mate','Run','2026-02-03T09:00:00Z',1800,7200),(812,'Fast Run','Run','2026-02-10T09:00:00Z',1800,7200),(8091,'Fast Hard Run','Run','2026-02-06T09:00:00Z',1800,10800);")
+	_ = seed_pace_stream!(ctx.db, 809, 1300, 4)
+	_ = seed_pace_stream!(ctx.db, 8091, 1300, 6)
+	_ = seed_pace_stream!(ctx.db, 812, 1300, 4)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	after = Str.trim(sql!(ctx.db, "SELECT ROUND(tss,3) FROM activity_metrics WHERE activity_id=811;"))
 	check!("a later faster run does NOT rescore the old one", old == after)?
@@ -8270,9 +8277,9 @@ b_period_pace! = |ctx| {
 	check!("dropping a recent row leaves older rows untouched", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=811;")) == "SENTINEL")?
 	check!("the dropped row itself is rescored", str_to_i64(Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id=812;"))) == 1)?
 
-	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (809,810,811,812);")
-	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (809,810,811,812);")
-	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (809,810,811,812);")
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (809,810,811,812,8091,8101);")
+	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (809,810,811,812,8091,8101);")
+	_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (809,810,811,812,8091,8101);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 
 	# A stalled stream - cumulative distance repeating every fifth second, the
@@ -8326,19 +8333,21 @@ b_period_pace! = |ctx| {
 
 	# a lone session's threshold would be its own best, so a sport type with
 	# ONE pace-bearing session in the window derives no threshold and falls to the
-	# humble rungs; the second session gives both a threshold, and the first is
-	# rescored through the threshold-change invalidation. A virtual run, a sport
-	# type no other fixture holds, so no other session sits in its window.
+	# humble rungs; the second session, run at one and a half times the first's
+	# speed so the pair holds a hard effort (Thresholds.pace_contrast), gives both
+	# a threshold, and the first is rescored through the threshold-change
+	# invalidation. A virtual run, a sport type no other fixture holds, so no
+	# other session sits in its window.
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (819,'Lone Treadmill Run','VirtualRun','2020-03-01T09:00:00Z',2400,2400,120);")
 	_ = seed_steady_pace_stream!(ctx.db, 819, 2400, 1, 1)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	lone = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) FROM activity_metrics WHERE activity_id=819;"))
 	check!("a lone virtual run derives no threshold and scores the HR rung, not its own pace (${lone})", lone == "hr_avg/0")?
-	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (820,'Second Treadmill Run','VirtualRun','2020-03-05T09:00:00Z',2400,2400,120);")
-	_ = seed_steady_pace_stream!(ctx.db, 820, 2400, 1, 1)
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (820,'Second Treadmill Run','VirtualRun','2020-03-05T09:00:00Z',2400,3600,120);")
+	_ = seed_steady_pace_stream!(ctx.db, 820, 2400, 3, 2)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	pair = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER), ',') FROM (SELECT * FROM activity_metrics WHERE activity_id IN (819,820) ORDER BY activity_id);"))
-	check!("the second virtual run gives both a threshold, and the first is rescored onto pace (${pair})", pair == "rtss/95,rtss/95")?
+	check!("the second virtual run gives both a threshold, and the first is rescored onto pace (${pair})", pair == "rtss/143,rtss/143")?
 	# a lone virtual run years later is outside the sport's first 60 days, so the
 	# cold-start arm does not hand it the 2020 pair's threshold either
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr) VALUES (822,'Lone Treadmill Run Years Later','VirtualRun','2026-06-01T09:00:00Z',2400,3360,120);")
@@ -8662,8 +8671,18 @@ b_threshold_gate! = |ctx| {
 	_ = gate_session!(strapless.db, 9681, "Run", "2026-03-02", 0, 3, 0)
 	_ = gate_session!(strapless.db, 9682, "Run", "2026-03-04", 0, 3, 0)
 	_ = stride!(ctx.bin, strapless.home, ["analyze"])
-	check!("runs with no HR anywhere in the window derive the threshold as they always did", gate_val!(strapless.db, "best_20min_z4_s", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "2.85")?
+	check!("runs with no HR anywhere in the window and none faster than the rest derive no threshold pace", gate_val!(strapless.db, "best_20min_z4_s", 9682) == "null" and gate_val!(strapless.db, "ROUND(threshold_pace_used, 3)", 9682) == "0.0")?
 	_ = sh!("rm -rf '${strapless.home}'")
+	# with no heart rate, a run half again as fast as the easy runs beside it
+	# is the window's hard effort (Thresholds.pace_contrast), and the window
+	# derives 0.95 x its best speed
+	contrast = gate_home!(ctx.bin)?
+	_ = gate_session!(contrast.db, 9691, "Run", "2026-03-02", 0, 2, 0)
+	_ = gate_session!(contrast.db, 9692, "Run", "2026-03-04", 0, 2, 0)
+	_ = gate_session!(contrast.db, 9693, "Run", "2026-03-06", 0, 3, 0)
+	_ = stride!(ctx.bin, contrast.home, ["analyze"])
+	check!("runs with no HR whose fastest stands well above the easy ones derive the threshold from it", gate_val!(contrast.db, "best_20min_z4_s", 9693) == "null" and gate_val!(contrast.db, "ROUND(threshold_pace_used, 3)", 9693) == "2.85")?
+	_ = sh!("rm -rf '${contrast.home}'")
 	Ok({})
 }
 
@@ -8981,20 +9000,23 @@ gate_session! = |db, id, sport, day, w, mps, hr| {
 # home of its own with the threshold gate's zones and sessions: 1500 s at 1 Hz,
 # so a session's 20-minute best is its steady level and the threshold that
 # derives is 0.95 of the highest one. No session carries heart rate, so every
-# window derives.
+# power window derives, and a run window derives beside easy runs
+# (Thresholds.pace_contrast).
 b_indoor! : Ctx => Try({}, _)
 b_indoor! = |ctx| {
 	val! = |db, col, id| Str.trim(sql!(db, "SELECT COALESCE(CAST(${col} AS TEXT), 'null') FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
 	flag! = |db, ids, v| sql!(db, "UPDATE activities SET trainer = ${v} WHERE id IN (${ids});")
 	# ── a treadmill run faster than every road run: the road runs at 3 m/s set
-	# the threshold (2.85 m/s), the treadmill at 4 m/s stores no speed best and
-	# is scored against the road's threshold, and a run listed without the flag
-	# counts as the road runs do
+	# the threshold (2.85 m/s) beside two easy ones at 2 m/s, the treadmill at
+	# 4 m/s stores no speed best and is scored against the road's threshold, and
+	# a run listed without the flag counts as the road runs do
 	run = gate_home!(ctx.bin)?
+	_ = gate_session!(run.db, 9698, "Run", "2026-02-26", 0, 2, 0)
+	_ = gate_session!(run.db, 9699, "Run", "2026-02-28", 0, 2, 0)
 	_ = gate_session!(run.db, 9701, "Run", "2026-03-02", 0, 3, 0)
 	_ = gate_session!(run.db, 9702, "Run", "2026-03-04", 0, 3, 0)
 	_ = gate_session!(run.db, 9703, "Run", "2026-03-06", 0, 4, 0)
-	_ = flag!(run.db, "9701, 9702", "0")
+	_ = flag!(run.db, "9698, 9699, 9701, 9702", "0")
 	_ = flag!(run.db, "9703", "1")
 	_ = stride!(ctx.bin, run.home, ["analyze"])
 	check!("a treadmill run stores no speed best (${val!(run.db, "best_20min_speed", 9703)})", val!(run.db, "best_20min_speed", 9703) == "null" and val!(run.db, "best_300s_speed", 9703) == "null")?

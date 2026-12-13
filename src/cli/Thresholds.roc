@@ -1,4 +1,5 @@
 import Curves
+import Intensity
 import Metrics
 import Pace
 import core.Laps
@@ -51,10 +52,11 @@ Thresholds :: [].{
 	# With evidence the threshold is the MAX over every best in the window, hard,
 	# not hard and unjudged alike: more power at a lower heart rate is evidence of
 	# a higher threshold, never of a lower one, so the gate can remove a threshold
-	# and cannot lower one. Without evidence the threshold is unknown. A window with
-	# no HR in it at all keeps the derivation unjudged, so an athlete who never
-	# wears a strap still scores by power; one judged session in the window makes
-	# heart rate the judge of all of it.
+	# and cannot lower one. Without evidence the threshold is unknown. A power
+	# window with no HR in it at all keeps the derivation unjudged, so an athlete
+	# who never wears a strap still scores by power; a pace window with none needs
+	# its bests' own contrast (pace_evidence_sql). One judged session in the
+	# window makes heart rate the judge of all of it.
 	#
 	# Seconds above the line rather than a mean, because heart rate trails work by
 	# a minute or more: over an interval-shaped best, HR reaches Z4 late in every
@@ -106,6 +108,57 @@ Thresholds :: [].{
 	threshold_evidence_sql : Str, Str -> Str
 	threshold_evidence_sql = |best, effort|
 		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0)"
+
+	# A pace window none of whose bests heart rate judged holds evidence only
+	# when its fastest 20 minutes stand clearly above the window's easy
+	# 20 minutes. Without heart rate, speed is the only witness, and an
+	# easy-only window's fastest best is its easy pace: derived from it, the
+	# threshold reads every easy run as moderate or hard. A threshold derived
+	# from a window must therefore read the window's easy runs as easy by the
+	# run family's pace bands (Intensity.run_easy_below, Friel's top of zone 2
+	# at 0.88 of threshold speed): at least a quarter of its bests, its lower
+	# quartile, must lie below 0.88 x 0.95 of its fastest, so the fastest
+	# stands at least 1 / 0.836, about 1.2 times, above them. Endurance
+	# athletes run most of their sessions easy, about four in five (Seiler
+	# 2010, doi.org/10.1123/ijspp.5.3.276), so a quarter still finds the easy
+	# runs in a short window after a break, where a hard and a moderate run
+	# can be half of it, while one slow jog among easy runs does not make the
+	# easy pace a hard effort. The quarter and the line are a labelled best
+	# approximation (ADR 0026), read from the athlete's own window rather than
+	# a population figure. It cannot tell a tempo run from a threshold effort:
+	# a tempo run that far above the easy runs stands as evidence, and the
+	# threshold then derives from the tempo's pace, below the athlete's own.
+	pace_contrast : F64
+	pace_contrast = 0.95 * Intensity.run_easy_below
+
+	# whether a window's fastest 20-minute speed stands above its lower
+	# quartile 20-minute speed by the contrast; the SQL twin is
+	# pace_contrast_sql
+	pace_contrast_holds : F64, F64 -> Bool
+	pace_contrast_holds = |fastest, quartile| fastest > 0.0 and quartile < pace_contrast * fastest
+
+	# The evidence of a pace derivation: threshold_evidence_sql's, with its
+	# arm for a window no heart rate judged holding only when the window's
+	# bests also hold the contrast (pace_contrast_sql over `window`, a FROM
+	# and WHERE naming the same window with aliases of its own).
+	pace_evidence_sql : Str, Str, Str -> Str
+	pace_evidence_sql = |best, effort, window|
+		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR (COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0 AND ${pace_contrast_sql(window)}))"
+
+	# The SQL twin of pace_contrast_holds: at least a quarter of the window's
+	# 20-minute speed bests lie below pace_contrast x the fastest, which is
+	# the lower quartile lying below it. `window` is a FROM and WHERE whose
+	# rows expose the best as `pc.best_20min_speed`.
+	pace_contrast_sql : Str -> Str
+	pace_contrast_sql = |window|
+		"(SELECT 4 * SUM(CASE WHEN c.b < ${pace_contrast.to_str()} * c.mx THEN 1 ELSE 0 END) >= COUNT(*) FROM (SELECT pc.best_20min_speed AS b, MAX(pc.best_20min_speed) OVER () AS mx ${window} AND COALESCE(pc.best_20min_speed, 0) > 0) c)"
+
+	# The lower quartile of a window's 20-minute bests, the best at a quarter
+	# of the count rounded up, read from the list ascending (the order a query
+	# gives them in), 0 with none: the value pace_contrast_holds reads and
+	# doctor shows.
+	lower_quartile : List(F64) -> F64
+	lower_quartile = |ascending| if (List.is_empty(ascending)) 0.0 else List.get(ascending, (List.len(ascending) - 1) // 4) ?? 0.0
 
 	# zones for the expects below
 	expect_zb : Metrics.ZoneBounds
@@ -1092,3 +1145,14 @@ expect {
 # sparse recording's held heart rate misplaces a crossing of the Z3 ceiling
 # by at most a tenth of it
 expect Thresholds.effort_hard_s.to_i64_wrap() == 10 * Metrics.max_sample_gap_s
+
+# A pace window no heart rate judged holds evidence only when its fastest
+# 20 minutes stand above at least a quarter of its bests by the run family's
+# easy margin: under 0.88 x 0.95 of the fastest those runs read easy against
+# the threshold the fastest derives, at or over it the fastest is one more
+# easy run. The lower quartile is the best at a quarter of the count rounded
+# up: the slowest of up to four, the second of five to eight.
+expect Thresholds.pace_contrast > 0.8359 and Thresholds.pace_contrast < 0.8361
+expect Thresholds.pace_contrast_holds(3.6, 2.45) and Thresholds.pace_contrast_holds(1.0, 0.835)
+expect !(Thresholds.pace_contrast_holds(1.0, 0.837)) and !(Thresholds.pace_contrast_holds(2.6, 2.45)) and !(Thresholds.pace_contrast_holds(0.0, 0.0))
+expect Thresholds.lower_quartile([2.4, 2.5, 3.6]) == 2.4 and Thresholds.lower_quartile([2.4, 2.5, 3.5, 3.6]) == 2.4 and Thresholds.lower_quartile([2.3, 2.4, 2.9, 3.1, 3.4]) == 2.4 and Thresholds.lower_quartile([2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.4]) == 2.4 and Thresholds.lower_quartile([2.45, 3.6]) == 2.45 and Thresholds.lower_quartile([]) == 0.0

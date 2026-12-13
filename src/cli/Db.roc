@@ -484,7 +484,7 @@ Db :: [].{
 			} else {
 				Sql.query!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.pace_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s", "FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id WHERE pb.sport_family = :fam AND pb.start_local >= :cutoff")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
 					bindings: binds,
 					row: Sql.f64("s"),
 				})?
@@ -530,6 +530,19 @@ Db :: [].{
 			rows: Sql.i64("span"),
 		})?
 		best_span_s = List.first(spans).ok_or(0)
+		# the window's bests ascending, for the lower quartile a pace window no
+		# heart rate judged is read against (Thresholds.pace_contrast_holds)
+		ascending = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(${best} AS REAL) AS b
+				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND COALESCE(${best}, 0) > 0
+				\\ORDER BY ${best}
+			,
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
+			rows: Sql.f64("b"),
+		})?
+		quartile_best = Thresholds.lower_quartile(ascending)
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COUNT(*) AS sessions,
@@ -567,7 +580,7 @@ Db :: [].{
 				best_400_s = Sql.f64("b400")(cols)(stmt)?
 				best_200_s = Sql.f64("b200")(cols)(stmt)?
 				too_sparse = Sql.i64("sparse_n")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, too_sparse, best_span_s })
+				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, too_sparse, best_span_s, quartile_best })
 			},
 		})
 	}

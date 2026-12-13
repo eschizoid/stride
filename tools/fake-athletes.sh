@@ -54,8 +54,9 @@
 #                 with each lift logged on one day
 #   phone-runner  runs paced by the phone's GPS: distance, no heart rate,
 #                 sampled unevenly in coarse steps, with stops, some runs
-#                 holding a threshold block and some five repeats; and
-#                 walks, hikes and ski days the phone records too, with
+#                 holding a threshold block and some five repeats, and a
+#                 spell of easy runs alone longer than a threshold window;
+#                 and walks, hikes and ski days the phone records too, with
 #                 distance, some with a chest strap's heart rate and the
 #                 rest with none
 #   strength-only lifting alone, every lift progressing, logged in Strava
@@ -643,6 +644,12 @@ shape_phone_runner() {
   # minutes, so all five fit after the warm-up
   series 1000 Run 180 1 3 NULL 0 NULL "3.6 - i * 0.002" mixed
   echo "UPDATE sess SET reps = 5, rec = 120, hard_s = 180, secs = MAX(secs, 2700) WHERE kind = 'hard' AND (id / 4) % 4 = 3;"
+  # a spell of easy running alone, from 292 to 406 days back (runs 1097 to
+  # 1135), as a runner without a strap may keep between seasons: no block
+  # and no tempo, so each run more than 60 days into it stands in a window
+  # holding no hard effort and no heart rate, and the run that ends it
+  # (1096, a twenty-minute block) is the first hard one in its window
+  echo "UPDATE sess SET kind = 'easy', hard_s = 0, reps = 1, rec = 0 WHERE sport = 'Run' AND id BETWEEN 1097 AND 1135;"
   gps_streams "sport = 'Run' AND trn IS NULL"
   # a treadmill run every twelve days, each a twenty-minute effort. Strava
   # lists one as Run with trainer true (the reference's trainer: "whether
@@ -1649,10 +1656,16 @@ EOF
 # attached as `h`: no 5- or 20-minute best faster than the fastest that many
 # seconds the run was run at by more than 3% (its block, or as many repeat
 # seconds as the window holds, and easy for the rest), and a derived
-# threshold pace on every run, none faster than 0.95 of the threshold speed
-# it was built with by more than 3%, and all of them within 5% of it on
-# average. A walk or a hike scores on no pace, so it holds none of this.
-# Prints one line per difference, nothing when all agree.
+# threshold pace on every run whose 60 days up to it hold a hard road run,
+# none faster than 0.95 of the threshold speed it was built with by more
+# than 3%, and all of them within 5% of it on average. With no heart rate to
+# judge them, a run whose 60 days hold easy runs alone has no threshold
+# pace (Thresholds.pace_contrast), past the shape's first 60 days, where the
+# cold-start arm carries the first window's threshold back. A run whose 60
+# days hold a moderate run and no hard one may derive from the moderate
+# run's pace, below the built threshold, and is held only to not being
+# faster than it. A walk or a hike scores on no pace, so it holds none of
+# this. Prints one line per difference, nothing when all agree.
 pace_check() {
   cat <<'EOF2'
 WITH w(w) AS (SELECT 300 UNION ALL SELECT 1200),
@@ -1663,12 +1676,20 @@ f AS (SELECT x.id, w.w, x.v, x.fv, x.fe,
 best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * f.fe * f.v) / f.w AS want,
                 CASE f.w WHEN 300 THEN m.best_300s_speed ELSE m.best_20min_speed END AS got
          FROM f JOIN h.activity_metrics m ON m.activity_id = f.id + (SELECT v FROM id_base)),
-thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
+thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r,
+               EXISTS (SELECT 1 FROM x x2 WHERE x2.kind = 'hard' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days')) AS hard,
+               NOT EXISTS (SELECT 1 FROM x x2 WHERE x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))
+                 AND x.day > date((SELECT MIN(day) FROM x), '+60 days') AS easy_only
+        FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
 SELECT 'session ' || id || ': best ' || (w / 60) || '-minute speed ' || printf('%.3f', got) || ' m/s, run at most ' || printf('%.3f', want) FROM best WHERE got > want * 1.03
 UNION ALL
-SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE COALESCE(r, 0) = 0 OR r > 1.03
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE hard AND (COALESCE(r, 0) = 0 OR r > 1.03)
 UNION ALL
-SELECT 'threshold pace averages ' || printf('%.3f', AVG(r)) || ' of 0.95 x the threshold speed' FROM thr HAVING ABS(AVG(r) - 1) > 0.05;
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed, from 60 days of easy runs' FROM thr WHERE easy_only AND COALESCE(r, 0) <> 0
+UNION ALL
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE NOT hard AND r > 1.03
+UNION ALL
+SELECT 'threshold pace averages ' || printf('%.3f', AVG(r)) || ' of 0.95 x the threshold speed' FROM thr WHERE hard HAVING ABS(AVG(r) - 1) > 0.05;
 EOF2
 }
 
@@ -2279,6 +2300,12 @@ $missed"
   paced="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(pace_check)")" || fail "the pace check's SQL failed"
   [ -z "$paced" ] || fail "stored pace differs from the shape's:
 $paced"
+  # the phone-runner's spell of easy running holds runs whose 60 days hold
+  # no hard run, so the check above holds each of them to no threshold pace
+  if [ "$s" = phone-runner ]; then
+    easy_only="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess x WHERE x.sport = 'Run' AND x.id IN (SELECT id FROM stops_fx) AND NOT EXISTS (SELECT 1 FROM sess x2 WHERE x2.sport = 'Run' AND x2.id IN (SELECT id FROM stops_fx) AND x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))")"
+    [ "$easy_only" -gt 0 ] || fail "no run stands in 60 days of easy runs alone, so nothing holds a strapless window without evidence to no threshold"
+  fi
   misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
   [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:
 $misfiled"

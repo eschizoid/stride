@@ -610,21 +610,37 @@ Analyze :: [].{
 
 	trailing_threshold_sql : Str
 	trailing_threshold_sql =
-		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s", trailing_pace_window_sql)} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
 		\\            AND b2.start_local <= a.start_local
 		\\            AND b2.start_local >= date(a.start_local, '-60 days'))
 
+	# the trailing pace window again, under the aliases Thresholds.pace_contrast_sql reads
+	trailing_pace_window_sql : Str
+	trailing_pace_window_sql =
+		\\FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id
+		\\          WHERE pb.sport_type = a.sport_type
+		\\            AND pb.start_local <= a.start_local
+		\\            AND pb.start_local >= date(a.start_local, '-60 days')
+
 	cold_threshold_sql : Str
 	cold_threshold_sql =
-		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s", cold_pace_window_sql)} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
 		\\                                              WHERE b4.sport_type = a.sport_type), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(b5.start_local) FROM activities b5
 		\\                                              WHERE b5.sport_type = a.sport_type), '+60 days'))
+
+	# the cold-start pace window again, under the aliases Thresholds.pace_contrast_sql reads
+	cold_pace_window_sql : Str
+	cold_pace_window_sql =
+		\\FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id
+		\\          WHERE pb.sport_type = a.sport_type
+		\\            AND date(pb.start_local) <= date((SELECT MIN(pb4.start_local) FROM activities pb4
+		\\                                              WHERE pb4.sport_type = a.sport_type), '+60 days')
 
 	# Whether the evidence rule took the outer `a`'s threshold away: its stored
 	# metrics row `m` scored with none on a signal whose deciding arm held two
@@ -658,9 +674,12 @@ Analyze :: [].{
 	# against that first period: both arms NULL, the COALESCE lands on 0, and the
 	# pace rung declines.
 	# Only a window holding threshold evidence derives: for every sport but swimming
-	# by the heart-rate rule derived_ftp_sql states, and for a swim by the covers'
-	# own rule, a fastest 200 m faster per metre than the fastest 400 m
-	# (Thresholds.css_window), since no 20-minute window is read for heart rate to judge.
+	# by the heart-rate rule derived_ftp_sql states, except that a window no heart
+	# rate judged derives only when its fastest best stands above at least a quarter of its bests
+	# by the run family's easy margin (Thresholds.pace_evidence_sql), and for a swim
+	# by the covers' own rule, a fastest 200 m faster per metre than the fastest
+	# 400 m (Thresholds.css_window), since no 20-minute window is read for heart
+	# rate to judge.
 	# The threshold in force when an activity happened (ADR 0005, ADR 0020): the
 	# derivation, raised to a marked test's threshold while that test is in force.
 	# A test is in force for the activities of its population dated on or after it
@@ -2018,5 +2037,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 57
+	metrics_rev = 58
 }

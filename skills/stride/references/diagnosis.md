@@ -69,7 +69,7 @@ power population and pace family trained in the 60 days, and `power-curve` and
 `threshold_next`). Read `reason_code`: `none_hard` means every 20-minute best was easy
 by heart rate (the most any spent above Z3 is `max_z4_s`, against `needed_s`), so tell
 the athlete their training never reached the hard zones and plan the test `next`
-names; `no_hr_to_judge` means some bests had no heart rate; `one_best`, `no_best`,
+names; `no_hr_to_judge` means some bests had no heart rate; `no_hard_pace` means no run carried heart rate and the fastest 20 minutes stand less than 1.2 times above a quarter of them (`quartile_best`), as easy runs alone do, so plan a hard 20 minutes or the test `next` names; `one_best`, `no_best`,
 `pace_unreadable`, `too_sparse` (recordings whose samples lie more than 30 s apart),
 `no_pace` and `no_power` are data gaps `next` says how to close, and
 `awaiting_streams` means a `stride sync` is still owed. Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries heart rate, `no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no separate hard 200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m, and `past_record` a recording fault; `efforts_400`, `efforts_200`, `best_400_s` and `best_200_s` hold the counts. An erg's one threshold is its
