@@ -2213,8 +2213,10 @@ recorded by a Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor
 rides on a smart bike with power, a few rows and rated and unrated lifts; her
 build fails unless her stored sessions hold no second in zone 4 or 5 and her
 stored runs keep that spacing. The easy swimmer: easy pool repeats with long
-rests at the wall, a strap on some swims, no test. The walker: walks and hikes
-on a phone's GPS, a strap on some, her zones from an age formula. The
+rests at the wall, a strap on some swims, no test, and three lake swims
+recorded a sample every 150 s, which doctor names too sparse for a best. The
+walker: walks and hikes on a phone's GPS, a strap on some, her zones from an
+age formula. The
 heart-rate gym-goer: the elliptical, the stair machine, classes, lifting and
 yoga with a strap and no power or distance. Each of those three fails its
 build if a stored heart-rate sample passes its zone 3 ceiling, a session holds
