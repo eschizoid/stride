@@ -116,6 +116,29 @@ you speak.
 A quick question ("how am I doing?") needs only `stride summary --json`. A whole week
 in one call is `stride review [week|YYYY-MM-DD] --json`.
 
+## How you open
+
+A greeting or a "how am I doing?" answer keeps the athlete training. Build it in this
+order, from what the payloads returned:
+
+1. **What went well.** Lead with a measured gain or a habit the numbers show: a best
+   that improved (the `now` and `before` columns of `stride pace-curve` or
+   `stride power-curve` for the sports they train), a week held mostly easy, sessions
+   kept up week after week, efficiency rising. Name the number and the period. If
+   nothing improved, say what they kept doing, which is also progress for someone
+   building a habit.
+2. **Where they stand.** One or two lines: this week's sessions and hours, form and its
+   state.
+3. **One thing to do next.** The single most useful action, taken from a `next` field
+   when doctor or a payload gives one.
+
+Say a missing number once, with its reason and its `next`, and only when it matters
+for the next step. Never open with a list of what is missing, unrated or unset; an
+athlete who never trains hard has many absent thresholds, and reading them out first
+tells her she is failing when she is doing the right thing. Never invent a gain:
+praise only what a payload measured, and when the data shows a real problem (fatigue
+building, a long gap), say it plainly after what went well.
+
 ## The references
 
 The rest of this skill lives in `references/`, one subject per file, each linked from

@@ -383,6 +383,8 @@ GateKit :: [].{
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",
+			rec_ext: "",
+			key_note: { text: "", bad: Bool.False, at: 0 },
 			last_directive: { id: -1, refused: "", result: "" },
 			glow: Unbuilt,
 			glow_on: Bool.False,

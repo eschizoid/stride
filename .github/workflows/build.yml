@@ -706,7 +706,7 @@ jobs:
           # rem and # lines are stripped first, so the match must come from the
           # launcher the script writes and not from a comment describing it
           launcher=$(sed -e 's/^ *rem .*//' -e 's/^ *#.*//' tools/package-viz.sh)
-          grep -q 'stride-viz.exe" "%USERPROFILE%' <<<"$launcher" || { echo "::error::the windows launcher does not pass %USERPROFILE% first"; exit 1; }
+          grep -qF "'stride-viz.exe' + \$q + ' ' + \$q + \$env:USERPROFILE + '\\.stride'" <<<"$launcher" || { echo "::error::the windows launcher does not pass %USERPROFILE%\\.stride first"; exit 1; }
           sh tools/roc-viz.sh build src/viz/main.roc --output=stride-viz.exe --opt=dev
           test -s stride-viz.exe
 
@@ -851,6 +851,24 @@ jobs:
       - name: Drive the coach panel headless
         shell: pwsh
         run: ./tools/viz-term-windows.ps1 stage/stride-app/stride-viz.exe stage/stride-app/bin/stride.exe stage/stride-app/bin/stride-term.exe
+
+      # the package, started by its launcher from System32 and drawn through
+      # software OpenGL, takes real key presses on the power tab: the range
+      # keys, S, Control with minus and equals, R, U, V twice, TAB and ESC,
+      # each read back from the bus and the files it writes; then the window
+      # alone in a folder nobody may write keeps running through S and V
+      - name: Drive the window with real keys
+        shell: pwsh
+        run: ./tools/viz-keys-windows.ps1 stage/stride-app
+
+      # the screenshots the key check compared, for a look at what differed
+      - name: Upload the key check's screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-keys-shots
+          path: ${{ runner.temp }}/viz-keys-shots
+          if-no-files-found: ignore
 
       # the package this branch builds, for a check on a real Windows machine
       - name: Upload the package
@@ -1006,11 +1024,14 @@ jobs:
   # catches one deleted from the source. tools/test-baseline.sh counts the
   # expects and assertion lines, the e2e reports and the TEXT decodes the
   # source declares, here and on the base, and fails on a drop the branch's
-  # commits do not state with `Removes-tests: <kind> <count> <why>` lines. The
-  # base is the pull request's base branch, or on a push the previous tip, so a
-  # push to main compares the pushed commits rather than HEAD with itself. It
-  # needs that history, so the checkout is full, and it requires a base rather
-  # than skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh
+  # commits do not state with `Removes-tests: <kind> <count> <why>` lines. A
+  # pull request's checkout is GitHub's merge commit, so its base is that
+  # commit's first parent, the base branch as the merge was built: the base
+  # branch's current tip can be newer, and its added tests would read as the
+  # branch's drop. A push compares with the previous tip, so a push to main
+  # compares the pushed commits rather than HEAD with itself. It needs that
+  # history, so the checkout is full, and it requires a base rather than
+  # skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh
   # with.
   test-baseline:
     runs-on: macos-latest
@@ -1023,7 +1044,7 @@ jobs:
       - name: The source declares no fewer tests than its base branch
         env:
           STRIDE_BASELINE_REQUIRED: "1"
-          STRIDE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || '' }}
+          STRIDE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || '' }}
         run: sh tools/test-baseline.sh
 
   # ADR 0016's gate, the platform gate and the module-size gate are plain

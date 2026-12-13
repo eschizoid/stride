@@ -123,6 +123,7 @@ script's header; a squash merge keeps those lines in its body.
 | `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
 | `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |
 | `tools/analyze-tables.sh` | none (CI) | `stride analyze` on Windows writes every table it writes on Linux, from the same two fake athletes | **yes**, on Windows (sqlite3) |
+| `tools/viz-keys-windows.ps1` | none (CI) | the packaged window on Windows, started by its launcher from System32 and drawn through software OpenGL, does what each real key press on the power tab names, S and V included, and keeps running through S and V in a folder it cannot write | **yes** |
 | `zig build test` in `term/` | `just term-test` | stride-term's tests and driver | **yes**, first build |
 | `tools/validate.jq`, `tools/schema-lint.jq` | read by e2e and `just schema-check` | payloads against `schemas/v3/`; schemas within what the validator reads | no |
 
