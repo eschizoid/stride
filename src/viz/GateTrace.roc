@@ -161,7 +161,7 @@ GateTrace :: [].{
 
 # the session trace's gate: every session of every athlete at home and
 # zoomed with a ghost, and the three blank plots, at every size, in the
-# brand faces and in the built-in face the window falls back to
+# brand faces and in the built-in face, which runs wider
 expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models) == []
 expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), GateTrace.trace_models) == []
 

@@ -281,8 +281,8 @@ expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.m
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models) == []
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m)), GateDays.heat_models) == []
 
-# the same three in the built-in face the window falls back to without the
-# brand fonts, and the heat tab's hover card in both faces
+# the same three in the built-in face, which runs wider than the brand
+# faces, and the heat tab's hover card in both faces
 expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models) == []
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m)), GateDays.heat_models) == []

@@ -103,8 +103,8 @@ program = { init!, update!, render! }
 # clipboard's read, and says on its face that it has no database.
 #
 # The launch-directory grant is read-only: for `just viz` that is the checkout
-# (the dev-run assets/fonts and img), and for the packaged launchers, which
-# change to the home directory before they exec, it is the athlete's home.
+# (the dev-run img), and for the packaged launchers, which change to the home
+# directory before they exec, it is the athlete's home.
 # The engine is named exactly, and `sh` beside it for the one script that asks
 # `date` for the zone offset under the configured timezone; the same `sh`
 # reports the working directory a capture's path is reported under, asks
@@ -238,12 +238,18 @@ init! : App.Init(Model, [FontUnavailable, ResourceLimit])
 init! = App.init_for_args(
 	config_for_args,
 	|io| {
-		font = Draw.read_builtin_font!()
 		args = io.read_args!()
 		still = still_of(io.environment().read!(still_var))
-		match Load.load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True) {
+		# the boot builds every face the window draws in, so a face that does
+		# not decode stops the window here, naming it, before the first frame
+		match Load.load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), 90, "", Bool.True) {
 			Ok(m) => Ok({ ..m, still, typing: { ..m.typing, paste_from: UpdateCoach.paste_from!(io, args) } })
-			Err(e) => Err(e)
+			Err(FaceUnreadable(name)) => {
+				_ = io.stderr().line!(Glyphs.unreadable(name))
+				Err(Exit(1))
+			}
+			Err(FontUnavailable) => Err(FontUnavailable)
+			Err(ResourceLimit) => Err(ResourceLimit)
 		}
 	},
 )
@@ -1297,22 +1303,20 @@ update! = |model0, program_input, io| {
 		# and a sync that changed them runs it too. A chip is a curve change,
 		# and takes load_curve_window!'s path.
 		_ = if d.is_key_pressed(KeyR) or sync_reload {
-			f2 = model.font
 			acc2r = { io, dir: model.stride_dir }
 			cwd2 = model.cwd
 			Task.spawn!(
 				program_input,
-				|| match Load.load_model!(acc2r, cwd2, f2, want_days, want_family, Bool.False) {
+				|| match Load.load_model!(acc2r, cwd2, want_days, want_family, Bool.False) {
 					Ok(m2) => Reloaded(m2)
 					Err(_) => ReloadFailed
 				},
 			)
 		} else if want_days != model.curve_days or want_family != model.curve_family {
-			f3 = model.font
 			acc3r = { io, dir: model.stride_dir }
 			Task.spawn!(
 				program_input,
-				|| match Load.load_curve_window!(acc3r, f3, want_days, want_family) {
+				|| match Load.load_curve_window!(acc3r, want_days, want_family) {
 					Ok(w) => CurveReloaded(w)
 					Err(_) => CurveReloadFailed(want_days, want_family)
 				},
@@ -1346,12 +1350,11 @@ update! = |model0, program_input, io| {
 		# the first cycle of a boot: the window is already on screen showing
 		# the splash, so the real load starts here, once, as the task R runs
 		_ = if model.booting and program_input.time.cycle_count == 0 {
-			f0 = model.font
 			acc0r = { io, dir: model.stride_dir }
 			cwd0 = model.cwd
 			Task.spawn!(
 				program_input,
-				|| match Load.load_model!(acc0r, cwd0, f0, 90, boot_curve_family, Bool.False) {
+				|| match Load.load_model!(acc0r, cwd0, 90, boot_curve_family, Bool.False) {
 					Ok(m2) => Reloaded(m2)
 					Err(_) => ReloadFailed
 				},

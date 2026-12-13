@@ -210,9 +210,9 @@ GateCareer :: [].{
 # load bar, a legend swatch or the strip
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models) == []
 
-# the same gate in the built-in face, which the window falls back to when
-# the brand fonts cannot be read: the window then places the kind chips by
-# that face too, so the models carry it as their font
+# the same gate in the built-in face, which runs wider than the brand faces:
+# the window places the kind chips by the model's own font, so the models
+# carry that face as their font
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.career_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
 
 # no career page, flat and one-month pages among them, labels two quarter
