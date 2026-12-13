@@ -71,7 +71,7 @@ licences="OFL-Quicksand.txt OFL-JetBrainsMono.txt ISC-Lucide.txt Unicode-CLDR.tx
 # package and in ~/.stride/img
 weather="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
 # every other icon the window draws, under img/icons/ the same way
-icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check"
+icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check whistle"
 images="splash-mark.png $(for n in $weather; do printf 'weather/%s.png ' "$n"; done)$(for n in $icons; do printf 'icons/%s.png ' "$n"; done)"
 
 [ -f src/viz/main.roc ] || { echo "package-viz: run from the repository root" >&2; exit 2; }
