@@ -7,11 +7,12 @@ on:
   # lets someone start a fresh run by hand, without pushing an empty commit
   workflow_dispatch:
 
-# Keeps one run per ref, so a new push cancels the older run instead of queueing
-# behind it. On main a run in progress is never cancelled: a newer push waits
-# behind it, and replaces any run that is still waiting.
+# A branch keeps one run per ref, so a new push cancels the older run instead of
+# queueing behind it. Every commit on main gets a group of its own and runs to
+# the end: a run that GitHub drops while it waits leaves its commit unchecked,
+# and the next push's test-baseline compares only with that unchecked commit.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Every job only reads: the checkout reads the repository, issue-claims
