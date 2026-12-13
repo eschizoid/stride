@@ -2360,9 +2360,12 @@ $unlike"
   esac
   # No shape records a session too sparse for a best: the beginner's Smart
   # recording samples under 30 s apart, and a pool swim's stream, which
-  # steps by a length, is never counted as sparse.
-  sparse="$(jq -r '[.data.thresholds[] | .too_sparse] | add // 0' "$fx/doctor.json")"
-  [ "$sparse" = 0 ] || fail "doctor counts $sparse sessions too sparse for a best: $(jq -c '[.data.thresholds[] | {sport, too_sparse}]' "$fx/doctor.json")"
+  # steps by a length, is never counted as sparse. Read by this build's
+  # doctor over the database it scored (`scored`), so the shape an older
+  # release built is held to it too, on the copy this build rescored.
+  HOME="$(dirname "$(dirname "$scored")")" STRIDE_API_BASE="$base" "$cli" doctor --json > "$fx/doctor-now.json" 2> "$fx/doctor-now.log" || fail "this build's stride doctor --json failed"
+  sparse="$(jq -r '[.data.thresholds[] | .too_sparse] | add // 0' "$fx/doctor-now.json")"
+  [ "$sparse" = 0 ] || fail "doctor counts $sparse sessions too sparse for a best: $(jq -c '[.data.thresholds[] | {sport, too_sparse}]' "$fx/doctor-now.json")"
   if [ "$s" = swimmer ] || [ "$s" = easy-swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"
     [ -z "$unswum" ] || fail "the swims differ from their shape:
