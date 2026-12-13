@@ -3668,6 +3668,27 @@ expect Gate.failures(|m| Gate.judge(Strength.owned(m, Gate.builtin_measure), Str
 # and not, some shown row is a lift logged on one day
 expect List.all(List.keep_if(Gate.lifts_models, |f| !(List.is_empty(f.model.strength.lifts))), |f| List.any((Strength.shown_lifts(f.model, Gate.measure)).rows, |r| Strength.first_day(r.l)))
 
+# Placing the lifts measures every lift's name, so a frame's cost grows with
+# the lifts on record each time it places them. A lifts frame places them
+# once: draw! takes one frame_of, frame_of one shown_lifts, and nothing on
+# the frame's path calls a function that places them afresh. The window's
+# update reads the list's ends only on a frame that scrolls the lifts view.
+expect {
+	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "Strength"), |f| f.src), "")
+	main = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "main"), |f| f.src), "")
+	body = |name| (List.first(Str.split_on((List.get(Str.split_on(src, "\n\t${name} = "), 1)) ?? "", "\n\n"))) ?? ""
+	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
+	path = ["draw!", "shapes_with", "scene_with", "texts", "obstacles", "key_shapes", "charts_of", "boxes_of", "cards_of", "list_box_of", "session_place_of", "session_card_of", "shown_last_of", "session_box_of"]
+	afresh = ["shown_lifts", "cards", "shown_last", "session_place", "session_box", "session_card", "list_box", "boxes", "last_last", "charts", "scene", "shapes", "ends"]
+	calls_afresh = |text| List.any(afresh, |n| List.any([" ", "(", "[", "\t"], |p| Str.contains(text, "${p}${n}(")))
+	List.all(path, |n| body(n) != "" and !(calls_afresh(body(n))))
+		and calls(body("draw!"), "frame_of") == 1
+		and calls(body("frame_of"), "shown_lifts") == 1
+		and calls(main, "Strength.ends") == 1
+		and Str.contains(main, "if (model.view == 9 and scroll_by != 0) Strength.ends(model)")
+		and !(List.any(afresh, |n| n != "ends" and Str.contains(main, "Strength.${n}(")))
+}
+
 # The weeks chart's key: beside its heading, a swatch for each part of a
 # week's stack, in the part's role as the stacks draw it and drawn among
 # the tab's shapes, before the part's name, in both faces at every size

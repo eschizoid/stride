@@ -172,10 +172,6 @@ Strength :: [].{
 	lift_room : F32 -> F32
 	lift_room = |win_h| (win_h - lift_foot - lift_top).max(row_h)
 
-	# the last offset the lifts list may scroll to
-	lifts_last : Ui.Model -> U64
-	lifts_last = |model| Scroll.last_offset(row_heights(Scene.measure_of(model), model.strength.lifts, model.win.w), lift_room(model.win.h))
-
 	# the left column holds the lifts; its width is a share of the window so
 	# the right column keeps room for a set line at the minimum width
 	left_w : F32 -> F32
@@ -514,7 +510,6 @@ Strength :: [].{
 	lift_shapes : F32, F32, Row -> List(Marks.Shape)
 	lift_shapes = |win_w, spark_x, r| Chart.shapes(lift_series(win_w, spark_x, r))
 
-	# every lift's row height, in order
 	# every lift's name on its lines, wrapped once for the column they share
 	Layout : { w : F32, lines : List(List(Str)) }
 
@@ -524,25 +519,24 @@ Strength :: [].{
 		{ w, lines: List.map(lifts, |l| name_lines(measure, l.exercise, w)) }
 	}
 
-	row_heights : Scene.Measure, List(Db.Lift), F32 -> List(F32)
-	row_heights = |measure, lifts, win_w| List.map((layout(measure, lifts, win_w)).lines, |ls| row_height(List.len(ls)))
-
 	Row : { l : Db.Lift, y : F32, lines : List(Str), mid : F32 }
 
-	Shown : { rows : List(Row), off : U64, n_shown : U64, spark_x : F32, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+	Shown : { rows : List(Row), off : U64, last : U64, n_shown : U64, spark_x : F32, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
 
 	# the lifts on screen from the scroll offset, each with its row's top,
-	# its name's lines and its midline; the name column and the
-	# sparkline's left end; and where the scrollbar and its hints sit. Every
-	# name is wrapped once here, and a frame computes this once and hands
-	# it to the drawing and the text.
+	# its name's lines and its midline; the last offset the list may scroll
+	# to; the name column and the sparkline's left end; and where the
+	# scrollbar and its hints sit. Every name is measured and wrapped here,
+	# so its cost grows with the lifts on record: a frame computes it once
+	# and hands it to the cards, the drawing and the text (cards_of).
 	shown_lifts : Ui.Model, Scene.Measure -> Shown
 	shown_lifts = |model, measure| {
 		lifts = model.strength.lifts
 		lay = layout(measure, lifts, model.win.w)
 		hs = List.map(lay.lines, |ls| row_height(List.len(ls)))
 		room = lift_room(model.win.h)
-		off = model.lifts_off.min(Scroll.last_offset(hs, room))
+		last = Scroll.last_offset(hs, room)
+		off = model.lifts_off.min(last)
 		n_shown = Scroll.shown(hs, off, room)
 		rows = List.fold(
 			List.map2(List.take_first(List.drop_first(lifts, off), n_shown), List.take_first(List.drop_first(lay.lines, off), n_shown), |l, lines| { l, lines }),
@@ -552,6 +546,7 @@ Strength :: [].{
 		{
 			rows: rows.out,
 			off,
+			last,
 			n_shown,
 			spark_x: name_left + lay.w + name_gap,
 			at: { x: list_right(model.win.w) - scroll_inset, top: lift_top, bottom: lift_top + room, hint_x: values_x - left_shift(model.win.w) },
@@ -661,8 +656,10 @@ Strength :: [].{
 	# keeps the card at the column's foot; an empty list's one line is a
 	# row's height.
 	list_box : Ui.Model, Scene.Measure -> Labels.Rect
-	list_box = |model, measure| {
-		s = shown_lifts(model, measure)
+	list_box = |model, measure| list_box_of(model, shown_lifts(model, measure))
+
+	list_box_of : Ui.Model, Shown -> Labels.Rect
+	list_box_of = |model, s| {
 		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
 		written = if (hidden.below > 0) s.at.bottom + hint_h else List.fold(s.rows, lift_top + row_h, |a, r| F32.max(a, r.y + row_height(List.len(r.lines))))
 		bottom = F32.min(cards_foot(model.win.h), written + Theme.card_pad)
@@ -678,12 +675,12 @@ Strength :: [].{
 	Place : { left : Bool, top : F32, x : F32, w : F32 }
 
 	session_place : Ui.Model -> Place
-	session_place = |model| {
+	session_place = |model| (cards(model)).p
+
+	session_place_of : Ui.Model, Shown, Labels.Rect -> Place
+	session_place_of = |model, s, lb| {
 		ww = model.win.w
-		measure = Scene.measure_of(model)
-		s = shown_lifts(model, measure)
 		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
-		lb = list_box(model, measure)
 		top = lb.y + lb.h + Theme.card_gap
 		n = List.len(last_lines(model))
 		need = 2.0 * Theme.card_pad + head_drop(unlogged_note(model.strength.unlogged) != "") + U64.to_f32(n) * last_pitch
@@ -698,13 +695,32 @@ Strength :: [].{
 	right_box = |win_w, top, bottom| { x: right_x(win_w) - Theme.card_pad, y: top, w: right_w(win_w) + 2.0 * Theme.card_pad, h: F32.max(0.0, bottom - top) }
 
 	session_box : Ui.Model -> Labels.Rect
-	session_box = |model| {
-		p = session_place(model)
+	session_box = |model| (cards(model)).sb
+
+	session_box_of : Ui.Model, Place, LastShown -> Labels.Rect
+	session_box_of = |model, p, sl|
 		if p.left {
 			{ x: Theme.edge_l, y: p.top, w: list_right(model.win.w) - Theme.edge_l, h: F32.max(0.0, cards_foot(model.win.h) - p.top) }
 		} else {
-			right_box(model.win.w, Theme.body_top, (shown_last(model)).weeks_top - Theme.card_pad - Theme.card_gap)
+			right_box(model.win.w, Theme.body_top, sl.weeks_top - Theme.card_pad - Theme.card_gap)
 		}
+
+	# The tab's cards and the session card's lines, from the lifts the
+	# model's own fonts put on screen: the list's card, where the session
+	# card stands, its lines and its box. Each reads the one Shown it is
+	# handed, so a frame that computed the lifts once places every card
+	# from them.
+	Cards : { lb : Labels.Rect, p : Place, sl : LastShown, sb : Labels.Rect }
+
+	cards : Ui.Model -> Cards
+	cards = |model| cards_of(model, shown_lifts(model, Scene.measure_of(model)))
+
+	cards_of : Ui.Model, Shown -> Cards
+	cards_of = |model, s| {
+		lb = list_box_of(model, s)
+		p = session_place_of(model, s, lb)
+		sl = shown_last_of(model, p)
+		{ lb, p, sl, sb: session_box_of(model, p, sl) }
 	}
 
 	weeks_box : F32, F32 -> Labels.Rect
@@ -719,14 +735,17 @@ Strength :: [].{
 	# the cards the tab draws, the one list it draws them from and the gate
 	# judges
 	boxes : Ui.Model -> List(Labels.Mark)
-	boxes = |model| {
+	boxes = |model| boxes_of(model, cards(model))
+
+	boxes_of : Ui.Model, Cards -> List(Labels.Mark)
+	boxes_of = |model, c| {
 		w = model.win.w
 		h = model.win.h
 		if bare(model) {
 			[Marks.figure("lifts", lone_card(w, h))]
 		} else {
-			wt = (shown_last(model)).weeks_top
-			[Marks.figure("lifts", list_box(model, Scene.measure_of(model))), Marks.figure("last session", session_box(model)), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
+			wt = c.sl.weeks_top
+			[Marks.figure("lifts", c.lb), Marks.figure("last session", c.sb), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
 		}
 	}
 	# ── the weeks chart's count axis ───────────────────────────────────────
@@ -886,8 +905,10 @@ Strength :: [].{
 	# full pitch and the weeks heading at the right column's top; else at
 	# the right column's head (last_card_at).
 	session_card : Ui.Model -> { top : F32, pitch : F32, room : F32, scrolls : Bool, weeks_top : F32 }
-	session_card = |model| {
-		p = session_place(model)
+	session_card = |model| session_card_of(model, session_place(model))
+
+	session_card_of : Ui.Model, Place -> { top : F32, pitch : F32, room : F32, scrolls : Bool, weeks_top : F32 }
+	session_card_of = |model, p| {
 		n = List.len(last_lines(model))
 		note = unlogged_note(model.strength.unlogged) != ""
 		if p.left {
@@ -917,20 +938,27 @@ Strength :: [].{
 	}
 
 	# the session lines on screen from the card's scroll offset, each with
-	# its top, where the card's scrollbar sits, the hint under the lines,
-	# and the weeks heading's top under the card
-	shown_last : Ui.Model -> { rows : List({ s : Str, y : F32 }), off : U64, n_shown : U64, total : U64, at : { x : F32, top : F32, bottom : F32, hint_x : F32 }, hint : Str, weeks_top : F32 }
-	shown_last = |model| {
+	# its top, the last offset the card may scroll to, where the card's
+	# scrollbar sits, the hint under the lines, and the weeks heading's top
+	# under the card
+	LastShown : { rows : List({ s : Str, y : F32 }), off : U64, last : U64, n_shown : U64, total : U64, at : { x : F32, top : F32, bottom : F32, hint_x : F32 }, hint : Str, weeks_top : F32 }
+
+	shown_last : Ui.Model -> LastShown
+	shown_last = |model| (cards(model)).sl
+
+	shown_last_of : Ui.Model, Place -> LastShown
+	shown_last_of = |model, p| {
 		lines = last_lines(model)
 		total = List.len(lines)
-		card = session_card(model)
-		p = session_place(model)
+		card = session_card_of(model, p)
 		heights = List.repeat(card.pitch, total)
-		off = model.last_off.min(Scroll.last_offset(heights, card.room))
+		last = Scroll.last_offset(heights, card.room)
+		off = model.last_off.min(last)
 		n_shown = Scroll.shown(heights, off, card.room)
 		{
 			rows: List.map_with_index(List.take_first(List.drop_first(lines, off), n_shown), |s, i| { s, y: card.top + U64.to_f32(i) * card.pitch }),
 			off,
+			last,
 			n_shown,
 			total,
 			at: { x: p.x + p.w + 8.0, top: card.top, bottom: card.top + card.room, hint_x: p.x },
@@ -941,9 +969,14 @@ Strength :: [].{
 
 	# the last offset the session card may scroll to
 	last_last : Ui.Model -> U64
-	last_last = |model| {
-		card = session_card(model)
-		Scroll.last_offset(List.repeat(card.pitch, List.len(last_lines(model))), card.room)
+	last_last = |model| (shown_last(model)).last
+
+	# the last offsets the lifts list and the session card may scroll to,
+	# from one placing of the lifts
+	ends : Ui.Model -> { lifts : U64, card : U64 }
+	ends = |model| {
+		s = shown_lifts(model, Scene.measure_of(model))
+		{ lifts: s.last, card: (cards_of(model, s)).sl.last }
 	}
 
 	# whether a wheel at a point scrolls the session card rather than the
@@ -951,24 +984,27 @@ Strength :: [].{
 	# heading, and only when the card has lines to scroll, which a card
 	# under the list never has
 	wheels_card : Ui.Model, F32, F32 -> Bool
-	wheels_card = |model, x, y| x >= right_x(model.win.w) and y >= lift_top and y < shown_last(model).weeks_top and last_last(model) > 0
+	wheels_card = |model, x, y| x >= right_x(model.win.w) and y >= lift_top and scrolls_at(shown_last(model), y)
+
+	scrolls_at : LastShown, F32 -> Bool
+	scrolls_at = |sl, y| y < sl.weeks_top and sl.last > 0
 
 	# ── every string the view writes, placed ───────────────────────────────
 	# All of it is fixed: the title, each lift's name and values, the scroll
 	# hints, the latest session, the weeks chart's captions, the tonnage
 	# captions and the footer.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	scene = |model, measure| scene_with(model, measure, shown_lifts(model, measure))
+	scene = |model, measure| scene_with(model, measure, shown_lifts(model, measure), cards(model))
 
 	# the scene from a layout the frame already computed
-	scene_with : Ui.Model, Scene.Measure, Shown -> List(Labels.Placed(Scene.Item))
-	scene_with = |model, measure, s| Labels.place(texts(model, measure, s), obstacles(model, measure))
+	scene_with : Ui.Model, Scene.Measure, Shown, Cards -> List(Labels.Placed(Scene.Item))
+	scene_with = |model, measure, s, c| Labels.place(texts(model, measure, s, c), obstacles(model, measure, c))
 
 	# what a label that picks its spot keeps clear of: the chrome, the
 	# tonnage chart's points and its key's swatches, and its line
-	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
-	obstacles = |model, measure| {
-		weeks_top = chart_top(model.win.w, (shown_last(model)).weeks_top)
+	obstacles : Ui.Model, Scene.Measure, Cards -> Labels.Obstacles
+	obstacles = |model, measure, c| {
+		weeks_top = chart_top(model.win.w, c.sl.weeks_top)
 		if ton_drawn(model, weeks_top) {
 			g = ton_geom(measure, model, weeks_top)
 			{ boxes: List.concat(Chrome.boxes(model, measure), List.map(ton_marks(measure, g), |m| m.box)), segs: ton_segs(g.slots, ton_at(g)) }
@@ -1012,8 +1048,8 @@ Strength :: [].{
 	no_lifts_text : Str
 	no_lifts_text = "no strength session yet - a weight training session synced from Strava fills this tab, then press R"
 
-	texts : Ui.Model, Scene.Measure, Shown -> List(Labels.Label(Scene.Item))
-	texts = |model, measure, s| {
+	texts : Ui.Model, Scene.Measure, Shown, Cards -> List(Labels.Label(Scene.Item))
+	texts = |model, measure, s, placed| {
 		win_w = model.win.w
 		win_h = model.win.h
 		panel = Labels.panel(model.win)
@@ -1034,7 +1070,7 @@ Strength :: [].{
 		lines = lines_in(panel, panel.x + panel.w - 36.0)
 		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, ink_faint), 36.0), { x: 36.0, y: win_h - 30.0, align: Left }, panel)
 		# ── lifts, the headline, each with its latest e1RM under its weights
-		lb = list_box(model, measure)
+		lb = list_box_of(model, s)
 		in_list = at_in(lb)
 		lifts =
 			if List.is_empty(sv.lifts) {
@@ -1047,11 +1083,11 @@ Strength :: [].{
 			}
 		rx = right_x(win_w)
 		rw = right_w(win_w)
-		sl = shown_last(model)
+		sl = placed.sl
 		weeks_top = sl.weeks_top
 		ct = chart_top(win_w, weeks_top)
-		sb = session_box(model)
-		sp = session_place(model)
+		sb = placed.sb
+		sp = placed.p
 		sx = sp.x
 		sy = sp.top + Theme.card_pad
 		# a session line, cut to the room its card gives it
@@ -1145,12 +1181,13 @@ Strength :: [].{
 	marks = |model, measure| {
 		s = shown_lifts(model, measure)
 		h = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
-		sl = shown_last(model)
+		c = cards(model)
+		sl = c.sl
 		hl = Scroll.hidden(sl.off, sl.n_shown, sl.total)
 		ct = chart_top(model.win.w, sl.weeks_top)
-		if (bare(model)) List.concat(Chrome.marks(model), boxes(model)) else List.join([
+		if (bare(model)) List.concat(Chrome.marks(model), boxes_of(model, c)) else List.join([
 			Chrome.marks(model),
-			boxes(model),
+			boxes_of(model, c),
 			List.join(List.map(s.rows, |r| if (first_day(r.l)) [{ key: "the ${r.l.exercise} point", box: lone_box(model.win.w, r.mid) }] else [{ key: "the ${r.l.exercise} sparkline", box: spark_box(model.win.w, s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(model.win.w, r.mid) }])),
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
@@ -1160,34 +1197,46 @@ Strength :: [].{
 		])
 	}
 
+	# A frame places the lifts once, in the fonts the window draws with, and
+	# every card, shape and text reads that one placing (frame_of).
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
 		sv = model.strength
-		s = shown_lifts(model, measure)
-		sl = shown_last(model)
-		Marks.draw!(frame, shapes(model, measure, s))
+		f = frame_of(model)
+		Marks.draw!(frame, shapes_with(model, measure, f.s, f.c))
 		if !(List.is_empty(sv.lifts)) {
-			Scroll.draw!(frame, s.at, s.off, s.n_shown, List.len(sv.lifts))
+			Scroll.draw!(frame, f.s.at, f.s.off, f.s.n_shown, List.len(sv.lifts))
 		}
-		Scroll.draw!(frame, sl.at, sl.off, sl.n_shown, sl.total)
-		Scene.draw!(frame, model, scene_with(model, measure, s))
+		Scroll.draw!(frame, f.c.sl.at, f.c.sl.off, f.c.sl.n_shown, f.c.sl.total)
+		Scene.draw!(frame, model, scene_with(model, measure, f.s, f.c))
 		Ok({})
+	}
+
+	# the lifts on screen and the cards placed from them, in the window's
+	# own fonts: what one frame draws from
+	frame_of : Ui.Model -> { s : Shown, c : Cards }
+	frame_of = |model| {
+		s = shown_lifts(model, Scene.measure_of(model))
+		{ s, c: cards_of(model, s) }
 	}
 
 	# the marks under the text: the cards; each shown lift's sparkline, its
 	# newest point and its direction; the weeks key's swatches; then the
 	# weeks and tonnage charts
 	shapes : Ui.Model, Scene.Measure, Shown -> List(Marks.Shape)
-	shapes = |model, measure, s| List.join([Marks.boxes(boxes(model)), List.join(List.map(s.rows, |r| lift_shapes(model.win.w, s.spark_x, r))), key_shapes(model, measure), Chart.shapes(charts(model, measure))])
+	shapes = |model, measure, s| shapes_with(model, measure, s, cards(model))
+
+	shapes_with : Ui.Model, Scene.Measure, Shown, Cards -> List(Marks.Shape)
+	shapes_with = |model, measure, s, c| List.join([Marks.boxes(boxes_of(model, c)), List.join(List.map(s.rows, |r| lift_shapes(model.win.w, s.spark_x, r))), key_shapes(model, measure, c), Chart.shapes(charts_of(model, measure, c))])
 
 	# the weeks key's swatches, in the colours the stacks draw their parts
-	key_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	key_shapes = |model, measure|
+	key_shapes : Ui.Model, Scene.Measure, Cards -> List(Marks.Shape)
+	key_shapes = |model, measure, c|
 		if bare(model) {
 			[]
 		} else {
-			List.join(List.map(key_rows(measure, model.win.w, (shown_last(model)).weeks_top), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain))))
+			List.join(List.map(key_rows(measure, model.win.w, c.sl.weeks_top), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain))))
 		}
 
 	# The right column's charts as the chart module draws them: the weeks as
@@ -1197,9 +1246,12 @@ Strength :: [].{
 	# month (ton_charted), the tonnage of each month shown (ton_series) and
 	# its key's two marks.
 	charts : Ui.Model, Scene.Measure -> List(Chart.Series)
-	charts = |model, measure| {
+	charts = |model, measure| charts_of(model, measure, cards(model))
+
+	charts_of : Ui.Model, Scene.Measure, Cards -> List(Chart.Series)
+	charts_of = |model, measure, c| {
 		sv = model.strength
-		sl = shown_last(model)
+		sl = c.sl
 		n_w = List.len(sv.weeks)
 		weeks =
 			if n_w > 0 and !(bare(model)) {
