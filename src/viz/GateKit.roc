@@ -94,21 +94,25 @@ GateKit :: [].{
 		List.fold(all, [], |acc, sz| if (List.any(acc, |a| (a.w - sz.w).abs() < 0.5 and (a.h - sz.h).abs() < 0.5)) acc else List.append(acc, sz))
 	}
 
-	# The windows the coach panel is gated in: the default window and the
-	# smallest, each at the scale the open panel draws it and split at the
-	# default, and the default window with the divider dragged to the views'
-	# minimum; each with the views' share of it, a stacked title row's shift
-	# taken off its height, and the coach's panel.
+	# The windows the coach panel is gated in, each at the scale the closed
+	# window draws it: the default window at the default scale, where the
+	# views keep their minimum; the smallest window; the default window at
+	# 100%, split at the default and with the divider dragged to the views'
+	# minimum; and a wide display at the default scale. Each carries the
+	# views' share of it, a stacked title row's shift taken off its height,
+	# and the coach's panel.
 	panel_windows : List({ full : { w : F32, h : F32 }, views : { w : F32, h : F32 }, coach : Labels.Rect })
 	panel_windows =
 		List.map(
 			[
-				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, split: Pane.default_split },
-				{ px: { w: I32.to_f32(DisplayScale.min_width), h: I32.to_f32(DisplayScale.min_height) }, split: Pane.default_split },
-				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, split: 0.0 },
+				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: DisplayScale.default_percent, split: Pane.default_split },
+				{ px: { w: I32.to_f32(DisplayScale.min_width), h: I32.to_f32(DisplayScale.min_height) }, pct: DisplayScale.default_percent, split: Pane.default_split },
+				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: 100, split: Pane.default_split },
+				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: 100, split: 0.0 },
+				{ px: { w: 2560.0, h: 1440.0 }, pct: DisplayScale.default_percent, split: Pane.default_split },
 			],
 			|w| {
-				l = Pane.layout(DisplayScale.default_percent, w.split, w.px)
+				l = Pane.layout(w.pct, w.split, w.px)
 				vw = Pane.views_w(l)
 				shift = if (Chrome.stacked(vw)) Chrome.stack_shift else 0.0
 				{ full: l.full, views: { w: vw, h: l.full.h - shift }, coach: l.coach }

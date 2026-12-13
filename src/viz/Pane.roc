@@ -31,7 +31,8 @@ Pane :: [].{
 	gap = 12
 
 	# the narrowest each side may be: the views keep the width their stacked
-	# layout is gated at, the coach forty columns
+	# layout is gated at, the coach forty columns of its terminal. Both fit
+	# beside each other in the smallest logical window DisplayScale lays out.
 	views_min : F32
 	views_min = 600
 
@@ -43,42 +44,22 @@ Pane :: [].{
 	default_split : F32
 	default_split = 0.625
 
-	# The width the coach asks of the scale: seventy columns of the
-	# terminal's cell, 7.2 points of the data face at its size, inside the
-	# panel's padding on either side.
-	coach_cols : F32
-	coach_cols = 70
-
-	cell_w : F32
-	cell_w = 7.2
-
+	# the coach panel's padding round its terminal
 	coach_pad : F32
 	coach_pad = 16
 
-	coach_want : F32
-	coach_want = coach_cols * cell_w + 2.0 * coach_pad
-
-	# the logical width the default split needs to give the views their
-	# minimum and the coach the width it asks for
-	need_w : F32
-	need_w = 2.0 * edge + gap + F32.max(views_min / default_split, coach_want / (1.0 - default_split))
-
-	# The scale while the panel is open: the largest that gives the views
-	# and the coach what they ask at the default split, no larger than the
-	# scale asked for and never below 100%. The height asks what it asks of
-	# a closed window.
-	scale : I64, { w : F32, h : F32 } -> F32
-	scale = |percent, pixels| F32.max(1.0, F32.min(I64.to_f32(percent) / 100.0, F32.min(pixels.w / need_w, pixels.h / I32.to_f32(DisplayScale.min_height))))
-
 	# The window as the open panel lays it out, in logical units: the scale,
-	# the whole window, the views' panel width and the coach's panel. A
-	# split is held between the two minimum widths; a window too narrow for
-	# both keeps the coach at its minimum and gives the views the rest.
+	# the whole window, the views' panel width and the coach's panel. The
+	# scale is the one the closed window draws at (DisplayScale.layout), so
+	# text keeps its size when the panel opens and the views reflow into
+	# their share. A split is held between the two minimum widths; a window
+	# too narrow for both keeps the coach at its minimum and gives the views
+	# the rest.
 	Layout : { scale : F32, full : { w : F32, h : F32 }, views : F32, coach : Labels.Rect }
 
 	layout : I64, F32, { w : F32, h : F32 } -> Layout
 	layout = |percent, split, pixels| {
-		s = scale(percent, pixels)
+		s = (DisplayScale.layout(percent, pixels)).scale
 		full = { w: pixels.w / s, h: pixels.h / s }
 		room = F32.max(0.0, full.w - 2.0 * edge - gap)
 		hi = F32.max(0.0, room - coach_min)
@@ -326,32 +307,52 @@ Pane :: [].{
 	}
 }
 
-# the scale fits the open panel: the default window lands at 100%, a wide
-# display keeps the 150% asked for, and none falls below 100%
+# the open panel draws at the scale the closed window draws at, for every
+# scale the athlete can ask for, on every window and at every split, so
+# text keeps its size; each side keeps its minimum width throughout
 expect {
-	at = |w, h| Pane.scale(150, { w, h })
-	(at(1470.0, 900.0) - 1.0).abs() < 0.001 and (at(2560.0, 1440.0) - 1.5).abs() < 0.001 and (at(980.0, 600.0) - 1.0).abs() < 0.001 and (at(2000.0, 600.0) - 1.0).abs() < 0.001
-		and (Pane.scale(100, { w: 2560.0, h: 1440.0 }) - 1.0).abs() < 0.001
+	windows = [{ w: 1470.0, h: 900.0 }, { w: 980.0, h: 600.0 }, { w: 2560.0, h: 1440.0 }, { w: 2000.0, h: 600.0 }, { w: 1225.0, h: 1200.0 }]
+	List.all(
+		[100, 125, 150, 175, 200],
+		|pct|
+			List.all(
+				windows,
+				|px|
+					List.all(
+						[0.0, Pane.default_split, 1.0],
+						|sp| {
+							l = Pane.layout(pct, sp, px)
+							(l.scale - (DisplayScale.layout(pct, px)).scale).abs() < 0.001 and l.views >= Pane.views_min - 0.01 and l.coach.w >= Pane.coach_min - 0.01
+						},
+					),
+			),
+	)
 }
 
-# the default split gives the default window's views and coach their
-# shares, the coach about seventy columns, and the views their minimum
-# on the smallest window, where the coach gets the rest
+# both minimums fit side by side in the narrowest logical window the
+# window lays out, so no scale leaves either side short
+expect 2.0 * Pane.edge + Pane.gap + Pane.views_min + Pane.coach_min <= I32.to_f32(DisplayScale.min_width)
+
+# the default split at 100% gives the default window's views and coach
+# their shares; at the default 150% that window is the minimum layout,
+# where the views keep their minimum and the coach gets the rest, as on
+# the smallest window
 expect {
-	l = Pane.layout(150, Pane.default_split, { w: 1470.0, h: 900.0 })
+	l = Pane.layout(100, Pane.default_split, { w: 1470.0, h: 900.0 })
+	d = Pane.layout(150, Pane.default_split, { w: 1470.0, h: 900.0 })
 	s = Pane.layout(150, Pane.default_split, { w: 980.0, h: 600.0 })
-	cols = (l.coach.w - 2.0 * Pane.coach_pad) / Pane.cell_w
-	(l.views - 891.25).abs() < 0.01 and (l.coach.w - 534.75).abs() < 0.01 and cols > 69.0 and cols < 70.0
-		and (s.views - 600.0).abs() < 0.01 and (s.coach.w - 336.0).abs() < 0.01
+	(l.views - 891.25).abs() < 0.01 and (l.coach.w - 534.75).abs() < 0.01
 		and (l.coach.x - (16.0 + 891.25 + 12.0)).abs() < 0.01 and (l.coach.x + l.coach.w - (1470.0 - 16.0)).abs() < 0.01
+		and (d.scale - 1.5).abs() < 0.001 and (d.views - 600.0).abs() < 0.01 and (d.coach.w - 336.0).abs() < 0.01 and (d.coach.x + d.coach.w - (980.0 - 16.0)).abs() < 0.01
+		and (s.views - 600.0).abs() < 0.01 and (s.coach.w - 336.0).abs() < 0.01
 }
 
 # a dragged split stops at either side's minimum, and the drag lands the
 # gap's middle under the pointer
 expect {
-	l = Pane.layout(150, 0.1, { w: 1470.0, h: 900.0 })
-	r = Pane.layout(150, 0.95, { w: 1470.0, h: 900.0 })
-	mid = Pane.layout(150, Pane.split_at(l, 700.0), { w: 1470.0, h: 900.0 })
+	l = Pane.layout(100, 0.1, { w: 1470.0, h: 900.0 })
+	r = Pane.layout(100, 0.95, { w: 1470.0, h: 900.0 })
+	mid = Pane.layout(100, Pane.split_at(l, 700.0), { w: 1470.0, h: 900.0 })
 	(l.views - 600.0).abs() < 0.01 and (r.coach.w - 320.0).abs() < 0.01 and ((Pane.divider(mid)).x + 6.0 - 700.0).abs() < 0.01
 }
 
@@ -368,7 +369,7 @@ expect {
 # the divider takes the press between the panels, and the coach's panel
 # is the coach's
 expect {
-	l = Pane.layout(150, Pane.default_split, { w: 1470.0, h: 900.0 })
+	l = Pane.layout(100, Pane.default_split, { w: 1470.0, h: 900.0 })
 	Pane.on_divider(l, { x: 913.0, y: 450.0 }) and !(Pane.on_divider(l, { x: 880.0, y: 450.0 })) and Pane.on_coach(l, { x: 1000.0, y: 450.0 }) and !(Pane.on_coach(l, { x: 800.0, y: 450.0 }))
 }
 
@@ -405,7 +406,7 @@ expect {
 # key gate lets both keys through with Control held, and a press on the
 # views gives it back while a press on the divider does not
 expect {
-	l = Pane.layout(150, Pane.default_split, { w: 1470.0, h: 900.0 })
+	l = Pane.layout(100, Pane.default_split, { w: 1470.0, h: 900.0 })
 	c = { ..Pane.closed, open: Bool.True, focus: Coach }
 	d = Devices.none.with_key_down(KeyLeftControl).with_key_pressed(KeyGrave).with_key_pressed(KeyTab)
 	g = Pane.gate(d, Bool.True)

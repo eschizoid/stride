@@ -574,8 +574,11 @@ Curve :: [].{
 		rows = List.map_with_index(rows0, |r, i| { name: r.name, now: r.now, prev: r.prev, change: r.change, y: head_y + table_pitch * U64.to_f32(i + 1) })
 		src = source_text(curve, units, days, model.curve_info, bs)
 		note_w = side.w - 2.0 * inset
-		source = wrap_to(measure, src.text, note_size, Prose, note_w)
 		source_y = head_y + table_pitch * U64.to_f32(List.len(rows) + 1) + 12.0
+		# the source, wrapped to the card, in the lines the card has room for
+		# above its foot (fit_lines)
+		source_room = F32.floor_to_u64_try((side.y + side.h - 8.0 - source_y) / note_pitch) ?? 0
+		source = fit_lines(measure, wrap_to(measure, src.text, note_size, Prose, note_w), source_room, note_size, note_w)
 		# the advice, whole, where the card has room for it under the source
 		# line, else left out
 		advice_y = source_y + note_pitch * U64.to_f32(List.len(source)) + 10.0
@@ -922,6 +925,21 @@ Curve :: [].{
 		)
 		if (last.cur == "") last.done else List.append(last.done, last.cur)
 	}
+
+	# Wrapped lines cut to the number a box has room for: a text longer than
+	# the room keeps its first lines, and the last kept ends in an ellipsis
+	# after the most words that fit beside it in the width.
+	fit_lines : Scene.Measure, List(Str), U64, F32, F32 -> List(Str)
+	fit_lines = |measure, lines, room, size, width|
+		if (List.len(lines) <= room) lines
+		else if (room == 0) []
+		else {
+			kept = List.take_first(lines, room)
+			words = Str.split_on(List.last(kept) ?? "", " ")
+			heads = List.map_with_index(words, |_, i| Str.join_with(List.take_first(words, i + 1), " "))
+			cut = List.last(List.keep_if(heads, |h| measure("${h}...", size, Prose) <= width)) ?? ""
+			List.append(List.drop_last(kept, 1), "${cut}...")
+		}
 
 	# a value as it prints: watts, or the pace in the sport's own unit
 	v_text : Str, [Metric, Imperial], I64 -> Str
@@ -1507,6 +1525,18 @@ expect {
 	Curve.wrap_to(m, "aa bb cc dd", 16.0, Prose, 5.0) == ["aa bb", "cc dd"]
 		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbbbb", "cc"]
 		and Curve.wrap_to(m, "aa bb", 16.0, Prose, 20.0) == ["aa bb"]
+}
+
+# lines that fit their room stand whole; more than the room keeps the first
+# lines and ends the last kept in an ellipsis that fits the width, and a
+# room of none keeps nothing
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size / 16.0
+	lines = ["aa bb cc", "dd ee ff", "gg hh"]
+	Curve.fit_lines(m, lines, 3, 16.0, 8.0) == lines
+		and Curve.fit_lines(m, lines, 2, 16.0, 8.0) == ["aa bb cc", "dd ee..."]
+		and Curve.fit_lines(m, lines, 1, 16.0, 11.0) == ["aa bb cc..."]
+		and Curve.fit_lines(m, lines, 0, 16.0, 8.0) == []
 }
 
 # an empty window before is named in the key for the sport and what its
