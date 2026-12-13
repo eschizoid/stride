@@ -834,6 +834,15 @@ jobs:
         shell: pwsh
         run: ./tools/viz-keys-windows.ps1 stage/stride-app
 
+      # the screenshots the key check compared, for a look at what differed
+      - name: Upload the key check's screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-keys-shots
+          path: ${{ runner.temp }}/viz-keys-shots
+          if-no-files-found: ignore
+
       # the package this branch builds, for a check on a real Windows machine
       - name: Upload the package
         uses: actions/upload-artifact@v7

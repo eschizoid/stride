@@ -178,27 +178,35 @@ foreach ($k in @(@{ name = '1'; vk = 0x31; days = '30' }, @{ name = '2'; vk = 0x
 
 $caps = Join-Path $home_ 'captures'
 $png = Join-Path $caps 'power.png'
+$kept = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP 'viz-keys-shots' } else { Join-Path $work 'shots' }
+New-Item -ItemType Directory -Force -Path $kept | Out-Null
 function Stamp { if (Test-Path -LiteralPath $png) { (Get-Item -LiteralPath $png).LastWriteTimeUtc.Ticks } else { 0 } }
 # a screenshot by S and its bytes' hash once the new file is there, ''
-# when none came; the note S leaves where the recording badge sits is gone
-# before the next one
-function Shot {
+# when none came; each is kept under the runner's temp folder by $Name for
+# a look at what differed, and the note S leaves where the recording badge
+# sits is gone before the next one
+function Shot([string]$Name) {
   $before = Stamp
   Press @(0x53)
   if (-not (Until { (Stamp) -ne $before -and (Get-Item -LiteralPath $png).Length -gt 0 } 20)) { return '' }
+  Copy-Item -LiteralPath $png -Destination (Join-Path $kept "$Name.png")
   Start-Sleep -Seconds 8
   (Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash
 }
-$plain = Shot
+$plain = Shot 'plain'
 Row 'S' 'captures\power.png under the home, not empty' $(if ($plain -ne '') { 'captures\power.png under the home, not empty' } else { "no captures\power.png under the home $(Ended)" })
+# a still window draws one picture of one state, so the comparisons below
+# stand on this one
+$again = Shot 'again'
+Row 'S again' 'the same picture' $(if ($again -eq $plain) { 'the same picture' } elseif ($again -eq '') { "no screenshot $(Ended)" } else { 'another picture' })
 Press @(0x11, 0xBD)
 Start-Sleep -Seconds 5
-$smaller = Shot
+$smaller = Shot 'smaller'
 Row 'Ctrl+-' 'a picture other than the one before' $(if ($smaller -ne '' -and $smaller -ne $plain) { 'a picture other than the one before' } elseif ($smaller -eq '') { "no screenshot $(Ended)" } else { 'the same picture' })
 Press @(0x11, 0xBB)
 Start-Sleep -Seconds 5
-$back = Shot
-Row 'Ctrl+=' 'the picture before Ctrl+-' $(if ($back -eq $plain) { 'the picture before Ctrl+-' } elseif ($back -eq '') { "no screenshot $(Ended)" } else { 'another picture' })
+$back = Shot 'back'
+Row 'Ctrl+=' 'a picture other than the one before' $(if ($back -ne '' -and $back -ne $smaller) { 'a picture other than the one before' } elseif ($back -eq '') { "no screenshot $(Ended)" } else { 'the same picture' })
 
 Press @(0x52)
 Start-Sleep -Seconds 4

@@ -18,3 +18,10 @@ jobs:
       - name: Drive the released window with real keys
         shell: pwsh
         run: ./tools/viz-keys-windows.ps1 rel/stride-app
+      - name: Upload the shots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-keys-shots-release
+          path: ${{ runner.temp }}/viz-keys-shots
+          if-no-files-found: ignore
