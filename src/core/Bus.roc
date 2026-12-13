@@ -331,15 +331,15 @@ Bus :: [].{
 
 	# ── the coach panel's agent ───────────────────────────────────────────
 	# The program the coach panel runs, as `stride config set coach_agent`
-	# keeps it: Claude Code (`claude`), Codex (`codex`) or the system shell
-	# (`shell`). Absent, the window runs whichever of the two agents it
-	# finds on the PATH, Claude Code first, and the shell when it finds
-	# neither.
+	# keeps it: Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`)
+	# or the system shell (`shell`). Absent, the window runs whichever of
+	# the three agents it finds on the PATH, Claude Code first, then Codex,
+	# and the shell when it finds none.
 	agent_key : Str
 	agent_key = "coach_agent"
 
 	agent_values : List(Str)
-	agent_values = ["claude", "codex", "shell"]
+	agent_values = ["claude", "codex", "agy", "shell"]
 
 	# ── whether the coach picks up its last conversation ──────────────────
 	# `stride config set coach_resume off` starts each coach with a new

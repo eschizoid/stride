@@ -95,9 +95,10 @@ GateKit :: [].{
 	}
 
 	# The windows the coach panel is gated in, each at the scale the closed
-	# window draws it: the default window at the default scale, where the
-	# views keep their minimum; the smallest window; the default window at
-	# 100%, split at the default and with the divider dragged to the views'
+	# window draws it: the default window at the default scale split at the
+	# default, half each, and with the divider dragged to the views'
+	# minimum, the narrowest share the panel allows; the smallest window;
+	# the default window at 100% split at the default and at the views'
 	# minimum; and a wide display at the default scale. Each carries the
 	# views' share of it, a stacked title row's shift taken off its height,
 	# and the coach's panel.
@@ -106,6 +107,7 @@ GateKit :: [].{
 		List.map(
 			[
 				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: DisplayScale.default_percent, split: Pane.default_split },
+				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: DisplayScale.default_percent, split: 0.0 },
 				{ px: { w: I32.to_f32(DisplayScale.min_width), h: I32.to_f32(DisplayScale.min_height) }, pct: DisplayScale.default_percent, split: Pane.default_split },
 				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: 100, split: Pane.default_split },
 				{ px: { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) }, pct: 100, split: 0.0 },
@@ -404,6 +406,7 @@ GateKit :: [].{
 			coach_on: beside(sz),
 			coach: Idle,
 			coach_who: "",
+			ctrl_tab: Bool.False,
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },

@@ -264,7 +264,7 @@ expect {
 						Ok(it) => Scene.width(measure, it)
 						Err(_) => 0.0
 					}
-					notes = List.keep_if(Map.scene(m, measure), |p| p.item.text == long)
+					notes = List.keep_if(Map.scene(m, measure), |p| p.item.text == long or Str.starts_with(p.item.text, "could not read the routes"))
 					match Map.corner_chip(m, measure) {
 						Ok(c) =>
 							List.len(notes) == 1

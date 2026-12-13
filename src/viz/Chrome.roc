@@ -302,6 +302,17 @@ Chrome :: [].{
 	nav_pill : F32, U64, U64 -> Labels.Rect
 	nav_pill = |win_w, n, i| { x: nav_x(win_w, n, i), y: nav_top, w: nav_w(win_w, n), h: nav_h }
 
+	# A Narrow view's tab bar (Theme.width) holds each pill's mark alone,
+	# centred, and writes no label: the mark is the tab, as on a phone's tab
+	# bar. A wider view's pills carry their labels.
+	labelled : F32, U64 -> Bool
+	labelled = |win_w, _n| !(Theme.narrow(win_w))
+
+	# where a pill's mark stands: its inset from the pill's left edge, or
+	# centred in a pill that holds it alone
+	mark_x : F32, U64, Labels.Rect -> F32
+	mark_x = |win_w, n, pill| if (labelled(win_w, n)) pill.x + nav_mark_x else pill.x + (pill.w - (nav_mark_w - nav_mark_x)) / 2.0
+
 	# The line a view writes where it would draw while the database holds no
 	# activity at all: the first run is what fills every view, and R loads
 	# what it wrote. A view whose own kind of session is missing names that
@@ -447,16 +458,21 @@ Chrome :: [].{
 		n = List.len(model.nav)
 		head = if (stacked(win.w)) [] else head_labels(model, measure)
 		on_view = Weeks.group(Days.group(model.view))
-		pills = List.map_with_index(
-			model.nav,
-			|nv, i| {
-				pill = nav_pill(win.w, n, i)
-				color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
-				# the label centres in the span right of the mark, not on the pill,
-				# which would put it under the mark
-				Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), nav_label_size, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 36.0, align: Center }, pill)
-			},
-		)
+		# the label centres in the span right of the mark, not on the pill,
+		# which would put it under the mark; a pill too narrow for both
+		# writes none (labelled)
+		pills =
+			if (labelled(win.w, n)) (
+				List.map_with_index(
+					model.nav,
+					|nv, i| {
+						pill = nav_pill(win.w, n, i)
+						color = if (nv.v == on_view) Theme.ink else Theme.ink_muted
+						Scene.fixed(measure, Scene.prepared(nv.p, nav_name(nv.v), nav_label_size, Prose, color), { x: pill.x + (nav_mark_w + pill.w) / 2.0, y: 36.0, align: Center }, pill)
+					},
+				)
+			)
+			else []
 		rec = match rec_text(model) {
 			Ok(r) => [Scene.fixed(measure, Scene.data(r.text, 11.0, r.color), r.at, panel)]
 			Err(_) => []
@@ -545,15 +561,17 @@ Chrome :: [].{
 	hint_sep : Str
 	hint_sep = "   "
 
-	# the panel's keys for the hint line, by the panel's state
-	coach_hints : Bool, Pane.State -> { own : Bool, keys : List(Str) }
-	coach_hints = |on, pane|
+	# the panel's keys for the hint line, by the panel's state and whether
+	# Control+Tab reaches the window (Ui.Model's ctrl_tab): where it does not,
+	# the click is the way between the coach and the views
+	coach_hints : Bool, Pane.State, Bool -> { own : Bool, keys : List(Str) }
+	coach_hints = |on, pane, chord|
 		if !(on) {
 			{ own: Bool.True, keys: [] }
 		} else if Pane.coach_keys(pane) {
-			{ own: Bool.False, keys: ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"] }
+			{ own: Bool.False, keys: [if (chord) "Ctrl+Tab or a click for the views" else "click for the views", "Ctrl+` hide coach"] }
 		} else if pane.open {
-			{ own: Bool.True, keys: ["Ctrl+Tab coach", "Ctrl+` hide coach"] }
+			{ own: Bool.True, keys: [if (chord) "Ctrl+Tab coach" else "click for the coach", "Ctrl+` hide coach"] }
 		} else {
 			{ own: Bool.True, keys: ["Ctrl+` or click coach"] }
 		}
@@ -567,10 +585,10 @@ Chrome :: [].{
 	is_window_key = |g| List.contains(window_keys, key_words(g))
 
 	# the line's text for a view's hint and the room it may take
-	hint_text : Bool, Pane.State, Scene.Measure, Str, F32, Scene.Face, F32 -> Str
-	hint_text = |on, pane, measure, text, size, face, room| {
+	hint_text : Bool, Pane.State, Bool, Scene.Measure, Str, F32, Scene.Face, F32 -> Str
+	hint_text = |on, pane, chord, measure, text, size, face, room| {
 		groups = List.keep_if(Str.split_on(text, hint_sep), |g| g != "")
-		c = coach_hints(on, pane)
+		c = coach_hints(on, pane, chord)
 		own = if (c.own) List.keep_if(groups, |g| !(is_window_key(g))) else []
 		win = if (c.own) List.keep_if(groups, |g| is_window_key(g)) else []
 		if (List.is_empty(c.keys) and measure(text, size, face) <= room) text else fit_hint(measure, size, face, room, own, c.keys, win)
@@ -595,7 +613,7 @@ Chrome :: [].{
 	hint : Ui.Model, Scene.Measure, Scene.Item, F32 -> Scene.Item
 	hint = |model, measure, it, x| {
 		room = (Labels.panel(model.win)).x + (Labels.panel(model.win)).w - x
-		text = hint_text(model.coach_on, model.pane, measure, it.text, it.size, it.face, room)
+		text = hint_text(model.coach_on, model.pane, model.ctrl_tab, measure, it.text, it.size, it.face, room)
 		if (text == it.text) it else { ..it, text, prep: Fresh }
 	}
 }
@@ -619,10 +637,13 @@ expect {
 # window's; the coach's keyboard replaces the view's keys; a narrow room
 # drops the window's keys from the end, then the view's own, and never the
 # panel's; with the flag off a line that fits is the line the view wrote.
+# Where Control+Tab does not reach the window, the panel's keys name the
+# click instead.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
-	at = |on, pane, room| Chrome.hint_text(on, pane, m, text, 10.0, Prose, room)
+	at = |on, pane, room| Chrome.hint_text(on, pane, Bool.True, m, text, 10.0, Prose, room)
+	click = |on, pane, room| Chrome.hint_text(on, pane, Bool.False, m, text, 10.0, Prose, room)
 	open = { ..Pane.closed, open: Bool.True }
 	at(Bool.False, open, 1000.0) == text
 		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` or click coach   R reload   ESC quit"
@@ -630,7 +651,12 @@ expect {
 		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == "Ctrl+Tab or a click for the views   Ctrl+` hide coach"
-		and Chrome.hint_text(Bool.False, Pane.closed, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
+		and click(Bool.False, open, 1000.0) == text
+		and click(Bool.True, Pane.closed, 1000.0) == at(Bool.True, Pane.closed, 1000.0)
+		and click(Bool.True, open, 1000.0) == "click a week   TAB career   click for the coach   Ctrl+` hide coach   R reload   ESC quit"
+		and click(Bool.True, open, 200.0) == "click for the coach   Ctrl+` hide coach"
+		and click(Bool.True, { ..open, focus: Coach }, 1000.0) == "click for the views   Ctrl+` hide coach"
+		and Chrome.hint_text(Bool.False, Pane.closed, Bool.True, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
 		and Chrome.is_window_key("R  reload") and !(Chrome.is_window_key("TAB  map"))
 }
 
@@ -660,4 +686,13 @@ expect {
 		and n("", "2026-11-01") == 2
 		and n("", "") == 4
 		and Chrome.filled_between([], "", "") == []
+}
+
+# a Narrow view's tab bar writes no label and centres each mark in its
+# pill; a Half view's stacked bar keeps its labels
+expect {
+	n = List.len(Chrome.nav_views)
+	pill = Chrome.nav_pill(500.0, n, 0)
+	!(Chrome.labelled(500.0, n)) and Chrome.labelled(745.0, n) and Chrome.labelled(1470.0, n)
+		and (Chrome.mark_x(500.0, n, pill) + (Chrome.nav_mark_w - Chrome.nav_mark_x) / 2.0 - (pill.x + pill.w / 2.0)).abs() < 0.01
 }

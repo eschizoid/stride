@@ -654,7 +654,7 @@ viz-shapes *shapes: _roc-viz-pin _zig-pin build
     bash tools/viz-shapes.sh "$work/app/Stride.app/Contents/MacOS/launcher" "$work/homes" captures/shapes "" {{shapes}}
 
 # Every view beside the open coach panel, at the default split and the
-# widest, and with the panel closed, captured from the real window running
+# narrowest, and with the panel closed, captured from the real window running
 # hidden over the beginner fake athlete, whose runs carry routes
 # (tools/viz-pane.sh): the divider stays clear, the map's routes sit centred
 # inside the map, and the wordmark measures the same open as closed. Needs

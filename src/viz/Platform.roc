@@ -67,6 +67,15 @@ Platform :: [].{
 	command_keys : System -> Bool
 	command_keys = |system| system == Mac
 
+	# Whether Control+Tab reaches the window, so the hint lines name it as a
+	# way between the coach and the views. On macOS AppKit takes the chord
+	# for its key-view loop before GLFW sees it, so a roc-ray window never
+	# receives it there (roc-ray issue #305) and the hints name the click,
+	# which works on every system. A roc-ray release carrying roc-ray PR #306
+	# delivers the chord on macOS and removes this difference.
+	focus_chord : System -> Bool
+	focus_chord = |system| system != Mac
+
 	# ── programs and scripts ─────────────────────────────────────────────
 
 	# The programs the window runs for what its system offers, which its
@@ -191,16 +200,16 @@ Platform :: [].{
 	# ── the coach's agent ────────────────────────────────────────────────
 
 	find_script : Str
-	find_script = "for a in claude codex; do command -v \"$a\" >/dev/null 2>&1 && echo \"$a\"; done; true"
+	find_script = "for a in claude codex agy; do command -v \"$a\" >/dev/null 2>&1 && echo \"$a\"; done; true"
 
 	# On Windows the search is PowerShell's, for programs Windows can start:
 	# an .exe, or the .cmd an npm install leaves, and never a .ps1, which
 	# PowerShell's execution policy may refuse to run.
 	find_windows_script : Str
-	find_windows_script = "foreach($a in 'claude','codex'){if(Get-Command -Name $a -CommandType Application -ErrorAction SilentlyContinue){$a}}"
+	find_windows_script = "foreach($a in 'claude','codex','agy'){if(Get-Command -Name $a -CommandType Application -ErrorAction SilentlyContinue){$a}}"
 
-	# what the search for Claude Code and Codex on the window's PATH printed,
-	# one name per line; a search that cannot run prints nothing
+	# what the search for the agents on the window's PATH printed, one name
+	# per line; a search that cannot run prints nothing
 	agent_search! : App.Io, System => Str
 	agent_search! = |io, system|
 		match system {
@@ -211,6 +220,13 @@ Platform :: [].{
 					_ => ""
 				}
 		}
+
+	# The command that installs Antigravity's CLI, `agy`, as its getting
+	# started page gives it for each system: a shell script on macOS and
+	# linux, which puts `agy` in ~/.local/bin, and a PowerShell script on
+	# Windows, which puts it under %LOCALAPPDATA%\agy\bin.
+	agy_install : System -> Str
+	agy_install = |system| if (system == Windows) "irm https://antigravity.google/cli/install.ps1 | iex" else "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 
 	# How an agent starts in the coach's directory: `fresh` is the command
 	# line that begins a new conversation, and `last` the one that picks up
@@ -238,7 +254,7 @@ Platform :: [].{
 	# ends with a code other than 0, the terminal says how to choose another,
 	# under whatever the agent printed.
 	run_script : Str
-	run_script = "mkdir -p \"$1\" && cd \"$1\" || exit 1\nn=$2 m=$3 r=$4 k=$5 c=$6\nshift 6\ngo() {\n\tw=$1\n\tshift\n\ti=0\n\tfor a do\n\t\tshift\n\t\tcase $w in fresh) [ \"$i\" -lt \"$k\" ] ;; *) [ \"$i\" -ge \"$k\" ] ;; esac && set -- \"$@\" \"$a\"\n\t\ti=$((i + 1))\n\tdone\n\t\"$c\" \"$@\"\n}\nif [ \"$#\" -gt \"$k\" ] && [ -e \"$m\" ]; then\n\tt=$(date +%s)\n\tgo last \"$@\"\n\ts=$?\n\tif [ \"$s\" -ne 0 ] && [ \"$r\" = 1 ] && [ $(($(date +%s) - t)) -lt ${U64.to_str(resume_window_s)} ]; then\n\t\tprintf '\\n%s ${retry_text}\\n\\n' \"$n\" \"$s\"\n\t\tgo fresh \"$@\"\n\t\ts=$?\n\tfi\nelse\n\t: >\"$m\"\n\tgo fresh \"$@\"\n\ts=$?\nfi\n[ \"$s\" -eq 0 ] || printf '\\n%s ended with code %s. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.\\n' \"$n\" \"$s\"\nexit \"$s\""
+	run_script = "mkdir -p \"$1\" && cd \"$1\" || exit 1\nn=$2 m=$3 r=$4 k=$5 c=$6\nshift 6\ngo() {\n\tw=$1\n\tshift\n\ti=0\n\tfor a do\n\t\tshift\n\t\tcase $w in fresh) [ \"$i\" -lt \"$k\" ] ;; *) [ \"$i\" -ge \"$k\" ] ;; esac && set -- \"$@\" \"$a\"\n\t\ti=$((i + 1))\n\tdone\n\t\"$c\" \"$@\"\n}\nif [ \"$#\" -gt \"$k\" ] && [ -e \"$m\" ]; then\n\tt=$(date +%s)\n\tgo last \"$@\"\n\ts=$?\n\tif [ \"$s\" -ne 0 ] && [ \"$r\" = 1 ] && [ $(($(date +%s) - t)) -lt ${U64.to_str(resume_window_s)} ]; then\n\t\tprintf '\\n%s ${retry_text}\\n\\n' \"$n\" \"$s\"\n\t\tgo fresh \"$@\"\n\t\ts=$?\n\tfi\nelse\n\t: >\"$m\"\n\tgo fresh \"$@\"\n\ts=$?\nfi\n[ \"$s\" -eq 0 ] || printf '\\n%s ended with code %s. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex`, `agy` or `shell` and reopen Stride.\\n' \"$n\" \"$s\"\nexit \"$s\""
 
 	# what the terminal says after the agent's name when a refused resume
 	# starts a new conversation, its code where the `%s` is
@@ -273,7 +289,7 @@ Platform :: [].{
 		listed = |args| Str.join_with(List.map(args, ps_quote), ",")
 		retry = if (start.retry) "$true" else "$false"
 		said = Str.replace_each(retry_text, "%s", "'+$s+'")
-		"$d=${ps_quote(d)};$n=${ps_quote(n)};$mark=${ps_quote(start.marker)};$retry=${retry};$fresh=@(${listed(start.fresh)});$last=@(${listed(start.last)});[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$a=$fresh;$t=$null;if($last.Count -gt 0 -and (Test-Path -LiteralPath $mark)){$a=$last;$t=[DateTime]::UtcNow}else{[IO.File]::WriteAllText((Join-Path $d $mark),'')};while($true){$p=$c.Source;${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0 -and $retry -and $null -ne $t -and ([DateTime]::UtcNow-$t).TotalSeconds -lt ${U64.to_str(resume_window_s)}){Write-Host '';Write-Host ($n+' ${said}');Write-Host '';$a=$fresh;$t=$null}else{break}};if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex` or `shell` and reopen Stride.')};exit $s"
+		"$d=${ps_quote(d)};$n=${ps_quote(n)};$mark=${ps_quote(start.marker)};$retry=${retry};$fresh=@(${listed(start.fresh)});$last=@(${listed(start.last)});[IO.Directory]::CreateDirectory($d)|Out-Null;Set-Location -LiteralPath $d;$c=Get-Command -Name ${ps_quote(cmd)} -CommandType Application -ErrorAction Stop|Select-Object -First 1;$a=$fresh;$t=$null;if($last.Count -gt 0 -and (Test-Path -LiteralPath $mark)){$a=$last;$t=[DateTime]::UtcNow}else{[IO.File]::WriteAllText((Join-Path $d $mark),'')};while($true){$p=$c.Source;${shim_script}& $p @a;$s=$LASTEXITCODE;if($s -ne 0 -and $retry -and $null -ne $t -and ([DateTime]::UtcNow-$t).TotalSeconds -lt ${U64.to_str(resume_window_s)}){Write-Host '';Write-Host ($n+' ${said}');Write-Host '';$a=$fresh;$t=$null}else{break}};if($s -ne 0){Write-Host '';Write-Host ($n+' ended with code '+$s+'. Run it in a terminal to see why, or choose another coach with `stride config set coach_agent claude`, `codex`, `agy` or `shell` and reopen Stride.')};exit $s"
 	}
 
 	# The part of windows_run that turns a batch file in $p, with the
@@ -386,6 +402,9 @@ expect {
 		and Platform.command_keys(Mac) and !(Platform.command_keys(Posix)) and !(Platform.command_keys(Windows))
 }
 
+# Control+Tab reaches the window on linux and Windows, and not on macOS
+expect !(Platform.focus_chord(Mac)) and Platform.focus_chord(Posix) and Platform.focus_chord(Windows)
+
 # every stride-term ends by `pkill` on macOS and linux and by
 # Stop-Process on Windows
 expect Platform.stop_command(Mac) == "pkill -f stride-term" and Platform.stop_command(Posix) == "pkill -f stride-term" and Platform.stop_command(Windows) == "Stop-Process -Name stride-term"
@@ -453,3 +472,12 @@ expect Platform.parse_utc_offset("-0500") == Ok(-300)
 expect Platform.parse_utc_offset("+0530") == Ok(330)
 expect Platform.parse_utc_offset("+0000") == Ok(0)
 expect Platform.parse_utc_offset("INVALID") == Err(BadTz)
+
+# the agent search asks for each of the three agents on every system, and
+# Antigravity installs by its own script for each
+expect {
+	Str.contains(Platform.find_script, "for a in claude codex agy;") and Str.contains(Platform.find_windows_script, "foreach($a in 'claude','codex','agy')")
+		and Platform.agy_install(Windows) == "irm https://antigravity.google/cli/install.ps1 | iex"
+		and Platform.agy_install(Mac) == "curl -fsSL https://antigravity.google/cli/install.sh | bash" and Platform.agy_install(Posix) == Platform.agy_install(Mac)
+		and Str.contains(Platform.run_script, "`stride config set coach_agent claude`, `codex`, `agy` or `shell`")
+}

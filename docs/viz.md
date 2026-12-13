@@ -398,7 +398,7 @@ tiles above it read where fitness stands and how fast it is moving, the
 second captioned with the span the change covers ("fitness since Monday
 11-23" for the running week, "fitness in the week of 11-16" for a finished
 one), since `stride summary`'s ramp counts a rolling seven days instead; a
-window narrower than `Weeks.tight_below` keeps the first tile.
+view narrower than Full (`Theme.width`) keeps the first tile.
 
 The scale runs from the lowest change of any week shown to the highest,
 rounded outward to whole points and always holding zero, so gains alone
@@ -581,8 +581,9 @@ heart rate says of the zones, with what would set them when doctor names
 it. A marker doctor could not measure says `not measured yet` and doctor's
 reason: durability's own `reason`, or the EASY WORK area's item for it, or
 the area's summary when neither trend could be measured, and `doctor gave
-no reason` when it gave none. A window too narrow for five tiles side by
-side, as beside the coach panel, has one list instead: each area in a tile
+no reason` when it gave none. A view narrower than Full (`Theme.width`)
+is too narrow for five tiles side by side and has one list instead, as
+beside the coach panel: each area in a tile
 of its own as a row, the area and its verdict at the left, then the
 thresholds' card and the easy training's card, every box card_gap from the
 next. Each list scrolls a block at a time, and a box the scroll cuts ends
@@ -708,7 +709,7 @@ its lines and names are as sharp as the text drawn straight to the screen.
 The picture and heat's counting texture each hold the whole window, so they
 are painted and laid back at the whole window's size whatever share the views
 hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the open
-panel at the default split and the widest, and with it closed, and fails when
+panel at the default split and the narrowest, and with it closed, and fails when
 the routes leave the middle of the map, anything a view draws crosses the
 divider, or the text is not the size it is with the panel closed. CI runs it
 on the beginner fake athlete in her `viz-shapes` job, under Xvfb.
@@ -828,7 +829,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `ESC` | quit; on the map with a card up, close the card |
 | `Ctrl` + `` ` `` or the `coach` chip (title row) | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn |
 | `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section) |
-| drag the gap between the panels | move the split between the views and the coach, down to 600 points of views or 320 of coach; a double click puts it back at 5/8 and 3/8 |
+| drag the gap between the panels | move the split between the views and the coach, down to 400 points of views or 320 of coach; a double click puts it back at half each |
 
 The trace picks each session's channel by what its stream carries: power
 when watts exist; PACE for a run, walk or swim carrying distance and time
@@ -918,7 +919,7 @@ closed. Every view's footer key list names `U update` and `Ctrl +/- resize`, and
 
 ## The coach panel (behind its flag)
 
-The coach panel (#821) puts the athlete's own Claude Code or Codex beside
+The coach panel (#821) puts the athlete's own Claude Code, Codex or Antigravity beside
 the views, on a terminal that `stride-term` holds (`term/`, ADR 0027). It is
 built behind one setting, off by default:
 
@@ -945,21 +946,22 @@ ends: an idle window reads its input only a few times a second, and a quick
 view 13 opens the panel beside the view showing (`INSERT INTO
 viz_directives (view, capture) VALUES (13, 'png')`); view 13 is not a tab and
 is not among the views `stride viz` publishes. The views take the left of
-the window and the coach the right, 5/8 and 3/8 of the width between the
-window's edges at first, with a 12-point gap between the two panels. The gap
+the window and the coach the right, half the width between the window's
+edges each at first, with a 12-point gap between the two panels. The gap
 is the divider: dragging it moves the split, a double click puts it back,
-and it stops where the views would be narrower than 600 points or the coach
+and it stops where the views would be narrower than 400 points or the coach
 narrower than 320. Both minimums fit side by side in the narrowest window
 the window lays out (980 points), so every scale leaves each side its
 minimum. Opening the panel keeps the scale asked for (150% unless
 `Ctrl +/-` changed it, fitted to the window as with the panel closed), so
 text is the same size on both sides of a toggle, and `Ctrl +/-` scales the
 views and the coach together. The views reflow to the width left to them:
-the default window at 150% is the narrowest layout, where the views keep
-their 600 points and the coach gets the rest, about forty columns, and
-`Ctrl+-` or a wider window gives both more room. On a share too narrow for
-the wordmark, the update chip and the nav on one row, the pills take a row
-of their own under the wordmark and the views move down under it.
+on the default window at 150% each side gets 468 points, about sixty
+columns of the coach's terminal, and dragging the divider to the views'
+minimum gives the coach about seventy; `Ctrl+-` or a wider window gives
+both more room. On a share too narrow for the wordmark, the update chip and
+the nav on one row, the pills take a row of their own under the wordmark
+and the views move down under it.
 
 One side has the keyboard, and every launch starts with it on the views.
 Opening the panel gives it to the coach and closing it gives it back to the
@@ -984,6 +986,13 @@ window's keys from its end first, and never the panel's. The coach's own
 hint line names, while it has the keyboard, that keys type into the coach
 and, once the terminal is live, the paste chord, then the same ways back,
 which a narrow panel never drops.
+
+On macOS ``Ctrl+Tab`` never reaches the window: AppKit takes the chord for
+its key-view loop before GLFW sees it (roc-ray issue #305). There both hint
+lines name the click instead (`click for the coach`, `click for the views`),
+and so do they on every system until the coach's first start has asked which
+system the window runs on (`Platform.focus_chord`). A roc-ray release
+carrying roc-ray PR #306 delivers the chord and removes the difference.
 
 The coach steers the views beside it through the bus ("The coach's seat"
 below), so it can show the athlete what it is talking about: the weeks
@@ -1121,33 +1130,42 @@ talks to the helper.
 The terminal runs the coach the athlete chose (`src/viz/Agent.roc`):
 
 ```
-stride config set coach_agent claude   # Claude Code; codex for Codex, shell for the system shell
+stride config set coach_agent claude   # Claude Code; codex for Codex, agy for Antigravity, shell for the system shell
 stride config unset coach_agent        # whichever agent the window finds
 ```
 
-`stride config set` takes `claude`, `codex` or `shell` and refuses anything
-else. Each start of the terminal reads the setting afresh and asks the
-window's PATH, with `command -v` through the `sh` grant, which of `claude`
-and `codex` it holds; the packaged launchers put `~/.local/bin`,
-`/usr/local/bin` and, on macOS, `/opt/homebrew/bin` on that PATH, since an
-app opened from the desktop inherits a minimal one. With no setting the
-window runs Claude Code when it finds it, then Codex, and otherwise the
-system shell (`sh -i`), which first prints how to install either one or keep
-the shell. With `shell` it runs the shell and says nothing. An agent the
-setting names and the PATH lacks starts nothing: the panel says so in its
-place, with the agent's install command (`npm install -g
-@anthropic-ai/claude-code` or `npm install -g @openai/codex`) and how to
-choose another; closing and reopening the panel starts it again. A setting
-the window cannot read (the database refused the query, or the row holds no
-text) or one it does not know starts nothing either and says why: only an
-absent setting lets the window choose, so a choice of the shell is never
-replaced by an agent.
+`stride config set` takes `claude`, `codex`, `agy` or `shell` and refuses
+anything else. Each start of the terminal reads the setting afresh and asks
+the window's PATH, with `command -v` through the `sh` grant, which of
+`claude`, `codex` and `agy` it holds; the packaged launchers put
+`~/.local/bin`, `/usr/local/bin` and, on macOS, `/opt/homebrew/bin` on that
+PATH, since an app opened from the desktop inherits a minimal one. With no
+setting the window runs Claude Code when it finds it, then Codex, then
+Antigravity, and otherwise the system shell (`sh -i`), which first prints
+how to install one of them or keep the shell. With `shell` it runs the
+shell and says nothing. An agent the setting names and the PATH lacks
+starts nothing: the panel says so in its place, with the agent's install
+command and how to choose another; closing and reopening the panel starts
+it again. The install commands are `npm install -g
+@anthropic-ai/claude-code` for Claude Code, `npm install -g @openai/codex`
+for Codex, and for Antigravity's CLI the installer its [getting started
+page](https://antigravity.google/docs/cli/getting-started) gives: `curl
+-fsSL https://antigravity.google/cli/install.sh | bash` on macOS and linux,
+which puts `agy` in `~/.local/bin`, and `irm
+https://antigravity.google/cli/install.ps1 | iex` in PowerShell on Windows,
+which puts it under `%LOCALAPPDATA%\agy\bin`. A setting the window cannot
+read (the database refused the query, or the row holds no text) or one it
+does not know starts nothing either and says why: only an absent setting
+lets the window choose, so a choice of the shell is never replaced by an
+agent.
 
 An agent starts in `~/.stride/coach`, created at its first start, so its
 own record of past sessions there belongs to the coach and to no project.
 Its first prompt, held once in `Agent.first_prompt`, asks it to coach with
 the stride skill, to run `stride doctor --json` and `stride summary --json`,
 and to greet the athlete in a few lines with where their training stands.
+Antigravity takes it by `agy -i`, which its CLI reference describes as
+running "an initial prompt interactively" and continuing the session.
 The skill reaches it without a second copy of `skills/stride/`.
 Launched from a checkout (`just
 viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
@@ -1162,16 +1180,17 @@ than 0, the terminal keeps what it printed and adds how to choose another
 coach, and the chip names the agent and its code. The agent is the helper's
 child on its terminal and never the window's, so the window declares no
 program for it; while the flag is off it neither asks the PATH nor starts
-anything. The chip names what runs (`claude code`, `codex` or `shell`).
+anything. The chip names what runs (`claude code`, `codex`, `antigravity`
+or `shell`).
 
 The coach remembers. The first start of an agent in `~/.stride/coach`
 begins a new conversation and leaves a marker there (`.started-claude`,
-`.started-codex`); every later start resumes the coach folder's last
-conversation, with a prompt (`Agent.resume_prompt`) that has the coach
-re-read the skill, run `stride doctor --json` and `stride summary --json`
-again and say what changed since they last talked. The last conversation
-is each agent's own, and both key it on the folder the agent starts in,
-so it is the coach's and never a project's:
+`.started-codex`, `.started-agy`); every later start resumes the coach
+folder's last conversation, with a prompt (`Agent.resume_prompt`) that has
+the coach re-read the skill, run `stride doctor --json` and `stride summary
+--json` again and say what changed since they last talked. The last
+conversation is each agent's own, and each keys it on the folder the agent
+starts in, so it is the coach's and never a project's:
 
 - Claude Code: `claude --continue`, which its `--help` describes as
   continuing "the most recent conversation in the current directory".
@@ -1187,6 +1206,12 @@ so it is the coach's and never a project's:
   picker filters by working directory unless given `--all`). Finding
   none, it starts a new session itself, with the resume prompt, which
   then greets as the first prompt would.
+- Antigravity: `agy --continue -i`, with the resume prompt. Its [resume
+  guide](https://antigravity.google/docs/cli/commands/resume) says
+  `--continue` resumes "the single most recent conversation associated
+  with your active workspace", which it looks up by the absolute path of
+  the folder it starts in, and that it "starts a fresh session for that
+  workspace" when there is none or it was deleted.
 
 A new conversation the athlete starts inside an agent, with the agent's own
 command for one, is its last conversation from then on. To start every
@@ -1259,7 +1284,7 @@ set bracketed paste), a window reopened at a wider split resizing the
 running terminal as `stty size` reports, and the helper gone with its
 session file once the window is. It then runs the coach's agent with the
 window's PATH narrowed to the system's directories and its own, where it
-stops if a real `claude` or `codex` sits, and stand-in agents in place of
+stops if a real `claude`, `codex` or `agy` sits, and stand-in agents in place of
 the real ones, so no AI program runs and nothing reaches the network: Codex
 named and missing starting nothing, no agent found running the shell with
 its install note, a stand-in `claude` started in `~/.stride/coach` with the
@@ -1271,7 +1296,9 @@ want of a conversation followed by a new one and the reason, and
 chosen and opened at once after that window quits, starting a new helper
 once the one running Claude Code has exited rather than reusing it, with the
 first prompt and no plugin flag, then started again resuming with `resume
---last`, an agent that fails to start leaving its
+--last`, a stand-in `agy` chosen, starting with its first prompt by `-i`
+and no plugin flag and started again resuming with `--continue`, an agent
+that fails to start leaving its
 words and how to choose another, and a `coach_agent` row the window cannot
 read starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
@@ -1642,6 +1669,43 @@ another, and prove the check on a board given a card inside its chart's
 card. A text inside a card names the card, or a region inside it, as its
 region, so the label gate fails text that leaves its card, and an expect
 holds the power view's card padding to `Theme.card_pad`.
+
+## Widths
+
+Every view takes its arrangement from the width it is handed, at two
+breakpoints defined once (`Theme.width`): Full from 980 points, the
+smallest window's width, where every view keeps the arrangement it is
+designed at; Half from 600, a share beside the coach panel on a wide
+display or at 100%; and Narrow below 600, the views' share at half the
+default window and at the narrowest share the panel allows. The shared
+helpers act on them, so a view does not keep a width of its own:
+
+- the tab bar shows each pill's mark alone on a Narrow view
+  (`Chrome.labelled`), and every view below Full stacks its title row; the
+  lifts tab and the weeks tab tighten below Full too;
+- a row of tiles keeps at most two to a row on a Narrow view
+  (`Theme.tile_cell`), or keeps its most needed tiles: the form board its
+  three numbers, the career page moving time and distance, the zones mode
+  its two readings;
+- a card beside another stands under it on a Narrow view: the power view's
+  table under its chart, keeping the rows it has room for, the chart
+  keeping at least 150 points; the lifts tab's session card under its list,
+  the weeks and tonnage charts giving way;
+- a row of labels under an axis names the ticks it has room for
+  (`Chart.roomy`, from the left, or `Chart.roomy_right`, from the newest
+  week), every other week on a Narrow weeks tab; the load mode writes the
+  changes its chips have room for, and a value label with no room inside
+  its region gives way (`Chart.value_texts`);
+- a long line wraps, or ends in three dots where its box holds fewer
+  lines: the power view's headline keeps three lines on a Narrow view, and
+  the plan's week load, the zones note, the career threshold note and the
+  power view's threshold source keep what their boxes hold; a title with
+  no room beside the chip row's controls gives way, and the plan drops its
+  weather column on a Narrow view.
+
+The label gate holds every view to its boxes at every size it judges,
+which includes the views' share at half the default window, at the
+narrowest share, at 100% and on a wide display (`GateKit.panel_windows`).
 
 ## Labels: one placer, and a gate
 
@@ -2213,8 +2277,10 @@ recorded by a Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor
 rides on a smart bike with power, a few rows and rated and unrated lifts; her
 build fails unless her stored sessions hold no second in zone 4 or 5 and her
 stored runs keep that spacing. The easy swimmer: easy pool repeats with long
-rests at the wall, a strap on some swims, no test. The walker: walks and hikes
-on a phone's GPS, a strap on some, her zones from an age formula. The
+rests at the wall, a strap on some swims, no test, and three lake swims
+recorded a sample every 150 s, which doctor names too sparse for a best. The
+walker: walks and hikes on a phone's GPS, a strap on some, her zones from an
+age formula. The
 heart-rate gym-goer: the elliptical, the stair machine, classes, lifting and
 yoga with a strap and no power or distance. Each of those three fails its
 build if a stored heart-rate sample passes its zone 3 ceiling, a session holds
@@ -2256,7 +2322,7 @@ its id in that capture step's view list; a new athlete joins a group in
   timezone, `pwd` for the working directory, `od` for the coach terminal's
   token, `uname` for whether the window runs on macOS, which decides the
   coach's paste chord, and `command -v` for whether the PATH holds
-  `stride-term` and which of Claude Code and Codex it holds; `stride-term`,
+  `stride-term` and which of Claude Code, Codex and Antigravity it holds; `stride-term`,
   the coach terminal's helper, by name and as the build `just term` leaves in
   a dev checkout, which runs only when the PATH holds none, run only while
   the coach panel's flag is on (see the coach terminal's section), whose

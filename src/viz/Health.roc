@@ -58,16 +58,13 @@ Health :: [].{
 	pad : F32
 	pad = Theme.card_pad
 
-	# the content width from which the five cards stand side by side and the
-	# two lists beside each other
-	wide_min : F32
-	wide_min = 860.0
-
+	# A Full view (Theme.width) stands the five cards side by side and the
+	# two lists beside each other; a narrower one has the one list
 	content_w : F32 -> F32
 	content_w = |win_w| Theme.right_edge(win_w) - Theme.edge_l
 
 	wide : F32 -> Bool
-	wide = |win_w| content_w(win_w) >= wide_min
+	wide = |win_w| Theme.full(win_w)
 
 	title_size : F32
 	title_size = 15.0

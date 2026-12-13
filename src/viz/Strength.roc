@@ -368,19 +368,33 @@ Strength :: [].{
 	name_cap : F32
 	name_cap = spark_right - spark_least - name_gap - name_left
 
-	# ── the tight layout ───────────────────────────────────────────────────
-	# Narrower than tight_below, as beside the coach panel in the smallest
-	# window, the name column's cap narrows and every row's sparkline, mark
-	# and weights move left with it, so the weights end tight_values_room
-	# past their left edge, short of a right column that keeps room for its
-	# words. The right column's lines are cut to its width with three dots,
-	# the weeks chart's key takes a row under its heading, and the title and
-	# an empty tab's line wrap to the panel.
-	tight_below : F32
-	tight_below = 760.0
+	# ── the Narrow layout ──────────────────────────────────────────────────
+	# A Narrow view (Theme.width) has no room for a second column: the
+	# lifts' card spans the content and takes narrow_list_share of the
+	# column's height, its rows scrolling, and the latest session's card
+	# stands under it to the foot, its lines scrolling. The weeks and
+	# tonnage charts give way; a wider view draws them.
+	narrow_list_share : F32
+	narrow_list_share = 0.5
 
+	charted_col : Ui.Model -> Bool
+	charted_col = |model| !(Theme.narrow(model.win.w))
+
+	# the lifts list's room: the column's height, or its narrow_list_share
+	# on a Narrow view
+	list_room : Ui.Model -> F32
+	list_room = |model| if (Theme.narrow(model.win.w)) (lift_room(model.win.h) * narrow_list_share).max(row_h) else lift_room(model.win.h)
+
+	# ── the tight layout ───────────────────────────────────────────────────
+	# A view narrower than Full (Theme.width), as beside the coach panel,
+	# is tight: the name column's cap narrows and every row's sparkline,
+	# mark and weights move left with it, so the weights end
+	# tight_values_room past their left edge, short of a right column that
+	# keeps room for its words. The right column's lines are cut to its
+	# width with three dots, the weeks chart's key takes a row under its
+	# heading, and the title and an empty tab's line wrap to the panel.
 	tight : F32 -> Bool
-	tight = |win_w| win_w < tight_below
+	tight = |win_w| !(Theme.full(win_w))
 
 	tight_name_cap : F32
 	tight_name_cap = 84.0
@@ -534,7 +548,7 @@ Strength :: [].{
 		lifts = model.strength.lifts
 		lay = layout(measure, lifts, model.win.w)
 		hs = List.map(lay.lines, |ls| row_height(List.len(ls)))
-		room = lift_room(model.win.h)
+		room = list_room(model)
 		last = Scroll.last_offset(hs, room)
 		off = model.lifts_off.min(last)
 		n_shown = Scroll.shown(hs, off, room)
@@ -598,7 +612,7 @@ Strength :: [].{
 	scroll_inset = 6.0
 
 	list_right : F32 -> F32
-	list_right = |win_w| if (tight(win_w)) values_x - left_shift(win_w) + tight_values_room + tight_list_reach else Theme.edge_l + left_w(win_w) + list_reach
+	list_right = |win_w| if (Theme.narrow(win_w)) Theme.right_edge(win_w) else if (tight(win_w)) values_x - left_shift(win_w) + tight_values_room + tight_list_reach else Theme.edge_l + left_w(win_w) + list_reach
 
 	right_x : F32 -> F32
 	right_x = |win_w| list_right(win_w) + Theme.card_gap + Theme.card_pad
@@ -684,7 +698,7 @@ Strength :: [].{
 		top = lb.y + lb.h + Theme.card_gap
 		n = List.len(last_lines(model))
 		need = 2.0 * Theme.card_pad + head_drop(unlogged_note(model.strength.unlogged) != "") + U64.to_f32(n) * last_pitch
-		if hidden.above == 0 and hidden.below == 0 and n > 0 and top + need <= cards_foot(model.win.h) {
+		if Theme.narrow(ww) or (hidden.above == 0 and hidden.below == 0 and n > 0 and top + need <= cards_foot(model.win.h)) {
 			{ left: Bool.True, top, x: Theme.edge_l + Theme.card_pad, w: list_right(ww) - Theme.edge_l - 2.0 * Theme.card_pad }
 		} else {
 			{ left: Bool.False, top: Theme.body_top, x: right_x(ww), w: right_w(ww) }
@@ -745,7 +759,7 @@ Strength :: [].{
 			[Marks.figure("lifts", lone_card(w, h))]
 		} else {
 			wt = c.sl.weeks_top
-			[Marks.figure("lifts", c.lb), Marks.figure("last session", c.sb), Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))]
+			List.concat([Marks.figure("lifts", c.lb), Marks.figure("last session", c.sb)], if (charted_col(model)) [Marks.figure("sessions a week", weeks_box(w, wt)), Marks.figure("tonnage", ton_box(w, h, wt))] else [])
 		}
 	}
 	# ── the weeks chart's count axis ───────────────────────────────────────
@@ -846,7 +860,7 @@ Strength :: [].{
 	# whether the tonnage chart draws: from the second finished month, in a
 	# window that leaves it its least height
 	ton_drawn : Ui.Model, F32 -> Bool
-	ton_drawn = |model, weeks_top| ton_charted(model.strength.tonnage) and (ton_span(tight(model.win.w), model.win.h, weeks_top)).drawn and !(bare(model))
+	ton_drawn = |model, weeks_top| charted_col(model) and ton_charted(model.strength.tonnage) and (ton_span(tight(model.win.w), model.win.h, weeks_top)).drawn and !(bare(model))
 
 	# a session line's pitch, and the tighter one a long session falls back to
 	last_pitch : F32
@@ -912,7 +926,13 @@ Strength :: [].{
 		n = List.len(last_lines(model))
 		note = unlogged_note(model.strength.unlogged) != ""
 		if p.left {
-			{ top: p.top + Theme.card_pad + head_drop(note), pitch: last_pitch, room: U64.to_f32(n) * last_pitch, scrolls: Bool.False, weeks_top: lift_top }
+			if Theme.narrow(model.win.w) {
+				top = p.top + Theme.card_pad + head_drop(note)
+				room = (cards_foot(model.win.h) - Theme.card_pad - hint_h - top).max(last_pitch)
+				{ top, pitch: last_pitch, room, scrolls: U64.to_f32(n) * last_pitch > room, weeks_top: lift_top }
+			} else {
+				{ top: p.top + Theme.card_pad + head_drop(note), pitch: last_pitch, room: U64.to_f32(n) * last_pitch, scrolls: Bool.False, weeks_top: lift_top }
+			}
 		} else {
 			last_card_at(model.win.h, n, note, tight(model.win.w))
 		}
@@ -1077,7 +1097,7 @@ Strength :: [].{
 				[in_list("no lift logged with its weight yet", 13.0, name_left, lift_top, ink_muted)]
 			} else {
 				List.concat(
-					List.join(List.map(s.rows, |r| List.concat(List.map_with_index(r.lines, |line, i| in_list(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), [in_list(lift_values(units, r.l.points), name_size, vx, r.mid - name_size / 2.0, ink_muted), in_list(e1rm_text(units, r.l.e1rm), e1rm_size, vx, r.mid - name_size / 2.0 + e1rm_drop, ink_faint)]))),
+					List.join(List.map(s.rows, |r| List.concat(List.map_with_index(r.lines, |line, i| in_list(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), [in_list(cut(measure, lift_values(units, r.l.points), name_size, s.at.x - 4.0 - vx), name_size, vx, r.mid - name_size / 2.0, ink_muted), in_list(cut(measure, e1rm_text(units, r.l.e1rm), e1rm_size, s.at.x - 4.0 - vx), e1rm_size, vx, r.mid - name_size / 2.0 + e1rm_drop, ink_faint)]))),
 					Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(sv.lifts), lb),
 				)
 			}
@@ -1147,7 +1167,13 @@ Strength :: [].{
 			if ton_drawn(model, ct) {
 				g = ton_geom(measure, model, ct)
 				at = ton_at(g)
-				xs = |label| List.map_with_index(g.slots, |m, i| { x: slot_x(g, i), label: label(m) })
+				# the slots whose month and coverage both have room (Chart.roomy,
+				# judged by the wider of the two), so the two rows name the same
+				# months on a chart too narrow for every one
+				all_xs = |label| List.map_with_index(g.slots, |m, i| { x: slot_x(g, i), label: label(m) })
+				wider = |m| if (measure(coverage_label(m), Theme.tick_size, Data) >= measure(month_label(m), Theme.tick_size, Data)) coverage_label(m) else month_label(m)
+				kept = List.map(Chart.roomy(measure, all_xs(wider), Theme.tick_size), |t| t.x)
+				xs = |label| List.keep_if(all_xs(label), |t| List.contains(kept, t.x))
 				List.join([
 					Chart.x_texts(measure, xs(month_label), g.box, tb),
 					Chart.x_texts(measure, xs(coverage_label), { ..g.box, h: g.box.h + ton_row }, tb),
@@ -1163,11 +1189,11 @@ Strength :: [].{
 			lines(title_text, 15.0, 36.0, (if (narrow) 60.0 else 70.0), ink_muted),
 			lifts,
 			last,
-			[in_weeks(col(weeks_heading, 12.0), 12.0, rx, weeks_top, ink_muted)],
-			List.map(key_rows(measure, win_w, weeks_top), |k| in_weeks(k.name, 12.0, k.text_x, k.swatch.y - 1.0, ink_muted)),
-			weeks,
-			[in_ton(col("tonnage - volume, not strength", 12.0), 12.0, rx, ton_top(narrow, ct), ink_muted)],
-			ton_words,
+			if (charted_col(model)) [in_weeks(col(weeks_heading, 12.0), 12.0, rx, weeks_top, ink_muted)] else [],
+			if (charted_col(model)) List.map(key_rows(measure, win_w, weeks_top), |k| in_weeks(k.name, 12.0, k.text_x, k.swatch.y - 1.0, ink_muted)) else [],
+			if (charted_col(model)) weeks else [],
+			if (charted_col(model)) [in_ton(col("tonnage - volume, not strength", 12.0), 12.0, rx, ton_top(narrow, ct), ink_muted)] else [],
+			if (charted_col(model)) ton_words else [],
 			ton_chart,
 			[foot],
 		])
@@ -1191,8 +1217,8 @@ Strength :: [].{
 			List.join(List.map(s.rows, |r| if (first_day(r.l)) [{ key: "the ${r.l.exercise} point", box: lone_box(model.win.w, r.mid) }] else [{ key: "the ${r.l.exercise} sparkline", box: spark_box(model.win.w, s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(model.win.w, r.mid) }])),
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
-			if (List.is_empty(model.strength.weeks)) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, ct)).box, h: bars_h + 1.0 } }],
-			List.map(key_rows(measure, model.win.w, sl.weeks_top), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+			if (List.is_empty(model.strength.weeks) or !(charted_col(model))) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, ct)).box, h: bars_h + 1.0 } }],
+			if (charted_col(model)) List.map(key_rows(measure, model.win.w, sl.weeks_top), |k| { key: "the ${k.name} swatch", box: k.swatch }) else [],
 			if (ton_drawn(model, ct)) ton_marks(measure, ton_geom(measure, model, ct)) else [],
 		])
 	}
@@ -1233,7 +1259,7 @@ Strength :: [].{
 	# the weeks key's swatches, in the colours the stacks draw their parts
 	key_shapes : Ui.Model, Scene.Measure, Cards -> List(Marks.Shape)
 	key_shapes = |model, measure, c|
-		if bare(model) {
+		if bare(model) or !(charted_col(model)) {
 			[]
 		} else {
 			List.join(List.map(key_rows(measure, model.win.w, c.sl.weeks_top), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain))))
@@ -1254,7 +1280,7 @@ Strength :: [].{
 		sl = c.sl
 		n_w = List.len(sv.weeks)
 		weeks =
-			if n_w > 0 and !(bare(model)) {
+			if n_w > 0 and !(bare(model)) and charted_col(model) {
 				wa = weeks_axis(measure, model, chart_top(model.win.w, sl.weeks_top))
 				gap = 4.0
 				bw = (wa.box.w - gap * U64.to_f32(n_w - 1)) / U64.to_f32(n_w)

@@ -331,7 +331,7 @@ expect {
 			|face| {
 				m = at_today(e.model)
 				List.is_empty(Plan.wx_rows(m, (Plan.shown_rows(m)).rows))
-					and List.count_if(Plan.scene(m, face), |p| Ok(p.item.text) == (List.first(Plan.block_lines(Absent(words)))).map_ok(|l| l.text)) == 1
+					and List.count_if(Plan.scene(m, face), |p| Ok(p.item.text) == (List.first(Plan.block_lines(Absent(words)))).map_ok(|l| l.text)) == (if (Plan.wx_shown(m)) 1 else 0)
 			},
 		)
 	place = pick("no weather place set")
@@ -342,7 +342,7 @@ expect {
 		and List.all(place, |e| once(e, "no weather place set"))
 		and List.all(other, |e| once(e, "forecast is for another place"))
 		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
-		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0)
+		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0 or !(Plan.wx_shown(e.model)))
 }
 
 # the focus row names what today's card shows: the sky in a word and the
@@ -361,7 +361,7 @@ expect {
 # first row alone, past days none; in both faces at every size. The degree
 # signs and middle dots are spaces in the placed text, drawn as marks.
 expect List.all(
-	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today") and Plan.wx_shown(e.model)),
 	|e| {
 		card = Plan.card_box(e.model.win.w, (Plan.today_card(e.model)).h)
 		shown = Plan.whole_rows(e.model)
@@ -390,7 +390,7 @@ expect List.all(
 	|e| {
 		m = e.model
 		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_at(m.win.w) + measure(ln, 12.0, Data)))
-		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
+		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past or !(Plan.wx_shown(m))) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
 		fits(GateKit.measure) and fits(GateKit.builtin_measure)
 	},
 )
@@ -412,7 +412,7 @@ expect {
 # line sit at the same x as the row's. Each block's first line tops its
 # own first text line: the card's the head's, the row's the day's.
 expect List.all(
-	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today")),
+	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today") and Plan.wx_shown(e.model)),
 	|e| {
 		m = e.model
 		icons = Plan.sky_marks(m, Plan.whole_rows(m))
@@ -654,3 +654,12 @@ expect List.all(
 		on > 0 and List.len(Heat.shapes(e.model)) == List.len(Heat.shapes(plain)) + on + 1
 	},
 )
+
+# a Narrow view (Theme.width) drops the weather column: no block on today's
+# card or on any row, no icon, and a row's words run to the status column
+expect {
+	slim = List.keep_if(GateDays.plan_models, |e| Theme.narrow(e.model.win.w))
+	!(List.is_empty(slim))
+		and List.all(slim, |e| !(Plan.wx_shown(e.model)) and List.is_empty(Plan.sky_marks(e.model, Plan.whole_rows(e.model))) and List.is_empty(Plan.card_lines(e.model)) and List.is_empty(Plan.wx_rows(e.model, Plan.whole_rows(e.model))))
+		and List.all(List.keep_if(GateDays.plan_models, |e| !(Theme.narrow(e.model.win.w))), |e| Plan.wx_shown(e.model))
+}

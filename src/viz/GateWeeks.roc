@@ -198,11 +198,12 @@ expect List.all(
 
 # the zones chart says which zones classified its split on the row under
 # the key, every time it draws with zones read: HR zones for every sport,
-# its key naming each class's zones; with zones set and no session in the
-# twelve weeks split by heart rate, that there was no heart rate and the
-# split is power and pace, its key naming the classes alone; or with none
-# set that the split is power and pace; and no row reads zone hours, which
-# count sessions the bar leaves out
+# its key naming each class's zones, or on a Narrow view the classes
+# alone; with zones set and no session in the twelve weeks split by heart
+# rate, that there was no heart rate and the split is power and pace, its
+# key naming the classes alone; or with none set that the split is power
+# and pace; and no row reads zone hours, which count sessions the bar
+# leaves out
 expect List.all(
 	List.keep_if(GateWeeks.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
 	|e| {
@@ -212,7 +213,7 @@ expect List.all(
 			and (
 				match e.model.hr_zones {
 					Set(_) if Zones.no_hr_split(e.model.zone_basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "zones 1-2"))) and !(shows("HR zones for every sport"))
-					Set(_) => shows("HR zones for every sport") and List.contains(texts, "easy, zones 1-2")
+					Set(_) => shows("HR zones for every sport") and (List.contains(texts, "easy, zones 1-2") or (Theme.narrow(e.model.win.w) and List.contains(texts, "easy")))
 					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
 					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
 				}
@@ -245,36 +246,45 @@ expect List.any(
 		),
 )
 
-# The load mode reads every week the same way under its bar, its date and
-# then its figure, except that a week before the athlete's history that
-# held no session has its date alone, nothing having been measured; and
-# puts "so far" over the running week alone: over its chip on a gain, and
-# over the bar's top at the line on a loss. The zones mode reads every
-# week on three rows, each named once in the gutter: its date, its hours
-# and its easy share, each centred under its bar; the running week's hours
-# carry "so far", or, where its slot has no room for them, the words stand
-# over its bar, and no other week says so.
+# The load mode reads every week it names the same way under its bar, its
+# date and then its figure, except that a week before the athlete's
+# history that held no session has its date alone, nothing having been
+# measured; and puts "so far" over the running week alone, where its chip
+# and its slot have room: over its chip on a gain, and over the bar's top
+# at the line on a loss. The zones mode reads every week it names on three
+# rows, each named once in the gutter: its date, its hours and its easy
+# share, each centred under its bar; the running week's hours carry "so
+# far", or, where its slot has no room for them, the words stand over its
+# bar, and no other week says so. A view wider than Narrow names every
+# week; a Narrow one names the weeks Chart.roomy_right keeps.
 expect List.all(
 	List.keep_if(GateWeeks.weeks_models(6), |e| List.any(e.model.zone_weeks, |w| Zones.split_s(w) > 0)),
 	|e| {
 		lay = Zones.layout(e.model, GateKit.measure)
 		placed = Zones.scene(e.model, GateKit.measure)
-		bs = Zones.bars(e.model, GateKit.measure)
+		bs = Zones.labelled(e.model, GateKit.measure, lay)
 		centred = |p, cx| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5
 		on = |p, y| (p.box.y - y).abs() < 0.01
 		one = |y, t, cx| List.count_if(placed, |p| on(p, y) and centred(p, cx) and p.item.text == t) == 1
 		named = List.all(List.map2(Zones.row_names, [lay.week_y, lay.hours_y, lay.easy_y], |n, y| { n, y }), |r| List.count_if(placed, |p| p.item.text == r.n and on(p, r.y)) == 1)
 		so_far = List.keep_if(placed, |p| Str.contains(p.item.text, "so far") and p.item.size == Zones.row_size and p.box.y <= lay.hours_y + 0.01)
 		running = List.keep_if(bs, |b| Weeks.partial(b.w.days))
+		every = Theme.narrow(e.model.win.w) or List.len(bs) == List.len(Zones.bars(e.model, GateKit.measure))
 		named
 			and List.all(bs, |b| one(lay.week_y, Weeks.week_label(b.w.wk), b.cx) and List.count_if(placed, |p| on(p, lay.hours_y) and centred(p, b.cx) and Str.starts_with(p.item.text, Weeks.tenths_of_hour(Zones.split_s(b.w)))) == 1 and one(lay.easy_y, Zones.easy_text(b.w), b.cx))
+			and every
 			and List.len(so_far) == List.len(running)
 			and List.all(so_far, |p| List.any(running, |b| centred(p, b.cx)))
 	},
 )
 expect List.all(
 	List.keep_if(GateWeeks.weeks_models(7), |e| !(List.is_empty(e.model.ramp_weeks))),
-	|e| GateWeeks.week_rows(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row), List.map(Ramp.bars(e.model), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running, figure: Weeks.load_text(b.w) != "" }), e.model.win.h),
+	|e| {
+		named = Ramp.named_cxs(e.model, GateKit.measure)
+		chips = List.map(Ramp.chipped(e.model, GateKit.measure), |c| c.cx)
+		GateWeeks.week_rows(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row), List.map(List.keep_if(Ramp.bars(e.model), |b| List.contains(named, b.cx)), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running and List.contains(chips, b.cx) and Ramp.so_far_room(e.model, GateKit.measure), figure: Weeks.load_text(b.w) != "" }), e.model.win.h)
+			and (Theme.narrow(e.model.win.w) or List.len(named) == List.len(Ramp.bars(e.model)))
+	},
 )
 
 # wherever the load chart draws, one zero line crosses it and no week's
@@ -330,10 +340,11 @@ expect List.all(
 )
 
 # at the edges the weeks before history draw no bar, no chip and no load,
-# their dates alone under their slots, the first week of history stands as
-# its whole CTL, and the running week, down so far, is an outline under
-# the line; with gains alone the line sits at the plot's foot and with
-# losses alone at its head, the scale's far end labelled in the gutter
+# their dates alone under the slots that name a week, the first week of
+# history stands as its whole CTL, and the running week, down so far, is an
+# outline under the line; with gains alone the line sits at the plot's
+# foot and with losses alone at its head, the scale's far end labelled in
+# the gutter where a view wider than Narrow has room for it
 expect {
 	pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag))
 	# the plot's gutter reads the line's name, its 0 and the scale's ticks
@@ -341,7 +352,7 @@ expect {
 	ends_read = |e, far| {
 		texts = List.map(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.box.x + p.box.w <= Weeks.load_left and p.box.y >= Ramp.plot_top - 12.0), |p| p.item.text)
 		ticks = List.map(Ramp.ticks(e.model.win, Ramp.scale_of(e.model.ramp_weeks)), |t| t.label)
-		List.contains(texts, far(Ramp.scale_of(e.model.ramp_weeks))) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
+		(List.contains(texts, far(Ramp.scale_of(e.model.ramp_weeks))) or Theme.narrow(e.model.win.w)) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
 			and List.all(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t))
 	}
 	List.len(pick("at its edges")) > 0
@@ -354,7 +365,7 @@ expect {
 				ly = Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks))
 				pre = List.take_first(bs, 2)
 				List.all(pre, |b| !(b.drawn) and !(List.contains(ks, "the ${b.w.wk} bar")) and !(List.contains(ks, "the ${b.w.wk} change")))
-					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == 1)
+					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == (if (List.contains(Ramp.named_cxs(e.model, GateKit.measure), b.cx)) 1 else 0))
 					and List.any(bs, |b| b.w.wk == "2026-09-07" and b.drawn and (ly - b.box.y - Ramp.unit(e.model.win.h, Ramp.scale_of(e.model.ramp_weeks)) * 11.3).abs() < 0.01)
 					and List.all(List.take_last(bs, 1), |b| b.drawn and b.running and Ramp.down(b) and ((b.box.y - ly).abs() < 0.01 or (b.box.y + 1.5 - ly).abs() < 0.01))
 			},

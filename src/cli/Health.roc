@@ -39,8 +39,8 @@ Health :: [].{
 	# judged best spent there (read only when `judged` > 0); `best` the
 	# highest best (W or m/s, 0 with no best); `awaiting` the sessions a plain
 	# `stride sync` still owes a stream (Strava.stream_owed_sql); `too_sparse`
-	# the sessions of `long_signal` of any sport but a swim (whose stream steps
-	# by a length) whose recording is too sparse for a best,
+	# the sessions of `long_signal` whose recording is too sparse for a
+	# best, a pool swim aside (its stream steps by a length; Db.threshold_window!),
 	# its median sample interval past the longest gap a recording bridges
 	# (Curves.too_sparse); `best_span_s` the moving seconds the highest best
 	# covers, 1200 at 1 Hz and more for a pace best read between a sparse
@@ -101,7 +101,9 @@ Health :: [].{
 	# Thresholds.css_window derives it by: two sessions storing a hard 400 m
 	# effort, a separate hard 200 m, and the pair passing Thresholds.css_pair. A
 	# window that holds all of them derives one, so `NotDerived` again names
-	# the state no count explains.
+	# the state no count explains. An open-water swim recorded too sparsely
+	# for a best is too sparse to time an effort over, so the window names
+	# it as `absence` names a sparse session, before the efforts it lacks.
 	css_absence : Window -> Absence
 	css_absence = |w|
 		if w.sessions == 0 {
@@ -110,6 +112,8 @@ Health :: [].{
 			AwaitingStreams
 		} else if w.efforts_400 == 0 and w.signal_sessions == 0 {
 			NoPace
+		} else if w.efforts_400 < 2 and w.too_sparse > 0 {
+			TooSparse
 		} else if w.efforts_400 == 0 and w.with_hr == 0 {
 			NoHrToJudge
 		} else if w.efforts_400 == 0 {
@@ -229,6 +233,7 @@ Health :: [].{
 			NoSessions => "no ${r.name} session in the last ${days} days"
 			AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${days} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 400 m and 200 m efforts are not read yet"
 			NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${days} days, none with a distance stream recorded where its pace counts"
+			TooSparse => "${w.too_sparse.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more ${plural(w.too_sparse, "is", "are")} recorded too sparsely to time an effort over, ${plural(w.too_sparse, "its", "their")} samples a median of more than ${Metrics.max_sample_gap_s.to_str()} s apart; critical swim speed needs a hard 400 m in two swims"
 			NoHrToJudge => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${days} days, none with heart rate to judge a 400 m or 200 m effort by"
 			NoHard400 => "no ${r.name} session in ${days} days holds a 400 m effort between rests that ended above zone 3"
 			OneBest => "one ${r.name} session in ${days} days holds a hard 400 m effort (${t400}); critical swim speed needs two"
@@ -245,6 +250,7 @@ Health :: [].{
 		match css_absence(w) {
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their efforts"
 			NoPace => "GPS or a pool swim recorded with its lengths gives ${r.name} its pace; heart rate scores it meanwhile"
+			TooSparse => "a device recording a sample at least every ${Metrics.max_sample_gap_s.to_str()} s, or a pool swim recorded with its lengths, gives a swim its efforts; ${Sports.css_how}: `stride test <id> css`"
 			NoHrToJudge => "a heart-rate strap recording the swims lets their efforts count, or a marked test: `stride test <id> css`"
 			_ => "${Sports.css_how}: `stride test <id> css`"
 		}
@@ -1165,6 +1171,19 @@ expect Health.cause("pace", "Swim", { ..sw0, efforts_200: 0, best_200_s: 0.0 }) 
 expect Health.cause("pace", "Swim", { ..sw0, best_200_s: 180.0 }) == OnePace
 expect Health.cause("pace", "Swim", { ..sw0, best_400_s: 200.0, best_200_s: 95.0 }) == PastRecord
 expect Health.cause("pace", "Swim", sw0) == NotDerived
+# An open-water swim recorded too sparsely for a best is too sparse to time
+# an effort over: a window short of two hard 400 m efforts says so, before
+# the efforts it lacks; with two the sparse swims do not matter
+expect Health.cause("pace", "Swim", { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 }) == TooSparse
+expect Health.cause("pace", "Swim", { ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0, too_sparse: 1 }) == TooSparse
+expect Health.cause("pace", "Swim", { ..sw0, efforts_400: 1, too_sparse: 1 }) == TooSparse
+expect Health.cause("pace", "Swim", { ..sw0, too_sparse: 2 }) == NotDerived
+expect {
+	s = Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "" }, { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 })
+	n = Health.next({ signal: "pace", family: "Swim", name: "swimming" }, { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 })
+	s == "3 of 6 swimming sessions of 20 minutes or more are recorded too sparsely to time an effort over, their samples a median of more than 30 s apart; critical swim speed needs a hard 400 m in two swims"
+		and n == "a device recording a sample at least every 30 s, or a pool swim recorded with its lengths, gives a swim its efforts; ${Sports.css_how}: `stride test <id> css`"
+}
 # a run's pace and a swim's power keep the 20-minute rule
 expect Health.cause("pace", "Run", sw0) == Health.absence("pace", sw0) and Health.cause("power", "Swim", sw0) == Health.absence("power", sw0)
 

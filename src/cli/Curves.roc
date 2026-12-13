@@ -262,16 +262,18 @@ Curves :: [].{
 	# speed in m/s and the moving seconds it covers, both 0 beside no best
 	# (a speed is never 0, ADR 0009's impossible zero); the recording's
 	# median sample interval, 0 without one; whether its bests are read
-	# between samples (`between_samples`: a sparse recording of any sport
-	# but a swim, reads_between_samples); and `reason`, "too_sparse" when a
-	# recording of any sport but a swim is too sparse for any best, else "".
+	# between samples (`between_samples`: a sparse recording, read between
+	# its samples by analyze); and `reason`, "too_sparse" when the recording
+	# is too sparse for any best, else "". Neither applies to a pool swim
+	# (`lengths`: a swim whose route holds no positions or is not stored
+	# yet), whose stream steps by a length; an open-water swim's is a
+	# sampled GPS stream, judged as a run's is.
 	PaceBests : { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64, between_samples : Bool, reason : Str }
 
-	pace_bests_view : Str, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
-	pace_bests_view = |sport, b| {
-		swim = Sports.canonical(sport) == "Swim"
+	pace_bests_view : Bool, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
+	pace_bests_view = |lengths, b| {
 		between_samples : Bool
-		between_samples = !swim and spacing_bound(b.spacing_s) > Metrics.max_fill_gap
+		between_samples = !lengths and spacing_bound(b.spacing_s) > Metrics.max_fill_gap
 		{
 			s300: b.s300,
 			s600: b.s600,
@@ -281,7 +283,7 @@ Curves :: [].{
 			span1200_s: b.span1200_s,
 			spacing_s: b.spacing_s,
 			between_samples,
-			reason: if (!swim and b.spacing_s > Metrics.max_sample_gap_s) "too_sparse" else "",
+			reason: if (!lengths and b.spacing_s > Metrics.max_sample_gap_s) "too_sparse" else "",
 		}
 	}
 

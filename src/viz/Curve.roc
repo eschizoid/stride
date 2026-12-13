@@ -539,6 +539,21 @@ Curve :: [].{
 	cards_gap : F32
 	cards_gap = 16.0
 
+	# the chart card's share of the height the two cards split when the
+	# table's card stands under it
+	chart_share : F32
+	chart_share = 0.66
+
+	# the least the table's card under the chart keeps: its heading and
+	# column names, two rows and a line of the source
+	side_least : F32
+	side_least = 44.0 + 3.0 * table_pitch + 12.0 + note_pitch + 10.0
+
+	# the least the chart's card keeps when the table's card stands under
+	# it, which the table's card gives way to
+	chart_least : F32
+	chart_least = 150.0
+
 	caption : Str
 	caption = "how long the effort lasted"
 
@@ -551,7 +566,10 @@ Curve :: [].{
 		bs = model_bests(model)
 		left = Theme.edge_l
 		right = Theme.right_edge(win.w)
-		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve_info.bests, model.curve_info.eff), head_size, Prose, right - left)
+		# three lines of it on a Narrow view (Theme.width), the last cut with
+		# three dots, so the chart keeps its height
+		head_all = wrap_to(measure, head_text(curve, units, days, bs, model.curve_info.bests, model.curve_info.eff), head_size, Prose, right - left)
+		head = if (Theme.narrow(win.w)) fit_lines(measure, head_all, 3, head_size, right - left) else head_all
 		top = Theme.body_top + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + 10.0
 		bottom = win.h - 44.0
 		# the table's columns, right to left from the side card's inner edge
@@ -564,20 +582,29 @@ Curve :: [].{
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w = F32.max(need, F32.min(side_most, (right - left) * side_share))
-		side = { x: right - side_w, y: top, w: side_w, h: bottom - top }
-		chart = { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
+		# the table's card beside the chart's, or under it on a Narrow view
+		# (Theme.width), where the chart takes the full width and chart_share
+		# of the height the two cards share
+		stacked = Theme.narrow(win.w)
+		under = F32.max(top + chart_least, F32.min(top + (bottom - top) * chart_share + cards_gap / 2.0, bottom - side_least))
+		side = if (stacked) { x: left, y: under, w: right - left, h: bottom - under } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
+		chart = if (stacked) { x: left, y: top, w: right - left, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
 		chg_x = side.x + side.w - inset
 		prev_x = chg_x - chg_w - col_gap
 		now_x = prev_x - prev_w - col_gap
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
-		rows = List.map_with_index(rows0, |r, i| { name: r.name, now: r.now, prev: r.prev, change: r.change, y: head_y + table_pitch * U64.to_f32(i + 1) })
+		# the rows the card has room for with a line of the source under them,
+		# which under the chart may be fewer than the table holds: the shortest
+		# efforts first
+		fit_rows = F32.floor_to_u64_try((side.y + side.h - 22.0 - note_pitch - head_y) / table_pitch - 1.0) ?? 0
+		rows = List.map_with_index(List.take_first(rows0, if (stacked) fit_rows else List.len(rows0)), |r, i| { name: r.name, now: r.now, prev: r.prev, change: r.change, y: head_y + table_pitch * U64.to_f32(i + 1) })
 		src = source_text(curve, units, days, model.curve_info, bs)
 		note_w = side.w - 2.0 * inset
 		source_y = head_y + table_pitch * U64.to_f32(List.len(rows) + 1) + 12.0
 		# the source, wrapped to the card, in the lines the card has room for
 		# above its foot (fit_lines)
-		source_room = F32.floor_to_u64_try((side.y + side.h - 8.0 - source_y) / note_pitch) ?? 0
+		source_room = F32.floor_to_u64_try((side.y + side.h - 10.0 - source_y) / note_pitch) ?? 0
 		source = fit_lines(measure, wrap_to(measure, src.text, note_size, Prose, note_w), source_room, note_size, note_w)
 		# the advice, whole, where the card has room for it under the source
 		# line, else left out
@@ -590,7 +617,10 @@ Curve :: [].{
 		# window before leaves wraps to the card and stands on rows of its own
 		key_x0 = chart.x + inset
 		key_x1 = chart.x + chart.w - inset
-		note = List.map(wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, key_x1 - key_x0), |l| { kind: Note, label: l })
+		# one line of it on a Narrow view (Theme.width), cut with three dots, so
+		# the key leaves the plot its height
+		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, key_x1 - key_x0)
+		note = List.map(if (stacked) fit_lines(measure, note_all, 1, legend_size, key_x1 - key_x0) else note_all, |l| { kind: Note, label: l })
 		items = List.join([
 			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
 			if (any_prev) [{ kind: Before, label: prev_name(days) }] else note,
@@ -742,7 +772,9 @@ Curve :: [].{
 				Pace(sp) => {
 					u = pace_unit_for(units, sp)
 					dist = F64.to_f32_wrap(u.m)
-					ax = Chart.pace_axis(Chart.pace_of(dist, hi / 1000.0), Chart.pace_of(dist, lo / 1000.0), most)
+					# never the short three-tick axis, whose slowest value may stand
+					# past its bottom tick: every line here keeps inside the plot
+					ax = Chart.pace_axis(Chart.pace_of(dist, hi / 1000.0), Chart.pace_of(dist, lo / 1000.0), U64.max(4, most))
 					if (ax.scale.hi > ax.scale.lo) Pace({ scale: ax.scale, dist, unit: u.label }) else NoAxis
 				}
 			}
@@ -810,11 +842,15 @@ Curve :: [].{
 	texts = |model, measure| {
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = [
-			fix(Scene.prepared(model.curve_title, title_text(model.curve_family), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel),
-			fix(Chrome.hint(model, measure, Scene.prepared(model.curve_hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel),
-		]
 		crow = row_of(model)
+		# the title gives way where the chip row's first control leaves it no
+		# room, as on a Narrow view
+		first_control = List.fold([crow.sports.box, crow.range.box, crow.modes.box], panel.x + panel.w, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
+		title_fits = 36.0 + measure(title_text(model.curve_family), 15.0, Prose) + Theme.group_gap <= first_control
+		head = List.concat(
+			if (title_fits) [fix(Scene.prepared(model.curve_title, title_text(model.curve_family), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
+			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve_hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, [])])
 		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), panel.x + panel.w - 36.0)
 		body = if (has_records(model)) story_texts(model, measure) else List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + U64.to_f32(k) * 20.0, Left, panel))
@@ -833,7 +869,15 @@ Curve :: [].{
 		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, head_size, Theme.ink), Theme.edge_l, Theme.body_top + U64.to_f32(i) * head_pitch, Left, panel))
 		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else e.x + Theme.key_line_w + 6.0, e.y, Left, s.chart))
 		ticks = List.map(s.ticks, |t| fix(Scene.data(t.label, Theme.tick_size, faint), s.plot.x - Theme.tick_gap, t.y - Theme.tick_size / 2.0, Right, s.chart))
-		xs = List.map(roomy(measure, s.xs), |x| fix(Scene.data(x.label, Theme.tick_size, faint), x.x, s.plot.y + s.plot.h + Theme.tick_gap, Center, s.chart))
+		# a duration whose name would cover a labelled point's dot, as on a
+		# short plot whose point sits on its floor, gives way
+		dot_r = Marks.dot_r(Mid)
+		on_dot = |x| {
+			hw = measure(x.label, Theme.tick_size, Data) / 2.0
+			box = { x: x.x - hw, y: s.plot.y + s.plot.h + Theme.tick_gap, w: 2.0 * hw, h: Theme.tick_size }
+			List.any(s.points, |q| Labels.intersects(box, { x: q.at.x - dot_r, y: q.at.y - dot_r, w: 2.0 * dot_r, h: 2.0 * dot_r }))
+		}
+		xs = List.map(List.keep_if(roomy(measure, s.xs), |x| !(on_dot(x))), |x| fix(Scene.data(x.label, Theme.tick_size, faint), x.x, s.plot.y + s.plot.h + Theme.tick_gap, Center, s.chart))
 		cap = [fix(Scene.prose(caption, 12.0, faint), s.plot.x + s.plot.w / 2.0, s.caption_y, Center, s.chart)]
 		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), Chart.value_spots(q.at), 2, s.chart))
 		c = s.cols
@@ -1137,9 +1181,18 @@ Curve :: [].{
 		if (List.len(ks) < 2) [] else ks
 	}
 
-	# the row for the curve on screen, laid out against its own title
+	# the row for the curve on screen, laid out against its own title; on a
+	# Narrow view (Theme.width) the controls take the row first, where it
+	# holds them all, and the title gives way to them
 	row : F32, Db.CurveKeys, Str, I64 -> Row
-	row = |win_w, keys, cur, days| row_beside(win_w, keys, cur, days, title_reserve_for(title_text(cur)))
+	row = |win_w, keys, cur, days| {
+		bare = row_beside(win_w, keys, cur, days, 0.0)
+		if (Theme.narrow(win_w) and row_start(bare) >= Theme.edge_l) bare else row_beside(win_w, keys, cur, days, title_reserve_for(title_text(cur)))
+	}
+
+	# where a row's first control starts
+	row_start : Row -> F32
+	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
 	row_of : Ui.Model -> Row
 	row_of = |model| row(model.win.w, model.curve_keys, model.curve_family, model.curve_days)

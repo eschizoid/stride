@@ -233,7 +233,9 @@ GateBoard :: [].{
 												} else {
 													List.join([
 														if (List.contains(texts, "'${day}'")) [] else ["the card does not name its day"],
-														if (List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
+														# a plot too short for a line under the card's rows, as a Narrow
+														# view's may be, leaves the note out
+														if (Board.note_room(g) == 0 or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
 													])
 												}
 											List.map(
@@ -274,7 +276,8 @@ expect {
 			models,
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
-				drawn = |s| List.any(texts, |t| Str.starts_with(t, "'${s}"))
+				# a line a Narrow view cut ends in three dots after a start of it
+				drawn = |s| List.any(texts, |t| Str.starts_with(t, "'${s}") or (Board.narrow(f.model.win.w) and Str.ends_with(t, "...'") and Str.starts_with("'${s}", Str.drop_suffix(t, "...'"))))
 				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
 				short = drawn("too little history yet to check the forecast at 2 weeks out")
 				if (Str.contains(f.name, "event=0")) measured and !short
@@ -710,7 +713,7 @@ expect {
 			List.map(Board.range_fams(at(30)), |f| f.fam) == ["Ride", "Run"]
 				and List.map(Board.range_fams(at(60)), |f| f.fam) == ["Ride", "Run", "Rowing"]
 				and (line(at(60)) == "fitness by sport: cycling 148.2, running 141.7, rowing 135.2" or (Board.narrow(sz.w) and Str.ends_with(line(at(60)), ", ...")))
-				and List.len(owned(at(30))) == 1
+				and (List.len(owned(at(30))) == 1 or Board.narrow(sz.w))
 				and List.all(owned(at(30)), |o| o.box.y + o.box.h <= (Board.geom(at(30))).top + 0.5)
 				and List.all([30, 60], |r| List.all(owned(at(r)), |o| Labels.inside(o.box, Marks.room(Board.chart_card(at(r))))))
 				and List.is_empty(Board.range_fams({ ..at(30), fam_fit: [] }))
@@ -724,7 +727,9 @@ expect {
 				l = Board.fam_line(f.model, GateKit.measure)
 				fams = Board.range_fams(f.model)
 				room = Board.fam_room(f.model, GateKit.measure)
-				List.is_empty(fams) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(fams))
+				dropped = GateKit.measure(Board.fam_text(fams, 1), Board.fam_size, Prose) > room
+				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness by sport"))
+				List.is_empty(fams) or (dropped and List.is_empty(drawn)) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(fams))
 			},
 		)
 }

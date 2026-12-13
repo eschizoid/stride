@@ -95,10 +95,11 @@ program = { init!, update!, render! }
 # coach's paste chord and which program answers the coach terminal's
 # questions, reads that terminal's token and nonces from /dev/urandom, asks
 # `command -v` whether the PATH holds stride-term (Term) and which of Claude
-# Code and Codex it holds (Agent). `powershell` asks Windows for that offset
-# where the tz database is absent (core.Platform), and asks the coach terminal's
-# questions on Windows, which has no `sh` of its own: the token and nonces
-# from Windows' random number generator, and stride-term and the agents
+# Code, Codex and Antigravity it holds (Agent). `powershell` asks Windows for
+# that offset where the tz database is absent (core.Platform), and asks the
+# coach terminal's questions on Windows, which has no `sh` of its own: the
+# token and nonces from Windows' random number generator, and stride-term
+# and the agents
 # from `Get-Command`. roc-ray names no operating system to grant by, so both
 # programs are declared on every system, and the window runs `powershell`
 # only when `sh` yields no offset for a name CLDR maps to a Windows zone, or
@@ -700,6 +701,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		coach_on: loaded.co,
 		coach: Idle,
 		coach_who: "",
+		ctrl_tab: Bool.False,
 		pane: loaded.pn,
 		pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 		publish: { busy: Bool.False, err: loaded.pb, landed: 0, fails: 0, due: 0 },
@@ -2806,7 +2808,7 @@ Msg : [
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
 	# the coach terminal's start, a session or why there is none, a poll's
 	# answer, and whether the helper took what the window typed (Term)
-	TermStarted({ started : Try(Term.Session, Str), who : Str }),
+	TermStarted({ started : Try(Term.Session, Str), who : Str, ctrl_tab : Bool }),
 	TermPolled(Term.Answer),
 	TermTyped(Try({}, Str)),
 ]
@@ -3067,7 +3069,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, pages: acc.pages, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, ctrl_tab: acc.ctrl_tab, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, pages: acc.pages, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -3112,7 +3114,7 @@ update! = |model0, program_input, io| {
 				SourceRead(Ok(t)) => { ..acc, map_source: Known(t), map_plan_due: Bool.True }
 				SourceRead(Err(_)) => { ..acc, map_source: Unreachable(tick), map_plan_due: Bool.True }
 				# the coach terminal's start and its polls (Term.started, Term.landed)
-				TermStarted(st) => { ..acc, coach: Term.started(st.started), coach_who: st.who }
+				TermStarted(st) => { ..acc, coach: Term.started(st.started), coach_who: st.who, ctrl_tab: st.ctrl_tab }
 				TermPolled(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
 				# the next request may go; input the helper refused would land in a
 				# terminal that is no longer taking it, so the rest is dropped
@@ -4489,7 +4491,7 @@ scene! = |model, frame| {
 			hov2 = model.mouse_x >= pill.x and model.mouse_x <= pill.x + pill.w and model.mouse_y >= pill.y and model.mouse_y <= pill.y + pill.h
 			style2 = if (on2) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov2) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
 			frame.rounded_rectangle!({ x: pill.x, y: pill.y, width: pill.w, height: pill.h, radius: 7.0, segments: 6, style: style2 })
-			nav_icon!(frame, x.nv.v, pill.x + Chrome.nav_mark_x, 36.0, nav_ink(on2))
+			nav_icon!(frame, x.nv.v, Chrome.mark_x(model.win.w, List.len(model.nav), pill), 36.0, nav_ink(on2))
 			# the health tab's gold dot, while doctor finds an area to check
 			match Chrome.health_dot(model, x.ni) {
 				Ok(dot) => frame.circle!({ center: { x: dot.x + dot.w / 2.0, y: dot.y + dot.h / 2.0 }, radius: dot.w / 2.0, style: Draw.filled(Theme.gold_c) })

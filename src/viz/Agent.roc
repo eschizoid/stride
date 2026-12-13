@@ -6,13 +6,14 @@ import Term
 
 Agent :: [].{
 	# ── the program the coach panel runs ───────────────────────────────────
-	# The athlete's own Claude Code or Codex, found on the PATH the window
-	# was started with, or the system shell. Config `coach_agent` (core
-	# Bus.agent_key) names one; absent, the window runs whichever agent it
-	# finds, Claude Code first, and the shell when it finds neither, with a
-	# note on the terminal saying how to install one. An agent named but not
-	# found starts nothing, nor does a setting the window cannot read or
-	# does not know: the panel says why and how to choose.
+	# The athlete's own Claude Code, Codex or Antigravity, found on the PATH
+	# the window was started with, or the system shell. Config `coach_agent`
+	# (core Bus.agent_key) names one; absent, the window runs whichever
+	# agent it finds, Claude Code first, then Codex, then Antigravity, and
+	# the shell when it finds none, with a note on the terminal saying how
+	# to install one. An agent named but not found starts nothing, nor does
+	# a setting the window cannot read or does not know: the panel says why
+	# and how to choose.
 	#
 	# An agent starts in `coach` under the athlete's directory, so its own
 	# record of past sessions there is the coach's and no project's. The
@@ -27,7 +28,7 @@ Agent :: [].{
 	# passes neither, and the agent uses the plugin the athlete installed.
 	# The agent runs under stride-term, never the window, so the window
 	# declares no program for it.
-	Kind : [Claude, Codex, Shell]
+	Kind : [Claude, Codex, Agy, Shell]
 
 	# what the panel runs: an agent or the shell, the shell with the note
 	# that no agent was found, an agent the setting names and the PATH
@@ -35,8 +36,22 @@ Agent :: [].{
 	# the window could not read, with why
 	Choice : [Run(Kind), Bare, Missing(Kind), Unknown(Str), Unread(Str)]
 
-	# which of the two agents the PATH holds
-	Found : { claude : Bool, codex : Bool }
+	# which of the three agents the PATH holds
+	Found : { claude : Bool, codex : Bool, agy : Bool }
+
+	# the agents, in the order an absent setting picks them
+	agents : List(Kind)
+	agents = [Claude, Codex, Agy]
+
+	# whether the PATH holds an agent
+	holds : Found, Kind -> Bool
+	holds = |found, k|
+		match k {
+			Claude => found.claude
+			Codex => found.codex
+			Agy => found.agy
+			Shell => Bool.True
+		}
 
 	# The setting as read: Ok("") when config holds none, and Err with why
 	# when the read failed. Only an absent setting lets the window pick an
@@ -46,21 +61,16 @@ Agent :: [].{
 	choose = |read, found|
 		match read {
 			Err(why) => Unread(why)
+			Ok("") =>
+				match List.first(List.keep_if(agents, |k| holds(found, k))) {
+					Ok(k) => Run(k)
+					Err(_) => Bare
+				}
+			Ok("shell") => Run(Shell)
 			Ok(setting) =>
-				if setting == "claude" {
-					if (found.claude) Run(Claude) else Missing(Claude)
-				} else if setting == "codex" {
-					if (found.codex) Run(Codex) else Missing(Codex)
-				} else if setting == "shell" {
-					Run(Shell)
-				} else if setting != "" {
-					Unknown(setting)
-				} else if found.claude {
-					Run(Claude)
-				} else if found.codex {
-					Run(Codex)
-				} else {
-					Bare
+				match List.first(List.keep_if(agents, |k| command(k) == setting)) {
+					Ok(k) => if (holds(found, k)) Run(k) else Missing(k)
+					Err(_) => Unknown(setting)
 				}
 		}
 
@@ -80,23 +90,38 @@ Agent :: [].{
 		match k {
 			Claude => "claude code"
 			Codex => "codex"
+			Agy => "antigravity"
 			Shell => "shell"
 		}
 
-	# the command each agent installs, which the PATH is searched for
+	# the agent's name in a sentence
+	label : Kind -> Str
+	label = |k|
+		match k {
+			Claude => "Claude Code"
+			Codex => "Codex"
+			Agy => "Antigravity"
+			Shell => "the shell"
+		}
+
+	# the command each agent installs, which the PATH is searched for and
+	# config `coach_agent` names
 	command : Kind -> Str
 	command = |k|
 		match k {
 			Claude => "claude"
 			Codex => "codex"
+			Agy => "agy"
 			Shell => "sh"
 		}
 
-	install : Kind -> Str
-	install = |k|
+	# the command that installs an agent on the window's system
+	install : Kind, Platform.System -> Str
+	install = |k, system|
 		match k {
 			Claude => "npm install -g @anthropic-ai/claude-code"
 			Codex => "npm install -g @openai/codex"
+			Agy => Platform.agy_install(system)
 			Shell => ""
 		}
 
@@ -105,7 +130,7 @@ Agent :: [].{
 	found_of : Str -> Found
 	found_of = |out| {
 		lines = List.map(Str.split_on(out, "\n"), Str.trim)
-		{ claude: List.contains(lines, "claude"), codex: List.contains(lines, "codex") }
+		{ claude: List.contains(lines, "claude"), codex: List.contains(lines, "codex"), agy: List.contains(lines, "agy") }
 	}
 
 	# the agents on the PATH; a search that cannot run finds none
@@ -133,8 +158,12 @@ Agent :: [].{
 	# `--continue` continues the most recent conversation in the directory
 	# and refuses when it finds none, so it retries fresh; Codex's `resume
 	# --last` takes the most recent session recorded in the directory and
-	# starts a new one when it finds none. The marker is named for the
-	# command, so a change of agent starts the new one fresh.
+	# starts a new one when it finds none, and so does Antigravity's
+	# `--continue`, by the conversation its cache records for the
+	# directory. Antigravity takes its first prompt interactively by `-i`,
+	# since a bare prompt is not among its documented arguments. The marker
+	# is named for the command, so a change of agent starts the new one
+	# fresh.
 	start_of : Kind, Str, Bool -> Platform.Start
 	start_of = |k, root, resume| {
 		skill = if (root == "") "" else "${root}/${skill_file}"
@@ -144,6 +173,7 @@ Agent :: [].{
 		match k {
 			Claude => { fresh: List.concat([first_prompt(skill)], plugin), last: resumed(List.concat(["--continue", resume_prompt(skill)], plugin)), retry: Bool.True, marker }
 			Codex => { fresh: [first_prompt(skill)], last: resumed(["resume", "--last", resume_prompt(skill)]), retry: Bool.False, marker }
+			Agy => { fresh: ["-i", first_prompt(skill)], last: resumed(["--continue", "-i", resume_prompt(skill)]), retry: Bool.False, marker }
 			Shell => { fresh: [], last: [], retry: Bool.False, marker }
 		}
 	}
@@ -160,20 +190,25 @@ Agent :: [].{
 	workdir = |dir| "${dir}/coach"
 
 	# what the shell says first when no agent was found
-	none_note : Str
-	none_note = "No Claude Code or Codex is on the PATH, so the coach panel runs a shell. Install Claude Code (${install(Claude)}) or Codex (${install(Codex)}) and reopen Stride, or keep the shell with `stride config set coach_agent shell`."
+	none_note : Platform.System -> Str
+	none_note = |system| "No Claude Code, Codex or Antigravity is on the PATH, so the coach panel runs a shell. Install Claude Code (`${install(Claude, system)}`), Codex (`${install(Codex, system)}`) or Antigravity (`${install(Agy, system)}`) and reopen Stride, or keep the shell with `stride config set coach_agent shell`."
 
-	# why an agent the setting names does not start
-	missing_text : Kind -> Str
-	missing_text = |k| {
-		label = if (k == Claude) "Claude Code" else "Codex"
-		other = if (k == Claude) "codex" else "claude"
-		"The coach is set to ${label} (coach_agent ${command(k)}), and no `${command(k)}` is on the PATH. Install it with `${install(k)}`, or choose another coach with `stride config set coach_agent ${other}` or `shell`, then close and reopen the panel."
+	# why an agent the setting names does not start, naming the two others
+	missing_text : Kind, Platform.System -> Str
+	missing_text = |k, system| {
+		others = List.map(List.drop_if(agents, |a| a == k), command)
+		first = (List.get(others, 0)) ?? ""
+		second = (List.get(others, 1)) ?? ""
+		"The coach is set to ${label(k)} (coach_agent ${command(k)}), and no `${command(k)}` is on the PATH. Install it with `${install(k, system)}`, or choose another coach with `stride config set coach_agent ${first}`, `${second}` or `shell`, then close and reopen the panel."
 	}
+
+	# the settings that name a coach, as the panel's sentences list them
+	choices_text : Str
+	choices_text = "`stride config set coach_agent claude`, `codex`, `agy` or `shell`"
 
 	# why a setting that names no program the panel runs starts nothing
 	unknown_text : Str -> Str
-	unknown_text = |s| "The coach is set to `${s}` (coach_agent), which names no coach the panel runs, so nothing was started. Choose one with `stride config set coach_agent claude`, `codex` or `shell`, then close and reopen the panel."
+	unknown_text = |s| "The coach is set to `${s}` (coach_agent), which names no coach the panel runs, so nothing was started. Choose one with ${choices_text}, then close and reopen the panel."
 
 	# why a setting the window could not read starts nothing
 	unread_text : Str -> Str
@@ -190,8 +225,8 @@ Agent :: [].{
 		match c {
 			Run(Shell) => Ok(Platform.shell_line(system))
 			Run(k) => Ok(Platform.agent_line(system, workdir(dir), name(c), command(k), start_of(k, root, resume)))
-			Bare => Ok(Platform.bare_line(system, none_note))
-			Missing(k) => Err(missing_text(k))
+			Bare => Ok(Platform.bare_line(system, none_note(system)))
+			Missing(k) => Err(missing_text(k, system))
 			Unknown(s) => Err(unknown_text(s))
 			Unread(why) => Err(unread_text(why))
 		}
@@ -218,62 +253,78 @@ Agent :: [].{
 
 	# Starts the coach's terminal: reads which agent to run and whether it
 	# resumes, finds it, and starts stride-term with it (Term.start!), or
-	# says why nothing starts. The name is what the chip calls what runs.
-	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str }
+	# says why nothing starts. The name is what the chip calls what runs,
+	# and `ctrl_tab` whether Control+Tab reaches the window on the system
+	# the start found (Platform.focus_chord).
+	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, ctrl_tab : Bool }
 	start! = |io, dir, cwd, settings, size| {
 		known = Platform.system!(io)
 		system = known.system
+		ctrl_tab = Platform.focus_chord(system)
 		c = choose(settings.agent, found!(io, system))
 		match program(c, dir, plugin_root!(io, cwd), Bus.resume_on(settings.resume), system) {
-			Ok(line) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c) }
-			Err(why) => { started: Err(why), who: name(c) }
+			Ok(line) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), ctrl_tab }
+			Err(why) => { started: Err(why), who: name(c), ctrl_tab }
 		}
 	}
 
 }
 
 # The setting names the program, found or not; unset, Claude Code wins,
-# then Codex, then the shell with its note. A value the panel does not
-# know, or a read that failed, starts nothing, whatever the PATH holds.
+# then Codex, then Antigravity, then the shell with its note. A value the
+# panel does not know, or a read that failed, starts nothing, whatever the
+# PATH holds.
 expect {
-	both = { claude: Bool.True, codex: Bool.True }
-	none = { claude: Bool.False, codex: Bool.False }
-	only_codex = { claude: Bool.False, codex: Bool.True }
-	Agent.choose(Ok("claude"), both) == Run(Claude) and Agent.choose(Ok("claude"), only_codex) == Missing(Claude)
-		and Agent.choose(Ok("codex"), both) == Run(Codex) and Agent.choose(Ok("codex"), none) == Missing(Codex)
-		and Agent.choose(Ok("shell"), both) == Run(Shell) and Agent.choose(Ok("shell"), none) == Run(Shell)
-		and Agent.choose(Ok(""), both) == Run(Claude) and Agent.choose(Ok(""), only_codex) == Run(Codex) and Agent.choose(Ok(""), none) == Bare
-		and Agent.choose(Ok(""), { claude: Bool.True, codex: Bool.False }) == Run(Claude)
-		and Agent.choose(Ok("gemini"), both) == Unknown("gemini") and Agent.choose(Err("database is locked"), both) == Unread("database is locked")
+	all = { claude: Bool.True, codex: Bool.True, agy: Bool.True }
+	none = { claude: Bool.False, codex: Bool.False, agy: Bool.False }
+	only_codex = { ..none, codex: Bool.True }
+	only_agy = { ..none, agy: Bool.True }
+	Agent.choose(Ok("claude"), all) == Run(Claude) and Agent.choose(Ok("claude"), only_codex) == Missing(Claude)
+		and Agent.choose(Ok("codex"), all) == Run(Codex) and Agent.choose(Ok("codex"), none) == Missing(Codex)
+		and Agent.choose(Ok("agy"), all) == Run(Agy) and Agent.choose(Ok("agy"), only_codex) == Missing(Agy)
+		and Agent.choose(Ok("shell"), all) == Run(Shell) and Agent.choose(Ok("shell"), none) == Run(Shell)
+		and Agent.choose(Ok(""), all) == Run(Claude) and Agent.choose(Ok(""), { ..all, claude: Bool.False }) == Run(Codex) and Agent.choose(Ok(""), only_agy) == Run(Agy) and Agent.choose(Ok(""), none) == Bare
+		and Agent.choose(Ok("gemini"), all) == Unknown("gemini") and Agent.choose(Ok("sh"), all) == Unknown("sh") and Agent.choose(Ok("antigravity"), all) == Unknown("antigravity")
+		and Agent.choose(Err("database is locked"), all) == Unread("database is locked")
 }
 
 # a setting the panel does not know, or could not read, says so in the
-# panel and runs nothing, on every system
+# panel and runs nothing, on every system, and names every coach it runs
 expect {
 	List.all(Platform.systems, |s| Agent.program(Unread("database is locked"), "/h/.stride", "", Bool.True, s) == Err(Agent.unread_text("database is locked")) and Agent.program(Unknown("gemini"), "/h/.stride", "", Bool.True, s) == Err(Agent.unknown_text("gemini")))
 		and Str.contains(Agent.unread_text("database is locked"), "database is locked") and Str.contains(Agent.unknown_text("gemini"), "`gemini`")
+		and Str.contains(Agent.unknown_text("gemini"), "`stride config set coach_agent claude`, `codex`, `agy` or `shell`")
 }
 
 # the search's output names the agents it printed and no other
-expect Agent.found_of("claude\ncodex\n") == { claude: Bool.True, codex: Bool.True } and Agent.found_of("codex\n") == { claude: Bool.False, codex: Bool.True } and Agent.found_of("") == { claude: Bool.False, codex: Bool.False } and Agent.found_of("claudex\n") == { claude: Bool.False, codex: Bool.False }
+expect {
+	none = { claude: Bool.False, codex: Bool.False, agy: Bool.False }
+	Agent.found_of("claude\ncodex\nagy\n") == { claude: Bool.True, codex: Bool.True, agy: Bool.True } and Agent.found_of("codex\n") == { ..none, codex: Bool.True } and Agent.found_of("agy\n") == { ..none, agy: Bool.True }
+		and Agent.found_of("") == none and Agent.found_of("claudex\nagyx\n") == none
+}
 
 # Claude Code starts in the coach's directory with the first prompt and,
 # from a checkout, the plugin its root holds, and resumes with
 # `--continue`, the resume prompt and the plugin, retrying fresh when it
 # refuses; Codex starts with the first prompt naming the skill's one copy
-# and resumes with `resume --last` and the resume prompt; each through the
-# system's line that says how to choose another when it fails
-# (Platform.agent_line), and with resuming off neither has a last line
+# and resumes with `resume --last` and the resume prompt; Antigravity
+# starts with `-i` and the first prompt and resumes with `--continue`, `-i`
+# and the resume prompt; each through the system's line that says how to
+# choose another when it fails (Platform.agent_line), and with resuming off
+# none has a last line
 expect {
 	skill = "/src/stride/skills/stride/SKILL.md"
 	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride"], last: ["--continue", Agent.resume_prompt(skill), "--plugin-dir", "/src/stride"], retry: Bool.True, marker: ".started-claude" }
 	codex = { fresh: [Agent.first_prompt(skill)], last: ["resume", "--last", Agent.resume_prompt(skill)], retry: Bool.False, marker: ".started-codex" }
+	agy = { fresh: ["-i", Agent.first_prompt(skill)], last: ["--continue", "-i", Agent.resume_prompt(skill)], retry: Bool.False, marker: ".started-agy" }
 	List.all(
 		Platform.systems,
 		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", claude))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", codex))
+			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", agy))
 			and Agent.program(Run(Claude), "/h/.stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt("")], last: ["--continue", Agent.resume_prompt("")], retry: Bool.True, marker: ".started-claude" }))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", { ..codex, last: [] }))
+			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", { ..agy, last: [] }))
 			and Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { ..claude, last: [] })),
 	)
 }
@@ -291,17 +342,22 @@ expect {
 
 # the shell runs bare when chosen, with the install note when no agent was
 # found, and an agent named but missing starts nothing and says how to
-# install it or choose another
+# install it on the window's system or choose one of the two others
 expect {
-	List.all(Platform.systems, |s| Agent.program(Run(Shell), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.shell_line(s)) and Agent.program(Bare, "/h/.stride", "", Bool.True, s) == Ok(Platform.bare_line(s, Agent.none_note)) and Agent.program(Missing(Codex), "/h/.stride", "", Bool.True, s) == Err(Agent.missing_text(Codex)))
-		and Str.contains(Agent.missing_text(Codex), "npm install -g @openai/codex") and Str.contains(Agent.missing_text(Codex), "coach_agent claude")
-		and Str.contains(Agent.missing_text(Claude), "npm install -g @anthropic-ai/claude-code") and Str.contains(Agent.missing_text(Claude), "coach_agent codex")
-		and Str.contains(Agent.none_note, "coach_agent shell")
+	List.all(
+		Platform.systems,
+		|s| Agent.program(Run(Shell), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.shell_line(s)) and Agent.program(Bare, "/h/.stride", "", Bool.True, s) == Ok(Platform.bare_line(s, Agent.none_note(s)))
+			and List.all(Agent.agents, |k| Agent.program(Missing(k), "/h/.stride", "", Bool.True, s) == Err(Agent.missing_text(k, s)) and Str.contains(Agent.missing_text(k, s), "`${Agent.install(k, s)}`"))
+			and Str.contains(Agent.none_note(s), Agent.install(Agy, s)) and Str.contains(Agent.none_note(s), "coach_agent shell")
+			and Str.contains(Agent.missing_text(Codex, s), "npm install -g @openai/codex") and Str.contains(Agent.missing_text(Codex, s), "`stride config set coach_agent claude`, `agy` or `shell`")
+			and Str.contains(Agent.missing_text(Claude, s), "npm install -g @anthropic-ai/claude-code") and Str.contains(Agent.missing_text(Claude, s), "`stride config set coach_agent codex`, `agy` or `shell`")
+			and Str.contains(Agent.missing_text(Agy, s), "The coach is set to Antigravity (coach_agent agy)") and Str.contains(Agent.missing_text(Agy, s), "`stride config set coach_agent claude`, `codex` or `shell`"),
+	)
 }
 
 # the chip names what runs
-expect Agent.name(Run(Claude)) == "claude code" and Agent.name(Run(Codex)) == "codex" and Agent.name(Run(Shell)) == "shell" and Agent.name(Bare) == "shell" and Agent.name(Missing(Codex)) == "codex" and Agent.name(Unread("x")) == "coach"
+expect Agent.name(Run(Claude)) == "claude code" and Agent.name(Run(Codex)) == "codex" and Agent.name(Run(Agy)) == "antigravity" and Agent.name(Run(Shell)) == "shell" and Agent.name(Bare) == "shell" and Agent.name(Missing(Codex)) == "codex" and Agent.name(Missing(Agy)) == "antigravity" and Agent.name(Unread("x")) == "coach"
 
 # PowerShell prints its search's names with CRLF line ends, which read the
 # same
-expect Agent.found_of("claude\r\ncodex\r\n") == { claude: Bool.True, codex: Bool.True } and Agent.found_of("codex\r\n") == { claude: Bool.False, codex: Bool.True }
+expect Agent.found_of("claude\r\ncodex\r\nagy\r\n") == { claude: Bool.True, codex: Bool.True, agy: Bool.True } and Agent.found_of("codex\r\n") == { claude: Bool.False, codex: Bool.True, agy: Bool.False }

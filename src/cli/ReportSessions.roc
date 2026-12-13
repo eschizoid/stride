@@ -76,6 +76,7 @@ ReportSessions :: [].{
 				\\       COALESCE(CAST(m.rests_from AS TEXT), '') AS rests_from,
 				\\       CAST(COALESCE(m.best_300s_speed, 0) AS REAL) AS s300, CAST(COALESCE(m.best_600s_speed, 0) AS REAL) AS s600, CAST(COALESCE(m.best_20min_speed, 0) AS REAL) AS s1200,
 				\\       COALESCE(m.best_300s_span_s, 0) AS span300, COALESCE(m.best_600s_span_s, 0) AS span600, COALESCE(m.best_20min_span_s, 0) AS span1200, COALESCE(m.best_spacing_s, 0) AS best_spacing,
+				\\       CASE WHEN a.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(m.route_gps_used, -1) <> 1 THEN 1 ELSE 0 END AS lengths,
 				\\       COALESCE(CAST(m.work_basis AS TEXT), '') AS work_basis, COALESCE(CAST(m.work_reason AS TEXT), '') AS work_reason,
 				\\       COALESCE(m.work_s, 0) AS work_s, COALESCE(m.rest_s, 0) AS rest_s, COALESCE(m.work_longest_s, 0) AS work_longest_s,
 				\\       CASE WHEN m.work_s IS NULL THEN 0 ELSE 1 END AS work_told, COALESCE(m.work_err_s, 0) AS work_err_s, COALESCE(m.work_longest_err_s, 0) AS work_longest_err_s, COALESCE(m.work_spacing_s, 0) AS work_spacing_s,
@@ -123,7 +124,7 @@ ReportSessions :: [].{
 				erg_scale_known = Sql.i64("erg_scale_known")(cols)(stmt)?
 				rests_from = Sql.str("rests_from")(cols)(stmt)?
 				pace_bests = Curves.pace_bests_view(
-					sport,
+					Sql.i64("lengths")(cols)(stmt)? == 1,
 					{
 						s300: Sql.f64("s300")(cols)(stmt)?,
 						s600: Sql.f64("s600")(cols)(stmt)?,
