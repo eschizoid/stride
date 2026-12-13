@@ -10,6 +10,7 @@ import Heat
 import Hud
 import Labels
 import Map
+import NavIcons
 import Pane
 import Plan
 import Ramp
@@ -243,3 +244,32 @@ expect {
 # each title-row pill is as wide as its own label in either face, the
 # label written beside its icon
 expect List.all(Chrome.nav_views, |v| List.all([GateKit.measure, GateKit.builtin_measure], |face| face(Chrome.nav_name(v), Chrome.nav_label_size, Prose) <= Chrome.label_w(v)))
+
+# the coach chip's word fits the width it is given in either face
+expect List.all([GateKit.measure, GateKit.builtin_measure], |face| face(Chrome.coach_label, Chrome.sync_size, Prose) <= Chrome.coach_label_w)
+
+# the coach chip wears Lucide's whistle, a file the window loads at boot:
+# at every gate size in both faces, with the panel closed and open, its
+# square is inside the chip, wholly left of the chip's word, and in the
+# word's ink; with the flag off there is no whistle
+expect {
+	model = |sz, open| { ..GateKit.empty_model(sz), coach_on: Bool.True, pane: { ..Pane.closed, open } }
+	worn = |m, face| {
+		c = Chrome.coach_chip(m.win)
+		words = List.keep_if(Chrome.head_placed(m, face), |p| p.item.text == Chrome.coach_label)
+		match (Chrome.coach_icon(m), List.first(words)) {
+			(Ok(w), Ok(word)) =>
+				w.file == NavIcons.whistle_file
+					and w.box.w > 0.0
+					and w.box.x >= c.x and w.box.y >= c.y - 0.01 and w.box.x + w.box.w <= c.x + c.w and w.box.y + w.box.h <= c.y + c.h + 0.01
+					and w.box.x + w.box.w <= word.box.x
+					and w.ink == word.item.color
+			_ => Bool.False
+		}
+	}
+	off = { ..GateKit.empty_model({ w: 980.0, h: 600.0 }), coach_on: Bool.False }
+	faces = [GateKit.measure, GateKit.builtin_measure]
+	List.contains(NavIcons.files, NavIcons.whistle_file)
+		and List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all([Bool.False, Bool.True], |open| worn(model(sz, open), face))))
+		and Chrome.coach_icon(off) == Err(Hidden)
+}

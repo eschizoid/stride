@@ -73,13 +73,30 @@ Chrome :: [].{
 	# closes the panel, as Ctrl+` does: right of the update chip's slot,
 	# ending where the title row's chips end, so it sits beside the first
 	# nav pill on one row and at the content's right edge on a stacked one.
-	# It is filled as the active nav pill is while the panel is open. With
-	# the flag off it is not drawn and takes no room.
+	# It wears Lucide's whistle at its left, as a nav pill wears its tab's
+	# icon, and its word centres in the room right of the whistle; it is as
+	# wide as the whistle's span, its word and the pills' label margin, by
+	# the pills' own rule (row_w). It is filled as the active nav pill is
+	# while the panel is open, and the whistle and the word take the lit
+	# pill's ink then. With the flag off it is not drawn and takes no room.
 	coach_label : Str
 	coach_label = "coach"
 
+	# the word's width at sync_size in the wider of the window's two faces,
+	# rounded up
+	coach_label_w : F32
+	coach_label_w = 32.0
+
+	# the whistle's square, as tall as the word, and the span it takes at
+	# the chip's left, its inset included
+	coach_mark_side : F32
+	coach_mark_side = sync_size
+
+	coach_mark_w : F32
+	coach_mark_w = nav_mark_x + coach_mark_side
+
 	coach_w : F32
-	coach_w = 50.0
+	coach_w = coach_mark_w + coach_label_w + label_pad
 
 	coach_chip : { w : F32, h : F32 } -> Labels.Rect
 	coach_chip = |win| {
@@ -105,12 +122,35 @@ Chrome :: [].{
 	coach_mark : Ui.Model -> List(Labels.Mark)
 	coach_mark = |model| if (model.coach_on) [{ key: "the coach chip", box: coach_chip(model.win) }] else []
 
-	# the chip's word, centred in it, in the ink while the panel is open
+	# the whistle the chip wears while it is drawn: its file, its square,
+	# inset at the chip's left and centred on its height, and its ink
+	coach_icon : Ui.Model -> Try({ file : Str, box : Labels.Rect, ink : Color.Rgba }, [Hidden])
+	coach_icon = |model| {
+		c = coach_chip(model.win)
+		box = { x: c.x + nav_mark_x, y: c.y + (c.h - coach_mark_side) / 2.0, w: coach_mark_side, h: coach_mark_side }
+		if (model.coach_on) Ok({ file: NavIcons.whistle_file, box, ink: NavIcons.nav_ink(model.pane.open) }) else Err(Hidden)
+	}
+
+	# the whistle, tinted in its ink; one that did not load draws none and
+	# leaves the word standing
+	coach_icon! : Ui.Model, Draw.Frame => {}
+	coach_icon! = |model, frame|
+		match coach_icon(model) {
+			Ok(w) =>
+				match List.find_first(model.icons, |i| i.name == w.file) {
+					Ok(i) => Marks.icon!(frame, i.tex, w.box, w.ink)
+					Err(_) => {}
+				}
+			Err(_) => {}
+		}
+
+	# the chip's word, centred right of the whistle, in the ink while the
+	# panel is open
 	coach_text : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	coach_text = |model, measure| {
 		c = coach_chip(model.win)
-		color = if (model.pane.open) Theme.ink else Theme.ink_muted
-		if (model.coach_on) [Scene.fixed(measure, Scene.prose(coach_label, sync_size, color), { x: c.x + c.w / 2.0, y: c.y + Theme.chip_py, align: Center }, c)] else []
+		color = NavIcons.nav_ink(model.pane.open)
+		if (model.coach_on) [Scene.fixed(measure, Scene.prose(coach_label, sync_size, color), { x: c.x + (coach_mark_w + c.w) / 2.0, y: c.y + Theme.chip_py, align: Center }, c)] else []
 	}
 
 	# where the words start: past the chip's padding, the dot and its gap
@@ -206,8 +246,13 @@ Chrome :: [].{
 		List.join([status_chip(s.box, color), Marks.dot(s.dot, End, dot_color), mid])
 	}
 
+	# the update chip's shapes and the coach chip's, and the coach chip's
+	# whistle over its fill
 	draw_sync! : Ui.Model, Draw.Frame => {}
-	draw_sync! = |model, frame| Marks.draw!(frame, List.concat(sync_marks(model, Scene.measure_of(model)), coach_marks(model)))
+	draw_sync! = |model, frame| {
+		Marks.draw!(frame, List.concat(sync_marks(model, Scene.measure_of(model)), coach_marks(model)))
+		coach_icon!(model, frame)
+	}
 
 	# The pills' geometry, which the render and both hit tests read. A pill
 	# on the title row is as wide as its own label beside its icon (label_w),

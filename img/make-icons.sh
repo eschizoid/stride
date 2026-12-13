@@ -9,9 +9,9 @@
 #   img/weather/*.png        the plan view's weather icons, white on
 #                            transparent, from the Lucide SVGs beside them
 #   img/icons/*.png          every other icon the window draws (the tab
-#                            bar's, the streak's flame, the settings
-#                            view's), white on transparent, from the
-#                            Lucide SVGs beside them
+#                            bar's, the coach chip's whistle, the streak's
+#                            flame, the settings view's), white on
+#                            transparent, from the Lucide SVGs beside them
 #   img/stride-icons.sha256  the SHA-256 of the master, this script, the
 #                            three outputs, and each Lucide icon and its SVG
 #
@@ -56,9 +56,10 @@
 # mark's. No scaling is involved, so the regeneration must match the
 # committed image byte for byte once decoded.
 #
-# Every icon the window draws is Lucide's (lucide-static 0.460.0, ISC
-# licence, assets/fonts/ISC-Lucide.txt): a 24 px grid stroked 2 px with
-# round caps and joins. Each is rendered with its stroke white on a
+# Every icon the window draws is Lucide's (lucide-static 0.460.0, and
+# 1.39.0 for the whistle, which no earlier release draws; ISC licence,
+# assets/fonts/ISC-Lucide.txt): a 24 px grid stroked 2 px with round caps
+# and joins; each SVG's first line names its release. Each is rendered with its stroke white on a
 # transparent page, at twice the size the window draws it at (22 px for a
 # weather icon, 16 px at most for the others), so it stays sharp at the
 # window's largest scale; the window tints it as it draws. sips cannot read
@@ -94,7 +95,7 @@ share_windows=0.875
 # rendered at, and their file names
 weather_icons="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
 weather_px=44
-ui_icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check"
+ui_icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check whistle"
 ui_px=32
 lucide_sets="weather:$weather_px icons:$ui_px"
 # the icon names a folder holds

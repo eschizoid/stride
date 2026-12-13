@@ -24,8 +24,11 @@ NavIcons :: [].{
 		else if (v == 15) "icons/sliders-horizontal.png"
 		else ""
 
-	# the other icons: the career view's streak flame, and the settings
-	# view's read-only lock and its Strava check
+	# the other icons: the coach chip's whistle, the career view's streak
+	# flame, and the settings view's read-only lock and its Strava check
+	whistle_file : Str
+	whistle_file = "icons/whistle.png"
+
 	flame_file : Str
 	flame_file = "icons/flame.png"
 
@@ -37,7 +40,7 @@ NavIcons :: [].{
 
 	# every icon file the window loads at boot beside the weather's
 	files : List(Str)
-	files = List.concat(List.keep_if(List.map(tab_views, nav_file), |f| f != ""), [flame_file, lock_file, check_file])
+	files = List.concat(List.keep_if(List.map(tab_views, nav_file), |f| f != ""), [whistle_file, flame_file, lock_file, check_file])
 
 	# the views a tab opens, each with an icon (Chrome holds its nav to them)
 	tab_views : List(U8)
@@ -54,5 +57,5 @@ expect {
 	List.all(fs, |f| Str.starts_with(f, "icons/") and Str.ends_with(f, ".png")) and List.all(fs, |f| List.count_if(fs, |g| g == f) == 1)
 }
 
-# the files loaded are the tabs' icons and the three others, each once
-expect List.len(NavIcons.files) == List.len(NavIcons.tab_views) + 3 and List.all(NavIcons.files, |f| List.count_if(NavIcons.files, |g| g == f) == 1)
+# the files loaded are the tabs' icons and the four others, each once
+expect List.len(NavIcons.files) == List.len(NavIcons.tab_views) + 4 and List.all(NavIcons.files, |f| List.count_if(NavIcons.files, |g| g == f) == 1)

@@ -1020,10 +1020,11 @@ grants for the helper and its port are declared either way, since declaring
 a facility does not use it.
 
 With it on, ``Ctrl+` `` opens the panel beside the views and closes it, and
-so does a click on the `coach` chip on the title row: it sits between the
-update chip and the first nav pill, or at the content's right edge when the
-pills take a row of their own, and is filled as the active nav pill is while
-the panel is open. A Control chord reads Control as it was when its key went
+so does a click on the `coach` chip on the title row: it wears Lucide's
+whistle beside its word (Icons), sits between the update chip and the first
+nav pill, or at the content's right edge when the pills take a row of their
+own, and is filled as the active nav pill is while the panel is open. A
+Control chord reads Control as it was when its key went
 down, from the order of the frame's key events, not as it is when the frame
 ends: an idle window reads its input only a few times a second, and a quick
 ``Ctrl+` `` can land whole between two of its frames. A directive naming
@@ -1747,14 +1748,17 @@ of at most 16 points:
 | career tab | a mountain | `mountain` |
 | health tab | a heart | `heart` |
 | settings tab | sliders | `sliders-horizontal` |
+| the coach chip | a whistle | `whistle` |
 | the career view's streak chip | a flame, in the streak's ice | `flame` |
 | the settings view's read-only card | a lock | `lock` |
 | the settings view's Strava card | a check, in the form colour | `check` |
 
 A tab's icon is 13 points square in the pill's ink, white on the lit pill
 and muted on the rest (`NavIcons`); a Narrow view's tab bar shows the
-icons alone. An icon that did not load leaves its place empty and its
-words standing.
+icons alone. The coach chip's whistle is as tall as its word, in the
+word's ink, and the chip is as wide as the whistle, the word and a pill's
+label margin, as a pill is. An icon that did not load leaves its place
+empty and its words standing.
 
 ## Boxes
 
