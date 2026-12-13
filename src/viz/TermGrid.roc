@@ -672,9 +672,9 @@ expect {
 		and TermGrid.ink(c(DefaultFg, TermGrid.faint)) == Theme.term_faint
 		and TermGrid.ink(c(DefaultBg, 0)) == Theme.term_ground
 		and TermGrid.ink(c(Rgb({ r: 1, g: 2, b: 3 }), 0)) == Color.rgb(1, 2, 3)
-		and TermGrid.ink(c(Palette(4), TermGrid.bold)) == Theme.swim_c
+		and TermGrid.ink(c(Palette(4), TermGrid.bold)) == ((List.get(Theme.volume_ramp, 1)) ?? Theme.ink)
 		and TermGrid.ground(c(DefaultFg, 0)) == Panel
-		and TermGrid.ground({ ..c(DefaultFg, 0), bg: Palette(2) }) == Fill(Theme.park_c)
+		and TermGrid.ground({ ..c(DefaultFg, 0), bg: Palette(2) }) == Fill(Theme.sport_color("Rowing"))
 		and TermGrid.ground({ ..c(DefaultFg, 0), bg: DefaultFg }) == Fill(Theme.term_text)
 }
 
