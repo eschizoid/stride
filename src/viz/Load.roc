@@ -485,6 +485,7 @@ Load :: [].{
 			coach_on: loaded.co,
 			coach: Idle,
 			coach_who: "",
+			coach_began: Ran,
 			ctrl_tab: Bool.False,
 			pane: loaded.pn,
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },

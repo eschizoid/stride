@@ -1261,11 +1261,22 @@ eschizoid/stride` in Claude Code, `codex plugin add` in Codex). Each agent
 signs in with its own login in the athlete's home, as in a terminal; the
 window never reads those credentials. When an agent ends with a code other
 than 0, the terminal keeps what it printed and adds how to choose another
-coach, and the chip names the agent and its code. The agent is the helper's
-child on its terminal and never the window's, so the window declares no
-program for it; while the flag is off it neither asks the PATH nor starts
-anything. The chip names what runs (`claude code`, `codex`, `antigravity`
-or `shell`).
+coach. The agent is the helper's child on its terminal and never the
+window's, so the window declares no program for it; while the flag is off
+it neither asks the PATH nor starts anything.
+
+The pill right of the panel's `coach` names what runs (`claude code`,
+`codex`, `antigravity` or `shell`), and its dot says how it is doing in the
+colours doctor's verdicts wear on the health view (`Health.verdict_c`):
+teal, doctor's sound, while the agent runs and has drawn its screen; gold,
+attention, while stride-term or the agent is starting; coral, a problem,
+once it has stopped. A problem is the state the athlete has to act on, so
+the pill also says it in words after a drawn middle dot: `codex · stopped`
+when the terminal stopped, `codex · not installed` when the agent the
+setting names is not on the PATH, `codex · exited with code 1` or `codex ·
+ended on signal 9` when the agent ended. Until input lands after a refusal
+the words say why it was lost instead (`typing was lost`), and the dot
+keeps the state.
 
 The coach remembers. The first start of an agent in `~/.stride/coach`
 begins a new conversation and leaves a marker there (`.started-claude`,

@@ -1,7 +1,9 @@
 import rr.Color
 import rr.Draw
+import Agent
 import Chrome
 import Glyphs
+import Health
 import Labels
 import Marks
 import Pane
@@ -109,22 +111,58 @@ TermView :: [].{
 	paste_of : Term.Link -> Str
 	paste_of = |link| if (Term.session_of(link).is_ok()) TermKeys.paste_name(Term.command_keys(link)) else ""
 
-	# What the header's chip says the terminal is doing: once it is live,
-	# what it runs (Agent.name), and how that ended when it has.
-	status_text : Str, Term.Link -> Str
-	status_text = |who, link| {
-		named = if (who == "") "the program" else who
+	# ── the pill: what the coach is doing ──────────────────────────────────
+	# The header's pill names what runs, and its dot wears the colour
+	# doctor's verdict of the same weight wears on the health view
+	# (Health.verdict_c): sound while the agent runs and draws its screen;
+	# attention while the terminal or the agent starts, or has not been
+	# started; a problem once it has stopped, exited or ended, or the agent
+	# the setting names is not installed. A problem is also said in words
+	# after a drawn middle dot (Chrome.joined), `codex   stopped`, since it
+	# is the state the athlete has to act on.
+	Pill : { verdict : Str, state : Str }
+
+	pill : Agent.Began, Term.Link -> Pill
+	pill = |began, link| {
+		waiting = { verdict: "attention", state: "" }
 		match link {
-			Idle => "not started"
-			Starting => "starting stride-term"
+			Idle => waiting
+			Starting => waiting
 			Live(l) =>
 				match l.grid.child {
-					_ if l.grid.cols == 0 => "waiting for the screen"
-					Running => if (who == "") "${U64.to_str(l.grid.cols)} x ${U64.to_str(l.grid.rows)}" else who
-					Exited(c) => "${named} exited with code ${I32.to_str(c)}"
-					Signaled(s) => "${named} ended on signal ${I32.to_str(s)}"
+					_ if l.grid.cols == 0 => waiting
+					Running => { verdict: "sound", state: "" }
+					Exited(c) => { verdict: "problem", state: "exited with code ${I32.to_str(c)}" }
+					Signaled(s) => { verdict: "problem", state: "ended on signal ${I32.to_str(s)}" }
 				}
-			Gone(_) => "stopped"
+			Gone(_) => { verdict: "problem", state: if (began == NotInstalled) "not installed" else "stopped" }
+		}
+	}
+
+	# the pill's dot colour
+	pill_color : Pill -> Color.Rgba
+	pill_color = |p| Health.verdict_c(p.verdict)
+
+	# What the pill's words say, as the name and the problem after it: why
+	# the last input was lost, alone, until input lands; otherwise what runs
+	# (Agent.name) and the problem when there is one. Before a start has
+	# answered there is no name, and a problem stands alone; a live
+	# terminal with no name gives its size.
+	pill_words : Str, Str, Agent.Began, Term.Link -> { head : Str, tail : Str }
+	pill_words = |lost, who, began, link| {
+		st = (pill(began, link)).state
+		size = match link {
+			Live(l) if l.grid.cols > 0 => "${U64.to_str(l.grid.cols)} x ${U64.to_str(l.grid.rows)}"
+			_ => ""
+		}
+		if lost != "" {
+			{ head: lost, tail: "" }
+		} else if who != "" {
+			{ head: who, tail: st }
+		} else if st != "" {
+			{ head: st, tail: "" }
+		} else {
+			{ head: size, tail: "" }
 		}
 	}
 
@@ -154,22 +192,23 @@ TermView :: [].{
 	chip_size : F32
 	chip_size = Chrome.sync_size
 
-	# what the chip says: why the last input was lost, until input lands,
-	# and otherwise the terminal's state
-	chip_text : Str, Str, Term.Link -> Str
-	chip_text = |lost, who, link| if (lost != "") lost else status_text(who, link)
-
-	# the chip's box, where its words start, and the words, cut with three
-	# dots to the room the panel leaves right of the name
-	chip_of : Labels.Rect, Scene.Measure, Str -> { box : Labels.Rect, words_x : F32, words : Str }
+	# the chip's box, where its words start, the words, cut with three dots
+	# to the room the panel leaves right of the name, and the drawn middle
+	# dot between the name and the state while the words are whole
+	chip_of : Labels.Rect, Scene.Measure, { head : Str, tail : Str } -> { box : Labels.Rect, words_x : F32, words : Str, mid : Try(Labels.Pt, [NoMid]) }
 	chip_of = |p, measure, said| {
 		x = p.x + name_x + measure(title_text, name_size, Prose) + chip_gap
 		h = chip_size + 2.0 * Theme.chip_py
 		lead = Theme.chip_px + 2.0 * Theme.dot_end_r + Chrome.sync_dot_gap
 		room = F32.max(0.0, p.x + p.w - Pane.coach_pad - x - lead - Theme.chip_px)
-		words = Chrome.fit_words(measure, said, room)
-		{ box: { x, y: p.y + 24.0 - h / 2.0, w: lead + measure(words, chip_size, Prose) + Theme.chip_px, h }, words_x: x + lead, words }
+		words = Chrome.fit_words(measure, Chrome.joined(said.head, said.tail), room)
+		y = p.y + 24.0 - h / 2.0
+		{ box: { x, y, w: lead + measure(words, chip_size, Prose) + Theme.chip_px, h }, words_x: x + lead, words, mid: Chrome.mid_dot(measure, x + lead, y + h / 2.0, said.head, said.tail, words) }
 	}
+
+	# the model's chip
+	model_chip : Ui.Model, Labels.Rect, Scene.Measure -> { box : Labels.Rect, words_x : F32, words : Str, mid : Try(Labels.Pt, [NoMid]) }
+	model_chip = |model, p, measure| chip_of(p, measure, pill_words(model.typing.err, model.coach_who, model.coach_began, model.coach))
 
 	labels : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Labels.Label(Scene.Item))
 	labels = |model, p, focused, measure| {
@@ -177,7 +216,7 @@ TermView :: [].{
 		foot = { x: p.x, y: p.y + p.h - bottom, w: p.w, h: bottom }
 		a = area(p)
 		c = cell(measure)
-		cw = chip_of(p, measure, chip_text(model.typing.err, model.coach_who, model.coach))
+		cw = model_chip(model, p, measure)
 		chip = cw.box
 		words_x = cw.words_x
 		words = cw.words
@@ -187,33 +226,38 @@ TermView :: [].{
 			gone_lines(model.coach, a.w, measure),
 			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.alarm_c), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
 		)
-		List.concat(
-			[
-				Scene.fixed(measure, Scene.prose(title_text, name_size, if (focused) Theme.ink else Theme.ink_muted), { x: p.x + name_x, y: p.y + 24.0 - name_size / 2.0, align: Left }, head),
-				Scene.fixed(measure, Scene.prose(words, chip_size, Theme.ink_muted), { x: words_x, y: chip.y + Theme.chip_py, align: Left }, chip),
-				Scene.fixed(measure, Scene.prose(hint, 13.0, Theme.ink_faint), { x: p.x + Pane.coach_pad, y: p.y + p.h - 26.0, align: Left }, foot),
-			],
+		List.join([
+			[Scene.fixed(measure, Scene.prose(title_text, name_size, if (focused) Theme.ink else Theme.ink_muted), { x: p.x + name_x, y: p.y + 24.0 - name_size / 2.0, align: Left }, head)],
+			if (words == "") [] else [Scene.fixed(measure, Scene.prose(words, chip_size, Theme.ink_muted), { x: words_x, y: chip.y + Theme.chip_py, align: Left }, chip)],
+			[Scene.fixed(measure, Scene.prose(hint, 13.0, Theme.ink_faint), { x: p.x + Pane.coach_pad, y: p.y + p.h - 26.0, align: Left }, foot)],
 			gone,
-		)
+		])
 	}
 
 	# the panel's words, as the gate reads them
 	owned : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Labels.Owned)
 	owned = |model, p, focused, measure| Scene.owned(Labels.place(labels(model, p, focused, measure), { boxes: [], segs: [] }))
 
-	# the header's shapes: the prompt mark, the chip and its dot, and the
-	# rule under the header, in the name's ink
+	# the header's shapes: the prompt mark, the chip, its dot in the pill's
+	# colour and the middle dot before a problem, and the rule under the
+	# header, in the name's ink
 	head_shapes : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Marks.Shape)
 	head_shapes = |model, p, focused, measure| {
 		ink = if (focused) Theme.ink else Theme.ink_muted
-		chip = (chip_of(p, measure, chip_text(model.typing.err, model.coach_who, model.coach))).box
+		cw = model_chip(model, p, measure)
+		chip = cw.box
 		cy = p.y + 24.0
 		mx = p.x + mark_x
+		mid = match cw.mid {
+			Ok(at) => Marks.disc(at, chip_size * 0.1, Theme.ink_muted)
+			Err(_) => []
+		}
 		List.join([
 			Marks.stroke([{ x: mx, y: cy - 4.0 }, { x: mx + 5.0, y: cy }, { x: mx, y: cy + 4.0 }], 1.5, ink),
 			Marks.stroke([{ x: mx + 7.0, y: cy + 5.0 }, { x: mx + 12.0, y: cy + 5.0 }], 1.5, ink),
 			Marks.chip(chip, ink, Bool.False),
-			Marks.dot({ x: chip.x + Theme.chip_px + Theme.dot_end_r, y: chip.y + chip.h / 2.0 }, End, ink),
+			Marks.dot({ x: chip.x + Theme.chip_px + Theme.dot_end_r, y: chip.y + chip.h / 2.0 }, End, pill_color(pill(model.coach_began, model.coach))),
+			mid,
 			Marks.block({ x: p.x + Pane.coach_pad, y: p.y + head_h, w: F32.max(0.0, p.w - 2.0 * Pane.coach_pad), h: 1.0 }, Color.with_alpha(Theme.ink_faint, Theme.a_grid)),
 		])
 	}
@@ -419,18 +463,47 @@ expect {
 	List.map(t, |p| p.box.x) == [5.0, 25.0, 25.0 + Theme.term_bold_dx] and List.map(t, |p| p.item.text) == ["a", "bc", "bc"]
 }
 
-# The status names the terminal's state, and a stopped terminal its
-# reason; a live one names what it runs, and how that ended once it has
+# The pill's dot wears doctor's sound colour while the agent runs and
+# draws its screen, the attention colour while the terminal or the agent
+# starts or has not been started, and the problem colour once it has
+# stopped, exited, ended, or the agent is not installed; only a problem
+# is said in words after the name
 expect {
 	live = |child| Term.drawn({ ..TermGrid.empty, cols: 80, rows: 24, child }, Bool.False)
-	TermView.status_text("", Starting) == "starting stride-term" and TermView.status_text("codex", Gone("x")) == "stopped" and TermView.status_text("", Idle) == "not started"
-		and TermView.status_text("claude code", live(Running)) == "claude code" and TermView.status_text("", live(Running)) == "80 x 24"
-		and TermView.status_text("codex", live(Exited(1))) == "codex exited with code 1" and TermView.status_text("", live(Signaled(9))) == "the program ended on signal 9"
+	blank = Term.drawn(TermGrid.empty, Bool.False)
+	colour = |began, link| TermView.pill_color(TermView.pill(began, link))
+	words = |began, link| TermView.pill_words("", "codex", began, link)
+	colour(Ran, live(Running)) == Theme.tsb_c and words(Ran, live(Running)) == { head: "codex", tail: "" }
+		and colour(Ran, Starting) == Theme.gold_c and words(Ran, Starting) == { head: "codex", tail: "" }
+		and colour(Ran, Idle) == Theme.gold_c and words(Ran, Idle) == { head: "codex", tail: "" }
+		and colour(Ran, blank) == Theme.gold_c and words(Ran, blank) == { head: "codex", tail: "" }
+		and colour(Ran, Gone("x")) == Theme.alarm_c and words(Ran, Gone("x")) == { head: "codex", tail: "stopped" }
+		and colour(NotRun, Gone("x")) == Theme.alarm_c and words(NotRun, Gone("x")) == { head: "codex", tail: "stopped" }
+		and colour(NotInstalled, Gone("x")) == Theme.alarm_c and words(NotInstalled, Gone("x")) == { head: "codex", tail: "not installed" }
+		and colour(Ran, live(Exited(1))) == Theme.alarm_c and words(Ran, live(Exited(1))) == { head: "codex", tail: "exited with code 1" }
+		and colour(Ran, live(Signaled(9))) == Theme.alarm_c and words(Ran, live(Signaled(9))) == { head: "codex", tail: "ended on signal 9" }
+		and TermView.pill_color(TermView.pill(Ran, live(Running))) == Health.verdict_c("sound")
 }
 
-# the chip says why input was lost until input lands, and otherwise the
-# terminal's state
-expect TermView.chip_text("", "shell", Starting) == "starting stride-term" and TermView.chip_text("typing was lost: x", "shell", Starting) == "typing was lost: x"
+# before a start has answered there is no name: a problem stands alone, a
+# live terminal gives its size, and a start says nothing; why input was
+# lost stands alone until input lands
+expect {
+	live = |child| Term.drawn({ ..TermGrid.empty, cols: 80, rows: 24, child }, Bool.False)
+	TermView.pill_words("", "", Ran, Gone("x")) == { head: "stopped", tail: "" } and TermView.pill_words("", "", Ran, live(Running)) == { head: "80 x 24", tail: "" }
+		and TermView.pill_words("", "", Ran, Starting) == { head: "", tail: "" }
+		and TermView.pill_words("typing was lost: x", "codex", Ran, Gone("y")) == { head: "typing was lost: x", tail: "" }
+}
+
+# the pill's words join the name and the problem with a drawn middle dot
+# between them while they are whole, and draw none when cut or alone
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.6
+	wide = TermView.chip_of({ x: 0.0, y: 0.0, w: 400.0, h: 600.0 }, m, { head: "codex", tail: "stopped" })
+	narrow = TermView.chip_of({ x: 0.0, y: 0.0, w: 120.0, h: 600.0 }, m, { head: "codex", tail: "stopped" })
+	alone = TermView.chip_of({ x: 0.0, y: 0.0, w: 400.0, h: 600.0 }, m, { head: "codex", tail: "" })
+	wide.words == "codex   stopped" and wide.mid.is_ok() and narrow.mid.is_err() and alone.words == "codex" and alone.mid.is_err()
+}
 
 # Where the wheel goes, in the hint line: back through the history once
 # rows have scrolled off, how far back and how to return while the panel

@@ -10,6 +10,7 @@ import map.Tiles
 import Db
 import Glyphs
 import Motion
+import Agent
 import Sync
 import Pane
 import Term
@@ -421,6 +422,9 @@ Ui :: [].{
 		# what the coach's terminal runs, as its chip names it (Agent.name),
 		# "" until a start has answered
 		coach_who : Str,
+		# how the coach's last start began (Agent.Began), Ran until a start
+		# has answered
+		coach_began : Agent.Began,
 		# whether Control+Tab reaches the window (Platform.focus_chord), as
 		# the coach's start found its system; until a start has answered the
 		# hint lines name the click, the way between the coach and the views
