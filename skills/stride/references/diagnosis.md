@@ -20,7 +20,15 @@ the reason means.
      (`none`) sessions included. `runs_without_threshold` counts the unscored runs that
      have pace and lack only a threshold pace and anything else to score on; a rating
      scores each on session-RPE, so ask the athlete to rate them (`stride rate <id>
-     <1-10>`) rather than reading their pace against a guessed threshold.
+     <1-10>`) rather than reading their pace against a guessed threshold. The SCORING
+     area names each group of unscored sessions as an item whose `reason_code` is the
+     reason `activity` gives (`no_css`, `no_threshold_pace`, `too_few_measured`,
+     `no_signal`), with the sports it holds and what scores one. `too_few_measured` is a
+     walk, a class or another sport with no pace rung whose 90 days before it hold fewer
+     than 5 measured sessions of its sport to fill its load from; a rating scores it and
+     counts as measured. The `ratings` item says whether unrated lifts are scaled by the
+     athlete's ratings (`calibrated_hr`) or scored on heart rate alone, which is what an
+     athlete who has rated none gets.
    - zones: `zones_set` says whether global zones exist and `sport_zone_overrides`
      counts per-sport zone keys. `global_zones.families` lists the families that share
      one set of global zones, each with `refused` (sessions left without a threshold by
@@ -85,9 +93,16 @@ never pooled), the 90 days' earlier half against the later (`delta_pct`, `since`
 halves held the same output within 5% (`output_change_pct`), `held` under 5%, both read
 after the session's first 10 minutes so a warm-up's rising heart rate is not drift; a
 session whose second half was easier or harder is never read, since its drift would
-measure the change of output, and with none `reason_code` says why (`no_drift`,
-`output_not_held`). This drift can differ from the session's stored `decoupling_pct`,
-which covers the whole session;
+measure the change of output. Both read rides, runs, rows and swims only; walks and
+hikes are not read, since a walk's cost a metre follows its pace and grade more than
+the walker's fitness. With `known: false` each carries `reason_code` and `reason`:
+`too_few` (efficiency: no sport holds two readable sessions in each half), `no_drift`
+and `output_not_held` (durability), or, when no ride, run, row or swim carries heart
+rate and power or speed, the same cause on both: `no_sessions` (nothing steady),
+`sport_not_read` (steady walks or hikes with heart rate and speed), `no_output` (heart
+rate with no power or speed: an elliptical, a class, a lift) or `no_hr`. Relay the
+reason; it names what gives the marker a reading. This drift can differ from the
+session's stored `decoupling_pct`, which covers the whole session;
 `markers.work_share` is a beginner's progress, for an athlete who began the 90 days with no
 threshold in the sport (none of the earlier half's sessions scored against an FTP or a
 threshold pace); a threshold set mid-window keeps the line, every session read. In the

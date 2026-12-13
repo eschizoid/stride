@@ -211,7 +211,9 @@
         "early_sessions",
         "late_sessions",
         "since",
-        "place"
+        "place",
+        "reason_code",
+        "reason"
       ],
       "properties": {
         "known": {
@@ -261,6 +263,18 @@
             "on water"
           ],
           "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "",
+            "too_few"
+          ],
+          "description": "Why the trend is not known, empty when it is: `too_few` when no sport and place holds two steady sessions with heart rate and a reading of its power or speed in each window."
+        },
+        "reason": {
+          "type": "string",
+          "description": "The same in one sentence, empty when `known` is true."
         }
       }
     },

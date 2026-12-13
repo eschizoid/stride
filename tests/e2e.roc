@@ -653,6 +653,7 @@ run_scenarios! = |ctx| {
 	b_global_zones!(ctx)?
 	b_threshold_reasons!(ctx)?
 	b_unscored_states!(ctx)?
+	b_lift_ratings!(ctx)?
 	b_easy_verdicts!(ctx)?
 	b_steady_drift!(ctx)?
 	b_hr_split!(ctx)?
@@ -9021,16 +9022,55 @@ b_unscored_states! = |ctx| {
 	check!("compare counts the two unscored sessions and draws no load trend from their 0", strjq!(ectx, ["compare", "week"], ".data | [.current.unscored_sessions, .prior.unscored_sessions] | map(tostring) | join(\",\")") == "2,0" and Str.contains(cmp, "→ load not compared: 2 sessions the last 7d unscored") and !(Str.contains(cmp, "backed off")) and conforms!("compare", "compare week"))?
 	summ = human!(["summary"])
 	lift = strjq!(ectx, ["summary"], ".data.sports_28d[] | select(.sport == \"WeightTraining\") | [.unscored_sessions, .unscored_reason] | map(tostring) | join(\",\")")
-	check!("summary counts the lift unscored with its reason and the command that scores it, with no distance cell (${lift})", lift == "1,no_signal" and strjq!(ectx, ["summary"], ".data.last_7d.unscored_sessions | tostring") == "2" and Str.contains(summ, "    strength: 1 sessions · 0.4h · unscored\n      unscored: no heart rate and no rating; `stride rate <id> <1-10>` scores it from your rating") and Str.contains(summ, "fitness by sport: cycling 0.") and Str.contains(summ, " unscored in the 28 days (sport mix below)") and conforms!("summary", "summary"))?
+	check!("summary counts the lift unscored with its reason and the command that scores it, with no distance cell (${lift})", lift == "1,too_few_measured" and strjq!(ectx, ["summary"], ".data.last_7d.unscored_sessions | tostring") == "2" and Str.contains(summ, "    strength: 1 sessions · 0.4h · unscored\n      unscored: no power, heart rate or rating, and fewer than 5 measured strength sessions in the 90 days before it to fill its load from; `stride rate <id> <1-10>` scores it from your rating") and Str.contains(summ, "fitness by sport: cycling 0.") and Str.contains(summ, " unscored in the 28 days (sport mix below)") and conforms!("summary", "summary"))?
 	day = strjq!(ectx, ["load", "14"], ".data[] | select(.day == \"${ago!(2)}\") | [.sessions, .unscored_sessions, .tss] | map(tostring) | join(\",\")")
 	check!("load counts the lift's day as a session with no load, not a rest day (${day})", day == "1,1,0" and Str.contains(human!(["load", "30"]), "unscored") and conforms!("load", "load 30"))?
 	check!("activities flags the hard minutes of a session with no heart-rate stream as absent", strjq!(ectx, ["activities"], "[.data[] | .hard_known | tostring] | join(\",\")") == "false,false,true" and Str.contains(human!(["activities"]), "│ 25m  │ -    │ -              │ -    │") and conforms!("activities", "activities"))?
 	act = human!(["activity", "9852"])
-	check!("activity says why the lift carries no load and what scores it, and that it holds no heart-rate stream", Str.contains(act, "       no heart rate and no rating; `stride rate 9852 <1-10>` scores it from your rating") and Str.contains(act, "zones  no heart-rate stream; a chest strap or a watch") and Str.contains(act, "hard   not read: no heart-rate stream") and !(Str.contains(act, "Z1 0m")))?
+	check!("activity says why the lift carries no load and what scores it, and that it holds no heart-rate stream", Str.contains(act, "       no power, heart rate or rating, and fewer than 5 measured strength sessions in the 90 days before it to fill its load from; `stride rate 9852 <1-10>` scores it from your rating") and Str.contains(act, "zones  no heart-rate stream; a chest strap or a watch") and Str.contains(act, "hard   not read: no heart-rate stream") and !(Str.contains(act, "Z1 0m")))?
 	rev = human!(["review", ago!(2)])
-	check!("review reads the unlinked lift as unscored with its reason, never 0 load", Str.contains(rev, "strength — unlinked, unscored: no heart rate and no rating; `stride rate 9852 <1-10>`") and !(Str.contains(rev, "0 load")) and conforms!("review", "review ${ago!(2)}"))?
+	check!("review reads the unlinked lift as unscored with its reason, never 0 load", Str.contains(rev, "strength — unlinked, unscored: no power, heart rate or rating, and fewer than 5 measured strength sessions in the 90 days before it to fill its load from; `stride rate 9852 <1-10>`") and !(Str.contains(rev, "0 load")) and conforms!("review", "review ${ago!(2)}"))?
+	doc = human!(["doctor"])
+	scoring = strjq!(ectx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code != \"\") | .reason_code + \"|\" + .value] | join(\",\")")
+	check!("doctor names the unscored lift and walk by their reason, with what scores one (${scoring})", scoring == "too_few_measured|2 sessions" and Str.contains(doc, "walking and strength with no power, heart rate, rating or relative effort, and fewer than 5 measured sessions of its sport in the 90 days before each to fill its load from") and Str.contains(doc, "-> `stride rate <id> <1-10>` scores one from your rating; with 5 measured sessions") and conforms!("doctor", "doctor"))?
+	marks = strjq!(ectx, ["doctor"], ".data.markers | [.efficiency.reason_code, .durability.reason_code] | join(\",\")")
+	check!("doctor's markers say the steady ride carries heart rate and no power to set it against (${marks})", marks == "no_output,no_output" and Str.contains(doc, "1 steady cycling session in 90 days carries heart rate and no power or speed to set it against"))?
 	zones = human!(["zones"])
 	check!("zones shows the heart-rate zones in force beside the missing FTP's reason", strjq!(ectx, ["zones"], ".data | [.ftp_known, .hr_zones.z2_max] | map(tostring) | join(\",\")") == "false,145" and Str.contains(zones, "│ Z2   │ 121-145 │") and Str.contains(zones, "power zones: none — ") and conforms!("zones", "zones"))?
+	Ok({})
+}
+
+# ── what scores an unrated lift (Scoring.calibration_ratio): three lifts
+# with heart rate and no rating score on heart rate alone, and doctor says
+# so without naming ratings the athlete has not given; five rated lifts with
+# heart rate beside them scale the three by those ratings, and doctor says
+# that instead.
+b_lift_ratings! : Ctx => Try({}, _)
+b_lift_ratings! = |ctx| {
+	e = gate_home!(ctx.bin)?
+	ectx = { ..ctx, home: e.home, db: e.db }
+	ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+	conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+	scoring! = || strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"SCORING\") | .summary + \"|\" + ([.items[] | select(.label == \"ratings\") | .evidence] | join(\",\"))")
+	_ = gate_session!(e.db, 9871, "WeightTraining", ago!(2), 0, 0, 125)
+	_ = gate_session!(e.db, 9872, "WeightTraining", ago!(4), 0, 0, 125)
+	_ = gate_session!(e.db, 9873, "WeightTraining", ago!(6), 0, 0, 125)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	alone = scoring!()
+	check!("doctor says unrated lifts score on heart rate alone when the athlete has rated none (${alone})", alone == "every session scored, mostly on heart rate|strength sessions scored on heart rate alone, since you have rated none; 5 rated with heart rate would scale the rest by your ratings" and conforms!("doctor", "doctor"))?
+	List.for_each!(
+		int_seq(5),
+		|k| {
+			id = 9874 + k.to_i64_wrap()
+			gate_session!(e.db, id, "WeightTraining", ago!(8 + k), 0, 0, 125)
+			_ = stride!(ctx.bin, e.home, ["rate", I64.to_str(id), "6"])
+			{}
+		},
+	)
+	_ = stride!(ctx.bin, e.home, ["analyze"])
+	scaled = scoring!()
+	check!("...and that they are scaled by the athlete's ratings once five rated lifts with heart rate stand beside them (${scaled})", scaled == "every session scored, mostly on heart rate or your ratings|strength sessions scored from heart rate scaled by your other ratings")?
+	_ = sh!("rm -rf '${e.home}'")
 	Ok({})
 }
 
@@ -9226,6 +9266,9 @@ b_pool_swim! = |ctx| {
 	check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
 	why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason")
 	check!("...and activity says it is for want of a threshold pace (${why_unscored})", why_unscored == "no_css" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "unscored: no threshold pace yet"))?
+	css_item = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"no_css\") | .value] | join(\",\")")
+	css_n = strjq!(ctx, ["doctor"], ".data.swims_without_css | tostring")
+	check!("...and doctor names the unscored swims apart by that reason, as many as it counts (${css_item})", css_item == "${css_n} swims" and css_n != "0")?
 	check!("a wall rest breaks the 20 minutes, leaving the 5-minute best between rests", cm_s!("8203", "best_20min_speed") == "0" and cm_s!("8203", "best_300s_speed") == "89")?
 	check!("...while a turn's few seconds without distance do not", cm_s!("8204", "best_20min_speed") == "89")?
 	# 25 m in 20 s is 1.25 m/s; stitched across its rests it would set the threshold
