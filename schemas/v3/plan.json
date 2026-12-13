@@ -42,7 +42,8 @@
           "power_known",
           "relative_effort",
           "avg_hr",
-          "hr_known"
+          "hr_known",
+          "hard_known"
         ],
         "additionalKeys": false,
         "properties": {
@@ -111,6 +112,10 @@
           },
           "hr_known": {
             "type": "boolean"
+          },
+          "hard_known": {
+            "type": "boolean",
+            "description": "Whether hard_s is a reading: true when the session holds heart rate through it or power or pace against a threshold to split it by (the activity_intensity view's split), false when it holds none, and hard_s is then 0 with no meaning."
           }
         }
       }

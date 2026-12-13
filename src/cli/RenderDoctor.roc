@@ -22,7 +22,7 @@ RenderDoctor :: [].{
 						List.map(
 							a.items,
 							|i| {
-								head = Str.trim_end("  ${Render.pad_right(i.label, 12)}${Render.pad_right(i.value, 16)}${i.evidence}")
+								head = Str.trim_end("  ${Render.pad_right("${i.label} ", 12)}${Render.pad_right("${i.value} ", 16)}${i.evidence}")
 								if (Str.is_empty(i.next)) [head] else [head, "${Str.repeat(" ", 30)}-> ${i.next}"]
 							},
 						),
