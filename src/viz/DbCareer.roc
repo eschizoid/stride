@@ -1,0 +1,255 @@
+import rr.Sqlite
+import rr.Cmd
+import DbKit
+
+DbCareer :: [].{
+	# The career view's queries, each beside its row decoder: the families'
+	# monthly spines, their thresholds and tests, and the sports' totals.
+
+	# The career, assembled from views: per-sport totals, the calendar-month
+	# load, a family's month-close threshold and its fitness at each month's
+	# close. Months come from monthly_load's rows only - a month with no
+	# training anywhere produces no bar. A spine_v of 0 means "no threshold
+	# measured that month", drawn as no dot; a fit of -1 means the family had
+	# no session yet. partial marks the month still in progress.
+	CareerMonth : { month : Str, load : I64, spine_v : I64, fit : I64, partial : Bool }
+	# the spine family: whichever family has the most months of threshold data,
+	# with the kind that says how to read and label it. An athlete who only
+	# runs gets pace, one who only rides gets power, and the arc means the same
+	# thing either way because the stored value is a SPEED in both.
+	SpineFam : { fam : Str, kind : Str, months : I64 }
+	# one family's whole arc, ready to draw. Every page F cycles is loaded at
+	# launch (Career.cycle_fams names them: the threshold families widest
+	# first, then the families with sessions and no threshold, whose kind
+	# matches no threshold row and so reads 0 every month), so switching
+	# between them is a memory read rather than a task round-trip - the same
+	# reason the trace picker caches its sessions.
+	CareerSpine : { fam : Str, kind : Str, rows : List(CareerMonth) }
+	CareerSport : { sport : Str, sessions : I64, hours10 : I64, dist_m : F64 }
+	# Strength has its own tab, which reads lifts rather than monthly tonnage,
+	# so the career spine leaves the tonnage kind out.
+	load_spine_fams! : Sqlite.Database => List(SpineFam)
+	load_spine_fams! = |db|
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, COUNT(*) AS n FROM monthly_threshold WHERE kind <> 'tonnage' GROUP BY fam, kind ORDER BY n DESC, fam", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						k = r.str("k") ? |_| "bad"
+						n = r.i64("n") ? |_| "bad"
+						Ok({ fam: f, kind: k, months: n })
+					},
+				)
+		}
+
+	# every family's arc, from three reads however many families there are:
+	# monthly_load (the ground, shared by every spine), monthly_threshold
+	# (every family's month-close threshold) and monthly_family_fitness (every
+	# family's fitness at each month's close) are each read once, and the
+	# per-family rows are assembled in memory. spine_v is the threshold at its
+	# kind's resolution (spine_value), 0 when the family had no threshold that
+	# month; fit is the fitness in tenths, -1 before the family's first
+	# session, when it has none. Families keep the input order (widest career
+	# first, as load_spine_fams! sorts them); rows run month-ascending.
+	load_career_spines! : Sqlite.Database, List(SpineFam), Str => List(CareerSpine)
+	load_career_spines! = |db, fams, today_mod| {
+		base = load_monthly_base_at!(db, today_mod)
+		thr = load_all_thresholds!(db)
+		fit = load_family_fitness!(db)
+		List.map(
+			fams,
+			|f| {
+				mine = List.keep_if(fit, |x| x.fam == f.fam)
+				rows = List.map(
+					base,
+					|b| {
+						spine_v = List.fold(thr, 0, |acc, x| if (x.fam == f.fam and x.kind == f.kind and x.month == b.month) x.spine_v else acc)
+						fv = List.fold(mine, -1, |acc, x| if (x.month == b.month) x.fit else acc)
+						{ month: b.month, load: b.load, spine_v, fit: fv, partial: b.partial }
+					},
+				)
+				{ fam: f.fam, kind: f.kind, rows }
+			},
+		)
+	}
+
+	# every family's fitness at each month's close, in tenths, in one read of
+	# monthly_family_fitness. A database no engine has migrated to the view
+	# answers with an error, read as none.
+	load_family_fitness! : Sqlite.Database => List({ fam : Str, month : Str, fit : I64 })
+	load_family_fitness! = |db|
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, CAST(fitness AS REAL) AS v FROM monthly_family_fitness", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						m = r.str("m") ? |_| "bad"
+						v = r.f64("v") ? |_| "bad"
+						Ok({ fam: f, month: m, fit: (v * 10.0).round_to_i64_try().ok_or(0) })
+					},
+				)
+		}
+
+	# the spine ground, shared by every family: one row per month with its
+	# total load and whether it is the still-open current month (partial). Read
+	# once; the per-family arcs all stand on it.
+	# the open month is the athlete's current month (today_mod!), not UTC's
+	load_monthly_base_at! : Sqlite.Database, Str => List({ month : Str, load : I64, partial : Bool })
+	load_monthly_base_at! = |db, today_mod|
+		match db.query!("SELECT CAST(month AS TEXT) AS m, CAST(ROUND(load) AS INTEGER) AS ld, CASE WHEN month = strftime('%Y-%m', 'now', '${today_mod}') THEN 1 ELSE 0 END AS pt FROM monthly_load ORDER BY month ASC", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						m = r.str("m") ? |_| "bad"
+						ld = r.i64("ld") ? |_| "bad"
+						pt = r.i64("pt") ? |_| "bad"
+						Ok({ month: m, load: ld, partial: pt == 1 })
+					},
+				)
+		}
+
+	# the months a marked threshold test (ADR 0020) sets a family's spine from,
+	# with the threshold signal it sets (power or pace): power and pace tests
+	# only, since a heart-rate test moves no spine. An engine older than the
+	# tests table answers with an error, read as none.
+	load_test_months! : Sqlite.Database => List({ fam : Str, month : Str, kind : Str, signal : Str })
+	load_test_months! = |db|
+		match db.query!("SELECT CAST(a.sport_family AS TEXT) AS f, substr(CAST(a.start_local AS TEXT), 1, 7) AS m, CAST(t.kind AS TEXT) AS k, CAST(t.signal AS TEXT) AS sg FROM threshold_tests t JOIN activities a ON a.id = t.activity_id WHERE t.signal <> 'hr' ORDER BY a.start_local", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						m = r.str("m") ? |_| "bad"
+						k = r.str("k") ? |_| "bad"
+						sg = r.str("sg") ? |_| "bad"
+						Ok({ fam: f, month: m, kind: k, signal: sg })
+					},
+				)
+		}
+
+	# How many units of a spine value one integer step is, per kind: watts and
+	# kilograms are held in tenths, and pace, a speed in metres per second, in
+	# thousandths. A swimming threshold sits near 1 m/s, where a tenth of a
+	# metre per second is about ten seconds per 100 m: at tenths a swimmer's
+	# season would draw as two or three steps and label as values never held.
+	spine_scale : Str -> I64
+	spine_scale = |kind| if (kind == "pace") 1000 else 10
+
+	# a month-close value as the window holds it, at its kind's resolution
+	spine_value : Str, F64 -> I64
+	spine_value = |kind, v| (v * I64.to_f64(spine_scale(kind))).round_to_i64_try().ok_or(0)
+
+	# every family's month-close threshold at its kind's resolution, every
+	# kind, in ONE read of the expensive monthly_threshold view. A family can
+	# carry two kinds (a run with a power meter has both a power and a pace
+	# threshold), so a row names its kind. A month/family/kind with no
+	# threshold has no row here, and the assembler above scores it 0.
+	load_all_thresholds! : Sqlite.Database => List({ fam : Str, kind : Str, month : Str, spine_v : I64 })
+	load_all_thresholds! = |db|
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, CAST(month AS TEXT) AS m, CAST(value AS REAL) AS v FROM monthly_threshold", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						k = r.str("k") ? |_| "bad"
+						m = r.str("m") ? |_| "bad"
+						v = r.f64("v") ? |_| "bad"
+						Ok({ fam: f, kind: k, month: m, spine_v: spine_value(k, v) })
+					},
+				)
+		}
+
+	# distance leaves SQL in METRES: rounding to a display unit here would bake
+	# the athlete's setting into the loader, and the renderer is the last moment
+	load_career_sports! : Sqlite.Database => List(CareerSport)
+	load_career_sports! = |db|
+		match db.query!("SELECT CAST(sport AS TEXT) AS s, sessions AS n, CAST(ROUND(secs / 360.0) AS INTEGER) AS h10, CAST(COALESCE(meters, 0) AS REAL) AS m FROM career_totals ORDER BY sessions DESC, sport", []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						s = r.str("s") ? |_| "bad"
+						n = r.i64("n") ? |_| "bad"
+						h10 = r.i64("h10") ? |_| "bad"
+						m = r.f64("m") ? |_| "bad"
+						Ok({ sport: s, sessions: n, hours10: h10, dist_m: m })
+					},
+				)
+		}
+
+	# one family's own month: the load it carried, how many sessions built it
+	# and their moving seconds. `monthly_load` pools every sport, which cannot
+	# answer what the SELECTED family did - and a spine whose family has no
+	# threshold data (strength before any sets are pasted) would otherwise put
+	# nothing of its own on screen. Grouped on the stored `sport_family`
+	# falling back to `sport_type`, the same expression monthly_threshold
+	# groups on: a trigger canonicalizes the column on insert, and the
+	# COALESCE covers a row written before it existed.
+	FamMonth : { fam : Str, month : Str, load : I64, sessions : I64, secs : I64 }
+	load_fam_months! : Sqlite.Database => List(FamMonth)
+	load_fam_months! = |db|
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(month AS TEXT) AS m, load AS ld, sessions AS n, secs AS s FROM monthly_family_load ORDER BY f, m", []) {
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						f = r.str("f") ? |_| "bad"
+						m = r.str("m") ? |_| "bad"
+						ld = r.i64("ld") ? |_| "bad"
+						n = r.i64("n") ? |_| "bad"
+						s = r.i64("s") ? |_| "bad"
+						Ok({ fam: f, month: m, load: ld, sessions: n, secs: s })
+					},
+				)
+			# a database no engine has migrated to the view's moving seconds
+			# still reads its load and sessions, with no time in any month
+			Err(_) =>
+				match db.query!("SELECT CAST(month AS TEXT) AS m, CAST(fam AS TEXT) AS f, load AS ld, sessions AS n FROM monthly_family_load ORDER BY f, m", []) {
+					Err(_) => []
+					Ok(rows) =>
+						List.keep_oks(
+							rows,
+							|r| {
+								f = r.str("f") ? |_| "bad"
+								m = r.str("m") ? |_| "bad"
+								ld = r.i64("ld") ? |_| "bad"
+								n = r.i64("n") ? |_| "bad"
+								Ok({ fam: f, month: m, load: ld, sessions: n, secs: 0 })
+							},
+						)
+				}
+		}
+
+	# Each career page's threshold as the engine reads it today: for a page
+	# whose sport has a threshold on `signal` ("power" or "pace"), the
+	# engine's reason it is absent and what sets one, from its curve command
+	# over the derivation's 60 days (engine_why); "" when the sport has one,
+	# when the page has no threshold signal, and when the command fails.
+	load_career_why! : Cmd.Runner, List({ fam : Str, signal : Str }) => List({ fam : Str, why : Str })
+	load_career_why! = |runner, pages| {
+		one! = |p| {
+			pace = p.signal == "pace"
+			out = match runner.run_utf8!({ program: "stride", args: [if (pace) "pace-curve" else "power-curve", "60", p.fam, "--json"] }) {
+				Ok(o) => if (o.status == Exited(0)) o.stdout else ""
+				Err(_) => ""
+			}
+			{ fam: p.fam, why: DbKit.engine_why(out, if (pace) "threshold" else "ftp") }
+		}
+		var $out = []
+		for p in List.keep_if(pages, |pg| pg.signal != "") {
+			$out = List.append($out, one!(p))
+		}
+		$out
+	}
+}

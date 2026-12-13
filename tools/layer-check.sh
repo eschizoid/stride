@@ -130,10 +130,11 @@ done
 # the package names the same roc-ray release main.roc does, and a bump of one
 # without the other fails here. Its modules import one another and, qualified,
 # rr only. On the window's side, map.* is imported by the map view (Map, its
-# street names MapNames and its playback and heat Motion) and by the modules
-# that hold every view's share: main's wiring, Ui's model, Db's queries and
-# the gate's expects (Gate and the Gate<View> modules beside it). Any other
-# window module importing it fails.
+# street names MapNames and its playback and heat Motion), by the map's
+# queries and tile cache (DbMap, DbTiles), and by the modules that hold every
+# view's share: main's wiring, Ui's model and the gate's expects (Gate and
+# the Gate<View> modules beside it). Any other window module importing it
+# fails.
 rr_of() { grep -oE 'rr: platform "[^"]*"' "$1" || true; }
 map_deps=$(sed -n 's/^package \[[^]]*\] *{\(.*\)}.*$/\1/p' src/map/package.roc | grep -oE '(^|[,{ ])[a-z][a-z_]*:' | tr -d ' ,{:' | sort | tr '\n' ' ')
 [ "$map_deps" = "rr " ] || {
@@ -166,8 +167,8 @@ for f in src/viz/*.roc; do
   m=$(basename "$f" .roc)
   grep -qE '^import map\.' "$f" || continue
   case "$m" in
-    Map|MapNames|Motion|main|Ui|Db|Gate|Gate[A-Z]*) ;;
-    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion) and main, Ui, Db and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
+    Map|MapNames|Motion|DbMap|DbTiles|main|Ui|Gate|Gate[A-Z]*) ;;
+    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion), its queries and tile cache (DbMap, DbTiles), and main, Ui and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
   esac
 done
 
@@ -191,13 +192,13 @@ done
 # them, only main (the wiring), Ui (the model, which holds the session) and
 # the gate (Gate and its Gate<View> modules, the expects) import them. Pane,
 # the split between the views and the coach, is the panel's door for the
-# rest of the window: beside those, Chrome (the header and hint line), Db
-# (the stored split) and Map (which keeps its routes off the panel) import
-# it, and no other module does. Each named module must exist, so a rename
-# cannot leave the rule excusing nothing.
+# rest of the window: beside those, Chrome (the header and hint line),
+# DbState (the stored split) and Map (which keeps its routes off the panel)
+# import it, and no other module does. Each named module must exist, so a
+# rename cannot leave the rule excusing nothing.
 coach_inner="Term TermGrid TermKeys TermView Agent"
 coach_all="$coach_inner Pane"
-for c in $coach_all main Ui Gate Chrome Db Map; do
+for c in $coach_all main Ui Gate Chrome DbState Map; do
   [ -f "src/viz/$c.roc" ] || { echo "layer-check: the coach rule names $c, which is not a viz module — update the rule in tools/layer-check.sh" >&2; fail=1; }
 done
 for f in src/viz/*.roc; do
@@ -211,8 +212,8 @@ for f in src/viz/*.roc; do
     esac
     if [ "$dep" = Pane ]; then
       case "$m" in
-        Chrome|Db|Map) ;;
-        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, Ui, the gate (Gate, Gate<View>), Chrome, Db and Map may" >&2; fail=1 ;;
+        Chrome|DbState|Map) ;;
+        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, Ui, the gate (Gate, Gate<View>), Chrome, DbState and Map may" >&2; fail=1 ;;
       esac
     fi
   done

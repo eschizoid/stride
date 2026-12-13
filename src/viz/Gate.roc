@@ -36,6 +36,19 @@ import "Chrome.roc" as chrome_src : Str
 import "Curve.roc" as curve_src : Str
 import "Days.roc" as days_src : Str
 import "Db.roc" as db_src : Str
+import "DbBoard.roc" as db_board_src : Str
+import "DbBus.roc" as db_bus_src : Str
+import "DbCareer.roc" as db_career_src : Str
+import "DbCurve.roc" as db_curve_src : Str
+import "DbDays.roc" as db_days_src : Str
+import "DbHealth.roc" as db_health_src : Str
+import "DbKit.roc" as db_kit_src : Str
+import "DbLifts.roc" as db_lifts_src : Str
+import "DbMap.roc" as db_map_src : Str
+import "DbState.roc" as db_state_src : Str
+import "DbTiles.roc" as db_tiles_src : Str
+import "DbTrace.roc" as db_trace_src : Str
+import "DbWeeks.roc" as db_weeks_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
 import "../map/Earcut.roc" as earcut_src : Str
 import "../map/Geo.roc" as geo_src : Str
@@ -111,6 +124,19 @@ Gate :: [].{
 		{ name: "Curve", src: curve_src },
 		{ name: "Days", src: days_src },
 		{ name: "Db", src: db_src },
+		{ name: "DbBoard", src: db_board_src },
+		{ name: "DbBus", src: db_bus_src },
+		{ name: "DbCareer", src: db_career_src },
+		{ name: "DbCurve", src: db_curve_src },
+		{ name: "DbDays", src: db_days_src },
+		{ name: "DbHealth", src: db_health_src },
+		{ name: "DbKit", src: db_kit_src },
+		{ name: "DbLifts", src: db_lifts_src },
+		{ name: "DbMap", src: db_map_src },
+		{ name: "DbState", src: db_state_src },
+		{ name: "DbTiles", src: db_tiles_src },
+		{ name: "DbTrace", src: db_trace_src },
+		{ name: "DbWeeks", src: db_weeks_src },
 		{ name: "DisplayScale", src: display_scale_src },
 		{ name: "Earcut", src: earcut_src },
 		{ name: "Geo", src: geo_src },
@@ -198,7 +224,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 45
+expect List.len(Gate.sources) == 58
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every

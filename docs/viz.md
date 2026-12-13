@@ -2040,9 +2040,10 @@ window can import it, and `tools/layer-check.sh` holds it to the same roc-ray
 release `src/viz/main.roc` names. The map view (`Map`, `MapNames`, `Motion`)
 stays in `src/viz`: it draws through the window's `Labels`, `Scene` and
 `Theme`, and a package cannot import an app's modules. The layer check
-allows the package to be imported by the map view and by `main`, `Ui`, `Db`
-and the label gate's modules (`Gate` and its `Gate<View>` modules), which
-hold every view's wiring, model, queries and expects.
+allows the package to be imported by the map view, by its queries and tile
+cache (`DbMap`, `DbTiles`), and by `main`, `Ui` and the label gate's modules
+(`Gate` and its `Gate<View>` modules), which hold every view's wiring, model
+and expects.
 
 **The coach terminal's boundary.** The coach panel's modules (`Term`,
 `TermGrid`, `TermKeys`, `TermView`, `Agent`) are the window's side of the
@@ -2051,7 +2052,7 @@ because each reaches the window's `Labels`, `Theme`, `DisplayScale` or
 `Platform`, which a package cannot import. `tools/layer-check.sh` holds the
 boundary instead: outside those modules, only `main`, `Ui` and the gate import
 them, and the rest of the window reaches the panel through `Pane`, which only
-`Chrome`, `Db` and `Map` import beside those three.
+`Chrome`, `DbState` and `Map` import beside those.
 
 **Grants.** What the window may touch is declared in its own source and listed
 under "Boundaries this compiler imposes" below. A new effect is a new
