@@ -118,12 +118,13 @@ jobs:
 
   # The two e2e suites, each in its own job, build the real binary and run
   # against it with a sandboxed HOME and no network. Neither reads what the
-  # other writes, and each driver process pins its own check count, so they
-  # run side by side. Each builds the command it tests and reads nothing
-  # another job makes, so both start with the run and wait on no other job;
-  # a failure in check-and-test still fails the run. They run on macOS,
-  # where the suites are known green; no known bug pins them there, so
-  # moving them needs a trial run. On Windows the engine's tests are
+  # other writes, so they run side by side, and each recipe ends by matching
+  # the checks its drivers declare in tests/e2e.roc against the checks they
+  # reported passing (tools/e2e-checks.sh). Each builds the command it tests
+  # and reads nothing another job makes, so both start with the run and wait
+  # on no other job; a failure in check-and-test still fails the run. They
+  # run on macOS, where the suites are known green; no known bug pins them
+  # there, so moving them needs a trial run. On Windows the engine's tests are
   # check-and-test's type-check and expects, and the Windows-only paths
   # viz-link-windows runs on the command it builds there: the home rule and
   # the timezone offset read.
@@ -230,7 +231,8 @@ jobs:
 
   # The app window (src/viz/main.roc) uses the roc-ray platform on the engine's
   # compiler, and nothing in check-and-test imports it. This job checks it through
-  # tools/roc-viz.sh, the wrapper that holds the window's assertion-count pins.
+  # tools/roc-viz.sh, the wrapper that holds a test run to the expects the source
+  # declares.
   viz-check:
     runs-on: ubuntu-latest
     timeout-minutes: 10

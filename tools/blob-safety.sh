@@ -19,9 +19,17 @@
 # exemption (MAX/MIN/group_concat/CASE) is false over a TEXT column: MAX over a mixed
 # column prefers the blob, since SQLite orders BLOB above TEXT.
 #
-# Pins: EXPECT_DECODES (the (file, alias) pairs inspected) and EXPECT_SITES (the
-# `... AS <alias>` projections matched), both exact. A change that adds or removes a
-# decode moves them in the same commit; a drop nobody made means the scan went blind.
+# Coverage is checked against the source, with no count to keep. The source declares
+# a decode by mentioning `Sql.str` or `Sql.nullable_str` on a code line of any .roc
+# file under src/; the scan reads one only as a call with a literal alias in a file
+# under src/cli. Each file's count of the two must agree, so a decode written in
+# another shape (an alias held in a variable, a call split across lines) or moved to
+# another folder fails as a decode the scan cannot read, and a scan that reads no
+# decode at all fails as blind. Every decode read then resolves to a projection, a
+# PRAGMA, a bare column, or a reported problem. What this cannot see: a second
+# projection of an alias, in a shape the ` AS <alias>` match misses, beside one it
+# finds; and a TEXT decoder other than these two, which the scan does not know to
+# read.
 set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/.."
@@ -29,7 +37,27 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 : > "$tmp/problems"
 decodes=0
-sites=0
+
+# The decodes the source declares against the decodes the scan reads, per file.
+declared=0
+for f in $(find src -name '*.roc' | sort); do
+  said=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE 'Sql\.(nullable_)?str([^a-z_0-9]|$)' | wc -l | tr -d ' ')
+  [ "$said" = 0 ] && continue
+  declared=$((declared + said))
+  case "$f" in
+    src/cli/*) read=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE 'Sql\.(nullable_)?str\("[^"]*"\)' | wc -l | tr -d ' ') ;;
+    *) read=0 ;;
+  esac
+  if [ "$said" != "$read" ]; then
+    printf "  %s: %s decoder mention(s), %s the scan reads\n" "$f" "$said" "$read" >> "$tmp/unread"
+  fi
+done
+if [ -s "$tmp/unread" ]; then
+  echo "blob-safety: a TEXT decode the scan cannot read: each must be a Sql.str(\"alias\") or"
+  echo "blob-safety: Sql.nullable_str(\"alias\") call on one line of a file under src/cli."
+  cat "$tmp/unread"
+  exit 1
+fi
 for f in src/cli/*.roc; do
   # BOTH string decoders, ANY alias — a lowercase-only alias class misses
   # `Sql.str("sportType")` without moving the asserted count.
@@ -72,7 +100,6 @@ for f in src/cli/*.roc; do
     fi
     while IFS= read -r expr; do
       [ -n "$expr" ] || continue
-      sites=$((sites + 1))
       # Scope to THIS projection — an earlier projection's CAST must not vouch for this
       # alias. Boundary: the last ` AS <name>` that is not a type cast.
       tail_expr=$(printf '%s' "$expr" | awk '{
@@ -127,22 +154,8 @@ for f in src/cli/*.roc; do
   done < "$tmp/aliases"
 done
 
-# Asserted exactly, not as a floor — an enumeration that silently matches nothing
-# prints the same clean line a healthy tree prints.
-EXPECT_DECODES=153
-# Asserted, not just printed: a number a gate prints on every green run has
-# to be a number the gate enforces.
-EXPECT_SITES=234  # matched `... AS <alias>` projection expressions, not decoder call sites
-if [ "$decodes" != "$EXPECT_DECODES" ]; then
-  echo "blob-safety: inspected $decodes (file, alias) decode pairs, expected $EXPECT_DECODES."
-  echo "blob-safety: if that change is intended, update the number in the same commit;"
-  echo "blob-safety: if it is not, the decode scan stopped matching and this gate is blind."
-  exit 1
-fi
-if [ "$sites" != "$EXPECT_SITES" ]; then
-  echo "blob-safety: examined $sites projection sites, expected $EXPECT_SITES."
-  echo "blob-safety: same rule as the decode count — if the change is intended, update it"
-  echo "blob-safety: here; if it is not, the projection scan stopped matching."
+if [ "$decodes" = 0 ]; then
+  echo "blob-safety: no TEXT decode was read from src/cli, so the scan is blind."
   exit 1
 fi
 
@@ -157,4 +170,4 @@ if [ "$n" -gt 0 ]; then
   echo "Wrap the projection: COALESCE(CAST(<col> AS TEXT), '') AS <alias>"
   exit 1
 fi
-echo "blob-safety: $decodes (file, alias) decode pairs across $sites projection sites, every projection CAST to TEXT"
+echo "blob-safety: all $declared decoder calls the source declares were read, as $decodes (file, alias) decode pairs, every projection CAST to TEXT"

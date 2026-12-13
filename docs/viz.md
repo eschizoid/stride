@@ -1592,8 +1592,9 @@ Both binaries build on **one compiler** — the Roc release named by the
 justfile's local viz default to it, refuses any per-job override, and refuses a
 compiler named in the app header. roc-ray names no compiler, so a viz build
 carries no mismatch warning. `tools/roc-viz.sh` runs roc and holds a test run to
-its two assertion counts, and passes roc's exit code through otherwise, so a
-warning anywhere in a viz build, roc-ray's own source included, fails it.
+the expects the source declares, each one reported passing, and passes roc's
+exit code through otherwise, so a warning anywhere in a viz build, roc-ray's own
+source included, fails it.
 
 ## Typography
 
@@ -2240,8 +2241,9 @@ their own. Sport colours live in `Theme`'s `sport_palette` (its rows are
 it decide whether its colour is allowed.
 
 **A new module** joins `Gate.sources` in `src/viz/Gate.roc`, imported as text
-and listed, or `tools/layer-check.sh` fails. A new or removed assertion moves
-the counts `tools/roc-viz.sh` pins, which its header explains.
+and listed, or `tools/layer-check.sh` fails. A new assertion needs no other
+edit: `tools/roc-viz.sh` reads the expects from the source and matches each to
+the runner's report, which its header explains.
 
 **How it is tested.** Each level proves something the one before cannot:
 

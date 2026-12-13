@@ -199,3 +199,7 @@ The engine's own base map goes with this. A CLI command used to fetch roads and 
 ## Update, 2026-12-02. No warning is forgiven
 
 roc-ray 0.13.1 checks clean on the Roc 0.1.0 release, the repo's pin, so `tools/roc-viz.sh` no longer forgives the warnings inside the roc-ray package that the 2026-11-18 update describes. A warning anywhere in a viz build, the platform's own source included, fails it, as it does the engine's. The assertion-count pins are unchanged, and so is every grant the window declares.
+
+## Update, 2026-12-13. The test run is held to the expects the source declares
+
+`tools/roc-viz.sh` no longer carries assertion-count pins. A `test` run asks roc for its per-test report (`roc test --verbose`, one `PASS: <file>:<line>` per expect) and passes only when that set equals the expects read from the source of every file in scope: src/viz, src/map, and every path dependency the runner reported from. An expect the runner skipped, or a window module it no longer reaches, fails the run; an added expect needs no edit to the script. An assertion deleted from inside a multi-line expect is no longer seen, since the runner reports per expect.

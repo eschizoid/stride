@@ -540,48 +540,9 @@ shutdown! = |_reason, _ctx| Ok({})
 
 run_all! : () => Try({}, _)
 run_all! = || {
-	# ── the litter sweep's safety property, exercised through the SHIPPED CALL
-	# PATH. Sentinels are planted BEFORE `reset_checks!` and read after
-	# it, so what is under test is "reset_checks! collects litter", not
-	# "sweep_litter! would if called": a direct call passes with the call site
-	# deleted. The sweep keys on pid liveness, not a blanket `rm -f`, because a
-	# blanket delete removes a concurrent run's live tally.
-	#
-	# `${mode}-sweepprobe`, not bare `sweepprobe`: that IS a valid E2E_MODE, so
-	# under `E2E_MODE=sweepprobe` the run's own tally would be the file the
-	# probe deletes. Suffixing the mode can never equal
-	# `.e2e-checks.<mode>.<pid>` for any mode, and still carries the two dots
-	# the sweep's glob requires.
-	probe_mypid = Str.trim(sh!("echo $PPID"))
-	probe_mode = "${env_or!("E2E_MODE", "e2e")}-sweepprobe"
-	_ = sh!("touch '.e2e-checks.${probe_mode}.${probe_mypid}' '.e2e-checks.${probe_mode}.999999' '.e2e-checks.${probe_mode}.notapid'")
-	reset_checks!({})?
-	check!("the litter sweep keeps a tally whose owner is still running", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.${probe_mypid}' ] && echo kept || echo swept")) == "kept")?
-	# ...CONDITIONALLY, because asserting collection unconditionally cancels the
-	# `ps` guard on the one platform that guard exists for (on a PATH with no `ps`,
-	# the suite died at its second check under a message about litter collection).
-	# This asserts the DEGRADATION instead: where `ps -p` works, the dead owner's
-	# file is collected; where it does not, nothing is — and the guard becomes
-	# detectable on the degraded platform, where removing it deletes the LIVE
-	# sentinel and fails check 1. Where `ps` works the guard stays undetectable,
-	# which is inherent: detection lapses exactly where the thing detected stops
-	# existing. `ps_usable!`, not a second copy of its probe: one definition.
-	ps_ok = ps_usable!({})
-	check!("...collects one whose owner is gone, or with no `ps` collects nothing at all", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.999999' ] && echo kept || echo swept")) == (if (ps_ok) "swept" else "kept"))?
-	# ...and leaves a suffix that is not a pid alone. That is the shape a quoting regression
-	# produces — a literal `.e2e-checks.<mode>.$PPID` — and collecting it would hide exactly
-	# the defect `tally_is_scoped!` exists to catch.
-	check!("...and skips a suffix that is not a pid at all", Str.trim(sh!("[ -e '.e2e-checks.${probe_mode}.notapid' ] && echo kept || echo swept")) == "kept")?
-	_ = sh!("rm -f '.e2e-checks.${probe_mode}.'*")
 	# every fetch this suite could make goes to loopback, so none reaches Open-Meteo
 	check!("the suite points STRIDE_WEATHER_BASE at loopback", Str.starts_with(env_or!("STRIDE_WEATHER_BASE", ""), "http://127.0.0.1:"))?
 	reset_sqlite_errors!({})
-	# ── the tally the guard at the end of this driver counts must belong to
-	# THIS process — asserted rather than trusted, because the property was
-	# documented for months while the code did not have it. Two halves, both
-	# needed: the positive alone passes if the path gains a pid AND keeps the
-	# shared name; the negative alone passes on any machine where no run has ever
-	# created the shared file — on a fresh checkout, every machine.
 	bin = env_or!("STRIDE_BIN", "./stride")
 	home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 	# Anchor the harness to the SAME clock the binary will use. These were computed
@@ -623,8 +584,6 @@ run_all! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(1853)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -709,7 +668,6 @@ run_scenarios! = |ctx| {
 # has no power, so it falls to HR. ───────────────────────────────────────────────────
 run_sync! : () => Try({}, _)
 run_sync! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -764,7 +722,7 @@ run_sync! = || {
 	# STRIDE_FORMAT=json, which never reaches `--json`'s re-exec in main.roc — a
 	# different mechanism that has to preserve stdin (the paste), stdout (the
 	# envelope) and the exit code. A break there breaks `stride auth --json |
-	# tail -1 | jq` while this driver still reports its exact count.
+	# tail -1 | jq` while every check above still passes.
 	auth_flag = Str.trim(sh!("echo fakecode | env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret HOME='${ahome}' STRIDE_API_BASE='${base}' '${bin}' auth --json 2>/dev/null | tail -1 | jq -r '.data.authorized'"))
 	check!("...and --json, the flag the bug report names, survives its re-exec with stdin", auth_flag == "true")?
 	# a STRIDE_API_BASE naming another host is refused before anything is sent:
@@ -1143,8 +1101,6 @@ run_sync! = || {
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(84)?
 	Stdout.line!("SYNC E2E CHECKS PASS")
 }
 
@@ -1221,7 +1177,6 @@ b_stream_retry! = |ctx| {
 # branch on. Runs under `just e2e-sync` (in CI).
 run_skips! : () => Try({}, _)
 run_skips! = || {
-	reset_checks!({})?
 	# Every driver resets the run-scoped failure log on entry and asserts it empty
 	# before finishing; a driver without both leaves fixture-write errors
 	# unreported.
@@ -1343,8 +1298,6 @@ run_skips! = || {
 
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(31)?
 	Stdout.line!("SKIPS E2E CHECKS PASS")
 }
 
@@ -1365,7 +1318,6 @@ run_skips! = || {
 # lap's start and its elapsed time can make.
 run_laps! : () => Try({}, _)
 run_laps! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -1426,8 +1378,6 @@ run_laps! = || {
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(25)?
 	Stdout.line!("LAPS E2E CHECKS PASS")
 }
 
@@ -1440,7 +1390,6 @@ run_laps! = || {
 # row the career spine can draw.
 run_notes! : () => Try({}, _)
 run_notes! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -1559,8 +1508,6 @@ run_notes! = || {
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_at_least!(12)?
 	Stdout.line!("NOTES E2E CHECKS PASS")
 }
 
@@ -1575,7 +1522,6 @@ run_notes! = || {
 # `missing` and `overflow` mocks, whose list pages must fail the sync.
 run_ids! : () => Try({}, _)
 run_ids! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -1647,8 +1593,6 @@ run_ids! = || {
 	_ = sh!("rm -rf '${home}' '${mhome}' '${ohome}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(26)?
 	Stdout.line!("IDS E2E CHECKS PASS")
 }
 
@@ -1660,7 +1604,6 @@ run_ids! = || {
 # port nothing listens on. No request leaves loopback.
 run_weather! : () => Try({}, _)
 run_weather! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_WEATHER_BASE")?
@@ -1943,8 +1886,6 @@ run_weather! = || {
 	_ = sh!("rm -f '${reqlog}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(133)?
 	Stdout.line!("WEATHER E2E CHECKS PASS")
 }
 
@@ -1953,11 +1894,10 @@ run_weather! = || {
 # cost 940 reads and `rate_limited` cost two 15-minute sleeps — so of the three
 # StopReason values only `complete` was ever observed, and a transposition in BOTH
 # the WindowFull and DayFull arms (`stored: counted.skipped`) passed the entire suite.
-# These two runs are what catches THAT (the check-count floor
-# below catches a whole branch going dead, which is a different failure).
+# These runs are what catch THAT; tools/e2e-checks.sh, run on every stops run's
+# output together, catches a whole branch going dead, which is a different failure.
 run_stops! : () => Try({}, _)
 run_stops! = || {
-	reset_checks!({})?
 	# same contract as every other driver — see run_skips!
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
@@ -2360,29 +2300,6 @@ run_stops! = || {
 	_ = sh!("rm -rf '${home}'")
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	# Per MODE. run_stops! has three branches of very different size, and a single floor
-	# has to be the smallest of them — which makes it loosest where the branch is biggest.
-	# At a shared floor of 8 the budget branch could lose a third of its checks unseen.
-	tally_is_scoped!({})?
-	checks_ran_at_least!(
-		if env_or!("E2E_EXPECT_LIST_429", "") == "1" {
-			# its own floor: this branch returns before the shared drain assertions, so
-			# the default arm's count would never be reachable here
-			28
-		} else if env_or!("E2E_EXPECT_DAILY_CAP", "") == "1" {
-			# its own floor, and TIGHT: a floor below the arm's own count lets a check be
-			# deleted unseen — the slack this floor's own doctrine forbids.
-			19
-		} else if env_or!("E2E_EXPECT_500", "") == "1" {
-			9
-		} else if env_or!("E2E_EXPECT_401", "") == "1" {
-			10
-		} else if rate_limited {
-			17
-		} else {
-			16
-		},
-	)?
 	Stdout.line!("STOP-REASON E2E CHECKS PASS")
 }
 
@@ -2399,7 +2316,6 @@ run_stops! = || {
 # seconds late.
 run_pace! : () => Try({}, _)
 run_pace! = || {
-	reset_checks!({})?
 	reset_sqlite_errors!({})
 	bin = env_or!("STRIDE_BIN", "./stride")
 	base = from_harness!("STRIDE_API_BASE")?
@@ -2865,8 +2781,6 @@ run_pace! = || {
 
 	check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 	reset_sqlite_errors!({})
-	tally_is_scoped!({})?
-	checks_ran_exactly!(75)?
 	Stdout.line!("PACE E2E CHECKS PASS")
 }
 
@@ -8075,7 +7989,7 @@ b_load_stats! = |ctx| {
 	# swallowed here. The series would then be whatever it already was, the
 	# comparison below would still pass on a healthy fixture, and the check
 	# would stop measuring the rebuild while reporting ok. Folded into the
-	# existing predicate, so the check count is unchanged.
+	# existing predicate, so the check stays one check.
 	rebuild_rc = stride_status!(ctx.bin, ctx.home, ["analyze"])
 	after_day = need("date +%F after rebuild", Str.trim(sh!("TZ=${ctx.tz} date +%F")))?
 	load_last_day = strjq!(ctx, ["load"], ".data[-1].day")
@@ -12448,169 +12362,20 @@ str_to_i64 = |s| I64.from_str(Str.trim(s)).ok_or(0)
 is_nonempty : Str -> Bool
 is_nonempty = |s| !(Str.is_empty(Str.trim(s))) and Str.trim(s) != "null"
 
-# print a check result; abort the run on the first failure.
-# the failing check is where a botched fixture write SURFACES, so the
-# real cause is printed here — check! knows no db and no HOME, and with one
+# Prints a check's result and aborts the run on the first failure. The
+# failing check is where a botched fixture write surfaces, so the fixture
+# log is printed beside it; check! knows no db and no HOME, and with one
 # fixed log path it does not need to.
-# ONE line per check that PASSED (a failing check aborts anyway), so a driver
-# can assert it ran the checks it contains. Costs ~12ms per assertion (+15%
-# on the offline suite), accepted: a whole `else if` branch in this file went
-# dead — six assertions silently stopped running while the driver printed
-# PASS — and counting is the only thing that catches that shape (`if/else if`
-# on a Bool gets no redundancy analysis; a `match` on a tag would have been a
-# build error).
-# PER PROCESS, not a fixed path: `sh` is a child of this binary, so
-# `$PPID` in the script is this driver's pid — each invocation gets its own
-# tally. Roles repeat (`E2E_MODE=stops` runs six times per `just e2e-sync`), so
-# the mode was never a per-run identity: two drivers on one file inflate each
-# other's counts, and a mid-run reset produces `498 == 774` with all 774
-# printing ok — indistinguishable from the silent-removal regression the
-# guard exists to catch. `$PPID` and not mktemp: the path must be recomputed
-# identically by check!, reset_checks! and checks_ran_exactly! without
-# threading state; the MODE stays in the name so a leftover says which driver.
-checks_log! : {} => Str
-checks_log! = |{}| ".e2e-checks.${env_or!("E2E_MODE", "e2e")}.$PPID"
-
-# Asserts on the FILE, not the string checks_log! returns: resolving the path in a
-# separate `sh -c` never observes the file the appends land in, and single-quoting
-# the path would stop `$PPID` expanding, so every run would append to one file
-# literally named `.e2e-checks.e2e.$PPID` while these checks still printed ok.
-# So: look for the file whose name carries this process's pid, require it
-# non-empty — only the real append path makes that true — at the END of a
-# driver, after hundreds of appends (at the start reset_checks! just deleted
-# it, so any statement is true under every implementation). The absence half
-# is the old shared tally name: reset removes it on entry, so finding it here
-# means something in THIS run wrote it. Called by every driver: the floor
-# drivers are exactly the ones that structurally cannot notice a shared tally.
-tally_is_scoped! : {} => Try({}, _)
-tally_is_scoped! = |{}| {
-	mypid = Str.trim(sh!("echo $PPID"))
-	mode = env_or!("E2E_MODE", "e2e")
-	check!("this driver's appends landed in a tally named for its own process", mypid != "" and Str.trim(sh!("[ -s '.e2e-checks.${mode}.${mypid}' ] && echo yes || echo no")) == "yes")?
-	check!("...and the shared name two runs would collide on is unused in this directory", Str.trim(sh!("[ -e '.e2e-checks.${mode}' ] && echo shared || echo scoped")) == "scoped")
-}
-
-# Fails LOUDLY: sh! swallows exit codes, and a reset that silently does not
-# happen leaves a stale tally that makes the floor pass for a driver that
-# ran nothing — so verify the file is gone. The litter collector is its own
-# function, so the probe exercises the SHIPPED code rather than a copy — a
-# re-derived copy agrees with itself while the real path is wrong.
-# `.e2e-checks.*.*` needs TWO dots, so the legacy name is never a candidate;
-# the numeric `case` skips a non-pid suffix, keeping a literal `.$PPID` file
-# (a quoting fault's shape) from being collected. The sweep's run-condition
-# is ONE definition with two call sites, so an edit to it cannot leave the
-# probe asserting the wrong world.
-#
-# Probe the CAPABILITY, not the binary's existence: a `ps` that exists but
-# rejects `-p` passes `command -v`, and the sweep would then delete every
-# tally including a live owner's. `$$` is the probing shell, guaranteed
-# alive. `$$` and NOT `$PPID`: real hidepid discriminates on UID and a
-# spawned shell inherits the driver's uid, so the two forms are
-# byte-identical on every shape tied to a real mechanism, and $$ needs one
-# assumption fewer (PPID is not updated on reparenting).
-#
-# NOT covered, not fixable from here: a tally owned by ANOTHER USER's live
-# run under uid-restricted /proc — invisible to ps, judged dead, deleted.
-# Another user's LIVE process can be indistinguishable from a dead one. Also
-# not covered: a ps that accepts -p, ignores it, exits 0 — tolerable because
-# it fails LOUDLY at check 2 and destroys nothing.
-ps_usable! : {} => Bool
-ps_usable! = |{}| Str.trim(sh!("ps -p $$ >/dev/null 2>&1 && echo yes || echo no")) == "yes"
-
-sweep_litter! : {} => {}
-sweep_litter! = |{}| {
-	if ps_usable!({}) {
-		_ = sh!("for f in .e2e-checks.*.*; do [ -e \"$f\" ] || continue; p=$(printf %s \"$f\" | sed 's/.*\\.//'); case \"$p\" in ''|*[!0-9]*) continue ;; esac; ps -p \"$p\" >/dev/null 2>&1 || rm -f \"$f\"; done")
-		{}
-	} else {
-		{}
-	}
-}
-
-reset_checks! : {} => Try({}, _)
-reset_checks! = |{}| {
-	_ = sh!("rm -f ${checks_log!({})}")
-	# ...and the old shared tally name, once, on entry: every checkout that ran the old
-	# code holds a stale `.e2e-checks.<mode>`, so
-	# the end-of-driver absence assertion would fire on the first run after
-	# upgrading, in a worktree where nothing wrote it. Removing HERE and asserting
-	# absence at the END makes the assertion mean "this run did not write it".
-	# QUOTED, unlike checks_log!'s sites (which must expand $PPID): unquoted,
-	# `E2E_MODE='*'` makes this `rm -f .e2e-checks.*`, deleting every concurrent
-	# run's tally. Not reachable from the justfile — which is the argument this
-	# file exists to distrust.
-	_ = sh!("rm -f '.e2e-checks.${env_or!("E2E_MODE", "e2e")}'")
-	# ...and sweep tallies whose OWNER IS GONE: a run interrupted before its guard
-	# leaks its pid-named file, pids never repeat, and a blanket `rm -f` would
-	# delete a concurrent run's live tally — so the sweep asks whether each owner
-	# is alive.
-	#
-	# `ps -p`, NOT `kill -0`: on this platform `kill -0` exits 1 for EPERM,
-	# indistinguishable from ESRCH (POSIX: the utility fails when the signal could
-	# not be SENT), so it treated "alive but not mine" as dead. Measured against
-	# pid 1: kill -0 -> 1, ps -p -> 0.
-	#
-	# GUARDED on `ps -p` WORKING via ps_usable!: unguarded, a non-zero `ps -p`
-	# fires the loop's own `|| rm -f`, so every tally goes, live ones included —
-	# the guard's `||` bails instead. Two operators, opposite effects; read each
-	# site. Stated as an EXIT-STATUS PARTITION: every non-zero exit from the guard
-	# bails (missing, flag-rejecting, visibility-restricted); only exit 0
-	# proceeds. Measured degradations: no ps -> live AND dead both kept (leaks,
-	# never destroys); ps present -> live kept, dead collected.
-	#
-	# The sweep is the only form reaching the interrupt path (Ctrl-C mid-suite);
-	# pid reuse is why this is a tidy-up, not correctness — the scoped `rm -f`
-	# above already removes THIS pid's file on entry.
-	sweep_litter!({})
-	left = Str.trim(sh!("wc -l 2>/dev/null < ${checks_log!({})} || echo 0"))
-	if left == "0" {
-		Ok({})
-	} else {
-		Stdout.line!("  FAIL could not reset the check tally — the floor guard would be meaningless")?
-		Err(CheckFailed("could not reset the check tally"))
-	}
-}
-
-# A floor, NOT an exact count — `>=`, so setting one to today's count does not
-# make it exact: adding checks never fails it. It must be TIGHT (a floor far BELOW
-# the actual count lets that many checks vanish silently); a tight
-# floor only needs touching when checks are REMOVED, exactly the event that
-# should force a conversation. run_all uses checks_ran_exactly!; the mock
-# drivers keep floors. A tight floor costs something: one lost tally append
-# (check!'s `echo x >>` under sh!'s swallowed exit code) reddens the run
-# rather than being absorbed — loud is the right default for a guard.
-# A driver that forgets reset_checks! or this call gets NO guard, silently.
-checks_ran_at_least! : I64 => Try({}, _)
-checks_ran_at_least! = |floor| {
-	ran = str_to_i64(Str.trim(sh!("wc -l 2>/dev/null < ${checks_log!({})} || echo 0")))
-	res = check!("this driver ran its checks (${I64.to_str(ran)} >= ${I64.to_str(floor)})", ran >= floor)
-	_ = sh!("rm -f ${checks_log!({})}")
-	res
-}
-
-# The EXACT variant, for a driver whose count is pinned rather than floored.
-# A tight `>=` floor is not an exact one: `>=` never fails on a check ADDED, so
-# a driver set to its exact count drifts back into slack silently (two checks
-# added against a floor of 595 ran 597 and passed). `==` costs a deliberate
-# bump per added check — but a forgotten bump FAILS THE RUN, where decay is
-# silent.
-# Both variants REMOVE the tally when done: per-process paths mean one file
-# per invocation, and `just e2e-sync` starts fifteen with pids that never repeat.
-# Deleted AFTER the guard's own `check!` (which appends a line); the result is
-# bound and returned rather than ?-chained, so a failing guard still cleans up.
-checks_ran_exactly! : I64 => Try({}, _)
-checks_ran_exactly! = |expected| {
-	ran = str_to_i64(Str.trim(sh!("wc -l 2>/dev/null < ${checks_log!({})} || echo 0")))
-	res = check!("this driver ran exactly its checks (${I64.to_str(ran)} == ${I64.to_str(expected)})", ran == expected)
-	_ = sh!("rm -f ${checks_log!({})}")
-	res
-}
-
+# The `  ok   <name>` line is the harness's report that a check ran and
+# passed: tools/e2e-checks.sh, which `just e2e` and `just e2e-sync` run on
+# the output, matches every `check!` the source declares against these lines,
+# so the prefix and the name printed whole are its input. A newline in the
+# name, its own or one an interpolated value carries, prints as `\n`, so each
+# report is one line.
 check! : Str, Bool => Try({}, _)
 check! = |name, cond|
 	if cond {
-		_ = sh!("echo x >> ${checks_log!({})}")
-		Stdout.line!("  ok   ${name}")
+		Stdout.line!("  ok   ${Str.replace_each(name, "\n", "\\n")}")
 	} else {
 		Stdout.line!("  FAIL ${name}")?
 		errs = sqlite_errors!({})

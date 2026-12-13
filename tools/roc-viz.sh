@@ -1,56 +1,90 @@
 #!/usr/bin/env sh
-# Runs the viz through roc, and holds a test run to the two assertion counts
-# the window's coverage is pinned at. Every other subcommand carries roc's own
-# exit code, and roc exits 2 when a run has warnings and no errors, so a
-# warning anywhere in the build, the platform's source included, fails it.
+# Runs the viz through roc. Every subcommand but `test` carries roc's own exit
+# code, and roc exits 2 when a run has warnings and no errors, so a warning
+# anywhere in the build, the platform's source included, fails it.
+#
+# A `test` run is held to the tests the source declares. `roc test --verbose`
+# reports each top-level expect it ran as `PASS: <file>:<line>` and ends with
+# an `All (N) tests passed` summary. The DECLARED side is every line whose
+# first word is `expect`, read from each file in scope: every .roc file under
+# src/viz and src/map (the window and the package only it imports), and every
+# file the runner reported a test from (the path dependencies the window
+# reaches, src/core and src/net among them). The gate passes only when roc
+# exits 0, the set of declared `<file>:<line>` equals the set the runner
+# reported passing, the summary's count equals the size of that set, and no
+# failure line appears. A test the runner skipped, a window module no longer
+# imported, or a test that ran and failed makes the two sides differ; adding a
+# test changes both sides and needs no edit here.
+#
+# What it cannot see:
+# - An assertion inside one expect. The runner reports per expect, so a line
+#   deleted from inside a multi-line `expect` block leaves both sides equal.
+# - A path dependency the window stops importing. Its file leaves the runner's
+#   report and so leaves the scope; only src/viz and src/map stay in scope
+#   whatever the runner reports.
+# - An expect deleted from the source, which leaves both sides.
+# An `expect` inside a function body is a runtime assertion the runner does not
+# report as a test, so one in a file in scope is declared and fails the gate.
 set -eu
 
-rc=0
-out=$("${ROC:-roc}" "$@" 2>&1) || rc=$?
-printf '%s\n' "$out"
-
-# A test run gets two gates, and both run on the clean path, so the pins
-# execute whether roc succeeded or not.
-#
-# The first never reads roc's output: the SOURCE count of assertion lines
-# under src/viz and src/map, the window and the package only it imports,
-# lines beginning with `expect` or `and `, must equal its pin. The summary
-# pin below counts the whole import graph, so on its own a deleted viz
-# expect paid for by a new core expect would leave it standing; and a count
-# of expect blocks alone is blind to one assertion deleted from inside a
-# multi-line block, which counting continuation lines catches.
-#
-# The second is the OUTPUT shape: a clean exit, an all-passed summary carrying
-# exactly the pinned count (the parentheses are literal in the grep, a BRE and
-# not a capture group), and no failure marker. Every failure the marker clause
-# catches also breaks the pinned summary; the clause is a second check that
-# fails open if roc ever changes the glyph.
-#
-# Every clause runs on every invocation: the EXPECT_* variables override the
-# pins for a one-off and never disable them. Adding or removing an assertion
-# means updating the matching pin on purpose.
-case "${1:-}" in test)
-  want="${EXPECT_TESTS:-1642}"
-  want_viz="${EXPECT_VIZ_ASSERTS:-2776}"
-  have_viz=$(grep -ch '^[[:space:]]*\(expect\|and \)' src/viz/*.roc src/map/*.roc 2>/dev/null | awk '{s+=$1} END {print s+0}')
-  if [ "$have_viz" != "$want_viz" ]; then
-    echo "roc-viz: src/viz and src/map declare $have_viz assertion lines (expect + and), the pin says $want_viz - update the pin ON PURPOSE or restore the assertion" >&2
-    exit 1
-  fi
-  if [ "$rc" = "0" ] &&
-     printf '%s\n' "$out" | grep -q "All ($want) tests passed" &&
-     ! printf '%s\n' "$out" | grep -q '✗'; then
-    echo "roc-viz: all $want tests passed"
-    exit 0
-  fi
-  got=$(printf '%s\n' "$out" | grep -o 'All ([0-9]*) tests passed' | head -1)
-  if [ "$rc" = "0" ]; then
-    echo "roc-viz: test run is not the clean shape - expected 'All ($want) tests passed' with no failure marker; the summary was '${got:-absent}'. A count off by a few with no viz change usually means a module the viz imports changed its expect count - update the pin ON PURPOSE." >&2
-  else
-    echo "roc-viz: test run failed - roc exited $rc and the summary was '${got:-absent}'; the cause is in the output above." >&2
-  fi
-  exit 1
+case "${1:-}" in test) ;; *)
+  rc=0
+  out=$("${ROC:-roc}" "$@" 2>&1) || rc=$?
+  printf '%s\n' "$out"
+  exit "$rc"
   ;;
 esac
 
-exit "$rc"
+shift
+rc=0
+out=$("${ROC:-roc}" test --verbose "$@" 2>&1) || rc=$?
+# the per-test lines are the gate's input, not reading for a person
+printf '%s\n' "$out" | grep -v '^PASS: ' || true
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+printf '%s\n' "$out" | sed -n 's/^PASS: \(.*:[0-9][0-9]*\)$/\1/p' | sort -u > "$tmp/ran"
+{
+  sed 's/:[0-9]*$//' "$tmp/ran"
+  ls src/viz/*.roc src/map/*.roc
+} | sort -u > "$tmp/scope"
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  awk -v f="$f" '/^[ \t]*expect([ \t{(]|$)/ { print f ":" FNR }' "$f"
+done < "$tmp/scope" | sort -u > "$tmp/declared"
+
+declared=$(wc -l < "$tmp/declared" | tr -d ' ')
+ran=$(wc -l < "$tmp/ran" | tr -d ' ')
+summary=$(printf '%s\n' "$out" | sed -n 's/^All (\([0-9]*\)) tests passed.*/\1/p' | head -1)
+comm -23 "$tmp/declared" "$tmp/ran" > "$tmp/unrun"
+comm -13 "$tmp/declared" "$tmp/ran" > "$tmp/undeclared"
+
+fail=0
+if [ "$rc" != 0 ]; then
+  echo "roc-viz: roc test exited $rc; the cause is in the output above." >&2
+  fail=1
+fi
+if printf '%s\n' "$out" | grep -q '^FAIL\|✗'; then
+  echo "roc-viz: the runner reported a failing test." >&2
+  fail=1
+fi
+if [ -s "$tmp/unrun" ]; then
+  echo "roc-viz: $(wc -l < "$tmp/unrun" | tr -d ' ') expect(s) the source declares did not pass in this run:" >&2
+  sed 's/^/  /' "$tmp/unrun" >&2
+  fail=1
+fi
+if [ -s "$tmp/undeclared" ]; then
+  echo "roc-viz: the runner reported tests on lines the source scan does not read as an expect:" >&2
+  sed 's/^/  /' "$tmp/undeclared" >&2
+  fail=1
+fi
+if [ "$declared" = 0 ]; then
+  echo "roc-viz: no expect was read from the source, so there is nothing to compare." >&2
+  fail=1
+fi
+if [ "${summary:-}" != "$ran" ]; then
+  echo "roc-viz: the summary says '${summary:-absent}' tests passed and the runner listed $ran." >&2
+  fail=1
+fi
+[ "$fail" = 0 ] || exit 1
+echo "roc-viz: all $declared expects the source declares passed"

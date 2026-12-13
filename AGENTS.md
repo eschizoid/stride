@@ -82,12 +82,12 @@ just fmt       # roc fmt over src/ and tests/
 A green `just test` is not a green build. The gates below are the jobs of
 `.github/workflows/build.yml` (`tools/roc-version-check.sh` runs locally only); run
 each one your change can reach. Each script's header is its full statement: what it
-checks, what it cannot see, and how to move its pins on purpose. After merging
-origin/main, re-run every gate that pins a count (`tools/blob-safety.sh`, the test and
-assertion counts in `tools/roc-viz.sh`, the e2e check counts, `tools/command-claims.sh`)
-and set each pin to main's value plus the branch's own change. The e2e check counts are
-pinned per driver: the offline suite's exact count runs in the `e2e` job (`just e2e`),
-the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
+checks, what it cannot see, and how to move its pins on purpose. The test and decode
+gates keep no count: `tools/roc-viz.sh` matches the expects the source declares
+against the runner's per-test report, `tools/e2e-checks.sh` matches the checks
+`tests/e2e.roc` declares against the checks its drivers report passing, and
+`tools/blob-safety.sh` matches the decodes the source declares against the decodes
+its scan read, so adding a test or a decode edits no gate file.
 
 | Script | Recipe | Guards | Network |
 |---|---|---|---|
@@ -95,9 +95,10 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `roc check src/cli/main.roc` | `just check` | the engine type-checks, `main.roc` included (it carries no expects) | no |
 | `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
 | `tests/e2e.roc` | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
+| `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check `tests/e2e.roc` declares reported passing in its drivers' output | no |
 | `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
 | `tools/skill-shapes.sh` | `just skill-shapes` | the skill's payload keys (SKILL.md and its references) against `schemas/v3/` | no |
-| `tools/blob-safety.sh` | `just blob-safety` | every TEXT decode is projected through `CAST(... AS TEXT)` | no |
+| `tools/blob-safety.sh` | `just blob-safety` | every TEXT decode is one the scan reads, and is projected through `CAST(... AS TEXT)` | no |
 | `tools/adapter-fixtures.sh` | `just adapter-fixtures` | strength adapters registered, ordered and sampled | no |
 | `tools/windows-zones.sh --check` | `just windows-zones` | the Windows zone table is what CLDR's files generate | no |
 | `img/make-icons.sh --check` | none (macOS) | every icon is its master's by its transform | no |
@@ -108,7 +109,7 @@ the mock-backed drivers' floors in the `e2e-sync` job (`just e2e-sync`).
 | `tools/issue-claims.sh` | `just issue-claims` | no comment or doc calls a closed issue open | **yes** |
 | `tools/layer-check.sh` | `just layer-check` | every import points down its layer; viz stays behind the database | no |
 | `tools/platform-check.sh` | `just platform-check` | no file outside the Platform modules and the helper's system files names or branches on an operating system | no |
-| `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and its expects run at their pinned counts | no |
+| `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and every expect the source declares is one the runner reports passing | no |
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
 | `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits and the text size it has with the panel closed, and the map centres its routes | no |
 | `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
@@ -140,7 +141,7 @@ Tools you run:
 | `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
 | `src/map/` | the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`), all pure | an entry in `Gate.sources`; its header declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and only the map view, `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`); its expects run in `just viz-test` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
-| `src/viz/` | the window (docs/viz.md): each view's queries beside their decoders in its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window reads in `Db`), and its fixtures and expects in its `Gate<View>` module (shared athletes and judges in `GateKit`) | an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); new assertions move the counts `tools/roc-viz.sh` pins; a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
+| `src/viz/` | the window (docs/viz.md): each view's queries beside their decoders in its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window reads in `Db`), and its fixtures and expects in its `Gate<View>` module (shared athletes and judges in `GateKit`) | an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
 | `term/` | stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every value both sides share | nothing in Roc; it is reached over loopback HTTP, never imported |
 | `tests/e2e.roc` | the e2e harness, one binary in several roles; its header lists the roles and seams | |
 
