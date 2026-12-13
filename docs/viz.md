@@ -1042,6 +1042,25 @@ passes it. roc-ray passes on only the text an input method commits:
 composed input arrives, but what is being composed is not shown while it
 is typed.
 
+The helper keeps the terminal's history, at least `scrollback_lines` rows
+above the screen (`term/src/protocol.zig`), and the panel scrolls back through
+it. The mouse wheel over the grid, whichever side has the keyboard, moves
+it three rows a notch, and Shift+Page Up and Shift+Page Down a screen at a
+time while the coach has the keyboard; the rows shown stay on the text
+being read while new output arrives, and any key or paste sent to the
+program brings the live screen back, as Shift+Page Down or the wheel does
+on reaching it. A thin scrollbar in the gutter right of the grid shows
+where the rows shown sit in the history once any row has scrolled off,
+and the hint line says how far back the panel is and how to return. The
+wheel goes where a terminal sends it (`TermKeys.wheel`): a program that
+asked for mouse reports hears it as wheel presses at the cell under the
+pointer, in SGR's form or X10's; a full-screen program on the alternate
+screen, which keeps no history, hears it as three up or down arrows a
+notch unless it turned alternate scroll (mode 1007) off; and there the
+hint line says the wheel goes to the program and Shift+Page Up and Page
+Down go to it too. The window asks the helper for the rows it shows
+(`/grid?top=`), and the helper reads them without moving its live screen.
+
 The window keeps whether the panel is open and where the split is in its
 own table, `viz_state` (keys `coach_open` and `coach_split`), written in one
 transaction when the panel opens or closes and when a drag or a double click

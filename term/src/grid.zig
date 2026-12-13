@@ -43,24 +43,40 @@ fn styleColour(c: vt.Style.Color, default: Colour, palette: *const vt.color.Pale
     };
 }
 
+/// The terminal the helper holds, `cols` by `rows`, keeping
+/// `protocol.scrollback_lines` rows of scrollback whatever their size.
+pub fn options(cols: u16, rows: u16) vt.Terminal.Options {
+    return .{ .cols = cols, .rows = rows, .max_scrollback_lines = protocol.scrollback_lines, .max_scrollback_bytes = null };
+}
+
 /// The input modes the program has set, as the header's modes byte.
 pub fn modes(terminal: *const vt.Terminal) u8 {
     var m: u8 = 0;
     if (terminal.modes.get(.bracketed_paste)) m |= protocol.Mode.bracketed_paste;
     if (terminal.modes.get(.cursor_keys)) m |= protocol.Mode.cursor_keys;
+    if (terminal.flags.mouse_event != .none) m |= protocol.Mode.mouse_report;
+    if (terminal.flags.mouse_format == .sgr) m |= protocol.Mode.mouse_sgr;
+    if (terminal.modes.get(.mouse_alternate_scroll)) m |= protocol.Mode.alternate_scroll;
     return m;
 }
 
-/// The screen the render state last took, under the caller's lock on the
-/// terminal. The caller frees the result.
+/// The screen under the caller's lock on the terminal: the live screen, or
+/// with `top` the rows from that scrollback row on (protocol.zig's
+/// `/grid`). The terminal's viewport is moved to `top` only while the rows
+/// are read, and is back on the live screen when this returns. The caller
+/// frees the result.
 pub fn encode(
     alloc: std.mem.Allocator,
     render: *vt.RenderState,
     terminal: *vt.Terminal,
     child: ChildState,
     generation: u32,
+    top: ?u32,
 ) ![]u8 {
+    if (top) |row| terminal.scrollViewport(.{ .row = row });
+    defer if (top != null) terminal.scrollViewport(.bottom);
     try render.update(alloc, terminal);
+    const bar = terminal.screens.active.pages.scrollbar();
     const r = render;
     const cols: usize = r.cols;
     const rows: usize = r.rows;
@@ -68,14 +84,19 @@ pub fn encode(
     @memset(out[0..protocol.header_len], 0);
     std.mem.writeInt(u16, out[0..2], @intCast(cols), .little);
     std.mem.writeInt(u16, out[2..4], @intCast(rows), .little);
-    std.mem.writeInt(u16, out[4..6], @intCast(r.cursor.active.x), .little);
-    std.mem.writeInt(u16, out[6..8], @intCast(r.cursor.active.y), .little);
+    // The cursor is on the live screen; rows read further back may not
+    // hold it.
+    const cursor = r.cursor.viewport;
+    std.mem.writeInt(u16, out[4..6], @intCast(if (cursor) |c| c.x else r.cursor.active.x), .little);
+    std.mem.writeInt(u16, out[6..8], @intCast(if (cursor) |c| c.y else r.cursor.active.y), .little);
     out[8] = @backingInt(child.state);
     out[9] = @intFromBool(r.screen == .alternate);
-    out[10] = @intFromBool(r.cursor.visible);
+    out[10] = @intFromBool(r.cursor.visible and cursor != null);
     out[11] = modes(terminal);
     std.mem.writeInt(u32, out[12..16], generation, .little);
     std.mem.writeInt(i32, out[16..20], child.code, .little);
+    std.mem.writeInt(u32, out[20..24], @intCast(@min(bar.total, std.math.maxInt(u32))), .little);
+    std.mem.writeInt(u32, out[24..28], @intCast(@min(bar.offset, std.math.maxInt(u32))), .little);
 
     // Reverse-screen mode swaps the defaults for every cell.
     const reverse = terminal.modes.get(.reverse_colors);
@@ -131,7 +152,7 @@ const Fixture = struct {
     render: vt.RenderState = .empty,
 
     fn init(cols: u16, rows: u16) !Fixture {
-        return .{ .terminal = try vt.Terminal.init(vt.TinyIo.init.io(), std.testing.allocator, .{ .cols = cols, .rows = rows }) };
+        return .{ .terminal = try vt.Terminal.init(vt.TinyIo.init.io(), std.testing.allocator, options(cols, rows)) };
     }
 
     fn deinit(self: *Fixture) void {
@@ -146,7 +167,11 @@ const Fixture = struct {
     }
 
     fn grid(self: *Fixture) ![]u8 {
-        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7);
+        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7, null);
+    }
+
+    fn gridFrom(self: *Fixture, top: u32) ![]u8 {
+        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7, top);
     }
 };
 
@@ -163,6 +188,8 @@ test "the header carries the size, the cursor and the generation" {
     try std.testing.expectEqual(@as(u16, 1), std.mem.readInt(u16, g[6..8], .little));
     try std.testing.expectEqual(@as(u8, 1), g[10]);
     try std.testing.expectEqual(@as(u32, 7), std.mem.readInt(u32, g[12..16], .little));
+    try std.testing.expectEqual(@as(u32, 3), std.mem.readInt(u32, g[20..24], .little));
+    try std.testing.expectEqual(@as(u32, 0), std.mem.readInt(u32, g[24..28], .little));
     var row: [12]u8 = undefined;
     try std.testing.expectEqualStrings("ab..........", protocol.rowText(&row, g, 0));
     try std.testing.expectEqualStrings("cd..........", protocol.rowText(&row, g, 1));
@@ -239,21 +266,92 @@ test "the alternate screen is flagged" {
 test "the modes byte carries bracketed paste and cursor keys as the program sets them" {
     var f = try Fixture.init(4, 1);
     defer f.deinit();
+    const keys = protocol.Mode.bracketed_paste | protocol.Mode.cursor_keys;
     const before = try f.grid();
     defer std.testing.allocator.free(before);
-    try std.testing.expectEqual(@as(u8, 0), before[11]);
+    try std.testing.expectEqual(@as(u8, 0), before[11] & keys);
     f.feed("\x1b[?2004h");
     const paste = try f.grid();
     defer std.testing.allocator.free(paste);
-    try std.testing.expectEqual(protocol.Mode.bracketed_paste, paste[11]);
+    try std.testing.expectEqual(protocol.Mode.bracketed_paste, paste[11] & keys);
     f.feed("\x1b[?1h");
     const both = try f.grid();
     defer std.testing.allocator.free(both);
-    try std.testing.expectEqual(protocol.Mode.bracketed_paste | protocol.Mode.cursor_keys, both[11]);
+    try std.testing.expectEqual(keys, both[11] & keys);
     f.feed("\x1b[?2004l\x1b[?1l");
     const off = try f.grid();
     defer std.testing.allocator.free(off);
-    try std.testing.expectEqual(@as(u8, 0), off[11]);
+    try std.testing.expectEqual(@as(u8, 0), off[11] & keys);
+}
+
+test "the modes byte carries mouse reporting, its SGR form and alternate scroll" {
+    var f = try Fixture.init(4, 1);
+    defer f.deinit();
+    const mouse = protocol.Mode.mouse_report | protocol.Mode.mouse_sgr | protocol.Mode.alternate_scroll;
+    // alternate scroll is on until a program turns it off
+    const before = try f.grid();
+    defer std.testing.allocator.free(before);
+    try std.testing.expectEqual(protocol.Mode.alternate_scroll, before[11] & mouse);
+    f.feed("\x1b[?1000h");
+    const x10 = try f.grid();
+    defer std.testing.allocator.free(x10);
+    try std.testing.expectEqual(protocol.Mode.mouse_report | protocol.Mode.alternate_scroll, x10[11] & mouse);
+    f.feed("\x1b[?1006h\x1b[?1007l");
+    const sgr = try f.grid();
+    defer std.testing.allocator.free(sgr);
+    try std.testing.expectEqual(protocol.Mode.mouse_report | protocol.Mode.mouse_sgr, sgr[11] & mouse);
+    f.feed("\x1b[?1000l\x1b[?1006l");
+    const off = try f.grid();
+    defer std.testing.allocator.free(off);
+    try std.testing.expectEqual(@as(u8, 0), off[11] & mouse);
+}
+
+test "the rows scrolled off the screen are read back from a scrollback row, and the live screen stays" {
+    var f = try Fixture.init(4, 3);
+    defer f.deinit();
+    f.feed("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9");
+    var row: [4]u8 = undefined;
+
+    const live = try f.grid();
+    defer std.testing.allocator.free(live);
+    try std.testing.expectEqual(@as(u32, 9), std.mem.readInt(u32, live[20..24], .little));
+    try std.testing.expectEqual(@as(u32, 6), std.mem.readInt(u32, live[24..28], .little));
+    try std.testing.expectEqualStrings("7...", protocol.rowText(&row, live, 0));
+    try std.testing.expectEqual(@as(u8, 1), live[10]);
+
+    const back = try f.gridFrom(2);
+    defer std.testing.allocator.free(back);
+    try std.testing.expectEqual(@as(u32, 9), std.mem.readInt(u32, back[20..24], .little));
+    try std.testing.expectEqual(@as(u32, 2), std.mem.readInt(u32, back[24..28], .little));
+    try std.testing.expectEqualStrings("3...", protocol.rowText(&row, back, 0));
+    try std.testing.expectEqualStrings("5...", protocol.rowText(&row, back, 2));
+    // the cursor is on the live screen's last row, which these rows do not reach
+    try std.testing.expectEqual(@as(u8, 0), back[10]);
+
+    // output after a read further back lands on the live screen
+    f.feed("\r\nA");
+    const after = try f.grid();
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqual(@as(u32, 7), std.mem.readInt(u32, after[24..28], .little));
+    try std.testing.expectEqualStrings("A...", protocol.rowText(&row, after, 2));
+
+    // a row past the live screen's first is the live screen
+    const past = try f.gridFrom(1000);
+    defer std.testing.allocator.free(past);
+    try std.testing.expectEqual(@as(u32, 7), std.mem.readInt(u32, past[24..28], .little));
+    try std.testing.expectEqualStrings("A...", protocol.rowText(&row, past, 2));
+    try std.testing.expectEqual(@as(u8, 1), past[10]);
+}
+
+test "the alternate screen keeps no scrollback" {
+    var f = try Fixture.init(4, 3);
+    defer f.deinit();
+    f.feed("1\r\n2\r\n3\r\n4\r\n5\x1b[?1049h");
+    const g = try f.gridFrom(0);
+    defer std.testing.allocator.free(g);
+    try std.testing.expectEqual(@as(u8, 1), g[9]);
+    try std.testing.expectEqual(@as(u32, 3), std.mem.readInt(u32, g[20..24], .little));
+    try std.testing.expectEqual(@as(u32, 0), std.mem.readInt(u32, g[24..28], .little));
 }
 
 test "a Kitty graphics image leaves the text around it as it was" {
