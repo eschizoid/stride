@@ -3782,13 +3782,13 @@ update! = |model0, program_input, io| {
 		health2 = if (model.health_due and model.stride_dir == "") Unread("the window was started without a stride directory") else model.health
 		# The coach terminal, only while the coach panel's flag is on: the panel
 		# starts it the first time it opens, and again when it opens on a
-		# terminal that has stopped, each start reading config coach_agent
-		# afresh and running what it names or finds (Agent.start!). A live
-		# terminal is polled whenever no poll is out, open or closed, since
-		# the helper exits once it has heard nothing for its idle time. A poll
-		# asks for the size the panel's grid holds once that size has settled
-		# (Term.settled), so resizing the window or dragging the divider
-		# resizes the terminal when it stops.
+		# terminal that has stopped, each start reading config coach_agent and
+		# coach_resume afresh and running the agent they name or it finds
+		# (Agent.start!). A live terminal is polled whenever no poll is out,
+		# open or closed, since the helper exits once it has heard nothing for
+		# its idle time. A poll asks for the size the panel's grid holds once
+		# that size has settled (Term.settled), so resizing the window or
+		# dragging the divider resizes the terminal when it stops.
 		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
 		coach_starts = panel_on and model.stride_dir != "" and (
 			match model.coach {
@@ -3803,12 +3803,12 @@ update! = |model0, program_input, io| {
 			Task.spawn!(
 				program_input,
 				|| {
-					setting = match open_db!(accc) {
-						Ok(db) => Db.config_read!(db, Bus.agent_key)
-						Err(NoStrideDir) => Err("the window has no stride directory")
-						Err(Unreachable) => Err("cannot open ${accc.dir}/db.sqlite")
+					settings = match open_db!(accc) {
+						Ok(db) => { agent: Db.config_read!(db, Bus.agent_key), resume: Db.config_read!(db, Bus.resume_key) }
+						Err(NoStrideDir) => { agent: Err("the window has no stride directory"), resume: Ok("") }
+						Err(Unreachable) => { agent: Err("cannot open ${accc.dir}/db.sqlite"), resume: Ok("") }
 					}
-					TermStarted(Agent.start!(io, accc.dir, cwdc, setting, coach_size))
+					TermStarted(Agent.start!(io, accc.dir, cwdc, settings, coach_size))
 				},
 			)
 		}

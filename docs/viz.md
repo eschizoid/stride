@@ -1125,7 +1125,7 @@ The skill reaches it without a second copy of `skills/stride/SKILL.md`.
 Launched from a checkout (`just
 viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
 window passes Claude Code `--plugin-dir <checkout>`, which loads the plugin
-for that session only, and the first prompt names the skill's file for any
+for that session only, and the prompt names the skill's file for any
 agent to read. Launched from a package, the window passes neither, and the
 agent uses the plugin the athlete installed (`/plugin marketplace add
 eschizoid/stride` in Claude Code, `codex plugin add` in Codex). Each agent
@@ -1136,6 +1136,47 @@ coach, and the chip names the agent and its code. The agent is the helper's
 child on its terminal and never the window's, so the window declares no
 program for it; while the flag is off it neither asks the PATH nor starts
 anything. The chip names what runs (`claude code`, `codex` or `shell`).
+
+The coach remembers. The first start of an agent in `~/.stride/coach`
+begins a new conversation and leaves a marker there (`.started-claude`,
+`.started-codex`); every later start resumes the coach folder's last
+conversation, with a prompt (`Agent.resume_prompt`) that has the coach
+re-read the skill, run `stride doctor --json` and `stride summary --json`
+again and say what changed since they last talked. The last conversation
+is each agent's own, and both key it on the folder the agent starts in,
+so it is the coach's and never a project's:
+
+- Claude Code: `claude --continue`, which its `--help` describes as
+  continuing "the most recent conversation in the current directory".
+  Finding none, it prints `No conversation found to continue` and exits
+  with 1 instead of starting one. A resume that ends with a code other
+  than 0 within 15 seconds of its start is taken for that, and the panel
+  starts a new conversation with the first prompt, saying on the terminal
+  that it `could not resume a conversation here` and the code; a resumed
+  conversation that ends with an error later keeps its error on the
+  terminal and is not replaced.
+- Codex: `codex resume --last`, the most recent interactive session
+  recorded with the coach folder as its working directory (its resume
+  picker filters by working directory unless given `--all`). Finding
+  none, it starts a new session itself, with the resume prompt, which
+  then greets as the first prompt would.
+
+A new conversation the athlete starts inside an agent, with the agent's own
+command for one, is its last conversation from then on. To start every
+coach fresh instead:
+
+```
+stride config set coach_resume off     # each start begins a new conversation
+stride config unset coach_resume       # resume again (the default)
+```
+
+`stride config set` takes `on` or `off` and refuses anything else; a value
+the window cannot read resumes, so a failed read never loses a
+conversation. With resuming off the marker is still written, so turning it
+back on resumes the conversation the coach last held. A second window that
+opens the panel while a helper runs the coach reuses it, as above: the
+command line it would start is the same whether the agent resumed or not,
+since the choice is made on the terminal at the agent's start.
 
 On Windows the window asks its questions through its `powershell` grant,
 since Windows has no `sh` of its own. It tells the systems apart by asking
@@ -1194,10 +1235,14 @@ the real ones, so no AI program runs and nothing reaches the network: Codex
 named and missing starting nothing, no agent found running the shell with
 its install note, a stand-in `claude` started in `~/.stride/coach` with the
 plugin and the first prompt, running `stride doctor --json` and `stride
-summary --json`, greeting and echoing a typed line, a stand-in `codex`
+summary --json`, greeting and echoing a typed line, then started again
+resuming with `--continue` and the resume prompt, a resume it refuses for
+want of a conversation followed by a new one and the reason, and
+`coach_resume off` starting a new one, a stand-in `codex`
 chosen and opened at once after that window quits, starting a new helper
 once the one running Claude Code has exited rather than reusing it, with the
-first prompt and no plugin flag, an agent that fails to start leaving its
+first prompt and no plugin flag, then started again resuming with `resume
+--last`, an agent that fails to start leaving its
 words and how to choose another, and a `coach_agent` row the window cannot
 read starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
