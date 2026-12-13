@@ -27,7 +27,7 @@ Ui :: [].{
 	PendingCapture : [NoCapture, ArmedShot(CaptureWait), AwaitingShot(CaptureWait), AwaitingStart(CaptureWait), AwaitingStop(CaptureWait)]
 	# a directive as the frame reads it: whether one arrived this frame, and
 	# each field it names
-	Asked : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }
+	Asked : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }
 	# a left press that began on the map: where the cursor was last, where
 	# the press began, and whether the cursor has since strayed past the
 	# distance a click allows, which makes the press a drag
@@ -187,7 +187,7 @@ Ui :: [].{
 		# the coach: the window keeps its full frame rate for a moment after it
 		last_active : U64,
 		view_anim : U64,
-		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64, layers : Str, pane : Str, week : Str },
+		last_focus : { view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, detail_day : Str, sport : Str, family : Str, curve_family : Str, curve_short : I64, map_id : I64, weather : Str, sync_state : Str, sync_new : I64, layers : Str, pane : Str, week : Str, setting : Str },
 		# a bus poll is out: the next waits for its answer, so a database
 		# held past the busy wait parks one poll rather than one per period
 		bus_out : Bool,
@@ -239,13 +239,11 @@ Ui :: [].{
 		# the brand mark as img/splash-mark.png, loaded for the splash only;
 		# NoLogo leaves the splash its words alone
 		logo : [NoLogo, Logo(Texture.Texture)],
-		# the streak chip's flame as an authored PNG, loaded with the logo at
-		# boot and carried across reloads; NoFlame leaves the chip text-only
-		flame : [NoFlame, Flame(Texture.Texture)],
-		# the plan view's weather icons, each an authored white PNG by its file
-		# under img/ (weather/sun.png), loaded at boot and carried across
-		# reloads; an icon that did not load leaves its day's words alone
-		wx_icons : List({ name : Str, tex : Texture.Texture }),
+		# every icon the window draws, each a Lucide icon rendered to a white
+		# PNG under img/ by its file (weather/sun.png, icons/zap.png) and
+		# tinted as it draws, loaded at boot and carried across reloads; an
+		# icon that did not load leaves its place empty and its words alone
+		icons : List({ name : Str, tex : Texture.Texture }),
 		# the data face (JetBrains Mono) every fresh view text draws in, and the
 		# prose face (Quicksand) the prepared titles, legends and hints use
 		font : Text.Font,
@@ -448,7 +446,26 @@ Ui :: [].{
 		# how far a stacked title row moves the views down (Chrome.stacked),
 		# 0 on a window wide enough for one title row
 		shift : F32,
+		# the settings view (view 15): the stored config it shows, read at
+		# every load (Db.load_settings!), and what the athlete is doing on it,
+		# carried across reloads (SetUi)
+		settings : Db.SettingsRead,
+		set_ui : SetUi,
 	}
+
+	# The settings view's own state: the selected setting by its key ("" for
+	# none; "strava" is the connection's row), a field being typed into, the
+	# outcome of the last write of each key that has one, and the first
+	# block each of its lists draws (Scroll).
+	SetUi : { sel : Str, edit : [Idle, Typing({ key : Str, text : Str })], outcomes : List(SetOutcome), off : U64, off2 : U64 }
+
+	# A write of one key from the window: the value tried, and what became
+	# of it: on its way, stored (the value it had before, the value stored,
+	# and the tick it landed at), or refused with the engine's message.
+	SetOutcome : { key : Str, tried : Str, state : [Saving, Saved({ was : Str, now : Str, at : U64 }), Refused(Str)] }
+
+	no_set_ui : SetUi
+	no_set_ui = { sel: "", edit: Idle, outcomes: [], off: 0, off2: 0 }
 
 	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str }
 

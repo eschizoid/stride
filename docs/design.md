@@ -132,17 +132,18 @@ It never writes a bare "no data", and it never shows a zero where a value is abs
 
 ### 2. The highlight is rare
 
-The ice highlight (`Theme.highlight_c`, `Chart.Role`'s `Highlight`) marks three things on the career view, and nothing else:
+The ice highlight (`Theme.highlight_c`, `Chart.Role`'s `Highlight`) marks three things on the career view, and one on the settings view, and nothing else:
 
 - a new best;
 - a threshold change;
-- a test result.
+- a test result;
+- a setting changed from the window, for one minute after the engine stored it.
 
 It stands out because it is rare. A peak is gold, a gain is teal, and no data series wears ice.
 
 **Enforced by:**
 
-- a gate in `src/viz/Gate.roc` that requires the only modules naming the highlight to be Theme, which defines it, Chart, which maps the role, and Career, which draws it;
+- a gate in `src/viz/Gate.roc` that requires the only modules naming the highlight to be Theme, which defines it, Chart, which maps the role, and Career and Settings, which draw it;
 - Chart's expects, which require a best's dot to be the highlight;
 - Theme's distance rule, which holds the highlight apart from every sport colour.
 
@@ -188,6 +189,17 @@ Quicksand carries prose. JetBrains Mono carries numbers, tables and the terminal
 The window wears no colour of Strava's. No colour it draws comes within `Theme.strava_apart`, 20 CIEDE2000, of Strava's `#fc4c02`. The nearest is the warning, at 21.3.
 
 **Enforced by** an expect in `src/viz/Theme.roc` that measures every colour Theme defines. A second expect requires that an ember orange, a ride orange, an orange coral and a salmon all fail the same distance.
+
+### 7. Every icon is Lucide's
+
+Every icon the window draws is a [Lucide](https://lucide.dev) icon (ISC licence, shipped as `assets/fonts/ISC-Lucide.txt`): its SVG is rendered to a white PNG under `img/weather/` or `img/icons/` by `img/make-icons.sh --lucide`, and the caller tints it with a Theme colour as it draws (`Marks.icon!`). No icon is drawn from lines, boxes or circles. The tab bar's icons are listed with their Lucide names in [the window's notes](viz.md#icons).
+
+**Enforced by:**
+
+- `img/make-icons.sh --check`, which holds every icon to the hash its render pinned and to its shape: its size, every visible pixel pure white;
+- the marks guard in `src/viz/Gate.roc`, under which a module draws a texture only through `Marks.icon!`, tinted by a Theme colour;
+- NavIcons' and Chrome's expects, which give every tab an icon file of its own;
+- `tools/package-viz.sh`, which carries every icon in every package and checks each one's hash.
 
 ## Reference designs
 

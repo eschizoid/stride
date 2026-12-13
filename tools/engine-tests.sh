@@ -34,6 +34,7 @@ t src/core/Sports.roc
 t src/core/Units.roc
 t src/core/Series.roc
 t src/core/Bus.roc
+t src/core/ConfigKeys.roc
 t src/core/Route.roc
 t src/core/Laps.roc
 t src/core/RepMax.roc

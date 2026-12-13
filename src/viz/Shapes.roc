@@ -32,6 +32,7 @@ import Health
 import Labels
 import Ramp
 import Scene
+import Settings
 import Strength
 import Theme
 import Trace
@@ -42,12 +43,13 @@ Shapes :: [].{
 	# ── the shapes gate ─────────────────────────────────────────────────────
 	# The views that draw a history (the form board, the career view, the
 	# lifts tab, the weeks tab's two modes and the power tab), the session
-	# trace and the health tab, laid out headless over one fake athlete per
-	# data shape, the same shapes tools/fake-athletes.sh builds as databases
-	# for the window itself: a new athlete, a cyclist with no power meter and
-	# one month of indoor power, a phone-only runner, lifting alone, a rower,
-	# a flat history, a long break, a long history of every sport, a swimmer
-	# in pools and open water, and four athletes who never train hard and so
+	# trace, the health tab and the settings view, laid out headless over
+	# one fake athlete per data shape, the same shapes
+	# tools/fake-athletes.sh builds as databases for the window itself: a new
+	# athlete, a cyclist with no power meter and one month of indoor power,
+	# a phone-only runner, lifting alone, a rower, a flat history, a long
+	# break, a long history of every sport, a swimmer in pools and open
+	# water, and four athletes who never train hard and so
 	# have no threshold to trend: a beginner, an easy swimmer, a walker and a
 	# gym-goer with heart rate alone. The health tab reads doctor's answer for
 	# each of those databases, kept beside this file under fixtures/. Beside
@@ -438,6 +440,62 @@ Shapes :: [].{
 		)
 	}
 
+	# ── the settings view ───────────────────────────────────────────────────
+	# Every setting stored, a per-sport zone among them, with Strava connected
+	# and doctor's answer for the long history; nothing stored, with Strava
+	# not connected and doctor's answer not in yet; a refused age, units
+	# changed this minute, an agent on its way and a timezone being typed,
+	# the age row selected; doctor unreadable; and every list scrolled to its
+	# end. Each at every size, the narrow windows beside the coach panel
+	# among them.
+	settings_full : List({ key : Str, value : Str })
+	settings_full = [
+		{ key: "age", value: "41" },
+		{ key: "coach_agent", value: "claude" },
+		{ key: "coach_panel", value: "on" },
+		{ key: "coach_resume", value: "off" },
+		{ key: "hr_z1_max", value: "152" },
+		{ key: "hr_z2_max", value: "159" },
+		{ key: "hr_z2_max_ride", value: "150" },
+		{ key: "hr_z3_max", value: "168" },
+		{ key: "hr_z4_max", value: "177" },
+		{ key: "last_sync_epoch", value: "1763100000" },
+		{ key: "strava_limit_day", value: "1000" },
+		{ key: "strava_reads_day", value: "2026-11-14" },
+		{ key: "strava_reads_today", value: "12" },
+		{ key: "strength_log_weight", value: "total" },
+		{ key: "timezone", value: "America/Argentina/Buenos_Aires" },
+		{ key: "trace_layers", value: "blocks,heart_rate" },
+		{ key: "units", value: "imperial" },
+		{ key: "weather_lat", value: "41.88" },
+		{ key: "weather_lon", value: "-87.63" },
+		{ key: "weather_place", value: "Chicago" },
+	]
+
+	settings_fixtures : List(Fixture)
+	settings_fixtures = {
+		full = { values: settings_full, connected: Bool.True, utc_day: "2026-11-14", read: Bool.True }
+		at = |name, sz, settings, health, ui| {
+			base = GateKit.athlete_model(GateKit.first_athlete, sz)
+			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, settings, health, set_ui: ui(base.tick), now_secs: 1763103600 }, empty: "" }
+		}
+		plain = |_tick| Ui.no_set_ui
+		edited = |tick| { ..Ui.no_set_ui, sel: "age", edit: Typing({ key: "timezone", text: "America/New_Yo" }), outcomes: [{ key: "age", tried: "210", state: Refused("age takes whole years from 1 to 120 — got '210'") }, { key: "units", tried: "imperial", state: Saved({ was: "metric", now: "imperial", at: tick }) }, { key: "coach_agent", tried: "codex", state: Saving }] }
+		down = |_tick| { ..Ui.no_set_ui, sel: "strava", off: 99, off2: 99 }
+		List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| [
+					at("everything stored", sz, full, Db.parse_health(doctor_rich), plain),
+					at("nothing stored", sz, Db.no_settings, Unasked, plain),
+					at("edited", sz, full, Db.parse_health(doctor_beginner), edited),
+					at("doctor unread", sz, full, Unread("database is locked"), plain),
+					at("scrolled to the end", sz, full, Db.parse_health(doctor_new), down),
+				],
+			),
+		)
+	}
+
 	# whether any nav pill carries the health tab's gold dot
 	dotted : Ui.Model -> Bool
 	dotted = |m|
@@ -454,6 +512,7 @@ Shapes :: [].{
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
 		if (m.view == 14) Health.scene(m, face)
+		else if (m.view == Settings.view) Settings.scene(m, face)
 		else if (m.view == 0) Board.scene(m, face)
 		else if (m.view == 1) Curve.scene(m, face)
 		else if (m.view == 2) Trace.scene(m, face)
@@ -465,6 +524,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 14) Health.owned(m, face)
+		else if (m.view == Settings.view) Settings.owned(m, face)
 		else if (m.view == 0) Board.owned(m, face)
 		else if (m.view == 1) Curve.owned(m, face)
 		else if (m.view == 2) Trace.owned(m, face)
@@ -476,6 +536,7 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 14) Health.marks(m, face)
+		else if (m.view == Settings.view) Settings.marks(m, face)
 		else if (m.view == 0) Board.marks(m)
 		else if (m.view == 1) Curve.marks(m, face)
 		else if (m.view == 2) Trace.marks(m, face)
@@ -485,7 +546,7 @@ Shapes :: [].{
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures])
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
@@ -590,8 +651,9 @@ Shapes :: [].{
 	shape_judge : Scene.Measure -> (Fixture -> List(Str))
 	shape_judge = |face| |f| {
 		placed = scene_of(f.model, face)
-		# the lifts tab and the health tab draw no plot, so no point to judge
-		charted = f.model.view != 9 and f.model.view != 14
+		# the lifts tab, the health tab and the settings view draw no plot, so
+		# no point to judge
+		charted = f.model.view != 9 and f.model.view != 14 and f.model.view != Settings.view
 		List.join([if (charted) axis_repeats(placed) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
 	}
 
@@ -814,5 +876,64 @@ expect {
 					Read(d) => !(d.markers.durability.known) and !(Str.is_empty(d.markers.durability.reason)) and Str.contains(words(f), d.markers.durability.reason) and Str.contains(words(f), "not measured yet") and !(Str.contains(words(f), "heart-rate drift on"))
 					_ => Bool.False
 				},
+		)
+}
+
+# The settings view's cards follow the box rule at every size, and its
+# states say what they are: on a Full view the refused age shows the
+# engine's message and the value still stored, the headline names the
+# change and the refusal at every size, Strava reads connected with the
+# credentials stored and not connected without, and the focus row names
+# the selected row and its refusal.
+expect GateKit.failures(|m| Labels.nested(Settings.boxes(m, GateKit.measure)), List.map(Shapes.settings_fixtures, |f| { name: f.name, model: f.model })) == []
+expect {
+	words = |f| Str.join_with(List.map(Settings.scene(f.model, GateKit.measure), |p| p.item.text), " ")
+	edited = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "edited settings"))
+	bare = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "nothing stored settings"))
+	!(List.is_empty(edited))
+		and List.all(List.keep_if(edited, |f| Theme.full(f.model.win.w)), |f| Str.contains(words(f), "age takes whole years") and Str.contains(words(f), "nothing saved; stride still has 41"))
+		and List.all(edited, |f| Str.contains(Settings.headline(f.model), "One entry was refused: age, below."))
+		and List.all(edited, |f| Str.contains(Settings.headline(f.model), "Your units changed to imperial.") and Settings.focus_text(f.model) == "age=41 refused 210: age takes whole years from 1 to 120 — got '210'")
+		and List.all(bare, |f| Settings.stored(f.model, "strava") == "not connected")
+		and List.all(edited, |f| Settings.stored(f.model, "strava") == "connected")
+}
+
+# a click lands on the control under it, not on the row the control stands
+# in: the age field types into age, and a units segment picks its value
+expect {
+	fs = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "everything stored settings"))
+	at = |f, box| Settings.act_at(f.model, GateKit.measure, box.x + box.w / 2.0, box.y + box.h / 2.0)
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f| {
+				ps = Settings.pieces_of(Settings.laid(f.model, GateKit.measure))
+				fields = List.keep_oks(
+					ps,
+					|p| match p {
+						Field(fl) if fl.key == "age" => Ok(fl.box)
+						_ => Err(Other)
+					},
+				)
+				segs = List.keep_oks(
+					ps,
+					|p| match p {
+						Choice(c) if c.key == "units" => Ok(c.ctl.segs)
+						_ => Err(Other)
+					},
+				)
+				List.all(fields, |b| at(f, b) == Ok(Edit("age")))
+					and List.all(List.join(segs), |s| at(f, s.hit) == Ok(Pick("units", if (s.label == "metric") "metric" else "imperial")))
+			},
+		)
+		and List.any(
+			fs,
+			|f| List.any(
+				Settings.pieces_of(Settings.laid(f.model, GateKit.measure)),
+				|p| match p {
+					Field(fl) => fl.key == "age"
+					_ => Bool.False
+				},
+			),
 		)
 }

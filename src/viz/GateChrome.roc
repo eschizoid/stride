@@ -239,3 +239,7 @@ expect {
 	List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all(states, |s| shows(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and clean(model(sz, s, 400 + Chrome.scale_ticks - 1), face) and !(shows(model(sz, s, 400 + Chrome.scale_ticks), face)))))
 		and !(shows({ ..GateKit.empty_model({ w: 980.0, h: 600.0 }), ui_scale: 2.0 }, GateKit.measure))
 }
+
+# each title-row pill is as wide as its own label in either face, the
+# label written beside its icon
+expect List.all(Chrome.nav_views, |v| List.all([GateKit.measure, GateKit.builtin_measure], |face| face(Chrome.nav_name(v), Chrome.nav_label_size, Prose) <= Chrome.label_w(v)))

@@ -546,7 +546,8 @@ to the heading.
 
 ## The health view
 
-The `health` pill (view 14, captured as `health.png`), the last tab, says
+The `health` pill (view 14, captured as `health.png`), the tab before
+settings, says
 what the engine knows about the athlete's data, why a number is missing and
 what easy training is building. Every word and number on it is `stride
 doctor --json`'s own, read from the payload's `areas` and `markers`, so the
@@ -598,6 +599,68 @@ down keys the thresholds list, or the one list.
 The health pill carries a gold dot at its corner while any area's verdict
 is not sound, so a problem shows from every tab. A directive with view 14
 opens the tab.
+
+## The settings view
+
+The `settings` pill (view 15, captured as `settings.png`), the last tab,
+shows every setting the engine reads, what each does and where each value
+comes from, and changes the ones a person sets. Its title line names the
+view and says it shows where each value comes from, and the line under it
+says what the last change did ("Your units changed to imperial."), which
+entries the engine refused ("One entry was refused: age, below."), a write
+still on its way, and that the engine checks every change exactly as on
+the command line. Seven cards hold the settings,
+the person's own at the left on a Full view and the rest at the right; a
+narrower view has one list. Each list scrolls a block at a time.
+
+- **you**: `units` (metric or imperial, a choice), `timezone` (words),
+  `utc_offset_minutes` (a whole number of minutes), `age` (whole years) and
+  `strength_log_weight` (per hand or total).
+- **heart-rate zones**: the tops of zones 1 to 4 (`hr_z1_max` to
+  `hr_z4_max`), four fields side by side, two on a narrow card, then any
+  per-sport zone a sport has stored (`hr_z2_max_ride`), then where the zones
+  came from in `stride doctor`'s words and the test that sets them.
+- **weather**: `weather_place` and the coordinates, `weather_lat` and
+  `weather_lon`, a field each.
+- **worked out by stride**: each threshold the engine derives, read only, as
+  `stride doctor --json` states it: the sport, the value or that there is
+  none, where it came from and what changes it.
+- **coach**: `coach_panel` and `coach_resume` (switches) and `coach_agent`
+  (auto, Claude Code, Codex, Antigravity or the shell; auto removes the key).
+- **Strava**: connected or not connected, with Lucide's check in the
+  form colour while connected. The window reads how many of the stored
+  credentials the engine needs are there (`core.ConfigKeys.auth_keys`) and
+  never a value: its config read names only the keys
+  `core.ConfigKeys.readable` lists, which holds no secret, and refuses the
+  secret suffixes besides (`DbSettings.values_sql`).
+- **kept by stride**: the last sync, the day's Strava reads against the
+  daily limit, and the trace's layers, as they stand.
+
+The keys and their kinds are one definition both binaries import,
+`src/core/ConfigKeys.roc`, which `src/cli/Config.roc`'s expects hold to
+the engine's own classes, so a key the engine accepts as settable is a
+key the view offers. Every row names its key in the faint ink beside its
+label.
+
+A change runs the engine's own command through the window's
+`Command("stride")` grant, as the update chip runs `stride sync`: `stride
+--json config set <key> -- <value>`, or `stride --json config unset <key>`
+for an empty field or the agent's auto (`Db.write_setting!`), in a task of
+its own. The window writes no config row itself (ADR 0015). A value the
+engine stores reloads every view, as `R` does, and for a minute the
+control wears the ice of the highlight with "saved just now, was metric"
+under its row. A value the engine refuses leaves the control in the
+alarm's red with the engine's message under it and the value still stored.
+
+A click on a field types into it, a click on an option picks it, a click
+on a switch turns it and a click on a row selects it; up and down walk the
+rows, `ENTER` types into the selected field or turns its switch, and left
+and right pick the option beside. While a field is typed into, the views
+see only the window's own chords: the field takes the text, `BACKSPACE`
+takes its last character, `ENTER` writes it and `ESC` or a click elsewhere
+puts it down. A directive's `setting` field does the same from the bus
+(The coach's seat), and the focus row's `setting` names the selected row,
+its value and what became of its last write.
 
 ## The map view
 
@@ -808,14 +871,15 @@ and resumes, and the clock starts over each time the mode opens.
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
 | `V` | toggle a WebM recording of the screen into `captures/` under the window's working directory, named for the view it started on; FixedStep timing, so the same data replays to the same file |
-| nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its vector mark, drawn from primitives (no sprite sheet, crisp at any DPI) in its pill's ink alone: the trace's is a stepped wave, the map's a map pin, health's a cross |
-| `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
+| nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its pill's ink alone |
+| `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health / settings; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
 | `zones` / `load` segments (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
 | click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
 | `routes` / `heat` / `play` segments (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
 | `P` (map playback) | pause and resume playback |
 | wheel / `↑` / `↓` (health view) | scroll the list under the pointer a block at a time; the arrows scroll the thresholds list |
+| click, `↑` / `↓`, `ENTER`, `←` / `→`, wheel (settings view) | a click types into a field, picks an option, turns a switch or selects a row; the arrows walk the rows, `ENTER` types into the selected field or turns its switch, the side arrows pick the option beside, and the wheel scrolls the list under the pointer; while a field is typed into, `ENTER` writes it through `stride config set`, `BACKSPACE` edits and `ESC` puts it down (The settings view) |
 | `1` / `2` / `3` or the range segments (power view) | re-window the rows and the top line to 30/60/90 days |
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
 | `C` (trace view) | clear the ghost in one press, from any state |
@@ -1358,8 +1422,8 @@ Releases attach `stride-app-macos-arm64.zip`, `stride-app-macos-x86_64.zip`,
 built from the tagged commit. Every package carries the window's binary, the
 `stride` command from the same release build, byte for byte the CLI asset
 the release attaches beside it, the brand fonts with their licences, the
-splash's mark and the streak flame (`img/splash-mark.png` and
-`img/flame.png`), and a launcher that puts the package's own command first
+splash's mark and every icon the window draws (`img/splash-mark.png`,
+`img/weather/*.png` and `img/icons/*.png`), and a launcher that puts the package's own command first
 on the PATH the window inherits, so the window runs the command from its
 own release before any other install of it, and seeds the images into
 `~/.stride/img` before it starts the window. The window draws in the fonts
@@ -1458,11 +1522,12 @@ draws its square keyline at 42 of 48, so windows gives it 87.5%. Above
 `img/make-icons.sh` states each transform once. It builds `stride.ico`,
 the linux `stride.png` and the splash's mark, `img/splash-mark.png`, with
 macOS's `sips` and pins the SHA-256 of the master, itself and the three
-outputs in `img/stride-icons.sha256`, beside each weather icon under
-`img/weather/` and the Lucide SVG it is rendered from. `--weather` renders
-them with a headless Chrome, since `sips` cannot read SVG, and is the one
-act that pins them, each by its name; a bare run keeps their pins as they
-are. Those outputs are committed, so packaging needs no image tool. The mark is the S-and-summit alone at the
+outputs in `img/stride-icons.sha256`, beside each Lucide icon under
+`img/weather/` and `img/icons/` and the SVG it is rendered from
+("Icons" below). `--lucide` renders them with a headless Chrome, since
+`sips` cannot read SVG, and is the one act that pins them, each by its
+name; `--lucide icons` renders one folder; a bare run keeps their pins as
+they are. Those outputs are committed, so packaging needs no image tool. The mark is the S-and-summit alone at the
 master's size, the frame, its dark ground and the contour lines inside it
 left transparent, so the splash draws it straight onto its own clear with
 no tile edge around it. `just viz-app` and the release build the macOS
@@ -1471,9 +1536,10 @@ iconset through the script at each size, and packaging fails when
 renders every icon and the mark again and fails when a committed image's
 pixels differ from its rendering (the mark, which nothing scales, byte for
 byte) or when an icon from 48 px up or the mark carries an edge pixel
-lighter than the edge it borders, and when a weather icon is not the one
-`--weather` pinned under its own name (so an icon copied over another
-fails), or is not 44 px square, white wherever it shows, and visible; CI's macOS job runs it on every pull
+lighter than the edge it borders, and when a Lucide icon is not the one
+`--lucide` pinned under its own name (so an icon copied over another
+fails), or is not its folder's size square (44 px for the weather, 32 px
+for the rest), white wherever it shows, and visible; CI's macOS job runs it on every pull
 request, so an image edited by hand or moved by 4 px fails. At 16 px the
 frame outweighs the S, which reads as a
 faint line; from 24 px up the mark is clear. The three launchers carry the
@@ -1641,6 +1707,38 @@ characters. Any other character, a CJK ideograph or an emoji, draws as a
 question mark in the views and as a hollow box in the coach panel, and the
 label gate fails a placed text that holds one.
 
+## Icons
+
+Every icon the window draws is Lucide's (ISC licence, its notice shipped as
+`ISC-Lucide.txt` beside the fonts' licences): each Lucide SVG is rendered
+to a white PNG by `img/make-icons.sh --lucide`, carried by every package and
+seeded into `~/.stride/img/`, and tinted by its caller with a Theme colour
+as it draws (`Marks.icon!`). Nothing is drawn from lines and boxes in an
+icon's place. The weather's are under `img/weather/` (the plan view's
+section); the rest are under `img/icons/`, rendered at 32 px for a square
+of at most 16 points:
+
+| where | icon | Lucide name |
+|---|---|---|
+| form tab | a spline chart | `chart-spline` |
+| plan tab | a calendar | `calendar` |
+| weeks tab | a column chart | `chart-column` |
+| trace tab | a pulse line | `activity` |
+| map tab | a map pin | `map-pin` |
+| power tab | a bolt | `zap` |
+| lifts tab | a dumbbell | `dumbbell` |
+| career tab | a mountain | `mountain` |
+| health tab | a heart | `heart` |
+| settings tab | sliders | `sliders-horizontal` |
+| the career view's streak chip | a flame, in the streak's ice | `flame` |
+| the settings view's read-only card | a lock | `lock` |
+| the settings view's Strava card | a check, in the form colour | `check` |
+
+A tab's icon is 13 points square in the pill's ink, white on the lit pill
+and muted on the rest (`NavIcons`); a Narrow view's tab bar shows the
+icons alone. An icon that did not load leaves its place empty and its
+words standing.
+
 ## Boxes
 
 The window boxes text by one rule, the power view's:
@@ -1690,7 +1788,7 @@ display or at 100%; and Narrow below 600, the views' share at half the
 default window and at the narrowest share the panel allows. The shared
 helpers act on them, so a view does not keep a width of its own:
 
-- the tab bar shows each pill's mark alone on a Narrow view
+- the tab bar shows each pill's icon alone on a Narrow view
   (`Chrome.labelled`), and every view below Full stacks its title row; the
   lifts tab and the weeks tab tighten below Full too;
 - a row of tiles keeps at most two to a row on a Narrow view
@@ -1994,6 +2092,14 @@ INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
 -- the next launch, and a layer the shown session has no data for draws on
 -- the next session that has it; anything else is refused by name.
 INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
+-- setting: the settings view's row by its config key ('strava' for the
+-- Strava connection). 'units' selects the row; 'units=imperial' writes the
+-- value through `stride config set` exactly as the athlete's own edit
+-- does, and 'units=' removes the key through `stride config unset`. The
+-- engine judges the value, and the focus row's setting says what became
+-- of it; a key the view does not show, and a value for strava, which is
+-- read only, are refused by name.
+INSERT INTO viz_directives (view, setting) VALUES (15, 'units=imperial');
 -- short: the power view shows no duration under 5 minutes, so any value is
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
@@ -2045,7 +2151,8 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   trace_id INTEGER, ghost_id INTEGER,
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
-  sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT);
+  sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT,
+  setting TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -2062,10 +2169,15 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- 'coach' or 'views' as a directive's pane names them, NULL while the
 -- panel is closed), and the week picked on the weeks tab by its Monday
 -- (week, NULL while another view shows or no week is picked; the bar under
--- the pointer is not a pick)
+-- the pointer is not a pick), and while the settings view shows, its
+-- selected row as key=value with the value the window holds, then what
+-- became of its last write: `units=imperial saved, was metric`,
+-- `age=41 refused 210: age takes whole years from 1 to 120 — got '210'`,
+-- `strava=connected` (setting, NULL while another view shows or no row
+-- is selected; never a stored credential)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, pane, week, updated_at
+       sync_state, sync_new, layers, pane, week, setting, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
@@ -2256,7 +2368,8 @@ logo's azure, violet and teal for the load lines, gold for earned things,
 ice for the streak, a coral red for a warning or a large loss and a soft
 pink for a small one. The highlight (`Theme.highlight_c`, `Chart.Role`'s
 `Highlight`) is Glacier's ice accent, and marks a new best, a threshold
-change and a test result; no data series wears it. Theme's expects hold
+change, a test result and, for a minute, a setting changed on the settings
+view; no data series wears it. Theme's expects hold
 every colour it defines at least `Theme.strava_apart` (CIEDE2000) from
 Strava's orange, every text colour to 4.5:1 on a card, and every sport
 colour to the distance rule against every other sport and every meaning

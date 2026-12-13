@@ -1,26 +1,23 @@
 import core.Bus
+import core.ConfigKeys
 import core.Units
 import core.ZoneSource
 import net.Seam
 
 ## Credential config keys. These live in the db so sync can auto-refresh tokens,
-## but they must NEVER be surfaced back through `config get` or any JSON payload —
-## reading them through the query interface would defeat storing them at all. This
-## list is the single source of truth for that rule (pure + tested here, so a new
-## secret can't be added in one place and forgotten in the redaction check).
+## but they are never surfaced back through `config get`, any JSON payload or
+## the window. The list and the rule live in core.ConfigKeys, which the window
+## reads too, so both surfaces redact the same keys.
 Config :: [].{
 
 	secret_keys : List(Str)
-	secret_keys = ["strava_access_token", "strava_refresh_token", "strava_client_secret"]
+	secret_keys = ConfigKeys.secret_keys
 
-	# Fail CLOSED: the explicit list PLUS any key ending in _token / _secret, so a future
-	# secret key is redacted even if someone forgets to add it to secret_keys. (Public keys
-	# like strava_client_id / strava_expires_at end in _id / _at, so they're never swept in.)
+	# the explicit list and any key ending in _token or _secret, so a secret
+	# added later is redacted before it is listed; public keys such as
+	# strava_client_id and strava_expires_at end in _id and _at
 	is_secret : Str -> Bool
-	is_secret = |k|
-		List.contains(secret_keys, k)
-			or Str.ends_with(k, "_token")
-			or Str.ends_with(k, "_secret")
+	is_secret = ConfigKeys.is_secret
 
 	# Keys the engine LOOKS UP A VALUE FOR. Absent from this and `config get`/`set`
 	# answer `unknown_key` rather than `not_set`/plain success (#254): `not_set`
@@ -905,3 +902,28 @@ expect Config.is_agent_value("claude") and Config.is_agent_value("codex") and Co
 # whether the coach panel resumes the coach's last conversation is a person's
 # setting, on or off
 expect Config.known_key(Bus.resume_key) and Config.user_settable(Bus.resume_key) and Str.contains(Config.known_key_summary, Bus.resume_key) and Config.is_resume_value("on") and Config.is_resume_value("off") and !(Config.is_resume_value("no")) and !(Config.is_resume_value("")) and Config.numeric_key(Bus.resume_key) == Free
+
+# The settings the window offers are the keys a person sets here: every key
+# core.ConfigKeys lists is settable by the engine's own rule, every key the
+# engine reads that a person sets is listed there (the per-sport zone keys
+# by their shape), and each closed set's values are the values the write
+# gate takes.
+expect List.all(ConfigKeys.settable, |s| Config.known_key(s.key) and Config.user_settable(s.key))
+expect List.all(List.keep_if(Config.plain_keys, Config.user_settable), |k| List.any(ConfigKeys.settable, |s| s.key == k))
+expect ConfigKeys.kind_of("hr_z2_max_ride") == Ok(Decimal) and Config.is_zone_key("hr_z2_max_ride") and Config.user_settable("hr_z2_max_ride")
+expect {
+	values = |k| match ConfigKeys.kind_of(k) {
+		Ok(Choice(vs)) => vs
+		Ok(OnOff(_)) => ["on", "off"]
+		_ => []
+	}
+	List.all(values("units"), Config.is_unit_value)
+		and List.all(values("strength_log_weight"), Config.is_log_weight_value)
+		and List.all(values(Bus.agent_key), Config.is_agent_value)
+		and List.all(values(Bus.coach_key), Config.is_coach_value)
+		and List.all(values(Bus.resume_key), Config.is_resume_value)
+		and values("strength_log_weight") == Config.log_weight_values
+}
+# the kept keys are the engine's bookkeeping or the window's own, never a
+# person's setting and never a secret
+expect List.all(ConfigKeys.kept, |k| Config.known_key(k) and !(Config.user_settable(k)) and !(Config.is_secret(k)))

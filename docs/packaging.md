@@ -30,8 +30,9 @@ tarball and a windows zip. Each package carries:
 - the brand fonts, which the window draws from the copies compiled into it,
   with their licences, Lucide's licence and the CLDR zone table's (Unicode),
   under exactly `assets/fonts`;
-- the splash's mark, the streak flame and the plan's weather icons
-  (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`);
+- the splash's mark and every icon the window draws, the icons Lucide's
+  rendered to white PNGs (`img/splash-mark.png`, `img/weather/*.png`,
+  `img/icons/*.png`);
 - a launcher that puts the package's command and its helper first on the
   window's PATH, so the window's `Command("stride")` and
   `Command("stride-term")` grants run its own release's, and seeds

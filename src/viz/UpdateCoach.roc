@@ -95,7 +95,7 @@ UpdateCoach :: [].{
 
 	# a directive as refusals_for judges it: while the flag is on, one naming
 	# the coach panel names no view it refuses
-	judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }
+	judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }
 	judged = |dv, on| if (coach_view(on, dv.view)) { ..dv, view: -1 } else dv
 
 	# The coach panel and the views' share of the window for this frame: the
@@ -252,10 +252,10 @@ expect UpdateCoach.pane_off_refusal(Bool.False, "coach") == "pane coach refused:
 # the coach panel is a directive's to open only while the flag is on; off,
 # its number is refused as an unknown view
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
+	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
 	Directive.refusals_for(UpdateCoach.judged(dv, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == ""
 		and Directive.refusals_for(UpdateCoach.judged(dv, Bool.False), "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
-		and Directive.refusals_for(UpdateCoach.judged({ ..dv, view: 15 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 15 unknown"
+		and Directive.refusals_for(UpdateCoach.judged({ ..dv, view: 16 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 16 unknown"
 		and UpdateCoach.coach_view(Bool.True, 13) and !(UpdateCoach.coach_view(Bool.False, 13)) and !(UpdateCoach.coach_view(Bool.True, 12))
 }
 

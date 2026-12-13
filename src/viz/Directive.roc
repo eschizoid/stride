@@ -33,7 +33,7 @@ Directive :: [].{
 	# inline block: on the pinned compiler, a large conditional binding captured
 	# by a task closure compiles to its empty default, and a call compiles
 	# correctly.
-	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
+	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
 	refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 		segs = List.keep_if(
 			[
@@ -143,18 +143,18 @@ Directive :: [].{
 	# from it, so a capture is named for its view in both
 	view_basename : U8 -> Str
 	view_basename = |v|
-		if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else if (v == 12) "map-play" else "health"
+		if (v == 0) "form-board" else if (v == 1) "power" else if (v == 2) "session-trace" else if (v == 3) "data-table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map-heat" else if (v == 12) "map-play" else if (v == 14) "health" else "settings"
 
 	# the highest view number a directive may name, the one caps_views ends on
 	last_view : I64
-	last_view = 14
+	last_view = 15
 
 	# what the bus accepts, as data. caps_views derives from view_basename
 	# so the published list can never drift from the dispatch; caps_fields must
 	# move together with refusals_for - the accepts column states the same rules
 	# that function enforces, and both live in this file so an edit sees both.
 	caps_views : List({ id : I64, name : Str })
-	caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], |v| { id: U8.to_i64(v), name: view_basename(v) })
+	caps_views = List.map([0.U8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15], |v| { id: U8.to_i64(v), name: view_basename(v) })
 
 	# The views a nav pill's tab switches between by its mode chips, in chip
 	# order; a tab without chips shows its pill's own view and nothing else.
@@ -195,6 +195,7 @@ Directive :: [].{
 		{ name: "short", kind: "integer", accepts: "none: the power view shows no duration under 5 minutes, so any value is refused by name; the field stays so the request table keeps its shape" },
 		{ name: "layers", kind: "text", accepts: "the trace's layers, set exactly: 'blocks', 'heart_rate', both joined by a comma ('blocks,heart_rate'), or 'none'; kept for the next launch, and a layer the shown session has no data for draws on the next session that has it; omitted leaves them unchanged; anything else is refused by name" },
 		{ name: "pane", kind: "text", accepts: "the side of the window with the keyboard while the coach panel's flag is on: 'coach' opens the panel with the keyboard on the coach, 'views' gives it back to the views; it is never kept for the next launch, which starts on the views; omitted leaves it unchanged; refused while the flag is off, and anything else is refused by name" },
+		{ name: "setting", kind: "text", accepts: "the settings view's row, by its config key (units, timezone, age, hr_z2_max, coach_agent, ...; strava for the Strava connection): 'key' selects it, 'key=value' writes the value through stride config set exactly as the athlete's own edit does, and 'key=' removes it through stride config unset; the engine judges the value, and the focus row's setting says what became of it; a key the view does not show is refused by name, and so is a value for strava, which is read only; omitted leaves it unchanged" },
 	]
 }
 
@@ -217,7 +218,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
+	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
 	# naming the shown session as its own ghost is refused BY NAME - the kind
 	# test cannot catch it (a session trivially matches itself) and the
 	# dismissal downstream is silent
@@ -226,7 +227,7 @@ expect {
 		# these two differ by sport
 		and Directive.refusals_for(dv, "", 1, 1, m, Bool.False, Bool.False) == "ghost_day d1 is Ride, the session is Rowing"
 		# a clean directive refuses nothing
-		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
+		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 }
 
 # a session named by id is judged by identity: absent, the one on screen, or
@@ -236,7 +237,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
 	# an id no picker entry carries; the selection did not move, so it is
 	# judged against the shown session and refused by name
 	Directive.refusals_for({ ..blank, trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
@@ -263,7 +264,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
 	Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9" }, "", 0, 0, m, Bool.False, Bool.False) == "trace_day d9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 1 }, "", 0, 0, m, Bool.False, Bool.False) == ""
@@ -283,7 +284,7 @@ expect {
 	m = [
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
 	Directive.refusals_for({ ..blank, capture: "gif" }, "", 0, 0, m, Bool.False, Bool.False) == "capture gif not png/webm_start/webm_stop"
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.True, Bool.False) == ""
@@ -300,27 +301,27 @@ expect {
 
 expect Directive.join_refusal("", "b") == "b" and Directive.join_refusal("a", "") == "a" and Directive.join_refusal("a", "b") == "a; b"
 
-expect List.last(Directive.caps_views) == Ok({ id: Directive.last_view, name: "health" })
+expect List.last(Directive.caps_views) == Ok({ id: Directive.last_view, name: "settings" })
 
-# every map mode and the health tab is a view a directive may name, and
-# neither the coach panel's number, with its flag off, nor the number past
-# the last is
+# every map mode, the health tab and the settings view is a view a
+# directive may name, and neither the coach panel's number, with its flag
+# off, nor the number past the last is
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "" }
-	List.all([10, 11, 12, 14], |v| Directive.refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and Directive.refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown" and Directive.refusals_for({ ..dv, view: 15 }, "", 0, 0, [], Bool.False, Bool.False) == "view 15 unknown"
+	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
+	List.all([10, 11, 12, 14, 15], |v| Directive.refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and Directive.refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown" and Directive.refusals_for({ ..dv, view: 16 }, "", 0, 0, [], Bool.False, Bool.False) == "view 16 unknown"
 }
 
 # The tabs run from today outward, form, plan, weeks, trace, map, power,
-# lifts, career, then health, and the pill order is no view's id: the
-# coach steers by id, so each view's id and the name capabilities publish
-# for it are pinned here apart from the order the pills stand in.
+# lifts, career, health, then settings, and the pill order is no view's
+# id: the coach steers by id, so each view's id and the name capabilities
+# publish for it are pinned here apart from the order the pills stand in.
 expect {
 	ids = List.map(Directive.caps_views, |c| c.id)
 	names = List.map(Directive.caps_views, |c| c.name)
-	List.map(Chrome.nav_views, Chrome.nav_name) == ["form", "plan", "weeks", "trace", "map", "power", "lifts", "career", "health"]
-		and Chrome.nav_views == [0, 4, 6, 2, 10, 1, 9, 8, 14]
-		and ids == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]
-		and names == ["form-board", "power", "session-trace", "data-table", "plan", "heat", "zones", "ramp", "career", "lifts", "map", "map-heat", "map-play", "health"]
+	List.map(Chrome.nav_views, Chrome.nav_name) == ["form", "plan", "weeks", "trace", "map", "power", "lifts", "career", "health", "settings"]
+		and Chrome.nav_views == [0, 4, 6, 2, 10, 1, 9, 8, 14, 15]
+		and ids == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15]
+		and names == ["form-board", "power", "session-trace", "data-table", "plan", "heat", "zones", "ramp", "career", "lifts", "map", "map-heat", "map-play", "health", "settings"]
 }
 
 # every published view sits on exactly one tab, and no tab names a view
@@ -332,4 +333,4 @@ expect {
 
 # the layout the athlete sees, as the coach reads it: zones and ramp are
 # the weeks tab's, the plan, table and heat views the plan tab's
-expect Directive.view_accepts == "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career; health: 14 health"
+expect Directive.view_accepts == "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career; health: 14 health; settings: 15 settings"
