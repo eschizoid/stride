@@ -89,16 +89,17 @@ expect against the runner's per-test report, `tools/e2e-checks.sh` every check i
 `tests/e2e.roc` against the reports its drivers print, and `tools/blob-safety.sh`
 every decode against what its scan read. `tools/test-baseline.sh` then holds the
 declared counts against the base branch: adding a test or a decode edits no file,
-and removing one fails unless a commit on the branch carries a line
-`Removes-tests: <why>`.
+and removing one fails unless the branch's commits (merges left out) state it in a line
+`Removes-tests: <kind> <count> <why>`, the kinds and their counts named in the
+script's header; a squash merge keeps those lines in its body.
 
 | Script | Recipe | Guards | Network |
 |---|---|---|---|
 | `tools/roc-version-check.sh` | every roc recipe | the `roc` in use is the pinned release | no |
 | `roc check src/cli/main.roc` | `just check` | the engine type-checks, `main.roc` included (it carries no expects) | no |
 | `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
-| `tools/expects-ran.sh` | `just test`, `just viz-test` | every expect an engine module or the window declares is one the runner reports passing | no |
-| `tools/test-baseline.sh` | `just test`, `just e2e`, `just viz-test`, `just blob-safety` | the declared tests and decodes are no fewer than the base branch's, or a commit says why | no |
+| `tools/expects-ran.sh` | `just test` (through `tools/engine-tests.sh`), `just viz-test` | every expect an engine module or the window declares is one the runner reports passing | no |
+| `tools/test-baseline.sh` | `just test`, `just e2e`, `just viz-test`, `just blob-safety` | the declared tests and decodes are no fewer than the base's, except by what `Removes-tests:` lines state, per kind and count | no |
 | `tests/e2e.roc` | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
 | `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check `tests/e2e.roc` declares reported passing as many times as the source runs it | no |
 | `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
@@ -142,9 +143,9 @@ Tools you run:
 
 | Folder | What lives there | A new module needs |
 |---|---|---|
-| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), the training science by concern (`Scoring` a session's load, `Fitness` load over days and seasons, `Projection` the plan's load forward, `Curves` bests and the CP and CS fits, `Thresholds`, `Intervals`, `Intensity` zones and the easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with the athlete's history, `Targets`, `Pace` a recording read as speed, `Dates`, and `Metrics` for what several of them share), and pure logic (`Render` with its per-command screens `RenderSync`, `RenderActivity`, `RenderFitness`, `RenderPlan`, `RenderDoctor` and `RenderWeather`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and `Platform`, every way the engine differs by operating system | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
-| `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …) | a line in the `test` recipe; no layer row |
-| `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
+| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), the training science by concern (`Scoring` a session's load, `Fitness` load over days and seasons, `Projection` the plan's load forward, `Curves` bests and the CP and CS fits, `Thresholds`, `Intervals`, `Intensity` zones and the easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with the athlete's history, `Targets`, `Pace` a recording read as speed, `Dates`, and `Metrics` for what several of them share), and pure logic (`Render` with its per-command screens `RenderSync`, `RenderActivity`, `RenderFitness`, `RenderPlan`, `RenderDoctor` and `RenderWeather`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and `Platform`, every way the engine differs by operating system | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in `tools/engine-tests.sh` |
+| `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …) | a line in `tools/engine-tests.sh`; no layer row |
+| `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in `tools/engine-tests.sh`; its header may declare only `http` and `core` |
 | `src/map/` | the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`), all pure | an entry in `Gate.sources`; its header declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and only the map view, `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`); its expects run in `just viz-test` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
 | `src/viz/` | the window (docs/viz.md): each view's queries beside their decoders in its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window reads in `Db`), its fixtures and expects in its `Gate<View>` module (shared athletes and judges in `GateKit`), and its frame's input and update in its `Update<View>` module (`UpdateCoach` for the coach panel), which `main.roc` wires: it folds the tasks' answers in, runs each step and spawns the tasks a step asks for | an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
@@ -155,8 +156,9 @@ Tools you run:
 why: ADR 0001, ADR 0016. Write logic as a pure function with expects first, then a
 thin effectful skin. Report modules depend inward on `Report.roc`, which imports none
 of them, and the `Render*` screen modules on `Render.roc`, the shared table and
-formatting kit, which imports none of them either. The `test` recipe runs every module
-with expects; `.github/workflows/build.yml`'s pure-module step runs the subset it names
+formatting kit, which imports none of them either. `tools/engine-tests.sh` runs every
+module with expects, in `just test` and in CI, and fails when an expect runs in none of
+its runs; `.github/workflows/build.yml`'s pure-module step runs the subset it names
 on all three OSes, so a module that must hold on Windows joins that list too.
 
 ## Change checklists

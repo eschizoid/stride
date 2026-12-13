@@ -13,7 +13,7 @@
 #   `import Mod` in the importer's folder), so a path dependency in src/core or
 #   src/net is in scope whether or not the runner reported from it.
 # - `engine`: every .roc file under src/cli, src/core, src/net and src/strength,
-#   the modules `just test` is responsible for. LOG is the union of the recipe's
+#   the modules tools/engine-tests.sh runs. LOG is the union of that script's
 #   runs, so a module with expects that no run reaches fails, whichever run used
 #   to reach it.
 # `scope-viz` and `scope-engine` print the scope's files and exit.

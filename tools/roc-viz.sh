@@ -9,8 +9,8 @@
 # - every expect the window's source declares, in src/viz, src/map and every
 #   path dependency src/viz/main.roc imports, is one the runner listed passing
 #   (tools/expects-ran.sh viz, whose header says what it reads);
-# - the declared expects and assertion lines are no fewer than the base
-#   branch's, unless a commit says why (tools/test-baseline.sh viz).
+# - the declared expects and assertion lines are no fewer than the
+#   base, except what the branch states it removes (tools/test-baseline.sh viz).
 # A skipped test, a module the runner stops reaching, a failing test, a deleted
 # expect or assertion line, or a dropped import fails the run; adding a test
 # needs no edit here.

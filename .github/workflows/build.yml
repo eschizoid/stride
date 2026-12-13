@@ -97,6 +97,14 @@ jobs:
           echo "--- roc check src/cli/Schema.roc (DDL-only, no expects) ---"
           roc check src/cli/Schema.roc
 
+      # Every expect an engine module declares must pass in one of the runs
+      # tools/engine-tests.sh lists, the list `just test` runs, so a module
+      # dropped from it fails here. Linux only: the list is the same everywhere.
+      - name: Every engine expect passes in the test list
+        if: ${{ runner.os == 'Linux' }}
+        shell: bash
+        run: sh tools/engine-tests.sh
+
   # Every .roc file must already be in `roc fmt` form. The formatter reads only
   # source, so one OS is enough; Linux, whose checkout keeps the files byte for
   # byte as committed.
@@ -897,10 +905,13 @@ jobs:
   # The gates that run the tests catch a test that stops running; this one
   # catches one deleted from the source. tools/test-baseline.sh counts the
   # expects and assertion lines, the e2e reports and the TEXT decodes the
-  # source declares, here and on the base branch, and fails on a drop that no
-  # commit on the branch explains with a `Removes-tests:` line. It needs the
-  # base's history, so the checkout is full, and it requires a base rather than
-  # skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh with.
+  # source declares, here and on the base, and fails on a drop the branch's
+  # commits do not state with `Removes-tests: <kind> <count> <why>` lines. The
+  # base is the pull request's base branch, or on a push the previous tip, so a
+  # push to main compares the pushed commits rather than HEAD with itself. It
+  # needs that history, so the checkout is full, and it requires a base rather
+  # than skipping. macOS, for the same awk the e2e jobs run tools/e2e-checks.sh
+  # with.
   test-baseline:
     runs-on: macos-latest
     timeout-minutes: 10
@@ -912,7 +923,7 @@ jobs:
       - name: The source declares no fewer tests than its base branch
         env:
           STRIDE_BASELINE_REQUIRED: "1"
-          STRIDE_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+          STRIDE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || '' }}
         run: sh tools/test-baseline.sh
 
   # ADR 0016's gate, the platform gate and the module-size gate are plain
