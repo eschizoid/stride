@@ -9,6 +9,8 @@
 #   directory, in a fake home holding a ride's power, with a directive
 #   waiting that opens the power tab, and still (STRIDE_VIZ_STILL), so one
 #   state draws one picture, which two screenshots show alike;
+# - started so, the window opens no console window of its own, whose close
+#   would end it, and its log goes to .stride\viz.log;
 # - every key goes to the window by SendInput, a press held for a few frames
 #   and a release, as a keyboard sends it, with the window in front;
 # - each key's outcome is read back: 1, 2 and 3 the power curve's window in
@@ -84,6 +86,25 @@ public static class KeySend {
     ShowWindow(h, 9);
     SetForegroundWindow(h);
     return GetForegroundWindow() == h;
+  }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  // the console windows on screen: conhost's, and Windows Terminal's when
+  // it hosts consoles
+  public static int Consoles() {
+    int n = 0;
+    EnumWindows((h, l) => {
+      if (IsWindowVisible(h)) {
+        System.Text.StringBuilder c = new System.Text.StringBuilder(256);
+        GetClassName(h, c, 256);
+        string k = c.ToString();
+        if (k == "ConsoleWindowClass" || k == "CASCADIA_HOSTING_WINDOW_CLASS") n++;
+      }
+      return true;
+    }, IntPtr.Zero);
+    return n;
   }
 }
 '@
@@ -168,7 +189,14 @@ function Open-Window([string]$HomeDir, [scriptblock]$Start) {
 # ── the package's launcher, from System32 ──────────────────────────────
 $home_ = New-Home 'home'
 $system32 = Join-Path $env:SystemRoot 'System32'
+$consoles = [KeySend]::Consoles()
 Open-Window $home_ { Start-Process -FilePath (Join-Path $system32 'cmd.exe') -ArgumentList @('/d', '/c', 'call', ('"' + (Join-Path $app 'stride-app.bat') + '"')) -WorkingDirectory $system32 -WindowStyle Hidden | Out-Null }
+# the launcher's own cmd runs hidden here, so a console window more than
+# before is the window's own, one whose close would end it
+$more = [KeySend]::Consoles() - $consoles
+Row 'console' 'no console window of its own' $(if ($more -le 0) { 'no console window of its own' } else { "$more console window(s) more than before it started" })
+$vizLog = Join-Path $home_ '.stride\viz.log'
+Row 'log' 'its log in .stride\viz.log' $(if ((Test-Path -LiteralPath $vizLog) -and (Select-String -LiteralPath $vizLog -SimpleMatch 'INFO:' -Quiet)) { 'its log in .stride\viz.log' } else { 'no log in .stride\viz.log' })
 
 foreach ($k in @(@{ name = '1'; vk = 0x31; days = '30' }, @{ name = '2'; vk = 0x32; days = '60' }, @{ name = '3'; vk = 0x33; days = '90' })) {
   Press @($k.vk)
@@ -270,7 +298,7 @@ New-Item -ItemType Directory -Force -Path $locked | Out-Null
 $probe = Join-Path $locked 'probe.txt'
 try { [IO.File]::WriteAllText($probe, 'x'); Fail "viz-keys-windows: $locked took a write, so it cannot stand for an unwritable folder" } catch [UnauthorizedAccessException] {}
 $dir2 = Join-Path $home2 '.stride'
-Open-Window $home2 { Start-Process -FilePath $vizExe -ArgumentList @(('"' + $dir2 + '"'), ('"' + $home2 + '"')) -WorkingDirectory $locked -WindowStyle Normal | Out-Null }
+Open-Window $home2 { Start-Process -FilePath $vizExe -ArgumentList @(('"' + $dir2 + '"'), ('"' + $home2 + '"')) -WorkingDirectory $locked -NoNewWindow | Out-Null }
 Press @(0x53)
 Start-Sleep -Seconds 4
 Row 'S locked' 'the window running, nothing written' $(if (-not $script:win.HasExited -and -not (Test-Path -LiteralPath (Join-Path $locked 'captures\power.png'))) { 'the window running, nothing written' } else { "$(Ended)" })

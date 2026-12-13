@@ -1503,8 +1503,10 @@ shortcut runs `stride-app.bat` through cmd with its window minimized, from
 the home directory, and shows `stride.ico`. A Desktop that cannot take a
 shortcut is named and skipped; only a failed Start-menu shortcut stops the
 install, and its message waits for a key only when the install runs in a
-console. `stride-viz.exe` is a console program, so its own console opens
-beside the window. The running window's title bar and taskbar button show
+console. `stride-viz.exe` is a console program; the launcher starts it with no
+console window, whose close would end it, and sends its log to
+`%USERPROFILE%\.stride\viz.log`, replaced each launch. The running window's
+title bar and taskbar button show
 the generic program icon: roc-ray has no call that sets a window's icon,
 and the exe carries no icon resource.
 

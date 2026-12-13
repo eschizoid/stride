@@ -679,7 +679,7 @@ jobs:
           # rem and # lines are stripped first, so the match must come from the
           # launcher the script writes and not from a comment describing it
           launcher=$(sed -e 's/^ *rem .*//' -e 's/^ *#.*//' tools/package-viz.sh)
-          grep -q 'stride-viz.exe" "%USERPROFILE%' <<<"$launcher" || { echo "::error::the windows launcher does not pass %USERPROFILE% first"; exit 1; }
+          grep -qF "'stride-viz.exe' + \$q + ' ' + \$q + \$env:USERPROFILE + '\\.stride'" <<<"$launcher" || { echo "::error::the windows launcher does not pass %USERPROFILE%\\.stride first"; exit 1; }
           sh tools/roc-viz.sh build src/viz/main.roc --output=stride-viz.exe --opt=dev
           test -s stride-viz.exe
 
