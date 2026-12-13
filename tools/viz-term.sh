@@ -455,7 +455,7 @@ ok "the helper exits and removes its session file once the window is gone"
 # checkout does, so the window hands Claude Code the plugin and names the
 # skill's file in the first prompt.
 agents="$work/agents"; mkdir -p "$agents" "$launch/skills/stride" "$launch/.claude-plugin"
-command cp -f "$repo_root/skills/stride/SKILL.md" "$launch/skills/stride/SKILL.md"
+command cp -Rf "$repo_root/skills/stride/." "$launch/skills/stride/"
 command cp -f "$repo_root/.claude-plugin/plugin.json" "$launch/.claude-plugin/plugin.json"
 cat > "$work/stand-in" <<'EOF2'
 #!/bin/sh

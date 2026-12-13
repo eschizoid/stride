@@ -1121,7 +1121,7 @@ own record of past sessions there belongs to the coach and to no project.
 Its first prompt, held once in `Agent.first_prompt`, asks it to coach with
 the stride skill, to run `stride doctor --json` and `stride summary --json`,
 and to greet the athlete in a few lines with where their training stands.
-The skill reaches it without a second copy of `skills/stride/SKILL.md`.
+The skill reaches it without a second copy of `skills/stride/`.
 Launched from a checkout (`just
 viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
 window passes Claude Code `--plugin-dir <checkout>`, which loads the plugin

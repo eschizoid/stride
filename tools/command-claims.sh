@@ -37,13 +37,16 @@ STRIDE="${STRIDE:-./stride}"
 
 # Everything in this repo that describes the CLI in prose. An empty directory leaves
 # its glob unexpanded, which trips the per-file guard by name.
-FILES="README.md AGENTS.md docs/*.md docs/adr/*.md skills/stride/SKILL.md"
+FILES="README.md AGENTS.md docs/*.md docs/adr/*.md skills/stride/SKILL.md skills/stride/references/*.md"
 
 MIN_REFS=79
 MIN_DOCS=9
-EXPECTED_NFILES=38
+EXPECTED_NFILES=47
 FILE_FLOORS='docs/commands.md=28
-skills/stride/SKILL.md=38
+skills/stride/SKILL.md=11
+skills/stride/references/payloads.md=34
+skills/stride/references/planning.md=11
+skills/stride/references/diagnosis.md=11
 README.md=14'
 EXPECTED_QUOTING=2
 EXPECTED_UNPARSED=45
