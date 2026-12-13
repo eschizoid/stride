@@ -119,12 +119,12 @@ issue-claims:
 command-claims: build
     sh tools/command-claims.sh
 
-# every repo path and ADR number named in AGENTS.md, SKILL.md and docs/*.md exists.
+# every repo path and ADR number named in AGENTS.md, the skill and docs/*.md exists.
 # Reads the tree only: no binary, no database, no network.
 doc-links:
     sh tools/doc-links.sh
 
-# SKILL.md's payload literals against schemas/v3. Deliberately NOT dependent on `build`:
+# the skill's payload literals against schemas/v3. Deliberately NOT dependent on `build`:
 # it reads source and schemas only, never runs the binary, so it cannot touch a database.
 skill-shapes:
     sh tools/skill-shapes.sh

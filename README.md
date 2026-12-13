@@ -66,7 +66,7 @@ The app syncs and analyzes by itself when you open it and your data is over an h
 
 ### Coaching with an AI agent
 
-In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`. In Google's Antigravity, run `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride` installed and enabled. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions. Then talk to your agent about your training, and a coaching session goes like this:
+In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`. In Google's Antigravity, run `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride` installed and enabled. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions, and the reference files it links when a task needs them. Then talk to your agent about your training, and a coaching session goes like this:
 
 1. `stride sync` brings your data up to date and analyzes it as it lands.
 2. `stride plan` gives the agent your form, zones, recent sessions, open sessions, how closely you followed the plan, and the weather for the days ahead.

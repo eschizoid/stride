@@ -40,7 +40,7 @@ TermKeys :: [].{
 
 	# one frame's keys: the bytes for the terminal, the key held after it,
 	# and whether the paste chord was pressed
-	Step : { bytes : List(U8), held : Held, paste : Bool }
+	Step : { bytes : List(U8), held : Held, paste : Bool, page : I64 }
 
 	repeat_delay_ms : U64
 	repeat_delay_ms = 500
@@ -309,12 +309,35 @@ TermKeys :: [].{
 		}
 	}
 
+	# The page a press moves the history, when `history` is on and the press
+	# is Shift with Page Up (back, -1) or Page Down (1)
+	page_of : Keys.Key, Mods, Bool -> I64
+	page_of = |k, m, history|
+		if !history or !(m.shift) or m.ctrl or m.alt or m.super {
+			0
+		} else if Keys.key_code(k) == Keys.key_code(KeyPageUp) {
+			-1
+		} else if Keys.key_code(k) == Keys.key_code(KeyPageDown) {
+			1
+		} else {
+			0
+		}
+
+	# a frame's keys with the history's page keys sent to the program
+	step : Devices.Snapshot, TermGrid.Modes, Bool, U64, Held -> Step
+	step = |d, modes, command, now, held| frame(d, modes, command, Bool.False, now, held)
+
 	# One frame of the keyboard while the coach has it: its key and text
 	# events with the modifiers held at the frame's end, then the repeats the
 	# held key owes. Text that follows a press of its own key is what that
-	# key repeats.
-	step : Devices.Snapshot, TermGrid.Modes, Bool, U64, Held -> Step
-	step = |d, modes, command, now, held0| {
+	# key repeats. With `history` on, Shift with Page Up or Page Down (and
+	# no other modifier) pages the panel through the terminal's history,
+	# as most terminals have it, and sends the program nothing; `page`
+	# counts the pages, negative toward the oldest. The panel turns
+	# `history` off on the alternate screen, which has no history, so a
+	# full-screen program hears those keys.
+	frame : Devices.Snapshot, TermGrid.Modes, Bool, Bool, U64, Held -> Step
+	frame = |d, modes, command, history, now, held0| {
 		m = mods_of(d)
 		evs = key_events(d)
 		text_after = |i|
@@ -324,12 +347,13 @@ TermKeys :: [].{
 			}
 		folded = List.fold(
 			List.map_with_index(evs, |e, i| { e, text: text_after(i) }),
-			{ bytes: [], swallow: Bool.False, held: held0, paste: Bool.False },
+			{ bytes: [], swallow: Bool.False, held: held0, paste: Bool.False, page: 0 },
 			|acc, ev|
 				match ev.e {
+					KeyPressed(k) if page_of(k, m, history) != 0 => { ..acc, swallow: Bool.True, held: Nothing, page: acc.page + page_of(k, m, history) }
 					KeyPressed(k) => {
 						p = press(k, ev.text, m, modes, command, now, acc.held)
-						{ bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste }
+						{ ..acc, bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste }
 					}
 					KeyReleased(k) =>
 						match acc.held {
@@ -354,10 +378,57 @@ TermKeys :: [].{
 			Holding(h) if d.is_key_down(h.key) and !(List.is_empty(h.bytes)) => {
 				due = repeats_due(h.at, now)
 				extra = if (due > h.sent) due - h.sent else 0
-				{ bytes: List.concat(folded.bytes, List.join(List.repeat(h.bytes, extra))), held: Holding({ ..h, sent: U64.max(due, h.sent) }), paste: folded.paste }
+				{ bytes: List.concat(folded.bytes, List.join(List.repeat(h.bytes, extra))), held: Holding({ ..h, sent: U64.max(due, h.sent) }), paste: folded.paste, page: folded.page }
 			}
-			Holding(h) if d.is_key_down(h.key) => { bytes: folded.bytes, held: folded.held, paste: folded.paste }
-			_ => { bytes: folded.bytes, held: Nothing, paste: folded.paste }
+			Holding(h) if d.is_key_down(h.key) => { bytes: folded.bytes, held: folded.held, paste: folded.paste, page: folded.page }
+			_ => { bytes: folded.bytes, held: Nothing, paste: folded.paste, page: folded.page }
+		}
+	}
+
+	# ── the wheel ──────────────────────────────────────────────────────────
+	# The mouse wheel over the panel goes where a terminal sends it. A
+	# program that has asked for mouse reports hears each notch as a wheel
+	# press at the cell under the pointer, in SGR's form when it asked for
+	# that and X10's otherwise. On the alternate screen, where a full-screen
+	# program draws and no history is kept, a program that has left
+	# alternate scroll on hears each notch as `notch_rows` presses of the up
+	# or down arrow. Anywhere else the wheel moves the panel through the
+	# terminal's history, `notch_rows` rows a notch, and the program hears
+	# nothing.
+	Wheel : [History(I64), Send(List(U8))]
+
+	# the rows a wheel notch moves, as most terminals move them
+	notch_rows : U64
+	notch_rows = 3
+
+	# What `notches` of the wheel do, positive toward the user (down), over
+	# the 1-based cell `at`.
+	wheel : I64, TermGrid.Grid, { col : U64, row : U64 } -> Wheel
+	wheel = |notches, g, at| {
+		n = (I64.to_u64_try(if (notches < 0) 0 - notches else notches)) ?? 0
+		up = notches < 0
+		if notches == 0 {
+			History(0)
+		} else if g.modes.mouse {
+			Send(List.join(List.repeat(wheel_report(up, g.modes.sgr, at), n)))
+		} else if g.alternate {
+			if (g.modes.alt_scroll) Send(List.join(List.repeat((named(if (up) KeyUp else KeyDown, none, g.modes, Bool.False)) ?? [], n * notch_rows))) else History(0)
+		} else {
+			History(notches * U64.to_i64_wrap(notch_rows))
+		}
+	}
+
+	# One wheel press as a mouse report: button 64 up and 65 down, at the
+	# cell's column and row. SGR writes the numbers in decimal; X10 writes
+	# each as one byte past 32, so it reaches column and row 223 at most.
+	wheel_report : Bool, Bool, { col : U64, row : U64 } -> List(U8)
+	wheel_report = |up, sgr, at| {
+		button = if (up) 64 else 65
+		if sgr {
+			List.join([[esc, '[', '<'], digits(button), [';'], digits(at.col), [';'], digits(at.row), ['M']])
+		} else {
+			x10 = |v| U64.to_u8_wrap(32 + U64.min(223, v))
+			[esc, '[', 'M', U64.to_u8_wrap(32 + button), x10(at.col), x10(at.row)]
 		}
 	}
 
@@ -405,7 +476,7 @@ TermKeys :: [].{
 	longest_sequence : U64
 	longest_sequence = {
 		all = { ..none, shift: Bool.True, alt: Bool.True, ctrl: Bool.True }
-		keys = List.fold(named_keys, 0, |n, k| U64.max(n, List.len(named(k, all, { bracketed: Bool.False, cursor_keys: Bool.True }, Bool.True) ?? [])))
+		keys = List.fold(named_keys, 0, |n, k| U64.max(n, List.len(named(k, all, { ..TermGrid.modes_of(0), cursor_keys: Bool.True }, Bool.True) ?? [])))
 		U64.max(keys, U64.max(List.len(paste_open), List.len(paste_close)))
 	}
 
@@ -476,7 +547,7 @@ TermKeys :: [].{
 # the key encoding table: each key that types no text, unmodified, in
 # normal and in cursor keys mode
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	keys_mode = { ..n, cursor_keys: Bool.True }
 	at = |k, modes| TermKeys.named(k, TermKeys.none, modes, Bool.False)
 	at(KeyEnter, n) == Ok([13]) and at(KeyKpEnter, n) == Ok([13]) and at(KeyTab, n) == Ok([9]) and at(KeyBackspace, n) == Ok([127]) and at(KeyEscape, n) == Ok([27])
@@ -492,7 +563,7 @@ expect {
 # the modifiers xterm encodes: the parameter is 1 + shift + 2 alt + 4
 # control, and a modified cursor key ignores cursor keys mode
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.True }
+	n = { ..TermGrid.modes_of(0), cursor_keys: Bool.True }
 	m = TermKeys.none
 	TermKeys.named(KeyUp, { ..m, shift: Bool.True }, n, Bool.False) == Ok([27, '[', '1', ';', '2', 'A'])
 		and TermKeys.named(KeyLeft, { ..m, alt: Bool.True }, n, Bool.False) == Ok([27, '[', '1', ';', '3', 'D'])
@@ -519,7 +590,7 @@ expect {
 # and a Control chord are encoded, and any text the window system reports
 # beside them is dropped; Ctrl+C is an interrupt
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	d = Devices.none.with_key_pressed(KeyE).with_events([KeyPressed(KeyE), Text("é"), KeyReleased(KeyE), KeyPressed(KeyEnter), KeyReleased(KeyEnter), Text("中")])
 	s = TermKeys.step(d, n, Bool.False, 1000, Nothing)
 	c = Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(KeyLeftControl), KeyPressed(KeyC), Text("c"), KeyReleased(KeyC)])
@@ -530,7 +601,7 @@ expect {
 # Alt on a key that types: the meta prefix where Alt sends no text, and
 # the composed text on macOS
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	d = Devices.none.with_key_down(KeyLeftAlt).with_events([KeyPressed(KeyB), KeyReleased(KeyB)])
 	option = Devices.none.with_key_down(KeyLeftAlt).with_events([KeyPressed(KeyE), Text("€"), KeyReleased(KeyE)])
 	(TermKeys.step(d, n, Bool.False, 0, Nothing)).bytes == [27, 'b']
@@ -542,7 +613,7 @@ expect {
 # nothing, and neither does a Command chord, but paste: Cmd+V on macOS and
 # Ctrl+Shift+V elsewhere, and Ctrl+V elsewhere is the control code
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	ctrl = Devices.none.with_key_down(KeyLeftControl)
 	cmd = Devices.none.with_key_down(KeyLeftSuper)
 	at = |d, k, command| TermKeys.step(d.with_events([KeyPressed(k), KeyReleased(k)]), n, command, 0, Nothing)
@@ -558,7 +629,7 @@ expect {
 # 30 ms, each of what the press typed; a frame that stalls owes every
 # repeat it missed, and a released key stops repeating
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	first = TermKeys.step(Devices.none.with_key_pressed(KeyX).with_events([KeyPressed(KeyX), Text("x")]), n, Bool.False, 1000, Nothing)
 	held = Devices.none.with_key_down(KeyX)
 	at = |h, now| TermKeys.step(held, n, Bool.False, now, h)
@@ -573,7 +644,7 @@ expect {
 # a held named key repeats its sequence; a key whose release was lost
 # stops when it is no longer down
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	first = TermKeys.step(Devices.none.with_key_pressed(KeyBackspace).with_events([KeyPressed(KeyBackspace)]), n, Bool.False, 0, Nothing)
 	rep = TermKeys.step(Devices.none.with_key_down(KeyBackspace), n, Bool.False, 530, first.held)
 	lost = TermKeys.step(Devices.none, n, Bool.False, 560, rep.held)
@@ -604,7 +675,7 @@ expect {
 expect {
 	scripted = Devices.none.with_key_pressed(KeyEnter).with_text_input("ab")
 	evented = scripted.with_events([Text("x")])
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	TermKeys.key_events(scripted) == [Text("ab"), KeyPressed(KeyEnter)]
 		and TermKeys.key_events(evented) == [Text("x")]
 		and (TermKeys.step(scripted, n, Bool.False, 0, Nothing)).bytes == ['a', 'b', 13]
@@ -639,7 +710,7 @@ expect {
 # (Windows); the text of Control's own letter is the chord's, not a
 # composition
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	ralt = Devices.none.with_key_down(KeyRightAlt)
 	win = ralt.with_key_down(KeyLeftControl)
 	at = |d, evs| (TermKeys.step(d.with_events(evs), n, Bool.False, 0, Nothing)).bytes
@@ -654,7 +725,7 @@ expect {
 # Control alone makes the window's composes for the shell, and Control
 # alone on it still sends nothing
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	win = Devices.none.with_key_down(KeyRightAlt).with_key_down(KeyLeftControl)
 	at = |d, evs| (TermKeys.step(d.with_events(evs), n, Bool.False, 0, Nothing)).bytes
 	at(win, [KeyPressed(Key0), Text("}"), KeyReleased(Key0)]) == ['}']
@@ -665,7 +736,7 @@ expect {
 # Alt with no character is the meta prefix before the key's US character,
 # shifted as Shift shifts it
 expect {
-	n = { bracketed: Bool.False, cursor_keys: Bool.False }
+	n = TermGrid.modes_of(0)
 	lalt = Devices.none.with_key_down(KeyLeftAlt)
 	at = |d, evs| (TermKeys.step(d.with_events(evs), n, Bool.False, 0, Nothing)).bytes
 	at(lalt, [KeyPressed(KeyQ), KeyReleased(KeyQ)]) == [27, 'q']
@@ -678,10 +749,44 @@ expect {
 # bytes; one queued a chunk's end away is sent whole in the next request,
 # never split across two
 expect {
-	key = TermKeys.named(KeyF5, { ..TermKeys.none, ctrl: Bool.True, shift: Bool.True }, { bracketed: Bool.False, cursor_keys: Bool.False }, Bool.False) ?? []
+	key = TermKeys.named(KeyF5, { ..TermKeys.none, ctrl: Bool.True, shift: Bool.True }, TermGrid.modes_of(0), Bool.False) ?? []
 	q = List.join([List.repeat('a', TermKeys.chunk - 6), key, ['b']])
 	a = TermKeys.next({ ..TermKeys.idle_out, queued: q })
 	b = TermKeys.next({ ..a.out, busy: Bool.False })
 	key == [27, '[', '1', '5', ';', '6', '~'] and TermKeys.longest_sequence == 7
 		and List.len(a.send) == TermKeys.chunk - 6 and List.take_first(b.send, 7) == key
+}
+
+# Shift with Page Up or Page Down pages the history while the panel keeps
+# one, and sends the program nothing; with Control, Alt or no Shift, or
+# with the history off on the alternate screen, the program hears the key
+expect {
+	n = TermGrid.modes_of(0)
+	tap = |d, k| d.with_events([KeyPressed(k), KeyReleased(k)])
+	shift = Devices.none.with_key_down(KeyLeftShift)
+	up = TermKeys.frame(tap(shift, KeyPageUp), n, Bool.False, Bool.True, 0, Nothing)
+	down = TermKeys.frame(tap(shift, KeyPageDown), n, Bool.False, Bool.True, 0, Nothing)
+	up.page == -1 and up.bytes == [] and down.page == 1 and down.bytes == []
+		and (TermKeys.frame(tap(shift, KeyPageUp), n, Bool.False, Bool.False, 0, Nothing)).bytes == [27, '[', '5', ';', '2', '~']
+		and (TermKeys.frame(tap(Devices.none, KeyPageUp), n, Bool.False, Bool.True, 0, Nothing)).bytes == [27, '[', '5', '~']
+		and (TermKeys.frame(tap(shift.with_key_down(KeyLeftControl), KeyPageUp), n, Bool.False, Bool.True, 0, Nothing)).page == 0
+		and (TermKeys.step(tap(shift, KeyPageUp), n, Bool.False, 0, Nothing)).page == 0
+}
+
+# The wheel: through the history on the primary screen, three rows a
+# notch; as mouse reports at the pointer's cell to a program that asked
+# for them, in SGR's form or X10's; as arrows on the alternate screen
+# while alternate scroll is on, and nowhere while it is off
+expect {
+	g = { ..TermGrid.empty, cols: 80, rows: 24, total: 100, top: 76 }
+	at = { col: 5, row: 7 }
+	sgr = { ..g, modes: { ..TermGrid.modes_of(0), mouse: Bool.True, sgr: Bool.True } }
+	x10 = { ..g, modes: { ..TermGrid.modes_of(0), mouse: Bool.True } }
+	alt = { ..g, alternate: Bool.True, total: 24, top: 0, modes: { ..TermGrid.modes_of(0), alt_scroll: Bool.True } }
+	TermKeys.wheel(-1, g, at) == History(-3) and TermKeys.wheel(2, g, at) == History(6) and TermKeys.wheel(0, g, at) == History(0)
+		and TermKeys.wheel(-1, sgr, at) == Send(Str.to_utf8("\u(1b)[<64;5;7M")) and TermKeys.wheel(2, sgr, at) == Send(Str.to_utf8("\u(1b)[<65;5;7M\u(1b)[<65;5;7M"))
+		and TermKeys.wheel(-1, x10, at) == Send([27, '[', 'M', 96, 37, 39]) and TermKeys.wheel(1, x10, { col: 300, row: 1 }) == Send([27, '[', 'M', 97, 255, 33])
+		and TermKeys.wheel(-1, alt, at) == Send(List.join(List.repeat([27, '[', 'A'], 3))) and TermKeys.wheel(1, { ..alt, modes: { ..alt.modes, cursor_keys: Bool.True } }, at) == Send(List.join(List.repeat([27, 'O', 'B'], 3)))
+		and TermKeys.wheel(-1, { ..alt, modes: TermGrid.modes_of(0) }, at) == History(0)
+		and TermKeys.wheel(-1, { ..alt, modes: { ..sgr.modes, alt_scroll: Bool.True } }, at) == Send(Str.to_utf8("\u(1b)[<64;5;7M"))
 }

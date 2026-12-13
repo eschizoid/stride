@@ -624,7 +624,7 @@ run_all! = || {
 	_ = sh!("rm -rf '${home}'")
 	reset_sqlite_errors!({})
 	tally_is_scoped!({})?
-	checks_ran_exactly!(1848)?
+	checks_ran_exactly!(1850)?
 	Stdout.line!("ALL E2E CHECKS PASS")
 }
 
@@ -4691,10 +4691,24 @@ b_seed_analyze! = |ctx| {
 	# CLI contract, so it must never instruct a command the CLI refuses, such as
 	# `config set ftp_ride`. Retired interfaces must never reappear in the
 	# shipped skill.
-	skill_text = sh!("cat skills/stride/SKILL.md")
+	# The skill is a core SKILL.md and the reference files it links, so the
+	# checks below read them as one text: a rule moved between files is still
+	# the skill's.
+	skill_text = sh!("cat skills/stride/SKILL.md skills/stride/references/*.md")
+	core_text = sh!("cat skills/stride/SKILL.md")
 	# sh! swallows errors into "" — assert readability FIRST so a moved/renamed
 	# skill file fails loudly here instead of green-lighting the negative checks
-	check!("skill file is readable", !(Str.is_empty(skill_text)))?
+	check!("skill file is readable", !(Str.is_empty(skill_text)) and !(Str.is_empty(core_text)))?
+	# Antigravity inlines a SKILL.md body only up to 24,000 bytes and its plugin
+	# validation warns past it; the core is held under that whole, frontmatter
+	# included.
+	core_bytes = str_to_i64(Str.trim(sh!("wc -c < skills/stride/SKILL.md")))
+	check!("the skill's core stays under 24,000 bytes (${I64.to_str(core_bytes)})", core_bytes > 0 and core_bytes < 24000)?
+	# An agent reads a reference only through the core's link to it, so a
+	# reference file the core never links is unreachable. An absent references
+	# folder leaves its glob literal, which is reported as unlinked.
+	unlinked = Str.trim(sh!("cd skills/stride && for f in references/*.md; do grep -F \"]($f)\" SKILL.md > /dev/null || echo \"$f\"; done"))
+	check!("every reference file is linked from the skill's core (unlinked: ${unlinked})", Str.is_empty(unlinked))?
 	check!("skill never sets FTP via config", !(Str.contains(skill_text, "config set ftp")))?
 	# banning exact spellings misses re-worded drift ("config vs
 	# estimated" carried the same dead flags without any banned string) — ban the
@@ -4756,9 +4770,10 @@ b_seed_analyze! = |ctx| {
 	# copy of the routing description is SKILL.md's own frontmatter. A shim
 	# reappearing would resurrect the drift surface the plugin removed.
 	check!("no repo-local Claude shim exists to drift", Str.is_empty(Str.trim(sh!("ls .claude/skills 2>/dev/null || true"))))?
-	# the skill must TELL the coach to pass --json, and must not teach the
-	# retired environment detection as a way to get machine output
-	check!("skill instructs passing --json", Str.contains(skill_text, "PASS `--json` ON EVERY QUERY"))?
+	# the skill's core, which every session reads, must TELL the coach to pass
+	# --json, and the skill must not teach the retired environment detection as a
+	# way to get machine output
+	check!("the skill's core instructs passing --json", Str.contains(core_text, "PASS `--json` ON EVERY QUERY"))?
 	# the skill must not teach ANY environment sniffing as a way to get machine
 	# output — STRIDE_FORMAT is a session default, the flag is the instruction.
 	# Exact-phrase bans miss paraphrase; the tree has zero occurrences of the

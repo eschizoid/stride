@@ -18,10 +18,20 @@
 //! reply carries the helper's. Every route but `/challenge` also requires
 //! `Authorization: Bearer <token>`:
 //!
-//!   GET  /grid?gen=N        200 with the grid, or 204 when generation N is current
-//!   POST /input             the body is written to the terminal as typed bytes
+//!   GET  /grid?gen=N[&top=T] 200 with the grid, or 204 when generation N is current
+//!   POST /input              the body is written to the terminal as typed bytes
 //!   POST /resize?cols=C&rows=R
-//!   GET  /challenge?nonce=X 200 with `challengeAnswer(token, X)`
+//!   GET  /challenge?nonce=X  200 with `challengeAnswer(token, X)`
+//!
+//! Without `top` the grid is the live screen. With it, the grid is the
+//! screen's worth of rows that starts at row T of the scrollback, row 0
+//! being the oldest row kept, and it stops at the live screen's last row
+//! however large T is: the history the window scrolls back through. The
+//! helper keeps `scrollback_lines` rows above the screen. Asking for a
+//! row leaves the live screen as it was, so the program's output and every
+//! other request see the live screen. A window asking for another row
+//! asks with a generation of 0: the generation counts changes to the
+//! terminal, not to the rows asked for.
 //!
 //! A request in another protocol version gets 409 and a sentence naming
 //! both versions; a missing or wrong token gets 401. Only an authenticated
@@ -37,7 +47,7 @@ const std = @import("std");
 
 /// Bumped whenever a route, a header, the grid layout or the session file
 /// changes shape; the two sides compare it before anything else.
-pub const version: u16 = 2;
+pub const version: u16 = 3;
 
 pub const version_header = "Stride-Term-Protocol";
 pub const token_env = "STRIDE_TERM_TOKEN";
@@ -74,11 +84,17 @@ pub const Exit = enum(u8) {
 ///   4  u16 cursor x        6  u16 cursor y
 ///   8  u8  child state     (Child)
 ///   9  u8  1 when the alternate screen is active
-///   10 u8  1 when the cursor is visible
+///   10 u8  1 when the cursor is visible on the rows sent
 ///   11 u8  the input modes the program has set (Mode)
 ///   12 u32 generation      16 i32 exit code, or the signal number, once the child has ended
+///   20 u32 the rows of the scrollback and the screen together
+///   24 u32 the scrollback row the grid's first row is
 ///
-/// then `cols * rows` cells of `cell_len` bytes, row by row:
+/// The live screen's first row is the total less the rows. The alternate
+/// screen keeps no scrollback, so there the total is the rows and the
+/// first row is 0.
+///
+/// Then `cols * rows` cells of `cell_len` bytes, row by row:
 ///
 ///   0  u32 codepoint (0 for an empty cell)
 ///   4  colour foreground   8  colour background   12 u8 flags (Flag)
@@ -87,16 +103,28 @@ pub const Exit = enum(u8) {
 /// index in the first for `.palette`, red, green and blue for `.rgb`, zeros
 /// otherwise. The sixteen ANSI colours stay palette indices, so the window
 /// draws them in its own theme; every other palette entry arrives resolved.
-pub const header_len = 20;
+pub const header_len = 28;
 pub const cell_len = 13;
+
+/// The fewest rows the helper keeps above the screen once that many have
+/// scrolled off it. libghostty-vt drops the oldest a page of rows at a
+/// time, so it may hold up to a page more.
+pub const scrollback_lines = 10_000;
 
 /// The bits of the header's modes byte: the modes that change what the
 /// window sends. Bracketed paste (mode 2004) frames a paste so the program
 /// can tell it from typing; cursor keys (DECCKM, mode 1) makes the arrows,
-/// Home and End send SS3 rather than CSI sequences.
+/// Home and End send SS3 rather than CSI sequences. Mouse reporting (modes
+/// 9, 1000, 1002 and 1003) asks for the wheel as mouse events, in SGR's
+/// form (mode 1006) or else X10's; alternate scroll (mode 1007, on unless
+/// the program turns it off) asks for the wheel as the up and down arrows
+/// while the alternate screen is active and mouse reporting is off.
 pub const Mode = struct {
     pub const bracketed_paste: u8 = 1;
     pub const cursor_keys: u8 = 2;
+    pub const mouse_report: u8 = 4;
+    pub const mouse_sgr: u8 = 8;
+    pub const alternate_scroll: u8 = 16;
 };
 
 pub const Child = enum(u8) { running = 0, exited = 1, signaled = 2 };

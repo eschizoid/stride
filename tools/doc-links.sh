@@ -2,8 +2,9 @@
 # doc-links: every repo path and ADR number the agent-facing docs name must exist.
 #
 # AGENTS.md points rather than restates, so a pointer that dangles leaves a rule with no
-# statement anywhere. This reads AGENTS.md, skills/stride/SKILL.md and docs/*.md and
-# resolves three kinds of reference:
+# statement anywhere. This reads AGENTS.md, the coaching skill (skills/stride/SKILL.md
+# and the reference files beside it) and docs/*.md, and resolves three kinds of
+# reference:
 #   1. a repo path starting with docs/, tools/, schemas/, src/, tests/, skills/, img/,
 #      term/ or .github/ (a file or a directory), read from the repo root;
 #   2. a markdown link target `](path)`, read relative to the linking file's folder;
@@ -24,7 +25,7 @@ LC_ALL=C
 export LC_ALL
 cd "$(dirname "$0")/.." || exit 2
 
-FILES="AGENTS.md skills/stride/SKILL.md docs/*.md"
+FILES="AGENTS.md skills/stride/SKILL.md skills/stride/references/*.md docs/*.md"
 
 # prints `file<TAB>line<TAB>kind<TAB>target` for every reference in the named files
 extract() {

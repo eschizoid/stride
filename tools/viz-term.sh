@@ -198,7 +198,7 @@ header_u16() { od -An -tu2 -j "$1" -N2 "$work/grid.bin" | tr -d ' '; }
 # as itself and anything else as a dot
 grid_text() {
   cols="$(header_u16 0)"
-  od -An -v -tu1 -j20 "$work/grid.bin" | tr -s ' \n' '\n' | sed '/^$/d' | awk 'NR % 13 == 1' |
+  od -An -v -tu1 -j28 "$work/grid.bin" | tr -s ' \n' '\n' | sed '/^$/d' | awk 'NR % 13 == 1' |
     awk -v cols="$cols" '{ c = ($1 >= 32 && $1 < 127) ? sprintf("%c", $1) : "."; line = line c; if (NR % cols == 0) { print line; line = "" } }'
 }
 type_text() {
@@ -418,7 +418,7 @@ done
 helper_pid="$(cut -d' ' -f4 "$session")"
 # the screen's code points, one per cell, to find what the text grid
 # shows as dots
-od -An -v -tu1 -j20 "$work/grid.bin" | tr -s ' \n' '\n' | sed '/^$/d' | awk '{ i = (NR - 1) % 13; if (i < 4) cp += $1 * 256 ^ i; if (i == 3) { print cp; cp = 0 } }' > "$work/codepoints.txt"
+od -An -v -tu1 -j28 "$work/grid.bin" | tr -s ' \n' '\n' | sed '/^$/d' | awk '{ i = (NR - 1) % 13; if (i < 4) cp += $1 * 256 ^ i; if (i == 3) { print cp; cp = 0 } }' > "$work/codepoints.txt"
 grep -qx 233 "$work/codepoints.txt" && grep -qx 20013 "$work/codepoints.txt" && grep -q '^typed-' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the typed é and 中 did not reach the screen"; }
 ok "typed text reaches the shell, é and 中 included"
 grep -qx 'hello' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Left, a typed letter and Backspace did not edit 'echo helo' into 'echo hello'"; }
@@ -474,7 +474,7 @@ ok "the helper exits and removes its session file once the window is gone"
 # checkout does, so the window hands Claude Code the plugin and names the
 # skill's file in the first prompt.
 agents="$work/agents"; mkdir -p "$agents" "$launch/skills/stride" "$launch/.claude-plugin"
-command cp -f "$repo_root/skills/stride/SKILL.md" "$launch/skills/stride/SKILL.md"
+command cp -Rf "$repo_root/skills/stride/." "$launch/skills/stride/"
 command cp -f "$repo_root/.claude-plugin/plugin.json" "$launch/.claude-plugin/plugin.json"
 cat > "$work/stand-in" <<'EOF2'
 #!/bin/sh
