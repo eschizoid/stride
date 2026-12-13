@@ -1,0 +1,174 @@
+import Health
+import Render
+
+# The human screens of the install's state: `doctor`'s areas, `viz` and
+# `viz tick`, and the `config` listing.
+
+RenderDoctor :: [].{
+
+	# ── doctor's areas ──────────────────────────────────────────────────
+	# One line per area (its name, its verdict, what it found), each item under
+	# it with its value and evidence and, when something sets or fixes it, an
+	# arrow to that; then the one sentence over every area.
+	doctor_head : Str, List(Health.Area), Str -> List(Str)
+	doctor_head = |date, areas, verdict| {
+		word = |v| if (v == "attention") "check" else v
+		area_lines = List.map(
+			areas,
+			|a|
+				List.concat(
+					[Str.trim_end("${Render.pad_right(a.area, 12)}${Render.pad_right(word(a.verdict), 9)}${a.summary}")],
+					List.join(
+						List.map(
+							a.items,
+							|i| {
+								head = Str.trim_end("  ${Render.pad_right(i.label, 12)}${Render.pad_right(i.value, 16)}${i.evidence}")
+								if (Str.is_empty(i.next)) [head] else [head, "${Str.repeat(" ", 30)}-> ${i.next}"]
+							},
+						),
+					),
+				),
+		)
+		List.join([
+			["stride doctor - ${date}", ""],
+			List.join(List.map_with_index(area_lines, |ls, i| if (i == 0) ls else List.prepend(ls, ""))),
+			["", "verdict: ${verdict}", "", "`stride doctor --json` gives the same report to a coach, with a reason code per item."],
+		])
+	}
+
+	# a session a window request or the window's focus names, by its day and
+	# its activity id, each part only when it is set: an id below zero and an
+	# empty day both mean the row did not name one
+	session_ref : Str, Str, I64 -> Str
+	session_ref = |label, day, id| {
+		id_part = if (id < 0) "" else "id ${id.to_str()}"
+		if (day == "" and id_part == "") ""
+		else if (day == "") " ${label} ${id_part}"
+		else if (id_part == "") " ${label} ${day}"
+		else " ${label} ${day} (${id_part})"
+	}
+
+	# `stride viz`'s first two lines: what the window published, and what it
+	# shows now
+	viz_head : { protocol : I64, published : Str, staleness : I64, fstale : I64 } -> Str
+	viz_head = |s| "window protocol ${s.protocol.to_str()}, published ${s.published}; a request expires after ${s.staleness.to_str()}s, the focus after ${s.fstale.to_str()}s"
+
+	# a view id's name in the list the window published, "" when the list
+	# names no such view: an id is not a tab's position in the nav, so a
+	# reader is handed the name rather than left to map the number
+	viz_view_name : List({ id : I64, name : Str }), I64 -> Str
+	viz_view_name = |views, id| List.fold(views, "", |found, v| if (v.id == id) v.name else found)
+
+	viz_focus_line : { present : Bool, live : Bool, view : I64, view_name : Str, trace_day : Str, trace_id : I64, age_seconds : I64 } -> Str
+	viz_focus_line = |f|
+		if (!f.present) "focus: none - the window is not open"
+		else {
+			trace = Str.trim_start(session_ref("trace", f.trace_day, f.trace_id))
+			view = if (Str.is_empty(f.view_name)) "view ${f.view.to_str()}" else "view ${f.view.to_str()} (${f.view_name})"
+			parts = List.keep_if([view, trace, "${f.age_seconds.to_str()}s ago"], |p| p != "")
+			"focus: ${if (f.live) "live" else "stale"} - ${Str.join_with(parts, ", ")}"
+		}
+
+	# a focus write the window could not make, printed under the focus line
+	# only while it is current: the row above names the last screen a write
+	# landed for, which the athlete may have left
+	viz_write_error_line : { error : Str, at : Str } -> Str
+	viz_write_error_line = |w| "focus write failed at ${w.at}: ${w.error} - the focus above may be behind the window"
+
+	# the window's update under its focus: what its sync is doing, the new
+	# activities a finished run brought, and the last sync on record
+	viz_sync_line : { state : Str, new : I64, last_sync : Str } -> Str
+	viz_sync_line = |s| {
+		count = if (s.state == "synced" and s.new > 0) " (${s.new.to_str()} new)" else ""
+		last = if (s.last_sync == "") "never synced" else "last sync ${s.last_sync}"
+		"sync: ${s.state}${count} - ${last}"
+	}
+
+	# the config keys this database has set, never their values: each key a
+	# person sets stands unmarked, every other names who owns it, a secret
+	# says so, and the last line names the command that reads a value
+	config_screen : List({ key : Str, status : Str, redacted : Bool }) -> Str
+	config_screen = |keys|
+		if List.is_empty(keys) {
+			"no config set — `stride config set <key> <value>`"
+		} else {
+			lines = List.map(
+				keys,
+				|e| {
+					owner =
+						if (e.status == "settable") ""
+						else if (e.status == "managed") "set by stride"
+						else if (e.status == "derived") "derived from your power history"
+						else "unrecognised, stride does not read it"
+					marks = List.keep_if([if (e.redacted) "secret" else "", owner], |m| m != "")
+					if (List.is_empty(marks)) e.key else "${e.key}  (${Str.join_with(marks, "; ")})"
+				},
+			)
+			Str.join_with(List.append(lines, "values are not listed — `stride config get <key>` reads one"), "\n")
+		}
+
+	# what one headless tick did with the request it took
+	tick_line : { id : I64, status : Str, view : I64, range : I64, trace_day : Str, trace_id : I64, ghost_day : Str, ghost_id : I64 } -> Str
+	tick_line = |t| {
+		parts = List.keep_if(
+			[
+				if (t.view < 0) "" else "view ${t.view.to_str()}",
+				if (t.range < 0) "" else "range ${t.range.to_str()}",
+				Str.trim_start(session_ref("trace", t.trace_day, t.trace_id)),
+				Str.trim_start(session_ref("ghost", t.ghost_day, t.ghost_id)),
+			],
+			|p| p != "",
+		)
+		"tick: request ${t.id.to_str()} ${t.status}${if (List.is_empty(parts)) "" else " (${Str.join_with(parts, ", ")})"}"
+	}
+
+	# `doctor`'s units line: the system human screens read in, what decided it,
+	# why the default holds when nothing did, and a stored value it could not read
+	units_doctor_line : Str, Str, Str, Str -> Str
+	units_doctor_line = |units, source, reason, unread| {
+		main =
+			match source {
+				"config" => "${units}, as configured"
+				"inferred_from_weights" => "${units}, inferred from the logged lifting weights — `stride config set units` pins it"
+				_ =>
+					if reason == "undecided" {
+						"${units}, the default: no units set, and the logged lifting weights are too few or too mixed to show which unit they were entered in — `stride config set units` sets it"
+					} else {
+						"${units}, the default: no units set, and no lifting weights logged to infer from — `stride config set units` sets it"
+					}
+			}
+		if (unread == "") main else "${main}; the stored units value '${unread}' is neither metric nor imperial, so it is read as unset"
+	}
+}
+
+expect Str.starts_with(RenderDoctor.units_doctor_line("imperial", "inferred_from_weights", "", ""), "imperial, inferred from the logged lifting weights") and RenderDoctor.units_doctor_line("metric", "config", "", "") == "metric, as configured"
+# each default says its own reason: nothing logged, or weights that settle nothing
+expect Str.contains(RenderDoctor.units_doctor_line("metric", "default", "no_weights", ""), "no lifting weights logged") and Str.contains(RenderDoctor.units_doctor_line("metric", "default", "undecided", ""), "too few or too mixed")
+expect Str.ends_with(RenderDoctor.units_doctor_line("metric", "default", "no_weights", "imperal"), "the stored units value 'imperal' is neither metric nor imperial, so it is read as unset")
+
+# the config listing names who owns each key and never shows a value, a
+# secret included, and says which command reads one
+expect {
+	s = RenderDoctor.config_screen([{ key: "ftp_ride", status: "derived", redacted: Bool.False }, { key: "strava_access_token", status: "managed", redacted: Bool.True }, { key: "timezone", status: "settable", redacted: Bool.False }, { key: "timezon", status: "unrecognised", redacted: Bool.False }])
+	s == "ftp_ride  (derived from your power history)\nstrava_access_token  (secret; set by stride)\ntimezone\ntimezon  (unrecognised, stride does not read it)\nvalues are not listed — `stride config get <key>` reads one"
+}
+expect RenderDoctor.config_screen([]) == "no config set — `stride config set <key> <value>`"
+
+# the window's lines name a session only by what the row set, never by a
+# sentinel id
+expect RenderDoctor.viz_focus_line({ present: Bool.True, live: Bool.True, view: 6, view_name: "zones", trace_day: "", trace_id: -1, age_seconds: 24 }) == "focus: live - view 6 (zones), 24s ago"
+expect RenderDoctor.viz_focus_line({ present: Bool.True, live: Bool.False, view: 2, view_name: "", trace_day: "2026-11-25", trace_id: 211, age_seconds: 95 }) == "focus: stale - view 2, trace 2026-11-25 (id 211), 95s ago"
+expect RenderDoctor.viz_focus_line({ present: Bool.False, live: Bool.False, view: -1, view_name: "", trace_day: "", trace_id: -1, age_seconds: -1 }) == "focus: none - the window is not open"
+# a failed focus write is named with its time and words, and with what it
+# means for the line above
+expect RenderDoctor.viz_write_error_line({ error: "database is locked", at: "2026-12-09 10:00:00" }) == "focus write failed at 2026-12-09 10:00:00: database is locked - the focus above may be behind the window"
+# a view is named by the id the window published it under, never by its
+# place in the list, and an id the list lacks has no name
+expect {
+	views = [{ id: 0, name: "form-board" }, { id: 4, name: "plan" }, { id: 6, name: "zones" }]
+	RenderDoctor.viz_view_name(views, 6) == "zones" and RenderDoctor.viz_view_name(views, 4) == "plan" and RenderDoctor.viz_view_name(views, 2) == "" and RenderDoctor.viz_view_name(views, -1) == "" and RenderDoctor.viz_view_name([], 0) == ""
+}
+expect RenderDoctor.viz_sync_line({ state: "synced", new: 2, last_sync: "2026-12-03T09:00:00Z" }) == "sync: synced (2 new) - last sync 2026-12-03T09:00:00Z" and RenderDoctor.viz_sync_line({ state: "none", new: 0, last_sync: "" }) == "sync: none - never synced" and RenderDoctor.viz_sync_line({ state: "running", new: 0, last_sync: "2026-12-03T09:00:00Z" }) == "sync: running - last sync 2026-12-03T09:00:00Z"
+expect RenderDoctor.tick_line({ id: 7, status: "applied", view: 2, range: -1, trace_day: "2026-11-25", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 7 applied (view 2, trace 2026-11-25)"
+expect RenderDoctor.tick_line({ id: 8, status: "superseded", view: -1, range: -1, trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 8 superseded"
+expect RenderDoctor.viz_head({ protocol: 1, published: "2026-11-26 19:45:05", staleness: 600, fstale: 90 }) == "window protocol 1, published 2026-11-26 19:45:05; a request expires after 600s, the focus after 90s"

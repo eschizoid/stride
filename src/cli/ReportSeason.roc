@@ -6,7 +6,7 @@ import Db
 import Report
 import Output
 import Metrics
-import Render
+import RenderFitness
 import Sql
 import pf.Path
 
@@ -284,7 +284,7 @@ ReportSeason :: [].{
 			)
 			Output.out!(
 				{ gap_weeks: season_gap_weeks, blocks: built, months },
-				Render.season_screen,
+				RenderFitness.season_screen,
 			)
 		}
 	}

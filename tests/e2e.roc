@@ -2104,9 +2104,9 @@ run_stops! = || {
 		check!("...and those rows really are in the database", Str.trim(sql!(part_db, "SELECT count(*) FROM activities;")) == "200")?
 		check!("...spanning BOTH pages, so the second one was stored and not just counted", Str.trim(sql!(part_db, "SELECT count(*) FROM activities WHERE id BETWEEN 20101 AND 20200;")) == "100")?
 		check!("...still reporting the list stop, and still pruning nothing", pq!(".data.stopped") == "list_rate_limited" and pq!(".data.pruned") == "0")?
-		# The queue at its MAXIMUM, which is the shape Render's tail comment is written
+		# The queue at its MAXIMUM, which is the shape RenderSync's tail comment is written
 		# about and the reason the list arm is tested before pending_streams. The consumer
-		# side pins it (Render's sync_screen expect carries pending_streams: 100); the
+		# side pins it (RenderSync's sync_screen expect carries pending_streams: 100); the
 		# PRODUCER was unpinned, and zeroing this field passed all 19 checks.
 		check!("...reporting the whole listed backlog as pending, not zero", pq!(".data.pending_streams") == "200")?
 		# nothing was updated on a first run, and `updated_activities` survived being
@@ -4054,7 +4054,7 @@ b_seed_analyze! = |ctx| {
 	# string is brittle. Three points is also the only count at which fit_r2 carries
 	# information. The pace-curve SCREEN is swept below too, so the fit_points >= 3 branch is
 	# exercised end to end on both sides — the payload here, the rendered line there. Before
-	# that the screen was never rendered anywhere in e2e, only in Render expects.
+	# that the screen was never rendered anywhere in e2e, only in RenderFitness expects.
 	units_pc_live = Str.trim(sh!("h='${ctx.home}'; HOME=\"$h\" STRIDE_FORMAT=json '${ctx.bin}' ${pc_cmd} 2>/dev/null | jq -r '.data | \"cs=\\(.cs*100|round) pts=\\(.fit_points) r2=\\(.fit_r2*100|round)\"'"))
 	check!("...and the swept pace-curve HAS a fit, else the units arm certifies a payload of zeros (${units_pc_live})", units_pc_live == "cs=375 pts=3 r2=99")?
 	_ = sql!(ctx.db, "DELETE FROM activity_segments WHERE activity_id = 9003; DELETE FROM activity_metrics WHERE activity_id IN (9001,9002,9003); DELETE FROM activities WHERE id IN (9001,9002,9003);")
@@ -4090,7 +4090,7 @@ b_seed_analyze! = |ctx| {
 	# clause too), a wrong unit, a prefixed field, an empty payload. What does NOT: the
 	# presence or absence of the recovery clause — deriving that means reimplementing
 	# "recovery strictly between the first and last work ordinal" in SQL, duplicating the
-	# rule predicate instead of sharing it. The Render expects pin that form, and `roc test`
+	# rule predicate instead of sharing it. The RenderActivity expects pin that form, and `roc test`
 	# runs before `just e2e`.
 	check!("...and the swept payload matches the DOCUMENTED interval_summary shape, at the rep count the fixture declares (${units_iv_live})", units_iv_live == "reps=2 shape-ok")?
 	# The probe reads 9003 by NAME while the sweep resolves `aid` dynamically. They are the
@@ -4128,7 +4128,7 @@ b_seed_analyze! = |ctx| {
 	# formats, `split_rate(units` converts. `pace-curve` names its unit through core
 	# `Units.pace_basis` and converts through `Units.sport_pace`, the sport's own distance
 	# (a row per 500 m, a swim per 100 m), neither of which these filters match; both are
-	# pinned by Render expects (metric, imperial and rowing arms) instead — and so is D′,
+	# pinned by RenderFitness expects (metric, imperial and rowing arms) instead — and so is D′,
 	# whose line writes the literal "m"/"yd" rather than calling a unit helper, so this
 	# check cannot see it at all.
 	#
@@ -5277,7 +5277,7 @@ b_seed_analyze! = |ctx| {
 	_ = sql!(ctx.db, "DELETE FROM config WHERE key = 'last_sync_epoch';")
 	check!("...and with the key gone it is empty again", pf!("last_sync") == "")?
 	# ── the human line ───────────────────────────────────────────
-	# Render.freshness_note is called ONLY from the human path, so the pure expects prove
+	# RenderPlan.freshness_note is called ONLY from the human path, so the pure expects prove
 	# the formatting and nothing proves the wiring. Deleting the print block outright
 	# passed the whole suite. The block already sits on non-zero state, so this costs one
 	# line and pins the separator, the arm order and the call itself end to end.
@@ -5477,7 +5477,7 @@ b_seed_analyze! = |ctx| {
 	# collapsed an unreadable day to epoch 0 and rendered a real-looking
 	# `1969-12-29` week with real load numbers at exit 0, on the same database
 	# where summary, compare and season all refused. A plausible wrong date is
-	# worse than a missing one. Guarded in Report.load_series! rather than Render:
+	# worse than a missing one. Guarded in Report.load_series! rather than RenderFitness:
 	# a pure renderer can DROP the row but cannot NAME it, and naming the row is
 	# the whole point — dropping would also under-count the rollup silently.
 	check!("...and `load` too, which invented a 1969 week rather than refusing", strjq!(ctx, ["load"], ".error.code") == "unreadable_daily_load_day")?
@@ -9550,7 +9550,7 @@ b_progress_b! = |ctx| {
 	check!("SpeedHr lens shows pace column", Str.contains(stride_human!(ctx.bin, ctx.home, ["progress"]), "pace (min/km)"))?
 	# ── the gap fold END TO END ────────────────
 	#
-	# The gap marker folds over the UNFILTERED day series. Direct Render
+	# The gap marker folds over the UNFILTERED day series. Direct RenderActivity
 	# calls with hand-built arguments cannot see the path from query through
 	# keep_scored into the renderer, so this drives it end to end: with
 	# `all_days = []` in ReportSessions.roc the fold runs over survivors on real
@@ -9590,11 +9590,11 @@ b_progress_b! = |ctx| {
 	# ends with `··· = a break over 90 days`, so the glyph is in every
 	# rendering. 8 = one legend mention plus the gap row's seven cells — coupled
 	# to the EF column count: add a column and this fails for a reason unrelated
-	# to gaps (Render.roc carries the same coupling in its own expect).
+	# to gaps (RenderActivity.roc carries the same coupling in its own expect).
 	gap_marks = List.len(Str.split_on(prog_h, "···")) - 1
 	check!("far-apart sessions show a gap ROW, not just the legend (marks: ${U64.to_str(gap_marks)})", gap_marks == 8)?
 	# ...and the BOUNDARY that decides it, which the count above cannot see:
-	# Render draws the row on `max_real_gap(...) > gap_days`, and this fixture's
+	# RenderActivity draws the row on `max_real_gap(...) > gap_days`, and this fixture's
 	# gaps are 151 and 30 days, so no comparison lands on 90 and the operator is
 	# free to move. A scratch HOME because the pair must be EXACTLY 90 days
 	# apart, and adding it here would move `gap_marks` and the session counts.

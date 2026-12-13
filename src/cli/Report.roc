@@ -14,6 +14,8 @@ import core.Fmt
 import core.Fit
 import core.ZoneSource
 import Render
+import RenderActivity
+import RenderFitness
 
 Report :: [].{
 	# ── shared queries ──────────────────────────────────────────────────
@@ -210,7 +212,7 @@ Report :: [].{
 						ctl,
 						has_data: w.sessions > 0 or ctl > 0.0,
 					}
-					Output.out!({ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl) }, Render.compare_screen)
+					Output.out!({ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl) }, RenderActivity.compare_screen)
 				}
 			}
 		}
@@ -753,7 +755,7 @@ Report :: [].{
 				match summary_payload!(path, Db.resolve_time_mode!(path), zb) {
 					Err(NoDataYet) => Output.err_out!("no_data", no_series_msg!(path)?)
 					Err(e) => Err(e)
-					Ok(payload) => Output.out!(payload, |p| Render.summary_screen(units, p))
+					Ok(payload) => Output.out!(payload, |p| RenderFitness.summary_screen(units, p))
 				}
 		}
 	}
@@ -1452,7 +1454,7 @@ Report :: [].{
 		# the days an analyzed activity sits on, one that scored no load included,
 		# so the human table reads a zero-load day with a session as unscored, not rest
 		held_days = List.fold(fam_loads, Dict.empty(), |acc, r| Dict.insert(acc, r.day, {}))
-		Output.out!(payload, |p| if (no_history) empty else Render.load_screen(List.map(p, |r| { day: r.day, held: Dict.get(held_days, r.day).is_ok(), tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
+		Output.out!(payload, |p| if (no_history) empty else RenderFitness.load_screen(List.map(p, |r| { day: r.day, held: Dict.get(held_days, r.day).is_ok(), tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })))
 	}
 
 	# Whether a session stands for a hard effort in a critical power or speed

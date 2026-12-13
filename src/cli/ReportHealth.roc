@@ -25,6 +25,11 @@ import Output
 import Metrics
 import Health
 import Render
+import RenderActivity
+import RenderFitness
+import RenderPlan
+import RenderDoctor
+import RenderWeather
 import Plan
 import core.Bus
 import core.Fit
@@ -546,7 +551,7 @@ ReportHealth :: [].{
 				fit_points: ride_cp_fit.points,
 				fit_qualified_points: ride_cp_fit.qualified,
 				fit_status: ride_cp_fit.status,
-				fit_reason: Render.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
+				fit_reason: RenderFitness.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
 				window_days: cp_days,
 			},
 			zones_set: cfg.zones_set >= 4,
@@ -592,8 +597,8 @@ ReportHealth :: [].{
 		Output.out!(
 			payload,
 			|p| {
-				head = Render.doctor_head(Metrics.days_to_date_str(today), screen_areas, p.verdict)
-				model_lines = List.map(p.scored_by, |mrow| "    ${Render.load_model_name(mrow.model)}: ${(mrow.n).to_str()}")
+				head = RenderDoctor.doctor_head(Metrics.days_to_date_str(today), screen_areas, p.verdict)
+				model_lines = List.map(p.scored_by, |mrow| "    ${RenderActivity.load_model_name(mrow.model)}: ${(mrow.n).to_str()}")
 				hint =
 					if (p.strength_unrated > 0)
 						["", "  → ${(p.strength_unrated).to_str()} strength-class sessions have no rating — `stride rate <id> <1-10>` scores them honestly"]
@@ -735,7 +740,7 @@ ReportHealth :: [].{
 						no_css_line,
 						[
 							"  config: hr zones ${if (p.zones_set) "set" else "incomplete"}, ${(p.sport_zone_overrides).to_str()} per-sport zone key(s) set · ${(p.ftp_derived_sports).to_str()} sport(s) have a derived FTP (FTP is never configured — see summary)",
-							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${Render.ftp_setting_line(p.ftp_setting)}",
+							if (p.ftp_setting.set_by == "none") "  ride FTP: none today" else "  ride FTP: ${RenderFitness.ftp_setting_line(p.ftp_setting)}",
 							if (p.ride_cp.known)
 								"  ride critical power: ${Render.fmt0(p.ride_cp.cp)} W · W′ ${Render.fmt1(p.ride_cp.w_prime / 1000.0)} kJ, from ${(p.ride_cp.fit_qualified_points).to_str()} of the 5-, 10- and 20-minute bests of the last ${(p.ride_cp.window_days).to_str()} days"
 							else
@@ -744,9 +749,9 @@ ReportHealth :: [].{
 						global_zone_lines,
 						[
 							"  time: ${p.time}",
-							"  units: ${Render.units_doctor_line(p.units, p.units_source, p.units_default_reason, p.units_unread_config)}",
-							"  forecast check: ${Render.check_line(p.forecast_check)}",
-							"  weather: ${Render.weather_doctor_line(p.weather, wx_local)}",
+							"  units: ${RenderDoctor.units_doctor_line(p.units, p.units_source, p.units_default_reason, p.units_unread_config)}",
+							"  forecast check: ${RenderPlan.check_line(p.forecast_check)}",
+							"  weather: ${RenderWeather.weather_doctor_line(p.weather, wx_local)}",
 							"  database: ${p.database_path} (home from ${p.home_variable})",
 						],
 						if (Str.is_empty(p.other_database_path)) [] else ["  another database: ${p.other_database_path}, under the folder HOME names; this command does not read it"],
@@ -1040,7 +1045,7 @@ ReportHealth :: [].{
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: Render.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -1083,7 +1088,7 @@ ReportHealth :: [].{
 						ghost_id = h_int(Sql.i64("hgi")(cols)(stmt), -1)
 						capture = h_str(Sql.str("hcp")(cols)(stmt))
 						result = h_str(Sql.str("hrs")(cols)(stmt))
-						Ok({ id, created_at, status, error, applied_at, view, view_name: Render.viz_view_name(views, view), range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result })
+						Ok({ id, created_at, status, error, applied_at, view, view_name: RenderDoctor.viz_view_name(views, view), range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result })
 					},
 				})
 			history = match hist_rows!("SELECT id, CAST(created_at AS TEXT) AS hca, CAST(status AS TEXT) AS hst, CAST(COALESCE(error, '') AS TEXT) AS her, CAST(COALESCE(applied_at, '') AS TEXT) AS haa, COALESCE(view, -1) AS hv, COALESCE(range, -1) AS hrg, CAST(COALESCE(cursor_day, '') AS TEXT) AS hcd, CAST(COALESCE(trace_day, '') AS TEXT) AS htd, CAST(COALESCE(ghost_day, '') AS TEXT) AS hgd, COALESCE(trace_id, -1) AS hti, COALESCE(ghost_id, -1) AS hgi, CAST(COALESCE(capture, '') AS TEXT) AS hcp, CAST(COALESCE(result, '') AS TEXT) AS hrs FROM viz_directives ORDER BY id DESC LIMIT 10") {
@@ -1109,12 +1114,12 @@ ReportHealth :: [].{
 			if (Output.json_mode!({}))
 				Output.emit_ok!({ protocol: s.protocol, published_at: s.published, staleness_seconds: s.staleness, focus_staleness_seconds: s.fstale, coach_panel: s.coach, coach_panel_error_known: save_err.se != "", coach_panel_error: save_err.se, coach_panel_error_at: save_err.sa, focus, views, fields, history, captures, database_path: path, home_variable: home.variable })
 			else {
-				Stdout.line!(Render.viz_head({ protocol: s.protocol, published: s.published, staleness: s.staleness, fstale: s.fstale }))?
+				Stdout.line!(RenderDoctor.viz_head({ protocol: s.protocol, published: s.published, staleness: s.staleness, fstale: s.fstale }))?
 				Stdout.line!("database: ${path} (home from ${home.variable})")?
-				Stdout.line!(Render.viz_focus_line({ present: focus.present, live: focus.live, view: focus.view, view_name: focus.view_name, trace_day: focus.trace_day, trace_id: focus.trace_id, age_seconds: focus.age_seconds }))?
-				Stdout.line!(Render.viz_sync_line(focus.sync))?
+				Stdout.line!(RenderDoctor.viz_focus_line({ present: focus.present, live: focus.live, view: focus.view, view_name: focus.view_name, trace_day: focus.trace_day, trace_id: focus.trace_id, age_seconds: focus.age_seconds }))?
+				Stdout.line!(RenderDoctor.viz_sync_line(focus.sync))?
 				if focus.write_error_known {
-					Stdout.line!(Render.viz_write_error_line({ error: focus.write_error, at: focus.write_error_at }))?
+					Stdout.line!(RenderDoctor.viz_write_error_line({ error: focus.write_error, at: focus.write_error_at }))?
 				}
 				Stdout.line!(
 					Render.render_table(
@@ -1262,7 +1267,7 @@ ReportHealth :: [].{
 		if (Output.json_mode!({}))
 			Output.emit_ok!(out)
 		else
-			Stdout.line!(if (out.found) Render.tick_line({ id: out.id, status: out.status, view: out.view, range: out.range, trace_day: out.trace_day, trace_id: out.trace_id, ghost_day: out.ghost_day, ghost_id: out.ghost_id }) else "tick: nothing pending")
+			Stdout.line!(if (out.found) RenderDoctor.tick_line({ id: out.id, status: out.status, view: out.view, range: out.range, trace_day: out.trace_day, trace_id: out.trace_id, ghost_day: out.ghost_day, ghost_id: out.ghost_id }) else "tick: nothing pending")
 	}
 
 	# power-zone reference chart: the 7 Coggan/Peloton zones as watt ranges from your
@@ -1344,7 +1349,7 @@ ReportHealth :: [].{
 						# do not fall on one curve. One sentence for all three
 						# sends a coach to prescribe a test the athlete has
 						# already done, or to read easy rides as limits.
-						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${Render.fit_reason(fit.status, 90, "cp3-12", fit.over_dur_s, fit.over)}; `stride power-curve 90 ${family}` shows what is on record")
+						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${RenderFitness.fit_reason(fit.status, 90, "cp3-12", fit.over_dur_s, fit.over)}; `stride power-curve 90 ${family}` shows what is on record")
 					} else {
 						res = Metrics.time_to_exhaustion({ cp: fit.cp, w_prime: fit.w_prime }, w)
 						seconds = match res {
@@ -1388,7 +1393,7 @@ ReportHealth :: [].{
 								demonstrated_known: dem_known,
 								contradicts_model: contradicts,
 							},
-							Render.tte_screen,
+							RenderFitness.tte_screen,
 						)
 					}
 				}
@@ -1456,7 +1461,7 @@ ReportHealth :: [].{
 							demonstrated_known: dem_known,
 							contradicts_model: contradicts,
 						},
-						Render.tte_pace_screen,
+						RenderFitness.tte_pace_screen,
 					)
 				}
 			}
@@ -1610,9 +1615,9 @@ ReportHealth :: [].{
 		fit_known : Bool
 		fit_known = cpfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: Render.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
+			{ window_days: days, sport, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: RenderFitness.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions })
+				screen = if (first_run) Report.no_activities_text else RenderFitness.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
 				with_eff = if (first_run or Str.is_empty(eff)) screen else "${screen}\n\nsteady sessions: ${eff}"
 				if (first_run or Str.is_empty(p.ftp_reason)) with_eff else "${with_eff}\n\nno FTP: ${p.ftp_reason}; ${p.ftp_next}"
@@ -1750,10 +1755,10 @@ ReportHealth :: [].{
 		# each point with the moving seconds its best covers (speed_spans!)
 		spans = if (Str.is_empty(sport)) [] else speed_spans!(path, today, sport, days)?
 		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed, span_s: List.find_first(spans, |s| s.dur_s == p.dur_s).map_ok(|s| s.span_s).ok_or((p.dur_s).to_i64_wrap()) })
-		span_note = Render.span_note(points)
+		span_note = RenderFitness.span_note(points)
 		sfit =
 			if Str.is_empty(sport) {
-				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: Render.fit_reason("no_sport", days, "", 0.0, 0.0) }
+				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: RenderFitness.fit_reason("no_sport", days, "", 0.0, 0.0) }
 			} else {
 				speed_fit!(path, Metrics.days_to_date_str(today - (days).to_i64_wrap()), sport, ladder, days)?
 			}
@@ -1840,7 +1845,7 @@ ReportHealth :: [].{
 		Output.out!(
 			{ window_days: days, sport, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
 			|p| {
-				screen = if (first_run) Report.no_activities_text else Render.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
+				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
 				spanned = if (Str.is_empty(p.bests_span_note)) "" else "\n\n${p.bests_span_note}"
 				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}"
@@ -1970,12 +1975,12 @@ ReportHealth :: [].{
 			pfit = power_fit!(path, cutoff, power_filters(sport))?
 			if pfit.status == "fitted" {
 				f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
-				Ok({ fit: f, reason: Render.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over) })
+				Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over) })
 			} else {
-				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${Render.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
+				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${RenderFitness.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
 			}
 		} else {
 			f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
-			Ok({ fit: f, reason: Render.fit_reason(f.status, days, Render.fit_test_kind(sport), f.over_dur_s, f.over) })
+			Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, RenderFitness.fit_test_kind(sport), f.over_dur_s, f.over) })
 		}
 }

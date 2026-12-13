@@ -27,7 +27,7 @@ cd "$(dirname "$0")/.."
 
 layer_of() {
   case "$1" in
-    Metrics|Health|Csv|Streams|Strength|Config|Drain|Schema|Render|WorkRest) echo core ;;
+    Metrics|Health|Csv|Streams|Strength|Config|Drain|Schema|Render|RenderSync|RenderActivity|RenderFitness|RenderPlan|RenderDoctor|RenderWeather|WorkRest) echo core ;;
     Db|Strava|OpenMeteo|Output|Sql|Platform)               echo io ;;
     Analyze|Plan|Report|ReportHealth|ReportReview|ReportSeason|ReportSessions|ReportStrength|Setup|ThresholdTest) echo analytics ;;
     main|Command|Import)                                   echo app ;;

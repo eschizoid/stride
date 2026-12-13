@@ -15,9 +15,10 @@ app [main!] {
 # ReportSeason, split by read-command family in #196). See ADR 0001.
 #
 # The logic worth testing lives in pure modules — Metrics (training math),
-# Sports (sport vocabulary), Render (tables/formatting), Command (argv parsing),
-# Config, Csv, Streams and Drain. Schema (DDL) is pure but carries no expects;
-# it is type-checked only, and is not in the `just test` recipe.
+# Sports (sport vocabulary), Render and the Render* screen modules
+# (tables/formatting), Command (argv parsing), Config, Csv, Streams and Drain.
+# Schema (DDL) is pure but carries no expects; it is type-checked only, and is
+# not in the `just test` recipe.
 #
 # Two consumers, one contract: humans get tables (with legends and a verdict),
 # LLM coaches get JSON by ASKING for it (--json, else STRIDE_FORMAT=json —
@@ -44,7 +45,7 @@ import Metrics
 import Command
 import Config
 import Schema
-import Render
+import RenderDoctor
 import Drain
 import Db
 import Output
@@ -594,7 +595,7 @@ config_list! = |{}| {
 	)
 	Output.out!(
 		{ keys: entries },
-		|p| Render.config_screen(p.keys),
+		|p| RenderDoctor.config_screen(p.keys),
 	)
 }
 

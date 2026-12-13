@@ -21,6 +21,7 @@ import Metrics
 import Config
 import Platform
 import Render
+import RenderSync
 import net.Body
 import net.Client
 import net.Seam
@@ -326,7 +327,7 @@ Strava :: [].{
 							# its outcome is narrated and reported, and never decides the exit
 							weather = OpenMeteo.sync_step!(path)?
 							note = sync_note!(path, r)
-							Output.out!({ ..r.payload, weather }, |p| Render.sync_screen(p, r.stop, note))
+							Output.out!({ ..r.payload, weather }, |p| RenderSync.sync_screen(p, r.stop, note))
 						}
 					},
 			),
@@ -492,7 +493,7 @@ Strava :: [].{
 	# the screen's note: the local time the run continues, how analyze ended, and
 	# whether the run asked Strava for anything, and whether it ended because a
 	# period it waited for was still spent
-	sync_note! : Str, SyncResult => Render.SyncNote
+	sync_note! : Str, SyncResult => RenderSync.SyncNote
 	sync_note! = |path, r| {
 		resume = if (r.resume_epoch == 0) "" else Render.local_time(r.resume_epoch, Db.time_mode_offset(Db.resolve_time_mode!(path)), Db.now_secs!({}))
 		{ resume, analysis: r.settled.analysis, verdict: r.settled.verdict, requested: r.requested, again: r.again }
@@ -808,7 +809,7 @@ Strava :: [].{
 	list_all! : Str, Str, Str, Str, I64, Bool, PageAcc, Bool => Try({ relisted : U64, new_n : U64, updated_n : U64, requested : Bool, again : Bool, stop : [Listed, Refused(Drain.SyncStop)] }, _)
 	list_all! = |path, token, claim, after_param, stamp, waits, acc, after_wait| {
 		got = fetch_pages!(path, token, claim, after_param, stamp, acc)?
-		result = Render.list_result({ checked: got.relisted, new: got.new_n, updated: got.updated_n })
+		result = RenderSync.list_result({ checked: got.relisted, new: got.new_n, updated: got.updated_n })
 		progressed = got.relisted > acc.relisted
 		out = |stop| { relisted: got.relisted, new_n: got.new_n, updated_n: got.updated_n, requested: got.requested, again: after_wait and !progressed, stop }
 		match got.refused {

@@ -284,7 +284,7 @@ That module fails with `hit a runtime error`. Put the same list behind a `match`
 union and it escalates to `Segmentation fault (SIGSEGV) in the Roc compiler`. The runnable
 repros live in the upstream issue, not in this repo.
 
-That second shape is exactly `Render.progress_section`, which picks its column list
+That second shape is exactly `RenderActivity.progress_section`, which picks its column list
 (header string + cell closure per column) by lens — which is why that one expect takes
 the whole test run down.
 

@@ -14,6 +14,8 @@ import Db
 import Output
 import Metrics
 import Render
+import RenderActivity
+import RenderFitness
 import WorkRest
 import core.Fmt
 import core.Laps
@@ -211,9 +213,9 @@ ReportSessions :: [].{
 				# whatever the athlete set. The display copy carries the reader's units and
 				# never leaves the human branch. Same shape as progress's name/display_name
 				# after the leak in #350, and #354 added the sweep leg that catches it.
-				interval_summary = Render.interval_summary(Metric, seg_rows)
-				interval_summary_display = Render.interval_summary(units, seg_rows)
-				seg_drift = Render.seg_hr_drift(seg_rows)
+				interval_summary = RenderActivity.interval_summary(Metric, seg_rows)
+				interval_summary_display = RenderActivity.interval_summary(units, seg_rows)
+				seg_drift = RenderActivity.seg_hr_drift(seg_rows)
 				detail =
 					match raw_opt {
 						NotNull(_) => {
@@ -489,7 +491,7 @@ ReportSessions :: [].{
 							# why the fit is absent (Metrics.gated_fit), so `known:
 							# false` from no fit reads apart from one from no stream
 							fit_status: cpfit.status,
-							fit_reason: Render.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over),
+							fit_reason: RenderFitness.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over),
 						},
 						interval_summary,
 						# TRUE = the detector actually ran with a signal (power, or
@@ -507,7 +509,7 @@ ReportSessions :: [].{
 					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
 					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
-					load_str = if (a.unscored_reason == Metrics.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else Render.session_load_text(a.tss, a.load_model)
+					load_str = if (a.unscored_reason == Metrics.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else RenderActivity.session_load_text(a.tss, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
 					# underivable ratio reads back as intensity 0 with the flag false, and
 					# "(if 0.00)" beside a real NP and a plausible ftp is an impossible
@@ -526,7 +528,7 @@ ReportSessions :: [].{
 						Stdout.line!("power  1min ${Render.fmt0(detail.best_60)}W · 3min ${Render.fmt0(detail.best_180)}W · 5min ${Render.fmt0(detail.best_300)}W · 20min ${Render.fmt0(detail.best_1200)}W")?
 					else
 						Ok({})?
-					pace_text = Render.pace_bests_line(units, a.sport, a.pace_bests)
+					pace_text = RenderActivity.pace_bests_line(units, a.sport, a.pace_bests)
 					(if (Str.is_empty(pace_text)) Ok({}) else Stdout.line!("pace   ${pace_text}"))?
 					# the SCORED average (the activity_hr view), for the reason `progress`'s hr
 					# column shows it: this line shares a screen with an EF verdict, which reads
@@ -540,7 +542,7 @@ ReportSessions :: [].{
 						Stdout.line!("hr     max ${Render.fmt0(detail.max_hr)} · avg ${Render.fmt0(a.avg_hr_scored)}${recorded_note}")
 					else
 						Ok({}))?
-					work_text = Render.work_line(units, a.sport, a.work)
+					work_text = RenderActivity.work_line(units, a.sport, a.work)
 					(if (Str.is_empty(work_text)) Ok({}) else Stdout.line!("work   ${work_text}"))?
 					# detected structure — absent line when nothing detected (honest absence)
 					(
@@ -551,7 +553,7 @@ ReportSessions :: [].{
 								Ok(d) => "\nhr drift ${Render.signed(d)} bpm across reps — rising = fatigue accumulating"
 								Err(_) => ""
 							}
-							Stdout.line!("shape  ${interval_summary_display}\n${Render.segments_block(units, seg_rows)}${drift_line}")
+							Stdout.line!("shape  ${interval_summary_display}\n${RenderActivity.segments_block(units, seg_rows)}${drift_line}")
 						}
 					)?
 					# splits — absent section when no distance stream (honest absence);
@@ -1326,7 +1328,7 @@ ReportSessions :: [].{
 							sessions: built,
 						})
 					else
-						Stdout.line!(Render.reps_screen(units, { anchor_date: a.date, shape_reps: a.reps, shape_dur: a.mean_dur, matched_total: matched, signal: a.signal, sessions: built }))
+						Stdout.line!(RenderActivity.reps_screen(units, { anchor_date: a.date, shape_reps: a.reps, shape_dur: a.mean_dur, matched_total: matched, signal: a.signal, sessions: built }))
 				}
 			}
 		}
@@ -1555,7 +1557,7 @@ ReportSessions :: [].{
 					Unscorable => False
 					_ => True
 				}
-				Ok({ group: { name: Render.structure_group_label(k.sh.reps, k.sh.mean_dur, k.sh.sig, k.sh.aname), display_name: Render.structure_group_label(k.sh.reps, k.sh.mean_dur, k.sh.sig, k.sh.aname), rows: mates, total: List.len(mates), scope_why: "", grouped_by: "structure" }, claim_sids: if (survives) k.sids else [] })
+				Ok({ group: { name: RenderActivity.structure_group_label(k.sh.reps, k.sh.mean_dur, k.sh.sig, k.sh.aname), display_name: RenderActivity.structure_group_label(k.sh.reps, k.sh.mean_dur, k.sh.sig, k.sh.aname), rows: mates, total: List.len(mates), scope_why: "", grouped_by: "structure" }, claim_sids: if (survives) k.sids else [] })
 			},
 		)?
 		structure_groups = List.map(structure_built, |b| b.group)
@@ -1576,7 +1578,7 @@ ReportSessions :: [].{
 				# agent groups sessions by, and two agents reading one database must not
 				# disagree about a group's identity because one athlete prefers miles.
 				# `display_name` carries the reader's units and never leaves the human render.
-				.map(|g| { name: Render.progress_group_label(Metric, g.name, g.kind), display_name: Render.progress_group_label(units, g.name, g.kind), rows: g.rows, total: g.total, scope_why: g.scope_why, grouped_by: "name" })
+				.map(|g| { name: RenderActivity.progress_group_label(Metric, g.name, g.kind), display_name: RenderActivity.progress_group_label(units, g.name, g.kind), rows: g.rows, total: g.total, scope_why: g.scope_why, grouped_by: "name" })
 		labeled = List.concat(structure_groups, name_labeled)
 		# choose each group's lens, keep only rows it can score; drop unscorable groups
 		keep_scored = |lens, g| {
@@ -1737,7 +1739,7 @@ ReportSessions :: [].{
 					# table containing the row it denied.
 					"⚠ the session on ${date} is shown below WITHOUT a score — the lens chosen for its group can't score it (needs power+HR, distance+HR, or a rating), so the trend(s) exclude it even though the row is there\n\n"
 				}
-			Stdout.line!("${note}${Str.join_with(List.map(scored, |g| Render.progress_section(units, g.display_name, g.display_rows, date, g.lens, sort, g.all_days, g.scope_dropped, g.scope_why)), "\n\n")}")
+			Stdout.line!("${note}${Str.join_with(List.map(scored, |g| RenderActivity.progress_section(units, g.display_name, g.display_rows, date, g.lens, sort, g.all_days, g.scope_dropped, g.scope_why)), "\n\n")}")
 		}
 	}
 }
