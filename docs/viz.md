@@ -481,7 +481,7 @@ months it was trained. Under them one card holds the three panels, which
 label the sport's peak and latest fitness and its threshold's best on the
 lines themselves, and at the foot a card of its own holds the strip, which
 splits every session by sport, widest first, each sport in its own colour:
-cycling fuchsia, running pink, rowing green, swimming ultramarine, walking
+cycling volt, running pink, rowing green, swimming ultramarine, walking
 and hiking pale sage, strength olive, yoga and pilates mauve, and any other
 sport the neutral grey. Each segment wide enough for its name is named
 under it; the segments too narrow are named together in one run, in strip
@@ -513,10 +513,10 @@ its bottom one; on a taller panel the marks fall on the step's multiples
 with the fastest and slowest months clear of its end marks. The unit is
 in the panel's title (`threshold pace /500m -
 rowing`). The threshold is a step line, since a threshold holds until a hard effort
-moves it, with a dot in the highlight's volt at each new best, where the
+moves it, with a dot in the highlight's ice at each new best, where the
 threshold changed, the highest named on its dot, and a dot in the sport's
 colour at each month it resumes in after months with none; a month holding
-a marked test carries a volt dot too, named for the test; a month with no
+a marked test carries an ice dot too, named for the test; a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
 dash, across a gap between measured months and past the last measured
 one to the axis's end; a threshold not measured since an earlier month
@@ -2249,13 +2249,13 @@ it decide whether its colour is allowed.
 Glacier palette: ice and steel inks on a blue-black ground and card, the
 logo's azure, violet and teal for the load lines, gold for earned things,
 ice for the streak, a coral red for a warning or a large loss and a soft
-pink for a small one. One vivid accent, volt (`Theme.highlight_c`,
-`Chart.Role`'s `Highlight`), marks a new best, a threshold change and a test
-result, and nothing else wears it. Theme's expects hold every colour it
-defines at least `Theme.strava_apart` (CIEDE2000) from Strava's orange, every
-text colour to 4.5:1 on a card, and every sport colour to the distance rule
-against every other sport and every meaning colour, the highlight among
-them.
+pink for a small one. The highlight (`Theme.highlight_c`, `Chart.Role`'s
+`Highlight`) is Glacier's ice accent, and marks a new best, a threshold
+change and a test result; no data series wears it. Theme's expects hold
+every colour it defines at least `Theme.strava_apart` (CIEDE2000) from
+Strava's orange, every text colour to 4.5:1 on a card, and every sport
+colour to the distance rule against every other sport and every meaning
+colour, the highlight among them.
 
 **A new module** joins `Gate.sources` in `src/viz/Gate.roc`, imported as text
 and listed, or `tools/layer-check.sh` fails. A new or removed assertion moves

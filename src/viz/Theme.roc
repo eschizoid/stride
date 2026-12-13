@@ -168,11 +168,12 @@ Theme :: [].{
 	gold_c = Color.from_hex_rgb(0xf7d354)
 	ember_c : Color.Rgba
 	ember_c = Color.from_hex_rgb(0x9ff0ff)
-	# the one vivid accent, volt, for the rare moments the window wants
-	# noticed: a new best, a threshold change and a test result. It colours
-	# nothing else, so it stands out because it is rare.
+	# the highlight, for the rare moments the window wants noticed: a new
+	# best, a threshold change and a test result. It is Glacier's accent,
+	# the streak's ice: of the window's bright accents it sits furthest from
+	# every sport colour and every load line, and no data series wears it.
 	highlight_c : Color.Rgba
-	highlight_c = Color.from_hex_rgb(0xc8ff3d)
+	highlight_c = ember_c
 	# the brightest ink: headline text, a lit chip's label, a value label
 	ink : Color.Rgba
 	ink = Color.from_hex_rgb(0xffffff)
@@ -577,8 +578,7 @@ Theme :: [].{
 	# means something else. Every family of the shared sports table has a
 	# row here or is named, by its head, in neutral_sports, which wears the
 	# grey on purpose. A sport's colour is allowed only when it meets the
-	# rule under this table. Cycling wears a hi-vis fuchsia rather than a
-	# volt, which is the highlight's alone.
+	# rule under this table.
 	swim_c : Color.Rgba
 	swim_c = Color.from_hex_rgb(0x4354ea)
 	walk_c : Color.Rgba
@@ -588,7 +588,7 @@ Theme :: [].{
 
 	sport_hues : List({ sports : List(Str), color : Color.Rgba })
 	sport_hues = [
-		{ sports: ["Ride"], color: Color.from_hex_rgb(0xd100ab) },
+		{ sports: ["Ride"], color: Color.from_hex_rgb(0xdbff0f) },
 		{ sports: ["Run"], color: Color.from_hex_rgb(0xef6cd5) },
 		{ sports: ["Rowing"], color: Color.from_hex_rgb(0x6ecf8b) },
 		{ sports: ["Swim"], color: swim_c },
