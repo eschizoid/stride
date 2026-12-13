@@ -133,7 +133,7 @@ Tools you run:
 | `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …) | a line in the `test` recipe; no layer row |
 | `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
-| `src/viz/` | the window (docs/viz.md) | an entry in `Gate.sources` in `src/viz/Gate.roc`; new assertions move the counts `tools/roc-viz.sh` pins |
+| `src/viz/` | the window (docs/viz.md) | an entry in `Gate.sources` in `src/viz/Gate.roc`; new assertions move the counts `tools/roc-viz.sh` pins; a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
 | `term/` | stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every value both sides share | nothing in Roc; it is reached over loopback HTTP, never imported |
 | `tests/e2e.roc` | the e2e harness, one binary in several roles; its header lists the roles and seams | |
 
