@@ -484,7 +484,7 @@ Db :: [].{
 			} else {
 				Sql.query!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
+					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.pace_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s", "FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id WHERE pb.sport_family = :fam AND pb.start_local >= :cutoff")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND a.start_local >= :cutoff",
 					bindings: binds,
 					row: Sql.f64("s"),
 				})?
@@ -536,6 +536,25 @@ Db :: [].{
 			rows: Sql.i64("span"),
 		})?
 		best_span_s = List.first(spans).ok_or(0)
+		# the window's sessions with a best, ascending, each with whether the
+		# working and resting reader read it as a run/walk: the contrast a
+		# pace window no heart rate judged is read by
+		# (Thresholds.contrast_window, Thresholds.pace_contrast_holds)
+		contrast_rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(${best} AS REAL) AS b, CASE WHEN ${Thresholds.continuous_sql("m")} THEN 0 ELSE 1 END AS rw
+				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND COALESCE(${best}, 0) > 0
+				\\ORDER BY ${best}
+			,
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
+			rows: |cols| |stmt| {
+				b = Sql.f64("b")(cols)(stmt)?
+				rw = Sql.i64("rw")(cols)(stmt)?
+				Ok({ best: b, run_walk: rw == 1 })
+			},
+		})?
+		contrast = Thresholds.contrast_window(contrast_rows)
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COUNT(*) AS sessions,
@@ -573,7 +592,7 @@ Db :: [].{
 				best_400_s = Sql.f64("b400")(cols)(stmt)?
 				best_200_s = Sql.f64("b200")(cols)(stmt)?
 				too_sparse = Sql.i64("sparse_n")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, too_sparse, best_span_s })
+				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest })
 			},
 		})
 	}
@@ -606,7 +625,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 74
+	schema_version = 75
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -891,6 +910,11 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_span_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_span_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_spacing_s INTEGER")?
+		# v75: whether analyze's working and resting reader read the session as
+		# a run/walk (WorkRest's run_walk: a walk break between two running
+		# stretches), 1 or 0, NULL where the reader did not read it; computed
+		# tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_run_walk INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

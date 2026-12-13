@@ -161,6 +161,7 @@
         "one_best",
         "none_hard",
         "no_hr_to_judge",
+        "no_hard_pace",
         "not_derived",
         "no_hard_400",
         "no_200",
