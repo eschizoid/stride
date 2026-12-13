@@ -1,0 +1,321 @@
+import core.Bus
+import core.Series
+import core.Sports
+import Chart
+import Db
+import GateKit
+import Labels
+import Trace
+import Ui
+
+GateTrace :: [].{
+	# The session trace's gate: its fixtures here, its expects below the
+	# block, on the athletes, faces, sizes and judges of GateKit.
+
+	# ── the session trace's fixtures ────────────────────────────────────────
+	# the channel a session plots: power on a ride, pace where a pace unit
+	# fits the family, heart rate otherwise
+	chan_of : Str -> Str
+	chan_of = |sport| {
+		fam = Sports.canonical(sport)
+		if (Sports.class(fam) == Endurance and !(List.contains(Sports.pace_target_families, fam))) Db.watts_chan else if (List.contains(Sports.pace_target_families, fam)) Db.pace_chan else Db.hr_chan
+	}
+
+	# a rise and fall over 100 samples, 0 at either end and 1 at the middle
+	tri : U64 -> F32
+	tri = |i| {
+		t = U64.to_f32(i % 100) / 50.0
+		if (t <= 1.0) t else 2.0 - t
+	}
+
+	# a session's samples in its channel's own unit: watts, metres per
+	# second at the family's plausible pace, or heart rate
+	samples_of : Str -> List(F32)
+	samples_of = |sport| {
+		chan = chan_of(sport)
+		at = |i|
+			if chan == Db.watts_chan {
+				150.0 + 120.0 * tri(i)
+			} else if chan == Db.pace_chan {
+				GateKit.base_of("pace:${Sports.canonical(sport)}") / 1000.0 * (0.85 + 0.3 * tri(i))
+			} else {
+				100.0 + 60.0 * tri(i)
+			}
+		List.map_with_index(List.repeat({}, 800), |_u, i| at(i))
+	}
+
+	# splits at the session's split length, more than the panel holds
+	splits_of : [Metric, Imperial], Str -> List(Series.Split)
+	splits_of = |units, sport| {
+		len = Db.split_len_for(units, sport)
+		speed = F32.to_f64(GateKit.base_of("pace:${Sports.canonical(sport)}")) / 1000.0
+		List.map(GateKit.seq(20), |n| { n, distance_m: len, elapsed_s: F64.round_to_i64_try(len / speed) ?? 0 + n % 3, elev_gain_m: 0.0, elev_known: Bool.False, avg_hr: 0.0, hr_known: Bool.False })
+	}
+
+	# a pool swim's laps in a 25-yard pool, more than the panel holds: 100s
+	# on 15 s rests
+	pool_laps : Db.LapPanel
+	pool_laps = {
+		pool: "25 yd",
+		rests: "laps",
+		laps: List.map(GateKit.seq(20), |n| { start_s: (n - 1) // 2 * 103 + (if (n % 2 == 0) 88 else 0), elapsed_s: if (n % 2 == 1) 88 else 15, distance_m: if (n % 2 == 1) 91.44 else 0.0, start_index: n, end_index: n + 1 }),
+	}
+
+	# the athlete's picker: one session per sport, the newest first
+	picker_of : GateKit.Athlete -> List({ id : I64, day : Str, name : Str, sport : Str, chan : Str })
+	picker_of = |a| List.map_with_index(a.sports, |s, i| { id: 500 + U64.to_i64_wrap(i), day: "2026-11-${GateKit.two(12 - U64.to_i64_wrap(i))}", name: "Evening ${s.sport} session on the lakefront", sport: s.sport, chan: chan_of(s.sport) })
+
+	# One trace per athlete, session and camera. `moved` 0 is the session at
+	# home with every sport offered and the default layers; 1 zooms and pans
+	# it, filters the picker to its sport, lays the athlete's next session
+	# over it as a ghost and turns heart rate on beside power or pace, so
+	# the toggles, the key and the heart-rate axis share the rows above and
+	# beside the plot with everything else.
+	trace_model : Ui.Model, GateKit.Athlete, U64, U64 -> Ui.Model
+	trace_model = |base, a, sel, moved| {
+		ids = picker_of(a)
+		entry = (List.get(ids, sel)) ?? { id: 0, day: "", name: "", sport: "Ride", chan: Db.watts_chan }
+		ghost = (List.get(ids, (sel + 1) % List.len(ids))) ?? entry
+		unit = Db.trace_unit(entry.chan, a.units, entry.sport)
+		{
+			..base,
+			view: 2,
+			trace_ids: ids,
+			trace_sel: sel,
+			trace_day: entry.day,
+			trace: samples_of(entry.sport),
+			trace_hr: if (entry.chan == Db.hr_chan) [] else List.map_with_index(List.repeat({}, 800), |_u, i| 110.0 + 50.0 * tri(i)),
+			layers: if (moved == 1) { blocks: Bool.True, hr: Bool.True } else Bus.default_layers,
+			trace_dur: 3600.0,
+			trace_unit: unit,
+			segs: if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
+			trace_splits: if (entry.chan == Db.pace_chan) splits_of(a.units, entry.sport) else [],
+			trace_laps: if (entry.chan == Db.pace_chan and Sports.canonical(entry.sport) == "Swim") (if (a.name == "swimmer") pool_laps else { ..Db.no_laps, rests: "stream" }) else Db.no_laps,
+			trace_sets: { rows: if (Trace.strength_session(entry.sport)) GateKit.set_rows else [], pasted: Bool.False },
+			trace_sport: if (moved == 1) entry.sport else "",
+			trace_zoom: if (moved == 1) 2.5 else 1.0,
+			trace_pan: if (moved == 1) 0.2 else 0.0,
+			ghost: if (moved == 1 and ghost.chan == entry.chan) List.map(samples_of(ghost.sport), |v| v * 0.9) else [],
+			ghost_dur: 3000.0,
+			ghost_day: if (moved == 1 and ghost.chan == entry.chan) ghost.day else "",
+		}
+	}
+
+	trace_models : List({ name : Str, model : Ui.Model })
+	trace_models = {
+		sessions = List.join(
+			List.map(
+				GateKit.athletes,
+				|a| List.join(
+					List.map(
+						GateKit.sizes,
+						|sz| {
+							base = GateKit.athlete_model(a, sz)
+							List.join(List.map_with_index(a.sports, |s, sel| List.map([0.U64, 1], |moved| { name: "${a.name} trace ${s.sport} ${if (moved == 1) "zoomed with a ghost" else "at home"} at ${GateKit.size_name(sz)}", model: trace_model(base, a, sel, moved) })))
+						},
+					),
+				),
+			),
+		)
+		# the blank plots: a fetch in flight, a stream with nothing to plot,
+		# and an athlete with no session at all
+		blank = List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| {
+					a = (List.first(GateKit.athletes)) ?? { name: "", units: Metric, sports: [] }
+					m = trace_model(GateKit.athlete_model(a, sz), a, 0, 0)
+					[
+						{ name: "trace loading at ${GateKit.size_name(sz)}", model: { ..m, trace: [], trace_loading: Bool.True } },
+						{ name: "trace with no samples at ${GateKit.size_name(sz)}", model: { ..m, trace: [] } },
+						{ name: "trace with no sessions at ${GateKit.size_name(sz)}", model: { ..m, trace: [], trace_ids: [] } },
+					]
+				},
+			),
+		)
+		# every session of the athlete with every sport, each named longer
+		# than the panel is wide, laid over another so named: the heading,
+		# the name, the picker line and the comparison share the rows above
+		# the plot
+		long = List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| {
+					a = (List.last(GateKit.athletes)) ?? { name: "", units: Metric, sports: [] }
+					List.map_with_index(
+						a.sports,
+						|s, sel| {
+							m = trace_model(GateKit.athlete_model(a, sz), a, sel, 1)
+							{ name: "trace ${s.sport} with long session names at ${GateKit.size_name(sz)}", model: { ..m, trace_ids: List.map(m.trace_ids, |e| { ..e, name: long_session_name }) } }
+						},
+					)
+				},
+			),
+		)
+		List.join([sessions, blank, long])
+	}
+
+	long_session_name : Str
+	long_session_name = "120 min Two for One Power Zone Endurance with Christian and Matt on the Lakefront, then the Long Way Home Along the River Path Past the Harbour and Back Up the Hill to the Car Park"
+}
+
+# the session trace's gate: every session of every athlete at home and
+# zoomed with a ghost, and the three blank plots, at every size, in the
+# brand faces and in the built-in face the window falls back to
+expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models) == []
+expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), GateTrace.trace_models) == []
+
+# The trace's unit sits on its value axis's top tick: in both faces,
+# wherever a trace has value ticks, the top tick names the unit spaced
+# after its value and is placed left of the plot, no other tick names it,
+# and no label names the unit on its own. The fixtures hold a pace trace.
+expect {
+	ok = |measure|
+		List.all(
+			List.keep_if(GateTrace.trace_models, |f| !(List.is_empty(f.model.trace))),
+			|f| {
+				g = Trace.geom(f.model, measure)
+				placed = Trace.scene(f.model, measure)
+				ticks = Trace.y_ticks(f.model, g)
+				word = Trace.unit_word(f.model.trace_unit)
+				top = (List.last(ticks) ?? { v: 0.0, y: 0.0, label: "" }).label
+				left = g.left
+				List.is_empty(ticks)
+					or (Str.ends_with(top, " ${word}")
+						and List.len(List.keep_if(placed, |p| p.item.text == top and p.box.x + p.box.w <= left)) == 1
+						and List.all(List.drop_last(ticks, 1), |t| !(Str.contains(t.label, word)))
+						and !(List.any(placed, |p| p.item.text == f.model.trace_unit or p.item.text == word)))
+			},
+		)
+	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+		and List.any(GateTrace.trace_models, |f| Trace.pace_axis(f.model.trace_unit) and !(List.is_empty(f.model.trace)))
+}
+
+# ── the trace's layers ──────────────────────────────────────────────────
+# two rides with power, heart rate and blocks, the older one the newer's
+# ghost; a run with pace and heart rate; and a lifting session, whose
+# trace is heart rate
+layer_athlete : GateKit.Athlete
+layer_athlete = { name: "layers", units: Metric, sports: [{ sport: "Ride", sessions: 10 }, { sport: "Ride", sessions: 10 }, { sport: "Run", sessions: 10 }, { sport: "WeightTraining", sessions: 10 }] }
+
+layer_model : U64, U64 -> Ui.Model
+layer_model = |sel, moved| GateTrace.trace_model(GateKit.athlete_model(layer_athlete, GateKit.default_size), layer_athlete, sel, moved)
+
+# Each toggle shows only while the session holds its layer's data: blocks
+# where the detector found any, heart rate where the stream carries it
+# beside power or pace. A heart-rate trace (a lifting session) offers no
+# heart-rate toggle and, its sets speaking for it, no blocks either.
+expect {
+	ride = layer_model(0, 0)
+	labels = |m| List.map((Trace.control(m, GateKit.measure)).segs, |s| s.label)
+	Trace.offered(ride) == [Blocks, HeartRate] and labels(ride) == ["blocks", "heart rate"]
+		and Trace.offered(layer_model(2, 0)) == [Blocks, HeartRate]
+		and Trace.offered(layer_model(3, 0)) == [] and labels(layer_model(3, 0)) == []
+		and Trace.offered({ ..ride, trace_hr: [] }) == [Blocks] and labels({ ..ride, trace_hr: [] }) == ["blocks"]
+		and Trace.offered({ ..ride, trace_hr: List.repeat(0.0, 800) }) == [Blocks]
+		and Trace.offered({ ..ride, segs: [] }) == [HeartRate] and labels({ ..ride, segs: [] }) == ["heart rate"]
+		and Trace.offered({ ..ride, trace_unit: "bpm" }) == [Blocks]
+		and Trace.offered({ ..ride, trace: [] }) == []
+}
+
+# Before the athlete chooses, the blocks are on and heart rate off: the
+# ride shades its blocks, draws no heart rate, no key and no right axis,
+# and its control fills the blocks segment alone
+expect {
+	ride = { ..layer_model(0, 0), layers: (GateKit.empty_model(GateKit.default_size)).layers }
+	texts = List.map(Trace.scene(ride, GateKit.measure), |p| p.item.text)
+	kinds = List.map(Trace.series(ride, GateKit.measure), series_kind)
+	ride.layers == Bus.default_layers and Bus.default_layers == { blocks: Bool.True, hr: Bool.False }
+		and Trace.blocks_drawn(ride) and !(Trace.hr_drawn(ride))
+		and List.map((Trace.control(ride, GateKit.measure)).segs, |s| s.on) == [Bool.True, Bool.False]
+		and List.contains(kinds, "blocks") and !(List.contains(kinds, "beside"))
+		and !(List.any(texts, |t| Str.contains(t, "bpm")))
+		and List.is_empty(Trace.keys(ride, GateKit.measure))
+}
+
+# B and H turn a layer over only while its toggle shows; with blocks off
+# the heading still counts them and nothing is shaded
+expect {
+	ride = layer_model(0, 0)
+	lift = layer_model(3, 0)
+	off = { ..ride, layers: { blocks: Bool.False, hr: Bool.True } }
+	Trace.pressed(ride, { b: Bool.True, h: Bool.False }) == { blocks: Bool.False, hr: Bool.False }
+		and Trace.pressed(ride, { b: Bool.False, h: Bool.True }) == { blocks: Bool.True, hr: Bool.True }
+		and Trace.pressed(lift, { b: Bool.True, h: Bool.True }) == lift.layers
+		and Trace.pressed({ ..ride, trace_hr: [] }, { b: Bool.False, h: Bool.True }) == ride.layers
+		and Trace.heading(off) == Trace.heading(ride) and Str.ends_with(Trace.heading(off), "detected blocks")
+		and !(List.contains(List.map(Trace.series(off, GateKit.measure), series_kind), "blocks"))
+}
+
+# Comparing with heart rate on, the plot carries three lines and no more:
+# this session's primary, the older session's primary as the ghost, and
+# this session's heart rate beside them; the ghost carries no heart rate.
+# The key names both of this session's lines with their units and sides.
+expect {
+	cmp = layer_model(0, 1)
+	ss = Trace.series(cmp, GateKit.measure)
+	kinds = List.map(ss, series_kind)
+	lines = List.keep_if(["line", "ghost", "beside"], |k| List.contains(kinds, k))
+	beside = List.keep_oks(ss, beside_of)
+	alone = List.keep_oks(Trace.series({ ..cmp, ghost: [], ghost_day: "" }, GateKit.measure), beside_of)
+	cmp.ghost_day != "" and Trace.hr_drawn(cmp)
+		and lines == ["line", "ghost", "beside"]
+		and !(List.is_empty(beside)) and beside == alone
+		and List.map(Trace.keys(cmp, GateKit.measure), |k| k.text) == ["power (W, left)", "heart rate (bpm, right)"]
+		and List.any(Trace.scene(cmp, GateKit.measure), |p| Str.starts_with(p.item.text, "compare (grey, power only): "))
+}
+
+# The heart-rate axis is at the plot's right while heart rate is drawn:
+# round ticks from the trace's own steps, the unit on the top one, each
+# label starting right of the plot, and none while heart rate is off
+expect {
+	cmp = { ..layer_model(0, 1), trace_hr: List.map_with_index(List.repeat({}, 800), |_u, i| 100.0 + U64.to_f32(i % 61)) }
+	g = Trace.geom(cmp, GateKit.measure)
+	ts = Trace.hr_ticks(cmp, g)
+	placed = Trace.scene(cmp, GateKit.measure)
+	right = List.keep_if(placed, |p| p.box.x >= g.left + g.pw)
+	List.map(ts, |t| t.label) == ["50", "100", "150 bpm"]
+		and List.all(["50", "100", "150 bpm"], |l| List.any(right, |p| p.item.text == l))
+		and !(List.any(Trace.scene({ ..cmp, layers: { blocks: Bool.True, hr: Bool.False } }, GateKit.measure), |p| p.item.text == "150 bpm"))
+}
+
+# the footer's keys, B and H among them, end inside the panel at the
+# smallest window in the brand face and the face the window falls back to
+expect {
+	edge = (GateKit.athlete_model(layer_athlete, GateKit.default_size)).win.w - 16.0
+	List.all([GateKit.measure, GateKit.builtin_measure], |m| 36.0 + m(Trace.hint_text, 13.0, Prose) <= edge)
+		and Str.contains(Trace.hint_text, "B  blocks") and Str.contains(Trace.hint_text, "H  heart rate")
+}
+
+# The footer names a layer's key only while that layer's segment shows, so
+# it offers no key the control does not: a ride with both layers names B
+# and H, the same ride with no heart rate in its stream names B alone, one
+# with no block found H alone, and a lifting session, whose trace is heart
+# rate and which offers neither layer, names neither
+expect {
+	foot = |m| List.keep_if(List.map(Trace.scene(m, GateKit.measure), |p| p.item.text), |t| Str.starts_with(t, "[ / ]"))
+	names = |m, k| List.any(foot(m), |t| Str.contains(t, k))
+	ride = layer_model(0, 0)
+	lift = layer_model(3, 0)
+	names(ride, "B  blocks") and names(ride, "H  heart rate")
+		and names({ ..ride, trace_hr: [] }, "B  blocks") and !(names({ ..ride, trace_hr: [] }, "H  heart rate"))
+		and !(names({ ..ride, segs: [] }, "B  blocks")) and names({ ..ride, segs: [] }, "H  heart rate")
+		and foot(lift) == [Trace.hint_for([])] and !(names(lift, "B  blocks")) and !(names(lift, "H  heart rate"))
+}
+
+beside_of : Chart.Series -> Try(List(Labels.Pt), [Other])
+beside_of = |s|
+	match s {
+		Beside(b) => Ok(b.pts)
+		_ => Err(Other)
+	}
+
+series_kind : Chart.Series -> Str
+series_kind = |s|
+	match s {
+		Blocks(_) => "blocks"
+		Line(_) => "line"
+		Ghost(_) => "ghost"
+		Beside(_) => "beside"
+		_ => "other"
+	}

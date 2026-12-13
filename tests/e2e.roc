@@ -1851,7 +1851,7 @@ run_weather! = || {
 	# read out of its source, is the engine's, and on this database it carries
 	# the three pound weights and no config
 	units_q! = |src| Str.trim(sh!("grep -oE 'SELECT CAST\\(COALESCE\\(config[^\"]*FROM units_evidence' ${src} | sort -u"))
-	window_q = units_q!("src/viz/Db.roc")
+	window_q = units_q!("src/viz/DbKit.roc")
 	window_rows = Str.trim(sql!(db, "${window_q};"))
 	check!("the window reads the units through the engine's own query on the shared view (${window_rows})", window_q != "" and window_q == units_q!("src/cli/Db.roc") and window_rows == "|61.23496995\n|13.6077711\n|9.0718474")?
 	# a stored value that reads as neither system, written past the CLI's gate
@@ -10492,13 +10492,13 @@ b_cross_surface! = |ctx| {
 	check!("the CLI power curve equals the ladder view at every rung (${cli_curve})", !Str.is_empty(cli_curve) and cli_curve == view_curve)?
 	# the window's record book joins a curve's record per rung onto the
 	# ladder's own rungs view, the key bound as :fam. Its query is read out
-	# of src/viz/Db.roc rather than copied here, with the power ladder's
-	# names put in for the key's and Ride for the binding, so the text this
-	# runs IS the text the window runs; it must equal the CLI's all-time
-	# Ride curve at every rung the CLI reports, and the rung list it stands
-	# on must equal the unpivot's - a rung added to one and not the other
-	# fails here by name
-	prs_grep = "grep -oE 'db\\.query!\\(\"WITH best AS[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"
+	# of the window's Db modules rather than copied here, with the power
+	# ladder's names put in for the key's and Ride for the binding, so the
+	# text this runs IS the text the window runs; it must equal the CLI's
+	# all-time Ride curve at every rung the CLI reports, and the rung list it
+	# stands on must equal the unpivot's - a rung added to one and not the
+	# other fails here by name
+	prs_grep = "cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"WITH best AS[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"
 	prs_q = Str.trim(sh!("${prs_grep} | sed 's/[$][{]lad[.]val[}]/watts/g; s/[$][{]lad[.]view[}]/activity_power_ladder/g; s/[$][{]lad[.]keycol[}]/sport_family/g; s/[$][{]lad[.]rungs[}]/power_ladder_rungs/g' | sed \"s/:fam/'Ride'/\""))
 	book = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(secs || ':' || w), '') FROM (${prs_q});"))
 	cli_book = strjq!(ctx, ["power-curve", "3650", "Ride"], "[.data.points[] | (.dur_s | tostring) + \":\" + ((.watts | round) | tostring)] | join(\",\")")
@@ -10523,10 +10523,10 @@ b_cross_surface! = |ctx| {
 	check!("the speed rung view and its unpivot name the same rungs (${pace_rungs})", pace_rungs == "5min=300,10min=600,20min=1200" and pace_rungs == pace_unpivot)?
 	_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9641; DELETE FROM activities WHERE id = 9641;")
 	# the series clock and the family-month keys are views the window reads
-	# rather than expressions it copies: each window query is read out of
-	# src/viz/Db.roc so the text this checks IS the text the window runs, and
-	# the view's answer is compared with the expression it replaced
-	stale_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"SELECT stale_days AS st FROM series_clock\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	# rather than expressions it copies: each window query is read out of the
+	# window's Db modules so the text this checks IS the text the window
+	# runs, and the view's answer is compared with the expression it replaced
+	stale_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT stale_days AS st FROM series_clock\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
 	clock_pair = Str.trim(sql!(ctx.db, "SELECT (SELECT today FROM series_clock) || '|' || COALESCE(MAX(day), date('now', 'localtime')) || '|' || (SELECT mon FROM week_bounds) || '|' || date(COALESCE(MAX(day), date('now', 'localtime')), '-6 days', 'weekday 1') FROM daily_load;"))
 	check!(
 		"the window's staleness query, read from its source, reads the series clock; the clock's today and week_bounds' Monday equal the expressions they replaced (${clock_pair})",
@@ -10537,9 +10537,9 @@ b_cross_surface! = |ctx| {
 			}
 		),
 	)?
-	anchor_count = Str.trim(sh!("grep -c \"WITH anchor AS (SELECT today FROM series_clock)\" src/viz/Db.roc"))
-	check!("every window anchor on the series' today reads the clock view - three loaders spell the anchor, no query text names MAX(day) (${anchor_count})", anchor_count == "3" and Str.trim(sh!("grep -c 'db\\.query!(\"[^\"]*MAX(day)' src/viz/Db.roc")) == "0")?
-	fam_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_family_load[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	anchor_count = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"WITH anchor AS (SELECT today FROM series_clock)\""))
+	check!("every window anchor on the series' today reads the clock view - three loaders spell the anchor, no query text names MAX(day) (${anchor_count})", anchor_count == "3" and Str.trim(sh!("cat src/viz/Db*.roc | grep -c 'db\\.query!(\"[^\"]*MAX(day)'")) == "0")?
+	fam_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_family_load[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
 	fam_view = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '/' || m || '=' || ld || ':' || n || ':' || s), '') FROM (${fam_q});"))
 	fam_raw = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '/' || m || '=' || ld || ':' || n || ':' || s), '') FROM (SELECT CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT) AS f, substr(CAST(a.start_local AS TEXT), 1, 7) AS m, CAST(ROUND(COALESCE(SUM(am.tss), 0)) AS INTEGER) AS ld, COUNT(*) AS n, CAST(COALESCE(SUM(a.moving_time), 0) AS INTEGER) AS s FROM activities a JOIN activity_metrics am ON am.activity_id = a.id GROUP BY f, m ORDER BY f, m);"))
 	fam_secs = Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM monthly_family_load WHERE secs > 0;"))
@@ -10558,7 +10558,7 @@ b_cross_surface! = |ctx| {
 	# step is linear, so on every month's closing day the families' values sum
 	# to daily_load's ctl, which the engine walked in Roc; the window's query,
 	# read from its source, reads the view, and more than one family is summed
-	fit_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_family_fitness[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	fit_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_family_fitness[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
 	fit_sum = Str.trim(sql!(ctx.db, "SELECT COUNT(*) || '/' || SUM(CASE WHEN ABS(s - c) < 0.000001 THEN 1 ELSE 0 END) || '/' || (SELECT COUNT(DISTINCT fam) FROM monthly_family_fitness) || '/' || (SELECT COUNT(*) FROM (${fit_q})) FROM (SELECT f.month AS month, SUM(f.fitness) AS s, (SELECT d.ctl FROM daily_load d WHERE substr(d.day, 1, 7) = f.month ORDER BY d.day DESC LIMIT 1) AS c FROM monthly_family_fitness f GROUP BY f.month);"))
 	check!(
 		"monthly_family_fitness sums over the families to daily_load's ctl at every month's close, and the window reads it (${fit_sum})",
@@ -10609,7 +10609,7 @@ b_cross_surface! = |ctx| {
 	# here and deleted after, has fitness in the view and is named by none of
 	# the three, so the 90-day rule is what keeps it out.
 	_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (990002, 'old kayak', 'Kayaking', date((SELECT today FROM series_clock), '-200 days') || 'T07:00:00Z', 3600); INSERT INTO activity_metrics (activity_id, tss) VALUES (990002, 60.0);")
-	ff_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"SELECT CAST\\(f\\.fam AS TEXT\\) AS f[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//'"))
+	ff_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(f\\.fam AS TEXT\\) AS f[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
 	ff_window = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '=' || CAST(ROUND(v * 1000) AS INTEGER) || ':' || d, ','), '') FROM (${ff_q}) WHERE d >= date((SELECT today FROM series_clock), '-89 days');"))
 	ff_all = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f, ','), '') FROM (${ff_q});"))
 	ff_cli = strjq!(ctx, ["summary"], "[.data.family_fitness[] | .family + \"=\" + ((.ctl * 1000 | round) | tostring) + \":\" + .last_date] | join(\",\")")
@@ -10682,7 +10682,7 @@ b_cross_surface! = |ctx| {
 	# the note strip spells its anchor as a window on the clock's today; a
 	# loader moved back onto the wall clock would pass the MAX(day) guard,
 	# so its text is pinned by name
-	note_anchor = Str.trim(sh!("grep -c \"(SELECT date(today, '-400 days') FROM series_clock)\" src/viz/Db.roc"))
+	note_anchor = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"(SELECT date(today, '-400 days') FROM series_clock)\""))
 	check!("the note strip's 400-day window anchors on the clock view (${note_anchor})", note_anchor == "1")?
 	# a series ahead of the wall clock reads fresh, not negative: the clamp
 	# is only observable with a future day, which the sandbox never has
@@ -10742,7 +10742,7 @@ b_cross_surface! = |ctx| {
 	# offset the way the window does, so the anchor and ctx.today name the
 	# same day on any machine
 	fx_mod = Str.trim(sh!("off=$(TZ=${fixture_tz} date +%z); s=$(printf %s \"$off\" | cut -c1); h=$(printf %s \"$off\" | cut -c2-3); m=$(printf %s \"$off\" | cut -c4-5); n=$((10#$h * 60 + 10#$m)); if [ \"$s\" = - ]; then n=$((-n)); fi; echo \"$n minutes\""))
-	plan_q = Str.trim(sh!("grep -oE 'db\\.query!\\(\"WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\)[^\"]*plan_current[^\"]*\"' src/viz/Db.roc | sed 's/^db\\.query!(\"//; s/\"$//; s/..today_mod./${fx_mod}/'"))
+	plan_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\)[^\"]*plan_current[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//; s/..today_mod./${fx_mod}/'"))
 	strip_done = Str.trim(sql!(ctx.db, "SELECT COALESCE(dn, 0) FROM (${plan_q});"))
 	bounds_done = Str.trim(sql!(ctx.db, "WITH anchor AS (SELECT mon FROM week_bounds) SELECT COALESCE(CAST(SUM(CASE WHEN COALESCE(status,'') = 'done' THEN 1 ELSE 0 END) AS INTEGER), 0) FROM plan_current, anchor WHERE target_date >= mon AND target_date < date(mon, '+7 days');"))
 	week_done = strjq!(ctx, ["week"], "[.data[] | select(.status == \"done\")] | length | tostring")
@@ -10768,12 +10768,12 @@ b_cross_surface! = |ctx| {
 	# parse and the integer rule are pinned by the viz expects; the config
 	# read, the zone lookup and the fallbacks run only in the window, and no
 	# gate exercises them
-	anchor_expr = Str.trim(sh!("grep -oE \"date\\('now', '..today_mod.'\\)\" src/viz/Db.roc | head -1 | sed 's/..today_mod./840 minutes/'"))
+	anchor_expr = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE \"date\\('now', '..today_mod.'\\)\" | head -1 | sed 's/..today_mod./840 minutes/'"))
 	window_today = Str.trim(sh!("TZ=Etc/GMT+12 sqlite3 '${ctx.db}' \"SELECT ${anchor_expr};\""))
 	athlete_today = Str.trim(sh!("TZ=Pacific/Kiritimati date +%F"))
 	machine_today = Str.trim(sh!("TZ=Etc/GMT+12 date +%F"))
-	anchor_sites = Str.trim(sh!("grep -c \"'now', '..today_mod.'\" src/viz/Db.roc"))
-	local_sites = Str.trim(sh!("grep -c \"'now', 'localtime')\\|date('now', '-'\\|strftime('%Y-%m', 'now')\" src/viz/Db.roc"))
+	anchor_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', '..today_mod.'\""))
+	local_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', 'localtime')\\|date('now', '-'\\|strftime('%Y-%m', 'now')\""))
 	check!("the window's calendar anchor, read from its source, names the athlete's day under a far zone and never the machine's (${window_today} vs ${athlete_today}/${machine_today})", !Str.is_empty(anchor_expr) and window_today == athlete_today and window_today != machine_today)?
 	check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks and the strength month in progress); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "10" and local_sites == "0")?
 	# end-of-week CTL: weekly_ramp's newest week vs the load series on that
@@ -11575,7 +11575,7 @@ b_empty_reports! = |ctx| {
 	# the fixture zone's offset filled in, counts this week's ride as unscored
 	# before analyze has run, so the strip names analyze instead of a 0
 	strip_mod = Str.trim(sh!("off=$(TZ=${fixture_tz} date +%z); s=$(printf %s \"$off\" | cut -c1); h=$(printf %s \"$off\" | cut -c2-3); m=$(printf %s \"$off\" | cut -c4-5); n=$((10#$h * 60 + 10#$m)); if [ \"$s\" = - ]; then n=$((-n)); fi; echo \"$n minutes\""))
-	strip_q = Str.trim(sh!("grep -oE 'WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\), .-6 days., .weekday 1.\\) AS mon\\) SELECT CAST\\(ROUND\\(SUM[^\"]*AS un FROM anchor[^\"]*' src/viz/Db.roc | sed 's/..today_mod./${strip_mod}/'"))
+	strip_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'WITH anchor AS \\(SELECT date\\(date\\(.now., ...today_mod..\\), .-6 days., .weekday 1.\\) AS mon\\) SELECT CAST\\(ROUND\\(SUM[^\"]*AS un FROM anchor[^\"]*' | sed 's/..today_mod./${strip_mod}/'"))
 	check!("the window's week strip reads an unanalyzed ride as unscored, not as 0 load", !(Str.is_empty(strip_q)) and Str.trim(sql!(db, "SELECT un FROM (${strip_q});")) == "1")?
 	check!("`week` lists this week's unlinked ride", Str.contains(week, "9901") and Str.contains(week, "unlinked") and !(Str.contains(week, "9902")))?
 	check!("`week all`'s this week is the same week, the ride included", Str.contains(this_week, "9901") and Str.contains(this_week, "unlinked") and !(Str.contains(this_week, "9902")))?

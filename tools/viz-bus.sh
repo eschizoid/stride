@@ -89,21 +89,21 @@ viz="$(abs "$2")"
 [ -x "$viz" ] || { echo "viz-bus: $viz is not an executable" >&2; exit 2; }
 
 # Every transaction the window runs reaches SQLite as one script through
-# Db.atomically!, so it holds the write lock only while SQLite works and
+# DbBus.atomically!, so it holds the write lock only while SQLite works and
 # never across frames, however slowly the frame loop runs. A headless
 # window draws its frames too fast for a transaction spread over a
 # statement a frame to hold the lock long enough to measure, so this holds
 # the source to that shape instead: outside comments, BEGIN is written once
 # in the window's source, in atomically!'s script, and the capability
-# publish and the panel's save each call atomically! and send no statement
-# of their own through execute!.
+# publish and the panel's save, wherever among the Db modules each lives,
+# each call atomically! and send no statement of their own through execute!.
 atomic_shape() {
   begins="$(grep -n 'BEGIN' "$1"/*.roc | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' || true)"
-  [ "$(printf '%s\n' "$begins" | grep -c .)" = 1 ] && printf '%s\n' "$begins" | grep -q 'Db.roc:.*execute_script!' ||
-    { echo "BEGIN is written outside Db.atomically!'s script: $begins"; return 1; }
+  [ "$(printf '%s\n' "$begins" | grep -c .)" = 1 ] && printf '%s\n' "$begins" | grep -q '/DbBus.roc:.*execute_script!' ||
+    { echo "BEGIN is written outside DbBus.atomically!'s script: $begins"; return 1; }
   for fn in publish_caps store_pane; do
-    body="$(awk -v fn="$fn" '$0 ~ "^[[:space:]]*" fn "! = " { on = 1 } on && /^[[:space:]]*$/ { exit } on { print }' "$1/Db.roc")"
-    [ -n "$body" ] || { echo "Db.roc defines no $fn!"; return 1; }
+    body="$(awk -v fn="$fn" '$0 ~ "^[[:space:]]*" fn "! = " { on = 1 } on && /^[[:space:]]*$/ { exit } on { print }' "$1"/Db[A-Z]*.roc)"
+    [ -n "$body" ] || { echo "no Db module defines $fn!"; return 1; }
     printf '%s\n' "$body" | grep -q 'atomically!(' || { echo "$fn! does not run through atomically!"; return 1; }
     ! printf '%s\n' "$body" | grep -q 'execute!(' || { echo "$fn! sends a statement of its own through execute!"; return 1; }
   done
