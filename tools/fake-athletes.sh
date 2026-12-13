@@ -2217,6 +2217,10 @@ for s in $shapes; do
   # the mock, started in its own folder so the reads it reports start at
   # none. Its host prints the port it bound in its `Listening on` line,
   # which is how a mock bound to port 0 names the one the system gave it.
+  # Its log is created first: a background job opens its own redirect only
+  # once it runs, and the wait below reads the log at once, which under
+  # `set -e` ends the build when the file is not there yet.
+  : > "$fx/mock.log"
   (cd "$fx" && E2E_MODE=mock MOCK_PORT="$port" E2E_FIXTURE_DIR="$fx/strava" E2E_RATE_HEADERS=1 E2E_LIMIT_HEADER=1000,10000 exec "$mock") > "$fx/mock.log" 2>&1 &
   mpid=$!
   waited=0
