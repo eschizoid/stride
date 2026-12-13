@@ -400,9 +400,40 @@ Glyphs :: [].{
 	plain : Text.Font -> Face
 	plain = |f| { base: f, pages: [] }
 
-	# the shipped faces as the expects read them
+	# The two faces compiled into the window, the only faces it draws in:
+	# Quicksand carries prose and JetBrains Mono carries data. Each is named
+	# by its file in assets/fonts, the name the window stops with when it
+	# cannot build that face.
 	shipped : { mono : List(U8), prose : List(U8) }
 	shipped = { mono: mono_ttf, prose: prose_ttf }
+
+	Shipped : [Prose, Data]
+
+	face_file : Shipped -> { name : Str, bytes : List(U8) }
+	face_file = |face|
+		match face {
+			Prose => { name: "Quicksand-Medium.ttf", bytes: shipped.prose }
+			Data => { name: "JetBrainsMono-Regular.ttf", bytes: shipped.mono }
+		}
+
+	# Whether a decoded font is the face asked for, judged against the
+	# platform's own face (Draw.read_builtin_font!). raylib answers bytes it
+	# cannot read with that face, and the platform reports it as a decoded
+	# font, so a decoded font with the built-in face's atlas size and glyph
+	# count is that face. A host that draws nothing (--host-headless)
+	# answers every font, the built-in one included, with one synthetic
+	# atlas holding fewer glyphs than the 95 printable ASCII characters;
+	# nothing is drawn there, so nothing is refused.
+	is_face : Text.Font, Text.Font -> Bool
+	is_face = |font, builtin| {
+		glyphs = List.len(builtin.metrics.glyphs)
+		same = font.metrics.base_size == builtin.metrics.base_size and List.len(font.metrics.glyphs) == glyphs
+		!(same and glyphs >= 95)
+	}
+
+	# The line a window that cannot build a face stops with, naming it.
+	unreadable : Str -> Str
+	unreadable = |name| "stride-viz: the ${name} face compiled into the window does not decode, so the window stops rather than draw in another face"
 
 	# The page and slot that draw a code point in a face: the first page
 	# holding it.
@@ -546,6 +577,30 @@ Glyphs :: [].{
 		)
 		walked.out
 	}
+}
+
+# each face the window draws is the TrueType file of its name, with the
+# character map the window reads its pages through, and a face that does not
+# decode is named in the line the window stops with
+expect {
+	ok = |face| {
+		f = Glyphs.face_file(face)
+		List.take_first(f.bytes, 4) == [0, 1, 0, 0] and Glyphs.table(f.bytes, "cmap").is_ok() and Glyphs.subtable(f.bytes).is_ok()
+	}
+	ok(Prose) and ok(Data)
+		and Glyphs.face_file(Prose).name == "Quicksand-Medium.ttf" and Glyphs.face_file(Data).name == "JetBrainsMono-Regular.ttf"
+		and Str.contains(Glyphs.unreadable(Glyphs.face_file(Prose).name), "Quicksand-Medium.ttf")
+}
+
+# raylib's default face, which it hands back for bytes it cannot read, is
+# never taken for a face the window asked for, and an atlas of the face is;
+# under a host that draws nothing, where every font is the same synthetic
+# atlas, nothing is refused
+expect {
+	atlas = |size, n| { ..Text.font_stub, metrics: { base_size: size, line_spacing: 0.0, fallback_index: 0, glyphs: List.repeat({ codepoint: 65, advance_x: 6.0, offset_x: 0.0, offset_y: 0.0, width: 5.0, height: 10.0 }, n) } }
+	builtin = atlas(10.0, 224)
+	!(Glyphs.is_face(atlas(10.0, 224), builtin)) and Glyphs.is_face(atlas(24.0, 95), builtin) and Glyphs.is_face(atlas(48.0, 95), builtin) and Glyphs.is_face(atlas(24.0, 94), builtin)
+		and Glyphs.is_face(atlas(2.0, 4), atlas(2.0, 4))
 }
 
 # every code point the window loads is one the shipped JetBrains Mono

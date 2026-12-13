@@ -95,26 +95,11 @@ PATH="$here:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
 export PATH
 # step: log
 log="$HOME/.stride/seed.log"
-# step: seed-fonts
-# the window reads ~/.stride/fonts; seed it from the copies shipped with
-# the app, copying any that are missing or differ in size, so a copy cut
-# short is repaired on the next launch
-if [ -d "$assets/fonts" ]; then
-  if mkdir -p "$HOME/.stride/fonts" 2>/dev/null; then
-    for f in "$assets"/fonts/*.ttf; do
-      [ -e "$f" ] || continue
-      dst="$HOME/.stride/fonts/$(basename "$f")"
-      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then
-        cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"
-      fi
-    done
-  else
-    echo "$(date): could not create $HOME/.stride/fonts - the window will use its fallback font" >> "$log" 2>/dev/null || true
-  fi
-fi
 # step: seed-img
 # the splash's mark, the streak flame and the plan's weather icons render
-# from ~/.stride/img, seeded the same way, the icons into its weather folder
+# from ~/.stride/img; seed it from the copies shipped with the app, the
+# icons into its weather folder, copying any that are missing or differ in
+# size, so a copy cut short is repaired on the next launch
 if [ -d "$assets/img" ]; then
   if mkdir -p "$HOME/.stride/img/weather" 2>/dev/null; then
     for f in "$assets"/img/*.png "$assets"/img/weather/*.png; do
@@ -172,16 +157,14 @@ ICONSET="$WORK/stride.iconset"
 sh img/make-icons.sh --iconset "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$C/Resources/stride.icns"
 
-# the window reads assets/fonts (cwd) or ~/.stride/fonts; the bundle carries
-# copies for the launcher to seed, beside the fonts' licences, the weather
-# icons' and the CLDR zone table's (assets/fonts holds all of them), and this machine gets the fonts
-# for a repo-less launch. Missing files mean the default font.
+# the window draws in the faces compiled into it; the bundle carries
+# assets/fonts as it stands, those faces beside their licences, the weather
+# icons' and the CLDR zone table's
 mkdir -p "$C/Resources/fonts"
 cp assets/fonts/*.ttf assets/fonts/*.txt "$C/Resources/fonts/" 2>/dev/null || true
-mkdir -p "$HOME/.stride/fonts"
-cp assets/fonts/*.ttf "$HOME/.stride/fonts/" 2>/dev/null || true
 # the splash's mark, the streak flame and the plan's weather icons, carried
-# and seeded exactly like the fonts, the icons in img's weather folder
+# for the launcher to seed, and seeded on this machine for a repo-less
+# launch, the icons in img's weather folder
 mkdir -p "$C/Resources/img/weather" "$HOME/.stride/img/weather"
 cp img/splash-mark.png img/flame.png "$C/Resources/img/" 2>/dev/null || true
 cp img/weather/*.png "$C/Resources/img/weather/" 2>/dev/null || true

@@ -32,7 +32,7 @@ You can set these variables before running an installer:
 
 ## Updating
 
-To update, run the same installer line again. It replaces the command and the app with the newer release in place, and it keeps `~/.stride`, which holds your database, fonts and images, along with the menu entry or shortcuts. Every app package carries its own copy of the command from the same build, and the app runs that copy, so the app and its numbers always come from one release.
+To update, run the same installer line again. It replaces the command and the app with the newer release in place, and it keeps `~/.stride`, which holds your database and images, along with the menu entry or shortcuts. Every app package carries its own copy of the command from the same build, and the app runs that copy, so the app and its numbers always come from one release.
 
 ## Installing from the release page
 
