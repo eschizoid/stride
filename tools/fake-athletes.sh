@@ -91,7 +91,8 @@
 #   easy-swimmer  twenty-two weeks of easy pool swims, repeats of 100 m
 #                 and 200 m with long rests at the wall, a sample per
 #                 length and a lap per interval and per rest, no test and
-#                 no rating, a chest strap on every third swim
+#                 no rating, a chest strap on every third swim, and three
+#                 lake swims on a watch recording a sample every 150 s
 #                 (shape_easy_swimmer)
 #   walker        twenty-six weeks of walks and hikes on a phone's GPS,
 #                 sampled unevenly, with stops and positions, a chest
@@ -1409,10 +1410,21 @@ EOF
 # repeats and 110 in the cool-down, 10 lower at the wall, with up to 6 bpm of
 # noise, in zones 1 and 2 throughout; she rates none. The paces and heart
 # rates are assumptions a real easy swimmer's history confirms or corrects.
-# Every swim is recorded as the swimmer's pool swims are, a sample per
+# Every pool swim is recorded as the swimmer's pool swims are, a sample per
 # length and a lap per interval and per rest (the swimmer's paragraph on
-# pool swims cites each part), so the swimmer's swim and lap checks hold her
-# swims too.
+# pool swims cites each part), so the swimmer's swim and lap checks hold
+# her pool swims too; her lengths take about 35 s, so her pool streams'
+# samples fall more than 30 s apart.
+#
+# In her last six weeks she also swims three times in a lake, 30 minutes
+# at 0.75 m/s, on a watch in a battery-saving mode. Garmin's UltraTrac
+# "records track points and sensor data less frequently", one point a
+# minute by default and an interval the athlete may set
+# (www8.garmin.com/manuals/webhelp/fenix2, About UltraTrac); these swims
+# record a sample every 150 s, an interval set longer, past the 120 s a
+# pool length may last, an assumption a real recording confirms or
+# corrects. Each is listed as `Swim` with a route holding positions, as
+# the swimmer's open-water swims are, and one lap, with no heart rate.
 shape_easy_swimmer() {
   cat <<'EOF'
 CREATE TABLE pool_fx (id INTEGER PRIMARY KEY, day TEXT, pool_m REAL, hr INTEGER, plan TEXT);
@@ -1454,6 +1466,32 @@ CREATE TABLE ow_fx (id INTEGER PRIMARY KEY, day TEXT, secs INTEGER, varied INTEG
 CREATE TABLE ow_smp (id INTEGER, i INTEGER, e INTEGER, d REAL);
 EOF
   pool_fixtures
+  cat <<'EOF'
+-- three lake swims on the older watch: 30 minutes at 0.75 m/s, a sample
+-- every 150 s along a line in a lake, one lap, no heart rate
+CREATE TABLE lake_fx (id INTEGER PRIMARY KEY, day TEXT);
+INSERT INTO lake_fx (id, day) VALUES (2000, date('now', '-38 days')), (2001, date('now', '-24 days')), (2002, date('now', '-10 days'));
+CREATE TABLE lake_smp AS
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < 12)
+SELECT l.id, k.i, k.i * 150 AS e, ROUND(0.75 * k.i * 150, 1) AS d FROM lake_fx l, k;
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
+SELECT id, 'Swim', day, 1800, NULL, 0, NULL, NULL, 'easy', 0 FROM lake_fx;
+INSERT INTO streams_fx (id, body)
+SELECT l.id, (SELECT json_object('time', json_object('data', json_group_array(e)), 'distance', json_object('data', json_group_array(d)),
+                                 'moving', json_object('data', json_group_array(json('true'))),
+                                 'latlng', json_object('data', json_group_array(json_array(41.9, ROUND(-87.59 + d / 82920.0, 6)))))
+              FROM (SELECT e, d FROM lake_smp s WHERE s.id = l.id ORDER BY i))
+FROM lake_fx l;
+INSERT INTO laps_fx (id, body)
+SELECT l.id, json_array(json_object('id', l.id * 1000 + 1, 'resource_state', 2, 'name', 'Lap 1',
+                     'activity', json_object('id', l.id, 'resource_state', 1), 'athlete', json_object('id', 1, 'resource_state', 1),
+                     'elapsed_time', 1800, 'moving_time', 1800,
+                     'start_date', l.day || 'T07:30:00Z', 'start_date_local', l.day || 'T07:30:00Z',
+                     'distance', 1350.0, 'start_index', 0, 'end_index', 12, 'total_elevation_gain', 0.0,
+                     'average_speed', 0.75, 'max_speed', 0.75, 'lap_index', 1, 'split', 1))
+FROM lake_fx l;
+INSERT INTO list_patch_fx (id, patch) SELECT id, json_object('distance', 1350.0) FROM lake_fx;
+EOF
 }
 
 # ── the walker ─────────────────────────────────────────────────────────────
@@ -2362,14 +2400,30 @@ $unlike"
       shown="$(jq -r '.data.markers.work_share.known // false' "$fx/doctor.json")"
       [ "$shown" = false ] || fail "doctor shows a work share for an athlete who trains without rests or against a threshold: $(jq -c '.data.markers.work_share' "$fx/doctor.json")" ;;
   esac
-  # No shape records a session too sparse for a best: the beginner's Smart
-  # recording samples under 30 s apart, and a pool swim's stream, which
-  # steps by a length, is never counted as sparse. Read by this build's
-  # doctor over the database it scored (`scored`), so the shape an older
-  # release built is held to it too, on the copy this build rescored.
+  # Only the easy swimmer records a session too sparse for a best, her
+  # three lake swims: the beginner's Smart recording samples under 30 s
+  # apart, and a pool swim's stream, which steps by a length, is never
+  # counted as sparse, her own pool swims' lengths more than 30 s apart
+  # included. Doctor counts the lake swims and names them as why her
+  # swimming has no critical swim speed, and `activity` says so on each of
+  # them and on none of her pool swims. Read by this build's doctor over
+  # the database it scored (`scored`), so the shape an older release
+  # built is held to it too, on the copy this build rescored.
   HOME="$(dirname "$(dirname "$scored")")" STRIDE_API_BASE="$base" "$cli" doctor --json > "$fx/doctor-now.json" 2> "$fx/doctor-now.log" || fail "this build's stride doctor --json failed"
   sparse="$(jq -r '[.data.thresholds[] | .too_sparse] | add // 0' "$fx/doctor-now.json")"
-  [ "$sparse" = 0 ] || fail "doctor counts $sparse sessions too sparse for a best: $(jq -c '[.data.thresholds[] | {sport, too_sparse}]' "$fx/doctor-now.json")"
+  if [ "$s" = easy-swimmer ]; then
+    named="$sparse,$(jq -r '[.data.thresholds[] | select(.sport == "Swim") | .reason_code] | join(",")' "$fx/doctor-now.json")"
+    [ "$named" = "3,too_sparse" ] || fail "doctor does not count her three lake swims too sparse and name it for swimming (count, reason: $named): $(jq -c '[.data.thresholds[] | {sport, too_sparse, reason_code}]' "$fx/doctor-now.json")"
+    base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
+    told=""
+    for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx ORDER BY id"); do
+      told="$told$(HOME="$(dirname "$(dirname "$scored")")" STRIDE_FORMAT=json "$cli" activity $((base_id + id)) 2>/dev/null | jq -r '.data.pace_bests.reason'),"
+    done
+    want="$(sqlite3 "$fx/fixture.sqlite" "SELECT group_concat(r, ',') || ',' FROM (SELECT CASE WHEN id IN (SELECT id FROM lake_fx) THEN 'too_sparse' ELSE '' END AS r FROM (SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx) ORDER BY id)")"
+    [ "$told" = "$want" ] || fail "activity's pace bests name too_sparse on other swims than her lake swims (by id: $told, want $want)"
+  else
+    [ "$sparse" = 0 ] || fail "doctor counts $sparse sessions too sparse for a best: $(jq -c '[.data.thresholds[] | {sport, too_sparse}]' "$fx/doctor-now.json")"
+  fi
   if [ "$s" = swimmer ] || [ "$s" = easy-swimmer ]; then
     unswum="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(swim_check)")" || fail "the swim check's SQL failed"
     [ -z "$unswum" ] || fail "the swims differ from their shape:

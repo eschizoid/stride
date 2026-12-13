@@ -502,7 +502,13 @@ Db :: [].{
 	# metered power (Health.metered_sql). A pace population is the family
 	# alone, and a session carries its signal when its stored stream holds a
 	# distance series and it was recorded where speed counts
-	# (Sports.speed_counts_sql), the only sessions given a speed best.
+	# (Sports.speed_counts_sql), the only sessions given a speed best. A
+	# long session recorded too sparsely for a best (Curves.too_sparse) is
+	# counted unless it is a pool swim, whose stream steps by a length: a
+	# swim whose scored row records a route without positions or none
+	# stored yet (`route_gps_used`, as Intervals.pool_reading reads it). An
+	# open-water swim, whose route holds positions, is a sampled GPS stream
+	# and is judged by its spacing as a run is.
 	# Among the population's head sport type it also counts what critical
 	# swim speed derives from (Thresholds.css_window, which keys on the sport
 	# type): the sessions with a heart-rate stream, those
@@ -535,7 +541,7 @@ Db :: [].{
 			query: \\SELECT COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${carries} THEN 1 ELSE 0 END), 0) AS signal_n,
 				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 THEN 1 ELSE 0 END), 0) AS long_n,
-				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 AND COALESCE(m.best_spacing_s, 0) > :sparse AND a.sport_family <> :swim THEN 1 ELSE 0 END), 0) AS sparse_n,
+				\\       COALESCE(SUM(CASE WHEN ${carries} AND COALESCE(a.moving_time, 0) >= 1200 AND COALESCE(m.best_spacing_s, 0) > :sparse AND NOT (a.sport_family = :swim AND COALESCE(m.route_gps_used, -1) <> 1) THEN 1 ELSE 0 END), 0) AS sparse_n,
 				\\       COALESCE(SUM(CASE WHEN ${owed_sql} THEN 1 ELSE 0 END), 0) AS owed_n,
 				\\       COUNT(NULLIF(${best}, 0)) AS bests,
 				\\       COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN m.best_20min_z4_s END) AS judged,
