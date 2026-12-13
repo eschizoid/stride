@@ -59,7 +59,7 @@ startup_config = {
 init! : App.Init(Model, [AlreadyRecording, FontUnavailable, PermissionDenied, ResourceLimit])
 init! = App.init(
 	startup_config,
-	|io| {
+	|_io| {
 		_ = plot_recording
 
 		font = Draw.read_builtin_font!()
