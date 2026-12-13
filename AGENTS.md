@@ -199,9 +199,12 @@ on all three OSes, so a module that must hold on Windows joins that list too.
 
 **A window view or mode**
 
-Fixtures in `src/viz/Shapes.roc`, its id in CI's viz-shapes view list, its steering in
-the capabilities the window publishes, and a live `just viz` run before calling it
-working (docs/viz.md, "Building on the window").
+Its look follows docs/design.md: colours only from `src/viz/Theme.roc`, whose values
+`assets/design/tokens.json` holds and a gate keeps equal, and the rules there for empty
+states, the highlight, boxes, widths and type. Fixtures in `src/viz/Shapes.roc`, its id
+in CI's viz-shapes view list, its steering in the capabilities the window publishes, and
+a live `just viz` run before calling it working (docs/viz.md, "Building on the window").
+A mockup or design starts from docs/design.md and the tokens, never from memory.
 
 **A doc or an ADR**
 
@@ -352,6 +355,7 @@ References:
 - docs/architecture.md: the shape on one page.
 - docs/commands.md: every command, its arguments and payload.
 - docs/viz.md: the window, its bus, its grants, and building on it.
+- docs/design.md: the palette, the type and the design rules, with the reference designs.
 - docs/packaging.md: release targets, app packages, installers, icons.
 - docs/install.md: installing for athletes.
 - docs/roc-new-compiler-notes.md: the compiler, its pins and its traps.
