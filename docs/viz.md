@@ -1082,10 +1082,17 @@ through the `sh` grant, and otherwise the build `just term` leaves at
 linux launchers put the package's own helper first on the PATH
 (docs/packaging.md), so a build left under the home, their launch
 directory, never shadows it. It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
-it in the helper's environment, and launches the helper on port 47821, the
-one port its `HttpOrigin` grant names, with the size the panel's grid holds.
+it in the helper's environment, and launches the helper with the sixteen
+loopback ports from 47821 to 47836 its `HttpOrigin` grants name and the
+size the panel's grid holds. The helper listens on the first of those ports
+no other program holds and names it in its ready line and its session file,
+where the window reads it, so two windows from different homes, or a test
+run beside the athlete's own window, each start a helper of their own;
+when all sixteen are held the panel says so. Setting `STRIDE_TERM_PORT` to
+one of those ports where the window is launched pins the helper to it, for
+debugging with a port known in advance.
 A session file another window left (`~/.stride/term-session`) is reused
-instead when it names this port and protocol and the helper runs the very
+instead when it names this protocol and one of those ports and the helper runs the very
 program this window would start, which the window that launched it records
 in `~/.stride/term-program`. A helper running another program, or with no
 record of one, is sent nothing and left to exit, which it does within its
@@ -1104,8 +1111,8 @@ stops. A poll whose connection is refused or dropped
 is sent once more before the terminal is called stopped, since the helper
 drops the oldest unauthenticated connection when many arrive at once. A
 stopped terminal says why in the panel, in the helper's own sentence when it
-gave one (the port held by another program, say); when the program on the
-port is a stride-term from another release, which answers this window's
+gave one (every port held by another program, say); when the program on the
+first port is a stride-term from another release, which answers this window's
 protocol with 409, it names that helper's protocol and how to stop it. Opening
 the panel again starts the terminal again. Once no window polls, the helper exits within its idle
 time and removes its session file. `src/viz/Term.roc` is the only code that
@@ -1255,8 +1262,8 @@ character, so a glyph the font lacks always shows.
 
 `sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just
 viz-term`) runs the real window against the real helper in a fake home: the
-flag off refusing view 13 and starting nothing, a program holding the port
-hearing the challenge and never the token, the panel opened by a directive
+flag off refusing view 13 and starting nothing, a program holding one port
+hearing the challenge and never the token while the window's own helper starts on another, a held port `STRIDE_TERM_PORT` pins the helper to starting none, the panel opened by a directive
 starting the helper at its grid's size and keeping it past its idle time by
 the window's polls, a shell on it (`coach_agent shell`) running `ls
 --color`, `git log --color` and a printf of box drawing, blocks, the ANSI
@@ -2278,9 +2285,11 @@ its id in that capture step's view list; a new athlete joins a group in
   system to grant by, so all of them are declared everywhere; the window runs
   `powershell` only when the `sh` script yields no offset for a name that
   table maps. One origin is OpenFreeMap's, for the map tab's street-map
-  tiles; the other is `http://127.0.0.1:47821`, where the helper serves the
-  coach terminal. The clipboard is read on the coach's paste chord and never
-  written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the
+  tiles; the others are the sixteen loopback origins from
+  `http://127.0.0.1:47821` to `:47836`, on the first free one of which the
+  helper serves the coach terminal. The clipboard is read on the coach's
+  paste chord and never written. The variable is `STRIDE_VIZ_STILL`, read
+  once at start, which the
   capture tools set to 1 to run the window still (see "Still captures").
   Captures need no declaration: the platform writes them beneath
   `captures/`, relative to the working directory, and a capture's status row
