@@ -13,6 +13,9 @@ import Metrics
 import Projection
 import Targets
 import Render
+import RenderFitness
+import RenderPlan
+import RenderWeather
 import core.Sports
 
 Plan :: [].{
@@ -585,7 +588,7 @@ Plan :: [].{
 				target_bindings(pt),
 			),
 		})?
-		Output.out!(plan_echo(id, target_date, session_type, pt), |p| "revised #${(p.id).to_str()}: ${p.session_type} on ${p.target_date}${Render.target_note(pt)}")
+		Output.out!(plan_echo(id, target_date, session_type, pt), |p| "revised #${(p.id).to_str()}: ${p.session_type} on ${p.target_date}${RenderPlan.target_note(pt)}")
 	}
 	# the ADR 0009 impossible-zero shape for the echo: reps 0 cannot be a real target,
 	# so the magnitudes ride at 0 behind target_known, and a magnitude another kind
@@ -623,7 +626,7 @@ Plan :: [].{
 			bindings: [],
 			row: Sql.i64("id"),
 		})?
-		Output.out!(plan_echo(new_id, target_date, session_type, pt), |p| "planned #${(p.id).to_str()}: ${p.session_type} on ${p.target_date}${Render.target_note(pt)}")
+		Output.out!(plan_echo(new_id, target_date, session_type, pt), |p| "planned #${(p.id).to_str()}: ${p.session_type} on ${p.target_date}${RenderPlan.target_note(pt)}")
 	}
 	# ONE not-found message for every command that resolves a planned session by id —
 	# complete, complete-rest, skip and relabel — so the four cannot drift apart. Adding a
@@ -763,7 +766,7 @@ Plan :: [].{
 			rows,
 			|r| {
 				tm = target_match!(path, r.sid, r.aid)?
-				store_target_result!(path, r.sid, Render.target_result_text(note_fields(tm)))
+				store_target_result!(path, r.sid, RenderPlan.target_result_text(note_fields(tm)))
 			},
 		)?
 		Ok({})
@@ -1013,8 +1016,8 @@ Plan :: [].{
 							replaced_note = if (replaced != 0) " (replacing activity ${I64.to_str(replaced)}, whose completion of this session is now gone — `stride complete ${I64.to_str(session_id)} ${I64.to_str(replaced)}` puts this session's completion back)" else ""
 							released_note = if (released != 0) " (dropping substitute activity ${I64.to_str(released)}, which no longer stands in for this session)" else ""
 							tm = target_match!(path, session_id, activity_id)?
-							tm_note = Render.target_match_note(note_fields(tm))
-							store_target_result!(path, session_id, Render.target_result_text(note_fields(tm)))?
+							tm_note = RenderPlan.target_match_note(note_fields(tm))
+							store_target_result!(path, session_id, RenderPlan.target_result_text(note_fields(tm)))?
 							match steal_dead_links!(path, activity_id, session_id)? {
 								ReleasedFrom(holder) =>
 									Output.out!({ completed_session: session_id, activity: activity_id, replaced_activity: replaced, dropped_substitute: released, released_substitute_of: holder, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.completed_session)} completed by activity ${I64.to_str(o.activity)}${replaced_note}${released_note}${tm_note} (released its old substitute link on session #${I64.to_str(o.released_substitute_of)})")
@@ -1747,7 +1750,7 @@ Plan :: [].{
 				{ id: ev.id, event_date: ev.event_date, name: ev.name, days_away: ev_days - today, ctl: proj.ctl, atl: proj.atl, tsb: proj.tsb, planned_in_window: proj.considered, sessions_projected: proj.projected, unprojected: proj.unprojected, plan_end, load_sources: proj.sources }
 			},
 		)
-		Output.out!({ projected_from: base.day, baseline_known: base.known, ftp_known, events: projected }, |p| Render.events_screen(p))
+		Output.out!({ projected_from: base.day, baseline_known: base.known, ftp_known, events: projected }, |p| RenderPlan.events_screen(p))
 	}
 
 	# ── taper projection (ADR 0010) ────────────────────────────────────────
@@ -1823,7 +1826,7 @@ Plan :: [].{
 									forecast_check: check,
 								},
 								# the human screen states the horizon; the series is for the window and the coach
-								|p| Render.project_screen({ target_date: p.target_date, days_away: p.days_away, projected_from: p.projected_from, baseline_known: p.baseline_known, ftp_known: p.ftp_known, plan_source: p.plan_source, ctl: p.ctl, atl: p.atl, tsb: p.tsb, sessions_considered: p.sessions_considered, sessions_projected: p.sessions_projected, unprojected: p.unprojected, hypothetical: p.hypothetical, load_sources: p.load_sources, forecast_check: p.forecast_check }),
+								|p| RenderPlan.project_screen({ target_date: p.target_date, days_away: p.days_away, projected_from: p.projected_from, baseline_known: p.baseline_known, ftp_known: p.ftp_known, plan_source: p.plan_source, ctl: p.ctl, atl: p.atl, tsb: p.tsb, sessions_considered: p.sessions_considered, sessions_projected: p.sessions_projected, unprojected: p.unprojected, hypothetical: p.hypothetical, load_sources: p.load_sources, forecast_check: p.forecast_check }),
 							)
 						}
 					}
@@ -2116,11 +2119,11 @@ Plan :: [].{
 								weather: wx,
 							})
 						} else {
-							Stdout.line!(Render.summary_screen(units, s))?
+							Stdout.line!(RenderFitness.summary_screen(units, s))?
 							Stdout.line!("")?
 							# "" when nothing is outstanding, so this prints nothing on a current
 							# database rather than a row of zeros before every planning session.
-							fresh_line = Render.freshness_note({
+							fresh_line = RenderPlan.freshness_note({
 								activities_awaiting_metrics: awaiting_metrics,
 								activities_awaiting_metrics_known: awaiting.known,
 								activities_awaiting_streams: awaiting_streams,
@@ -2148,7 +2151,7 @@ Plan :: [].{
 								},
 							)?
 							Stdout.line!("")?
-							Stdout.line!(Str.join_with(Render.weather_plan_lines(units, wx, open_p, OpenMeteo.fetched_local!(path, mode)?), "\n"))?
+							Stdout.line!(Str.join_with(RenderWeather.weather_plan_lines(units, wx, open_p, OpenMeteo.fetched_local!(path, mode)?), "\n"))?
 							Stdout.line!("")?
 							Stdout.line!("RECENT 14 DAYS")?
 							# This table is a DATE RANGE, so a day with nothing on it is information: a rest

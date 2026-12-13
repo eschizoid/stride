@@ -83,6 +83,12 @@ test: _roc-pin
     {{roc}} test --main=src/cli/main.roc src/cli/Intervals.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Thresholds.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Render.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/RenderSync.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/RenderActivity.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/RenderFitness.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/RenderPlan.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/RenderDoctor.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/RenderWeather.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Health.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Drain.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Csv.roc

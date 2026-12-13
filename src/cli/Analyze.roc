@@ -18,6 +18,7 @@ import core.Laps
 import core.Series
 import core.Sports
 import Render
+import RenderSync
 import Streams
 import Strength
 import WorkRest
@@ -103,7 +104,7 @@ Analyze :: [].{
 				} else {
 					Stdout.line!("computed metrics for ${U64.to_str(res.computed)} activities")?
 					(if (!(res.converged))
-						Stdout.line!("⚠ ${Render.unsettled_note(res.scores)}")
+						Stdout.line!("⚠ ${RenderSync.unsettled_note(res.scores)}")
 					else
 						Ok({}))?
 					queued = stream_errors - stream_errors_capped
@@ -116,7 +117,7 @@ Analyze :: [].{
 					else
 						Ok({}))?
 					# one verdict line; the full report lives in `stride summary`
-					verdict = Render.today_verdict(form.tsb, form.delta)
+					verdict = RenderSync.today_verdict(form.tsb, form.delta)
 					if (Str.is_empty(verdict)) Ok({}) else Stdout.line!(verdict)
 				}
 			}
@@ -141,7 +142,7 @@ Analyze :: [].{
 				rebuild_strength_sets!(path)?
 				after!(path)?
 				form = form_now!(path)?
-				Ok({ analysis: if (res.converged) Settled else Unsettled, computed: res.computed, verdict: Render.today_verdict(form.tsb, form.delta) })
+				Ok({ analysis: if (res.converged) Settled else Unsettled, computed: res.computed, verdict: RenderSync.today_verdict(form.tsb, form.delta) })
 			}
 		}
 
@@ -779,7 +780,7 @@ Analyze :: [].{
 
 	# how many rows the run has left to score. Read ONCE before the passes so the bar has
 	# a stable denominator; passes can re-invalidate rows, so the running count may exceed
-	# it — Render.progress_bar clamps rather than overfilling.
+	# it — RenderSync.progress_bar clamps rather than overfilling.
 	pending_metrics_count! : Str, Metrics.ZoneBounds => Try(U64, _)
 	pending_metrics_count! = |path, zb| {
 		cfg = load_config!(path)?

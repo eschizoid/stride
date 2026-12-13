@@ -45,3 +45,7 @@ The denylist will keep being insufficient, which is expected of a second layer r
 ## Not doing
 
 The rule is not extended to the machine payload as a blanket rule. JSON fields are measurements by construction, and a `_known` flag or a `model_exceeded` boolean diagnoses the model rather than advising the athlete. The rule applies to rendered prose and to any field whose name asserts a judgment.
+
+## Update, 2026-12-12
+
+The boundary sweep is no longer one block in `src/cli/Render.roc`: each screen module sweeps the producers it renders. `src/cli/Render.roc` sweeps `form_trend_phrase` and `band_days_phrase`, `src/cli/RenderActivity.roc` sweeps `compare_verdict`, `trend_label` and the session lines, `src/cli/RenderFitness.roc` sweeps `warming_up_note`, `tte_screen` and the pace-curve note, and `src/cli/RenderPlan.roc` sweeps `drain_note` and sync's screen beside the plan's target clauses, `project` and `events`. A new prose surface joins the sweep in the module that renders it. The decision is unchanged.
