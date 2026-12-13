@@ -10,10 +10,7 @@
 # on a clean finish, so it is only ever present after a run that aborted
 /.e2e-sqlfail
 /.e2e-sqlfail.err
-# per-check tally, so a driver can assert it ran the checks it contains (#232);
-# scoped per process and removed by the guard that reads it (#266); a run that FAILS before
-# its guard still leaves one, which is why the glob stays broad
-/.e2e-checks*
+# the rate-header mocks' read counts, keyed by port
 /.e2e-mock-reads*
 # the weather mocks' request logs, keyed by port
 /.e2e-wx-requests*
