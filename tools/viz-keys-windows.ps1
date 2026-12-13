@@ -7,8 +7,8 @@
 # - the window is started the way the Start-menu shortcut starts it, by
 #   cmd.exe calling stride-app.bat, from C:\Windows\System32 as the working
 #   directory, in a fake home holding a ride's power, with a directive
-#   waiting that opens the power tab, and still (STRIDE_VIZ_STILL), so two
-#   screenshots of one picture are the same bytes;
+#   waiting that opens the power tab, and still (STRIDE_VIZ_STILL), so one
+#   state draws one picture, which two screenshots show alike;
 # - every key goes to the window by SendInput, a press held for a few frames
 #   and a release, as a keyboard sends it, with the window in front;
 # - each key's outcome is read back: 1, 2 and 3 the power curve's window in
@@ -180,33 +180,60 @@ $caps = Join-Path $home_ 'captures'
 $png = Join-Path $caps 'power.png'
 $kept = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP 'viz-keys-shots' } else { Join-Path $work 'shots' }
 New-Item -ItemType Directory -Force -Path $kept | Out-Null
+Add-Type -AssemblyName System.Drawing
 function Stamp { if (Test-Path -LiteralPath $png) { (Get-Item -LiteralPath $png).LastWriteTimeUtc.Ticks } else { 0 } }
-# a screenshot by S and its bytes' hash once the new file is there, ''
-# when none came; each is kept under the runner's temp folder by $Name for
-# a look at what differed, and the note S leaves where the recording badge
-# sits is gone before the next one
+# a screenshot by S, kept under the runner's temp folder by $Name once the
+# new file is there, and its path; '' when none came. The note S leaves
+# where the recording badge sits is gone before the next one
 function Shot([string]$Name) {
   $before = Stamp
   Press @(0x53)
   if (-not (Until { (Stamp) -ne $before -and (Get-Item -LiteralPath $png).Length -gt 0 } 20)) { return '' }
-  Copy-Item -LiteralPath $png -Destination (Join-Path $kept "$Name.png")
-  Start-Sleep -Seconds 8
-  (Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash
+  Start-Sleep -Seconds 1
+  $to = Join-Path $kept "$Name.png"
+  Copy-Item -LiteralPath $png -Destination $to
+  Start-Sleep -Seconds 7
+  $to
 }
+# the share of two pictures' pixels that differ, sampled on a 4-pixel grid:
+# software OpenGL does not draw one frame twice to the same bytes, and a
+# change of scale moves most of the picture
+function Moved([string]$A, [string]$B) {
+  $x = [System.Drawing.Bitmap]::new($A); $y = [System.Drawing.Bitmap]::new($B)
+  try {
+    if ($x.Width -ne $y.Width -or $x.Height -ne $y.Height) { return 1.0 }
+    $n = 0; $d = 0
+    for ($j = 0; $j -lt $x.Height; $j += 4) { for ($i = 0; $i -lt $x.Width; $i += 4) { $n++; if ($x.GetPixel($i, $j).ToArgb() -ne $y.GetPixel($i, $j).ToArgb()) { $d++ } } }
+    $d / [Math]::Max($n, 1)
+  } finally { $x.Dispose(); $y.Dispose() }
+}
+function Picture([string]$A, [string]$B) {
+  if ($A -eq '' -or $B -eq '') { return "no screenshot $(Ended)" }
+  $m = Moved $A $B
+  $word = if ($m -lt 0.01) { 'the same picture' } elseif ($m -gt 0.05) { 'another picture' } else { 'a picture between' }
+  '{0} ({1:P1} of it moved)' -f $word, $m
+}
+function Word([string]$Got) { ($Got -split ' \(')[0] }
 $plain = Shot 'plain'
 Row 'S' 'captures\power.png under the home, not empty' $(if ($plain -ne '') { 'captures\power.png under the home, not empty' } else { "no captures\power.png under the home $(Ended)" })
-# a still window draws one picture of one state, so the comparisons below
-# stand on this one
+# a still window draws one state as one picture, so the scale's pictures
+# below are judged against this one
 $again = Shot 'again'
-Row 'S again' 'the same picture' $(if ($again -eq $plain) { 'the same picture' } elseif ($again -eq '') { "no screenshot $(Ended)" } else { 'another picture' })
+$got = Picture $plain $again
+Row 'S again' 'the same picture' (Word $got)
+Write-Output "S again: $got"
 Press @(0x11, 0xBD)
 Start-Sleep -Seconds 5
 $smaller = Shot 'smaller'
-Row 'Ctrl+-' 'a picture other than the one before' $(if ($smaller -ne '' -and $smaller -ne $plain) { 'a picture other than the one before' } elseif ($smaller -eq '') { "no screenshot $(Ended)" } else { 'the same picture' })
+$got = Picture $plain $smaller
+Row 'Ctrl+-' 'another picture' (Word $got)
+Write-Output "Ctrl+-: $got"
 Press @(0x11, 0xBB)
 Start-Sleep -Seconds 5
 $back = Shot 'back'
-Row 'Ctrl+=' 'a picture other than the one before' $(if ($back -ne '' -and $back -ne $smaller) { 'a picture other than the one before' } elseif ($back -eq '') { "no screenshot $(Ended)" } else { 'the same picture' })
+$got = Picture $plain $back
+Row 'Ctrl+=' 'the same picture' (Word $got)
+Write-Output "Ctrl+=: $got"
 
 Press @(0x52)
 Start-Sleep -Seconds 4
