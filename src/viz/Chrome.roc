@@ -187,17 +187,31 @@ Chrome :: [].{
 			Err(_) => 0.0
 		}
 		room = slot.x + slot.w - Theme.chip_px - sync_text_x - scale_w
-		# the middle dot stands in the middle of three spaces
-		full = if (c.extra == "") c.text else "${c.text}   ${c.extra}"
-		text = fit_words(measure, full, room)
+		text = fit_words(measure, joined(c.text, c.extra), room)
 		tw = measure(text, sync_size, Prose)
 		cy = slot.y + slot.h / 2.0
-		space = measure(" ", sync_size, Prose)
-		mid = if (c.extra != "" and text == full) Ok({ x: sync_text_x + measure("${c.text} ", sync_size, Prose) + Text.default_spacing + space / 2.0, y: cy }) else Err(NoMid)
+		mid = mid_dot(measure, sync_text_x, cy, c.text, c.extra, text)
 		box = { x: slot.x, y: slot.y, w: F32.min(slot.w, sync_text_x + tw + Theme.chip_px - slot.x), h: slot.h }
 		scale = scale_text(model).map_ok(|t| { text: t, x: box.x + box.w + scale_gap })
 		{ box, slot, text, dot: { x: sync_x + Theme.chip_px + Theme.dot_end_r, y: cy }, mid, tone: c.tone, scale }
 	}
+
+	# Two parts of a chip's words, joined as the update chip and the coach
+	# panel's pill join them: a drawn middle dot stands in the middle of
+	# three spaces between them.
+	joined : Str, Str -> Str
+	joined = |head, tail| if (tail == "") head else "${head}   ${tail}"
+
+	# where that dot is drawn, for words that start at x on a line centred
+	# at cy, while the words shown are the whole of them; none when the
+	# words have no tail or were cut before it
+	mid_dot : Scene.Measure, F32, F32, Str, Str, Str -> Try(Labels.Pt, [NoMid])
+	mid_dot = |measure, x, cy, head, tail, shown|
+		if tail != "" and shown == joined(head, tail) {
+			Ok({ x: x + measure("${head} ", sync_size, Prose) + Text.default_spacing + measure(" ", sync_size, Prose) / 2.0, y: cy })
+		} else {
+			Err(NoMid)
+		}
 
 	# words cut to a width: whole when they fit, else the longest opening
 	# that fits with three dots after it, and the three dots alone at worst

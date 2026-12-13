@@ -251,20 +251,37 @@ Agent :: [].{
 			_ => ""
 		}
 
+	# How a start began, which the panel's pill says once the terminal has
+	# stopped: a program run, an agent the setting names and the PATH
+	# lacks, or nothing run because the setting names no coach or could not
+	# be read.
+	Began : [Ran, NotInstalled, NotRun]
+
+	began : Choice -> Began
+	began = |c|
+		match c {
+			Run(_) => Ran
+			Bare => Ran
+			Missing(_) => NotInstalled
+			Unknown(_) => NotRun
+			Unread(_) => NotRun
+		}
+
 	# Starts the coach's terminal: reads which agent to run and whether it
 	# resumes, finds it, and starts stride-term with it (Term.start!), or
 	# says why nothing starts. The name is what the chip calls what runs,
-	# and `ctrl_tab` whether Control+Tab reaches the window on the system
-	# the start found (Platform.focus_chord).
-	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, ctrl_tab : Bool }
+	# `began` how the start began, and `ctrl_tab` whether Control+Tab
+	# reaches the window on the system the start found
+	# (Platform.focus_chord).
+	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began, ctrl_tab : Bool }
 	start! = |io, dir, cwd, settings, size| {
 		known = Platform.system!(io)
 		system = known.system
 		ctrl_tab = Platform.focus_chord(system)
 		c = choose(settings.agent, found!(io, system))
 		match program(c, dir, plugin_root!(io, cwd), Bus.resume_on(settings.resume), system) {
-			Ok(line) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), ctrl_tab }
-			Err(why) => { started: Err(why), who: name(c), ctrl_tab }
+			Ok(line) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c), ctrl_tab }
+			Err(why) => { started: Err(why), who: name(c), began: began(c), ctrl_tab }
 		}
 	}
 
@@ -361,3 +378,8 @@ expect Agent.name(Run(Claude)) == "claude code" and Agent.name(Run(Codex)) == "c
 # PowerShell prints its search's names with CRLF line ends, which read the
 # same
 expect Agent.found_of("claude\r\ncodex\r\nagy\r\n") == { claude: Bool.True, codex: Bool.True, agy: Bool.True } and Agent.found_of("codex\r\n") == { claude: Bool.False, codex: Bool.True, agy: Bool.False }
+
+# an agent the PATH lacks is not installed, a setting that names no coach
+# or could not be read runs nothing, and every other choice runs a program
+expect Agent.began(Run(Codex)) == Ran and Agent.began(Run(Shell)) == Ran and Agent.began(Bare) == Ran
+	and Agent.began(Missing(Claude)) == NotInstalled and Agent.began(Unknown("gemini")) == NotRun and Agent.began(Unread("x")) == NotRun
