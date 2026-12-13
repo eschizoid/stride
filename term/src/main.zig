@@ -187,7 +187,7 @@ fn refuse(ready: plat.Ready, comptime fmt: []const u8, args: anytype) noreturn {
 
 fn daemon(ready: plat.Ready, listener: plat.Socket, port: u16, cols: u16, rows: u16, program: []const [:0]const u8) noreturn {
     listening = listener;
-    terminal = vt.Terminal.init(vt.TinyIo.init.io(), gpa, .{ .cols = cols, .rows = rows }) catch refuse(ready, "stride-term: cannot create the terminal\n", .{});
+    terminal = vt.Terminal.init(vt.TinyIo.init.io(), gpa, grid.options(cols, rows)) catch refuse(ready, "stride-term: cannot create the terminal\n", .{});
     var handler = terminal.vtHandler();
     // Programs ask the terminal questions (the cursor position, device
     // attributes, colours) and wait for the answers on their input.
@@ -393,12 +393,16 @@ fn serve(conn: plat.Socket, slot: usize, deadline: u64) void {
 
     if (std.mem.eql(u8, req.method, "GET") and std.mem.eql(u8, req.path, "/grid")) {
         const seen = std.fmt.parseInt(u32, http.queryValue(req.query, "gen") orelse "0", 10) catch 0;
+        const top: ?u32 = if (http.queryValue(req.query, "top")) |t|
+            std.fmt.parseInt(u32, t, 10) catch return say(conn, "400 Bad Request", "stride-term: top must be a scrollback row, a whole number\n")
+        else
+            null;
         lock();
         if (seen == generation) {
             unlock();
             return say(conn, "204 No Content", "");
         }
-        const g = grid.encode(gpa, &render, &terminal, child_state, generation) catch {
+        const g = grid.encode(gpa, &render, &terminal, child_state, generation, top) catch {
             unlock();
             return say(conn, "500 Internal Server Error", "stride-term: out of memory\n");
         };

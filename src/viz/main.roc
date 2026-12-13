@@ -3849,26 +3849,16 @@ update! = |model0, program_input, io| {
 		}
 		now_ms = program_input.time.simulation_nanos // 1_000_000
 		want2 = Term.wanted(model.typing.want, coach_size, now_ms)
-		coach_poll = if (model.coach_on) Term.pollable(model.coach) else Err(NotPollable)
-		_ = match coach_poll {
-			Ok(p) => {
-				sess = p.session
-				genc = p.grid.gen
-				have = { cols: p.grid.cols, rows: p.grid.rows }
-				asked = Term.settled(want2, have, now_ms)
-				Task.spawn!(program_input, || TermPolled(Term.poll!(io, sess, genc, have, asked)))
-			}
-			Err(_) => {}
-		}
-		coach2 = if (coach_starts) Starting else if (coach_poll.is_ok()) Term.asking(model.coach) else model.coach
 		# The coach's keyboard (TermKeys), while the coach has it, as the key
 		# gate judged it: this frame's keys and the held key's repeats, and on
 		# the paste chord the clipboard, queued behind what is still on its
 		# way and sent to a live terminal one request at a time. Keys typed
 		# while the terminal starts wait for it; a terminal that has stopped
-		# takes nothing, so what was queued for it is dropped.
+		# takes nothing, so what was queued for it is dropped. Shift with Page
+		# Up or Page Down pages the history while the screen keeps one.
 		typing_on = model.coach_on and Pane.coach_keys(model0.pane)
-		typed = if (typing_on) TermKeys.step(d0, Term.modes(model.coach), Term.command_keys(model.coach), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False }
+		coach_grid = Term.grid_of(model.coach)
+		typed = if (typing_on) TermKeys.frame(d0, Term.modes(model.coach), Term.command_keys(model.coach), !(coach_grid.alternate), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False, page: 0 }
 		pasted =
 			if typed.paste and Term.session_of(model.coach).is_ok() {
 				match paste_text!(io, model.typing.paste_from) {
@@ -3878,10 +3868,44 @@ update! = |model0, program_input, io| {
 			} else {
 				Ok([])
 			}
+		# The wheel over the coach's grid, whichever panel has the keyboard,
+		# goes where a terminal sends it (TermKeys.wheel): to the program
+		# that takes it, or through the terminal's history. A key or a paste
+		# sent to the program, or the wheel sent to it, returns the panel to
+		# the live screen; new output leaves it on the rows it shows.
+		coach_area = TermView.area(lay.coach)
+		coach_cell = TermView.cell(Scene.measure_of(model))
+		wheeled = if (panel_on and !dragging and Pane.on_coach(lay, raw)) TermKeys.wheel(Scroll.notch((d0.mouse.wheel_delta()).y), coach_grid, TermView.cell_at(coach_area, coach_cell, coach_grid, raw)) else History(0)
+		wheel_bytes =
+			match wheeled {
+				Send(b) => b
+				History(_) => []
+			}
+		wheel_rows =
+			match wheeled {
+				History(r) => r
+				Send(_) => 0
+			}
+		to_program = !(List.is_empty(typed.bytes)) or typed.paste or !(List.is_empty(wheel_bytes))
+		coach_rows = wheel_rows + typed.page * U64.to_i64_wrap(coach_grid.rows)
+		coach_s = if (to_program) Term.to_bottom(model.coach) else Term.scrolled(model.coach, coach_rows)
+		coach_poll = if (model.coach_on) Term.pollable(coach_s) else Err(NotPollable)
+		_ = match coach_poll {
+			Ok(p) => {
+				sess = p.session
+				genc = p.gen
+				scrollc = p.scroll
+				have = { cols: p.grid.cols, rows: p.grid.rows }
+				asked = Term.settled(want2, have, now_ms)
+				Task.spawn!(program_input, || TermPolled(Term.poll!(io, sess, genc, scrollc, have, asked)))
+			}
+			Err(_) => {}
+		}
+		coach2 = if (coach_starts) Starting else if (coach_poll.is_ok()) Term.asking(coach_s) else coach_s
 		out1 =
 			match model.coach {
 				Gone(_) => TermKeys.idle_out
-				_ => { ..model.typing.out, queued: List.join([model.typing.out.queued, typed.bytes, pasted ?? []]) }
+				_ => { ..model.typing.out, queued: List.join([model.typing.out.queued, typed.bytes, pasted ?? [], wheel_bytes]) }
 			}
 		sending =
 			match Term.session_of(model.coach) {

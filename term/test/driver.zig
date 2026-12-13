@@ -27,6 +27,7 @@ const programs = if (windows) struct {
     const query = [_][]const u8{ probe, "query" };
     const env = [_][]const u8{ probe, "env" };
     const kitty = [_][]const u8{ probe, "kitty" };
+    const lines = [_][]const u8{ probe, "lines" };
     const missing = "C:\\nonexistent\\stride-term-program.exe";
     fn pidThenSleep(path: []const u8) ![]const []const u8 {
         return alloc.dupe([]const u8, &.{ probe, "pid", path });
@@ -51,6 +52,8 @@ const programs = if (windows) struct {
     const env = [_][]const u8{ "/bin/sh", "-c", "printf 'env:[%s][%s][%s][%s]\\r\\n' \"$TERM\" \"$COLORTERM\" \"$STRIDE_TERM_TOKEN\" \"$STRIDE_TERM_IDLE_MS\"; sleep 30" };
     // a one-pixel RGB image in the Kitty graphics protocol, between brackets
     const kitty = [_][]const u8{ "/bin/sh", "-c", "printf 'img:[\\033_Ga=T,f=24,s=1,v=1,q=2;AAAA\\033\\\\]\\r\\n'; sleep 30" };
+    // thirty numbered lines, more than the terminal's rows
+    const lines = [_][]const u8{ "/bin/sh", "-c", "i=1; while [ $i -le 30 ]; do printf 'line %d\\r\\n' $i; i=$((i + 1)); done; sleep 30" };
     const missing = "/nonexistent/stride-term-program";
     fn pidThenSleep(path: []const u8) ![]const []const u8 {
         const script = try std.fmt.allocPrint(alloc, "echo $$ > {s}; exec sleep 30", .{path});
@@ -1244,4 +1247,36 @@ test "a Kitty graphics image is consumed and leaves the text around it as it was
     try std.testing.expect(!gridHas(g.body, "AAAA"));
     try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
     try std.testing.expect(h.alive());
+}
+
+fn u32At(g: []const u8, at: usize) u32 {
+    return std.mem.readInt(u32, g[at..][0..4], .little);
+}
+
+test "the rows scrolled off the screen are read back from the scrollback, and the live screen stays" {
+    const h = try Helper.start(.{}, &programs.lines);
+    defer h.stop();
+    const live = try h.waitForTextWithin("line 30", first_text_ms);
+    defer live.deinit();
+    const total = u32At(live.body, 20);
+    try std.testing.expect(total >= 31);
+    try std.testing.expectEqual(total - @as(u32, @intCast(rows(live.body))), u32At(live.body, 24));
+    try std.testing.expect(!gridHas(live.body, "line 1 "));
+
+    const back = try send(h.port, .{ .target = "/grid?gen=0&top=0" });
+    defer back.deinit();
+    try std.testing.expectEqual(@as(u16, 200), back.status);
+    try std.testing.expectEqual(@as(u32, 0), u32At(back.body, 24));
+    try std.testing.expectEqual(total, u32At(back.body, 20));
+    try std.testing.expect(gridHas(back.body, "line 1 "));
+    try std.testing.expect(!gridHas(back.body, "line 30"));
+    try std.testing.expectEqual(@as(u8, 0), back.body[10]);
+
+    // the read further back left the live screen where it was
+    const again = try h.grid();
+    defer again.deinit();
+    try std.testing.expect(gridHas(again.body, "line 30"));
+    try std.testing.expectEqual(u32At(live.body, 24), u32At(again.body, 24));
+
+    try std.testing.expectEqual(@as(u16, 400), try sendStatus(h.port, .{ .target = "/grid?gen=0&top=x" }));
 }
