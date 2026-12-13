@@ -10853,13 +10853,13 @@ b_cross_surface! = |ctx| {
 b_viz_caps! : Ctx => Try({}, _)
 b_viz_caps! = |ctx| {
 	check!("viz before any window publish answers no_viz_capabilities", strjq!(ctx, ["viz"], ".error.code") == "no_viz_capabilities")?
-	# the payload's flagship guarantee is published == enforced, and the range
-	# row once claimed a "-1 clears" the binary never performed. Both spellings
-	# live in src/viz/main.roc (caps_fields and refusals_for); this compares the
-	# number sets across all three spellings — published (caps_fields), refused
-	# (refusals_for) and applied (the two directive.range arms) — so widening
-	# or narrowing any one alone fails here by name.
-	range_parity = Str.trim(sh!("caps=$(grep 'name: \"range\"' src/viz/main.roc | grep -oE '[0-9]+' | LC_ALL=C sort -n | tr '\\n' ' '); enf=$(grep 'not 30/60/90' src/viz/main.roc | grep -oE 'dv.range != [0-9]+' | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); app=$(grep -oE 'directive.range == [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); if [ -n \"$caps\" ] && [ \"$caps\" = \"$enf\" ] && [ \"$caps\" = \"$app\" ]; then echo same; else echo \"caps=$caps enf=$enf app=$app\"; fi"))
+	# the payload's flagship guarantee is published == enforced. The range is
+	# spelled three times: published (caps_fields) and refused (refusals_for)
+	# in src/viz/Directive.roc, and applied by the two directive.range arms in
+	# src/viz/UpdateBoard.roc and src/viz/UpdateCurve.roc. This compares the
+	# number sets across the three, so widening or narrowing any one alone
+	# fails here by name.
+	range_parity = Str.trim(sh!("caps=$(grep 'name: \"range\"' src/viz/Directive.roc | grep -oE '[0-9]+' | LC_ALL=C sort -n | tr '\\n' ' '); enf=$(grep 'not 30/60/90' src/viz/Directive.roc | grep -oE 'dv.range != [0-9]+' | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appb=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateBoard.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appc=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateCurve.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); if [ -n \"$caps\" ] && [ -n \"$enf\" ] && [ -n \"$appb\" ] && [ -n \"$appc\" ] && [ \"$caps\" = \"$enf\" ] && [ \"$caps\" = \"$appb\" ] && [ \"$caps\" = \"$appc\" ]; then echo same; else echo \"caps=$caps enf=$enf board=$appb curve=$appc\"; fi"))
 	check!("the published range set equals the enforced range set (${range_parity})", range_parity == "same")?
 	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
 	_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL);")
@@ -10975,7 +10975,7 @@ b_viz_caps! = |ctx| {
 	# published fails here. Not pinned: the
 	# accepts text (prose), and whether update!'s resolver acts on a field. An
 	# empty extraction fails rather than matching empty against empty.
-	field_parity = Str.trim(sh!("pub=$(awk '/^caps_fields = \\[/{p=1} p{print} p&&/\\]/{exit}' src/viz/main.roc | grep -oE 'name: \"[a-z_]+\"' | sed 's/name: \"//; s/\"//' | LC_ALL=C sort -u | tr '\\n' ' '); q=$({ grep 'CREATE TABLE IF NOT EXISTS viz_directives (' src/core/Bus.roc | sed 's/.*viz_directives (//; s/)[^)]*$//' | tr ',' '\\n' | awk '{print $1}'; grep -oE 'ALTER TABLE viz_directives ADD COLUMN [a-z_]+' src/core/Bus.roc | awk '{print $NF}'; } | grep -vxE 'id|created_at|consumed|status|error|applied_at|result' | LC_ALL=C sort -u | tr '\\n' ' '); if [ -n \"$pub\" ] && [ \"$pub\" = \"$q\" ]; then echo same; else echo \"pub=$pub q=$q\"; fi"))
+	field_parity = Str.trim(sh!("pub=$(awk '/^[[:space:]]*caps_fields = \\[/{p=1} p{print} p&&/\\]/{exit}' src/viz/Directive.roc | grep -oE 'name: \"[a-z_]+\"' | sed 's/name: \"//; s/\"//' | LC_ALL=C sort -u | tr '\\n' ' '); q=$({ grep 'CREATE TABLE IF NOT EXISTS viz_directives (' src/core/Bus.roc | sed 's/.*viz_directives (//; s/)[^)]*$//' | tr ',' '\\n' | awk '{print $1}'; grep -oE 'ALTER TABLE viz_directives ADD COLUMN [a-z_]+' src/core/Bus.roc | awk '{print $NF}'; } | grep -vxE 'id|created_at|consumed|status|error|applied_at|result' | LC_ALL=C sort -u | tr '\\n' ' '); if [ -n \"$pub\" ] && [ \"$pub\" = \"$q\" ]; then echo same; else echo \"pub=$pub q=$q\"; fi"))
 	check!("the published field names equal the columns the poll reads (${field_parity})", field_parity == "same")?
 	# the accepts text of every field is prose the binary never reads, so each
 	# claim it makes that the code also makes is compared across the two
@@ -10984,17 +10984,17 @@ b_viz_caps! = |ctx| {
 	# refusals_for refuses every id caps_views does not list, and caps_views
 	# ends on last_view. The tabs that text names are pinned to caps_views by
 	# the window's own expects.
-	view_parity = Str.trim(sh!("acc=$(grep -E '^last_view = [0-9]+' src/viz/main.roc | grep -oE '[0-9]+$'); wired=$(grep -c 'name: \"view\", kind: \"integer\", accepts: view_accepts' src/viz/main.roc); from=$(grep -c 'view_accepts = \"[$][{]Str[.]join_with[(]List[.]map[(]caps_views, ' src/viz/main.roc); enf=$(grep -c 'dv[.]view >= 0 and !(List[.]any(caps_views, |cv| cv[.]id == dv[.]view))' src/viz/main.roc); lst=$(grep -oE 'caps_views = List\\.map\\(\\[[^]]*\\]' src/viz/main.roc | grep -oE '[0-9]+' | tail -1); if [ -n \"$acc\" ] && [ \"$wired\" = 1 ] && [ \"$from\" = 1 ] && [ \"$enf\" = 1 ] && [ \"$acc\" = \"$lst\" ]; then echo same; else echo \"acc=$acc wired=$wired from=$from enf=$enf list=$lst\"; fi"))
+	view_parity = Str.trim(sh!("acc=$(grep -E '^[[:space:]]*last_view = [0-9]+' src/viz/Directive.roc | grep -oE '[0-9]+$'); wired=$(grep -c 'name: \"view\", kind: \"integer\", accepts: view_accepts' src/viz/Directive.roc); from=$(grep -c 'view_accepts = \"[$][{]Str[.]join_with[(]List[.]map[(]caps_views, ' src/viz/Directive.roc); enf=$(grep -c 'dv[.]view >= 0 and !(List[.]any(caps_views, |cv| cv[.]id == dv[.]view))' src/viz/Directive.roc); lst=$(grep -oE 'caps_views = List\\.map\\(\\[[^]]*\\]' src/viz/Directive.roc | grep -oE '[0-9]+' | tail -1); if [ -n \"$acc\" ] && [ \"$wired\" = 1 ] && [ \"$from\" = 1 ] && [ \"$enf\" = 1 ] && [ \"$acc\" = \"$lst\" ]; then echo same; else echo \"acc=$acc wired=$wired from=$from enf=$enf list=$lst\"; fi"))
 	check!("the published view ids equal the refused ids and the listed views (${view_parity})", view_parity == "same")?
 	# each day and id field names WHERE a value must exist - the form-board
 	# series or the trace picker - and its refusal names the same place. The
 	# accepts side reads the FIRST of the two nouns it finds, so an accepts
 	# string must name only the place its value lives in, never both.
-	noun_parity = Str.trim(sh!("out=''; for f in cursor_day trace_day ghost_day trace_id ghost_id; do a=$(grep \"name: \\\"$f\\\"\" src/viz/main.roc | grep -oE 'series|picker' | head -1); r=$(grep -oE \"\\\"$f [$][{][^\\\"]*not in the (series|picker)\" src/viz/main.roc | grep -oE '(series|picker)$' | head -1); if [ -z \"$a\" ] || [ \"$a\" != \"$r\" ]; then out=\"$out $f:$a/$r\"; fi; done; if [ -z \"$out\" ]; then echo same; else echo \"$out\"; fi"))
+	noun_parity = Str.trim(sh!("out=''; for f in cursor_day trace_day ghost_day trace_id ghost_id; do a=$(grep \"name: \\\"$f\\\"\" src/viz/Directive.roc | grep -oE 'series|picker' | head -1); r=$(grep -oE \"\\\"$f [$][{][^\\\"]*not in the (series|picker)\" src/viz/Directive.roc | grep -oE '(series|picker)$' | head -1); if [ -z \"$a\" ] || [ \"$a\" != \"$r\" ]; then out=\"$out $f:$a/$r\"; fi; done; if [ -z \"$out\" ]; then echo same; else echo \"$out\"; fi"))
 	check!("every day and id field's accepts names the place its refusal names (${noun_parity})", noun_parity == "same")?
 	# an id takes precedence over a day: both id accepts say so, and in both
 	# resolvers the id branch is tried before the day branch
-	prec_parity = Str.trim(sh!("ti=$(grep -nE 'directive\\.trace_id >= 0\\)? \\(sel_for_id' src/viz/main.roc | cut -d: -f1); td=$(grep -nE 'directive\\.trace_day != \"\"\\)? \\(sel_for_day' src/viz/main.roc | cut -d: -f1); gi=$(grep -nE 'directive\\.ghost_id >= 0\\)? \\(ghost_for_id' src/viz/main.roc | cut -d: -f1); gd=$(grep -nE 'directive\\.ghost_day != \"\"\\)? \\(ghost_for_day' src/viz/main.roc | cut -d: -f1); pr=$(grep -cE 'name: \"(trace_id|ghost_id)\".*precedence' src/viz/main.roc); if [ -n \"$ti\" ] && [ -n \"$gi\" ] && [ \"$ti\" -lt \"$td\" ] && [ \"$gi\" -lt \"$gd\" ] && [ \"$pr\" = 2 ]; then echo same; else echo \"ti=$ti td=$td gi=$gi gd=$gd precedence=$pr\"; fi"))
+	prec_parity = Str.trim(sh!("ti=$(grep -nE 'directive\\.trace_id >= 0\\)? \\(sel_for_id' src/viz/UpdateTrace.roc | cut -d: -f1); td=$(grep -nE 'directive\\.trace_day != \"\"\\)? \\(sel_for_day' src/viz/UpdateTrace.roc | cut -d: -f1); gi=$(grep -nE 'directive\\.ghost_id >= 0\\)? \\(ghost_for_id' src/viz/UpdateTrace.roc | cut -d: -f1); gd=$(grep -nE 'directive\\.ghost_day != \"\"\\)? \\(ghost_for_day' src/viz/UpdateTrace.roc | cut -d: -f1); pr=$(grep -cE 'name: \"(trace_id|ghost_id)\".*precedence' src/viz/Directive.roc); if [ -n \"$ti\" ] && [ -n \"$td\" ] && [ -n \"$gi\" ] && [ -n \"$gd\" ] && [ \"$ti\" -lt \"$td\" ] && [ \"$gi\" -lt \"$gd\" ] && [ \"$pr\" = 2 ]; then echo same; else echo \"ti=$ti td=$td gi=$gi gd=$gd precedence=$pr\"; fi"))
 	check!("an id resolves before a day in both resolvers, and both id accepts say so (${prec_parity})", prec_parity == "same")?
 	# 'none' dismisses: both ghost accepts say so, the resolver has the
 	# branch, and every ghost refusal segment stands down on it. A segment opens
@@ -11002,7 +11002,7 @@ b_viz_caps! = |ctx| {
 	# on the next when its branch is a block; the pattern takes both. The six
 	# segments are pinned, so a layout the pattern misses fails here rather than
 	# shrinking both counts together.
-	none_parity = Str.trim(sh!("na=$(grep -cE \"name: \\\"ghost_(day|id)\\\".*'none'\" src/viz/main.roc); nr=$(grep -c 'directive.ghost_day == \"none\"' src/viz/main.roc); m=$(grep -cE '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/main.roc); g=$(grep -E '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/main.roc | grep -c '!= \"none\"'); if [ \"$na\" = 2 ] && [ \"$nr\" = 1 ] && [ \"$m\" = 6 ] && [ \"$m\" = \"$g\" ]; then echo same; else echo \"accepts=$na resolver=$nr segments=$m guarded=$g\"; fi"))
+	none_parity = Str.trim(sh!("na=$(grep -cE \"name: \\\"ghost_(day|id)\\\".*'none'\" src/viz/Directive.roc); nr=$(grep -c 'directive.ghost_day == \"none\"' src/viz/UpdateTrace.roc); m=$(grep -cE '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/Directive.roc); g=$(grep -E '(\\(|^[[:space:]]*)if \\(?dv\\.ghost_(id >= 0|day != \"\")' src/viz/Directive.roc | grep -c '!= \"none\"'); if [ \"$na\" = 2 ] && [ \"$nr\" = 1 ] && [ \"$m\" = 6 ] && [ \"$m\" = \"$g\" ]; then echo same; else echo \"accepts=$na resolver=$nr segments=$m guarded=$g\"; fi"))
 	check!("'none' dismisses in the accepts, the resolver, and every ghost refusal segment (${none_parity})", none_parity == "same")?
 	# the directive history, newest first, capped at ten: an agent reads its
 	# outcome from the payload rather than from the table. No table, or a
@@ -11025,7 +11025,7 @@ b_viz_caps! = |ctx| {
 	# the field the window publishes for it names the three kinds the bus
 	# vocabulary holds; the parity pin below keeps the field itself beside the
 	# column the poll reads, this keeps its accepts beside Bus.capture_kinds
-	cap_accepts = Str.trim(sh!("grep 'name: \"capture\"' src/viz/main.roc | grep -oE \"'(png|webm_start|webm_stop)'\" | LC_ALL=C sort -u | tr -d \"'\" | tr '\\n' ' '"))
+	cap_accepts = Str.trim(sh!("grep 'name: \"capture\"' src/viz/Directive.roc | grep -oE \"'(png|webm_start|webm_stop)'\" | LC_ALL=C sort -u | tr -d \"'\" | tr '\\n' ' '"))
 	cap_kinds = Str.trim(sh!("grep -oE 'capture_kinds = \\[[^]]*\\]' src/core/Bus.roc | grep -oE '\"[a-z_]+\"' | tr -d '\"' | LC_ALL=C sort -u | tr '\\n' ' '"))
 	check!("the capture field's accepts names every kind the bus vocabulary holds (${cap_accepts}| ${cap_kinds})", !Str.is_empty(cap_kinds) and cap_accepts == cap_kinds)?
 	_ = sql!(ctx.db, "INSERT INTO viz_directives (view) VALUES (0),(0),(0),(0),(0),(0),(0),(0),(0),(0),(0);")
