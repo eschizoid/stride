@@ -108,3 +108,20 @@ platform, so its effectful functions take the platform's send function as an
 argument, and each app keeps its own request building and decoding per API. It
 sits beneath the io layer, and `tools/layer-check.sh` scans it as a fifth home,
 holding its header to `http` and `core` and its modules to one another.
+
+## Update, 2026-12-12
+
+`src/map` is a sixth folder and the first package only one app imports: the
+street map's pure stack (`Pbf`, `Mvt`, `Earcut`, `Geo`, `Tiles`), moved out of
+`src/viz` unchanged. Its header declares the window's platform, roc-ray, since
+a map point is roc-ray's `Math.Vec2`; a package that names a platform resolves
+that platform's modules under the pinned compiler, and an app's own modules
+stay out of its reach. `tools/layer-check.sh` scans it as a sixth home and
+holds its header to `rr` alone, at the roc-ray release `src/viz/main.roc`
+names, its modules to one another, and its importers to the map view (`Map`,
+`MapNames`, `Motion`) and the four modules holding every view's share
+(`main`, `Ui`, `Db`, `Gate`). The map view itself stays in `src/viz`, since it
+draws through the window's `Labels`, `Scene` and `Theme`. The coach terminal's
+modules stay in `src/viz` for the same reason: each reaches, itself or through
+a sibling, `Labels`, `Theme`, `DisplayScale` or the window's `Platform`, which
+other views import too.

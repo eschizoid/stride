@@ -5,20 +5,20 @@ import rr.Text
 import core.Fmt
 import core.Sports
 import core.Units
+import map.Geo
+import map.Mvt
+import map.Tiles
 import Chart
 import Chrome
 import Db
-import Geo
 import Labels
 import MapNames
 import Marks
 import Motion
-import Mvt
 import Pane
 import Scene
 import Segmented
 import Theme
-import Tiles
 import Ui
 
 Map :: [].{
