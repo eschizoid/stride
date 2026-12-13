@@ -86,6 +86,18 @@ import "Ui.roc" as ui_src : Str
 import "Weeks.roc" as weeks_src : Str
 import "Wrap.roc" as wrap_src : Str
 import "Zones.roc" as zones_src : Str
+import "Captures.roc" as captures_src : Str
+import "Directive.roc" as directive_src : Str
+import "Frame.roc" as frame_src : Str
+import "Load.roc" as load_src : Str
+import "NavIcons.roc" as nav_icons_src : Str
+import "Still.roc" as still_src : Str
+import "UpdateBoard.roc" as update_board_src : Str
+import "UpdateCoach.roc" as update_coach_src : Str
+import "UpdateCurve.roc" as update_curve_src : Str
+import "UpdateLists.roc" as update_lists_src : Str
+import "UpdateMap.roc" as update_map_src : Str
+import "UpdateTrace.roc" as update_trace_src : Str
 import "main.roc" as main_src : Str
 
 Gate :: [].{
@@ -175,6 +187,18 @@ Gate :: [].{
 		{ name: "Weeks", src: weeks_src },
 		{ name: "Wrap", src: wrap_src },
 		{ name: "Zones", src: zones_src },
+		{ name: "Captures", src: captures_src },
+		{ name: "Directive", src: directive_src },
+		{ name: "Frame", src: frame_src },
+		{ name: "Load", src: load_src },
+		{ name: "NavIcons", src: nav_icons_src },
+		{ name: "Still", src: still_src },
+		{ name: "UpdateBoard", src: update_board_src },
+		{ name: "UpdateCoach", src: update_coach_src },
+		{ name: "UpdateCurve", src: update_curve_src },
+		{ name: "UpdateLists", src: update_lists_src },
+		{ name: "UpdateMap", src: update_map_src },
+		{ name: "UpdateTrace", src: update_trace_src },
 		{ name: "main", src: main_src },
 	]
 
@@ -183,8 +207,9 @@ Gate :: [].{
 	marked : List({ name : Str, src : Str })
 	marked = List.keep_if(sources, |f| f.name != "Marks" and Str.contains(f.src, "\nimport Marks\n"))
 
-	# main's expects read these fixtures through Gate; each is defined in
-	# the gate module of its view, or in GateKit
+	# the expects of the modules main.roc wires (Frame, Still, UpdateMap and
+	# UpdateTrace) read these fixtures through Gate; each is defined in the
+	# gate module of its view, or in GateKit
 	board_models : List({ name : Str, model : Ui.Model })
 	board_models = GateBoard.board_models
 
@@ -226,7 +251,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 59
+expect List.len(Gate.sources) == 71
 
 # The marks guard: every module that draws through Marks reaches colour,
 # opacity and shape only through Theme and Marks (Marks.findings), so every
@@ -260,10 +285,11 @@ expect {
 # the lifts on record each time it places them. A lifts frame places them
 # once: draw! takes one frame_of, frame_of one shown_lifts, and nothing on
 # the frame's path calls a function that places them afresh. The window's
-# update reads the list's ends only on a frame that scrolls the lifts view.
+# update (UpdateLists) reads the list's ends only on a frame that scrolls
+# the lifts view.
 expect {
 	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "Strength"), |f| f.src), "")
-	main = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "main"), |f| f.src), "")
+	lists = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "UpdateLists"), |f| f.src), "")
 	body = |name| (List.first(Str.split_on((List.get(Str.split_on(src, "\n\t${name} = "), 1)) ?? "", "\n\n"))) ?? ""
 	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
 	path = ["draw!", "shapes_with", "scene_with", "texts", "obstacles", "key_shapes", "charts_of", "boxes_of", "cards_of", "list_box_of", "session_place_of", "session_card_of", "shown_last_of", "session_box_of"]
@@ -272,9 +298,9 @@ expect {
 	List.all(path, |n| body(n) != "" and !(calls_afresh(body(n))))
 		and calls(body("draw!"), "frame_of") == 1
 		and calls(body("frame_of"), "shown_lifts") == 1
-		and calls(main, "Strength.ends") == 1
-		and Str.contains(main, "if (model.view == 9 and scroll_by != 0) Strength.ends(model)")
-		and !(List.any(afresh, |n| n != "ends" and Str.contains(main, "Strength.${n}(")))
+		and calls(lists, "Strength.ends") == 1
+		and Str.contains(lists, "if (model.view == 9 and scroll_by != 0) Strength.ends(model)")
+		and !(List.any(afresh, |n| n != "ends" and Str.contains(lists, "Strength.${n}(")))
 }
 
 # The box rule (docs/viz.md, "Boxes"): over every fixture of the views

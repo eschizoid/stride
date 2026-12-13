@@ -39,7 +39,7 @@ Career :: [].{
 	# the arrival sweep, in ticks: five years wants longer than the form
 	# board's half second, and any click completes it (main.roc zeroes
 	# view_anim, whose zero means "settled" everywhere). A capture of this
-	# view waits the whole sweep out (main.roc's settle_ticks).
+	# view waits the whole sweep out (Captures.settle_ticks).
 	sweep_ticks : U64
 	sweep_ticks = 120
 
