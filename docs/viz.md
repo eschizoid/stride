@@ -1997,19 +1997,31 @@ roc-ray where the engine binds basic-cli, and builds on the repo's one
 compiler pin, since roc-ray names no compiler of its own; set `ROC_VIZ` to
 that release locally.
 
-**What the two apps share.** A package names no platform, so platform-bound
-effects live in each app and each carries its own `Db`. A package can still
-hold effectful logic that takes the platform's function as an argument. Both
-apps import two packages: `src/core`, where a definition both surfaces state
-goes (`Fmt`, `Sports`, `Units` and the rest), and `src/net`, the HTTP
-handling both clients share: the loopback-only seam check (`Seam`), the send
-path a refused seam stops (`Client.at!`), and the status, header and JSON
-body helpers. Each app hands `src/net` its send function (the engine
-`|req| Http.send!(req, {})`, the window `|req| acc.io.http().send!(req)`) and
-keeps its own request building and decoding per API. A definition only one
+**What the two apps share.** A shared package names no platform, so
+platform-bound effects live in each app and each carries its own `Db`. A
+package can still hold effectful logic that takes the platform's function as
+an argument. Both apps import two packages: `src/core`, where a definition
+both surfaces state goes (`Fmt`, `Sports`, `Units` and the rest), and
+`src/net`, the HTTP handling both clients share: the loopback-only seam check
+(`Seam`), the send path a refused seam stops (`Client.at!`), and the status,
+header and JSON body helpers. Each app hands `src/net` its send function (the
+engine `|req| Http.send!(req, {})`, the window `|req| acc.io.http().send!(req)`)
+and keeps its own request building and decoding per API. A definition only one
 binary uses stays in that binary. Query semantics both sides need live in SQL
 views (every `CREATE VIEW` in `src/cli/Schema.roc`, ADR 0017): change the
 view, never copy its SQL into a query.
+
+**The window's own package.** `src/map` holds the street map's pure stack:
+the protocol buffer reader (`Pbf`), the vector tile decoder (`Mvt`), the
+polygon triangulator (`Earcut`), Web Mercator geometry (`Geo`) and the tile
+pyramid (`Tiles`). Its header declares roc-ray, because a map point is
+roc-ray's `Math.Vec2`, the type every window module draws with, so only the
+window can import it, and `tools/layer-check.sh` holds it to the same roc-ray
+release `src/viz/main.roc` names. The map view (`Map`, `MapNames`, `Motion`)
+stays in `src/viz`: it draws through the window's `Labels`, `Scene` and
+`Theme`, and a package cannot import an app's modules. The gate allows the
+package to be imported by the map view and by `main`, `Ui`, `Db` and `Gate`,
+which hold every view's wiring, model, queries and expects.
 
 **The coach terminal's boundary.** The coach panel's modules (`Term`,
 `TermGrid`, `TermKeys`, `TermView`, `Agent`) are the window's side of the
@@ -2307,7 +2319,7 @@ prints the whole row a watt low; rounded, every value matches
 `stride power-curve 90 Ride --json`.
 
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
-is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
+is `Curves.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
 window declares that program by name, beside the two it runs for the zone offset
 under the configured timezone (`sh` for `date`, and `powershell` where Windows

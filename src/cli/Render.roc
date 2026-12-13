@@ -5,7 +5,15 @@ import core.Load
 import core.Words
 import core.Weather
 import core.ZoneSource
+import Curves
+import Dates
+import Fitness
 import Metrics
+import Progress
+import Projection
+import Scoring
+import Targets
+import Thresholds
 import Health
 import Drain
 import WorkRest
@@ -13,14 +21,23 @@ import "Analyze.roc" as analyze_src : Str
 import "Command.roc" as command_src : Str
 import "Config.roc" as config_src : Str
 import "Csv.roc" as csv_src : Str
+import "Curves.roc" as curves_src : Str
+import "Dates.roc" as dates_src : Str
 import "Db.roc" as db_src : Str
 import "Drain.roc" as drain_src : Str
+import "Durability.roc" as durability_src : Str
+import "Fitness.roc" as fitness_src : Str
 import "Health.roc" as health_src : Str
 import "Import.roc" as import_src : Str
+import "Intensity.roc" as intensity_src : Str
+import "Intervals.roc" as intervals_src : Str
 import "Metrics.roc" as metrics_src : Str
 import "OpenMeteo.roc" as open_meteo_src : Str
 import "Output.roc" as output_src : Str
+import "Pace.roc" as pace_src : Str
 import "Plan.roc" as plan_src : Str
+import "Progress.roc" as progress_src : Str
+import "Projection.roc" as projection_src : Str
 import "Render.roc" as render_src : Str
 import "Report.roc" as report_src : Str
 import "ReportHealth.roc" as report_health_src : Str
@@ -29,12 +46,15 @@ import "ReportSeason.roc" as report_season_src : Str
 import "ReportSessions.roc" as report_sessions_src : Str
 import "ReportStrength.roc" as report_strength_src : Str
 import "Schema.roc" as schema_src : Str
+import "Scoring.roc" as scoring_src : Str
 import "Setup.roc" as setup_src : Str
 import "Sql.roc" as sql_src : Str
 import "Strava.roc" as strava_src : Str
 import "Streams.roc" as streams_src : Str
 import "Strength.roc" as strength_src : Str
+import "Targets.roc" as targets_src : Str
 import "ThresholdTest.roc" as threshold_test_src : Str
+import "Thresholds.roc" as thresholds_src : Str
 import "main.roc" as main_src : Str
 import "../core/Bus.roc" as core_bus_src : Str
 import "../core/Fmt.roc" as core_fmt_src : Str
@@ -476,8 +496,8 @@ Render :: [].{
 	# day is not the one `now` falls in.
 	local_time : I64, I64, I64 -> Str
 	local_time = |at, offset_min, now| {
-		at_local = Metrics.epoch_to_iso(at + offset_min * 60)
-		now_local = Metrics.epoch_to_iso(now + offset_min * 60)
+		at_local = Dates.epoch_to_iso(at + offset_min * 60)
+		now_local = Dates.epoch_to_iso(now + offset_min * 60)
 		hhmm = Str.from_utf8(List.sublist(Str.to_utf8(at_local), { start: 11, len: 5 })).ok_or("")
 		day = Str.from_utf8(List.sublist(Str.to_utf8(at_local), { start: 0, len: 10 })).ok_or("")
 		now_day = Str.from_utf8(List.sublist(Str.to_utf8(now_local), { start: 0, len: 10 })).ok_or("")
@@ -703,7 +723,7 @@ Render :: [].{
 
 	# The sentence a pace curve carries when a best on it covers more moving
 	# time than its window, which a best read between a sparse recording's
-	# samples does (Metrics.sample_best): each such best and the span it
+	# samples does (Curves.sample_best): each such best and the span it
 	# covers. "" when every best covers its window. The window's curve shows
 	# the same sentence.
 	span_note : List({ dur_s : U64, speed : F64, span_s : I64 }) -> Str
@@ -717,11 +737,11 @@ Render :: [].{
 		}
 	}
 
-	# The `activity` line for a session's pace bests (Metrics.PaceBests): each
+	# The `activity` line for a session's pace bests (Curves.PaceBests): each
 	# best stored, as a pace; read between a sparse recording's samples, the
 	# recording's spacing and the moving time each best covers; a recording
 	# too sparse for a best says so. "" with no best and no reason.
-	pace_bests_line : [Metric, Imperial], Str, Metrics.PaceBests -> Str
+	pace_bests_line : [Metric, Imperial], Str, Curves.PaceBests -> Str
 	pace_bests_line = |units, sport, b| {
 		as_pace = |v| "${Units.sport_pace(units, sport, v)}${(Units.pace_basis(units, sport)).label}"
 		rungs = List.keep_if([("5min", b.s300, b.span300_s), ("10min", b.s600, b.span600_s), ("20min", b.s1200, b.span1200_s)], |(_, v, _)| v > 0.0)
@@ -815,10 +835,10 @@ Render :: [].{
 	## the week-add echo's target clause (ADR 0014) — the canonical literal,
 	## numbers only. Lives in Render, not Plan, so the 0012 sweep expect below this
 	## module can actually run over it (Plan.roc is not in the pure-test list).
-	target_note : [NoT, T(Metrics.Target)] -> Str
+	target_note : [NoT, T(Targets.Target)] -> Str
 	target_note = |pt|
 		match pt {
-			T(t) => " (target ${Metrics.target_literal(t)})"
+			T(t) => " (target ${Targets.target_literal(t)})"
 			NoT => ""
 		}
 
@@ -833,8 +853,8 @@ Render :: [].{
 	## window's plan view states the same result the CLI printed.
 	target_result_text : { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 } -> Str
 	target_result_text = |tm| {
-		d = Metrics.rep_dur_str
-		pace = |s| "${Metrics.rep_dur_str(s.round_to_i64_try().ok_or(0))}${tm.target_pace_unit}"
+		d = Targets.rep_dur_str
+		pace = |s| "${Targets.rep_dur_str(s.round_to_i64_try().ok_or(0))}${tm.target_pace_unit}"
 		what =
 			if tm.target_kind == "power" {
 				if (tm.detected_known) "detected ${(tm.detected_reps).to_str()}×~${mmss(tm.detected_mean_dur_s)} @ ${(tm.detected_mean_watts.to_i64_wrap()).to_str()}W" else "no detected power intervals to compare"
@@ -885,16 +905,16 @@ Render :: [].{
 	# (power->EF, distance->speed/HR, rated->RPE; RPE is lower-is-better). The last two
 	# parameters are `scope_dropped`/`scope_why`: the caller passes only the rows the
 	# anchor's scope dropped; the lens drops are counted here.
-	progress_section : [Metric, Imperial], Str, List(Metrics.ProgressRow), Str, [Ef, SpeedHr, Rpe], [Asc, Desc], List(I64), U64, Str -> Str
+	progress_section : [Metric, Imperial], Str, List(Progress.ProgressRow), Str, [Ef, SpeedHr, Rpe], [Asc, Desc], List(I64), U64, Str -> Str
 	progress_section = |units, name, rows, asked, lens, sort, all_days, scope_dropped, scope_why| {
-		higher = Metrics.lens_higher_better(lens)
-		sc = |row| Metrics.lens_score(lens, row).ok_or(0.0)
+		higher = Progress.lens_higher_better(lens)
+		sc = |row| Progress.lens_score(lens, row).ok_or(0.0)
 		# `rows` arrives BEFORE the lens gate, so the table can show a session the lens
 		# cannot score rather than deleting it. Everything that reasons about VALUE
 		# — scale, trend, verdict count, last-vs-best — reads `scored_rows`, because
 		# `ok_or(0.0)` would fold a 0 into the mean and squash the bars against a floor no
 		# session reached.
-		scored_rows = List.keep_if(rows, |r| Metrics.lens_score(lens, r).is_ok())
+		scored_rows = List.keep_if(rows, |r| Progress.lens_score(lens, r).is_ok())
 		unscored_n = List.len(rows) - List.len(scored_rows)
 		scores = List.map(scored_rows, sc)
 		max_s = List.fold(scores, 0.0, |acc, s| acc.max(s))
@@ -915,10 +935,10 @@ Render :: [].{
 			# the same class of lie as a fabricated gap: it reads as a measured worst-ever
 			# session rather than as an absent measurement, and it would sit in the same
 			# column the bars are scaled against.
-			if Metrics.lens_score(lens, row).is_err() {
+			if Progress.lens_score(lens, row).is_err() {
 				"-"
 			} else {
-				n = Metrics.scale_to_blocks(sc(row), worst, best, 12)
+				n = Progress.scale_to_blocks(sc(row), worst, best, 12)
 				"${pfmt(sc(row))} ${Str.repeat("█", n)}"
 			}
 		# The ◀ marker rides on the DATE cell, and headers stay terse (meaning lives in
@@ -973,7 +993,7 @@ Render :: [].{
 				rows,
 				{ prev: -1000000.I64, cells: [] },
 				|acc, row| {
-					days = Metrics.date_str_to_days(row.date).ok_or(acc.prev)
+					days = Dates.date_str_to_days(row.date).ok_or(acc.prev)
 					# ...against the UNFILTERED series, not the rows that survived the lens. Folding
 					# the gap over the filtered list merges the intervals either side of a dropped ride
 					# and announces a break that did not happen — and the legend prints "a break over N
@@ -984,7 +1004,7 @@ Render :: [].{
 					# lists diverge. N is `gap_days`, shared with the comparison below,
 					# so the printed threshold cannot drift from the tested one.
 					with_gap =
-						if acc.prev > -1000000 and Metrics.max_real_gap(all_days, acc.prev, days) > gap_days {
+						if acc.prev > -1000000 and Progress.max_real_gap(all_days, acc.prev, days) > gap_days {
 							List.append(acc.cells, gap_row)
 						} else {
 							acc.cells
@@ -1001,10 +1021,10 @@ Render :: [].{
 			}
 		}
 		table = render_table(headers, body_rows)
-		t = Metrics.trend_ends(scores)
+		t = Progress.trend_ends(scores)
 		# no baseline (an unscorable first session) claims neither direction — it falls
 		# through to "holding steady" rather than inventing a 0% trend
-		trend = Metrics.pct_change(t.early, t.late)
+		trend = Progress.pct_change(t.early, t.late)
 		improved = match trend {
 			Ok(p) => if (higher) (p > 5.0) else (p < -5.0)
 			Err(NoBaseline) => False
@@ -1036,7 +1056,7 @@ Render :: [].{
 			if unscored_n == 0 {
 				""
 			} else {
-				"${U64.to_str(unscored_n)} shown unscored: ${Metrics.lens_needs(lens, unscored_n != 1)}"
+				"${U64.to_str(unscored_n)} shown unscored: ${Progress.lens_needs(lens, unscored_n != 1)}"
 			}
 		# ONE parenthetical holding both clauses, not two side by side. Two adjacent parens
 		# read as two afterthoughts about unrelated things, and these are the two halves of
@@ -1092,10 +1112,10 @@ Render :: [].{
 
 	# "last vs best" line: the most recent session vs the all-time best FOR THIS LENS
 	# (highest score, or lowest for RPE). Empty when last IS the best, or <2 rows.
-	last_vs_best : List(Metrics.ProgressRow), [Ef, SpeedHr, Rpe] -> Str
+	last_vs_best : List(Progress.ProgressRow), [Ef, SpeedHr, Rpe] -> Str
 	last_vs_best = |rows, lens| {
-		higher = Metrics.lens_higher_better(lens)
-		sc = |row| Metrics.lens_score(lens, row).ok_or(0.0)
+		higher = Progress.lens_higher_better(lens)
+		sc = |row| Progress.lens_score(lens, row).ok_or(0.0)
 		pfmt = |v| match lens {
 			Rpe => fmt0(v)
 			_ => fmt2(v)
@@ -1116,7 +1136,7 @@ Render :: [].{
 				} else {
 					# with no baseline there is no gap to state — say nothing rather than
 					# "0% below your best", which reads as "you matched it"
-					match Metrics.pct_change(sc(best), sc(last)) {
+					match Progress.pct_change(sc(best), sc(last)) {
 						Err(_) => ""
 						Ok(g) => {
 							word = if (higher) "below your best" else "above your easiest"
@@ -1299,7 +1319,7 @@ Render :: [].{
 	today_verdict : [Some(F64), None], [Known(F64), Unknown] -> Str
 	today_verdict = |tsb, delta|
 		match tsb {
-			Some(t) => "→ today: form ${Load.reading(t)}${form_trend_phrase(t, delta)} — ${Metrics.form_label(t)}"
+			Some(t) => "→ today: form ${Load.reading(t)}${form_trend_phrase(t, delta)} — ${Fitness.form_label(t)}"
 			None => ""
 		}
 
@@ -1327,7 +1347,7 @@ Render :: [].{
 				Ok(today) => {
 					# the series is right here, so the trend costs nothing extra — no
 					# payload field and no second query, unlike the summary screen
-					anchor = Metrics.date_str_to_days(today.day).ok_or(0)
+					anchor = Dates.date_str_to_days(today.day).ok_or(0)
 					# DROP unparseable days rather than collapsing them to epoch day 0.
 					# Day 0 is a valid day number, so a collapsed row both truncates the
 					# streak early (the walk hits a "missing" day that is really present)
@@ -1336,17 +1356,17 @@ Render :: [].{
 					tsb_series = List.keep_oks(
 						ordered,
 						|d|
-							match Metrics.date_str_to_days(d.day) {
+							match Dates.date_str_to_days(d.day) {
 								Ok(day) => Ok({ day, tsb: d.tsb })
 								Err(_) => Err({})
 							},
 					)
-					trend = form_trend_phrase(today.tsb, Metrics.form_delta_7d(tsb_series, anchor))
+					trend = form_trend_phrase(today.tsb, Fitness.form_delta_7d(tsb_series, anchor))
 					# the streak can only count as far back as the window `load` was asked
 					# for — and now it SAYS so: a streak filling the window renders "N+"
 					# rather than a bare N that reads as a measurement
-					band = band_days_phrase(Metrics.days_in_band(tsb_series, anchor))
-					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Metrics.form_label(today.tsb)}${band}"
+					band = band_days_phrase(Fitness.days_in_band(tsb_series, anchor))
+					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Fitness.form_label(today.tsb)}${band}"
 				}
 				Err(_) => ""
 			}
@@ -1355,20 +1375,20 @@ Render :: [].{
 			day_loads = List.map(
 				ordered,
 				|d| {
-					days: Metrics.date_str_to_days(d.day).ok_or(0),
+					days: Dates.date_str_to_days(d.day).ok_or(0),
 					tss: d.tss,
 					ctl: d.ctl,
 					atl: d.atl,
 					tsb: d.tsb,
 				},
 			)
-			weeks = Metrics.weekly_rollup(day_loads)
+			weeks = Fitness.weekly_rollup(day_loads)
 			table = render_table(
 				["week of", "sessions", "load", "fitness at end", "form at end"],
 				List.map(
 					weeks,
 					|w| [
-						Metrics.days_to_date_str(w.week_start),
+						Dates.days_to_date_str(w.week_start),
 						I64.to_str(w.sessions),
 						fmt0(w.tss),
 						Load.reading(w.ctl_end),
@@ -1405,7 +1425,7 @@ Render :: [].{
 	}
 
 	# ── why a critical power or speed fit is absent ─────────────────────
-	# What Metrics.gated_fit's status means for the athlete, and what would set
+	# What Curves.gated_fit's status means for the athlete, and what would set
 	# a fit: "" when it is fitted. The payloads that publish a fit carry this
 	# beside the status, and the screens print it. `test_kind` is the test a
 	# session of the sport is marked with (fit_test_kind); any marked session
@@ -1418,7 +1438,7 @@ Render :: [].{
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
-			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Metrics.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
+			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Thresholds.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
 		} else if status == "inconsistent" {
 			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
 		} else if status == "implausible" {
@@ -1552,7 +1572,7 @@ Render :: [].{
 						# Several causes, and they are not interchangeable. Too few rungs is a
 						# DATA gap. Too few rungs from a hard session or a marked test, a D' no
 						# athlete holds, a best above the curve, or an erg whose power fit has
-						# none: the status (Metrics.gated_fit) names each, and `fit_reason` says
+						# none: the status (Curves.gated_fit) names each, and `fit_reason` says
 						# it. Rungs that hold or rise with duration are a curve no athlete
 						# produces, so the model declines rather than fudges. And a curve that
 						# descends so steeply the fitted ceiling lands below zero is refused for
@@ -1723,7 +1743,7 @@ Render :: [].{
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
-					"  → form ${Load.reading(s.form_tsb)}${form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Metrics.form_label(s.form_tsb)}${band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					"  → form ${Load.reading(s.form_tsb)}${form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
 					# Numbers, no verdict: the usual sustainable band is the coach's
 					# knowledge, not the engine's. Signed, because a taper reads negative
 					# and clamping that to 0 would hide a deliberate unload. Each number
@@ -1905,7 +1925,7 @@ Render :: [].{
 	## taper projection: one horizon, its numbers, which plan produced them
 	## and where each projected day's load came from — no verdict, same rule
 	## as events_screen (ADR 0010/0012/0022)
-	project_screen : { target_date : Str, days_away : I64, projected_from : Str, baseline_known : Bool, ftp_known : Bool, plan_source : Str, ctl : F64, atl : F64, tsb : F64, sessions_considered : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), hypothetical : List({ date : Str, target_kind : Str, target_literal : Str, reps : I64, dur_s : I64, watts : F64 }), load_sources : Load.Mix, forecast_check : Metrics.ForecastCheck } -> Str
+	project_screen : { target_date : Str, days_away : I64, projected_from : Str, baseline_known : Bool, ftp_known : Bool, plan_source : Str, ctl : F64, atl : F64, tsb : F64, sessions_considered : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), hypothetical : List({ date : Str, target_kind : Str, target_literal : Str, reps : I64, dur_s : I64, watts : F64 }), load_sources : Load.Mix, forecast_check : Projection.ForecastCheck } -> Str
 	project_screen = |p| {
 		# a PAST horizon states the current baseline, not a projection — same arm
 		# events_screen carries, same wording convention
@@ -1932,7 +1952,7 @@ Render :: [].{
 	## the forecast check in the one line every surface prints (core
 	## Load.check_text), for Load.check_line_days ahead, or why it could
 	## not run
-	check_line : Metrics.ForecastCheck -> Str
+	check_line : Projection.ForecastCheck -> Str
 	check_line = |fc|
 		if !(fc.ran) {
 			"the forecast could not be checked: ${fc.problem}"
@@ -1948,7 +1968,7 @@ Render :: [].{
 	## form errors, each a forecast minus what was recorded, beside the
 	## error of no change, and the sources of the days the line's distance
 	## checked (ADR 0022)
-	check_lines : Str, Metrics.ForecastCheck -> Str
+	check_lines : Str, Projection.ForecastCheck -> Str
 	check_lines = |lead, fc| {
 		signed1 = |x| Fmt.tenths_signed((x * 10.0).round_to_i64_try().ok_or(0))
 		errs = |what, mae, still, max, bias| "${what} off by ${fmt1(mae)} on average (${fmt1(still)} if it stayed put), ${fmt1(max)} at most, mean ${signed1(bias)}"
@@ -2081,7 +2101,7 @@ Render :: [].{
 		head = "at ${pace(p.pace_s)} against your critical speed (CS) ${pace(p.cs_pace_s)} (${p.sport} fit, D′ ${fmt0(p.d_prime)} m from ${I64.to_str(p.fit_points)} of the 5/10/20-min speed bests over ${I64.to_str(p.window_days)}d${quality})"
 		record =
 			if p.demonstrated_known {
-				on = " · on record: ${pace(Metrics.pace_s_per_unit(p.demonstrated_speed, p.pace_unit))} for ${hms((p.demonstrated_s).round_to_i64_try().ok_or(0))} in this window"
+				on = " · on record: ${pace(Targets.pace_s_per_unit(p.demonstrated_speed, p.pace_unit))} for ${hms((p.demonstrated_s).round_to_i64_try().ok_or(0))} in this window"
 				if (p.contradicts_model) "${on} — LONGER than the model predicts, so the fit understates this athlete"
 				else on
 			} else {
@@ -2118,7 +2138,7 @@ Render :: [].{
 		# the number shown, it is exact over the WHOLE matched set, not just
 		# the visible rows. When every visible row conforms there may be more
 		# below the cap, hence the "≥".
-		conforming = (List.len(List.keep_if(p.sessions, |s| Metrics.is_uniform_reps(s.min_dur_s, s.max_dur_s)))).to_i64_wrap()
+		conforming = (List.len(List.keep_if(p.sessions, |s| Progress.is_uniform_reps(s.min_dur_s, s.max_dur_s)))).to_i64_wrap()
 		atleast = if (conforming == shown and p.matched_total > shown) "≥" else ""
 		# the NOUN follows how many were matched, the VERB how many conform:
 		# "1 of 8 matched sessions is itself" -- pluralizing both gives
@@ -2269,14 +2289,14 @@ Render :: [].{
 		else if (m == "weighted_watts") "Strava's weighted power"
 		else if (m == "avg_watts") "average power"
 		else if (m == "rtss") "pace"
-		else if (m == Metrics.erg_load_model) "erg pace as Concept2 watts"
-		else if (m == Metrics.erg_unverified_load_model) "erg power, scale unverified"
+		else if (m == Scoring.erg_load_model) "erg pace as Concept2 watts"
+		else if (m == Scoring.erg_unverified_load_model) "erg power, scale unverified"
 		else if (m == "hr_zones") "time in heart-rate zones"
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"
 		else if (m == "relative_effort") "Strava's relative effort"
-		else if (m == Metrics.imputed_load_model) "your median for the sport"
-		else if (m == Metrics.calibrated_load_model) "heart rate scaled by your ratings"
+		else if (m == Scoring.imputed_load_model) "your median for the sport"
+		else if (m == Scoring.calibrated_load_model) "heart rate scaled by your ratings"
 		else if (m == "none") "not scored"
 		else if (Str.starts_with(m, "unknown")) "unknown"
 		else m
@@ -2290,7 +2310,7 @@ Render :: [].{
 	session_load_text = |load, load_model| {
 		if load < 1.0 {
 			"no usable data"
-		} else if List.contains(Metrics.tss_load_models, load_model) {
+		} else if List.contains(Scoring.tss_load_models, load_model) {
 			"${fmt0(load)} TSS"
 		} else {
 			"${fmt0(load)} load"
@@ -2304,7 +2324,7 @@ Render :: [].{
 	compare_verdict : F64, F64, F64, Str -> Str
 	compare_verdict = |prior_tss, cur_tss, ctl_d, lab| {
 		load_word =
-			match Metrics.pct_change(prior_tss, cur_tss) {
+			match Progress.pct_change(prior_tss, cur_tss) {
 				Err(NoBaseline) =>
 					if cur_tss > 0.0 {
 						"load resumed (${fmt0(cur_tss)} load vs none the prior ${lab})"
@@ -2498,7 +2518,7 @@ Render :: [].{
 				[],
 				|acc, d|
 					match acc {
-						[last, .. as rest] if last.reason == d.absent_reason and Metrics.date_str_to_days(d.date) == Metrics.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
+						[last, .. as rest] if last.reason == d.absent_reason and Dates.date_str_to_days(d.date) == Dates.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
 						_ => List.prepend(acc, { from: d.date, to: d.date, reason: d.absent_reason })
 					},
 			),
@@ -2774,7 +2794,7 @@ expect Render.progress_group_label(Imperial, "Morning Ride", SimilarDistance(314
 # `d - p` path.
 expect {
 	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
-	dayof = |x| Metrics.date_str_to_days(x).ok_or(0)
+	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	s = Render.progress_section(Metric, "X", [pr("2025-01-01", 1.5), pr("2025-08-01", 1.2)], "2025-08-01", Ef, Asc, [dayof("2025-01-01"), dayof("2025-08-01")], 0, "a different distance for this workout")
 	marks = List.len(Str.split_on(s, "···")) - 1
 	marks == 8 and Str.contains(s, "2025-08-01 ◀") and Str.contains(s, "below your best") and Str.contains(s, "declining")
@@ -2798,7 +2818,7 @@ expect {
 	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	rendered = [pr("2025-10-05", 1.5), pr("2026-01-16", 1.6)]
 	# the dropped 2025-12-06 ride is present in all_days and absent from the rows
-	dayof = |x| Metrics.date_str_to_days(x).ok_or(0)
+	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	with_dropped = Render.progress_section(Metric, "X", rendered, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2025-12-06"), dayof("2026-01-16")], 1, "a different distance for this workout")
 	# ...and with nothing dropped, the same two rows ARE 103 days apart and DO get a marker
 	without = Render.progress_section(Metric, "X", rendered, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2026-01-16")], 0, "a different distance for this workout")
@@ -2815,7 +2835,7 @@ expect {
 expect {
 	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	rows = [pr("2025-10-05", 1.5), pr("2026-01-16", 1.6)]
-	dayof = |x| Metrics.date_str_to_days(x).ok_or(0)
+	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	hid = Render.progress_section(Metric, "X", rows, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2025-12-06"), dayof("2026-01-16")], 1, "a different distance for this workout")
 	none = Render.progress_section(Metric, "X", rows, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2026-01-16")], 0, "a different distance for this workout")
 	Str.contains(hid, "2 sessions (1 hidden: a different distance for this workout)") and Str.contains(none, "2 sessions —")
@@ -2898,7 +2918,7 @@ expect {
 
 expect {
 	d = |day, tss| { day, held: False, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
-	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Metrics.days_to_date_str(20000 + i), 30.0)))
+	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Dates.days_to_date_str(20000 + i), 30.0)))
 	Str.contains(Render.load_screen(many), "week of")
 }
 
@@ -3735,8 +3755,8 @@ expect {
 		Render.freshness_note({ activities_awaiting_metrics: 0, activities_awaiting_metrics_known: False, activities_awaiting_streams: 4 }),
 		# the target clauses join on arrival — targeted/untargeted on the echo,
 		# and all three match arms: both known, target-only, and the silent untargeted
-		Render.target_note(T(Metrics.power_target({ reps: 3, dur_s: 720, watts: 230.0 }))),
-		Render.target_note(T({ ..Metrics.no_target, kind: "hr", reps: 1, dur_s: 3600, hr_lo: 125, hr_hi: 147 })),
+		Render.target_note(T(Targets.power_target({ reps: 3, dur_s: 720, watts: 230.0 }))),
+		Render.target_note(T({ ..Targets.no_target, kind: "hr", reps: 1, dur_s: 3600, hr_lo: 125, hr_hi: 147 })),
 		Render.target_note(NoT),
 		Render.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", detected_known: True, detected_reps: 3, detected_mean_dur_s: 720, detected_mean_watts: 233.0, exec_known: True }),
 		Render.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", exec_reason: "no_power_intervals" }),
@@ -3941,14 +3961,23 @@ expect {
 		{ name: "Command", src: command_src },
 		{ name: "Config", src: config_src },
 		{ name: "Csv", src: csv_src },
+		{ name: "Curves", src: curves_src },
+		{ name: "Dates", src: dates_src },
 		{ name: "Db", src: db_src },
 		{ name: "Drain", src: drain_src },
+		{ name: "Durability", src: durability_src },
+		{ name: "Fitness", src: fitness_src },
 		{ name: "Health", src: health_src },
 		{ name: "Import", src: import_src },
+		{ name: "Intensity", src: intensity_src },
+		{ name: "Intervals", src: intervals_src },
 		{ name: "Metrics", src: metrics_src },
 		{ name: "OpenMeteo", src: open_meteo_src },
 		{ name: "Output", src: output_src },
+		{ name: "Pace", src: pace_src },
 		{ name: "Plan", src: plan_src },
+		{ name: "Progress", src: progress_src },
+		{ name: "Projection", src: projection_src },
 		{ name: "Render", src: render_src },
 		{ name: "Report", src: report_src },
 		{ name: "ReportHealth", src: report_health_src },
@@ -3957,12 +3986,15 @@ expect {
 		{ name: "ReportSessions", src: report_sessions_src },
 		{ name: "ReportStrength", src: report_strength_src },
 		{ name: "Schema", src: schema_src },
+		{ name: "Scoring", src: scoring_src },
 		{ name: "Setup", src: setup_src },
 		{ name: "Sql", src: sql_src },
 		{ name: "Strava", src: strava_src },
 		{ name: "Streams", src: streams_src },
 		{ name: "Strength", src: strength_src },
+		{ name: "Targets", src: targets_src },
 		{ name: "ThresholdTest", src: threshold_test_src },
+		{ name: "Thresholds", src: thresholds_src },
 		{ name: "main", src: main_src },
 		{ name: "core/Bus", src: core_bus_src },
 		{ name: "core/Fmt", src: core_fmt_src },
@@ -3976,7 +4008,7 @@ expect {
 		{ name: "strength/Peloton", src: strength_peloton_src },
 		{ name: "strength/StravaLog", src: strength_strava_log_src },
 	]
-	List.len(sources) == 38 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
+	List.len(sources) == 50 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
 }
 
 # the config listing names who owns each key and never shows a value, a
@@ -4012,17 +4044,17 @@ expect Render.viz_head({ protocol: 1, published: "2026-11-26 19:45:05", stalenes
 # forecast checks for the screens: one with nothing checked, one whose two
 # nearer distances are checked and whose farthest is not, and one that
 # could not run
-check_row : I64, Bool, F64 -> Metrics.CheckRow
+check_row : I64, Bool, F64 -> Projection.CheckRow
 check_row = |days_out, known, x| { days_out, weeks_checked: if (known) 8 else 3, known, fitness_mae: x, fitness_bias: x - 1.0, fitness_max: 2.0 * x, fatigue_mae: x, fatigue_bias: 0.0, fatigue_max: x, form_mae: x + 0.5, form_bias: -0.4, form_max: 3.0 * x, fitness_unchanged_mae: x + 0.3, fatigue_unchanged_mae: x, form_unchanged_mae: x + 1.0, load_sources: { target: 1, estimate: 2, habit: 109, rest: 0, none: 0 }, last_base: if (known) "2026-11-08" else "" }
 
-check_none : Metrics.ForecastCheck
+check_none : Projection.ForecastCheck
 check_none = { weeks: 8, ran: Bool.True, problem: "", horizons: [check_row(7, Bool.False, 0.0), check_row(14, Bool.False, 0.0), check_row(28, Bool.False, 0.0)] }
 
-check_some : Metrics.ForecastCheck
+check_some : Projection.ForecastCheck
 check_some = { weeks: 8, ran: Bool.True, problem: "", horizons: [check_row(7, Bool.True, 0.6), check_row(14, Bool.True, 0.71), check_row(28, Bool.False, 0.0)] }
 
-check_broken : Metrics.ForecastCheck
-check_broken = Metrics.check_failed("a stored planned session or recorded day could not be read (UnexpectedType(String))")
+check_broken : Projection.ForecastCheck
+check_broken = Projection.check_failed("a stored planned session or recorded day could not be read (UnexpectedType(String))")
 
 # the forecast check reads as its shared line, one row per distance with
 # the error of no change beside each, and the sources of the days the
@@ -4080,14 +4112,14 @@ expect {
 	stored = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 300, span600_s: 600, span1200_s: 1200, spacing_s: 1 }
 	sparse = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 309, span600_s: 608, span1200_s: 1209, spacing_s: 12 }
 	none = { s300: 0.0, s600: 0.0, s1200: 0.0, span300_s: 0, span600_s: 0, span1200_s: 0, spacing_s: 45 }
-	Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
-		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
-		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
-		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
-		and Render.pace_bests_line(Metric, "Swim", Metrics.pace_bests_view("Swim", none)) == ""
-		and Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
-		and !(Metrics.pace_bests_view("Swim", sparse).between_samples)
-		and !(Metrics.has_coaching_language(Render.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse))))
+	Render.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
+		and Render.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
+		and Render.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
+		and Render.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
+		and Render.pace_bests_line(Metric, "Swim", Curves.pace_bests_view("Swim", none)) == ""
+		and Render.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
+		and !(Curves.pace_bests_view("Swim", sparse).between_samples)
+		and !(Metrics.has_coaching_language(Render.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", sparse))))
 }
 
 # A pace curve whose bests cover their windows carries no sentence; one

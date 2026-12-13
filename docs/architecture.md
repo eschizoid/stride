@@ -26,7 +26,9 @@ sharing:
    `tools/layer-check.sh` on every CI run: the engine's modules sit in layers
    (core, io, analytics, app) and import only downward
    ([ADR 0016](adr/0016-layers-before-folders.md)), and the window's modules
-   import only one another and the two shared packages.
+   import only one another, the two shared packages and `src/map`, the
+   street map's package, which only the map view and the modules holding
+   every view's share (`main`, `Ui`, `Db`, `Gate`) import.
 
 The consequence that makes this more than tidiness: because the window's
 whole interface is shared state, an agent can drive it and read it **without

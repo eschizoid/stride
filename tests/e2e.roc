@@ -3931,7 +3931,7 @@ b_seed_analyze! = |ctx| {
 	check!("ftp trajectory prior window is flagged honestly", strjq!(ctx, ["summary"], ".data.ftp | ((.prior_60d_known | type) == \"boolean\") and (.prior_60d_known == false) and (.prior_60d_best_20min_w == 0)") == "true")?
 	# ── load coverage: TSS-weighted confidence tiers on the aggregates.
 	# The invariant is EXACT-100 (largest-remainder rounding, pure-pinned in
-	# Metrics); the fixture mixes power_stream and HR/RPE-scored rows so both
+	# Scoring); the fixture mixes power_stream and HR/RPE-scored rows so both
 	# high and medium tiers are live, and known is a typed boolean (ADR 0009).
 	check!("28d load coverage sums to exactly 100", strjq!(ctx, ["summary"], ".data.last_28d.load_coverage | (.high_pct + .medium_pct + .low_pct == 100) and .known == true") == "true")?
 	# ── units: a DISPLAY preference, and the whole contract is that it changes the human
@@ -3974,7 +3974,7 @@ b_seed_analyze! = |ctx| {
 	# reached that branch otherwise. Seeding best_20min_speed does NOT disturb the 60-day
 	# threshold-pace derivation: no `analyze` runs between this insert and 9003's delete, so
 	# period_threshold_sql never sees the row. Its stored 600 s above zone 3 make it a hard
-	# session, which is what lets its rungs into the fit (Metrics.gated_fit).
+	# session, which is what lets its rungs into the fit (Curves.gated_fit).
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0,600);")
 	_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (9003,1,'work',0,240,4.1667,'pace'),(9003,2,'work',300,240,4.13,'pace');")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (9001,50.0,190.0,3600,1),(9002,52.0,190.0,3600,1);")
@@ -8526,7 +8526,7 @@ b_period_pace! = |ctx| {
 # (a turn) and ends at 6 s (a rest), so a set of fast lengths with rests
 # between them never reads as 20 sustained minutes at the lengths' speed.
 # ── ADR 0024: a threshold derives only from a window of sessions that holds
-# threshold evidence (Metrics.threshold_evidence_sql): a best its own session's
+# threshold evidence (Thresholds.threshold_evidence_sql): a best its own session's
 # heart rate judged hard, or no judged best at all. Each case runs in a home of
 # its own, so a family's derivation sees exactly the sessions the case seeds.
 # Zones: Z3 ceiling 158, so HR 165 is Z4 and HR 135 is Z2. A session holds 200 W
@@ -9795,7 +9795,7 @@ b_progress_structure! = |ctx| {
 	wb975_easy = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status + \"/\" + (.cp_used | tostring) + \"/\" + (.fit_reason | contains(\"cp3-12\") | tostring)")
 	check!("a W-prime balance has no fit while no best of the family's window came from a hard effort, and says why (${wb975_easy})", wb975_easy == "false/no_hard_effort/0/true")?
 	# the ramp's best 20 minutes held ten minutes of heart rate above zone 3, a hard
-	# effort, which is what lets its bests into the fit (Metrics.gated_fit)
+	# effort, which is what lets its bests into the fit (Curves.gated_fit)
 	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_20min_z4_s = 600 WHERE activity_id = 1042;")
 	wb1041 = strjq!(ctx, ["activity", "1041"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	wb975 = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
@@ -9864,7 +9864,7 @@ validate_schema! = |ctx, cmd, schema| Str.trim(sh!("out=$(HOME='${ctx.home}' STR
 # The rowing row is spelled VirtualRow, so naming the family by a word, by its
 # head and by that member spelling all have to land on the same fit. Each
 # session holds 600 s above zone 3, a hard one, so its rungs qualify for the
-# fit (Metrics.gated_fit).
+# fit (Curves.gated_fit).
 b_tte_families! : Ctx => Try({}, _)
 b_tte_families! = |ctx| {
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9741,'TTE Ride','Ride','${ctx.d1}T06:00:00Z',3600,30000),(9742,'TTE Row','VirtualRow','${ctx.d1}T07:00:00Z',3600,12000),(9743,'TTE Run','Run','${ctx.d1}T08:00:00Z',3600,12000),(9744,'TTE Kayak','Kayaking','${ctx.d1}T09:00:00Z',3600,8000);")

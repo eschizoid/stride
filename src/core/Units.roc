@@ -413,7 +413,7 @@ Units :: [].{
 
 	# Power zones, Coggan's 7-zone model, as watt ranges from an FTP. lo_w 0
 	# opens Z1 at 0 W and hi_w 0 leaves Z7 open above. `stride zones` reads
-	# this table through Metrics.power_zones.
+	# this table through Intensity.power_zones.
 	power_zones : F64 -> List({ z : Str, name : Str, lo_w : F64, hi_w : F64 })
 	power_zones = |ftp|
 		[
