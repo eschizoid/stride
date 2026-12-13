@@ -110,7 +110,8 @@ sport trained with rests (run/walk, an erg with pauses) it gives the median shar
 each session spent working, the earlier half against the later (`early_pct`,
 `late_pct`, `since`), and the longest continuous working stretch in each half
 (`early_longest_s`, `late_longest_s`); with `known: false`, `reason_code` says why
-(`threshold` names the date). A run's `markers.efficiency` reads its running stretches
+(`threshold` names the date) and `next` names the sessions that would measure it, empty
+for `threshold`, which no session measures. A run's `markers.efficiency` reads its running stretches
 alone, so less walking is never read as running more efficiently.
 `markers.zone_check.finding` is `recorded_above_max` when zones built from a
 maximum (an age formula, or one heart rate through setup) have been passed by the

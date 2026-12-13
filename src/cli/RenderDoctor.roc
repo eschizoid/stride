@@ -122,6 +122,14 @@ RenderDoctor :: [].{
 		"tick: request ${t.id.to_str()} ${t.status}${if (List.is_empty(parts)) "" else " (${Str.join_with(parts, ", ")})"}"
 	}
 
+	# `doctor`'s ride lines, its FTP and its critical power, for an athlete
+	# with a cycling session on record (`ride_cp.sessions`); an athlete who
+	# never rides gets neither, since a ride's FTP and fit say nothing of her
+	ride_lines : I64, Str, Str -> List(Str)
+	ride_lines = |rides, ftp, cp| if (rides > 0) [ftp, cp] else []
+
+	expect ride_lines(0, "  ride FTP: none today", "  ride critical power: none") == [] and ride_lines(4, "  ride FTP: none today", "  ride critical power: none") == ["  ride FTP: none today", "  ride critical power: none"]
+
 	# `doctor`'s units line: the system human screens read in, what decided it,
 	# why the default holds when nothing did, and a stored value it could not read
 	units_doctor_line : Str, Str, Str, Str -> Str

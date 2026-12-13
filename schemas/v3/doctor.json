@@ -1171,7 +1171,8 @@
             "late_sessions",
             "since",
             "reason_code",
-            "reason"
+            "reason",
+            "next"
           ],
           "properties": {
             "known": {
@@ -1233,6 +1234,10 @@
             "reason": {
               "description": "the reason in one sentence, for the sport type and place with the most sessions, naming the date of the first session scored against a threshold for `threshold`; \"\" when known",
               "type": "string"
+            },
+            "next": {
+              "description": "what would measure the work share when it is not known: a session of a sport read as working and resting (`no_sessions`), two sessions of the sport in each half (`too_few`), or its sessions with rests between their efforts (`no_rests`); \"\" when known and for `threshold`, which no session measures",
+              "type": "string"
             }
           }
         }
@@ -1251,7 +1256,8 @@
         "fit_qualified_points",
         "fit_status",
         "fit_reason",
-        "window_days"
+        "window_days",
+        "sessions"
       ],
       "properties": {
         "known": {
@@ -1290,6 +1296,10 @@
           "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
         },
         "window_days": {
+          "type": "integer"
+        },
+        "sessions": {
+          "description": "the cycling sessions on record; with none, doctor prints neither ride line, and `known` is false",
           "type": "integer"
         }
       }

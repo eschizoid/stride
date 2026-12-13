@@ -217,23 +217,19 @@ Weeks :: [].{
 		else if (before_history(w)) ""
 		else Db.load_text(0.0, Bool.False)
 
-	# the shared header line for a week: the hours of its polarized split and
-	# their easy share, its load beside the load that would have held CTL,
-	# and the fitness it gained, each part only when its mode has the week
-	# and the load part only for a week inside the athlete's history, its
-	# load read as the column reads it, a week with none a rest week
+	# the shared header line for a week: the hours of every session in it,
+	# the easy share of its polarized split and the hours no heart rate could
+	# split, its load beside the load that would have held CTL, and the
+	# fitness it gained, each part only when its mode has the week and the
+	# load part only for a week inside the athlete's history, its load read
+	# as the column reads it, a week with none a rest week
 	week_line : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> Str
 	week_line = |wk, zws, rws| {
 		z = List.first(List.keep_if(zws, |w| w.wk == wk))
 		r = List.first(List.keep_if(rws, |w| w.wk == wk and !(before_history(w))))
 		parts = List.join([
 			match z {
-				Ok(zw) => {
-					itot = zw.easy + zw.moderate + zw.hard
-					easy_pct = (Fmt.shares(zw.easy, zw.moderate, zw.hard)).easy
-					share = if (itot <= 0) "no easy, moderate or hard time" else if (zw.days < 7) "${hours(itot)}, easy ${I64.to_str(easy_pct)}% so far, ${I64.to_str(zw.days)} of 7 days" else "${hours(itot)}, easy ${I64.to_str(easy_pct)}%"
-					[share]
-				}
+				Ok(zw) => [zone_part(zw)]
 				Err(_) => []
 			},
 			match r {
@@ -243,6 +239,28 @@ Weeks :: [].{
 		])
 		Str.join_with(List.prepend(parts, "wk of ${wk}"), "   ")
 	}
+
+	# a week's part of the header line: every session's hours, then the easy
+	# share of its split, "so far" while it runs, and the hours of its
+	# sessions with no heart rate to split; a week with time and no split
+	# says why, no heart rate or no endurance time
+	zone_part : Db.ZoneWeek -> Str
+	zone_part = |zw| {
+		itot = zw.easy + zw.moderate + zw.hard
+		easy_pct = I64.to_str((Fmt.shares(zw.easy, zw.moderate, zw.hard)).easy)
+		no_hr = if (zw.no_hr_s > 0) ", ${hours(zw.no_hr_s)} no heart rate" else ""
+		if (zw.secs <= 0 and itot <= 0) "no easy, moderate or hard time"
+		else if (itot <= 0 and zw.no_hr_s > 0) "${hours(zw.secs)}, no heart rate"
+		else if (itot <= 0) "${hours(zw.secs)}, no easy, moderate or hard time"
+		else if (zw.days < 7) "${hours(week_secs(zw))}, easy ${easy_pct}% so far${no_hr}, ${I64.to_str(zw.days)} of 7 days"
+		else "${hours(week_secs(zw))}, easy ${easy_pct}%${no_hr}"
+	}
+
+	# the seconds a week's hours count: every session's moving time, and
+	# never fewer than the split it holds, whose zone seconds a recording
+	# can carry past its moving time
+	week_secs : Db.ZoneWeek -> I64
+	week_secs = |zw| I64.max(zw.secs, zw.easy + zw.moderate + zw.hard)
 
 	hours : I64 -> Str
 	hours = |secs| "${tenths_of_hour(secs)} h"
@@ -370,14 +388,14 @@ expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02",
 # one line reads the week from both modes; a week only one mode has gets
 # only that mode's parts
 expect {
-	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0 }]
+	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }]
 	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6, sessions: 1 }]
 	Weeks.week_line("2026-11-02", zw, rw) == "wk of 2026-11-02   7.0 h, easy 85%   393 load   340 holds fitness   fitness +1.0/wk"
 		and Weeks.week_line("2026-11-02", [], rw) == "wk of 2026-11-02   393 load   340 holds fitness   fitness +1.0/wk"
 }
 # a week still running is held to its elapsed days, in the line as on the bar
 expect {
-	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
+	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }]
 	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0, sessions: 1 }]
 	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
 }
@@ -404,7 +422,7 @@ expect {
 }
 # a week of lifting alone has no polarized time to share
 expect {
-	zw = [{ wk: "2026-11-16", days: 7, z1: 1800, z2: 1800, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }]
+	zw = [{ wk: "2026-11-16", days: 7, z1: 1800, z2: 1800, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }]
 	Weeks.week_line("2026-11-16", zw, []) == "wk of 2026-11-16   no easy, moderate or hard time"
 }
 # the week in focus stands at full strength whether or not it is running;
