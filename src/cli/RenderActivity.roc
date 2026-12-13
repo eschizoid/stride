@@ -650,6 +650,7 @@ RenderActivity :: [].{
 	unscored_why = |reason, sport|
 		if (reason == "not_analyzed") "not analyzed yet"
 		else if (reason == "no_css") "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
+		else if (reason == "no_threshold_pace") "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
 		else if (List.contains(Sports.strength_like, sport)) "no heart rate and no rating"
 		else "no heart rate or rating, and no threshold for its power or pace"
 
@@ -992,6 +993,7 @@ expect RenderActivity.window_load_cell(55.0, 0) == "55" and RenderActivity.windo
 expect RenderActivity.unscored_why("no_signal", "WeightTraining") == "no heart rate and no rating"
 	and RenderActivity.unscored_why("no_signal", "Run") == "no heart rate or rating, and no threshold for its power or pace"
 	and RenderActivity.unscored_why("no_css", "Swim") == "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
+	and RenderActivity.unscored_why("no_threshold_pace", "Run") == "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
 	and RenderActivity.unscored_fix("no_signal", "42") == "`stride rate 42 <1-10>` scores it from your rating"
 	and RenderActivity.unscored_fix("not_analyzed", "42") == "`stride analyze` scores it"
 

@@ -232,7 +232,7 @@ Pane :: [].{
 	saving = |q, changed, spawned| { ..q, busy: q.busy or spawned, again: (if (spawned) Bool.False else q.again or changed) }
 
 	# How long a statement the window sends waits for a database another
-	# writer holds (main.roc's open_db! opens every connection with it).
+	# writer holds (Load.open_db! opens every connection with it).
 	busy_ms : U64
 	busy_ms = 5_000
 

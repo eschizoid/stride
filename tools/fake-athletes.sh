@@ -54,8 +54,9 @@
 #                 with each lift logged on one day
 #   phone-runner  runs paced by the phone's GPS: distance, no heart rate,
 #                 sampled unevenly in coarse steps, with stops, some runs
-#                 holding a threshold block and some five repeats; and
-#                 walks, hikes and ski days the phone records too, with
+#                 holding a threshold block and some five repeats, and a
+#                 spell of easy runs alone longer than a threshold window;
+#                 and walks, hikes and ski days the phone records too, with
 #                 distance, some with a chest strap's heart rate and the
 #                 rest with none
 #   strength-only lifting alone, every lift progressing, logged in Strava
@@ -158,9 +159,11 @@
 # recording's spacing and hold pace bests read between their samples
 # (beginner_check), unless `stride summary` gives her riding a fitness of
 # its own under her larger running one, the families adding up to her
-# overall fitness, and unless `stride doctor` says her running has no
+# overall fitness, unless `stride doctor` says her running has no
 # threshold pace because none of her judged bests was hard, with the span
-# of those bests carried to its row and to her pace curve. Each of the
+# of those bests carried to its row and to her pace curve, and unless her
+# runs, their heart rate taken away, still take no threshold pace, her
+# run/walks left out beside her jogs. Each of the
 # other three fails unless no stored heart-rate sample passes the zone 3
 # ceiling, no session holds a second in zone 4 or 5 or the hard minutes of
 # ADR 0024 in its best 20, and no session is scored against a derived
@@ -644,6 +647,16 @@ shape_phone_runner() {
   # minutes, so all five fit after the warm-up
   series 1000 Run 180 1 3 NULL 0 NULL "3.6 - i * 0.002" mixed
   echo "UPDATE sess SET reps = 5, rec = 120, hard_s = 180, secs = MAX(secs, 2700) WHERE kind = 'hard' AND (id / 4) % 4 = 3;"
+  # a spell of easy running alone, from 292 to 406 days back (runs 1097 to
+  # 1135), as a runner without a strap may keep between seasons: no block
+  # and no tempo, so each run more than 60 days into it stands in a window
+  # holding no hard effort and no heart rate, and the run that ends it
+  # (1096, a twenty-minute block) is the first hard one in its window
+  echo "UPDATE sess SET kind = 'easy', hard_s = 0, reps = 1, rec = 0 WHERE sport = 'Run' AND id BETWEEN 1097 AND 1135;"
+  # two runs of the spell are rated, as an athlete who reads doctor's
+  # unscored line rates them: a run with no threshold pace scores on its
+  # rating (session-RPE) where the rest of the spell stays unscored
+  rate "id IN (1100, 1105)"
   gps_streams "sport = 'Run' AND trn IS NULL"
   # a treadmill run every twelve days, each a twenty-minute effort. Strava
   # lists one as Run with trainer true (the reference's trainer: "whether
@@ -1687,10 +1700,16 @@ EOF
 # attached as `h`: no 5- or 20-minute best faster than the fastest that many
 # seconds the run was run at by more than 3% (its block, or as many repeat
 # seconds as the window holds, and easy for the rest), and a derived
-# threshold pace on every run, none faster than 0.95 of the threshold speed
-# it was built with by more than 3%, and all of them within 5% of it on
-# average. A walk or a hike scores on no pace, so it holds none of this.
-# Prints one line per difference, nothing when all agree.
+# threshold pace on every run whose 60 days up to it hold a hard road run,
+# none faster than 0.95 of the threshold speed it was built with by more
+# than 3%, and all of them within 5% of it on average. With no heart rate to
+# judge them, a run whose 60 days hold easy runs alone has no threshold
+# pace (Thresholds.pace_contrast), past the shape's first 60 days, where the
+# cold-start arm carries the first window's threshold back. A run whose 60
+# days hold a moderate run and no hard one may derive from the moderate
+# run's pace, below the built threshold, and is held only to not being
+# faster than it. A walk or a hike scores on no pace, so it holds none of
+# this. Prints one line per difference, nothing when all agree.
 pace_check() {
   cat <<'EOF2'
 WITH w(w) AS (SELECT 300 UNION ALL SELECT 1200),
@@ -1701,12 +1720,20 @@ f AS (SELECT x.id, w.w, x.v, x.fv, x.fe,
 best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * f.fe * f.v) / f.w AS want,
                 CASE f.w WHEN 300 THEN m.best_300s_speed ELSE m.best_20min_speed END AS got
          FROM f JOIN h.activity_metrics m ON m.activity_id = f.id + (SELECT v FROM id_base)),
-thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
+thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r,
+               EXISTS (SELECT 1 FROM x x2 WHERE x2.kind = 'hard' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days')) AS hard,
+               NOT EXISTS (SELECT 1 FROM x x2 WHERE x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))
+                 AND x.day > date((SELECT MIN(day) FROM x), '+60 days') AS easy_only
+        FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
 SELECT 'session ' || id || ': best ' || (w / 60) || '-minute speed ' || printf('%.3f', got) || ' m/s, run at most ' || printf('%.3f', want) FROM best WHERE got > want * 1.03
 UNION ALL
-SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE COALESCE(r, 0) = 0 OR r > 1.03
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE hard AND (COALESCE(r, 0) = 0 OR r > 1.03)
 UNION ALL
-SELECT 'threshold pace averages ' || printf('%.3f', AVG(r)) || ' of 0.95 x the threshold speed' FROM thr HAVING ABS(AVG(r) - 1) > 0.05;
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed, from 60 days of easy runs' FROM thr WHERE easy_only AND COALESCE(r, 0) <> 0
+UNION ALL
+SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE NOT hard AND r > 1.03
+UNION ALL
+SELECT 'threshold pace averages ' || printf('%.3f', AVG(r)) || ' of 0.95 x the threshold speed' FROM thr WHERE hard HAVING ABS(AVG(r) - 1) > 0.05;
 EOF2
 }
 
@@ -2317,6 +2344,19 @@ $missed"
   paced="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(pace_check)")" || fail "the pace check's SQL failed"
   [ -z "$paced" ] || fail "stored pace differs from the shape's:
 $paced"
+  # the phone-runner's spell of easy running holds runs whose 60 days hold
+  # no hard run, so the check above holds each of them to no threshold pace
+  if [ "$s" = phone-runner ]; then
+    easy_only="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess x WHERE x.sport = 'Run' AND x.id IN (SELECT id FROM stops_fx) AND NOT EXISTS (SELECT 1 FROM sess x2 WHERE x2.sport = 'Run' AND x2.id IN (SELECT id FROM stops_fx) AND x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))")"
+    [ "$easy_only" -gt 0 ] || fail "no run stands in 60 days of easy runs alone, so nothing holds a strapless window without evidence to no threshold"
+    # its two rated runs score on their ratings, with no threshold pace, and
+    # doctor counts the spell's other runs as unscored for want of one
+    base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
+    rated="$(sqlite3 "$db" "SELECT group_concat(m.load_model || '/' || CAST(COALESCE(m.threshold_pace_used, 0) AS INTEGER), ',') FROM activity_metrics m WHERE m.activity_id IN ($((base_id + 1100)), $((base_id + 1105)))")"
+    [ "$rated" = "session_rpe/0,session_rpe/0" ] || fail "a rated run with no threshold pace does not score on its rating (load model/threshold: $rated)"
+    unrated="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.runs_without_threshold')"
+    [ "$unrated" -gt 0 ] || fail "doctor counts no run unscored for want of a threshold pace ($unrated)"
+  fi
   misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
   [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:
 $misfiled"
@@ -2384,6 +2424,19 @@ $unlike"
     untested="$(jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")' "$fx/doctor.json")"
     tested="$(HOME="$fx/tested" STRIDE_FORMAT=json "$cli" doctor | jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")')"
     [ "$tested" = "$untested" ] || fail "her work share changed once a test set her threshold mid-window (known, sport, later runs read: $tested, before the test $untested)"
+    # Her runs without a strap: a Couch to 5K window holds run/walks, whose
+    # best 20 minutes hold their walks, beside her continuous jogs, and with
+    # no heart rate it must still find no hard effort in them, leaving each
+    # run/walk out of the comparison (Thresholds.contrast_window), so none
+    # of her runs takes a threshold pace
+    mkdir -p "$fx/strapless/.stride"
+    sqlite3 "$db" ".backup '$fx/strapless/.stride/db.sqlite'"
+    sqlite3 "$fx/strapless/.stride/db.sqlite" "UPDATE streams SET raw_json = json_remove(CAST(raw_json AS TEXT), '\$.heartrate') WHERE activity_id IN (SELECT id FROM activities WHERE sport_type = 'Run'); UPDATE activities SET avg_hr = NULL WHERE sport_type = 'Run';" || fail "stripping her runs' heart rate failed"
+    HOME="$fx/strapless" "$cli" analyze > "$fx/strapless.log" 2>&1 || fail "analyze of her runs without heart rate failed"
+    strapless="$(sqlite3 "$fx/strapless/.stride/db.sqlite" "SELECT COUNT(*) || '/' || SUM(COALESCE(m.threshold_pace_used, 0) > 0) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = 'Run' AND m.best_20min_z4_s IS NULL")"
+    case "$strapless" in
+      0/*|*/[1-9]*) fail "without heart rate her easy runs set a threshold pace (runs unjudged/with a threshold: $strapless)" ;;
+    esac
   fi
   # The work share reads sessions of working and resting with no threshold
   # in force: the beginner's run/walks above, and the easy swimmer's swims,

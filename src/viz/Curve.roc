@@ -1146,8 +1146,9 @@ Curve :: [].{
 	# bike curve shows none). The range and the sports keep their places
 	# whether the pair shows or not, and the pair's room beside the title is
 	# held whenever any sport on record has both kinds, so the sports that
-	# fit do not change with the sport on screen. Clicks and hovers in
-	# main.roc test the same Row the view draws.
+	# fit do not change with the sport on screen. The clicks UpdateBoard and
+	# UpdateCurve read, and the hovers main.roc reads, test the same Row the
+	# view draws.
 	mode_labels : List(Str)
 	mode_labels = ["power", "pace"]
 

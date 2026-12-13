@@ -1806,3 +1806,12 @@ expect {
 # a session with no metrics row and one the ladder found nothing in are both
 # unscored; every rung's name, the fill and the calibration included, is a load
 expect Scoring.unscored("") and Scoring.unscored("none") and List.all(List.concat(Scoring.recorded_load_models, [Scoring.imputed_load_model]), |m| !(Scoring.unscored(m)))
+
+# a run whose pace has no threshold (its window holds no hard effort, ADR
+# 0024) and no heart rate scores on the athlete's rating, as session-RPE,
+# and with no rating is unscored, never scored on its own pace
+expect {
+	rated = Scoring.tss_ladder({ ..Scoring.ladder_base, ngp: Ok(2.3), threshold_speed: 0.0, sport_type: "Run", rpe: Ok(4.0) })
+	bare = Scoring.tss_ladder({ ..Scoring.ladder_base, ngp: Ok(2.3), threshold_speed: 0.0, sport_type: "Run" })
+	rated.model == "session_rpe" and (rated.tss - 40.0).abs() < 0.001 and bare.model == "none" and bare.tss.abs() < 0.001
+}
