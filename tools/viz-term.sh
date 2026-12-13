@@ -109,10 +109,6 @@ mkdir -p "$home" "$launch/term/zig-out/bin" "$bin" "$demo"
 # the helper where a dev checkout's `just term` leaves it, under the
 # launch directory, which is where the window looks first
 command cp -f "$helper" "$launch/term/zig-out/bin/stride-term"
-# the brand fonts where a dev checkout holds them, so the grid draws in the
-# window's monospace face
-mkdir -p "$launch/assets"
-command cp -R "$repo_root/assets/fonts" "$launch/assets/fonts"
 
 # the window runs `stride` from its PATH; this one refuses `sync`, so no
 # run of this suite can reach Strava

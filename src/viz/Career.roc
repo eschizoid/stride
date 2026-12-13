@@ -1259,10 +1259,11 @@ Career :: [].{
 	# The chart's marks, in the order they stack, every series drawn through
 	# the chart module: the fitness line and its area in fitness azure,
 	# smoothed; the threshold's steps, the faded dash carrying it where it
-	# was not measured, and a dot at each new best in the sport's colour; a
-	# marked test's month in gold; the hours bars in the sport's colour, the
-	# month in progress faded; and once the sweep settles, the labelled
-	# points' dots (milestones).
+	# was not measured, a dot in the sport's colour at each month it resumes
+	# in, and over them a dot in the highlight at each new best, where the
+	# threshold changed; a marked test's month in the highlight; the hours
+	# bars in the sport's colour, the month in progress faded; and once the
+	# sweep settles, the labelled points' dots (milestones).
 	chart_shapes : Ui.Model, Geom -> List(Marks.Shape)
 	chart_shapes = |model, g| {
 		role = Sport(g.cur.fam)
@@ -1280,8 +1281,9 @@ Career :: [].{
 			if (g.ready) [Grid({ ys: List.map(th_shares(g), |q| th_q(g, q)), x0: g.plot_l, x1: g.plot_r })] else [],
 			List.map(carry_runs(g), |c| Carried({ pts: c, role })),
 			List.map(step_runs(g), |st| Line({ pts: st, role, how: Straight })),
-			[Dots({ pts: List.concat(List.map(if (p_done(g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), resume_dots(g)), size: Changed, role })],
-			[Dots({ pts: List.map(test_marks(model, g), |t| { x: t.x, y: t.y }), size: Changed, role: Reward })],
+			[Dots({ pts: resume_dots(g), size: Changed, role })],
+			[Dots({ pts: List.map(if (p_done(g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), size: Changed, role: Highlight })],
+			[Dots({ pts: List.map(test_marks(model, g), |t| { x: t.x, y: t.y }), size: Changed, role: Highlight })],
 			[Grid({ ys: List.map(hour_ticks(g), |t| t.y), x0: g.plot_l, x1: g.plot_r })],
 			[Bars({ boxes: List.keep_oks(hb, |b| if (b.partial) Err(Running) else Ok(b.box)), role }), RunningBars({ boxes: List.keep_oks(hb, |b| if (b.partial) Ok(b.box) else Err(Whole)), role })],
 		])
@@ -1307,8 +1309,8 @@ Career :: [].{
 
 	# The points the chart labels: the fitness line's latest month and its
 	# peak (one label when they are the same month, "now 32, peak"), and the
-	# threshold's best, each a dot in its colour (gold for the peak and the
-	# best) beside its value in ink.
+	# threshold's best, each a dot in its colour (gold for the peak, the
+	# highlight for the best) beside its value in ink.
 	milestones : [Metric, Imperial], Geom -> List(Chart.Stated)
 	milestones = |units, g| {
 		fit =
@@ -1699,7 +1701,7 @@ Career :: [].{
 				over = { x: t.x, y: t.y - 20.0, align: Center }
 				right = { x: t.x + 10.0, y: t.y - 6.5, align: Left }
 				left = { x: t.x - 10.0, y: t.y - 6.5, align: Right }
-				Scene.kept(measure, Scene.data("${t.kind} test", 11.0, Theme.gold_c), [under, over, right, left], prio_note, chart)
+				Scene.kept(measure, Scene.data("${t.kind} test", 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
 			},
 		)
 		years = List.keep_oks(
@@ -1712,9 +1714,10 @@ Career :: [].{
 				},
 		)
 		# each strip segment's name where strip_names puts it, in the one row
-		# under the strip, or nowhere; a segment without one keeps its meaning
-		# through the hover tooltip. A segment not yet grown in the sweep is
-		# named nowhere.
+		# under the strip, or nowhere, in its sport's colour where that reads as
+		# text and the muted ink where it does not (Theme.as_text); a segment
+		# without a name keeps its meaning through the hover tooltip. A segment
+		# not yet grown in the sweep is named nowhere.
 		cy = comp_y(model.win.h)
 		drawn = List.keep_if(strip(model, g), |s| s.seg > 1.0)
 		named = List.map(drawn, |s| { s, lbl: "${sport_word(s.sport)} ${Db.grouped(s.sessions)}" })
@@ -1722,7 +1725,7 @@ Career :: [].{
 		names = List.keep_oks(
 			List.map2(named, spots, |n, at| { n, at }),
 			|x| {
-				ink = Color.with_alpha(Theme.sport_color(x.n.s.sport), Theme.a_mark)
+				ink = Color.with_alpha(Theme.as_text(Theme.sport_color(x.n.s.sport)), Theme.a_mark)
 				match x.at {
 					Under(lx) => Ok(Scene.free(measure, Scene.data(x.n.lbl, 10.0, ink), [{ x: lx, y: cy + 15.0, align: Left }], prio_strip, strip_card))
 					Unlabeled => Err(Unlabeled)

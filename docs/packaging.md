@@ -27,14 +27,15 @@ tarball and a windows zip. Each package carries:
 - the window binary;
 - the `stride` command, byte for byte the same target's CLI asset, because the
   app jobs package the build job's artifact;
-- the brand fonts with their licences, Lucide's licence and the CLDR zone
-  table's (Unicode), under exactly `assets/fonts`;
+- the brand fonts, which the window draws from the copies compiled into it,
+  with their licences, Lucide's licence and the CLDR zone table's (Unicode),
+  under exactly `assets/fonts`;
 - the splash's mark, the streak flame and the plan's weather icons
   (`img/splash-mark.png`, `img/flame.png`, `img/weather/*.png`);
 - a launcher that puts the package's command and its helper first on the
   window's PATH, so the window's `Command("stride")` and
   `Command("stride-term")` grants run its own release's, and seeds
-  `~/.stride/fonts` and `~/.stride/img`. Every launcher carries the macOS
+  `~/.stride/img`. Every launcher carries the macOS
   launcher's `step:`-marked steps.
 
 Every package also carries `stride-term`, the coach panel's helper (`term/`,

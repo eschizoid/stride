@@ -370,6 +370,18 @@ Scoring :: [].{
 	tss_load_models : List(Str)
 	tss_load_models = List.concat(high_load_models, hr_load_models)
 
+	# Whether a session carries no load: no metrics row ("", analyze has not
+	# reached it) or a ladder that found nothing to score ("none"). Its stored
+	# load is then 0 and stands for no reading, so a sum of loads counts it
+	# apart rather than adding its 0.
+	unscored : Str -> Bool
+	unscored = |load_model| load_model == "" or load_model == "none"
+
+	# unscored as SQL over an activity_metrics alias `m`, LEFT JOINed so a
+	# missing row reads unscored
+	unscored_sql : Str -> Str
+	unscored_sql = |m| "COALESCE(${m}.load_model, '') IN ('', 'none')"
+
 	# ── the fill: a session with no signal, at the athlete's own median ──
 	# One scored session as the fill reads it: `at` is its start in seconds
 	# (`dated` false when the start does not read as a time), so "before" and
@@ -1790,6 +1802,10 @@ expect {
 		and k(Bool.True, Bool.False, Bool.False, Bool.True) == Unverified
 		and k(Bool.True, Bool.False, Bool.False, Bool.False) == Measured
 }
+
+# a session with no metrics row and one the ladder found nothing in are both
+# unscored; every rung's name, the fill and the calibration included, is a load
+expect Scoring.unscored("") and Scoring.unscored("none") and List.all(List.concat(Scoring.recorded_load_models, [Scoring.imputed_load_model]), |m| !(Scoring.unscored(m)))
 
 # a run whose pace has no threshold (its window holds no hard effort, ADR
 # 0024) and no heart rate scores on the athlete's rating, as session-RPE,

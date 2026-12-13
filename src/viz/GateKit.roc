@@ -48,11 +48,12 @@ GateKit :: [].{
 	measure : Scene.Measure
 	measure = Scene.measure_with(data_font, prose_font)
 
-	# the platform's built-in face, which the window draws both faces in when
-	# the brand fonts cannot be read: a 10 px atlas whose glyphs carry no
-	# advance, so each measures its width, here for the printable ASCII
-	# range as Draw.read_builtin_font! reports it; a code point outside the range
-	# measures as the platform's fallback glyph, the space
+	# the platform's built-in face, a second face the gate lays every view
+	# out in, which runs wider than the brand faces the window draws in: a
+	# 10 px atlas whose glyphs carry no advance, so each measures its width,
+	# here for the printable ASCII range as Draw.read_builtin_font! reports
+	# it; a code point outside the range measures as the platform's fallback
+	# glyph, the space
 	builtin_font : Text.Font
 	builtin_font = {
 		..Text.font_stub,

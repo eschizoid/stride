@@ -19,7 +19,8 @@
         "has_data",
         "polarization_known",
         "sessions",
-        "tss"
+        "tss",
+        "unscored_sessions"
       ],
       "additionalKeys": false,
       "properties": {
@@ -45,6 +46,10 @@
         "polarization_known": {
           "type": "boolean",
           "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_min and easy_pct cover only those activities (every session except weight training, yoga, pilates and a workout with recorded sets) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone"
+        },
+        "unscored_sessions": {
+          "type": "integer",
+          "description": "Sessions in the window that carry no load (no metrics row, or load_model none). tss sums the scored sessions only, so while either window holds one the two totals are not compared."
         }
       }
     },
@@ -60,7 +65,8 @@
         "has_data",
         "polarization_known",
         "sessions",
-        "tss"
+        "tss",
+        "unscored_sessions"
       ],
       "additionalKeys": false,
       "properties": {
@@ -86,6 +92,10 @@
         "polarization_known": {
           "type": "boolean",
           "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_min and easy_pct cover only those activities (every session except weight training, yoga, pilates and a workout with recorded sets) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone"
+        },
+        "unscored_sessions": {
+          "type": "integer",
+          "description": "Sessions in the window that carry no load (no metrics row, or load_model none). tss sums the scored sessions only, so while either window holds one the two totals are not compared."
         }
       }
     },

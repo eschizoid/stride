@@ -299,7 +299,7 @@ expect {
 	!(List.is_empty(routes)) and List.all(routes, |s| role(s) == Ok(Sport("Ride")))
 		and List.len(passes) == List.len(routes) and List.all(passes, |s| role(s) == Ok(Count)) and Chart.color(Count) == Theme.count_c
 		and !(List.is_empty(speed)) and List.all(speed, |s| role(s) == Ok(Speed(2)) or role(s) == Ok(Speed(3)))
-		and List.map([0, 1, 2, 3, 4, 9], |i| Chart.color(Speed(i))) == List.append(Theme.speed_ramp, Theme.ember_c)
+		and List.map([0, 1, 2, 3, 4, 9], |i| Chart.color(Speed(i))) == List.append(Theme.speed_ramp, Theme.alarm_c)
 		and Chart.color(Sport("Ride")) == Theme.sport_color("Ride")
 }
 
@@ -377,14 +377,13 @@ expect List.all(
 	},
 )
 
-# every map mode at the size the window opens, judged in the built-in face
-# the window falls back to without its brand fonts, which runs wider: the
-# title and every note still keep apart
+# every map mode at the size the window opens, judged in the built-in face,
+# which runs wider than the brand faces: the title and every note still
+# keep apart
 expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), List.keep_if(GateMap.map_models, |e| Str.ends_with(e.name, " at ${GateKit.size_name(GateKit.default_size)}"))) == []
 
 # the map's card holds its lines inside it and apart, and stays inside the
 # map, at the default window in the brand faces and in the built-in face
-# the window falls back to without them
 expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.measure), GateMap.card_models) == []
 expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.builtin_measure), GateMap.card_models) == []
 

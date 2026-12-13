@@ -10,7 +10,9 @@
       "day",
       "tsb",
       "tss",
-      "families"
+      "families",
+      "sessions",
+      "unscored_sessions"
     ],
     "additionalKeys": false,
     "properties": {
@@ -56,6 +58,14 @@
             }
           }
         }
+      },
+      "sessions": {
+        "type": "integer",
+        "description": "The sessions recorded on the day, scored or not, so a day with a session and no load reads apart from a rest day."
+      },
+      "unscored_sessions": {
+        "type": "integer",
+        "description": "The day's sessions that carry no load (no metrics row, or load_model none); tss sums the others, so a day whose sessions are all unscored has tss 0 and unscored_sessions above 0."
       }
     }
   }

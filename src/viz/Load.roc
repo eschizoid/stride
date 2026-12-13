@@ -71,50 +71,49 @@ Load :: [].{
 			}
 		}
 
-	# A brand font's bytes, from wherever it lives: the repo's assets/fonts in
-	# a dev checkout, ~/.stride/fonts when launched from a packaged app; empty
-	# when neither answers.
-	brand_bytes! : Access, Str => List(U8)
-	brand_bytes! = |acc, name| {
-		from_checkout = checkout_bytes!(acc, "assets/fonts", name)
-		if (!List.is_empty(from_checkout)) from_checkout else stride_bytes!(acc, "fonts/${name}")
-	}
-
-	# One brand face at one size, and the platform default font when its bytes
-	# cannot be read or decoded: the board must open regardless.
-	brand_font! : Access, Str, I32, Text.Font => Text.Font
-	brand_font! = |acc, name, size, fallback| {
-		bytes = brand_bytes!(acc, name)
-		if (List.is_empty(bytes)) fallback
-		else match Draw.decode_font!({ format: Ttf, bytes, size }) {
-			Ok(f) => f
-			Err(_) => fallback
+	# One face compiled into the window (Glyphs.face_file), at one size. A
+	# face that decodes to the platform's own face instead (Glyphs.is_face)
+	# is named, and init! stops the window on it: raylib's own face has
+	# other widths, so a window drawing in it lays out and measures text the
+	# athlete never sees.
+	brand_font! : Glyphs.Shipped, I32 => Try(Text.Font, [FaceUnreadable(Str)])
+	brand_font! = |face, size| {
+		f = Glyphs.face_file(face)
+		builtin = Draw.read_builtin_font!()
+		match Draw.decode_font!({ format: Ttf, bytes: f.bytes, size }) {
+			Ok(font) if Glyphs.is_face(font, builtin) => Ok(font)
+			_ => Err(FaceUnreadable(f.name))
 		}
 	}
 
-	# The pages of a brand font that draw the characters past ASCII the window
+	# The pages of a face that draw the characters past ASCII the window
 	# loads (Glyphs), each an atlas at `size`. They load once at boot, like the
-	# flame, and Reloaded carries them forward; a font that cannot be read has
-	# none, and its characters past ASCII draw as its placeholder.
-	brand_pages! : Access, Str, I32, Bool => List(Glyphs.Loaded)
-	brand_pages! = |acc, name, size, boot| {
+	# flame, and Reloaded carries them forward. A page that decodes to the
+	# platform's own face names its face, as the face itself does.
+	brand_pages! : Glyphs.Shipped, I32, Bool => Try(List(Glyphs.Loaded), [FaceUnreadable(Str)])
+	brand_pages! = |face, size, boot| {
+		f = Glyphs.face_file(face)
+		builtin = Draw.read_builtin_font!()
 		var $loaded = []
+		var $failed = Bool.False
 		if boot {
-			for p in Glyphs.pages(brand_bytes!(acc, name), Glyphs.wanted) {
+			for p in Glyphs.pages(f.bytes, Glyphs.wanted) {
 				match Draw.decode_font!({ format: Ttf, bytes: p.bytes, size }) {
-					Ok(font) => {
+					Ok(font) if Glyphs.is_face(font, builtin) => {
 						$loaded = List.append($loaded, { font, cps: p.cps })
 					}
-					Err(_) => {}
+					_ => {
+						$failed = Bool.True
+					}
 				}
 			}
 		}
-		$loaded
+		if ($failed) Err(FaceUnreadable(f.name)) else Ok($loaded)
 	}
 
 	# an authored PNG from img/: the repo's in a dev checkout, ~/.stride/img
-	# when launched from a packaged app (each package's launcher seeds it the
-	# way it seeds fonts). Err when neither place has it or it does not decode.
+	# when launched from a packaged app (each package's launcher seeds it).
+	# Err when neither place has it or it does not decode.
 	img_texture! : Access, Str => Try(Texture.Texture, [NoImage])
 	img_texture! = |acc, name| {
 		from_checkout = checkout_bytes!(acc, "img", name)
@@ -177,8 +176,8 @@ Load :: [].{
 	# renders over, with no database and no engine call, so the window opens
 	# on frame one; the real load runs in a spawned task that answers with
 	# Reloaded, at launch and again on R.
-	load_model! : Access, Str, Text.Font, I64, Str, Bool => Try(Ui.Model, [FontUnavailable, ResourceLimit])
-	load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
+	load_model! : Access, Str, I64, Str, Bool => Try(Ui.Model, [FontUnavailable, ResourceLimit, FaceUnreadable(Str)])
+	load_model! = |acc, cwd, curve_days, curve_family, boot| {
 		loaded = if boot {
 			skeleton("")
 		} else match open_db!(acc) {
@@ -300,12 +299,11 @@ Load :: [].{
 		# Quicksand carries prose; JetBrains Mono carries data. Small labels
 		# use an atlas close to their displayed size: shrinking title-sized
 		# glyphs to captions loses thin strokes between samples. Titles and
-		# KPI digits have their own larger atlases. Missing fonts fall back
-		# to the platform's built-in face.
-		head = brand_font!(acc, "Quicksand-Medium.ttf", 24, font)
-		title_font = brand_font!(acc, "Quicksand-Medium.ttf", 48, font)
-		mono_big = brand_font!(acc, "JetBrainsMono-Regular.ttf", 48, font)
-		mono = brand_font!(acc, "JetBrainsMono-Regular.ttf", 24, font)
+		# KPI digits have their own larger atlases.
+		head = brand_font!(Prose, 24)?
+		title_font = brand_font!(Prose, 48)?
+		mono_big = brand_font!(Data, 48)?
+		mono = brand_font!(Data, 24)?
 		mk! = |txt, sz| Text.Run.{ content: txt, font: if (sz >= 24) title_font else head, size: sz }.prepare!()
 		mkm! = |txt, sz| Text.Run.{ content: txt, font: mono, size: sz }.prepare!()
 		mkb! = |txt, sz| Text.Run.{ content: txt, font: mono_big, size: sz }.prepare!()
@@ -522,7 +520,7 @@ Load :: [].{
 			wx_icons: load_wx_icons!(acc, boot),
 			font: mono,
 			prose: head,
-			pages: { data: brand_pages!(acc, "JetBrainsMono-Regular.ttf", 24, boot), prose: brand_pages!(acc, "Quicksand-Medium.ttf", 24, boot) },
+			pages: { data: brand_pages!(Data, 24, boot)?, prose: brand_pages!(Prose, 24, boot)? },
 			hint: mk!(Board.hint_text, 13)?,
 			empty: mk!(Board.empty_text, 16)?,
 			range: 90.U64,
@@ -548,8 +546,8 @@ Load :: [].{
 	# loader, which is what R is for.
 	CurveWindow : { days : I64, fam : Str, prs : List(Db.PrRung), c : List(Db.CurvePt), cpv : List(Db.CurvePt), title : Text.Prepared, info : Db.CurveInfo }
 
-	load_curve_window! : Access, Text.Font, I64, Str => Try(CurveWindow, [FontUnavailable, ResourceLimit])
-	load_curve_window! = |acc, font, curve_days, curve_family| {
+	load_curve_window! : Access, I64, Str => Try(CurveWindow, [FontUnavailable, ResourceLimit, FaceUnreadable(Str)])
+	load_curve_window! = |acc, curve_days, curve_family| {
 		read = match open_db!(acc) {
 			Ok(db) => {
 				tm = Db.today_mod!(acc.io.commands(), db)
@@ -560,7 +558,7 @@ Load :: [].{
 		ft = Db.load_fit!(acc.io.commands(), curve_days, curve_family)
 		# the same face the full loader prepares the title with, so a window
 		# switch cannot re-set it in a different type
-		head = brand_font!(acc, "Quicksand-Medium.ttf", 24, font)
+		head = brand_font!(Prose, 24)?
 		Ok({
 			days: curve_days,
 			fam: curve_family,

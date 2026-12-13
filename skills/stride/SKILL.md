@@ -51,7 +51,9 @@ ends flag parsing, so `stride skip 5 --json -- --json` stores the literal reason
     `form_tsb_known` on `analyze`. `summary` ships `form_tsb` bare because it can
     always compute it.
   - An ambiguous zero gets a discriminator. `tss: 0` is read through `load_model` (`""`
-    or `"none"` means unscored; anything else is a scored, very easy session). Zone
+    or `"none"` means unscored; anything else is a scored, very easy session). A sum of
+    load counts unscored sessions apart (`unscored_sessions` on `summary`, `compare`,
+    `load` and `review`), so a window's `tss` covers the scored ones only. Zone
     seconds `z1_s..z5_s` are measurements only with `zones_known: true`; all zeros with
     `false` mean no heart-rate stream. `distance_m: 0` is always literal.
 - Report only what a payload returned. Never invent an error code, a reason or a row.
