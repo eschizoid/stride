@@ -7,6 +7,8 @@ import Plan
 import ReportHealth
 import Config
 import Render
+import RenderSync
+import RenderWeather
 import Sql
 import Drain
 import Dates
@@ -468,7 +470,7 @@ Setup :: [].{
 		} else if next == "sync" {
 			Output.human_line!("First sync. Ctrl-C stops it, and `stride setup` carries on from there.")?
 			r = sync_step!(path, True)?
-			Output.human_line!(Render.sync_screen(r.payload, r.stop, Strava.sync_note!(path, r)))?
+			Output.human_line!(RenderSync.sync_screen(r.payload, r.stop, Strava.sync_note!(path, r)))?
 			if r.resume_epoch == 0 {
 				ReportHealth.doctor!({})
 			} else {
@@ -535,7 +537,7 @@ Setup :: [].{
 				Output.human_line!("No weather place set; ${later}")
 			} else {
 				match OpenMeteo.set_place!(path, typed, 1)? {
-					Stored(p) => Output.human_line!("Weather place: ${p.place} (${Render.coord(p.lat)}, ${Render.coord(p.lon)}).")
+					Stored(p) => Output.human_line!("Weather place: ${p.place} (${RenderWeather.coord(p.lat)}, ${RenderWeather.coord(p.lon)}).")
 					Unreachable(why) => Output.human_line!("The place search failed (${why}); ${later}")
 					_ => Output.human_line!("No place matches '${typed}'; ${later}")
 				}

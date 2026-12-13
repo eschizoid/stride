@@ -4,6 +4,7 @@ import Sql
 import Config
 import Dates
 import Render
+import RenderWeather
 import core.Weather
 import net.Body
 import net.Client
@@ -850,7 +851,7 @@ OpenMeteo :: [].{
 			days: b.days,
 		}
 		fetched_local = fetched_local!(path, mode)?
-		Output.out!(payload, |p| Render.weather_screen(units, p, fetched_local))
+		Output.out!(payload, |p| RenderWeather.weather_screen(units, p, fetched_local))
 	}
 
 	# when the stored forecast was fetched, on the athlete's clock; "" when
@@ -924,7 +925,7 @@ OpenMeteo :: [].{
 				NoMatch => Output.err_out!("no_place_match", "no place matches '${Str.trim(name)}' — try the town's name alone, without a region or country")
 				BadPick(n) => Output.err_out!("bad_pick", "--pick takes a number from 1 to ${n.to_str()}, the matches `stride weather place ${Str.trim(name)}` lists")
 				Unreachable(why) => Output.err_out!("weather_unreachable", "the place search failed: ${why} — nothing was stored; try again, or set the place with `stride config set weather_lat <lat>` and `weather_lon <lon>`")
-				Stored(p) => Output.out!(p, |q| Render.weather_place_screen(q))
+				Stored(p) => Output.out!(p, |q| RenderWeather.weather_place_screen(q))
 			}
 		}
 

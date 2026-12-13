@@ -16,9 +16,10 @@ app [main!] {
 #
 # The logic worth testing lives in pure modules — the training math by concern
 # (Scoring, Fitness, Curves, Thresholds and the rest, Metrics for what they share),
-# Sports (sport vocabulary), Render (tables/formatting), Command (argv parsing),
-# Config, Csv, Streams and Drain. Schema (DDL) is pure but carries no expects;
-# it is type-checked only, and is not in the `just test` recipe.
+# Sports (sport vocabulary), Render and the Render* screen modules
+# (tables/formatting), Command (argv parsing), Config, Csv, Streams and Drain.
+# Schema (DDL) is pure but carries no expects; it is type-checked only, and is
+# not in the `just test` recipe.
 #
 # Two consumers, one contract: humans get tables (with legends and a verdict),
 # LLM coaches get JSON by ASKING for it (--json, else STRIDE_FORMAT=json —
@@ -45,7 +46,6 @@ import Dates
 import Command
 import Config
 import Schema
-import Render
 import Drain
 import Db
 import Output
@@ -62,6 +62,7 @@ import ReportSessions
 import Plan
 import ThresholdTest
 import Import
+import RenderDoctor
 import net.Client
 import net.Seam
 
@@ -595,7 +596,7 @@ config_list! = |{}| {
 	)
 	Output.out!(
 		{ keys: entries },
-		|p| Render.config_screen(p.keys),
+		|p| RenderDoctor.config_screen(p.keys),
 	)
 }
 

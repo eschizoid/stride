@@ -1,0 +1,1130 @@
+import core.Fmt
+import core.Units
+import core.Sports
+import core.Load
+import core.ZoneSource
+import Metrics
+import Health
+import Render
+import Dates
+import Targets
+import Fitness
+import Thresholds
+
+# The human screens of where the athlete stands: `summary`, `load`,
+# `season`, `power-curve`, `pace-curve` and `tte`, with the lines that say
+# why a fit or an FTP is absent.
+
+RenderFitness :: [].{
+
+	# One line warning that the fitness series has not converged, or "" when it has. CTL
+	# seeds at zero and needs ~two 42-day time constants before the absolute form bands mean
+	# anything, so until then the number above is real arithmetic on an incomplete series —
+	# low, not wrong, but not comparable to the bands either. Empty string renders as a
+	# blank line the caller already allows for.
+	warming_up_note : Bool, I64 -> Str
+	warming_up_note = |warming, days|
+		if warming {
+			"  ⚠ only ${I64.to_str(days)} days of history — fitness is still converging, so form reads low"
+		} else {
+			""
+		}
+
+	# The sentence a pace curve carries when a best on it covers more moving
+	# time than its window, which a best read between a sparse recording's
+	# samples does (Curves.sample_best): each such best and the span it
+	# covers. "" when every best covers its window. The window's curve shows
+	# the same sentence.
+	span_note : List({ dur_s : U64, speed : F64, span_s : I64 }) -> Str
+	span_note = |points| {
+		long = List.keep_if(points, |p| p.speed > 0.0 and p.span_s > (p.dur_s).to_i64_wrap())
+		if List.is_empty(long) {
+			""
+		} else {
+			each = List.map(long, |p| "the ${((p.dur_s) // 60).to_str()}-minute best over ${Render.mmss(p.span_s)}")
+			"Read between a sparse recording's samples: ${Str.join_with(each, ", ")} of moving time."
+		}
+	}
+
+	# ── load command screen ─────────────────────────────────────────────
+	# daily fitness table for short windows; Mon-aligned weekly rollup beyond 14 days.
+	# `held` is whether the day had a session, which a zero load cannot say
+	# (core Load.day_load_text)
+	load_screen : List({ day : Str, held : Bool, tss : F64, ctl : F64, atl : F64, tsb : F64 }) -> Str
+	load_screen = |ordered| {
+		verdict =
+			match List.last(ordered) {
+				Ok(today) => {
+					# the series is right here, so the trend costs nothing extra — no
+					# payload field and no second query, unlike the summary screen
+					anchor = Dates.date_str_to_days(today.day).ok_or(0)
+					# DROP unparseable days rather than collapsing them to epoch day 0.
+					# Day 0 is a valid day number, so a collapsed row both truncates the
+					# streak early (the walk hits a "missing" day that is really present)
+					# and becomes a spurious candidate for the 7-days-back lookup on a
+					# short window — a fabricated trend where the honest answer is Unknown.
+					tsb_series = List.keep_oks(
+						ordered,
+						|d|
+							match Dates.date_str_to_days(d.day) {
+								Ok(day) => Ok({ day, tsb: d.tsb })
+								Err(_) => Err({})
+							},
+					)
+					trend = Render.form_trend_phrase(today.tsb, Fitness.form_delta_7d(tsb_series, anchor))
+					# the streak can only count as far back as the window `load` was asked
+					# for — and now it SAYS so: a streak filling the window renders "N+"
+					# rather than a bare N that reads as a measurement
+					band = Render.band_days_phrase(Fitness.days_in_band(tsb_series, anchor))
+					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Fitness.form_label(today.tsb)}${band}"
+				}
+				Err(_) => ""
+			}
+		if List.len(ordered) > 14 {
+			# long windows: weekly rollup (Mon-aligned) — trajectory, not noise
+			day_loads = List.map(
+				ordered,
+				|d| {
+					days: Dates.date_str_to_days(d.day).ok_or(0),
+					tss: d.tss,
+					ctl: d.ctl,
+					atl: d.atl,
+					tsb: d.tsb,
+				},
+			)
+			weeks = Fitness.weekly_rollup(day_loads)
+			table = Render.render_table(
+				["week of", "sessions", "load", "fitness at end", "form at end"],
+				List.map(
+					weeks,
+					|w| [
+						Dates.days_to_date_str(w.week_start),
+						I64.to_str(w.sessions),
+						Render.fmt0(w.tss),
+						Load.reading(w.ctl_end),
+						Load.reading(w.tsb_end),
+					],
+				),
+			)
+			legend =
+				\\one row per Mon-Sun week — is fitness (ctl) climbing? is weekly load steady or ramping?
+				\\(use `stride load 14` or fewer days for the daily view)
+			"${table}\n\n${verdict}\n\n${legend}"
+		} else {
+			table = Render.render_table(
+				["day", "load", "fitness (ctl)", "fatigue (atl)", "form (tsb)"],
+				List.map(
+					ordered,
+					|d| [
+						d.day,
+						Load.day_load_text(d.tss, d.held),
+						Load.reading(d.ctl),
+						Load.reading(d.atl),
+						Load.reading(d.tsb),
+					],
+				),
+			)
+			legend =
+				\\load:           training load the day added (power TSS, HR, or sRPE — see doctor)
+				\\fitness (ctl):  long-term base, 42d avg — want it climbing slowly
+				\\fatigue (atl):  short-term tiredness, 7d avg — spikes after big days, fades with rest
+				\\form (tsb):     fitness - fatigue (same day) — negative = fatigued,
+				\\                positive = fresh; a hard session drops it the same day
+			"${table}\n\n${verdict}\n\n${legend}"
+		}
+	}
+
+	# ── why a critical power or speed fit is absent ─────────────────────
+	# What Curves.gated_fit's status means for the athlete, and what would set
+	# a fit: "" when it is fitted. The payloads that publish a fit carry this
+	# beside the status, and the screens print it. `test_kind` is the test a
+	# session of the sport is marked with (fit_test_kind); any marked session
+	# counts as all-out. `over_dur_s` and `over` name the best a `contradicted`
+	# fit sits under, and how far above the curve that best is.
+	fit_reason : Str, U64, Str, F64, F64 -> Str
+	fit_reason = |status, days, test_kind, over_dur_s, over| {
+		window = "the last ${U64.to_str(days)} days"
+		set_one = "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride test <id> ${test_kind}`)"
+		if status == "too_few_bests" {
+			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
+		} else if status == "no_hard_effort" {
+			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Thresholds.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
+		} else if status == "inconsistent" {
+			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
+		} else if status == "implausible" {
+			"the hard 5- to 20-minute bests of ${window} fit a curve whose capacity above it (W′ for power, D′ for speed) is outside what an athlete holds, so they are not all maximal efforts; ${set_one}"
+		} else if status == "contradicted" {
+			over_min = (over_dur_s / 60.0).round_to_i64_try().ok_or(0)
+			"your ${I64.to_str(over_min)}-minute best of ${window} sits ${Render.fmt1(over * 100.0)}% above the curve through the hard 5- to 20-minute bests, so it outlasts what that curve predicts and they are not all maximal efforts; ${set_one}"
+		} else if status == "no_sport" {
+			"critical speed is fitted per sport; name one"
+		} else {
+			""
+		}
+	}
+
+	# the test kind a sport's marked session is named by in fit_reason: a run's
+	# 5 km time trial, a swim's CSS test, and a power test for every other sport
+	fit_test_kind : Str -> Str
+	fit_test_kind = |sport| {
+		fam = Sports.family_head(sport)
+		if (fam == "Run") "5k" else if (fam == "Swim") "css" else "cp3-12"
+	}
+
+	expect {
+		easy = RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0)
+		Str.contains(easy, "the last 90 days") and Str.contains(easy, "5 minutes or more of heart rate above zone 3")
+			and Str.contains(easy, "3-minute and a 12-minute all-out effort") and Str.contains(easy, "`stride test <id> cp3-12`")
+			and RenderFitness.fit_reason("fitted", 90, "cp3-12", 0.0, 0.0) == ""
+			and Str.starts_with(RenderFitness.fit_reason("too_few_bests", 30, "5k", 0.0, 0.0), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
+			and Str.starts_with(RenderFitness.fit_reason("contradicted", 90, "cp3-12", 1200.0, 0.048), "your 20-minute best of the last 90 days sits 4.8% above the curve") and Str.contains(RenderFitness.fit_reason("contradicted", 90, "cp3-12", 600.0, 0.021), "your 10-minute best of the last 90 days sits 2.1% above")
+			and RenderFitness.fit_test_kind("TrailRun") == "5k" and RenderFitness.fit_test_kind("Swim") == "css" and RenderFitness.fit_test_kind("VirtualRow") == "cp3-12"
+	}
+
+	# ── power-duration curve screen ─────────────────────────────────────
+	power_curve_screen : { window_days : U64, sport : Str, points : List({ dur_s : U64, watts : F64 }), cp : F64, w_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, fit_reason : Str, estimated_sessions : I64 } -> Str
+	power_curve_screen = |pc| {
+		dur_label = |s|
+			if (s < 60) "${U64.to_str(s)}s"
+			else if (s % 60 == 0) "${U64.to_str(s // 60)}m"
+			else "${U64.to_str(s // 60)}m${U64.to_str(s % 60)}s"
+		sport_lbl = if (pc.sport == "") "all power sports" else Sports.plain_name(pc.sport)
+		header = "power-duration curve — ${sport_lbl}, last ${U64.to_str(pc.window_days)} days"
+		if List.is_empty(pc.points) {
+			(if (pc.estimated_sessions > 0) "${header}\n\n${Sports.estimated_power_only} in this window: ${pc.estimated_sessions.to_str()} ${if (pc.estimated_sessions == 1) "session carries" else "sessions carry"} only Strava's estimated watts." else "${header}\n\nno power data in this window.")
+		} else {
+			table = Render.render_table(
+				["duration", "best power (W)"],
+				List.map(pc.points, |p| [dur_label(p.dur_s), Render.fmt0(p.watts)]),
+			)
+			# the fit's own quality, on the command that PUBLISHES the fit --
+			# without it a 0.72 fit and a perfect one read identically, while
+			# the skill tells the coach to weigh the fit first. At exactly two
+			# points a line is exact, so r2 is 1 by construction and would be
+			# false reassurance; below that there is no fit and it is 0.
+			quality =
+				if pc.fit_points >= 3.I64 {
+					" · fit quality ${Render.fmt2(pc.fit_r2)} of 1, from ${I64.to_str(pc.fit_points)} bests"
+				} else {
+					" · from ${I64.to_str(pc.fit_points)} bests (a fit quality needs 3)"
+				}
+			cp_line =
+				# both must be positive: power_curve! already zeroes a non-positive fit, but
+				# gate here too so a stray negative W′ can never print as a real fit
+				if (pc.cp > 0.0 and pc.w_prime > 0.0)
+					"→ Critical Power ${Render.fmt0(pc.cp)} W · W′ ${Render.fmt1(pc.w_prime / 1000.0)} kJ${quality}"
+				else
+					"→ Critical Power: none, because ${pc.fit_reason}"
+			legend =
+				\\best mean-max power held for each duration (the peak across the window).
+				\\CP ≈ sustainable aerobic ceiling; W′ = the finite above-CP battery (Joules).
+			"${header}\n\n${table}\n\n${cp_line}\n\n${legend}"
+		}
+	}
+
+	# Critical speed's screen. Takes units as a PARAMETER rather than reading a
+	# field off the payload: the payload is SI end-to-end (cs in m/s, d_prime in metres)
+	# and must not move with the setting, so pace_curve! passes units through a closure
+	# and only this function converts.
+	#
+	# CS prints as a PACE, not as a converted speed. It is a running number and runners
+	# read 4:00/km, not 4.17 m/s or 9.3 mph, the same rule the segment screens follow.
+	pace_curve_screen : [Metric, Imperial], { window_days : U64, sport : Str, points : List({ dur_s : U64, speed : F64 }), cs : F64, d_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, fit_reason : Str, available_sports : List(Str) } -> Str
+	pace_curve_screen = |units, pc| {
+		dur_label = |s|
+			if (s < 60) "${U64.to_str(s)}s"
+			else if (s % 60 == 0) "${U64.to_str(s // 60)}m"
+			else "${U64.to_str(s // 60)}m${U64.to_str(s % 60)}s"
+		# a sport reads its pace over its own distance (core Units.pace_basis):
+		# a row per 500 m, a swim per 100 m, the foot sports per km or mile
+		basis = Units.pace_basis(units, pc.sport)
+		sport_lbl = Sports.plain_name(pc.sport)
+		header = "speed-duration curve — ${sport_lbl}, last ${U64.to_str(pc.window_days)} days"
+		# No sport named means no fit, deliberately. Pooling every sport that stores a speed
+		# would fit ONE curve through unrelated populations — and because analyze writes the
+		# speed ladder for anything with a distance stream, that population is mostly RIDES,
+		# so the pooled answer came back at bike speed while the screen called it "all pace
+		# sports" and SKILL.md told the reading agent to render it as a running pace. The
+		# ADR 0002 amendment this command already follows for its WHERE clause says the same
+		# thing: a pool swim, an open-water swim and a trail run do not share a speed model.
+		# So name the sports that actually hold data rather than inventing a cross-sport one.
+		if Str.is_empty(pc.sport) {
+			listed = if (List.is_empty(pc.available_sports)) "none in this window" else Str.join_with(pc.available_sports, ", ")
+			"speed-duration curve — last ${U64.to_str(pc.window_days)} days\n\ncritical speed is per-sport: a pool swim, an open-water swim and a trail run\ndo not share a speed model, so there is no combined curve to draw.\n\nname one — sports with speed data in this window: ${listed}\n\n  stride pace-curve ${U64.to_str(pc.window_days)} <sport>"
+		} else if List.is_empty(pc.points) {
+			"${header}\n\nno pace data in this window."
+		} else {
+			table = Render.render_table(
+				["duration", "best pace (min${basis.label})"],
+				List.map(pc.points, |p| [dur_label(p.dur_s), Units.sport_pace(units, pc.sport, p.speed)]),
+			)
+			# suppressed below 3 points, for the reason power_curve_screen gives.
+			quality =
+				if pc.fit_points >= 3.I64 {
+					" · fit quality ${Render.fmt2(pc.fit_r2)} of 1, from ${I64.to_str(pc.fit_points)} bests"
+				} else {
+					" · from ${I64.to_str(pc.fit_points)} bests (a fit quality needs 3)"
+				}
+			# D' is a DISTANCE, so it converts to yards rather than to miles: the value is
+			# a couple of hundred metres and "0.12 mi" would be unreadable at that size.
+			dprime =
+				match units {
+					Metric => "${Render.fmt0(pc.d_prime)} m"
+					Imperial => "${Render.fmt0(pc.d_prime * 1.0936133)} yd"
+				}
+			cs_line =
+				# both must be positive: pace_curve! already zeroes a non-positive fit, but
+				# gate here too so a stray negative D′ can never print as a real fit
+				if (pc.cs > 0.0 and pc.d_prime > 0.0)
+					"→ Critical Speed ${Units.sport_pace(units, pc.sport, pc.cs)} min${basis.label} · D′ ${dprime}${quality}"
+				else
+					{
+						# Several causes, and they are not interchangeable. Too few rungs is a
+						# DATA gap. Too few rungs from a hard session or a marked test, a D' no
+						# athlete holds, a best above the curve, or an erg whose power fit has
+						# none: the status (Curves.gated_fit) names each, and `fit_reason` says
+						# it. Rungs that hold or rise with duration are a curve no athlete
+						# produces, so the model declines rather than fudges. And a curve that
+						# descends so steeply the fitted ceiling lands below zero is refused for
+						# another reason entirely: the bests are real and ordered, they just
+						# cannot come from one athlete's 2-parameter model.
+						#
+						# The status names the last two `inconsistent` alike. The points tell
+						# them apart, and the screen has them, so the shape of the ladder decides
+						# which sentence is true. Strictly decreasing speed as duration grows,
+						# seeded above any real speed so the first rung always passes; a human
+						# sprints nowhere near 1000 m/s.
+						descending =
+							(
+								List.fold(
+									pc.points,
+									{ ok: True, prev: 1000.0 },
+									|a, p| { ok: a.ok and p.speed < a.prev, prev: p.speed },
+								)
+							).ok
+						if (pc.fit_points < 2.I64)
+							"→ Critical Speed: needs bests at two different durations"
+						else if (pc.fit_status != "inconsistent")
+							"→ Critical Speed: none, because ${pc.fit_reason}"
+						else if (!(descending))
+							"→ Critical Speed: these bests hold or rise with duration, so no fit is possible"
+						else
+							"→ Critical Speed: these bests fall too steeply to fit one athlete's curve"
+					}
+			legend =
+				\\best mean-max grade-adjusted pace held for each duration (the peak across the window).
+				\\CS ≈ sustainable ceiling; D′ = the finite above-CS distance battery.
+			"${header}\n\n${table}\n\n${cs_line}\n\n${legend}"
+		}
+	}
+
+	# An absent threshold as summary's lead names it: the sport, why, and
+	# what sets it.
+	threshold_absent_line : Health.Row -> Str
+	threshold_absent_line = |r| "  ${r.name}: no ${if (r.signal == "power") "FTP" else "threshold pace"} — ${r.reason}; ${r.next}"
+	# ── summary command screen ──────────────────────────────────────────
+	# renders the human report straight from the summary payload — ONE source of
+	# numbers for the whole screen. (No type annotation: the payload is the summary
+	# record, typed at its call sites in Report and Plan; inference keeps this open.)
+
+	summary_screen = |units, s| {
+		z = s.last_28d
+		# no zone 5 time in 28 days of heart-rate streams: for an athlete who
+		# trains easily (Health.easy_only) that is how she trains, so the line
+		# says what her easy training shows; for any other it is a gap
+		zone_gap =
+			if z.hr_streams > 0 and z.z5_s == 0 and s.easy_only {
+				["    ${Health.easy_line(s.markers.efficiency, s.markers.durability)}"]
+			} else if z.hr_streams > 0 and z.z5_s == 0 {
+				["    ⚠ zone gap: no Z5 heart-rate time in 28 days (could be no hard sessions, or power-based / short intervals that didn't drive HR to Z5)"]
+			} else {
+				[]
+			}
+		# with no ride FTP and a ride row in the lead, the lead already says
+		# why and what sets one, so the FTP line points there
+		ride_absent = List.any(s.thresholds, |r| r.sport == "Ride" and r.signal == "power" and !r.known)
+		ftp_lines =
+			if s.ftp.best_20min_w_60d > 0 and ride_absent and s.ftp.estimated_ftp_w <= 0 {
+				["", "  FTP (60d): none yet — best 20-min power ${Render.fmt0(s.ftp.best_20min_w_60d)}W; the cycling line above says why and what sets one"]
+			} else if s.ftp.best_20min_w_60d > 0 {
+				ftp_calibration_lines(s.ftp)
+			} else {
+				[]
+			}
+		# sessions that carry power or pace in a sport with no threshold score
+		# by heart rate, which is why they count as estimated below
+		unthresholded = List.any(s.thresholds, |r| !r.known and r.signal_sessions > 0)
+		zone_lines =
+			if (z.hr_streams > 0)
+				["    time in HR zones: Z1 ${Render.mins(z.z1_s)}  Z2 ${Render.mins(z.z2_s)}  Z3 ${Render.mins(z.z3_s)}  Z4 ${Render.mins(z.z4_s)}  Z5 ${Render.mins(z.z5_s)}"]
+			else
+				["    time in HR zones: unavailable (no detailed HR stream in this window)"]
+		polarization_lines =
+			if (z.intensity_streams > 0 and !(z.polarization_known))
+				["    polarization: unavailable (no endurance time; lifting is left out)"]
+			else if (z.intensity_streams > 0)
+				["    polarization: ${I64.to_str(z.easy_pct)}% easy (Z1-2) / ${I64.to_str(z.moderate_pct)}% moderate (Z3) / ${I64.to_str(z.hard_pct)}% hard (Z4-5)"]
+			else
+				["    polarization: unavailable (requires HR, power, or distance streams)"]
+		# the heart-rate split's easy/moderate boundary is the top of zone 2,
+		# so zones built from one untested number (core ZoneSource) make it an
+		# estimate: for every sport heart rate split, or for the ones named
+		boundary_lines =
+			if !(s.zones_estimated and z.hr_streams > 0 and z.polarization_known) {
+				[]
+			} else if s.zones_estimate.all {
+				["    easy/moderate boundary: estimated, your ${if (s.zones_estimate.partial) "zone 2 ceiling comes" else "zones come"} from ${s.zones_estimate.words}, not a test"]
+			} else {
+				["    easy/moderate boundary: estimated for ${ZoneSource.sports_named(s.zones_estimate)}, whose ${if (s.zones_estimate.partial) "zone 2 ceilings come" else "zones come"} from ${s.zones_estimate.words}, not a test"]
+			}
+		last7_line =
+			if (s.last_7d.intensity_streams > 0 and s.last_7d.polarization_known)
+				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${Render.fmt1(Render.dist_value(units, s.last_7d.distance_m))} ${Render.dist_unit(units)} · ${Render.fmt0(s.last_7d.tss)} load — ${I64.to_str(s.last_7d.easy_pct)}% easy / ${I64.to_str(s.last_7d.moderate_pct)}% moderate / ${I64.to_str(s.last_7d.hard_pct)}% hard"
+			else
+				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${Render.fmt1(Render.dist_value(units, s.last_7d.distance_m))} ${Render.dist_unit(units)} · ${Render.fmt0(s.last_7d.tss)} load — intensity unavailable"
+		last_hard_str =
+			if (s.last_hard_session_date != "") s.last_hard_session_date
+			else if (z.intensity_streams == 0) "unavailable (no detailed streams)"
+			else "none on record"
+		sport_lines =
+			if (List.is_empty(s.sports_28d)) []
+			else List.concat(
+				["", "  sport mix (28d):"],
+				List.map(Render.by_plain_name(s.sports_28d, |sp| sp.sport, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, distance_m: a.distance_m + b.distance_m, tss: a.tss + b.tss }), |e| "    ${e.name}: ${I64.to_str(e.row.sessions)} sessions · ${Fmt.hours_tenths(e.row.moving_time)}h · ${Render.fmt1(Render.dist_value(units, e.row.distance_m))} ${Render.dist_unit(units)} · ${Render.fmt0(e.row.tss)} load"),
+			)
+		# the lead: the week, the next planned session, each absent threshold
+		# with why and what sets it, and, while no threshold is set, what easy
+		# training shows (Health), each worded in the athlete's units
+		absent = List.keep_if(List.map(s.thresholds, |r| Health.in_units(units, r)), |r| !r.known)
+		no_threshold = !(List.is_empty(s.thresholds)) and List.len(absent) == List.len(s.thresholds)
+		marker_lead = if (no_threshold) List.map(Health.marker_lines(s.markers.efficiency, s.markers.durability, s.markers.zone_check, s.markers.work_share), |l| "  ${l}") else []
+		planned = Health.planned_line(s.next_planned)
+		lead = List.join([
+			["  ${s.verdict}"],
+			if (Str.is_empty(planned)) [] else ["  ${planned}"],
+			List.map(absent, threshold_absent_line),
+			marker_lead,
+			[""],
+		])
+		Str.join_with(
+			List.join([
+				[
+					"",
+					"── stride report (as of ${s.as_of}) ──────────────────",
+					"",
+				],
+				lead,
+				["  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}"],
+				# each sport's own fitness under the overall figure, every number
+				# beside its sport (core Load.family_line); fatigue and form stay
+				# whole-body, so they have no split
+				if (List.is_empty(s.family_fitness)) [] else ["  fitness by sport: ${Load.family_line(List.map(s.family_fitness, |f| { family: f.family, ctl: f.ctl }))}"],
+				[
+					# the tag is reconstructed from the pair the payload carries, the same way the
+					# trend clause is: JSON needs a number, the renderer needs to know whether
+					# that number is exact or a floor
+					"  → form ${Load.reading(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					# Numbers, no verdict: the usual sustainable band is the coach's
+					# knowledge, not the engine's. Signed, because a taper reads negative
+					# and clamping that to 0 would hide a deliberate unload. Each number
+					# names its span (core Load.last_days): a rolling week is not the
+					# calendar week the window's ramp card reads. The 7-day change is the
+					# difference of today's printed fitness and the printed fitness 7 days
+					# ago (core Load.change_tenths), so it reads as `compare week`'s
+					# fitness row does. The 28-day figure is an average of four weekly
+					# changes, a quantity no other surface prints, rounded to a tenth.
+					"  fitness ramp: ${Fmt.tenths_signed(Load.change_tenths(s.fitness_ctl, s.ramp_7d))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}",
+					# CTL starts at zero, so a short history reads LOW rather than unknown and the
+					# form verdict above is drawn from absolute bands that do not apply yet. Say so
+					# here, not only in the JSON — a human reading a confident-looking number has no
+					# other way to know it is still converging.
+					warming_up_note(s.ctl_warming_up, s.load_days),
+					"",
+					"  last 28 days:",
+					"    ${I64.to_str(z.sessions)} sessions · ${Fmt.hours_tenths(z.moving_time)}h · ${Render.fmt1(Render.dist_value(units, z.distance_m))} ${Render.dist_unit(units)}",
+					"    training load: ${Render.fmt0(z.tss)} (${I64.to_str(z.measured_pct)}% measured by power or pace — rest estimated from HR/RPE; see doctor)${if (unthresholded) "; sessions with power or pace but no threshold score by heart rate" else ""}",
+				],
+				# tier line: descriptive provenance for the load number above
+				# it — high = measured power OR distance-measured pace, medium = HR/RPE,
+				# low = Strava relative-effort. States the mix, prescribes nothing; absent when
+				# the window is empty rather than claiming 0/0/0.
+				if z.load_coverage.known {
+					["    confidence: ${I64.to_str(z.load_coverage.high_pct)}% high · ${I64.to_str(z.load_coverage.medium_pct)}% medium · ${I64.to_str(z.load_coverage.low_pct)}% low"]
+				} else {
+					[]
+				},
+				zone_lines,
+				polarization_lines,
+				boundary_lines,
+				zone_gap,
+				ftp_lines,
+				sport_lines,
+				[
+					"",
+					last7_line,
+					"  last hard session (5+ min hard, by power or HR): ${last_hard_str}",
+					# stimulus spacing: counts and a median gap — measurements,
+					# not verdicts; the gap renders only when there is one to state
+					"  hard days: ${I64.to_str(s.hard_days.d14)} in 14d · ${I64.to_str(s.hard_days.d28)} in 28d${if (s.hard_days.spacing_known) " · median gap ${I64.to_str(s.hard_days.spacing_median_days_28d)}d" else ""}",
+					"  open planned sessions: ${I64.to_str(s.pending_sessions)}",
+				],
+			]),
+			"\n",
+		)
+	}
+
+	# the estimate follows the two-session rule and the evidence rule (ADR 0024)
+	# while the best is a raw measurement, so a lone session, or a window of
+	# sessions none of which was hard by heart rate, has a best and no FTP: say
+	# which rules apply rather than print a 0 W figure derived from a real number. The derived line names the
+	# best the estimate stands on, which is the estimate over 0.95 exactly (the
+	# derivation is best × 0.95); the raw best beside it reads the inclusive
+	# 59-day display window, one day narrower than the estimate's, so the two
+	# can differ at the window's edge
+	ftp_calibration_lines = |ftp|
+		if ftp.source == "test" {
+			[
+				"",
+				"  FTP: ~${Render.fmt0(ftp.estimated_ftp_w)}W — from your ${ftp.test_kind} test on ${ftp.test_date}, at or above the 60-day estimate of ${Render.fmt0(ftp.derived_ftp_w)}W",
+				"             ${ftp_setting_line(ftp.setting)}",
+			]
+		} else if ftp.estimated_ftp_w > 0 {
+			[
+				"",
+				"  FTP (60d): ~${Render.fmt0(ftp.estimated_ftp_w)}W — derived from your best 20-min power ${Render.fmt0(ftp.estimated_ftp_w / 0.95)}W",
+				"             ${ftp_setting_line(ftp.setting)}",
+			]
+		} else {
+			[
+				"",
+				"  FTP (60d): none yet — best 20-min power ${Render.fmt0(ftp.best_20min_w_60d)}W; an FTP needs two sessions",
+				"  with a 20-min best in the window, one of them hard by HR (5 min above Z3) unless none recorded HR",
+			]
+		}
+	# where the FTP's sessions were recorded, said under it: the setting of the
+	# session it is read from, then the window's sessions with a 20-minute best
+	# by setting, the unflagged ones named only when there are any
+	ftp_setting_line = |s| {
+		set = if (s.set_by == "indoor") "set indoors" else if (s.set_by == "outdoor") "set outdoors" else if (s.set_by == "unknown") "set by an unflagged session" else "set by no session on record"
+		unflagged = if (s.unknown > 0) ", ${s.unknown.to_str()} unflagged" else ""
+		"${set} · 20-min bests in the window: ${s.indoor.to_str()} indoor, ${s.outdoor.to_str()} outdoor${unflagged}"
+	}
+
+	# ── season screen (ADR 0011) ──────────────────────────────────
+	# Blocks bounded by absence, described by measurement. No phase names; the trend is
+	# a fitted line reported by its ENDPOINTS, because a slope plus a low r2 gets read
+	# as "no trend" and r2 is scatter, not evidence the slope is zero.
+	#
+	# Held under the 100-column budget.
+	# The block TOTAL and SLOPE moved to the payload; the total is recoverable from the
+	# row (/wk x span) but the SLOPE is NOT — its divisor is the ordinal distance
+	# between fitted endpoints, which equals span_weeks - 1 only while the last week is
+	# complete, so dividing visible cells is off by 6-17%.
+	season_screen = |p| {
+		block_rows = List.map(
+			p.blocks,
+			|b| {
+				trend = if (b.trend_known) "${Render.fmt0(b.fitted_start_load)}→${Render.fmt0(b.fitted_end_load)}" else "-"
+				r2c = if (b.trend_known) Render.fmt2(b.trend_r2) else "-"
+				pol = if (b.polarization_known) "${I64.to_str(b.easy_pct)}/${I64.to_str(b.moderate_pct)}/${I64.to_str(b.hard_pct)}" else "-"
+				# the share is named when the "dominant" family is close to a coin
+				# flip, because 52% and 95% published identically
+				share = if (b.ftp_known and b.ftp_family_pct < 65.I64) " ${I64.to_str(b.ftp_family_pct)}%" else ""
+				ftp = if (b.ftp_known) "${b.ftp_family}${share} ${ftp_path(b.ftp_start, b.ftp_end, b.ftp_lo, b.ftp_hi)}" else "-"
+				# the * marks the WEEK COUNT, not the end date -- glued to the date
+				# it read as "approximately 08-16", not "this block is still open"
+				# (issue-claims: quoting -- that phrase is rendered output, not an issue state)
+				wks = "${I64.to_str(b.weeks)}/${I64.to_str(b.span_weeks)}"
+				wk = if (b.closed) wks else "${wks}*"
+				["${b.start_date}..${b.end_date}", wk, I64.to_str(b.sessions), Render.fmt0(b.mean_weekly_load), trend, r2c, pol, ftp]
+			},
+		)
+		block_body =
+			if List.is_empty(p.blocks) {
+				# an empty table frame plus a legend explaining what a block is,
+				# on a screen with no blocks, is what this replaces
+				"no training blocks yet — there are scored days on record but none carry load; `stride analyze` rebuilds them"
+			} else {
+				Render.render_table(["block", "wk", "sess", "/wk", "trend", "fit", "intensity", "ftp"], block_rows)
+			}
+		# 13, not 12: twelve is the one count that hides the same month a year
+		# ago, which is the obvious question to ask of a month table
+		recent = if (List.len(p.months) > 13) List.drop_first(p.months, List.len(p.months) - 13) else p.months
+		month_hdr =
+			if List.len(p.months) > List.len(recent) {
+				"── by month · last ${I64.to_str((List.len(recent)).to_i64_wrap())} of ${I64.to_str((List.len(p.months)).to_i64_wrap())} ──"
+			} else {
+				"── by month ──"
+			}
+		month_rows = List.map(
+			recent,
+			|m| {
+				mshare = if (m.ftp_known and m.ftp_family_pct < 65.I64) " ${I64.to_str(m.ftp_family_pct)}%" else ""
+				[
+					if (m.partial) "${m.month}*" else m.month,
+					Render.fmt0(m.load),
+					I64.to_str(m.sessions),
+					if (m.ftp_known) "${m.ftp_family}${mshare} ${ftp_path(m.ftp_start, m.ftp_end, m.ftp_lo, m.ftp_hi)}" else "-",
+				]
+			},
+		)
+		month_tbl = Render.render_table(["month", "load", "sessions", "ftp"], month_rows)
+		# Topic lines, not one 690-character paragraph: at that length the definitions a
+		# reader needs are exactly the ones they skip.
+		legend = Str.join_with(
+			[
+				"a block is a run of training weeks closed by ${I64.to_str(p.gap_weeks)}+ weeks with no load — described by measurement, never named as a phase",
+				"wk = weeks trained / calendar weeks spanned · sess = activities · /wk = load over the span",
+				"trend = where the fitted line starts and ends · fit = how much of the week-to-week scatter that line explains, from 0 to 1",
+				"a LOW fit means the weeks were SCATTERED, not that there was no trend · intensity = easy/moderate/hard time %",
+				"ftp = the period's FIRST and LAST recorded threshold, with its peak or trough between them when it went outside both",
+				"the ftp cell names the sport it belongs to · NN% = that sport's share when it is close to a coin flip",
+				"* = still open: no absence has closed this block, or the month is still running · - = not available",
+			],
+			"\n",
+		)
+		Str.join_with(["── blocks ──", "", block_body, "", month_hdr, "", month_tbl, "", legend], "\n")
+	}
+
+	# start→end, with the peak or trough spliced in when the path went outside
+	# its own endpoints. "Ride 234→239" read as a flat block that actually ran
+	# 234→271→239; three of six real blocks were misread that way.
+	ftp_path : F64, F64, F64, F64 -> Str
+	ftp_path = |start, end, lo, hi| {
+		top = if (start > end) start else end
+		bot = if (start < end) start else end
+		if hi > top + 0.5 {
+			"${Render.fmt0(start)}→${Render.fmt0(hi)}→${Render.fmt0(end)}"
+		} else if lo > 0.0 and lo < bot - 0.5 {
+			"${Render.fmt0(start)}→${Render.fmt0(lo)}→${Render.fmt0(end)}"
+		} else {
+			"${Render.fmt0(start)}→${Render.fmt0(end)}"
+		}
+	}
+
+	# time to exhaustion: the number, and what the model thinks of it
+	tte_screen = |p| {
+		# suppressed below 3 points, for the reason power_curve_screen gives — there the
+		# COUNT is the signal.
+		quality = if (p.fit_points >= 3.I64) ", fit quality ${Render.fmt2(p.fit_r2)} of 1" else ""
+		head = "at ${Render.fmt0(p.watts)}W against your critical power (CP) ${Render.fmt0(p.cp)}W (${p.sport_family} fit, W' ${Render.fmt1(p.w_prime / 1000.0)} kJ from ${I64.to_str(p.fit_points)} of the 5/10/20-min bests over ${I64.to_str(p.window_days)}d${quality})"
+		# The athlete's own record at or above this power, when it is on file.
+		# A model that predicts less than what is already recorded is refuted by
+		# its own inputs, and the coach should see that on the same screen as
+		# the prediction rather than having to go find it.
+		record =
+			if p.demonstrated_known {
+				on = " · on record: ${Render.fmt0(p.demonstrated_w)}W for ${Render.hms((p.demonstrated_s).round_to_i64_try().ok_or(0))} in this window"
+				if (p.contradicts_model) "${on} — LONGER than the model predicts, so the fit understates this athlete"
+				else on
+			} else {
+				""
+			}
+		body =
+			if p.status == "below_cp" {
+				"  at or below CP the model has no limit — it says indefinitely, which is the model's answer and not your body's${record}"
+			} else if p.status == "outside_model" {
+				"  ~${Render.hms((p.seconds).round_to_i64_try().ok_or(0))} — OUTSIDE the 2-20min band the model holds in, so read it as a direction rather than a number${record}"
+			} else {
+				"  ~${Render.hms((p.seconds).round_to_i64_try().ok_or(0))}${record}"
+			}
+		"${head}\n${body}"
+	}
+
+	# the pace twin: the same three statuses and the same on-record line, every
+	# pace in the unit the caller wrote theirs in
+	tte_pace_screen = |p| {
+		pace = |s| "${Render.mmss((s).round_to_i64_try().ok_or(0))}${p.pace_unit}"
+		quality = if (p.fit_points >= 3.I64) ", fit quality ${Render.fmt2(p.fit_r2)} of 1" else ""
+		head = "at ${pace(p.pace_s)} against your critical speed (CS) ${pace(p.cs_pace_s)} (${p.sport} fit, D′ ${Render.fmt0(p.d_prime)} m from ${I64.to_str(p.fit_points)} of the 5/10/20-min speed bests over ${I64.to_str(p.window_days)}d${quality})"
+		record =
+			if p.demonstrated_known {
+				on = " · on record: ${pace(Targets.pace_s_per_unit(p.demonstrated_speed, p.pace_unit))} for ${Render.hms((p.demonstrated_s).round_to_i64_try().ok_or(0))} in this window"
+				if (p.contradicts_model) "${on} — LONGER than the model predicts, so the fit understates this athlete"
+				else on
+			} else {
+				""
+			}
+		body =
+			if p.status == "below_cs" {
+				"  at or slower than CS the model has no limit — it says indefinitely, which is the model's answer and not your body's${record}"
+			} else if p.status == "outside_model" {
+				"  ~${Render.hms((p.seconds).round_to_i64_try().ok_or(0))} — OUTSIDE the 2-20min band the model holds in, so read it as a direction rather than a number${record}"
+			} else {
+				"  ~${Render.hms((p.seconds).round_to_i64_try().ok_or(0))}${record}"
+			}
+		"${head}\n${body}"
+	}
+}
+
+# short window: daily table, rest rows, verdict; long window: weekly rollup
+expect {
+	d = |day, tss| { day, held: False, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	s = RenderFitness.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)])
+	# Both rows sit at tsb 5.0 (Fresh) on consecutive days, and the 2-row series is fully
+	# consumed by the streak — so this is the AtLeast path, and it must render the floor
+	# marker rather than a bare 2. Without asserting the clause at all, `band = ""` in
+	# load_screen passes every test in this file.
+	Str.contains(s, "load") and Str.contains(s, "rest") and Str.contains(s, "→ today: form 5")
+		and Str.contains(s, ", 2+ days in this band")
+}
+
+# a zero-load day that held a session reads unscored in the load column,
+# and the day with none beside it still reads rest
+expect {
+	d = |day, held| { day, held, tss: 0.0, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	s = RenderFitness.load_screen([d("2025-01-01", True), d("2025-01-02", False)])
+	Str.contains(s, "2025-01-01 │ unscored") and Str.contains(s, "2025-01-02 │ rest")
+}
+
+expect {
+	d = |day, tss| { day, held: False, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Dates.days_to_date_str(20000 + i), 30.0)))
+	Str.contains(RenderFitness.load_screen(many), "week of")
+}
+
+# power-curve: durations labelled, watts tabled, CP line present when cp fit; empty is graceful
+expect {
+	s = RenderFitness.power_curve_screen({
+		window_days: 90,
+		sport: "Ride",
+		points: [{ dur_s: 5, watts: 800.0 }, { dur_s: 60, watts: 400.0 }, { dur_s: 1200, watts: 260.0 }],
+		cp: 250.0,
+		w_prime: 20000.0,
+		fit_r2: 0.72,
+		fit_points: 3.I64,
+		fit_status: "fitted",
+		fit_reason: "",
+		estimated_sessions: 0.I64,
+	})
+	# a degenerate fit and a perfect one rendered identically here, on the
+	# command that PUBLISHES the fit -- so the quality travels with it
+	thin = RenderFitness.power_curve_screen({
+		window_days: 90,
+		sport: "Ride",
+		points: [{ dur_s: 5, watts: 800.0 }],
+		cp: 250.0,
+		w_prime: 20000.0,
+		fit_r2: 1.0,
+		fit_points: 2.I64,
+		fit_status: "fitted",
+		fit_reason: "",
+		estimated_sessions: 0.I64,
+	})
+	Str.contains(s, "5s") and Str.contains(s, "20m") and Str.contains(s, "Critical Power 250") and Str.contains(s, "power-duration curve — cycling,")
+		and Str.contains(s, "fit quality 0.72 of 1")
+		# ...and is suppressed at two points, where it would be false reassurance —
+		# power_curve_screen states why.
+		and !(Str.contains(thin, "fit quality 1.00")) and Str.contains(thin, "a fit quality needs 3")
+}
+expect {
+	s = RenderFitness.power_curve_screen({ window_days: 30, sport: "", points: [], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", estimated_sessions: 0 })
+	est = RenderFitness.power_curve_screen({ window_days: 30, sport: "Ride", points: [], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", estimated_sessions: 1 })
+	Str.contains(s, "no power data") and Str.contains(s, "all power sports")
+		# a window holding only estimated watts says so, in the words doctor and
+		# the window use for the same session
+		and Str.contains(est, "estimated power only (no power meter) in this window") and !(Str.contains(est, "no power data"))
+}
+# bests on record and no hard effort among them: the screen prints no CP and
+# says why and what would set one, on the power curve and the pace curve
+expect {
+	easy = RenderFitness.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0), estimated_sessions: 0 })
+	run = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0) })
+	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days come from a hard session")
+		and Str.contains(easy, "`stride test <id> cp3-12`") and !(Str.contains(easy, "kJ"))
+		and Str.contains(run, "→ Critical Speed: none, because") and Str.contains(run, "`stride test <id> 5k`")
+}
+
+# the pace twin. CS renders as a PACE and D' as a DISTANCE, and both follow the
+# reader's units while the underlying payload stays SI — the same session, two readings.
+expect {
+	pts = [{ dur_s: 300, speed: 4.6667 }, { dur_s: 600, speed: 4.3 }, { dur_s: 1200, speed: 4.1667 }]
+	m = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "" })
+	i = RenderFitness.pace_curve_screen(Imperial, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "" })
+	# 1000/4.0 = 250 s -> 4:10/km; 1609.344/4.0 = 402.3 s -> 6:42/mi; 200 m -> 219 yd
+	Str.contains(m, "Critical Speed 4:10 min/km") and Str.contains(m, "D′ 200 m")
+		and Str.contains(i, "Critical Speed 6:42 min/mi") and Str.contains(i, "D′ 219 yd")
+		and Str.contains(m, "fit quality 0.91 of 1") and Str.contains(m, "speed-duration curve — running,")
+}
+# a row reads its pace per 500 m in either unit system, as the window's
+# rowing pace curve does (core Units.pace_basis): 3.7117 m/s is 2:15/500m,
+# never the 4:29/km a running pace would print
+expect {
+	row = RenderFitness.pace_curve_screen(Imperial, { available_sports: ["Rowing"], window_days: 90, sport: "Rowing", points: [{ dur_s: 300, speed: 3.7117 }], cs: 3.53, d_prime: 53.0, fit_r2: 0.97, fit_points: 3.I64, fit_status: "fitted", fit_reason: "" })
+	Str.contains(row, "best pace (min/500m)") and Str.contains(row, "2:15") and Str.contains(row, "Critical Speed 2:22 min/500m")
+		and !(Str.contains(row, "min/km")) and !(Str.contains(row, "min/mi")) and Str.contains(row, "speed-duration curve — rowing,")
+}
+# a fit refused (cs 0) must not print as a real fit, and two points is not a quality signal
+expect {
+	none = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 1200, speed: 4.1667 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 1.I64, fit_status: "too_few_bests", fit_reason: "" })
+	thin = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.6667 }, { dur_s: 1200, speed: 4.1667 }], cs: 4.0, d_prime: 200.0, fit_r2: 1.0, fit_points: 2.I64, fit_status: "fitted", fit_reason: "" })
+	empty = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "" })
+	# no sport named: refuse a pooled fit and name what the athlete CAN ask for, rather than
+	# fitting one curve through rides and runs together and labelling it "all pace sports"
+	nosport = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run", "Rowing"], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "" })
+	bare = RenderFitness.pace_curve_screen(Metric, { available_sports: [], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "" })
+	Str.contains(none, "needs bests at two different durations") and !(Str.contains(none, "Critical Speed 0"))
+		# three rungs DESCENDING but too steeply for the model — the fitted ceiling lands below
+		# zero, so the fit is refused for a reason that is neither a data gap nor a flat curve.
+		# 10.0/3.0/2.0 m/s renders 1:40, 5:33, 8:20 per km: visibly descending, and the old
+		# single message told the reader they were not.
+		and Str.contains(
+			RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 10.0 }, { dur_s: 600, speed: 3.0 }, { dur_s: 1200, speed: 2.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "" }),
+			"fall too steeply",
+		)
+		and !(Str.contains(thin, "fit quality 1.00")) and Str.contains(thin, "a fit quality needs 3")
+		and Str.contains(empty, "no pace data")
+		and Str.contains(nosport, "per-sport") and Str.contains(nosport, "Run, Rowing") and !(Str.contains(nosport, "Critical Speed"))
+		and Str.contains(bare, "none in this window")
+		# three rungs at the SAME speed: enough data, but a flat curve the model must decline.
+		# The data-gap message would be false here — the table above it shows three durations.
+		and Str.contains(
+			RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.0 }, { dur_s: 600, speed: 4.0 }, { dur_s: 1200, speed: 4.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "" }),
+			"hold or rise with duration",
+		)
+}
+
+# zone-gap warning fires on 0 Z5 unless she trains easily; empty last-hard reads as none on record
+expect {
+	s = {
+		as_of: "2025-01-01",
+		fitness_ctl: 20.0,
+		family_fitness: [],
+		fatigue_atl: 10.0,
+		form_tsb: 10.0,
+		form_delta_7d: 5.0,
+		form_delta_known: True,
+		form_band_days: 16,
+		form_band_days_capped: False,
+		ramp_7d: 4.0,
+		ramp_28d_avg: -1.0,
+		load_days: 400,
+		ctl_warming_up: False,
+		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
+		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64 },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		last_hard_session_date: "",
+		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
+		pending_sessions: 2.I64,
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
+		zones_estimate: ZoneSource.none,
+	}
+	out = RenderFitness.summary_screen(Metric, s)
+	easy = RenderFitness.summary_screen(Metric, { ..s, easy_only: Bool.True })
+	aged = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.False } })
+	part = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run", "Swim"], all: Bool.False, words: "an age formula", partial: Bool.False } })
+	no_hr = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.False }, last_28d: { ..s.last_28d, hr_streams: 0 } })
+	upper = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.True } })
+	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
+		# a build and an unload each keep their sign in the same line
+		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
+		and Str.contains(out, "-1.0 a week averaged in the last 28 days")
+		# the verdict carries the trend, not just the band
+		and Str.contains(out, "form 10.0, up 5.0 from a week ago")
+		# the label NAMES the state and no longer prescribes, and the streak says
+		# how long it has held — the thing a band label cannot express
+		and Str.contains(out, "fresh, 16 days in this band")
+		and !(Str.contains(out, "good day for a big effort"))
+		# an athlete who trains easily reads what her easy training shows in
+		# the gap's place, never the gap
+		and !(Str.contains(easy, "zone gap"))
+		and Str.contains(easy, "\n    easy training: no hard session in 28 days and no threshold set, so no time in zone 5; efficiency and durability need steady sessions of 20 minutes or more with heart rate\n")
+		# zones from an age formula name the split's boundary an estimate, for
+		# every sport or for the sports named, and no estimate reads as none
+		and Str.contains(aged, "\n    easy/moderate boundary: estimated, your zones come from an age formula, not a test\n")
+		and !(Str.contains(out, "easy/moderate boundary"))
+		and Str.contains(part, "\n    easy/moderate boundary: estimated for running and swimming, whose zones come from an age formula, not a test\n")
+		# with no heart-rate stream the split holds no heart-rate boundary
+		and !(Str.contains(no_hr, "easy/moderate boundary"))
+		# zones 3 and 4 set by hand over a zone 2 from the formula name the top of zone 2
+		and Str.contains(upper, "\n    easy/moderate boundary: estimated, your zone 2 ceiling comes from an age formula, not a test\n")
+}
+
+# too little history says nothing about the trend rather than claiming form is level.
+# Asserts the ABSENCE of the clause AND the presence of the rest of the line, so it cannot
+# pass by the whole verdict having gone missing.
+expect {
+	s = {
+		as_of: "2025-01-01",
+		fitness_ctl: 20.0,
+		family_fitness: [],
+		fatigue_atl: 10.0,
+		form_tsb: 10.0,
+		form_delta_7d: 0.0,
+		form_delta_known: False,
+		form_band_days: 0,
+		form_band_days_capped: False,
+		ramp_7d: 4.0,
+		ramp_28d_avg: -1.0,
+		load_days: 400,
+		ctl_warming_up: False,
+		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
+		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64 },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		last_hard_session_date: "",
+		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
+		pending_sessions: 2.I64,
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
+		zones_estimate: ZoneSource.none,
+	}
+	out = RenderFitness.summary_screen(Metric, s)
+	Str.contains(out, "form 10.0 —") and !(Str.contains(out, "week ago"))
+}
+
+# Missing detailed data is unavailable, never a false zero or a bogus Z5 warning.
+expect {
+	s = {
+		as_of: "2025-01-01",
+		fitness_ctl: 20.0,
+		family_fitness: [],
+		fatigue_atl: 10.0,
+		form_tsb: 10.0,
+		form_delta_7d: 0.0,
+		form_delta_known: False,
+		form_band_days: 0,
+		form_band_days_capped: False,
+		ramp_7d: 0.0,
+		ramp_28d_avg: 0.0,
+		load_days: 400,
+		ctl_warming_up: False,
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64 },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		last_hard_session_date: "",
+		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
+		pending_sessions: 0.I64,
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
+		zones_estimate: ZoneSource.none,
+	}
+	out = RenderFitness.summary_screen(Metric, s)
+	Str.contains(out, "time in HR zones: unavailable") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "zone gap"))
+}
+
+# a window of lifting alone has intensity streams but no polarized time: its
+# shares are absent, never printed as 0%
+expect {
+	s = {
+		as_of: "2025-01-01",
+		fitness_ctl: 20.0,
+		family_fitness: [],
+		fatigue_atl: 10.0,
+		form_tsb: 10.0,
+		form_delta_7d: 0.0,
+		form_delta_known: False,
+		form_band_days: 0,
+		form_band_days_capped: False,
+		ramp_7d: 0.0,
+		ramp_28d_avg: 0.0,
+		load_days: 400,
+		ctl_warming_up: False,
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 2.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 2.I64 },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		last_hard_session_date: "",
+		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
+		pending_sessions: 0.I64,
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
+		zones_estimate: ZoneSource.none,
+	}
+	out = RenderFitness.summary_screen(Metric, s)
+	Str.contains(out, "polarization: unavailable (no endurance time; lifting is left out)") and Str.contains(out, "intensity unavailable") and !(Str.contains(out, "0% easy"))
+		# no family trained in 90 days writes no sport line, never an empty one
+		and !(Str.contains(out, "fitness by sport"))
+}
+
+# each family's fitness is written beside its sport, under the overall line
+# it does not change
+expect {
+	s = {
+		as_of: "2025-01-01",
+		fitness_ctl: 20.0,
+		family_fitness: [{ family: "Ride", ctl: 14.04, last_date: "2025-01-01" }, { family: "Run", ctl: 5.96, last_date: "2024-12-30" }],
+		fatigue_atl: 10.0,
+		form_tsb: 10.0,
+		form_delta_7d: 0.0,
+		form_delta_known: False,
+		form_band_days: 0,
+		form_band_days_capped: False,
+		ramp_7d: 0.0,
+		ramp_28d_avg: 0.0,
+		load_days: 400,
+		ctl_warming_up: False,
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64 },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		last_hard_session_date: "",
+		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
+		pending_sessions: 0.I64,
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0 }],
+		verdict: "",
+		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		thresholds: [],
+		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
+		easy_only: Bool.False,
+		zones_estimated: Bool.False,
+		zones_estimate: ZoneSource.none,
+	}
+	lines = Str.split_on(RenderFitness.summary_screen(Metric, s), "\n")
+	overall = List.find_first_index(lines, |l| Str.starts_with(l, "  fitness (CTL): 20.0")) ?? 999
+	List.get(lines, overall + 1) == Ok("  fitness by sport: cycling 14.0, running 6.0")
+}
+
+# ftp_path splices the peak or trough in when the threshold left its own
+# endpoints. "Ride 234→239" read as a flat block that actually ran 234→271→239,
+# and three of six real blocks were misread that way.
+expect {
+	# rose then fell: the peak is above both ends
+	peaked = RenderFitness.ftp_path(234.0, 239.0, 234.0, 271.0)
+	# fell then rose: the trough is below both ends
+	dipped = RenderFitness.ftp_path(300.0, 310.0, 250.0, 310.0)
+	# monotone: nothing to splice, either direction
+	up = RenderFitness.ftp_path(165.0, 212.0, 165.0, 212.0)
+	down = RenderFitness.ftp_path(271.0, 243.0, 243.0, 271.0)
+	# a lo of 0 is "no lower value recorded", not a trough at zero
+	nolo = RenderFitness.ftp_path(200.0, 220.0, 0.0, 220.0)
+	peaked == "234→271→239"
+		and dipped == "300→250→310"
+		and up == "165→212"
+		and down == "271→243"
+		and nolo == "200→220"
+}
+
+# tte_screen renders the most opinionated prose in stride ("the model's answer
+# and not your body's"), and joined the codebase outside this sweep. All three
+# statuses plus both demonstrated-effort branches are state, never advice.
+expect {
+	tte = |status, dem, contra| RenderFitness.tte_screen({
+		watts: 265.0,
+		seconds: 596.0,
+		known: True,
+		status,
+		cp: 254.0,
+		w_prime: 6416.0,
+		fit_points: 3.I64,
+		estimated_sessions: 0.I64,
+		fit_r2: 0.72,
+		window_days: 90.I64,
+		sport_family: "Ride",
+		demonstrated_s: 600.0,
+		demonstrated_w: 271.0,
+		demonstrated_known: dem,
+		contradicts_model: contra,
+	})
+	tte_phrases = [
+		tte("in_model", False, False),
+		tte("in_model", True, True),
+		tte("outside_model", True, False),
+		tte("below_cp", False, False),
+	]
+	List.all(tte_phrases, |p| !(Metrics.has_coaching_language(p)))
+		# the query-independent fit-quality number reaches the human screen -- a
+		# coach reading only the terminal must see what the payload sees
+		and Str.contains(tte("in_model", False, False), "fit quality 0.72 of 1")
+		# ...and is SUPPRESSED at two points. Only the presence direction was asserted, so
+		# mutating the gate to always-show left the suite green.
+		and !(
+			Str.contains(
+				RenderFitness.tte_screen({
+					watts: 265.0,
+					seconds: 596.0,
+					known: True,
+					status: "in_model",
+					cp: 254.0,
+					w_prime: 6416.0,
+					fit_points: 2.I64,
+					fit_r2: 1.0,
+					window_days: 90.I64,
+					sport_family: "Ride",
+					demonstrated_s: 0.0,
+					demonstrated_w: 0.0,
+					demonstrated_known: False,
+					contradicts_model: False,
+				}),
+				"fit quality",
+			)
+		)
+		# the hour rollover is what keeps a near-CP query from rendering 222 days
+		# as "320807:09" — pinned because mmss is the tempting reuse
+		and Render.hms(596.I64) == "9:56"
+		and Render.hms(3600.I64) == "1:00:00"
+		and Render.hms(8405.I64) == "2:20:05"
+}
+
+# tte_pace_screen: state, never advice, on every status; every pace in the
+# caller's own unit, the on-record speed included; r2 only from three points
+expect {
+	tp = |status, dem, contra, n| RenderFitness.tte_pace_screen({
+		pace_s: 225.0,
+		pace_unit: "/km",
+		speed: 1000.0 / 225.0,
+		seconds: 540.0,
+		known: True,
+		status,
+		cs: 4.0,
+		d_prime: 240.0,
+		cs_pace_s: 250.0,
+		fit_points: n,
+		fit_r2: 0.97,
+		window_days: 90.I64,
+		sport: "Run",
+		demonstrated_s: 300.0,
+		demonstrated_speed: 4.8,
+		demonstrated_known: dem,
+		contradicts_model: contra,
+	})
+	phrases = [tp("in_model", False, False, 3.I64), tp("in_model", True, True, 3.I64), tp("outside_model", True, False, 3.I64), tp("below_cs", False, False, 3.I64)]
+	List.all(phrases, |p| !(Metrics.has_coaching_language(p)))
+		and Str.contains(tp("in_model", True, False, 3.I64), "at 3:45/km against your critical speed (CS) 4:10/km (Run fit, D′ 240 m")
+		and Str.contains(tp("in_model", True, False, 3.I64), "~9:00 · on record: 3:28/km for 5:00")
+		and Str.contains(tp("in_model", False, False, 3.I64), "fit quality 0.97 of 1")
+		and !(Str.contains(tp("in_model", False, False, 2.I64), "fit quality"))
+		and Str.contains(tp("below_cs", False, False, 3.I64), "no limit")
+		and Str.contains(tp("outside_model", False, False, 3.I64), "OUTSIDE")
+		and Str.contains(tp("in_model", True, True, 3.I64), "LONGER than the model predicts")
+}
+
+expect !(Metrics.has_coaching_language(RenderFitness.warming_up_note(True, 12))) and !(Metrics.has_coaching_language(RenderFitness.warming_up_note(False, 90)))
+
+# a measured best with no FTP names both rules it can be missing: the two
+# sessions, and a hard one among them by heart rate (ADR 0024), so an athlete
+# with several easy rides is not told they have only one
+expect {
+	lines = RenderFitness.ftp_calibration_lines({ best_20min_w_60d: 200.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } })
+	text = Str.join_with(lines, "\n")
+	Str.contains(text, "best 20-min power 200W") and Str.contains(text, "an FTP needs two sessions") and Str.contains(text, "hard by HR") and !(Str.contains(text, "one session carries"))
+}
+
+# A pace curve whose bests cover their windows carries no sentence; one
+# whose 10- and 20-minute bests were read between a sparse recording's
+# samples names each with the moving time it covers.
+expect {
+	exact = [{ dur_s: 300, speed: 2.5, span_s: 300 }, { dur_s: 600, speed: 2.5, span_s: 600 }, { dur_s: 1200, speed: 2.4, span_s: 1200 }]
+	long = [{ dur_s: 300, speed: 2.5, span_s: 300 }, { dur_s: 600, speed: 2.5, span_s: 607 }, { dur_s: 1200, speed: 2.4, span_s: 1206 }]
+	RenderFitness.span_note(exact) == ""
+		and RenderFitness.span_note(long) == "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
+		and !(Metrics.has_coaching_language(RenderFitness.span_note(long)))
+}

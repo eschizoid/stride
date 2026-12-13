@@ -129,30 +129,32 @@ Tools you run:
 
 | Folder | What lives there | A new module needs |
 |---|---|---|
-| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), the training science by concern (`Scoring` a session's load, `Fitness` load over days and seasons, `Projection` the plan's load forward, `Curves` bests and the CP and CS fits, `Thresholds`, `Intervals`, `Intensity` zones and the easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with the athlete's history, `Targets`, `Pace` a recording read as speed, `Dates`, and `Metrics` for what several of them share), and pure logic (`Render`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and `Platform`, every way the engine differs by operating system | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
+| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), the training science by concern (`Scoring` a session's load, `Fitness` load over days and seasons, `Projection` the plan's load forward, `Curves` bests and the CP and CS fits, `Thresholds`, `Intervals`, `Intensity` zones and the easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with the athlete's history, `Targets`, `Pace` a recording read as speed, `Dates`, and `Metrics` for what several of them share), and pure logic (`Render` with its per-command screens `RenderSync`, `RenderActivity`, `RenderFitness`, `RenderPlan`, `RenderDoctor` and `RenderWeather`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and `Platform`, every way the engine differs by operating system | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in the `test` recipe |
 | `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …) | a line in the `test` recipe; no layer row |
 | `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in the `test` recipe; its header may declare only `http` and `core` |
 | `src/map/` | the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`), all pure | an entry in `Gate.sources`; its header declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and only the map view, `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`); its expects run in `just viz-test` |
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
-| `src/viz/` | the window (docs/viz.md) | an entry in `Gate.sources` in `src/viz/Gate.roc`; new assertions move the counts `tools/roc-viz.sh` pins |
+| `src/viz/` | the window (docs/viz.md) | an entry in `Gate.sources` in `src/viz/Gate.roc`; new assertions move the counts `tools/roc-viz.sh` pins; a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
 | `term/` | stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every value both sides share | nothing in Roc; it is reached over loopback HTTP, never imported |
 | `tests/e2e.roc` | the e2e harness, one binary in several roles; its header lists the roles and seams | |
 
 `tools/layer-check.sh` fails on a `.roc` file anywhere else. The engine's layers and
 why: ADR 0001, ADR 0016. Write logic as a pure function with expects first, then a
 thin effectful skin. Report modules depend inward on `Report.roc`, which imports none
-of them. The `test` recipe runs every module with expects; `.github/workflows/build.yml`'s
-pure-module step runs the subset it names on all three OSes, so a module that must hold
-on Windows joins that list too.
+of them, and the `Render*` screen modules on `Render.roc`, the shared table and
+formatting kit, which imports none of them either. The `test` recipe runs every module
+with expects; `.github/workflows/build.yml`'s pure-module step runs the subset it names
+on all three OSes, so a module that must hold on Windows joins that list too.
 
 ## Change checklists
 
 **A command or a payload field**
 
 1. Parse it in `Command.roc` with expects; dispatch from `main.roc`.
-2. Emit through `out!` (payload plus a pure `Render.<cmd>_screen`), so JSON goes through
-   the envelope in `Output.roc`. A new failure shape is a new arm in `run_command!`, not
-   a call-site habit. Errors are an envelope on stdout AND exit 1.
+2. Emit through `out!` (payload plus a pure `<cmd>_screen` in the command's `Render*`
+   module), so JSON goes through the envelope in `Output.roc`. A new failure shape is a
+   new arm in `run_command!`, not a call-site habit. Errors are an envelope on stdout AND
+   exit 1.
 3. Declare every field in `schemas/v3/<command>.json` (`additionalKeys: false`). Adding
    a field does not bump `json_schema_version`; removing or retyping one does (ADR 0000
    §7, §9c).

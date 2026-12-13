@@ -132,6 +132,14 @@ launch_dir_of = |args| match List.get(args, 2) {
 	Err(_) => ""
 }
 
+# The one environment variable the window reads, in init!, the only phase
+# roc-ray reads one in: set to 1, the window runs still (Ui.Model's `still`),
+# as tools/viz-shapes.sh and tools/viz-pane.sh start it. The launchers exec
+# the window with their own environment, so the variable reaches it through
+# a package's launcher as through a bare binary.
+still_var : Str
+still_var = "STRIDE_VIZ_STILL"
+
 config_for_args : List(Str) -> App.Config
 config_for_args = |args| {
 	dir = stride_dir_of(args)
@@ -144,6 +152,7 @@ config_for_args = |args| {
 			Command("term/zig-out/bin/stride-term"),
 			HttpOrigin("http://127.0.0.1:47821"),
 			ClipboardRead,
+			EnvVar(still_var),
 		],
 	])
 	{
@@ -167,12 +176,13 @@ config_for_args = |args| {
 }
 
 # the launcher's two arguments land where the loaders read them, and the
-# config grants exactly the ten facilities the window uses: the athlete's
+# config grants exactly the eleven facilities the window uses: the athlete's
 # directory read-write, the launch directory read-only, the five programs,
 # the system's by the very names Platform runs and stride-term by both
 # names Term runs it by, the tile origin, whose URL is the one Tiles fetches
-# from, the loopback origin Term sends to, and the clipboard's read and not
-# its write; launched with no directory it grants nine
+# from, the loopback origin Term sends to, the clipboard's read and not its
+# write, and the one environment variable that starts the window still;
+# launched with no directory it grants ten
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
@@ -184,7 +194,8 @@ expect {
 		and List.contains(p, Command(Term.helper)) and List.contains(p, Command(Term.dev_helper)) and Term.helper == "stride-term" and Term.dev_helper == "term/zig-out/bin/stride-term"
 		and List.contains(p, HttpOrigin("http://127.0.0.1:47821")) and Term.origin == "http://127.0.0.1:47821"
 		and List.contains(p, ClipboardRead) and !(List.contains(p, ClipboardWrite))
-		and List.len(p) == 10 and List.len(config_for_args(["stride-viz"]).permissions) == 9
+		and List.contains(p, EnvVar("STRIDE_VIZ_STILL")) and still_var == "STRIDE_VIZ_STILL"
+		and List.len(p) == 11 and List.len(config_for_args(["stride-viz"]).permissions) == 10
 }
 
 # the path a capture reports is the working directory joined to the very
@@ -207,12 +218,24 @@ init! = App.init_for_args(
 	|io| {
 		font = Draw.read_builtin_font!()
 		args = io.read_args!()
+		still = still_of(io.environment().read!(still_var))
 		match load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), font, 90, "", Bool.True) {
-			Ok(m) => Ok({ ..m, typing: { ..m.typing, paste_from: paste_from!(io, args) } })
+			Ok(m) => Ok({ ..m, still, typing: { ..m.typing, paste_from: paste_from!(io, args) } })
 			Err(e) => Err(e)
 		}
 	},
 )
+
+# the variable's answer: still only when it reads exactly 1, so an unset,
+# empty or other value, or a read the host refuses, runs the window live
+still_of : Try(Str, [NotFound, PermissionDenied]) -> Bool
+still_of = |read|
+	match read {
+		Ok(v) => v == "1"
+		Err(_) => Bool.False
+	}
+
+expect still_of(Ok("1")) and !(still_of(Ok("0"))) and !(still_of(Ok(""))) and !(still_of(Err(NotFound))) and !(still_of(Err(PermissionDenied)))
 
 # The database the engine writes, opened from the declared directory. Opening
 # creates nothing that matters: the directory is the athlete's own and the
@@ -666,6 +689,7 @@ load_model! = |acc, cwd, font, curve_days, curve_family, boot| {
 		sync: Idle,
 		last_sync: loaded.ls,
 		now_secs: 0,
+		still: Bool.False,
 		focus_err: Clear,
 		scale_at: 0,
 		logo: load_logo!(acc, boot),
@@ -2294,6 +2318,111 @@ view_settled = |m| (m.view_anim == 0 or m.tick - m.view_anim >= settle_ticks(m.v
 settle_ticks : U8 -> U64
 settle_ticks = |v| if (v == 8) Career.sweep_ticks else ticks_per_second / 2
 
+# ── a still window (Ui.Model's `still`) ─────────────────────────────────
+# Two captures of one view over one database are the same bytes only if
+# nothing drawn comes from the moment: the frame's tick, the wall clock, the
+# pointer, the time a directive was written, or how far a task has got. A
+# still window takes none of them. Its frames draw at a tick whose every
+# animation phase is the one it starts at, with the coach corner's
+# directive time masked (still_frame); its clock is the last sync on record
+# (still_now); it sees no pointer, its map playback holds at its start, and
+# it starts no sync of its own (update!); and its captures wait until
+# doctor's answer, the coach terminal's start and the playback's routes
+# have landed (still_settled).
+
+# the period every tick-driven animation repeats within: the XP rail's head
+# and the plan's done pips breathe every 40 ticks, the loading dots cycle
+# every 90 and the syncing dot every 120, and 360 is a multiple of each
+still_period : U64
+still_period = 360
+
+# the tick a still frame is drawn at: the first multiple of still_period at
+# or after the frame's own tick, and never before the first, so every age a
+# frame counts from an earlier stamp only grows and the XP rail's 90-tick
+# arrival has run its course
+still_tick : U64 -> U64
+still_tick = |t| {
+	n = U64.max(t, still_period)
+	(n + still_period - 1) // still_period * still_period
+}
+
+expect still_tick(0) == 360 and still_tick(360) == 360 and still_tick(361) == 720 and still_tick(719) == 720 and still_tick(720) == 720
+expect List.all([0, 1, 359, 360, 361, 5000, 123_457], |t| still_tick(t) >= t and still_tick(t) % 40 == 0 and still_tick(t) % 90 == 0 and still_tick(t) % 120 == 0 and still_tick(t) >= 90)
+
+# the model a frame draws: a still window's at its still tick, with the
+# coach corner's time of the newest directive masked (still_note), since a
+# capture's own directive is written at the moment it is asked for; a live
+# window's as it is
+still_frame : Ui.Model -> Ui.Model
+still_frame = |m|
+	if m.still {
+		{
+			..m,
+			tick: still_tick(m.tick),
+			bus_note: match m.bus_note {
+				Note(s) => Note(still_note(s))
+				other => other
+			},
+		}
+	} else {
+		m
+	}
+
+# a directive told as Db.directive_text tells it, its time masked: what
+# comes before the first arrow becomes dashes, the rest stays
+still_note : Str -> Str
+still_note = |s|
+	match Str.split_first(s, "  ->  ") {
+		Ok(parts) => "--:--  ->  ${parts.after}"
+		Err(_) => s
+	}
+
+expect still_note("11-12 08:14  ->  plan / 30d") == "--:--  ->  plan / 30d" and still_note("unarrowed") == "unarrowed"
+
+expect {
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), tick: 1001, bus_note: Note("11-12 08:14  ->  plan") }
+	s = still_frame({ ..m, still: Bool.True })
+	s.tick == 1080 and s.bus_note == Note("--:--  ->  plan") and (still_frame(m)).tick == 1001 and (still_frame(m)).bus_note == Note("11-12 08:14  ->  plan")
+}
+
+# the clock a frame counts ages against: the wall's, or a still window's
+# last sync on record once a load has read one
+still_now : Ui.Model, I64 -> I64
+still_now = |m, wall| if (m.still and m.last_sync >= 0) m.last_sync else wall
+
+expect {
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), last_sync: 5000 }
+	still_now({ ..m, still: Bool.True }, 9000) == 5000 and still_now(m, 9000) == 9000 and still_now({ ..m, still: Bool.True, last_sync: -1 }, 9000) == 9000
+}
+
+# whether a still window's capture may fire: doctor has answered the health
+# tab, whose dot the header draws on every view; the coach terminal is not
+# mid-start; and the map's playback has built the routes its markers ride.
+# A live window's capture waits on none of them.
+still_settled : Ui.Model -> Bool
+still_settled = |m| {
+	doctor = m.stride_dir == "" or (
+		match m.health {
+			Unasked => Bool.False
+			_ => Bool.True
+		}
+	)
+	coach = match m.coach {
+		Starting => Bool.False
+		_ => Bool.True
+	}
+	!(m.still) or (doctor and coach and (m.view != 12 or speed_ready(m.map_speed, m.tick)))
+}
+
+expect {
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), stride_dir: "/h/.stride", view: 0 }
+	s = { ..m, still: Bool.True }
+	still_settled(m) and !(still_settled(s)) and still_settled({ ..s, health: Unread("slow") })
+		and !(still_settled({ ..s, health: Unread("slow"), coach: Starting }))
+		and !(still_settled({ ..s, health: Unread("slow"), view: 12, map_speed: Unbuilt, tick: 9 }))
+		and still_settled({ ..s, health: Unread("slow"), view: 12, map_speed: Built({ tick: 3, longest: 60.0 }), tick: 9 })
+}
+
 expect {
 	m = [
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
@@ -2798,12 +2927,17 @@ update! = |model0, program_input, io| {
 	tick = U64.max(tick_at(program_input.time), model0.tick)
 	# the wall clock, which the update chip counts the last sync's age
 	# against and the opening check compares it with, and which times the
-	# bus poll in milliseconds (bus_due)
+	# bus poll in milliseconds (bus_due). A still window holds the first two
+	# at the last sync on record (still_now), so its chip reads the same and
+	# its opening starts no sync; the bus poll keeps the wall's time.
 	wall = Time.now!()
-	now = match wall {
-		Ok(t) => Time.Timestamp.seconds_since_epoch(t)
-		Err(_) => model0.now_secs
-	}
+	now = still_now(
+		model0,
+		match wall {
+			Ok(t) => Time.Timestamp.seconds_since_epoch(t)
+			Err(_) => model0.now_secs
+		},
+	)
 	bus_clock = match wall {
 		Ok(t) => (I64.to_u64_try(Time.Timestamp.seconds_since_epoch(t)) ?? 0) * 1000 + U32.to_u64(Time.Timestamp.subsecond_nanoseconds(t)) // 1_000_000
 		Err(_) => model0.bus_clock
@@ -2896,7 +3030,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (map_on_reload(acc.map_load)).load, map_stale: (map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, flame: acc.flame, wx_icons: acc.wx_icons, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -2998,7 +3132,7 @@ update! = |model0, program_input, io| {
 			_ => acc9
 		},
 	)
-	cap_step = capture_step(model.pending_capture, { shot: shot_done, rec: program_input.capture, settled: view_settled({ view: model.view, view_anim: model.view_anim, tick, trace_loading: model.trace_loading, ghost_loading: model.ghost_loading, reloading: model.reloading, map_loading: map_unread(model.map_load) or (capture_is_pending(model.pending_capture) and !(Map.tiles_settled(model))) }), tick })
+	cap_step = capture_step(model.pending_capture, { shot: shot_done, rec: program_input.capture, settled: view_settled({ view: model.view, view_anim: model.view_anim, tick, trace_loading: model.trace_loading, ghost_loading: model.ghost_loading, reloading: model.reloading, map_loading: map_unread(model.map_load) or (capture_is_pending(model.pending_capture) and !(Map.tiles_settled(model))) }) and still_settled(model), tick })
 	pending1 = cap_step.next
 	_ = match cap_step.act {
 		Nothing => {}
@@ -3091,7 +3225,8 @@ update! = |model0, program_input, io| {
 		on_views = !panel_on or (!dragging and raw.x < (Pane.divider(lay)).x - 3.0)
 		d = if (on_views) dk else { ..dk, mouse: { ..dk.mouse, buttons: List.map(dk.mouse.buttons, |_| 0), wheel_x: 0.0, wheel_y: 0.0 } }
 		pointer = d.mouse.delta()
-		seen = pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
+		# a still window never sees the pointer, wherever the mouse rests
+		seen = !(model.still) and pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
 		m0 = if (on_views) pointer_at(seen, { x: raw.x, y: raw.y - shift }) else { x: -1.0, y: -1.0 }
 		# the open state and the split are kept once they settle: a key, a
 		# directive or a double click, or the end of a drag. One save is in
@@ -3632,9 +3767,11 @@ update! = |model0, program_input, io| {
 				}
 			} else model.trace_unit
 		# the window's update: U any time, and once when the boot load lands
-		# if the last sync is over an hour old; one run at a time
+		# if the last sync is over an hour old, which a still window never
+		# does, since a run would change what it draws; one run at
+		# a time
 		boot_landed = model0.booting and !(model.booting)
-		sync_go = Sync.starts(model.sync, d.is_key_pressed(KeyU) or (boot_landed and Sync.due_on_open(model.last_sync, now)), model.stride_dir != "")
+		sync_go = Sync.starts(model.sync, d.is_key_pressed(KeyU) or (boot_landed and !(model.still) and Sync.due_on_open(model.last_sync, now)), model.stride_dir != "")
 		_ = if sync_go {
 			accy = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || sync_task!(accy))
@@ -4071,7 +4208,7 @@ update! = |model0, program_input, io| {
 			if view2 != 12 {
 				model.map_play
 			} else {
-				Motion.step_clock(model.map_play, { opening: model.view != 12, landed: !(map_unread(model.map_load)) and speed_ready(model.map_speed, model.tick), toggle: d.is_key_pressed(KeyP), dt: U64.to_f32(tick - model.tick) / U64.to_f32(ticks_per_second) })
+				Motion.step_clock(model.map_play, { opening: model.view != 12, landed: !(map_unread(model.map_load)) and speed_ready(model.map_speed, model.tick), toggle: d.is_key_pressed(KeyP), dt: if (model.still) 0.0 else U64.to_f32(tick - model.tick) / U64.to_f32(ticks_per_second) })
 			}
 		# paused playback places its markers once and keeps them
 		# (Motion.step_marks); running, each frame places its own
@@ -4500,8 +4637,11 @@ paint_map! = |model, frame|
 		}
 	}
 
+# every frame draws the model still_frame gives, which is the model itself
+# unless the window runs still
 render! : Model, Draw.Frame => Try({}, [Exit(I64), ScopeLimit])
-render! = |model, frame| {
+render! = |live, frame| {
+	model = still_frame(live)
 	if !(model.booting) {
 		paint_map!(model, frame)
 	}

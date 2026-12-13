@@ -2,7 +2,7 @@ import pf.Stdout
 import pf.Stderr
 import pf.Env
 import pf.OsStr
-import Render
+import RenderSync
 
 Output :: [].{
 	# ── exit status (#163) ───────────────────────────────────────────────
@@ -81,8 +81,8 @@ Output :: [].{
 	# because dropping a key is a REMOVAL (schema_version bump + every jq path
 	# needs has()-guards), while flags are additive. Revisit if a bump happens anyway.
 
-	# one payload, two mouths: JSON for machines, a pure Render screen for humans.
-	# The pattern for query commands — payload record + Render.<cmd>_screen.
+	# one payload, two mouths: JSON for machines, a pure screen for humans.
+	# The pattern for query commands — payload record + the <cmd>_screen in its Render module.
 	# JSON envelope contract version. Bumped when the WRAPPER shape changes (NOT the
 	# db schema_version / metrics_rev). Every machine response is versioned so tool
 	# callers can detect a contract change.
@@ -146,10 +146,10 @@ Output :: [].{
 	narrate! : Str, U64, U64 => Try({}, _)
 	narrate! = |label, done, total|
 		if json_mode!({}) {
-			Stderr.line!(Render.progress_line(label, done, total))
+			Stderr.line!(RenderSync.progress_line(label, done, total))
 		} else {
 			# no newline: the next frame's `\r` returns here and overwrites in place
-			Stderr.write!("\r${Render.progress_bar(label, done, total)}")
+			Stderr.write!("\r${RenderSync.progress_bar(label, done, total)}")
 		}
 
 	# Close the bar's line. Without this the command's first stdout line lands on the
@@ -164,16 +164,16 @@ Output :: [].{
 	# per unit is noise in a log.
 	spin! : Str, U64 => Try({}, _)
 	spin! = |label, tick|
-		if (json_mode!({})) Ok({}) else Stderr.write!("\r${Render.spin_frame(label, tick)}")
+		if (json_mode!({})) Ok({}) else Stderr.write!("\r${RenderSync.spin_frame(label, tick)}")
 
 	# ...and its result, which replaces the spinner on the same line
 	step_done! : Str, Str => Try({}, _)
 	step_done! = |label, text|
-		if (json_mode!({})) Stderr.line!(Render.step_line(label, text)) else Stderr.line!("\r${Render.step_result(label, text)}")
+		if (json_mode!({})) Stderr.line!(RenderSync.step_line(label, text)) else Stderr.line!("\r${RenderSync.step_result(label, text)}")
 
 	# the wait's frame, redrawn in place; only a human run ever waits
 	wait_frame! : { daily : Bool, tick : U64, at : Str, left : I64 } => Try({}, _)
-	wait_frame! = |w| Stderr.write!("\r${Render.wait_frame(w)}")
+	wait_frame! = |w| Stderr.write!("\r${RenderSync.wait_frame(w)}")
 
 	# a step with no countable total ("rebuilding daily load…"). Always its own line in
 	# both modes — call narrate_done! first if a bar is mid-flight.
